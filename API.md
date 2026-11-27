@@ -16,11 +16,15 @@ own scripts. It exposes state the panel already collects from node syncs; it nev
 
 Enable it in **Settings → Integrations**: mint a token (shown once), optionally add webhooks.
 
+The **CSQTT app** has a separate API with an access of its own, which can add a node and create a csqtt server on it:
+[The CSQTT app's API](#the-csqtt-apps-api). Nothing above or below that section applies to it, and no token of this one opens it.
+
 ## Contents
 
 - [Authentication](#authentication)
 - [Endpoints](#endpoints)
 - [Webhooks](#webhooks)
+- [The CSQTT app's API](#the-csqtt-apps-api)
 - [Examples](#examples)
 
 ## Authentication
@@ -158,6 +162,81 @@ The secret is generated when you add the webhook (shown once). Delivery is best-
 node online/offline is derived from sync staleness, so `node.offline` fires when a node misses syncs past
 the offline window (`NODE_OFFLINE`, 30s). The online/offline watcher does **no work at all** when you have
 no webhooks configured.
+
+## The CSQTT app's API
+
+A second, separate surface: seven routes under `/api/app/v1` for the **CSQTT phone app**. The app installs a node (or a
+master) on a server over SSH and then asks its panel for four things: which node a box is, a node's record, a csqtt
+server on that node, and a device for the phone itself. Unlike the read-only API above, it **can change the fleet**,
+within those four things.
+
+- **Its own access, not an API token.** An app is paired with a one-time code and gets a token of its own (`swgat_…`).
+  A read-only token (`swgp_…`) opens none of these routes, and an app's token opens nothing else in the panel.
+- **The External API switch does not govern it.** A paired app has access until you revoke it:
+  **Settings → Integrations → Apps → Revoke**. What the app created stays.
+- **The token travels in `Authorization: Bearer` only**, never in a URL.
+- **Every write goes through the same doors as the panel's own screens,** so every rule of theirs applies and the
+  activity log names the app ("via the app …").
+
+### Pairing
+
+A code is valid for 15 minutes and works once. There are two ways to get one:
+
+| where | how |
+|---|---|
+| in the panel | **Nodes → Add node → Code for the app** (also **Settings → Integrations → Apps**): a QR and its text |
+| on the panel's own box | `sudo swg-app-code` prints one (Docker: `docker exec swg-panel swg-app-code`) |
+
+The code is `swga1_` and base64url of `{"u": the panel's address, "k": the sha256 of its certificate, "t": the signed part}`;
+`u` and `k` are empty in a code printed on the box. The app exchanges it:
+
+```http
+POST /api/app/v1/pair
+{"code": "swga1_…", "install": "<the app's install id>", "label": "Pixel 8"}
+
+{"ok": true, "panel": {"version": "1.8.12", "url": "https://panel.example"}, "data": {"token": "swgat_…"}}
+```
+
+`install` is 16 to 64 characters of `A-Za-z0-9_-`, made by the app once. One record per phone: pairing again with the
+same `install` replaces that phone's token. Refusals: `code_invalid` (401), `code_expired` (410), `code_used` (409).
+
+### Routes
+
+Every answer is `{"ok", "panel": {"version", "url"}, "data"}`. A refusal is `{"ok": false, "panel", "code", "field"?, "error"}`
+under its HTTP status. A `401` with no `panel` in it comes from a panel older than 1.8.12.
+
+| route (under `/api/app/v1/`) | does |
+|---|---|
+| `POST pair` | above |
+| `GET nodes/{id}` · `GET nodes?key={hex}` | one node: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?}]` |
+| `POST nodes` `{name, vps, endpoint_host?}` | a node's record: `{id, name, token, ref}` |
+| `POST nodes/{id}/delete` | removes a record this app made, while no node has ever synced with it |
+| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: a proposal the create accepts |
+| `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | a csqtt server at line 2.5, made as the panel's own create sheet makes one |
+| `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | this phone's device there: `{host, port, line, password, hashes, disabled?}` |
+
+- `key` is `sha256("swg-app-node\0" + sha256hex(node token))`, computed on the box. It is never the token's own hash.
+- `POST nodes` again with the same `vps`, while no node has synced with the record: the same record with a fresh
+  token. Once a node has synced: `409 node_synced`.
+- `POST …/csqtt` creates and never edits: the same request again answers as the first did, other values answer
+  `409 exists`.
+- `POST …/device` again answers the same device.
+- `csqtt.why`, when no 2.5 server can be made on the node: `off`, `not_managed`, `arch` or `old`.
+- A server's `state`: `stopped`, `failed` (with `reason`), `running` or `starting`.
+
+| code | status | when |
+|---|---|---|
+| `unauthorized` | 401 | no token, a wrong one, or an access that was revoked |
+| `invalid` (with `field`) | 400 | a field the panel refuses |
+| `not_found` | 404 | no such node, server or route |
+| `not_yours` | 403 | deleting a node this app did not add |
+| `node_synced` | 409 | the record has a node behind it |
+| `node_offline` (with `synced`) | 409 | the panel holds no report of the node yet: wait and ask again |
+| `csqtt_unavailable` (with `why`) | 409 | as `csqtt.why` |
+| `exists` | 409 | a server of that name with other settings |
+| `server_full` | 409 | no address left on that server |
+
+A refusal of the door behind a call is passed through with its own code (for example `failover_read_only`).
 
 ## Examples
 

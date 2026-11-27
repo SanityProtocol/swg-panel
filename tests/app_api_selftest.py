@@ -1,0 +1,697 @@
+#!/usr/bin/env python3
+"""Self-test — the CSQTT app's API (1.8.12 item 27): /api/app/v1, its one-time code, and what an app's token can never do.
+
+The phone app installs a master or a node over SSH and then asks its panel for four things: which record a box is, a
+node's record, a csqtt server on it, and a device for the phone. Real panels (with a login), a node fed by hand, the real
+`swg-app-code`.
+
+  [1] pairing — a signed-in admin's code and a code root's tool signs are each exchanged for a token, ONCE; a code is
+      refused after its time, with an expiry further than 15 minutes, with another key, after its record was revoked, and
+      after the panel's key changed; a cookie is not a code and a code is not a cookie; one record per phone
+  [2] the six calls — a node by id and by key, a node's record (again while never synced: the same record, a fresh
+      token; once a node synced: refused), defaults, a csqtt server (created with the create sheet's untouched body;
+      again: no second write; other values: `exists`), this phone's device (again: the same device) — and each refusal
+      by its code and field
+  [3] the panel changed between two calls — a device removed, a node removed, a device moved to another user: the next
+      call makes it again / follows it; a panel that holds no report of a node answers `node_offline`, never "too old"
+  [4] scope — an app token opens NOTHING else (every route the panel dispatches answers it as it answers nobody), a
+      read-only token opens none of the six, the External API's switch does not govern apps, a node door serves the
+      seven and still closes the console
+  [5] the record — the event log names the app; /api/state lists an app only while one is paired, and never its hash,
+      its install id or what it made; a revoke ends the access and keeps what the app made
+  [6] `swg-app-code` — refuses without the key file; installed, refreshed, removed and listed wherever swg-passwd is
+
+Run: python3 tests/app_api_selftest.py      (0 = pass)
+     --perturb   each guard taken out of a copy of the panel (or the tool, or a packaging file) must turn ITS check red
+"""
+import base64, gzip, hashlib, hmac, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+FILES = {"PANEL": "swg-panel-server", "TOOL": "swg-app-code", "HOST": "install-host.sh", "UPDATE": "update.sh", "UNINSTALL": "uninstall.sh",
+         "DOCKER": "install-docker.sh", "DOCKERFILE": "Dockerfile", "NIX": "nix/package.nix"}
+PATHS = {k: os.environ.get("SWG_APPGATE_" + k) or os.path.join(ROOT, v) for k, v in FILES.items()}
+SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
+
+# (name, file, anchor, replacement, the check that must go red)
+PLANTS = [
+    ("no-token-check", "PANEL", '    if rec is None:\n        return _app_no(deps, 401, "unauthorized", "this app has no access to this panel")\n',
+     '    if rec is None:\n        rec = {"id": "x", "label": "x"}\n', "[4] each of the six with no token, a wrong token and a read-only token: 401"),
+    ("ro-opens-six", "PANEL", "    rec = app_token_lookup(deps, tok)\n    if rec is None:", "    rec = app_token_lookup(deps, tok) or api_token_lookup(deps, tok)\n    if rec is None:",
+     "[4] each of the six with no token, a wrong token and a read-only token: 401"),
+    ("app-opens-v1", "PANEL", "    hit = None\n    for t in (a.get(\"tokens\") or []):\n        if hmac.compare_digest(str(t.get(\"hash\", \"\")), h):\n            hit = t\n    return hit\n",
+     None, "[4] …nor a node's routes or the read-only API (with the External API on): 401 on each of"),
+    ("api-switch", "PANEL", '    tok = (tok or "").strip()\n    if not tok.startswith(APP_TOKEN_PREFIX):\n        return None\n',
+     '    tok = (tok or "").strip()\n    if not tok.startswith(APP_TOKEN_PREFIX) or not _api_settings(deps).get("enabled"):\n        return None\n',
+     "[4] the External API off: the app still answers, and pairing did not turn it on"),
+    ("once", "PANEL", '    if any(x[0] == nonce for x in spent):\n        return _app_no(deps, 409, "code_used", "this code was already used")\n', "",
+     "[1] a code is exchanged once: again → 409 code_used"),
+    ("expiry", "PANEL", '    if exp < int(nowv):\n        return None, (410, "code_expired")\n', "", "[1] after its time → 410 code_expired"),
+    ("far", "PANEL", '    if exp > int(nowv) + APP_CODE_TTL:             # "15 minutes" holds whoever signed it\n        return None, (401, "code_invalid")\n', "",
+     "[1] an expiry further than 15 minutes → 401 code_invalid, whoever signed it"),
+    ("own-key", "PANEL", 'return hmac.new(hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest(), payload, hashlib.sha256).digest()',
+     "return hmac.new(secret, payload, hashlib.sha256).digest()", "[1] a cookie is not a code, and a code is not a cookie"),
+    ("revoke-reopens", "PANEL", '            a["app_spent"] = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= now()]\n            if not a["app_spent"]:\n                a.pop("app_spent")\n',
+     '            a.pop("app_spent", None)\n', "[5] a revoke ends the access at once, keeps what the app made, and does not reopen its code"),
+    ("two-records", "PANEL", '    i = next((n for n, r in enumerate(apps) if isinstance(r, dict) and r.get("install") == install), None)\n',
+     "    i = None\n", "[1] the same phone again: one record, the same id, the old token dead"),
+    ("rotate-synced", "PANEL", '        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):\n            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")\n        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})',
+     '        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})', "[2] POST nodes once a node has synced: 409 node_synced, its token untouched"),
+    ("delete-any", "PANEL", '    if nid not in made["nodes"].values():\n        return _app_no(deps, 403, "not_yours", "this app did not add that node")\n', "",
+     "[2] delete: not a node another app (or the admin) added, not one that has synced"),
+    ("edits", "PANEL", '        return _app_no(deps, 409, "exists", "a csqtt server of that name is already on this node, with other settings")\n', "",
+     "[2] POST csqtt with other values: 409 exists, the record as it was"),
+    ("rewrites", "PANEL", '            return _app_ok(deps, _app_server_view(have, snaps.get(nid) or {}, iface))\n        return _app_no(deps, 409, "exists"',
+     '            have = None\n    if isinstance(have, dict):\n        return _app_no(deps, 409, "exists"', "[2] POST csqtt again: the same answer, one record, ONE event"),
+    ("no-filters", "PANEL", '            "block": [c.get("id") for c in cats.values() if isinstance(c, dict) and c.get("default_on") and c.get("enabled") is not False\n                      and (c.get("kind") == "mechanism" or nid in (c.get("enabled_nodes") or []))],\n',
+     '            "block": [],\n', "[2] the server is the create sheet's: line 2.5, the default filters, direct routing, 500 passwords"),
+    ("offline", "PANEL", '    if not (isinstance(snaps.get(nid), dict) and snaps.get(nid)):\n        # no report', '    if False:\n        # no report',
+     "[3] a panel that holds no report of the node: 409 node_offline with `synced`, never csqtt_unavailable"),
+    ("full-first", "PANEL", '        full = turn_full(nodes, snaps, roster, {"type": "csqtt", "node": nid, "iface": iface})\n        if full:\n            return _app_no(deps, 409, "server_full", str(full.get("error") or "this server is full"))\n',
+     "", "[2] a full server: 409 server_full, and no user is left behind"),
+    ("second-device", "PANEL", '    if not (p and on_srv(p)):\n        label = strip_ctrl', '    if True:\n        label = strip_ctrl', "[2] device again: the same device, no write"),
+    ("user-follows", "PANEL", '        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else None\n', "        uid = None\n",
+     "[3] a device moved to another user, then a second server: the new device follows it"),
+    ("body-cap", "PANEL", "            length = self._body_len(cap=APP_BODY_MAX)   # the largest call is a device's label and six links\n", "            length = self._body_len()\n",
+     "[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call"),
+    ("fo-user", "PANEL", "        if fo:\n            return _app_no(deps, fo[0], str(fo[1].get(\"code\") or \"refused\"), str(fo[1].get(\"error\") or \"refused\"))\n", "",
+     "[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind"),
+    ("by", "PANEL", '    if _by:\n        rec["by"] = _by\n', "", "[5] the event log names the app on what it did, and on nothing else"),
+    ("by-leaks", "PANEL", '            _REQ.app_by = ""                      # a thread serves more than one request: the next is not the app\'s\n', "            pass\n",
+     "[5] the event log names the app on what it did, and on nothing else"),
+    ("state-hash", "PANEL", '    return [{"id": r.get("id"), "label": r.get("label"), "created": r.get("created")}\n            for r in (a.get("apps") or []) if isinstance(r, dict)]',
+     '    return [dict(r) for r in (a.get("apps") or []) if isinstance(r, dict)]', "[5] /api/state lists the apps: id, label, created — never the hash, the install id or what an app made"),
+    ("state-always", "PANEL", '            **({"apps": _app_public_view(a)} if a.get("apps") else {})}', '            "apps": _app_public_view(a)}',
+     "[5] …and has no `apps` key while no app is paired"),
+    ("door", "PANEL", '        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST) or _app\n    if _CONSOLE["lid"]',
+     '        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST)\n    if _CONSOLE["lid"]', "[4] a node door serves the app's routes, and still closes the console and the two admin routes"),
+    ("key-is-sha", "PANEL", '    return hashlib.sha256(("swg-app-node\\x00" + (token_sha or "")).encode()).hexdigest()', "    return token_sha or \"\"",
+     "[2] a node by key: the key derived from its token, never the token's own sha256"),
+    ("tool-key", "TOOL", 'key = hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()', "key = secret", "[1] a code root's tool signs is exchanged for a token"),
+    ("tool-nokey", "TOOL", "        return 1\n    if not secret:", "        secret = b'x'\n    if not secret:", "[6] swg-app-code refuses without the key file: status 1, nothing on stdout"),
+    ("update-refresh-only", "UPDATE", '    if [ -f "$SRC/swg-app-code" ]; then\n      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code',
+     '    if [ -f /usr/local/bin/swg-app-code ] && [ -f "$SRC/swg-app-code" ]; then\n      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code',
+     "[6] an update INSTALLS the tool on a panel that had none (not only where it already is)"),
+    ("uninstall-leaves", "UNINSTALL", "/var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n", "/var/www/acme /usr/local/bin/swg-passwd\n",
+     "[6] …and it is installed, removed and listed wherever swg-passwd is"),
+]
+
+if "--perturb" in sys.argv:
+    bad = 0
+    for name, key, old, new, must in PLANTS:
+        src = SRC[key]
+        if new is None:                                 # app-opens-v1: the read-only lookup also takes an app's token
+            new = old.replace("    return hit\n", "    return hit or app_token_lookup(deps, tok)\n")
+        if src.count(old) != 1:
+            print("  %-20s STALE ANCHOR (%d) — this plant would plant nothing" % (name, src.count(old))); bad += 1; continue
+        d = tempfile.mkdtemp(prefix="appgate-plant-")
+        f = os.path.join(d, os.path.basename(PATHS[key]))
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write(src.replace(old, new))
+        os.chmod(f, 0o755)
+        r = subprocess.run([sys.executable, __file__], env=dict(os.environ, **{"SWG_APPGATE_" + key: f}), capture_output=True, text=True, timeout=600)
+        shutil.rmtree(d, ignore_errors=True)
+        red = ("FAIL " + must) in r.stdout and r.returncode != 0
+        print("  %-20s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in (r.stderr + r.stdout) else "NOT CAUGHT")), flush=True)
+        bad += not red
+    print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - bad))
+    sys.exit(1 if bad else 0)
+
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    print(("  PASS " if ok else "  FAIL ") + name + (("  — " + str(detail)[:900]) if detail and not ok else ""), flush=True)
+    if not ok:
+        FAILS.append(name)
+
+
+TMP = tempfile.mkdtemp(prefix="appgate-")
+USER, PW = "adm", "correct horse battery"
+ENV = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
+b64u = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def free_port():
+    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close()
+    return p
+
+
+class Panel:
+    """A throwaway panel WITH a login (an app token must be seen to open nothing a session opens)."""
+
+    def __init__(self, tag):
+        self.d = os.path.join(TMP, tag)
+        self.state = os.path.join(self.d, "state"); os.makedirs(self.state)
+        self.stats = os.path.join(self.d, "stats"); os.makedirs(self.stats)
+        json.dump({}, open(os.path.join(self.state, "nodes.json"), "w"))
+        json.dump({"users": {}, "peers": {}, "groups": {}}, open(os.path.join(self.state, "users.json"), "w"))
+        salt = os.urandom(16)
+        with open(os.path.join(self.d, "auth"), "w") as f:
+            f.write("%s:pbkdf2_sha256$1000$%s$%s\n" % (USER, base64.b64encode(salt).decode(),
+                                                    base64.b64encode(hashlib.pbkdf2_hmac("sha256", PW.encode(), salt, 1000)).decode()))
+        self.fleet = os.path.join(self.d, "fleet.json")
+        json.dump({"nodes_path": os.path.join(self.state, "nodes.json"), "roster_path": os.path.join(self.state, "users.json"), "stats_dir": self.stats},
+                  open(self.fleet, "w"))
+        self.port, self.nport, self.p, self.cookie = free_port(), free_port(), None, ""
+        self.start()
+
+    def start(self):
+        self.lg = open(os.path.join(self.d, "panel.log"), "a+")
+        self.p = subprocess.Popen([sys.executable, PATHS["PANEL"]], stdout=self.lg, stderr=subprocess.STDOUT,
+                                  env={**ENV, "SWG_PANEL_FLEET": self.fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(self.port),
+                                       "SWG_PANEL_AUTH": os.path.join(self.d, "auth"), "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_PANEL_STATE_TTL": "0",
+                                       "SWG_PANEL_NODE_PORT": str(self.nport), "SWG_PANEL_NODE_HOST": "127.0.0.1", "SWG_NO_REEXEC": "1"})
+        for _ in range(400):
+            try:
+                if self.req("GET", "/healthz", cookie=False)[0] == 200:
+                    break
+            except OSError:
+                pass
+            if self.p.poll() is not None:
+                raise RuntimeError("the panel exited: " + open(self.lg.name).read()[-3000:])
+            time.sleep(0.05)
+        st, _o, hdr = self.req("POST", "/api/login", {"username": USER, "password": PW}, cookie=False, headers_out=True)
+        m = re.match(r"\s*(swgsess=[^;]+)", hdr.get("set-cookie") or "")
+        assert st == 200 and m, (st, _o, hdr)
+        self.cookie = m.group(1)
+
+    def stop(self):
+        if self.p and self.p.poll() is None:
+            self.p.terminate()
+            try:
+                self.p.wait(8)
+            except subprocess.TimeoutExpired:
+                self.p.kill()
+
+    def req(self, method, path, data=None, token=None, cookie=True, port=None, headers_out=False, raw_cookie=None):
+        c = http.client.HTTPConnection("127.0.0.1", port or self.port, timeout=30)
+        h = {"Content-Type": "application/json"}
+        if token:
+            h["Authorization"] = "Bearer " + token
+        if raw_cookie or (cookie and self.cookie):
+            h["Cookie"] = raw_cookie or self.cookie
+        c.request(method, path, body=json.dumps(data).encode() if data is not None else None, headers=h)
+        r = c.getresponse()
+        out = r.read()
+        if r.getheader("Content-Encoding") == "gzip":
+            out = gzip.decompress(out)
+        hdr = {k.lower(): v for k, v in r.getheaders()}
+        c.close()
+        try:
+            obj = json.loads(out or b"{}")
+        except ValueError:
+            obj = {"raw": out[:200].decode("utf-8", "replace")}
+        return (r.status, obj, hdr) if headers_out else (r.status, obj)
+
+    def two(self, first, second):
+        """Two requests on ONE connection (a reverse proxy's kept-alive upstream does this with different clients)."""
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=30)
+        out = []
+        for method, path, data, hdr in (first, second):
+            c.request(method, path, body=json.dumps(data).encode(), headers={"Content-Type": "application/json", **hdr})
+            r = c.getresponse(); r.read(); out.append(r.status)
+        c.close()
+        return out
+
+    def admin(self, path, data=None):                   # a signed-in admin's call
+        return self.req("POST" if data is not None else "GET", path, data)
+
+    def app(self, method, path, data=None, token=None, port=None):   # the phone's call: its token, no cookie
+        return self.req(method, "/api/app/v1/" + path, data if method == "POST" else None, token=token, cookie=False, port=port)
+
+    def settings(self):
+        try:
+            return json.load(open(os.path.join(self.state, "panel-settings.json")))
+        except (OSError, ValueError):
+            return {}
+
+    def nodes(self):
+        return json.load(open(os.path.join(self.state, "nodes.json")))
+
+    def roster(self):
+        return json.load(open(os.path.join(self.state, "users.json")))
+
+    def events(self):
+        return self.admin("/api/events?limit=500")[1].get("data") or []
+
+    def secret(self):
+        return open(os.path.join(self.state, "session.key"), "rb").read().strip()
+
+    def code(self):
+        st, o = self.admin("/api/integrations/app-code", {})
+        assert st == 200, (st, o)
+        return o["data"]["code"], o["data"]["expires"]
+
+    def pair(self, install, label="Pixel 8", code=None):
+        return self.app("POST", "pair", {"code": code or self.code()[0], "install": install, "label": label})
+
+    def sync(self, tok, **snap):
+        base = {"hostname": "box", "generated_at": int(time.time()), "noded_version": "t", "kind": "bare", "interfaces": {},
+                "turn_manage": True, "csqtt_lines": ["2.1", "2.5"], "node_ips": ["203.0.113.9"]}
+        st, o = self.req("POST", "/api/node/sync", {"snapshot": {**base, **snap}}, token=tok, cookie=False)
+        assert st == 200, (st, o)
+        return o
+
+
+def sign(secret, nonce, exp, key=None):
+    """A code as the panel and the tool sign one — written out here, so the panel's reading is held to the scheme and not to
+    its own writer. (The tool itself is run for real below.)"""
+    payload = (nonce + "|" + str(exp)).encode()
+    k = key if key is not None else hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()
+    t = b64u(payload) + "." + b64u(hmac.new(k, payload, hashlib.sha256).digest())
+    return "swga1_" + b64u(json.dumps({"u": "", "k": "", "t": t}, separators=(",", ":")).encode())
+
+
+def tool(state):
+    return subprocess.run([sys.executable, PATHS["TOOL"]], env={**ENV, "SWG_PANEL_STATE": state}, capture_output=True, text=True, timeout=30)
+
+
+INST = "install-0000000000000001"
+INST2 = "install-0000000000000002"
+P = None
+try:
+    P = Panel("main")
+    now = int(time.time())
+    st_t, o_t = P.admin("/api/integrations/token", {"label": "grafana"})      # a read-only token: the External API is on here throughout
+    RO = (o_t.get("data") or {}).get("token") or ""
+
+    # ── [1] pairing ──────────────────────────────────────────────────────────────────────────────────────────
+    print("[1] pairing: one code, signed by the panel's own key")
+    code, exp = P.code()
+    check("[1] an admin's code: swga1_…, 15 minutes, and nothing is stored for a code that is only shown",
+          code.startswith("swga1_") and 880 <= exp - now <= 905 and "app_spent" not in (P.settings().get("api") or {})
+          and "apps" not in (P.settings().get("api") or {}), (code[:20], exp - now, P.settings().get("api")))
+    env = json.loads(base64.urlsafe_b64decode(code[6:] + "=" * (-len(code[6:]) % 4)))
+    check("[1] …it carries the address nodes dial and the served certificate's hash (none: this panel serves no TLS) beside the signed part",
+          sorted(env) == ["k", "t", "u"] and env["k"] == "" and "." in env["t"], env)
+    st, o = P.pair(INST, code=code)
+    TOK = (o.get("data") or {}).get("token") or ""
+    check("[1] the exchange answers a token (swgat_ + 48 hex) and the panel's version", st == 200 and re.match(r"^swgat_[0-9a-f]{48}$", TOK)
+          and (o.get("panel") or {}).get("version"), (st, o))
+    rec = ((P.settings().get("api") or {}).get("apps") or [{}])[0]
+    check("[1] the record: id, label, install, hash, created, made — the token itself is kept nowhere",
+          sorted(rec) == ["created", "hash", "id", "install", "label", "made"] and rec["hash"] == hashlib.sha256(("swg-app\x00" + TOK).encode()).hexdigest()
+          and TOK not in json.dumps(P.settings()), rec)
+    st, o = P.pair(INST2, code=code)
+    check("[1] a code is exchanged once: again → 409 code_used", st == 409 and o.get("code") == "code_used" and (o.get("panel") or {}).get("version")
+          and len((P.settings().get("api") or {}).get("apps") or []) == 1, (st, o))
+    st, o = P.pair(INST2, code=code[:-3] + ("AAA" if not code.endswith("AAA") else "BBB"))
+    check("[1] a code that was changed → 401 code_invalid", st == 401 and o.get("code") == "code_invalid", (st, o))
+    sec = P.secret()
+    st, o = P.pair(INST2, code=sign(sec, os.urandom(16).hex(), now + 600))
+    TOK_B = (o.get("data") or {}).get("token") or ""
+    check("[1] (control) a code signed here with the panel's scheme is accepted", st == 200 and TOK_B.startswith("swgat_"), (st, o))
+    st, o = P.pair(INST2, code=sign(sec, os.urandom(16).hex(), now - 5))
+    check("[1] after its time → 410 code_expired", st == 410 and o.get("code") == "code_expired", (st, o))
+    st, o = P.pair(INST2, code=sign(sec, os.urandom(16).hex(), now + 3600))
+    check("[1] an expiry further than 15 minutes → 401 code_invalid, whoever signed it", st == 401 and o.get("code") == "code_invalid", (st, o))
+    st, o = P.pair(INST2, code=sign(b"another panel's key", os.urandom(16).hex(), now + 600))
+    check("[1] signed with another key → 401 code_invalid", st == 401 and o.get("code") == "code_invalid", (st, o))
+    # a cookie is `user|expiry` under the session secret itself; a code is `nonce|expiry` under a key DERIVED from it
+    cookie_val = P.cookie.split("=", 1)[1]
+    as_code = "swga1_" + b64u(json.dumps({"u": "", "k": "", "t": cookie_val}).encode())
+    forged = sign(sec, os.urandom(16).hex(), now + 600, key=sec)          # a "code" signed as a cookie is: with the secret itself
+    code2, _e = P.code()
+    t2 = json.loads(base64.urlsafe_b64decode(code2[6:] + "=" * (-len(code2[6:]) % 4)))["t"]
+    r1, r2, r3 = P.pair(INST2, code=as_code), P.pair(INST2, code=forged), P.req("GET", "/api/state", raw_cookie="swgsess=" + t2)
+    check("[1] a cookie is not a code, and a code is not a cookie", r1[0] == 401 and r1[1].get("code") == "code_invalid" and r2[0] == 401 and r3[0] == 401,
+          (r1, r2, r3[0]))
+    for bad_inst in ("short", "has space 0000000000", "x" * 65, 12345678901234567, None):
+        st, o = P.pair(bad_inst, code=sign(sec, os.urandom(16).hex(), now + 600))
+        if not (st == 400 and o.get("code") == "invalid" and o.get("field") == "install"):
+            break
+    else:
+        st = 0
+    check("[1] an install id of another shape → 400 invalid, field install (and the code is not spent by it)", st == 0, (bad_inst, st, o))
+    tc = tool(P.state)
+    st, o = P.pair("install-tool-000000000001", code=tc.stdout.strip(), label="root's phone")
+    TOK_T = (o.get("data") or {}).get("token") or ""
+    check("[1] a code root's tool signs is exchanged for a token", tc.returncode == 0 and tc.stdout.startswith("swga1_") and st == 200 and TOK_T.startswith("swgat_"),
+          (tc.returncode, tc.stdout[:60], tc.stderr[:200], st, o))
+    before = [dict(r) for r in P.settings()["api"]["apps"]]
+    st, o = P.pair(INST, label="Pixel 8 Pro")
+    TOK2 = (o.get("data") or {}).get("token") or ""
+    after = P.settings()["api"]["apps"]
+    check("[1] the same phone again: one record, the same id, the old token dead",
+          st == 200 and len(after) == len(before) and [r["id"] for r in after] == [r["id"] for r in before]
+          and after[0]["label"] == "Pixel 8 Pro" and after[0]["made"] == before[0]["made"]
+          and P.app("GET", "nodes/x", token=TOK)[0] == 401 and P.app("GET", "nodes/x", token=TOK2)[0] == 404, (st, [r["id"] for r in after], after[0]))
+    TOK = TOK2
+    spent = P.settings()["api"].get("app_spent") or []
+    check("[1] the spent list holds only the codes exchanged, each with its expiry", len(spent) == 4 and all(isinstance(x, list) and len(x) == 2 and x[1] > now for x in spent), spent)
+
+    # ── [2] the six calls ────────────────────────────────────────────────────────────────────────────────────
+    print("\n[2] the six calls")
+    VPS = "vps-000000000001"
+    st, o = P.app("POST", "nodes", {"name": "box1", "vps": VPS, "endpoint_host": "203.0.113.9"}, TOK)
+    n1 = o.get("data") or {}
+    check("[2] POST nodes: a node's record — id, name, token and the channel the panel follows", st == 200 and sorted(n1) == ["id", "name", "ref", "token"]
+          and n1["name"] == "box1" and n1["ref"] == "main" and n1["id"] in P.nodes() and P.nodes()[n1["id"]].get("endpoint_host") == "203.0.113.9", (st, o))
+    NID = n1.get("id") or ""
+    st, o = P.app("POST", "nodes", {"name": "box1", "vps": VPS}, TOK)
+    n1b = o.get("data") or {}
+    check("[2] POST nodes again while no node has synced: the same record, a fresh token",
+          st == 200 and n1b.get("id") == NID and n1b.get("token") and n1b["token"] != n1["token"] and len(P.nodes()) == 1, (st, o, len(P.nodes())))
+    NTOK = n1b.get("token") or ""
+    for body, field in (({"name": "box1", "vps": "short"}, "vps"), ({"name": "no spaces", "vps": "vps-000000000009"}, "name"),
+                        ({"name": "b", "vps": "vps-000000000009", "endpoint_host": "not a host!"}, "endpoint_host")):
+        st, o = P.app("POST", "nodes", body, TOK)
+        if not (st == 400 and o.get("code") == "invalid" and o.get("field") == field):
+            break
+    else:
+        st = 0
+    check("[2] POST nodes: a wrong vps, name or endpoint_host → 400 invalid with its field, and no record", st == 0 and len(P.nodes()) == 1, (body, st, o))
+    st, o = P.app("GET", "nodes/" + NID, token=TOK)
+    v = o.get("data") or {}
+    check("[2] a node never synced: not online, not synced, no lines and no `why`", st == 200 and v.get("online") is False and v.get("synced") is False
+          and v.get("csqtt") == {"lines": []} and v.get("servers") == [] and v.get("endpoint_host") == "203.0.113.9", (st, o))
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt1", "host": "203.0.113.9", "port": 56002, "subnet": "10.8.0.0/24"}, TOK)
+    check("[2] POST csqtt before the node's first sync: 409 node_offline, synced false", st == 409 and o.get("code") == "node_offline" and o.get("synced") is False, (st, o))
+    P.sync(NTOK)
+    key = hashlib.sha256(("swg-app-node\x00" + hashlib.sha256(NTOK.encode()).hexdigest()).encode()).hexdigest()
+    st, o = P.app("GET", "nodes?key=" + key, token=TOK)
+    v = o.get("data") or {}
+    r_sha = P.app("GET", "nodes?key=" + hashlib.sha256(NTOK.encode()).hexdigest(), token=TOK)
+    check("[2] a node by key: the key derived from its token, never the token's own sha256",
+          st == 200 and v.get("id") == NID and r_sha[0] == 404 and P.app("GET", "nodes?key=" + "0" * 64, token=TOK)[0] == 404
+          and P.app("GET", "nodes?key=%D1%8F", token=TOK)[0] == 404 and P.app("GET", "nodes", token=TOK)[0] == 404, (st, o, r_sha))
+    check("[2] the node's view: id, name, kind, online, synced, endpoint_host, csqtt {lines}, servers — and nothing more",
+          sorted(v) == ["csqtt", "endpoint_host", "id", "kind", "name", "online", "servers", "synced"] and v.get("kind") == "bare" and v.get("online") is True
+          and v.get("synced") is True and v.get("csqtt") == {"lines": ["2.1", "2.5"]}, v)
+    tok_hash = P.nodes()[NID]["token_hash"]
+    st, o = P.app("POST", "nodes", {"name": "box1", "vps": VPS}, TOK)
+    check("[2] POST nodes once a node has synced: 409 node_synced, its token untouched", st == 409 and o.get("code") == "node_synced"
+          and P.nodes()[NID]["token_hash"] == tok_hash, (st, o))
+    # the gate by name
+    for snap, why in (({"turn_manage": False}, "not_managed"), ({"turn_capable": False}, "arch"), ({"csqtt_lines": ["2.1"]}, "old")):
+        P.sync(NTOK, **snap)
+        st, o = P.app("GET", "nodes/" + NID, token=TOK)
+        st2, o2 = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt1", "host": "203.0.113.9", "port": 56002, "subnet": "10.8.0.0/24"}, TOK)
+        if not ((o.get("data") or {}).get("csqtt", {}).get("why") == why and "2.5" not in o["data"]["csqtt"]["lines"]
+                and st2 == 409 and o2.get("code") == "csqtt_unavailable" and o2.get("why") == why):
+            break
+    else:
+        why = ""
+    check("[2] why no csqtt 2.5 server can be made here, by name: not_managed, arch, old — in the node's view and as the refusal", why == "", (why, o, o2))
+    P.admin("/api/panel/settings", {"turn_enabled": False}); P.sync(NTOK)
+    st, o = P.app("GET", "nodes/" + NID, token=TOK)
+    P.admin("/api/panel/settings", {"turn_enabled": True})
+    check("[2] …and `off`: the panel's own turn switch", (o.get("data") or {}).get("csqtt") == {"lines": [], "why": "off"}, o)
+    P.sync(NTOK)
+    st, o = P.app("GET", "nodes/%s/csqtt/defaults" % NID, token=TOK)
+    dft = o.get("data") or {}
+    check("[2] defaults: csqtt1, the node's endpoint, 56002, 10.8.0.0/24, line 2.5 at its current build",
+          st == 200 and dft == {"iface": "csqtt1", "host": "203.0.113.9", "port": 56002, "subnet": "10.8.0.0/24", "line": "2.5", "build": dft.get("build")}
+          and re.match(r"^2\.5\.\d", dft.get("build") or ""), (st, o))
+    body = {"iface": dft.get("iface"), "host": dft.get("host"), "port": dft.get("port"), "subnet": dft.get("subnet")}
+    for bad, field in ((dict(body, iface="bad name!"), "iface"), (dict(body, iface=""), "iface"), (dict(body, host="not a host!"), "host"), (dict(body, host=""), "host"),
+                       (dict(body, port=0), "port"), (dict(body, port=70000), "port"), (dict(body, port=25000), "port"),
+                       (dict(body, subnet="10.8.0.0/16"), "subnet"), (dict(body, subnet="999.8.0.0/24"), "subnet"), (dict(body, subnet="nope"), "subnet")):
+        st, o = P.app("POST", "nodes/%s/csqtt" % NID, bad, TOK)
+        if not (st == 400 and o.get("code") == "invalid" and o.get("field") == field):
+            break
+    else:
+        st = 0
+    check("[2] POST csqtt: a wrong name, host, port (out of range, the torrent pool) or subnet → 400 invalid with its field, and no server",
+          st == 0 and not P.nodes()[NID].get("csqtt"), (bad, st, o))
+    ev0 = len(P.events())
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, body, TOK)
+    srv = (P.nodes()[NID].get("csqtt") or {}).get("csqtt1") or {}
+    check("[2] POST csqtt: the server, starting", st == 200 and o.get("data") == {"iface": "csqtt1", "port": 56002, "line": "2.5", "build": "", "state": "starting"}, (st, o))
+    check("[2] the server is the create sheet's: line 2.5, the default filters, direct routing, 500 passwords",
+          srv.get("line") == "2.5" and srv.get("listen") == "203.0.113.9:56002" and srv.get("tun_addr") == "10.8.0.1/24" and srv.get("fork") == "csqtt"
+          and srv.get("max_passwords") == 500 and srv.get("egress_mode") == "direct" and isinstance(srv.get("block"), list) and len(srv["block"]) >= 1, srv)
+    snap_before = json.dumps(P.nodes(), sort_keys=True)
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, body, TOK)
+    check("[2] POST csqtt again: the same answer, one record, ONE event", st == 200 and (o.get("data") or {}).get("iface") == "csqtt1"
+          and json.dumps(P.nodes(), sort_keys=True) == snap_before and len(P.events()) == ev0 + 1, (st, o, len(P.events()) - ev0))
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, dict(body, port=56010), TOK)
+    check("[2] POST csqtt with other values: 409 exists, the record as it was", st == 409 and o.get("code") == "exists"
+          and json.dumps(P.nodes(), sort_keys=True) == snap_before, (st, o))
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt2", "host": "203.0.113.9", "port": 56002, "subnet": "10.9.0.0/24"}, TOK)
+    st2, o2 = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt2", "host": "203.0.113.9", "port": 56004, "subnet": "10.8.0.0/24"}, TOK)
+    check("[2] …and a port or a subnet another server holds → 400 invalid, port / subnet", st == 400 and o.get("field") == "port" and st2 == 400 and o2.get("field") == "subnet",
+          (st, o, st2, o2))
+    # the server's state, as the node reports it
+    row = {"iface": "csqtt1", "service": "s", "active": "active", "listen": "203.0.113.9:56002", "tun_addr": "10.8.0.1/24", "kind": "csqtt", "fork": "csqtt",
+           "version": "2.5.3", "line": "2.5", "stopped": False}
+    states = []
+    for snap in ({"csqtt": [row]}, {"csqtt": [dict(row, active="activating")]}, {"csqtt": [row], "cmd_errors": {"csqtt1": "the binary could not be fetched"}},
+                 {"csqtt": [dict(row, line="2.1", line_failed={"line": "2.5", "ver": "2.5.3", "why": "no such build"})]}):
+        P.sync(NTOK, **snap)
+        s1 = ((P.app("GET", "nodes/" + NID, token=TOK)[1].get("data") or {}).get("servers") or [{}])[0]
+        states.append((s1.get("state"), s1.get("build"), s1.get("reason")))
+    check("[2] a server's state: running (active on the line asked), starting, failed with the node's sentence (its error, or the line's)",
+          states == [("running", "2.5.3", None), ("starting", "2.5.3", None), ("failed", "2.5.3", "the binary could not be fetched"), ("failed", "2.5.3", "no such build")], states)
+    P.sync(NTOK, csqtt=[row])
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8", "hashes": ["AbCdEfGhIjKlMnOp12345", "https://vk.ru/call/join/ZyXwVuTsRqPoNmLk98765"]}, TOK)
+    dev = o.get("data") or {}
+    ros = P.roster()
+    check("[2] the device: host, port, line, password and the VK hashes its record gets",
+          st == 200 and sorted(dev) == ["hashes", "host", "line", "password", "port"] and dev["host"] == "203.0.113.9" and dev["port"] == 56002 and dev["line"] == "2.5"
+          and len(dev["password"]) >= 12 and dev["hashes"] == ["AbCdEfGhIjKlMnOp12345", "ZyXwVuTsRqPoNmLk98765"], (st, o))
+    check("[2] …one user named as the phone, one device on that server, through the door the screens use (its password is the roster's)",
+          len(ros["users"]) == 1 and len(ros["peers"]) == 1 and list(ros["users"].values())[0]["name"] == "Pixel 8"
+          and list(ros["peers"].values())[0].get("csqtt_password") == dev.get("password")
+          and [(t["node"], t["iface"], t.get("type")) for t in list(ros["peers"].values())[0]["targets"]] == [(NID, "csqtt1", "csqtt")], ros)
+    ros_before = json.dumps(P.roster(), sort_keys=True)
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "another name"}, TOK)
+    check("[2] device again: the same device, no write", st == 200 and o.get("data") == dev and json.dumps(P.roster(), sort_keys=True) == ros_before, (st, o))
+    for bad, field in (({"label": ""}, "label"), ({"label": "x", "hashes": "one"}, "hashes"), ({"label": "x", "hashes": ["a b"]}, "hashes"),
+                       ({"label": "x", "hashes": ["h%d-0123456789abcdef" % i for i in range(7)]}, "hashes")):
+        st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, bad, TOK_B)
+        if not (st == 400 and o.get("code") == "invalid" and o.get("field") == field):
+            break
+    else:
+        st = 0
+    check("[2] the device: no label, or hashes that are not up to 6 VK links → 400 invalid with its field, and nothing made",
+          st == 0 and json.dumps(P.roster(), sort_keys=True) == ros_before, (bad, st, o))
+    r404 = [P.app("POST", "nodes/%s/csqtt/nope/device" % NID, {"label": "x"}, TOK), P.app("POST", "nodes/nope/csqtt/csqtt1/device", {"label": "x"}, TOK),
+            P.app("GET", "nodes/nope", token=TOK), P.app("GET", "nodes/nope/csqtt/defaults", token=TOK), P.app("POST", "nodes/nope/csqtt", body, TOK),
+            P.app("GET", "nope", token=TOK), P.app("POST", "nodes/%s/csqtt/csqtt1/device/x" % NID, {}, TOK)]
+    check("[2] an unknown node, server or route → 404 not_found, each with the panel's version", all(s == 404 and o.get("code") == "not_found" and o.get("panel") for s, o in r404), r404)
+    # a full server leaves no user behind. Its pool is its line's (2.5: 248 addresses): filled in the roster file, then put back
+    rpath = os.path.join(P.state, "users.json")
+    keep = open(rpath).read()
+    full = json.loads(keep)
+    for i in range(247):
+        full["peers"]["fill%03d" % i] = {"id": "fill%03d" % i, "user_id": None, "title": "", "pubkey": "", "psk": "", "overrides": {}, "created_at": now,
+                                         "modified_at": now, "csqtt_password": "pw%03d-0123456789" % i, "targets": [{"node": NID, "iface": "csqtt1", "type": "csqtt", "ip": ""}]}
+    json.dump(full, open(rpath, "w"))
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "second phone"}, TOK_B)
+    left = P.roster()
+    open(rpath, "w").write(keep)
+    check("[2] a full server: 409 server_full, and no user is left behind", st == 409 and o.get("code") == "server_full"
+          and len(left["users"]) == 1 and len(left["peers"]) == 248, (st, o, len(left["users"]), len(left["peers"])))
+    # delete
+    st, o = P.app("POST", "nodes", {"name": "box2", "vps": "vps-000000000002"}, TOK)
+    NID2 = (o.get("data") or {}).get("id") or ""
+    st_a, o_a = P.admin("/api/nodes/create", {"name": "admins"})
+    NID_ADM = (o_a.get("data") or {}).get("id") or ""
+    rr = [P.app("POST", "nodes/%s/delete" % NID_ADM, {}, TOK), P.app("POST", "nodes/%s/delete" % NID2, {}, TOK_B), P.app("POST", "nodes/%s/delete" % NID, {}, TOK),
+          P.app("POST", "nodes/nope/delete", {}, TOK)]
+    check("[2] delete: not a node another app (or the admin) added, not one that has synced",
+          [(s, o.get("code")) for s, o in rr] == [(403, "not_yours"), (403, "not_yours"), (409, "node_synced"), (403, "not_yours")]
+          and {NID, NID2, NID_ADM} <= set(P.nodes()), [(s, o.get("code")) for s, o in rr])
+    st, o = P.app("POST", "nodes/%s/delete" % NID2, {}, TOK)
+    st2, o2 = P.app("POST", "nodes/%s/delete" % NID2, {}, TOK)
+    made = P.settings()["api"]["apps"][0]["made"]
+    check("[2] delete: a record this app made, never synced — gone from the panel and from what the app made; again: still 200… then not its own",
+          st == 200 and NID2 not in P.nodes() and "vps-000000000002" not in made["nodes"] and (st2, o2.get("code")) == (403, "not_yours"), (st, o, st2, o2, made))
+    P.admin("/api/nodes/delete", {"id": NID_ADM})
+
+    # ── [3] the panel changed between two calls ──────────────────────────────────────────────────────────────
+    print("\n[3] the panel changed between two calls")
+    pid = list(P.roster()["peers"])[0]
+    uid = P.roster()["peers"][pid]["user_id"]
+    st_u, o_u = P.admin("/api/users/create", {"name": "the family"})
+    UID2 = (o_u.get("data") or {}).get("id") or ""
+    P.admin("/api/peers/update", {"peer_id": pid, "user_id": UID2})
+    users_then = sorted(P.roster()["users"])
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt2", "host": "203.0.113.9", "port": 56004, "subnet": "10.9.0.0/24"}, TOK)
+    st2, o2 = P.app("POST", "nodes/%s/csqtt/csqtt2/device" % NID, {"label": "Pixel 8"}, TOK)
+    ros = P.roster()
+    new_pid = P.settings()["api"]["apps"][0]["made"]["peers"].get(NID + "/csqtt2")
+    check("[3] a device moved to another user, then a second server: the new device follows it",
+          st == 200 and st2 == 200 and new_pid in ros["peers"] and ros["peers"][new_pid]["user_id"] == UID2 and sorted(ros["users"]) == users_then
+          and UID2 != uid, (st, o, st2, o2, sorted(ros["users"]), users_then))
+    P.admin("/api/peers/unassign", {"peer_id": pid}); P.admin("/api/peers/delete", {"peer_id": pid})
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8"}, TOK)
+    made = P.settings()["api"]["apps"][0]["made"]
+    check("[3] a device removed in the panel: the next call makes it again — a new password, and what the app made names the new one only",
+          st == 200 and pid not in P.roster()["peers"] and (o.get("data") or {}).get("password") not in ("", dev.get("password"))
+          and made["peers"].get(NID + "/csqtt1") in P.roster()["peers"] and pid not in made["peers"].values(), (st, o, made))
+    st, o = P.app("POST", "nodes", {"name": "box3", "vps": "vps-000000000003"}, TOK)
+    NID3 = (o.get("data") or {}).get("id") or ""
+    P.admin("/api/nodes/delete", {"id": NID3})
+    st, o = P.app("POST", "nodes", {"name": "box3", "vps": "vps-000000000003"}, TOK)
+    NID3b = (o.get("data") or {}).get("id") or ""
+    check("[3] a node's record removed in the panel: the same vps again is a new record", st == 200 and NID3b and NID3b != NID3 and NID3b in P.nodes()
+          and P.settings()["api"]["apps"][0]["made"]["nodes"].get("vps-000000000003") == NID3b, (st, o, NID3))
+    P.app("POST", "nodes/%s/delete" % NID3b, {}, TOK)
+    # a failover node is read-only: the doors refuse, and the device's refusal comes BEFORE its user is made
+    keep_nodes = open(os.path.join(P.state, "nodes.json")).read()
+    nd = json.loads(keep_nodes)
+    nd["mirror01"] = {"id": "mirror01", "name": "mirror", "links": {}, "ifaces": {}, "endpoint_host": "203.0.113.10", "failover_of": NID, "kind": "bare",
+                      "csqtt": {"csqtt9": {"iface": "csqtt9", "listen": "203.0.113.10:56030", "tun_addr": "10.30.0.1/24", "line": "2.5"}}}
+    json.dump(nd, open(os.path.join(P.state, "nodes.json"), "w"))
+    users_then = sorted(P.roster()["users"])
+    f1 = P.app("POST", "nodes/mirror01/csqtt/csqtt9/device", {"label": "a phone on the mirror"}, TOK_B)
+    f2 = P.app("GET", "nodes/mirror01", token=TOK)
+    users_now = sorted(P.roster()["users"])
+    open(os.path.join(P.state, "nodes.json"), "w").write(keep_nodes)
+    check("[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind",
+          f1[0] == 409 and f1[1].get("code") == "failover_read_only" and users_now == users_then and (f2[1].get("data") or {}).get("failover_of") == NID,
+          (f1, users_now, users_then, (f2[1].get("data") or {}).get("failover_of")))
+    # a panel that holds no report of the node (a start with its stats mirror gone): node_offline, never "too old"
+    P.stop()
+    for f in os.listdir(P.stats):
+        os.remove(os.path.join(P.stats, f))
+    P.start()
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt3", "host": "203.0.113.9", "port": 56006, "subnet": "10.10.0.0/24"}, TOK)
+    st2, o2 = P.app("GET", "nodes/" + NID, token=TOK)
+    check("[3] a panel that holds no report of the node: 409 node_offline with `synced`, never csqtt_unavailable",
+          st == 409 and o.get("code") == "node_offline" and o.get("synced") is True and (o2.get("data") or {}).get("csqtt") == {"lines": []}
+          and (o2.get("data") or {}).get("synced") is True and (o2.get("data") or {}).get("online") is False, (st, o, o2))
+    check("[3] …and a restart keeps the app's access (the record is in the settings file)", st2 == 200, (st2, o2))
+    P.sync(NTOK, csqtt=[row])
+
+    # ── [4] scope ────────────────────────────────────────────────────────────────────────────────────────────
+    print("\n[4] scope")
+    six = [("GET", "nodes/" + NID, None), ("GET", "nodes?key=" + key, None), ("GET", "nodes/%s/csqtt/defaults" % NID, None),
+           ("POST", "nodes", {"name": "x", "vps": "vps-00000000000x"}), ("POST", "nodes/%s/delete" % NID, {}), ("POST", "nodes/%s/csqtt" % NID, body),
+           ("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"})]
+    n_nodes, n_peers = len(P.nodes()), len(P.roster()["peers"])
+    got = [(m, p, tok[:6] if tok else None, P.app(m, p, d, tok)[0]) for m, p, d in six for tok in (None, "swgat_" + "0" * 48, RO, "swgat_", NTOK)]
+    with_cookie = [P.req(m, "/api/app/v1/" + p, d if m == "POST" else None)[0] for m, p, d in six]      # a signed-in admin's session is not an app either
+    check("[4] each of the six with no token, a wrong token and a read-only token: 401", all(g[3] == 401 for g in got) and all(s == 401 for s in with_cookie)
+          and (len(P.nodes()), len(P.roster()["peers"])) == (n_nodes, n_peers), ([g for g in got if g[3] != 401][:4], with_cookie))
+    check("[4] (control) the read-only token does open the read-only API", P.req("GET", "/api/v1/servers", token=RO, cookie=False)[0] == 200)
+    # every route the panel dispatches, read from its source: the app's token changes no answer
+    routes = sorted({m for m in re.findall(r'"(/(?:api/[A-Za-z0-9_./{}-]+|healthz|metrics))"', SRC["PANEL"]) if not m.startswith("/api/app/v1")})
+    door = lambda name: set(re.findall(r'"(/[^"]+)"', re.search(name + r" = frozenset\(\{(.*?)\}\)", SRC["PANEL"], re.S).group(1)))
+    node_get, node_post = door("NODE_DOOR_GET") - {"/healthz"}, door("NODE_DOOR_POST")
+    own = lambda p: p in node_get or p in node_post or p.startswith("/api/v1/") or p == "/metrics"     # routes with a token of their own
+    diff, opened = [], []
+    for path in routes:
+        if own(path):
+            continue
+        for meth in ("GET", "POST"):
+            a = P.req(meth, path, {} if meth == "POST" else None, cookie=False)
+            b = P.req(meth, path, {} if meth == "POST" else None, token=TOK, cookie=False)
+            if a[0] != b[0]:
+                diff.append((meth, path, a[0], b[0]))
+            if b[0] == 200 and path not in ("/healthz", "/api/logout"):
+                opened.append((meth, path))
+    check("[4] an app token opens nothing else: every dispatched route answers it as it answers nobody (%d routes, both methods)" % len(routes),
+          len(routes) > 150 and "/api/state" in routes and "/api/peers/create" in routes and not diff and not opened, (len(routes), diff[:6], opened[:6]))
+    theirs = [(m, p, P.req(m, p.replace("{id}", NID), {} if m == "POST" else None, token=TOK, cookie=False)[0])
+              for p in routes if own(p) and p != "/api/v1/health" for m in (("GET",) if p in node_get or not p.startswith("/api/node/") else ("POST",))]
+    check("[4] …nor a node's routes or the read-only API (with the External API on): 401 on each of %d" % len(theirs),
+          len(theirs) >= 12 and all(s in (401, 404) for _m, _p, s in theirs) and sum(s == 401 for _m, _p, s in theirs) >= 11
+          and P.req("GET", "/api/v1/servers?token=" + TOK, cookie=False)[0] == 401, theirs)
+    big = P.app("POST", "pair", {"code": "x" * 20000, "install": INST, "label": "x"})
+    junk = P.req("POST", "/api/app/v1/pair", None, cookie=False)
+    check("[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call",
+          big[0] == 413 and junk[0] == 400 and junk[1].get("code") == "invalid" and junk[1].get("panel"), (big, junk))
+    check("[4] the app's token is read from `Authorization: Bearer` only: not from a URL", P.req("GET", "/api/app/v1/nodes/%s?token=%s" % (NID, TOK), cookie=False)[0] == 401)
+    P.admin("/api/integrations/token/revoke", {"id": (o_t.get("data") or {}).get("id")})
+    P2 = Panel("fresh")
+    try:
+        st, o = P2.pair(INST)
+        t2 = (o.get("data") or {}).get("token") or ""
+        api2 = P2.settings().get("api") or {}
+        check("[4] the External API off: the app still answers, and pairing did not turn it on",
+              st == 200 and not api2.get("enabled") and P2.app("GET", "nodes/x", token=t2)[0] == 404
+              and P2.app("POST", "nodes", {"name": "b", "vps": "vps-000000000001"}, t2)[0] == 200, (st, api2.get("enabled")))
+        # a node-only door: the seven are served there (a code carries the address nodes dial), the console is not
+        c3, _e3 = P2.code()
+        d1 = P2.app("POST", "pair", {"code": c3, "install": INST2, "label": "by the node door"}, port=P2.nport)
+        d2 = P2.app("GET", "nodes/x", token=(d1[1].get("data") or {}).get("token"), port=P2.nport)
+        closed = [P2.req("GET", "/api/state", port=P2.nport)[0], P2.req("POST", "/api/integrations/app-code", {}, port=P2.nport)[0],
+                  P2.req("POST", "/api/integrations/app/revoke", {"id": "x"}, port=P2.nport)[0], P2.req("GET", "/", port=P2.nport, cookie=False)[0]]
+        check("[4] a node door serves the app's routes, and still closes the console and the two admin routes",
+              d1[0] == 200 and d2[0] == 404 and d2[1].get("code") == "not_found" and closed == [404, 404, 404, 404]
+              and P2.req("GET", "/api/node/whoami", port=P2.nport, cookie=False)[0] in (401, 403), (d1, d2, closed))
+        # after the panel's key changed (a password reset rotates it): a code signed before is dead, and so is the tool's until the restart it asks for
+        old_code, _e = P2.code()
+        open(os.path.join(P2.state, "session.key"), "wb").write(base64.b64encode(os.urandom(48)))      # the file moved on; the panel's memory did not
+        tc2 = tool(P2.state)
+        r_tool = P2.pair("install-tool-000000000002", code=tc2.stdout.strip())
+        P2.stop(); P2.start()
+        r_old, r_new = P2.pair("install-tool-000000000003", code=old_code), P2.pair("install-tool-000000000002", code=tool(P2.state).stdout.strip())
+        check("[1] after the panel's key changed: a code signed before is refused, root's code is refused until the restart, and accepted after it",
+              r_tool[0] == 401 and r_tool[1].get("code") == "code_invalid" and r_old[0] == 401 and r_old[1].get("code") == "code_invalid" and r_new[0] == 200,
+              (r_tool, r_old, r_new[0]))
+    finally:
+        P2.stop()
+
+    # ── [5] the record ───────────────────────────────────────────────────────────────────────────────────────
+    print("\n[5] the record")
+    kept = P.two(("POST", "/api/app/v1/nodes", {"name": "kept", "vps": "vps-00000000kept"}, {"Authorization": "Bearer " + TOK}),
+                 ("POST", "/api/users/create", {"name": "after the app, same connection"}, {"Cookie": P.cookie}))
+    evs = P.events()
+    by = {(e.get("verb"), e.get("name")): e.get("by") for e in evs}
+    mine = [e for e in evs if e.get("by")]
+    check("[5] the event log names the app on what it did, and on nothing else",
+          by.get(("Enrolled node", "box1")) in ("Pixel 8", "Pixel 8 Pro") and by.get(("Set csqtt instance", "csqtt1")) == "Pixel 8 Pro"
+          and any(e.get("verb") == "Created peer" and e.get("by") == "Pixel 8 Pro" for e in evs) and by.get(("Added app", "Pixel 8")) is None
+          and by.get(("Created user", "the family")) is None and by.get(("Enrolled node", "admins")) is None
+          and by.get(("Created API token", "grafana")) is None and len(mine) >= 8
+          and kept == [200, 200] and by.get(("Enrolled node", "kept")) == "Pixel 8 Pro" and ("Created user", "after the app, same connection") in by
+          and by.get(("Created user", "after the app, same connection")) is None, (kept, sorted((str(k), str(v)) for k, v in by.items())[:40]))
+    st, o = P.admin("/api/state")
+    apps = (((o.get("data") or {}).get("panel_settings") or {}).get("api") or {}).get("apps")
+    check("[5] /api/state lists the apps: id, label, created — never the hash, the install id or what an app made",
+          isinstance(apps, list) and len(apps) == 3 and all(sorted(a) == ["created", "id", "label"] for a in apps)
+          and "install-" not in json.dumps(o.get("data", {}).get("panel_settings", {}).get("api")), apps)
+    aid = P.settings()["api"]["apps"][0]["id"]
+    n_before, r_before = json.dumps(P.nodes(), sort_keys=True), json.dumps(P.roster(), sort_keys=True)
+    fresh, _e = P.code()
+    st_p, o_p = P.pair("install-0000000000000009", code=fresh)
+    aid9 = [a["id"] for a in P.settings()["api"]["apps"] if a["install"] == "install-0000000000000009"][0]
+    st, o = P.admin("/api/integrations/app/revoke", {"id": aid})
+    P.admin("/api/integrations/app/revoke", {"id": aid9})
+    again = P.pair("install-0000000000000009", code=fresh)
+    check("[5] a revoke ends the access at once, keeps what the app made, and does not reopen its code",
+          st == 200 and P.app("GET", "nodes/" + NID, token=TOK)[0] == 401 and P.app("GET", "nodes/" + NID, token=TOK_B)[0] == 200
+          and (json.dumps(P.nodes(), sort_keys=True), json.dumps(P.roster(), sort_keys=True)) == (n_before, r_before)
+          and again[0] == 409 and again[1].get("code") == "code_used" and any(e.get("verb") == "Revoked app access" for e in P.events()), (st, o, again))
+    for a in list(P.settings()["api"].get("apps") or []):
+        P.admin("/api/integrations/app/revoke", {"id": a["id"]})
+    st, o = P.admin("/api/state")
+    api_now = ((o.get("data") or {}).get("panel_settings") or {}).get("api") or {}
+    check("[5] …and has no `apps` key while no app is paired", "apps" not in api_now and "apps" not in (P.settings().get("api") or {}), (api_now, P.settings().get("api")))
+
+    # ── [6] the tool and its packaging ───────────────────────────────────────────────────────────────────────
+    print("\n[6] swg-app-code")
+    empty = os.path.join(TMP, "no-state"); os.makedirs(empty)
+    r = tool(empty)
+    check("[6] swg-app-code refuses without the key file: status 1, nothing on stdout", r.returncode == 1 and r.stdout == "" and "session.key" in r.stderr, (r.returncode, r.stdout, r.stderr))
+    a_, b_ = tool(P.state).stdout.strip(), tool(P.state).stdout.strip()
+    check("[6] …each run is another code, and it asks nobody (no panel is needed to sign one)", a_ and b_ and a_ != b_ and tool(P.state).returncode == 0)
+    T_, H, U, X, D, DF, NX = SRC["TOOL"], SRC["HOST"], SRC["UPDATE"], SRC["UNINSTALL"], SRC["DOCKER"], SRC["DOCKERFILE"], SRC["NIX"]
+    check("[6] the tool is stdlib only and reads the panel's state where swg-passwd does",
+          set(re.findall(r"^import (.+)$", T_, re.M)) == {"base64, hashlib, hmac, json, os, sys, time"} and 'os.environ.get("SWG_PANEL_STATE") or "/var/lib/swg-panel"' in T_)
+    m = re.search(r'    if \[ -f "\$SRC/swg-app-code" \]; then\n      run cp "\$SRC/swg-app-code" /usr/local/bin/swg-app-code; run chmod 755 /usr/local/bin/swg-app-code\n    fi', U)
+    check("[6] an update INSTALLS the tool on a panel that had none (not only where it already is)", bool(m), U[U.find("swg-app-code") - 200:U.find("swg-app-code") + 300] if "swg-app-code" in U else "absent")
+    check("[6] …and it is installed, removed and listed wherever swg-passwd is",
+          'cp "$SRC/swg-app-code" "$PREFIX/usr/local/bin/swg-app-code"; chmod 755 "$PREFIX/usr/local/bin/swg-app-code"' in H
+          and H.count("/usr/local/bin/swg-passwd /usr/local/bin/swg-app-code)") == 2
+          and X.count("/usr/local/bin/swg-app-code") == 3 and X.count("/usr/local/bin/swg-passwd") == 3 + X.count("# /usr/local/bin/swg-passwd")
+          and "swg-passwd swg-app-code \\\n" in D and "swg-passwd swg-app-code \\\n" in U
+          and "COPY swg-app-code /usr/local/bin/swg-app-code\n" in DF and "/usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n" in DF
+          and '"swg-app-code"' in NX and "install -Dm755 swg-app-code $out/bin/swg-app-code" in NX,
+          (X.count("/usr/local/bin/swg-app-code"), X.count("/usr/local/bin/swg-passwd")))
+finally:
+    if P is not None:
+        P.stop()
+        tail = open(os.path.join(P.d, "panel.log")).read()
+        if "Traceback" in tail:
+            print("PANEL LOG (a traceback):\n" + tail[-3000:])
+            FAILS.append("the panel logged a traceback")
+    shutil.rmtree(TMP, ignore_errors=True)
+
+print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))
+sys.exit(1 if FAILS else 0)

@@ -884,7 +884,7 @@ if [ "$EXISTING_HOST" = yes ] && ! $DRYRUN; then
   [ "${SWG_LC_PARENT:-}" = 1 ] || lc_init "${SWG_CONVERT_DIR:-reinstall}" lc_emit_host   # convert.sh passes convert-bare → "converting/converted to bare-metal"
   [ -z "${SWG_CONVERT_DIR:-}" ] && LC_SUCCESS="reinstalled-updated"   # plain re-install installs the latest; a convert keeps its converted-bare success
   # …"and updated" only if it actually changed what is installed (checked against this, before the summary)
-  _SUM_BEFORE="$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd)"
+  _SUM_BEFORE="$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code)"
   # …and after an uninstall that kept the data there are no programs to compare: the version the panel last ran is the
   # one thing left that tells a same-build re-install from an update (the panel writes it at every start)
   [ -n "$_SUM_BEFORE" ] || _VER_BEFORE="$(head -1 "$STATE_DIR/panel_version" 2>/dev/null || true)"
@@ -1237,6 +1237,8 @@ if ! _jsbad="$(verify_js_tree "$SRC/js" "$PREFIX$PANEL_DIR/js")"; then
 fi
 [ -f "$SRC/VERSION" ] && cp "$SRC/VERSION" "$PREFIX$PANEL_DIR/" || true   # version stamp (update.sh reports it)
 [ -f "$SRC/swg-passwd" ] && { mkdir -p "$PREFIX/usr/local/bin"; cp "$SRC/swg-passwd" "$PREFIX/usr/local/bin/swg-passwd"; chmod 755 "$PREFIX/usr/local/bin/swg-passwd"; }   # `sudo swg-passwd` — reset the panel login like the system passwd (mkdir so --dry-run's $PREFIX tree exists)
+# swg-app-code: root prints a one-time code that pairs the CSQTT app with this panel (it reads session.key, talks to nobody)
+[ -f "$SRC/swg-app-code" ] && { mkdir -p "$PREFIX/usr/local/bin"; cp "$SRC/swg-app-code" "$PREFIX/usr/local/bin/swg-app-code"; chmod 755 "$PREFIX/usr/local/bin/swg-app-code"; }
 ok "installed panel + SPA to $PANEL_DIR"
 
 # ───────────────────────── subscription surface (swg-sub) ─────────────────────────
@@ -2384,7 +2386,7 @@ if ! $DRYRUN && [ -n "$(ls -A "$STATE_DIR/netctl/queue" 2>/dev/null)" ]; then ru
 # ⚠️ "RE-INSTALLED AND UPDATED" ONLY WHEN SOMETHING WAS. A re-install of the same build said "updated" on every run —
 # the panel's header then announced an update that never happened. Same files before and after → plain "re-installed".
 if [ "${LC_SUCCESS:-}" = reinstalled-updated ] && [ -n "${_SUM_BEFORE:-}" ] \
-   && [ "$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd)" = "$_SUM_BEFORE" ]; then
+   && [ "$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code)" = "$_SUM_BEFORE" ]; then
   LC_SUCCESS=reinstalled
 elif [ "${LC_SUCCESS:-}" = reinstalled-updated ] && [ -z "${_SUM_BEFORE:-}" ] && [ -n "${_VER_BEFORE:-}" ] \
    && [ "$_VER_BEFORE" = "$(head -1 "$SRC/VERSION" 2>/dev/null)" ]; then

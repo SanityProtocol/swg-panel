@@ -156,6 +156,8 @@ export const api = {
   // external integration API (Settings → Integrations): read-only tokens + webhooks
   apiTokenCreate(label) { return this.post("/api/integrations/token", { label }); },
   apiTokenRevoke(id) { return this.post("/api/integrations/token/revoke", { id }); },
+  appCode() { return this.post("/api/integrations/app-code", {}); },            // a one-time code that pairs the CSQTT app: built by the panel, stored nowhere
+  appRevoke(id) { return this.post("/api/integrations/app/revoke", { id }); },   // a paired app's off switch — what it made stays
   apiWebhookSave(b) { return this.post("/api/integrations/webhook", b); },
   apiWebhookDelete(id) { return this.post("/api/integrations/webhook/delete", { id }); },
   apiWebhookTest(id) { return this.post("/api/integrations/webhook/test", { id }); },

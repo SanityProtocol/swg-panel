@@ -1,0 +1,280 @@
+#!/usr/bin/env python3
+"""Self-test — what the CSQTT app's API proposes and creates is what the panel's own create sheet proposes and sends
+(1.8.12 item 27, D5.4 and D5.5).
+
+swg-panel-server holds a SECOND COPY of browser logic: `_app_csqtt_defaults` is js/model.js's three suggesters
+(nextCsqttName, suggestPort(node, "turn"), suggestSubnet) and `_app_csqtt_body` is the body js/iface.js's create sheet
+posts for a csqtt server when nothing but the name, host, port and subnet is touched. The door applies no panel-wide
+default — the sheet does — so a body with the four fields alone made a server with no filters (plan review, round 2).
+
+Both copies are run here on the SAME state: the panel's /api/state and /api/block-catalog, as the browser reads them,
+are handed to tests/app_defaults_half.mjs, which asks the SPA's own functions.
+
+  [1] the three proposals equal the sheet's, on fleets that exercise every source they read (interfaces, turn proxies,
+      WDTT and csqtt servers reported and not yet reported, dial-in exits, mesh links and the mesh band, another node's
+      subnets, a moved mesh band)
+  [2] the body equals the sheet's untouched state: its fork, its filters for that node, its access level, its routing,
+      500 passwords — at the app's line; and it has the sheet's keys, read from js/iface.js (a key the sheet starts
+      sending turns this red)
+  [3] on top of the sheet, what only a pick made FOR someone skips: a port the host listens on, and the port and subnet
+      of a csqtt server the panel does not manage; and a proposal is moved past whatever the door itself would refuse —
+      the sheet's lists do not see a WDTT server the panel wants and the node has not reported yet, so its own
+      suggestion is refused by Create for those seconds
+  [4] every proposal is accepted by the app's own create, and a second proposal on the same node differs from the first
+  [5] the app's fork is never a fork with a line of its own (MRTT), and "no csqtt fork enabled" is said as that
+
+Run: python3 tests/app_defaults_selftest.py      (0 = pass)
+     --perturb   each line of the panel's copy changed must turn its check red
+"""
+import atexit, importlib.machinery as mach, importlib.util as u, json, os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+PANEL = os.environ.get("SWG_APPDEF_PANEL") or os.path.join(ROOT, "swg-panel-server")
+SRC = open(PANEL, encoding="utf-8").read()
+IFACE = open(os.path.join(ROOT, "js", "iface.js"), encoding="utf-8").read()
+
+PLANTS = [
+    ("name-wdtt", '| set(nrec.get("wdtt_cfg") or {})\n            | {w.get("iface") for w in rows(snap, "wdtt")}', '\n            | {w.get("iface") for w in rows(snap, "wdtt")}',
+     "[1] the name, on a state that holds one name in every place the sheet looks"),
+    ("name-missing", '            | set(nrec.get("missing_ifaces") or {}) |', "            |", "[1] the name, on a state that holds one name in every place the sheet looks"),
+    ("name-ghost", ' | set(nrec.get("ghost_ifaces") or {}) |', " |", "[1] the name, on a state that holds one name in every place the sheet looks"),
+    ("name-cand", ' | {c.get("name") for c in rows(nrec, "iface_candidates")})', " | set())", "[1] the name, on a state that holds one name in every place the sheet looks"),
+    ("port-seed", "    port = max(mine) + 1 if mine else 56002\n", "    port = 56002\n", "[1] the port"),
+    ("port-wdtt", "        taken |= {last(w.get(\"listen\")), _app_num(w.get(\"wg_port\"))}       # a WDTT server claims two: its listen and its wg-port\n",
+     "        taken |= {last(w.get(\"listen\"))}\n", "[1] the port"),
+    ("port-pending", '    for c in rows(snap, "csqtt") + [c for c in (nrec.get("csqtt_cfg") or {}).values() if isinstance(c, dict)]:\n', '    for c in rows(snap, "csqtt"):\n', "[1] the port"),
+    ("port-dialin", "            taken.add(_app_num(pr.get(\"listen_port\")))\n", "            pass\n", "[1] the port"),
+    ("port-reserved", "port in (51820, 56000, 56001, 56003) or ", "", "[1] the port"),
+    ("port-mesh", "    mine = [q for q in turn_ports if q and not in_mesh(q)]\n", "    mine = [q for q in turn_ports if q]\n", "[1] the port"),
+    ("port-band", 'm_base, m_span = _app_num(rsv.get("mesh_port_base")) or 9999, _app_num(rsv.get("port_span")) or 100', "m_base, m_span = 9999, 100",
+     "[1] …and with the mesh band moved in the settings"),
+    ("port-pool", " or 20000 <= port <= 29999 or no_port(port)) and port < 65535:", " or no_port(port)) and port < 65535:", "[1] the port"),
+    ("net-fleet", '            nets += [c.get("tun_addr") for c in rows(s, "csqtt") if c.get("iface") and c.get("tun_addr")]\n', "", "[1] the subnet"),
+    ("net-system", "if isinstance(m, dict) and not m.get(\"system\") and m.get(\"subnet\")]", "if isinstance(m, dict) and m.get(\"subnet\")]", "[1] the subnet"),
+    ("net-pending", "if isinstance(c, dict) and i not in rep and c.get(\"tun_addr\")]", "if False]", "[1] the subnet"),
+    ("net-first", 'for i in range(8, 255) if i not in held and not no_net(', 'for i in range(9, 255) if i not in held and not no_net(', "[1] the subnet"),
+    ("body-filters", '            "block": [c.get("id") for c in cats.values()', '            "block": [] and [c.get("id") for c in cats.values()', "[2] the body: the sheet's filters for that node"),
+    ("body-filters-node", ' and (c.get("kind") == "mechanism" or nid in (c.get("enabled_nodes") or []))],', "],", "[2] the body: the sheet's filters for that node"),
+    ("body-reach", '"reach": (ps.get("interface_defaults") or {}).get("reach") or "user", "line": APP_LINE,', '"reach": "user", "line": APP_LINE,',
+     "[2] the body: the panel's default access level, direct routing, 500 passwords, the server's own address"),
+    ("body-pw", '"max_passwords": "500",', '"max_passwords": "100",', "[2] the body: the panel's default access level, direct routing, 500 passwords, the server's own address"),
+    ("body-key", '            "egress_mode": "direct", "egress_node": "", "egress_ip": "", "wan_iface": "", "p2p": None}',
+     '            "egress_mode": "direct", "egress_node": "", "egress_ip": "", "wan_iface": ""}', "[2] the body has the sheet's keys, and the line"),
+    ("extra-udp", "    taken |= {p for p in (snap.get(\"udp_listen\") or []) if isinstance(p, int) and not isinstance(p, bool)}   # ← on top\n", "",
+     "[3] on top of the sheet: a port the host listens on, and a foreign csqtt server's port and subnet"),
+    ("extra-cand-port", "    taken |= {last(c.get(\"listen\")) for c in cands}                                                        # ← on top\n", "",
+     "[3] on top of the sheet: a port the host listens on, and a foreign csqtt server's port and subnet"),
+    ("extra-cand-net", "    nets += [c.get(\"tun_addr\") for c in cands if c.get(\"tun_addr\")]                                         # ← on top\n", "",
+     "[3] on top of the sheet: a port the host listens on, and a foreign csqtt server's port and subnet"),
+    ("door-net", "        lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))", "        lambda v: False))",
+     "[3] …and a proposal is moved past what the door itself refuses: the subnet of a WDTT server the panel wants and the node has not reported"),
+    ("fork-mrtt", "\n                 and s not in TURN_HIDDEN_FORKS and not _csqtt_fork_line(s)), \"\")", "\n                 and s not in TURN_HIDDEN_FORKS), \"\")",
+     "[5] the app's fork is never a fork with a line of its own"),
+    ("fork-default", "    on = set(on if isinstance(on, list) else PANEL_SETTINGS_DEFAULTS.get(\"enabled_turn_forks\") or ())\n",
+     "    on = set(on or PANEL_SETTINGS_DEFAULTS.get(\"enabled_turn_forks\") or ())\n", "[5] …and with every fork switched off there is none"),
+]
+
+if "--perturb" in sys.argv:
+    bad = 0
+    for name, old, new, must in PLANTS:
+        if SRC.count(old) != 1:
+            print("  %-18s STALE ANCHOR (%d) — this plant would plant nothing" % (name, SRC.count(old))); bad += 1; continue
+        d = tempfile.mkdtemp(prefix="appdef-plant-")
+        f = os.path.join(d, "swg-panel-server")
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write(SRC.replace(old, new))
+        r = subprocess.run([sys.executable, __file__], env=dict(os.environ, SWG_APPDEF_PANEL=f), capture_output=True, text=True, timeout=300)
+        shutil.rmtree(d, ignore_errors=True)
+        red = ("FAIL " + must) in r.stdout and r.returncode != 0
+        print("  %-18s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in r.stderr else "NOT CAUGHT")), flush=True)
+        bad += not red
+    print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - bad))
+    sys.exit(1 if bad else 0)
+
+spec = u.spec_from_loader("swgp", mach.SourceFileLoader("swgp", PANEL))
+P = u.module_from_spec(spec); spec.loader.exec_module(P)
+P.list_ensure = lambda *a, **k: None            # /api/block-catalog asks for list sizes: nothing is fetched from here
+
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    print(("  PASS " if ok else "  FAIL ") + name + (("  — " + str(detail)[:1100]) if detail and not ok else ""), flush=True)
+    if not ok:
+        FAILS.append(name)
+
+
+TMP = tempfile.mkdtemp(prefix="appdef-")
+atexit.register(shutil.rmtree, TMP, True)        # on any exit: a run that stops on an exception leaves nothing in /tmp
+P.LIST_DIR = os.path.join(TMP, "lists"); os.makedirs(P.LIST_DIR)
+HOST = "203.0.113.9"
+
+
+def fleet(tag, nodes, snaps, settings=None):
+    """A panel's deps over a node store and the nodes' reports — what api() is given in a running panel."""
+    d = os.path.join(TMP, tag); os.makedirs(d)
+    for nid, n in nodes.items():
+        n.setdefault("id", nid); n.setdefault("name", nid); n.setdefault("links", {}); n.setdefault("ifaces", {}); n.setdefault("endpoint_host", HOST)
+    json.dump(nodes, open(os.path.join(d, "nodes.json"), "w"))
+    json.dump({"users": {}, "peers": {}, "groups": {}}, open(os.path.join(d, "users.json"), "w"))
+    psp = os.path.join(d, "panel-settings.json")
+    if settings:
+        json.dump(settings, open(psp, "w"))
+    for s in snaps.values():
+        s.setdefault("hostname", "box"); s.setdefault("kind", "bare"); s.setdefault("turn_manage", True); s.setdefault("csqtt_lines", ["2.1", "2.5"])
+        s.setdefault("interfaces", {})
+    deps = {"fleet": {"stats_dir": d}, "roster_path": os.path.join(d, "users.json"), "nodes_path": os.path.join(d, "nodes.json"), "stats_dir": d,
+            "panel_settings": P.load_panel_settings(psp), "panel_settings_path": psp, "nodes": nodes, "node_snaps": snaps,
+            "node_seen": {n: 1 for n in snaps}}
+    P.Handler.deps = deps
+    return deps
+
+
+def both(deps, ids):
+    """(the panel's copy, the sheet's own) for each node, on the state and the catalog the browser would read."""
+    P.Handler.deps = deps
+    c1, st = P.api("GET", "/api/state", {}, {}, deps)
+    c2, bc = P.api("GET", "/api/block-catalog", {}, {}, deps)
+    assert c1 == 200 and c2 == 200, (c1, c2)
+    f = os.path.join(TMP, "in-%d.json" % len(os.listdir(TMP)))
+    json.dump({"state": st["data"], "catalog": bc["data"], "nodes": ids}, open(f, "w"))
+    r = subprocess.run(["node", os.path.join(HERE, "app_defaults_half.mjs"), f], capture_output=True, text=True, timeout=120)
+    assert r.returncode == 0, r.stderr[-1500:]
+    spa = json.loads(r.stdout)
+    mine = {}
+    for nid in ids:
+        i, p, s = P._app_csqtt_defaults(st["data"], nid)
+        mine[nid] = {"iface": i, "port": p, "subnet": s, "body": P._app_csqtt_body(deps, nid, i, HOST, p, s)}
+    return mine, spa
+
+
+iface = lambda port, subnet, kind="wg": {"meta": {"listen_port": port, "subnet": subnet, "type": kind}, "peers": []}
+
+# ── the fleets ───────────────────────────────────────────────────────────────────────────────────────────────
+A = fleet("busy", {
+    "n1": {"csqtt": {"csqtt2": {"iface": "csqtt2", "listen": "0.0.0.0:56010", "tun_addr": "10.12.0.1/24"}},          # wanted, not reported yet
+           "wdtt": {"wdtt1": {"iface": "wdtt1", "listen": "0.0.0.0:56020", "wg_port": "56021", "wg_addr": "10.200.0.1/24", "fork": "amurcanov"}},
+           "exits": [{"id": "x1", "label": "home", "provider": "profile", "device": "swgx_home", "profile": {"listen_port": 56007, "private_key": "k", "address": "10.99.0.1/32"}}]},
+    "n2": {"csqtt": {"csqtt7": {"iface": "csqtt7", "listen": "0.0.0.0:56002", "tun_addr": "10.16.0.1/24"}}},
+    "n3": {},
+}, {
+    "n1": {"interfaces": {"wg1": iface(51820, "10.8.0.0/24"), "awg1": iface(51821, "10.9.0.0/24", "awg"), "swg_ab12": iface(10001, "10.250.0.0/30")},
+           "turn_proxies": [{"listen": "0.0.0.0:56002", "service": "vk-turn-proxy-anton48-56002"}, {"listen": "0.0.0.0:56004", "service": "vk-turn-proxy-anton48-56004"},
+                            {"listen": "0.0.0.0:10050", "service": "vk-turn-proxy-anton48-10050"}],
+           "wdtt": [{"iface": "wdtt0", "listen": "0.0.0.0:56005", "wg_port": 56006, "wg_addr": "10.10.0.1/24", "fork": "amurcanov", "active": "active"}],
+           "csqtt": [{"iface": "csqtt1", "listen": "0.0.0.0:56008", "tun_addr": "10.11.0.1/24", "active": "active", "line": "2.5", "fork": "csqtt", "kind": "csqtt"}]},
+    "n2": {"interfaces": {"wg1": iface(51820, "10.15.0.0/24")}},
+    "n3": {},
+})
+mine, spa = both(A, ["n1", "n2", "n3"])
+print("[1] the three proposals are the create sheet's")
+check("[1] the name", all(mine[n]["iface"] == spa[n]["iface"] for n in mine) and mine["n1"]["iface"] == "csqtt3" and mine["n2"]["iface"] == "csqtt1",
+      {n: (mine[n]["iface"], spa[n]["iface"]) for n in mine})
+check("[1] the port", all(mine[n]["port"] == spa[n]["port"] for n in mine) and mine["n1"]["port"] == 56009 and mine["n3"]["port"] == 56002,
+      {n: (mine[n]["port"], spa[n]["port"]) for n in mine})
+check("[1] the subnet", all(mine[n]["subnet"] == spa[n]["subnet"] for n in mine) and mine["n1"]["subnet"] == "10.13.0.0/24",
+      {n: (mine[n]["subnet"], spa[n]["subnet"]) for n in mine})
+tp = lambda *ports: [{"listen": "0.0.0.0:%d" % q, "service": "vk-turn-proxy-anton48-%d" % q} for q in ports]
+S = fleet("seeds", {"hi": {}, "mesh": {}, "pool": {}, "sys": {"ifaces": {"swg_ab12": {"system": True}}}},
+          {"hi": {"turn_proxies": tp(56100)},                      # the next port starts one above the node's highest turn port…
+           "mesh": {"turn_proxies": tp(10050)},                    # …but a port inside the mesh band gets no vote
+           "pool": {"turn_proxies": tp(19999)},                    # …and the devices' torrent ports (20000–29999) are stepped over
+           "sys": {"interfaces": {"swg_ab12": iface(10001, "10.8.0.0/30")}}})   # a mesh link's subnet is not a user subnet
+mine_s, spa_s = both(S, ["hi", "mesh", "pool", "sys"])
+check("[1] the port", all(mine_s[n]["port"] == spa_s[n]["port"] for n in mine_s) and (mine_s["hi"]["port"], mine_s["mesh"]["port"], mine_s["pool"]["port"]) == (56101, 56002, 30000),
+      {n: (mine_s[n]["port"], spa_s[n]["port"]) for n in mine_s})
+check("[1] the subnet", mine_s["sys"]["subnet"] == spa_s["sys"]["subnet"] == "10.8.0.0/24", (mine_s["sys"]["subnet"], spa_s["sys"]["subnet"]))
+B = fleet("band", {"n1": {}}, {"n1": {"turn_proxies": [{"listen": "0.0.0.0:56002", "service": "vk-turn-proxy-anton48-56002"}]}},
+          {"reserved": {"mesh_port_base": 56000, "port_span": 60}})
+mine_b, spa_b = both(B, ["n1"])
+check("[1] …and with the mesh band moved in the settings", mine_b["n1"]["port"] == spa_b["n1"]["port"] == 56060, (mine_b["n1"]["port"], spa_b["n1"]["port"]))
+# every place the sheet looks for a taken NAME, one name in each: a state written by hand (the panel derives several of
+# them — missing, ghost and candidate interfaces — from histories a fixture cannot fake), given to both copies
+hand = {"nodes": [{"id": "n1", "csqtt_cfg": {"csqtt1": {}}, "wdtt_cfg": {"csqtt3": {}}, "csqtt_candidates": [{"iface": "csqtt5"}],
+                   "missing_ifaces": {"csqtt7": {}}, "ghost_ifaces": {"csqtt8": {}}, "iface_candidates": [{"name": "csqtt9"}]}],
+        "snapshots": {"n1": {"csqtt": [{"iface": "csqtt2"}], "wdtt": [{"iface": "csqtt4"}]}}, "describe": {"n1": {"csqtt6": {}}}, "panel_settings": {}}
+hf = os.path.join(TMP, "hand.json")
+json.dump({"state": hand, "catalog": None, "nodes": ["n1"]}, open(hf, "w"))
+hr = subprocess.run(["node", os.path.join(HERE, "app_defaults_half.mjs"), hf], capture_output=True, text=True, timeout=120)
+spa_h = json.loads(hr.stdout)["n1"] if hr.returncode == 0 else {}
+check("[1] the name, on a state that holds one name in every place the sheet looks", P._app_csqtt_defaults(hand, "n1")[0] == spa_h.get("iface") == "csqtt10",
+      (P._app_csqtt_defaults(hand, "n1")[0], spa_h.get("iface"), hr.stderr[-300:]))
+
+# ── [2] the body ─────────────────────────────────────────────────────────────────────────────────────────────
+print("\n[2] the body is the create sheet's, untouched")
+C = fleet("filters", {"n1": {}, "n2": {}}, {"n1": {}, "n2": {}},
+          {"interface_defaults": {"reach": "everyone"},
+           "block_catalog": {"categories": {"ads": {"default_on": True, "enabled_nodes": ["n1"]}, "smtp": {"enabled": False},
+                                            "gambling": {"default_on": True, "enabled_nodes": ["n2"]}}}})
+mine_c, spa_c = both(C, ["n1", "n2"])
+blk = {n: (mine_c[n]["body"]["block"], spa_c[n]["block"]) for n in mine_c}
+check("[2] the body: the sheet's filters for that node", all(a == b for a, b in blk.values()) and "ads" in blk["n1"][0] and "ads" not in blk["n2"][0]
+      and "gambling" in blk["n2"][0] and "smtp" not in blk["n1"][0] and len(mine["n1"]["body"]["block"]) >= 2 and mine["n1"]["body"]["block"] == spa["n1"]["block"], blk)
+b1, s1 = mine_c["n1"]["body"], spa_c["n1"]
+check("[2] the body: the panel's default access level, direct routing, 500 passwords, the server's own address",
+      b1["reach"] == s1["reach"] == "everyone" and mine["n1"]["body"]["reach"] == spa["n1"]["reach"] == "user" and b1["max_passwords"] == "500"
+      and {k: b1.get(k, "<absent>") for k in s1["egress"]} == s1["egress"] and b1["tun_addr"] == s1["tun_addr"] and b1["listen"] == HOST + ":" + str(mine_c["n1"]["port"])
+      and b1["fork"] == s1["fork"] == "csqtt" and s1["fork_line"] == "", (b1, s1))
+# the sheet's own call and its untouched state, pinned: a key or a default it changes turns this red, and the panel's copy is then looked at
+m = re.search(r"r = await api\.csqttSet\(\{(.*?)\}\);\n", IFACE, re.S)
+call = " ".join(m.group(1).split()) if m else ""
+PIN = ('node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"), fork: cfork, max_passwords: maxPw.trim() || "500", '
+       'block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...(csqttForkLine(cfork) ? { line: csqttForkLine(cfork) } : cline !== CSQTT_DEFAULT_LINE ? { line: cline } : {}), ...egressBody(eg) ')
+state = ['const [maxPw, setMaxPw] = useState("500");', 'const [cfork, setCfork] = useState((_csqttForks[0] || {}).id || "csqtt");',
+         'const [reach, setReach] = useState((pre && pre.reach) || _idf.reach || "user");', "const [eg, setEg] = useState(() => egressInit({}));",
+         "const [blk, setBlk] = useState(() => defaultBlockFor(node));", "const [pin, setPin] = useState(\"\");"]
+keys = {"node", "iface", "tun_addr", "listen", "fork", "max_passwords", "block", "reach", "line"} | set(s1["egress"])
+check("[2] the body has the sheet's keys, and the line", call + " " == PIN and all(x in IFACE for x in state) and set(b1) == keys and b1["line"] == "2.5",
+      (call, [x for x in state if x not in IFACE], sorted(set(b1) ^ keys)))
+
+# ── [3] on top of the sheet ──────────────────────────────────────────────────────────────────────────────────
+print("\n[3] what only a pick made for someone skips")
+D = fleet("extras", {"n1": {}}, {"n1": {"udp_listen": [53, 56002], "csqtt_candidates": [
+    {"iface": "csqtt1", "pid": 1, "config_dir": "/etc/csqtt", "version": "2.5.3", "line": "2.5", "container": "", "store_found": True,
+     "listen": "0.0.0.0:56004", "tun_addr": "10.8.0.1/24", "max_passwords": "", "users": [], "adoptable": True}]}})
+mine_d, spa_d = both(D, ["n1"])
+check("[3] on top of the sheet: a port the host listens on, and a foreign csqtt server's port and subnet",
+      (spa_d["n1"]["iface"], spa_d["n1"]["port"], spa_d["n1"]["subnet"]) == ("csqtt2", 56002, "10.8.0.0/24")
+      and (mine_d["n1"]["iface"], mine_d["n1"]["port"], mine_d["n1"]["subnet"]) == ("csqtt2", 56005, "10.9.0.0/24"), (mine_d["n1"], spa_d["n1"]))
+
+G = fleet("pending-wdtt", {"n1": {"wdtt": {"wdtt1": {"iface": "wdtt1", "listen": "0.0.0.0:56020", "wg_port": "56002", "wg_addr": "10.8.0.1/24", "fork": "amurcanov"}}},
+                           "n2": {"csqtt": {"csqtt1": {"iface": "csqtt1", "listen": "0.0.0.0:56003", "tun_addr": "10.9.0.1/24"}}}}, {"n1": {}, "n2": {}})
+mine_g, spa_g = both(G, ["n2"])
+P.Handler.deps = G
+prop = P._app_csqtt_propose(G, P.nodes_load(G["nodes_path"]), "n2")
+check("[3] …and a proposal is moved past what the door itself refuses: the subnet of a WDTT server the panel wants and the node has not reported",
+      spa_g["n2"]["subnet"] == mine_g["n2"]["subnet"] == "10.8.0.0/24" and prop == (mine_g["n2"]["iface"], mine_g["n2"]["port"], "10.10.0.0/24")
+      and P._app_csqtt_create(G, "n2", {"iface": prop[0], "host": HOST, "port": prop[1], "subnet": "10.8.0.0/24"})[1].get("field") == "subnet", (prop, mine_g["n2"], spa_g["n2"]))
+
+# ── [4] accepted, and the next one differs ───────────────────────────────────────────────────────────────────
+print("\n[4] every proposal is accepted")
+acc, twice = [], []
+for deps, ids in ((A, ["n1", "n2", "n3", "n3"]), (B, ["n1"]), (C, ["n1", "n2"]), (D, ["n1"]), (G, ["n1", "n2"]), (S, ["hi", "mesh", "pool", "sys"])):
+    P.Handler.deps = deps
+    seen = {}
+    for nid in ids:                                     # asked, created, then asked again: as the app does, one server at a time
+        i, p, s = P._app_csqtt_propose(deps, P.nodes_load(deps["nodes_path"]), nid)
+        st, o = P._app_csqtt_create(deps, nid, {"iface": i, "host": HOST, "port": p, "subnet": s})
+        acc.append((nid, i, p, s, st, (o.get("code"), o.get("field"), o.get("error")) if st != 200 else None))
+        if nid in seen:
+            twice.append((seen[nid], (i, p, s)))
+        seen[nid] = (i, p, s)
+check("[4] every proposal is accepted by the app's own create (%d servers)" % len(acc), len(acc) == 14 and all(a[4] == 200 for a in acc), [a for a in acc if a[4] != 200])
+check("[4] …and the next proposal on a node differs from the one just created: name, port and subnet",
+      len(twice) == 1 and all(a != b for a, b in zip(*twice[0])), twice)
+
+# ── [5] the fork ─────────────────────────────────────────────────────────────────────────────────────────────
+print("\n[5] the fork")
+E = fleet("mrtt-only", {"n1": {}}, {"n1": {}}, {"enabled_turn_forks": ["mrtt", "anton48"]})
+mine_e, spa_e = both(E, ["n1"])
+gate = P._app_csqtt_gate(E, E["node_snaps"], "n1")
+check("[5] the app's fork is never a fork with a line of its own", spa_e["n1"]["fork"] == "mrtt" and spa_e["n1"]["fork_line"] == "mrtt"
+      and P._app_csqtt_fork(E["panel_settings"]) == "" and gate == ([], "off"), (spa_e["n1"]["fork"], P._app_csqtt_fork(E["panel_settings"]), gate))
+F = fleet("none", {"n1": {}}, {"n1": {}}, {"enabled_turn_forks": []})
+check("[5] …and with every fork switched off there is none", P._app_csqtt_fork(F["panel_settings"]) == "" and P._app_csqtt_gate(F, F["node_snaps"], "n1") == ([], "off")
+      and P._app_csqtt_fork(A["panel_settings"]) == "csqtt", (F["panel_settings"].get("enabled_turn_forks"), P._app_csqtt_fork(F["panel_settings"])))
+
+shutil.rmtree(TMP, ignore_errors=True)
+print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))
+sys.exit(1 if FAILS else 0)

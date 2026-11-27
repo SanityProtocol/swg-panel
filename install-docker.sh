@@ -1245,7 +1245,7 @@ mkdir -p "$PREFIX$INSTALL_DIR"
 cp -a "$SRC/docker-compose.yml" "$PREFIX$INSTALL_DIR/" 2>/dev/null || true
 if $BUILD; then
   for f in Dockerfile Dockerfile.node .dockerignore VERSION \
-           swg-panel-server swg-agent swg-noded swg-sni swg-sub swg-passwd \
+           swg-panel-server swg-agent swg-noded swg-sni swg-sub swg-passwd swg-app-code \
            index.html app.css app.js reconcile.js $SUB_WEB; do
     [ -e "$SRC/$f" ] && cp -a "$SRC/$f" "$PREFIX$INSTALL_DIR/" 2>/dev/null || true
   done

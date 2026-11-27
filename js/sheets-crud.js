@@ -7,8 +7,8 @@
  * TargetPicker drives create, add-target and edit, so one peer's several deployments stay one credential.
  */
 
-import { T, Trich, Tsplit, plural, srvText } from "./i18n.js";
-import { esc, tkey, V, BASE, seen, panelNowS, configErrors, orderedTargets, isPrimaryTarget, useStableOrder,
+import { T, Trich, Tsplit, plural, srvText, locale } from "./i18n.js";
+import { esc, tkey, V, BASE, seen, panelNow, panelNowS, clock, configErrors, orderedTargets, isPrimaryTarget, useStableOrder,
          isSelfContainedKind, ipOf, portOf, ipPickerVal, isMobile } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { NODE_COLOR_DEFAULT, NODE_CREATE_DEFAULT, toThemed } from "./theme.js";
@@ -2271,7 +2271,52 @@ export function NodeCreateSheet() {
       <div class="namerow"><input autofocus class=${nameBad ? "bad" : ""} value=${name} onInput=${e => setName(e.target.value)} placeholder="msk-edge1" autocomplete="off"/>
         <${ThemedSwatch} val=${color} title=${T("Node colour")} onChange=${setColor} sample=${(c) => html`<span class="tg" style=${"background:color-mix(in srgb," + c + " 16%,transparent);color:" + c}>${name.trim() || T("tag|node")}</span>`}/></div>
       <div class=${"hint" + (nameBad ? " err" : "")}>${nameBad ? T("1–40 chars: letters, digits, - or _ only.") : T("A label for this node — you can rename it anytime. The swatches set its colour per theme.")}</div></div>
+    <p class="hint appcode-ask">${T("Setting up from the CSQTT app?")} <button type="button" class="linkbtn" onClick=${() => openModal(html`<${AppCodeSheet}/>`)}>${T("Code for the app")}</button></p>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
+  <//>`;
+}
+/* «Code for the app» — the one-time code that pairs the CSQTT app with this panel (1.8.12 item 27). The PANEL builds the
+   string (it knows its certificate and the address nodes dial; a browser on a tunnel knows neither) and stores nothing.
+   · a fresh code each time the sheet opens, and again by itself when the code's time is up — one timer per code, nothing
+     ticks — so an open sheet never shows a dead code
+   · it says when it worked: an app that appears in the panel's list while the sheet is open is the one that used the
+     code. The admin sees which phone it was; a name they do not know is revoked in Settings → Integrations → Apps.
+   No node record is made by opening it. */
+export function AppCodeSheet() {
+  useStore();
+  const apps = (((Store.panelSettings || {}).api) || {}).apps || [];
+  const idOf = a => a.id + "|" + a.created;                   // a phone that pairs AGAIN keeps its id: `created` is that pairing's
+  const had = useRef(null); if (had.current === null) had.current = new Set(apps.map(idOf));
+  const added = apps.find(a => !had.current.has(idOf(a)));
+  const [st, setSt] = useState({ k: "work" });                // work · code {code, expires} · err {t}
+  const live = useRef(true);
+  const ask = async () => {
+    const r = await api.appCode();
+    if (live.current) setSt(r.ok ? { k: "code", code: r.data.code, expires: r.data.expires } : { k: "err", t: srvText(r) || T("Request failed.") });
+  };
+  useEffect(() => { ask(); return () => { live.current = false; }; }, []);
+  useEffect(() => {                                           // this code's own end → the next one, asked once
+    if (st.k !== "code" || added) return;
+    const id = setTimeout(ask, Math.max(1000, st.expires * 1000 - panelNow()));
+    return () => clearTimeout(id);
+  }, [st.code || "", !!added]);
+  // The code in the box every config and subscription link is shown in (.turncfg-tawrap): whole, full width, and a click
+  // or a tap on it copies it. Where that box has its corner icon, this one has a Copy button (operator, 2026-11-27).
+  const ta = useRef(null);
+  useEffect(() => { autoGrow(ta.current); }, [st.code || ""]);   // as tall as the wrapped code: no scroll, as every link box
+  const copyCode = () => copy(st.code, T("Code copied"));
+  // the code's last minute on THIS screen's clock (`expires` is the panel's)
+  const until = st.k === "code" ? new Date(st.expires * 1000 + clock.skewMs).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "";
+  return html`<${Sheet} title=${T("Code for the app")} foot=${footRow({ onCancel: closeModal, cancelLabel: T("Close") })}>
+    ${added ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("App added: {v1}", { v1: added.label })}</span></div>`
+      : st.k === "err" ? html`<div class="formmsg err">${st.t}</div>`
+      : st.k === "work" ? html`<div class="turncfg-qr qr-pending">${T("generating…")}</div>`
+      : html`<div class="turncfg-qr appcode-qr"><${QR} conf=${st.code} label=${esc(T("Code for the app"))}/></div>
+          <div class="turncfg-tawrap appcode-box"><textarea class="turncfg-ta" readonly spellcheck="false" data-noautofocus ref=${ta}
+              onClick=${e => { e.target.select(); copyCode(); }}>${st.code}</textarea>
+            <button class="btn btn-mini" onClick=${copyCode}><${Ic} i="copy"/> ${T("Copy")}</button></div>
+          <p class="hint">${T("Scan it in the CSQTT app, or copy it there.")} ${T("Valid until {v1}, once.", { v1: until })}</p>`}
+    <p class="hint">${T("The app will be able to add nodes and create CSQTT servers on them.")}</p>
   <//>`;
 }
 export const BOOTSTRAP_URL = "https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh";

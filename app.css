@@ -1997,6 +1997,14 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .tok-add input{flex:1}
 .tokreveal{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:9px 11px;border:1px solid var(--line-solid);border-radius:9px;background:var(--bg)}
 .tokval{flex:1;font-family:var(--mono);font-size:12.5px;color:var(--ink);word-break:break-all;user-select:all}
+/* «Code for the app» (js/sheets-crud.js AppCodeSheet): the link box every config uses (.turncfg-tawrap) with a Copy
+   BUTTON where that box has its corner icon (operator, 2026-11-27) — on a band of its own under the code, so it covers
+   none of it. And a QR a phone reads off a monitor from arm's length. */
+.appcode-box{margin:0 0 12px}
+.appcode-box .turncfg-ta{padding-bottom:44px}
+.appcode-box .btn{position:absolute;right:8px;bottom:8px}
+.appcode-qr .qr .qrimg{width:min(264px,68vw)}
+.appcode-ask{margin:12px 0 0;font-size:11.5px;color:var(--faint)}   /* «Add node»: one quiet line, the field hint's size and colour */
 .toklist{display:flex;flex-direction:column;gap:7px;margin:2px 0 4px}
 .tokrow{display:flex;align-items:center;gap:10px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--ink) 2%,transparent)}
 .tokrow.off{opacity:.6}

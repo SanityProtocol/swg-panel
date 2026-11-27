@@ -512,6 +512,8 @@ A **read-only** REST + Prometheus surface plus outbound **webhooks**, for wiring
 
 Enable it in **Settings → Integrations**: mint a token (shown once), optionally add webhooks.
 
+**The CSQTT app** is added there too (**Apps**), with a one-time code: **Nodes → Add node → Code for the app**, or `sudo swg-app-code` on the panel's own server (Docker: `docker exec swg-panel swg-app-code`). It gets an access of its own, not an API token: it can add a node, create a CSQTT server on it and make its own device there, and nothing else; the External API switch does not affect it, and **Revoke** ends it. Its routes: [API.md](API.md#the-csqtt-apps-api).
+
 **Authentication.** Every endpoint except the liveness probes needs a token, sent one of three ways:
 
 | where | how to send it | when to use it |

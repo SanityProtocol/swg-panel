@@ -247,6 +247,7 @@ export function ActivityHistoryScreen() {
             ? html`<a class="act-link" href=${e.click.href} onClick=${e.click.on ? (ev => { ev.preventDefault(); e.click.on(); }) : null}><span class="act-what">${srvVerb(e.verb)}</span>${e.name ? html`<span class="act-name">${srvName(e)}</span>` : null}</a>`
             : html`<span class="act-what">${srvVerb(e.verb)}</span>${e.name ? html`<span class="act-name">${srvName(e)}</span>` : null}`}
           ${e.detail || e.detail_key ? html`<span class="act-detail">${srvDetail(e)}</span>` : null}
+          ${e.by ? html`<span class="act-detail">${T("via the app {v1}", { v1: e.by })}</span>` : null}
           <span class="grow"></span>
           <span class="act-cat">${e.itemLabel || e.item}</span>
           <span class="when">${ago(e.ts)}</span>

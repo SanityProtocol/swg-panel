@@ -1325,6 +1325,23 @@ export const STR = {
   "New token *{label}* — copy it now, it won't be shown again.": "Новый токен *{label}* — скопируйте сейчас, больше он не покажется.",
   "Token": "Токен",
   "No tokens yet — create one to let an external system read the fleet.": "Токенов пока нет — создайте, чтобы внешняя система могла читать состояние флота.",
+  // the CSQTT app's access (1.8.12 item 27): Settings → Integrations → Apps, and the «Code for the app» sheet. No string
+  // here says «подключ…» (a device's VPN connections keep that word) and none calls the app's access a token.
+  "Setting up from the CSQTT app?": "Ставите через приложение CSQTT?",
+  "Code for the app": "Код для приложения",
+  "Scan it in the CSQTT app, or copy it there.": "Отсканируйте его в приложении CSQTT или скопируйте туда.",
+  "Valid until {v1}, once.": "Действует до {v1}, один раз.",
+  "The app will be able to add nodes and create CSQTT servers on them.": "Приложение сможет добавлять ноды и создавать на них серверы CSQTT.",
+  "Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.":
+    "Приложения, которые могут добавлять ноды и создавать на них серверы CSQTT. Выключатель внешнего API на них не влияет.",
+  "No app has access yet.": "Пока ни у одного приложения нет доступа.",
+  "Revoke access": "Отозвать доступ",
+  "Revoke *{label}*? The app loses access to this panel at once. What it created stays.":
+    "Отозвать *{label}*? Приложение сразу потеряет доступ к панели. Всё, что оно создало, останется.",
+  "App added: {v1}": "Приложение добавлено: {v1}",
+  "added {v1}": "добавлено {v1}",
+  "via the app {v1}": "через приложение {v1}",
+  "Code copied": "Код скопирован",
   "Webhooks": "Вебхуки",
   // budget-ok: button tooltip, no box
   "Send a test ping": "Отправить тестовый пинг",
@@ -6413,6 +6430,7 @@ export const STR = {
   "Changed address": "Адрес изменён",
   "Corrected peer address": "Адрес пира исправлен",
   "Created API token": "Создан токен API",
+  "Added app": "Добавлено приложение",
   "Created WDTT peer": "Создан пир WDTT",
   "Creating interface": "Создаём интерфейс",
   "Deleted peer": "Пир удалён",
@@ -6609,6 +6627,7 @@ export const STR = {
   "Restored access": "Доступ возвращён",
   "Restoring interface": "Восстанавливаем интерфейс",
   "Revoked API token": "Токен API отозван",
+  "Revoked app access": "Доступ приложения отозван",
   "Rotated WDTT password": "Пароль WDTT сменён",
   "Rotated node token": "Токен ноды сменён",
   "Saved webhook": "Вебхук сохранён",

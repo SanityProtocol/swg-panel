@@ -374,7 +374,7 @@ rm_panel(){
   fi
   ufw_forget /etc/swg-panel/ufw-added   # the ports the installer opened close with the panel, kept data or not
   # /usr/local/bin/swg-passwd is the panel's login-reset helper (install-host.sh) — it outlived every uninstall.
-  rmrf /opt/swg-panel /opt/swg-sub /var/www/wgstats /var/www/acme /usr/local/bin/swg-passwd
+  rmrf /opt/swg-panel /opt/swg-sub /var/www/wgstats /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code
   if [ "$PANEL_DATA_DEL" = yes ]; then rmrf /var/lib/swg-panel /etc/swg-panel /etc/swg-sub   # /etc/swg-sub = swg-sub's OWN tls dir
   else
     # ⚠️ KEEPING THE DATA KEEPS THE PANEL, not only its roster. /etc/swg-panel went with every uninstall — the login,
@@ -1191,7 +1191,7 @@ rm_leftovers(){
   # the panel's state aside but not these): its stats dir, the login-reset helper, and a ufw rule it opened — whose
   # record the convert carried into the docker data (or into the moved-aside /etc/swg-panel.converted-*).
   rmrf /etc/swg-sub /opt/swg-sub "$SD/swg-sub.service" "$SD/swg-sub.service.d" /usr/local/bin/swg-sub \
-       /var/www/wgstats /usr/local/bin/swg-passwd
+       /var/www/wgstats /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code
   # Left alone while a docker panel runs, which changes nothing: Docker publishes its ports past ufw (its own nat and
   # FORWARD rules, never ufw's INPUT chain), so this rule never governed the port that panel serves.
   if ! docker_running swg-panel; then
@@ -1268,7 +1268,7 @@ unpark_kept_panel(){
 _has_bare_netctl(){ ls $SD/swg-netctl.* >/dev/null 2>&1; }
 _has_docker_netctl(){ ls $SD/swg-netctl-docker.* >/dev/null 2>&1; }
 _has_leftovers(){ [ -d /etc/swg-sub ] || [ -d /opt/swg-sub ] || [ -e "$SD/swg-sub.service" ] || [ -d "$SD/swg-sub.service.d" ] \
-  || [ -d /var/www/wgstats ] || [ -e /usr/local/bin/swg-passwd ] \
+  || [ -d /var/www/wgstats ] || [ -e /usr/local/bin/swg-passwd ] || [ -e /usr/local/bin/swg-app-code ] \
   || [ -e "$SD/swg-relay.slice" ] || [ -e "$SD/swg-relay@.service" ] || [ -d /etc/swg-panel/relay ] \
   || id swgpanel >/dev/null 2>&1 || id swgsub >/dev/null 2>&1 || id swgpush >/dev/null 2>&1 || id swgagent >/dev/null 2>&1 \
   || getent group swg >/dev/null 2>&1 || [ -n "$(_fork_orphans)" ]; }

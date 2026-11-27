@@ -3257,6 +3257,9 @@ def ev_append(roster_path, kind, ident, verb, name, detail="", detail_key="", de
     perr() uses for errors — and the browser prefers those. Old rows have neither and render `detail`."""
     rec = {"eid": _ev_eid(), "ts": int(time.time()), "kind": kind, "id": ident or "",
            "verb": verb, "name": name or "", "detail": detail or ""}
+    _by = getattr(_REQ, "app_by", "")                 # the request came through the CSQTT app's API (app_api): its label
+    if _by:
+        rec["by"] = _by
     if detail_key:
         rec["detail_key"] = detail_key
         # values are strings, EXCEPT a counted noun, which travels as {"n": 3, "noun": "target"} so the
@@ -6801,10 +6804,14 @@ def _door_ok(method, path):
 
     _NODE_LID keeps its own explicit role="node": it is a node door whether or not a console split
     exists, so that decision is its own and this derivation must not make it."""
+    # …and the CSQTT app's routes (APP_API_PREFIX) wherever nodes are served: a code carries the address nodes dial, so a
+    # panel whose console is on its own address could otherwise never be reached from a phone. Nothing answers there
+    # without an app's token or a one-time code; the two admin routes (/api/integrations/app*) stay console routes.
+    _app = bool(path) and path.startswith(APP_API_PREFIX)
     if getattr(_REQ, "listener_role", "full") == "node":       # an explicitly-declared node door (_NODE_LID)
-        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST)
+        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST) or _app
     if _CONSOLE["lid"] is not None and getattr(_REQ, "listener_id", None) not in (_CONSOLE["lid"], _INTERNAL_LID):
-        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST)
+        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST) or _app
     return True
 
 
@@ -30053,6 +30060,11 @@ def api(method, path, qs, body, deps):
                      # §5.4's report goes INSIDE `data`, where /api/iface/update already puts it — one shape,
                      # so js/routing.js's reportDropped() reads this save without knowing it is a new caller.
                      "data": {**{k: v for k, v in cur.items() if k != "vk_pool"},   # the pool is the editor's to fetch (S12b)
+                              # …and the paired CSQTT apps as /api/state names them: never a record's hash, its install id,
+                              # what it made, or the spent codes. Only where there is one — any other panel's echo is unchanged.
+                              **({"api": {**{k: v for k, v in cur["api"].items() if k not in ("apps", "app_spent")},
+                                          **({"apps": _app_public_view(cur["api"])} if cur["api"].get("apps") else {})}}
+                                 if isinstance(cur.get("api"), dict) and ("apps" in cur["api"] or "app_spent" in cur["api"]) else {}),
                               "access": _access_public_view(deps),
                               **({"dropped": _dropped_report(_cl_dropped)} if _cl_dropped else {})}}
 
@@ -30887,9 +30899,7 @@ def api(method, path, qs, body, deps):
 
     # ── external integration API: token + webhook management (session-authed, mutations) ──
     def _save_api(cur):
-        deps["panel_settings"] = cur
-        with contextlib.suppress(Exception):
-            save_critical(deps.get("panel_settings_path") or "", json.dumps(cur, indent=2) + "\n")
+        _api_settings_save(deps, cur)
 
     if method == "POST" and path == "/api/integrations/token":       # mint a read-only token (raw shown once)
         label = str(body.get("label") or "").strip()[:60] or "integration"
@@ -30916,6 +30926,33 @@ def api(method, path, qs, body, deps):
         if gone:
             ev_append(roster_path, "panel", "integrations", "Revoked API token", gone.get("label", tid))
         return 200, {"ok": True, "data": {"id": tid}}
+
+    if method == "POST" and path == "/api/integrations/app-code":    # a one-time code that pairs the CSQTT app
+        # The SERVER builds the string: it knows its certificate and the address nodes dial; a browser on a tunnel or on
+        # a console address knows neither. Nothing is stored — a code that was only shown leaves no trace.
+        _sec = deps.get("session_secret")
+        if not _sec:
+            return 503, {"ok": False, "error": "this panel has no session key", "code": "no_session_key"}
+        _code, _exp = app_code_make(_sec, _panel_public_url(deps), _app_cert_sha(), now())
+        return 200, {"ok": True, "data": {"code": _code, "expires": _exp}}
+
+    if method == "POST" and path == "/api/integrations/app/revoke":  # an app's off switch; what it made stays in the panel
+        aid = str(body.get("id") or "")
+        cur = dict(deps.get("panel_settings") or {})
+        a = dict(cur.get("api") or {})
+        before = a.get("apps") or []
+        gone = next((r for r in before if isinstance(r, dict) and r.get("id") == aid), None)
+        if gone is not None:
+            a["apps"] = [r for r in before if r is not gone]
+            if not a["apps"]:
+                a.pop("apps")                         # no app left: the settings, and /api/state, are as before the first one
+            # the spent codes stay for their 15 minutes: a revoke must not reopen the code its record was paired with
+            a["app_spent"] = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= now()]
+            if not a["app_spent"]:
+                a.pop("app_spent")
+            cur["api"] = a; _save_api(cur)
+            ev_append(roster_path, "panel", "integrations", "Revoked app access", gone.get("label") or aid)
+        return 200, {"ok": True, "data": {"id": aid}}
 
     if method == "POST" and path == "/api/integrations/webhook":     # upsert a webhook (secret returned once)
         url = str(body.get("url") or "").strip()[:512]
@@ -36890,7 +36927,597 @@ def _api_public_view(deps):
                         "last_used": seen.get(t.get("hash"))} for t in (a.get("tokens") or [])],
             "webhooks": [{"id": w.get("id"), "url": w.get("url"), "events": w.get("events") or [],
                           "enabled": w.get("enabled", True) is not False, "has_secret": bool(w.get("secret"))}
-                         for w in (a.get("webhooks") or [])]}
+                         for w in (a.get("webhooks") or [])],
+            **({"apps": _app_public_view(a)} if a.get("apps") else {})}   # the paired CSQTT apps: a key only when there is one
+
+
+# ───────────────────────── the CSQTT app's API (1.8.12 item 27) ─────────────────────────
+# The phone app installs a master or a node over SSH and then needs four things of its panel: to find the node it
+# installed, to add a node's record, to create a csqtt server there, and a device for the phone itself. Seven routes
+# under /api/app/v1 and nothing else.
+#   · ONE check of the token, before any of the six is routed (app_api); `pair` alone has none — it takes a one-time code
+#   · the app's access is a record of ITS OWN, panel_settings.api.apps[], beside tokens[] and webhooks[]. Not a scope on
+#     tokens[]: each reader of that list (api_token_lookup, the Settings list, the webhook door's `enabled` default) would
+#     have to learn the scope, and each miss is a defect — an app token reading the fleet through /api/v1, or a panel
+#     rolled back to 1.8.11 taking it for a read-only token. No other route reads apps[]; app_token_lookup reads nothing else
+#   · `api.enabled`, the External API's switch, does not govern apps (operator, 2026-11-27): an app has access while its
+#     record exists, and pairing never turns the External API on
+#   · the token travels in `Authorization: Bearer` only — never in a URL, where a proxy logs it
+#   · no failure counter and no delay: nothing here can be guessed (a 192-bit token, a 128-bit nonce under an HMAC), and
+#     a delay on a route with no login is a thread held for whoever asks
+#   · EVERY WRITE GOES THROUGH THE DOOR THE PANEL'S OWN SCREENS USE — api() itself — so every rule those doors hold
+#     applies (the failover refusal, the port pools, the fleet's subnets) and the event log names the app (ev_append `by`)
+APP_API_PREFIX = "/api/app/v1/"
+APP_TOKEN_PREFIX = "swgat_"
+APP_CODE_PREFIX = "swga1_"
+APP_CODE_TTL = 900                    # a code's life — and the furthest expiry a code may name, whoever signed it
+APP_LINE = "2.5"                      # the csqtt line the app speaks: its servers are created there
+APP_BODY_MAX = 16384                  # an app call's body: `pair` has no login, and nobody's megabytes are parsed for it
+_APP_INSTALL_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")      # the app's install id, made by the app once
+_APP_VPS_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")           # the app's own id for a server it installs on
+_APP_NONCE_RE = re.compile(r"^[0-9a-f]{32}$")
+_APP_PUBLIC_IP_NOT = re.compile(r"^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)")   # js/peer-ui.js csqttArtInput
+
+
+def _b64u(b):
+    return base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+
+
+def _api_settings_save(deps, cur):
+    """The one save of a settings copy the integrations doors and the app's routes made (copy-on-write: reads run
+    outside _api_lock and must never see a half-edited dict)."""
+    deps["panel_settings"] = cur
+    with contextlib.suppress(Exception):
+        save_critical(deps.get("panel_settings_path") or "", json.dumps(cur, indent=2) + "\n")
+
+
+def _app_token_hash(tok):
+    # another prefix than the read-only tokens' ("swg-api\0"): a record moved by hand between the lists answers neither lookup
+    return hashlib.sha256(("swg-app\x00" + (tok or "")).encode()).hexdigest()
+
+
+def app_token_lookup(deps, tok):
+    """The app record a presented token opens, or None. Reads apps[] and nothing else, and never asks `api.enabled`."""
+    tok = (tok or "").strip()
+    if not tok.startswith(APP_TOKEN_PREFIX):
+        return None
+    h = _app_token_hash(tok)
+    hit = None
+    for r in (_api_settings(deps).get("apps") or []):
+        if isinstance(r, dict) and hmac.compare_digest(str(r.get("hash", "")), h):
+            hit = r
+    return hit
+
+
+def _app_public_view(a):
+    """What the browser lists of the paired apps: never the hash, the install id or what an app made."""
+    return [{"id": r.get("id"), "label": r.get("label"), "created": r.get("created")}
+            for r in (a.get("apps") or []) if isinstance(r, dict)]
+
+
+def _app_code_sign(secret, payload):
+    """A code's signature: HMAC-SHA256, as a session cookie's, under a key of its own — HMAC(session secret,
+    "swg-app-code-v1") — so a code can never pass as a cookie nor a cookie as a code. swg-app-code signs the same way."""
+    return hmac.new(hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest(), payload, hashlib.sha256).digest()
+
+
+def app_code_make(secret, url, cert_sha, nowv):
+    """(code, expiry): `swga1_` + base64url of {"u": the address nodes dial, "k": the served certificate's sha256, "t": the
+    signed part}. The signed part is `<nonce>|<expiry>`. A code that is only shown stores nothing."""
+    exp = int(nowv) + APP_CODE_TTL
+    payload = (secrets.token_hex(16) + "|" + str(exp)).encode()
+    t = _b64u(payload) + "." + _b64u(_app_code_sign(secret, payload))
+    return APP_CODE_PREFIX + _b64u(json.dumps({"u": url or "", "k": cert_sha or "", "t": t}, separators=(",", ":")).encode()), exp
+
+
+def app_code_read(secret, code, nowv):
+    """((nonce, expiry), None) for a code THIS panel's key signed, else (None, (status, code)). `u` and `k` are the app's
+    to read; the panel checks the signed part only. A code root signed while the panel's memory holds another key than
+    the file (a session.key it cannot write; a Docker panel after swg-passwd and before its restart) is `code_invalid`."""
+    try:
+        if not (secret and isinstance(code, str) and code.startswith(APP_CODE_PREFIX) and len(code) <= 2048):
+            raise ValueError
+        t = json.loads(base64.urlsafe_b64decode(_B64PAD(code[len(APP_CODE_PREFIX):])))["t"]
+        p_s, sig_s = t.split(".", 1)
+        payload = base64.urlsafe_b64decode(_B64PAD(p_s))
+        if not hmac.compare_digest(base64.urlsafe_b64decode(_B64PAD(sig_s)), _app_code_sign(secret, payload)):
+            raise ValueError
+        nonce, exp = payload.decode().split("|", 1)
+        exp = int(exp)
+        if not _APP_NONCE_RE.match(nonce):
+            raise ValueError
+    except Exception:
+        return None, (401, "code_invalid")
+    if exp < int(nowv):
+        return None, (410, "code_expired")
+    if exp > int(nowv) + APP_CODE_TTL:             # "15 minutes" holds whoever signed it
+        return None, (401, "code_invalid")
+    return (nonce, exp), None
+
+
+def _app_cert_sha():
+    """sha256 of the certificate this panel serves — the leaf's DER, lowercase hex: a node's own `fingerprint` form —
+    or "" when it serves none (behind a reverse proxy the certificate is the proxy's). ALWAYS the hash, never "empty
+    when a CA vouches for it": the panel cannot know what a phone trusts. The app tries the CA first and keeps the pin
+    only when that fails (a Let's Encrypt certificate for an IP is renewed every few days — a pin would break)."""
+    _lid, srv = LISTENERS.primary()
+    cert = (getattr(srv, "_swg", None) or {}).get("cert") if srv is not None else None
+    if not cert:
+        return ""
+    try:
+        with open(cert, encoding="utf-8") as f:
+            pem = f.read()
+        a = pem.index("-----BEGIN CERTIFICATE-----")
+        return hashlib.sha256(ssl.PEM_cert_to_DER_cert(pem[a:pem.index("-----END CERTIFICATE-----", a) + 25])).hexdigest()
+    except (OSError, ValueError):
+        return ""
+
+
+def _app_panel(deps):
+    return {"version": VERSIONS.get("panel") or "", "url": _panel_public_url(deps) or ""}
+
+
+def _app_ok(deps, data):
+    return 200, {"ok": True, "panel": _app_panel(deps), "data": data}
+
+
+def _app_no(deps, status, code, error, **extra):
+    """A refusal as the app reads it: by `code` (and `field`), under the HTTP status of the door that refused. `panel` is
+    in EVERY answer: a 401 without it is how the app tells a panel that has no such API (1.8.11) from a revoked access."""
+    return status, {"ok": False, "panel": _app_panel(deps), "code": code, **extra, "error": error}
+
+
+def _app_door(deps, path, body):
+    """One of the panel's own doors, called as its screens call it (the caller holds _api_lock). → (its data, None), or
+    (None, its refusal: its status, its code, its sentence)."""
+    code, obj = api("POST", path, {}, body, deps)
+    obj = obj if isinstance(obj, dict) else {}
+    if 200 <= code < 300:
+        return (obj.get("data") if isinstance(obj.get("data"), dict) else {}), None
+    return None, _app_no(deps, code, str(obj.get("code") or "refused"), str(obj.get("error") or "refused"))
+
+
+def _app_made(rec):
+    """What this app made — the whole of its idempotency: {nodes: {<the app's id for a box>: node id}, peers:
+    {"<node id>/<iface>": peer id}}. A copy: the stored record is never edited in place."""
+    m = rec.get("made") if isinstance(rec.get("made"), dict) else {}
+    return {"nodes": dict(m.get("nodes") or {}) if isinstance(m.get("nodes"), dict) else {},
+            "peers": dict(m.get("peers") or {}) if isinstance(m.get("peers"), dict) else {}}
+
+
+def _app_save_made(deps, rid, made, nodes=None, roster=None):
+    """One copy-on-write save of what an app made. An entry whose node or device is gone is dropped HERE, when a write
+    meets it — a read never writes. Two files, not one transaction: the door saved its store a moment ago, and a crash
+    between the two leaves a record the app does not know, which the admin removes (the doors that write both the node
+    store and the roster have the same gap)."""
+    if nodes is not None:
+        made["nodes"] = {k: v for k, v in made["nodes"].items() if v in nodes}
+    if roster is not None:
+        made["peers"] = {k: v for k, v in made["peers"].items() if v in roster["peers"]}
+    cur = dict(deps.get("panel_settings") or {})
+    a = dict(cur.get("api") or {})
+    a["apps"] = [dict(r, made=made) if isinstance(r, dict) and r.get("id") == rid else r for r in (a.get("apps") or [])]
+    cur["api"] = a
+    _api_settings_save(deps, cur)
+
+
+def _app_pair(deps, body, nowv):
+    """POST pair {code, install, label} → {token}. No login, by design: the code is the proof. One use — the spent list
+    holds the nonces exchanged in the last 15 minutes (not "the nonce on the record": a second pairing of one phone would
+    overwrite the first nonce and reopen the first code, and revoking a record would reopen its code)."""
+    install = body.get("install")
+    if not (isinstance(install, str) and _APP_INSTALL_RE.match(install)):
+        return _app_no(deps, 400, "invalid", "install must be 16 to 64 characters: letters, digits, - or _", field="install")
+    label = strip_ctrl(str(body.get("label") or "")).strip()[:60] or "CSQTT"
+    got, no = app_code_read(deps.get("session_secret"), body.get("code"), nowv)
+    if no:
+        return _app_no(deps, no[0], no[1], "this code is not valid here" if no[1] == "code_invalid" else "this code has expired")
+    nonce, exp = got
+    cur = dict(deps.get("panel_settings") or {})
+    a = dict(cur.get("api") or {})
+    spent = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= nowv]
+    if any(x[0] == nonce for x in spent):
+        return _app_no(deps, 409, "code_used", "this code was already used")
+    token = APP_TOKEN_PREFIX + secrets.token_hex(24)
+    apps = list(a.get("apps") or [])
+    i = next((n for n, r in enumerate(apps) if isinstance(r, dict) and r.get("install") == install), None)
+    if i is None:                                   # one record per phone: the same install id again keeps id and made
+        apps.append({"id": gen_id(), "label": label, "install": install, "hash": _app_token_hash(token), "created": nowv,
+                     "made": {"nodes": {}, "peers": {}}})
+    else:
+        apps[i] = dict(apps[i], label=label, hash=_app_token_hash(token))
+    a["apps"] = apps; a["app_spent"] = spent + [[nonce, exp]]
+    cur["api"] = a
+    _api_settings_save(deps, cur)
+    ev_append(deps["roster_path"], "panel", "integrations", "Added app", label)
+    return _app_ok(deps, {"token": token})
+
+
+def _app_node_key(token_sha):
+    """What the app asks a node by, computed on the box from the node's own token. NOT `token_sha`: that is the key a
+    node signs its requests with (_verify_node_sig), and this value travels in a URL and sits in the app's report."""
+    return hashlib.sha256(("swg-app-node\x00" + (token_sha or "")).encode()).hexdigest()
+
+
+def _app_csqtt_fork(ps):
+    """The fork an app's server is made with — what the create sheet preselects (js/iface.js: the first enabled csqtt
+    fork, in the catalog's order), among the forks whose lines are csqtt's own versions: a fork with one fixed line
+    (MRTT) is its own product, never "csqtt 2.5". "" = none is enabled."""
+    on = ps.get("enabled_turn_forks")
+    on = set(on if isinstance(on, list) else PANEL_SETTINGS_DEFAULTS.get("enabled_turn_forks") or ())
+    return next((s for s in TURN_SERVER_ORDER if (TURN_SERVERS.get(s) or {}).get("kind") == "csqtt" and s in on
+                 and s not in TURN_HIDDEN_FORKS and not _csqtt_fork_line(s)), "")
+
+
+def _app_csqtt_gate(deps, snaps, nid):
+    """(lines, why): the csqtt lines a server can be created at on this node now and, when the app's line is not among
+    them, why — the create sheet's own gate (js/iface.js `csqttOk`), said by name: `off` (the panel's turn switch, or no
+    csqtt fork enabled), `not_managed` / `arch` (the node's turn_manage, turn_capable), `old` (the node does not know the
+    line). With no snapshot of the node: ([], "") — `online` and `synced` say that, never "too old"."""
+    snap = snaps.get(nid)
+    if not (isinstance(snap, dict) and snap):
+        return [], ""
+    ps = deps.get("panel_settings") or {}
+    if ps.get("turn_enabled") is False or not _app_csqtt_fork(ps):
+        return [], "off"
+    if not snap.get("turn_manage"):
+        return [], "not_managed"
+    if snap.get("turn_capable") is False:
+        return [], "arch"
+    offered = _csqtt_version_lines()
+    lines = [l for l in (snap.get("csqtt_lines") or []) if l in offered]
+    return lines, ("" if APP_LINE in lines else "old")
+
+
+def _app_server_view(rec, snap, iface):
+    """One csqtt server as the app reads it. `state`, the first that holds: stopped (its record) · failed (the node's
+    error for it, or its switch to the line asked failed; `reason` is the node's sentence) · running (the node reports
+    it active on the line asked) · starting."""
+    row = _csqtt_row(snap, iface) or {}
+    line = _csqtt_line_of(rec)
+    lf = row.get("line_failed") if isinstance(row.get("line_failed"), dict) else {}
+    errs = (snap or {}).get("cmd_errors")
+    err = str((errs.get(iface) if isinstance(errs, dict) else "") or "") or (str(lf.get("why") or "failed") if lf.get("line") == line else "")
+    if rec.get("stopped"):
+        state = "stopped"
+    elif err:
+        state = "failed"
+    elif row.get("active") == "active" and str(row.get("line") or CSQTT_DEFAULT_LINE) == line:
+        state = "running"
+    else:
+        state = "starting"
+    return {"iface": iface, "port": int(_port_of(str(rec.get("listen") or "")) or 0), "line": line,
+            "build": str(row.get("version") or ""), "state": state, **({"reason": err[:300]} if state == "failed" else {})}
+
+
+def _app_node_view(deps, nodes, snaps, seen, nid, nowv):
+    """One node as the app reads it: no passwords, no users, no other node, no list."""
+    n = nodes[nid]
+    snap = snaps.get(nid) if isinstance(snaps.get(nid), dict) else {}
+    ls = seen.get(nid)
+    lines, why = _app_csqtt_gate(deps, snaps, nid)
+    return {"id": nid, "name": n.get("name") or nid, "kind": n.get("kind") or snap.get("kind") or "",
+            "online": ls is not None and (nowv - ls) <= NODE_OFFLINE,
+            "synced": bool(n.get("kind")),          # kept on the record, so a node that is DOWN still reads "synced"
+            "endpoint_host": n.get("endpoint_host") or "",
+            **({"failover_of": n["failover_of"]} if n.get("failover_of") else {}),
+            "csqtt": {"lines": lines, **({"why": why} if why else {})},
+            "servers": [_app_server_view(r, snap, i) for i, r in sorted((n.get("csqtt") or {}).items()) if isinstance(r, dict)]}
+
+
+def _app_num(v):
+    """JS `Number(v)` for what a port field holds, as the SPA's suggester reads it: the number, or 0 (its NaN and its
+    empty string are both dropped by `.filter(Boolean)`)."""
+    if isinstance(v, bool):
+        return 0
+    if isinstance(v, int):
+        return v
+    s = str(v if v is not None else "").strip()
+    return int(s) if s.isdigit() else 0
+
+
+def _app_csqtt_defaults(st, nid, refuses=None):
+    """(iface, port, subnet) for a new csqtt server on a node: the create sheet's three suggesters — js/model.js
+    nextCsqttName, suggestPort(node, "turn"), suggestSubnet — line for line, over the bundle the sheet itself reads
+    (/api/state). ⚠️ A SECOND COPY OF THAT LOGIC, held to the first by tests/app_defaults_selftest: change one, change both.
+    On top, what only a pick made FOR someone should skip (the sheet's field stays free to type): a port the host
+    listens on (`udp_listen`), and the port and subnet of a csqtt server this panel does not manage.
+    `refuses` = the door's own three checks (name, port, subnet → bool; _app_csqtt_propose): a proposal is moved past
+    whatever the door would refuse, because a proposal Create refuses is none. The sheet's own lists do not see what the
+    panel wants and the node has not reported yet — a WDTT server's subnet — so its suggestion is refused for those seconds."""
+    no_name, no_port, no_net = refuses or ((lambda v: False),) * 3
+    nrec = next((n for n in (st.get("nodes") or []) if isinstance(n, dict) and n.get("id") == nid), {})
+    stats = st.get("snapshots") if isinstance(st.get("snapshots"), dict) else {}
+    desc = st.get("describe") if isinstance(st.get("describe"), dict) else {}
+    snap = stats.get(nid) if isinstance(stats.get(nid), dict) else {}
+    rows = lambda s, k: [x for x in (s.get(k) or []) if isinstance(x, dict)]
+    last = lambda hp: _app_num(str(hp or "").split(":")[-1])
+    cands = rows(nrec, "csqtt_candidates")
+    # nextCsqttName: every name space the node knows — csqtt shares the interface namespace with wg / awg / wdtt
+    used = (set(nrec.get("csqtt_cfg") or {}) | {c.get("iface") for c in rows(snap, "csqtt")} | set(nrec.get("wdtt_cfg") or {})
+            | {w.get("iface") for w in rows(snap, "wdtt")} | {c.get("iface") for c in cands} | set(desc.get(nid) or {})
+            | set(nrec.get("missing_ifaces") or {}) | set(nrec.get("ghost_ifaces") or {}) | {c.get("name") for c in rows(nrec, "iface_candidates")})
+    iface = next(("csqtt%d" % i for i in range(1, 10000) if "csqtt%d" % i not in used and not no_name("csqtt%d" % i)), "csqtt1")
+    # suggestPort(node, "turn")
+    iface_ports = [_app_num((b.get("meta") or {}).get("listen_port")) for b in (snap.get("interfaces") or {}).values() if isinstance(b, dict)]
+    turn_ports = [_app_num(_port_of(str(t.get("listen") or ""))) for t in rows(snap, "turn_proxies")]
+    taken = set(iface_ports) | set(turn_ports)
+    for w in rows(snap, "wdtt") + [w for w in (nrec.get("wdtt_cfg") or {}).values() if isinstance(w, dict)]:
+        taken |= {last(w.get("listen")), _app_num(w.get("wg_port"))}       # a WDTT server claims two: its listen and its wg-port
+    for c in rows(snap, "csqtt") + [c for c in (nrec.get("csqtt_cfg") or {}).values() if isinstance(c, dict)]:
+        taken.add(last(c.get("listen")))
+    for x in rows(nrec, "exits"):                                           # this node's dial-in exits (dialinPorts)
+        pr = x.get("profile") if isinstance(x.get("profile"), dict) else {}
+        if x.get("provider") == "profile" and pr.get("listen_port") and not pr.get("endpoint"):
+            taken.add(_app_num(pr.get("listen_port")))
+    taken |= {p for p in (snap.get("udp_listen") or []) if isinstance(p, int) and not isinstance(p, bool)}   # ← on top
+    taken |= {last(c.get("listen")) for c in cands}                                                        # ← on top
+    rsv = (st.get("panel_settings") or {}).get("reserved") or {}
+    m_base, m_span = _app_num(rsv.get("mesh_port_base")) or 9999, _app_num(rsv.get("port_span")) or 100
+    in_mesh = lambda q: m_base <= q < m_base + m_span
+    mine = [q for q in turn_ports if q and not in_mesh(q)]
+    port = max(mine) + 1 if mine else 56002
+    while (port in taken or port in (51820, 56000, 56001, 56003) or in_mesh(port) or 20000 <= port <= 29999 or no_port(port)) and port < 65535:
+        port += 1
+    # suggestSubnet: the first 10.X.0.0/24 no interface, WDTT or csqtt server of the FLEET holds (fleetSubnets)
+    nets = [m.get("subnet") for d in desc.values() if isinstance(d, dict) for m in d.values()
+            if isinstance(m, dict) and not m.get("system") and m.get("subnet")]
+    for s in stats.values():
+        if isinstance(s, dict):
+            nets += [w.get("wg_addr") for w in rows(s, "wdtt") if w.get("iface") and w.get("wg_addr")]
+            nets += [c.get("tun_addr") for c in rows(s, "csqtt") if c.get("iface") and c.get("tun_addr")]
+    for n in (st.get("nodes") or []):
+        if isinstance(n, dict) and n.get("id"):
+            rep = {c.get("iface") for c in rows(stats.get(n["id"]) if isinstance(stats.get(n["id"]), dict) else {}, "csqtt")}
+            nets += [c.get("tun_addr") for i, c in (n.get("csqtt_cfg") or {}).items() if isinstance(c, dict) and i not in rep and c.get("tun_addr")]
+    nets += [c.get("tun_addr") for c in cands if c.get("tun_addr")]                                         # ← on top
+    held = {int(m.group(1)) for m in (re.match(r"^10\.(\d{1,3})\.", str(s)) for s in nets) if m}
+    subnet = next(("10.%d.0.0/24" % i for i in range(8, 255) if i not in held and not no_net("10.%d.0.0/24" % i)), "10.8.0.0/24")
+    return iface, port, subnet
+
+
+def _app_csqtt_propose(deps, nodes, nid):
+    """GET nodes/<id>/csqtt/defaults: the sheet's three proposals for the state this panel serves, each one the door
+    (_app_csqtt_create, /api/csqtt/set) accepts."""
+    _c, st = api("GET", "/api/state", {}, {}, deps)
+    snaps = deps.get("node_snaps") or {}
+    return _app_csqtt_defaults((st.get("data") or {}) if _c == 200 and isinstance(st, dict) else {}, nid, (
+        lambda v: bool(turn_iface_name_error(deps, nodes, snaps, nid, v, "csqtt")),
+        lambda v: bool(p2p_pool_refusal(v) or _port_conflict(deps, nodes, nid, str(v), me=("csqtt", ""))),
+        lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))
+
+
+def _app_csqtt_body(deps, nid, iface, host, port, subnet):
+    """The body the panel's own create sheet posts when nothing but these four fields is touched (js/iface.js, the csqtt
+    branch of its save), at the app's line. ⚠️ THE DOOR APPLIES NO PANEL-WIDE DEFAULT — THE SHEET DOES: a request with the
+    four fields alone made a server with no filters (plan review, round 2). The panel's default access level, that node's
+    default filters (js/routing.js defaultBlockFor), direct routing, the fork, 500 passwords. Held to the sheet by
+    tests/app_defaults_selftest, which also reads the keys the sheet sends: a key it starts sending turns that gate RED."""
+    ps = deps.get("panel_settings") or {}
+    cats = block_catalog(ps)                        # what /api/block-catalog serves as `categories` (it adds the lists' sizes, asked for nothing here)
+    net = ipaddress.ip_network(subnet, strict=False)
+    return {"node": nid, "iface": iface, "tun_addr": "%s/%d" % (net.network_address + 1, net.prefixlen),
+            "listen": host + ":" + str(port), "fork": _app_csqtt_fork(ps), "max_passwords": "500",
+            "block": [c.get("id") for c in cats.values() if isinstance(c, dict) and c.get("default_on") and c.get("enabled") is not False
+                      and (c.get("kind") == "mechanism" or nid in (c.get("enabled_nodes") or []))],
+            "reach": (ps.get("interface_defaults") or {}).get("reach") or "user", "line": APP_LINE,
+            "egress_mode": "direct", "egress_node": "", "egress_ip": "", "wan_iface": "", "p2p": None}
+
+
+def _app_host_ok(h):
+    """A name or an IPv4 address, as a node's endpoint is: the csqtt door itself takes any text as the host of `listen`."""
+    return bool(h) and len(h) <= 253 and ((_ip_literal(h) and ":" not in h) or bool(_HOSTNAME_RE.match(h.lower())))
+
+
+def _app_node_add(deps, rec, body):
+    """POST nodes {name, vps, endpoint_host?} → {id, name, token, ref}, through /api/nodes/create. The same `vps` again
+    while NO node has synced with the record: the same record with a fresh token (/api/nodes/rotate) — the retry after a
+    lost answer. After a node has synced with it: 409 node_synced. ⚠️ Never a rotate there: it cuts a running node off (a
+    stolen app token could have cut every node its phone made), and a box rebuilt under a record that has interfaces is
+    the panel's «Restore or migrate», which arms the rebuild."""
+    vps = body.get("vps")
+    if not (isinstance(vps, str) and _APP_VPS_RE.match(vps)):
+        return _app_no(deps, 400, "invalid", "vps must be 8 to 64 characters: letters, digits, - or _", field="vps")
+    name = str(body.get("name") or "").strip()
+    if not _node_name_ok(name):
+        return _app_no(deps, 400, "invalid", "name must be 1–40 chars: letters, digits, - or _", field="name")
+    host = str(body.get("endpoint_host") or "").strip()
+    if host and not _app_host_ok(host):
+        return _app_no(deps, 400, "invalid", "endpoint_host must be a name or an IPv4 address", field="endpoint_host")
+    nodes = nodes_load(deps["nodes_path"])
+    made = _app_made(rec)
+    nid = made["nodes"].get(vps)
+    if nid in nodes:
+        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):
+            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")
+        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})
+    else:                                           # never made, or removed in the panel meanwhile: a new record
+        d, no = _app_door(deps, "/api/nodes/create", {"name": name, "endpoint_host": host})
+        if not no:
+            made["nodes"][vps] = d.get("id")
+            _app_save_made(deps, rec.get("id"), made, nodes=nodes_load(deps["nodes_path"]))
+    if no:
+        return no
+    # `ref`: what the panel itself updates from — a node is installed from the channel its panel follows (no tags)
+    return _app_ok(deps, {"id": d.get("id"), "name": d.get("name") or name, "token": d.get("token"), "ref": panel_update_ref() or "main"})
+
+
+def _app_node_delete(deps, rec, nid):
+    """POST nodes/<id>/delete: a record THIS app made, while no node has ever synced with it — through /api/nodes/delete
+    (node_remove: it archives and unlinks the mesh)."""
+    made = _app_made(rec)
+    if nid not in made["nodes"].values():
+        return _app_no(deps, 403, "not_yours", "this app did not add that node")
+    nodes = nodes_load(deps["nodes_path"])
+    if nid in nodes:
+        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):
+            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")
+        _d, no = _app_door(deps, "/api/nodes/delete", {"id": nid})
+        if no:
+            return no
+    _app_save_made(deps, rec.get("id"), made, nodes=nodes_load(deps["nodes_path"]))
+    return _app_ok(deps, {"id": nid})
+
+
+def _app_csqtt_create(deps, nid, body):
+    """POST nodes/<id>/csqtt {iface, host, port, subnet} → the server, at the app's line. IT CREATES AND NEVER EDITS:
+    /api/csqtt/set updates an existing record as readily as it makes one, so a record of that name with the same host,
+    port and subnet answers as the first call did, with no second write, and with other values 409 `exists` — a repeated
+    request can never undo an edit made in the panel. It asks first what the door cannot say by name."""
+    nodes = nodes_load(deps["nodes_path"])
+    snaps = deps.get("node_snaps") or {}
+    if nid not in nodes:
+        return _app_no(deps, 404, "not_found", "unknown node")
+    iface = body.get("iface").strip() if isinstance(body.get("iface"), str) else ""
+    host = body.get("host").strip() if isinstance(body.get("host"), str) else ""
+    subnet = body.get("subnet").strip() if isinstance(body.get("subnet"), str) else ""
+    port = _app_num(body.get("port"))
+    net = None
+    with contextlib.suppress(ValueError):
+        net = ipaddress.ip_network(subnet, strict=False) if _WDTT_CIDR_RE.match(subnet) and subnet.endswith("/24") else None
+    have = (nodes[nid].get("csqtt") or {}).get(iface) if iface else None
+    if isinstance(have, dict):
+        if net is not None and have.get("listen") == host + ":" + str(port) and have.get("tun_addr") == "%s/24" % (net.network_address + 1):
+            return _app_ok(deps, _app_server_view(have, snaps.get(nid) or {}, iface))
+        return _app_no(deps, 409, "exists", "a csqtt server of that name is already on this node, with other settings")
+    if not (isinstance(snaps.get(nid), dict) and snaps.get(nid)):
+        # no report of the node in memory: before its first sync, or after a panel start whose mirror of the reports
+        # (stats_dir) is gone or unreadable. The door answers `node_too_old` there, which reads as "update the node".
+        return _app_no(deps, 409, "node_offline", "the panel has not heard from this node yet", synced=bool(nodes[nid].get("kind")))
+    lines, why = _app_csqtt_gate(deps, snaps, nid)
+    if APP_LINE not in lines:
+        return _app_no(deps, 409, "csqtt_unavailable", "a csqtt %s server cannot be created on this node now" % APP_LINE, why=why or "old")
+    _ne = turn_iface_name_error(deps, nodes, snaps, nid, iface, "csqtt")
+    if _ne or any((c or {}).get("iface") == iface for c in (snaps[nid].get("csqtt_candidates") or [])):
+        return _app_no(deps, 400, "invalid", _ne or "a csqtt server this panel doesn't manage already holds that name", field="iface")
+    if not _app_host_ok(host):
+        return _app_no(deps, 400, "invalid", "host must be a name or an IPv4 address", field="host")
+    if not 1 <= port <= 65535:
+        return _app_no(deps, 400, "invalid", "port must be 1 to 65535", field="port")
+    _pr = p2p_pool_refusal(port)
+    _pc = None if _pr else _port_conflict(deps, nodes, nid, str(port), me=("csqtt", iface))
+    if _pr or _pc:
+        return _app_no(deps, 400, "invalid", _pr or "port %d is already used by %s on this node" % (port, _pc), field="port")
+    if net is None:
+        return _app_no(deps, 400, "invalid", "subnet must be an IPv4 /24, e.g. 10.9.0.0/24", field="subnet")
+    _se = subnet_fleet_conflict(deps, nodes, subnet, skip_node=nid, skip_iface=iface)
+    if _se:
+        return _app_no(deps, 400, "invalid", _se, field="subnet")
+    _d, no = _app_door(deps, "/api/csqtt/set", _app_csqtt_body(deps, nid, iface, host, port, subnet))
+    if no:
+        return no
+    rec = (nodes_load(deps["nodes_path"])[nid].get("csqtt") or {}).get(iface) or {}
+    return _app_ok(deps, _app_server_view(rec, snaps.get(nid) or {}, iface))
+
+
+def _app_device(deps, rec, nid, iface, body, nowv):
+    """POST nodes/<id>/csqtt/<iface>/device {label, hashes?} → this phone's device on that server: {host, port, line,
+    password, hashes, disabled?}. One per server and phone (made.peers): again is the same device with no write, and one
+    removed in the panel meanwhile is made again. Made through /api/peers/create — the door the screens use: it mints
+    the password and fires the `peer.added` webhook (/api/csqtt-peer/create is API-only and fires none)."""
+    nodes = nodes_load(deps["nodes_path"])
+    snaps = deps.get("node_snaps") or {}
+    srv = ((nodes.get(nid) or {}).get("csqtt") or {}).get(iface)
+    if not isinstance(srv, dict):
+        return _app_no(deps, 404, "not_found", "unknown node or csqtt server")
+    roster = roster_load(deps["roster_path"])
+    made = _app_made(rec)
+    key = nid + "/" + iface
+    on_srv = lambda q: any(isinstance(t, dict) and t.get("node") == nid and t.get("iface") == iface for t in (q.get("targets") or []))
+    p = roster["peers"].get(made["peers"].get(key) or "")
+    if not (p and on_srv(p)):
+        label = strip_ctrl(str(body.get("label") or "")).strip()[:60]
+        if not label:
+            return _app_no(deps, 400, "invalid", "label is required", field="label")
+        hashes = body.get("hashes") if body.get("hashes") is not None else []
+        links = [_vk_link_norm(h)[:512] for h in hashes] if isinstance(hashes, list) and len(hashes) <= 6 and all(isinstance(h, str) for h in hashes) else None
+        if links is None or not all(l and _VK_CALL_RE.match(l) for l in links):
+            return _app_no(deps, 400, "invalid", "hashes must be up to 6 VK call links or their hashes", field="hashes")
+        # a full server is asked FIRST, so it leaves no user behind
+        full = turn_full(nodes, snaps, roster, {"type": "csqtt", "node": nid, "iface": iface})
+        if full:
+            return _app_no(deps, 409, "server_full", str(full.get("error") or "this server is full"))
+        # …and a failover node's refusal too: /api/users/create names no node, so the device door's own refusal would
+        # come after the user was made
+        want = {"title": label, "targets": [{"node": nid, "iface": iface}]}
+        fo = failover_ro_refusal("/api/peers/create", want, nodes, snaps, deps.get("node_seen") or {})
+        if fo:
+            return _app_no(deps, fo[0], str(fo[1].get("code") or "refused"), str(fo[1].get("error") or "refused"))
+        # the user: the one this phone's newest surviving device belongs to (it follows a device the admin moved to
+        # another user), else a new one named as the phone — the VK pool gives its links, as to any new user
+        mine = [roster["peers"][x] for x in made["peers"].values() if x in roster["peers"] and roster["peers"][x].get("user_id") in roster["users"]]
+        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else None
+        if uid is None:
+            u, no = _app_door(deps, "/api/users/create", {"name": label})
+            if no:
+                return no
+            uid = u.get("id")
+            if links:                                 # the phone's own links, after the pool's
+                _u, no = _app_door(deps, "/api/users/update", {"id": uid, "vk_links": list(u.get("vk_links") or []) + links})
+                if no:
+                    return no
+        d, no = _app_door(deps, "/api/peers/create", dict(want, user_id=uid))
+        if no:
+            return no
+        made["peers"][key] = d.get("id")
+        roster = roster_load(deps["roster_path"])
+        _app_save_made(deps, rec.get("id"), made, roster=roster)
+        p = roster["peers"].get(d.get("id")) or d
+    u = roster["users"].get(p.get("user_id")) or {}
+    # host and port: the ones the panel's own link builder takes (js/peer-ui.js csqttArtInput) — the server's own bind
+    # when it is a real address, else the node's endpoint, else its first public address; before the node reports the
+    # server, its record's `listen` is what the report will say
+    snap = snaps.get(nid) if isinstance(snaps.get(nid), dict) else {}
+    lst = str((_csqtt_row(snap, iface) or {}).get("listen") or srv.get("listen") or "")
+    lh = lst.split(":")[0]
+    host = (lh if lh and lh != "0.0.0.0" else "") or str(nodes[nid].get("endpoint_host") or "").strip() \
+        or next((ip for ip in (snap.get("node_ips") or []) if isinstance(ip, str) and ip and not _APP_PUBLIC_IP_NOT.match(ip)), "")
+    vkh = _csqtt_vk_hashes(p, u, str((deps.get("panel_settings") or {}).get("vk_link") or ""))
+    return _app_ok(deps, {"host": host, "port": _app_num(lst.split(":")[-1]) or 46000, "line": _csqtt_line_of(srv),
+                          "password": p.get("csqtt_password") or "", "hashes": vkh.split(",") if vkh else [],
+                          **({"disabled": True} if access_cut(p, u, nowv) else {})})
+
+
+def app_api(method, sub, qs, body, deps, tok):
+    """/api/app/v1/<sub> → (status, answer). Every answer is {ok, panel: {version, url}, data}; a refusal is {ok: false,
+    panel, code, field?, error}. ⚠️ ONE PLACE CHECKS THE TOKEN, before any of the six is routed; `pair` is the one route
+    without it. A POST arrives here under _api_lock (the dispatcher's); a GET reads and never writes."""
+    nowv = int(deps.get("now", lambda: int(time.time()))())
+    if method == "POST" and sub == "pair":
+        return _app_pair(deps, body, nowv)
+    rec = app_token_lookup(deps, tok)
+    if rec is None:
+        return _app_no(deps, 401, "unauthorized", "this app has no access to this panel")
+    _REQ.app_by = str(rec.get("label") or "app")     # every event a door writes for this request names the app (ev_append)
+    parts = [unquote(x) for x in sub.split("/")]
+    if parts[0] != "nodes" or not all(parts):
+        return _app_no(deps, 404, "not_found", "no such route")
+    if method == "GET" and len(parts) <= 2:
+        nodes = nodes_load(deps["nodes_path"])
+        nid = parts[1] if len(parts) == 2 else ""
+        if not nid:                                 # by key: which record is this box?
+            key = str((qs.get("key") or [""])[0])
+            nid = next((i for i, n in nodes.items() if n.get("token_sha") and hmac.compare_digest(_app_node_key(n["token_sha"]), key)), "") \
+                if re.match(r"^[0-9a-f]{64}$", key) else ""
+        if nid not in nodes:
+            return _app_no(deps, 404, "not_found", "unknown node")
+        return _app_ok(deps, _app_node_view(deps, nodes, deps.get("node_snaps") or {}, deps.get("node_seen") or {}, nid, nowv))
+    if method == "GET" and len(parts) == 4 and parts[2:] == ["csqtt", "defaults"]:
+        nodes = nodes_load(deps["nodes_path"])
+        if parts[1] not in nodes:
+            return _app_no(deps, 404, "not_found", "unknown node")
+        iface, port, subnet = _app_csqtt_propose(deps, nodes, parts[1])
+        return _app_ok(deps, {"iface": iface, "host": nodes[parts[1]].get("endpoint_host") or "", "port": port, "subnet": subnet,
+                              "line": APP_LINE, "build": _csqtt_current_version(APP_LINE)})
+    if method == "POST" and len(parts) == 1:
+        return _app_node_add(deps, rec, body)
+    if method == "POST" and len(parts) == 3 and parts[2] == "delete":
+        return _app_node_delete(deps, rec, parts[1])
+    if method == "POST" and len(parts) == 3 and parts[2] == "csqtt":
+        return _app_csqtt_create(deps, parts[1], body)
+    if method == "POST" and len(parts) == 5 and parts[2] == "csqtt" and parts[4] == "device":
+        return _app_device(deps, rec, parts[1], parts[3], body, nowv)
+    return _app_no(deps, 404, "not_found", "no such route")
 
 
 def _ipof(cidr):
@@ -40382,6 +41009,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._node_turn_binary(u)
         if path == "/healthz" or path == "/metrics" or path.startswith("/api/v1/"):
             return self._ext_api(path, u)  # external integration API — its OWN token/session auth (read-only)
+        if path.startswith(APP_API_PREFIX):
+            return self._app_api("GET", path, u)   # the CSQTT app's routes — its OWN token, no session (app_api)
         if not self._require_auth():       # everything else (data) needs a session
             return
         if path.startswith("/wgstats/"):
@@ -40437,6 +41066,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._node_rename()
         if path == "/api/node/transfer":   # node-token auth — ANOTHER PANEL hands us a node (T-10)
             return self._node_transfer()
+        if path and path.startswith(APP_API_PREFIX):
+            return self._app_api("POST", path, u)   # the CSQTT app's routes — its OWN token (or a one-time code), no session
         if path == "/api/login":
             return self._login()
         if path == "/api/logout":
@@ -40524,6 +41155,38 @@ class Handler(BaseHTTPRequestHandler):
             code, obj = 500, {"ok": False, "error": str(e), "code": "internal"}
         if 200 <= code < 300:
             _invalidate_state_cache()             # a successful mutation → next poll rebuilds immediately
+        self._send(code, obj)
+
+    def _app_api(self, method, path, u):
+        """The CSQTT app's routes (app_api). The token is read from `Authorization: Bearer` and nowhere else: no session,
+        no Basic, no ?token=."""
+        body = {}
+        if method == "POST":
+            length = self._body_len(cap=APP_BODY_MAX)   # the largest call is a device's label and six links
+            if length is None:
+                return
+            try:
+                body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+                if not isinstance(body, dict):
+                    raise ValueError
+            except (json.JSONDecodeError, ValueError):
+                return self._send(*_app_no(self.deps, 400, "bad_request", "invalid JSON body"))
+        auth = self.headers.get("Authorization") or ""
+        tok = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
+        sub = path[len(APP_API_PREFIX):]
+        try:
+            if method == "POST":
+                with _api_lock:                   # read-modify-write, as every mutation — the doors it calls run inside it
+                    code, obj = app_api("POST", sub, {}, body, self.deps, tok)
+            else:
+                code, obj = app_api("GET", sub, parse_qs(u.query), {}, self.deps, tok)
+        except Exception as e:
+            log(LOG_ERR, traceback.format_exc().rstrip("\n"))
+            code, obj = 500, {"ok": False, "error": str(e), "code": "internal"}
+        finally:
+            _REQ.app_by = ""                      # a thread serves more than one request: the next is not the app's
+        if method == "POST" and 200 <= code < 300:
+            _invalidate_state_cache()             # the admin's open tab shows the new node, server and device at its next poll
         self._send(code, obj)
 
     def log_message(self, *a):

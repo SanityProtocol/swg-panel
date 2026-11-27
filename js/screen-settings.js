@@ -51,6 +51,7 @@ import {
   p2pVal, p2pRec, p2pTarget, p2pLabel, p2pTargetOpts, p2pTargetHints,
 } from "./routing.js";
 import { awgFieldCheck } from "./mimic.js";   // a template value a dial-in exit can take: one every app reads
+import { AppCodeSheet } from "./sheets-crud.js";   // «Code for the app»: the same sheet «Add node» opens
 import { LogViewer } from "./journal.js";   // Settings → Logs, the live viewer (docs/LOGS-PLAN.md §5)
 import { classifyAll } from "./classify.js";   // the one grammar — CustomListSheet accepts what a rule accepts
 import { customCaps, customTargets, rulesToRows, rowsToRules, adoptRows, PORTS_MAX_TOKENS } from "./rulerows.js";   // what a list record holds — preact-free, so it is gated
@@ -650,6 +651,11 @@ export function IntegrationsSettings() {
   const revoke = t => openConfirm({ title: T("Revoke API token"), confirmLabel: T("Revoke"), danger: true,
     body: Trich("Revoke *{label}*? Any integration still using it stops working immediately.", { label: t.label }),
     onConfirm: async () => { await api.apiTokenRevoke(t.id); optimistic({ ...cfg(), tokens: (cfg().tokens || []).filter(x => x.id !== t.id) }); } });
+  // a paired CSQTT app: its access is its own record, not a token of the External API — the switch above does not govern it
+  const revokeApp = a => openConfirm({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,
+    body: Trich("Revoke *{label}*? The app loses access to this panel at once. What it created stays.", { label: a.label }),
+    onConfirm: async () => { const r = await api.appRevoke(a.id); if (r && r.ok === false) return toast(srvText(r) || T("Failed"), "err");
+      optimistic({ ...cfg(), apps: (cfg().apps || []).filter(x => x.id !== a.id) }); } });
   const editHook = h => openModal(html`<${WebhookSheet} hook=${h} onClose=${closeModal}/>`);
   const delHook = h => openConfirm({ title: T("Delete webhook"), confirmLabel: T("Delete"), danger: true,
     body: Trich("Stop sending events to *{v1}*?", { v1: h.url }),
@@ -671,6 +677,15 @@ export function IntegrationsSettings() {
         <span class="tokrow-meta">${T("created {v1}", { v1: ago(t.created) })}${t.last_used ? T(" · last used {v1}", { v1: ago(t.last_used) }) : T(" · never used")}</span></div>
       <button class="btn btn-mini btn-danger" onClick=${() => revoke(t)}><${Ic} i="trash"/> ${T("Revoke")}</button></div>`)}</div>`
       : html`<p class="hint" style="margin:2px 0 0">${T("No tokens yet — create one to let an external system read the fleet.")}</p>`}
+
+    <div class="seclabel">${T("Apps")}</div>
+    <p class="hint" style="margin:0 0 10px">${T("Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.")}</p>
+    ${(c.apps || []).length ? html`<div class="toklist">${c.apps.map(a => html`<div class="tokrow" key=${a.id}>
+      <div class="tokrow-main"><span class="tokrow-label">${a.label}</span>
+        <span class="tokrow-meta">${T("added {v1}", { v1: ago(a.created) })}</span></div>
+      <button class="btn btn-mini btn-danger" onClick=${() => revokeApp(a)}><${Ic} i="trash"/> ${T("Revoke")}</button></div>`)}</div>`
+      : html`<p class="hint" style="margin:2px 0 0">${T("No app has access yet.")}</p>`}
+    <div style="margin-top:10px"><button class="btn btn-ghost" onClick=${() => openModal(html`<${AppCodeSheet}/>`)}><${Ic} i="qr"/> ${T("Code for the app")}</button></div>
 
     <div class="seclabel">${T("Webhooks")}</div>
     <p class="hint" style="margin:0 0 10px">${T("The panel POSTs a signed JSON body to your endpoint when a peer is added/removed or a node goes online/offline. Use them for alerting or automation.")}</p>

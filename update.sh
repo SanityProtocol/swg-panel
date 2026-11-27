@@ -1984,6 +1984,11 @@ if ! $NODE_ONLY && [ -f "$PANEL_DIR/swg-panel-server" ]; then
     if [ -f /usr/local/bin/swg-passwd ] && [ -f "$SRC/swg-passwd" ]; then
       run cp "$SRC/swg-passwd" /usr/local/bin/swg-passwd; run chmod 755 /usr/local/bin/swg-passwd; ok "swg-passwd refreshed"
     fi
+    # swg-app-code (root's one-time code for the CSQTT app, 1.8.12) ships with the panel too. ⚠️ INSTALLED, not only
+    # refreshed where present: a panel updated from a build that had no such tool would otherwise never get it.
+    if [ -f "$SRC/swg-app-code" ]; then
+      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code; run chmod 755 /usr/local/bin/swg-app-code
+    fi
     # swg-netctl (privileged network/TLS helper) — refresh the binary in place when already installed
     # (first-time provisioning of the binary + trigger units is done by install-host.sh).
     if [ -f /usr/local/bin/swg-netctl ] && [ -f "$SRC/swg-netctl" ]; then
@@ -2467,7 +2472,7 @@ PYDRIFT
     if should_update "docker ($prof, source build)" "$DOCKER_DIR"; then
       info "restaging source + rebuilding ($DOCKER_DIR)"
       for f in Dockerfile Dockerfile.node .dockerignore VERSION \
-               swg-panel-server swg-agent swg-noded swg-sni swg-relay swg-sub swg-passwd \
+               swg-panel-server swg-agent swg-noded swg-sni swg-relay swg-sub swg-passwd swg-app-code \
                index.html app.css app.js reconcile.js $SUB_WEB; do
         [ -e "$SRC/$f" ] && run cp -a "$SRC/$f" "$DOCKER_DIR/"
       done

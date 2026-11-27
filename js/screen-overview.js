@@ -1687,6 +1687,7 @@ export function Overview() {
         <span class=${"act-ic t-" + e.slug}><${Ic} i=${e.icon}/></span>
         <span class="act-what">${srvVerb(e.verb)}</span>${e.name ? html`<span class="act-name">${srvName(e)}</span>` : null}
         ${e.detail || e.detail_key ? html`<span class="act-detail">${srvDetail(e)}</span>` : null}
+        ${e.by ? html`<span class="act-detail">${T("via the app {v1}", { v1: e.by })}</span>` : null}
         <span class="grow"></span><span class="when">${ago(e.ts)}</span>${e.click ? html`<span class="act-arrow"><${Ic} i="arrow"/></span>` : null}</a>`)}</div>
       <div class="act-morewrap"><a class="act-more" href="#/activity">${T("Show all history »")}</a></div>
     <//>` : null}
