@@ -91,6 +91,8 @@ PLANTS = {   # name: (file, section, anchor, replacement)
     "params": ("p", "[8]", "                if not _pch:\n                    inst[\"params\"] = \"\"", "                if False:\n                    inst[\"params\"] = \"\""),
     "typedflags": ("p", "[8]", "                if not _pch:\n                    inst[\"params\"] = \"\"", "                if True:\n                    inst[\"params\"] = \"\""),
     "pickback": ("p", "[8]", "            if body.get(\"fork_switch\") and _to and _to != _ofork and _to == _run:", "            if False:"),
+    "pickraw": ("p", "[8]", "                inst.pop(\"switch_from\", None)\n                if not (TURN_SERVERS.get(_to) or {}).get(\"raw\"):\n                    body = {**body, \"raw\": False}",
+                "                inst.pop(\"switch_from\", None)\n                if False:\n                    body = {**body, \"raw\": False}"),
     "runfork": ("p", "[7]", "        fork = _wdtt_run_fork((deps.get(\"node_snaps\") or {}).get(nid), iface, inst)   # the board lists what RUNS", "        fork = inst.get(\"fork\") or \"amurcanov\""),
     "rawoff": ("p", "[8]", "                    body = {**body, \"raw\": False}        # the RAW step below", "                    pass        # the RAW step below"),
     "runcap": ("p", "[7]", "        if run and run != (rec.get(\"fork\") or \"amurcanov\"):\n            caps = [c for c in (turn_cap(kind, rec), turn_cap(kind, dict(rec, fork=run))) if c is not None]",
@@ -540,6 +542,13 @@ try:
     code, r = req("/api/wdtt/set", {"node": "nnew", "iface": "wdtt2", "fork": "qwdtt", "fork_switch": True})
     w2r = nodes()["nnew"]["wdtt"]["wdtt2"]
     check("…and back to qwdtt once amurcanov runs does not turn RAW on by itself", code == 200 and w2r.get("fork") == "qwdtt" and not w2r.get("raw_port"), w2r)
+    code, r = req("/api/wdtt/set", {"node": "nnew", "iface": "wdtt1", "fork": "qwdtt", "fork_switch": True, "raw": True})
+    w1r = nodes()["nnew"]["wdtt"]["wdtt1"]
+    ok1 = code == 200 and w1r.get("fork") == "qwdtt" and bool(w1r.get("raw_port"))
+    code, r = req("/api/wdtt/set", {"node": "nnew", "iface": "wdtt1", "fork": "amurcanov", "fork_switch": True})   # no `raw`: a hand-written call
+    w1r = nodes()["nnew"]["wdtt"]["wdtt1"]
+    check("a pick back to a fork without RAW, sent without `raw`, keeps no RAW (amurcanov would exit on -listen-raw)",
+          ok1 and code == 200 and w1r.get("fork") == "amurcanov" and not any(k in w1r for k in ("raw_port", "raw_iface", "raw_addr")), (code, r, w1r))
     code, ev = req("/api/events?limit=50")
     check("a switch is in the activity log", "Switching a WDTT server's fork" in json.dumps(ev, ensure_ascii=False), str(ev)[:200])
 

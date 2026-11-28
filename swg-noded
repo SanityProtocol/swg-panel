@@ -27210,6 +27210,7 @@ def _csqtt_verify(iface):
 # store the old line wrote — not onto one the new line may have migrated. The users themselves never depend on
 # it: the panel owns every password and desired.json re-creates them on whichever line runs.
 _CSQTT_STORE_FILES = ("csqtt.db", "csqtt.db-wal", "csqtt.db-shm", "passwords.json", "passwords.json.imported")
+_CSQTT_SWITCH_MEMO = {}   # iface -> line_failed, this noded lifetime: the record's copy, for when it can't be written
 def _csqtt_store_bak(cfgdir, line): return cfgdir + "/.store-" + line + ".bak"
 def _csqtt_store_copy(cfgdir, line, files=_CSQTT_STORE_FILES):
     """The store as `line` leaves it → its .bak dir (replacing the older copy). Run with the server STOPPED: a WAL
@@ -28135,12 +28136,16 @@ def reconcile_csqtt(want, remove=None):
                 _line = _cur
                 inst["ver"] = (inst.get("cur_ver") or "").strip()   # the panel's build for what runs, or none
             inst["line"] = _cur                       # what runs — becomes _line only once a switch is verified
-            _lf = prev.get("line_failed") or {}
+            # The memo is kept in memory too, as WDTT's (_WDTT_SWITCH_MEMO): a record that can't be written (a full disk)
+            # must not make every pass stop and start the server again. It names the restart stamp it was made under.
+            _lf = prev.get("line_failed") or _CSQTT_SWITCH_MEMO.get(iface) or {}
             if (_line != _cur and _lf.get("line") == _line and _lf.get("ver") == (inst.get("ver") or "").strip()
-                    and inst.get("restart") == prev.get("restart")):
+                    and inst.get("restart") == _lf.get("restart", prev.get("restart"))):
                 # This (line, build) would not run here: wait for a new build, a request back to the running line,
                 # or the operator's Restart (the panel's `restart` stamp — "try again", with no new field for it).
                 inst["line_failed"] = _lf
+            else:
+                _CSQTT_SWITCH_MEMO.pop(iface, None)
             # owner --password + --web-pass are NODE-OWNED (the panel is blind): reuse the stored ones, else mint.
             # One minted by an older build that leads with `-` never ran (see _gen_csqtt_password): it is minted anew,
             # its csqtt.env rewritten at once (below) and a running server restarted once. No client uses a node-made
@@ -28329,12 +28334,13 @@ def reconcile_csqtt(want, remove=None):
                     if err and not _memo:
                         _CSQTT_FETCH_LATER[(_line, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S
                     if not err:
-                        inst["line"] = _line; inst.pop("line_failed", None)
+                        inst["line"] = _line; inst.pop("line_failed", None); _CSQTT_SWITCH_MEMO.pop(iface, None)
                         log(LOG_INFO, "csqtt %s: switched %s → %s (%s)", iface, _cur, _line, _want_ver)
                         res["changed"] += 1
                     else:
                         if _memo:
-                            inst["line_failed"] = {"line": _line, "ver": _want_ver, "why": err[:200]}
+                            inst["line_failed"] = _CSQTT_SWITCH_MEMO[iface] = {
+                                "line": _line, "ver": _want_ver, "why": err[:200], "restart": inst.get("restart")}
                         # No `continue`: the server still runs `_cur`, and its users, params and desired set
                         # must keep converging there while the switch waits (a fetch that keeps failing would
                         # otherwise freeze every password change on this server).

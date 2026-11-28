@@ -81,6 +81,7 @@ PLANTS = {   # name: (section, anchor, replacement)
                "    err = _csqtt_start_one(dict(inst, line=to)) or _csqtt_verify(iface)\n"),
     "rollback": (("[4]", "[11]"), "                if _cut:\n                    # A switch away from", "                if False:\n                    # A switch away from"),
     "memo": (("[7]", "[14]", "[19]", "[20]"), "                inst[\"line_failed\"] = _lf\n", "                pass\n"),
+    "memmemo": ("[7]", "            _lf = prev.get(\"line_failed\") or _CSQTT_SWITCH_MEMO.get(iface) or {}", "            _lf = prev.get(\"line_failed\") or {}"),
     "sibling": ("[9]", "        others = [i for i in siblings if i != iface]\n", "        others = []\n"),
     "copyfail": ("[10]", "        _csqtt_start_one(dict(inst, line=frm)) if not inst.get(\"stopped\") else None\n", "        pass\n"),
     "markorder": ("[11]", "        _csqtt_store_copy(cfgdir, frm)\n        _csqtt_cut_mark(iface, frm)\n", "        _csqtt_cut_mark(iface, frm)\n        _csqtt_store_copy(cfgdir, frm)\n"),
@@ -283,7 +284,7 @@ try:
     N._csqtt_switch_line = rec_switch; N._csqtt_update_binary = rec_update
     SWITCH_RESULT = [("", False)]
     def record(**insts):
-        json.dump(insts, open(N.CSQTT_RECORD, "w"))
+        json.dump(insts, open(N.CSQTT_RECORD, "w")); N._CSQTT_SWITCH_MEMO.clear()   # the record laid is the whole truth
     def want(iface, **kw):
         base = {"listen": "0.0.0.0:46000", "tun_addr": "10.66.67.1/24", "passwords": {"pw1": {}}}
         base.update(kw); return base
@@ -323,6 +324,9 @@ try:
     check("…records line_failed and stays committed on 2.1", (r1.get("line_failed") or {}).get("line") == "2.5" and r1.get("line") == "2.1", r1)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-1")})
     check("the next sync does not retry the same build", len(SWITCHES) == 1, SWITCHES)
+    _r = N._csqtt_load(); _r["lo"].pop("line_failed", None); json.dump(_r, open(N.CSQTT_RECORD, "w"))   # its write never landed (a full disk)
+    N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-1")})
+    check("…nor when the record lost its memo: the node remembers it (no stop and start every pass)", len(SWITCHES) == 1, SWITCHES)
     snaprow = next((c for c in N.csqtt_snapshot() if c.get("iface") == "lo"), {})
     check("the snapshot reports what runs (2.1) and why the switch failed", snaprow.get("line") == "2.1" and (snaprow.get("line_failed") or {}).get("line") == "2.5", snaprow)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2")})

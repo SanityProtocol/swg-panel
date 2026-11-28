@@ -45,6 +45,7 @@ import { ROOT, check, done } from "./spa_env.mjs";
 
 const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.indexOf("--perturb") + 1] : null;
 const PLANTS = {
+  stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const lineNote", "  const stopped = false;\n  const lineNote"],
   hide: ["turn.js", "export const csqttLinesOn = () => (Store.csqttLines || []).length > 1;", "export const csqttLinesOn = () => true;"],
   blocked: ["turn.js", "  const blocked = moving && !csqttNodeLines(node).includes(want);", "  const blocked = false;"],
   unoffered: ["turn.js", "  if (!csqttLinesOn() && value === CSQTT_DEFAULT_LINE) return null;", "  if (!csqttLinesOn()) return null;"],
@@ -242,11 +243,16 @@ const UI = await import(pathToFileURL(path.join(ROOT, "js", "ui.js")).href);
 let top = null; UI.setModalRenderer(st => { top = st[st.length - 1] || null; });
 const ask = (iface, cfg, line) => { UI.clearModalStack(); top = null; let went = 0;
   const asked = TU.askCsqttLine(TU.csqttSwitchState("nnew", iface), "nnew", iface, cfg, line, () => went++);
-  const p = (top && top.props) || {}; if (p.onConfirm) p.onConfirm(); return { asked, title: p.title, went, note: !!p.note }; };
+  const p = (top && top.props) || {}; if (p.onConfirm) p.onConfirm(); return { asked, title: p.title, went, note: !!p.note, body: String(p.body || "") }; };
 const a1 = ask("z", {}, "2.1");
 check("[10] picking what already runs, nothing to drop: no question, nothing saved by it", !a1.asked && !a1.title && a1.went === 0, a1);
 const a2 = ask("q", Store.nodes[0].csqtt_cfg.q, "2.1");
 check("[10] a switch away from what runs is confirmed, and confirming saves", a2.asked && a2.title === "Switch to csqtt 2.1?" && a2.went === 1, a2);
+check("[10] …promising the way back the node takes by itself", /puts the server back on/.test(a2.body), a2.body);
+Store.nodes[0].csqtt_cfg.s = { line: "2.1", stopped: true }; Store.stats.nnew.csqtt.push({ iface: "s", line: "2.1" });
+const a2s = ask("s", Store.nodes[0].csqtt_cfg.s, "2.5");
+check("[10] a stopped server: it moves now and starts on the new line when started — no promise of a check it never gets",
+      a2s.asked && /The server is stopped/.test(a2s.body) && !/puts the server back/.test(a2s.body), a2s.body);
 Store.stats.nnew.csqtt[0].line = "2.1";   // q now runs 2.1, its record still holds a 2.5 rule
 const a3 = ask("q", Store.nodes[0].csqtt_cfg.q, "2.1");
 check("[10] back to the 2.1 that runs with a rule: asked to remove it, and confirming goes on to the caller's next step", a3.asked && a3.title === "Remove App routing?" && a3.went === 1, a3);

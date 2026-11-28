@@ -34980,6 +34980,8 @@ def api(method, path, qs, body, deps):
                         if _k in _sf: inst[_k] = _sf[_k]
                         else: inst.pop(_k, None)
                 inst.pop("switch_from", None)
+                if not (TURN_SERVERS.get(_to) or {}).get("raw"):
+                    body = {**body, "raw": False}        # the switch's rule: a fork without RAW keeps no raw_* (the RAW step)
             elif body.get("fork_switch") and _to and _to != _ofork:
                 _tl = (TURN_SERVERS.get(_to) or {}).get("label") or _to
                 if _to not in WDTT_BUILDS:

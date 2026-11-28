@@ -2609,13 +2609,17 @@ export const csqttArDropAsk = (cfg, line) => !csqttArLine(line) && !!(cfg && (cf
 function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
   const n = ghostPeers(node, iface).length;
   const arOn = csqttArDropAsk(cfg, CSQTT_DEFAULT_LINE);
+  // A stopped server moves at once and unchecked (the node starts nothing to check): no promise of a way back (WDTT's twin)
+  const stopped = !!(cfg && cfg.stopped);
+  const lineNote = !csqttArLine(to) ? (arOn ? html`<p class="hint">${T("Its App routing is removed: {v1} has none.", { v1: csqttLineName(to) })}</p>` : null)
+    : !n ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.", { v1: csqttLineName(to) })}</p>`;
   pushModal(html`<${ConfirmSheet} title=${T("Switch to {v1}?", { v1: csqttLineName(to) })} confirmLabel=${T("Switch to {v1}", { v1: csqttLineName(to) })} warn=${true}
-    body=${n && to === "mrtt" ? T("The server restarts on MRTT. Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline. If MRTT won't start, the node puts the server back on {v2} by itself.", { v1: plural(n, "user"), v2: csqttLineName(from) })
+    body=${stopped ? T("The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.", { v1: csqttLineName(to) })
+      : n && to === "mrtt" ? T("The server restarts on MRTT. Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline. If MRTT won't start, the node puts the server back on {v2} by itself.", { v1: plural(n, "user"), v2: csqttLineName(from) })
       : n && from === "mrtt" ? T("The server restarts on {v1}. Its {v2} keep their passwords, but every device needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.", { v1: csqttLineName(to), v2: plural(n, "user") })
       : n ? T("The server restarts on {v1}. Its {v2} keep their passwords, but every device needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: csqttLineName(to), v2: plural(n, "user"), v3: csqttLineName(from) })
       : T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: csqttLineName(to), v2: csqttLineName(from) })}
-    note=${!csqttArLine(to) ? (arOn ? html`<p class="hint">${T("Its App routing is removed: {v1} has none.", { v1: csqttLineName(to) })}</p>` : null)
-      : !n ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.", { v1: csqttLineName(to) })}</p>`}
+    note=${stopped && n ? html`<p class="hint">${T("Its {v1} keep their passwords, but every device needs an app for {v2}.", { v1: plural(n, "user"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
     onConfirm=${onConfirm}/>`);
 }
 // The questions a version change asks before `go` saves it — one place for both sheets that offer the Version (the

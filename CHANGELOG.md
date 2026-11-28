@@ -179,6 +179,11 @@ earlier releases predate the changelog — see the git history. · Русски�
 
 ### Fixed
 
+- **A csqtt server on a full disk is no longer restarted every few seconds after a version switch fails.** A failed
+  switch is remembered, so the node does not try the same build again on every sync. On a full disk that memory could
+  not be saved, and every sync stopped and started the server again, cutting its users each time. The node now also
+  keeps it in memory. And switching a stopped server's version says the truth: it moves at once and starts on the new
+  version when you start it, with nothing checking it before then.
 - **Moving the panel from its IP address to a domain with a Let's Encrypt certificate works.** A panel installed with a
   self-signed certificate (or none) had no acme.sh, the program that gets Let's Encrypt certificates, so the move failed
   with "acme.sh not found". The panel now installs acme.sh the first time it needs it, the same way the installer does
