@@ -19,8 +19,10 @@ node's record, a csqtt server on it, and a device for the phone. Real panels (wi
       seven and still closes the console, and tells a caller with no access nothing of the panel; a body over 16 KiB or
       nested thousands deep is answered, never dropped
   [5] the record — the event log names the app; /api/state lists an app only while one is paired, and never its hash,
-      its install id or what it made; a revoke ends the access and keeps what the app made, unseen — the same phone paired
-      again goes on with it; a spent code leaves the settings at the first save after its time
+      its install id or what it made — nor does the settings save's reply, which answers the stored settings back
+      (it handed out every read-only token's hash and every webhook's secret); a revoke ends the access and keeps
+      what the app made, unseen — the same phone paired again goes on with it; a spent code leaves the settings at
+      the first save after its time
   [6] `swg-app-code` — refuses without the key file; installed, refreshed, removed and listed wherever swg-passwd is
   [7] in-process: app_api refuses a call without access by itself (as under the lock); a caller with no access never waits
       on _api_lock, one with access does; a route that fails answers 500 in the app's shape, the why in the log only
@@ -112,6 +114,8 @@ PLANTS = {
      "[5] the event log names the app on what it did, and on nothing else"),
     "state-hash": ("PANEL", '    return [{"id": r.get("id"), "label": r.get("label"), "created": r.get("created")}\n            for r in (a.get("apps") or []) if isinstance(r, dict)]',
      '    return [dict(r) for r in (a.get("apps") or []) if isinstance(r, dict)]', "[5] /api/state lists the apps: id, label, created — never the hash, the install id or what an app made"),
+    "echo-raw": ("PANEL", '                              **({"api": _api_public_view({"panel_settings": cur, "api_seen": deps.get("api_seen")})}\n                                 if isinstance(cur.get("api"), dict) else {}),\n', "",
+     "[5] the settings save's reply carries `api` as /api/state does: no token's hash, no webhook's secret, no app's hash or install id, no spent codes"),
     "state-always": ("PANEL", '            **({"apps": _app_public_view(a)} if a.get("apps") else {})}', '            "apps": _app_public_view(a)}',
      "[5] …and has no `apps` key while no app is paired"),
     "door": ("PANEL", ' or (bool(path) and path.startswith(APP_API_PREFIX))\n    return True', '\n    return True',
@@ -826,6 +830,22 @@ try:
     check("[5] /api/state lists the apps: id, label, created — never the hash, the install id or what an app made",
           isinstance(apps, list) and len(apps) == 3 and all(sorted(a) == ["created", "id", "label"] for a in apps)
           and "install-" not in json.dumps(o.get("data", {}).get("panel_settings", {}).get("api")), apps)
+    # the settings save answers the stored settings back: `api` must be what /api/state carries, never what is stored
+    st_k, o_k = P.admin("/api/integrations/token", {"label": "prometheus"})
+    st_w, o_w = P.admin("/api/integrations/webhook", {"url": "http://127.0.0.1:9/hook"})
+    wsecret = (o_w.get("data") or {}).get("secret") or "no-secret-was-made"
+    st_e, o_e, h_e = P.req("POST", "/api/panel/settings", {"turn_enabled": True}, headers_out=True)
+    echo = (o_e.get("data") or {}).get("api") or {}
+    raw = json.dumps(o_e)
+    stored = P.settings().get("api") or {}
+    check("[5] the settings save's reply carries `api` as /api/state does: no token's hash, no webhook's secret, no app's hash or install id, no spent codes",
+          st_e == 200 and st_w == 200 and [sorted(t) for t in echo.get("tokens") or []] == [["created", "id", "label", "last_used"]]
+          and [sorted(w) for w in echo.get("webhooks") or []] == [["enabled", "events", "has_secret", "id", "url"]] and echo["webhooks"][0]["has_secret"] is True
+          and all(sorted(a) == ["created", "id", "label"] for a in echo.get("apps") or [{}]) and len(echo.get("apps") or []) == 3 and "app_spent" not in echo
+          and wsecret not in raw and "install-" not in raw and all(t["hash"] not in raw for t in stored["tokens"]) and all(a["hash"] not in raw for a in stored["apps"])
+          and stored["webhooks"][0].get("secret") == wsecret and stored.get("app_spent"), (st_e, echo, [k for k in ("hash", "secret", "install") if k in raw]))
+    P.admin("/api/integrations/token/revoke", {"id": (o_k.get("data") or {}).get("id")})
+    P.admin("/api/integrations/webhook/delete", {"id": (o_w.get("data") or {}).get("id")})
     dev_c1 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8"}, TOK)        # this phone's device, before its revoke
     kept_nid = P.settings()["api"]["apps"][0]["made"]["nodes"].get("vps-00000000kept")
     aid = P.settings()["api"]["apps"][0]["id"]

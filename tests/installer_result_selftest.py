@@ -36,7 +36,8 @@ under 077 on alb-onyx (2026-11-27), the installer made /opt/swg-panel root-only 
       SWG_PANEL_WAIT = 40 s, by the clock and the count): it decides "did not start" and status 3, so a panel slow to
       start is not one that failed
   [4] the login's password is in the environment, never in a command line (install-host.sh mk_auth_file, the
-      container's entrypoint) — and the login written still opens with it
+      container's entrypoint) — and the login written still opens with it; nor is a node's enrolment key (the master's
+      own as it is hashed, the Docker installer's nodes.json record, the lookup of a node's name by its key)
   [5] every entry script sets `umask 022` before its first command: under a caller's 077 the directories it makes are
       still readable by the service users
 
@@ -134,6 +135,14 @@ PLANTS = [
     ("argv-docker", "ENTRY", 'SWG_PW="$PANEL_PASSWORD" python3 - "$PANEL_USER" > "$SWG_PANEL_AUTH" <<\'PY\'\nimport sys, os, hashlib, base64\nu, pw = sys.argv[1], os.environ["SWG_PW"]',
      'python3 - "$PANEL_USER" "$PANEL_PASSWORD" > "$SWG_PANEL_AUTH" <<\'PY\'\nimport sys, os, hashlib, base64\nu, pw = sys.argv[1], sys.argv[2]',
      "[4] the container's entrypoint: the password is in no command line"),
+    ("key-host", "HOST", """SWG_TOK="$LOCAL_TOKEN" python3 -c 'import hashlib,os,base64;t=os.environ["SWG_TOK"].encode();""", """python3 -c 'import hashlib,os,base64,sys;t=sys.argv[1].encode();""",
+     "[4] install-host.sh: the local node's key is in no command line, and its hash is the key's"),
+    ("key-docker", "DOCKER", 'if SWG_TOK="$NODE_TOKEN" python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_COLOR" "$_EP_SEED" <<\'PY\'\nimport sys, os, json, hashlib, base64\npath, name, color, given_ep = sys.argv[1:5]\ntoken = os.environ["SWG_TOK"]\n',
+     'if python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_COLOR" "$_EP_SEED" "$NODE_TOKEN" <<\'PY\'\nimport sys, os, json, hashlib, base64\npath, name, color, given_ep, token = sys.argv[1:6]\n',
+     "[4] install-docker.sh: the node's key is in no command line, and the record it writes is the key's"),
+    ("key-lookup", "COMMON", '  SWG_TOK="$2" python3 - "$1" <<\'PY\' 2>/dev/null || true\nimport json,os,sys,hashlib,base64\ntry: nodes=json.load(open(sys.argv[1]))\nexcept Exception: sys.exit(0)\ntb=os.environ["SWG_TOK"].encode()',
+     '  python3 - "$1" "$2" <<\'PY\' 2>/dev/null || true\nimport json,os,sys,hashlib,base64\ntry: nodes=json.load(open(sys.argv[1]))\nexcept Exception: sys.exit(0)\ntb=sys.argv[2].encode()',
+     "[4] lib/common.sh: a node's name is found by its key with the key in no command line"),
     ("umask", "HOST", "\numask 022\n", "\n", "[5] install-host.sh sets umask 022 before its first command"),
 ]
 
@@ -578,6 +587,43 @@ for label, src, first, last, pre, out_file in (
     line = open(out_file).read() if os.path.exists(out_file) else ""
     check("[4] %s: the password is in no command line" % label, rc == 0 and argv.strip() != "" and SECRET not in argv, (rc, out, argv))
     check("[4] %s: the login written still opens with it" % label, line.startswith("item27adm:pbkdf2_sha256$") and opens(line, SECRET), line[:60])
+
+# …and a node's enrolment key (the follow-up card): three places handed it to python as a word of its command line — the
+# master's own key as it is hashed, the Docker installer's nodes.json record, and the lookup of a node's name by its key
+KEY = "N0de-Key_0f-the-run-0123"
+
+
+def key_ok(th, key):
+    try:
+        _a, it, salt, want = th.split("$")
+        return base64.b64encode(hashlib.pbkdf2_hmac("sha256", key.encode(), base64.b64decode(salt), int(it))).decode() == want
+    except Exception:
+        return False
+
+
+def keyrun(script):
+    log = os.path.join(SB, "argv-key.log"); open(log, "w").close()
+    rc, out = bash("set -euo pipefail\n" + script, PATH=SHIM + ":" + os.environ["PATH"], ARGV_LOG=log, KEY=KEY)
+    return rc, out, open(log).read()
+
+
+a = H.index('LOCAL_TOKHASH="$(')
+rc, out, argv = keyrun('LOCAL_TOKEN="$KEY"\n' + H[H.rindex("\n", 0, a) + 1:H.index("\n", a) + 1] + 'printf "%s" "$LOCAL_TOKHASH"\n')
+check("[4] install-host.sh: the local node's key is in no command line, and its hash is the key's", rc == 0 and argv.strip() != "" and KEY not in argv and key_ok(out.strip(), KEY),
+      (rc, out[:80], argv[:200]))
+a = D.index('python3 - "$ndir/nodes.json"')
+a = D.rindex("\n", 0, a) + 1
+blk = D[a:D.index("\nPY\n", a) + 4].replace("  if SWG_TOK=", "  SWG_TOK=", 1)      # the command of the `if`, with its heredoc
+nd = os.path.join(SB, "ndir"); os.makedirs(nd)
+rc, out, argv = keyrun('ndir=%s; NODE_NAME=box1; NODE_TOKEN="$KEY"; NODE_COLOR=""; _EP_SEED=203.0.113.9\n' % nd + blk)
+try:
+    rec = list(json.load(open(os.path.join(nd, "nodes.json"))).values())[0]
+except (OSError, ValueError, IndexError):
+    rec = {}
+check("[4] install-docker.sh: the node's key is in no command line, and the record it writes is the key's", rc == 0 and argv.strip() != "" and KEY not in argv
+      and rec.get("name") == "box1" and key_ok(rec.get("token_hash") or "", KEY), (rc, out[-300:], argv[:200], rec))
+rc, out, argv = keyrun(fn(C, "panel_node_name_tok") + 'panel_node_name_tok "%s" "$KEY"\n' % os.path.join(nd, "nodes.json"))
+check("[4] lib/common.sh: a node's name is found by its key with the key in no command line", rc == 0 and out.strip() == "box1" and argv.strip() != "" and KEY not in argv, (rc, out, argv[:200]))
 
 # ── [5] the umask ────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[5] the entry scripts' own umask")

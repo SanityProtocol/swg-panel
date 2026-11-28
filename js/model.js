@@ -532,6 +532,14 @@ export function fleetSubnets(skipNode, skipIface) {
       if (!c || reported.has(ifn) || (nid === skipNode && ifn === skipIface)) continue;
       if (c.tun_addr) out.push({ node: nid, iface: ifn, subnet: c.tun_addr });
     }
+    // …and WDTT servers likewise (wdtt_cfg not in snap). They were read from the node's report alone, so for the seconds
+    // after a WDTT create "New interface" offered that server's subnet and Create refused it (found by the app API's
+    // parity gate, 1.8.12 item 27).
+    const reportedW = new Set(((Store.stats[nid] || {}).wdtt || []).map(w => w && w.iface).filter(Boolean));
+    for (const [ifn, w] of Object.entries(nrec.wdtt_cfg || {})) {
+      if (!w || reportedW.has(ifn) || (nid === skipNode && ifn === skipIface)) continue;
+      if (w.wg_addr) out.push({ node: nid, iface: ifn, subnet: w.wg_addr });
+    }
   }
   return out;
 }

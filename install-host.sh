@@ -1335,7 +1335,8 @@ PY
     [ -f "$PREFIX/etc/swg-agent/config.json" ] && info "re-pointing the local node to this panel (was syncing to ${_agent_purl:-another panel})"
     # auto-enroll: mint a token for the local node; its hash goes into nodes.json below
     LOCAL_TOKEN="$(head -c18 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"
-    LOCAL_TOKHASH="$(python3 -c 'import hashlib,os,base64,sys;t=sys.argv[1].encode();s=os.urandom(16);h=hashlib.pbkdf2_hmac("sha256",t,s,200000);print("pbkdf2_sha256$200000$"+base64.b64encode(s).decode()+"$"+base64.b64encode(h).decode())' "$LOCAL_TOKEN")"
+    # the key in the ENVIRONMENT, never a word of the command line: every user of the box reads /proc/<pid>/cmdline
+    LOCAL_TOKHASH="$(SWG_TOK="$LOCAL_TOKEN" python3 -c 'import hashlib,os,base64;t=os.environ["SWG_TOK"].encode();s=os.urandom(16);h=hashlib.pbkdf2_hmac("sha256",t,s,200000);print("pbkdf2_sha256$200000$"+base64.b64encode(s).decode()+"$"+base64.b64encode(h).decode())')"
     IFJSON=""; sep=""
     for n in "${SELECTED[@]}"; do n="${n// /}"; [ -z "$n" ] && continue
       _onb=""; iface_onboarded "$n" && _onb=', "onboarded": true'   # add-only (adopted interface — keep its peers)

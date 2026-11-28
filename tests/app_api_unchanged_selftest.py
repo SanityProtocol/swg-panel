@@ -226,12 +226,22 @@ try:
         if PERTURB:
             B.pair("install-0000000000000002")
         d_old = beyond(differ(OLD.take(), B.take()), noise)
+        # the settings save's reply carries `api` as /api/state does since the follow-up card (it carried the stored block,
+        # hashes and secrets included): against a commit from before it, that subtree differs by design
+        if "settings save" in d_old:
+            d_old["settings save"] = [p for p in d_old["settings save"] if not p.startswith("/data/api/")]
+            if not d_old["settings save"]:
+                del d_old["settings save"]
         check("[2] every answer alike, byte for byte, but for what two runs of one build differ by (%d answers)" % len(before), not d_old, d_old)
         r_old, r_new = OLD.req("GET", "/api/app/v1/nodes/x"), B.req("GET", "/api/app/v1/nodes/x")
         p_old, p_new = OLD.req("POST", "/api/app/v1/pair", {"code": "x", "install": "y"}), B.req("POST", "/api/app/v1/pair", {"code": "x", "install": "install-0000000000000003"})
-        check("[2] the app's own routes on that commit: 401 with no `panel` in it — here a refusal that names the panel",
-              r_old[0] == 401 and b'"panel"' not in r_old[1] and p_old[0] == 401 and b'"panel"' not in p_old[1]
-              and r_new[0] == 401 and b'"panel"' in r_new[1] and p_new[0] == 401 and b'"code_invalid"' in p_new[1], (r_old[:2], p_old[:2], r_new[:2], p_new[:2]))
+        if b'"panel"' in r_old[1]:                       # a commit that already has the app API: its refusals are the same ones
+            check("[2] that commit has the app API too: the same refusals", r_old[0] == r_new[0] == 401 and p_old[0] == 400 and p_new[0] == 401
+                  and b'"panel"' in p_old[1] and b'"code_invalid"' in p_new[1], (r_old[:2], p_old[:2], r_new[:2], p_new[:2]))
+        else:
+            check("[2] the app's own routes on that commit: 401 with no `panel` in it — here a refusal that names the panel",
+                  r_old[0] == 401 and b'"panel"' not in r_old[1] and p_old[0] == 401 and b'"panel"' not in p_old[1]
+                  and r_new[0] == 401 and b'"panel"' in r_new[1] and p_new[0] == 401 and b'"code_invalid"' in p_new[1], (r_old[:2], p_old[:2], r_new[:2], p_new[:2]))
         sa, sb = (json.load(open(os.path.join(x.state, "panel-settings.json"))) for x in (OLD, B))
         file_noise = {"/access", "/tld_migrated/at"} | noise          # the panel's own port, and the stamp of a one-time migration at its first start
         check("[2] the settings file after the same save: alike", PERTURB or not [p for p in paths(sa, sb) if not known(p, file_noise)], paths(sa, sb))

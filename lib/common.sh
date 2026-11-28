@@ -635,11 +635,11 @@ next_free_port(){ local p="${1:-51820}"; while [ "$p" -le 65535 ] && ! port_free
 #   panel_node_name_tok <nodes.json> <raw-token>        (docker: NODE_TOKEN from .env)
 #   panel_node_name     <nodes.json> <agent-config.json> (bare-metal: token read from the agent config)
 panel_node_name_tok(){ [ -f "$1" ] && [ -n "${2:-}" ] || return 0
-  python3 - "$1" "$2" <<'PY' 2>/dev/null || true
-import json,sys,hashlib,base64
+  SWG_TOK="$2" python3 - "$1" <<'PY' 2>/dev/null || true
+import json,os,sys,hashlib,base64
 try: nodes=json.load(open(sys.argv[1]))
 except Exception: sys.exit(0)
-tb=sys.argv[2].encode()
+tb=os.environ["SWG_TOK"].encode()      # the key in the environment, never a word of the command line
 for _id,n in (nodes.items() if isinstance(nodes,dict) else []):
     h=n.get("token_hash") or ""
     try:

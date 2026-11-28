@@ -18,9 +18,10 @@ are handed to tests/app_defaults_half.mjs, which asks the SPA's own functions.
       500 passwords — at the app's line; and it has the sheet's keys, read from js/iface.js (a key the sheet starts
       sending turns this red)
   [3] on top of the sheet, what only a pick made FOR someone skips: a port the host listens on, and the port and subnet
-      of a csqtt server the panel does not manage; and a proposal is moved past whatever the door itself would refuse —
-      the sheet's lists do not see a WDTT server the panel wants and the node has not reported yet, so its own
-      suggestion is refused by Create for those seconds
+      of a csqtt server the panel does not manage; and a proposal is moved past whatever the door itself would refuse.
+      That check is how the sheet's own gap was found: it read WDTT subnets from the nodes' reports alone, so for the
+      seconds after a WDTT create it offered that server's subnet and Create refused it. Both copies count a WDTT
+      server the panel wants and the node has not reported yet (js/model.js fleetSubnets — planted in a copy of the page)
   [4] every proposal is accepted by the app's own create, and a second proposal on the same node differs from the first;
       with nothing left the create takes, the route answers `no_proposal` by the field
   [5] the app's fork is never a fork with a line of its own (MRTT), and "no csqtt fork enabled" is said as that
@@ -37,6 +38,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PANEL = os.environ.get("SWG_APPDEF_PANEL") or os.path.join(ROOT, "swg-panel-server")
 SRC = open(PANEL, encoding="utf-8").read()
 IFACE = open(os.path.join(ROOT, "js", "iface.js"), encoding="utf-8").read()
+TREE = os.environ.get("SWG_APPDEF_TREE") or ROOT       # a plant in the PAGE runs the SPA half from a copy of the tree
 
 PLANTS = [
     ("name-wdtt", '| set(nrec.get("wdtt_cfg") or {})\n            | {w.get("iface") for w in rows(snap, "wdtt")}', '\n            | {w.get("iface") for w in rows(snap, "wdtt")}',
@@ -71,8 +73,14 @@ PLANTS = [
      "[3] on top of the sheet: a port the host listens on, and a foreign csqtt server's port and subnet"),
     ("extra-cand-net", "    nets += [c.get(\"tun_addr\") for c in cands if c.get(\"tun_addr\")]                                         # ← on top\n", "",
      "[3] on top of the sheet: a port the host listens on, and a foreign csqtt server's port and subnet"),
-    ("door-net", "        lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))", "        lambda v: False))",
-     "[3] …and a proposal is moved past what the door itself refuses: the subnet of a WDTT server the panel wants and the node has not reported"),
+    ("door-step", "if i not in held and not no_net(\"10.%d.0.0/24\" % i)), \"10.8.0.0/24\")", "if i not in held), \"10.8.0.0/24\")",
+     "[3] …a proposal is moved past what the door itself refuses: a name, a port, a subnet"),
+    ("door-name", "if \"csqtt%d\" % i not in used and not no_name(\"csqtt%d\" % i)), \"csqtt1\")", "if \"csqtt%d\" % i not in used), \"csqtt1\")",
+     "[3] …a proposal is moved past what the door itself refuses: a name, a port, a subnet"),
+    ("net-wdtt-wanted", "            nets += [w.get(\"wg_addr\") for i, w in (n.get(\"wdtt_cfg\") or {}).items() if isinstance(w, dict) and i not in rep_w and w.get(\"wg_addr\")]\n", "",
+     "[3] …and so does the panel's copy, and the door agrees: that subnet is refused, the proposal is accepted"),
+    ("page-wdtt-wanted", ("js/model.js", "      if (w.wg_addr) out.push({ node: nid, iface: ifn, subnet: w.wg_addr });\n    }\n  }\n  return out;"), "    }\n  }\n  return out;",
+     "[3] the sheet counts a WDTT server the panel wants and the node has not reported yet (its subnet is not offered)"),
     ("host-first", '    host = next((h.strip() for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), "0.0.0.0")\n',
      '    host = str(nrec.get("endpoint_host") or "")\n', "[1] the host: the sheet's own pick — the next one where the create refuses it, a public address before a LAN one, and a LAN one before none"),
     ("host-unchecked", "for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), \"0.0.0.0\")", "for h in hosts if isinstance(h, str) and h.strip()), \"0.0.0.0\")",
@@ -99,16 +107,34 @@ PLANTS = [
 if "--perturb" in sys.argv:
     bad = 0
     for name, old, new, must in PLANTS:
-        if SRC.count(old) != 1:
-            print("  %-18s STALE ANCHOR (%d) — this plant would plant nothing" % (name, SRC.count(old))); bad += 1; continue
         d = tempfile.mkdtemp(prefix="appdef-plant-")
-        f = os.path.join(d, "swg-panel-server")
-        with open(f, "w", encoding="utf-8") as fh:
-            fh.write(SRC.replace(old, new))
-        r = subprocess.run([sys.executable, __file__], env=dict(os.environ, SWG_APPDEF_PANEL=f), capture_output=True, text=True, timeout=300)
+        if isinstance(old, tuple):                      # in the page: the SPA half runs from a copy of the tree it needs
+            rel, old = old
+            src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
+            if src.count(old) != 1:
+                print("  %-18s STALE ANCHOR (%d) — this plant would plant nothing" % (name, src.count(old))); bad += 1; shutil.rmtree(d, True); continue
+            for x in ("js", "vendor"):
+                shutil.copytree(os.path.join(ROOT, x), os.path.join(d, x))
+            for x in os.listdir(ROOT):                  # the page's root modules (reconcile.js …): js/ imports them
+                if x.endswith(".js"):
+                    shutil.copy(os.path.join(ROOT, x), os.path.join(d, x))
+            os.makedirs(os.path.join(d, "tests"))
+            for x in ("spa_env.mjs", "spa_hooks.mjs", "app_defaults_half.mjs"):
+                shutil.copy(os.path.join(HERE, x), os.path.join(d, "tests", x))
+            with open(os.path.join(d, rel), "w", encoding="utf-8") as fh:
+                fh.write(src.replace(old, new))
+            env = dict(os.environ, SWG_APPDEF_TREE=d)
+        else:
+            if SRC.count(old) != 1:
+                print("  %-18s STALE ANCHOR (%d) — this plant would plant nothing" % (name, SRC.count(old))); bad += 1; shutil.rmtree(d, True); continue
+            f = os.path.join(d, "swg-panel-server")
+            with open(f, "w", encoding="utf-8") as fh:
+                fh.write(SRC.replace(old, new))
+            env = dict(os.environ, SWG_APPDEF_PANEL=f)
+        r = subprocess.run([sys.executable, __file__], env=env, capture_output=True, text=True, timeout=300)
         shutil.rmtree(d, ignore_errors=True)
         red = ("FAIL " + must) in r.stdout and r.returncode != 0
-        print("  %-18s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in r.stderr else "NOT CAUGHT")), flush=True)
+        print("  %-18s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in (r.stderr + r.stdout) or "Error" in r.stderr else "NOT CAUGHT")), flush=True)
         bad += not red
     print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - bad))
     sys.exit(1 if bad else 0)
@@ -161,7 +187,7 @@ def both(deps, ids):
     assert c1 == 200 and c2 == 200, (c1, c2)
     f = os.path.join(TMP, "in-%d.json" % len(os.listdir(TMP)))
     json.dump({"state": st["data"], "catalog": bc["data"], "nodes": ids}, open(f, "w"))
-    r = subprocess.run(["node", os.path.join(HERE, "app_defaults_half.mjs"), f], capture_output=True, text=True, timeout=120)
+    r = subprocess.run(["node", os.path.join(TREE, "tests", "app_defaults_half.mjs"), f], capture_output=True, text=True, timeout=120)
     assert r.returncode == 0, r.stderr[-1500:]
     spa = json.loads(r.stdout)
     mine = {}
@@ -219,7 +245,7 @@ hand = {"nodes": [{"id": "n1", "csqtt_cfg": {"csqtt1": {}}, "wdtt_cfg": {"csqtt3
         "snapshots": {"n1": {"csqtt": [{"iface": "csqtt2"}], "wdtt": [{"iface": "csqtt4"}]}}, "describe": {"n1": {"csqtt6": {}}}, "panel_settings": {}}
 hf = os.path.join(TMP, "hand.json")
 json.dump({"state": hand, "catalog": None, "nodes": ["n1"]}, open(hf, "w"))
-hr = subprocess.run(["node", os.path.join(HERE, "app_defaults_half.mjs"), hf], capture_output=True, text=True, timeout=120)
+hr = subprocess.run(["node", os.path.join(TREE, "tests", "app_defaults_half.mjs"), hf], capture_output=True, text=True, timeout=120)
 spa_h = json.loads(hr.stdout)["n1"] if hr.returncode == 0 else {}
 # the host: the sheet's own pick where the create takes it (its endpoint, its other names, its reported addresses, else every
 # address), and past it where the create refuses it (an IPv6 address, a name with a trailing dot)
@@ -279,9 +305,15 @@ G = fleet("pending-wdtt", {"n1": {"wdtt": {"wdtt1": {"iface": "wdtt1", "listen":
 mine_g, spa_g = both(G, ["n2"])
 P.Handler.deps = G
 prop = P._app_csqtt_propose(G, P.nodes_load(G["nodes_path"]), "n2")
-check("[3] …and a proposal is moved past what the door itself refuses: the subnet of a WDTT server the panel wants and the node has not reported",
-      spa_g["n2"]["subnet"] == mine_g["n2"]["subnet"] == "10.8.0.0/24" and prop == (mine_g["n2"]["iface"], HOST, mine_g["n2"]["port"], "10.10.0.0/24")
+check("[3] the sheet counts a WDTT server the panel wants and the node has not reported yet (its subnet is not offered)", spa_g["n2"]["subnet"] == "10.10.0.0/24", spa_g["n2"])
+check("[3] …and so does the panel's copy, and the door agrees: that subnet is refused, the proposal is accepted",
+      mine_g["n2"]["subnet"] == "10.10.0.0/24" and prop == (mine_g["n2"]["iface"], HOST, mine_g["n2"]["port"], "10.10.0.0/24")
       and P._app_csqtt_create(G, "n2", {"iface": prop[0], "host": HOST, "port": prop[2], "subnet": "10.8.0.0/24"})[1].get("field") == "subnet", (prop, mine_g["n2"], spa_g["n2"]))
+# the door's own word, by itself: a name, a port and a subnet it would refuse are stepped over whatever the lists say
+bare = {"nodes": [{"id": "n1"}], "snapshots": {"n1": {}}, "describe": {}, "panel_settings": {}}
+stepped = P._app_csqtt_defaults(bare, "n1", (lambda v: v == "csqtt1", lambda v: v == 56002, lambda v: v == "10.8.0.0/24"))
+check("[3] …a proposal is moved past what the door itself refuses: a name, a port, a subnet", P._app_csqtt_defaults(bare, "n1") == ("csqtt1", 56002, "10.8.0.0/24")
+      and stepped == ("csqtt2", 56004, "10.9.0.0/24"), stepped)
 
 # ── [4] accepted, and the next one differs ───────────────────────────────────────────────────────────────────
 print("\n[4] every proposal is accepted")

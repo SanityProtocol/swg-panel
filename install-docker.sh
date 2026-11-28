@@ -1654,9 +1654,11 @@ if [ "${AUTOENROLL:-}" = yes ] && ! $DRYRUN; then
      && [ -z "$(printf '%s' "${NODE_IFACES:-}" | tr ',' '\n' | cut -s -d: -f5 | grep -vxF -e '' -e "$NODE_ENDPOINT" || true)" ]; then
     _EP_SEED="$NODE_ENDPOINT"
   fi
-  if python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_TOKEN" "$NODE_COLOR" "$_EP_SEED" <<'PY'
+  # the node's key in the ENVIRONMENT, never a word of the command line (every user of the box reads /proc/<pid>/cmdline)
+  if SWG_TOK="$NODE_TOKEN" python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_COLOR" "$_EP_SEED" <<'PY'
 import sys, os, json, hashlib, base64
-path, name, token, color, given_ep = sys.argv[1:6]
+path, name, color, given_ep = sys.argv[1:5]
+token = os.environ["SWG_TOK"]
 try:
     nodes = json.load(open(path)); assert isinstance(nodes, dict)
 except Exception:
