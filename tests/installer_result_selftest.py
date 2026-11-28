@@ -12,11 +12,12 @@ under 077 on alb-onyx (2026-11-27), the installer made /opt/swg-panel root-only 
       asked — and nothing else: no address and no certificate (a copy of those worked out from the installer's
       variables was wrong in one serving setup after another, and nothing read it; the panel answers both itself);
       never a password;
-      with the variable unset nothing is written. An earlier run's file is removed by the FIRST line of every entry
-      script — bootstrap.sh and the three installers, before anything can end the run (the real bootstrap.sh and
-      install-docker.sh are run here and die early: the file is gone). A path that is not absolute, or whose directory
-      does not exist or cannot be written, is refused before anything is installed: a run that installed what it was
-      asked to never ends with no file, which reads as "the run died"
+      with the variable unset nothing is written. THE EXIT STATUS DECIDES, and nothing at the path is ever removed:
+      a path that already exists (a file, a link, a directory), names a directory, is not absolute, or sits in a
+      directory that does not exist or cannot be written, is refused before anything is installed and left as it was —
+      so a file found there after a run that ended 0 or 3 can only be that run's own. No entry script and no helper
+      removes the path (a removal at the start once deleted whatever a relative path named, before it was checked);
+      the real bootstrap.sh and install-docker.sh, dying early with a file at the path, leave it exactly as it was
   [2] lib/common.sh node_first_sync, as shipped, against a stub panel: synced only when /api/node/whoami's last_seen
       MOVES after the first answer — a node the panel saw before is not "synced" by that; a panel that never answers,
       or refuses the token, is "not synced"; and the wait ends by the clock (an address that drops packets costs a
@@ -48,9 +49,6 @@ SRCS = {"HOST": "install-host.sh", "NODE": "install-node.sh", "DOCKER": "install
 PATHS = {k: os.environ.get("SWG_IRS_" + k) or os.path.join(ROOT, v) for k, v in SRCS.items()}
 SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
 
-# the first line after `umask 022` in every entry script (bootstrap.sh and the three installers)
-FIRST = ('[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true   '
-         "# an earlier run's result is never left for this one, however it ends (lib/common.sh swg_result_begin)\n")
 # (name, file key, anchor, replacement, the check that must go red)
 PLANTS = [
     ("status", "HOST", '  [ -z "$_res_why" ] || swg_exit_not_working\nfi\n', "  :\nfi\n", "[3] install-host.sh: a panel that did not start → status 3"),
@@ -64,7 +62,7 @@ PLANTS = [
     ("clock", "COMMON", '  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do\n    sleep 2; t=$((t + 2))', '  while [ "$t" -lt "$lim" ]; do\n    sleep 2; t=$((t + 2))',
      "[2] the wait ends by the clock, not after twenty slow reads (a 40 s wait: 5 reads at 10 s a round, not 21)"),
     ("link", "COMMON", "try:\n    os.unlink(tmp)\nexcept OSError:\n    pass\nfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)",
-     "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)", "[1] a link left at the file's place, or at its .tmp's, is replaced — never written through"),
+     "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)", "[1] a link left at the .tmp's place is never written through: the file is a new one of ours"),
     ("docker-convert", "DOCKER", 'if ! $DRYRUN && [ -z "${SWG_CONVERT_DIR:-}" ]; then\n  _res_why=""; _res_sync=""; _res_up=""',
      'if ! $DRYRUN; then\n  _res_why=""; _res_sync=""; _res_up=""', "[3] install-docker.sh: nothing in a dry run, nor as part of a convert"),
     ("sync-always", "HOST", '  if [ -n "${SWG_RESULT_FILE:-}" ] && [ "$HOST_HAS_WG" = yes ] && [ "$_res_up" = yes ]; then',
@@ -83,20 +81,26 @@ PLANTS = [
      "[3] install-docker.sh: a container that runs but does not answer yet (still issuing): said as that — status 0 on a terminal, 3 for a caller that asked for a result"),
     ("docker-master", "DOCKER", '$([ "$PROFILE" = master ] && echo no || echo "${TLS_VERIFY:-no}")', '"${TLS_VERIFY:-no}"',
      "[3] install-docker.sh: a master's node is asked through the loopback door, with no certificate to verify"),
-    ("first-boot", "BOOT", FIRST, "", "[1] bootstrap.sh that dies early (an unknown command): an earlier run's file is gone"),
-    ("first-docker", "DOCKER", FIRST, "", "[1] install-docker.sh that dies early (a bad profile): an earlier run's file is gone"),
-    ("first-host", "HOST", FIRST, "", "[1] every entry script clears an earlier result as its first line, before anything can end the run"),
-    ("first-late", "NODE", FIRST, "", "[1] every entry script clears an earlier result as its first line, before anything can end the run"),
+    ("exists", "COMMON", '  if [ -e "$f" ] || [ -L "$f" ]; then\n', '  if false; then\n',
+     "[1] a path that already exists — a file, a link, a directory — is refused, and left exactly as it was"),
+    ("exists-link", "COMMON", '  if [ -e "$f" ] || [ -L "$f" ]; then\n', '  if [ -e "$f" ]; then\n',
+     "[1] a path that already exists — a file, a link, a directory — is refused, and left exactly as it was"),
+    ("dir-name", "COMMON", '  case "$f" in */) echo', '  case "$f" in */NEVER) echo',
+     "[1] a path that ends in / is refused as a directory"),
+    ("removes-boot", "BOOT", "\numask 022", '\numask 022\n[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE"',
+     "[1] nothing removes the result's path: no entry script, no helper"),
+    ("removes-docker", "DOCKER", "\numask 022", '\numask 022\n[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE"',
+     "[1] install-docker.sh that dies early (a bad profile), with a file at the path: status 1, the file exactly as it was"),
     ("dir-check", "COMMON", '  { [ -d "$d" ] && [ -w "$d" ]; } || { echo', '  true || { echo',
-     "[1] a directory that does not exist, or cannot be written, is refused before anything is installed"),
+     "[1] a directory that does not exist is refused before anything is installed; a new file's path in one that does passes"),
     ("wait-short", "HOST", 'panel_wait_answer "$_pu" "$SWG_PANEL_WAIT"', 'panel_wait_answer "$_pu" 12',
      "[3] both installers wait for the panel the same bounded time"),
     ("wait-docker", "DOCKER", 'panel_wait_answer "http://127.0.0.1:${PANEL_LOCAL_PORT}/healthz" "$SWG_PANEL_WAIT"', 'panel_wait_answer "http://127.0.0.1:${PANEL_LOCAL_PORT}/healthz" 10',
      "[3] install-docker.sh: a panel that answers only after twenty tries is up"),
     ("wait-clock", "COMMON", '  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do\n    curl -kfsS', '  while [ "$t" -lt "$lim" ]; do\n    curl -kfsS',
      "[3] panel_wait_answer: until it answers, or the wait ends by the clock and by the count"),
-    ("relative", "COMMON", '  case "$SWG_RESULT_FILE" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $SWG_RESULT_FILE)" >&2; exit 1;; esac\n', "",
-     "[1] a path that is not absolute is refused, before anything is removed or installed"),
+    ("relative", "COMMON", '  case "$f" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $f)" >&2; exit 1;; esac\n', "",
+     "[1] a path that is not absolute is refused, before anything is installed, and nothing it names is touched"),
     ("dry-stale", "HOST", "\nswg_result_begin   # SWG_RESULT_FILE", "\n$DRYRUN || swg_result_begin   # SWG_RESULT_FILE",
      "[1] every installer checks the result's path at its start, in a dry run too"),
     ("lc-inherited", "COMMON", 'LC_SUCCESS=""; LC_WITHHELD=""; LC_INSTALLED=""\n', 'LC_SUCCESS=""; LC_WITHHELD=""\n',
@@ -220,13 +224,13 @@ rc, out, d, raw, mode = result('yes "" yes "%s" ""' % os.path.join(SB, "nope"))
 check("[1] a login that cannot be read leaves its field empty, the file still written", d is not None and d["panel"] == {"up": True, "user": ""}, d)
 victim = os.path.join(SB, "victim"); open(victim, "w").write("someone else's file\n")
 lf = os.path.join(SB, "linked.json")
-os.symlink(victim, lf); os.symlink(victim, lf + ".tmp")
+os.symlink(victim, lf + ".tmp")
 rc, out = bash(LIB + 'swg_result_begin\nswg_result_write yes "" "" "" yes\n', SWG_RESULT_FILE=lf)
 try:
     ld = json.load(open(lf))
 except (OSError, ValueError):
     ld = None
-check("[1] a link left at the file's place, or at its .tmp's, is replaced — never written through",
+check("[1] a link left at the .tmp's place is never written through: the file is a new one of ours",
       open(victim).read() == "someone else's file\n" and ld == {"v": 1, "ok": True, "why": "", "node": {"synced": True}}
       and not os.path.islink(lf) and stat.S_IMODE(os.stat(lf).st_mode) == 0o600 and not os.path.lexists(lf + ".tmp"), (rc, out, ld, open(victim).read()))
 f0 = os.path.join(SB, "unset.json")
@@ -235,51 +239,56 @@ check("[1] SWG_RESULT_FILE unset: nothing is written, nothing fails", rc == 0 an
       and not [x for x in os.listdir(SB) if x.endswith(".tmp")], (rc, out))
 old = os.path.join(SB, "rel-old.json"); open(old, "w").write('{"ok": false}\n')
 rc, out = bash(LIB + 'cd "%s"\nswg_result_begin\necho "WENT-ON"\n' % SB, SWG_RESULT_FILE="rel-old.json")
-check("[1] a path that is not absolute is refused, before anything is removed or installed",
-      rc == 1 and "must be an absolute path (got: rel-old.json)" in out and "WENT-ON" not in out and os.path.exists(old), (rc, out))
+check("[1] a path that is not absolute is refused, before anything is installed, and nothing it names is touched",
+      rc == 1 and "must be an absolute path (got: rel-old.json)" in out and "WENT-ON" not in out and open(old).read() == '{"ok": false}\n', (rc, out))
 calls = {k: re.findall(r"^(swg_result_begin\b.*)$", SRC[k], re.M) for k in ("HOST", "NODE", "DOCKER")}   # the call, not the first line's comment
 check("[1] every installer checks the result's path at its start, in a dry run too",
       all(len(v) == 1 and v[0].startswith("swg_result_begin ") for v in calls.values()), calls)
 
 
-def first_clear(src):
-    """The line after `umask 022` is the clear, and nothing before it can end the run (comments aside)."""
-    if "\numask 022" not in src:
-        return False
-    a = src.index("\numask 022") + 1
-    b = src.index("\n", a) + 1
-    before = "\n".join(l for l in src[:a].splitlines() if not l.lstrip().startswith("#"))
-    return src[b:b + len(FIRST)] == FIRST and not re.search(r"\b(exit|die|return)\b", before)
+def begin(path):
+    return bash(LIB + 'swg_result_begin\necho "WENT-ON"\n', SWG_RESULT_FILE=path)
 
 
-got = {k: first_clear(SRC[k]) for k in ("BOOT", "HOST", "NODE", "DOCKER")}
-check("[1] every entry script clears an earlier result as its first line, before anything can end the run", all(got.values()), got)
+ex = os.path.join(SB, "exists.json"); open(ex, "w").write('{"v": 1, "ok": true}\n')
+exl = os.path.join(SB, "exists-link.json"); os.symlink(os.path.join(SB, "nowhere"), exl)        # a dangling link
+exd = os.path.join(SB, "exists-dir"); os.makedirs(exd)
+got = [begin(ex), begin(exl), begin(exd)]
+check("[1] a path that already exists — a file, a link, a directory — is refused, and left exactly as it was",
+      all(g[0] == 1 and "already exists" in g[1] and "WENT-ON" not in g[1] for g in got) and open(ex).read() == '{"v": 1, "ok": true}\n'
+      and os.path.islink(exl) and os.path.isdir(exd), [(g[0], g[1][-120:]) for g in got])
+rc, out = begin(os.path.join(SB, "a-dir") + "/")
+check("[1] a path that ends in / is refused as a directory", rc == 1 and "not a directory" in out and "WENT-ON" not in out, (rc, out))
+rc, out = begin(os.path.join(SB, "no-such-dir", "r.json"))
+rc2, out2 = begin(os.path.join(SB, "fine.json"))
+check("[1] a directory that does not exist is refused before anything is installed; a new file's path in one that does passes",
+      rc == 1 and "does not exist or cannot be written" in out and "WENT-ON" not in out and rc2 == 0 and "WENT-ON" in out2, (rc, out, rc2, out2))
+if os.geteuid() != 0:                                                   # root writes a read-only directory anyway
+    ro = os.path.join(SB, "ro"); os.makedirs(ro); os.chmod(ro, 0o555)
+    rc, out = begin(os.path.join(ro, "r.json")); os.chmod(ro, 0o755)
+    check("[1] …and one this run cannot write is refused too", rc == 1 and "cannot be written" in out and "WENT-ON" not in out, (rc, out))
+rm_lines = {k: [l for l in SRC[k].splitlines() if re.search(r"\brm\b[^#]*SWG_RESULT_FILE", l) and not l.lstrip().startswith("#")]
+            for k in ("BOOT", "HOST", "NODE", "DOCKER", "COMMON", "UPDATE", "CONVERT")}
+check("[1] nothing removes the result's path: no entry script, no helper", not any(rm_lines.values()), rm_lines)
 
 
 def early_death(script, *argv, **env):
-    """The REAL entry script, in a box of its own, with an earlier run's file at the result path: it must die early and
-    leave no file. No network: a proxy to a closed port."""
+    """The REAL entry script, in a box of its own, with a file at the result path: it dies early with status 1 — and
+    the file is exactly as it was. The status says there is no verdict. No network: a proxy to a closed port."""
     box = tempfile.mkdtemp(prefix="early-", dir=SB); f = os.path.join(box, "old.json")
     open(f, "w").write('{"v": 1, "ok": true, "why": ""}\n')
     r = subprocess.run(["bash", script] + list(argv), capture_output=True, text=True, timeout=60, cwd=box, stdin=subprocess.DEVNULL,
                        env=dict({"PATH": os.environ["PATH"], "HOME": box, "http_proxy": "http://127.0.0.1:9",
                                  "https_proxy": "http://127.0.0.1:9", "SWG_RESULT_FILE": f}, **env), start_new_session=True)
-    return r.returncode, r.stdout + r.stderr, os.path.exists(f)
+    return r.returncode, r.stdout + r.stderr, (open(f).read() if os.path.exists(f) else None)
 
 
-rc, out, left = early_death(PATHS["BOOT"], "no-such-command")
-check("[1] bootstrap.sh that dies early (an unknown command): an earlier run's file is gone",
-      rc != 0 and "unknown command" in out and not left, (rc, left, out[-300:]))
-rc, out, left = early_death(PATHS["DOCKER"], PROFILE="bogus")
-check("[1] install-docker.sh that dies early (a bad profile): an earlier run's file is gone",
-      rc == 1 and "profile must be" in out and not left, (rc, left, out[-300:]))
-ro = os.path.join(SB, "ro"); os.makedirs(ro); os.chmod(ro, 0o555)
-got = [bash(LIB + 'swg_result_begin\necho "WENT-ON"\n', SWG_RESULT_FILE=x) for x in
-       (os.path.join(SB, "no-such-dir", "r.json"), os.path.join(ro, "r.json"), os.path.join(SB, "fine.json"))]
-os.chmod(ro, 0o755)
-check("[1] a directory that does not exist, or cannot be written, is refused before anything is installed",
-      [g[0] for g in got] == [1, 1, 0] and all("does not exist or cannot be written" in g[1] and "WENT-ON" not in g[1] for g in got[:2])
-      and "WENT-ON" in got[2][1] or os.geteuid() == 0, [(g[0], g[1][-160:]) for g in got])
+rc, out, kept = early_death(PATHS["BOOT"], "no-such-command")
+check("[1] bootstrap.sh that dies early (an unknown command), with a file at the path: status 1, the file exactly as it was",
+      rc == 1 and "unknown command" in out and kept == '{"v": 1, "ok": true, "why": ""}\n', (rc, kept, out[-300:]))
+rc, out, kept = early_death(PATHS["DOCKER"], PROFILE="bogus")
+check("[1] install-docker.sh that dies early (a bad profile), with a file at the path: status 1, the file exactly as it was",
+      rc == 1 and "profile must be" in out and kept == '{"v": 1, "ok": true, "why": ""}\n', (rc, kept, out[-300:]))
 
 # ── [2] the first sync ───────────────────────────────────────────────────────────────────────────────────────
 print("\n[2] node_first_sync, as shipped, against a stub panel")

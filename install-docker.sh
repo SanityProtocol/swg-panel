@@ -28,7 +28,6 @@
 #   -iface <name>   node interface name      (-> NODE_IFACE, default awg0)
 set -euo pipefail
 umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
-[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true   # an earlier run's result is never left for this one, however it ends (lib/common.sh swg_result_begin)
 # ⚠️ ONLY THE TERMINAL'S FOREGROUND CAN READ IT. Under `curl … | sudo bash`, sudo-rs (Ubuntu 26.04's sudo) runs the
 # script in the BACKGROUND of its own terminal: /dev/tty still opens, and the first read STOPS the process (SIGTTIN) with
 # nothing on screen — the installer "hung at the TLS question" (client report 2026-10-06; sudo-rs issue #1263). So every
@@ -466,7 +465,7 @@ case "$ROLE" in ""|master|host) ;; *) die "role must be master|host";; esac
 $DRYRUN && { info "DRY RUN — the .env renders under ./dryrun; nothing is installed, pulled, started or changed."; rm -rf "$PREFIX"; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
-swg_result_begin   # SWG_RESULT_FILE: absolute, in a directory this run can write (lib/common.sh)
+swg_result_begin   # SWG_RESULT_FILE: a new file's absolute path, in a directory this run can write (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — the docker path laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-node = { enable = true; delivery = "container"; ... };   # or services.swg-panel'

@@ -15,7 +15,6 @@
 # files under ./dryrun and executes nothing.
 set -euo pipefail
 umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
-[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true   # an earlier run's result is never left for this one, however it ends (lib/common.sh swg_result_begin)
 
 # ───────────────────────── CONFIG (blank = ask) ─────────────────────────
 PANEL_URL="${PANEL_URL:-}"             # https://host[:port][/subpath] of the panel   (bootstrap: -host)
@@ -67,7 +66,7 @@ PREFIX=""; $DRYRUN && PREFIX="$(pwd)/dryrun"
 _WROTE=wrote; $DRYRUN && _WROTE="would write"   # a dry run writes the preview copy, not the file it names (1.8.8 deferred #13)
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
-swg_result_begin   # SWG_RESULT_FILE: absolute, in a directory this run can write (lib/common.sh)
+swg_result_begin   # SWG_RESULT_FILE: a new file's absolute path, in a directory this run can write (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — a node laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-node = { enable = true; ... };'

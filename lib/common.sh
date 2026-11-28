@@ -1753,23 +1753,28 @@ acme_email_take(){
   return 0; }
 
 # ── A RUN'S RESULT, FOR A CALLER THAT IS A PROGRAM (1.8.12 item 27: the csqtt app installs a master or a node unattended) ──
-# SWG_RESULT_FILE=<absolute path>: the installer removes that file at its start (a dry run too, which writes none) and
-# writes ONE JSON object there as its last act:
+# SWG_RESULT_FILE=<absolute path of a file that does not exist yet>: a real install that reaches its end — status 0 or
+# 3 — writes ONE JSON object there as its last act:
 #   {"v": 1, "ok": true, "why": "", "panel": {"up", "user"}, "node": {"synced"}}
-# `panel` only where the run installed a panel, `node` only where it checked a node's first sync; never a password. A run
-# that died before its end leaves NO file — its status and its log say why — and never an earlier run's verdict. With
-# the variable unset nothing is written and nothing here runs.
+# `panel` only where the run installed a panel, `node` only where it checked a node's first sync; never a password.
+# ⚠️ THE EXIT STATUS DECIDES, AND NOTHING AT THAT PATH IS EVER REMOVED. A path that already exists is refused at the start,
+# so a file found there after the run can only be this run's own; any other status (1: the run died), a dry run or a
+# convert's step leaves none, and no file means no verdict. (Removing an earlier file at the start was a delete of
+# whatever the caller named — before the path was even checked — and still left an early death's question open.)
+# With the variable unset nothing is written and nothing here runs.
 # ⚠️ ONLY WHAT THE RUN ITSELF KNOWS. The panel's address and certificate are NOT here: they are decided by the serve mode's
 # web server, the panel's settings and its live listener, and the panel answers them itself (its app code). A copy worked
 # out here from the installer's variables was wrong in one serving setup after another, and nothing read it.
-# The file of an earlier run is removed by each entry script's own first line (bootstrap.sh and the three installers,
-# right after their umask): before anything that can end the run, which this function, sourced later, is not.
-# swg_result_begin refuses, before anything is installed, a path whose result could never be written — so a run that
-# installed what it was asked to never ends with no file, which reads as "the run died".
+# swg_result_begin: refuse, before anything is installed, a path the result could not honestly be written to — so a real
+# install that reaches its end always leaves its own verdict there, and never finds someone else's. It removes nothing.
 swg_result_begin(){ [ -n "${SWG_RESULT_FILE:-}" ] || return 0
+  local f="$SWG_RESULT_FILE" d="${SWG_RESULT_FILE%/*}/"
   # absolute: bootstrap.sh runs an installer from a temporary directory it removes — a relative path's file went with it
-  case "$SWG_RESULT_FILE" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $SWG_RESULT_FILE)" >&2; exit 1;; esac
-  local d="${SWG_RESULT_FILE%/*}/"
+  case "$f" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $f)" >&2; exit 1;; esac
+  case "$f" in */) echo "✗ SWG_RESULT_FILE must name a file, not a directory (got: $f)" >&2; exit 1;; esac
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    echo "✗ SWG_RESULT_FILE already exists ($f) — give a new path for each run: it is never removed or overwritten, so an earlier verdict can never read as this one" >&2; exit 1
+  fi
   { [ -d "$d" ] && [ -w "$d" ]; } || { echo "✗ SWG_RESULT_FILE's directory ${d} does not exist or cannot be written" >&2; exit 1; }; }
 # swg_result_write <ok yes|no> <why> <panel up yes|no|""> <login file> <node synced yes|no|"">
 swg_result_write(){
