@@ -29,6 +29,7 @@
 # NOTHING, instead of the first half of an installer.
 {
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 # ⚠️ ONLY THE TERMINAL'S FOREGROUND CAN READ IT. Under `curl … | sudo bash`, sudo-rs (Ubuntu 26.04's sudo) runs the
 # script in the BACKGROUND of its own terminal: /dev/tty still opens, and the first read STOPS the process (SIGTTIN) with
 # nothing on screen — the installer "hung at the TLS question" (client report 2026-10-06; sudo-rs issue #1263). So every

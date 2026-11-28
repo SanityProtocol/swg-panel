@@ -13,6 +13,7 @@
 # NOTE: bare→docker reads the panel URL/base/TLS from /etc/swg-panel/install.conf — keep that file current
 # (an Access address-migration must update it, or the convert will resurrect the pre-migration address).
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 # ⚠️ ONLY THE TERMINAL'S FOREGROUND CAN READ IT. Under `curl … | sudo bash`, sudo-rs (Ubuntu 26.04's sudo) runs the
 # script in the BACKGROUND of its own terminal: /dev/tty still opens, and the first read STOPS the process (SIGTTIN) with
 # nothing on screen — the installer "hung at the TLS question" (client report 2026-10-06; sudo-rs issue #1263). So every

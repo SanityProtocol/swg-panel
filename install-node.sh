@@ -14,6 +14,7 @@
 # Fill CONFIG to run unattended, or be prompted. Run as root. --dry-run renders
 # files under ./dryrun and executes nothing.
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 
 # ───────────────────────── CONFIG (blank = ask) ─────────────────────────
 PANEL_URL="${PANEL_URL:-}"             # https://host[:port][/subpath] of the panel   (bootstrap: -host)
@@ -65,6 +66,7 @@ PREFIX=""; $DRYRUN && PREFIX="$(pwd)/dryrun"
 _WROTE=wrote; $DRYRUN && _WROTE="would write"   # a dry run writes the preview copy, not the file it names (1.8.8 deferred #13)
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
+swg_result_begin   # SWG_RESULT_FILE: an earlier run's verdict is never left for this one — a dry run's neither (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — a node laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-node = { enable = true; ... };'
@@ -1152,4 +1154,16 @@ print_summary "$([ "$EXISTING" = yes ] && echo RE-INSTALL || echo INSTALL)"
 fi
 if $DRYRUN; then echo; ok "DRY RUN done — inspect ./dryrun"; fi   # NB: an `if` (not `$DRYRUN && {…}`) so a non-dry-run doesn't make the script's LAST command exit non-zero (convert.sh read that as "install-node.sh reported an error")
 echo     # one blank line after the summary block (consistency)
+# THE RUN'S RESULT (1.8.12 item 27, lib/common.sh): for a caller that asked for one, the node must also have REACHED its
+# panel — the install above ends the same with a wrong key, a wrong address or a closed port. Status 3 = installed, not
+# working. Asked only when a result file is: on a terminal the node shows up in the panel, and 40 s here has no reader.
+if ! $DRYRUN && [ -n "${SWG_RESULT_FILE:-}" ]; then
+  info "Waiting for the node's first sync…"
+  if node_first_sync "$PANEL_URL" "$NODE_TOKEN" "${TLS_VERIFY:-no}" "${TLS_FINGERPRINT:-}" 40; then
+    ok "the node synced with its panel"; swg_result_write yes "" "" "" yes
+  else
+    warn "the node did not sync with its panel within 40 s — what went wrong: swg-logs node -n 30"
+    swg_result_write no "the node did not sync with its panel within 40 s" "" "" no; swg_exit_not_working
+  fi
+fi
 exit 0   # reaching here = success (every fatal error die'd with exit 1 earlier; a single interface that couldn't come up is a non-fatal warning)

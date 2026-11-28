@@ -27,6 +27,7 @@
 #   -endpoint <ip>  public IP clients dial   (-> NODE_ENDPOINT)
 #   -iface <name>   node interface name      (-> NODE_IFACE, default awg0)
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 # ⚠️ ONLY THE TERMINAL'S FOREGROUND CAN READ IT. Under `curl … | sudo bash`, sudo-rs (Ubuntu 26.04's sudo) runs the
 # script in the BACKGROUND of its own terminal: /dev/tty still opens, and the first read STOPS the process (SIGTTIN) with
 # nothing on screen — the installer "hung at the TLS question" (client report 2026-10-06; sudo-rs issue #1263). So every
@@ -464,6 +465,7 @@ case "$ROLE" in ""|master|host) ;; *) die "role must be master|host";; esac
 $DRYRUN && { info "DRY RUN — the .env renders under ./dryrun; nothing is installed, pulled, started or changed."; rm -rf "$PREFIX"; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
+swg_result_begin   # SWG_RESULT_FILE: an earlier run's verdict is never left for this one — a dry run's neither (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — the docker path laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-node = { enable = true; delivery = "container"; ... };   # or services.swg-panel'
@@ -2003,4 +2005,40 @@ print_summary "$([ -n "${SWG_CONVERT_DIR:-}" ] && echo CONVERSION || { [ "$EXIST
 unset SWG_SUMMARY_PASS SWG_SUMMARY_PASS_GIVEN
 [ "${KEPT_LOGIN:-no}" = yes ] && { echo; info "The panel login $(b "$PANEL_USER") was kept with its existing password — this re-install had none to set (.env keeps none once the panel holds its login). Forgot it? $(b 'docker exec -it swg-panel swg-passwd')"; }
 fi   # end of the full summary (suppressed for a master sub-step)
+# ───────────────────────── THE RUN'S RESULT (1.8.12 item 27, lib/common.sh) ─────────────────────────
+# This installer never concluded that the panel is down: it read the served certificate (TLS modes only) and warned. The
+# panel's own loopback door answers /healthz in every posture (compose publishes it on 127.0.0.1) — asked for up to 20 s
+# more. Status 3 = installed, not working — the last word, after the summary. Not in a dry run, and not as part of a
+# convert (every one of convert.sh's calls carries SWG_CONVERT_DIR; a convert's end is its own). A node's first sync is
+# asked only when a result file is.
+# ⚠️ "DID NOT START" ONLY WHEN THE CONTAINER IS NOT RUNNING. It issues its certificate BEFORE it starts serving, and a
+# DNS-01 issuance can outlast every wait here: a container that runs and does not answer yet is said as that, and ends
+# this run with status 3 only for a caller that asked for a result (it needs a verdict now; a person reads the line).
+if ! $DRYRUN && [ -z "${SWG_CONVERT_DIR:-}" ]; then
+  _res_why=""; _res_sync=""; _res_up=""; _res_wurl="${PANEL_URL:-}"
+  if [ "$PROFILE" != node ]; then
+    _res_up=no; _res_wurl="http://127.0.0.1:${PANEL_LOCAL_PORT}"
+    for _rw in 1 2 3 4 5 6 7 8 9 10; do
+      if curl -fsS -o /dev/null --max-time 2 "http://127.0.0.1:${PANEL_LOCAL_PORT}/healthz" 2>/dev/null; then _res_up=yes; break; fi
+      sleep 2
+    done
+    if [ "$_res_up" = no ]; then
+      if [ "$(docker inspect -f '{{.State.Running}}{{.State.Restarting}}' swg-panel 2>/dev/null || true)" = truefalse ]; then
+        warn "the panel's container runs but does not answer yet on 127.0.0.1:${PANEL_LOCAL_PORT} — it may still be issuing its certificate"
+        [ -z "${SWG_RESULT_FILE:-}" ] || _res_why="the panel did not answer within the wait (it may still be issuing its certificate)"
+      else _res_why="the panel is installed but did not start"
+        warn "the panel did NOT start — its container is not running"; fi
+      echo "    What went wrong:  $COMPOSE -f $INSTALL_DIR/docker-compose.yml logs --tail 40 swg-panel"
+    fi
+  fi
+  if [ -n "${SWG_RESULT_FILE:-}" ] && [ "$PROFILE" != host ] && [ -z "$_res_why" ]; then
+    info "Waiting for the node's first sync…"
+    if node_first_sync "$_res_wurl" "$NODE_TOKEN" "$([ "$PROFILE" = master ] && echo no || echo "${TLS_VERIFY:-no}")" \
+         "$([ "$PROFILE" = master ] || echo "${TLS_FINGERPRINT:-}")" 40; then _res_sync=yes; ok "the node synced with its panel"
+    else _res_sync=no; _res_why="the node did not sync with its panel within 40 s"
+      warn "$_res_why — what went wrong: $COMPOSE -f $INSTALL_DIR/docker-compose.yml logs --tail 40 swg-node"; fi
+  fi
+  swg_result_write "$([ -z "$_res_why" ] && echo yes || echo no)" "$_res_why" "$_res_up" "$INSTALL_DIR/data/etc/auth" "$_res_sync"
+  [ -z "$_res_why" ] || swg_exit_not_working
+fi
 if $DRYRUN; then echo; ok "DRY RUN done — inspect ./dryrun$INSTALL_DIR/.env"; fi   # `if` (not `&&`) so a real run doesn't exit the script non-zero on its last command

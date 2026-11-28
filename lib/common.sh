@@ -668,7 +668,7 @@ panel_node_name(){ [ -f "$2" ] || return 0
 _SWG_NL=""
 _pnl(){ echo; _SWG_NL=1; }                     # call at the end of a prompt helper (interactive path only)
 _nlguard(){ _SWG_NL=""; }                      # call from real-output helpers so they don't get swallowed
-LC_OP=""; LC_EMIT=""; LC_LOG=""; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_SUCCESS=""; LC_WITHHELD=""
+LC_OP=""; LC_EMIT=""; LC_LOG=""; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_SUCCESS=""; LC_WITHHELD=""; LC_INSTALLED=""
 _lc_inprogress(){ case "$1" in reinstall) echo reinstalling;; convert-bare) echo converting-bare;; convert-docker) echo converting-docker;; update) echo updating;; uninstall) echo uninstalling;; esac; }
 _lc_success(){    case "$1" in reinstall) echo reinstalled;; convert-bare) echo converted-bare;; convert-docker) echo converted-docker;; update) echo updated;; uninstall) echo "";; esac; }
 _lc_prefix(){     case "$1" in convert-*) echo convert;; *) echo "$1";; esac; }   # aborted/failed are op-generic
@@ -780,7 +780,7 @@ _lc_exit(){ local rc=$?                                        # MUST preserve r
     [ -n "${LC_TEE:-}" ] && wait "$LC_TEE" 2>/dev/null || true; fi
   if   [ -n "$LC_HANDOFF" ]; then :
   elif [ -n "$LC_ABORT" ];   then lc_emit "$(_lc_prefix "$LC_OP")-aborted"
-  elif [ "$rc" -ne 0 ];      then lc_emit "$(_lc_prefix "$LC_OP")-failed" "$(tail -n 20 "$LC_LOG" 2>/dev/null)"
+  elif [ "$rc" -ne 0 ] && [ -z "${LC_INSTALLED:-}" ]; then lc_emit "$(_lc_prefix "$LC_OP")-failed" "$(tail -n 20 "$LC_LOG" 2>/dev/null)"
   else local s; s="${LC_SUCCESS:-$(_lc_success "$LC_OP")}"; [ -n "$s" ] && lc_emit "$s"; fi   # LC_SUCCESS lets a script override (e.g. "reinstalled-updated")
   # The capture holds the WHOLE run transcript, and print_summary prints the minted panel login in
   # plaintext — the one place it is ever shown. Leaving that in /tmp until the next reboot is a real
@@ -1751,6 +1751,80 @@ acme_email_take(){
     warn "ignoring ACME_EMAIL='$ACME_EMAIL' — not an email address (the certificate needs none)"; ACME_EMAIL=""
   fi
   return 0; }
+
+# ── A RUN'S RESULT, FOR A CALLER THAT IS A PROGRAM (1.8.12 item 27: the csqtt app installs a master or a node unattended) ──
+# SWG_RESULT_FILE=<absolute path>: the installer removes that file at its start (a dry run too, which writes none) and
+# writes ONE JSON object there as its last act:
+#   {"v": 1, "ok": true, "why": "", "panel": {"up", "user"}, "node": {"synced"}}
+# `panel` only where the run installed a panel, `node` only where it checked a node's first sync; never a password. A run
+# that died before its end leaves NO file — its status and its log say why — and never an earlier run's verdict. With
+# the variable unset nothing is written and nothing here runs.
+# ⚠️ ONLY WHAT THE RUN ITSELF KNOWS. The panel's address and certificate are NOT here: they are decided by the serve mode's
+# web server, the panel's settings and its live listener, and the panel answers them itself (its app code). A copy worked
+# out here from the installer's variables was wrong in one serving setup after another, and nothing read it.
+swg_result_begin(){ [ -n "${SWG_RESULT_FILE:-}" ] || return 0
+  # absolute: bootstrap.sh runs an installer from a temporary directory it removes — a relative path's file went with it
+  case "$SWG_RESULT_FILE" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $SWG_RESULT_FILE)" >&2; exit 1;; esac
+  rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true; }
+# swg_result_write <ok yes|no> <why> <panel up yes|no|""> <login file> <node synced yes|no|"">
+swg_result_write(){
+  [ -n "${SWG_RESULT_FILE:-}" ] || return 0
+  R_OK="$1" R_WHY="$2" R_PUP="$3" R_AUTH="$4" R_SYNC="$5" python3 - "$SWG_RESULT_FILE" <<'PYRES' \
+    || warn "couldn't write the result file $SWG_RESULT_FILE"
+import json, os, sys
+e = lambda k: os.environ.get(k) or ""
+d = {"v": 1, "ok": e("R_OK") == "yes", "why": e("R_WHY")}
+if e("R_PUP"):
+    p = {"up": e("R_PUP") == "yes", "user": ""}
+    try:                                              # the login in effect (a re-install keeps the one it had)
+        with open(e("R_AUTH")) as f:
+            p["user"] = f.readline().split(":", 1)[0].strip()
+    except OSError:
+        pass
+    d["panel"] = p
+if e("R_SYNC"):
+    d["node"] = {"synced": e("R_SYNC") == "yes"}
+tmp = sys.argv[1] + ".tmp"
+try:
+    os.unlink(tmp)
+except OSError:
+    pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # a new file of ours, never a link's target
+with os.fdopen(fd, "w") as f:
+    json.dump(d, f)
+    f.write("\n")
+os.replace(tmp, sys.argv[1])
+PYRES
+  return 0; }
+# Status 3 = INSTALLED, NOT WORKING — the installers' last word, after their summary.
+# ⚠️ NOT A FAILED RUN TO THE LIFECYCLE (LC_INSTALLED → _lc_exit): a re-install's EXIT trap posts the last 20 lines of the
+# run as a failed state's error, and here those are the SUMMARY — with the login's password when this run minted it. The
+# trap's terminal stays what it was before there was a status 3 ("re-installed"); the status and the result file say the rest.
+swg_exit_not_working(){ LC_INSTALLED=1; exit 3; }
+# node_first_sync <panel url> <token> <verify yes|no> <fingerprint> [seconds] — has the node's daemon, started a moment ago,
+# reached its panel? Asked of the PANEL, with the node's own token and the trust this run decided: /api/node/whoami says
+# when the node last synced. Read once now, then every 2 s: a move after the start is a sync of the NEW process, on a
+# first install and on a re-install alike (a baseline read before the restart could be moved by the old one). 0 = synced;
+# 1 = not within the wait, or the panel never answered. "Synced" = the panel took a sync from this node: its token, its
+# signature and its snapshot (that is when last_seen moves) — a panel busy for the whole wait may not have answered it
+# with the node's peers yet. The wait is the CLOCK's as well as the count's: an address that
+# drops packets (a closed port — the very thing this is asked for) costs 8 s a read, and twenty of those are 3 minutes.
+# (A panel whose fleet.json `node_interval` was raised near the wait would read as "not synced": the installers write 5.)
+node_first_sync(){ local url="${1%/}" tok="$2" ver="$3" fp="$4" lim="${5:-40}" base cur t=0 have_base=no end
+  end=$((SECONDS + lim))
+  if base="$(_node_last_seen "$url" "$tok" "$ver" "$fp")"; then have_base=yes; fi
+  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do
+    sleep 2; t=$((t + 2))
+    cur="$(_node_last_seen "$url" "$tok" "$ver" "$fp")" || continue
+    if [ "$have_base" = no ]; then base="$cur"; have_base=yes; continue; fi   # the first answer is the baseline
+    if [ -n "$cur" ] && [ "$cur" != "$base" ]; then return 0; fi
+  done
+  return 1; }
+_node_last_seen(){ local j
+  j="$(SWG_TOK="$2" panel_req GET "$1/api/node/whoami" "$3" "$4" 8 2>/dev/null)" || return 1
+  printf '%s' "$j" | python3 -c 'import json, sys
+v = (json.load(sys.stdin).get("data") or {}).get("last_seen")
+print("" if v is None else v)' 2>/dev/null; }
 
 # seed_access_settings <panel-settings.json path> — merge this run's Access & TLS answers into the panel's own
 # settings file. panel-settings.json lives in the STATE dir, which an uninstall KEEPS by default, so a fresh

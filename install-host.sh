@@ -8,6 +8,10 @@
 # Fill the CONFIG block to run unattended, or leave blanks to be prompted.
 # Run as root. Use --dry-run to render every file under ./dryrun and execute nothing.
 set -euo pipefail
+# ⚠️ NEVER UNDER THE CALLER'S MASK (1.8.12 item 27). What is made here is read by the service users, and a strict mask
+# was inherited: started under `umask 077` the installer made /opt/swg-panel root-only and the panel died with
+# 203/EXEC "Permission denied" (alb-onyx, 2026-11-27); a hardened root shell has 027. Secrets get their own modes below.
+umask 022
 
 # ───────────────────────── CONFIG (blank = ask) ─────────────────────────
 METHOD="${METHOD:-baremetal}"          # baremetal (systemd). For Docker, use docker-compose instead.
@@ -99,6 +103,7 @@ PREFIX=""; $DRYRUN && PREFIX="$(pwd)/dryrun"
 _WROTE=wrote; $DRYRUN && _WROTE="would write"   # a dry run writes the preview copy, not the file it names (1.8.8 deferred #13)
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
+swg_result_begin   # SWG_RESULT_FILE: an earlier run's verdict is never left for this one — a dry run's neither (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — the panel laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-panel = { enable = true; ... };'
@@ -1794,9 +1799,10 @@ mk_auth_file(){   # panel login file (pbkdf2) — used by every serve mode so th
   if $DRYRUN; then echo "    [skip] write ${ETC_DIR}/auth (pbkdf2 login for $BASIC_USER)"
     printf '%s:pbkdf2_sha256$200000$DRYRUN$DRYRUN\n' "$BASIC_USER" > "$PREFIX$ETC_DIR/auth"
   else
-    python3 - "$BASIC_USER" "$BASIC_PASS" > "$PREFIX$ETC_DIR/auth" <<'PYAUTH'
+    # the password in the ENVIRONMENT, never a word of the command line: every user of the box reads /proc/<pid>/cmdline
+    SWG_PW="$BASIC_PASS" python3 - "$BASIC_USER" > "$PREFIX$ETC_DIR/auth" <<'PYAUTH'
 import sys, os, hashlib, base64
-u, pw = sys.argv[1], sys.argv[2]
+u, pw = sys.argv[1], os.environ["SWG_PW"]
 salt = os.urandom(16); it = 200000
 h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, it)
 print("%s:pbkdf2_sha256$%d$%s$%s" % (u, it, base64.b64encode(salt).decode(), base64.b64encode(h).decode()))
@@ -2312,6 +2318,7 @@ run systemctl enable --quiet $_NOW swg-panel-server
 # different port, but its prompt reads from /dev/tty, so unattended (--yes, curl|bash, CI) that read fails
 # and falls through to "force" — which guarantees this. Found on a box where a leftover nginx held :443.
 # SWG_DEFER_START=1 means a convert is still holding the old panel up and starts this one later.
+PANEL_UP=""; PANEL_SLOW=""   # this run's own verdicts, never a value the caller's environment carried in
 if [ "${SWG_DEFER_START:-}" != 1 ] && ! $DRYRUN; then
   # Ask the PANEL, not systemd. The unit is Type=simple, so systemd reports "active" the moment it forks the
   # process — a panel that dies on bind a second later still looks active, and then Restart=on-failure keeps
@@ -2327,6 +2334,7 @@ if [ "${SWG_DEFER_START:-}" != 1 ] && ! $DRYRUN; then
     if panel_owns_port "$_bp"; then
       warn "the panel is running (it holds :$_bp) but did not answer $_pu within ${_pw}s"
       echo "    What went wrong:  swg-logs panel -n 30"
+      PANEL_SLOW=1     # status 3 only for a caller that asked for a result (below), as install-docker.sh does
     else
       PANEL_UP=no
       _bw="$(ss -lntpH "sport = :$_bp" 2>/dev/null | grep -oE '"[^"]+"' | sed -n 1p | tr -d '"' || true)"
@@ -2412,4 +2420,25 @@ print_summary "$([ "$EXISTING_HOST" = yes ] && echo RE-INSTALL || echo INSTALL)"
 unset SWG_SUMMARY_PASS SWG_SUMMARY_PASS_GIVEN
 fi
 else ok "panel installed on bare-metal — continuing…"; fi   # convert: brief line; convert.sh prints the unified summary
+# ───────────────────────── THE RUN'S RESULT (1.8.12 item 27) ─────────────────────────
+# What was installed must also WORK, and a caller that is a program must be able to tell: "the panel is NOT running"
+# ended this run with status 0. Status 3 = installed, not working — the last word, after the summary. Not in a dry run,
+# and not as a step of a convert (convert.sh owns that run's end, and starts this panel later: SWG_DEFER_START).
+# The local node's first sync is asked only when a result file is: up to 40 s with no reader on a terminal otherwise.
+if ! $DRYRUN && [ -z "${SWG_CONVERT_DIR:-}" ] && [ "${SWG_DEFER_START:-}" != 1 ]; then
+  _res_why=""; _res_sync=""; _res_up=yes
+  if [ "${PANEL_UP:-yes}" = no ]; then _res_up=no; _res_why="the panel is installed but did not start"; fi
+  if [ -n "${SWG_RESULT_FILE:-}" ] && [ "$HOST_HAS_WG" = yes ] && [ "$_res_up" = yes ]; then
+    # ⚠️ THE NODE'S OWN KEY, FROM ITS CONFIG. LOCAL_TOKEN is minted on a first install only: a re-install KEEPS the
+    # enrolment and never sets it, so asking with it would read every re-installed master as "did not sync".
+    _res_tok="$(python3 -c 'import json,sys;print((json.load(open(sys.argv[1])).get("panel") or {}).get("token") or "")' "$PREFIX/etc/swg-agent/config.json" 2>/dev/null || true)"
+    info "Waiting for the local node's first sync…"
+    if node_first_sync "http://127.0.0.1:${LOCAL_PORT}" "$_res_tok" no "" 40; then _res_sync=yes; ok "the local node synced with the panel"
+    else _res_sync=no; _res_why="the local node did not sync with the panel within 40 s"; warn "$_res_why — what went wrong: swg-logs node -n 30"; fi
+  fi
+  # a panel that holds its port but did not answer the probe (PANEL_SLOW): a local node that synced since has answered for it
+  [ -n "${PANEL_SLOW:-}" ] && [ -n "${SWG_RESULT_FILE:-}" ] && [ "$_res_sync" != yes ] && { _res_up=no; _res_why="${_res_why:-the panel runs but did not answer within the wait}"; }
+  swg_result_write "$([ -z "$_res_why" ] && echo yes || echo no)" "$_res_why" "$_res_up" "$ETC_DIR/auth" "$_res_sync"
+  [ -z "$_res_why" ] || swg_exit_not_working
+fi
 if $DRYRUN; then echo; ok "DRY RUN done — inspect ./dryrun"; fi   # `if` (not `&&`) so a real run doesn't exit the script non-zero on its last command

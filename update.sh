@@ -15,6 +15,7 @@
 #         --no-components  swg only (panel/noded/agent + swg images) — skip ALL third-party: wg/awg datapath,
 #                          docker engine AND turn-proxy servers (this is what the one-click panel update uses)
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 
 DRYRUN=false; ASSUME_YES=false; FORCE=false; NO_COMPONENTS=false; NODE_ONLY=false
 for a in "$@"; do case "$a" in

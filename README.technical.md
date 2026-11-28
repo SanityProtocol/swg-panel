@@ -183,6 +183,19 @@ sudo ROLE=master TLS_MODE=cloudflare CF_TOKEN=… PANEL_DOMAIN=panel.example.net
 The variables go **after** `sudo`, as above: sudo drops an environment set in front of it, and Ubuntu 26.04's sudo-rs
 ignores `-E`. (The password this way is logged — see [Security](#security).)
 
+**For a script that installs for you.** An install ends with status `0` when what it installed works, and `3` when it
+is installed but not working: the panel did not start; or, when a result is asked for, the panel runs but did not
+answer within the wait (a Docker panel may still be issuing its certificate), or the node's first sync did not reach
+the panel. Set `SWG_RESULT_FILE=/root/swg-result.json` (an absolute path) to get the verdict as one JSON object, written
+as the installer's last act: `{"v": 1, "ok": true, "why": "", "panel": {"up": true, "user": "…"}, "node": {"synced":
+true}}` — `panel` where a panel was installed (`user` is the login in effect: a re-install keeps the one it had),
+`node` where a node's first sync was checked. `synced` means the panel took a sync from the node (its key and its
+report); a panel that was busy for the whole wait may not have answered it with the node's peers yet. The panel's
+address is the one you gave the installer (it is in `install.conf`). No password is ever written there; a run that
+died before its end leaves no file, and the file of an earlier run is removed at the start (by a dry run too, which
+writes none). The installers set their own `umask 022`, so a stricter one in the calling shell does not close the
+installed files to the services.
+
 **One panel per box.** If a panel of the *other* method is already running here (a Docker panel when you install bare-metal, or the reverse), the installer stops and asks: **abort** (default), **stop the other** (it is disabled / set to `restart=no` and left stopped — nothing is deleted, and `update.sh` leaves it stopped), or **keep both**. Two panels keep separate servers and settings and both answer at the same address, so the browser shows whichever replies. To *move* between methods, use `bootstrap.sh` with the other method — it converts. Unattended runs answer with `SWG_OTHER_PANEL=abort|stop|keep`; with neither a terminal nor that, the installer refuses.
 
 ## Adding a node

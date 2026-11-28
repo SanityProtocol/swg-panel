@@ -240,9 +240,10 @@ if [ -n "${SWG_PANEL_AUTH:-}" ] && [ ! -s "$SWG_PANEL_AUTH" ]; then
   esac
   if [ -n "${PANEL_PASSWORD:-}" ]; then
     mkdir -p "$(dirname "$SWG_PANEL_AUTH")"
-    python3 - "$PANEL_USER" "$PANEL_PASSWORD" > "$SWG_PANEL_AUTH" <<'PY'
+    # the password in the ENVIRONMENT, never a word of the command line: a container's processes are in the host's `ps`
+    SWG_PW="$PANEL_PASSWORD" python3 - "$PANEL_USER" > "$SWG_PANEL_AUTH" <<'PY'
 import sys, os, hashlib, base64
-u, pw = sys.argv[1], sys.argv[2]
+u, pw = sys.argv[1], os.environ["SWG_PW"]
 salt = os.urandom(16); it = 200000
 h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, it)
 print("%s:pbkdf2_sha256$%d$%s$%s" % (u, it, base64.b64encode(salt).decode(), base64.b64encode(h).decode()))

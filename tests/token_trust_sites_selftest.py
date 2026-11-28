@@ -409,6 +409,14 @@ def d_update_docker(p, tok, d):
             + 'docker(){ [ "$1" = ps ] && echo swg-node; return 0; }\nNODE_ONLY=true; DOCKER_DIR="%s"\n' % d + lt
             + "lc_targets\nlc_emit_upd updating\n")
 
+def d_first_sync(p, tok, d):
+    """An installer's first-sync check (1.8.12 item 27): node_first_sync asks whoami with the trust the run decided — once
+    for its baseline, then every 2 s. The stub's last_seen never moves, so with a 4 s wait it asks three times (no real
+    waiting, and the clock held still, so a loaded machine cannot end the wait early)."""
+    v, fp = posture(p)
+    return (PRE + 'sleep(){ SECONDS=0; }\n' + fn("lib/common.sh", "panel_req") + fn("lib/common.sh", "_node_last_seen")
+            + fn("lib/common.sh", "node_first_sync") + 'node_first_sync "%s" "%s" "%s" "%s" 4 || true\n' % (URL, tok, v, fp))
+
 #  name, driver, the calls it makes (method path, in order), the census entries it covers: (file, a piece of the text)
 DRIVERS = [
     ("[1] uninstall.sh: a bare node's sign-off (node_goodbye → _goodbye_post)", d_uninstall_bare,
@@ -443,6 +451,8 @@ DRIVERS = [
      [("update.sh", 'LC_VERIFY="$(python3'), ("update.sh", 'LC_FP="$(python3')]),
     ("[14] update.sh: a Docker node's \"updating\" (lc_targets → docker_node_panel)", d_update_docker, ["POST /api/node/proc-status"], [],
      [("update.sh", 'LC_VERIFY="$DNP_VERIFY"'), ("update.sh", 'LC_FP="$DNP_FP"')]),
+    ("[16] lib/common.sh: an installer's first-sync check (node_first_sync → _node_last_seen: a baseline, then two reads)", d_first_sync,
+     ["GET /api/node/whoami"] * 3, [("lib/common.sh", "/api/node/whoami")], []),
 ]
 
 # ── [0] the census ────────────────────────────────────────────────────────────────────────────────────────────────────
