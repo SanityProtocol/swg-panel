@@ -12,9 +12,11 @@ under 077 on alb-onyx (2026-11-27), the installer made /opt/swg-panel root-only 
       asked — and nothing else: no address and no certificate (a copy of those worked out from the installer's
       variables was wrong in one serving setup after another, and nothing read it; the panel answers both itself);
       never a password;
-      with the variable unset nothing is written; an earlier run's file is gone at the start — a dry run's too
-      (review F5) — and a path that is not absolute is refused before anything else (F6: bootstrap.sh runs an
-      installer from a temporary directory it removes)
+      with the variable unset nothing is written. An earlier run's file is removed by the FIRST line of every entry
+      script — bootstrap.sh and the three installers, before anything can end the run (the real bootstrap.sh and
+      install-docker.sh are run here and die early: the file is gone). A path that is not absolute, or whose directory
+      does not exist or cannot be written, is refused before anything is installed: a run that installed what it was
+      asked to never ends with no file, which reads as "the run died"
   [2] lib/common.sh node_first_sync, as shipped, against a stub panel: synced only when /api/node/whoami's last_seen
       MOVES after the first answer — a node the panel saw before is not "synced" by that; a panel that never answers,
       or refuses the token, is "not synced"; and the wait ends by the clock (an address that drops packets costs a
@@ -26,7 +28,9 @@ under 077 on alb-onyx (2026-11-27), the installer made /opt/swg-panel root-only 
       and after the summary those lines can hold the password this run minted — and an LC_INSTALLED inherited from
       the caller (LC_* rides through sudo and ssh) does not turn a failed run into that (F7). A panel that holds its
       port but does not answer the probe is status 3 for a caller that asked for a result, unless its local node
-      synced since (F3)
+      synced since (F3). Both installers wait for the panel the same bounded time (lib/common.sh panel_wait_answer,
+      SWG_PANEL_WAIT = 40 s, by the clock and the count): it decides "did not start" and status 3, so a panel slow to
+      start is not one that failed
   [4] the login's password is in the environment, never in a command line (install-host.sh mk_auth_file, the
       container's entrypoint) — and the login written still opens with it
   [5] every entry script sets `umask 022` before its first command: under a caller's 077 the directories it makes are
@@ -44,6 +48,9 @@ SRCS = {"HOST": "install-host.sh", "NODE": "install-node.sh", "DOCKER": "install
 PATHS = {k: os.environ.get("SWG_IRS_" + k) or os.path.join(ROOT, v) for k, v in SRCS.items()}
 SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
 
+# the first line after `umask 022` in every entry script (bootstrap.sh and the three installers)
+FIRST = ('[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true   '
+         "# an earlier run's result is never left for this one, however it ends (lib/common.sh swg_result_begin)\n")
 # (name, file key, anchor, replacement, the check that must go red)
 PLANTS = [
     ("status", "HOST", '  [ -z "$_res_why" ] || swg_exit_not_working\nfi\n', "  :\nfi\n", "[3] install-host.sh: a panel that did not start → status 3"),
@@ -54,7 +61,7 @@ PLANTS = [
      "[3] a re-install that ends with status 3: the lifecycle's terminal is the install's own, and the run's last lines — the summary, a minted password in it — are posted nowhere"),
     ("lc-flag", "COMMON", "swg_exit_not_working(){ LC_INSTALLED=1; exit 3; }", "swg_exit_not_working(){ exit 3; }",
      "[3] a re-install that ends with status 3: the lifecycle's terminal is the install's own, and the run's last lines — the summary, a minted password in it — are posted nowhere"),
-    ("clock", "COMMON", '  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do', '  while [ "$t" -lt "$lim" ]; do',
+    ("clock", "COMMON", '  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do\n    sleep 2; t=$((t + 2))', '  while [ "$t" -lt "$lim" ]; do\n    sleep 2; t=$((t + 2))',
      "[2] the wait ends by the clock, not after twenty slow reads (a 40 s wait: 5 reads at 10 s a round, not 21)"),
     ("link", "COMMON", "try:\n    os.unlink(tmp)\nexcept OSError:\n    pass\nfd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)",
      "fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)", "[1] a link left at the file's place, or at its .tmp's, is replaced — never written through"),
@@ -76,11 +83,22 @@ PLANTS = [
      "[3] install-docker.sh: a container that runs but does not answer yet (still issuing): said as that — status 0 on a terminal, 3 for a caller that asked for a result"),
     ("docker-master", "DOCKER", '$([ "$PROFILE" = master ] && echo no || echo "${TLS_VERIFY:-no}")', '"${TLS_VERIFY:-no}"',
      "[3] install-docker.sh: a master's node is asked through the loopback door, with no certificate to verify"),
-    ("stale", "COMMON", '  rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true; }', "  :; }", "[1] an earlier run's file is gone at the start"),
+    ("first-boot", "BOOT", FIRST, "", "[1] bootstrap.sh that dies early (an unknown command): an earlier run's file is gone"),
+    ("first-docker", "DOCKER", FIRST, "", "[1] install-docker.sh that dies early (a bad profile): an earlier run's file is gone"),
+    ("first-host", "HOST", FIRST, "", "[1] every entry script clears an earlier result as its first line, before anything can end the run"),
+    ("first-late", "NODE", FIRST, "", "[1] every entry script clears an earlier result as its first line, before anything can end the run"),
+    ("dir-check", "COMMON", '  { [ -d "$d" ] && [ -w "$d" ]; } || { echo', '  true || { echo',
+     "[1] a directory that does not exist, or cannot be written, is refused before anything is installed"),
+    ("wait-short", "HOST", 'panel_wait_answer "$_pu" "$SWG_PANEL_WAIT"', 'panel_wait_answer "$_pu" 12',
+     "[3] both installers wait for the panel the same bounded time"),
+    ("wait-docker", "DOCKER", 'panel_wait_answer "http://127.0.0.1:${PANEL_LOCAL_PORT}/healthz" "$SWG_PANEL_WAIT"', 'panel_wait_answer "http://127.0.0.1:${PANEL_LOCAL_PORT}/healthz" 10',
+     "[3] install-docker.sh: a panel that answers only after twenty tries is up"),
+    ("wait-clock", "COMMON", '  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do\n    curl -kfsS', '  while [ "$t" -lt "$lim" ]; do\n    curl -kfsS',
+     "[3] panel_wait_answer: until it answers, or the wait ends by the clock and by the count"),
     ("relative", "COMMON", '  case "$SWG_RESULT_FILE" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $SWG_RESULT_FILE)" >&2; exit 1;; esac\n', "",
      "[1] a path that is not absolute is refused, before anything is removed or installed"),
     ("dry-stale", "HOST", "\nswg_result_begin   # SWG_RESULT_FILE", "\n$DRYRUN || swg_result_begin   # SWG_RESULT_FILE",
-     "[1] every installer clears an earlier verdict at its start, in a dry run too"),
+     "[1] every installer checks the result's path at its start, in a dry run too"),
     ("lc-inherited", "COMMON", 'LC_SUCCESS=""; LC_WITHHELD=""; LC_INSTALLED=""\n', 'LC_SUCCESS=""; LC_WITHHELD=""\n',
      "[3] an LC_INSTALLED inherited from the caller does not turn a failed run into an installed one"),
     ("flags-reset", "HOST", 'PANEL_UP=""; PANEL_SLOW=""   # this run\'s own verdicts, never a value the caller\'s environment carried in\n', "",
@@ -163,7 +181,8 @@ def bash(script, **env):
 
 
 LIB = ('set -euo pipefail\ninfo(){ echo "INFO $*"; }\nok(){ echo "OK $*"; }\nwarn(){ echo "WARN $*" >&2; }\n'
-       + fn(C, "swg_result_begin") + fn(C, "swg_result_write") + fn(C, "swg_exit_not_working"))
+       + fn(C, "swg_result_begin") + fn(C, "swg_result_write") + fn(C, "swg_exit_not_working")
+       + "SWG_PANEL_WAIT=40\n" + fn(C, "panel_wait_answer"))
 
 # ── [1] the result file ──────────────────────────────────────────────────────────────────────────────────────
 print("[1] swg_result_write / swg_result_begin, as shipped")
@@ -178,7 +197,7 @@ def result(args, name="r.json", **env):
     f = os.path.join(SB, name)
     with open(f, "w") as fh:
         fh.write('{"stale": true}\n')
-    rc, out = bash(LIB + "swg_result_begin\n[ -e \"$SWG_RESULT_FILE\" ] && echo STALE-LEFT\nswg_result_write %s\n" % args,
+    rc, out = bash(LIB + "rm -f -- \"$SWG_RESULT_FILE\"\nswg_result_begin\nswg_result_write %s\n" % args,
                    SWG_RESULT_FILE=f, BASIC_PASS=SECRET, PANEL_PASSWORD=SECRET, **env)
     try:
         return rc, out, json.load(open(f)), open(f).read(), stat.S_IMODE(os.stat(f).st_mode)
@@ -192,7 +211,6 @@ check("[1] a master: v, ok, why, panel {up, user}, node {synced} — and nothing
       and d.get("node") == {"synced": True} and sorted(d) == ["node", "ok", "panel", "v", "why"], (rc, out, d))
 check("[1] the file is root's alone (600)", mode == 0o600, oct(mode))
 check("[1] never a password: no such key, and the run's password is nowhere in it", "pass" not in raw.lower() and SECRET not in raw, raw)
-check("[1] an earlier run's file is gone at the start", "STALE-LEFT" not in out and d is not None and "stale" not in d, (out, d))
 rc, out, d, raw, mode = result('no "the panel is installed but did not start" no "%s" ""' % AUTH)
 check("[1] a panel that did not start: ok false, why, panel.up false, no node", d is not None and d.get("ok") is False
       and "did not start" in d.get("why", "") and d["panel"] == {"up": False, "user": "item27adm"} and "node" not in d, d)
@@ -219,9 +237,49 @@ old = os.path.join(SB, "rel-old.json"); open(old, "w").write('{"ok": false}\n')
 rc, out = bash(LIB + 'cd "%s"\nswg_result_begin\necho "WENT-ON"\n' % SB, SWG_RESULT_FILE="rel-old.json")
 check("[1] a path that is not absolute is refused, before anything is removed or installed",
       rc == 1 and "must be an absolute path (got: rel-old.json)" in out and "WENT-ON" not in out and os.path.exists(old), (rc, out))
-calls = {k: re.findall(r"^(.*swg_result_begin\b.*)$", SRC[k], re.M) for k in ("HOST", "NODE", "DOCKER")}
-check("[1] every installer clears an earlier verdict at its start, in a dry run too",
+calls = {k: re.findall(r"^(swg_result_begin\b.*)$", SRC[k], re.M) for k in ("HOST", "NODE", "DOCKER")}   # the call, not the first line's comment
+check("[1] every installer checks the result's path at its start, in a dry run too",
       all(len(v) == 1 and v[0].startswith("swg_result_begin ") for v in calls.values()), calls)
+
+
+def first_clear(src):
+    """The line after `umask 022` is the clear, and nothing before it can end the run (comments aside)."""
+    if "\numask 022" not in src:
+        return False
+    a = src.index("\numask 022") + 1
+    b = src.index("\n", a) + 1
+    before = "\n".join(l for l in src[:a].splitlines() if not l.lstrip().startswith("#"))
+    return src[b:b + len(FIRST)] == FIRST and not re.search(r"\b(exit|die|return)\b", before)
+
+
+got = {k: first_clear(SRC[k]) for k in ("BOOT", "HOST", "NODE", "DOCKER")}
+check("[1] every entry script clears an earlier result as its first line, before anything can end the run", all(got.values()), got)
+
+
+def early_death(script, *argv, **env):
+    """The REAL entry script, in a box of its own, with an earlier run's file at the result path: it must die early and
+    leave no file. No network: a proxy to a closed port."""
+    box = tempfile.mkdtemp(prefix="early-", dir=SB); f = os.path.join(box, "old.json")
+    open(f, "w").write('{"v": 1, "ok": true, "why": ""}\n')
+    r = subprocess.run(["bash", script] + list(argv), capture_output=True, text=True, timeout=60, cwd=box, stdin=subprocess.DEVNULL,
+                       env=dict({"PATH": os.environ["PATH"], "HOME": box, "http_proxy": "http://127.0.0.1:9",
+                                 "https_proxy": "http://127.0.0.1:9", "SWG_RESULT_FILE": f}, **env), start_new_session=True)
+    return r.returncode, r.stdout + r.stderr, os.path.exists(f)
+
+
+rc, out, left = early_death(PATHS["BOOT"], "no-such-command")
+check("[1] bootstrap.sh that dies early (an unknown command): an earlier run's file is gone",
+      rc != 0 and "unknown command" in out and not left, (rc, left, out[-300:]))
+rc, out, left = early_death(PATHS["DOCKER"], PROFILE="bogus")
+check("[1] install-docker.sh that dies early (a bad profile): an earlier run's file is gone",
+      rc == 1 and "profile must be" in out and not left, (rc, left, out[-300:]))
+ro = os.path.join(SB, "ro"); os.makedirs(ro); os.chmod(ro, 0o555)
+got = [bash(LIB + 'swg_result_begin\necho "WENT-ON"\n', SWG_RESULT_FILE=x) for x in
+       (os.path.join(SB, "no-such-dir", "r.json"), os.path.join(ro, "r.json"), os.path.join(SB, "fine.json"))]
+os.chmod(ro, 0o755)
+check("[1] a directory that does not exist, or cannot be written, is refused before anything is installed",
+      [g[0] for g in got] == [1, 1, 0] and all("does not exist or cannot be written" in g[1] and "WENT-ON" not in g[1] for g in got[:2])
+      and "WENT-ON" in got[2][1] or os.geteuid() == 0, [(g[0], g[1][-160:]) for g in got])
 
 # ── [2] the first sync ───────────────────────────────────────────────────────────────────────────────────────
 print("\n[2] node_first_sync, as shipped, against a stub panel")
@@ -272,6 +330,27 @@ check("[2] no panel answers at all: not synced", not got, out)
 # a panel that drops packets: every read costs its 8 s timeout — here the clock is moved instead of waited on
 got, out = sync([(200, 100)] * 10 + [(200, 105)], lim=40, sleep='sleep(){ SECONDS=$((SECONDS + $1 + 8)); }')
 check("[2] the wait ends by the clock, not after twenty slow reads (a 40 s wait: 5 reads at 10 s a round, not 21)", not got and 2 <= SEQ["i"] <= 6, (out, SEQ["i"]))
+
+# ── [3] the panel wait ──────────────────────────────────────────────────────────────────
+print("\n[3] panel_wait_answer, as shipped")
+WB = os.path.join(SB, "waitbin"); os.makedirs(WB)
+open(os.path.join(WB, "curl"), "w").write('#!/bin/sh\necho x >> "$WLOG"\n[ "$(wc -l < "$WLOG")" -gt "${AFTER:-1000}" ]\n')
+os.chmod(os.path.join(WB, "curl"), 0o755)
+
+
+def wait(after, sleep="sleep(){ :; }"):
+    log = os.path.join(SB, "wait.log"); open(log, "w").close()
+    rc, out = bash(LIB + sleep + '\nrc=0; panel_wait_answer http://127.0.0.1:1/ "$SWG_PANEL_WAIT" || rc=$?; echo "RC=$rc"\n',
+                   PATH=WB + ":" + os.environ["PATH"], WLOG=log, AFTER=str(after))
+    return (out.strip().splitlines() or ["(no output: %s)" % rc])[-1], sum(1 for _ in open(log))
+
+
+got = [wait(0), wait(20), wait(10 ** 6), wait(10 ** 6, "sleep(){ SECONDS=$((SECONDS + 10)); }")]
+check("[3] panel_wait_answer: until it answers, or the wait ends by the clock and by the count",
+      got[0] == ("RC=0", 1) and got[1] == ("RC=0", 21) and got[2] == ("RC=1", 41) and got[3][0] == "RC=1" and got[3][1] <= 6, got)
+sites = [l.strip() for k in ("HOST", "DOCKER") for l in SRC[k].splitlines() if "panel_wait_answer " in l and not l.lstrip().startswith("#")]
+check("[3] both installers wait for the panel the same bounded time",
+      len(sites) == 2 and all('"$SWG_PANEL_WAIT"' in x for x in sites) and "\nSWG_PANEL_WAIT=40\n" in C, sites)
 
 # ── [3] the installers' own blocks ───────────────────────────────────────────────────────────────────────────
 print("\n[3] each installer's result block, as shipped")
@@ -354,7 +433,7 @@ check("[3] install-node.sh: no result file, or a dry run: nothing asked, nothing
 
 DB = block(D, "THE RUN'S RESULT (1.8.12 item 27, lib/common.sh)")
 CURL = os.path.join(SB, "bin"); os.makedirs(CURL)
-open(os.path.join(CURL, "curl"), "w").write('#!/bin/sh\necho "curl $*" >> "$CURL_LOG"\n[ "${CURL_UP:-yes}" = yes ]\n')
+open(os.path.join(CURL, "curl"), "w").write('#!/bin/sh\necho "curl $*" >> "$CURL_LOG"\n[ "${CURL_UP:-yes}" = yes ] && [ "$(wc -l < "$CURL_LOG")" -gt "${CURL_AFTER:-0}" ]\n')
 os.chmod(os.path.join(CURL, "curl"), 0o755)
 open(os.path.join(CURL, "docker"), "w").write('#!/bin/sh\n[ "$1" = inspect ] && echo "${DOCKER_STATE:-falsefalse}"\nexit 0\n')
 os.chmod(os.path.join(CURL, "docker"), 0o755)
@@ -384,6 +463,9 @@ rc2, out2, d2, _ = docker("d1b.json", CURL_UP="no", DOCKER_STATE="truefalse")
 check("[3] install-docker.sh: a container that runs but does not answer yet (still issuing): said as that — status 0 on a terminal, 3 for a caller that asked for a result",
       rc == 0 and "does not answer yet" in out and "did NOT start" not in out and "REACHED-END" in out
       and rc2 == 3 and d2 is not None and d2["ok"] is False and d2["panel"]["up"] is False and "did not answer within the wait" in d2["why"], (rc, out, rc2, d2))
+rc, out, d, cl = docker("d1c.json", CURL_AFTER="20")
+check("[3] install-docker.sh: a panel that answers only after twenty tries is up",
+      rc == 0 and d is not None and d["ok"] is True and d["panel"]["up"] is True and cl.count("healthz") == 21, (rc, d, cl.count("healthz")))
 rc, out, d, cl = docker()
 check("[3] install-docker.sh: a panel that answers, no result file: status 0, the node is not asked", rc == 0 and "REACHED-END" in out
       and "SYNC-ASKED" not in out and cl.count("healthz") == 1, (rc, out, cl))

@@ -1762,10 +1762,15 @@ acme_email_take(){
 # ⚠️ ONLY WHAT THE RUN ITSELF KNOWS. The panel's address and certificate are NOT here: they are decided by the serve mode's
 # web server, the panel's settings and its live listener, and the panel answers them itself (its app code). A copy worked
 # out here from the installer's variables was wrong in one serving setup after another, and nothing read it.
+# The file of an earlier run is removed by each entry script's own first line (bootstrap.sh and the three installers,
+# right after their umask): before anything that can end the run, which this function, sourced later, is not.
+# swg_result_begin refuses, before anything is installed, a path whose result could never be written — so a run that
+# installed what it was asked to never ends with no file, which reads as "the run died".
 swg_result_begin(){ [ -n "${SWG_RESULT_FILE:-}" ] || return 0
   # absolute: bootstrap.sh runs an installer from a temporary directory it removes — a relative path's file went with it
   case "$SWG_RESULT_FILE" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $SWG_RESULT_FILE)" >&2; exit 1;; esac
-  rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true; }
+  local d="${SWG_RESULT_FILE%/*}/"
+  { [ -d "$d" ] && [ -w "$d" ]; } || { echo "✗ SWG_RESULT_FILE's directory ${d} does not exist or cannot be written" >&2; exit 1; }; }
 # swg_result_write <ok yes|no> <why> <panel up yes|no|""> <login file> <node synced yes|no|"">
 swg_result_write(){
   [ -n "${SWG_RESULT_FILE:-}" ] || return 0
@@ -1796,6 +1801,17 @@ with os.fdopen(fd, "w") as f:
 os.replace(tmp, sys.argv[1])
 PYRES
   return 0; }
+# panel_wait_answer <url> [seconds] — does the panel just started answer at <url>? Every second until it does or the wait
+# ends (the CLOCK's and the count's, as node_first_sync's). ONE wait for both installers: it decides "did not start" and
+# status 3, so a panel that is slow to start — a small box, a large state — must not be read as one that failed.
+SWG_PANEL_WAIT=40
+panel_wait_answer(){ local url="$1" lim="${2:-$SWG_PANEL_WAIT}" t=0 end
+  end=$((SECONDS + lim))
+  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do
+    curl -kfsS -o /dev/null --max-time 2 "$url" 2>/dev/null && return 0
+    sleep 1; t=$((t + 1))
+  done
+  curl -kfsS -o /dev/null --max-time 2 "$url" 2>/dev/null; }
 # Status 3 = INSTALLED, NOT WORKING — the installers' last word, after their summary.
 # ⚠️ NOT A FAILED RUN TO THE LIFECYCLE (LC_INSTALLED → _lc_exit): a re-install's EXIT trap posts the last 20 lines of the
 # run as a failed state's error, and here those are the SUMMARY — with the login's password when this run minted it. The

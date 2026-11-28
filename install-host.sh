@@ -12,6 +12,7 @@ set -euo pipefail
 # was inherited: started under `umask 077` the installer made /opt/swg-panel root-only and the panel died with
 # 203/EXEC "Permission denied" (alb-onyx, 2026-11-27); a hardened root shell has 027. Secrets get their own modes below.
 umask 022
+[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE" 2>/dev/null || true   # an earlier run's result is never left for this one, however it ends (lib/common.sh swg_result_begin)
 
 # ───────────────────────── CONFIG (blank = ask) ─────────────────────────
 METHOD="${METHOD:-baremetal}"          # baremetal (systemd). For Docker, use docker-compose instead.
@@ -103,7 +104,7 @@ PREFIX=""; $DRYRUN && PREFIX="$(pwd)/dryrun"
 _WROTE=wrote; $DRYRUN && _WROTE="would write"   # a dry run writes the preview copy, not the file it names (1.8.8 deferred #13)
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
-swg_result_begin   # SWG_RESULT_FILE: an earlier run's verdict is never left for this one — a dry run's neither (lib/common.sh)
+swg_result_begin   # SWG_RESULT_FILE: absolute, in a directory this run can write (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — the panel laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-panel = { enable = true; ... };'
@@ -2325,14 +2326,13 @@ if [ "${SWG_DEFER_START:-}" != 1 ] && ! $DRYRUN; then
   # it flapping between activating and failed. Probing a port the unit serves is the only answer that means
   # "serving" — see panel_probe_url for which one.
   _pu="$(panel_probe_url)"
-  _pw=0; while [ $_pw -lt 12 ] && ! curl -kfsS -o /dev/null --max-time 2 "$_pu" 2>/dev/null; do sleep 1; _pw=$((_pw+1)); done
-  if ! curl -kfsS -o /dev/null --max-time 2 "$_pu" 2>/dev/null; then
+  if ! panel_wait_answer "$_pu" "$SWG_PANEL_WAIT"; then
     # ⚠️ THE PORT THE UNIT BINDS, and NEVER BLAME OUR OWN PANEL FOR HOLDING IT. This read the URL's port (443 when
     # the URL names none), which is the web server's in a proxy mode, and it named whatever held it — so a panel
     # that was serving (probed at the wrong door, above) was reported as "held by python3", which was itself.
     _bp="$PORT"
     if panel_owns_port "$_bp"; then
-      warn "the panel is running (it holds :$_bp) but did not answer $_pu within ${_pw}s"
+      warn "the panel is running (it holds :$_bp) but did not answer $_pu within ${SWG_PANEL_WAIT}s"
       echo "    What went wrong:  swg-logs panel -n 30"
       PANEL_SLOW=1     # status 3 only for a caller that asked for a result (below), as install-docker.sh does
     else
