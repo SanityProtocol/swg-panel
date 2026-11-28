@@ -17,7 +17,10 @@ under 077 on alb-onyx (2026-11-27), the installer made /opt/swg-panel root-only 
       directory that does not exist or cannot be written, is refused before anything is installed and left as it was —
       so a file found there after a run that ended 0 or 3 can only be that run's own. No entry script and no helper
       removes the path (a removal at the start once deleted whatever a relative path named, before it was checked);
-      the real bootstrap.sh and install-docker.sh, dying early with a file at the path, leave it exactly as it was
+      the real bootstrap.sh and install-docker.sh, dying early with a file at the path, leave it exactly as it was, and
+      the real install-host.sh and install-node.sh refuse such a path. AN INSTALL'S ONLY: the real convert.sh, update.sh
+      and uninstall.sh refuse SWG_RESULT_FILE on their first line and change nothing (bootstrap.sh can route an install
+      into a convert, whose steps are the installers)
   [2] lib/common.sh node_first_sync, as shipped, against a stub panel: synced only when /api/node/whoami's last_seen
       MOVES after the first answer — a node the panel saw before is not "synced" by that; a panel that never answers,
       or refuses the token, is "not synced"; and the wait ends by the clock (an address that drops packets costs a
@@ -45,7 +48,8 @@ import atexit, base64, hashlib, http.server, json, os, re, shutil, stat, subproc
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 SRCS = {"HOST": "install-host.sh", "NODE": "install-node.sh", "DOCKER": "install-docker.sh", "COMMON": "lib/common.sh",
-        "ENTRY": "docker/entrypoint.sh", "BOOT": "bootstrap.sh", "UPDATE": "update.sh", "CONVERT": "convert.sh"}
+        "ENTRY": "docker/entrypoint.sh", "BOOT": "bootstrap.sh", "UPDATE": "update.sh", "CONVERT": "convert.sh",
+        "UNINSTALL": "uninstall.sh"}
 PATHS = {k: os.environ.get("SWG_IRS_" + k) or os.path.join(ROOT, v) for k, v in SRCS.items()}
 SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
 
@@ -85,6 +89,11 @@ PLANTS = [
      "[1] a path that already exists — a file, a link, a directory — is refused, and left exactly as it was"),
     ("exists-link", "COMMON", '  if [ -e "$f" ] || [ -L "$f" ]; then\n', '  if [ -e "$f" ]; then\n',
      "[1] a path that already exists — a file, a link, a directory — is refused, and left exactly as it was"),
+    ("only-convert", "CONVERT", '[ -z "${SWG_RESULT_FILE:-}" ] || { echo "✗ SWG_RESULT_FILE belongs to an install — this command writes no result and changes nothing with it set; run it without SWG_RESULT_FILE" >&2; exit 1; }   # before anything (lib/common.sh)\n', "", "[1] an install's only: convert.sh, update.sh and uninstall.sh refuse it on their first line and change nothing"),
+    ("only-update", "UPDATE", '[ -z "${SWG_RESULT_FILE:-}" ] || { echo "✗ SWG_RESULT_FILE belongs to an install — this command writes no result and changes nothing with it set; run it without SWG_RESULT_FILE" >&2; exit 1; }   # before anything (lib/common.sh)\n', "", "[1] an install's only: convert.sh, update.sh and uninstall.sh refuse it on their first line and change nothing"),
+    ("only-uninstall", "UNINSTALL", '[ -z "${SWG_RESULT_FILE:-}" ] || { echo "✗ SWG_RESULT_FILE belongs to an install — this command writes no result and changes nothing with it set; run it without SWG_RESULT_FILE" >&2; exit 1; }   # before anything (lib/common.sh)\n', "", "[1] an install's only: convert.sh, update.sh and uninstall.sh refuse it on their first line and change nothing"),
+    ("host-begin", "HOST", "\nswg_result_begin   # SWG_RESULT_FILE", "\n: swg_result_begin   # SWG_RESULT_FILE",
+     "[1] the real install-host.sh and install-node.sh refuse a path that already exists, and leave it as it was"),
     ("dir-name", "COMMON", '  case "$f" in */) echo', '  case "$f" in */NEVER) echo',
      "[1] a path that ends in / is refused as a directory"),
     ("removes-boot", "BOOT", "\numask 022", '\numask 022\n[ -z "${SWG_RESULT_FILE:-}" ] || rm -f -- "$SWG_RESULT_FILE"',
@@ -289,6 +298,25 @@ check("[1] bootstrap.sh that dies early (an unknown command), with a file at the
 rc, out, kept = early_death(PATHS["DOCKER"], PROFILE="bogus")
 check("[1] install-docker.sh that dies early (a bad profile), with a file at the path: status 1, the file exactly as it was",
       rc == 1 and "profile must be" in out and kept == '{"v": 1, "ok": true, "why": ""}\n', (rc, kept, out[-300:]))
+got = [early_death(PATHS["HOST"]), early_death(PATHS["NODE"])]
+check("[1] the real install-host.sh and install-node.sh refuse a path that already exists, and leave it as it was",
+      all(g[0] == 1 and "already exists" in g[1] and g[2] == '{"v": 1, "ok": true, "why": ""}\n' for g in got), [(g[0], g[1][-200:]) for g in got])
+
+
+def only_install(script, *argv):
+    """The REAL command, with SWG_RESULT_FILE naming a new path: status 1, the refusal its only words, nothing written."""
+    box = tempfile.mkdtemp(prefix="only-", dir=SB); f = os.path.join(box, "new.json")
+    r = subprocess.run(["bash", script] + list(argv), capture_output=True, text=True, timeout=60, cwd=box, stdin=subprocess.DEVNULL,
+                       env={"PATH": os.environ["PATH"], "HOME": box, "http_proxy": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+                            "SWG_RESULT_FILE": f}, start_new_session=True)
+    out = (r.stdout + r.stderr).strip()
+    return r.returncode, out, os.listdir(box)
+
+
+got = [only_install(PATHS["CONVERT"], "docker", "baremetal", "master"), only_install(PATHS["UPDATE"], "-y"), only_install(PATHS["UNINSTALL"], "-y")]
+check("[1] an install's only: convert.sh, update.sh and uninstall.sh refuse it on their first line and change nothing",
+      all(g[0] == 1 and g[1].startswith("✗ SWG_RESULT_FILE belongs to an install") and "\n" not in g[1] and g[2] == [] for g in got),
+      [(g[0], g[1][-200:], g[2]) for g in got])
 
 # ── [2] the first sync ───────────────────────────────────────────────────────────────────────────────────────
 print("\n[2] node_first_sync, as shipped, against a stub panel")

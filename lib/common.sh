@@ -1758,9 +1758,11 @@ acme_email_take(){
 #   {"v": 1, "ok": true, "why": "", "panel": {"up", "user"}, "node": {"synced"}}
 # `panel` only where the run installed a panel, `node` only where it checked a node's first sync; never a password.
 # ⚠️ THE EXIT STATUS DECIDES, AND NOTHING AT THAT PATH IS EVER REMOVED. A path that already exists is refused at the start,
-# so a file found there after the run can only be this run's own; any other status (1: the run died), a dry run or a
-# convert's step leaves none, and no file means no verdict. (Removing an earlier file at the start was a delete of
-# whatever the caller named — before the path was even checked — and still left an early death's question open.)
+# so a file found there after the run can only be this run's own; any other status (1: the run died) or a dry run leaves
+# none, and no file means no verdict. (Removing an earlier file at the start was a delete of whatever the caller named —
+# before the path was even checked — and still left an early death's question open.)
+# ⚠️ AN INSTALL'S ONLY: convert.sh, update.sh and uninstall.sh refuse SWG_RESULT_FILE on their first line, before anything
+# changes, so no convert ever runs an installer as its step with it set (bootstrap.sh may route an install into a convert).
 # With the variable unset nothing is written and nothing here runs.
 # ⚠️ ONLY WHAT THE RUN ITSELF KNOWS. The panel's address and certificate are NOT here: they are decided by the serve mode's
 # web server, the panel's settings and its live listener, and the panel answers them itself (its app code). A copy worked
@@ -1773,7 +1775,7 @@ swg_result_begin(){ [ -n "${SWG_RESULT_FILE:-}" ] || return 0
   case "$f" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $f)" >&2; exit 1;; esac
   case "$f" in */) echo "✗ SWG_RESULT_FILE must name a file, not a directory (got: $f)" >&2; exit 1;; esac
   if [ -e "$f" ] || [ -L "$f" ]; then
-    echo "✗ SWG_RESULT_FILE already exists ($f) — give a new path for each run: it is never removed or overwritten, so an earlier verdict can never read as this one" >&2; exit 1
+    echo "✗ SWG_RESULT_FILE already exists ($f) — give a new path for each run, so an earlier run's verdict can never read as this one's" >&2; exit 1
   fi
   { [ -d "$d" ] && [ -w "$d" ]; } || { echo "✗ SWG_RESULT_FILE's directory ${d} does not exist or cannot be written" >&2; exit 1; }; }
 # swg_result_write <ok yes|no> <why> <panel up yes|no|""> <login file> <node synced yes|no|"">

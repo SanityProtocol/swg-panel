@@ -195,7 +195,8 @@ for the whole wait may not have answered it with the node's peers yet. The panel
 installer (it is in `install.conf`). **The exit status decides:** after `0` or `3` the file holds this run's verdict;
 with any other status there is none. A path that already exists, or names a directory, or sits in a directory that
 does not exist or cannot be written, is refused before anything is installed, and nothing at that path is ever removed.
-A dry run writes none. No password is ever written there. The installers set their own `umask 022`, so a stricter one in the calling shell does not close the
+A dry run writes none, and only an install writes it: a convert, an update and an uninstall refuse `SWG_RESULT_FILE`
+before they change anything. No password is ever written there. The installers set their own `umask 022`, so a stricter one in the calling shell does not close the
 installed files to the services.
 
 **One panel per box.** If a panel of the *other* method is already running here (a Docker panel when you install bare-metal, or the reverse), the installer stops and asks: **abort** (default), **stop the other** (it is disabled / set to `restart=no` and left stopped — nothing is deleted, and `update.sh` leaves it stopped), or **keep both**. Two panels keep separate servers and settings and both answer at the same address, so the browser shows whichever replies. To *move* between methods, use `bootstrap.sh` with the other method — it converts. Unattended runs answer with `SWG_OTHER_PANEL=abort|stop|keep`; with neither a terminal nor that, the installer refuses.

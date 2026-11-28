@@ -16,6 +16,7 @@
 #                          docker engine AND turn-proxy servers (this is what the one-click panel update uses)
 set -euo pipefail
 umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
+[ -z "${SWG_RESULT_FILE:-}" ] || { echo "✗ SWG_RESULT_FILE belongs to an install — this command writes no result and changes nothing with it set; run it without SWG_RESULT_FILE" >&2; exit 1; }   # before anything (lib/common.sh)
 
 DRYRUN=false; ASSUME_YES=false; FORCE=false; NO_COMPONENTS=false; NODE_ONLY=false
 for a in "$@"; do case "$a" in
