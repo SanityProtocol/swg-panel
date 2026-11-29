@@ -148,9 +148,10 @@ PLANTS = [
 
 # ⚠️ NEVER AS ROOT. This gate runs the REAL entry scripts (bootstrap.sh, the three installers, convert.sh, update.sh,
 # uninstall.sh) to their refusals; as a user each one also stops at its own root check. A plant removes exactly such a
-# guard — as root, the real uninstall, update or install behind it would run on this box.
-if "--perturb" in sys.argv and os.geteuid() == 0:
-    print("refused: the plants remove guards of real scripts this gate runs — never as root (run it as a user)")
+# guard — as root, the real uninstall, update or install behind it would run on this box. A plain run as root is refused
+# too: it could only skip those checks and still end ALL PASS, a green no one could tell from a real one (item27-result F19).
+if os.geteuid() == 0:
+    print("refused: this gate runs the real entry scripts, and its plants remove their guards — never as root (run it as a user)")
     sys.exit(2)
 if "--perturb" in sys.argv:
     bad = 0
@@ -287,10 +288,9 @@ rc, out = begin(os.path.join(SB, "no-such-dir", "r.json"))
 rc2, out2 = begin(os.path.join(SB, "fine.json"))
 check("[1] a directory that does not exist is refused before anything is installed; a new file's path in one that does passes",
       rc == 1 and "does not exist or cannot be written" in out and "WENT-ON" not in out and rc2 == 0 and "WENT-ON" in out2, (rc, out, rc2, out2))
-if os.geteuid() != 0:                                                   # root writes a read-only directory anyway
-    ro = os.path.join(SB, "ro"); os.makedirs(ro); os.chmod(ro, 0o555)
-    rc, out = begin(os.path.join(ro, "r.json")); os.chmod(ro, 0o755)
-    check("[1] …and one this run cannot write is refused too", rc == 1 and "cannot be written" in out and "WENT-ON" not in out, (rc, out))
+ro = os.path.join(SB, "ro"); os.makedirs(ro); os.chmod(ro, 0o555)          # (never root here: root writes a read-only directory anyway)
+rc, out = begin(os.path.join(ro, "r.json")); os.chmod(ro, 0o755)
+check("[1] …and one this run cannot write is refused too", rc == 1 and "cannot be written" in out and "WENT-ON" not in out, (rc, out))
 rm_lines = {k: [l for l in SRC[k].splitlines() if re.search(r"\brm\b[^#]*SWG_RESULT_FILE", l) and not l.lstrip().startswith("#")]
             for k in ("BOOT", "HOST", "NODE", "DOCKER", "COMMON", "UPDATE", "CONVERT", "UNINSTALL")}
 check("[1] nothing removes the result's path: no entry script, no helper", not any(rm_lines.values()), rm_lines)
@@ -307,34 +307,31 @@ def early_death(script, *argv, **env):
     return r.returncode, r.stdout + r.stderr, (open(f).read() if os.path.exists(f) else None)
 
 
-if os.geteuid() == 0:                       # a real uninstall, update or install would get past its own root check
-    print("  SKIP the real entry scripts' refusals — not run as root (see the note above PLANTS)")
-else:
-    rc, out, kept = early_death(PATHS["BOOT"], "no-such-command")
-    check("[1] bootstrap.sh that dies early (an unknown command), with a file at the path: status 1, the file exactly as it was",
-          rc == 1 and "unknown command" in out and kept == '{"v": 1, "ok": true, "why": ""}\n', (rc, kept, out[-300:]))
-    rc, out, kept = early_death(PATHS["DOCKER"], PROFILE="bogus")
-    check("[1] install-docker.sh that dies early (a bad profile), with a file at the path: status 1, the file exactly as it was",
-          rc == 1 and "profile must be" in out and kept == '{"v": 1, "ok": true, "why": ""}\n', (rc, kept, out[-300:]))
-    got = [early_death(PATHS["HOST"]), early_death(PATHS["NODE"])]
-    check("[1] the real install-host.sh and install-node.sh refuse a path that already exists, and leave it as it was",
-          all(g[0] == 1 and "already exists" in g[1] and g[2] == '{"v": 1, "ok": true, "why": ""}\n' for g in got), [(g[0], g[1][-200:]) for g in got])
+rc, out, kept = early_death(PATHS["BOOT"], "no-such-command")
+check("[1] bootstrap.sh that dies early (an unknown command), with a file at the path: status 1, the file exactly as it was",
+      rc == 1 and "unknown command" in out and kept == '{"v": 1, "ok": true, "why": ""}\n', (rc, kept, out[-300:]))
+rc, out, kept = early_death(PATHS["DOCKER"], PROFILE="bogus")
+check("[1] install-docker.sh that dies early (a bad profile), with a file at the path: status 1, the file exactly as it was",
+      rc == 1 and "profile must be" in out and kept == '{"v": 1, "ok": true, "why": ""}\n', (rc, kept, out[-300:]))
+got = [early_death(PATHS["HOST"]), early_death(PATHS["NODE"])]
+check("[1] the real install-host.sh and install-node.sh refuse a path that already exists, and leave it as it was",
+      all(g[0] == 1 and "already exists" in g[1] and g[2] == '{"v": 1, "ok": true, "why": ""}\n' for g in got), [(g[0], g[1][-200:]) for g in got])
 
 
-    def only_install(script, *argv):
-        """The REAL command, with SWG_RESULT_FILE naming a new path: status 1, the refusal its only words, nothing written."""
-        box = tempfile.mkdtemp(prefix="only-", dir=SB); f = os.path.join(box, "new.json")
-        r = subprocess.run(["bash", script] + list(argv), capture_output=True, text=True, timeout=60, cwd=box, stdin=subprocess.DEVNULL,
-                           env={"PATH": os.environ["PATH"], "HOME": box, "http_proxy": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
-                                "SWG_RESULT_FILE": f}, start_new_session=True)
-        out = (r.stdout + r.stderr).strip()
-        return r.returncode, out, os.listdir(box)
+def only_install(script, *argv):
+    """The REAL command, with SWG_RESULT_FILE naming a new path: status 1, the refusal its only words, nothing written."""
+    box = tempfile.mkdtemp(prefix="only-", dir=SB); f = os.path.join(box, "new.json")
+    r = subprocess.run(["bash", script] + list(argv), capture_output=True, text=True, timeout=60, cwd=box, stdin=subprocess.DEVNULL,
+                       env={"PATH": os.environ["PATH"], "HOME": box, "http_proxy": "http://127.0.0.1:9", "https_proxy": "http://127.0.0.1:9",
+                            "SWG_RESULT_FILE": f}, start_new_session=True)
+    out = (r.stdout + r.stderr).strip()
+    return r.returncode, out, os.listdir(box)
 
 
-    got = [only_install(PATHS["CONVERT"], "docker", "baremetal", "master"), only_install(PATHS["UPDATE"], "-y"), only_install(PATHS["UNINSTALL"], "-y")]
-    check("[1] an install's only: convert.sh, update.sh and uninstall.sh refuse it on their first line and change nothing",
-          all(g[0] == 1 and g[1].startswith("✗ SWG_RESULT_FILE belongs to an install") and "\n" not in g[1] and g[2] == [] for g in got),
-          [(g[0], g[1][-200:], g[2]) for g in got])
+got = [only_install(PATHS["CONVERT"], "docker", "baremetal", "master"), only_install(PATHS["UPDATE"], "-y"), only_install(PATHS["UNINSTALL"], "-y")]
+check("[1] an install's only: convert.sh, update.sh and uninstall.sh refuse it on their first line and change nothing",
+      all(g[0] == 1 and g[1].startswith("✗ SWG_RESULT_FILE belongs to an install") and "\n" not in g[1] and g[2] == [] for g in got),
+      [(g[0], g[1][-200:], g[2]) for g in got])
 
 # ── [2] the first sync ───────────────────────────────────────────────────────────────────────────────────────
 print("\n[2] node_first_sync, as shipped, against a stub panel")
