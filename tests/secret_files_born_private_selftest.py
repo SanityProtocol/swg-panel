@@ -24,9 +24,12 @@ writes a byte, and a sitecustomize records a Python file's mode at its first wri
   [6] convert.sh import_bare_conf and the Docker node's gen_conf (a new key, in ./data/node-confs on the host), driven —
       bash's own echo measured by a function of that name; the writers only a live box reaches (install-node.sh's rebuilt conf,
       install-docker.sh's node-confs, convert.sh's .env) make their file private on the line before they write it
-  [7] the source, scanned: no `> f` (or `open(f, "w")`) followed by a chmod of f to a private mode, in the installers, the
-      updater, the converter, lib/common.sh, the Docker entrypoints, swg-netctl, swg-passwd and swg-app-code — a new
-      writer that makes its secret private AFTER writing it turns this red (its allow-list says why each name is there)
+  [7] the source, scanned — a NEARBY guard: no `> f` (or a Python `open(name, "w")`) followed WITHIN THREE LINES by a
+      chmod of f to a private mode, in the installers, the updater, the converter, lib/common.sh, the Docker entrypoints,
+      swg-netctl, swg-passwd and swg-app-code (its allow-list says why each name is there). It does not see a chmod further
+      away — a heredoc's end, a later step (the Docker .env's was 80 lines on) — nor an `open(x["k"], "wb")`: those are
+      [3]–[6]'s, which measure the writer itself. Known outside it and left (runs/secret-files/backlog.md): the node
+      container's /etc/swg-agent/config.json (inside the container, not a mount) and swg-netctl's Cloudflare Origin key.
 
 Run: python3 tests/secret_files_born_private_selftest.py      (0 = pass)
      --perturb <plant>   one fix taken back out (PLANTS below): its own check must turn red
@@ -531,7 +534,7 @@ made_private_first(fn(D, "migrate_baremetal_ifaces"), "grep -viE '^[[:space:]]*P
 made_private_first(C, 'cat > "$DOCKER_DIR/.env" <<EOF', "$DOCKER_DIR/.env", "convert.sh's .env")
 
 # ── [7] the source, scanned ────────────────────────────────────────────────────────────────────────────────────────────
-print("\n[7] no writer makes its file private AFTER writing it")
+print("\n[7] no writer makes its file private within three lines AFTER writing it (a nearby guard; the far ones are [3]–[6]'s)")
 # a name here is written and chmod-ed after, and that is all right — each with its reason
 ALLOW = {
     "users.json": "the roster seeded as '{}': nothing in it yet",
@@ -560,7 +563,7 @@ for f in SCAN:
             after = "\n".join(lines[k:k + 4])
             if re.search(r"os\.chmod\(%s,\s*0o6[04]0\)" % re.escape(tgt), after) and not any(n in after for n in ALLOW):
                 late.append("%s:%d %s" % (f, k + 1, l.strip()[:120]))
-check("[7] none in %d files (allowed: %s)" % (len(SCAN), ", ".join(ALLOW)), not late, late)
+check("[7] none within three lines in %d files (allowed: %s)" % (len(SCAN), ", ".join(ALLOW)), not late, late)
 
 print()
 shutil.rmtree(T, ignore_errors=True)
