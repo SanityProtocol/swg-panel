@@ -30061,10 +30061,11 @@ def api(method, path, qs, body, deps):
                      # so js/routing.js's reportDropped() reads this save without knowing it is a new caller.
                      "data": {**{k: v for k, v in cur.items() if k != "vk_pool"},   # the pool is the editor's to fetch (S12b)
                               # …and the paired CSQTT apps as /api/state names them: never a record's hash, its install id,
-                              # what it made, or the spent codes. Only where there is one — any other panel's echo is unchanged.
-                              **({"api": {**{k: v for k, v in cur["api"].items() if k not in ("apps", "app_spent")},
+                              # what it made (also kept after a revoke), or the spent codes. Only where there is one — any other
+                              # panel's echo is unchanged.
+                              **({"api": {**{k: v for k, v in cur["api"].items() if k not in ("apps", "app_spent", "app_kept")},
                                           **({"apps": _app_public_view(cur["api"])} if cur["api"].get("apps") else {})}}
-                                 if isinstance(cur.get("api"), dict) and ("apps" in cur["api"] or "app_spent" in cur["api"]) else {}),
+                                 if isinstance(cur.get("api"), dict) and ({"apps", "app_spent", "app_kept"} & set(cur["api"])) else {}),
                               "access": _access_public_view(deps),
                               **({"dropped": _dropped_report(_cl_dropped)} if _cl_dropped else {})}}
 
@@ -30945,11 +30946,13 @@ def api(method, path, qs, body, deps):
         if gone is not None:
             a["apps"] = [r for r in before if r is not gone]
             if not a["apps"]:
-                a.pop("apps")                         # no app left: the settings, and /api/state, are as before the first one
-            # the spent codes stay for their 15 minutes: a revoke must not reopen the code its record was paired with
-            a["app_spent"] = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= now()]
-            if not a["app_spent"]:
-                a.pop("app_spent")
+                a.pop("apps")                         # no app left: /api/state is as before the first one
+            # What it made stays, unseen, under its install id (operator, 2026-11-28): the same phone paired again goes on
+            # with it — its device, its user, its records — instead of making them twice. The spent codes stay for their
+            # 15 minutes (_api_settings_save drops them after): a revoke must not reopen the code its record was paired with.
+            _m = _app_made(gone)
+            if isinstance(gone.get("install"), str) and (_m["nodes"] or _m["peers"] or _m.get("user")):
+                a["app_kept"] = {**(a.get("app_kept") if isinstance(a.get("app_kept"), dict) else {}), gone["install"]: _m}
             cur["api"] = a; _save_api(cur)
             ev_append(roster_path, "panel", "integrations", "Revoked app access", gone.get("label") or aid)
         return 200, {"ok": True, "data": {"id": aid}}
@@ -36965,7 +36968,16 @@ def _b64u(b):
 
 def _api_settings_save(deps, cur):
     """The one save of a settings copy the integrations doors and the app's routes made (copy-on-write: reads run
-    outside _api_lock and must never see a half-edited dict)."""
+    outside _api_lock and must never see a half-edited dict). The spent app codes past their 15 minutes leave HERE, at
+    the first such save after them — a pairing and a revoke inside one code's life otherwise left one for good."""
+    a = cur.get("api")
+    if isinstance(a, dict) and "app_spent" in a:
+        nowv = int(time.time())
+        keep = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= nowv]
+        a = {k: v for k, v in a.items() if k != "app_spent"}
+        if keep:
+            a["app_spent"] = keep
+        cur = dict(cur, api=a)
     deps["panel_settings"] = cur
     with contextlib.suppress(Exception):
         save_critical(deps.get("panel_settings_path") or "", json.dumps(cur, indent=2) + "\n")
@@ -37079,21 +37091,25 @@ def _app_door(deps, path, body):
 
 def _app_made(rec):
     """What this app made — the whole of its idempotency: {nodes: {<the app's id for a box>: node id}, peers:
-    {"<node id>/<iface>": peer id}}. A copy: the stored record is never edited in place."""
+    {"<node id>/<iface>": peer id}, user?: the user made for this phone}. A copy: the stored record is never edited in
+    place."""
     m = rec.get("made") if isinstance(rec.get("made"), dict) else {}
     return {"nodes": dict(m.get("nodes") or {}) if isinstance(m.get("nodes"), dict) else {},
-            "peers": dict(m.get("peers") or {}) if isinstance(m.get("peers"), dict) else {}}
+            "peers": dict(m.get("peers") or {}) if isinstance(m.get("peers"), dict) else {},
+            **({"user": m["user"]} if isinstance(m.get("user"), str) and m["user"] else {})}
 
 
 def _app_save_made(deps, rid, made, nodes=None, roster=None):
-    """One copy-on-write save of what an app made. An entry whose node or device is gone is dropped HERE, when a write
-    meets it — a read never writes. Two files, not one transaction: the door saved its store a moment ago, and a crash
-    between the two leaves a record the app does not know, which the admin removes (the doors that write both the node
-    store and the roster have the same gap)."""
+    """One copy-on-write save of what an app made. An entry whose node, device or user is gone is dropped HERE, when a
+    write meets it — a read never writes. Two files, not one transaction: the door saved its store a moment ago, and a
+    crash between the two leaves a record the app does not know, which the admin removes (the doors that write both the
+    node store and the roster have the same gap)."""
     if nodes is not None:
         made["nodes"] = {k: v for k, v in made["nodes"].items() if v in nodes}
     if roster is not None:
         made["peers"] = {k: v for k, v in made["peers"].items() if v in roster["peers"]}
+        if made.get("user") not in roster["users"]:
+            made.pop("user", None)
     cur = dict(deps.get("panel_settings") or {})
     a = dict(cur.get("api") or {})
     a["apps"] = [dict(r, made=made) if isinstance(r, dict) and r.get("id") == rid else r for r in (a.get("apps") or [])]
@@ -37121,11 +37137,21 @@ def _app_pair(deps, body, nowv):
     token = APP_TOKEN_PREFIX + secrets.token_hex(24)
     apps = list(a.get("apps") or [])
     i = next((n for n, r in enumerate(apps) if isinstance(r, dict) and r.get("install") == install), None)
-    if i is None:                                   # one record per phone: the same install id again keeps id and made
+    if i is None:
+        # a new record — with what this phone made before its access was revoked, kept under its install id (the revoke)
+        kept = a.get("app_kept") if isinstance(a.get("app_kept"), dict) else {}
         apps.append({"id": gen_id(), "label": label, "install": install, "hash": _app_token_hash(token), "created": nowv,
-                     "made": {"nodes": {}, "peers": {}}})
+                     "made": _app_made({"made": kept.get(install)})})
+        if install in kept:
+            kept = {k: v for k, v in kept.items() if k != install}
+            if kept:
+                a["app_kept"] = kept
+            else:
+                a.pop("app_kept")
     else:
-        apps[i] = dict(apps[i], label=label, hash=_app_token_hash(token))
+        # one record per phone: the same install id again keeps its id and what it made; `created` is this pairing's —
+        # the time Settings lists, and what the open code sheet sees as new (js/sheets-crud.js AppCodeSheet)
+        apps[i] = dict(apps[i], label=label, hash=_app_token_hash(token), created=nowv)
     a["apps"] = apps; a["app_spent"] = spent + [[nonce, exp]]
     cur["api"] = a
     _api_settings_save(deps, cur)
@@ -37312,9 +37338,10 @@ def _app_host_ok(h):
 def _app_node_add(deps, rec, body):
     """POST nodes {name, vps, endpoint_host?} → {id, name, token, ref}, through /api/nodes/create. The same `vps` again
     while NO node has synced with the record: the same record with a fresh token (/api/nodes/rotate) — the retry after a
-    lost answer. After a node has synced with it: 409 node_synced. ⚠️ Never a rotate there: it cuts a running node off (a
-    stolen app token could have cut every node its phone made), and a box rebuilt under a record that has interfaces is
-    the panel's «Restore or migrate», which arms the rebuild."""
+    lost answer — and the retry's name and, when it carries one, its endpoint_host (/api/nodes/update; operator,
+    2026-11-28: the retry's values win). After a node has synced with it: 409 node_synced. ⚠️ Never a rotate there: it
+    cuts a running node off (a stolen app token could have cut every node its phone made), and a box rebuilt under a
+    record that has interfaces is the panel's «Restore or migrate», which arms the rebuild."""
     vps = body.get("vps")
     if not (isinstance(vps, str) and _APP_VPS_RE.match(vps)):
         return _app_no(deps, 400, "invalid", "vps must be 8 to 64 characters: letters, digits, - or _", field="vps")
@@ -37330,7 +37357,10 @@ def _app_node_add(deps, rec, body):
     if nid in nodes:
         if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):
             return _app_no(deps, 409, "node_synced", "a node has already synced with this record")
-        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})
+        upd = {k: v for k, v in (("name", name), ("endpoint_host", host)) if v and v != str(nodes[nid].get(k) or "")}
+        d, no = _app_door(deps, "/api/nodes/update", dict(upd, id=nid)) if upd else ({}, None)
+        if not no:
+            d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})
     else:                                           # never made, or removed in the panel meanwhile: a new record
         d, no = _app_door(deps, "/api/nodes/create", {"name": name, "endpoint_host": host})
         if not no:

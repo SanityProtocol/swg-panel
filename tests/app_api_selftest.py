@@ -51,8 +51,17 @@ PLANTS = [
      "[1] an expiry further than 15 minutes → 401 code_invalid, whoever signed it"),
     ("own-key", "PANEL", 'return hmac.new(hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest(), payload, hashlib.sha256).digest()',
      "return hmac.new(secret, payload, hashlib.sha256).digest()", "[1] a cookie is not a code, and a code is not a cookie"),
-    ("revoke-reopens", "PANEL", '            a["app_spent"] = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= now()]\n            if not a["app_spent"]:\n                a.pop("app_spent")\n',
-     '            a.pop("app_spent", None)\n', "[5] a revoke ends the access at once, keeps what the app made, and does not reopen its code"),
+    ("revoke-reopens", "PANEL", '            cur["api"] = a; _save_api(cur)\n            ev_append(roster_path, "panel", "integrations", "Revoked app access"',
+     '            a.pop("app_spent", None)\n            cur["api"] = a; _save_api(cur)\n            ev_append(roster_path, "panel", "integrations", "Revoked app access"',
+     "[5] a revoke ends the access at once, keeps what the app made, and does not reopen its code"),
+    ("revoke-forgets", "PANEL", '                a["app_kept"] = {**(a.get("app_kept") if isinstance(a.get("app_kept"), dict) else {}), gone["install"]: _m}\n', "                pass\n",
+     "[5] the same phone paired again after a revoke goes on with what it made: the same device, no second user, the same record"),
+    ("spent-stays", "PANEL", '        keep = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= nowv]\n',
+     '        keep = list(a.get("app_spent") or [])\n', "[5] a spent code leaves the settings at the first save after its time (a revoke keeps the live ones)"),
+    ("repair-same-time", "PANEL", "hash=_app_token_hash(token), created=nowv)", "hash=_app_token_hash(token))",
+     "[1] …and that pairing's own time: the code sheet sees it as new, Settings lists when it was"),
+    ("retry-old-values", "PANEL", '        d, no = _app_door(deps, "/api/nodes/update", dict(upd, id=nid)) if upd else ({}, None)\n', "        d, no = {}, None\n",
+     "[2] …and the retry's values win: its name and endpoint_host, on the same record"),
     ("two-records", "PANEL", '    i = next((n for n, r in enumerate(apps) if isinstance(r, dict) and r.get("install") == install), None)\n',
      "    i = None\n", "[1] the same phone again: one record, the same id, the old token dead"),
     ("rotate-synced", "PANEL", '        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):\n            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")\n        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})',
@@ -330,6 +339,7 @@ try:
     check("[1] a code root's tool signs is exchanged for a token", tc.returncode == 0 and tc.stdout.startswith("swga1_") and st == 200 and TOK_T.startswith("swgat_"),
           (tc.returncode, tc.stdout[:60], tc.stderr[:200], st, o))
     before = [dict(r) for r in P.settings()["api"]["apps"]]
+    time.sleep(1.1)                                     # `created` is in seconds: the second pairing must be in a later one
     st, o = P.pair(INST, label="Pixel 8 Pro")
     TOK2 = (o.get("data") or {}).get("token") or ""
     after = P.settings()["api"]["apps"]
@@ -337,6 +347,8 @@ try:
           st == 200 and len(after) == len(before) and [r["id"] for r in after] == [r["id"] for r in before]
           and after[0]["label"] == "Pixel 8 Pro" and after[0]["made"] == before[0]["made"]
           and P.app("GET", "nodes/x", token=TOK)[0] == 401 and P.app("GET", "nodes/x", token=TOK2)[0] == 404, (st, [r["id"] for r in after], after[0]))
+    check("[1] …and that pairing's own time: the code sheet sees it as new, Settings lists when it was",
+          after[0]["created"] > before[0]["created"] and after[1:] == before[1:], (before[0]["created"], after[0]["created"]))
     TOK = TOK2
     spent = P.settings()["api"].get("app_spent") or []
     check("[1] the spent list holds only the codes exchanged, each with its expiry", len(spent) == 4 and all(isinstance(x, list) and len(x) == 2 and x[1] > now for x in spent), spent)
@@ -352,8 +364,16 @@ try:
     st, o = P.app("POST", "nodes", {"name": "box1", "vps": VPS}, TOK)
     n1b = o.get("data") or {}
     check("[2] POST nodes again while no node has synced: the same record, a fresh token",
-          st == 200 and n1b.get("id") == NID and n1b.get("token") and n1b["token"] != n1["token"] and len(P.nodes()) == 1, (st, o, len(P.nodes())))
-    NTOK = n1b.get("token") or ""
+          st == 200 and n1b.get("id") == NID and n1b.get("token") and n1b["token"] != n1["token"] and len(P.nodes()) == 1
+          and P.nodes()[NID].get("endpoint_host") == "203.0.113.9", (st, o, len(P.nodes())))
+    st, o = P.app("POST", "nodes", {"name": "box1b", "vps": VPS, "endpoint_host": "203.0.113.19"}, TOK)
+    rec_c = P.nodes().get(NID) or {}
+    st2, o2 = P.app("POST", "nodes", {"name": "box1", "vps": VPS, "endpoint_host": "203.0.113.9"}, TOK)
+    check("[2] …and the retry's values win: its name and endpoint_host, on the same record",
+          st == 200 and (o.get("data") or {}).get("name") == "box1b" and (rec_c.get("name"), rec_c.get("endpoint_host")) == ("box1b", "203.0.113.19")
+          and st2 == 200 and (o2.get("data") or {}).get("id") == NID and (P.nodes()[NID].get("name"), P.nodes()[NID].get("endpoint_host")) == ("box1", "203.0.113.9")
+          and len(P.nodes()) == 1, (st, o, rec_c.get("name"), rec_c.get("endpoint_host"), st2, o2))
+    NTOK = (o2.get("data") or {}).get("token") or ""
     for body, field in (({"name": "box1", "vps": "short"}, "vps"), ({"name": "no spaces", "vps": "vps-000000000009"}, "name"),
                         ({"name": "b", "vps": "vps-000000000009", "endpoint_host": "not a host!"}, "endpoint_host")):
         st, o = P.app("POST", "nodes", body, TOK)
@@ -548,6 +568,10 @@ try:
     P.stop()
     for f in os.listdir(P.stats):
         os.remove(os.path.join(P.stats, f))
+    ps_path = os.path.join(P.state, "panel-settings.json")          # a spent code past its time, as a pair and a revoke inside 15 minutes leave one
+    ps_now = json.load(open(ps_path))
+    ps_now["api"]["app_spent"] = (ps_now["api"].get("app_spent") or []) + [["e" * 32, now - 60]]
+    json.dump(ps_now, open(ps_path, "w"))
     P.start()
     st, o = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt3", "host": "203.0.113.9", "port": 56006, "subnet": "10.10.0.0/24"}, TOK)
     st2, o2 = P.app("GET", "nodes/" + NID, token=TOK)
@@ -597,6 +621,9 @@ try:
           big[0] == 413 and junk[0] == 400 and junk[1].get("code") == "invalid" and junk[1].get("panel"), (big, junk))
     check("[4] the app's token is read from `Authorization: Bearer` only: not from a URL", P.req("GET", "/api/app/v1/nodes/%s?token=%s" % (NID, TOK), cookie=False)[0] == 401)
     P.admin("/api/integrations/token/revoke", {"id": (o_t.get("data") or {}).get("id")})
+    spent = P.settings()["api"].get("app_spent") or []
+    check("[5] a spent code leaves the settings at the first save after its time (a revoke keeps the live ones)",
+          spent and all(x[1] >= now for x in spent) and not any(x[0] == "e" * 32 for x in spent), spent)
     P2 = Panel("fresh")
     try:
         st, o = P2.pair(INST)
@@ -646,6 +673,8 @@ try:
     check("[5] /api/state lists the apps: id, label, created — never the hash, the install id or what an app made",
           isinstance(apps, list) and len(apps) == 3 and all(sorted(a) == ["created", "id", "label"] for a in apps)
           and "install-" not in json.dumps(o.get("data", {}).get("panel_settings", {}).get("api")), apps)
+    dev_c1 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8"}, TOK)        # this phone's device, before its revoke
+    kept_nid = P.settings()["api"]["apps"][0]["made"]["nodes"].get("vps-00000000kept")
     aid = P.settings()["api"]["apps"][0]["id"]
     n_before, r_before = json.dumps(P.nodes(), sort_keys=True), json.dumps(P.roster(), sort_keys=True)
     fresh, _e = P.code()
@@ -658,6 +687,21 @@ try:
           st == 200 and P.app("GET", "nodes/" + NID, token=TOK)[0] == 401 and P.app("GET", "nodes/" + NID, token=TOK_B)[0] == 200
           and (json.dumps(P.nodes(), sort_keys=True), json.dumps(P.roster(), sort_keys=True)) == (n_before, r_before)
           and again[0] == 409 and again[1].get("code") == "code_used" and any(e.get("verb") == "Revoked app access" for e in P.events()), (st, o, again))
+    api_file = P.settings()["api"]
+    echo = P.admin("/api/panel/settings", {"turn_enabled": True})[1]
+    st_s, o_s = P.admin("/api/state")
+    check("[5] …what it made is kept, unseen: in the settings file under its install id, never in the settings save's answer or /api/state",
+          INST in (api_file.get("app_kept") or {}) and echo.get("ok") and st_s == 200
+          and not any(w in json.dumps(x) for x in (echo, o_s) for w in ("app_kept", INST)), (sorted(api_file.get("app_kept") or {}), echo.get("ok"), st_s))
+    roster_then = json.dumps(P.roster(), sort_keys=True)
+    st3, o3 = P.pair(INST, label="Pixel 8")
+    TOK3 = (o3.get("data") or {}).get("token") or ""
+    d3 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8"}, TOK3)
+    n3 = P.app("POST", "nodes", {"name": "kept", "vps": "vps-00000000kept"}, TOK3)
+    check("[5] the same phone paired again after a revoke goes on with what it made: the same device, no second user, the same record",
+          st3 == 200 and dev_c1[0] == 200 and d3[0] == 200 and d3[1].get("data") == dev_c1[1].get("data") and json.dumps(P.roster(), sort_keys=True) == roster_then
+          and kept_nid and n3[0] == 200 and (n3[1].get("data") or {}).get("id") == kept_nid and INST not in (P.settings()["api"].get("app_kept") or {}),
+          (st3, dev_c1, d3, n3, kept_nid))
     for a in list(P.settings()["api"].get("apps") or []):
         P.admin("/api/integrations/app/revoke", {"id": a["id"]})
     st, o = P.admin("/api/state")
