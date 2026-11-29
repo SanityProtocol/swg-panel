@@ -113,7 +113,7 @@ bringup(){ local tool="$1" ifn="$2" out
   if $DRYRUN; then echo "    [skip] $tool up $ifn"; return 0; fi
   if out="$("$tool" up "$ifn" 2>&1)"; then return 0
   else [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/      /' >&2; return 1; fi; }
-writef(){ local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; cat > "$full"; chmod "$m" "$full" 2>/dev/null || true; ok "${_WROTE:-wrote} $p ($m)"; }
+writef(){ local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; swg_mode_first "$full" "$m"; cat > "$full"; ok "${_WROTE:-wrote} $p ($m)"; }   # <mode> before its first byte (lib/common.sh)
 menu(){ printf '  %s\n      %s\n\n' "$1" "$2"; }
 key(){  printf '%s[%s]%s%s'   "$C_BLUE"        "$1" "$2" "$RESET"; }   # whole label blue:        key  a 'mneziawg'           → [a]mneziawg
 keyd(){ printf '%s%s[%s]%s%s' "$BOLD" "$C_BLUE" "$1" "$2" "$RESET"; }   # default label bold+blue: keyd a 'mneziawg (default)'  → [a]mneziawg (default)
@@ -492,6 +492,7 @@ reconstruct_live_orphans(){
       # _strip_showconf_only is the twin).
       # Add-only (#swg:onboarded): the device cannot say whether it was adopted, and keeping peers is the side that
       # can be undone — but never a mesh link, whose peers are all the panel's (swg-noded _add_only).
+      swg_mode_first "$dir/$n.conf" 600   # 0600 before its first byte: showconf prints the private key (lib/common.sh)
       { is_sys_iface "$n" || echo '#swg:onboarded'; printf '%s\n' "$sc" | awk -v a="$addr" -v u="$up" -v d="$down" '
         function flush(  i) { if (np == 0) return
           for (i = 1; i <= np; i++) if (ka || peer[i] !~ /^[ \t]*[Ee]ndpoint[ \t]*=/) print peer[i]
@@ -502,7 +503,7 @@ reconstruct_live_orphans(){
         /^[ \t]*\[Peer\]/      { flush(); peer[++np] = $0; next }
         np > 0                  { peer[++np] = $0; if ($0 ~ /^[ \t]*[Pp]ersistentKeepalive[ \t]*=/) ka = 1; next }
                                 { print }
-        END                     { flush() }'; } > "$dir/$n.conf" 2>/dev/null && chmod 600 "$dir/$n.conf" 2>/dev/null || true
+        END                     { flush() }'; } > "$dir/$n.conf" 2>/dev/null || true
       info "  detected running interface $(b "$n") with no config on disk — rebuilt its conf so it's managed (peers kept)"
     done
   done

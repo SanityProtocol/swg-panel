@@ -46,9 +46,13 @@ def _hash(pw):
 def _write_auth(user, hashval):
     tmp = AUTH + ".tmp"
     try:
-        with open(tmp, "w") as f:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        # 640 from its first byte — a plain open() under root's usual umask 022 made it 0644 until the chmod (1.8.12)
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+        os.fchmod(fd, 0o640)
+        with os.fdopen(fd, "w") as f:
             f.write("%s:%s\n" % (user, hashval))
-        os.chmod(tmp, 0o640)
         with contextlib.suppress(Exception):
             import grp
             os.chown(tmp, 0, grp.getgrnam("swg").gr_gid)   # root:swg, like the installer

@@ -167,9 +167,9 @@ bringup(){ local tool="$1" ifn="$2" out
   if $DRYRUN; then echo "    [skip] $tool up $ifn"; return 0; fi
   if out="$("$tool" up "$ifn" 2>&1)"; then return 0
   else [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/      /' >&2; return 1; fi; }
-writef(){ # writef <abs_path> <mode>   (content on stdin)
-  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; cat > "$full"
-  chmod "$m" "$full" 2>/dev/null || true; ok "${_WROTE:-wrote} $p ($m)"; }
+writef(){ # writef <abs_path> <mode>   (content on stdin) — the file has <mode> before its first byte (lib/common.sh)
+  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; swg_mode_first "$full" "$m"; cat > "$full"
+  ok "${_WROTE:-wrote} $p ($m)"; }
 # writef, but the file arrives by RENAME instead of by truncating in place — a NEW inode, not the same one
 # refilled. For a script that can be REPLACED WHILE IT IS RUNNING this is the difference between working and
 # not: /usr/local/bin/swg-update re-bakes itself during the update it is performing, and bash reads a script
@@ -177,9 +177,9 @@ writef(){ # writef <abs_path> <mode>   (content on stdin)
 # inside the NEW file's text. A rename leaves that fd pointing at the old, unlinked bytes, where the offset
 # is simply EOF. (It is also the only safe way to replace a root-owned executable: an interrupted `cat >`
 # leaves a truncated one behind, a rename cannot.)
-writef_atomic(){ # writef_atomic <abs_path> <mode>   (content on stdin)
-  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; cat > "$full.new"
-  chmod "$m" "$full.new" 2>/dev/null || true; mv -f "$full.new" "$full"; ok "${_WROTE:-wrote} $p ($m)"; }
+writef_atomic(){ # writef_atomic <abs_path> <mode>   (content on stdin; <mode> before its first byte, as writef)
+  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; swg_mode_first "$full.new" "$m"; cat > "$full.new"
+  mv -f "$full.new" "$full"; ok "${_WROTE:-wrote} $p ($m)"; }
 menu(){ printf '  %s\n      %s\n\n' "$1" "$2"; }   # menu <styled-label> <description>
 key(){  printf '%s[%s]%s%s'   "$C_BLUE"        "$1" "$2" "$RESET"; }   # whole label blue:        key  a 'mneziawg'           → [a]mneziawg
 keyd(){ printf '%s%s[%s]%s%s' "$BOLD" "$C_BLUE" "$1" "$2" "$RESET"; }   # default label bold+blue: keyd a 'mneziawg (default)'  → [a]mneziawg (default)
@@ -1798,7 +1798,7 @@ if [ -f "$PREFIX$SUB_DIR/swg-sub" ] && [ ! -e "$PREFIX/etc/systemd/system/swg-su
 
 # ───────────────────────── login + TLS + serve mode ─────────────────────────
 mk_auth_file(){   # panel login file (pbkdf2) — used by every serve mode so the Account tab works
-  mkdir -p "$PREFIX$ETC_DIR"
+  mkdir -p "$PREFIX$ETC_DIR"; swg_mode_first "$PREFIX$ETC_DIR/auth" 640   # 640 before its first byte (lib/common.sh)
   if $DRYRUN; then echo "    [skip] write ${ETC_DIR}/auth (pbkdf2 login for $BASIC_USER)"
     printf '%s:pbkdf2_sha256$200000$DRYRUN$DRYRUN\n' "$BASIC_USER" > "$PREFIX$ETC_DIR/auth"
   else
@@ -1811,7 +1811,7 @@ h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, it)
 print("%s:pbkdf2_sha256$%d$%s$%s" % (u, it, base64.b64encode(salt).decode(), base64.b64encode(h).decode()))
 PYAUTH
   fi
-  chmod 640 "$PREFIX$ETC_DIR/auth" 2>/dev/null || true; run chown root:swg "$ETC_DIR/auth"
+  run chown root:swg "$ETC_DIR/auth"
   # A vault that predates the auth file we just minted is wrapped under a password that no longer exists
   # anywhere, and we cannot re-wrap it — the key only ever lives in the admin's browser. Reached by
   # uninstall(keep the data dir) -> re-install: the uninstaller takes /etc/swg-panel WITH the auth file but

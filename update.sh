@@ -699,9 +699,12 @@ if mode == "write":
     st = os.stat(np)
     nodes[nid]["endpoint_host"] = cand
     tmp = np + ".swg-seed.tmp"
-    with open(tmp, "w") as f:
+    try: os.unlink(tmp)
+    except OSError: pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte,
+    os.fchown(fd, st.st_uid, st.st_gid); os.fchmod(fd, st.st_mode & 0o7777)          # then the store's own, still empty
+    with os.fdopen(fd, "w") as f:
         json.dump(nodes, f, indent=2); f.write("\n")
-    os.chown(tmp, st.st_uid, st.st_gid); os.chmod(tmp, st.st_mode & 0o7777)
     os.replace(tmp, np)
 print(cand)
 PYSEED
@@ -1669,7 +1672,12 @@ if not (tls.get("email") or "").strip() and (os.environ.get("ACME_EMAIL") or "")
 if not changed:
     raise SystemExit(0)
 tmp = p + ".tmp"
-with open(tmp, "w") as f: json.dump(d, f, indent=2)
+try: os.unlink(tmp)
+except OSError: pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte, as its other writers
+st = os.stat(os.path.dirname(os.path.abspath(p)))   # …and the state directory's owner, the panel's: a root's 0600 file is one
+os.fchown(fd, st.st_uid, st.st_gid)                  # it cannot read (an older seed left this file root's 0644)
+with os.fdopen(fd, "w") as f: json.dump(d, f, indent=2)
 os.replace(tmp, p)
 print(", ".join(changed))
 PYACC

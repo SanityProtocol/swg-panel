@@ -1452,9 +1452,12 @@ def _update_conf(updates):
         return
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     tmp = CONF + ".tmp"
-    with open(tmp, "w") as f:
+    with contextlib.suppress(OSError):
+        os.unlink(tmp)
+    # 0600 from its first byte — under the service's umask 022 a plain open() made it 0644 until the chmod (1.8.12)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
         f.write(body)
-    os.chmod(tmp, 0o600)
     os.replace(tmp, CONF)
 
 

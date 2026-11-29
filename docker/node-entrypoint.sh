@@ -147,6 +147,8 @@ gen_awg_params(){
 # gen_conf <name> <port> <address> <plain?yes|no>  — generate a server interface conf
 gen_conf(){
   _name="$1"; _port="$2"; _addr="$3"; _plain="$4"; _dest="$AWG_DIR/$_name.conf"
+  # 0600 before its first byte: the new private key, in ./data/node-confs on the host (TWIN of lib/common.sh swg_mode_first)
+  ( umask 077; : >> "$_dest" ); chmod 600 "$_dest"
   {
     echo "[Interface]"
     echo "PrivateKey = $(awg genkey)"
@@ -155,7 +157,6 @@ gen_conf(){
     echo "MTU = ${NODE_MTU:-1280}"   # headroom for turn-proxy obfuscation overhead
     [ "$_plain" = yes ] || gen_awg_params
   } > "$_dest"
-  chmod 600 "$_dest"
   if [ "$_plain" = yes ]; then log "generated plain-WireGuard interface $_name on :$_port ($_addr)"
   else log "generated AmneziaWG v2 interface $_name on :$_port ($_addr)"; fi
 }

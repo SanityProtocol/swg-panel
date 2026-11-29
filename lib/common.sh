@@ -11,6 +11,14 @@
 # they were added. Keep this in sync with STATIC in swg-sub; nothing else needs touching when an asset is added.
 SUB_WEB="sub.html sub.js sub.css turn-artifacts.js"
 
+# swg_mode_first <file> <mode> — the file has <mode> BEFORE its first byte; the caller then writes it with `>`, and a
+# truncation keeps the mode. ⚠️ A SECRET WRITTEN `cat > f` AND CHMOD-ED AFTER WAS 0644 UNTIL ITS CHMOD (1.8.12, item27-result
+# F3): the installers run under umask 022, so a login file, install.conf's Cloudflare tokens or an interface's private key
+# could be opened by any user of the box in that moment, and read through the open file after the chmod. A new file is
+# made under umask 077, so it is never wider than 0600, not even empty; one already there is narrowed before it is emptied.
+# TWINS: the Python writers open theirs with os.open(…, 0o600); docker/entrypoint.sh (it does not source this file).
+swg_mode_first(){ ( umask 077; : >> "$1" ) 2>/dev/null; chmod "$2" "$1" 2>/dev/null || true; }
+
 # ── these installers must REFUSE on a declaratively managed host ────────────────────────────────
 # WHY: on NixOS `bootstrap.sh` APPEARS to work. `/` is writable and `nixos-rebuild` never touches
 # /opt, so `mkdir -p /opt/swg-noded && cp` succeeds; the run then fails somewhere later on PATH or a
@@ -1608,9 +1616,11 @@ for i, ln in enumerate(lines):
 if not done:
     sys.exit(1)
 tmp = p + ".tmp"
-with open(tmp, "w") as f:
+try: os.unlink(tmp)
+except OSError: pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte (swg_mode_first)
+with os.fdopen(fd, "w") as f:
     f.write("\n".join(lines))
-os.chmod(tmp, 0o600)
 os.replace(tmp, p)
 PYENV
   info "the panel holds its login now — its password is no longer kept in $d/.env (a re-install and an update keep the login; to change it: the panel's Account screen, or docker exec -it swg-panel swg-passwd)"
@@ -1887,7 +1897,12 @@ for k, e in (("cf_token", "CF_TOKEN"), ("cf_origin_token", "CF_ORIGIN_TOKEN")):
     v = (os.environ.get(e) or "").strip()
     if v: tls[k] = v                                            # keep an existing token when this run didn't supply one
 tmp = p + ".tmp"
-with open(tmp, "w") as f: json.dump(d, f, indent=2)
+try: os.unlink(tmp)
+except OSError: pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte (swg_mode_first)
+st = os.stat(os.path.dirname(os.path.abspath(p)))   # …and the state directory's owner, the panel's: a root's 0600 file is one
+os.fchown(fd, st.st_uid, st.st_gid)                  # it cannot read, and an unreadable primary is recovered from a backup
+with os.fdopen(fd, "w") as f: json.dump(d, f, indent=2)
 os.replace(tmp, p)
 PYACC
   return 0; }
