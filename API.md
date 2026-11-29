@@ -215,7 +215,7 @@ panel answers 404 there).
 | `GET nodes/{id}` · `GET nodes?key={hex}` | one node: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?}]` |
 | `POST nodes` `{name, vps, endpoint_host?}` | a node's record: `{id, name, token, ref}` |
 | `POST nodes/{id}/delete` | removes a record this app made, while no node has ever synced with it |
-| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: what the panel's own create sheet would propose — the node's endpoint, else its own addresses, public ones first — moved past anything the create refuses |
+| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: what the panel's own create sheet would propose, moved past anything the create refuses. The host is the first of these the create takes: the node's endpoint, its other names, its reported addresses (public ones first); with none, `0.0.0.0` (every address) |
 | `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | a csqtt server at line 2.5, made as the panel's own create sheet makes one |
 | `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | this phone's device there: `{host, port, line, password, hashes, disabled?}` |
 

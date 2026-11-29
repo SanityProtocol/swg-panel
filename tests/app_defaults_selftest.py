@@ -81,6 +81,8 @@ PLANTS = [
      "[3] …and so does the panel's copy, and the door agrees: that subnet is refused, the proposal is accepted"),
     ("page-wdtt-wanted", ("js/model.js", "      if (w.wg_addr) out.push({ node: nid, iface: ifn, subnet: w.wg_addr });\n    }\n  }\n  return out;"), "    }\n  }\n  return out;",
      "[3] the sheet counts a WDTT server the panel wants and the node has not reported yet (its subnet is not offered)"),
+    ("door-net", "        lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))", "        lambda v: False))",
+     "[3] …and past a subnet only the door refuses: a WDTT server's RAW subnet, which the sheet's lists do not count"),
     ("host-first", '    host = next((h.strip() for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), "0.0.0.0")\n',
      '    host = str(nrec.get("endpoint_host") or "")\n', "[1] the host: the sheet's own pick — the next one where the create refuses it, a public address before a LAN one, and a LAN one before none"),
     ("host-unchecked", "for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), \"0.0.0.0\")", "for h in hosts if isinstance(h, str) and h.strip()), \"0.0.0.0\")",
@@ -309,6 +311,20 @@ check("[3] the sheet counts a WDTT server the panel wants and the node has not r
 check("[3] …and so does the panel's copy, and the door agrees: that subnet is refused, the proposal is accepted",
       mine_g["n2"]["subnet"] == "10.10.0.0/24" and prop == (mine_g["n2"]["iface"], HOST, mine_g["n2"]["port"], "10.10.0.0/24")
       and P._app_csqtt_create(G, "n2", {"iface": prop[0], "host": HOST, "port": prop[2], "subnet": "10.8.0.0/24"})[1].get("field") == "subnet", (prop, mine_g["n2"], spa_g["n2"]))
+# …and the door's own subnet check in _app_csqtt_propose, on a subnet only it refuses: a WDTT server's RAW subnet
+# (`raw_addr`), which neither list counts. No other fixture needs that check since both lists count a wanted WDTT
+# server (review F2).
+R = fleet("raw-wdtt", {"n1": {"wdtt": {"wdtt1": {"iface": "wdtt1", "listen": "0.0.0.0:56020", "wg_port": "56002", "wg_addr": "10.8.0.1/24",
+                                               "raw_addr": "10.9.0.1/24", "raw_port": "56003", "fork": "amurcanov"}}},
+                       "n2": {}}, {"n1": {}, "n2": {}})
+P.Handler.deps = R
+_c, st_r = P.api("GET", "/api/state", {}, {}, R)
+lists_r = P._app_csqtt_defaults(st_r["data"], "n2")
+prop_r = P._app_csqtt_propose(R, P.nodes_load(R["nodes_path"]), "n2")
+check("[3] …and past a subnet only the door refuses: a WDTT server's RAW subnet, which the sheet's lists do not count",
+      lists_r[2] == "10.9.0.0/24" and prop_r[3] == "10.10.0.0/24"
+      and P._app_csqtt_create(R, "n2", {"iface": prop_r[0], "host": HOST, "port": prop_r[2], "subnet": "10.9.0.0/24"})[1].get("field") == "subnet",
+      (lists_r, prop_r))
 # the door's own word, by itself: a name, a port and a subnet it would refuse are stepped over whatever the lists say
 bare = {"nodes": [{"id": "n1"}], "snapshots": {"n1": {}}, "describe": {}, "panel_settings": {}}
 stepped = P._app_csqtt_defaults(bare, "n1", (lambda v: v == "csqtt1", lambda v: v == 56002, lambda v: v == "10.8.0.0/24"))

@@ -135,7 +135,10 @@ PLANTS = [
     ("argv-docker", "ENTRY", 'SWG_PW="$PANEL_PASSWORD" python3 - "$PANEL_USER" > "$SWG_PANEL_AUTH" <<\'PY\'\nimport sys, os, hashlib, base64\nu, pw = sys.argv[1], os.environ["SWG_PW"]',
      'python3 - "$PANEL_USER" "$PANEL_PASSWORD" > "$SWG_PANEL_AUTH" <<\'PY\'\nimport sys, os, hashlib, base64\nu, pw = sys.argv[1], sys.argv[2]',
      "[4] the container's entrypoint: the password is in no command line"),
-    ("key-host", "HOST", """SWG_TOK="$LOCAL_TOKEN" python3 -c 'import hashlib,os,base64;t=os.environ["SWG_TOK"].encode();""", """python3 -c 'import hashlib,os,base64,sys;t=sys.argv[1].encode();""",
+    # the line as it was, whole — the key a trailing word again — so the snippet RUNS and the argv check is what catches it
+    # (review F1: a plant that left sys.argv[1] with no word behind it was caught by its IndexError, not by the check)
+    ("key-host", "HOST", """SWG_TOK="$LOCAL_TOKEN" python3 -c 'import hashlib,os,base64;t=os.environ["SWG_TOK"].encode();s=os.urandom(16);h=hashlib.pbkdf2_hmac("sha256",t,s,200000);print("pbkdf2_sha256$200000$"+base64.b64encode(s).decode()+"$"+base64.b64encode(h).decode())')\"""",
+     """python3 -c 'import hashlib,os,base64,sys;t=sys.argv[1].encode();s=os.urandom(16);h=hashlib.pbkdf2_hmac("sha256",t,s,200000);print("pbkdf2_sha256$200000$"+base64.b64encode(s).decode()+"$"+base64.b64encode(h).decode())' "$LOCAL_TOKEN")\"""",
      "[4] install-host.sh: the local node's key is in no command line, and its hash is the key's"),
     ("key-docker", "DOCKER", 'if SWG_TOK="$NODE_TOKEN" python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_COLOR" "$_EP_SEED" <<\'PY\'\nimport sys, os, json, hashlib, base64\npath, name, color, given_ep = sys.argv[1:5]\ntoken = os.environ["SWG_TOK"]\n',
      'if python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_COLOR" "$_EP_SEED" "$NODE_TOKEN" <<\'PY\'\nimport sys, os, json, hashlib, base64\npath, name, color, given_ep, token = sys.argv[1:6]\n',
@@ -610,7 +613,9 @@ check("[4] install-host.sh: the local node's key is in no command line, and its 
       (rc, out[:80], argv[:200]))
 a = D.index('python3 - "$ndir/nodes.json"')
 a = D.rindex("\n", 0, a) + 1
-blk = D[a:D.index("\nPY\n", a) + 4].replace("  if SWG_TOK=", "  SWG_TOK=", 1)      # the command of the `if`, with its heredoc
+# the command of the `if`, with its heredoc — whatever the command starts with: a plant that puts the key back as a word
+# then runs too, and is caught by the argv check, not by an `if` left with no `then` (review F1)
+blk = re.sub(r"^(\s*)if ", r"\1", D[a:D.index("\nPY\n", a) + 4], count=1)
 nd = os.path.join(SB, "ndir"); os.makedirs(nd)
 rc, out, argv = keyrun('ndir=%s; NODE_NAME=box1; NODE_TOKEN="$KEY"; NODE_COLOR=""; _EP_SEED=203.0.113.9\n' % nd + blk)
 try:

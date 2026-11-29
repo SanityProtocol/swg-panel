@@ -227,9 +227,12 @@ try:
             B.pair("install-0000000000000002")
         d_old = beyond(differ(OLD.take(), B.take()), noise)
         # the settings save's reply carries `api` as /api/state does since the follow-up card (it carried the stored block,
-        # hashes and secrets included): against a commit from before it, that subtree differs by design
+        # hashes and secrets included): against a commit from before it, the redaction itself differs and nothing else — a
+        # token's hash goes and its last use comes, a webhook's secret goes and has_secret comes (review F3: any other path
+        # under `api`, a list dropped or `enabled` misreported, is a difference like any other)
+        _redacted = re.compile(r"^/data/api/(?:tokens/\d+/(?:hash|last_used)|webhooks/\d+/(?:secret|has_secret))$")
         if "settings save" in d_old:
-            d_old["settings save"] = [p for p in d_old["settings save"] if not p.startswith("/data/api/")]
+            d_old["settings save"] = [p for p in d_old["settings save"] if not _redacted.match(p)]
             if not d_old["settings save"]:
                 del d_old["settings save"]
         check("[2] every answer alike, byte for byte, but for what two runs of one build differ by (%d answers)" % len(before), not d_old, d_old)

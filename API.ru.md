@@ -218,7 +218,7 @@ POST /api/app/v1/pair
 | `GET nodes/{id}` · `GET nodes?key={hex}` | одна нода: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?}]` |
 | `POST nodes` `{name, vps, endpoint_host?}` | запись ноды: `{id, name, token, ref}` |
 | `POST nodes/{id}/delete` | удаляет запись, созданную этим приложением, пока с ней не синхронизировалась ни одна нода |
-| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: то, что предложило бы окно создания самой панели — адрес подключения ноды, иначе её собственные адреса, сначала публичные, — без того, что создание отвергнет |
+| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: то, что предложило бы окно создания самой панели, без того, что создание отвергнет. Адрес — первый из них, который примет создание: адрес подключения ноды, её другие имена, её адреса из отчёта (сначала публичные); если ни один, — `0.0.0.0` (все адреса) |
 | `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | сервер csqtt линии 2.5, созданный так же, как его создаёт окно создания в самой панели |
 | `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | устройство этого телефона на нём: `{host, port, line, password, hashes, disabled?}` |
 
