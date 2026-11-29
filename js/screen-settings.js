@@ -275,6 +275,7 @@ function VkPoolRows({ P, rows, withDate }) {
           ${edited ? html`<button class="btn btn-mini vkbox-save" onClick=${save}
             title=${T("Save this link (or press Enter)")}><${Ic} i="check"/></button>` : null}
           ${e.dead_by === "check" && !edited ? html`<span class="vkpool-gone" title=${T("VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.")}>${T("VK: no longer exists")}</span>` : null}
+          ${e.bad && !edited ? html`<span class="vkpool-gone" title=${T("Saved by an older version, this is not a VK call link — it is not handed out. Edit it or remove it.")}>${T("Not a VK call link")}</span>` : null}
         </div>
         ${withDate ? html`<span class="vkpool-added" title=${T("When it was added")}>${e.added ? ago(e.added) : "—"}</span>` : null}
         <span class=${"vkpool-held" + (held ? "" : " none")} title=${T("Users holding this link")}>${held || "—"}</span>

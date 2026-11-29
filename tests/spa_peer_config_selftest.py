@@ -288,6 +288,11 @@ try:
     def ev(module, body, timeout=40):
         return tab.ev("(async () => { const M = await %s(%s), S = await %s('store'), C = await %s('crypto'); %s })()"
                       % (MOD, json.dumps(module), MOD, MOD, body), timeout=timeout)
+    # ⚠️ A DEADLINE ONLY MATTERS WHEN THE THING NEVER COMES. Under the suite's load (six gates at once, a headless browser each)
+    # a sheet's rows and a new peer's key took longer than the 10–15 s these waits had: "[11] did not run to its end —
+    # TimeoutError: the target rows" (runs awg-reboot-pending, failover-p1p2), "the new peer's key on the panel" at [1]–[4]
+    # (scale-k4). The steps of a new peer now wait up to WAIT s; a pass is as fast as before.
+    WAIT = 60
     def until(expr, secs, what):
         end = time.time() + secs
         while time.time() < end:
@@ -379,7 +384,7 @@ try:
         tab.ev("[...document.querySelectorAll('.overlay.show .targetopt')].find(r => r.querySelector('.tp').textContent.trim() === %s).querySelector('.topt-main').click()" % json.dumps(ifn))
     def addresses_in(keyed=True):
         if keyed:
-            until("(() => { const f = [...document.querySelectorAll('.overlay.show input.topt-ip')]; return f.length && f.every(i => i.value); })()", 10, "an address")
+            until("(() => { const f = [...document.querySelectorAll('.overlay.show input.topt-ip')]; return f.length && f.every(i => i.value); })()", WAIT, "an address")
         # The row shows the address one effect before the sheet holds it (a click in between reads "Invalid address"), and Preact
         # flushes effects within 100 ms: a timer set here, on the page's own event loop, fires after that one.
         tab.ev("new Promise(r => setTimeout(r, 250))")
@@ -388,20 +393,20 @@ try:
         with no key (csqtt / WDTT only), so there is nothing published to wait for."""
         uid = must(call("POST", "/api/users/create", {"name": name}), "user")["data"]["id"]
         ev("sheets-crud", "await S.Store.poll(); M.openCreatePeer({user_id: %s}); return 1;" % json.dumps(uid))
-        until("!!document.querySelector('.overlay.show .targetopt')", 15, "the target rows")
+        until("!!document.querySelector('.overlay.show .targetopt')", WAIT, "the target rows")
         for ifn in ifaces:
             tick(ifn)
         addresses_in(kept)
         tab.ev("[...document.querySelectorAll('.overlay.show button')].find(b => b.textContent.trim() === 'Create peer').click()")
-        pid = None
-        for _ in range(150):
+        pid, end = None, time.time() + WAIT
+        while time.time() < end:
             pid = next((p["id"] for p in roster().values() if p.get("user_id") == uid), None)
             if pid and (stored(pid) or not kept):
                 break
             time.sleep(0.1)
         if not (pid and (stored(pid) or not kept)):
             raise TimeoutError("the new peer's key on the panel")
-        until("(async () => { const S = await %s('store'); await S.Store.poll(); const p = S.Store.peer(%s); return !!p && !String(p.id).startsWith('tmp_'); })()" % (MOD, json.dumps(pid)), 15, "the peer in the store")
+        until("(async () => { const S = await %s('store'); await S.Store.poll(); const p = S.Store.peer(%s); return !!p && !String(p.id).startsWith('tmp_'); })()" % (MOD, json.dumps(pid)), WAIT, "the peer in the store")
         return uid, pid
     def blobs_of(uid):
         return D + "/state/subs/blobs/%s.json" % uid

@@ -142,8 +142,6 @@ P1 = load("swgpanel_lines_off", "")
 V25, T25 = P.CSQTT_LINES["2.5"][0]   # the released 2.5 build — read, not spelled: a new 2.5.x needs no edit here
 L25 = list(P.CSQTT_LINES["2.5"])      # …and every 2.5 build the panel lists, newest first (2.5.1-2, 2.5.1 kept for a rollback)
 
-def free_port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 state = os.path.join(TMP, "state"); os.makedirs(state); stats = os.path.join(TMP, "stats"); os.makedirs(stats)
 NODES = os.path.join(state, "nodes.json")
@@ -154,12 +152,12 @@ json.dump({n: {"id": n, "name": n, "links": {}, "ifaces": {},
 open(os.path.join(state, "users.json"), "w").write("{}\n")
 fleet = os.path.join(TMP, "fleet.json")
 json.dump({"nodes_path": NODES, "roster_path": os.path.join(state, "users.json"), "stats_dir": stats}, open(fleet, "w"))
-PORT = free_port()
-log = open(os.path.join(TMP, "panel.log"), "w+")
-proc = subprocess.Popen([sys.executable, server], stdout=log, stderr=subprocess.STDOUT,
-                        env={**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT,
-                             "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(PORT), "SWG_PANEL_AUTH": "",
-                             "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_PANEL_STATE_TTL": "0"})
+# up when ITS OWN log names its port (a neighbour gate's panel can take a port picked free: tests/_panel_up.py)
+sys.path.insert(0, HERE)
+from _panel_up import start_panel  # noqa: E402
+proc, PORT = start_panel(server, {**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1",
+                                  "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "",
+                                  "SWG_PANEL_STATE_TTL": "0"}, os.path.join(TMP, "panel.log"))
 
 def req(path, data=None, token=None):
     r = urllib.request.Request("http://127.0.0.1:%d%s" % (PORT, path),
@@ -176,13 +174,6 @@ def req(path, data=None, token=None):
         return code, {"raw": raw[:200]}
 
 try:
-    for _ in range(150):
-        try:
-            urllib.request.urlopen("http://127.0.0.1:%d/healthz" % PORT, timeout=2); break
-        except Exception:
-            if proc.poll() is not None:
-                sys.exit("panel exited: " + open(log.name).read()[-2000:])
-            time.sleep(0.1)
     TOK = {n: req("/api/nodes/rotate", {"id": n})[1]["data"]["token"] for n in ("nnew", "nold")}
 
     def nodes():

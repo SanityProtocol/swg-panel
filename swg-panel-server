@@ -4158,7 +4158,9 @@ VK_POOL_PER_USER_DEFAULT, VK_POOL_PER_USER_MAX = 3, 16
 
 
 def _vk_pool_list(ps):
-    """The pool as stored — a list of dicts, tolerant of hand-edited settings."""
+    """The pool as stored — a list of dicts, tolerant of hand-edited settings. `bad`: a link the users door refuses
+    (_VK_CALL_RE) — one an older build's pool took (its check was the hash alone). It is never live: handed to a user, it
+    made each later save of their links fail. Its row stays, marked in the editor, until the operator edits or removes it."""
     out = []
     for e in ((ps or {}).get("vk_pool") or []):
         if not isinstance(e, dict):
@@ -4168,12 +4170,18 @@ def _vk_pool_list(ps):
         if url and eid:
             dead = bool(e.get("dead"))
             out.append({"id": eid, "url": url, "dead": dead, "added": int(e.get("added") or 0),
-                        **({"dead_by": "check"} if dead and e.get("dead_by") == "check" else {})})
+                        **({"dead_by": "check"} if dead and e.get("dead_by") == "check" else {}),
+                        **({} if _VK_CALL_RE.match(url) else {"bad": True})})
     return out
 
 
+def _vk_usable(e):
+    """A pool entry that may be handed out: not dead, and a link the users door takes."""
+    return not e["dead"] and not e.get("bad")
+
+
 def _vk_pool_live(ps):
-    return [e for e in _vk_pool_list(ps) if not e["dead"]]
+    return [e for e in _vk_pool_list(ps) if _vk_usable(e)]
 
 
 def _vk_pool_counts(roster, snaps, who=None):
@@ -4263,7 +4271,7 @@ def _vk_pool_pick_many(ps, n, counts):
 def _vk_pool_index(ps):
     """The pool by entry id, and its live entries in stored order — what _vk_user_sync reads, built once."""
     pool = _vk_pool_list(ps)
-    return {e["id"]: e for e in pool}, [e for e in pool if not e["dead"]]
+    return {e["id"]: e for e in pool}, [e for e in pool if _vk_usable(e)]
 
 
 def _vk_user_sync(u, ps, counts=None, pool=None, also=None):
@@ -4285,7 +4293,7 @@ def _vk_user_sync(u, ps, counts=None, pool=None, also=None):
     changed = False
     for pid, old_url in list(mapped.items()):
         e = by_id.get(pid)
-        if e and not e["dead"]:
+        if e and _vk_usable(e):
             if e["url"] != old_url:                                   # edited in settings → follow it
                 # ⚠️ If the edited URL is one this user ALREADY holds (as a personal link, or via another pool
                 # entry), rewriting in place would merge the two into one row — and a later mark-dead on this
@@ -4298,7 +4306,7 @@ def _vk_user_sync(u, ps, counts=None, pool=None, also=None):
                 links = [e["url"] if x == old_url else x for x in links]
                 mapped[pid] = e["url"]; changed = True
             continue
-        # dead or gone: drop it, then replace with a live one the user does not already hold
+        # dead, gone or a link the users door refuses (`bad`): drop it, then replace with a live one the user does not hold
         links = [x for x in links if x != old_url]
         mapped.pop(pid, None); changed = True
         repl = _vk_pool_pick(ps, exclude_urls=links, counts=counts, live=live)

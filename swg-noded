@@ -25406,8 +25406,11 @@ def _wdtt_adopt_seed(inst):
     if _host_pid:
         # TERM, wait up to ~4.5s, then KILL — the same escalation as the local branch, run host-side in one hop.
         _p = int(probe["pid"])
+        # …and after the KILL up to 1 s for the teardown, as the local branch and csqtt's twin wait (1.8.12): the read below
+        # came at once and could still see the dying server
         host_sh("kill -TERM %d 2>/dev/null; i=0; while [ $i -lt 30 ] && kill -0 %d 2>/dev/null; do sleep 0.15; "
-                "i=$((i+1)); done; kill -0 %d 2>/dev/null && kill -KILL %d 2>/dev/null; :" % (_p, _p, _p, _p))
+                "i=$((i+1)); done; kill -0 %d 2>/dev/null && kill -KILL %d 2>/dev/null; "
+                "i=0; while [ $i -lt 10 ] && kill -0 %d 2>/dev/null; do sleep 0.1; i=$((i+1)); done; :" % (_p, _p, _p, _p, _p))
     else:
         with contextlib.suppress(Exception):
             os.kill(probe["pid"], signal.SIGTERM)
@@ -28033,7 +28036,10 @@ def _csqtt_stop_foreign(iface, cfgdir):
         if _sent:
             host_sh(_HOST_STARTTIME_SH + "s(){ [ \"$(st %d)\" = %s ]; }; "
                     "s || exit 0; kill -TERM %d 2>/dev/null; i=0; while [ $i -lt 30 ] && s; do sleep 0.15; i=$((i+1)); done; "
-                    "s && kill -KILL %d 2>/dev/null; :" % (pid, shlex.quote(_st), pid, pid))
+                    # …and after the KILL, up to 1 s for the teardown, as the local branch waits: the read below came at once,
+                    # still saw the dying server, and took the take-over for "still running after TERM and KILL" (1.8.12)
+                    "s && kill -KILL %d 2>/dev/null; i=0; while [ $i -lt 10 ] && s; do sleep 0.1; i=$((i+1)); done; :"
+                    % (pid, shlex.quote(_st), pid, pid))
     else:
         _sent = True
         with contextlib.suppress(Exception):

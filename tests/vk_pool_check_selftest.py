@@ -36,6 +36,8 @@ Drives the REAL panel over HTTP against a stub of VK's API (SWG_PANEL_VK_API), w
   [28] a run that finds most of the pool dead marks nothing and says so ("suspect"); a row's Check still marks
   [29] a row an older build stored that the users door refuses, unchanged, does not refuse a save of another; edited,
        or a new link of that shape, is refused (1.8.12)  (in-process)
+  [30] …and that row is never handed out: listed `bad`, not live, never picked; a user holding it gets it replaced at the
+       next cascade, as a dead link is; the editor marks the row (the operator 2026-11-29)  (in-process)
 
 Run: python3 tests/vk_pool_check_selftest.py     (0 = pass)
      --perturb   plant each defect in turn → every one must go RED (exit 0 when all are caught)
@@ -51,7 +53,7 @@ SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-ser
 FIRST_FAIL = os.environ.get("VKCHK_FIRST_FAIL") == "1"     # a plant's run stops at its first FAIL
 
 PLANTS = {   # name: (old text, planted text)
-    "limit": ('    return out\n\n\ndef _vk_pool_live', '    return out[:64]\n\n\ndef _vk_pool_live'),
+    "limit": ('    return out\n\n\ndef _vk_usable', '    return out[:64]\n\n\ndef _vk_usable'),
     "norm-off": ('    return VK_JOIN_URL + s if _VK_HASH_RE.fullmatch(s) else s', '    return s'),
     "poll-pool": ('    out = {k: v for k, v in ps.items() if k != "vk_pool"}', '    out = dict(ps)'),
     "one-ask": ('    v = _vk_ask(h)\n    if v != "dead":\n        return v', '    v = _vk_ask(h)\n    if True:\n        return v'),
@@ -82,6 +84,11 @@ PLANTS = {   # name: (old text, planted text)
     "settle-sleep": ('    wait = VK_CHECK_SETTLE ', '    time.sleep(VK_CHECK_SETTLE); wait = VK_CHECK_TICK '),
     "poolv-off": ('        if body.get("pool_v") != 2:', '        if False:'),
     "pool-door-rule": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h', '            if not h'),
+    "bad-flag": ('**({} if _VK_CALL_RE.match(url) else {"bad": True})})', '})'),
+    "bad-live": ('    return not e["dead"] and not e.get("bad")', '    return not e["dead"]'),
+    "bad-index": ('    return {e["id"]: e for e in pool}, [e for e in pool if _vk_usable(e)]',
+                  '    return {e["id"]: e for e in pool}, [e for e in pool if not e["dead"]]'),
+    "bad-held": ('        if e and _vk_usable(e):', '        if e and not e["dead"]:'),
     "pool-door-kept": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h',
                        '            if (not _VK_CALL_RE.match(url)) or not h'),
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
@@ -601,6 +608,24 @@ def inproc(server, check):
         check("[29] a row an older build stored, unchanged, does not refuse the save of another (here: marked dead)",
               kept == 200 and after_kept == [("old", False), ("ok", True)], (kept, after_kept))
         check("[29] …but that row edited, or a new link of that shape, is refused", (edited, added) == (400, 400), (edited, added))
+        # [30] the old row is never handed out, and its holders lose it at the next cascade
+        ps3 = {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1}, {"id": "ok", "url": good, "dead": False, "added": 1}],
+               "vk_pool_rev": 7}
+        lst = {e["id"]: e for e in m._vk_pool_list(ps3)}
+        check("[30] the old row is listed `bad`, a good one is not", lst["old"].get("bad") is True and "bad" not in lst["ok"], lst)
+        picks = {(m._vk_pool_pick(ps3, counts={}) or {}).get("id") for _ in range(20)}
+        check("[30] …it is not live and never picked", [e["id"] for e in m._vk_pool_live(ps3)] == ["ok"] and picks == {"ok"}, picks)
+        u = {"vk_links": [old], "vk_link": old, "vk_pool": {"old": old}}
+        moved = m._vk_user_sync(u, ps3)
+        check("[30] …a user holding it gets it replaced at the cascade, as a dead link is",
+              moved and u["vk_links"] == [good] and u["vk_pool"] == {"ok": good}, (moved, u))
+        g = m.vk_pool_api_get("/api/vk-pool", {"panel_settings": ps3})[1]["data"]["pool"]
+        check("[30] …and GET /api/vk-pool carries the mark the editor shows", [e.get("bad") for e in g] == [True, None], g)
+        js = open(os.path.join(ROOT, "js", "screen-settings.js"), encoding="utf-8").read()
+        ru = open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read()
+        check("[30] …the editor marks such a row, in both languages",
+              '${e.bad && !edited ? html`<span class="vkpool-gone"' in js and 'T("Not a VK call link")' in js
+              and '"Not a VK call link": "Не ссылка на звонок VK"' in ru)
     finally:
         shutil.rmtree(D, ignore_errors=True)
 
