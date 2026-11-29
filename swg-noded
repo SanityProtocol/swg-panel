@@ -26237,7 +26237,8 @@ def reconcile_wdtt(want, remove=None):
             _cur = _cutf or _wdtt_running_fork(iface) or (_wdtt_fork(prev) if prev else _wfork)
             # The memo is kept in memory too: a record that can't be written (a full disk) must not make every pass stop
             # and start the server again. It names the restart nonce it was made under — the operator's Restart retries.
-            _ff = prev.get("fork_failed") or _WDTT_SWITCH_MEMO.get(iface) or {}
+            # Memory first: it is never older than the record's copy, which a full disk can leave behind from before.
+            _ff = _WDTT_SWITCH_MEMO.get(iface) or prev.get("fork_failed") or {}
             if (_wfork != _cur and _ff.get("fork") == _wfork and _ff.get("ver") == (inst.get("ver") or "").strip()
                     and inst.get("restart") == _ff.get("restart", prev.get("restart"))):
                 inst["fork_failed"] = _ff    # would not run here: waits for a new build, the operator's Restart, or a pick back
@@ -27458,6 +27459,7 @@ def _csqtt_reconfigure(inst):
 def _csqtt_remove(iface):
     if not _CSQTT_NAME_RE.match(iface or ""):   # never rm -rf a path built from an unvalidated name
         return
+    _CSQTT_SWITCH_MEMO.pop(iface, None)      # a server made later under this name has no failed switch of its own
     # A server we don't manage holds this TUN (ours never got it), or the scan can't say: leave the device, as the stale-TUN
     # guard does — a TUN left behind is recoverable and loud, a live server's pulled out from under it is neither
     _wdtt_hostproc_flush()                   # it decides a TUN delete: not off a walk up to 120 s old (docker)
@@ -28138,7 +28140,8 @@ def reconcile_csqtt(want, remove=None):
             inst["line"] = _cur                       # what runs — becomes _line only once a switch is verified
             # The memo is kept in memory too, as WDTT's (_WDTT_SWITCH_MEMO): a record that can't be written (a full disk)
             # must not make every pass stop and start the server again. It names the restart stamp it was made under.
-            _lf = prev.get("line_failed") or _CSQTT_SWITCH_MEMO.get(iface) or {}
+            # Memory first: it is never older than the record's copy, which a full disk can leave behind from before.
+            _lf = _CSQTT_SWITCH_MEMO.get(iface) or prev.get("line_failed") or {}
             if (_line != _cur and _lf.get("line") == _line and _lf.get("ver") == (inst.get("ver") or "").strip()
                     and inst.get("restart") == _lf.get("restart", prev.get("restart"))):
                 # This (line, build) would not run here: wait for a new build, a request back to the running line,

@@ -69,7 +69,8 @@ PLANTS = {   # name: (file, section, anchor, replacement)
     "rawkeep": ("n", ("[3]", "[5]"), "                if prev.get(\"params\") is None: inst.pop(\"params\", None)\n                else: inst[\"params\"] = prev[\"params\"]\n",
                 "                for k in _WDTT_FORK_OWN:\n                    if prev.get(k) is None: inst.pop(k, None)\n                    else: inst[k] = prev[k]\n"),
     "rawon": ("n", "[3]", "                if not prev.get(\"raw_port\"):\n                    for k in _WDTT_FORK_OWN[1:]: inst.pop(k, None)", "                if False:\n                    for k in _WDTT_FORK_OWN[1:]: inst.pop(k, None)"),
-    "memmemo": ("n", "[3]", "            _ff = prev.get(\"fork_failed\") or _WDTT_SWITCH_MEMO.get(iface) or {}", "            _ff = prev.get(\"fork_failed\") or {}"),
+    "memmemo": ("n", "[3]", "            _ff = _WDTT_SWITCH_MEMO.get(iface) or prev.get(\"fork_failed\") or {}", "            _ff = prev.get(\"fork_failed\") or {}"),
+    "memfirst": ("n", "[3]", "            _ff = _WDTT_SWITCH_MEMO.get(iface) or prev.get(\"fork_failed\") or {}", "            _ff = prev.get(\"fork_failed\") or _WDTT_SWITCH_MEMO.get(iface) or {}"),
     "restartfetch": ("n", "[5]", "                _CSQTT_FETCH_LATER.pop((\"wdtt:\" + _wfork, (inst.get(\"ver\") or \"\").strip()), None)   # Restart", "                pass   # Restart"),
     "reinstallcur": ("n", "[5]", "                _ifk = _cutf or (_cur if _cur in WDTT_FORK_OWNER else _wfork)", "                _ifk = _cutf or _wfork"),
     "seedbind": ("n", "[2]", "    if inst.get(\"_seed\"):\n        return inst[\"listen\"]", "    if False:\n        return inst[\"listen\"]"),
@@ -345,6 +346,10 @@ try:
     save(dict(rec("lo"), fork_failed=None))                   # its record write never landed (a full disk)
     N.reconcile_wdtt({"lo": wq})
     check("…nor when the record lost its memo: the node remembers it", len(STARTS) == n0 and pid("lo") == p0, STARTS[n0:])
+    save(dict(rec("lo"), fork_failed={"fork": "wdttplus", "ver": "9.9-dies", "why": "older", "restart": "r0"}))   # the disk filled later
+    N.reconcile_wdtt({"lo": wq})
+    check("…nor when the record still holds an older memo (made under another Restart): the one in memory is newer",
+          len(STARTS) == n0 and pid("lo") == p0, STARTS[n0:])
     BUILD["wdttplus"] = GOOD; N._WDTT_SWITCH_MEMO.clear()
     shutil.rmtree(os.path.dirname(N._wdtt_bin_shared("wdttplus")), ignore_errors=True)
     stop_all()

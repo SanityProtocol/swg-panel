@@ -81,7 +81,9 @@ PLANTS = {   # name: (section, anchor, replacement)
                "    err = _csqtt_start_one(dict(inst, line=to)) or _csqtt_verify(iface)\n"),
     "rollback": (("[4]", "[11]"), "                if _cut:\n                    # A switch away from", "                if False:\n                    # A switch away from"),
     "memo": (("[7]", "[14]", "[19]", "[20]"), "                inst[\"line_failed\"] = _lf\n", "                pass\n"),
-    "memmemo": ("[7]", "            _lf = prev.get(\"line_failed\") or _CSQTT_SWITCH_MEMO.get(iface) or {}", "            _lf = prev.get(\"line_failed\") or {}"),
+    "memmemo": ("[7]", "            _lf = _CSQTT_SWITCH_MEMO.get(iface) or prev.get(\"line_failed\") or {}", "            _lf = prev.get(\"line_failed\") or {}"),
+    "memfirst": ("[7]", "            _lf = _CSQTT_SWITCH_MEMO.get(iface) or prev.get(\"line_failed\") or {}", "            _lf = prev.get(\"line_failed\") or _CSQTT_SWITCH_MEMO.get(iface) or {}"),
+    "rmmemo": ("[7]", "    _CSQTT_SWITCH_MEMO.pop(iface, None)      # a server made later under this name", "    pass      # a server made later under this name"),
     "sibling": ("[9]", "        others = [i for i in siblings if i != iface]\n", "        others = []\n"),
     "copyfail": ("[10]", "        _csqtt_start_one(dict(inst, line=frm)) if not inst.get(\"stopped\") else None\n", "        pass\n"),
     "markorder": ("[11]", "        _csqtt_store_copy(cfgdir, frm)\n        _csqtt_cut_mark(iface, frm)\n", "        _csqtt_cut_mark(iface, frm)\n        _csqtt_store_copy(cfgdir, frm)\n"),
@@ -333,11 +335,24 @@ try:
     check("a new build is tried", len(SWITCHES) == 2, SWITCHES)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2", restart=12345)})
     check("the operator's Restart retries the same build", len(SWITCHES) == 3, SWITCHES)
+    _r = N._csqtt_load(); _r["lo"]["line_failed"] = {"line": "2.5", "ver": "2.5.0-2", "why": "older", "restart": None}
+    json.dump(_r, open(N.CSQTT_RECORD, "w"))   # the disk filled after the Restart: the record keeps the memo from before it
+    N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2", restart=12345)})
+    check("…and a memo from before the disk filled, left in the record, does not hide the newer one in memory", len(SWITCHES) == 3, SWITCHES)
     N.reconcile_csqtt({"lo": want("lo", line="2.1", ver="2.1.9-4", restart=12345)})
     check("a request back to the running line clears line_failed", not (N._csqtt_load().get("lo") or {}).get("line_failed"), N._csqtt_load().get("lo"))
     SWITCH_RESULT[0] = ("", False)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2", restart=12345)})
     check("a switch that works commits line 2.5", (N._csqtt_load().get("lo") or {}).get("line") == "2.5", N._csqtt_load().get("lo"))
+    N._CSQTT_SWITCH_MEMO["cqgone"] = {"line": "2.5", "ver": "2.5.0-1", "why": "x", "restart": None}
+    _run0, _sok0 = N.run, N._csqtt_scan_ok
+    N.run, N._csqtt_scan_ok = _guard, (lambda: False)      # nothing of the remove reaches the host
+    try:
+        N._csqtt_remove("cqgone")
+    finally:
+        N.run, N._csqtt_scan_ok = _run0, _sok0
+    check("a removed server takes its failed-switch memo with it (a new one under its name gets the line it asks)",
+          "cqgone" not in N._CSQTT_SWITCH_MEMO, N._CSQTT_SWITCH_MEMO)
 
     section("[8] a build update stays inside its line")
     N._csqtt_relink(N._csqtt_dir("lo") + "/server", N._csqtt_bin_shared("2.5"))

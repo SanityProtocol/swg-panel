@@ -36,7 +36,7 @@
  *      so it shows the take-over notice instead of "missing" with Recreate, and a failed attempt is not "never created"
  *      (seen live on swgt, 10-24). Read from the source: both are components with hooks, not rendered here
  *
- * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <cqadopt|cqtwice|ifadopt|ifnever|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt> plants one regression, expects RED.
+ * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <cqadopt|cqtwice|ifadopt|ifnever|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt|stopped|stoptomrtt|stopfrommrtt> plants one regression, expects RED.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -46,6 +46,8 @@ import { ROOT, check, done } from "./spa_env.mjs";
 const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.indexOf("--perturb") + 1] : null;
 const PLANTS = {
   stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const lineNote", "  const stopped = false;\n  const lineNote"],
+  stoptomrtt: ["turn.js", '<p class="hint">${to === "mrtt" ? T("Its {v1} keep their passwords', '<p class="hint">${false ? T("Its {v1} keep their passwords'],
+  stopfrommrtt: ["turn.js", '      : from === "mrtt" ? T("Its {v1} keep their passwords', '      : false ? T("Its {v1} keep their passwords'],
   hide: ["turn.js", "export const csqttLinesOn = () => (Store.csqttLines || []).length > 1;", "export const csqttLinesOn = () => true;"],
   blocked: ["turn.js", "  const blocked = moving && !csqttNodeLines(node).includes(want);", "  const blocked = false;"],
   unoffered: ["turn.js", "  if (!csqttLinesOn() && value === CSQTT_DEFAULT_LINE) return null;", "  if (!csqttLinesOn()) return null;"],
@@ -243,7 +245,8 @@ const UI = await import(pathToFileURL(path.join(ROOT, "js", "ui.js")).href);
 let top = null; UI.setModalRenderer(st => { top = st[st.length - 1] || null; });
 const ask = (iface, cfg, line) => { UI.clearModalStack(); top = null; let went = 0;
   const asked = TU.askCsqttLine(TU.csqttSwitchState("nnew", iface), "nnew", iface, cfg, line, () => went++);
-  const p = (top && top.props) || {}; if (p.onConfirm) p.onConfirm(); return { asked, title: p.title, went, note: !!p.note, body: String(p.body || "") }; };
+  const p = (top && top.props) || {}; if (p.onConfirm) p.onConfirm(); return { asked, title: p.title, went, note: !!p.note, body: String(p.body || ""),
+    noteText: walk(p.note, x => x.type === "p" ? [].concat(x.props.children).join("") : undefined).join(" ") }; };
 const a1 = ask("z", {}, "2.1");
 check("[10] picking what already runs, nothing to drop: no question, nothing saved by it", !a1.asked && !a1.title && a1.went === 0, a1);
 const a2 = ask("q", Store.nodes[0].csqtt_cfg.q, "2.1");
@@ -253,6 +256,15 @@ Store.nodes[0].csqtt_cfg.s = { line: "2.1", stopped: true }; Store.stats.nnew.cs
 const a2s = ask("s", Store.nodes[0].csqtt_cfg.s, "2.5");
 check("[10] a stopped server: it moves now and starts on the new line when started — no promise of a check it never gets",
       a2s.asked && /The server is stopped/.test(a2s.body) && !/puts the server back/.test(a2s.body), a2s.body);
+const recon0 = Store.recon; Store.recon = { ...(recon0 || {}), peers: [1, 2].map(() => ({ targets: [{ node: "nnew", iface: "s" }] })) };
+const a2m = ask("s", Store.nodes[0].csqtt_cfg.s, "mrtt");
+check("[10] …a stopped server with users, switched to MRTT, still names the MRTT app or Rawline",
+      a2m.asked && /The server is stopped/.test(a2m.body) && /MRTT app \(Android\) or Rawline/.test(a2m.noteText), [a2m.body, a2m.noteText]);
+Store.nodes[0].csqtt_cfg.s = { line: "mrtt", stopped: true }; Store.stats.nnew.csqtt.find(c => c.iface === "s").line = "mrtt";
+const a2f = ask("s", Store.nodes[0].csqtt_cfg.s, "2.5");
+check("[10] …and switched away from MRTT, still says every device needs a new link",
+      a2f.asked && /The server is stopped/.test(a2f.body) && /and a new link: the MRTT app cannot connect/.test(a2f.noteText), [a2f.body, a2f.noteText]);
+Store.recon = recon0; Store.nodes[0].csqtt_cfg.s = { line: "2.1", stopped: true }; Store.stats.nnew.csqtt.find(c => c.iface === "s").line = "2.1";
 Store.stats.nnew.csqtt[0].line = "2.1";   // q now runs 2.1, its record still holds a 2.5 rule
 const a3 = ask("q", Store.nodes[0].csqtt_cfg.q, "2.1");
 check("[10] back to the 2.1 that runs with a rule: asked to remove it, and confirming goes on to the caller's next step", a3.asked && a3.title === "Remove App routing?" && a3.went === 1, a3);

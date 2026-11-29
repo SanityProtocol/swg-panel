@@ -34962,7 +34962,8 @@ def api(method, path, qs, body, deps):
         # The flags the switched-from fork ran with are kept in `switch_from`: a pick back to the fork the node still runs (a
         # switch that waits or failed) gets them again, as the node itself kept them. A value typed in the same save is the
         # operator's and stands. RAW is not kept: turned off with a switch to a fork without it, it goes off on the node at
-        # once too, so the RAW checks below (holders, port, subnet) always see what runs; a pick back leaves it as saved.
+        # once too, so the RAW checks below (holders, port, subnet) always see what runs. A pick back to a fork without RAW
+        # turns it off the same way (an API call may send no `raw`); to a fork with RAW it stays as saved.
         _fsw = ""
         if _existing is not None:
             _ofork = _existing.get("fork") or "amurcanov"

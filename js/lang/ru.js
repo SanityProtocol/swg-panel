@@ -7660,6 +7660,10 @@ export const STR = {
   "RAW turns off: {v1} has none. A device set to RAW connects again once its app is set back to the normal mode.": "RAW выключится: у {v1} его нет. Устройство в режиме RAW снова подключится, когда в его приложении вернут обычный режим.",
   "Its {v1} keep their passwords, but every device needs an app for {v2}.":
     "Его пользователи ({v1}) сохранят пароли, но на каждом устройстве нужно приложение для {v2}.",
+  "Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline.":
+    "Его пользователи ({v1}) сохранят пароли, но на каждом устройстве нужно приложение MRTT (Android) или Rawline.",
+  "Its {v1} keep their passwords, but every device needs an app for {v2} and a new link: the MRTT app cannot connect to it.":
+    "Его пользователи ({v1}) сохранят пароли, но на каждом устройстве нужны приложение для {v2} и новая ссылка: приложение MRTT к нему не подключится.",
   "The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.":
     "Сервер остановлен: он переходит на {v1} сейчас и запустится на {v1}, когда вы его включите. До этого {v1} никто не проверяет.",
   "This node hasn't reported since the panel started. Try again in a few seconds.":

@@ -2619,7 +2619,9 @@ function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
       : n && from === "mrtt" ? T("The server restarts on {v1}. Its {v2} keep their passwords, but every device needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.", { v1: csqttLineName(to), v2: plural(n, "user") })
       : n ? T("The server restarts on {v1}. Its {v2} keep their passwords, but every device needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: csqttLineName(to), v2: plural(n, "user"), v3: csqttLineName(from) })
       : T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: csqttLineName(to), v2: csqttLineName(from) })}
-    note=${stopped && n ? html`<p class="hint">${T("Its {v1} keep their passwords, but every device needs an app for {v2}.", { v1: plural(n, "user"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
+    note=${stopped && n ? html`<p class="hint">${to === "mrtt" ? T("Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline.", { v1: plural(n, "user") })
+      : from === "mrtt" ? T("Its {v1} keep their passwords, but every device needs an app for {v2} and a new link: the MRTT app cannot connect to it.", { v1: plural(n, "user"), v2: csqttLineName(to) })
+      : T("Its {v1} keep their passwords, but every device needs an app for {v2}.", { v1: plural(n, "user"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
     onConfirm=${onConfirm}/>`);
 }
 // The questions a version change asks before `go` saves it — one place for both sheets that offer the Version (the
