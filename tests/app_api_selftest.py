@@ -127,6 +127,8 @@ PLANTS = [
     ("key-is-sha", "PANEL", '    return hashlib.sha256(("swg-app-node\\x00" + (token_sha or "")).encode()).hexdigest()', "    return token_sha or \"\"",
      "[2] a node by key: the key derived from its token, never the token's own sha256"),
     ("tool-key", "TOOL", 'key = hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()', "key = secret", "[1] a code root's tool signs is exchanged for a token"),
+    ("tool-fleet", "TOOL", '            rp = json.load(f).get("roster_path")\n', "            rp = None\n",
+     "[6] …it reads the key where the panel does — beside fleet.json's roster_path — with no SWG_PANEL_STATE (a NixOS stateDir)"),
     ("tool-nokey", "TOOL", "        return 1\n    if not secret:", "        secret = b'x'\n    if not secret:", "[6] swg-app-code refuses without the key file: status 1, nothing on stdout"),
     ("update-refresh-only", "UPDATE", '    if [ -f "$SRC/swg-app-code" ]; then\n      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code',
      '    if [ -f /usr/local/bin/swg-app-code ] && [ -f "$SRC/swg-app-code" ]; then\n      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code',
@@ -832,8 +834,12 @@ try:
     a_, b_ = tool(P.state).stdout.strip(), tool(P.state).stdout.strip()
     check("[6] …each run is another code, and it asks nobody (no panel is needed to sign one)", a_ and b_ and a_ != b_ and tool(P.state).returncode == 0)
     T_, H, U, X, D, DF, NX = SRC["TOOL"], SRC["HOST"], SRC["UPDATE"], SRC["UNINSTALL"], SRC["DOCKER"], SRC["DOCKERFILE"], SRC["NIX"]
-    check("[6] the tool is stdlib only and reads the panel's state where swg-passwd does",
-          set(re.findall(r"^import (.+)$", T_, re.M)) == {"base64, hashlib, hmac, json, os, sys, time"} and 'os.environ.get("SWG_PANEL_STATE") or "/var/lib/swg-panel"' in T_)
+    check("[6] the tool is stdlib only", set(re.findall(r"^import (.+)$", T_, re.M)) == {"base64, hashlib, hmac, json, os, sys, time"})
+    tf = subprocess.run([sys.executable, PATHS["TOOL"]], env={**{k: v for k, v in ENV.items() if k != "SWG_PANEL_STATE"}, "SWG_PANEL_FLEET": P.fleet},
+                        capture_output=True, text=True, timeout=30)
+    st_f, o_f = P.pair("install-tool-00000000fleet", code=tf.stdout.strip())
+    check("[6] …it reads the key where the panel does — beside fleet.json's roster_path — with no SWG_PANEL_STATE (a NixOS stateDir)",
+          tf.returncode == 0 and st_f == 200, (tf.returncode, tf.stderr[-300:], st_f, o_f))
     m = re.search(r'    if \[ -f "\$SRC/swg-app-code" \]; then\n      run cp "\$SRC/swg-app-code" /usr/local/bin/swg-app-code; run chmod 755 /usr/local/bin/swg-app-code\n    fi', U)
     check("[6] an update INSTALLS the tool on a panel that had none (not only where it already is)", bool(m), U[U.find("swg-app-code") - 200:U.find("swg-app-code") + 300] if "swg-app-code" in U else "absent")
     check("[6] …and it is installed, removed and listed wherever swg-passwd is",

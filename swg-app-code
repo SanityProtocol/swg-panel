@@ -12,20 +12,36 @@ screens say so), or a Docker panel after swg-passwd and before the restart that 
 """
 import base64, hashlib, hmac, json, os, sys, time
 
-STATE = os.environ.get("SWG_PANEL_STATE") or "/var/lib/swg-panel"
 TTL = 900                                   # APP_CODE_TTL in swg-panel-server: a code naming a later expiry is refused
+
+
+def state_dir():
+    """Where the panel keeps session.key: beside its roster — fleet.json's roster_path, the file the panel itself reads it
+    from (load_session_secret) — so a NixOS stateDir or any other place needs nothing set. SWG_PANEL_STATE, when set,
+    wins (as for swg-passwd); /var/lib/swg-panel when the fleet file names none."""
+    if os.environ.get("SWG_PANEL_STATE"):
+        return os.environ["SWG_PANEL_STATE"]
+    try:
+        with open(os.environ.get("SWG_PANEL_FLEET") or "/etc/swg-panel/fleet.json", encoding="utf-8") as f:
+            rp = json.load(f).get("roster_path")
+        if isinstance(rp, str) and rp.strip():
+            return os.path.dirname(rp.strip()) or "."
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "/var/lib/swg-panel"
 
 
 def main():
     if len(sys.argv) > 1:
         print(__doc__.strip())
         return 0 if sys.argv[1] in ("-h", "--help") else 2
-    path = os.path.join(STATE, "session.key")
+    path = os.path.join(state_dir(), "session.key")
     try:
         with open(path, "rb") as f:
             secret = f.read().strip()       # as the panel reads it (load_session_secret)
     except OSError as e:
-        print("swg-app-code: cannot read %s (%s) — run it as root, on the panel's own box, after the panel's first start"
+        print("swg-app-code: cannot read %s (%s) — run it as root, on the panel's own box, after the panel's first start;"
+              " a panel whose fleet.json is not /etc/swg-panel/fleet.json: SWG_PANEL_FLEET=<its path> swg-app-code"
               % (path, e.strerror or e), file=sys.stderr)
         return 1
     if not secret:

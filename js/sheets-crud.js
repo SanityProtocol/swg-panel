@@ -2291,15 +2291,16 @@ export function AppCodeSheet() {
   const [st, setSt] = useState({ k: "work" });                // work · code {code, expires} · err {t}
   const live = useRef(true);
   const ask = async () => {
-    const r = await api.appCode();
+    let r;
+    try { r = await api.appCode(); } catch (e) { r = { ok: false }; }   // a network error, the request's timeout, a proxy's own page
     if (live.current) setSt(r.ok ? { k: "code", code: r.data.code, expires: r.data.expires } : { k: "err", t: srvText(r) || T("Request failed.") });
   };
   useEffect(() => { ask(); return () => { live.current = false; }; }, []);
-  useEffect(() => {                                           // this code's own end → the next one, asked once
-    if (st.k !== "code" || added) return;
-    const id = setTimeout(ask, Math.max(1000, st.expires * 1000 - panelNow()));
+  useEffect(() => {                                           // this code's own end → the next one, asked once; a failed ask → again in 10 s
+    if (added || (st.k !== "code" && st.k !== "err")) return;
+    const id = setTimeout(ask, st.k === "err" ? 10000 : Math.max(1000, st.expires * 1000 - panelNow()));
     return () => clearTimeout(id);
-  }, [st.code || "", !!added]);
+  }, [st, !!added]);
   // The code in the box every config and subscription link is shown in (.turncfg-tawrap): whole, full width, and a click
   // or a tap on it copies it. Where that box has its corner icon, this one has a Copy button (operator, 2026-11-27).
   const ta = useRef(null);

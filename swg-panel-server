@@ -782,6 +782,27 @@ def _invalidate_state_cache():
     _STATE_CACHE["at"] = 0.0   # next /api/state build runs fresh (monotonic now - 0 >> TTL)
 
 
+def state_memo(deps):
+    """(200, the memo {bytes, gz, at}) — the /api/state every open tab polls, built at most once per STATE_CACHE_TTL — or
+    (status, the failed build's answer), which is not kept. Double-checked under a lock so a cold memo is built exactly
+    once while concurrent callers wait. ⚠️ THE ONE BUILDER OF IT: a build also moves the roster's pin (roster_bytes), so a
+    second caller that built /api/state for itself moved the pin under the memo, and /api/roster?rev= of the memo then
+    missed its slot (item27-app-api F8: the app's defaults did)."""
+    c = _STATE_CACHE
+    if c["bytes"] is not None and (time.monotonic() - c["at"]) < STATE_CACHE_TTL:
+        return 200, c
+    with _state_cache_lock:
+        if c["bytes"] is not None and (time.monotonic() - c["at"]) < STATE_CACHE_TTL:
+            return 200, c
+        code, obj = api("GET", "/api/state", {}, {}, deps)
+        if code != 200:
+            return code, obj
+        c["bytes"] = json.dumps(obj).encode()
+        c["gz"] = None                                  # a stale compressed copy must never outlive its source
+        c["at"] = time.monotonic()
+        return 200, c
+
+
 def _instance_view(deps):
     """_INSTANCE plus what an operator needs to tell two panels apart. Filled on the first call and kept: the version is
     the one this PROCESS runs (an update rewrites VERSION on disk under a process that has not restarted yet)."""
@@ -37325,8 +37346,8 @@ def _app_csqtt_propose(deps, nodes, nid):
     each moved past what the create refuses (the caller asks _app_csqtt_refusal of the four before it answers). The host
     is the sheet's own pick — the first the node's host list offers (js/util.js ipChoices: its endpoint, its other names,
     its reported addresses), else every address (js/iface.js `_lHost`, "0.0.0.0") — among those the create takes."""
-    _c, st = api("GET", "/api/state", {}, {}, deps)
-    st = (st.get("data") or {}) if _c == 200 and isinstance(st, dict) else {}
+    _c, m = state_memo(deps)                         # the very bytes the sheet's tab reads — a copy: no live dict is walked here
+    st = (json.loads(m["bytes"]).get("data") or {}) if _c == 200 else {}
     snaps = deps.get("node_snaps") or {}
     iface, port, subnet = _app_csqtt_defaults(st, nid, (
         lambda v: bool(turn_iface_name_error(deps, nodes, snaps, nid, v, "csqtt")),
@@ -38179,24 +38200,12 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(500, {"error": "internal", "detail": str(e)})
 
     def _send_state(self):
-        # Serve the memoized /api/state bytes (see _STATE_CACHE). Double-checked under a lock so a cold
-        # cache is built exactly once while concurrent pollers wait, then re-send the same fresh bytes.
-        c = _STATE_CACHE
-        if c["bytes"] is not None and (time.monotonic() - c["at"]) < STATE_CACHE_TTL:
-            return self._send_state_bytes(c)
-        with _state_cache_lock:
-            if c["bytes"] is not None and (time.monotonic() - c["at"]) < STATE_CACHE_TTL:
-                return self._send_state_bytes(c)
-            try:
-                code, obj = api("GET", "/api/state", {}, {}, self.deps)
-            except Exception as e:
-                return self._send(500, {"ok": False, "error": str(e), "code": "internal"})
-            if code == 200:
-                c["bytes"] = json.dumps(obj).encode()
-                c["gz"] = None                          # a stale compressed copy must never outlive its source
-                c["at"] = time.monotonic()
-                return self._send_state_bytes(c)
-        return self._send(code, obj)   # an error build isn't cached
+        # Serve the memoized /api/state bytes (state_memo, _STATE_CACHE).
+        try:
+            code, c = state_memo(self.deps)
+        except Exception as e:
+            return self._send(500, {"ok": False, "error": str(e), "code": "internal"})
+        return self._send_state_bytes(c) if code == 200 else self._send(code, c)   # an error build isn't cached
 
     def _send_roster(self, u):
         rp = self.deps["roster_path"]

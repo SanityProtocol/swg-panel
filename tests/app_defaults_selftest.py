@@ -23,6 +23,7 @@ are handed to tests/app_defaults_half.mjs, which asks the SPA's own functions.
   [4] every proposal is accepted by the app's own create, and a second proposal on the same node differs from the first;
       with nothing left the create takes, the route answers `no_proposal` by the field
   [5] the app's fork is never a fork with a line of its own (MRTT), and "no csqtt fork enabled" is said as that
+  [6] the proposal reads the /api/state memo every tab reads, and never moves the roster's pin under it
 
 Run: python3 tests/app_defaults_selftest.py      (0 = pass)
      --perturb   each line of the panel's copy changed must turn its check red
@@ -76,6 +77,9 @@ PLANTS = [
      "[4] every proposal is accepted by the app's own create"),
     ("proposal-unasked", '        if bad:                                     # nothing left the create would take', '        if False:                                   # nothing left the create would take',
      "[4] …and with every 10.X.0.0/24 of the fleet held: 409 no_proposal, field subnet"),
+    ("own-build", '    _c, m = state_memo(deps)                         # the very bytes the sheet\'s tab reads — a copy: no live dict is walked here\n    st = (json.loads(m["bytes"]).get("data") or {}) if _c == 200 else {}\n',
+     '    _c, m = api("GET", "/api/state", {}, {}, deps)\n    st = (m.get("data") or {}) if _c == 200 else {}\n',
+     "[6] the proposal reads the memo every tab reads, and leaves the roster's pin where that memo put it"),
     ("fork-mrtt", "\n                 and s not in TURN_HIDDEN_FORKS and not _csqtt_fork_line(s)), \"\")", "\n                 and s not in TURN_HIDDEN_FORKS), \"\")",
      "[5] the app's fork is never a fork with a line of its own"),
     ("fork-default", "    on = set(on if isinstance(on, list) else PANEL_SETTINGS_DEFAULTS.get(\"enabled_turn_forks\") or ())\n",
@@ -102,6 +106,7 @@ if "--perturb" in sys.argv:
 spec = u.spec_from_loader("swgp", mach.SourceFileLoader("swgp", PANEL))
 P = u.module_from_spec(spec); spec.loader.exec_module(P)
 P.list_ensure = lambda *a, **k: None            # /api/block-catalog asks for list sizes: nothing is fetched from here
+P.STATE_CACHE_TTL = 0                           # many fleets in one process, and a create called with no handler to drop the memo
 
 FAILS = []
 
@@ -302,6 +307,20 @@ check("[5] the app's fork is never a fork with a line of its own", spa_e["n1"]["
 F = fleet("none", {"n1": {}}, {"n1": {}}, {"enabled_turn_forks": []})
 check("[5] …and with every fork switched off there is none", P._app_csqtt_fork(F["panel_settings"]) == "" and P._app_csqtt_gate(F, F["node_snaps"], "n1") == ([], "off")
       and P._app_csqtt_fork(A["panel_settings"]) == "csqtt", (F["panel_settings"].get("enabled_turn_forks"), P._app_csqtt_fork(F["panel_settings"])))
+
+# ── [6] the bundle the proposal reads ────────────────────────────────────────────────────────────────────────
+print("\n[6] the proposal reads the state every tab reads")
+P.STATE_CACHE_TTL = 3600
+P._invalidate_state_cache()
+Mm = fleet("memo", {"n1": {}}, {"n1": {}})
+P.Handler.deps = Mm
+c0, m0 = P.state_memo(Mm)
+rev0 = json.loads(m0["bytes"])["data"]["roster_rev"] if c0 == 200 else None
+r = json.load(open(Mm["roster_path"])); r["users"]["u1"] = {"id": "u1", "name": "added by a sync since"}; json.dump(r, open(Mm["roster_path"], "w"))
+P._app_csqtt_propose(Mm, P.nodes_load(Mm["nodes_path"]), "n1")
+check("[6] the proposal reads the memo every tab reads, and leaves the roster's pin where that memo put it",
+      c0 == 200 and rev0 and (P._ROSTER_BYTES[0] or {}).get("rev") == rev0, (rev0, (P._ROSTER_BYTES[0] or {}).get("rev")))
+P.STATE_CACHE_TTL = 0
 
 shutil.rmtree(TMP, ignore_errors=True)
 print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))

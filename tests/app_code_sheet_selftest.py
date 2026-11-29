@@ -9,7 +9,8 @@ Settings → Integrations → Apps. A throwaway panel, headless Chrome (tests/cd
       tap on the code copies ALL of it, and so does the Copy button — a button, in the box's corner, covering none of it
       (operator, 2026-11-27)
   [3] it says when it worked: a REAL pairing with the code on the screen → «App added: {label}», and the dead code is gone
-  [4] an open sheet never shows a dead code: at the code's time it asks for the next one, once
+  [4] an open sheet never shows a dead code: at the code's time it asks for the next one, once; an ask that fails says so
+      and is asked again by itself
   [5] Settings → Integrations → Apps, between the access tokens and the webhooks: empty, then the paired apps; «Revoke»
       asks first, and after it the app's token is refused
   [6] an activity row of something the app did names the app
@@ -35,8 +36,12 @@ PLANTS = [
      '<button class="cmd-copy" onClick=${copyCode}><${Ic} i="copy"/></button></div>', "[2] …the Copy control is a button with its word, inside the box and clear of the code"),
     ("covers", "app.css", ".appcode-box .turncfg-ta{padding-bottom:44px}", ".appcode-box .turncfg-ta{padding-bottom:9px}", "[2] …the Copy control is a button with its word, inside the box and clear of the code"),
     ("silent", "js/sheets-crud.js", "  const added = apps.find(a => !had.current.has(idOf(a)));", "  const added = null;", "[3] a real pairing with the code on the screen: «App added: {label}», and the code is gone"),
-    ("dead-code", "js/sheets-crud.js", "    const id = setTimeout(ask, Math.max(1000, st.expires * 1000 - panelNow()));\n    return () => clearTimeout(id);\n", "    return;\n",
+    ("dead-code", "js/sheets-crud.js", '    const id = setTimeout(ask, st.k === "err" ? 10000 : Math.max(1000, st.expires * 1000 - panelNow()));\n    return () => clearTimeout(id);\n', "    return;\n",
      "[4] at the code's time the sheet asks for the next one, once, and shows it"),
+    ("throw-stuck", "js/sheets-crud.js", "    try { r = await api.appCode(); } catch (e) { r = { ok: false }; }", "    r = await api.appCode();",
+     "[4] an ask that fails (the network gone) says so, and the sheet asks again by itself: then a fresh code"),
+    ("err-no-retry", "js/sheets-crud.js", 'if (added || (st.k !== "code" && st.k !== "err")) return;', 'if (added || st.k !== "code") return;',
+     "[4] an ask that fails (the network gone) says so, and the sheet asks again by itself: then a fresh code"),
     ("no-block", "js/screen-settings.js", '    <div class="seclabel">${T("Apps")}</div>', '    <div class="seclabel" hidden>${T("Apps!")}</div>', "[5] Settings → Integrations → Apps, between the access tokens and the webhooks: nothing yet, and the way to a code"),
     ("revoke-unasked", "js/screen-settings.js", '  const revokeApp = a => openConfirm({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,', '  const revokeApp = a => ({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,',
      "[5] «Revoke» asks first, then the app is gone from the list and its token is refused"),
@@ -212,6 +217,19 @@ try:
     n3, c3 = tab.ev("window.__codes.length"), tab.ev(CODE)
     check("[4] at the code's time the sheet asks for the next one, once, and shows it", bool(c1) and bool(c2) and c1 != c2 and n2 == 2 and n3 == 2 and c3 == c2
           and c2 == tab.ev("window.__codes[1]"), (n2, n3, c1[:24], c2[:24]))
+    tab.close()
+    tab = page("#/nodes")
+    tab.ev("""(() => { const of = window.fetch.bind(window); window.__asks = 0;
+      window.fetch = async (...a) => { const u = String((a[0] && a[0].url) || a[0] || '');
+        if (/\\/api\\/integrations\\/app-code$/.test(u) && ++window.__asks === 1) throw new TypeError('Failed to fetch');   // the first ask: no network
+        return of(...a); }; })()""")
+    tab.ev("(async () => { const m = await import('./js/sheets-crud.js'); m.openNodeCreate(); })()"); br.pump(0.8)
+    tab.ev("(() => { const b = document.querySelector('.appcode-ask .linkbtn'); if (b) b.click(); })()"); br.pump(1.3)
+    f1, fc1 = tab.ev(TEXT), tab.ev(CODE)
+    br.pump(10.6)
+    fc2, fn2 = tab.ev(CODE), tab.ev("window.__asks")
+    check("[4] an ask that fails (the network gone) says so, and the sheet asks again by itself: then a fresh code",
+          "Request failed." in f1 and "generating" not in f1 and fc1 == "" and fc2.startswith("swga1_") and fn2 == 2, (f1[:160], fc1[:20], fc2[:20], fn2))
     tab.close()
 
     # ── [5b] the list, and a revoke ──────────────────────────────────────────────────────────────────────────
