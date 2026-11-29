@@ -36963,9 +36963,10 @@ APP_CODE_PREFIX = "swga1_"
 APP_CODE_TTL = 900                    # a code's life — and the furthest expiry a code may name, whoever signed it
 APP_LINE = "2.5"                      # the csqtt line the app speaks: its servers are created there
 APP_BODY_MAX = 16384                  # an app call's body: `pair` has no login, and nobody's megabytes are parsed for it
-_APP_INSTALL_RE = re.compile(r"^[A-Za-z0-9_-]{16,64}$")      # the app's install id, made by the app once
-_APP_VPS_RE = re.compile(r"^[A-Za-z0-9_-]{8,64}$")           # the app's own id for a server it installs on
-_APP_NONCE_RE = re.compile(r"^[0-9a-f]{32}$")
+# each asked with .fullmatch: `^…$` with .match also took "X\n", a second install id or vps beside "X"
+_APP_INSTALL_RE = re.compile(r"[A-Za-z0-9_-]{16,64}")      # the app's install id, made by the app once
+_APP_VPS_RE = re.compile(r"[A-Za-z0-9_-]{8,64}")           # the app's own id for a server it installs on
+_APP_NONCE_RE = re.compile(r"[0-9a-f]{32}")
 _APP_PUBLIC_IP_NOT = re.compile(r"^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)")   # js/peer-ui.js csqttArtInput
 
 
@@ -37043,7 +37044,7 @@ def app_code_read(secret, code, nowv):
             raise ValueError
         nonce, exp = payload.decode().split("|", 1)
         exp = int(exp)
-        if not _APP_NONCE_RE.match(nonce):
+        if not _APP_NONCE_RE.fullmatch(nonce):
             raise ValueError
     except Exception:
         return None, (401, "code_invalid")
@@ -37128,7 +37129,7 @@ def _app_pair_refusal(deps, body, nowv):
     """What `pair` refuses before anything stored is read — the install id's shape, the code's signature and time — else
     None. The handler asks it BEFORE _api_lock (anyone may ask on the address nodes dial); _app_pair asks it again under."""
     install = body.get("install")
-    if not (isinstance(install, str) and _APP_INSTALL_RE.match(install)):
+    if not (isinstance(install, str) and _APP_INSTALL_RE.fullmatch(install)):
         return _app_no(deps, 400, "invalid", "install must be 16 to 64 characters: letters, digits, - or _", field="install")
     _got, no = app_code_read(deps.get("session_secret"), body.get("code"), nowv)
     if no:
@@ -37208,7 +37209,7 @@ def _app_csqtt_gate(deps, snaps, nid):
     if snap.get("turn_capable") is False:
         return [], "arch"
     offered = _csqtt_version_lines()
-    lines = [l for l in (snap.get("csqtt_lines") or []) if l in offered]
+    lines = [l for l in (snap.get("csqtt_lines") if isinstance(snap.get("csqtt_lines"), list) else []) if isinstance(l, str) and l in offered]
     return lines, ("" if APP_LINE in lines else "old")
 
 
@@ -37229,7 +37230,7 @@ def _app_server_view(rec, snap, iface):
         state = "running"
     else:
         state = "starting"
-    return {"iface": iface, "port": int(_port_of(str(rec.get("listen") or "")) or 0), "line": line,
+    return {"iface": iface, "port": _app_num(_port_of(str(rec.get("listen") or ""))), "line": line,
             "build": str(row.get("version") or ""), "state": state, **({"reason": err[:300]} if state == "failed" else {})}
 
 
@@ -37256,7 +37257,7 @@ def _app_num(v):
     if isinstance(v, int):
         return v
     s = str(v if v is not None else "").strip()
-    return int(s) if s.isdigit() else 0
+    return int(s) if s.isascii() and s.isdigit() and len(s) <= 12 else 0     # isdigit() alone: "²", or 5000 digits → int() raises
 
 
 def _app_csqtt_defaults(st, nid, refuses=None):
@@ -37386,8 +37387,10 @@ def _app_csqtt_body(deps, nid, iface, host, port, subnet):
 
 
 def _app_host_ok(h):
-    """A name or an IPv4 address, as a node's endpoint is: the csqtt door itself takes any text as the host of `listen`."""
-    return bool(h) and len(h) <= 253 and ((_ip_literal(h) and ":" not in h) or bool(_HOSTNAME_RE.match(h.lower())))
+    """A name or an IPv4 address, as a node's endpoint is: the csqtt door itself takes any text as the host of `listen`.
+    ASCII only: the name is checked lowercased and stored as sent, and a non-ASCII letter may lowercase to an ASCII one
+    (U+212A KELVIN SIGN → "k")."""
+    return bool(h) and h.isascii() and len(h) <= 253 and ((_ip_literal(h) and ":" not in h) or bool(_HOSTNAME_RE.fullmatch(h.lower())))
 
 
 def _app_node_add(deps, rec, body):
@@ -37398,7 +37401,7 @@ def _app_node_add(deps, rec, body):
     cuts a running node off (a stolen app token could have cut every node its phone made), and a box rebuilt under a
     record that has interfaces is the panel's «Restore or migrate», which arms the rebuild."""
     vps = body.get("vps")
-    if not (isinstance(vps, str) and _APP_VPS_RE.match(vps)):
+    if not (isinstance(vps, str) and _APP_VPS_RE.fullmatch(vps)):
         return _app_no(deps, 400, "invalid", "vps must be 8 to 64 characters: letters, digits, - or _", field="vps")
     name = str(body.get("name") or "").strip()
     if not _node_name_ok(name):
@@ -37550,11 +37553,11 @@ def _app_device(deps, rec, nid, iface, body, nowv):
     # server, its record's `listen` is what the report will say
     snap = snaps.get(nid) if isinstance(snaps.get(nid), dict) else {}
     lst = str((_csqtt_row(snap, iface) or {}).get("listen") or srv.get("listen") or "")
-    lh = lst.split(":")[0]
-    host = (lh if lh and lh != "0.0.0.0" else "") or str(nodes[nid].get("endpoint_host") or "").strip() \
+    lh = lst[1:lst.find("]")] if lst[:1] == "[" and "]" in lst else lst.split(":")[0]     # js/util.js ipOf: a bracketed IPv6 whole
+    host = (lh if lh not in ("", "0.0.0.0", "::", "*") else "") or str(nodes[nid].get("endpoint_host") or "").strip() \
         or next((ip for ip in (snap.get("node_ips") or []) if isinstance(ip, str) and ip and not _APP_PUBLIC_IP_NOT.match(ip)), "")
     vkh = _csqtt_vk_hashes(p, u, str((deps.get("panel_settings") or {}).get("vk_link") or ""))
-    return _app_ok(deps, {"host": host, "port": _app_num(lst.split(":")[-1]) or 46000, "line": _csqtt_line_of(srv),
+    return _app_ok(deps, {"host": host, "port": _app_num(_port_of(lst)) or 46000, "line": _csqtt_line_of(srv),
                           "password": p.get("csqtt_password") or "", "hashes": vkh.split(",") if vkh else [],
                           **({"disabled": True} if access_cut(p, u, nowv) else {})})
 
@@ -37579,7 +37582,7 @@ def app_api(method, sub, qs, body, deps, tok):
         if not nid:                                 # by key: which record is this box?
             key = str((qs.get("key") or [""])[0])
             nid = next((i for i, n in nodes.items() if n.get("token_sha") and hmac.compare_digest(_app_node_key(n["token_sha"]), key)), "") \
-                if re.match(r"^[0-9a-f]{64}$", key) else ""
+                if re.fullmatch(r"[0-9a-f]{64}", key) else ""
         if nid not in nodes:
             return _app_no(deps, 404, "not_found", "unknown node")
         return _app_ok(deps, _app_node_view(deps, nodes, deps.get("node_snaps") or {}, deps.get("node_seen") or {}, nid, nowv))

@@ -95,6 +95,14 @@ PLANTS = [
      "[3] …and the phone's own links join the links of the user it has (its second server): none is dropped"),
     ("holder-dict", "PANEL", '% (port, _pc.get("error") if isinstance(_pc, dict) else _pc)', "% (port, _pc)",
      "[2] …a port whose holder is a phrase (RAW-IP's reserved one): that phrase in the sentence, never a Python dict"),
+    ("num-isdigit", "PANEL", "return int(s) if s.isascii() and s.isdigit() and len(s) <= 12 else 0", "return int(s) if s.isdigit() else 0",
+     "[2] odd inputs are refused by their field, never a 500"),
+    ("host-unicode", "PANEL", "return bool(h) and h.isascii() and len(h) <= 253", "return bool(h) and len(h) <= 253", "[2] odd inputs are refused by their field, never a 500"),
+    ("id-newline", "PANEL", "_APP_VPS_RE.fullmatch(vps)", "_APP_VPS_RE.match(vps)", "[2] odd inputs are refused by their field, never a 500"),
+    ("lines-type", "PANEL", '(snap.get("csqtt_lines") if isinstance(snap.get("csqtt_lines"), list) else [])', '(snap.get("csqtt_lines") or [])',
+     "[2] odd inputs are refused by their field, never a 500"),
+    ("bracket", "PANEL", '    lh = lst[1:lst.find("]")] if lst[:1] == "[" and "]" in lst else lst.split(":")[0]', '    lh = lst.split(":")[0]',
+     "[2] a listen in brackets: its IPv6 address whole, and `[::]` as every address (the node's endpoint)"),
     ("fo-user", "PANEL", "        if fo:\n            return _app_no(deps, fo[0], str(fo[1].get(\"code\") or \"refused\"), str(fo[1].get(\"error\") or \"refused\"))\n", "",
      "[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind"),
     ("by", "PANEL", '    if _by:\n        rec["by"] = _by\n', "", "[5] the event log names the app on what it did, and on nothing else"),
@@ -521,6 +529,31 @@ try:
     ros_before = json.dumps(P.roster(), sort_keys=True)
     st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "another name"}, TOK)
     check("[2] device again: the same device, no write", st == 200 and o.get("data") == dev and json.dumps(P.roster(), sort_keys=True) == ros_before, (st, o))
+    # a listen in brackets, as an adopt or a custom host keeps one
+    P.sync(NTOK, csqtt=[dict(row, listen="[2001:db8::1]:56002")])
+    v6 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"}, TOK)
+    P.sync(NTOK, csqtt=[dict(row, listen="[::]:56002")])
+    any6 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"}, TOK)
+    P.sync(NTOK, csqtt=[row], csqtt_lines=True)         # a field the snapshot's shape holds to no type
+    tl = P.app("GET", "nodes/" + NID, token=TOK)
+    P.sync(NTOK, csqtt=[row])
+    check("[2] a listen in brackets: its IPv6 address whole, and `[::]` as every address (the node's endpoint)",
+          (v6[1].get("data") or {}).get("host") == "2001:db8::1" and (v6[1].get("data") or {}).get("port") == 56002
+          and (any6[1].get("data") or {}).get("host") == "203.0.113.9", (v6, any6))
+    keep_n = open(os.path.join(P.state, "nodes.json")).read()
+    nd = json.loads(keep_n)
+    nd[NID]["csqtt"]["csqtt1"]["listen"] = "203.0.113.9:\u00b2"
+    json.dump(nd, open(os.path.join(P.state, "nodes.json"), "w"))
+    odd_view = P.app("GET", "nodes/" + NID, token=TOK)
+    open(os.path.join(P.state, "nodes.json"), "w").write(keep_n)
+    odd = [P.app("POST", "nodes/%s/csqtt" % NID, dict(body, iface="csqtt5", port="\u00b2"), TOK), P.app("POST", "nodes/%s/csqtt" % NID, dict(body, iface="csqtt5", port="9" * 5000), TOK),
+           P.app("POST", "nodes/%s/csqtt" % NID, dict(body, iface="csqtt5", host="\u212aelvin.example.com"), TOK),
+           P.app("POST", "nodes", {"name": "k", "vps": "vps-00000000000k", "endpoint_host": "\u212aelvin.example.com"}, TOK),
+           P.app("POST", "nodes", {"name": "k", "vps": VPS + "\n"}, TOK), P.pair(INST + "\n", code=sign(sec, os.urandom(16).hex(), now + 600))]
+    check("[2] odd inputs are refused by their field, never a 500: a digit int() does not take, 5000 digits, a non-ASCII host, an id with a newline",
+          [(q[0], q[1].get("field")) for q in odd] == [(400, "port"), (400, "port"), (400, "host"), (400, "endpoint_host"), (400, "vps"), (400, "install")]
+          and odd_view[0] == 200 and tl[0] == 200 and (tl[1].get("data") or {}).get("csqtt") == {"lines": [], "why": "old"} and len(P.nodes()) == 1,
+          ([(q[0], q[1].get("field"), q[1].get("error")) for q in odd], odd_view[0], tl))
     for bad, field in (({"label": ""}, "label"), ({"label": "x", "hashes": "one"}, "hashes"), ({"label": "x", "hashes": ["a b"]}, "hashes"),
                        ({"label": "x", "hashes": ["h%d-0123456789abcdef" % i for i in range(7)]}, "hashes")):
         st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, bad, TOK_B)
