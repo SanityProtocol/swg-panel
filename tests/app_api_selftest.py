@@ -26,7 +26,8 @@ node's record, a csqtt server on it, and a device for the phone. Real panels (wi
       on _api_lock, one with access does; a route that fails answers 500 in the app's shape, the why in the log only
 
 Run: python3 tests/app_api_selftest.py      (0 = pass)
-     --perturb   each guard taken out of a copy of the panel (or the tool, or a packaging file) must turn ITS check red
+     --perturb [<name>]   each guard taken out of a copy of the panel (or the tool, or a packaging file) must turn ITS
+                          check red; with a name, that plant alone
 """
 import base64, gzip, hashlib, hmac, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, time
 
@@ -37,109 +38,116 @@ FILES = {"PANEL": "swg-panel-server", "TOOL": "swg-app-code", "HOST": "install-h
 PATHS = {k: os.environ.get("SWG_APPGATE_" + k) or os.path.join(ROOT, v) for k, v in FILES.items()}
 SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
 
-# (name, file, anchor, replacement, the check that must go red)
-PLANTS = [
-    ("no-token-check", "PANEL", '    if rec is None:\n        return _app_no(deps, 401, "unauthorized", "this app has no access to this panel")\n',
+# name → (file, anchor, replacement, the check that must go red)
+PLANTS = {
+    "no-token-check": ("PANEL", '    if rec is None:\n        return _app_no(deps, 401, "unauthorized", "this app has no access to this panel")\n',
      '    if rec is None:\n        rec = {"id": "x", "label": "x"}\n', "[7] app_api by itself (as under the lock) refuses no token, a wrong one and a read-only one on each of the six: 401"),
-    ("ro-opens-six", "PANEL", "    rec = app_token_lookup(deps, tok)\n    if rec is None:", "    rec = app_token_lookup(deps, tok) or api_token_lookup(deps, tok)\n    if rec is None:",
+    "ro-opens-six": ("PANEL", "    rec = app_token_lookup(deps, tok)\n    if rec is None:", "    rec = app_token_lookup(deps, tok) or api_token_lookup(deps, tok)\n    if rec is None:",
      "[7] app_api by itself (as under the lock) refuses no token, a wrong one and a read-only one on each of the six: 401"),
-    ("app-opens-v1", "PANEL", "    hit = None\n    for t in (a.get(\"tokens\") or []):\n        if hmac.compare_digest(str(t.get(\"hash\", \"\")), h):\n            hit = t\n    return hit\n",
+    "app-opens-v1": ("PANEL", "    hit = None\n    for t in (a.get(\"tokens\") or []):\n        if hmac.compare_digest(str(t.get(\"hash\", \"\")), h):\n            hit = t\n    return hit\n",
      None, "[4] …nor a node's routes or the read-only API (with the External API on): 401 on each of"),
-    ("api-switch", "PANEL", '    tok = (tok or "").strip()\n    if not tok.startswith(APP_TOKEN_PREFIX):\n        return None\n',
+    "api-switch": ("PANEL", '    tok = (tok or "").strip()\n    if not tok.startswith(APP_TOKEN_PREFIX):\n        return None\n',
      '    tok = (tok or "").strip()\n    if not tok.startswith(APP_TOKEN_PREFIX) or not _api_settings(deps).get("enabled"):\n        return None\n',
      "[4] the External API off: the app still answers, and pairing did not turn it on"),
-    ("once", "PANEL", '    if any(x[0] == nonce for x in spent):\n        return _app_no(deps, 409, "code_used", "this code was already used")\n', "",
+    "once": ("PANEL", '    if any(x[0] == nonce for x in spent):\n        return _app_no(deps, 409, "code_used", "this code was already used")\n', "",
      "[1] a code is exchanged once: again → 409 code_used"),
-    ("expiry", "PANEL", '    if exp < int(nowv):\n        return None, (410, "code_expired")\n', "", "[1] after its time → 410 code_expired"),
-    ("far", "PANEL", '    if exp > int(nowv) + APP_CODE_TTL:             # "15 minutes" holds whoever signed it\n        return None, (401, "code_invalid")\n', "",
+    "expiry": ("PANEL", '    if exp < int(nowv):\n        return None, (410, "code_expired")\n', "", "[1] after its time → 410 code_expired"),
+    "far": ("PANEL", '    if exp > int(nowv) + APP_CODE_TTL:             # "15 minutes" holds whoever signed it\n        return None, (401, "code_invalid")\n', "",
      "[1] an expiry further than 15 minutes → 401 code_invalid, whoever signed it"),
-    ("own-key", "PANEL", 'return hmac.new(hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest(), payload, hashlib.sha256).digest()',
+    "own-key": ("PANEL", 'return hmac.new(hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest(), payload, hashlib.sha256).digest()',
      "return hmac.new(secret, payload, hashlib.sha256).digest()", "[1] a cookie is not a code, and a code is not a cookie"),
-    ("revoke-reopens", "PANEL", '            cur["api"] = a; _save_api(cur)\n            ev_append(roster_path, "panel", "integrations", "Revoked app access"',
+    "revoke-reopens": ("PANEL", '            cur["api"] = a; _save_api(cur)\n            ev_append(roster_path, "panel", "integrations", "Revoked app access"',
      '            a.pop("app_spent", None)\n            cur["api"] = a; _save_api(cur)\n            ev_append(roster_path, "panel", "integrations", "Revoked app access"',
      "[5] a revoke ends the access at once, keeps what the app made, and does not reopen its code"),
-    ("revoke-forgets", "PANEL", '                a["app_kept"] = {**(a.get("app_kept") if isinstance(a.get("app_kept"), dict) else {}), gone["install"]: _m}\n', "                pass\n",
+    "revoke-forgets": ("PANEL", '                a["app_kept"] = {**(a.get("app_kept") if isinstance(a.get("app_kept"), dict) else {}), gone["install"]: _m}\n', "                pass\n",
      "[5] the same phone paired again after a revoke goes on with what it made: the same device, no second user, the same record"),
-    ("spent-stays", "PANEL", '        keep = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= nowv]\n',
+    "spent-stays": ("PANEL", '        keep = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= nowv]\n',
      '        keep = list(a.get("app_spent") or [])\n', "[5] a spent code leaves the settings at the first save after its time (a revoke keeps the live ones)"),
-    ("repair-same-time", "PANEL", "hash=_app_token_hash(token), created=nowv)", "hash=_app_token_hash(token))",
+    "repair-same-time": ("PANEL", "hash=_app_token_hash(token), created=nowv)", "hash=_app_token_hash(token))",
      "[1] …and that pairing's own time: the code sheet sees it as new, Settings lists when it was"),
-    ("retry-old-values", "PANEL", '        d, no = _app_door(deps, "/api/nodes/update", dict(upd, id=nid)) if upd else ({}, None)\n', "        d, no = {}, None\n",
+    "retry-old-values": ("PANEL", '        d, no = _app_door(deps, "/api/nodes/update", dict(upd, id=nid)) if upd else ({}, None)\n', "        d, no = {}, None\n",
      "[2] …and the retry's values win: its name and endpoint_host, on the same record"),
-    ("two-records", "PANEL", '    i = next((n for n, r in enumerate(apps) if isinstance(r, dict) and r.get("install") == install), None)\n',
+    "two-records": ("PANEL", '    i = next((n for n, r in enumerate(apps) if isinstance(r, dict) and r.get("install") == install), None)\n',
      "    i = None\n", "[1] the same phone again: one record, the same id, the old token dead"),
-    ("rotate-synced", "PANEL", '        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):\n            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")\n        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})',
+    "rotate-synced": ("PANEL", '        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):\n            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")\n        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})',
      '        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})', "[2] POST nodes once a node has synced: 409 node_synced, its token untouched"),
-    ("delete-any", "PANEL", '    if nid not in made["nodes"].values():\n        return _app_no(deps, 403, "not_yours", "this app did not add that node")\n', "",
+    "delete-any": ("PANEL", '    if nid not in made["nodes"].values():\n        return _app_no(deps, 403, "not_yours", "this app did not add that node")\n', "",
      "[2] delete: not a node another app (or the admin) added, not one that has synced"),
-    ("edits", "PANEL", '        return _app_no(deps, 409, "exists", "a csqtt server of that name is already on this node, with other settings")\n', "",
+    "edits": ("PANEL", '        return _app_no(deps, 409, "exists", "a csqtt server of that name is already on this node, with other settings")\n', "",
      "[2] POST csqtt with other values: 409 exists, the record as it was"),
-    ("rewrites", "PANEL", '            return _app_ok(deps, _app_server_view(have, snaps.get(nid) or {}, iface))\n        return _app_no(deps, 409, "exists"',
+    "rewrites": ("PANEL", '            return _app_ok(deps, _app_server_view(have, snaps.get(nid) or {}, iface))\n        return _app_no(deps, 409, "exists"',
      '            have = None\n    if isinstance(have, dict):\n        return _app_no(deps, 409, "exists"', "[2] POST csqtt again: the same answer, one record, ONE event"),
-    ("no-filters", "PANEL", '            "block": [c.get("id") for c in cats.values() if isinstance(c, dict) and c.get("default_on") and c.get("enabled") is not False\n                      and (c.get("kind") == "mechanism" or nid in (c.get("enabled_nodes") or []))],\n',
+    "no-filters": ("PANEL", '            "block": [c.get("id") for c in cats.values() if isinstance(c, dict) and c.get("default_on") and c.get("enabled") is not False\n                      and (c.get("kind") == "mechanism" or nid in (c.get("enabled_nodes") or []))],\n',
      '            "block": [],\n', "[2] the server is the create sheet's: line 2.5, the default filters, direct routing, 500 passwords"),
-    ("offline", "PANEL", '    if not (isinstance(snaps.get(nid), dict) and snaps.get(nid)):\n        # no report', '    if False:\n        # no report',
+    "offline": ("PANEL", '    if not (isinstance(snaps.get(nid), dict) and snaps.get(nid)):\n        # no report', '    if False:\n        # no report',
      "[3] a panel that holds no report of the node: 409 node_offline with `synced`, never csqtt_unavailable"),
-    ("full-first", "PANEL", '        full = turn_full(nodes, snaps, roster, {"type": "csqtt", "node": nid, "iface": iface})\n        if full:\n            return _app_no(deps, 409, "server_full", str(full.get("error") or "this server is full"))\n',
+    "full-first": ("PANEL", '        full = turn_full(nodes, snaps, roster, {"type": "csqtt", "node": nid, "iface": iface})\n        if full:\n            return _app_no(deps, 409, "server_full", str(full.get("error") or "this server is full"))\n',
      "", "[2] a full server: 409 server_full, and no user is left behind"),
-    ("second-device", "PANEL", '    if not (p and on_srv(p)):\n        label = strip_ctrl', '    if True:\n        label = strip_ctrl', "[2] device again: the same device, no write"),
-    ("user-follows", "PANEL", '        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else None\n', "        uid = None\n",
+    "second-device": ("PANEL", '    if not (p and on_srv(p)):\n        label = strip_ctrl', '    if True:\n        label = strip_ctrl', "[2] device again: the same device, no write"),
+    "user-follows": ("PANEL", '        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else None\n', "        uid = None\n",
      "[3] a device moved to another user, then a second server: the new device follows it"),
-    ("body-cap", "PANEL", "self._body_len(cap=APP_BODY_MAX, send=", "self._body_len(send=",
+    "body-cap": ("PANEL", "self._body_len(cap=APP_BODY_MAX, send=", "self._body_len(send=",
      "[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call"),
-    ("user-unrecorded", "PANEL", '            uid = made["user"] = u.get("id")\n            _app_save_made(deps, rec.get("id"), made)\n', '            uid = u.get("id")\n',
+    "user-unrecorded": ("PANEL", '            uid = made["user"] = u.get("id")\n            _app_save_made(deps, rec.get("id"), made)\n', '            uid = u.get("id")\n',
      "[3] a door that refuses after the phone's user was made: each retry finds that user, never a second one"),
-    ("system-late", "PANEL", '        if is_system_iface(deps, nodes, nid, iface):\n            return _app_no(deps, 400, "system_iface"', '        if False:\n            return _app_no(deps, 400, "system_iface"',
+    "system-late": ("PANEL", '        if is_system_iface(deps, nodes, nid, iface):\n            return _app_no(deps, 400, "system_iface"', '        if False:\n            return _app_no(deps, 400, "system_iface"',
      "[3] a server named as a mesh link: 400 system_iface, as the device door says it — and no user is left behind"),
-    ("links-dropped", "PANEL", "        if links:                                     # the phone's own links", "        if links and not mine:                        # the phone's own links",
-     "[3] …and the phone's own links join the links of the user it has (its second server): none is dropped"),
-    ("holder-dict", "PANEL", '% (port, _pc.get("error") if isinstance(_pc, dict) else _pc)', "% (port, _pc)",
+    "links-everywhere": ("PANEL", "        if links and not mine:\n", "        if links:\n",
+     "[3] …and the phone's own links go to a user made for it only: the user it already has keeps its links, and the answer says what the device carries"),
+    "holder-dict": ("PANEL", '% (port, _pc.get("error") if isinstance(_pc, dict) else _pc)', "% (port, _pc)",
      "[2] …a port whose holder is a phrase (RAW-IP's reserved one): that phrase in the sentence, never a Python dict"),
-    ("num-isdigit", "PANEL", "return int(s) if s.isascii() and s.isdigit() and len(s) <= 12 else 0", "return int(s) if s.isdigit() else 0",
+    "num-isdigit": ("PANEL", "return int(s) if s.isascii() and s.isdigit() and len(s) <= 12 else 0", "return int(s) if s.isdigit() else 0",
      "[2] odd inputs are refused by their field, never a 500"),
-    ("host-unicode", "PANEL", "return bool(h) and h.isascii() and len(h) <= 253", "return bool(h) and len(h) <= 253", "[2] odd inputs are refused by their field, never a 500"),
-    ("id-newline", "PANEL", "_APP_VPS_RE.fullmatch(vps)", "_APP_VPS_RE.match(vps)", "[2] odd inputs are refused by their field, never a 500"),
-    ("lines-type", "PANEL", '(snap.get("csqtt_lines") if isinstance(snap.get("csqtt_lines"), list) else [])', '(snap.get("csqtt_lines") or [])',
+    "host-unicode": ("PANEL", "return bool(h) and h.isascii() and len(h) <= 253", "return bool(h) and len(h) <= 253", "[2] odd inputs are refused by their field, never a 500"),
+    "id-newline": ("PANEL", "_APP_VPS_RE.fullmatch(vps)", "_APP_VPS_RE.match(vps)", "[2] odd inputs are refused by their field, never a 500"),
+    "lines-type": ("PANEL", '(snap.get("csqtt_lines") if isinstance(snap.get("csqtt_lines"), list) else [])', '(snap.get("csqtt_lines") or [])',
      "[2] odd inputs are refused by their field, never a 500"),
-    ("bracket", "PANEL", '    lh = lst[1:lst.find("]")] if lst[:1] == "[" and "]" in lst else lst.split(":")[0]', '    lh = lst.split(":")[0]',
+    "bracket": ("PANEL", '    lh = lst[1:lst.find("]")] if lst[:1] == "[" and "]" in lst else lst.split(":")[0]', '    lh = lst.split(":")[0]',
      "[2] a listen in brackets: its IPv6 address whole, and `[::]` as every address (the node's endpoint)"),
-    ("fo-user", "PANEL", "        if fo:\n            return _app_no(deps, fo[0], str(fo[1].get(\"code\") or \"refused\"), str(fo[1].get(\"error\") or \"refused\"))\n", "",
+    "fo-user": ("PANEL", "        if fo:\n            return _app_no(deps, fo[0], str(fo[1].get(\"code\") or \"refused\"), str(fo[1].get(\"error\") or \"refused\"))\n", "",
      "[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind"),
-    ("by", "PANEL", '    if _by:\n        rec["by"] = _by\n', "", "[5] the event log names the app on what it did, and on nothing else"),
-    ("by-leaks", "PANEL", '            _REQ.app_by = ""                      # a thread serves more than one request: the next is not the app\'s\n', "            pass\n",
+    "by": ("PANEL", '    if _by:\n        rec["by"] = _by\n', "", "[5] the event log names the app on what it did, and on nothing else"),
+    "by-leaks": ("PANEL", '            _REQ.app_by = ""                      # a thread serves more than one request: the next is not the app\'s\n', "            pass\n",
      "[5] the event log names the app on what it did, and on nothing else"),
-    ("state-hash", "PANEL", '    return [{"id": r.get("id"), "label": r.get("label"), "created": r.get("created")}\n            for r in (a.get("apps") or []) if isinstance(r, dict)]',
+    "state-hash": ("PANEL", '    return [{"id": r.get("id"), "label": r.get("label"), "created": r.get("created")}\n            for r in (a.get("apps") or []) if isinstance(r, dict)]',
      '    return [dict(r) for r in (a.get("apps") or []) if isinstance(r, dict)]', "[5] /api/state lists the apps: id, label, created — never the hash, the install id or what an app made"),
-    ("state-always", "PANEL", '            **({"apps": _app_public_view(a)} if a.get("apps") else {})}', '            "apps": _app_public_view(a)}',
+    "state-always": ("PANEL", '            **({"apps": _app_public_view(a)} if a.get("apps") else {})}', '            "apps": _app_public_view(a)}',
      "[5] …and has no `apps` key while no app is paired"),
-    ("door", "PANEL", ' or (bool(path) and path.startswith(APP_API_PREFIX))\n    return True', '\n    return True',
+    "door": ("PANEL", ' or (bool(path) and path.startswith(APP_API_PREFIX))\n    return True', '\n    return True',
      "[4] a node door serves the app's routes, and still closes the console and the two admin routes"),
-    ("lock-first", "PANEL", "        if pre:\n            return self._app_reply(*pre, authed=False)\n", "",
+    "lock-first": ("PANEL", "        if pre:\n            return self._app_reply(*pre, authed=False)\n", "",
      "[7] a caller with no access never waits on _api_lock (no token, a wrong code, a bad install id); one with access does"),
-    ("says-panel", "PANEL", '        if not authed and not obj.get("ok") and _node_door_only():', "        if False:",
+    "says-panel": ("PANEL", '        if not authed and not obj.get("ok") and _node_door_only():', "        if False:",
      "[4] on a node door, a caller with no access is told nothing of the panel: no `panel` in any refusal it gets"),
-    ("recursion", "PANEL", "            except (ValueError, RecursionError):", "            except ValueError:",
+    "recursion": ("PANEL", "            except (ValueError, RecursionError):", "            except ValueError:",
      "[4] a body nested thousands deep (under the 16 KiB) is answered 400 bad_request, never a dropped connection"),
-    ("500-says-why", "PANEL", '_app_no(deps, 500, "internal", "the panel could not answer this request")', '(500, {"ok": False, "error": traceback.format_exc(), "code": "internal"})',
+    "500-says-why": ("PANEL", '_app_no(deps, 500, "internal", "the panel could not answer this request")', '(500, {"ok": False, "error": traceback.format_exc(), "code": "internal"})',
      "[7] a route that fails: 500 internal in the app's shape, `panel` in it, and the why only in the log"),
-    ("413-plain", "PANEL", 'send=lambda c, o: no(c, o["code"], o["error"]))', "send=None)",
+    "413-plain": ("PANEL", 'send=lambda c, o: no(c, o["code"], o["error"]))', "send=None)",
      "[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call"),
-    ("key-is-sha", "PANEL", '    return hashlib.sha256(("swg-app-node\\x00" + (token_sha or "")).encode()).hexdigest()', "    return token_sha or \"\"",
+    "key-is-sha": ("PANEL", '    return hashlib.sha256(("swg-app-node\\x00" + (token_sha or "")).encode()).hexdigest()', "    return token_sha or \"\"",
      "[2] a node by key: the key derived from its token, never the token's own sha256"),
-    ("tool-key", "TOOL", 'key = hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()', "key = secret", "[1] a code root's tool signs is exchanged for a token"),
-    ("tool-fleet", "TOOL", '            rp = json.load(f).get("roster_path")\n', "            rp = None\n",
+    "tool-key": ("TOOL", 'key = hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()', "key = secret", "[1] a code root's tool signs is exchanged for a token"),
+    "tool-fleet": ("TOOL", '            rp = json.load(f).get("roster_path")\n', "            rp = None\n",
      "[6] …it reads the key where the panel does — beside fleet.json's roster_path — with no SWG_PANEL_STATE (a NixOS stateDir)"),
-    ("tool-nokey", "TOOL", "        return 1\n    if not secret:", "        secret = b'x'\n    if not secret:", "[6] swg-app-code refuses without the key file: status 1, nothing on stdout"),
-    ("update-refresh-only", "UPDATE", '    if [ -f "$SRC/swg-app-code" ]; then\n      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code',
+    "tool-nokey": ("TOOL", "        return 1\n    if not secret:", "        secret = b'x'\n    if not secret:", "[6] swg-app-code refuses without the key file: status 1, nothing on stdout"),
+    "update-refresh-only": ("UPDATE", '    if [ -f "$SRC/swg-app-code" ]; then\n      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code',
      '    if [ -f /usr/local/bin/swg-app-code ] && [ -f "$SRC/swg-app-code" ]; then\n      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code',
      "[6] an update INSTALLS the tool on a panel that had none (not only where it already is)"),
-    ("uninstall-leaves", "UNINSTALL", "/var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n", "/var/www/acme /usr/local/bin/swg-passwd\n",
+    "uninstall-leaves": ("UNINSTALL", "/var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n", "/var/www/acme /usr/local/bin/swg-passwd\n",
      "[6] …and it is installed, removed and listed wherever swg-passwd is"),
-]
+}
 
 if "--perturb" in sys.argv:
+    # `--perturb <name>`: that plant alone — how the plant runner runs them, one per run (its 600 s bounds each run, and
+    # sixty plants of ~17 s are past it in one); `--perturb` alone: every plant, one after another
+    only = sys.argv[sys.argv.index("--perturb") + 1] if len(sys.argv) > sys.argv.index("--perturb") + 1 else ""
+    if only and only not in PLANTS:
+        print("no plant named %r" % only); sys.exit(2)
     bad = 0
-    for name, key, old, new, must in PLANTS:
+    for name, (key, old, new, must) in PLANTS.items():
+        if only and name != only:
+            continue
         src = SRC[key]
         if new is None:                                 # app-opens-v1: the read-only lookup also takes an app's token
             new = old.replace("    return hit\n", "    return hit or app_token_lookup(deps, tok)\n")
@@ -155,7 +163,8 @@ if "--perturb" in sys.argv:
         red = ("FAIL " + must) in r.stdout and r.returncode != 0
         print("  %-20s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in (r.stderr + r.stdout) else "NOT CAUGHT")), flush=True)
         bad += not red
-    print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - bad))
+    n = 1 if only else len(PLANTS)
+    print("%d plants, %d caught" % (n, n - bad))
     sys.exit(1 if bad else 0)
 
 FAILS = []
@@ -198,20 +207,38 @@ class Panel:
         self.start()
 
     def start(self):
-        self.lg = open(os.path.join(self.d, "panel.log"), "a+")
-        self.p = subprocess.Popen([sys.executable, PATHS["PANEL"]], stdout=self.lg, stderr=subprocess.STDOUT,
-                                  env={**ENV, "SWG_PANEL_FLEET": self.fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(self.port),
-                                       "SWG_PANEL_AUTH": os.path.join(self.d, "auth"), "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_PANEL_STATE_TTL": "0",
-                                       "SWG_PANEL_NODE_PORT": str(self.nport), "SWG_PANEL_NODE_HOST": "127.0.0.1", "SWG_NO_REEXEC": "1"})
-        for _ in range(400):
-            try:
-                if self.req("GET", "/healthz", cookie=False)[0] == 200:
-                    break
-            except OSError:
-                pass
-            if self.p.poll() is not None:
-                raise RuntimeError("the panel exited: " + open(self.lg.name).read()[-3000:])
-            time.sleep(0.05)
+        # Its port is picked free and bound by the panel a moment later: with gates side by side another one can take it
+        # in between. Then the panel exits on its bind, and a /healthz on that port is ANOTHER gate's panel answering. So
+        # the panel is up when its own log says it serves on its port; one that could not bind is started on new ports.
+        for attempt in range(5):
+            self.lg = open(os.path.join(self.d, "panel.log"), "a+")
+            mark = os.path.getsize(self.lg.name)                 # bytes: the log carries non-ASCII words
+            self.p = subprocess.Popen([sys.executable, PATHS["PANEL"]], stdout=self.lg, stderr=subprocess.STDOUT,
+                                      env={**ENV, "SWG_PANEL_FLEET": self.fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(self.port),
+                                           "SWG_PANEL_AUTH": os.path.join(self.d, "auth"), "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_PANEL_STATE_TTL": "0",
+                                           "SWG_PANEL_NODE_PORT": str(self.nport), "SWG_PANEL_NODE_HOST": "127.0.0.1", "SWG_NO_REEXEC": "1"})
+            up = ""
+            for _ in range(400):
+                own = ("swg-panel-server on http://127.0.0.1:%d" % self.port).encode() in open(self.lg.name, "rb").read()[mark:]
+                try:
+                    if own and self.req("GET", "/healthz", cookie=False)[0] == 200:
+                        up = "yes"; break
+                except OSError:
+                    pass
+                if self.p.poll() is not None:
+                    up = "exited"; break
+                time.sleep(0.05)
+            if up == "yes":
+                break
+            self.p.kill(); self.p.wait(5)
+            out = open(self.lg.name, "rb").read()[mark:].decode("utf-8", "replace")
+            if "Address already in use" not in out:
+                raise RuntimeError("the panel did not start: " + out[-3000:])
+            with open(self.lg.name, "rb+") as f:              # its bind's traceback is no fault of the panel's
+                f.truncate(mark)
+            self.port, self.nport = free_port(), free_port()
+        else:
+            raise RuntimeError("no free port in five tries")
         st, _o, hdr = self.req("POST", "/api/login", {"username": USER, "password": PW}, cookie=False, headers_out=True)
         m = re.match(r"\s*(swgsess=[^;]+)", hdr.get("set-cookie") or "")
         assert st == 200 and m, (st, _o, hdr)
@@ -614,9 +641,9 @@ try:
     check("[3] a device moved to another user, then a second server: the new device follows it",
           st == 200 and st2 == 200 and new_pid in ros["peers"] and ros["peers"][new_pid]["user_id"] == UID2 and sorted(ros["users"]) == users_then
           and UID2 != uid, (st, o, st2, o2, sorted(ros["users"]), users_then))
-    check("[3] …and the phone's own links join the links of the user it has (its second server): none is dropped",
-          "https://vk.ru/call/join/SecondServerHash0123456" in (ros["users"].get(UID2) or {}).get("vk_links", []) and "SecondServerHash0123456" in (o2.get("data") or {}).get("hashes", []),
-          ((ros["users"].get(UID2) or {}).get("vk_links"), (o2.get("data") or {}).get("hashes")))
+    check("[3] …and the phone's own links go to a user made for it only: the user it already has keeps its links, and the answer says what the device carries",
+          "https://vk.ru/call/join/SecondServerHash0123456" not in (ros["users"].get(UID2) or {}).get("vk_links", [])
+          and "SecondServerHash0123456" not in (o2.get("data") or {}).get("hashes", []), ((ros["users"].get(UID2) or {}).get("vk_links"), (o2.get("data") or {}).get("hashes")))
     P.admin("/api/peers/unassign", {"peer_id": pid}); P.admin("/api/peers/delete", {"peer_id": pid})
     st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8"}, TOK)
     made = P.settings()["api"]["apps"][0]["made"]

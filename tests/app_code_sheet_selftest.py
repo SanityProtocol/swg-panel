@@ -18,7 +18,7 @@ Settings → Integrations → Apps. A throwaway panel, headless Chrome (tests/cd
       calls the app's access a token
 
 Run: python3 tests/app_code_sheet_selftest.py      (0 = pass; needs Chrome, as tests/spa_render_selftest.py does)
-     --perturb   each behaviour taken out of a copy of the page must turn its check red
+     --perturb [<name>]   each behaviour taken out of a copy of the page must turn its check red; with a name, that plant alone
 """
 import gzip, json, os, re, shutil, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
@@ -27,32 +27,39 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 WEB = os.environ.get("SWG_APPSHEET_WEB") or ROOT
 sys.path.insert(0, HERE)
 
-# (name, file under the web root, anchor, replacement, the check that must go red)
-PLANTS = [
-    ("no-line", "js/sheets-crud.js", '<p class="hint appcode-ask">', '<p class="hint appcode-ask" hidden>', "[1] «Add node» has the line, and its link opens the sheet"),
-    ("no-click-copy", "js/sheets-crud.js", "onClick=${e => { e.target.select(); copyCode(); }}>${st.code}</textarea>", "onClick=${e => { e.target.select(); }}>${st.code}</textarea>",
+# name → (file under the web root, anchor, replacement, the check that must go red)
+PLANTS = {
+    "no-line": ("js/sheets-crud.js", '<p class="hint appcode-ask">', '<p class="hint appcode-ask" hidden>', "[1] «Add node» has the line, and its link opens the sheet"),
+    "no-click-copy": ("js/sheets-crud.js", "onClick=${e => { e.target.select(); copyCode(); }}>${st.code}</textarea>", "onClick=${e => { e.target.select(); }}>${st.code}</textarea>",
      "[2] a click on the code copies all of it, and so does the Copy button"),
-    ("icon-not-button", "js/sheets-crud.js", '<button class="btn btn-mini" onClick=${copyCode}><${Ic} i="copy"/> ${T("Copy")}</button></div>',
+    "icon-not-button": ("js/sheets-crud.js", '<button class="btn btn-mini" onClick=${copyCode}><${Ic} i="copy"/> ${T("Copy")}</button></div>',
      '<button class="cmd-copy" onClick=${copyCode}><${Ic} i="copy"/></button></div>', "[2] …the Copy control is a button with its word, inside the box and clear of the code"),
-    ("covers", "app.css", ".appcode-box .turncfg-ta{padding-bottom:44px}", ".appcode-box .turncfg-ta{padding-bottom:9px}", "[2] …the Copy control is a button with its word, inside the box and clear of the code"),
-    ("silent", "js/sheets-crud.js", "  const added = apps.find(a => !had.current.has(idOf(a)));", "  const added = null;", "[3] a real pairing with the code on the screen: «App added: {label}», and the code is gone"),
-    ("dead-code", "js/sheets-crud.js", '    const id = setTimeout(ask, st.k === "err" ? 10000 : Math.max(1000, st.expires * 1000 - panelNow()));\n    return () => clearTimeout(id);\n', "    return;\n",
+    "covers": ("app.css", ".appcode-box .turncfg-ta{padding-bottom:44px}", ".appcode-box .turncfg-ta{padding-bottom:9px}", "[2] …the Copy control is a button with its word, inside the box and clear of the code"),
+    "silent": ("js/sheets-crud.js", "  const added = apps.find(a => !had.current.has(idOf(a)));", "  const added = null;", "[3] a real pairing with the code on the screen: «App added: {label}», and the code is gone"),
+    "dead-code": ("js/sheets-crud.js", '    const id = setTimeout(ask, st.k === "err" ? 10000 : Math.max(1000, st.expires * 1000 - panelNow()));\n    return () => clearTimeout(id);\n', "    return;\n",
      "[4] at the code's time the sheet asks for the next one, once, and shows it"),
-    ("throw-stuck", "js/sheets-crud.js", "    try { r = await api.appCode(); } catch (e) { r = { ok: false }; }", "    r = await api.appCode();",
+    "throw-stuck": ("js/sheets-crud.js", "    try { r = await api.appCode(); } catch (e) { r = { ok: false }; }", "    r = await api.appCode();",
      "[4] an ask that fails (the network gone) says so, and the sheet asks again by itself: then a fresh code"),
-    ("err-no-retry", "js/sheets-crud.js", 'if (added || (st.k !== "code" && st.k !== "err")) return;', 'if (added || st.k !== "code") return;',
+    "err-no-retry": ("js/sheets-crud.js", 'if (added || (st.k !== "code" && st.k !== "err")) return;', 'if (added || st.k !== "code") return;',
      "[4] an ask that fails (the network gone) says so, and the sheet asks again by itself: then a fresh code"),
-    ("no-block", "js/screen-settings.js", '    <div class="seclabel">${T("Apps")}</div>', '    <div class="seclabel" hidden>${T("Apps!")}</div>', "[5] Settings → Integrations → Apps, between the access tokens and the webhooks: nothing yet, and the way to a code"),
-    ("revoke-unasked", "js/screen-settings.js", '  const revokeApp = a => openConfirm({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,', '  const revokeApp = a => ({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,',
+    "no-block": ("js/screen-settings.js", '    <div class="seclabel">${T("Apps")}</div>', '    <div class="seclabel" hidden>${T("Apps!")}</div>', "[5] Settings → Integrations → Apps, between the access tokens and the webhooks: nothing yet, and the way to a code"),
+    "revoke-unasked": ("js/screen-settings.js", '  const revokeApp = a => openConfirm({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,', '  const revokeApp = a => ({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,',
      "[5] «Revoke» asks first, then the app is gone from the list and its token is refused"),
-    ("no-by", "js/screen-roster.js", '          ${e.by ? html`<span class="act-detail">${T("via the app {v1}", { v1: e.by })}</span>` : null}\n', "", "[6] an activity row of something the app did names the app"),
-    ("ru-missing", "js/lang/ru.js", '  "App added: {v1}": "Приложение добавлено: {v1}",\n', "", "[7] every string has its Russian"),
-    ("ru-word", "js/lang/ru.js", '"Код для приложения"', '"Код подключения"', "[7] …none says «подключ…», none calls the access a token"),
-]
+    "no-by": ("js/screen-roster.js", '          ${e.by ? html`<span class="act-detail">${T("via the app {v1}", { v1: e.by })}</span>` : null}\n', "", "[6] an activity row of something the app did names the app"),
+    "ru-missing": ("js/lang/ru.js", '  "App added: {v1}": "Приложение добавлено: {v1}",\n', "", "[7] every string has its Russian"),
+    "ru-word": ("js/lang/ru.js", '"Код для приложения"', '"Код подключения"', "[7] …none says «подключ…», none calls the access a token"),
+}
 
 if "--perturb" in sys.argv:
+    # `--perturb <name>`: that plant alone — how the plant runner runs them, one per run (its 600 s bounds each run, and
+    # each of these is a browser run of a minute); `--perturb` alone: every plant, one after another
+    only = sys.argv[sys.argv.index("--perturb") + 1] if len(sys.argv) > sys.argv.index("--perturb") + 1 else ""
+    if only and only not in PLANTS:
+        print("no plant named %r" % only); sys.exit(2)
     bad = 0
-    for name, rel, old, new, must in PLANTS:
+    for name, (rel, old, new, must) in PLANTS.items():
+        if only and name != only:
+            continue
         src = open(os.path.join(ROOT, rel), encoding="utf-8").read()
         if src.count(old) != 1:
             print("  %-16s STALE ANCHOR (%d) — this plant would plant nothing" % (name, src.count(old))); bad += 1; continue
@@ -71,7 +78,8 @@ if "--perturb" in sys.argv:
         red = ("FAIL " + must) in r.stdout and r.returncode != 0
         print("  %-16s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in (r.stderr + r.stdout) else "NOT CAUGHT")), flush=True)
         bad += not red
-    print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - bad))
+    n = 1 if only else len(PLANTS)
+    print("%d plants, %d caught" % (n, n - bad))
     sys.exit(1 if bad else 0)
 
 import cdp_pipe  # noqa: E402
@@ -92,12 +100,33 @@ json.dump({}, open(os.path.join(state, "nodes.json"), "w"))
 json.dump({"users": {}, "peers": {}, "groups": {}}, open(os.path.join(state, "users.json"), "w"))
 fleet = os.path.join(TMP, "fleet.json")
 json.dump({"nodes_path": os.path.join(state, "nodes.json"), "roster_path": os.path.join(state, "users.json"), "stats_dir": stats}, open(fleet, "w"))
-s = socket.socket(); s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]; s.close()
-lg = open(os.path.join(TMP, "panel.log"), "w+")
 ENV = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
-panel = subprocess.Popen([sys.executable, os.path.join(ROOT, "swg-panel-server")], stdout=lg, stderr=subprocess.STDOUT,
-                         env={**ENV, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": WEB, "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(PORT),
-                              "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_NO_REEXEC": "1"})
+
+
+def start_panel():
+    """(the panel, its port). The port is picked free and bound by the panel a moment later: with gates side by side another
+    one can take it in between — the panel then exits on its bind, and a /healthz on that port is ANOTHER gate's panel
+    answering (this gate's run in the qualification of 2026-11-29). So the panel is up when its own log says it serves
+    on its port, and one that could not bind is started again on a new port."""
+    for _attempt in range(5):
+        s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+        lg = open(os.path.join(TMP, "panel.log"), "wb")
+        p = subprocess.Popen([sys.executable, os.path.join(ROOT, "swg-panel-server")], stdout=lg, stderr=subprocess.STDOUT,
+                             env={**ENV, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": WEB, "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(port),
+                                  "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_NO_REEXEC": "1"})
+        for _ in range(400):
+            if ("swg-panel-server on http://127.0.0.1:%d" % port).encode() in open(lg.name, "rb").read():
+                return p, port, lg
+            if p.poll() is not None:
+                break
+            time.sleep(0.05)
+        p.kill(); p.wait(5)
+        if b"Address already in use" not in open(lg.name, "rb").read():
+            raise RuntimeError("the panel did not start: " + open(lg.name, "rb").read()[-2000:].decode("utf-8", "replace"))
+    raise RuntimeError("no free port in five tries")
+
+
+panel, PORT, lg = start_panel()
 URL = "http://127.0.0.1:%d" % PORT
 
 

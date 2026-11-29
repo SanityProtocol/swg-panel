@@ -215,7 +215,7 @@ panel answers 404 there).
 | `GET nodes/{id}` · `GET nodes?key={hex}` | one node: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?}]` |
 | `POST nodes` `{name, vps, endpoint_host?}` | a node's record: `{id, name, token, ref}` |
 | `POST nodes/{id}/delete` | removes a record this app made, while no node has ever synced with it |
-| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: the panel's own create sheet's proposal, one the create accepts |
+| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: what the panel's own create sheet would propose, moved past anything the create refuses and past a node address a phone cannot reach |
 | `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | a csqtt server at line 2.5, made as the panel's own create sheet makes one |
 | `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | this phone's device there: `{host, port, line, password, hashes, disabled?}` |
 
@@ -224,8 +224,9 @@ panel answers 404 there).
   token, and the retry's `name` and (when given) `endpoint_host`. Once a node has synced: `409 node_synced`.
 - `POST …/csqtt` creates and never edits: the same request again answers as the first did, other values answer
   `409 exists`.
-- `POST …/device` again answers the same device. The phone's `hashes` join the VK links of the user its device is
-  under.
+- `POST …/device` again answers the same device. `hashes` go to a user made for this phone, after the links the VK pool
+  gives it; a user the phone already has a device under keeps its own. The answer's `hashes` are the links the device
+  carries.
 - `csqtt.why`, when no 2.5 server can be made on the node: `off`, `not_managed`, `arch` or `old`.
 - A server's `state`: `stopped`, `failed` (with `reason`), `running` or `starting`.
 

@@ -218,7 +218,7 @@ POST /api/app/v1/pair
 | `GET nodes/{id}` · `GET nodes?key={hex}` | одна нода: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?}]` |
 | `POST nodes` `{name, vps, endpoint_host?}` | запись ноды: `{id, name, token, ref}` |
 | `POST nodes/{id}/delete` | удаляет запись, созданную этим приложением, пока с ней не синхронизировалась ни одна нода |
-| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: предложение окна создания самой панели, которое создание примет |
+| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: то, что предложило бы окно создания самой панели, без того, что создание отвергнет, и без адреса ноды, недоступного телефону |
 | `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | сервер csqtt линии 2.5, созданный так же, как его создаёт окно создания в самой панели |
 | `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | устройство этого телефона на нём: `{host, port, line, password, hashes, disabled?}` |
 
@@ -227,8 +227,9 @@ POST /api/app/v1/pair
   токеном и с `name` и (если задан) `endpoint_host` повторного запроса. После синхронизации ноды: `409 node_synced`.
 - `POST …/csqtt` создаёт и никогда не правит: тот же запрос повторно получает тот же ответ, что и первый, другие
   значения получают `409 exists`.
-- `POST …/device` повторно возвращает то же устройство. `hashes` телефона добавляются к ссылкам VK пользователя, к
-  которому относится его устройство.
+- `POST …/device` повторно возвращает то же устройство. `hashes` получает пользователь, созданный для этого телефона,
+  после ссылок из пула VK; у пользователя, под которым у телефона уже есть устройство, ссылки остаются прежними. `hashes`
+  в ответе — ссылки, которые несёт устройство.
 - `csqtt.why`, когда сервер 2.5 на ноде создать нельзя: `off`, `not_managed`, `arch` или `old`.
 - `state` сервера: `stopped`, `failed` (с `reason`), `running` или `starting`.
 

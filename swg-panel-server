@@ -37345,16 +37345,18 @@ def _app_csqtt_propose(deps, nodes, nid):
     """GET nodes/<id>/csqtt/defaults: the sheet's proposals for the state this panel serves → (iface, host, port, subnet),
     each moved past what the create refuses (the caller asks _app_csqtt_refusal of the four before it answers). The host
     is the sheet's own pick — the first the node's host list offers (js/util.js ipChoices: its endpoint, its other names,
-    its reported addresses), else every address (js/iface.js `_lHost`, "0.0.0.0") — among those the create takes."""
+    its reported addresses), else every address (js/iface.js `_lHost`, "0.0.0.0") — among those the create takes, and of
+    the reported addresses the public ones only: the create binds the host, and the device then answers that bind."""
     _c, m = state_memo(deps)                         # the very bytes the sheet's tab reads — a copy: no live dict is walked here
     st = (json.loads(m["bytes"]).get("data") or {}) if _c == 200 else {}
     snaps = deps.get("node_snaps") or {}
     iface, port, subnet = _app_csqtt_defaults(st, nid, (
-        lambda v: bool(turn_iface_name_error(deps, nodes, snaps, nid, v, "csqtt")),
+        lambda v: bool(turn_iface_name_error(deps, nodes, snaps, nid, v, "csqtt")) or v in ((nodes.get(nid) or {}).get("csqtt") or {}),
         lambda v: bool(p2p_pool_refusal(v) or _port_conflict(deps, nodes, nid, str(v), me=("csqtt", ""))),
         lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))
     nrec = next((n for n in (st.get("nodes") or []) if isinstance(n, dict) and n.get("id") == nid), {})
-    hosts = [str(nrec.get("endpoint_host") or "")] + list(nrec.get("endpoint_hosts") or []) + list(nrec.get("ips") or [])
+    hosts = [str(nrec.get("endpoint_host") or "")] + list(nrec.get("endpoint_hosts") or []) \
+        + [ip for ip in (nrec.get("ips") or []) if isinstance(ip, str) and not _APP_PUBLIC_IP_NOT.match(ip)]   # a LAN address: no host a phone reaches
     host = next((h.strip() for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), "0.0.0.0")
     return iface, host, port, subnet
 
@@ -37363,7 +37365,10 @@ def _app_csqtt_refusal(deps, nodes, snaps, nid, iface, host, port, subnet):
     """(field, why) for the first of the four fields a csqtt create refuses, else None — ONE place, asked by the create
     and by the defaults before they answer: a proposal the create refuses is no proposal."""
     snap = snaps.get(nid) if isinstance(snaps.get(nid), dict) else {}
+    # turn_iface_name_error passes a name the node already manages (its edit path): a NEW server's name is checked against
+    # the live node store too — the defaults' memo may be up to STATE_CACHE_TTL old (a server made a moment ago)
     why = turn_iface_name_error(deps, nodes, snaps, nid, iface, "csqtt") or (
+        "a csqtt server of that name is already on this node" if iface in ((nodes.get(nid) or {}).get("csqtt") or {}) else "") or (
         "a csqtt server this panel doesn't manage already holds that name"
         if any(isinstance(c, dict) and c.get("iface") == iface for c in (snap.get("csqtt_candidates") or [])) else "")
     if why:
@@ -37553,7 +37558,10 @@ def _app_device(deps, rec, nid, iface, body, nowv):
                 return no
             uid = made["user"] = u.get("id")
             _app_save_made(deps, rec.get("id"), made)
-        if links:                                     # the phone's own links, after those the user holds (a new user: the pool's)
+        # the phone's own links go to a user made for it, after the VK pool's (plan §2, W6 — the operator, 2026-11-29: "as
+        # in the plan"): the call that makes it, or a retry before its first device. A user the phone already has a device
+        # under keeps its links as they are — the answer's `hashes` say what the device carries.
+        if links and not mine:
             uu = roster_load(deps["roster_path"])["users"].get(uid) or {}
             have = list(uu.get("vk_links") or []) or ([uu["vk_link"]] if uu.get("vk_link") else [])
             add = [l for l in links if l not in have]

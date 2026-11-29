@@ -12,7 +12,8 @@ are handed to tests/app_defaults_half.mjs, which asks the SPA's own functions.
 
   [1] the three proposals equal the sheet's, on fleets that exercise every source they read (interfaces, turn proxies,
       WDTT and csqtt servers reported and not yet reported, dial-in exits, mesh links and the mesh band, another node's
-      subnets, a moved mesh band); the host is the sheet's own pick, or the next one where the create refuses it
+      subnets, a moved mesh band); the host is the sheet's own pick, or the next one where the create refuses it or a
+      phone cannot reach it (a LAN address the node reports)
   [2] the body equals the sheet's untouched state: its fork, its filters for that node, its access level, its routing,
       500 passwords — at the app's line; and it has the sheet's keys, read from js/iface.js (a key the sheet starts
       sending turns this red)
@@ -23,7 +24,8 @@ are handed to tests/app_defaults_half.mjs, which asks the SPA's own functions.
   [4] every proposal is accepted by the app's own create, and a second proposal on the same node differs from the first;
       with nothing left the create takes, the route answers `no_proposal` by the field
   [5] the app's fork is never a fork with a line of its own (MRTT), and "no csqtt fork enabled" is said as that
-  [6] the proposal reads the /api/state memo every tab reads, and never moves the roster's pin under it
+  [6] the proposal reads the /api/state memo every tab reads, and never moves the roster's pin under it; a memo older
+      than a server made since still gives a proposal the create takes (the name is checked live)
 
 Run: python3 tests/app_defaults_selftest.py      (0 = pass)
      --perturb   each line of the panel's copy changed must turn its check red
@@ -72,11 +74,18 @@ PLANTS = [
     ("door-net", "        lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))", "        lambda v: False))",
      "[3] …and a proposal is moved past what the door itself refuses: the subnet of a WDTT server the panel wants and the node has not reported"),
     ("host-first", '    host = next((h.strip() for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), "0.0.0.0")\n',
-     '    host = str(nrec.get("endpoint_host") or "")\n', "[1] the host: the sheet's own pick — and the next one where the create refuses the sheet's"),
+     '    host = str(nrec.get("endpoint_host") or "")\n', "[1] the host: the sheet's own pick — and the next one where the create refuses the sheet's, or a phone cannot reach it (a LAN address)"),
     ("host-unchecked", "for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), \"0.0.0.0\")", "for h in hosts if isinstance(h, str) and h.strip()), \"0.0.0.0\")",
      "[4] every proposal is accepted by the app's own create"),
     ("proposal-unasked", '        if bad:                                     # nothing left the create would take', '        if False:                                   # nothing left the create would take',
      "[4] …and with every 10.X.0.0/24 of the fleet held: 409 no_proposal, field subnet"),
+    ("name-live", ' or v in ((nodes.get(nid) or {}).get("csqtt") or {}),', ',',
+     "[6] …and a memo older than a server made since: the next proposal is another name, the create takes it, and the refusal names the live one"),
+    ("name-live-refusal", '        "a csqtt server of that name is already on this node" if iface in ((nodes.get(nid) or {}).get("csqtt") or {}) else "") or (',
+     '        "") or (', "[6] …and a memo older than a server made since: the next proposal is another name, the create takes it, and the refusal names the live one"),
+    ("host-lan", '        + [ip for ip in (nrec.get("ips") or []) if isinstance(ip, str) and not _APP_PUBLIC_IP_NOT.match(ip)]',
+     '        + [ip for ip in (nrec.get("ips") or []) if isinstance(ip, str)]',
+     "[1] the host: the sheet's own pick — and the next one where the create refuses the sheet's, or a phone cannot reach it (a LAN address)"),
     ("own-build", '    _c, m = state_memo(deps)                         # the very bytes the sheet\'s tab reads — a copy: no live dict is walked here\n    st = (json.loads(m["bytes"]).get("data") or {}) if _c == 200 else {}\n',
      '    _c, m = api("GET", "/api/state", {}, {}, deps)\n    st = (m.get("data") or {}) if _c == 200 else {}\n',
      "[6] the proposal reads the memo every tab reads, and leaves the roster's pin where that memo put it"),
@@ -214,12 +223,15 @@ spa_h = json.loads(hr.stdout)["n1"] if hr.returncode == 0 else {}
 # the host: the sheet's own pick where the create takes it (its endpoint, its other names, its reported addresses, else every
 # address), and past it where the create refuses it (an IPv6 address, a name with a trailing dot)
 H = fleet("hosts", {"h1": {"endpoint_host": ""}, "h2": {"endpoint_host": "", "endpoint_hosts": ["vpn.example.com"]}, "h3": {"endpoint_host": ""},
-                    "h4": {"endpoint_host": "2001:db8::1", "endpoint_hosts": ["vpn.example.org"]}, "h5": {"endpoint_host": "vpn.example.net."}},
-          {"h1": {"node_ips": ["198.51.100.7"]}, "h2": {"node_ips": ["198.51.100.8"]}, "h3": {}, "h4": {}, "h5": {"node_ips": ["198.51.100.9"]}})
-mine_h, spa_h5 = both(H, ["h1", "h2", "h3", "h4", "h5"])
-check("[1] the host: the sheet's own pick — and the next one where the create refuses the sheet's",
-      [mine["n1"]["host"]] + [mine_h[n]["host"] for n in ("h1", "h2", "h3", "h4", "h5")] == [HOST, "198.51.100.7", "vpn.example.com", "0.0.0.0", "vpn.example.org", "198.51.100.9"]
-      and [spa["n1"]["host"]] + [spa_h5[n]["host"] for n in ("h1", "h2", "h3", "h4", "h5")] == [HOST, "198.51.100.7", "vpn.example.com", "0.0.0.0", "2001:db8::1", "vpn.example.net."],
+                    "h4": {"endpoint_host": "2001:db8::1", "endpoint_hosts": ["vpn.example.org"]}, "h5": {"endpoint_host": "vpn.example.net."},
+                    "h6": {"endpoint_host": ""}, "h7": {"endpoint_host": ""}},
+          {"h1": {"node_ips": ["198.51.100.7"]}, "h2": {"node_ips": ["198.51.100.8"]}, "h3": {}, "h4": {}, "h5": {"node_ips": ["198.51.100.9"]},
+           "h6": {"node_ips": ["10.0.0.5", "203.0.113.7"]}, "h7": {"node_ips": ["192.168.1.5"]}})
+HS = ("h1", "h2", "h3", "h4", "h5", "h6", "h7")
+mine_h, spa_h5 = both(H, list(HS))
+check("[1] the host: the sheet's own pick — and the next one where the create refuses the sheet's, or a phone cannot reach it (a LAN address)",
+      [mine["n1"]["host"]] + [mine_h[n]["host"] for n in HS] == [HOST, "198.51.100.7", "vpn.example.com", "0.0.0.0", "vpn.example.org", "198.51.100.9", "203.0.113.7", "0.0.0.0"]
+      and [spa["n1"]["host"]] + [spa_h5[n]["host"] for n in HS] == [HOST, "198.51.100.7", "vpn.example.com", "0.0.0.0", "2001:db8::1", "vpn.example.net.", "10.0.0.5", "192.168.1.5"],
       ({n: (mine_h[n]["host"], spa_h5[n]["host"]) for n in mine_h}, mine["n1"]["host"], spa["n1"]["host"]))
 check("[1] the name, on a state that holds one name in every place the sheet looks", P._app_csqtt_defaults(hand, "n1")[0] == spa_h.get("iface") == "csqtt10",
       (P._app_csqtt_defaults(hand, "n1")[0], spa_h.get("iface"), hr.stderr[-300:]))
@@ -274,7 +286,7 @@ check("[3] …and a proposal is moved past what the door itself refuses: the sub
 print("\n[4] every proposal is accepted")
 acc, twice = [], []
 for deps, ids in ((A, ["n1", "n2", "n3", "n3"]), (B, ["n1"]), (C, ["n1", "n2"]), (D, ["n1"]), (G, ["n1", "n2"]), (S, ["hi", "mesh", "pool", "sys"]),
-                  (H, ["h1", "h2", "h3", "h4", "h5"])):
+                  (H, list(HS))):
     P.Handler.deps = deps
     seen = {}
     for nid in ids:                                     # asked, created, then asked again: as the app does, one server at a time
@@ -284,7 +296,7 @@ for deps, ids in ((A, ["n1", "n2", "n3", "n3"]), (B, ["n1"]), (C, ["n1", "n2"]),
         if nid in seen:
             twice.append((seen[nid], (i, p, s)))
         seen[nid] = (i, p, s)
-check("[4] every proposal is accepted by the app's own create (%d servers)" % len(acc), len(acc) == 19 and all(a[5] == 200 for a in acc), [a for a in acc if a[5] != 200])
+check("[4] every proposal is accepted by the app's own create (%d servers)" % len(acc), len(acc) == 21 and all(a[5] == 200 for a in acc), [a for a in acc if a[5] != 200])
 check("[4] …and the next proposal on a node differs from the one just created: name, port and subnet",
       len(twice) == 1 and all(a != b for a, b in zip(*twice[0])), twice)
 # …and where nothing is left that the create takes, the route says so by the field, never a proposal it refuses
@@ -320,6 +332,15 @@ r = json.load(open(Mm["roster_path"])); r["users"]["u1"] = {"id": "u1", "name": 
 P._app_csqtt_propose(Mm, P.nodes_load(Mm["nodes_path"]), "n1")
 check("[6] the proposal reads the memo every tab reads, and leaves the roster's pin where that memo put it",
       c0 == 200 and rev0 and (P._ROSTER_BYTES[0] or {}).get("rev") == rev0, (rev0, (P._ROSTER_BYTES[0] or {}).get("rev")))
+# …and a memo older than a server made since (a tab's build in flight while the create commits keeps the old bytes for up
+# to STATE_CACHE_TTL): the name is checked against the live node store, so the next proposal is still one the create takes
+i1, h1, p1, s1 = P._app_csqtt_propose(Mm, P.nodes_load(Mm["nodes_path"]), "n1")
+made1 = P._app_csqtt_create(Mm, "n1", {"iface": i1, "host": h1, "port": p1, "subnet": s1})
+i2, h2, p2, s2 = P._app_csqtt_propose(Mm, P.nodes_load(Mm["nodes_path"]), "n1")
+made2 = P._app_csqtt_create(Mm, "n1", {"iface": i2, "host": h2, "port": p2, "subnet": s2})
+again = P._app_csqtt_refusal(Mm, P.nodes_load(Mm["nodes_path"]), Mm["node_snaps"], "n1", i1, h2, p2, s2)
+check("[6] …and a memo older than a server made since: the next proposal is another name, the create takes it, and the refusal names the live one",
+      made1[0] == 200 and i2 != i1 and made2[0] == 200 and again and again[0] == "iface", (i1, i2, made1[0], made2, again))
 P.STATE_CACHE_TTL = 0
 
 shutil.rmtree(TMP, ignore_errors=True)
