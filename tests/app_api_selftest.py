@@ -89,6 +89,8 @@ PLANTS = [
      "[3] a server named as a mesh link: 400 system_iface, as the device door says it — and no user is left behind"),
     ("links-dropped", "PANEL", "        if links:                                     # the phone's own links", "        if links and not mine:                        # the phone's own links",
      "[3] …and the phone's own links join the links of the user it has (its second server): none is dropped"),
+    ("holder-dict", "PANEL", '% (port, _pc.get("error") if isinstance(_pc, dict) else _pc)', "% (port, _pc)",
+     "[2] …a port whose holder is a phrase (RAW-IP's reserved one): that phrase in the sentence, never a Python dict"),
     ("fo-user", "PANEL", "        if fo:\n            return _app_no(deps, fo[0], str(fo[1].get(\"code\") or \"refused\"), str(fo[1].get(\"error\") or \"refused\"))\n", "",
      "[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind"),
     ("by", "PANEL", '    if _by:\n        rec["by"] = _by\n', "", "[5] the event log names the app on what it did, and on nothing else"),
@@ -441,6 +443,9 @@ try:
         st = 0
     check("[2] POST csqtt: a wrong name, host, port (out of range, the torrent pool) or subnet → 400 invalid with its field, and no server",
           st == 0 and not P.nodes()[NID].get("csqtt"), (bad, st, o))
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, dict(body, port=56003), TOK)
+    check("[2] …a port whose holder is a phrase (RAW-IP's reserved one): that phrase in the sentence, never a Python dict",
+          st == 400 and o.get("field") == "port" and o.get("error") == "port 56003 is already used by RAW-IP (reserved) on this node", (st, o))
     ev0 = len(P.events())
     st, o = P.app("POST", "nodes/%s/csqtt" % NID, body, TOK)
     srv = (P.nodes()[NID].get("csqtt") or {}).get("csqtt1") or {}

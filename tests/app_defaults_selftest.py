@@ -12,7 +12,7 @@ are handed to tests/app_defaults_half.mjs, which asks the SPA's own functions.
 
   [1] the three proposals equal the sheet's, on fleets that exercise every source they read (interfaces, turn proxies,
       WDTT and csqtt servers reported and not yet reported, dial-in exits, mesh links and the mesh band, another node's
-      subnets, a moved mesh band)
+      subnets, a moved mesh band); the host is the sheet's own pick, or the next one where the create refuses it
   [2] the body equals the sheet's untouched state: its fork, its filters for that node, its access level, its routing,
       500 passwords — at the app's line; and it has the sheet's keys, read from js/iface.js (a key the sheet starts
       sending turns this red)
@@ -20,7 +20,8 @@ are handed to tests/app_defaults_half.mjs, which asks the SPA's own functions.
       of a csqtt server the panel does not manage; and a proposal is moved past whatever the door itself would refuse —
       the sheet's lists do not see a WDTT server the panel wants and the node has not reported yet, so its own
       suggestion is refused by Create for those seconds
-  [4] every proposal is accepted by the app's own create, and a second proposal on the same node differs from the first
+  [4] every proposal is accepted by the app's own create, and a second proposal on the same node differs from the first;
+      with nothing left the create takes, the route answers `no_proposal` by the field
   [5] the app's fork is never a fork with a line of its own (MRTT), and "no csqtt fork enabled" is said as that
 
 Run: python3 tests/app_defaults_selftest.py      (0 = pass)
@@ -69,6 +70,12 @@ PLANTS = [
      "[3] on top of the sheet: a port the host listens on, and a foreign csqtt server's port and subnet"),
     ("door-net", "        lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))", "        lambda v: False))",
      "[3] …and a proposal is moved past what the door itself refuses: the subnet of a WDTT server the panel wants and the node has not reported"),
+    ("host-first", '    host = next((h.strip() for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), "0.0.0.0")\n',
+     '    host = str(nrec.get("endpoint_host") or "")\n', "[1] the host: the sheet's own pick — and the next one where the create refuses the sheet's"),
+    ("host-unchecked", "for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), \"0.0.0.0\")", "for h in hosts if isinstance(h, str) and h.strip()), \"0.0.0.0\")",
+     "[4] every proposal is accepted by the app's own create"),
+    ("proposal-unasked", '        if bad:                                     # nothing left the create would take', '        if False:                                   # nothing left the create would take',
+     "[4] …and with every 10.X.0.0/24 of the fleet held: 409 no_proposal, field subnet"),
     ("fork-mrtt", "\n                 and s not in TURN_HIDDEN_FORKS and not _csqtt_fork_line(s)), \"\")", "\n                 and s not in TURN_HIDDEN_FORKS), \"\")",
      "[5] the app's fork is never a fork with a line of its own"),
     ("fork-default", "    on = set(on if isinstance(on, list) else PANEL_SETTINGS_DEFAULTS.get(\"enabled_turn_forks\") or ())\n",
@@ -145,7 +152,8 @@ def both(deps, ids):
     mine = {}
     for nid in ids:
         i, p, s = P._app_csqtt_defaults(st["data"], nid)
-        mine[nid] = {"iface": i, "port": p, "subnet": s, "body": P._app_csqtt_body(deps, nid, i, HOST, p, s)}
+        h = P._app_csqtt_propose(deps, P.nodes_load(deps["nodes_path"]), nid)[1]      # the host: the sheet's pick, past what the create refuses
+        mine[nid] = {"iface": i, "host": h, "port": p, "subnet": s, "body": P._app_csqtt_body(deps, nid, i, HOST, p, s)}
     return mine, spa
 
 
@@ -198,6 +206,16 @@ hf = os.path.join(TMP, "hand.json")
 json.dump({"state": hand, "catalog": None, "nodes": ["n1"]}, open(hf, "w"))
 hr = subprocess.run(["node", os.path.join(HERE, "app_defaults_half.mjs"), hf], capture_output=True, text=True, timeout=120)
 spa_h = json.loads(hr.stdout)["n1"] if hr.returncode == 0 else {}
+# the host: the sheet's own pick where the create takes it (its endpoint, its other names, its reported addresses, else every
+# address), and past it where the create refuses it (an IPv6 address, a name with a trailing dot)
+H = fleet("hosts", {"h1": {"endpoint_host": ""}, "h2": {"endpoint_host": "", "endpoint_hosts": ["vpn.example.com"]}, "h3": {"endpoint_host": ""},
+                    "h4": {"endpoint_host": "2001:db8::1", "endpoint_hosts": ["vpn.example.org"]}, "h5": {"endpoint_host": "vpn.example.net."}},
+          {"h1": {"node_ips": ["198.51.100.7"]}, "h2": {"node_ips": ["198.51.100.8"]}, "h3": {}, "h4": {}, "h5": {"node_ips": ["198.51.100.9"]}})
+mine_h, spa_h5 = both(H, ["h1", "h2", "h3", "h4", "h5"])
+check("[1] the host: the sheet's own pick — and the next one where the create refuses the sheet's",
+      [mine["n1"]["host"]] + [mine_h[n]["host"] for n in ("h1", "h2", "h3", "h4", "h5")] == [HOST, "198.51.100.7", "vpn.example.com", "0.0.0.0", "vpn.example.org", "198.51.100.9"]
+      and [spa["n1"]["host"]] + [spa_h5[n]["host"] for n in ("h1", "h2", "h3", "h4", "h5")] == [HOST, "198.51.100.7", "vpn.example.com", "0.0.0.0", "2001:db8::1", "vpn.example.net."],
+      ({n: (mine_h[n]["host"], spa_h5[n]["host"]) for n in mine_h}, mine["n1"]["host"], spa["n1"]["host"]))
 check("[1] the name, on a state that holds one name in every place the sheet looks", P._app_csqtt_defaults(hand, "n1")[0] == spa_h.get("iface") == "csqtt10",
       (P._app_csqtt_defaults(hand, "n1")[0], spa_h.get("iface"), hr.stderr[-300:]))
 
@@ -244,25 +262,35 @@ mine_g, spa_g = both(G, ["n2"])
 P.Handler.deps = G
 prop = P._app_csqtt_propose(G, P.nodes_load(G["nodes_path"]), "n2")
 check("[3] …and a proposal is moved past what the door itself refuses: the subnet of a WDTT server the panel wants and the node has not reported",
-      spa_g["n2"]["subnet"] == mine_g["n2"]["subnet"] == "10.8.0.0/24" and prop == (mine_g["n2"]["iface"], mine_g["n2"]["port"], "10.10.0.0/24")
-      and P._app_csqtt_create(G, "n2", {"iface": prop[0], "host": HOST, "port": prop[1], "subnet": "10.8.0.0/24"})[1].get("field") == "subnet", (prop, mine_g["n2"], spa_g["n2"]))
+      spa_g["n2"]["subnet"] == mine_g["n2"]["subnet"] == "10.8.0.0/24" and prop == (mine_g["n2"]["iface"], HOST, mine_g["n2"]["port"], "10.10.0.0/24")
+      and P._app_csqtt_create(G, "n2", {"iface": prop[0], "host": HOST, "port": prop[2], "subnet": "10.8.0.0/24"})[1].get("field") == "subnet", (prop, mine_g["n2"], spa_g["n2"]))
 
 # ── [4] accepted, and the next one differs ───────────────────────────────────────────────────────────────────
 print("\n[4] every proposal is accepted")
 acc, twice = [], []
-for deps, ids in ((A, ["n1", "n2", "n3", "n3"]), (B, ["n1"]), (C, ["n1", "n2"]), (D, ["n1"]), (G, ["n1", "n2"]), (S, ["hi", "mesh", "pool", "sys"])):
+for deps, ids in ((A, ["n1", "n2", "n3", "n3"]), (B, ["n1"]), (C, ["n1", "n2"]), (D, ["n1"]), (G, ["n1", "n2"]), (S, ["hi", "mesh", "pool", "sys"]),
+                  (H, ["h1", "h2", "h3", "h4", "h5"])):
     P.Handler.deps = deps
     seen = {}
     for nid in ids:                                     # asked, created, then asked again: as the app does, one server at a time
-        i, p, s = P._app_csqtt_propose(deps, P.nodes_load(deps["nodes_path"]), nid)
-        st, o = P._app_csqtt_create(deps, nid, {"iface": i, "host": HOST, "port": p, "subnet": s})
-        acc.append((nid, i, p, s, st, (o.get("code"), o.get("field"), o.get("error")) if st != 200 else None))
+        i, h, p, s = P._app_csqtt_propose(deps, P.nodes_load(deps["nodes_path"]), nid)
+        st, o = P._app_csqtt_create(deps, nid, {"iface": i, "host": h, "port": p, "subnet": s})
+        acc.append((nid, i, h, p, s, st, (o.get("code"), o.get("field"), o.get("error")) if st != 200 else None))
         if nid in seen:
             twice.append((seen[nid], (i, p, s)))
         seen[nid] = (i, p, s)
-check("[4] every proposal is accepted by the app's own create (%d servers)" % len(acc), len(acc) == 14 and all(a[4] == 200 for a in acc), [a for a in acc if a[4] != 200])
+check("[4] every proposal is accepted by the app's own create (%d servers)" % len(acc), len(acc) == 19 and all(a[5] == 200 for a in acc), [a for a in acc if a[5] != 200])
 check("[4] …and the next proposal on a node differs from the one just created: name, port and subnet",
       len(twice) == 1 and all(a != b for a, b in zip(*twice[0])), twice)
+# …and where nothing is left that the create takes, the route says so by the field, never a proposal it refuses
+APP_TOK = "swgat_" + "1" * 48
+Z = fleet("no-subnet", {"z1": {}, "z2": {"csqtt": {"csqtt%d" % i: {"iface": "csqtt%d" % i, "listen": "0.0.0.0:%d" % (40000 + i), "tun_addr": "10.%d.0.1/24" % i}
+                                                for i in range(8, 255)}}}, {"z1": {}, "z2": {}},
+          {"api": {"apps": [{"id": "a1", "label": "gate", "install": "i" * 16, "hash": P._app_token_hash(APP_TOK), "created": 1, "made": {}}]}})
+P.Handler.deps = Z
+z_st, z_o = P.app_api("GET", "nodes/z1/csqtt/defaults", {}, {}, Z, APP_TOK)
+check("[4] …and with every 10.X.0.0/24 of the fleet held: 409 no_proposal, field subnet — never a proposal the create refuses",
+      (z_st, z_o.get("code"), z_o.get("field")) == (409, "no_proposal", "subnet"), (z_st, z_o))
 
 # ── [5] the fork ─────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[5] the fork")

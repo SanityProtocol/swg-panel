@@ -37303,14 +37303,52 @@ def _app_csqtt_defaults(st, nid, refuses=None):
 
 
 def _app_csqtt_propose(deps, nodes, nid):
-    """GET nodes/<id>/csqtt/defaults: the sheet's three proposals for the state this panel serves, each one the door
-    (_app_csqtt_create, /api/csqtt/set) accepts."""
+    """GET nodes/<id>/csqtt/defaults: the sheet's proposals for the state this panel serves → (iface, host, port, subnet),
+    each moved past what the create refuses (the caller asks _app_csqtt_refusal of the four before it answers). The host
+    is the sheet's own pick — the first the node's host list offers (js/util.js ipChoices: its endpoint, its other names,
+    its reported addresses), else every address (js/iface.js `_lHost`, "0.0.0.0") — among those the create takes."""
     _c, st = api("GET", "/api/state", {}, {}, deps)
+    st = (st.get("data") or {}) if _c == 200 and isinstance(st, dict) else {}
     snaps = deps.get("node_snaps") or {}
-    return _app_csqtt_defaults((st.get("data") or {}) if _c == 200 and isinstance(st, dict) else {}, nid, (
+    iface, port, subnet = _app_csqtt_defaults(st, nid, (
         lambda v: bool(turn_iface_name_error(deps, nodes, snaps, nid, v, "csqtt")),
         lambda v: bool(p2p_pool_refusal(v) or _port_conflict(deps, nodes, nid, str(v), me=("csqtt", ""))),
         lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))
+    nrec = next((n for n in (st.get("nodes") or []) if isinstance(n, dict) and n.get("id") == nid), {})
+    hosts = [str(nrec.get("endpoint_host") or "")] + list(nrec.get("endpoint_hosts") or []) + list(nrec.get("ips") or [])
+    host = next((h.strip() for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), "0.0.0.0")
+    return iface, host, port, subnet
+
+
+def _app_csqtt_refusal(deps, nodes, snaps, nid, iface, host, port, subnet):
+    """(field, why) for the first of the four fields a csqtt create refuses, else None — ONE place, asked by the create
+    and by the defaults before they answer: a proposal the create refuses is no proposal."""
+    snap = snaps.get(nid) if isinstance(snaps.get(nid), dict) else {}
+    why = turn_iface_name_error(deps, nodes, snaps, nid, iface, "csqtt") or (
+        "a csqtt server this panel doesn't manage already holds that name"
+        if any(isinstance(c, dict) and c.get("iface") == iface for c in (snap.get("csqtt_candidates") or [])) else "")
+    if why:
+        return "iface", why
+    if not _app_host_ok(host):
+        return "host", "host must be a name or an IPv4 address"
+    if not 1 <= port <= 65535:
+        return "port", "port must be 1 to 65535"
+    _pr = p2p_pool_refusal(port)
+    _pc = None if _pr else _port_conflict(deps, nodes, nid, str(port), me=("csqtt", iface))
+    if _pr or _pc:      # a holder is a name, or a phrase of its own (RAW-IP's port, a WDTT server's internal WG port)
+        return "port", _pr or "port %d is already used by %s on this node" % (port, _pc.get("error") if isinstance(_pc, dict) else _pc)
+    if _app_net24(subnet) is None:
+        return "subnet", "subnet must be an IPv4 /24, e.g. 10.9.0.0/24"
+    why = subnet_fleet_conflict(deps, nodes, subnet, skip_node=nid, skip_iface=iface)
+    return ("subnet", why) if why else None
+
+
+def _app_net24(subnet):
+    """The IPv4 /24 a create takes, or None."""
+    with contextlib.suppress(ValueError):
+        if _WDTT_CIDR_RE.match(subnet) and subnet.endswith("/24"):
+            return ipaddress.ip_network(subnet, strict=False)
+    return None
 
 
 def _app_csqtt_body(deps, nid, iface, host, port, subnet):
@@ -37402,9 +37440,7 @@ def _app_csqtt_create(deps, nid, body):
     host = body.get("host").strip() if isinstance(body.get("host"), str) else ""
     subnet = body.get("subnet").strip() if isinstance(body.get("subnet"), str) else ""
     port = _app_num(body.get("port"))
-    net = None
-    with contextlib.suppress(ValueError):
-        net = ipaddress.ip_network(subnet, strict=False) if _WDTT_CIDR_RE.match(subnet) and subnet.endswith("/24") else None
+    net = _app_net24(subnet)
     have = (nodes[nid].get("csqtt") or {}).get(iface) if iface else None
     if isinstance(have, dict):
         if net is not None and have.get("listen") == host + ":" + str(port) and have.get("tun_addr") == "%s/24" % (net.network_address + 1):
@@ -37417,22 +37453,9 @@ def _app_csqtt_create(deps, nid, body):
     lines, why = _app_csqtt_gate(deps, snaps, nid)
     if APP_LINE not in lines:
         return _app_no(deps, 409, "csqtt_unavailable", "a csqtt %s server cannot be created on this node now" % APP_LINE, why=why or "old")
-    _ne = turn_iface_name_error(deps, nodes, snaps, nid, iface, "csqtt")
-    if _ne or any((c or {}).get("iface") == iface for c in (snaps[nid].get("csqtt_candidates") or [])):
-        return _app_no(deps, 400, "invalid", _ne or "a csqtt server this panel doesn't manage already holds that name", field="iface")
-    if not _app_host_ok(host):
-        return _app_no(deps, 400, "invalid", "host must be a name or an IPv4 address", field="host")
-    if not 1 <= port <= 65535:
-        return _app_no(deps, 400, "invalid", "port must be 1 to 65535", field="port")
-    _pr = p2p_pool_refusal(port)
-    _pc = None if _pr else _port_conflict(deps, nodes, nid, str(port), me=("csqtt", iface))
-    if _pr or _pc:
-        return _app_no(deps, 400, "invalid", _pr or "port %d is already used by %s on this node" % (port, _pc), field="port")
-    if net is None:
-        return _app_no(deps, 400, "invalid", "subnet must be an IPv4 /24, e.g. 10.9.0.0/24", field="subnet")
-    _se = subnet_fleet_conflict(deps, nodes, subnet, skip_node=nid, skip_iface=iface)
-    if _se:
-        return _app_no(deps, 400, "invalid", _se, field="subnet")
+    bad = _app_csqtt_refusal(deps, nodes, snaps, nid, iface, host, port, subnet)
+    if bad:
+        return _app_no(deps, 400, "invalid", bad[1], field=bad[0])
     _d, no = _app_door(deps, "/api/csqtt/set", _app_csqtt_body(deps, nid, iface, host, port, subnet))
     if no:
         return no
@@ -37547,8 +37570,11 @@ def app_api(method, sub, qs, body, deps, tok):
         nodes = nodes_load(deps["nodes_path"])
         if parts[1] not in nodes:
             return _app_no(deps, 404, "not_found", "unknown node")
-        iface, port, subnet = _app_csqtt_propose(deps, nodes, parts[1])
-        return _app_ok(deps, {"iface": iface, "host": nodes[parts[1]].get("endpoint_host") or "", "port": port, "subnet": subnet,
+        iface, host, port, subnet = _app_csqtt_propose(deps, nodes, parts[1])
+        bad = _app_csqtt_refusal(deps, nodes, deps.get("node_snaps") or {}, parts[1], iface, host, port, subnet)
+        if bad:                                     # nothing left the create would take (every 10.X.0.0/24 of the fleet held…)
+            return _app_no(deps, 409, "no_proposal", bad[1], field=bad[0])
+        return _app_ok(deps, {"iface": iface, "host": host, "port": port, "subnet": subnet,
                               "line": APP_LINE, "build": _csqtt_current_version(APP_LINE)})
     if method == "POST" and len(parts) == 1:
         return _app_node_add(deps, rec, body)
