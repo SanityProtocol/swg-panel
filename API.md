@@ -173,7 +173,7 @@ within those four things.
 - **Its own access, not an API token.** An app is paired with a one-time code and gets a token of its own (`swgat_…`).
   A read-only token (`swgp_…`) opens none of these routes, and an app's token opens nothing else in the panel.
 - **The External API switch does not govern it.** A paired app has access until you revoke it:
-  **Settings → Integrations → Apps → Revoke**. What the app created stays.
+  **Settings → Integrations → Apps → Revoke**. What the app created stays, and the same phone added again goes on with it.
 - **The token travels in `Authorization: Bearer` only**, never in a URL.
 - **Every write goes through the same doors as the panel's own screens,** so every rule of theirs applies and the
   activity log names the app ("via the app …").
@@ -198,12 +198,16 @@ POST /api/app/v1/pair
 ```
 
 `install` is 16 to 64 characters of `A-Za-z0-9_-`, made by the app once. One record per phone: pairing again with the
-same `install` replaces that phone's token. Refusals: `code_invalid` (401), `code_expired` (410), `code_used` (409).
+same `install` replaces that phone's token, and after a revoke the phone goes on with the nodes and the device it made.
+Refusals: `code_invalid` (401), `code_expired` (410), `code_used` (409).
 
 ### Routes
 
 Every answer is `{"ok", "panel": {"version", "url"}, "data"}`. A refusal is `{"ok": false, "panel", "code", "field"?, "error"}`
-under its HTTP status. A `401` with no `panel` in it comes from a panel older than 1.8.12.
+under its HTTP status. A `401` with no `panel` in it comes from a panel older than 1.8.12 — except on the address
+nodes dial while the panel's own pages are on an address of their own (**Settings → Panel access**): there a caller with
+no app token and no valid code is told nothing of the panel, and its refusal carries `code` but no `panel` (an older
+panel answers 404 there).
 
 | route (under `/api/app/v1/`) | does |
 |---|---|
@@ -211,16 +215,17 @@ under its HTTP status. A `401` with no `panel` in it comes from a panel older th
 | `GET nodes/{id}` · `GET nodes?key={hex}` | one node: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?}]` |
 | `POST nodes` `{name, vps, endpoint_host?}` | a node's record: `{id, name, token, ref}` |
 | `POST nodes/{id}/delete` | removes a record this app made, while no node has ever synced with it |
-| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: a proposal the create accepts |
+| `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: the panel's own create sheet's proposal, one the create accepts |
 | `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | a csqtt server at line 2.5, made as the panel's own create sheet makes one |
 | `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | this phone's device there: `{host, port, line, password, hashes, disabled?}` |
 
 - `key` is `sha256("swg-app-node\0" + sha256hex(node token))`, computed on the box. It is never the token's own hash.
 - `POST nodes` again with the same `vps`, while no node has synced with the record: the same record with a fresh
-  token. Once a node has synced: `409 node_synced`.
+  token, and the retry's `name` and (when given) `endpoint_host`. Once a node has synced: `409 node_synced`.
 - `POST …/csqtt` creates and never edits: the same request again answers as the first did, other values answer
   `409 exists`.
-- `POST …/device` again answers the same device.
+- `POST …/device` again answers the same device. The phone's `hashes` join the VK links of the user its device is
+  under.
 - `csqtt.why`, when no 2.5 server can be made on the node: `off`, `not_managed`, `arch` or `old`.
 - A server's `state`: `stopped`, `failed` (with `reason`), `running` or `starting`.
 
@@ -235,8 +240,13 @@ under its HTTP status. A `401` with no `panel` in it comes from a panel older th
 | `csqtt_unavailable` (with `why`) | 409 | as `csqtt.why` |
 | `exists` | 409 | a server of that name with other settings |
 | `server_full` | 409 | no address left on that server |
+| `no_proposal` (with `field`) | 409 | `defaults`: nothing is left that the create would take (every subnet held) |
+| `bad_request` | 400 | a body that is not a JSON object |
+| `too_large` | 413 | a body over 16 KiB |
+| `internal` | 500 | the panel failed to answer; its log says why |
 
-A refusal of the door behind a call is passed through with its own code (for example `failover_read_only`).
+A refusal of the door behind a call is passed through with its own code (for example `failover_read_only`,
+`system_iface`).
 
 ## Examples
 
