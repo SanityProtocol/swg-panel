@@ -6805,14 +6805,21 @@ def _door_ok(method, path):
     _NODE_LID keeps its own explicit role="node": it is a node door whether or not a console split
     exists, so that decision is its own and this derivation must not make it."""
     # …and the CSQTT app's routes (APP_API_PREFIX) wherever nodes are served: a code carries the address nodes dial, so a
-    # panel whose console is on its own address could otherwise never be reached from a phone. Nothing answers there
-    # without an app's token or a one-time code; the two admin routes (/api/integrations/app*) stay console routes.
-    _app = bool(path) and path.startswith(APP_API_PREFIX)
-    if getattr(_REQ, "listener_role", "full") == "node":       # an explicitly-declared node door (_NODE_LID)
-        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST) or _app
-    if _CONSOLE["lid"] is not None and getattr(_REQ, "listener_id", None) not in (_CONSOLE["lid"], _INTERNAL_LID):
-        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST) or _app
+    # panel whose console is on its own address could otherwise never be reached from a phone. There a caller with no
+    # app's token and no valid code is told nothing of the panel (Handler._app_reply), and it never holds _api_lock; the
+    # two admin routes (/api/integrations/app*) stay console routes.
+    if _node_door_only():
+        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST) or (bool(path) and path.startswith(APP_API_PREFIX))
     return True
+
+
+def _node_door_only():
+    """True when this request arrived on a door that serves only what nodes ask for (and the CSQTT app's routes): an
+    explicitly-declared node door (_NODE_LID), or any door but the console's and the internal one while the console has
+    an address of its own. _door_ok's rule, named for the app's answers."""
+    if getattr(_REQ, "listener_role", "full") == "node":
+        return True
+    return _CONSOLE["lid"] is not None and getattr(_REQ, "listener_id", None) not in (_CONSOLE["lid"], _INTERNAL_LID)
 
 
 def _assert_node_door():
@@ -37117,18 +37124,28 @@ def _app_save_made(deps, rid, made, nodes=None, roster=None):
     _api_settings_save(deps, cur)
 
 
+def _app_pair_refusal(deps, body, nowv):
+    """What `pair` refuses before anything stored is read — the install id's shape, the code's signature and time — else
+    None. The handler asks it BEFORE _api_lock (anyone may ask on the address nodes dial); _app_pair asks it again under."""
+    install = body.get("install")
+    if not (isinstance(install, str) and _APP_INSTALL_RE.match(install)):
+        return _app_no(deps, 400, "invalid", "install must be 16 to 64 characters: letters, digits, - or _", field="install")
+    _got, no = app_code_read(deps.get("session_secret"), body.get("code"), nowv)
+    if no:
+        return _app_no(deps, no[0], no[1], "this code is not valid here" if no[1] == "code_invalid" else "this code has expired")
+    return None
+
+
 def _app_pair(deps, body, nowv):
     """POST pair {code, install, label} → {token}. No login, by design: the code is the proof. One use — the spent list
     holds the nonces exchanged in the last 15 minutes (not "the nonce on the record": a second pairing of one phone would
     overwrite the first nonce and reopen the first code, and revoking a record would reopen its code)."""
-    install = body.get("install")
-    if not (isinstance(install, str) and _APP_INSTALL_RE.match(install)):
-        return _app_no(deps, 400, "invalid", "install must be 16 to 64 characters: letters, digits, - or _", field="install")
-    label = strip_ctrl(str(body.get("label") or "")).strip()[:60] or "CSQTT"
-    got, no = app_code_read(deps.get("session_secret"), body.get("code"), nowv)
+    no = _app_pair_refusal(deps, body, nowv)
     if no:
-        return _app_no(deps, no[0], no[1], "this code is not valid here" if no[1] == "code_invalid" else "this code has expired")
-    nonce, exp = got
+        return no
+    install = body["install"]
+    label = strip_ctrl(str(body.get("label") or "")).strip()[:60] or "CSQTT"
+    (nonce, exp), _no = app_code_read(deps.get("session_secret"), body.get("code"), nowv)
     cur = dict(deps.get("panel_settings") or {})
     a = dict(cur.get("api") or {})
     spent = [x for x in (a.get("app_spent") or []) if isinstance(x, list) and len(x) == 2 and isinstance(x[1], int) and x[1] >= nowv]
@@ -38063,15 +38080,16 @@ class Handler(BaseHTTPRequestHandler):
     def _send(self, code, obj):
         self._send_bytes(code, json.dumps(obj).encode())
 
-    def _body_len(self, cap=MAX_BODY):
+    def _body_len(self, cap=MAX_BODY, send=None):
         """Validated Content-Length, or None (after sending 413) if malformed or over `cap` — read the body
-        ONLY after this passes, so an oversized/streamed body can't exhaust memory before it's parsed."""
+        ONLY after this passes, so an oversized/streamed body can't exhaust memory before it's parsed. `send`: who
+        answers the 413 (the app's routes answer in their own shape), else self._send."""
         try:
             n = int(self.headers.get("Content-Length", 0) or 0)
         except ValueError:
             n = -1
         if n < 0 or n > cap:
-            self._send(413, {"ok": False, "error": "request body too large", "code": "too_large"})
+            (send or self._send)(413, {"ok": False, "error": "request body too large", "code": "too_large"})
             return None
         return n
 
@@ -41226,34 +41244,51 @@ class Handler(BaseHTTPRequestHandler):
 
     def _app_api(self, method, path, u):
         """The CSQTT app's routes (app_api). The token is read from `Authorization: Bearer` and nowhere else: no session,
-        no Basic, no ?token=."""
+        no Basic, no ?token=. The credential — the token, or for `pair` the code's signature and time — is checked BEFORE
+        _api_lock: on the address nodes dial anyone may ask, and a caller with no access must never hold the lock every
+        panel write waits on (operator, 2026-11-28). app_api checks it again under the lock."""
+        deps = self.deps
+        no = lambda status, code, error: self._app_reply(*_app_no(deps, status, code, error), authed=False)
         body = {}
         if method == "POST":
-            length = self._body_len(cap=APP_BODY_MAX)   # the largest call is a device's label and six links
+            length = self._body_len(cap=APP_BODY_MAX, send=lambda c, o: no(c, o["code"], o["error"]))   # the largest call is a device's label and six links
             if length is None:
                 return
             try:
                 body = json.loads(self.rfile.read(length) or b"{}") if length else {}
                 if not isinstance(body, dict):
                     raise ValueError
-            except (json.JSONDecodeError, ValueError):
-                return self._send(*_app_no(self.deps, 400, "bad_request", "invalid JSON body"))
+            except (ValueError, RecursionError):  # RecursionError: a body nested thousands deep fits in 16 KiB
+                return no(400, "bad_request", "invalid JSON body")
         auth = self.headers.get("Authorization") or ""
         tok = auth[7:].strip() if auth[:7].lower() == "bearer " else ""
         sub = path[len(APP_API_PREFIX):]
+        nowv = int(deps.get("now", lambda: int(time.time()))())
+        pre = _app_pair_refusal(deps, body, nowv) if method == "POST" and sub == "pair" else \
+            (None if app_token_lookup(deps, tok) is not None else _app_no(deps, 401, "unauthorized", "this app has no access to this panel"))
+        if pre:
+            return self._app_reply(*pre, authed=False)
         try:
             if method == "POST":
                 with _api_lock:                   # read-modify-write, as every mutation — the doors it calls run inside it
-                    code, obj = app_api("POST", sub, {}, body, self.deps, tok)
+                    code, obj = app_api("POST", sub, {}, body, deps, tok)
             else:
-                code, obj = app_api("GET", sub, parse_qs(u.query), {}, self.deps, tok)
-        except Exception as e:
-            log(LOG_ERR, traceback.format_exc().rstrip("\n"))
-            code, obj = 500, {"ok": False, "error": str(e), "code": "internal"}
+                code, obj = app_api("GET", sub, parse_qs(u.query), {}, deps, tok)
+        except Exception:
+            log(LOG_ERR, traceback.format_exc().rstrip("\n"))   # the why goes to the log, never to the caller
+            code, obj = _app_no(deps, 500, "internal", "the panel could not answer this request")
         finally:
             _REQ.app_by = ""                      # a thread serves more than one request: the next is not the app's
         if method == "POST" and 200 <= code < 300:
             _invalidate_state_cache()             # the admin's open tab shows the new node, server and device at its next poll
+        self._app_reply(code, obj, authed=True)
+
+    def _app_reply(self, code, obj, authed):
+        """An app call's answer. On a door that serves nodes only (_node_door_only), a refusal to a caller whose credential
+        did not check out says nothing of the panel — no `panel`, as that door's own 404 says nothing (operator,
+        2026-11-28). Everywhere else, and once the credential checked out, every answer carries it."""
+        if not authed and not obj.get("ok") and _node_door_only():
+            obj = {k: v for k, v in obj.items() if k != "panel"}
         self._send(code, obj)
 
     def log_message(self, *a):

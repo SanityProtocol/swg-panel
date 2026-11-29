@@ -542,7 +542,7 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
 - **Your control panel can be kept off the internet entirely.** By default your servers and your
   browser arrive through the same door. Under **Settings → Panel access** you can switch the panel's
   pages to **your server only**, reached over an SSH tunnel — and the address your servers use then
-  answers **only what a server asks for** and nothing else. Your servers don't notice.
+  answers **only what a server or the CSQTT app asks for** and nothing else. Your servers don't notice.
   Neither can it lock you out: both addresses keep working until you open the new one and confirm it,
   and everything goes back on its own if you don't.
 - **A hiccup won’t lock anyone out.** If the panel is briefly unreachable, your servers keep running with

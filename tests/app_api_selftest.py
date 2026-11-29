@@ -16,10 +16,14 @@ node's record, a csqtt server on it, and a device for the phone. Real panels (wi
       call makes it again / follows it; a panel that holds no report of a node answers `node_offline`, never "too old"
   [4] scope — an app token opens NOTHING else (every route the panel dispatches answers it as it answers nobody), a
       read-only token opens none of the six, the External API's switch does not govern apps, a node door serves the
-      seven and still closes the console
+      seven and still closes the console, and tells a caller with no access nothing of the panel; a body over 16 KiB or
+      nested thousands deep is answered, never dropped
   [5] the record — the event log names the app; /api/state lists an app only while one is paired, and never its hash,
-      its install id or what it made; a revoke ends the access and keeps what the app made
+      its install id or what it made; a revoke ends the access and keeps what the app made, unseen — the same phone paired
+      again goes on with it; a spent code leaves the settings at the first save after its time
   [6] `swg-app-code` — refuses without the key file; installed, refreshed, removed and listed wherever swg-passwd is
+  [7] in-process: app_api refuses a call without access by itself (as under the lock); a caller with no access never waits
+      on _api_lock, one with access does; a route that fails answers 500 in the app's shape, the why in the log only
 
 Run: python3 tests/app_api_selftest.py      (0 = pass)
      --perturb   each guard taken out of a copy of the panel (or the tool, or a packaging file) must turn ITS check red
@@ -36,9 +40,9 @@ SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
 # (name, file, anchor, replacement, the check that must go red)
 PLANTS = [
     ("no-token-check", "PANEL", '    if rec is None:\n        return _app_no(deps, 401, "unauthorized", "this app has no access to this panel")\n',
-     '    if rec is None:\n        rec = {"id": "x", "label": "x"}\n', "[4] each of the six with no token, a wrong token and a read-only token: 401"),
+     '    if rec is None:\n        rec = {"id": "x", "label": "x"}\n', "[7] app_api by itself (as under the lock) refuses no token, a wrong one and a read-only one on each of the six: 401"),
     ("ro-opens-six", "PANEL", "    rec = app_token_lookup(deps, tok)\n    if rec is None:", "    rec = app_token_lookup(deps, tok) or api_token_lookup(deps, tok)\n    if rec is None:",
-     "[4] each of the six with no token, a wrong token and a read-only token: 401"),
+     "[7] app_api by itself (as under the lock) refuses no token, a wrong one and a read-only one on each of the six: 401"),
     ("app-opens-v1", "PANEL", "    hit = None\n    for t in (a.get(\"tokens\") or []):\n        if hmac.compare_digest(str(t.get(\"hash\", \"\")), h):\n            hit = t\n    return hit\n",
      None, "[4] …nor a node's routes or the read-only API (with the External API on): 401 on each of"),
     ("api-switch", "PANEL", '    tok = (tok or "").strip()\n    if not tok.startswith(APP_TOKEN_PREFIX):\n        return None\n',
@@ -81,7 +85,7 @@ PLANTS = [
     ("second-device", "PANEL", '    if not (p and on_srv(p)):\n        label = strip_ctrl', '    if True:\n        label = strip_ctrl', "[2] device again: the same device, no write"),
     ("user-follows", "PANEL", '        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else None\n', "        uid = None\n",
      "[3] a device moved to another user, then a second server: the new device follows it"),
-    ("body-cap", "PANEL", "            length = self._body_len(cap=APP_BODY_MAX)   # the largest call is a device's label and six links\n", "            length = self._body_len()\n",
+    ("body-cap", "PANEL", "self._body_len(cap=APP_BODY_MAX, send=", "self._body_len(send=",
      "[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call"),
     ("user-unrecorded", "PANEL", '            uid = made["user"] = u.get("id")\n            _app_save_made(deps, rec.get("id"), made)\n', '            uid = u.get("id")\n',
      "[3] a door that refuses after the phone's user was made: each retry finds that user, never a second one"),
@@ -100,8 +104,18 @@ PLANTS = [
      '    return [dict(r) for r in (a.get("apps") or []) if isinstance(r, dict)]', "[5] /api/state lists the apps: id, label, created — never the hash, the install id or what an app made"),
     ("state-always", "PANEL", '            **({"apps": _app_public_view(a)} if a.get("apps") else {})}', '            "apps": _app_public_view(a)}',
      "[5] …and has no `apps` key while no app is paired"),
-    ("door", "PANEL", '        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST) or _app\n    if _CONSOLE["lid"]',
-     '        return path in (NODE_DOOR_GET if method == "GET" else NODE_DOOR_POST)\n    if _CONSOLE["lid"]', "[4] a node door serves the app's routes, and still closes the console and the two admin routes"),
+    ("door", "PANEL", ' or (bool(path) and path.startswith(APP_API_PREFIX))\n    return True', '\n    return True',
+     "[4] a node door serves the app's routes, and still closes the console and the two admin routes"),
+    ("lock-first", "PANEL", "        if pre:\n            return self._app_reply(*pre, authed=False)\n", "",
+     "[7] a caller with no access never waits on _api_lock (no token, a wrong code, a bad install id); one with access does"),
+    ("says-panel", "PANEL", '        if not authed and not obj.get("ok") and _node_door_only():', "        if False:",
+     "[4] on a node door, a caller with no access is told nothing of the panel: no `panel` in any refusal it gets"),
+    ("recursion", "PANEL", "            except (ValueError, RecursionError):", "            except ValueError:",
+     "[4] a body nested thousands deep (under the 16 KiB) is answered 400 bad_request, never a dropped connection"),
+    ("500-says-why", "PANEL", '_app_no(deps, 500, "internal", "the panel could not answer this request")', '(500, {"ok": False, "error": traceback.format_exc(), "code": "internal"})',
+     "[7] a route that fails: 500 internal in the app's shape, `panel` in it, and the why only in the log"),
+    ("413-plain", "PANEL", 'send=lambda c, o: no(c, o["code"], o["error"]))', "send=None)",
+     "[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call"),
     ("key-is-sha", "PANEL", '    return hashlib.sha256(("swg-app-node\\x00" + (token_sha or "")).encode()).hexdigest()', "    return token_sha or \"\"",
      "[2] a node by key: the key derived from its token, never the token's own sha256"),
     ("tool-key", "TOOL", 'key = hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()', "key = secret", "[1] a code root's tool signs is exchanged for a token"),
@@ -278,6 +292,24 @@ def sign(secret, nonce, exp, key=None):
     k = key if key is not None else hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()
     t = b64u(payload) + "." + b64u(hmac.new(k, payload, hashlib.sha256).digest())
     return "swga1_" + b64u(json.dumps({"u": "", "k": "", "t": t}, separators=(",", ":")).encode())
+
+
+def raw(port, path, body):
+    """A POST whose body is the bytes given (P.req sends JSON): (status, the answer) — or (0, the error) when the panel
+    dropped the connection instead of answering."""
+    c = http.client.HTTPConnection("127.0.0.1", port, timeout=30)
+    try:
+        c.request("POST", path, body=body, headers={"Content-Type": "application/json"})
+        r = c.getresponse()
+        out = r.read()
+        try:
+            return r.status, json.loads(out or b"{}")
+        except ValueError:
+            return r.status, {"raw": out[:200].decode("utf-8", "replace")}
+    except (OSError, http.client.HTTPException) as e:
+        return 0, {"error": repr(e)}
+    finally:
+        c.close()
 
 
 def tool(state):
@@ -657,7 +689,11 @@ try:
     big = P.app("POST", "pair", {"code": "x" * 20000, "install": INST, "label": "x"})
     junk = P.req("POST", "/api/app/v1/pair", None, cookie=False)
     check("[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call",
-          big[0] == 413 and junk[0] == 400 and junk[1].get("code") == "invalid" and junk[1].get("panel"), (big, junk))
+          big[0] == 413 and big[1].get("code") == "too_large" and big[1].get("panel") and junk[0] == 400 and junk[1].get("code") == "invalid" and junk[1].get("panel"),
+          (big, junk))
+    deep = raw(P.port, "/api/app/v1/pair", b"[" * 16000)
+    check("[4] a body nested thousands deep (under the 16 KiB) is answered 400 bad_request, never a dropped connection",
+          deep[0] == 400 and deep[1].get("code") == "bad_request" and deep[1].get("panel"), deep)
     check("[4] the app's token is read from `Authorization: Bearer` only: not from a URL", P.req("GET", "/api/app/v1/nodes/%s?token=%s" % (NID, TOK), cookie=False)[0] == 401)
     P.admin("/api/integrations/token/revoke", {"id": (o_t.get("data") or {}).get("id")})
     spent = P.settings()["api"].get("app_spent") or []
@@ -680,6 +716,14 @@ try:
         check("[4] a node door serves the app's routes, and still closes the console and the two admin routes",
               d1[0] == 200 and d2[0] == 404 and d2[1].get("code") == "not_found" and closed == [404, 404, 404, 404]
               and P2.req("GET", "/api/node/whoami", port=P2.nport, cookie=False)[0] in (401, 403), (d1, d2, closed))
+        quiet = [P2.app("GET", "nodes/x", port=P2.nport), P2.app("GET", "nodes/x", token="swgat_" + "0" * 48, port=P2.nport), P2.app("POST", "pair", {}, port=P2.nport),
+                 P2.app("POST", "pair", {"code": "swga1_x", "install": INST}, port=P2.nport), P2.app("POST", "nodes", {"name": "x", "vps": "vps-00000000000x"}, port=P2.nport),
+                 raw(P2.nport, "/api/app/v1/pair", b"{" * 20000), raw(P2.nport, "/api/app/v1/pair", b"[" * 16000)]
+        loud = [P2.app("GET", "nodes/x", port=P2.port), P2.app("POST", "pair", {}, port=P2.port)]
+        check("[4] on a node door, a caller with no access is told nothing of the panel: no `panel` in any refusal it gets",
+              [q[0] for q in quiet] == [401, 401, 400, 401, 401, 413, 400] and all(q[1].get("code") and "panel" not in q[1] for q in quiet)
+              and (d1[1].get("panel") or {}).get("version") and (d2[1].get("panel") or {}).get("version") and all((q[1].get("panel") or {}).get("version") for q in loud),
+              (quiet, loud, d2))
         # after the panel's key changed (a password reset rotates it): a code signed before is dead, and so is the tool's until the restart it asks for
         old_code, _e = P2.code()
         open(os.path.join(P2.state, "session.key"), "wb").write(base64.b64encode(os.urandom(48)))      # the file moved on; the panel's memory did not
@@ -767,6 +811,73 @@ try:
           and "COPY swg-app-code /usr/local/bin/swg-app-code\n" in DF and "/usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n" in DF
           and '"swg-app-code"' in NX and "install -Dm755 swg-app-code $out/bin/swg-app-code" in NX,
           (X.count("/usr/local/bin/swg-app-code"), X.count("/usr/local/bin/swg-passwd")))
+
+    # ── [7] the lock and the answers, in-process ─────────────────────────────────────────────────────────────
+    print("\n[7] the lock, in-process")
+    import importlib.machinery as _mach, importlib.util as _iu, io, threading, urllib.parse
+    spec = _iu.spec_from_loader("swgp", _mach.SourceFileLoader("swgp", PATHS["PANEL"]))
+    M = _iu.module_from_spec(spec); spec.loader.exec_module(M)
+    d7 = os.path.join(TMP, "inproc"); os.makedirs(d7)
+    json.dump({"n1": {"id": "n1", "name": "n1", "links": {}, "ifaces": {}}}, open(os.path.join(d7, "nodes.json"), "w"))
+    json.dump({"users": {}, "peers": {}, "groups": {}}, open(os.path.join(d7, "users.json"), "w"))
+    A_TOK, R_TOK = "swgat_" + "7" * 48, "swgp_" + "7" * 48
+    psp = os.path.join(d7, "panel-settings.json")
+    json.dump({"api": {"enabled": True, "tokens": [{"id": "t1", "label": "ro", "hash": M._api_token_hash(R_TOK), "created": 1}],
+                       "apps": [{"id": "a1", "label": "gate", "install": "i" * 16, "hash": M._app_token_hash(A_TOK), "created": 1, "made": {"nodes": {}, "peers": {}}}]}},
+              open(psp, "w"))
+    D7 = {"fleet": {"stats_dir": d7}, "roster_path": os.path.join(d7, "users.json"), "nodes_path": os.path.join(d7, "nodes.json"), "stats_dir": d7,
+          "panel_settings": M.load_panel_settings(psp), "panel_settings_path": psp, "node_snaps": {}, "node_seen": {}, "session_secret": b"s" * 32}
+    M.Handler.deps = D7
+    six7 = [("GET", "nodes/n1", None), ("GET", "nodes", {"key": ["0" * 64]}), ("GET", "nodes/n1/csqtt/defaults", None), ("POST", "nodes", {"name": "x", "vps": "vps-00000000000x"}),
+            ("POST", "nodes/n1/delete", {}), ("POST", "nodes/n1/csqtt", {"iface": "csqtt1"}), ("POST", "nodes/n1/csqtt/csqtt1/device", {"label": "x"})]
+    by_self = [M.app_api(m, p, (d if m == "GET" and d else {}), (d if m == "POST" else {}), D7, t)[0] for m, p, d in six7 for t in ("", "swgat_" + "0" * 48, R_TOK)]
+    check("[7] app_api by itself (as under the lock) refuses no token, a wrong one and a read-only one on each of the six: 401", by_self == [401] * len(by_self) and M.app_api("POST", "nodes/n1/delete", {}, {}, D7, A_TOK)[0] == 403, by_self)
+
+    class Fake(M.Handler):                              # a request as the dispatcher hands it over: its headers, its body, its answer kept
+        def __init__(self, body=b"", tok=None):
+            self.rfile, self.out = io.BytesIO(body), []
+            self.headers = {"Content-Length": str(len(body)), **({"Authorization": "Bearer " + tok} if tok else {})}
+
+        def _send(self, code, obj):
+            self.out.append((code, obj))
+
+    def call7(path, body=b"{}", tok=None, method="POST"):
+        f = Fake(body if method == "POST" else b"", tok)
+        f._app_api(method, path, urllib.parse.urlparse(path))
+        return f.out
+    held, release, res = threading.Event(), threading.Event(), {}
+
+    def holder():
+        with M._api_lock:
+            held.set(); release.wait(20)
+    th = threading.Thread(target=holder, daemon=True); th.start(); held.wait(5)
+    runs = {"no token": ("/api/app/v1/nodes/n1/delete", b"{}", None), "a wrong token": ("/api/app/v1/nodes", b"{}", "swgat_" + "0" * 48),
+            "a read-only token": ("/api/app/v1/nodes/n1/delete", b"{}", R_TOK), "a wrong code": ("/api/app/v1/pair", json.dumps({"code": "swga1_x", "install": "i" * 16}).encode(), None),
+            "a bad install id": ("/api/app/v1/pair", b'{"install": "short"}', None)}
+    ths = {k: threading.Thread(target=lambda k=k, a=a: res.__setitem__(k, call7(*a)), daemon=True) for k, a in runs.items()}
+    for t in ths.values():
+        t.start()
+    for t in ths.values():
+        t.join(3)
+    waits = threading.Thread(target=lambda: res.__setitem__("access", call7("/api/app/v1/nodes/n1/delete", b"{}", A_TOK)), daemon=True)
+    waits.start(); waits.join(1.5)
+    early, waited = dict(res), waits.is_alive() and "access" not in res        # what was answered WHILE the lock was held
+    release.set(); waits.join(10); th.join(10)
+    for t in ths.values():
+        t.join(10)
+    check("[7] a caller with no access never waits on _api_lock (no token, a wrong code, a bad install id); one with access does",
+          all(k in early and early[k] and early[k][0][0] in (400, 401) for k in runs) and waited and (res.get("access") or [(0,)])[0][0] == 403,
+          ({k: (early.get(k) or [(None,)])[0][0] for k in runs}, waited, (res.get("access") or [(None,)])[0][0]))
+    keep_api, keep_log, logged = M.app_api, M.log, []
+    M.app_api, M.log = (lambda *a, **k: 1 // 0), (lambda *a, **k: logged.append(" ".join(map(str, a))))
+    try:
+        boom = call7("/api/app/v1/nodes/n1", tok=A_TOK, method="GET")
+    finally:
+        M.app_api, M.log = keep_api, keep_log
+    b0 = boom[0] if boom else (0, {})
+    check("[7] a route that fails: 500 internal in the app's shape, `panel` in it, and the why only in the log",
+          b0[0] == 500 and b0[1].get("code") == "internal" and "panel" in b0[1] and "Division" not in json.dumps(b0[1])
+          and any("ZeroDivisionError" in x for x in logged), (boom, logged[-1:]))
 finally:
     if P is not None:
         P.stop()
