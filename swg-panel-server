@@ -37346,7 +37346,9 @@ def _app_csqtt_propose(deps, nodes, nid):
     each moved past what the create refuses (the caller asks _app_csqtt_refusal of the four before it answers). The host
     is the sheet's own pick — the first the node's host list offers (js/util.js ipChoices: its endpoint, its other names,
     its reported addresses), else every address (js/iface.js `_lHost`, "0.0.0.0") — among those the create takes, and of
-    the reported addresses the public ones only: the create binds the host, and the device then answers that bind."""
+    the reported addresses the public ones first: the create binds the host, and the device then answers that bind, so a
+    LAN address is taken only when the node reports nothing public (a phone on that LAN still reaches it; "0.0.0.0" there
+    would leave the device with no host at all)."""
     _c, m = state_memo(deps)                         # the very bytes the sheet's tab reads — a copy: no live dict is walked here
     st = (json.loads(m["bytes"]).get("data") or {}) if _c == 200 else {}
     snaps = deps.get("node_snaps") or {}
@@ -37355,8 +37357,9 @@ def _app_csqtt_propose(deps, nodes, nid):
         lambda v: bool(p2p_pool_refusal(v) or _port_conflict(deps, nodes, nid, str(v), me=("csqtt", ""))),
         lambda v: bool(subnet_fleet_conflict(deps, nodes, v, skip_node=nid))))
     nrec = next((n for n in (st.get("nodes") or []) if isinstance(n, dict) and n.get("id") == nid), {})
+    ips = [ip for ip in (nrec.get("ips") or []) if isinstance(ip, str)]
     hosts = [str(nrec.get("endpoint_host") or "")] + list(nrec.get("endpoint_hosts") or []) \
-        + [ip for ip in (nrec.get("ips") or []) if isinstance(ip, str) and not _APP_PUBLIC_IP_NOT.match(ip)]   # a LAN address: no host a phone reaches
+        + sorted(ips, key=lambda ip: bool(_APP_PUBLIC_IP_NOT.match(ip)))   # public first: a LAN address only with none known (F37, F41)
     host = next((h.strip() for h in hosts if isinstance(h, str) and _app_host_ok(h.strip())), "0.0.0.0")
     return iface, host, port, subnet
 

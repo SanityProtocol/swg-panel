@@ -120,7 +120,7 @@ def start_panel():
             if p.poll() is not None:
                 break
             time.sleep(0.05)
-        p.kill(); p.wait(5)
+        p.kill(); p.wait(5); lg.close()
         if b"Address already in use" not in open(lg.name, "rb").read():
             raise RuntimeError("the panel did not start: " + open(lg.name, "rb").read()[-2000:].decode("utf-8", "replace"))
     raise RuntimeError("no free port in five tries")

@@ -69,8 +69,8 @@ PLANTS = {
      "[2] …and the retry's values win: its name and endpoint_host, on the same record"),
     "two-records": ("PANEL", '    i = next((n for n, r in enumerate(apps) if isinstance(r, dict) and r.get("install") == install), None)\n',
      "    i = None\n", "[1] the same phone again: one record, the same id, the old token dead"),
-    "rotate-synced": ("PANEL", '        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):\n            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")\n        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})',
-     '        d, no = _app_door(deps, "/api/nodes/rotate", {"id": nid})', "[2] POST nodes once a node has synced: 409 node_synced, its token untouched"),
+    "rotate-synced": ("PANEL", '        if nodes[nid].get("kind") or (deps.get("node_seen") or {}).get(nid):\n            return _app_no(deps, 409, "node_synced", "a node has already synced with this record")\n        upd = ',
+     '        upd = ', "[2] POST nodes once a node has synced: 409 node_synced, its token untouched"),
     "delete-any": ("PANEL", '    if nid not in made["nodes"].values():\n        return _app_no(deps, 403, "not_yours", "this app did not add that node")\n', "",
      "[2] delete: not a node another app (or the admin) added, not one that has synced"),
     "edits": ("PANEL", '        return _app_no(deps, 409, "exists", "a csqtt server of that name is already on this node, with other settings")\n', "",
@@ -84,7 +84,8 @@ PLANTS = {
     "full-first": ("PANEL", '        full = turn_full(nodes, snaps, roster, {"type": "csqtt", "node": nid, "iface": iface})\n        if full:\n            return _app_no(deps, 409, "server_full", str(full.get("error") or "this server is full"))\n',
      "", "[2] a full server: 409 server_full, and no user is left behind"),
     "second-device": ("PANEL", '    if not (p and on_srv(p)):\n        label = strip_ctrl', '    if True:\n        label = strip_ctrl', "[2] device again: the same device, no write"),
-    "user-follows": ("PANEL", '        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else None\n', "        uid = None\n",
+    "user-follows": ("PANEL", '        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else \\\n            (made.get("user") if made.get("user") in roster["users"] else None)\n',
+     '        uid = made.get("user") if made.get("user") in roster["users"] else None\n',
      "[3] a device moved to another user, then a second server: the new device follows it"),
     "body-cap": ("PANEL", "self._body_len(cap=APP_BODY_MAX, send=", "self._body_len(send=",
      "[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call"),
@@ -211,6 +212,8 @@ class Panel:
         # in between. Then the panel exits on its bind, and a /healthz on that port is ANOTHER gate's panel answering. So
         # the panel is up when its own log says it serves on its port; one that could not bind is started on new ports.
         for attempt in range(5):
+            if getattr(self, "lg", None):
+                self.lg.close()
             self.lg = open(os.path.join(self.d, "panel.log"), "a+")
             mark = os.path.getsize(self.lg.name)                 # bytes: the log carries non-ASCII words
             self.p = subprocess.Popen([sys.executable, PATHS["PANEL"]], stdout=self.lg, stderr=subprocess.STDOUT,
@@ -219,7 +222,11 @@ class Panel:
                                            "SWG_PANEL_NODE_PORT": str(self.nport), "SWG_PANEL_NODE_HOST": "127.0.0.1", "SWG_NO_REEXEC": "1"})
             up = ""
             for _ in range(400):
-                own = ("swg-panel-server on http://127.0.0.1:%d" % self.port).encode() in open(self.lg.name, "rb").read()[mark:]
+                since = open(self.lg.name, "rb").read()[mark:]
+                own = ("swg-panel-server on http://127.0.0.1:%d" % self.port).encode() in since \
+                    and ("node-only door on http://127.0.0.1:%d" % self.nport).encode() in since      # the node door runs on if it cannot bind
+                if b"node door: could not bind" in since:
+                    up = "exited"; break
                 try:
                     if own and self.req("GET", "/healthz", cookie=False)[0] == 200:
                         up = "yes"; break
@@ -232,7 +239,7 @@ class Panel:
                 break
             self.p.kill(); self.p.wait(5)
             out = open(self.lg.name, "rb").read()[mark:].decode("utf-8", "replace")
-            if "Address already in use" not in out:
+            if "Address already in use" not in out and "node door: could not bind" not in out:
                 raise RuntimeError("the panel did not start: " + out[-3000:])
             with open(self.lg.name, "rb+") as f:              # its bind's traceback is no fault of the panel's
                 f.truncate(mark)
@@ -635,6 +642,7 @@ try:
     P.admin("/api/peers/update", {"peer_id": pid, "user_id": UID2})
     users_then = sorted(P.roster()["users"])
     st, o = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt2", "host": "203.0.113.9", "port": 56004, "subnet": "10.9.0.0/24"}, TOK)
+    links_then = (P.roster()["users"].get(UID2) or {}).get("vk_links")
     st2, o2 = P.app("POST", "nodes/%s/csqtt/csqtt2/device" % NID, {"label": "Pixel 8", "hashes": ["SecondServerHash0123456"]}, TOK)
     ros = P.roster()
     new_pid = P.settings()["api"]["apps"][0]["made"]["peers"].get(NID + "/csqtt2")
@@ -642,7 +650,7 @@ try:
           st == 200 and st2 == 200 and new_pid in ros["peers"] and ros["peers"][new_pid]["user_id"] == UID2 and sorted(ros["users"]) == users_then
           and UID2 != uid, (st, o, st2, o2, sorted(ros["users"]), users_then))
     check("[3] …and the phone's own links go to a user made for it only: the user it already has keeps its links, and the answer says what the device carries",
-          "https://vk.ru/call/join/SecondServerHash0123456" not in (ros["users"].get(UID2) or {}).get("vk_links", [])
+          (ros["users"].get(UID2) or {}).get("vk_links") == links_then
           and "SecondServerHash0123456" not in (o2.get("data") or {}).get("hashes", []), ((ros["users"].get(UID2) or {}).get("vk_links"), (o2.get("data") or {}).get("hashes")))
     P.admin("/api/peers/unassign", {"peer_id": pid}); P.admin("/api/peers/delete", {"peer_id": pid})
     st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8"}, TOK)
