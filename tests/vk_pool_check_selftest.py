@@ -34,6 +34,8 @@ Drives the REAL panel over HTTP against a stub of VK's API (SWG_PANEL_VK_API), w
   [26] GET /api/vk-pool reads the rev before the pool (a torn read is refused, never accepted)  (in-process)
   [27] the automatic run waits out the settle after a start
   [28] a run that finds most of the pool dead marks nothing and says so ("suspect"); a row's Check still marks
+  [29] a row an older build stored that the users door refuses, unchanged, does not refuse a save of another; edited,
+       or a new link of that shape, is refused (1.8.12)  (in-process)
 
 Run: python3 tests/vk_pool_check_selftest.py     (0 = pass)
      --perturb   plant each defect in turn → every one must go RED (exit 0 when all are caught)
@@ -79,7 +81,9 @@ PLANTS = {   # name: (old text, planted text)
     "res-anyurl": ('if at >= cut and urls.get(k) == u}', 'if at >= cut and k in urls}'),
     "settle-sleep": ('    wait = VK_CHECK_SETTLE ', '    time.sleep(VK_CHECK_SETTLE); wait = VK_CHECK_TICK '),
     "poolv-off": ('        if body.get("pool_v") != 2:', '        if False:'),
-    "pool-door-rule": ('            if not _VK_CALL_RE.match(url) or not h or len(h) < _CSQTT_VK_MINLEN', '            if not h or len(h) < _CSQTT_VK_MINLEN'),
+    "pool-door-rule": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h', '            if not h'),
+    "pool-door-kept": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h',
+                       '            if (not _VK_CALL_RE.match(url)) or not h'),
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
                   '                         if _vk_mark(idx.get(eid), url, True))'),
     "pace-off": ('            if gap <= 0:\n                try:', '            if True:\n                try:'),
@@ -578,6 +582,25 @@ def inproc(server, check):
         m.vk_pool_api_get("/api/vk-pool", {"panel_settings": rec})
         o = [k for k in rec.order if k in ("vk_pool", "vk_pool_rev")]
         check("[26] GET /api/vk-pool reads the rev before the pool", o[:1] == ["vk_pool_rev"] and "vk_pool" in o, o)
+        # [29] a pool an older build saved holds a link the users door refuses (its check was the hash alone): the editor
+        # sends the whole pool, so that row, unchanged, must not refuse a save of another; a new or edited one is refused
+        json.dump({"users": {}, "peers": {}, "groups": {}}, open(D + "/users.json", "w"))
+        old, good = J + H("LG", 9101) + "#from-an-older-build", J + H("AL", 9102)
+        deps2 = {"panel_settings": {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1},
+                                                {"id": "ok", "url": good, "dead": False, "added": 1}], "vk_pool_rev": 5},
+                 "panel_settings_path": D + "/ps2.json", "roster_path": D + "/users.json", "node_snaps": {},
+                 "fleet": {"stats_dir": D}, "nodes_path": D + "/nodes.json"}
+        json.dump({}, open(D + "/nodes.json", "w"))
+        save2 = lambda pool: m.api("POST", "/api/vk-pool", {}, {"pool": pool, "rev": deps2["panel_settings"].get("vk_pool_rev"),
+                                                               "pool_v": 2}, deps2)[0]
+        kept = save2([{"id": "old", "url": old, "added": 1}, {"id": "ok", "url": good, "dead": True, "added": 1}])
+        after_kept = [(e["id"], e["dead"]) for e in deps2["panel_settings"]["vk_pool"]]
+        edited = save2([{"id": "old", "url": old + "x", "added": 1}, {"id": "ok", "url": good, "dead": True, "added": 1}])
+        added = save2([{"id": "old", "url": old, "added": 1}, {"id": "ok", "url": good, "dead": True, "added": 1},
+                       {"url": "http://vk.com/call/join/" + H("HT", 9103)}])
+        check("[29] a row an older build stored, unchanged, does not refuse the save of another (here: marked dead)",
+              kept == 200 and after_kept == [("old", False), ("ok", True)], (kept, after_kept))
+        check("[29] …but that row edited, or a new link of that shape, is refused", (edited, added) == (400, 400), (edited, added))
     finally:
         shutil.rmtree(D, ignore_errors=True)
 

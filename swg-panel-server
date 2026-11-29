@@ -33945,14 +33945,18 @@ def api(method, path, qs, body, deps):
             # ⚠️ THE USERS DOOR'S OWN RULE FIRST (_VK_CALL_RE). The pool checked the hash alone, so it took an http:// link,
             # a #fragment or an extra path segment — handed to every new user, and from then on each save of that user's
             # links (the Manage sheet, the app's device call) was refused as "Not a VK call link". The hash rule stays on top.
+            # …but only for a link NEW to the pool or edited: the editor sends the whole pool, so a row an older build stored
+            # (same id, same URL) refused here would refuse every later save — a mark-dead of another link included.
             h = _wdtt_vk_hash(url)
-            if not _VK_CALL_RE.match(url) or not h or len(h) < _CSQTT_VK_MINLEN or any(c.isspace() for c in h) or "," in h:
+            eid = str(e.get("id") or "").strip() or gen_id()
+            prev = was.get(eid) or {}
+            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h or len(h) < _CSQTT_VK_MINLEN \
+                    or any(c.isspace() for c in h) or "," in h:
                 return 400, {"ok": False, **perr("{v1} isn't a VK call link or its hash.", v1=url[:80]), "code": "bad_request"}
             if url in seen_url or h in seen_hash:
                 return 400, {"ok": False, **perr("{v1} is already in the pool.", v1=url[:80]), "code": "bad_request"}
             seen_url.add(url); seen_hash.add(h)
-            eid, dead = (str(e.get("id") or "").strip() or gen_id()), bool(e.get("dead"))
-            prev = was.get(eid) or {}
+            dead = bool(e.get("dead"))
             pool.append({"id": eid, "url": url, "dead": dead, "added": int(e.get("added") or 0) or now(),
                          **({"dead_by": "check"} if dead and prev.get("dead_by") == "check" and prev.get("url") == url else {})})
         # ⚠️ LOST-UPDATE GUARD. The editor holds the whole pool and saves it back, so a second operator (or a
