@@ -83,6 +83,12 @@ PLANTS = [
      "[3] a device moved to another user, then a second server: the new device follows it"),
     ("body-cap", "PANEL", "            length = self._body_len(cap=APP_BODY_MAX)   # the largest call is a device's label and six links\n", "            length = self._body_len()\n",
      "[4] an app call's body over 16 KiB is refused before it is read, and an empty one is answered as an app's call"),
+    ("user-unrecorded", "PANEL", '            uid = made["user"] = u.get("id")\n            _app_save_made(deps, rec.get("id"), made)\n', '            uid = u.get("id")\n',
+     "[3] a door that refuses after the phone's user was made: each retry finds that user, never a second one"),
+    ("system-late", "PANEL", '        if is_system_iface(deps, nodes, nid, iface):\n            return _app_no(deps, 400, "system_iface"', '        if False:\n            return _app_no(deps, 400, "system_iface"',
+     "[3] a server named as a mesh link: 400 system_iface, as the device door says it — and no user is left behind"),
+    ("links-dropped", "PANEL", "        if links:                                     # the phone's own links", "        if links and not mine:                        # the phone's own links",
+     "[3] …and the phone's own links join the links of the user it has (its second server): none is dropped"),
     ("fo-user", "PANEL", "        if fo:\n            return _app_no(deps, fo[0], str(fo[1].get(\"code\") or \"refused\"), str(fo[1].get(\"error\") or \"refused\"))\n", "",
      "[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind"),
     ("by", "PANEL", '    if _by:\n        rec["by"] = _by\n', "", "[5] the event log names the app on what it did, and on nothing else"),
@@ -530,12 +536,15 @@ try:
     P.admin("/api/peers/update", {"peer_id": pid, "user_id": UID2})
     users_then = sorted(P.roster()["users"])
     st, o = P.app("POST", "nodes/%s/csqtt" % NID, {"iface": "csqtt2", "host": "203.0.113.9", "port": 56004, "subnet": "10.9.0.0/24"}, TOK)
-    st2, o2 = P.app("POST", "nodes/%s/csqtt/csqtt2/device" % NID, {"label": "Pixel 8"}, TOK)
+    st2, o2 = P.app("POST", "nodes/%s/csqtt/csqtt2/device" % NID, {"label": "Pixel 8", "hashes": ["SecondServerHash0123456"]}, TOK)
     ros = P.roster()
     new_pid = P.settings()["api"]["apps"][0]["made"]["peers"].get(NID + "/csqtt2")
     check("[3] a device moved to another user, then a second server: the new device follows it",
           st == 200 and st2 == 200 and new_pid in ros["peers"] and ros["peers"][new_pid]["user_id"] == UID2 and sorted(ros["users"]) == users_then
           and UID2 != uid, (st, o, st2, o2, sorted(ros["users"]), users_then))
+    check("[3] …and the phone's own links join the links of the user it has (its second server): none is dropped",
+          "https://vk.ru/call/join/SecondServerHash0123456" in (ros["users"].get(UID2) or {}).get("vk_links", []) and "SecondServerHash0123456" in (o2.get("data") or {}).get("hashes", []),
+          ((ros["users"].get(UID2) or {}).get("vk_links"), (o2.get("data") or {}).get("hashes")))
     P.admin("/api/peers/unassign", {"peer_id": pid}); P.admin("/api/peers/delete", {"peer_id": pid})
     st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8"}, TOK)
     made = P.settings()["api"]["apps"][0]["made"]
@@ -564,6 +573,31 @@ try:
     check("[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind",
           f1[0] == 409 and f1[1].get("code") == "failover_read_only" and users_now == users_then and (f2[1].get("data") or {}).get("failover_of") == NID,
           (f1, users_now, users_then, (f2[1].get("data") or {}).get("failover_of")))
+    # a server named as a mesh link (the device door's `system_iface`): refused before the user is made
+    nd = json.loads(keep_nodes)
+    nd[NID].setdefault("csqtt", {})["csqtt8"] = {"iface": "csqtt8", "listen": "203.0.113.9:56040", "tun_addr": "10.31.0.1/24", "line": "2.5"}
+    nd[NID].setdefault("ifaces", {})["csqtt8"] = {"system": True}
+    json.dump(nd, open(os.path.join(P.state, "nodes.json"), "w"))
+    s1 = P.app("POST", "nodes/%s/csqtt/csqtt8/device" % NID, {"label": "a phone on a mesh link"}, TOK_B)
+    users_now = sorted(P.roster()["users"])
+    open(os.path.join(P.state, "nodes.json"), "w").write(keep_nodes)
+    check("[3] a server named as a mesh link: 400 system_iface, as the device door says it — and no user is left behind",
+          s1[0] == 400 and s1[1].get("code") == "system_iface" and users_now == users_then, (s1, users_now, users_then))
+    # a door that refuses AFTER the phone's user was made — here the users door, re-checking a link the pool took (an
+    # http:// one: the pool's own check is by the hash alone): every retry finds that user, never a second one
+    rev = (P.admin("/api/vk-pool")[1].get("data") or {}).get("rev") or 0
+    pool_set = P.admin("/api/vk-pool", {"pool": [{"url": "http://vk.com/call/join/PoolLinkByHttp0123456"}], "pool_v": 2, "rev": rev})
+    b1 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone", "hashes": ["AbCdEfGhIjKlMnOp12345"]}, TOK_B)
+    b2 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone", "hashes": ["AbCdEfGhIjKlMnOp12345"]}, TOK_B)
+    users_mid = sorted(P.roster()["users"])
+    P.admin("/api/vk-pool", {"pool": [], "pool_v": 2, "rev": rev + 1})
+    b3 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone"}, TOK_B)
+    ros = P.roster()
+    b_pid = [a for a in P.settings()["api"]["apps"] if a["install"] == INST2][0]["made"]["peers"].get(NID + "/csqtt1")
+    new_u = sorted(set(users_mid) - set(users_then))
+    check("[3] a door that refuses after the phone's user was made: each retry finds that user, never a second one",
+          pool_set[0] == 200 and b1[0] == 400 and b2[0] == 400 and len(new_u) == 1 and b3[0] == 200 and sorted(ros["users"]) == users_mid
+          and (ros["peers"].get(b_pid) or {}).get("user_id") == new_u[0], (pool_set, b1, b2, b3, new_u, len(ros["users"]) - len(users_then)))
     # a panel that holds no report of the node (a start with its stats mirror gone): node_offline, never "too old"
     P.stop()
     for f in os.listdir(P.stats):

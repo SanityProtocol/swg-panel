@@ -37473,17 +37473,28 @@ def _app_device(deps, rec, nid, iface, body, nowv):
         fo = failover_ro_refusal("/api/peers/create", want, nodes, snaps, deps.get("node_seen") or {})
         if fo:
             return _app_no(deps, fo[0], str(fo[1].get("code") or "refused"), str(fo[1].get("error") or "refused"))
+        # …and the device door's refusal of a mesh link's name (a server named under the node's mesh prefix)
+        if is_system_iface(deps, nodes, nid, iface):
+            return _app_no(deps, 400, "system_iface", "%s is a system mesh link — not a peer interface" % iface)
         # the user: the one this phone's newest surviving device belongs to (it follows a device the admin moved to
-        # another user), else a new one named as the phone — the VK pool gives its links, as to any new user
+        # another user), else the one made for this phone before, else a new one named as the phone — the VK pool gives
+        # its links, as to any new user. It is recorded the moment it exists: whatever door refuses after it, a retry
+        # finds it (made.user) instead of making a second user with no device.
         mine = [roster["peers"][x] for x in made["peers"].values() if x in roster["peers"] and roster["peers"][x].get("user_id") in roster["users"]]
-        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else None
+        uid = max(mine, key=lambda q: q.get("created_at") or 0).get("user_id") if mine else \
+            (made.get("user") if made.get("user") in roster["users"] else None)
         if uid is None:
             u, no = _app_door(deps, "/api/users/create", {"name": label})
             if no:
                 return no
-            uid = u.get("id")
-            if links:                                 # the phone's own links, after the pool's
-                _u, no = _app_door(deps, "/api/users/update", {"id": uid, "vk_links": list(u.get("vk_links") or []) + links})
+            uid = made["user"] = u.get("id")
+            _app_save_made(deps, rec.get("id"), made)
+        if links:                                     # the phone's own links, after those the user holds (a new user: the pool's)
+            uu = roster_load(deps["roster_path"])["users"].get(uid) or {}
+            have = list(uu.get("vk_links") or []) or ([uu["vk_link"]] if uu.get("vk_link") else [])
+            add = [l for l in links if l not in have]
+            if add:
+                _u, no = _app_door(deps, "/api/users/update", {"id": uid, "vk_links": have + add})
                 if no:
                     return no
         d, no = _app_door(deps, "/api/peers/create", dict(want, user_id=uid))
