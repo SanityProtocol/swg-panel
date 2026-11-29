@@ -1231,7 +1231,10 @@ export function AccessTLSCard({ onChange }) {
         // and would sit AHEAD of the (unchanged) live panel: a restart would then adopt a url/base/port that never
         // took, the exact mismatch we guard against. And the sub self-healed its bind but its saved url is still new.
         // Roll the SAVED panel+sub config back to the pre-change (== live) values — a partial access block merges,
-        // keeping tls — THEN resync, so nothing is left ahead of what's actually running.
+        // keeping tls — THEN resync, so nothing is left ahead of what's actually running. The panel puts back what the save
+        // replaced first, the TLS type with it (B4: an IP under a domain's type refused this very re-save); the re-save stays
+        // for a change saved before that record existed.
+        try { await api.post("/api/access/abandon", {}); } catch (_) {}
         try {
           await api.panelSettings({ access: {
             panel: { url: orig.pUrl, host: orig.pHost || "0.0.0.0", port: +orig.pPort || 443 },

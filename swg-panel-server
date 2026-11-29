@@ -5489,6 +5489,98 @@ def _restore_blessed_mode(deps):
         save_critical(deps.get("panel_settings_path") or "", json.dumps(ps, indent=2) + "\n")
 
 
+
+# ── B4 (1.8.12; the operator, 2026-11-29): the Access card SAVES FIRST and applies second, so every end of a change that does
+# not commit must put back what the save wrote — none put back the TLS type. ONE record (written by the save, removed by a
+# commit), ONE helper (_access_undo; tests/access_exits_selftest.py lists its callers). The staged fix: 1.8.13 item 1.
+_UNDO_KEYS = (("panel", "url"), ("panel", "host"), ("panel", "port"), ("sub", "url"), ("sub", "host"), ("sub", "port"),
+              ("tls", "mode"))
+def _access_undo_path(deps): return os.path.join(os.path.dirname(deps.get("nodes_path") or ".") or ".", "panel-access-undo.json")
+def _access_undo_fields(acc): return {a + "." + b: ((acc or {}).get(a) or {}).get(b) for a, b in _UNDO_KEYS}
+def _access_undo_clear(deps):
+    with contextlib.suppress(OSError):
+        os.unlink(_access_undo_path(deps))
+
+
+def _access_undo_put(deps, before_acc=None, after_acc=None, ordered=None):
+    """The save that changes an address-shaping field (`_acc_addr_sig`): what it replaced and wrote — a record still open
+    keeps its `before`, the state the panel is on. A certificate worker: the name it orders, for the end that drops it."""
+    with contextlib.suppress(Exception):
+        rec = load_json(_access_undo_path(deps), None)
+        if not (isinstance(rec, dict) and isinstance(rec.get("before"), dict)):
+            if after_acc is None:
+                return
+            rec = {"before": _access_undo_fields(before_acc), "ordered": []}
+        if after_acc is not None:
+            rec["after"] = _access_undo_fields(after_acc)
+        if ordered and ordered not in (rec.get("ordered") or []):
+            rec["ordered"] = list(rec.get("ordered") or []) + [ordered]
+        atomic_write(_access_undo_path(deps), json.dumps(rec, indent=2) + "\n")
+
+def _access_undo(deps, address=True):
+    """An Access change ENDED WITHOUT A COMMIT: the saved settings back on the live panel, the record removed. False (nothing
+    done) with no record (a change saved before 1.8.12) or while a change is pending (it owns the record). The type (while
+    still the one the save wrote), then `address` — the confirmed url and the live bind, `_apply_timeout`'s rule — the
+    subscription unless swg-sub took its new one, serve.json (swg-sub
+    restarted when its scheme no longer fits), the renewal of each name ordered and nobody serves (it installs into the
+    panel's own files), and the confirmed record + install.conf when the type changed (a swap's arming wrote it)."""
+    if _APPLY["pending"] is not None or _CONSOLE["pending"] is not None:    # no lock: the proxy branch calls this inside it
+        return False
+    rec = load_json(_access_undo_path(deps), None)
+    if not (isinstance(rec, dict) and isinstance(rec.get("before"), dict) and isinstance(rec.get("after"), dict)):
+        return False
+    before, after = rec["before"], rec["after"]
+    ps = deps.get("panel_settings") or {}
+    acc = ps.setdefault("access", {})
+    for blk in ("panel", "sub", "tls"):
+        if not isinstance(acc.get(blk), dict):
+            acc[blk] = {}
+    was_type = str(acc["tls"].get("mode") or "")
+    if before.get("tls.mode") is not None and acc["tls"].get("mode") == after.get("tls.mode") != before.get("tls.mode"):
+        acc["tls"]["mode"] = before["tls.mode"]
+    if _SUB_LIVE_BIND is None or (str(_SUB_LIVE_BIND.get("host")), str(_SUB_LIVE_BIND.get("port"))) != \
+            (str(after.get("sub.host")), str(after.get("sub.port"))):
+        for k in ("url", "host", "port"):
+            if acc["sub"].get(k) == after.get("sub." + k) and before.get("sub." + k) is not None:
+                acc["sub"][k] = before["sub." + k]
+    deps["panel_settings"] = ps
+    with contextlib.suppress(Exception):
+        save_critical(deps.get("panel_settings_path") or "", json.dumps(ps, indent=2) + "\n")
+    if address:     # the confirmed url as it is (behind a proxy `_save_panel_access` would bare its path and port)
+        with contextlib.suppress(Exception):
+            _lid, _srv = LISTENERS.primary()
+            _h, _p = ((before.get("panel.host"), before.get("panel.port")) if IN_DOCKER      # the PUBLISHED port, not 8443
+                      else (_srv._swg["host"], _srv._swg["port"]) if _srv is not None else (BIND_HOST, BIND_PORT))
+            _rollback_panel_url(deps, _CONFIRMED_URL or before.get("panel.url") or "", _h, _p)
+    with contextlib.suppress(Exception):
+        write_sub_serve(deps)
+    now_type = str((((deps.get("panel_settings") or {}).get("access") or {}).get("tls") or {}).get("mode") or "")
+    with contextlib.suppress(Exception):
+        _sacc = ((deps.get("panel_settings") or {}).get("access") or {})
+        _s = _sacc.get("sub") or {}
+        if _SUB_LIVE_TLS is not None and (_sub_tls_mode(now_type) != "reverse-proxy") != bool(_SUB_LIVE_TLS):
+            with _SUBAPPLY["lock"]:                          # as /api/access/apply-sub: never two sub applies at once
+                _go = _SUBAPPLY["status"].get("state") not in ("issuing", "applying")
+                if _go:
+                    _subapply_status("applying", "back to the TLS type of a change that did not confirm")
+            if _go:
+                threading.Thread(target=_apply_sub_worker, name="access-undo-sub", daemon=True,
+                                 args=(deps, (str(_s.get("host") or "0.0.0.0")).strip() or "0.0.0.0", int(_s.get("port") or 8444),
+                                       str(_s.get("url") or "").strip(), _url_host(str(_s.get("url") or "")), now_type)).start()
+    served = {(_url_host(_CONFIRMED_URL or "") or "").lower(),
+              (_url_host(str((((deps.get("panel_settings") or {}).get("access") or {}).get("sub") or {}).get("url") or "")) or "").lower()}
+    dropped = [n for n in rec.get("ordered") or [] if isinstance(n, str) and n and n.lower() not in served]
+    for name in dropped:
+        _netctl_enqueue(deps, "drop-cert", ["panel", name])
+    if now_type != was_type:
+        _write_bless(deps)
+        _persist_install_conf(deps)
+    _access_undo_clear(deps)
+    log(LOG_INFO, "access: a change that did not confirm was put back%s%s",
+        (" — the TLS type '%s' is '%s' again" % (was_type, now_type)) if now_type != was_type else "",
+        ("; the renewal of %s dropped" % ", ".join(dropped)) if dropped else "")
+    return True
+
 def _tls_type_follow_address(deps):
     """The two Let's Encrypt HTTP-01 types are one CA and one challenge, told apart by what the panel's address is:
     `letsencrypt-ip` for an address, `letsencrypt` for a name. Keep the stored type in step with the address the
@@ -5519,10 +5611,13 @@ def _tls_type_follow_address(deps):
     return was, now
 
 
-def _confirm_panel_url(deps):
+def _confirm_panel_url(deps, commit=True):
     """Adopt the current settings' public URL as the CONFIRMED dial address nodes are told (see _CONFIRMED_URL).
     Called when a change is genuinely committed: on apply-confirm and a pure public-URL edit. Persists the blessed
-    baseline. (Boot uses _seed_confirmed_url_at_boot instead — it trusts the blessed file, not raw settings.)"""
+    baseline. (Boot uses _seed_confirmed_url_at_boot instead — it trusts the blessed file, not raw settings.)
+    `commit` False: a reverse-proxy swap's ARMING, which adopts an unchanged url before anything is proven — the change
+    has not committed, so its undo record stays (B4)."""
+    _left = _CONFIRMED_URL
     globals()["_CONFIRMED_URL"] = _compute_public_url(deps)
     # the TLS type follows the address just confirmed — BEFORE the two writes below, which record the type. Never
     # fatal: this is the commit of an address change, and nothing here may stop it.
@@ -5536,6 +5631,18 @@ def _confirm_panel_url(deps):
             _url_host(_CONFIRMED_URL), _followed[0], _followed[1])
     _write_bless(deps)
     _persist_install_conf(deps)
+    if commit:
+        # B8: a move from an IP whose type was letsencrypt-ip to a name. The installer's acme.sh entry for that IP installs
+        # into the panel's own certificate files and renews every ~3 days — it would write the IP's certificate over the
+        # name's. The type is the one before the save (a type picked in the Save is no follow), else the follow's.
+        with contextlib.suppress(Exception):
+            _rec = load_json(_access_undo_path(deps), None)
+            _was = ((_rec.get("before") or {}).get("tls.mode")) if isinstance(_rec, dict) else None
+            _ip, _to = _url_host(_left or ""), _url_host(_CONFIRMED_URL or "")
+            if _ip and _is_ip(_ip) and ":" not in _ip and _to and not _is_ip(_to) \
+                    and "letsencrypt-ip" in (_was, _followed[0] if _followed else None):
+                _netctl_enqueue(deps, "drop-cert", ["panel", _ip])
+        _access_undo_clear(deps)
 
 
 def _persist_install_conf(deps):
@@ -29994,6 +30101,7 @@ def api(method, path, qs, body, deps):
         # Access & TLS. Validate (CF ports, domain, panel≠sub, same-host/port/path) BEFORE persisting —
         # errors abort the whole save. Phase 3 persists only; the live bind/cert apply lands in phase 4.
         _access_warnings = []
+        _acc_noted = None                                       # B4: (what an address-shaping change replaced, what it wrote)
         acc_in = incoming.get("access")
         if isinstance(acc_in, dict):
             _acc_clean, _acc_errs, _access_warnings = validate_access(acc_in, cur.get("access") or {})
@@ -30026,6 +30134,8 @@ def api(method, path, qs, body, deps):
                              "error": "an address change is still waiting to be confirmed — confirm it on the new "
                                       "address, cancel it, or wait for it to revert before changing these settings."}
             _note_sub_bind_choice(cur.get("access"), _acc_clean, cur)   # a MOVED subscription address is the operator's
+            if _acc_addr_sig(_acc_clean) != _acc_addr_sig(cur.get("access")):
+                _acc_noted = (cur.get("access"), _acc_clean)
             cur["access"] = _acc_clean
         bpe = incoming.get("block_providers")                   # {prov_id: bool} — the Filters-providers toggles (block feeds)
         if isinstance(bpe, dict):
@@ -30048,6 +30158,8 @@ def api(method, path, qs, body, deps):
         # failed settings write (suppressed below) would have left every node closed on disk under a switch still reading on.
         _lan_sweep = incoming.get("show_node_lans") is False and (deps.get("panel_settings") or {}).get("show_node_lans") is not False
         deps["panel_settings"] = cur
+        if _acc_noted:                                          # …kept until the change commits or ends (_access_undo)
+            _access_undo_put(deps, *_acc_noted)
         panel_log_apply(cur)
         if _tz_new is not None and not tz_apply(_tz_new):
             _TZ_STATE["missing"] = _tz_new       # gone between the check and now — shown as lost, never silently UTC
@@ -30126,6 +30238,7 @@ def api(method, path, qs, body, deps):
 
     if method == "POST" and path == "/api/access/apply":
         if _renew_refusal():                           # Renew now holds the root helper's one queue — see _renew_refusal
+            _access_undo(deps)     # B4: each refusal ENDS the change the save wrote (not `busy`: the pending one owns it)
             return _renew_refusal()
         # Nothing below runs on a declaratively-managed panel: the bind, the mount base and the certificate
         # are its configuration's, and every route out of here (live rebind, cert issuance, the drop-in that
@@ -30147,6 +30260,7 @@ def api(method, path, qs, body, deps):
         d_domain = _url_host(d_url)
         lid, srv = LISTENERS.primary()
         if srv is None:
+            _access_undo(deps)
             return 500, {"ok": False, "error": "no primary listener", "code": "internal"}
         cur = srv._swg
         # ONE-AT-A-TIME cooldown: an apply only ever STARTS a change, and only from idle. While a previous change
@@ -30155,6 +30269,7 @@ def api(method, path, qs, body, deps):
         # desyncing the saved URL / cert / listeners, so no change can reach a bind/cert path mid-migration.
         _cd_secs, _cd_reason = _access_cooldown()
         if _cd_secs > 0:
+            _access_undo(deps)
             return 409, {"ok": False, "code": "cooldown", "cooldown_secs": _cd_secs, "reason": _cd_reason,
                          **(perr("a change is still waiting to be confirmed — confirm it on the new address, cancel it, or wait for it to revert")
                             if _cd_reason == "verifying" else
@@ -30209,6 +30324,7 @@ def api(method, path, qs, body, deps):
         nl_cert, nl_key = _mode_cert(mode, target_https)
         scheme_flip = target_https != cur_https
         if scheme_flip and same_bind:
+            _access_undo(deps)
             return 409, {"ok": False, "code": "flip_needs_bind",
                          "error": "switching between a reverse proxy and direct TLS also needs the address to change — direct TLS binds a public address (e.g. 0.0.0.0:443, the port taken from the Public URL); behind a proxy the panel stays on 127.0.0.1:<internal port>. Set the Public URL (and, behind a proxy, the Listen IP/port) to match the new mode, then save."}
         docker_recreate = IN_DOCKER and (scheme_flip or not same_bind or (target_https and need_cert))
@@ -30226,9 +30342,11 @@ def api(method, path, qs, body, deps):
             #       on the new url and commits; if the new url is never reached before the deadline it recreates back.
             _tls = acc.get("tls") or {}
             if target_https and mode == "cloudflare" and not str(_tls.get("cf_token") or "").strip():
+                _access_undo(deps)
                 return 409, {"ok": False, "code": "flip_needs_cred",
                              "error": "Cloudflare TLS needs a Cloudflare DNS token — add it in Panel URL before switching, otherwise the panel would serve a self-signed certificate Cloudflare rejects (526)."}
             if target_https and mode == "cf15" and not str(_tls.get("cf_origin_token") or "").strip():
+                _access_undo(deps)
                 return 409, {"ok": False, "code": "flip_needs_cred",
                              "error": "Cloudflare Origin (cf15) TLS needs a Cloudflare Origin CA token — add it in Panel URL before switching."}
             new_pub = _compute_public_url(deps)
@@ -30313,7 +30431,8 @@ def api(method, path, qs, body, deps):
                         try:
                             new_lid = LISTENERS.add(d_host, d_port, nl_cert, nl_key)   # bind the NEW port alongside the old — reverse-proxy is plain HTTP even when flipping FROM direct TLS
                         except OSError as e:
-                            _restore_panel_bind(deps, cur["host"], cur["port"])
+                            if not _access_undo(deps):
+                                _restore_panel_bind(deps, cur["host"], cur["port"])
                             _apply_status("failed", "couldn't bind %s:%d — %s" % (d_host, d_port, e))
                             return 400, {"ok": False, **perr("couldn't bind {v1} — {v2}", v1="%s:%d" % (d_host, d_port), v2=e), "code": "bind_failed"}
                     _netctl_enqueue(deps, "set-listen", ["panel", d_host, d_port])   # persist the new port (best-effort)
@@ -30323,7 +30442,7 @@ def api(method, path, qs, body, deps):
                 if path_changed:
                     globals()["_ALT_BASE"] = new_base    # dual-serve the new mount path NOW → confirm + node syncs on it reach this panel
                 if not url_changed:
-                    _confirm_panel_url(deps)   # public url unchanged (pure port change) → keep nodes' dial url current
+                    _confirm_panel_url(deps, commit=False)   # public url unchanged (pure port change) → keep nodes' dial url current; not a commit
                 _APPLY["pending"] = pend
                 _apply_status("rp-swap", _rp_swap_msg(pend), nonce=_nonce, old_url=old_pub, new_url=new_pub,
                               port_changed=port_changed, url_changed=url_changed, path_changed=path_changed,
@@ -30367,7 +30486,8 @@ def api(method, path, qs, body, deps):
             except OSError as e:
                 with _APPLY["lock"]:
                     _APPLY["pending"] = None
-                _restore_panel_bind(deps, cur["host"], cur["port"])
+                if not _access_undo(deps):
+                    _restore_panel_bind(deps, cur["host"], cur["port"])
                 _apply_status("failed", "couldn't bind %s:%d for direct TLS — %s" % (d_host, d_port, e))
                 return 400, {"ok": False, "code": "bind_failed",
                              **perr("couldn't bind {v1} — {v2}. If your reverse proxy still owns that port, stop it there first — the panel and the proxy can't both hold it.",
@@ -30428,7 +30548,8 @@ def api(method, path, qs, body, deps):
         except OSError as e:
             with _APPLY["lock"]:
                 _APPLY["pending"] = None
-            _restore_panel_bind(deps, cur["host"], cur["port"])   # config was saved ahead → roll it back to live
+            if not _access_undo(deps):
+                _restore_panel_bind(deps, cur["host"], cur["port"])   # config was saved ahead → roll it back to live
             _apply_status("failed", "couldn't bind %s:%d — %s" % (d_host, d_port, e))
             return 400, {"ok": False, **perr("couldn't bind {v1} — {v2}", v1="%s:%d" % (d_host, d_port), v2=e), "code": "bind_failed"}
         with _APPLY["lock"]:
@@ -30499,7 +30620,11 @@ def api(method, path, qs, body, deps):
             # REVERTABLE: within-direct-TLS changes are panel-controlled — the old address is still served (a graced
             # listener / dual-SAN cert / the old base), so the ribbon can offer an instant "cancel the move". A
             # reverse-proxy→TLS flip is NOT (the old address is nginx-fronted). revert_to = the OLD address to cancel to.
-            _revertable = _grace_until and not pend.get("flip_to_tls")
+            # D3 (a), B4 (the operator, 2026-11-29: «Не предлагать отмену»): NOT when this confirm replaced the certificate with
+            # one that does not name the address it would go back to — the old listener's certificate is in memory only by
+            # now (the copy is cleared below), and every SIGHUP reloads every listener from the files
+            _revertable = _grace_until and not pend.get("flip_to_tls") and \
+                (not nd or _cert_covers(MANAGED_CERT, _url_host(_CONFIRMED_URL or _compute_public_url(deps))))
             _revert_to = ({"url": _CONFIRMED_URL or _compute_public_url(deps),
                            "host": (pend.get("old_host") or pend.get("host")),
                            "port": (pend.get("old_port") or pend.get("port"))} if _revertable else None)
@@ -30516,6 +30641,13 @@ def api(method, path, qs, body, deps):
 
     if method == "POST" and path == "/api/access/renew-cert":
         return _renew_start(deps)
+    if method == "POST" and path == "/api/access/abandon":
+        # B4: the screen gave up on a change the panel never started — its subscription step failed first, the one end only
+        # the browser sees. The saved change is put back (_access_undo); nothing while a change is in flight (cancel that).
+        if _APPLY["pending"] is not None:
+            return 409, {"ok": False, "error": "a change is still in flight — cancel it instead", "code": "busy"}
+        return 200, {"ok": True, "undone": bool(_access_undo(deps))}
+
     if method == "POST" and path == "/api/access/cancel":
         # Reverse a JUST-CONFIRMED address change during its migration grace — instant for the operator (the
         # countdown stops, we're back on the previous address) while the address we're LEAVING still graces out
@@ -30548,9 +30680,10 @@ def api(method, path, qs, body, deps):
                 globals()["_ALT_BASE"] = None   # stop dual-serving the new mount path (the old path never changed)
             # The apply had already written the NEW url/bind into settings → roll them back to the address we reverted
             # TO (path kept), so the form matches the live panel and a restart won't re-adopt the reverted-away value.
+            _undone = _access_undo(deps, address=False)   # B4: the type (and swg-sub's half), the confirmed record, the record
             if _pend.get("url_changed") or _pend.get("port_changed"):
                 _rollback_panel_url(deps, _pend.get("old_url"), _pend.get("old_host"), _pend.get("old_port"))
-            if _pend.get("cert_off"):
+            if _pend.get("cert_off") and not _undone:
                 _restore_blessed_mode(deps)   # a reverted direct-TLS→reverse-proxy flip → roll the saved mode back to the (still-live) TLS mode
             _apply_status("reverted", "reverted — panel stays reached at %s" % (_pend.get("old_url") or "the current address"))
             return 200, {"ok": True, "applied": True, "message": "reverted"}
@@ -30715,6 +30848,7 @@ def api(method, path, qs, body, deps):
                                 v1=old_port, v2="%s:%d" % (host, port))}
         with _APPLY["lock"]:
             _APPLY["pending"] = None
+        _access_undo_clear(deps)                     # B4: the commit of a pure-port swap (it never reaches _confirm_panel_url)
         LISTENERS.remove(old_lid)                    # PROVEN: the proxy is on the new port → stop serving the old one
         if cert_off:
             _netctl_enqueue(deps, "set-cert-env", ["panel", "off"])   # direct-TLS→reverse-proxy: persist plain HTTP so it survives a restart
@@ -30875,8 +31009,10 @@ def api(method, path, qs, body, deps):
                 return 400, {"ok": False, "error": "no pending change to revert", "code": "bad_request"}
             old = pend.get("old") or {}
             _APPLY["pending"] = None
+        _undone = _access_undo(deps, address=False)        # B4: the type the save replaced (and swg-sub's half), the record
         _rollback_panel_url(deps, old.get("url"), old.get("host"), old.get("port"))
-        _restore_blessed_mode(deps)
+        if not _undone:
+            _restore_blessed_mode(deps)
         _apply_status("saved", "reverted — nothing changed")
         return 200, {"ok": True, "reverted": True}
 
@@ -42110,8 +42246,10 @@ def _docker_step1_expire(deps, nonce, ttl):
             return
         old = pend.get("old") or {}
         _APPLY["pending"] = None
+    _undone = _access_undo(deps, address=False)            # B4: as docker-revert
     _rollback_panel_url(deps, old.get("url"), old.get("host"), old.get("port"))
-    _restore_blessed_mode(deps)
+    if not _undone:
+        _restore_blessed_mode(deps)
     _apply_status("idle", "the pending change expired — nothing was changed")
 
 
@@ -42157,6 +42295,7 @@ def _arm_docker_flip_marker(deps):
     blessed = _CONFIRMED_URL if _CONFIRMED_URL is not None else _compute_public_url(deps)
     if mk.get("url_changed") and not (new_url and _url_authority(blessed) == _url_authority(new_url)):
         _clear_flip_marker(deps)   # a url-changed flip that never advanced blessed → the flip verb rolled it back
+        _access_undo(deps)         # B4: the container is back on the old address — so is the saved change
         _apply_status("failed", "the address change was rolled back automatically — the panel is still reached at %s" % blessed,
                       new_url=blessed)
         return
@@ -42374,20 +42513,24 @@ def _apply_timeout(nonce, deps, reason="the new address didn't confirm in time �
         if _nb is not None and _ALT_BASE == _nb:
             globals()["_ALT_BASE"] = None       # None (not "") — "" is now a valid root alt-base; None means "no swap"
         _APPLY["pending"] = None
+    # B4: the type, the subscription, the url + bind (this rule, now every end's) and the renewal of a name it ordered —
+    # BEFORE the status, which the screen acts on
+    _undone = _access_undo(deps)
     _apply_status("reverted", reason)
-    if _flip:
+    if _flip and not _undone:
         _restore_blessed_mode(deps)             # the flip never confirmed → the mode stays reverse-proxy (its live scheme)
     # Roll the SAVED url + bind back to the CONFIRMED (live) address — server-authoritative, not reliant on the
     # browser's rollback (which fails if that tab is on a now-dead address). This is what stops a reverted change
     # from leaving the saved canonical ahead of the live listener/cert (the mismatch that 526s the panel).
     with contextlib.suppress(Exception):
         _lid, _srv = LISTENERS.primary()
-        if _srv is not None:
+        if _srv is not None and not _undone:
             _cw = _srv._swg
             _save_panel_access(deps, _CONFIRMED_URL or _compute_public_url(deps), _cw["host"], _cw["port"])
     if nd:                               # a domain-change apply issued a cert over the live path → undo it
         _netctl_enqueue(deps, "restore-cert", ["panel"])          # put the previous cert back on disk (+ SIGHUP reload)
-        _netctl_enqueue(deps, "drop-cert", ["panel", nd])         # stop acme renewing the reverted-away domain
+        if not _undone:                                           # (the undo drops each name it ordered)
+            _netctl_enqueue(deps, "drop-cert", ["panel", nd])     # stop acme renewing the reverted-away domain
 
 
 def _probe_public_url(url, port, timeout=5):
@@ -42494,12 +42637,14 @@ def _apply_panel_cert_then_bind(deps, d_host, d_port, d_url, d_domain, old_lid, 
         _netctl_enqueue(deps, "restore-cert", ["panel"])          # undo the clobber
         with _APPLY["lock"]:
             _APPLY["pending"] = None
+        _access_undo(deps)                                        # B4: the saved change, and the renewal of the name ordered
         _apply_status("failed", msg)
     try:
         _apply_status("issuing", "issuing a certificate for %s" % d_domain)
         _netctl_wait(deps, _netctl_enqueue(deps, "backup-cert", ["panel"]), 30)   # snapshot the live cert first
         # noreload: the new cert must NOT be loaded into the CURRENT listener (it keeps serving the old cert
         # to Cloudflare/clients through the dual-listen window); only the new listener loads it, at bind time.
+        _access_undo_put(deps, ordered=d_domain)                      # B4: an end that abandons the change drops this renewal
         ok, msg = _place_cert(deps, "panel", d_domain, "noreload")
         if not ok:
             return _fail("certificate issuance failed: " + (msg or "unavailable"))
@@ -42526,6 +42671,7 @@ def _apply_panel_cert_only(deps, d_host, d_port, d_url, d_domain, old_domain):
         _netctl_enqueue(deps, "restore-cert", ["panel"])          # undo any partial clobber (+ SIGHUP reload)
         with _APPLY["lock"]:
             _APPLY["pending"] = None
+        _access_undo(deps)                                        # B4: the saved change, and the renewal of the name ordered
         _apply_status("failed", msg)
     try:
         _apply_status("issuing", "issuing a certificate for %s" % d_domain)
@@ -42545,6 +42691,7 @@ def _apply_panel_cert_only(deps, d_host, d_port, d_url, d_domain, old_domain):
         # A dual-SAN cert keeps the old domain valid through the node-migration grace; on confirm we reissue
         # new-only (see the confirm handler), which is when the old domain finally stops.
         _certdoms = d_domain if (not old_domain or old_domain == d_domain) else (d_domain + "," + old_domain)
+        _access_undo_put(deps, ordered=d_domain)                           # B4: acme.sh keys the entry by the first name
         ok, msg = _place_cert(deps, "panel", _certdoms)                # reload=on: serve it live
         if not ok:
             return _fail("certificate issuance failed: " + (msg or "unavailable"))
@@ -43084,6 +43231,12 @@ def main():
         _reconcile_sub_listen_at_boot(Handler.deps)   # re-assert the sub's bind if its drop-in went missing (a convert deletes it) — never fatal
     if IN_DOCKER:
         _arm_docker_flip_marker(Handler.deps)   # did we just recreate for a docker restart-safe change? arm the reachability-confirm/auto-revert timer (or clear a rolled-back marker)
+    # B4: a change in flight when the panel stopped never committed — put it back. In a container, not while a recreate
+    # awaits its reachability (docker-commit or the auto-revert ends that one); before the listeners bind, so the bind it
+    # restores is the one this start binds (BIND_HOST:BIND_PORT).
+    if not (IN_DOCKER and _read_flip_marker(Handler.deps)):
+        with contextlib.suppress(Exception):
+            _access_undo(Handler.deps)
     # The primary listener goes into the live registry (so Access & TLS can add a second one on a new
     # address and drop this one only after the browser confirms). _TLSServer with ssl_ctx=None is plain HTTP.
     scheme = "https" if (TLS_CERT and TLS_KEY) else "http"

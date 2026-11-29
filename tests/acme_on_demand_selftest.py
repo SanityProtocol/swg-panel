@@ -423,7 +423,9 @@ def cert_only(mode, old):
           "_netctl_wait": lambda *a, **k: (True, ""), "_netctl_enqueue": lambda deps, verb, args: seen.setdefault("q", []).append(verb) or "r",
           "_place_cert": lambda deps, svc, doms, *a, **k: seen.setdefault("order", doms) and (True, ""),
           "_arm_pending": lambda *a, **k: seen.setdefault("armed", k), "LISTENERS": L, "_APPLY": {"lock": contextlib.nullcontext()},
-          "REAL_CA_MODES": ("cloudflare", "letsencrypt", "cf15", "letsencrypt-ip"), "_is_ip": None}
+          "REAL_CA_MODES": ("cloudflare", "letsencrypt", "cf15", "letsencrypt-ip"), "_is_ip": None,
+          # B4's undo record (tests/access_exits_selftest.py holds it): the name ordered is noted; no end runs here
+          "_access_undo_put": lambda deps, **k: seen.setdefault("noted", k), "_access_undo": lambda deps, **k: False}
     exec(fsrc["_is_ip"], {"ipaddress": __import__("ipaddress")}, ns)
     exec(fsrc["_apply_panel_cert_only"], ns)
     deps = {"panel_settings": {"access": {"tls": {"mode": mode}}}}
