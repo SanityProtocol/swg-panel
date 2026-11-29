@@ -11,8 +11,10 @@ contained design"; the staged fix is item 1 of 1.8.13).
       the confirmed one and its bind to the live listener; the subscription's address back unless swg-sub took the new
       one; swg-sub restarted when its scheme no longer fits the type; the renewal of each name the change ordered and
       nobody serves dropped (never the served one's); the confirmed record and install.conf rewritten when the type
-      changed; the record removed. Nothing with no record, nothing while a change is pending
-  [2] the save writes the record — and a record still open keeps its `before`; a certificate worker adds the name it orders
+      changed; serve.json rewritten keeping an active dual-base grace; the record removed. Nothing with no record,
+      nothing while a change is pending
+  [2] the save writes the record — always a fresh one (an older record's `before` is stale: its change ended without
+      a commit or an undo), keeping the names ordered under it; a certificate worker adds the name it orders
   [3] the ends, run: the timeout (one drop of the ordered name, the certificate put back), a refused apply, the screen's
       abandon (refused while a change is in flight)
   [4] the commits: `_confirm_panel_url` removes the record — not at a reverse-proxy swap's arming (commit=False); B8: a
@@ -56,8 +58,11 @@ PLANTS = [
     ("bless", H_BLESS, "    if False:\n        pass\n", "[1] the confirmed record and install.conf rewritten when the type changed"),
     ("pending", H_PEND, "", "[1] nothing while a change is pending — that change owns the record"),
     ("save-note", "            _access_undo_put(deps, *_acc_noted)\n", "            pass\n", "[2] the save writes the record"),
-    ("keep-before", '''        if not (isinstance(rec, dict) and isinstance(rec.get("before"), dict)):\n''', "        if True:\n",
-     "[2] a record still open keeps its `before` and takes the new `after`"),
+    ("fresh", '''            rec = {"before": _access_undo_fields(before_acc), "after": _access_undo_fields(after_acc),\n''',
+     '''            rec = {"before": rec["before"] if isinstance(rec, dict) and rec.get("before") else _access_undo_fields(before_acc), "after": _access_undo_fields(after_acc),\n''',
+     "[2] each save starts a FRESH record — an older one's `before` is stale (review F1); the names ordered under it stay"),
+    ("base-alt", "        write_sub_serve(deps, base_alt=_ba)\n", "        write_sub_serve(deps)\n",
+     "[1] serve.json rewritten keeping an active dual-base grace (review F3)"),
     ("timeout", "    _undone = _access_undo(deps)\n    _apply_status(\"reverted\", reason)\n", "    _undone = False\n    _apply_status(\"reverted\", reason)\n",
      "[3] the timeout puts the saved change back, drops the ordered name once, and puts the certificate back"),
     ("refusal", "            _access_undo(deps)     # B4: each refusal ENDS the change the save wrote", "            pass  #",
@@ -126,7 +131,7 @@ M._netctl_enqueue = lambda deps, verb, args: Q.append((verb, list(args))) or "r"
 M._netctl_wait = lambda *a, **k: (True, "")
 M._write_bless = lambda deps: BLESS.append(((deps["panel_settings"]["access"]["tls"]).get("mode")))
 M._persist_install_conf = lambda deps: BLESS.append("install.conf")
-M.write_sub_serve = lambda deps, **k: SERVE.append(1)
+M.write_sub_serve = lambda deps, base_alt="": SERVE.append(base_alt or "-")
 M._apply_sub_worker = lambda *a: SUBW.append(a)
 
 
@@ -187,8 +192,13 @@ check("[1] the subscription's address back — unless swg-sub took the new one",
       (acc(D)["sub"]["url"], acc(D)["sub"]["port"]) == ("https://203.0.113.7:8444", 8444), acc(D)["sub"])
 check("[1] the renewal of the name the change ordered is dropped", Q.count(("drop-cert", ["panel", "panel.example.org"])) == 1, Q)
 check("[1] the confirmed record and install.conf rewritten when the type changed", BLESS == ["selfsigned", "install.conf"], BLESS)
-check("[1] serve.json rewritten, the record removed, and the saved file holds the same", SERVE and gone(D)
+check("[1] serve.json rewritten, the record removed, and the saved file holds the same", SERVE == ["-"] and gone(D)
       and json.load(open(D["panel_settings_path"]))["access"]["tls"]["mode"] == "selfsigned", (SERVE, gone(D)))
+D = ahead()
+os.makedirs(os.path.join(os.path.dirname(D["roster_path"]), "subs"))
+json.dump({"serve": {"base_alt": "/old"}}, open(M._sub_serve_path(D), "w"))
+M._access_undo(D)
+check("[1] serve.json rewritten keeping an active dual-base grace (review F3)", SERVE == ["/old"], SERVE)
 D = ahead(sub_live=8445)
 M._access_undo(D)
 check("[1] the subscription's address back — unless swg-sub took the new one", acc(D)["sub"]["port"] == 8445, acc(D)["sub"])
@@ -227,11 +237,13 @@ with contextlib.redirect_stdout(open(os.devnull, "w")):
 rec = M.load_json(M._access_undo_path(DS), None) or {}
 check("[2] the save writes the record", c == 200 and rec.get("before", {}).get("tls.mode") == "selfsigned"
       and rec.get("after", {}).get("tls.mode") == "letsencrypt" and rec.get("after", {}).get("panel.url") == NAME, (c, o.get("error"), rec))
+M._access_undo_put(DS, ordered="old.example.org")          # a worker ordered under the first record; its change never ended
 with contextlib.redirect_stdout(open(os.devnull, "w")):
     M.api("POST", "/api/panel/settings", {}, {"access": {"tls": {"mode": "cloudflare", "cf_token": "t" * 40}}}, DS)
 rec = M.load_json(M._access_undo_path(DS), None) or {}
-check("[2] a record still open keeps its `before` and takes the new `after`",
-      rec.get("before", {}).get("tls.mode") == "selfsigned" and rec.get("after", {}).get("tls.mode") == "cloudflare", rec)
+check("[2] each save starts a FRESH record — an older one's `before` is stale (review F1); the names ordered under it stay",
+      rec.get("before", {}).get("tls.mode") == "letsencrypt" and rec.get("after", {}).get("tls.mode") == "cloudflare"
+      and rec.get("ordered") == ["old.example.org"], rec)
 with contextlib.redirect_stdout(open(os.devnull, "w")):
     M.api("POST", "/api/panel/settings", {}, {"turn_enabled": True}, DS)
 check("[2] …and a save that changes no address-shaping field writes none", (M.load_json(M._access_undo_path(DS), None) or {}).get("after", {}).get("tls.mode") == "cloudflare")

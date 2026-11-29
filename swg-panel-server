@@ -5503,16 +5503,17 @@ def _access_undo_clear(deps):
 
 
 def _access_undo_put(deps, before_acc=None, after_acc=None, ordered=None):
-    """The save that changes an address-shaping field (`_acc_addr_sig`): what it replaced and wrote — a record still open
-    keeps its `before`, the state the panel is on. A certificate worker: the name it orders, for the end that drops it."""
+    """The save that changes an address-shaping field (`_acc_addr_sig`): what it replaced and wrote — always a FRESH record,
+    as no change is pending at such a save (it is refused then): an older one belongs to a change that ended without a
+    commit or an undo (a subscription-only change, a save nothing applied), and only its ordered names stay, for the next
+    end to drop. A certificate worker: the name it orders."""
     with contextlib.suppress(Exception):
         rec = load_json(_access_undo_path(deps), None)
-        if not (isinstance(rec, dict) and isinstance(rec.get("before"), dict)):
-            if after_acc is None:
-                return
-            rec = {"before": _access_undo_fields(before_acc), "ordered": []}
         if after_acc is not None:
-            rec["after"] = _access_undo_fields(after_acc)
+            rec = {"before": _access_undo_fields(before_acc), "after": _access_undo_fields(after_acc),
+                   "ordered": list(rec.get("ordered") or []) if isinstance(rec, dict) else []}
+        elif not (isinstance(rec, dict) and isinstance(rec.get("before"), dict)):
+            return
         if ordered and ordered not in (rec.get("ordered") or []):
             rec["ordered"] = list(rec.get("ordered") or []) + [ordered]
         atomic_write(_access_undo_path(deps), json.dumps(rec, indent=2) + "\n")
@@ -5552,8 +5553,11 @@ def _access_undo(deps, address=True):
             _h, _p = ((before.get("panel.host"), before.get("panel.port")) if IN_DOCKER      # the PUBLISHED port, not 8443
                       else (_srv._swg["host"], _srv._swg["port"]) if _srv is not None else (BIND_HOST, BIND_PORT))
             _rollback_panel_url(deps, _CONFIRMED_URL or before.get("panel.url") or "", _h, _p)
-    with contextlib.suppress(Exception):
-        write_sub_serve(deps)
+    with contextlib.suppress(Exception), _SUB_SERVE_LOCK:     # keeping an active dual-base grace, as its other writers do
+        _ba = ""
+        with contextlib.suppress(Exception):
+            _ba = ((json.load(open(_sub_serve_path(deps))).get("serve") or {}).get("base_alt") or "")
+        write_sub_serve(deps, base_alt=_ba)
     now_type = str((((deps.get("panel_settings") or {}).get("access") or {}).get("tls") or {}).get("mode") or "")
     with contextlib.suppress(Exception):
         _sacc = ((deps.get("panel_settings") or {}).get("access") or {})
@@ -30133,9 +30137,9 @@ def api(method, path, qs, body, deps):
                 return 409, {"ok": False, "code": "cooldown",
                              "error": "an address change is still waiting to be confirmed — confirm it on the new "
                                       "address, cancel it, or wait for it to revert before changing these settings."}
-            _note_sub_bind_choice(cur.get("access"), _acc_clean, cur)   # a MOVED subscription address is the operator's
             if _acc_addr_sig(_acc_clean) != _acc_addr_sig(cur.get("access")):
                 _acc_noted = (cur.get("access"), _acc_clean)
+            _note_sub_bind_choice(cur.get("access"), _acc_clean, cur)   # a MOVED subscription address is the operator's
             cur["access"] = _acc_clean
         bpe = incoming.get("block_providers")                   # {prov_id: bool} — the Filters-providers toggles (block feeds)
         if isinstance(bpe, dict):
