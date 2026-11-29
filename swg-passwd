@@ -15,10 +15,30 @@ only ever exists in the admin browser), and destroying it here would take every 
 interface key with it. It only drops a marker, so the panel asks at the next sign-in for the OLD panel password
 or the encryption key shown when encryption was set up, and re-connects the vault to the new password from there.
 """
-import sys, os, hashlib, base64, getpass, subprocess, contextlib
+import sys, os, hashlib, base64, getpass, json, subprocess, contextlib
 
 AUTH  = os.environ.get("SWG_PANEL_AUTH")  or "/etc/swg-panel/auth"
-STATE = os.environ.get("SWG_PANEL_STATE") or "/var/lib/swg-panel"
+
+
+def _state_dir():
+    """Where the panel keeps session.key and subs/: beside its roster — fleet.json's roster_path, the file the panel itself
+    reads them from — so a NixOS stateDir or any other place needs nothing set. SWG_PANEL_STATE, when set, wins;
+    /var/lib/swg-panel when the fleet file names none. TWIN of swg-app-code's state_dir (tests/passwd_ends_sessions [6])."""
+    if os.environ.get("SWG_PANEL_STATE"):
+        return os.environ["SWG_PANEL_STATE"]
+    try:
+        with open(os.environ.get("SWG_PANEL_FLEET") or "/etc/swg-panel/fleet.json", encoding="utf-8") as f:
+            rp = json.load(f).get("roster_path")
+        if isinstance(rp, str) and rp.strip():
+            return os.path.dirname(rp.strip()) or "."
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "/var/lib/swg-panel"
+
+
+# ⚠️ NOT /var/lib/swg-panel BLINDLY: a panel whose state lives elsewhere (a NixOS stateDir) kept its session.key there, so a
+# reset here found none, ended no session and still said "ended" — and left the vault marker where the panel never looks.
+STATE = _state_dir()
 SUBS  = os.environ.get("SWG_PANEL_SUBS")  or os.path.join(STATE, "subs")
 ITER  = 200000
 

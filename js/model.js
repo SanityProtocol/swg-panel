@@ -518,7 +518,9 @@ export function fleetSubnets(skipNode, skipIface) {
     for (const ifn in meta) { const m = meta[ifn]; if (!m || m.system || (nid === skipNode && ifn === skipIface)) continue; if (m.subnet) out.push({ node: nid, iface: ifn, subnet: m.subnet }); }
   }
   for (const nid of Object.keys(Store.stats || {})) {
-    for (const w of ((Store.stats[nid] || {}).wdtt || [])) { if (!w || !w.iface || (nid === skipNode && w.iface === skipIface)) continue; if (w.wg_addr) out.push({ node: nid, iface: w.iface, subnet: w.wg_addr }); }
+    // a WDTT server holds two subnets: its wg one and, on a qWDTT RAW listener, its RAW TUN's (`raw_addr`) — the create
+    // refuses both (_tunnel_networks), so both are taken here
+    for (const w of ((Store.stats[nid] || {}).wdtt || [])) { if (!w || !w.iface || (nid === skipNode && w.iface === skipIface)) continue; for (const a of [w.wg_addr, w.raw_addr]) if (a) out.push({ node: nid, iface: w.iface, subnet: a }); }
     // csqtt raw-TUN subnets participate in the same fleet-unique check (mesh routes by subnet). tun_addr is the
     // server address (10.X.0.1/24); subnetsOverlap masks to the prefix, so passing the .1 form is fine.
     for (const c of ((Store.stats[nid] || {}).csqtt || [])) { if (!c || !c.iface || (nid === skipNode && c.iface === skipIface)) continue; if (c.tun_addr) out.push({ node: nid, iface: c.iface, subnet: c.tun_addr }); }
@@ -538,7 +540,7 @@ export function fleetSubnets(skipNode, skipIface) {
     const reportedW = new Set(((Store.stats[nid] || {}).wdtt || []).map(w => w && w.iface).filter(Boolean));
     for (const [ifn, w] of Object.entries(nrec.wdtt_cfg || {})) {
       if (!w || reportedW.has(ifn) || (nid === skipNode && ifn === skipIface)) continue;
-      if (w.wg_addr) out.push({ node: nid, iface: ifn, subnet: w.wg_addr });
+      for (const a of [w.wg_addr, w.raw_addr]) if (a) out.push({ node: nid, iface: ifn, subnet: a });
     }
   }
   return out;

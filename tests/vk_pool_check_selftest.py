@@ -5,7 +5,8 @@ Drives the REAL panel over HTTP against a stub of VK's API (SWG_PANEL_VK_API), w
 
   [1]  a pool of 100 links is saved and read back whole — no 64 cap
   [2]  a bare hash becomes https://vk.ru/call/join/<hash> on every server entry path (pool save, user vk_link, user
-       vk_links); a 15-character one is refused on both; a full link is stored as typed
+       vk_links); a 15-character one is refused on both; a full link is stored as typed; a link the users door refuses
+       (http://, a #fragment, a path after the hash, another site) is refused by the pool's save too (1.8.12)
   [3]  the poll carries no vk_pool, but vk_pool_rev and the live count; GET /api/vk-pool carries the list
   [4]  a row check against the stub: alive → nothing marked; dead twice → marked `dead_by: "check"` and its holders
        moved; dead once then alive → not marked
@@ -78,6 +79,7 @@ PLANTS = {   # name: (old text, planted text)
     "res-anyurl": ('if at >= cut and urls.get(k) == u}', 'if at >= cut and k in urls}'),
     "settle-sleep": ('    wait = VK_CHECK_SETTLE ', '    time.sleep(VK_CHECK_SETTLE); wait = VK_CHECK_TICK '),
     "poolv-off": ('        if body.get("pool_v") != 2:', '        if False:'),
+    "pool-door-rule": ('            if not _VK_CALL_RE.match(url) or not h or len(h) < _CSQTT_VK_MINLEN', '            if not h or len(h) < _CSQTT_VK_MINLEN'),
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
                   '                         if _vk_mark(idx.get(eid), url, True))'),
     "pace-off": ('            if gap <= 0:\n                try:', '            if True:\n                try:'),
@@ -312,6 +314,13 @@ def run(server):
         check("[2] a bare hash in the pool becomes its link", code == 200 and J + a in urls and a not in urls, (code, r, urls[:2]))
         check("[2] a full link is stored as typed", J + b in urls)
         check("[2] a 15-character hash is refused in the pool", save_pool([{"url": "A" * 15}])[0] == 400)
+        # …and a link the users door refuses is refused by the pool too: the pool's own check was the hash alone, so it
+        # took these and handed them to every new user, whose saves were then refused (1.8.12: one check for both doors)
+        door_no = ["http://vk.com/call/join/" + H("HT", 1), J + H("FR", 2) + "#frag", J + H("SG", 3) + "/extra",
+                   "https://example.com/call/join/" + H("EX", 4)]
+        pool_codes = [save_pool([{"url": u}])[0] for u in door_no]
+        check("[2] a link the users door refuses is refused by the pool's save as well (http://, a #fragment, a path after "
+              "the hash, another site)", pool_codes == [400] * len(door_no), list(zip(door_no, pool_codes)))
         for n in ("u1", "u2", "u3", "u4"):
             call("POST", "/api/users/create", {"name": n})
         uid = sorted(users())[0]
@@ -321,6 +330,8 @@ def run(server):
         code, r = call("POST", "/api/users/update", {"id": uid, "vk_links": [h2, J + h1]})
         check("[2] a bare hash in a user's links becomes its link", code == 200 and users()[uid].get("vk_links") == [J + h2, J + h1], users()[uid].get("vk_links"))
         check("[2] a 15-character hash is refused for a user", call("POST", "/api/users/update", {"id": uid, "vk_link": "B" * 15})[0] == 400)
+        check("[2] …and the users door refuses each link the pool refuses above (the same rule, not a stricter one)",
+              [call("POST", "/api/users/update", {"id": uid, "vk_links": [u]})[0] for u in door_no] == [400] * len(door_no))
 
         # [3] the poll
         ps = ps_poll()

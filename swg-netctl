@@ -957,7 +957,9 @@ def _issue_cf15(svc, domains, creds):
         raise Reject("Cloudflare rejected the Origin cert request (check the token + that %s is on this account): %s" % (",".join(domains), msgs))
     with open(svc["cert"], "w") as f:
         f.write(d["result"]["certificate"].rstrip("\n") + "\n")
-    with open(svc["key"], "wb") as f:
+    # a NEW key file 0600 from its first byte (the service's umask is 022); one already there keeps its mode — _fix_cert_perms
+    # then gives both their own (1.8.12, the operator: with the secret-files card's follow-ups)
+    with os.fdopen(os.open(svc["key"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         f.write(key)
 
 

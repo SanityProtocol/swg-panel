@@ -18,18 +18,19 @@ writes a byte, and a sitecustomize records a Python file's mode at its first wri
       nodes.json, the agent's config, the Docker .env)
   [4] the Python writers, driven: seed_access_settings and docker_env_forget_password (lib/common.sh), the Docker
       master's nodes.json (install-docker.sh), ensure_access_seed and seed_local_node_ep (update.sh), swg-netctl's
-      install.conf, swg-passwd's login file; both settings seeds give the file to the state directory's owner before the
+      install.conf and a new Cloudflare Origin key, swg-passwd's login file; both settings seeds give the file to the state directory's owner before the
       rename — a root's 0600 file is one the panel cannot read
   [5] the login file printed by a program: mk_auth_file (install-host.sh), the Docker entrypoint's
   [6] convert.sh import_bare_conf and the Docker node's gen_conf (a new key, in ./data/node-confs on the host), driven —
       bash's own echo measured by a function of that name; the writers only a live box reaches (install-node.sh's rebuilt conf,
-      install-docker.sh's node-confs, convert.sh's .env) make their file private on the line before they write it
+      install-docker.sh's node-confs, convert.sh's .env, the Docker entrypoint's Cloudflare Origin keys — the panel's and
+      swg-sub's) make their file private before they write it
   [7] the source, scanned — a NEARBY guard: no `> f` (or a Python `open(name, "w")`) followed WITHIN THREE LINES by a
       chmod of f to a private mode, in the installers, the updater, the converter, lib/common.sh, the Docker entrypoints,
       swg-netctl, swg-passwd and swg-app-code (its allow-list says why each name is there). It does not see a chmod further
       away — a heredoc's end, a later step (the Docker .env's was 80 lines on) — nor an `open(x["k"], "wb")`: those are
       [3]–[6]'s, which measure the writer itself. Known outside it and left (runs/secret-files/backlog.md): the node
-      container's /etc/swg-agent/config.json (inside the container, not a mount) and swg-netctl's Cloudflare Origin key.
+      container's /etc/swg-agent/config.json (inside the container, not a mount).
 
 Run: python3 tests/secret_files_born_private_selftest.py      (0 = pass)
      --perturb <plant>   one fix taken back out (PLANTS below): its own check must turn red
@@ -122,6 +123,12 @@ PLANTS = {
                          "[6] install-docker.sh"),
     "convert-env": ("convert.sh", '  swg_mode_first "$DOCKER_DIR/.env" 600   # 0600 before its first byte: the tokens, the node\'s key (lib/common.sh)\n',
                     "", "[6] convert.sh's .env"),
+    "netctl-cf15": ("swg-netctl",
+                    '    with os.fdopen(os.open(svc["key"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:',
+                    '    with open(svc["key"], "wb") as f:', "[4] swg-netctl, a new Cloudflare Origin key"),
+    "entry-cf15-sub": ("docker/entrypoint.sh", '( umask 077; : >> "$SK" ); chmod 600 "$SK"; ', "", "[6] docker/entrypoint.sh, swg-sub's"),
+    "entry-cf15-panel": ("docker/entrypoint.sh", '( umask 077; : >> "$SWG_PANEL_TLS_KEY" ); chmod 600 "$SWG_PANEL_TLS_KEY"; ', "",
+                         "[6] docker/entrypoint.sh, the panel's"),
     "scan": ("install-docker.sh", '  printf \'reset\\n\' > "$s/vault.reset" 2>/dev/null && chmod 640 "$s/vault.reset" 2>/dev/null || true',
              '  printf \'reset\\n\' > "$s/vault.reset" 2>/dev/null && chmod 640 "$s/vault.reset" 2>/dev/null || true\n'
              '  printf \'%s\\n\' "$PANEL_PASSWORD" > "$s/pw.keep" && chmod 600 "$s/pw.keep"', "[7]"),
@@ -463,6 +470,16 @@ check("[4] swg-netctl, install.conf: 0600 from its first byte (it runs under the
       and "PANEL_DOMAIN=new.example" in open(conf).read() and "CF_TOKEN=cf-secret" in open(conf).read(),
       (r.returncode, r.stderr[-400:], births(log), oct(mode(conf) or 0)))
 
+log, cdir = newlog(), wpath("cf15", "x")[:-2]
+r = py(LOADER + 'import io, json\nM = load("netctl_cf", sys.argv[1]); M.DRYRUN = False\n'
+       'class _R(io.BytesIO):\n    def __enter__(self): return self\n    def __exit__(self, *a): return False\n'
+       'M.urllib.request.urlopen = lambda req, timeout=0: _R(json.dumps({"success": True, "result": {"certificate": "-----CERT-----"}}).encode())\n'
+       'M._issue_cf15({"cert": sys.argv[2] + "/fullchain.pem", "key": sys.argv[2] + "/key.pem"}, ["panel.example"], {"cf_origin_token": "t"})\n',
+       log, args=(os.path.join(SRC, "swg-netctl"), cdir))
+check("[4] swg-netctl, a new Cloudflare Origin key: 0600 from its first byte (its cert is public, 0644)",
+      r.returncode == 0 and first(log, cdir + "/key.pem") == [0o600] and mode(cdir + "/key.pem") == 0o600
+      and b"PRIVATE KEY" in open(cdir + "/key.pem", "rb").read(), (r.returncode, r.stderr[-400:], births(log), oct(mode(cdir + "/key.pem") or 0)))
+
 log, auth = newlog(), wpath("passwd", "auth")
 r = py(LOADER + 'M = load("passwd_fb", sys.argv[1])\nM._write_auth("admin", "pbkdf2_sha256$1$c2FsdA==$aGFzaA==")\n', log,
        args=(os.path.join(SRC, "swg-passwd"),), SWG_PANEL_AUTH=auth)
@@ -532,6 +549,10 @@ check("[6] install-node.sh: …and that statement is the one that writes it",
 made_private_first(fn(D, "migrate_baremetal_ifaces"), "grep -viE '^[[:space:]]*Post(Up|Down)[[:space:]]*=' \"$src\" > \"$dest\"",
                    "$dest", "install-docker.sh, a bare interface's conf for the container")
 made_private_first(C, 'cat > "$DOCKER_DIR/.env" <<EOF', "$DOCKER_DIR/.env", "convert.sh's .env")
+for who, var in (("swg-sub's", "$SK"), ("the panel's", "$SWG_PANEL_TLS_KEY")):
+    w = "printf '%%s\\n' \"$key\" > \"%s\"" % var
+    check("[6] docker/entrypoint.sh, %s Cloudflare Origin key: 0600 before it is written (a first cf15 start, ./data/etc/tls)" % who,
+          E.count(w) == 1 and E.count('( umask 077; : >> "%s" ); chmod 600 "%s"; %s' % (var, var, w)) == 1, (E.count(w), who))
 
 # ── [7] the source, scanned ────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[7] no writer makes its file private within three lines AFTER writing it (a nearby guard; the far ones are [3]–[6]'s)")

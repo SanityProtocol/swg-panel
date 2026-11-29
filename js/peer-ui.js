@@ -309,7 +309,9 @@ export function targetsWantVk(targets) {
   if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
   return (targets || []).some(isSelfContainedTgt);
 }
-export const _VK_CALL_RE = /^https:\/\/(?:[\w.-]+\.)?vk(?:ontakte)?\.(?:com|ru)\/call\/join\/[\w-]+/i;
+// The server's _VK_CALL_RE, its end included (tests/cross_language_twins_selftest.py [6]): without the `$` the pool editor and
+// a user's fields took a link with a #fragment or a path after the hash, and the save refused it.
+export const _VK_CALL_RE = /^https:\/\/(?:[\w.-]+\.)?vk(?:ontakte)?\.(?:com|ru)\/call\/join\/[\w-]+\/?(?:\?\S*)?$/i;
 // let the operator paste a VK link with or without the scheme — add https:// when it's missing — or its bare hash.
 // The browser twin of the server's _vk_link_norm (tests/cross_language_twins_selftest.py): same rule, same link.
 export const VK_JOIN_URL = "https://vk.ru/call/join/";

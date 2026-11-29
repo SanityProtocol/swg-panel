@@ -204,7 +204,7 @@ else:
         sys.stderr.write("%s (code %s)\n" % (_e.get("message", "?"), _e.get("code", "?")))
     sys.exit(1)
 PY
-)" 2>"$_scferr" && [ -n "$cert" ] && { mkdir -p "$SUB_TLS_DIR"; printf '%s\n' "$cert" > "$SC"; printf '%s\n' "$key" > "$SK"; log "swg-sub: Cloudflare Origin cert for $SUB_DOMAIN installed (15y)"; } \
+)" 2>"$_scferr" && [ -n "$cert" ] && { mkdir -p "$SUB_TLS_DIR"; printf '%s\n' "$cert" > "$SC"; ( umask 077; : >> "$SK" ); chmod 600 "$SK"; printf '%s\n' "$key" > "$SK"; log "swg-sub: Cloudflare Origin cert for $SUB_DOMAIN installed (15y)"; } \
         || { log "WARNING: swg-sub cf15 cert for $SUB_DOMAIN failed — Cloudflare's response:"
              while IFS= read -r _l; do [ -n "$_l" ] && log "  [cf] $_l"; done < "$_scferr"
              sub_selfsigned; }
@@ -440,7 +440,7 @@ else:
         sys.stderr.write("%s (code %s)\n" % (_e.get("message", "?"), _e.get("code", "?")))
     sys.exit(1)
 PY
-)" 2>"$_cferr" && [ -n "$cert" ] && { printf '%s\n' "$cert" > "$SWG_PANEL_TLS_CERT"; printf '%s\n' "$key" > "$SWG_PANEL_TLS_KEY"; log "Cloudflare Origin cert installed (15y) — valid only behind Cloudflare's proxy"; } \
+)" 2>"$_cferr" && [ -n "$cert" ] && { printf '%s\n' "$cert" > "$SWG_PANEL_TLS_CERT"; ( umask 077; : >> "$SWG_PANEL_TLS_KEY" ); chmod 600 "$SWG_PANEL_TLS_KEY"; printf '%s\n' "$key" > "$SWG_PANEL_TLS_KEY"; log "Cloudflare Origin cert installed (15y) — valid only behind Cloudflare's proxy"; } \
           || { log "WARNING: cf15 request failed — Cloudflare's response:"
                while IFS= read -r _l; do [ -n "$_l" ] && log "  [cf] $_l"; done < "$_cferr"
                log "  the token needs Zone → SSL and Certificates → Edit, and $PANEL_DOMAIN must be on that account"

@@ -33942,8 +33942,11 @@ def api(method, path, qs, body, deps):
             if not url:
                 continue
             # Validated by shape here; whether VK still knows the call is the alive check's job (_vk_check_run).
+            # ⚠️ THE USERS DOOR'S OWN RULE FIRST (_VK_CALL_RE). The pool checked the hash alone, so it took an http:// link,
+            # a #fragment or an extra path segment — handed to every new user, and from then on each save of that user's
+            # links (the Manage sheet, the app's device call) was refused as "Not a VK call link". The hash rule stays on top.
             h = _wdtt_vk_hash(url)
-            if not h or len(h) < _CSQTT_VK_MINLEN or any(c.isspace() for c in h) or "," in h:
+            if not _VK_CALL_RE.match(url) or not h or len(h) < _CSQTT_VK_MINLEN or any(c.isspace() for c in h) or "," in h:
                 return 400, {"ok": False, **perr("{v1} isn't a VK call link or its hash.", v1=url[:80]), "code": "bad_request"}
             if url in seen_url or h in seen_hash:
                 return 400, {"ok": False, **perr("{v1} is already in the pool.", v1=url[:80]), "code": "bad_request"}
@@ -37471,7 +37474,7 @@ def _app_csqtt_defaults(st, nid, refuses=None):
             if isinstance(m, dict) and not m.get("system") and m.get("subnet")]
     for s in stats.values():
         if isinstance(s, dict):
-            nets += [w.get("wg_addr") for w in rows(s, "wdtt") if w.get("iface") and w.get("wg_addr")]
+            nets += [w.get(k) for w in rows(s, "wdtt") if w.get("iface") for k in ("wg_addr", "raw_addr") if w.get(k)]   # RAW's too
             nets += [c.get("tun_addr") for c in rows(s, "csqtt") if c.get("iface") and c.get("tun_addr")]
     for n in (st.get("nodes") or []):
         if isinstance(n, dict) and n.get("id"):
@@ -37479,7 +37482,8 @@ def _app_csqtt_defaults(st, nid, refuses=None):
             rep = {c.get("iface") for c in rows(sn, "csqtt")}
             nets += [c.get("tun_addr") for i, c in (n.get("csqtt_cfg") or {}).items() if isinstance(c, dict) and i not in rep and c.get("tun_addr")]
             rep_w = {w.get("iface") for w in rows(sn, "wdtt")}       # …and the WDTT servers wanted and not reported yet
-            nets += [w.get("wg_addr") for i, w in (n.get("wdtt_cfg") or {}).items() if isinstance(w, dict) and i not in rep_w and w.get("wg_addr")]
+            nets += [w.get(k) for i, w in (n.get("wdtt_cfg") or {}).items() if isinstance(w, dict) and i not in rep_w
+                     for k in ("wg_addr", "raw_addr") if w.get(k)]
     nets += [c.get("tun_addr") for c in cands if c.get("tun_addr")]                                         # ← on top
     held = {int(m.group(1)) for m in (re.match(r"^10\.(\d{1,3})\.", str(s)) for s in nets) if m}
     subnet = next(("10.%d.0.0/24" % i for i in range(8, 255) if i not in held and not no_net("10.%d.0.0/24" % i)), "10.8.0.0/24")

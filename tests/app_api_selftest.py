@@ -694,14 +694,22 @@ try:
     open(os.path.join(P.state, "nodes.json"), "w").write(keep_nodes)
     check("[3] a server named as a mesh link: 400 system_iface, as the device door says it — and no user is left behind",
           s1[0] == 400 and s1[1].get("code") == "system_iface" and users_now == users_then, (s1, users_now, users_then))
-    # a door that refuses AFTER the phone's user was made — here the users door, re-checking a link the pool took (an
-    # http:// one: the pool's own check is by the hash alone): every retry finds that user, never a second one
-    rev = (P.admin("/api/vk-pool")[1].get("data") or {}).get("rev") or 0
-    pool_set = P.admin("/api/vk-pool", {"pool": [{"url": "http://vk.com/call/join/PoolLinkByHttp0123456"}], "pool_v": 2, "rev": rev})
+    # a door that refuses AFTER the phone's user was made — here the users door, re-checking a link the pool holds that it
+    # refuses: an http:// one an OLDER build's pool took (its check was the hash alone; the pool's save refuses it since
+    # 1.8.12), written while the panel is stopped: every retry finds that user, never a second one
+    P.stop()
+    _psf = os.path.join(P.state, "panel-settings.json")
+    _ps = json.load(open(_psf)); rev = int(_ps.get("vk_pool_rev") or 0) + 1
+    _ps.update(vk_pool=[{"id": "legacy1", "url": "http://vk.com/call/join/PoolLinkByHttp0123456", "dead": False, "added": 1}], vk_pool_rev=rev,
+               vk_check_auto=False)                         # the pool's automatic check never asks the real VK from a gate
+    json.dump(_ps, open(_psf, "w"), indent=2)
+    P.start()
+    _pool = (P.admin("/api/vk-pool")[1].get("data") or {}).get("pool") or []
+    pool_set = (200 if [e.get("url") for e in _pool] == ["http://vk.com/call/join/PoolLinkByHttp0123456"] else 0, _pool)
     b1 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone", "hashes": ["AbCdEfGhIjKlMnOp12345"]}, TOK_B)
     b2 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone", "hashes": ["AbCdEfGhIjKlMnOp12345"]}, TOK_B)
     users_mid = sorted(P.roster()["users"])
-    P.admin("/api/vk-pool", {"pool": [], "pool_v": 2, "rev": rev + 1})
+    P.admin("/api/vk-pool", {"pool": [], "pool_v": 2, "rev": rev})
     b3 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone"}, TOK_B)
     ros = P.roster()
     b_pid = [a for a in P.settings()["api"]["apps"] if a["install"] == INST2][0]["made"]["peers"].get(NID + "/csqtt1")
