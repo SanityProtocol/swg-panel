@@ -105,16 +105,27 @@ hand_ids_to_root(){
   fi
   _seal_archives
   return 0; }
-# ufw_forget <record-file> — delete EXACTLY the ufw rules our installer recorded opening (one `<port>/tcp` per line, only
-# for a rule it actually ADDED — never for one ufw already had, which is somebody else's: install-host.sh's ufw_open for
-# the panel's port and for 80/tcp before a Let's Encrypt order, swg-netctl's _ufw_open_http01 for 80/tcp before a runtime
-# order). A rule opened by an installer older than that record cannot be told from the operator's own, so it is named,
-# not deleted. No record + no ufw = nothing to do.
-# ⚠️ 80/tcp IS NEVER TAKEN BACK HERE — it is named, with the command that closes it, and handed over: its line leaves the
-# record. The installer opens it for Let's Encrypt's HTTP-01 check (acme-port80), and it is the port most often shared: a
-# site put on :80 later, whose own `ufw allow 80/tcp` ufw answered "Skipping" beside ours, has no rule of its own. Telling
-# such a site from a leftover of ours (nginx's default site, our caddy site) drew four review rounds of guesses on who
-# listens; the operator dropped the guess (2026-11-30): nothing that works is broken, and the rule is said.
+# ufw_forget_named — take back swg's NAMED ufw rules (install-host.sh ufw_open, swg-netctl _ufw_open_http01; card
+# ufw-named-rules): exactly those, by name, then their profile files. A rule the operator wrote for the same port is a
+# different rule and stays — what made a shared port's keep-or-close a guess (acme-port80's four rounds) is gone. Said;
+# for a shared port, with what another program still serving it needs. A dry run deletes nothing.
+UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
+ufw_forget_named(){ local p port
+  command -v ufw >/dev/null 2>&1 || return 0
+  for p in swg-panel swg-panel-acme swg-panel-web; do
+    port="$(sed -n 's/^ports=//p' "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" 2>/dev/null | sed -n 1p)"
+    if ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null \
+       && run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then
+      info "  removed swg's ufw rule $p${port:+ ($port)}"
+      [ "$p" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
+    fi
+    [ -e "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" ] && run rm -f "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p"
+  done
+  return 0; }
+# ufw_forget <record-file> — delete EXACTLY the ufw rules an installer from before the named rules recorded opening (the
+# panel's port, one `<port>/tcp` per line since 1.8.8; 80/tcp from the acme-port80 builds), only for a rule it actually
+# ADDED — never for one ufw already had, which is somebody else's. A rule opened by an installer older than that record
+# cannot be told from the operator's own, so it is named, not deleted. No record + no ufw = nothing to do.
 # ⚠️ THE RECORD GOES WITH THE RULES IT NAMED. It stayed behind — in a kept Docker data dir, in a convert's archive — so
 # a later uninstall deleted the same rule again, by then possibly the operator's own identical one (1.8.8
 # qualification, round 10, N10). Each line leaves the record once its rule is deleted; a rule ufw would not delete
@@ -124,10 +135,6 @@ ufw_forget(){ local f="$1" r p left=""
   if [ -f "$f" ]; then
     while IFS= read -r r; do
       case "$r" in [0-9]*/tcp) ;; *) continue;; esac
-      if [ "$r" = 80/tcp ]; then
-        warn "  kept the ufw rule 'allow 80/tcp' the installer opened for Let's Encrypt's check — other programs may serve :80 through it; if nothing needs it: ufw delete allow 80/tcp"
-        continue
-      fi
       if run sh -c "ufw delete allow '$r' >/dev/null 2>&1"; then info "  removed the ufw rule 'allow $r' the installer added"
       else left="$left$r"$'\n'; fi
     done < "$f"
@@ -382,7 +389,8 @@ rm_panel(){
       fi
     done
   fi
-  ufw_forget /etc/swg-panel/ufw-added   # the ports the installer opened close with the panel, kept data or not
+  ufw_forget_named                     # swg's named rules close with the panel, kept data or not — by name, exactly ours
+  ufw_forget /etc/swg-panel/ufw-added   # …and the record an installer from before the named rules wrote
   # /usr/local/bin/swg-passwd is the panel's login-reset helper (install-host.sh) — it outlived every uninstall.
   rmrf /opt/swg-panel /opt/swg-sub /var/www/wgstats /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code
   if [ "$PANEL_DATA_DEL" = yes ]; then rmrf /var/lib/swg-panel /etc/swg-panel /etc/swg-sub   # /etc/swg-sub = swg-sub's OWN tls dir

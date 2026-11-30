@@ -66,6 +66,7 @@ PANEL_USER = os.environ.get("SWG_PANEL_USER", "swgpanel")
 PANEL_GROUP = os.environ.get("SWG_PANEL_GROUP", "swg")
 STATE_DIR = os.environ.get("SWG_STATE_DIR", "/var/lib/swg-panel")
 ETC_DIR = os.environ.get("SWG_ETC_DIR", "/etc/swg-panel")
+UFW_DIR = os.environ.get("SWG_UFW_DIR", "/etc/ufw")                       # ufw's own rule files and app profiles
 SUB_TLS_DIR = os.environ.get("SWG_SUB_TLS_DIR", "/etc/swg-sub/tls")
 UNIT_DIR = os.environ.get("SWG_UNIT_DIR", "/etc/systemd/system")
 CONF = os.path.join(ETC_DIR, "install.conf")
@@ -874,50 +875,41 @@ def _port80_held():
     return False
 
 
+def _ufw_profile(name, ports, title):
+    """swg's NAMED ufw app profile <name> — one file in UFW_DIR/applications.d — then ufw reads it."""
+    d = os.path.join(UFW_DIR, "applications.d")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, name)
+    with open(path, "w") as f:
+        f.write("[%s]\ntitle=%s\ndescription=%s (swg-panel)\nports=%s\n" % (name, title, title, ports))
+    os.chmod(path, 0o644)
+    run(["ufw", "app", "update", name], timeout=30)
+
+
 def _ufw_open_http01():
     """⚠️ THE CA'S HTTP-01 CHECK AND EVERY RENEWAL COME IN ON :80, which an active ufw drops: the order fails with no word
-    about the firewall, and acme.sh's renewals fail the same way (backlog B11, found on alb-onyx 2026-11-30). Allow 80/tcp
-    before the order and RECORD a rule we actually opened in ufw-added, as install-host.sh's ufw_open does, so
-    uninstall.sh takes back exactly that one; ufw's "Skipping adding existing rule" is somebody else's, never recorded.
-    Nothing without ufw, nothing in a dry run; never fatal — the order below says what failed. ⚠️ NOR WHILE SOMETHING
-    ELSE HOLDS :80: acme.sh's standalone listener could not bind it and the order fails on that anyway, and opening the
-    port would hand that program's port — one the operator may keep private behind ufw — to the internet.
+    about the firewall, and acme.sh's renewals fail the same way (backlog B11, alb-onyx 2026-11-30). Opened as swg's OWN
+    named rule, swg-panel-acme (card ufw-named-rules): a rule apart from any the operator writes for :80, which never
+    replaces theirs and is taken back by name. Nothing without ufw, nothing in a dry run; never fatal.
+    ⚠️ NOR WHILE SOMETHING ELSE HOLDS :80: acme.sh's standalone listener could not bind it, the order fails on that
+    anyway, and opening the port would hand that program's port to the internet.
     Returns True when THIS call added the rule (an order that then fails takes it back: _ufw_close_own_http01)."""
     if DRYRUN or not shutil.which("ufw") or _port80_held():
         return False
-    rc, out = run(["ufw", "allow", "80/tcp"], timeout=30)
+    _ufw_profile("swg-panel-acme", "80/tcp", "Let's Encrypt check")
+    rc, out = run(["ufw", "allow", "swg-panel-acme"], timeout=30)
     if rc or not out.strip() or "Skipping" in out:
         return False
-    rec = os.path.join(ETC_DIR, "ufw-added")
-    try:
-        have = open(rec).read().split() if os.path.exists(rec) else []
-        if "80/tcp" not in have:
-            fd = os.open(rec, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
-            with os.fdopen(fd, "a") as f:
-                f.write("80/tcp\n")
-        os.chmod(rec, 0o600)
-        log(LOG_NOTICE, "opened 80/tcp in ufw — Let's Encrypt's HTTP-01 check and every renewal come in on it")
-    except OSError as e:          # said apart: uninstall will not take back a rule it has no record of (review F8)
-        log(LOG_NOTICE, "opened 80/tcp in ufw, but could not record it in %s (%s) — uninstalling will not close it; "
-            "`ufw delete allow 80/tcp` does" % (rec, e))
+    log(LOG_NOTICE, "opened :80 in ufw as swg's own rule swg-panel-acme — Let's Encrypt's check and every renewal come in on it")
     return True
 
 
 def _ufw_close_own_http01():
-    """An order that FAILED takes back the 80/tcp rule its own _ufw_open_http01 added: nothing of ours will use :80
-    (acme-port80 review F6). Its line leaves the record; an emptied record is removed, as uninstall.sh's ufw_forget does."""
-    rc, out = run(["ufw", "delete", "allow", "80/tcp"], timeout=30)
-    if rc:
-        return
-    rec = os.path.join(ETC_DIR, "ufw-added")
-    with contextlib.suppress(OSError):
-        left = [l for l in open(rec).read().split() if l != "80/tcp"]
-        if left:
-            with open(rec, "w") as f:
-                f.write("\n".join(left) + "\n")
-        else:
-            os.unlink(rec)
-    log(LOG_NOTICE, "took back the ufw rule for 80/tcp — the order it was opened for failed")
+    """An order that FAILED takes back the swg-panel-acme rule its own _ufw_open_http01 added: nothing of ours will use
+    :80 (acme-port80 review F6)."""
+    rc, out = run(["ufw", "delete", "allow", "swg-panel-acme"], timeout=30)
+    if not rc:
+        log(LOG_NOTICE, "took back swg's ufw rule swg-panel-acme (:80) — the order it was opened for failed")
 
 
 def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):

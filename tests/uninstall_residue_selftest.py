@@ -50,8 +50,7 @@ if PERTURB:
     U = plant(U, "awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'", "awk '$1>=1 && $1<=0'")      # [1]
     U = plant(U, " /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n",
               " /var/www/acme /usr/local/bin/swg-app-code\n")    # [2] (3016459 moved its comment up; 0ff2b514 added swg-app-code)
-    H = plant(H, '    grep -qsx "$1" "$ETC_DIR/ufw-added" || echo "$1" >> "$ETC_DIR/ufw-added"\n',
-              '    :\n')                                                  # [3] (acme-port80: the panel port's block is ufw_open now)
+    U = plant(U, '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac', '      case "$r" in *) continue;; esac')   # [3]
     U = plant(U, "if [ ! -d /opt/swg-panel ] && [ ! -f $SD/swg-panel-server.service ] \\\n   && [ ! -d /opt/swg-noded ]",
               "if [ ! -d \"$DOCKER_DIR\" ] && [ ! -d /opt/swg-panel ] && [ ! -f $SD/swg-panel-server.service ] \\\n   && [ ! -d /opt/swg-noded ]")  # [4]
     U = plant(U, "|| { ! $DPANEL && _has_docker_netctl; }", "|| { [ ! -d /opt/swg-panel ] && _has_docker_netctl; }")  # [5]
@@ -122,35 +121,24 @@ check("nobody else's rule is touched (0, 5000, 32766), nor the relay's 6990 (rm_
 
 print("\n[2] rm_panel removes the login-reset helper it installed")
 out, calls, _ = bash(PRE + 'SD=/nonexistent; DOMAIN=""; PANEL_DATA_DEL=no; REMOVED_PANEL=false\n'
-                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nid(){ return 1; }\n'
+                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nufw_forget_named(){ echo "UFWNAMED"; }\nid(){ return 1; }\n'
                      + fn(U, "rm_panel") + "rm_panel\n", {"systemctl": "exit 0", "nginx": "exit 1"})
 rmrf = " ".join(l for l in out.splitlines() if l.startswith("RMRF"))
 check("/usr/local/bin/swg-passwd is in rm_panel's removal", "/usr/local/bin/swg-passwd" in rmrf.split(), rmrf)
 check("…and the docker address helper's binary a docker era left (seen on a bare master)", "/usr/local/bin/swg-netctl-docker" in rmrf.split(), rmrf)
 # the ufw record lives in /etc/swg-panel, which goes only with the data (a kept panel keeps it — kept_panel_identity_selftest)
 out, calls, _ = bash(PRE + 'SD=/nonexistent; DOMAIN=""; PANEL_DATA_DEL=yes; REMOVED_PANEL=false\n'
-                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nid(){ return 1; }\n'
+                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nufw_forget_named(){ echo "UFWNAMED"; }\nid(){ return 1; }\n'
                      + fn(U, "rm_panel") + "rm_panel\n", {"systemctl": "exit 0", "nginx": "exit 1"})
 lines = out.splitlines()
 fi = next((k for k, l in enumerate(lines) if l.startswith("UFWFORGET /etc/swg-panel/ufw-added")), None)
 ri = next((k for k, l in enumerate(lines) if l.startswith("RMRF") and " /etc/swg-panel " in l + " "), None)
 check("the ufw record is read BEFORE /etc/swg-panel (where it lives) is removed", fi is not None and ri is not None and fi < ri, out)
 
-print("\n[3] ufw: the installer records a rule it ADDED; the uninstaller closes exactly that")
-# the panel's port goes through install-host.sh's ufw_open (acme-port80: 80/tcp for Let's Encrypt goes through it too —
-# tests/acme_port80_selftest.py), called as serve_internal calls it
-ublock = fn(H, "ufw_open") + 'ufw_open "${PORT}/tcp"\n'
-def inst(ufw_says, dry=False):
-    d = tempfile.mkdtemp(prefix="ufwi-")
-    out, calls, t = bash('DRYRUN=%s\nrun(){ if $DRYRUN; then echo "    [skip] $*"; else "$@"; fi; }\nETC_DIR=%s\nPORT=2087\n%s'
-                         % ("true" if dry else "false", d, ublock), {"ufw": 'printf "%s\\n" "' + ufw_says + '"'})
-    rec = os.path.join(d, "ufw-added")
-    return open(rec).read() if os.path.exists(rec) else None
-check("ufw answers 'Rule added' (v4+v6) → recorded as 2087/tcp", inst("Rule added\\nRule added (v6)") == "2087/tcp\n")
-check("ufw is inactive ('Rules updated') → still ours, recorded", inst("Rules updated\\nRules updated (v6)") == "2087/tcp\n")
-check("ufw already had it ('Skipping adding existing rule') → somebody else's, NOT recorded",
-      inst("Skipping adding existing rule\\nSkipping adding existing rule (v6)") is None)
-check("a dry run records nothing", inst("Rule added", dry=True) is None)
+print("\n[3] ufw: the uninstaller closes exactly what the installer's record names")
+# Since card ufw-named-rules the installer writes no record: swg's ufw rules are NAMED app profiles, deleted by name
+# (tests/ufw_named_rules_selftest.py). The record stays what installs made before wrote — the panel's port since 1.8.8 —
+# and uninstall.sh's ufw_forget still takes back exactly that.
 uf = fn(U, "ufw_forget")
 d = tempfile.mkdtemp(prefix="ufwu-"); open(os.path.join(d, "ufw-added"), "w").write("2087/tcp\n")
 out, calls, _ = bash(PRE + uf + "ufw_forget %s/ufw-added\n" % d, {"ufw": "exit 0"})

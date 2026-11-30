@@ -2028,32 +2028,36 @@ PY
   printf '%s\n' "$key"  > "$PREFIX$CERT_KEY"
   cert_perms; ok "issued Cloudflare Origin certificate (15y) for ${PANEL_DOMAIN} — valid only behind Cloudflare's proxy"; }   # (a dry run returned above)
 
-# ufw_open <port/proto> — allow it in ufw, and RECORD a rule we actually opened, so uninstall.sh can take back exactly that
-# one (it outlived every uninstall). ufw says "Skipping adding existing rule" for one it already had — somebody else's,
-# never recorded. Nothing without ufw; a dry run records nothing. The panel's own port, and 80/tcp for an HTTP-01 order.
-UFW_OPENED_NOW=""   # the rules THIS run added — what ufw_close_own may take back
-ufw_open(){
-  command -v ufw >/dev/null 2>&1 || return 0
-  local _ufw_out; _ufw_out="$(run ufw allow "$1" 2>/dev/null || true)"
-  if ! $DRYRUN && [ -n "$_ufw_out" ] && ! printf '%s' "$_ufw_out" | grep -c 'Skipping' >/dev/null; then
-    grep -qsx "$1" "$ETC_DIR/ufw-added" || echo "$1" >> "$ETC_DIR/ufw-added"
-    chmod 600 "$ETC_DIR/ufw-added" 2>/dev/null || true
-    UFW_OPENED_NOW="${UFW_OPENED_NOW:-} $1"
-  fi
+# ⚠️ SWG'S UFW RULES ARE NAMED (card ufw-named-rules; the operator, 2026-11-30): each port swg opens is a ufw app profile
+# of its own — swg-panel (the panel's port), swg-panel-acme (80/tcp, Let's Encrypt's check), swg-panel-web (443/tcp, the
+# web server behind nginx / Caddy). `ufw allow <profile>` is a rule apart from any the operator writes for the port — it
+# never replaces theirs — and uninstall.sh deletes exactly it, by name. The operator's own rules are not read: an
+# operator who restricts one of these ports deletes swg's rule by its name (the READMEs say so).
+UFW_OPENED_NOW=""   # the profiles THIS run allowed — what ufw_close_own may take back
+UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
+ufw_profile(){   # ufw_profile <name> <port/proto> <title> — swg's profile file, then ufw reads it
+  $DRYRUN && return 0
+  mkdir -p "$PREFIX$UFW_APPS_DIR"
+  printf '[%s]\ntitle=%s\ndescription=%s (swg-panel)\nports=%s\n' "$1" "$3" "$3" "$2" > "$PREFIX$UFW_APPS_DIR/$1"
+  chmod 644 "$PREFIX$UFW_APPS_DIR/$1"
+  ufw app update "$1" >/dev/null 2>&1 || true
 }
-# ufw_close_own <port/proto> — an order that FAILED takes back the rule THIS run opened for it: nothing of ours will use the
-# port, and behind nginx a failed order leaves the whole panel served over plain HTTP on :80 (acme-port80 review F1, F6).
-# A rule that was already there — ours from an earlier run, or somebody else's — stays.
+ufw_open(){   # ufw_open <profile> <port/proto> <title>
+  command -v ufw >/dev/null 2>&1 || return 0
+  ufw_profile "$1" "$2" "$3"
+  local _o; _o="$(run ufw allow "$1" 2>/dev/null || true)"
+  if ! $DRYRUN && [ -n "$_o" ] && ! printf '%s' "$_o" | grep -c 'Skipping' >/dev/null; then UFW_OPENED_NOW="${UFW_OPENED_NOW:-} $1"; fi
+}
+# ufw_close_own <profile> <port> — an order that FAILED takes back the rule THIS run opened for it: nothing of ours will use
+# the port, and behind nginx a failed order leaves the whole panel served over plain HTTP on :80 (acme-port80 review F1,
+# F6). A rule that was already there stays. SAID — what was done to ufw, never what reaches the port (ufw may be installed
+# and inactive, Ubuntu's own default) — with advice by type: an address has no name.
 ufw_close_own(){
   case " ${UFW_OPENED_NOW:-} " in *" $1 "*) ;; *) return 0;; esac
   run ufw delete allow "$1" >/dev/null 2>&1 || return 0
   UFW_OPENED_NOW="$(printf '%s' " ${UFW_OPENED_NOW:-} " | sed "s# $1 # #g")"
-  local _left; _left="$(grep -vx "$1" "$ETC_DIR/ufw-added" 2>/dev/null || true)"
-  if [ -n "$_left" ]; then printf '%s\n' "$_left" > "$ETC_DIR/ufw-added"; else rm -f "$ETC_DIR/ufw-added"; fi
-  # SAID (verify F10) — what we did to ufw, never what reaches the port: ufw may be installed and inactive, Ubuntu's own
-  # default, and then nothing changed on the wire (F12). The advice follows the type: an address has no name (F13).
   local _fix="the name pointing at this server, :80 reachable"; [ "${TLS_MODE:-}" = letsencrypt-ip ] && _fix=":80 reachable on this address"
-  warn "took back the ufw rule for $1 — the Let's Encrypt order it was opened for failed. Fix what the order says ($_fix), then re-run this installer."
+  warn "took back swg's ufw rule $1 (:$2) — the Let's Encrypt order it was opened for failed. Fix what the order says ($_fix), then re-run this installer."
 }
 
 # ---- internal: the panel serves its own TLS; cert lands in $TLS_DIR ----
@@ -2091,7 +2095,7 @@ obtain_cert_internal(){
       # runs on alb-onyx (ufw active) needed 80/tcp opened by hand (backlog B11). Opened BEFORE the order; DNS-01
       # (cloudflare) never uses it. NOR when :80 was found busy and the operator chose to try anyway: that is another
       # program's port, maybe kept private behind ufw, and the order fails on it regardless (review F2).
-      [ "$TLS_MODE" = cloudflare ] || [ "${_g80:-}" = yes ] || ufw_open 80/tcp
+      [ "$TLS_MODE" = cloudflare ] || [ "${_g80:-}" = yes ] || ufw_open swg-panel-acme 80/tcp "Let's Encrypt check"
       [ -n "$ACME_EMAIL" ] && { acme --register-account -m "$ACME_EMAIL" --server letsencrypt || true; }
       # Re-run? acme.sh already holds a cert for this domain → install it instead of re-issuing.
       # Renewals run from acme's cron. (First install on a clean box has no cert → issue below.)
@@ -2106,7 +2110,7 @@ obtain_cert_internal(){
             warn "acme.sh exit $rc, but a cert for $PANEL_DOMAIN already exists — installing it."
           else
             acme_clear_unusable "$PANEL_DOMAIN"   # leave nothing that would mask this error next time
-            ufw_close_own 80/tcp                  # …nor a port opened for it
+            ufw_close_own swg-panel-acme 80       # …nor a port opened for it
             warn "issuance failed (acme.sh exit $rc) — falling back to a self-signed cert."; tls_fallback_selfsigned; return
           fi
         fi
@@ -2153,8 +2157,8 @@ serve_internal(){
   # this restart just fails to bind — but not before the panel partial-boots and reconciles the staged settings/blessed
   # against a not-yet-live state (blanking the saved address / TLS mode). The convert starts it once at the switch.
   if [ "${SWG_DEFER_START:-}" != 1 ] && [ -n "${CERT_FULLCHAIN:-}" ] && [ -n "${CERT_KEY:-}" ]; then run systemctl restart swg-panel-server; fi
-  # …and RECORD a rule we actually opened (ufw_open), so uninstall.sh can take back exactly that one.
-  ufw_open "${PORT}/tcp"
+  # …as swg's own named rule (ufw_open), which uninstall.sh deletes by name.
+  ufw_open swg-panel "${PORT}/tcp" "swg-panel"
   local sch="https"; [ -n "${CERT_FULLCHAIN:-}" ] || sch="http"
   [ "$sch" = http ] && warn "TLS skipped — login travels in the clear. Use selfsigned/letsencrypt/cloudflare for real use."
   ok "Internal: panel serves ${sch}://${PANEL_DOMAIN}:${PORT}${PANEL_BASE}/ directly (no extra web server)"
@@ -2176,7 +2180,7 @@ setup_tls_proxy(){   # issue/locate a cert into $TLS_DIR for a reverse proxy to 
         info "Issuing $PANEL_DOMAIN via Let's Encrypt — DNS-01 challenge through Cloudflare (can take ~30–60s while DNS propagates)…"
       elif [ "$SERVE_MODE" = nginx ]; then args+=(--webroot "$ACME_WEBROOT")    # nginx already serves :80 for the challenge
       else args+=(--standalone); fi                                            # caddy not up yet → acme can hold :80
-      [ "$TLS_MODE" = cloudflare ] || ufw_open 80/tcp   # :80 for the CA's check and every renewal — see obtain_cert_internal
+      [ "$TLS_MODE" = cloudflare ] || ufw_open swg-panel-acme 80/tcp "Let's Encrypt check"   # :80 for the CA — see obtain_cert_internal
       [ -n "$ACME_EMAIL" ] && { acme --register-account -m "$ACME_EMAIL" --server letsencrypt || true; }
       local reload="systemctl reload nginx"; [ "$SERVE_MODE" = caddy ] && reload="systemctl reload caddy"
       # Re-run? install the existing cert instead of re-issuing. First install → no cert → issue.
@@ -2187,7 +2191,7 @@ setup_tls_proxy(){   # issue/locate a cert into $TLS_DIR for a reverse proxy to 
         local rc=0; acme "${args[@]}" || rc=$?
         if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && ! { $DRYRUN || acme_has_cert "$PANEL_DOMAIN"; }; then
           acme_clear_unusable "$PANEL_DOMAIN"     # leave nothing that would mask this error next time
-          ufw_close_own 80/tcp                    # …and :80 closed again: the proxy now serves the panel there in plain HTTP
+          ufw_close_own swg-panel-acme 80         # …and :80 closed again: the proxy now serves the panel there in plain HTTP
           warn "issuance failed (acme.sh exit $rc) — proxy will serve plain HTTP."; CERT_FULLCHAIN=""; CERT_KEY=""; return 0
         fi
       fi
@@ -2266,7 +2270,11 @@ serve_nginx(){
   setup_tls_proxy
   if [ -n "${CERT_FULLCHAIN:-}" ] && [ -n "${CERT_KEY:-}" ]; then
     write_vhost tls
-    run nginx -t && run systemctl reload nginx || warn "nginx -t failed after enabling TLS — check $CERT_FULLCHAIN"
+    # ⚠️ THE PANEL IS REACHED THROUGH NGINX'S 443, which nothing opened: with ufw active it answered nobody (backlog B12).
+    # Opened once nginx SERVES HTTPS (its reload went through) — never for the plain-HTTP bootstrap, which proxies the
+    # whole panel (acme-port80 review F1).
+    if run nginx -t && run systemctl reload nginx; then ufw_open swg-panel-web 443/tcp "swg-panel web server"
+    else warn "nginx -t failed after enabling TLS — check $CERT_FULLCHAIN"; fi
     ok "nginx: TLS enabled for https://${PANEL_DOMAIN}${PANEL_BASE}/"
   else warn "nginx: serving on :80 without TLS — front with TLS before exposing."; fi
   note_sub_proxy
@@ -2296,13 +2304,15 @@ EOF
 }
 serve_caddy(){
   SUB_BIND=127.0.0.1; SUB_TRUST_XFF=1        # the panel site is auto-managed; swg-sub stays on loopback until you proxy it too
-  have caddy || warn "caddy not found — install it (https://caddyserver.com), then re-run or 'systemctl reload caddy'"
+  local _up=yes   # Caddy serves the site — the condition for opening its 443
+  have caddy || { warn "caddy not found — install it (https://caddyserver.com), then re-run or 'systemctl reload caddy'"; _up=""; }
   write_panel_unit
   run systemctl daemon-reload; run systemctl enable --quiet $_NOW swg-panel-server
   setup_tls_proxy            # caddy isn't up yet, so acme standalone (:80) is free for letsencrypt
   write_caddy_site
-  run systemctl reload caddy 2>/dev/null || run systemctl restart caddy 2>/dev/null || warn "couldn't (re)load caddy — start it after checking /etc/caddy/conf.d/swg-panel.caddy"
+  run systemctl reload caddy 2>/dev/null || run systemctl restart caddy 2>/dev/null || { warn "couldn't (re)load caddy — start it after checking /etc/caddy/conf.d/swg-panel.caddy"; _up=""; }
   local sch="https"; { [ "$TLS_MODE" = skip ] && [ -z "${CERT_FULLCHAIN:-}" ]; } && sch="http"
+  [ "$sch" = https ] && [ -n "$_up" ] && ufw_open swg-panel-web 443/tcp "swg-panel web server"   # B12, as nginx's
   ok "caddy: serving ${sch}://${PANEL_DOMAIN}${PANEL_BASE}/"
   note_sub_proxy
 }

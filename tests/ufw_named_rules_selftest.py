@@ -1,0 +1,379 @@
+#!/usr/bin/env python3
+"""Self-test — swg's ufw rules are NAMED (1.8.12 card ufw-named-rules; the operator, 2026-11-30: «Именованные правила»,
+and then: "Overcomplicating it with overlapping rules and conditions only creates more issues").
+
+Each port swg opens is a ufw app profile of its own — swg-panel (the panel's port), swg-panel-acme (80/tcp, Let's
+Encrypt's check), swg-panel-web (443/tcp behind nginx or Caddy) — and uninstall deletes exactly those, by name. ufw keeps
+a named rule apart from any the operator writes for the same port (measured on a real ufw 0.36.2): beside their limit
+both stay, and deleting ours by name leaves theirs. The operator's rules are not read.
+
+  [1] install-host.sh ufw_profile / ufw_open, as shipped (a stub ufw): the profile file first, then `ufw allow
+      <profile>` — named, never the bare port; ufw's "Skipping" (ours already there) is not "opened now"; a dry run
+      writes nothing; no ufw, nothing
+  [2] the call sites, as shipped: swg-panel-acme before the order (internal and proxy), taken back when the order
+      fails — said, advice by type; DNS-01 / self-signed / a busy :80 the operator tried past: no 80; nginx / Caddy:
+      swg-panel-web once they serve HTTPS (backlog B12), not when their reload failed or Caddy is missing, not for plain
+      HTTP; the panel's own port as swg-panel
+  [3] swg-netctl's runtime HTTP-01 order, as shipped: the profile, then `ufw allow swg-panel-acme`; a failed order takes
+      back what it added; "Skipping" is not its to take back; dry run / no ufw / a held :80 / DNS-01 — nothing
+  [4] swg-netctl do_drop_cert (acme-port80, B9): no entry of ours → no --remove, an ok answer
+  [5] uninstall.sh ufw_forget_named, as shipped: exactly swg's named rules, by name, only those ufw still has; said,
+      with a hint for a shared port; profile files removed; the operator's own rule never touched; a dry run deletes
+      nothing. ufw_forget: the record of installs made before — every line deleted (80/tcp too); rm_panel runs both
+
+No real ufw, systemctl or nginx is ever run.
+
+Run: python3 tests/ufw_named_rules_selftest.py      (0 = pass)
+     --perturb   each change taken back out must turn ITS OWN check red ("N plants, N caught")
+"""
+import atexit, contextlib, importlib.machinery, importlib.util, io, os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+SRCS = {"HOST": "install-host.sh", "NETCTL": "swg-netctl", "UNINST": "uninstall.sh"}
+PATHS = {k: os.environ.get("SWG_UNR_" + k) or os.path.join(ROOT, v) for k, v in SRCS.items()}
+SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
+
+C1 = "[1] the profile written first, then `ufw allow <profile>` — named, never the bare port"
+C1S = "[1] \"Skipping\" (ours already there) is not \"opened now\""
+C1D = "[1] a dry run writes no profile and runs no ufw allow; no ufw, nothing"
+C2I = "[2] internal, letsencrypt: swg-panel-acme allowed before the acme order"
+C2F = "[2] a failed order takes back the swg-panel-acme THIS run opened, and says so"
+C2IP = "[2] letsencrypt-ip: the advice speaks of the address — it has no name"
+C2O = "[2] …never a rule that was already there"
+C2D = "[2] cloudflare (DNS-01), selfsigned, and a busy :80 tried past: no 80"
+C2P = "[2] proxy (nginx webroot, caddy standalone): swg-panel-acme before the order, taken back when it fails"
+C2N = "[2] nginx serving HTTPS: swg-panel-web (443) opened; not when its reload failed"
+C2C = "[2] Caddy serving HTTPS: swg-panel-web opened; not when Caddy is missing or not reloaded, not for plain HTTP"
+C2S = "[2] serve_internal opens the panel's own port as swg-panel; the installer writes no record any more"
+C3 = "[3] the helper's HTTP-01 order: the profile, then `ufw allow swg-panel-acme`, before --issue"
+C3F = "[3] a failed runtime order takes back the swg-panel-acme it added"
+C3S = "[3] \"Skipping\" is not the helper's to take back"
+C3N = "[3] never in a dry run, without ufw, with :80 held, nor for DNS-01"
+C4 = "[4] drop-cert with no entry of ours: no --remove, an ok answer"
+C5 = "[5] exactly swg's named rules are deleted, by name, only those ufw still has; the operator's rule never"
+C5H = "[5] …said, with a hint for a shared port (none for the panel's own)"
+C5F = "[5] …and swg's profile files removed"
+C5D = "[5] a dry run deletes nothing and says the same"
+C5L = "[5] ufw_forget: the record of installs made before — every line deleted, 80/tcp too"
+C5O = "[5] rm_panel runs ufw_forget_named, then the old record's ufw_forget"
+
+# (name, file key, anchor, replacement, the check that must go red)
+PLANTS = [
+    ("named", "HOST", '_o="$(run ufw allow "$1" 2>/dev/null || true)"', '_o="$(run ufw allow "$2" 2>/dev/null || true)"', C1),
+    ("profile", "HOST", '  ufw_profile "$1" "$2" "$3"\n', "", C1),
+    ("skipping", "HOST", "! printf '%s' \"$_o\" | grep -c 'Skipping' >/dev/null; then UFW_OPENED_NOW", "true; then UFW_OPENED_NOW", C1S),
+    ("dry-profile", "HOST", "  $DRYRUN && return 0\n  mkdir -p \"$PREFIX$UFW_APPS_DIR\"", "  mkdir -p \"$PREFIX$UFW_APPS_DIR\"", C1D),
+    ("close-own", "HOST", '  case " ${UFW_OPENED_NOW:-} " in *" $1 "*) ;; *) return 0;; esac\n', "", C2O),
+    ("close-said", "HOST", "  warn \"took back swg's ufw rule $1 (:$2)", "  : \"took back swg's ufw rule $1 (:$2)", C2F),
+    ("close-ip", "HOST", '; [ "${TLS_MODE:-}" = letsencrypt-ip ] && _fix=":80 reachable on this address"', "", C2IP),
+    ("internal-80", "HOST", '[ "${_g80:-}" = yes ] || ufw_open swg-panel-acme 80/tcp', '[ "${_g80:-}" = yes ] || : swg-panel-acme 80/tcp', C2I),
+    ("dns01", "HOST", '      [ "$TLS_MODE" = cloudflare ] || [ "${_g80:-}" = yes ] || ufw_open swg-panel-acme', '      ufw_open swg-panel-acme', C2D),
+    ("busy", "HOST", '[ "${_g80:-}" = yes ] || ufw_open swg-panel-acme', 'ufw_open swg-panel-acme', C2D),
+    ("revert-int", "HOST", "            ufw_close_own swg-panel-acme 80       # …nor a port opened for it\n", "", C2F),
+    ("proxy-80", "HOST", '      [ "$TLS_MODE" = cloudflare ] || ufw_open swg-panel-acme 80/tcp "Let\'s Encrypt check"',
+     '      [ "$TLS_MODE" = cloudflare ] || : swg-panel-acme 80/tcp "Let\'s Encrypt check"', C2P),
+    ("revert-proxy", "HOST", "          ufw_close_own swg-panel-acme 80         # …and :80 closed again", "          :", C2P),
+    ("nginx-443", "HOST", 'then ufw_open swg-panel-web 443/tcp "swg-panel web server"\n', "then :\n", C2N),
+    ("nginx-up", "HOST", '    if run nginx -t && run systemctl reload nginx; then ufw_open swg-panel-web',
+     '    run nginx -t; if true; then ufw_open swg-panel-web', C2N),
+    ("caddy-443", "HOST", '  [ "$sch" = https ] && [ -n "$_up" ] && ufw_open swg-panel-web 443/tcp', '  [ "$sch" = https ] && [ -n "$_up" ] && : swg-panel-web 443/tcp', C2C),
+    ("caddy-up", "HOST", '  [ "$sch" = https ] && [ -n "$_up" ] && ufw_open swg-panel-web', '  [ "$sch" = https ] && ufw_open swg-panel-web', C2C),
+    ("caddy-plain", "HOST", '  [ "$sch" = https ] && [ -n "$_up" ] && ufw_open swg-panel-web', '  [ -n "$_up" ] && ufw_open swg-panel-web', C2C),
+    ("panelport", "HOST", '  ufw_open swg-panel "${PORT}/tcp" "swg-panel"\n', "", C2S),
+    ("helper-profile", "NETCTL", '    _ufw_profile("swg-panel-acme", "80/tcp", "Let\'s Encrypt check")\n', "", C3),
+    ("helper-named", "NETCTL", 'rc, out = run(["ufw", "allow", "swg-panel-acme"], timeout=30)', 'rc, out = run(["ufw", "allow", "80/tcp"], timeout=30)', C3),
+    ("helper-skip", "NETCTL", '    if rc or not out.strip() or "Skipping" in out:\n        return False\n    log(LOG_NOTICE, "opened :80',
+     '    if rc or not out.strip():\n        return False\n    log(LOG_NOTICE, "opened :80', C3S),
+    ("helper-revert", "NETCTL", "        if opened:\n            _ufw_close_own_http01()\n", "", C3F),
+    ("helper-held", "NETCTL", '    if DRYRUN or not shutil.which("ufw") or _port80_held():\n        return False\n    _ufw_profile',
+     '    if DRYRUN or not shutil.which("ufw"):\n        return False\n    _ufw_profile', C3N),
+    ("drop", "NETCTL", '    if d is None:\n        return "no acme.sh entry of ours for %s — nothing to stop" % (domain,)\n', "", C4),
+    ("named-delete", "UNINST", '''       && run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then''', "       && true; then", C5),
+    ("named-present", "UNINST", '    if ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null \\\n', "    if true \\\n", C5),
+    ("named-hint", "UNINST", '      [ "$p" = swg-panel ] || [ -z "$port" ] || info', '      true || info', C5H),
+    ("named-files", "UNINST", '    [ -e "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" ] && run rm -f', "    false && run rm -f", C5F),
+    ("legacy-80", "UNINST", '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac', '      case "$r" in 80/tcp) continue;; [0-9]*/tcp) ;; *) continue;; esac', C5L),
+    ("rm-panel-order", "UNINST", "  ufw_forget_named                     # swg's named rules close with the panel", "  :                     # swg's named rules close with the panel", C5O),
+]
+
+if "--perturb" in sys.argv:
+    bad = 0
+    for name, key, old, new, must in PLANTS:
+        src = SRC[key]
+        if src.count(old) != 1:
+            print("  %-15s STALE ANCHOR (%d) — this plant would plant nothing" % (name, src.count(old))); bad += 1; continue
+        d = tempfile.mkdtemp(prefix="unr-plant-")
+        f = os.path.join(d, os.path.basename(PATHS[key]))
+        with open(f, "w", encoding="utf-8") as fh:
+            fh.write(src.replace(old, new))
+        r = subprocess.run([sys.executable, __file__], env=dict(os.environ, **{"SWG_UNR_" + key: f}),
+                           capture_output=True, text=True, timeout=300)
+        shutil.rmtree(d, ignore_errors=True)
+        red = ("FAIL " + must) in r.stdout and r.returncode != 0
+        print("  %-15s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in r.stderr else "NOT CAUGHT")))
+        bad += not red
+    print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - bad))
+    sys.exit(1 if bad else 0)
+
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    print(("  PASS " if ok else "  FAIL ") + name + (("  — " + str(detail)[:1500]) if detail and not ok else ""), flush=True)
+    if not ok:
+        FAILS.append(name)
+
+
+SB = tempfile.mkdtemp(prefix="unr-")
+atexit.register(shutil.rmtree, SB, True)
+SEQ = os.path.join(SB, "calls.log")
+BIN, NOUFW = os.path.join(SB, "bin"), os.path.join(SB, "noufw")
+for p in (BIN, NOUFW):
+    os.makedirs(p)
+BASH = shutil.which("bash")
+# ufw: logs every call but `show added`; `show added` answers $U_ADDED; allow / delete answer $U_OUT
+with open(os.path.join(BIN, "ufw"), "w") as fh:
+    fh.write('#!/bin/sh\ncase "$*" in\n  "show added") printf "Added user rules (see \'ufw status\' for running firewall):\\n%b\\n" "${U_ADDED:-}"; exit 0;;\n'
+             'esac\necho "ufw $*" >> "$U_SEQ"\ncase "$1" in allow|delete) printf "%b\\n" "${U_OUT:-Rule added}";; esac\n')
+os.chmod(os.path.join(BIN, "ufw"), 0o755)
+for tool in ("grep", "chmod", "sh", "cat", "mkdir", "rm", "dirname", "sed", "printf"):
+    w = shutil.which(tool)
+    if w:
+        os.symlink(w, os.path.join(NOUFW, tool))
+
+
+def lift(src, name):
+    m = re.search(r"^%s\(\)\{.*?^\}\n" % re.escape(name), src, re.S | re.M)
+    return m.group(0) if m else ""
+
+
+RUN = next((l for l in SRC["HOST"].splitlines() if l.startswith("run(){")), "")
+STUBS = r'''
+info(){ :; }; ok(){ :; }; warn(){ echo "warn $*" >> "$U_SEQ"; }; die(){ echo "die $*" >> "$U_SEQ"; exit 9; }
+b(){ printf '%s' "$*"; }; col(){ printf '%s' "$2"; }; have(){ return 1; }; ask_yn(){ :; }
+ensure_acme(){ :; }
+acme(){ echo "acme $*" >> "$U_SEQ"; case "$*" in *--issue*) return "${U_ACME_RC:-0}";; esac; return 0; }
+acme_has_cert(){ return 1; }; acme_clear_unusable(){ :; }; prune_stale_acme_installs(){ :; }
+acme_foreign_target(){ :; }; acme_copy_foreign(){ return 1; }; tls_fallback_selfsigned(){ echo fallback >> "$U_SEQ"; }
+cert_perms(){ :; }; mk_selfsigned(){ echo mk_selfsigned >> "$U_SEQ"; }; mk_cf_origin(){ echo mk_cf_origin >> "$U_SEQ"; }
+use_provided_certs(){ return 1; }; reuse_cert(){ :; }; ensure_renewer_for_reuse(){ :; }
+'''
+PROXY_STUBS = r'''
+systemctl(){ echo "systemctl $*" >> "$U_SEQ"; case "$1" in reload|restart) [ "${U_UP:-1}" = 1 ];; esac; }
+nginx(){ return 0; }; have(){ [ "$1" = caddy ] && [ "${U_CADDY:-1}" = 1 ]; }; _NOW=""
+write_panel_unit(){ :; }; write_vhost(){ echo "vhost $1" >> "$U_SEQ"; }; write_caddy_site(){ echo caddy-site >> "$U_SEQ"; }
+note_sub_proxy(){ :; }
+setup_tls_proxy(){ if [ "$U_CERT" = 1 ]; then CERT_FULLCHAIN=/x/fullchain.pem; CERT_KEY=/x/key.pem; else CERT_FULLCHAIN=""; CERT_KEY=""; fi; }
+'''
+FNS = "".join(lift(SRC["HOST"], n) for n in ("ufw_profile", "ufw_open", "ufw_close_own"))
+APPS = os.path.join(SB, "apps")
+
+
+def bash(body, mode="letsencrypt", serve="internal", dry=False, out="Rule added", acme_rc=0, extra="", cert=True, path=None, env=None):
+    """Run lifted installer code with the stubs → (rc, the calls in order, {profile file: text}, stderr)."""
+    shutil.rmtree(APPS, ignore_errors=True)
+    open(SEQ, "w").close()
+    script = "\n".join(["set -euo pipefail", "DRYRUN=%s" % ("true" if dry else "false"), 'PREFIX=""', 'UFW_APPS_DIR="%s"' % APPS,
+                        'UFW_OPENED_NOW=""', 'TLS_DIR="%s/tls"' % SB, 'ETC_DIR="%s/etc"' % SB, "REUSE_TLS=no", "TLS_MODE=%s" % mode,
+                        "SERVE_MODE=%s" % serve, "PANEL_DOMAIN=panel.example.org", "PANEL_BASE=", "ACME_EMAIL=", "CF_TOKEN=cf-token",
+                        "CF_ACCOUNT_ID=", 'ACME_WEBROOT="%s/webroot"' % SB, "SWG_CONVERT_DIR=", "C_YEL=", "PORT=2087",
+                        'CERT_FULLCHAIN=""', 'CERT_KEY=""', RUN, STUBS, extra, FNS, body])
+    e = dict(os.environ, U_SEQ=SEQ, U_OUT=out, U_ACME_RC=str(acme_rc), U_CERT="1" if cert else "0",
+             PATH=path or (BIN + os.pathsep + os.environ.get("PATH", "")))
+    e.update(env or {})
+    r = subprocess.run([BASH, "-c", script], env=e, capture_output=True, text=True, timeout=60)
+    calls = [c for c in open(SEQ).read().splitlines() if c]
+    files = {n: open(os.path.join(APPS, n)).read() for n in sorted(os.listdir(APPS))} if os.path.isdir(APPS) else {}
+    return r.returncode, calls, files, r.stderr
+
+
+def idx(calls, pred):
+    return next((i for i, c in enumerate(calls) if pred(c)), None)
+
+
+# ── [1] ufw_open ─────────────────────────────────────────────────────────────────────────────────────────────────────
+print("[1] install-host.sh ufw_profile / ufw_open, as shipped")
+OPEN80 = 'ufw_open swg-panel-acme 80/tcp "Let\'s Encrypt check"; echo "now=$UFW_OPENED_NOW" >> "$U_SEQ"'
+check("[0] the blocks lift out of install-host.sh", all(lift(SRC["HOST"], n) for n in ("ufw_profile", "ufw_open", "ufw_close_own")) and RUN)
+rc, calls, files, err = bash(OPEN80)
+check(C1, rc == 0 and files.get("swg-panel-acme") == "[swg-panel-acme]\ntitle=Let's Encrypt check\ndescription=Let's Encrypt check (swg-panel)\nports=80/tcp\n"
+      and calls[:2] == ["ufw app update swg-panel-acme", "ufw allow swg-panel-acme"] and "now= swg-panel-acme" in calls, (rc, calls, files, err[-300:]))
+rc, calls, files, err = bash(OPEN80, out="Skipping adding existing rule\\nSkipping adding existing rule (v6)")
+check(C1S, "ufw allow swg-panel-acme" in calls and "now=" in calls, calls)
+rc, calls, files, err = bash(OPEN80, dry=True)
+dry_ok = rc == 0 and files == {} and not any(c.startswith("ufw ") for c in calls)
+rc, calls, files, err = bash(OPEN80, path=NOUFW)
+check(C1D, dry_ok and rc == 0 and calls == ["now="] and files == {}, (dry_ok, calls, files))
+
+# ── [2] the call sites ───────────────────────────────────────────────────────────────────────────────────────────────
+print("\n[2] the installer's call sites, as shipped")
+INTERNAL = lift(SRC["HOST"], "obtain_cert_internal") + "obtain_cert_internal\n"
+PROXY = lift(SRC["HOST"], "setup_tls_proxy") + "setup_tls_proxy\n"
+NGINX = lift(SRC["HOST"], "serve_nginx") + "serve_nginx\n"
+CADDY = lift(SRC["HOST"], "serve_caddy") + "serve_caddy\n"
+check("[0] the call sites lift out of install-host.sh", all((INTERNAL, PROXY, NGINX, CADDY)))
+rc, calls, files, err = bash(INTERNAL)
+a, o = idx(calls, lambda c: c == "ufw allow swg-panel-acme"), idx(calls, lambda c: c.startswith("acme --issue"))
+check(C2I, rc == 0 and a is not None and o is not None and a < o, (rc, calls, err[-300:]))
+rc, calls, files, err = bash(INTERNAL, acme_rc=1)
+o, dl = idx(calls, lambda c: c.startswith("acme --issue")), idx(calls, lambda c: c == "ufw delete allow swg-panel-acme")
+check(C2F, rc == 0 and o is not None and dl is not None and o < dl and "fallback" in calls
+      and any(c.startswith("warn took back swg's ufw rule swg-panel-acme (:80) — the Let's Encrypt order it was opened for failed")
+              and "the name pointing at this server" in c for c in calls), (rc, calls, err[-300:]))
+rc, calls, files, err = bash(INTERNAL, mode="letsencrypt-ip", acme_rc=1)
+said = [c for c in calls if c.startswith("warn took back")]
+check(C2IP, len(said) == 1 and ":80 reachable on this address" in said[0] and "name" not in said[0], calls)
+rc, calls, files, err = bash(INTERNAL, acme_rc=1, out="Skipping adding existing rule")
+check(C2O, rc == 0 and "ufw delete allow swg-panel-acme" not in calls and not any(c.startswith("warn took back") for c in calls), calls)
+seen = {}
+for mode in ("cloudflare", "selfsigned"):
+    rc, calls, files, err = bash(INTERNAL, mode=mode)
+    seen[mode] = rc == 0 and not any("swg-panel-acme" in c for c in calls)
+BUSY = '\nhave(){ [ "$1" = ss ]; }\nss(){ echo "LISTEN 0 4096 0.0.0.0:80 0.0.0.0:*"; }\nask_yn(){ printf -v "$3" "%s" yes; }\n'
+rc, calls, files, err = bash(INTERNAL, extra=BUSY)
+seen["busy :80"] = rc == 0 and idx(calls, lambda c: c.startswith("acme --issue")) is not None and not any("swg-panel-acme" in c for c in calls)
+check(C2D, all(seen.values()), seen)
+seen = {}
+for serve in ("nginx", "caddy"):
+    rc, calls, files, err = bash(PROXY, serve=serve)
+    a, o = idx(calls, lambda c: c == "ufw allow swg-panel-acme"), idx(calls, lambda c: c.startswith("acme --issue"))
+    seen[serve] = rc == 0 and a is not None and o is not None and a < o
+rc, calls, files, err = bash(PROXY, serve="nginx", acme_rc=1)
+seen["failed"] = rc == 0 and "ufw delete allow swg-panel-acme" in calls
+check(C2P, all(seen.values()), seen)
+rc, calls, files, err = bash(NGINX, serve="nginx", extra=PROXY_STUBS)
+up = rc == 0 and "vhost tls" in calls and "ufw allow swg-panel-web" in calls and "ports=443/tcp\n" in files.get("swg-panel-web", "")
+rc, calls, files, err = bash(NGINX, serve="nginx", extra=PROXY_STUBS, env={"U_UP": "0"})
+check(C2N, up and rc == 0 and not any("swg-panel-web" in c for c in calls), calls)
+seen = {}
+rc, calls, files, err = bash(CADDY, serve="caddy", extra=PROXY_STUBS)
+seen["up"] = rc == 0 and "caddy-site" in calls and "ufw allow swg-panel-web" in calls
+for name, env, mode, cert in (("missing", {"U_CADDY": "0"}, "letsencrypt", True), ("not reloaded", {"U_UP": "0"}, "letsencrypt", True),
+                              ("plain HTTP", {}, "skip", False)):
+    rc, calls, files, err = bash(CADDY, serve="caddy", extra=PROXY_STUBS, env=env, mode=mode, cert=cert)
+    seen[name] = rc == 0 and not any("swg-panel-web" in c for c in calls)
+check(C2C, all(seen.values()), seen)
+SERVE_INTERNAL = lift(SRC["HOST"], "serve_internal")
+check(C2S, '  ufw_open swg-panel "${PORT}/tcp" "swg-panel"\n' in SERVE_INTERNAL and "ufw allow" not in SERVE_INTERNAL
+      and "ufw-added" not in SRC["HOST"], SERVE_INTERNAL[-500:])
+
+# ── [3] [4] the helper ───────────────────────────────────────────────────────────────────────────────────────────────
+print("\n[3] [4] swg-netctl's runtime order, as shipped")
+UFW = os.path.join(SB, "ufw")
+os.environ.update({"SWG_UFW_DIR": UFW, "SWG_ETC_DIR": os.path.join(SB, "netctl-etc"), "SWG_STATE_DIR": os.path.join(SB, "netctl-state"),
+                   "SWG_SUB_TLS_DIR": os.path.join(SB, "sub-tls"), "SWG_NETCTL_STATE": os.path.join(SB, "netctl-own"),
+                   "LE_WORKING_DIR": os.path.join(SB, "acme-home")})
+for p in ("netctl-etc", "netctl-state", "acme-home"):
+    os.makedirs(os.path.join(SB, p))
+_l = importlib.machinery.SourceFileLoader("netctl_unr", PATHS["NETCTL"])
+N = importlib.util.module_from_spec(importlib.util.spec_from_loader("netctl_unr", _l))
+with contextlib.redirect_stdout(io.StringIO()):
+    _l.exec_module(N)
+CALLS, LOGS, OUT, ISSUE_RC = [], [], ["Rule added"], [0]
+
+
+def fake_run(argv, env=None, timeout=None, cwd=None):
+    CALLS.append(list(argv))
+    if argv[:2] == ["ufw", "allow"]:
+        return (0, OUT[0])
+    return (ISSUE_RC[0], "the CA said no") if "--issue" in argv else (0, "")
+
+
+N.run = fake_run
+N.log = lambda prio, msg, *a: LOGS.append(msg % a if a else msg)
+N._locate_acme = N.find_acme = lambda: "/fake/acme.sh"
+CREDS = {"email": "", "cf_token": "cf-token", "cf_account": "", "cf_origin_token": "", "mode": "letsencrypt"}
+PROFILE = os.path.join(UFW, "applications.d", "swg-panel-acme")
+
+
+def order(dry=False, path=BIN, out="Rule added", held=False, issue_rc=0, mode="letsencrypt"):
+    del CALLS[:]; del LOGS[:]
+    OUT[0], ISSUE_RC[0] = out, issue_rc
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(PROFILE)
+    N._port80_held = lambda: held
+    N.DRYRUN = dry
+    old = os.environ.get("PATH", "")
+    os.environ["PATH"] = path
+    raised = None
+    try:
+        with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+            N._issue_acme(N.SERVICES["panel"], "panel", ["panel.example.org"], mode, CREDS, reloadcmd=True)
+    except Exception as e:                  # a failed order is a Reject
+        raised = e
+    finally:
+        os.environ["PATH"] = old
+        N.DRYRUN = False
+    a = idx(CALLS, lambda c: c == ["ufw", "allow", "swg-panel-acme"])
+    o = idx(CALLS, lambda c: "--issue" in c)
+    d = idx(CALLS, lambda c: c == ["ufw", "delete", "allow", "swg-panel-acme"])
+    return a, o, d, os.path.exists(PROFILE), raised
+
+
+a, o, d, prof, raised = order()
+check(C3, a is not None and o is not None and a < o and d is None and prof and raised is None
+      and idx(CALLS, lambda c: c[:4] == ["ufw", "app", "update", "swg-panel-acme"]) is not None
+      and "ports=80/tcp\n" in open(PROFILE).read(), CALLS)
+a, o, d, prof, raised = order(issue_rc=1)
+check(C3F, raised is not None and a is not None and o is not None and d is not None and o < d
+      and any("took back swg's ufw rule swg-panel-acme" in l for l in LOGS), (CALLS, LOGS))
+a, o, d, prof, raised = order(out="Skipping adding existing rule", issue_rc=1)
+check(C3S, a is not None and raised is not None and d is None, CALLS)
+seen = {}
+for name, kw in (("dry run", {"dry": True}), ("no ufw", {"path": NOUFW}), ("a held :80", {"held": True}), ("DNS-01", {"mode": "cloudflare"})):
+    a, o, d, prof, raised = order(**kw)
+    seen[name] = a is None and not prof
+check(C3N, all(seen.values()), seen)
+
+del CALLS[:]
+with contextlib.redirect_stdout(io.StringIO()):
+    msg = N.do_drop_cert("panel", "gone.example.org")
+check(C4, not any("--remove" in c for c in CALLS) and "nothing to stop" in msg, (CALLS, msg))
+
+# ── [5] uninstall ────────────────────────────────────────────────────────────────────────────────────────────────────
+print("\n[5] uninstall.sh ufw_forget_named / ufw_forget, as shipped")
+UN_RUN = next((l for l in SRC["UNINST"].splitlines() if l.startswith("run(){")), 'run(){ "$@"; }')
+NAMED = lift(SRC["UNINST"], "ufw_forget_named")
+FORGET = lift(SRC["UNINST"], "ufw_forget")
+check("[0] ufw_forget_named and ufw_forget lift out of uninstall.sh", NAMED.startswith("ufw_forget_named(){") and FORGET.startswith("ufw_forget(){"))
+
+
+def uninstall(added, dry=False, body="ufw_forget_named", record=None):
+    shutil.rmtree(APPS, ignore_errors=True)
+    os.makedirs(APPS)
+    for name, port in (("swg-panel", "2087/tcp"), ("swg-panel-acme", "80/tcp"), ("swg-panel-web", "443/tcp")):
+        open(os.path.join(APPS, name), "w").write("[%s]\ntitle=x\ndescription=x (swg-panel)\nports=%s\n" % (name, port))
+    rec = os.path.join(SB, "ufw-added")
+    if record is not None:
+        open(rec, "w").write(record)
+    open(SEQ, "w").close()
+    script = "\n".join(["DRYRUN=%s" % ("true" if dry else "false"), UN_RUN, 'info(){ echo "INFO $*"; }', 'warn(){ echo "WARN $*"; }',
+                        'UFW_APPS_DIR="%s"' % APPS, NAMED, FORGET, body.replace("RECORD", rec)])
+    r = subprocess.run([BASH, "-c", script], env=dict(os.environ, U_SEQ=SEQ, U_ADDED=added, PATH=BIN + os.pathsep + os.environ.get("PATH", "")),
+                       capture_output=True, text=True, timeout=60)
+    calls = [c for c in open(SEQ).read().splitlines() if c]
+    return calls, sorted(os.listdir(APPS)), r.stdout, (open(rec).read() if os.path.exists(rec) else None)
+
+
+ALL = "ufw allow 22/tcp\\nufw allow 80/tcp\\nufw allow swg-panel\\nufw allow swg-panel-acme\\nufw allow swg-panel-web"
+calls, left, out, _ = uninstall(ALL)
+named = sorted(c for c in calls if c.startswith("ufw delete"))
+calls2, left2, out2, _ = uninstall("ufw allow 22/tcp\\nufw allow 80/tcp\\nufw allow swg-panel-acme")
+check(C5, named == ["ufw delete allow swg-panel", "ufw delete allow swg-panel-acme", "ufw delete allow swg-panel-web"]
+      and calls2 == ["ufw delete allow swg-panel-acme"], (calls, calls2))
+check(C5H, "INFO   removed swg's ufw rule swg-panel-acme (80/tcp)" in out
+      and "INFO     if another program here serves :80, it needs a rule of its own: ufw allow 80/tcp" in out
+      and "INFO     if another program here serves :443, it needs a rule of its own: ufw allow 443/tcp" in out
+      and "INFO   removed swg's ufw rule swg-panel (2087/tcp)" in out and ":2087, it needs" not in out, out)
+check(C5F, left == [] and left2 == [], (left, left2))
+calls, left, out, _ = uninstall(ALL, dry=True)
+check(C5D, calls == [] and len(left) == 3 and "removed swg's ufw rule swg-panel-acme (80/tcp)" in out and "[dry]" in out, (calls, left, out))
+calls, left, out, rec = uninstall("", body='ufw_forget "RECORD"', record="2087/tcp\n80/tcp\n")
+check(C5L, sorted(calls) == ["ufw delete allow 2087/tcp", "ufw delete allow 80/tcp"] and rec is None, (calls, rec))
+RM = lift(SRC["UNINST"], "rm_panel")
+i, j = RM.find("  ufw_forget_named"), RM.find("  ufw_forget /etc/swg-panel/ufw-added")
+check(C5O, 0 < i < j, (i, j))
+
+print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))
+sys.exit(1 if FAILS else 0)
