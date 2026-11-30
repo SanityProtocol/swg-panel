@@ -460,7 +460,7 @@ html[data-ui="m"] {
   & .urow-head > .u-name { grid-column: 3 / -1; grid-row: 1; font-size: 15.5px; }
   /* a long name wraps rather than cutting it and its tag down to "O…" (a 360 px phone, the emulator) */
   & .urow-head > .u-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
-  & .urow-head > .u-name > * { white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; }
+  & .urow-head > .u-name > * { white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; overflow-wrap: anywhere; }
   & .urow-head > .u-name .tagchip { flex: none; }
   & .urow-head > .ustat { grid-column: 2; grid-row: 1; align-self: start; margin-top: 4px; }
   & .urow-head > .u-right { display: contents; }

@@ -797,7 +797,7 @@ try:
         m = tab.ev("(" + FULL + ", " + BAR + ")")
         bad = [c for c in m["ctl"] if not c["ok"]]
         check("[B14] %s %d px, every header control on: one 56 px row, every header control on the screen" % (lang, w),
-              m["n"] >= 10 and not bad and m["h"] == 56 and m["right"] <= m["vw"], bad or {k: m[k] for k in ("vw", "right", "h")})
+              m["n"] >= 12 and not bad and m["h"] == 56 and m["right"] <= m["vw"], bad or {k: m[k] for k in ("vw", "right", "h")})
         tab.close()
 
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────
