@@ -2490,13 +2490,13 @@ export const STR = {
   "Not an address of this node, so it listens on all addresses (0.0.0.0).": "Это не адрес этой ноды, поэтому сервер слушает на всех адресах (0.0.0.0).",
 
   // WDTT server
-  "WDTT server requested — the node installs it on its next sync. Add users from Peers.":
-    "Сервер WDTT запрошен — нода установит его на следующей синхронизации. Пользователей добавляйте из «Пиров».",
+  "WDTT server requested — the node installs it on its next sync. Add users from Devices.":
+    "Сервер WDTT запрошен — нода установит его на следующей синхронизации. Пользователей добавляйте из «Устройств».",
   // budget-ok: field <label>, own line
   "Serves": "Обслуживает",
   "Built-in userspace WireGuard": "Встроенный WireGuard в userspace",
-  "WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Peers.":
-    "У WDTT собственный интерфейс WireGuard — пользователи подключаются прямо к нему (никуда вести не нужно). WDTT выпускает ключ и IP каждого пользователя при подключении; добавлять и вести пользователей — из «Пиров».",
+  "WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Devices.":
+    "У WDTT собственный интерфейс WireGuard — пользователи подключаются прямо к нему (никуда вести не нужно). WDTT выпускает ключ и IP каждого пользователя при подключении; добавлять и вести пользователей — из «Устройств».",
   // budget-ok: disclosure title, own line
   "Advanced — built-in interface": "Дополнительно — встроенный интерфейс",
   "Internal subnet": "Внутренняя подсеть",
@@ -2528,8 +2528,8 @@ export const STR = {
   "Recreate with a fresh identity?": "Пересоздать с новой идентичностью?",
   "This *abandons the vaulted server identity* and generates a NEW server key for *{iface}*. Every existing user must *re-import* their link. Use this only if the Encryption Vault can't be unlocked. Type *{iface}* to confirm.":
     "Это *отказывается от депонированной идентичности сервера* и выпускает НОВЫЙ ключ сервера для *{iface}*. Всем существующим пользователям придётся *импортировать заново* свою ссылку. Делайте это, только если хранилище шифрования не открывается. Введите *{iface}* для подтверждения.",
-  "This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its peers go with it (a peer also deployed elsewhere keeps those deployments). Type *{iface}* to confirm.":
-    "Это останавливает и удаляет сервер WDTT *{iface}* на этой ноде и отключает его пользователей. Учётные данные каждого пользователя — это пароль на *этом* сервере, поэтому его пиры уходят вместе с ним (пир, развёрнутый ещё где-то, сохраняет те развёртывания). Введите *{iface}* для подтверждения.",
+  "This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.":
+    "Это останавливает и удаляет сервер WDTT *{iface}* на этой ноде и отключает его пользователей. Учётные данные каждого пользователя — это пароль на *этом* сервере, поэтому его устройства уходят вместе с ним (устройство, у которого есть подключения ещё где-то, их сохраняет). Введите *{iface}* для подтверждения.",
   "This server is being *taken over* right now — its settings are read-only until the node reports the result.":
     "Этот сервер *принимается* прямо сейчас — его настройки только для чтения, пока нода не сообщит результат.",
   "*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each user's key on connect.":
@@ -4164,9 +4164,11 @@ export const STR = {
   "The other panel's transfer token": "Токен переноса другой панели",
   "On the other panel: Nodes → Add node, then copy its Transfer token — it carries that panel's address and the new node's key together. An enrolment command still works if you have one; nothing is ever run.": "На другой панели: «Узлы» → «Добавить узел», затем скопируйте её токен переноса — он содержит адрес той панели и ключ нового узла. Команда установки тоже подойдёт, если она у вас есть; ничего не запускается.",
   "Escrowed server keys — re-sealed to the other panel's vault, not carried": "Депонированные ключи серверов — перезапечатываются в хранилище другой панели, а не переносятся",
-  "These users have peers on other nodes here too — only this node moves, so those peers stay": "У этих пользователей есть пиры и на других узлах этой панели — переносится только этот узел, остальные пиры остаются",
+  "These users have devices on other nodes here too — only this node moves, so those devices stay":
+    "У этих пользователей есть устройства и на других узлах этой панели — переносится только этот узел, остальные устройства остаются",
   "Worth knowing before you do this": "Что стоит знать перед переносом",
-  "Nothing here disconnects anybody — every peer keeps working. It is what the other panel will not know about, so you know where to look afterwards.": "Ничто из этого никого не отключает — все пиры продолжают работать. Это то, о чём не будет знать другая панель, чтобы вы знали, где искать потом.",
+  "Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.":
+    "Ничто из этого никого не отключает — все устройства продолжают работать. Это то, о чём не будет знать другая панель, чтобы вы знали, где искать потом.",
   "Hostnames for this node": "Имена (hostnames) этого узла",
   "— offered wherever a host is asked for": "— предлагаются везде, где нужен хост",
   "Add a name": "Добавить имя",
@@ -4230,7 +4232,7 @@ export const STR = {
   "immediately": "немедленно",
   "{n} that live only here are dropped": "{n} только здесь — будут отброшены",
   // budget-ok: inside notice prose, wraps
-  "peers that live only here are dropped": "пиры, которые есть только здесь, будут отброшены",
+  "devices that live only here are dropped": "устройства, которые есть только здесь, будут отброшены",
   "Type {phrase} to confirm": "Подтвердите вводом {phrase}",
   "{flagged} Run the command below on the node — it'll sign off and disappear here automatically. If you've lost access to the server, use {force} to cut it off.":
     "{flagged} Выполните команду ниже на ноде — она отпишется и исчезнет отсюда сама. Если доступа к серверу нет, воспользуйтесь {force}.",
@@ -5010,14 +5012,14 @@ export const STR = {
   "Unlock the Subscription Key first.": "Сначала откройте ключ подписок.",
   "couldn't rotate the URL": "не удалось сменить ссылку",
   "couldn't store the subscription config": "не удалось сохранить конфиг подписки",
-  "This peer's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this peer now, so its QR appears on the user's subscription page and stays re-viewable in the panel later.":
-    "Конфиг пира хранится зашифрованным — прочитать его можете только вы своим ключом. Откройте ключ, чтобы опубликовать пира сейчас: его QR появится на странице подписки и останется доступен в панели.",
-  "the peer is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the peer to re-issue it.":
-    "пир создастся и сразу заработает, но его конфиг не опубликуется — QR на странице подписки не появится. Ещё можно всё сохранить, открыв ключ в этой вкладке до перезагрузки страницы; после перезагрузки ключа в браузере не останется (на сервере его и не было), и пира придётся перевыпускать со сменой ключей.",
-  "This user is subscribed, and this change left a peer whose config isn't published yet. Unlock your encryption key to publish it now, so the peer's QR appears on their subscription page.":
-    "У пользователя есть подписка, а после этой правки конфиг одного пира остался неопубликованным. Откройте ключ шифрования, чтобы опубликовать его и показать QR на странице подписки.",
-  "the peer works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the peer to re-issue it.":
-    "пир сразу заработает, но на странице подписки будет значиться «Ещё не готов» с пустым QR. Откройте ключ в этой вкладке до перезагрузки — он опубликуется сам; после перезагрузки пира придётся перевыпускать со сменой ключей.",
+  "This device's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this device now, so its QR appears on the user's subscription page and stays re-viewable in the panel later.":
+    "Конфиг устройства хранится зашифрованным — прочитать его можете только вы своим ключом. Откройте ключ, чтобы опубликовать устройство сейчас: его QR появится на странице подписки и останется доступен в панели.",
+  "the device is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the device to re-issue it.":
+    "устройство создастся и сразу заработает, но его конфиг не опубликуется — QR на странице подписки не появится. Ещё можно всё сохранить, открыв ключ в этой вкладке до перезагрузки страницы; после перезагрузки ключа в браузере не останется (на сервере его и не было), и устройство придётся перевыпускать со сменой ключей.",
+  "This user is subscribed, and this change left a device whose config isn't published yet. Unlock your encryption key to publish it now, so the device's QR appears on their subscription page.":
+    "У пользователя есть подписка, а после этой правки конфиг одного устройства остался неопубликованным. Откройте ключ шифрования, чтобы опубликовать его и показать QR на странице подписки.",
+  "the device works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the device to re-issue it.":
+    "устройство сразу заработает, но на странице подписки будет значиться «Ещё не готово» с пустым QR. Откройте ключ в этой вкладке до перезагрузки — он опубликуется сам; после перезагрузки устройство придётся перевыпускать со сменой ключей.",
   "WDTT · not running": "WDTT · не запущен",
   "Interface ignored — listed in Settings → Interfaces.": "Интерфейс скрыт — он в «Настройках → Интерфейсы».",
   "Interface un-ignored — back as an adoption candidate.": "Интерфейс возвращён в кандидаты на подключение.",
@@ -5243,8 +5245,8 @@ export const STR = {
     "Торрент-трафик с этого интерфейса может выходить только через собственный адрес сервера — никогда через выход или другую ноду. Остальной трафик идёт своим маршрутом.",
   "Torrent traffic from this interface may leave only through {v1}. If that way is down, it is blocked — never sent out another way.":
     "Торрент-трафик с этого интерфейса может выходить только через {v1}. Если этот путь не работает, он блокируется — другим путём он не уходит.",
-  "This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer peers and download slower.":
-    "Этот выход пропускает только TCP — DHT и µTP через него не проходят, поэтому торренты находят меньше пиров и качают медленнее.",
+  "This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer other clients and download slower.":
+    "Этот выход пропускает только TCP — DHT и µTP через него не проходят, поэтому торренты находят меньше участников и качают медленнее.",
   "the torrent choice must be direct, exit or dev": "выбор для торрентов — direct, exit или dev",
   "per-interface torrent choices need a node update — until then those interfaces' torrents are not checked":
     "для выбора торрентов на интерфейсах нужно обновить ноду — пока торренты на этих интерфейсах не проверяются",
@@ -5530,7 +5532,7 @@ export const STR = {
   "A label for this node — rename anytime, nothing else changes. The swatches set its colour per theme.":
     "Название ноды — переименование ничего больше не меняет. Образцы задают цвет для каждой темы.",
   // budget-ok: a note under the removal steps — its own block
-  "No peers reference it.": "На него не ссылается ни один пир.",
+  "No devices reference it.": "На него не ссылается ни одно устройство.",
   "the panel didn't respond in time": "панель не ответила вовремя",
   "The node is setting it up": "Нода его настраивает",
   "Queued — the node creates these one at a time": "В очереди — нода создаёт их по одному",
@@ -5887,11 +5889,11 @@ export const STR = {
   "Subnet must be an IPv4 /24 CIDR (e.g. 10.66.67.1/24).": "Подсеть должна быть IPv4 /24 CIDR (например 10.66.67.1/24).",
   "creating csqtt server… (the node installs it on its next sync)":
     "создаём сервер csqtt… (нода установит его на следующей синхронизации)",
-  "csqtt server requested — the node installs it on its next sync. Add users from Peers.":
-    "Сервер csqtt заказан — нода установит его на следующей синхронизации. Пользователей добавляйте на вкладке «Пиры».",
+  "csqtt server requested — the node installs it on its next sync. Add users from Devices.":
+    "Сервер csqtt заказан — нода установит его на следующей синхронизации. Пользователей добавляйте на вкладке «Устройства».",
   "Built-in raw-IP tunnel": "Встроенный raw-IP туннель",
-  "csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Peers.":
-    "csqtt владеет своим raw-IP TUN интерфейсом — пользователи подключаются прямо к нему (никуда не перенаправляет). Адрес каждому он выдаёт при подключении; добавляйте и ведите пользователей на вкладке «Пиры».",
+  "csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Devices.":
+    "csqtt владеет своим raw-IP TUN интерфейсом — пользователи подключаются прямо к нему (никуда не перенаправляет). Адрес каждому он выдаёт при подключении; добавляйте и ведите пользователей на вкладке «Устройства».",
   "Auto-assigned to avoid collisions with this node's other servers, interfaces, and ports. /24 only.":
     "Назначается автоматически, чтобы не столкнуться с другими серверами, интерфейсами и портами этой ноды. Только /24.",
   "Connected to this csqtt server": "Подключены к этому серверу csqtt",
@@ -6017,7 +6019,8 @@ export const STR = {
   // ── RAW-IP mode (qWDTT): a second listener that trades WireGuard for throughput ──────────────
   "RAW-IP mode": "Режим RAW-IP",
   "Accept RAW connections": "Принимать RAW-подключения",
-  "RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a peer's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.": "RAW убирает рукопожатие WireGuard: *нет forward secrecy и защиты от повтора*. Тот, кто потом узнает пароль пира, прочитает записанный ранее трафик. Включайте для тех, кому нужна скорость и кого это устраивает.",
+  "RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a device's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.":
+    "RAW убирает рукопожатие WireGuard: *нет forward secrecy и защиты от повтора*. Тот, кто потом узнает пароль устройства, прочитает записанный ранее трафик. Включайте для тех, кому нужна скорость и кого это устраивает.",
   "The node refused to install WDTT server {iface}: {err}": "Узел отказался устанавливать WDTT-сервер {iface}: {err}",
   "This server was never installed — remove it or fix the cause": "Этот сервер так и не был установлен — удалите его или устраните причину",
   "Remove this WDTT server from the panel": "Удалить этот WDTT-сервер из панели",
@@ -6257,19 +6260,19 @@ export const STR = {
   "{name} isn't reporting. This gives you a one-line command that rebuilds it from what the panel holds — run it on the {either}. Either way the node comes back as itself, with its interfaces, keys and turn-proxies.":
     "{name} не отчитывается. Панель выдаст команду в одну строку, которая пересоберёт ноду из того, что хранит панель — выполните её на {either}. В любом случае нода вернётся сама собой: со своими интерфейсами, ключами и turn-прокси.",
   "same box, a damaged one, or a brand-new one": "той же машине, на повреждённой или совсем новой",
-  "{name} was migrated {when}. The old box is still running and still serving the peers it had — it simply stopped syncing with this panel. Nothing on it was changed.":
-    "{name} перенесена {when}. Старая машина продолжает работать и обслуживать доставшиеся ей пиры — она просто перестала синхронизироваться с этой панелью. На ней ничего не менялось.",
+  "{name} was migrated {when}. The old box is still running and still serving the devices it had — it simply stopped syncing with this panel. Nothing on it was changed.":
+    "{name} перенесена {when}. Старая машина продолжает работать и обслуживать доставшиеся ей устройства — она просто перестала синхронизироваться с этой панелью. На ней ничего не менялось.",
   // the outcome of an arming — what comes back, what does not, and what it costs
   // WDTT/csqtt are declarative — the panel ships their config every sync and their users come from the
   // roster — so the honest line is a reassurance, not a warning. "сами" carries that better than a passive.
-  "The old box keeps running and keeps serving its peers — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.":
-    "Старая машина продолжает работать и обслуживать свои пиры — она лишь перестаёт синхронизироваться здесь. Пока она у вас есть, панель возвращается на неё одним кликом — с плашки на ноде.",
+  "The old box keeps running and keeps serving its devices — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.":
+    "Старая машина продолжает работать и обслуживать свои устройства — она лишь перестаёт синхронизироваться здесь. Пока она у вас есть, панель возвращается на неё одним кликом — с плашки на ноде.",
   "No rollback point was kept: this node wasn't reporting, so there was nothing running to roll back to. The command below is the way back.":
     "Точка отката не сохранена: нода не отчитывалась, возвращаться было не на что. Путь назад — команда ниже.",
   "The node's current token stops working immediately — so if the box is only briefly unreachable rather than broken, wait for it instead. The command below is then the only way it gets back in.":
     "Текущий токен ноды перестанет работать сразу же — если машина просто ненадолго недоступна, а не сломана, лучше дождаться её. Иначе вернуться в панель она сможет только по команде ниже.",
-  "This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its peers connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.":
-    "Нода отчитывается, поэтому машину, на которой она работает сейчас, никто не трогает: она продолжит работать, пиры на ней останутся подключёнными, прекратится только синхронизация с этой панелью. Вернуться на неё можно одним кликом — пока вы не скажете панели, что её больше нет.",
+  "This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its devices connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.":
+    "Нода отчитывается, поэтому машину, на которой она работает сейчас, никто не трогает: она продолжит работать, устройства на ней останутся подключёнными, прекратится только синхронизация с этой панелью. Вернуться на неё можно одним кликом — пока вы не скажете панели, что её больше нет.",
   "Nothing is destroyed and nothing is sent to either box — the panel can only hand you a command to run. Prepare it, then run it on the new server.":
     "Ничего не уничтожается и ни на одну из машин ничего не отправляется — панель может только выдать команду. Подготовьте её и выполните на новом сервере.",
   "Transferred here from {v1} {v2}. Anything from before that — its history, its stored baselines — is still on that panel.":
@@ -6366,8 +6369,8 @@ export const STR = {
     "Проверяем, что это сделает…",
   "Couldn't check what this would do. The rebuild still works — it reports the same list once it runs.":
     "Не удалось проверить, что это сделает. Восстановление всё равно работает — оно покажет тот же список после запуска.",
-  "Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, peers and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.":
-    "Откат возвращает панель на старую машину: её собственный токен снова начинает работать, и на следующей синхронизации она подхватывает всё, включая пиры. То, что установлено на новой машине, вместо этого перестаёт синхронизироваться — на ней ничего не трогается, и перенос можно повторить в любой момент.",
+  "Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, devices and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.":
+    "Откат возвращает панель на старую машину: её собственный токен снова начинает работать, и на следующей синхронизации она подхватывает всё, включая устройства. То, что установлено на новой машине, вместо этого перестаёт синхронизироваться — на ней ничего не трогается, и перенос можно повторить в любой момент.",
   "If the migration went fine and the old server is decommissioned, forget it instead — that only drops the panel's copy of its old token.":
     "Если перенос прошёл нормально и старый сервер выведен из эксплуатации, вместо отката забудьте его — это лишь удалит хранящуюся в панели копию его старого токена.",
   "Rotate token · {v1}": "Смена токена · {v1}",
@@ -7211,8 +7214,8 @@ export const STR = {
   "Check the other panel": "Проверить ту панель",
   "Hand this node to another panel — the box keeps running exactly as it is and starts syncing there instead":
     "Передать ноду другой панели — сервер продолжает работать как есть и начинает синхронизироваться с ней",
-  "This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their peers and their stored configs go with it.":
-    "{name} переходит к другой панели. Сам сервер {untouched} — та же машина, те же интерфейсы, те же адреса — он просто начинает синхронизироваться с новой панелью. Его пользователи, их пиры и сохранённые конфиги уезжают вместе с ним.",
+  "This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their devices and their stored configs go with it.":
+    "{name} переходит к другой панели. Сам сервер {untouched} — та же машина, те же интерфейсы, те же адреса — он просто начинает синхронизироваться с новой панелью. Его пользователи, их устройства и сохранённые конфиги уезжают вместе с ним.",
   "not touched at all": "не трогаем вообще",
   "Reached {v1} — over plain HTTP. Everything in this transfer, the other panel's token included, crosses unencrypted, and the node will dial it the same way.":
     "Связь с {v1} есть, но по обычному HTTP. Всё, что уходит при передаче, включая токен той панели, идёт незашифрованным — и нода будет обращаться туда так же.",
@@ -7225,8 +7228,8 @@ export const STR = {
 
   // The two boxes. Order matters: what STAYS is first, because it is the half nobody would think to ask
   // about — nothing here disconnects a user, and all of it is invisible until someone needs it.
-  "Peers on the panel-wide call link — the other panel resolves its own":
-    "Пиры на общей ссылке панели — та панель подставит свою",
+  "Devices on the panel-wide call link — the other panel resolves its own":
+    "Устройства на общей ссылке панели — та панель подставит свою",
   "Never set up through this panel — nothing to hand over":
     "Никогда не создавалось через эту панель — передавать нечего",
   "Subscription links keep this panel's address in them":
@@ -7240,7 +7243,7 @@ export const STR = {
     "Нода всё это время работает — её не переустанавливают, адреса не меняются, и ничего из того, что уже есть у пользователей, пересылать не нужно.",
   "Interfaces, with their keys and settings": "Интерфейсы, с их ключами и настройками",
   "WDTT / csqtt servers, with their configuration": "Серверы WDTT / csqtt, с их конфигурацией",
-  "Users, and every peer deployed here": "Пользователи и все их пиры на этой ноде",
+  "Users, and every device on this node": "Пользователи и все их устройства на этой ноде",
   "Stored configs — the links your users already hold keep opening them":
     "Сохранённые конфиги — ссылки, которые уже есть у пользователей, продолжат их открывать",
   "Mesh links — the other panel builds its own": "Связи меша — та панель поднимет свои",
@@ -7509,8 +7512,10 @@ export const STR = {
   "Import the {v1} core (client-android-arm64 from the {v1} releases) into the VK TURN Proxy app, then scan the QR (Profiles → Import) or paste the VKTGZ: text — the VK call link + endpoint ride inside.": "Импортируйте ядро {v1} (client-android-arm64 из релизов {v1}) в приложение VK TURN Proxy, затем отсканируйте QR (Профили → Импорт) или вставьте текст VKTGZ: — ссылка на звонок VK и эндпоинт едут внутри.",
 
   // ── an exit whose device is up but whose peer never answered ──
-  "The device is up, but this peer has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact.": "Устройство поднято, но этот пир ни разу не ответил. Проверьте эндпоинт и ключи — а если сервер AmneziaWG, его профиль нужно вставлять вместе со строками обфускации.",
-  "The device is up, but this peer has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.": "Устройство поднято, но этот пир ни разу не ответил. Проверьте эндпоинт, ключи и то, что сервер действительно AmneziaWG именно с этими параметрами обфускации.",
+  "The tunnel is up, but its server has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact.":
+    "Туннель поднят, но его сервер ни разу не ответил. Проверьте эндпоинт и ключи — а если сервер AmneziaWG, его профиль нужно вставлять вместе со строками обфускации.",
+  "The tunnel is up, but its server has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.":
+    "Туннель поднят, но его сервер ни разу не ответил. Проверьте эндпоинт, ключи и то, что сервер действительно AmneziaWG именно с этими параметрами обфускации.",
   "Latency": "Задержка",
   "{v1} ms": "{v1} мс",
   "Show the reason": "Показать причину",
@@ -8165,9 +8170,10 @@ export const STR = {
   "One budget for everyone in the group on a server, shared between the devices in use. On two servers the group can reach it on each. A person in two limited groups gets the lower limit, and a person's own limit replaces the group's.":
     "Один бюджет на всю группу на сервере, общий для устройств, что сейчас в работе. На двух серверах группа может использовать его полностью на каждом. Человек в двух группах с ограничением получает меньшее, а собственное ограничение человека заменяет групповое.",
   "For this device on each server it is on. Download and upload are the device's own.": "Для этого устройства на каждом его сервере. Загрузка и отдача — со стороны устройства.",
-  "For this deployment only. Removing the deployment removes its limit too.": "Только для этого развёртывания. Удалите развёртывание — уйдёт и его ограничение.",
-  "Speed limit for this deployment": "Ограничение скорости этого развёртывания",
-  "Speed limit for this deployment: {lim}": "Ограничение скорости этого развёртывания: {lim}",
+  "For this connection only. Removing the connection removes its limit too.":
+    "Только для этого подключения. Удалите подключение — уйдёт и его ограничение.",
+  "Speed limit for this connection": "Ограничение скорости этого подключения",
+  "Speed limit for this connection: {lim}": "Ограничение скорости этого подключения: {lim}",
   "Speed limit — {v1} on {v2}": "Ограничение скорости — {v1} на {v2}",
   "The gauge sets that connection's own speed limit.": "Значок спидометра задаёт собственное ограничение скорости подключения.",
   "This connection's own speed limit: {lim}": "Собственное ограничение скорости подключения: {lim}",

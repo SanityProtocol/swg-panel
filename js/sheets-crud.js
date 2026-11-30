@@ -2059,7 +2059,7 @@ function migrateIntro(name) {
    BOX. Migrate rebuilds the node somewhere else; Transfer leaves it exactly where it is and changes only
    which panel it answers to. */
 function transferIntro(name) {
-  const [a, r1] = Tsplit("This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their peers and their stored configs go with it.", "name");
+  const [a, r1] = Tsplit("This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their devices and their stored configs go with it.", "name");
   const [b, c] = [r1.split("{untouched}")[0], r1.split("{untouched}").slice(1).join("{untouched}")];
   return html`<${Fragment}>${a}<b>${name}</b>${b}<b>${T("not touched at all")}</b>${c}<//>`;
 }
@@ -2071,7 +2071,7 @@ function restoreOrMigrateIntro(name) {
 function oldBoxLive(name, when) {
   // ⚠️ no `vars` here: passing {when} through T would interpolate it, leaving nothing to split on — the
   // whole remainder becomes `b` and the value renders TWICE. A marker is either a variable or a split point.
-  const [a, r1] = Tsplit("{name} was migrated {when}. The old box is still running and still serving the peers it had — it simply stopped syncing with this panel. Nothing on it was changed.", "name");
+  const [a, r1] = Tsplit("{name} was migrated {when}. The old box is still running and still serving the devices it had — it simply stopped syncing with this panel. Nothing on it was changed.", "name");
   const [b, c] = [r1.split("{when}")[0], r1.split("{when}").slice(1).join("{when}")];
   return html`<${Fragment}>${a}<b>${name}</b>${b}<b>${when}</b>${c}<//>`;
 }
@@ -2235,7 +2235,7 @@ export function RebuildOutcome({ d, preview }) {
         T("The configs your users already have keep working — nothing has to be re-sent.")) : null}
 
     ${preview ? null : d.superseded
-      ? html`<div class="notice"><${Ic} i="info"/><span>${T("The old box keeps running and keeps serving its peers — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.")}</span></div>`
+      ? html`<div class="notice"><${Ic} i="info"/><span>${T("The old box keeps running and keeps serving its devices — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.")}</span></div>`
       : html`<div class="notice warn"><${Ic} i="warn"/><span>${T("No rollback point was kept: this node wasn't reporting, so there was nothing running to roll back to. The command below is the way back.")}</span></div>`}
   <//>`;
 }
@@ -2244,8 +2244,8 @@ export function RebuildOutcome({ d, preview }) {
    table cannot fix "1 peers is dropped"); Russian gets its three forms from plural() inside one of them. */
 function forceRemoveWarn(name, onlyHere) {
   const dropped = onlyHere
-    ? T("{n} that live only here are dropped", { n: plural(onlyHere, "peer") })
-    : T("peers that live only here are dropped");
+    ? T("{n} that live only here are dropped", { n: plural(onlyHere, "device") })
+    : T("devices that live only here are dropped");
   const [a, r1] = Tsplit("This cuts {name} off {now} without waiting for it to confirm — {dropped}. Use this only when the server is unreachable. This can't be undone.", "name", { dropped });
   const [b, c] = [r1.split("{now}")[0], r1.split("{now}").slice(1).join("{now}")];
   return html`<${Fragment}>${a}<b>${name}</b>${b}<b>${T("immediately")}</b>${c}<//>`;
@@ -2786,7 +2786,7 @@ export function NodeMigrateSheet({ node }) {
   return html`<${Sheet} title=${T("Migrate · {v1}", { v1: node.name })}
     foot=${footRow({ onCancel: closeModal, onAction: go, disabled: busy, action: busy ? T("Preparing…") : T("Prepare the migration") })}>
     <div class="notice"><${Ic} i="info"/><span>${migrateIntro(node.name)}</span></div>
-    <div class="notice warn"><${Ic} i="warn"/><span>${T("This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its peers connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.")}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${T("This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its devices connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.")}</span></div>
     <${PreflightBlock} pf=${pf}/>
     <div class="hint">${T("Nothing is destroyed and nothing is sent to either box — the panel can only hand you a command to run. Prepare it, then run it on the new server.")}</div>
   <//>`;
@@ -3025,10 +3025,10 @@ export function TransferOutcome({ d, preview }) {
      node's. None of them stops a client connecting; all of them are things an operator has to know
      BEFORE the roster is on someone else's panel. */
   const lost = [
-    split.length ? [T("These users have peers on other nodes here too — only this node moves, so those peers stay"),
+    split.length ? [T("These users have devices on other nodes here too — only this node moves, so those devices stay"),
                     [...new Set(split.map(x => x.user_name || x.user))].join(", "), "stack"] : null,
 
-    vkfb.length ? [T("Peers on the panel-wide call link — the other panel resolves its own"), names(vkfb)] : null,
+    vkfb.length ? [T("Devices on the panel-wide call link — the other panel resolves its own"), names(vkfb)] : null,
     un.length ? [T("Never set up through this panel — nothing to hand over"), names(un)] : null,
     /* ⚠️ NOT "re-wrapped there the next time you unlock the vault" — nothing does that (NODE-TRANSFER I.18). Each user's
        encryption key arrives wrapped under THIS panel's key, which the other panel does not hold: their links keep opening
@@ -3046,8 +3046,8 @@ export function TransferOutcome({ d, preview }) {
   const kept = [
     ifaces.length ? [T("Interfaces, with their keys and settings"), ifaces.join(", ")] : null,
     fam.length ? [T("WDTT / csqtt servers, with their configuration"), names(fam)] : null,
-    users.length ? [T("Users, and every peer deployed here"),
-                    plural(users.length, "user") + " · " + plural(d.peers || 0, "peer")] : null,
+    users.length ? [T("Users, and every device on this node"),
+                    plural(users.length, "user") + " · " + plural(d.peers || 0, "device")] : null,
     d.blobs ? [T("Stored configs — the links your users already hold keep opening them"),
                plural(d.blobs, "config")] : null,
     d.mesh_links ? [T("Mesh links — the other panel builds its own"), plural(d.mesh_links, "link")] : null,
@@ -3076,7 +3076,7 @@ export function TransferOutcome({ d, preview }) {
           row in it, and a consequence of transferring one node out of several rather than a fault. These
           are things to be aware of before the roster is on someone else's panel, not damage. */ null}
     ${lost.length ? box("warn", "warn", T("Worth knowing before you do this"), lost,
-        T("Nothing here disconnects anybody — every peer keeps working. It is what the other panel will not know about, so you know where to look afterwards.")) : null}
+        T("Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.")) : null}
     ${kept.length ? box("ok", "check", T("What moves to the other panel"), kept,
         T("The node keeps running throughout — it is not reinstalled, its addresses don't change, and nothing your users hold has to be re-sent.")) : null}
   <//>`;
@@ -3221,7 +3221,7 @@ export function NodeRollbackSheet({ node }) {
       onCancel: closeModal, disabled: !!busy, onAction: () => run(false),
       action: busy === "back" ? T("Working…") : T("Roll back to it") })}>
     <div class="notice"><${Ic} i="info"/><span>${oldBoxLive(node.name, at ? T("{ago} ago", { ago: seen(Math.floor(panelNowS() - at)) }) : T("recently"))}</span></div>
-    <div class="notice warn"><${Ic} i="warn"/><span>${T("Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, peers and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.")}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${T("Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, devices and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.")}</span></div>
     <div class="hint">${T("If the migration went fine and the old server is decommissioned, forget it instead — that only drops the panel's copy of its old token.")}</div>
   <//>`;
 }
@@ -3279,10 +3279,10 @@ export function NodeRemoveSheet({ node }) {
   const onlyHere = here.filter(p => new Set(p.targets.map(t => t.node)).size === 1).length;
   const fo = node.failover || {}, isA = fo.primary === node.id, isB = !!fo.primary && !isA;
   const note = isB ? T("It is {v1}'s failover node: removing it removes its copies and the devices stay on {v1}. Clients connected here right now lose their connection.", { v1: Store.nodeName(fo.primary) })
-    : isA && here.length ? T("{v1} reference it.", { v1: plural(here.length, "peer") })
-    : !here.length ? T("No peers reference it.")
-    : onlyHere ? T("{v1} reference it; {n} live only here and will be dropped.", { v1: plural(here.length, "peer"), n: onlyHere })
-    : T("{v1} reference it.", { v1: plural(here.length, "peer") });
+    : isA && here.length ? T("{v1} reference it.", { v1: plural(here.length, "device") })
+    : !here.length ? T("No devices reference it.")
+    : onlyHere ? T("{v1} reference it; {n} live only here and will be dropped.", { v1: plural(here.length, "device"), n: onlyHere })
+    : T("{v1} reference it.", { v1: plural(here.length, "device") });
   // A declaratively-managed node cannot be uninstalled by `bootstrap.sh uninstall` — that command
   // REFUSES on such a host (it would write into /opt the configuration cannot see). And removing the
   // module does NOT tell the panel (nothing calls /api/node/goodbye), so the node does not sign off
@@ -3305,8 +3305,8 @@ export function NodeRemoveSheet({ node }) {
     ${flagged
       ? html`<div class="notice"><${Ic} i="info"/><span>${flaggedForRemoval()}</span></div>`
       : html`<div class="notice"><${Ic} i="info"/><span>${declarative
-          ? T("This node is managed declaratively. Remove it from the configuration that declares it and rebuild — it won't sign off on its own, so Force-remove it here afterwards. It keeps serving its {v1} until then.", { v1: plural(here.length, "peer") })
-          : T("Clean removal: flag the node, then run the uninstall command on the server. The node keeps serving its {v1} until it confirms, then drops itself from the panel.", { v1: plural(here.length, "peer") })} ${note}</span></div>`}
+          ? T("This node is managed declaratively. Remove it from the configuration that declares it and rebuild — it won't sign off on its own, so Force-remove it here afterwards. It keeps serving its {v1} until then.", { v1: plural(here.length, "device") })
+          : T("Clean removal: flag the node, then run the uninstall command on the server. The node keeps serving its {v1} until it confirms, then drops itself from the panel.", { v1: plural(here.length, "device") })} ${note}</span></div>`}
     ${isA ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.", { v1: Store.nodeName(fo.failover) })}</span></div>` : null}
     ${uninstall ? html`<div class="field" style="margin-top:14px"><label>${declarative ? T("Set in the node's configuration, then rebuild") : T("Run on the node to uninstall + sign off")}</label>
       <div class="cmdrow"><div class=${"tokenbox" + (declarative ? " block" : "")}>${uninstall}</div><button class="copyaction" onClick=${() => copy(uninstall, T("Copied"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>

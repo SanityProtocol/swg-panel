@@ -1221,7 +1221,7 @@ export function p2pTargetHints(rec, node, draft = null) {
   const byId = l => (l || []).find(e => e && String(e.id) === String(rec.exit_id));   // stored first (its live udp_ok), else the
   const x = rec && rec.action === "dev" ? (byId((node || {}).exits) || byId(draft)) : null;   // draft's: one added in this edit (F37)
   if (x && exitProv(x) === "socks5" && (x.live || {}).udp_ok !== true)
-    out.push(html`<div class="hint warnish">${T("This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer peers and download slower.")}</div>`);
+    out.push(html`<div class="hint warnish">${T("This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer other clients and download slower.")}</div>`);
   return out;
 }
 
@@ -3814,8 +3814,8 @@ export function exitHealth(x, node) {
       ? (mqPending ? T("The tunnel is up, but Cloudflare never answered it. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so try a pasted profile instead, or put this exit on another node.")
         : T("The tunnel is up, but Cloudflare never answered it. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so switch this exit to MASQUE (its account is kept), try a pasted profile instead, or put it on another node."))
       : l.awg
-      ? T("The device is up, but this peer has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.")
-      : T("The device is up, but this peer has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact."), warp && !!ul) };
+      ? T("The tunnel is up, but its server has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.")
+      : T("The tunnel is up, but its server has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact."), warp && !!ul) };
   // ⚠️ NO `unproven` STATE HERE, and the reason is worth keeping. The first fix for "green with no IP and no
   // latency" warned whenever an imported exit had no trace — but the trace is a request to cloudflare.com,
   // so a node whose egress is firewalled to specific destinations would have a perfectly good tunnel and a

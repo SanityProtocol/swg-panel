@@ -228,7 +228,7 @@ const HINTS = {
   user: () => T("One budget for all of this person's devices on a server, shared between the ones in use. On two servers they can reach it on each."),
   group: () => T("One budget for everyone in the group on a server, shared between the devices in use. On two servers the group can reach it on each. A person in two limited groups gets the lower limit, and a person's own limit replaces the group's."),
   device: () => T("For this device on each server it is on. Download and upload are the device's own."),
-  deployment: () => T("For this deployment only. Removing the deployment removes its limit too."),
+  deployment: () => T("For this connection only. Removing the connection removes its limit too."),
 };
 // level: user | group | device | deployment. fallback: what applies without one of its own (fallbackFor), gaps: () => limitGaps(…).
 export function LimitField({ draft, onChange, level, fallback, gaps, err }) {
@@ -274,8 +274,8 @@ export function useLimit(stored) {
 export function LimitGauge({ peer, t, value, onApply }) {
   const own = limClean(value);
   return html`<button type="button" class=${"btn btn-mini ico topt-lim" + (own ? " on" : "")}
-    title=${own ? T("Speed limit for this deployment: {lim}", { lim: limWords(own) }) : T("Speed limit for this deployment")}
-    aria-label=${T("Speed limit for this deployment")}
+    title=${own ? T("Speed limit for this connection: {lim}", { lim: limWords(own) }) : T("Speed limit for this connection")}
+    aria-label=${T("Speed limit for this connection")}
     onClick=${e => { e.preventDefault(); e.stopPropagation(); pushModal(html`<${TargetLimitSheet} peer=${peer} t=${t} value=${value} onApply=${onApply}/>`); }}><${Ic} i="gauge"/></button>`;
 }
 function TargetLimitSheet({ peer, t, value, onApply }) {

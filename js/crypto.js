@@ -679,8 +679,8 @@ export async function subPublishOrPrompt(userId, peerId, privkey, psk) {
   if (!subSKCached()) {
     const ok = await ensureVaultUnlocked({
       title: T("Unlock to publish this config"),
-      reason: T("This peer's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this peer now, so its QR appears on the user's subscription page and stays re-viewable in the panel later."),
-      consequence: T("the peer is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the peer to re-issue it."),
+      reason: T("This device's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this device now, so its QR appears on the user's subscription page and stays re-viewable in the panel later."),
+      consequence: T("the device is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the device to re-issue it."),
     });
     if (!ok) { _pendingPublish.set(peerId, { userId, privkey, psk }); return; }   // skipped → remember, so a later in-session unlock still saves it (incl. overwriting a stale rotate blob)
   }
@@ -701,8 +701,8 @@ export async function subReconcileUser(userId) {
   if (!subSKCached()) {
     const ok = await ensureVaultUnlocked({
       title: T("Unlock to update this subscription"),
-      reason: T("This user is subscribed, and this change left a peer whose config isn't published yet. Unlock your encryption key to publish it now, so the peer's QR appears on their subscription page."),
-      consequence: T("the peer works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the peer to re-issue it."),
+      reason: T("This user is subscribed, and this change left a device whose config isn't published yet. Unlock your encryption key to publish it now, so the device's QR appears on their subscription page."),
+      consequence: T("the device works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the device to re-issue it."),
     });
     if (!ok || !subSKCached()) return;                           // operator skipped
   }

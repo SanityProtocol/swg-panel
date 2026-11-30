@@ -102,7 +102,7 @@ check("Block / none / Direct / a route each say their own sentence", new Set([R.
 check("a route's sentence names its target", R.ifaceP2pModel(N1, [], { action: "exit", node: "n2" }).hint.includes("node-b"));
 check("a stored choice under a non-iface server is said", R.ifaceP2pModel(N2, [], { action: "direct" }).warn.includes("Each interface decides")
       && !R.ifaceP2pModel(N1, [], { action: "direct" }).warn && !R.ifaceP2pModel(N2, [], null).warn);
-const TCP = "This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer peers and download slower.";
+const TCP = "This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer other clients and download slower.";
 const said = rec => R.p2pTargetHints(rec, N1).some(v => JSON.stringify(v).includes(TCP));
 check("Q-B: a SOCKS5 exit with udp_ok false → the TCP-only hint", said({ action: "dev", exit_id: "5a5a5a5a" }));
 check("Q-B: …udp_ok null (not proven yet) → the hint too", said({ action: "dev", exit_id: "6b6b6b6b" }));

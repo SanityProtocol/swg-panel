@@ -1977,7 +1977,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
       listen: lhost + ":" + lport, wg_port: parseInt(String(wgPort).trim(), 10), max_passwords: 200, stopped: false, ...(pin ? { bind_ip: pin } : {}) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
-    toast(T("WDTT server requested — the node installs it on its next sync. Add users from Peers."), "ok");
+    toast(T("WDTT server requested — the node installs it on its next sync. Add users from Devices."), "ok");
   };
   return html`<${Fragment}>
     <div class="field"><label>${T("Serves")}</label>
@@ -1985,7 +1985,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
         <span>${T("Built-in userspace WireGuard")}</span>
         <span class="mono faint">${iface} · ${subnet}</span>
       </div>
-      <div class="hint">${T("WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Peers.")}</div>
+      <div class="hint">${T("WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Devices.")}</div>
     </div>
     <${Disclosure} title=${T("Advanced — built-in interface")} open=${adv} onToggle=${() => setAdv(a => !a)}>
       <div class="row2">
@@ -2341,7 +2341,7 @@ export function WdttManageSheet({ node, w: w0 }) {
         open=${srvOpen} onToggle=${() => setSrvOpen(o => !o)}>
         ${rawCapable ? html`<${Fragment}>
           <div class="lbl" style="margin:0 0 6px">${T("RAW-IP mode")}</div>
-          <div class="notice warn" style="margin:0 0 12px"><${Ic} i="warn"/><span>${Trich("RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a peer's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.")}</span></div>
+          <div class="notice warn" style="margin:0 0 12px"><${Ic} i="warn"/><span>${Trich("RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a device's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.")}</span></div>
           <label class="obfctl" style="margin-bottom:10px"><${Switch} on=${rawOn} onChange=${v => setRawOn(v)}/> <span class="obfctl-lbl">${T("Accept RAW connections")}</span> <span class="tg tg-raw" style="margin-left:8px">${T("port {v1}", { v1: RAW_PORT })}</span></label>
           ${rawErr ? html`<div class="hint err" style="margin-bottom:10px">${rawErr}</div>` : null}
           ${rawOn ? html`<div class="notice" style="margin-bottom:10px"><${Ic} i="info"/><span>${Trich("The user switches connection mode to *raw* in the app — nothing else. The port isn't theirs to set: the app dials *{v1}* for every server and no link or subscription can carry another one, which is why the panel fixes it. Their link keeps working for WireGuard mode.", { v1: RAW_PORT })}</span></div>` : null}
@@ -2412,7 +2412,7 @@ export function WdttDeleteSheet({ node, iface }) {
   };
   return html`<${Sheet} title=${T("Delete WDTT server · {v1}", { v1: iface })}
     foot=${footRow({ onCancel: closeModal, disabled: busy || confirm !== phrase, onAction: del, action: T("Delete server"), danger: true })}>
-    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its peers go with it (a peer also deployed elsewhere keeps those deployments). Type *{iface}* to confirm.", { iface })}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.", { iface })}</span></div>
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${confirm} onInput=${e => setConfirm(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
@@ -2677,7 +2677,7 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
     const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), fork: csqttForkOfLine(line), ...(line !== CSQTT_DEFAULT_LINE ? { line } : {}) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
-    toast(T("csqtt server requested — the node installs it on its next sync. Add users from Peers."), "ok");
+    toast(T("csqtt server requested — the node installs it on its next sync. Add users from Devices."), "ok");
   };
   return html`<${Fragment}>
     <div class="field"><label>${T("Serves")}</label>
@@ -2685,7 +2685,7 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
         <span>${T("Built-in raw-IP tunnel")}</span>
         <span class="mono faint">${iface} · ${subnet}</span>
       </div>
-      <div class="hint">${T("csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Peers.")}</div>
+      <div class="hint">${T("csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Devices.")}</div>
     </div>
     <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
