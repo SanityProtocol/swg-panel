@@ -19927,7 +19927,7 @@ def container_iface_takeover(container, node_cfg, agent, sudo):
                         "taking it over would not keep existing clients working — refusing", i=iface, c=container)
     if iface in (node_cfg.get("interfaces") or {}):
         return _ctr_err("this node already runs an interface called {i}, so the same name cannot be created "
-                        "here — free it first (delete that interface if it is unused, or move its peers "
+                        "here — free it first (delete that interface if it is unused, or move its devices "
                         "elsewhere). Nothing was changed.", i=iface)
     # Two Amnezia containers routinely carry the SAME tunnel subnet: each has its own netns, so 10.8.1.0/24
     # inside one and inside another never meet. Taking both over moves them into the HOST namespace, where

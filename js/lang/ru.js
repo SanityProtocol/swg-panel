@@ -6,7 +6,8 @@
  * Register: the panel addresses one operator running their own servers — direct, technical, no
  * marketing voice and no formal «Вы» padding. Imperative for buttons ("Удалить", not "Удаление"),
  * infinitive avoided in labels. Established Russian sysadmin loanwords are used where they are what
- * people actually say: интерфейс, пир, нода, прокси, ключ, хендшейк. Product and protocol names
+ * people actually say: интерфейс, нода, прокси, ключ, хендшейк. A person's device is «устройство», its config on one
+ * server «подключение» (1.8.12 item 25: «пир» and «развёртывание» are gone from the screens). Product and protocol names
  * (WireGuard, AmneziaWG, WDTT, turn-proxy) are NOT translated.
  */
 
@@ -938,11 +939,11 @@ export const STR = {
   "interface conf has no Address": "в конфигурации интерфейса нет Address",
   "no free addresses in subnet": "в подсети не осталось свободных адресов",
   "public_key is not a valid WireGuard key": "public_key не является корректным ключом WireGuard",
-  "a peer with this public key already exists": "пир с таким публичным ключом уже есть",
+  "a device with this public key already exists": "устройство с таким публичным ключом уже есть",
   "allowed_ips must be CIDR(s), e.g. 10.0.0.5/32": "allowed_ips должен быть CIDR, например 10.0.0.5/32",
   "allowed_ips must be CIDR(s), e.g. 0.0.0.0/0 or 10.8.0.0/24": "allowed_ips должен быть CIDR, например 0.0.0.0/0 или 10.8.0.0/24",
   "endpoint must be host:port, a.b.c.d:port or [v6]:port": "адрес подключения должен быть в виде host:port, a.b.c.d:port или [v6]:port",
-  "no peer with this public key": "пира с таким публичным ключом нет",
+  "no device with this public key": "устройства с таким публичным ключом нет",
   "listen_port must be a number": "listen_port должен быть числом",
   "listen_port out of range (1-65535)": "listen_port вне диапазона (1–65535)",
   "nothing to set": "нечего задавать",
@@ -965,8 +966,8 @@ export const STR = {
     "{i} в {c} на самом деле не запущен — перенимать нечего",
   "{i} in {c} does not match the config we read (its live key is a different one), so taking it over would not keep existing clients working — refusing":
     "{i} в {c} не совпадает с прочитанной конфигурацией (у работающего интерфейса другой ключ), поэтому перенос не сохранил бы работу существующих клиентов — отказано",
-  "this node already runs an interface called {i}, so the same name cannot be created here — free it first (delete that interface if it is unused, or move its peers elsewhere). Nothing was changed.":
-    "на этой ноде уже работает интерфейс с именем {i}, поэтому создать такое же имя здесь нельзя — сначала освободите его (удалите тот интерфейс, если он не нужен, либо перенесите его пиров). Ничего не изменено.",
+  "this node already runs an interface called {i}, so the same name cannot be created here — free it first (delete that interface if it is unused, or move its devices elsewhere). Nothing was changed.":
+    "на этой ноде уже работает интерфейс с именем {i}, поэтому создать такое же имя здесь нельзя — сначала освободите его (удалите тот интерфейс, если он не нужен, либо перенесите его устройства). Ничего не изменено.",
   "could not clear the restart policy on {c} — nothing was changed":
     "не удалось снять политику перезапуска с {c} — ничего не изменено",
   "could not stop {c} — nothing was changed": "не удалось остановить {c} — ничего не изменено",
@@ -991,11 +992,11 @@ export const STR = {
   "unknown csqtt fork": "неизвестная сборка csqtt",
   "unknown csqtt device": "неизвестное устройство csqtt",
   "Adopting csqtt server": "Принимаем сервер csqtt",
-  "Created csqtt peer": "Создан пир csqtt",
+  "Created csqtt peer": "Создано устройство csqtt",
   "Imported csqtt user from adopted server": "Пользователь csqtt импортирован с принятого сервера",
-  "Imported peer from an adopted container": "Пир импортирован из перенятого контейнера",
+  "Imported peer from an adopted container": "Устройство импортировано из перенятого контейнера",
   "Removed csqtt instance": "Удалён экземпляр csqtt",
-  "Rotated csqtt peer password": "Пароль пира csqtt заменён",
+  "Rotated csqtt peer password": "Пароль устройства csqtt заменён",
   "Set csqtt instance": "Настроен экземпляр csqtt",
   "Moved RAW-IP": "RAW-IP перенесён",
   "tag|ignored": "скрыт",
@@ -3643,7 +3644,8 @@ export const STR = {
     "Этот выход перестал пропускать трафик, поэтому всё, что через него шло, уходит через собственный IP этой ноды. Трафик сам вернётся в выход, как только он снова заработает.",
   "Applying your changes on the node…": "Применяем изменения на ноде…",
   "external exits": "внешние exit'ы",
-  "This node is sending something the panel cannot read, so it has stopped syncing: {v1}. Its peers are left exactly as they were.": "Нода присылает данные, которые панель не может прочитать, поэтому синхронизация остановлена: {v1}. Её пиры остались ровно такими, какими были.",
+  "This node is sending something the panel cannot read, so it has stopped syncing: {v1}. Its devices are left exactly as they were.":
+    "Нода присылает данные, которые панель не может прочитать, поэтому синхронизация остановлена: {v1}. Её устройства остались ровно такими, какими были.",
   "external exit": "внешний exit",
   "Choose a device for the new exit, or remove it.": "Выберите устройство для нового exit'а или удалите его.",
   "Active": "Активен",
@@ -3813,7 +3815,8 @@ export const STR = {
   "AmneziaWG: the kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces run on the slower fallback datapath until the node is rebooted": "AmneziaWG: модуль ядра готов для ядра {v1}, которое установлено, но ещё не запущено — awg-интерфейсы работают на более медленном резервном датапасе, пока нода не будет перезагружена",
   "AmneziaWG: the kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces can't come up until the node is rebooted": "AmneziaWG: модуль ядра готов для ядра {v1}, которое установлено, но ещё не запущено — awg-интерфейсы не поднимутся, пока нода не будет перезагружена",
   "An update cannot fix this — the key has to be enrolled once at the box's console, after a reboot. Until then awg interfaces stay on the userspace datapath, if it is installed.": "Обновление этого не исправит — ключ нужно один раз зарегистрировать в консоли сервера после перезагрузки. До тех пор awg-интерфейсы остаются на датапасе в пользовательском пространстве, если он установлен.",
-  "IP forwarding is off on this node — peers connect but nothing they send can leave it. Set net.ipv4.ip_forward=1 on the host (a container can't set it for itself).": "На этой ноде выключена IP-маршрутизация — пиры подключаются, но отправленный ими трафик не может уйти с сервера. Установите net.ipv4.ip_forward=1 на хосте (контейнер не может сделать это сам).",
+  "IP forwarding is off on this node — devices connect but nothing they send can leave it. Set net.ipv4.ip_forward=1 on the host (a container can't set it for itself).":
+    "На этой ноде выключена IP-маршрутизация — устройства подключаются, но отправленный ими трафик не может уйти с сервера. Установите net.ipv4.ip_forward=1 на хосте (контейнер не может сделать это сам).",
   "{v1}: this mesh link listens on UDP {v2}, outside this node's declared firewall range ({v3}) — other nodes cannot open the link to this one; it only comes up while this node dials out. Add the mesh port band to the range": "{v1}: меш-линк слушает UDP {v2} вне объявленного диапазона фаервола этой ноды ({v3}) — другие ноды не могут открыть линк к ней, он поднимается, только пока эта нода подключается сама. Добавьте в диапазон порты меш-линков",
   "{v1}: listens on UDP {v2}, outside this node's declared firewall range ({v3}) — clients cannot reach it until the range covers that port, or the interface moves inside it": "{v1}: слушает UDP {v2} вне объявленного диапазона фаервола этой ноды ({v3}) — клиенты не смогут подключиться, пока диапазон не покроет этот порт или интерфейс не переедет внутрь него",
   "A setting was edited directly on the server — open to Adopt or Restore":
@@ -5085,7 +5088,7 @@ export const STR = {
   "Device was blocked": "Устройство заблокировано",
   "User was blocked": "Доступ закрыт",
   "Assign to…": "Назначить…",
-  "Unassigned peer": "Пир без владельца",
+  "Unassigned peer": "Устройство отвязано",
   "Unassigned device": "Устройство без пользователя",
   "Couldn't create the subscription link": "Не удалось создать ссылку на подписку",
   "Couldn't add the VK link": "Не удалось добавить ссылку VK",
@@ -5601,7 +5604,7 @@ export const STR = {
   "Updated user": "Изменён",
   "Created user": "Создан",
   "act|Updated device": "Устройство изменено",
-  "Created peer": "Пир создан",
+  "Created peer": "Устройство создано",
   "Subscription server": "Сервер подписок",
   "Network & TLS helper": "Помощник сети и TLS",
   "One-click self-update": "Обновление одной кнопкой",
@@ -6429,31 +6432,31 @@ export const STR = {
   "Subscriptions need encrypted config storage — turn on 'Keep encrypted configs' first.":
     "Подпискам нужно шифрованное хранение конфигов — сначала включите «Хранить шифрованные конфиги».",
   // ── the panel's own sentences: activity verbs (stored English, translated on display) ──
-  "Added deployment": "Добавлено развёртывание",
+  "Added deployment": "Добавлено подключение",
   "Adopted from the live interface": "Принято с живого интерфейса",
   "Recorded an interface the node reports": "Интерфейс ноды взят в панель",
   "Recorded a server the node runs": "Сервер ноды взят в панель",
-  "Imported peer from an onboarded interface": "Пир импортирован с принятого интерфейса",
-  "Adopted peer": "Пир принят",
+  "Imported peer from an onboarded interface": "Устройство импортировано с принятого интерфейса",
+  "Adopted peer": "Устройство принято",
   "Adopting WDTT server": "Подключаем сервер WDTT",
-  "Assigned peer": "Пир присвоен",
+  "Assigned peer": "Устройство назначено",
   "Auto-updating turn-proxy": "Автообновление turn-прокси",
   "Blocked access": "Доступ закрыт",
   "Cancelled interface request": "Запрос интерфейса отменён",
   "Cancelled node removal": "Удаление ноды отменено",
   "Cancelled turn-proxy request": "Запрос turn-прокси отменён",
   "Changed address": "Адрес изменён",
-  "Corrected peer address": "Адрес пира исправлен",
+  "Corrected peer address": "Адрес устройства исправлен",
   "Created API token": "Создан токен API",
   "Added app": "Добавлено приложение",
-  "Created WDTT peer": "Создан пир WDTT",
+  "Created WDTT peer": "Создано устройство WDTT",
   "Creating interface": "Создаём интерфейс",
-  "Deleted peer": "Пир удалён",
+  "Deleted peer": "Устройство удалено",
   "Deleted user": "Пользователь удалён",
   "Deleted webhook": "Вебхук удалён",
   "Deleting interface": "Удаляем интерфейс",
   "Disabled two-factor auth": "Двухфакторный вход выключен",
-  "Edited peer config": "Конфиг пира изменён",
+  "Edited peer config": "Конфиг устройства изменён",
   "Enabled subscription": "Подписка включена",
   "Enabled two-factor auth": "Двухфакторный вход включён",
   "Enrolled node": "Нода подключена",
@@ -6461,7 +6464,7 @@ export const STR = {
   "Detached failover node": "Нода-зеркало отсоединена",
   "Re-syncing failover interfaces": "Пересинхронизируем интерфейсы зеркала",
   "peers kept on {v1}": "пиры остались на {v1}",
-  "peers kept on {v1}; copies removed: {v2}": "пиры остались на {v1}; копии удалены: {v2}",
+  "peers kept on {v1}; copies removed: {v2}": "устройства остались на {v1}; копии удалены: {v2}",
   "{v1}'s key for {v2} is not in the vault the panel holds now, so nothing can rebuild it on {v3} — unlock or set up the vault": "Ключа {v1} для {v2} нет в текущем хранилище панели, поэтому восстановить его на {v3} нечем — откройте или настройте хранилище",
   "took over {v1}": "приняла {v1}",
   "took over {v1}; left on {v2}: {v3}": "приняла {v1}; на {v2} остались: {v3}",
@@ -6469,14 +6472,16 @@ export const STR = {
   "took over {v1}; left on {v2}: {v3}; old copies removed: {v4}": "приняла {v1}; на {v2} остались: {v3}; старые копии удалены: {v4}",
   "{v1} is a failover node: it mirrors {v2} and is read-only — edit {v2}, or detach it first": "{v1} — нода-зеркало: она повторяет {v2} и доступна только для чтения. Меняйте {v2} или сначала отсоедините зеркало",
   "{v1} cannot have a failover node yet — the preview says why": "У {v1} пока не может быть зеркала — причины в предпросмотре",
-  "{v1} is not reporting: removing the copies on {v2} would delete the only one running — move the peers to {v2} instead": "{v1} не выходит на связь: удалить копии на {v2} — значит удалить единственную работающую. Перенесите пиры на {v2}",
+  "{v1} is not reporting: removing the copies on {v2} would delete the only one running — move the devices to {v2} instead":
+    "{v1} не выходит на связь: удалить копии на {v2} — значит удалить единственную работающую. Перенесите устройства на {v2}",
   "{v1} is serving clients: type {v2} to go on": "{v1} обслуживает клиентов: введите {v2}, чтобы продолжить",
   "not a failover node": "это не нода-зеркало",
   "{v1}'s copy of {v2} is not {v3}'s current key — re-sync it first": "Копия {v2} на {v1} — не с текущим ключом {v3}: сначала пересинхронизируйте",
   "{v1} is not reporting — move the devices once it is": "{v1} не выходит на связь — переносите устройства, когда выйдет",
   "Not running on {v1} with {v2}'s key right now: {v3} — move the devices once they are":
     "Сейчас не работают на {v1} с ключом {v2}: {v3} — переносите устройства, когда заработают",
-  "Running only on {v1} right now: {v2} — removing the copies there would cut its clients off. Move the peers to {v1}, or keep them once {v3} runs these again": "Сейчас работают только на {v1}: {v2} — удаление копий там отключит её клиентов. Перенесите пиры на {v1} или оставьте их, когда {v3} снова их запустит",
+  "Running only on {v1} right now: {v2} — removing the copies there would cut its clients off. Move the devices to {v1}, or keep them once {v3} runs these again":
+    "Сейчас работают только на {v1}: {v2} — удаление копий там отключит её клиентов. Перенесите устройства на {v1} или оставьте их, когда {v3} снова их запустит",
   "take_over must be true or false": "take_over должен быть true или false",
   "Add a failover node — a second server that keeps a live copy of this one, ready to take its clients": "Добавить ноду-зеркало — второй сервер с живой копией этой ноды, готовый принять её клиентов",
   "Add failover node": "Добавить зеркало",
@@ -6639,13 +6644,13 @@ export const STR = {
   "Superseded box discarded": "Прежняя машина забыта",
   "Recreate WDTT server (fresh identity)": "Сервер WDTT пересоздан (новые ключи)",
   "Removed WDTT instance": "Сервер WDTT убран",
-  "Removed deployment": "Развёртывание убрано",
+  "Removed deployment": "Подключение убрано",
   "Removed node": "Нода удалена",
   "Egress reset to direct — its target node was removed": "Выход переключён на прямой — нода назначения удалена",
   "Egress reset to direct — it forwarded to no node at all": "Выход переключён на прямой — каскад не указывал ни на одну ноду",
   "An exit key restore expired without being applied": "Срок восстановления ключа выхода истёк, восстановление не выполнено",
   "Renamed node": "Нода переименована",
-  "Renamed peer": "Пир переименован",
+  "Renamed peer": "Устройство переименовано",
   "Renamed user": "Пользователь переименован",
   "Renaming turn-proxy": "Переименовываем turn-прокси",
   "Reset subscription encryption": "Шифрование подписок сброшено",
@@ -6847,8 +6852,8 @@ export const STR = {
     "Срок действия подписки не может быть раньше срока действия устройства ({v1})",
   "a change is still waiting to be confirmed — confirm it on the new address, cancel it, or wait for it to revert":
     "изменение ещё ждёт подтверждения — подтвердите его на новом адресе, отмените или дождитесь отката",
-  "a peer with this key already exists (use add-target to deploy it elsewhere)":
-    "пир с таким ключом уже есть (чтобы развернуть его ещё где-то, добавьте назначение)",
+  "a device with this key already exists (use add-target to connect it elsewhere)":
+    "устройство с таким ключом уже есть (чтобы подключить его ещё где-то, добавьте подключение)",
   "a sealed identity is required": "нужны запечатанные ключи",
   "a subscription change is already in progress": "изменение подписки уже идёт",
   "an address change is already pending": "смена адреса уже запланирована",
@@ -7303,8 +7308,8 @@ export const STR = {
   "unsupported transfer format": "неподдерживаемый формат передачи",
   "this panel can't reach {v1}: {v2}": "эта панель не может связаться с {v1}: {v2}",
   "the target panel refused the transfer: {v1}": "та панель отклонила передачу: {v1}",
-  "this node's users, peers and stored configs come to {v1} MB, which is more than a panel will accept in one transfer. Move some of its peers to another node first, or transfer with config storage turned off.":
-    "пользователи, пиры и сохранённые конфиги этой ноды занимают {v1} МБ — больше, чем панель примет за одну передачу. Перенесите часть её пиров на другую ноду или передавайте с выключенным хранением конфигов.",
+  "this node's users, devices and stored configs come to {v1} MB, which is more than a panel will accept in one transfer. Move some of its devices to another node first, or transfer with config storage turned off.":
+    "пользователи, устройства и сохранённые конфиги этой ноды занимают {v1} МБ — больше, чем панель примет за одну передачу. Перенесите часть её устройств на другую ноду или передавайте с выключенным хранением конфигов.",
   "this panel already holds different records under {v1}":
     "на этой панели уже есть другие записи с идентификаторами {v1}",
 
@@ -7399,8 +7404,8 @@ export const STR = {
     "%s: адрес прослушивания %s — это IPv6, а этот сервер слушает только IPv4. Укажите 0.0.0.0 (все адреса IPv4), 127.0.0.1 или один из IPv4-адресов этой машины.",
   "Added a pool VK link": "Добавлена ссылка VK в пул",
   "Captured node fingerprint": "Снят отпечаток ноды",
-  "Changed deployment settings": "Изменены настройки развёртывания",
-  "Changed deployment speed limit": "Изменено ограничение скорости развёртывания",
+  "Changed deployment settings": "Изменены настройки подключения",
+  "Changed deployment speed limit": "Изменено ограничение скорости подключения",
   "Changed device speed limit": "Изменено ограничение скорости устройства",
   "Changed group speed limit": "Изменено ограничение скорости группы",
   "Cloudflare Origin (cf15) TLS needs a Cloudflare Origin CA token (Zone:SSL + Certificates:Edit) — add it before switching.": "Для TLS Cloudflare Origin (cf15) нужен токен Origin CA (Zone:SSL + Certificates:Edit) — добавьте его до переключения.",
@@ -7424,7 +7429,8 @@ export const STR = {
   "Reset routing": "Маршрутизация сброшена",
   "Transfer cleared": "Отметка о переносе снята",
   "act|Reset learned IPs": "Выученные IP сброшены",
-  // a device's stored activity verbs and details, as js/i18n.js shows them (item 25; the stored English keys stay below)
+  // a device's stored activity verbs and details, as js/i18n.js shows them (item 25). The stored English keys keep their entries
+  // (activity_log_keys_selftest), in the same words, though the screen reads these.
   "act|Created device": "Устройство создано",
   "act|Created WDTT device": "Создано устройство WDTT",
   "act|Created csqtt device": "Создано устройство csqtt",
@@ -7460,7 +7466,8 @@ export const STR = {
   "act|AmneziaWG parameters": "параметры AmneziaWG",
   "act|listen port": "порт прослушивания",
   "Load the AmneziaWG module": "Запрошена загрузка модуля AmneziaWG",
-  "couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)": "не удалось прочитать {v1} — интерфейс взят с работающего устройства (ключи, пиры и порты сохранены; строки DNS/Table/PostUp из того файла — нет)",
+  "couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)":
+    "не удалось прочитать {v1} — взят работающий интерфейс (ключи, устройства и порты сохранены; строки DNS/Table/PostUp из того файла — нет)",
   "The local-node port %d clashes with the panel/subscription port — pick a distinct, free loopback port for the co-located node.": "Порт локальной ноды %d конфликтует с портом панели или подписки — выберите для неё отдельный свободный loopback-порт.",
   "Transfer cancelled": "Перенос отменён",
   "Transfer started": "Перенос начат",

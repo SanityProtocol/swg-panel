@@ -3,7 +3,7 @@
  * LAYER 0 (see docs/APP-JS-SPLIT-PLAN.md §8). A LEAF: imports nothing from js/, because util.js's
  * formatters (T("just now"), "3d ago") are themselves translatable and import THIS.
  *
- * The key IS the English text. `T("Delete peer")` — not `T("peers.delete.title")`. Three reasons, in a
+ * The key IS the English text. `T("Delete device")` — not `T("devices.delete.title")`. Three reasons, in a
  * ~2,300-string retrofit: nobody has to invent 2,300 names, the call site still shows you the sentence
  * you are reading, and an untranslated string renders as correct English instead of a bare key. The cost
  * is that editing the English silently orphans its translation — which is why the catalog is GENERATED
@@ -12,7 +12,7 @@
  * Two escapes from plain lookup:
  *   context   T("nodes|Remove") — same English, different translation. The prefix is stripped for the
  *             fallback, so an untranslated context key still renders "Remove".
- *   variables T("Rotated keys for {n} peers", { n }) — never build a sentence with `+`. Word order
+ *   variables T("Rotated keys for {n} devices", { n }) — never build a sentence with `+`. Word order
  *             differs between languages, and three concatenated fragments cannot be reordered.
  *
  * WHY `T` AND NOT THE CONVENTIONAL `t`: this codebase had `t` long before it had translations — it is the
@@ -21,7 +21,7 @@
  * TypeError at render. Renaming one import beat renaming hundreds of locals.
  *
  * Counting is not interpolation. Russian has three plural forms where English has two, so a count needs
- * plural(n, "peer"), which consults the catalog's own noun table — see PLURALS in js/lang/ru.js.
+ * plural(n, "device"), which consults the catalog's own noun table — see PLURALS in js/lang/ru.js.
  */
 
 import { h } from "preact";
@@ -98,7 +98,7 @@ export function T(key, vars) {
    let the caller render the pieces around the styled element.
 
      const [before, after] = Tsplit("Rotate the keys for {what} of {name}.", "what", { name });
-     html`${before}<b>${plural(n, "peer")}</b>${after}`
+     html`${before}<b>${plural(n, "device")}</b>${after}`
 
    Returns [before, after] — `after` is "" when the marker is missing, so a broken key degrades to a prefix
    rather than throwing. */
@@ -119,7 +119,7 @@ export function Tsplit(key, marker, vars) {
    than as something to copy, and it silently changes a UI the translation is supposed to leave alone.
 
    Only these two are understood, so a catalog entry can never inject markup — and vars are substituted
-   AFTER the markers are parsed, so a value that happens to contain a `*` or a backtick (a URL, a peer
+   AFTER the markers are parsed, so a value that happens to contain a `*` or a backtick (a URL, a device
    name someone typed) is text, not markup.
 
    Use T() for anything with one styled run or none, and Tsplit() when the styled part is a value the code
@@ -156,7 +156,7 @@ export function Trich(key, vars) {
 }
 
 /* Just the noun in the form `n` requires, without the number — for the layouts that style the count
-   separately ("12" in one span, "peers" in the next). Same table, same rules; only the number is dropped. */
+   separately ("12" in one span, "devices" in the next). Same table, same rules; only the number is dropped. */
 export function pluralWord(n, noun) {
   const out = plural(n, noun), sp = out.indexOf(" ");
   return sp < 0 ? out : out.slice(sp + 1);

@@ -61,7 +61,7 @@ subscription and no one else sitting in the middle of your traffic.
 - **Access in a QR code.** Create a person, show them the QR, they scan it in the WireGuard/AmneziaWG app — no fiddly config files to email around.
 - **Subscriptions — one private link per user.** Instead of a one-off QR, each person gets their own **swgSub** page: a link with the config and QR for every server they're on — laid out for a phone, a tablet and a computer each — [WireGuard](screenshots/sub-wireguard.jpg), [AmneziaWG](screenshots/sub-amneziawg.jpg), and TURN-PROXY forks like [WINGS-N](screenshots/sub-wings-n.jpg), [hackdiaz](screenshots/sub-samosvalishe.jpg), [anton48](screenshots/sub-anton48.jpg) and others — plus protocol/relay badges, light/dark mode, and one-tap copy / download / share. The unlock key rides in the link's `#fragment`, so the server stores only ciphertext and never sees anyone's private keys. [How to set them up ↓](#subscriptions--access-control)
 - **Suspend access in one click.** Block a person — or just one of their devices — instantly, without deleting them. Their tunnels stop and their subscription page goes dark; unblock to restore with the same keys, nothing to re-issue.
-- **Speed limits.** Cap a person, a group, one device or one deployment in Mbit/s — download and upload, or one figure for both. A person's or a group's limit is one budget per server, shared by the devices in use. The live view shows who is held at their limit, and the editor warns where a server can't enforce one yet.
+- **Speed limits.** Cap a person, a group, one device or one connection in Mbit/s — download and upload, or one figure for both. A person's or a group's limit is one budget per server, shared by the devices in use. The live view shows who is held at their limit, and the editor warns where a server can't enforce one yet.
 - **Volume limits.** Give a person, a group or a device so many GB a day, week or month (or in total); at the limit the device is cut off or slowed to 1 Mbit/s, and it comes back when the period resets. Their subscription page shows what is used and what is left.
 - **See what’s happening, live.** Who’s online, how much they’re downloading, which servers are busy — updated every few seconds.
 - **Single or multiple servers.** Put servers in different countries; a person can fail over between them.
@@ -101,7 +101,7 @@ subscription and no one else sitting in the middle of your traffic.
   others' VPNs, calls and games, while torrent connections are still blocked one by one. A device the torrent filter has
   flagged keeps its connections to the ports you list (Settings → Geo data providers → Blocking; OpenVPN, WireGuard, calls
   and Steam by default, and a node can keep its own list — or choose no exceptions at all), while torrents to those ports
-  are still caught. A switch to Block applies to new connections; one already open to a peer on a low or never-cut port
+  are still caught. A switch to Block applies to new connections; one already open to a host on a low or never-cut port
   runs until it closes.
 - **Turn-proxies built in.** Integrates with the leading **vk-turn-proxy** relay servers and their client
   apps — wrap traffic through VK TURN relays to slip past even the toughest blocks, all from the panel. A shared pool of
@@ -615,14 +615,14 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
   sending server's card names both sides; give one of them a different subnet.
 - **Torrents run fastest over TCP.** Through the tunnel a torrent client's default mix of µTP and TCP downloads at a
   fraction of its TCP-only speed — measured on one server: 117 Mbit/s, against 369 with *Prefer TCP* and 540 with TCP
-  only — because peers send µTP in packets too large for the tunnel, which the server has to split, and no server
+  only — because other torrent clients send µTP in packets too large for the tunnel, which the server has to split, and no server
   setting changes that. Where torrents get through, the subscription page shows a magnet beside the config's name; tap or
   hover it for the setting to use: TCP only, or µTP-TCP mixed mode *Prefer TCP* (qBittorrent: *Options → Connection* /
   *Advanced*). Where torrents are blocked there is no magnet.
 - **Each WireGuard / AmneziaWG device has its own incoming torrent port.** Where torrents leave by the server's own
   address — a server on *Direct*, or an interface whose own choice is *Direct* — every such device gets a fixed port
   (20000–29999, the same on every server it is on), and the server forwards it from its address to the device on a
-  WireGuard or AmneziaWG interface (one per server: its primary connection there): other peers can connect in, which
+  WireGuard or AmneziaWG interface (one per server: its primary connection there): other torrent clients can connect in, which
   is what seeding and private trackers need. The magnet's bubble then opens with that port; set it as the client's
   listening port and turn off the random port at startup. Each server has the 10,000 ports to itself, and a device keeps
   its port. In rare cases — once the panel has handed out 10,000 ports, or after a server is transferred in — two

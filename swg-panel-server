@@ -11158,7 +11158,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     # `ok is False` — not falsy — on purpose: None means the node could not read it, which is not a fault.
     _ff = snap.get("ip_forward") or {}
     if _ff.get("needed") and _ff.get("ok") is False:
-        issues.append(perr("IP forwarding is off on this node — peers connect but nothing they send can leave it. "
+        issues.append(perr("IP forwarding is off on this node — devices connect but nothing they send can leave it. "
                            "Set net.ipv4.ip_forward=1 on the host (a container can't set it for itself)."))
     # Source-address validation. Strict rp_filter drops the RETURN half of an asymmetric route, which is
     # precisely what a cascade or exit entry builds — so the peer's packets leave and the replies never come
@@ -11276,7 +11276,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     _se = str((c.get("snap_err") or {}).get("why") or "").strip()
     if _se:
         issues.append(perr("This node is sending something the panel cannot read, so it has stopped "
-                           "syncing: {v1}. Its peers are left exactly as they were.", v1=_se))
+                           "syncing: {v1}. Its devices are left exactly as they were.", v1=_se))
     # Egress targets that fell off the 7000-band (see cascade_plan's `_capped`). One node can route to
     # SWG_RT_BAND destinations at once — peer nodes and exit devices share the ceiling on purpose, so an
     # operator cannot spend it on one kind to sneak past it on the other — and past that a target simply
@@ -32696,8 +32696,8 @@ def api(method, path, qs, body, deps):
             return 400, {"ok": False, "error": be, "code": "bad_request"}
         roster = roster_load(roster_path)
         if pubkey and find_peer_by_pubkey(roster, pubkey):
-            return 409, {"ok": False, "error": "a peer with this key already exists "
-                         "(use add-target to deploy it elsewhere)", "code": "exists"}
+            return 409, {"ok": False, "error": "a device with this key already exists "
+                         "(use add-target to connect it elsewhere)", "code": "exists"}
         uid = body.get("user_id")
         if uid and uid not in roster["users"]:
             return 400, {"ok": False, "error": "unknown user", "code": "bad_request"}
@@ -33514,13 +33514,13 @@ def api(method, path, qs, body, deps):
                                              v1=bname, v2=aname, v3=", ".join(cls[2])), "code": "failover_unsure"}
         if not take and not _fo_live(seen, aid, now()):
             return 409, {"ok": False, **perr("{v1} is not reporting: removing the copies on {v2} would delete the only one "
-                                             "running — move the peers to {v2} instead", v1=aname, v2=bname),
+                                             "running — move the devices to {v2} instead", v1=aname, v2=bname),
                          "code": "primary_offline"}
         # keeping the peers on A deletes B's copies: not while one runs on B alone — one reading of each (F109)
         _only_b = [] if take else _fo_only_on_b(nodes, snaps, aid, bid, _fo_live(seen, bid, now()))
         if _only_b:
             return 409, {"ok": False, **perr("Running only on {v1} right now: {v2} — removing the copies there would cut its clients "
-                                             "off. Move the peers to {v1}, or keep them once {v3} runs these again",
+                                             "off. Move the devices to {v1}, or keep them once {v3} runs these again",
                                              v1=bname, v2=", ".join(_only_b), v3=aname), "code": "primary_not_running"}
         cut = bid if not take else aid                 # the member whose clients this cuts off
         _need = bool(_fo_live(seen, cut, now()) and _fo_clients(snaps.get(cut) or {}, nodes[aid]))
@@ -36921,8 +36921,8 @@ def api(method, path, qs, body, deps):
         _sz = len(json.dumps(bundle).encode())
         if _sz > MAX_BODY - 64 * 1024:
             return 400, {"ok": False, "code": "too_large",
-                         **perr("this node's users, peers and stored configs come to {v1} MB, which is more "
-                                "than a panel will accept in one transfer. Move some of its peers to another "
+                         **perr("this node's users, devices and stored configs come to {v1} MB, which is more "
+                                "than a panel will accept in one transfer. Move some of its devices to another "
                                 "node first, or transfer with config storage turned off.",
                                 v1=("%.1f" % (_sz / 1048576.0)))}
         st, d, _m = transfer_call(tgt["url"], tgt["token"], "/api/node/transfer", bundle, timeout=60,

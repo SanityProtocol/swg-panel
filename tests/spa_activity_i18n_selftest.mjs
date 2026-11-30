@@ -110,4 +110,13 @@ const ad = evDecorate({ verb: "Added deployment", kind: "peer", name: "p", detai
 check("an unkeyed deployment detail too", srvDetail(ad) === "msk-main/awg2", srvDetail(ad));
 check("an id the store does not know stays as it is", srvDetail(evDecorate({ verb: "Added deployment", kind: "peer", detail: "0138f33f65c3/wg0" }, 2)) === "0138f33f65c3/wg0");
 
+// The stored verbs' Russian is the screen's Russian too, so the map shows in ENGLISH: a second instance of the module, read in English.
+globalThis.localStorage = { getItem: k => (k === "swg-lang" ? "en" : null), setItem: () => {}, removeItem: () => {} };
+const E = await import(new URL("file://" + file + "?en").href);
+await E.loadLang();
+check("English: the stored \"Created peer\" reads \"Created device\", \"Added deployment\" reads \"Added connection\"",
+      E.lang() === "en" && E.srvVerb("Created peer") === "Created device" && E.srvVerb("Added deployment") === "Added connection",
+      [E.lang(), E.srvVerb("Created peer"), E.srvVerb("Added deployment")]);
+check("English: the stored stand-in \"unassigned peer\" reads \"unassigned device\"", E.srvName({ kind: "peer", verb: "Created peer", name: "unassigned peer" }) === "unassigned device");
+
 done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : NOUN ? "the panel's noun \"peer\" declined as stored" : "legacy-detail lookup removed");
