@@ -33939,6 +33939,7 @@ def api(method, path, qs, body, deps):
         # check-dead link into an operator-dead one (and a row check could no longer revive it), and a link the
         # operator marks dead would read as the check's.
         was = {e["id"]: e for e in _vk_pool_list(ps)}
+        raw_was = _vk_raw_index(ps)                         # the STORED entries: `was` reads an older build's bad row as dead
         pool, seen_url, seen_hash = [], set(), set()
         for e in raw:
             if not isinstance(e, dict):
@@ -33961,7 +33962,11 @@ def api(method, path, qs, body, deps):
             if url in seen_url or h in seen_hash:
                 return 400, {"ok": False, **perr("{v1} is already in the pool.", v1=url[:80]), "code": "bad_request"}
             seen_url.add(url); seen_hash.add(h)
-            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(url)   # a kept old row stays dead: a "mark alive" cannot hand it out
+            dead = bool(e.get("dead"))
+            raw = raw_was.get(eid) or {}
+            if raw and prev.get("url") != url and not _VK_CALL_RE.match(_vk_link_norm(str(raw.get("url") or ""))):
+                dead = bool(raw.get("dead"))      # an old row fixed by an edit: the dead the editor echoes was its shape's — the stored flag decides
+            dead = dead or not _VK_CALL_RE.match(url)   # a kept old row stays dead: a "mark alive" cannot hand it out
             pool.append({"id": eid, "url": url, "dead": dead, "added": int(e.get("added") or 0) or now(),
                          **({"dead_by": "check"} if dead and prev.get("dead_by") == "check" and prev.get("url") == url else {})})
         # ⚠️ LOST-UPDATE GUARD. The editor holds the whole pool and saves it back, so a second operator (or a

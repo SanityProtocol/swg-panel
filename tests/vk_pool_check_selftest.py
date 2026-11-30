@@ -89,8 +89,12 @@ PLANTS = {   # name: (old text, planted text)
                      '            dead = bool(e.get("dead"))'),
     "dead-unnormed": ('            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))',
                       '            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(url)'),
-    "post-revives": ('            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(url)   # a kept old row stays dead',
-                     '            dead = bool(e.get("dead"))   # a kept old row stays dead'),
+    "edit-stays-dead": ('                dead = bool(raw.get("dead"))      # an old row fixed by an edit',
+                        '                pass      # an old row fixed by an edit'),
+    "edit-new-row": ('            if raw and prev.get("url") != url and not _VK_CALL_RE.match(_vk_link_norm(str(raw.get("url") or ""))):',
+                     '            if prev.get("url") != url and not _VK_CALL_RE.match(_vk_link_norm(str(raw.get("url") or ""))):'),
+    "post-revives": ('            dead = dead or not _VK_CALL_RE.match(url)   # a kept old row stays dead',
+                     '            dead = dead   # a kept old row stays dead'),
     "pool-door-kept": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h',
                        '            if (not _VK_CALL_RE.match(url)) or not h'),
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
@@ -631,11 +635,30 @@ def inproc(server, check):
         check("[30] …a save that marks it alive stores it dead, and its reply says so",
               st3 == 200 and stored["old"] is True and stored["ok"] is False
               and {e["id"]: e["dead"] for e in (r3.get("data") or {}).get("pool") or []}.get("old") is True, (st3, stored, r3))
+        # …fixed by an edit (as the operator's hint says), it is alive again: the editor echoes the dead it read, and that
+        # dead was the shape's — the stored flag decides; one the operator had marked dead stays so; a NEW row sent dead stays dead
+        def edit_save(stored_dead, new_url, rows_extra=()):
+            ps4 = {"vk_pool": [{"id": "old", "url": old, "dead": stored_dead, "added": 1}], "vk_pool_rev": 9}
+            d4 = dict(deps2, panel_settings=ps4, panel_settings_path=D + "/ps4.json")
+            st4, _r4 = m.api("POST", "/api/vk-pool", {}, {"pool": [{"id": "old", "url": new_url, "dead": True, "added": 1}, *rows_extra],
+                                                          "rev": 9, "pool_v": 2}, d4)
+            return st4, [(e.get("url"), e.get("dead")) for e in d4["panel_settings"]["vk_pool"]]
+        fixed = edit_save(False, J + H("FX", 9301))
+        kept_dead = edit_save(True, J + H("FX", 9302))
+        new_dead = edit_save(False, J + H("FX", 9303), ({"url": J + H("NW", 9304), "dead": True, "added": 1},))
+        check("[30] …an old row fixed by an edit is saved alive (the editor sends the dead it read)",
+              fixed == (200, [(J + H("FX", 9301), False)]), fixed)
+        check("[30] …one the operator had marked dead stays dead; a new row sent dead stays dead",
+              kept_dead == (200, [(J + H("FX", 9302), True)]) and new_dead[0] == 200 and new_dead[1][1] == (J + H("NW", 9304), True),
+              (kept_dead, new_dead))
         js = open(os.path.join(ROOT, "js", "screen-settings.js"), encoding="utf-8").read()
         ru = open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read()
-        check("[30] …the editor marks the row from its own URL, offers no \"mark alive\" for it, in both languages",
+        check("[30] …the editor marks the row from its own URL — one label — and offers neither \"mark alive\" nor a Check for "
+              "it (VK's answer cannot change it), in both languages",
               "const notCall = !_VK_CALL_RE.test(normVkLink(e.url));" in js and "${notCall && !edited ? html`<span class=\"vkpool-gone\"" in js
               and "${notCall ? null : html`<button class=${\"btn btn-ghost btn-mini iconbtn vkpool-dead\"" in js
+              and "${notCall ? null : html`<${VkCheckBtn} P=${P} e=${e}/>`}" in js
+              and '${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone"' in js
               and '"Not a VK call link": "Не ссылка на звонок VK"' in ru)
     finally:
         shutil.rmtree(D, ignore_errors=True)
