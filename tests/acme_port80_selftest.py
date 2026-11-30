@@ -12,7 +12,9 @@ acme.sh's --remove exited 1 and the journal read `reject` (seen there).
 
   [1] install-host.sh obtain_cert_internal, lifted AS SHIPPED and run with every call it makes logged: letsencrypt and
       letsencrypt-ip allow 80/tcp in ufw BEFORE the acme order; an order that fails takes back the rule THIS run
-      opened, never one that was already there, and says so (review F6, verify F10)
+      opened, never one that was already there, and says so — what was done to ufw, never what reaches the port (ufw
+      may be installed and inactive), with advice that fits the type: an address has no name (review F6, verify F10,
+      F12, F13)
   [2] …cloudflare (DNS-01) and selfsigned never touch 80, nor a run where :80 was found busy and the operator chose to
       try anyway — another program's port (review F2)
   [3] setup_tls_proxy, as shipped (nginx webroot, caddy standalone): letsencrypt allows 80/tcp before the order, and a
@@ -27,9 +29,10 @@ acme.sh's --remove exited 1 and the journal read `reject` (seen there).
       written is said in the journal (review F8)
   [6] swg-netctl do_drop_cert: no entry of ours (a failed order's put-back) → no --remove, an ok answer; an entry →
       --remove as before
-  [7] uninstall.sh's ufw_forget, as shipped, deletes the 80/tcp rule the record names and removes the emptied record —
-      also while another program still listens on :80 (nginx's default site keeps it after our vhost goes; verify F9),
-      and then names it with the command that opens the port again (review F3)
+  [7] uninstall.sh's ufw_forget, as shipped, deletes the 80/tcp rule the record names and removes the emptied record;
+      while another program listens on that port by then (a site put there later, nginx's default site after our vhost
+      goes) it KEEPS the rule, names the program with the command that closes it, and hands it over — the line leaves the
+      record (the operator's choice, 2026-11-30: review F3, verify F9, F11); a dry run judges no listener (F14)
 
 No real ufw is ever run: the installer's blocks see only the stub this test puts first on PATH (or a PATH with no ufw at
 all), and the helper's `run` is replaced.
@@ -65,11 +68,13 @@ NC_REVERT = '        if opened:\n            _ufw_close_own_http01()\n'
 NC_RECLOG = ('    except OSError as e:          # said apart: uninstall will not take back a rule it has no record of (review F8)\n'
              '        log(LOG_NOTICE, "opened 80/tcp in ufw, but could not record it in %s (%s) — uninstalling will not close it; "\n'
              '            "`ufw delete allow 80/tcp` does" % (rec, e))\n')
-UN_LISTEN = ('        if command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH "sport = :${r%/tcp}" 2>/dev/null)" ]; then\n'
-             '          p="$(ss -lntpH "sport = :${r%/tcp}" 2>/dev/null | grep -oE \'"[^"]+"\' | sed -n 1p | tr -d \'"\' || true)"\n'
-             '          warn "  ${p:-another program} still listens on :${r%/tcp} — if it should stay reachable: ufw allow $r"\n'
-             '        fi\n')
-CLOSE_SAID = '  warn "closed $1 in ufw again — the Let\'s Encrypt order it was opened for failed'
+UN_LISTEN = ('      if ! $DRYRUN && command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH "sport = :${r%/tcp}" 2>/dev/null)" ]; then\n'
+             '        p="$(ss -lntpH "sport = :${r%/tcp}" 2>/dev/null | grep -oE \'"[^"]+"\' | sed -n 1p | tr -d \'"\' || true)"\n'
+             '        warn "  kept the ufw rule \'allow $r\' the installer added — ${p:-another program} listens on :${r%/tcp}; if nothing needs it: ufw delete allow $r"\n'
+             '        continue\n'
+             '      fi\n')
+CLOSE_SAID = '  warn "took back the ufw rule for $1 — the Let\'s Encrypt order it was opened for failed'
+CLOSE_IP = '; [ "${TLS_MODE:-}" = letsencrypt-ip ] && _fix=":80 reachable on this address"\n'
 # (name, file key, anchor, replacement, the check that must go red)
 PLANTS = [
     ("internal", "HOST", INT_LINE, "", "[1] internal, letsencrypt: ufw allows 80/tcp before the acme order"),
@@ -118,7 +123,11 @@ PLANTS = [
     ("forget", "UNINST", '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac',
      '      case "$r" in 80/tcp) continue;; [0-9]*/tcp) ;; *) continue;; esac',
      "[7] uninstall.sh's ufw_forget deletes 80/tcp and removes the emptied record"),
-    ("forget-listen", "UNINST", UN_LISTEN, "", "[7] …and a program still listening there is named, with the command that opens it again"),
+    ("forget-listen", "UNINST", UN_LISTEN, "",
+     "[7] a recorded rule another program listens on by then is KEPT, named with the command that closes it, and leaves the record"),
+    ("forget-dry", "UNINST", '      if ! $DRYRUN && command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH',
+     '      if command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH', "[7] a dry run stops nothing, so it judges no listener"),
+    ("close-ip", "HOST", CLOSE_IP, "\n", "[1] internal, letsencrypt-ip: the advice speaks of the address — it has no name"),
     ("close-said", "HOST", CLOSE_SAID, '  : "', "[1] internal, a failed order takes back the 80/tcp rule this run opened"),
 ]
 
@@ -235,7 +244,12 @@ for mode in ("letsencrypt", "letsencrypt-ip"):
 rc, calls, rec, err = bash(INTERNAL, "letsencrypt", acme_rc=1, record="443/tcp\n")
 check("[1] internal, a failed order takes back the 80/tcp rule this run opened",
       rc == 0 and closed_after_order(calls) and "fallback" in calls and rec is not None and rec[0] == "443/tcp\n"
-      and any(c.startswith("warn closed 80/tcp in ufw again") for c in calls), (rc, calls, rec, err[-300:]))
+      and any(c.startswith("warn took back the ufw rule for 80/tcp") and "the name pointing at this server" in c
+              and "reaches" not in c for c in calls), (rc, calls, rec, err[-300:]))
+rc, calls, rec, err = bash(INTERNAL, "letsencrypt-ip", acme_rc=1)
+said = [c for c in calls if c.startswith("warn took back the ufw rule for 80/tcp")]
+check("[1] internal, letsencrypt-ip: the advice speaks of the address — it has no name",
+      rc == 0 and len(said) == 1 and ":80 reachable on this address" in said[0] and "name" not in said[0], (calls, err[-300:]))
 rc, calls, rec, err = bash(INTERNAL, "letsencrypt", acme_rc=1, ufw_out="Skipping adding existing rule", record="80/tcp\n")
 check("[1] …never a rule that was already there (an earlier run's, or somebody else's)",
       rc == 0 and "ufw delete allow 80/tcp" not in calls and rec is not None and rec[0] == "80/tcp\n", (calls, rec))
@@ -257,7 +271,7 @@ for serve, how in (("nginx", "nginx webroot"), ("caddy", "caddy standalone")):
           (rc, calls, err[-300:]))
 rc, calls, rec, err = bash(PROXY, "letsencrypt", serve="nginx", acme_rc=1)
 check("[3] proxy (nginx), a failed order closes 80/tcp again", rc == 0 and closed_after_order(calls) and rec is None
-      and any(c.startswith("warn closed 80/tcp in ufw again") for c in calls), (rc, calls, rec, err[-300:]))
+      and any(c.startswith("warn took back the ufw rule for 80/tcp") for c in calls), (rc, calls, rec, err[-300:]))
 rc, calls, rec, err = bash(PROXY, "cloudflare", serve="nginx")
 check("[3] proxy (nginx), cloudflare (DNS-01): 80 untouched", rc == 0 and not any("80/tcp" in c for c in calls), calls)
 
@@ -365,7 +379,7 @@ check("[5] another program holds :80: the helper leaves it closed, the order goe
 u, o, dl, rec, raised = order("letsencrypt", issue_rc=1, record="443/tcp\n")
 check("[5] a failed HTTP-01 order takes back the 80/tcp rule it opened",
       raised is not None and u is not None and o is not None and dl is not None and o < dl and rec is not None
-      and rec[0] == "443/tcp\n" and any("closed 80/tcp" in l for l in LOGS), (CALLS, rec, LOGS))
+      and rec[0] == "443/tcp\n" and any("took back the ufw rule for 80/tcp" in l for l in LOGS), (CALLS, rec, LOGS))
 u, o, dl, rec, raised = order("letsencrypt", issue_rc=1, ufw_out="Skipping adding existing rule", record="80/tcp\n")
 check("[5] …never a rule that was already there", raised is not None and dl is None and rec is not None and rec[0] == "80/tcp\n",
       (CALLS, rec))
@@ -429,12 +443,12 @@ check("[7] ufw_forget lifts out of uninstall.sh", FORGET.startswith("ufw_forget(
 UN_RUN = next((l for l in SRC["UNINST"].splitlines() if l.startswith("run(){")), 'run(){ "$@"; }')
 
 
-def forget(record, extra=""):
+def forget(record, extra="", dry=False):
     rd = tempfile.mkdtemp(prefix="forget-", dir=SB)
     rec = os.path.join(rd, "ufw-added")
     open(rec, "w").write(record)
     open(SEQ, "w").close()
-    r = subprocess.run([BASH, "-c", "\n".join(["DRYRUN=false", UN_RUN, 'info(){ echo "INFO $*"; }', 'warn(){ echo "WARN $*"; }',
+    r = subprocess.run([BASH, "-c", "\n".join(["DRYRUN=%s" % ("true" if dry else "false"), UN_RUN, 'info(){ echo "INFO $*"; }', 'warn(){ echo "WARN $*"; }',
                                                extra, FORGET,
                                                'ufw_forget "%s"' % rec])],
                        env=dict(os.environ, P80_SEQ=SEQ, PATH=BIN + os.pathsep + os.environ.get("PATH", "")),
@@ -450,10 +464,13 @@ check("[7] uninstall.sh's ufw_forget deletes 80/tcp and removes the emptied reco
 SITE_ON_80 = ('ss(){ case "$*" in *"sport = :80"*) echo "LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:((\\"nginx\\",pid=812,fd=6))";; '
               'esac; }')
 calls, rec, out, err = forget("443/tcp\n80/tcp\n", SITE_ON_80)
-check("[7] a recorded rule is closed also while another program listens on its port (verify F9)",
-      "ufw delete allow 80/tcp" in calls and "ufw delete allow 443/tcp" in calls and rec is None, (calls, rec, out, err[-300:]))
-check("[7] …and a program still listening there is named, with the command that opens it again",
-      "WARN   nginx still listens on :80 — if it should stay reachable: ufw allow 80/tcp" in out, (out, err[-300:]))
+check("[7] a recorded rule another program listens on by then is KEPT, named with the command that closes it, and leaves the record",
+      "ufw delete allow 80/tcp" not in calls and "ufw delete allow 443/tcp" in calls and rec is None
+      and "WARN   kept the ufw rule 'allow 80/tcp' the installer added — nginx listens on :80; if nothing needs it: ufw delete allow 80/tcp" in out,
+      (calls, rec, out, err[-300:]))
+calls, rec, out, err = forget("443/tcp\n80/tcp\n", SITE_ON_80, dry=True)
+check("[7] a dry run stops nothing, so it judges no listener", "kept the ufw rule" not in out and calls == []
+      and "[dry]" in out and rec == "443/tcp\n80/tcp\n", (calls, rec, out, err[-300:]))
 
 print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))
 sys.exit(1 if FAILS else 0)

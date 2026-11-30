@@ -917,7 +917,7 @@ def _ufw_close_own_http01():
                 f.write("\n".join(left) + "\n")
         else:
             os.unlink(rec)
-    log(LOG_NOTICE, "closed 80/tcp in ufw again — the order it was opened for failed")
+    log(LOG_NOTICE, "took back the ufw rule for 80/tcp — the order it was opened for failed")
 
 
 def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):

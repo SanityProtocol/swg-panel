@@ -110,11 +110,12 @@ hand_ids_to_root(){
 # the panel's port and for 80/tcp before a Let's Encrypt order, swg-netctl's _ufw_open_http01 for 80/tcp before a runtime
 # order). A rule opened by an installer older than that record cannot be told from the operator's own, so it is named,
 # not deleted. No record + no ufw = nothing to do.
-# ⚠️ A RECORDED RULE CLOSES EVEN WHILE SOMETHING ELSE LISTENS ON ITS PORT — and that is SAID, with the command that opens
-# it again. Both callers run once our panel is stopped, so a listener is another program's: a site put on :80 later, whose
-# own `ufw allow 80/tcp` ufw answered "Skipping" beside ours (acme-port80 review F3), or nginx's default site, which keeps
-# :80 after our vhost goes. Whether it should stay reachable is the operator's to say. Kept instead, the rule stayed open
-# for good behind nginx: the record is removed right after (verify F9).
+# ⚠️ A RECORDED RULE STAYS WHILE ANOTHER PROGRAM LISTENS ON ITS PORT — named, with the command that closes it, and handed
+# over: it leaves the record. Both callers run once our panel is stopped, so a listener is another program's: a site put on
+# :80 later, whose own `ufw allow 80/tcp` ufw answered "Skipping" beside ours (acme-port80 review F3), or nginx's default
+# site, which keeps :80 after our vhost goes (verify F9). No code tells the two apart; closing broke the first, keeping
+# leaves the second reachable — the operator chose: nothing that works is broken, the leftover is named (2026-11-30,
+# verify F11). A dry run stops nothing, so it judges no listener (F14).
 # ⚠️ THE RECORD GOES WITH THE RULES IT NAMED. It stayed behind — in a kept Docker data dir, in a convert's archive — so
 # a later uninstall deleted the same rule again, by then possibly the operator's own identical one (1.8.8
 # qualification, round 10, N10). Each line leaves the record once its rule is deleted; a rule ufw would not delete
@@ -124,11 +125,12 @@ ufw_forget(){ local f="$1" r p left=""
   if [ -f "$f" ]; then
     while IFS= read -r r; do
       case "$r" in [0-9]*/tcp) ;; *) continue;; esac
+      if ! $DRYRUN && command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH "sport = :${r%/tcp}" 2>/dev/null)" ]; then
+        p="$(ss -lntpH "sport = :${r%/tcp}" 2>/dev/null | grep -oE '"[^"]+"' | sed -n 1p | tr -d '"' || true)"
+        warn "  kept the ufw rule 'allow $r' the installer added — ${p:-another program} listens on :${r%/tcp}; if nothing needs it: ufw delete allow $r"
+        continue
+      fi
       if run sh -c "ufw delete allow '$r' >/dev/null 2>&1"; then info "  removed the ufw rule 'allow $r' the installer added"
-        if command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH "sport = :${r%/tcp}" 2>/dev/null)" ]; then
-          p="$(ss -lntpH "sport = :${r%/tcp}" 2>/dev/null | grep -oE '"[^"]+"' | sed -n 1p | tr -d '"' || true)"
-          warn "  ${p:-another program} still listens on :${r%/tcp} — if it should stay reachable: ufw allow $r"
-        fi
       else left="$left$r"$'\n'; fi
     done < "$f"
     if ! $DRYRUN; then
