@@ -411,7 +411,7 @@ rm_panel(){
     _kept=""; [ -d /var/lib/swg-panel ] && _kept="/var/lib/swg-panel (users, peers, nodes)"
     [ -d /etc/swg-panel ] && _kept="${_kept:+$_kept and }/etc/swg-panel (its login, certificate and address)"
     [ -n "$_kept" ] && { ok "Kept $_kept — a re-install comes back as this same panel, and its nodes keep syncing"
-                         DID_KEEP+=("the panel's data — $_kept"); }   # …and the SUMMARY says so (a log's tail is read alone)
+                         KEPT_DATA+=("the panel's data — $_kept"); }   # …and the SUMMARY says so (a log's tail is read alone)
   fi
   # Hand any KEPT state back to root BEFORE the users go. State deliberately outlives an uninstall, and a
   # deleted user leaves its files holding a numeric uid that belongs to nobody — which `useradd -r` then
@@ -848,7 +848,7 @@ apply_full_data_fate(){   # run AFTER teardown, using the decision captured by a
       { [ -d "$DOCKER_DIR/data/lib" ] || [ -d "$DOCKER_DIR/data/etc" ]; } && _held="${_held:+$_held, }the panel's address and ports"
       _env=" + .env${_held:+ ($_held)}"
     fi
-    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"; DID_KEEP+=("the Docker panel's data — $DOCKER_DIR/data$_env")
+    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"; KEPT_DATA+=("swg's Docker data — $DOCKER_DIR/data$_env")
     return
   fi
   # CASES 2 & 3 — wiping the live data dir: first stash a recovery copy (node token + interface keys) under
@@ -876,6 +876,7 @@ apply_full_data_fate(){   # run AFTER teardown, using the decision captured by a
     # CASE 2 — keep the peers (interface server keys) LIVE so existing client configs keep working
     run sh -c "find '$DOCKER_DIR' -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} + 2>/dev/null; find '$DOCKER_DIR/data' -mindepth 1 -maxdepth 1 ! -name node-confs ! -name node -exec rm -rf {} + 2>/dev/null"
     ok "Kept $DOCKER_DIR/data/node-confs (peers) + node (turn-proxies) live$([ "$_saved" = yes ] && printf '; token recoverable from the backup')"
+    KEPT_DATA+=("$DOCKER_DIR/data/node-confs (peers) + node (turn-proxies) — live")
   else
     # CASE 3 — wipe everything live; full recovery (token + interface keys) is in the backup
     rmrf "$DOCKER_DIR"
@@ -1235,7 +1236,7 @@ rm_leftovers(){
   for _sd in $(_fork_orphans); do _g=CSQTT_DATA_DEL; [ "${_sd%/*}" = "$WDTT_DIR" ] && _g=WDTT_DATA_DEL
     _v="${_g}_${_sd##*/}"; _v="${_v//[^A-Za-z0-9_]/_}"; [ -n "${!_g:-}" ] && printf -v "$_v" '%s' "${!_g}"
     ask_yn "  Delete $_sd — a server's state a convert left here, run by nothing now? Without another copy its clients could never be restored." n "$_v"
-    if [ "${!_v}" = yes ]; then rmrf "$_sd"; else ok "Kept $_sd"; DID_KEEP+=("$_sd — a server's state a convert left"); fi; done
+    if [ "${!_v}" = yes ]; then rmrf "$_sd"; else ok "Kept $_sd"; KEPT_DATA+=("$_sd — a server's state a convert left"); fi; done
   for _sd in wdtt:"$WDTT_DIR" csqtt:"$CSQTT_DIR"; do ls $SD/swg-${_sd%%:*}-*.service >/dev/null 2>&1 || ls -d "${_sd#*:}"/*/ >/dev/null 2>&1 \
     || { rmrf "${_sd#*:}/.bin"; $DRYRUN || rmdir "${_sd#*:}" 2>/dev/null || true; }; done
   # Service identities the pre-convert BARE install created. rm_panel/rm_node own these, and neither runs on a
@@ -1482,9 +1483,9 @@ rm_wdtt(){ local unit="$1" name iface fork
   ask_yn "  Delete this WDTT interface identity + passwords ($WDTT_DIR/$iface)? Clients on it could never be restored." n "$_delvar"
   if [ "${!_delvar}" = yes ]; then
     rmrf "$WDTT_DIR/$iface"
-  else
+  elif [ -d "$WDTT_DIR/$iface" ]; then   # none there (a failed install, a hand deletion): nothing kept, nothing said
     ok "Kept $WDTT_DIR/$iface (server identity + passwords) for a future re-install"
-    DID_KEEP+=("$WDTT_DIR/$iface — a WDTT server's identity + passwords")
+    KEPT_DATA+=("$WDTT_DIR/$iface — a WDTT server's identity + passwords")
   fi
   ls $SD/swg-wdtt-*.service >/dev/null 2>&1 || {          # last one out: shared per-fork binaries + the panel-facing record
     rmrf "$WDTT_DIR/.bin" $(rec_paths wdtt.json)
@@ -1510,9 +1511,9 @@ rm_csqtt(){ local unit="$1" name iface
   ask_yn "  Delete this csqtt server's password store ($CSQTT_DIR/$iface)? Clients on it could never be restored." n "$_delvar"
   if [ "${!_delvar}" = yes ]; then
     rmrf "$CSQTT_DIR/$iface"
-  else
+  elif [ -d "$CSQTT_DIR/$iface" ]; then   # none there: nothing kept, nothing said (as rm_wdtt)
     ok "Kept $CSQTT_DIR/$iface (password store) for a future re-install"
-    DID_KEEP+=("$CSQTT_DIR/$iface — a csqtt server's password store")
+    KEPT_DATA+=("$CSQTT_DIR/$iface — a csqtt server's password store")
   fi
   ls $SD/swg-csqtt-*.service >/dev/null 2>&1 || {          # last one out: shared binary + the panel-facing record
     rmrf "$CSQTT_DIR/.bin" $(rec_paths csqtt.json)
@@ -1822,6 +1823,9 @@ echo
 # Per component: ask "Uninstall X?"; if yes, the removal fn asks its own destructive sub-questions
 # (keep peers / delete data dir) so the peers' fate is decided in context, not up front.
 DID_REMOVE=(); DID_KEEP=(); NOT_DONE=()   # NOT_DONE: asked for, attempted, and the box says otherwise
+# KEPT_DATA: the data a run keeps for a re-install, for the SUMMARY alone. Not DID_KEEP — that one is also read as "something
+# of swg's is still here" (_swg_left judges a dry run by it), and a kept data dir is no running piece of swg.
+KEPT_DATA=()
 for i in $(seq 0 $((N-1))); do
   if ask_comp "${CPROMPT[$i]}" "${CHINT[$i]}" "${CVERB[$i]}" "${CNOAUTO[$i]}"; then "${CFN[$i]}" "${CARG[$i]}"
     case " ${NOT_DONE[*]-} " in *" ${CLABEL[$i]} "*) :;; *) DID_REMOVE+=("${CLABEL[$i]}");; esac
@@ -1889,7 +1893,7 @@ if [ -n "$(_archives)" ]; then
   if [ "${ARCHIVES_DEL:-}" = yes ]; then _archives | while IFS= read -r _a; do [ -n "$_a" ] && rmrf "$_a"; done
     ok "removed $_na recovery archive(s)$([ "$_nr" -gt 0 ] && printf ' — including the copy saved above: this node can no longer be recovered from this box')"
   else info "  Kept — delete by hand once you no longer need them:"; _archives | sed 's/^/      /'   # …naming them
-    DID_KEEP+=("$_na recovery archive(s) — node token + interface keys"); fi
+    KEPT_DATA+=("$_na recovery archive(s) — node token + interface keys"); fi
 fi
 
 # group cleanup (shared by panel + agent) — only if we removed a bare-metal piece, or swept the bare-metal
@@ -1918,16 +1922,17 @@ fi
 # Docker Engine is not swg's to remove — other containers may use it, and an install may have found it here — but a run that
 # removed a Docker install says it stays, and how it goes (1.8.8 deferred #8)
 case " ${DID_REMOVE[*]-} " in *" Docker "*) command -v docker >/dev/null 2>&1 && DID_KEEP+=("Docker Engine — still installed, other containers may use it (to remove it: apt-get purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)");; esac
-# The SUMMARY's "Kept" names every component the operator kept AND the data a run keeps for a re-install (the panel's, a
-# Docker data dir, a server's password store, a convert's leftover state, the recovery archives) — each site adds its own
-# line beside its own "Kept": a reader of the summary alone (an app run's log tail) took the box for clean (D7, alb-onyx).
+# The SUMMARY's "Kept" names every component the operator kept (DID_KEEP) AND the data a run keeps for a re-install
+# (KEPT_DATA: the panel's, swg's Docker data dir or its live peers, a server's password store, a convert's leftover state,
+# the recovery archives) — each site adds its own line beside its own "Kept": a reader of the summary alone (an app run's
+# log tail) took the box for clean (D7, alb-onyx).
 
 echo; echo "$(b '──────────────── SUMMARY ────────────────')"; echo
 if [ "${#DID_REMOVE[@]}" -gt 0 ]; then echo "  $(b Removed):"
   for x in "${DID_REMOVE[@]}"; do echo "    $(c '0;31')✗$(c 0) $x"; done; fi
-[ "${#DID_REMOVE[@]}" -gt 0 ] && [ "${#DID_KEEP[@]}" -gt 0 ] && echo
-if [ "${#DID_KEEP[@]}" -gt 0 ]; then echo "  $(b Kept):"
-  for x in "${DID_KEEP[@]}"; do echo "    $(c '0;32')•$(c 0) $x"; done; fi
+[ "${#DID_REMOVE[@]}" -gt 0 ] && [ $(( ${#DID_KEEP[@]} + ${#KEPT_DATA[@]} )) -gt 0 ] && echo
+if [ $(( ${#DID_KEEP[@]} + ${#KEPT_DATA[@]} )) -gt 0 ]; then echo "  $(b Kept):"
+  for x in ${DID_KEEP[@]+"${DID_KEEP[@]}"} ${KEPT_DATA[@]+"${KEPT_DATA[@]}"}; do echo "    $(c '0;32')•$(c 0) $x"; done; fi
 # The list that has to exist for the other two to be worth anything: what was asked for, attempted, and
 # did not happen. Without it a failed purge sat under "Removed" and the operator had no reason to look.
 if [ "${#NOT_DONE[@]}" -gt 0 ]; then echo
