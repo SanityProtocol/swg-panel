@@ -1516,7 +1516,7 @@ export function NodeThroughput({ name, nrec }) {
   const togM = () => { if (mesh && !peers) { setMesh(false); setPeers(true); } else setMesh(!mesh); };
   // Peers/Mesh sits on the LEFT (as the header's `lead`, right after the title); the range picker stays on the right.
   const lead = html`<div class="dcard-traf hdr-lead">
-    <button class=${"tbadge peers" + (peers ? " on" : "")} onClick=${togP} title=${peers ? T("Hide client (peer) traffic") : T("Show client (peer) traffic")}>${T("Devices")}</button>
+    <button class=${"tbadge peers" + (peers ? " on" : "")} onClick=${togP} title=${peers ? T("Hide device traffic") : T("Show device traffic")}>${T("Devices")}</button>
     <button class=${"tbadge mesh" + (mesh ? " on" : "")} onClick=${togM} title=${mesh ? T("Hide mesh (node-to-node relay) traffic") : T("Show mesh (node-to-node relay) traffic")}>${T("Mesh")}</button>
   </div>`;
   return html`<${Panel} icon="gauge" title=${T("Throughput")} lead=${lead} actions=${html`<${RangeTabs} range=${range} setRange=${setRange}/>`}>

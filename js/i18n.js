@@ -214,7 +214,7 @@ const LEGACY_DETAIL = {
     () => T("the node never reported the restored key — it may be too old to accept one")]],
   "Interface came back different from the request": [[/^(.+): (awg_params|listen_port|mtu)$/, m => `${m[1]}: ${T(ACT_FIELDS[m[2]])}`]],
   "Adopted from the live interface": [[/^couldn't read (.+?) — adopted from the live interface instead \(keys, peers and ports kept; any DNS\/Table\/PostUp lines in that file are not\)$/,
-    m => T("couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)", { v1: m[1] })]],
+    m => T("couldn't read {v1} — adopted from the live interface instead (keys, devices and ports kept; any DNS/Table/PostUp lines in that file are not)", { v1: m[1] })]],
   "Updated panel settings": [[/^(.+)$/, m => m[1].split(", ").map(x => T(x)).join(", ")]],
   "Updated user": [[/^([a-z_]+(?:, [a-z_]+)*)$/, m => m[1].split(", ").map(f => (USER_FIELDS[f] ? T(USER_FIELDS[f]) : f)).join(", ")]],
 };
@@ -230,8 +230,8 @@ for (const v of ["Reclaimed a WDTT server", "Reclaimed a csqtt server", "Reclaim
 export function srvName(e) {
   const n = (e && e.name) || "";
   if (e && e.verb === "Update requested" && n === "with the panel") return T("with the panel");
-  // A peer with no title and no owner is logged under this stand-in (peer_label), not under a name of its own.
-  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned peer");
+  // A device with no title and no owner is logged under this stand-in (peer_label), not under a name of its own.
+  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned device");
   // the settings sections a Save touched: the SPA's own labels, written in English (OE, 1.8.9: «Subscriptions» on a Russian screen)
   if (e && e.verb === "Updated panel settings") return n.split(", ").map(x => T(x)).join(", ");
   const m = e && e.verb === "Starting interface" && /^(.+) \(automatic, attempt (\d+) of (\d+)\)$/.exec(n);
@@ -241,7 +241,7 @@ export function srvName(e) {
 
 export function srvDetail(e) {
   if (!e) return "";
-  if (e.detail_key) return T(e.detail_key, srvVars(e.detail_vars));
+  if (e.detail_key) { const f = shown()[e.detail_key]; return f ? f(srvVars(e.detail_vars)) : T(e.detail_key, srvVars(e.detail_vars)); }
   const d = e.detail || "";
   for (const [re, f] of (d && LEGACY_DETAIL[e.verb]) || []) { const m = re.exec(d); if (m) return f(m); }
   return d;
@@ -256,11 +256,30 @@ const LEGACY_VERB = [
   [/^VK links per new user: (\d+) → (\d+)$/, m => T("VK links per new user: %d → %d").replace("%d", m[1]).replace("%d", m[2])],
   [/^Reclaimed a (wdtt|csqtt) server$/, m => T(m[1] === "wdtt" ? "Reclaimed a WDTT server" : "Reclaimed a csqtt server")],
 ];
+/* A device's verbs and details as the log stored them ("Created peer"): the panel still writes them and rows on disk are never
+   rewritten, so they are shown in the words every screen uses (1.8.12 item 25) — built once, after the catalog has loaded. */
+let _shown = null;
+const shown = () => _shown || (_shown = {
+  "Created peer": () => T("act|Created device"), "Created WDTT peer": () => T("act|Created WDTT device"),
+  "Created csqtt peer": () => T("act|Created csqtt device"), "Deleted peer": () => T("act|Deleted device"),
+  "Renamed peer": () => T("act|Renamed device"), "Edited peer config": () => T("act|Edited device config"),
+  "Assigned peer": () => T("act|Assigned device"), "Unassigned peer": () => T("act|Unassigned device"),
+  "Adopted peer": () => T("act|Adopted device"), "Corrected peer address": () => T("act|Corrected device address"),
+  "Rotated csqtt peer password": () => T("act|Rotated csqtt device password"),
+  "Imported peer from an adopted container": () => T("act|Imported device from an adopted container"),
+  "Imported peer from an onboarded interface": () => T("act|Imported device from an onboarded interface"),
+  "Added deployment": () => T("act|Added connection"), "Removed deployment": () => T("act|Removed connection"),
+  "Changed deployment settings": () => T("act|Changed connection settings"),
+  "Changed deployment speed limit": () => T("act|Changed connection speed limit"),
+  "peers kept on {v1}; copies removed: {v2}": v => T("devices kept on {v1}; copies removed: {v2}", v),
+  "couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)": v => T("couldn't read {v1} — adopted from the live interface instead (keys, devices and ports kept; any DNS/Table/PostUp lines in that file are not)", v),
+});
 export const srvVerb = v => {
   if (!v) return "";
   // A verb whose English is also a BUTTON's: the catalog holds the button's imperative («Сбросить выученные IP»),
   // and the log needs what happened — its own context key, for the rows already on disk too.
   if (v === "Reset learned IPs") return T("act|Reset learned IPs");
+  if (shown()[v]) return shown()[v]();
   if (STR[v] == null) for (const [re, f] of LEGACY_VERB) { const m = re.exec(v); if (m) return f(m); }
   return T(v);
 };

@@ -986,7 +986,7 @@ export function onlinePeerRows(nodeId, iface) {
   const onT = (t) => (nodeId == null || t.node === nodeId) && (iface == null || t.iface === iface) && t.online;
   return (nodeId == null ? (Store.recon.peers || []) : onlineAt(nodeId)).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(peer)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")),
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")),
                ip: t.ip || "", iface: t.iface, unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
     .sort(_byHandshake);
 }
@@ -1000,7 +1000,7 @@ export function turnConnRows(nodeId, iface, service) {
   const onT = (t) => t.node === nodeId && t.iface === iface && t.online && t.viaTurn === service;
   return (Store.recon.peers || []).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(peer)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
     .sort(_byHandshake);
 }
 
@@ -1010,7 +1010,7 @@ export function wdttConnRows(nodeId, iface) {
   const onT = (t) => t.node === nodeId && t.iface === iface && t.online;
   return (Store.recon.peers || []).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(peer)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
     .sort(_byHandshake);
 }
 
@@ -1025,11 +1025,11 @@ export function OnlPop({ title, rows, peer, orphans, orphHref, trigger, cls, cou
   }
   const renderRow = peer
     ? r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.title}</span><span class="on-user faint">${r.user}${r.iface ? " · " + r.iface : ""}${r.ip ? " · " + r.ip : ""}</span></div>`
-    : r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.name}</span><span class="on-ct">${r.count} <span class="faint">${pluralWord(r.count, "peer")}</span></span></div>`;
+    : r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.name}</span><span class="on-ct">${r.count} <span class="faint">${pluralWord(r.count, "device")}</span></span></div>`;
   return html`<${Popover} cls=${"onlinetag " + (cls || "")} hoverOnly=${hoverOnly} trigger=${trigger(n)}>
     <a class="onpop-h onpop-link" href="#/connections" onClick=${openLiveTab(tab)}>${title} · ${n} →</a>
-    ${rows.length ? rows.slice(0, 10).map(renderRow) : html`<div class="onrow faint">${peer ? T("no peers online") : T("no one online")}</div>`}
-    ${orphans ? html`<a class="onpop-orph" href=${orphHref || "#/connections"} onClick=${openLiveTab("peers")}>${T("{v1} unmanaged orphan", { v1: plural(orphans, "peer") })}</a>` : null}
+    ${rows.length ? rows.slice(0, 10).map(renderRow) : html`<div class="onrow faint">${peer ? T("no devices online") : T("no one online")}</div>`}
+    ${orphans ? html`<a class="onpop-orph" href=${orphHref || "#/connections"} onClick=${openLiveTab("peers")}>${T("{v1} unmanaged orphan", { v1: plural(orphans, "device") })}</a>` : null}
     ${rows.length > 10 ? html`<a class="onpop-viewall" href="#/connections" onClick=${openLiveTab(tab)}>${T("view all {n} connections →", { n: rows.length })}</a>` : null}
   </${Popover}>`;
 }
@@ -1172,7 +1172,7 @@ const DROP_KINDS = [
       : d.dp === "tun" ? T("The program serving this interface didn't read its queue in time — local load, or it was restarting.")
       : T("Packets waiting to go out were discarded before they could be sent.") },
   { k: "tx_err",  dir: "out", lbl: () => T("failed"),
-    hint: () => T("Sends failed outright — no route out, or a peer whose endpoint this node doesn't know yet.") },
+    hint: () => T("Sends failed outright — no route out, or the other end's endpoint isn't known to this node yet.") },
   { k: "rx_drop", dir: "in",  lbl: () => T("overflow"),
     hint: () => T("Packets arrived faster than this node could take them in — local load, not the path.") },
   { k: "rx_err",  dir: "in",  lbl: () => T("refused"),
@@ -1396,11 +1396,11 @@ export function OnlineUsersTag({ nodeId, cls, trigger, presence, rangeLabel }) {
   const peerRows = onlinePeerRows(nodeId, null);          // live online peers on this node (or the fleet when nodeId==null)
   const rows = isPeers ? peerRows : userRows;
   const count = isPeers ? peerRows.length : onlineUserCount(userRows);
-  const title = isPeers ? T("Online peers") : (presence ? T("Users online · {v1}", { v1: rangeLabel || T("val|range") }) : T("Online users"));
+  const title = isPeers ? T("Online devices") : (presence ? T("Users online · {v1}", { v1: rangeLabel || T("val|range") }) : T("Online users"));
   const word = isPeers ? "peer" : "user";
   const dflt = (c, w) => html`<span class="dot"></span><b class=${"oncount" + (c ? " on" : "")}>${c}</b> ${pluralWord(c, w || "user")}`;
   // hoverOnly on the popover frees the click to TOGGLE the mode (rather than pin the bubble); the bubble updates live.
-  const trig = c => html`<span class="onl-toggle" title=${T("Click to switch users / peers")} onClick=${e => { e.stopPropagation(); e.preventDefault(); setMode(m => m === "users" ? "peers" : "users"); }}>${(trigger || dflt)(c, word)}</span>`;
+  const trig = c => html`<span class="onl-toggle" title=${T("Click to switch users / devices")} onClick=${e => { e.stopPropagation(); e.preventDefault(); setMode(m => m === "users" ? "peers" : "users"); }}>${(trigger || dflt)(c, word)}</span>`;
   // a phone: the users count opens the node's (or the fleet's) Online sheet, its Users / Peers switch inside it
   if (isMobile()) return onlTap(cls, () => openChildOrRoot(html`<${OnlineSheet} nodeId=${nodeId}/>`), (trigger || dflt)(onlineUserCount(onlineUserRows(nodeId)), "user"));
   return html`<${OnlPop} peer=${isPeers} title=${title} rows=${rows} count=${count} cls=${cls} hoverOnly=${true} trigger=${trig}/>`;
@@ -1417,7 +1417,7 @@ function onsheetRows(rows, peers) {
     return html`<div class=${"onsheet-row" + (open ? " clk" : "")} key=${i} onClick=${open}>
       <span class="dot"></span>
       <span class="onsheet-main"><b>${peers ? r.title : r.name}</b>${peers ? html`<span class="onsheet-sub">${[r.user, r.iface, r.ip].filter(Boolean).join(" · ")}</span>` : null}</span>
-      <span class="onsheet-side">${peers ? (r.lastAge != null ? seen(r.lastAge) : "") : plural(r.count, "peer")}</span>
+      <span class="onsheet-side">${peers ? (r.lastAge != null ? seen(r.lastAge) : "") : plural(r.count, "device")}</span>
     </div>`; })}</div>
     ${rows.length > ONLINE_SHEET_CAP ? html`<div class="hint">${T("and {n} more", { n: rows.length - ONLINE_SHEET_CAP })}</div>` : null}`;
 }
@@ -1432,7 +1432,7 @@ export function OnlineSheet({ nodeId = null } = {}) {
   const count = peers ? rows.length : onlineUserCount(rows);
   const name = nodeId ? Store.nodeName(nodeId) : null;
   return html`<${Sheet} title=${(name ? name + " · " : "") + T("Online now · {n}", { n: count })} noGuard=${true} foot=${onsheetFoot(mode)}>
-    <div class="dpsw netsw-share onsheet-sw" role="radiogroup" aria-label=${T("Users or peers")}>${[["users", T("Users")], ["peers", T("Devices")]].map(([v, l]) =>
+    <div class="dpsw netsw-share onsheet-sw" role="radiogroup" aria-label=${T("Users or devices")}>${[["users", T("Users")], ["peers", T("Devices")]].map(([v, l]) =>
       html`<button type="button" role="radio" aria-checked=${mode === v} class=${mode === v ? "on" : ""} onClick=${() => setMode(v)}>${l}</button>`)}</div>
     ${!rows.length ? html`<div class="empty"><b>${peers ? T("No connections online") : T("No users online")}</b></div>` : onsheetRows(rows, peers)}
   <//>`;
@@ -1442,10 +1442,10 @@ export function OnlineSheet({ nodeId = null } = {}) {
 const _onlSrc = new WeakMap();   // keyed by each count's own ref object: a count that leaves the screen takes its entry with it
 function OnlineListSheet({ src }) {
   useStore();
-  const d = _onlSrc.get(src) || { title: T("Online peers"), rows: [], peer: true, n: 0 };
+  const d = _onlSrc.get(src) || { title: T("Online devices"), rows: [], peer: true, n: 0 };
   return html`<${Sheet} title=${d.title + " · " + d.n} noGuard=${true} foot=${onsheetFoot(d.peer ? "peers" : "users")}>
-    ${!d.rows.length ? html`<div class="empty"><b>${d.peer ? T("no peers online") : T("no one online")}</b></div>` : onsheetRows(d.rows, d.peer)}
-    ${d.orphans ? html`<div class="hint">${T("{v1} unmanaged orphan", { v1: plural(d.orphans, "peer") })}</div>` : null}
+    ${!d.rows.length ? html`<div class="empty"><b>${d.peer ? T("no devices online") : T("no one online")}</b></div>` : onsheetRows(d.rows, d.peer)}
+    ${d.orphans ? html`<div class="hint">${T("{v1} unmanaged orphan", { v1: plural(d.orphans, "device") })}</div>` : null}
   <//>`;
 }
 // the tap target a phone draws instead of a hover bubble: the trigger as it is, its tap opening a sheet (and nothing under it —
@@ -1460,7 +1460,7 @@ export function foCountTag(node, iface, variant, counts) {   // counts: the call
   const c = counts !== undefined ? counts : foCountsOf(node, iface);
   if (!c || !c.held) return null;
   const an = Store.nodeName(foSrcOf(node));
-  const tip = T("These peers are on this server: copies of {v1}'s, which the panel lists on {v1}. They connect here once {v1}'s domain points here.", { v1: an });
+  const tip = T("These devices are on this server: copies of {v1}'s, which the panel lists on {v1}. They connect here once {v1}'s domain points here.", { v1: an });
   const on = html`<b class=${"oncount" + (c.online ? " on" : "")}>${c.online}</b>`;
   return variant === "card" ? html`<span class="nm-v nm-peers fo-peers" title=${tip}>${on}<small>/${c.held}</small></span>`
     : variant === "head" ? html`<span title=${tip}>${on}${" / " + c.held + " " + T("val|online")}</span>`
@@ -1468,7 +1468,7 @@ export function foCountTag(node, iface, variant, counts) {   // counts: the call
 }
 // "N online" peers bubble (device · user · ip). orphans: count to append. Used on interface cards/screens.
 export function OnlinePeersTag({ nodeId, iface, total, cls, trigger, orphans, orphHref }) {
-  return html`<${OnlPop} peer title=${T("Online peers")} rows=${onlinePeerRows(nodeId, iface)} orphans=${orphans} orphHref=${orphHref} cls=${cls}
+  return html`<${OnlPop} peer title=${T("Online devices")} rows=${onlinePeerRows(nodeId, iface)} orphans=${orphans} orphHref=${orphHref} cls=${cls}
     trigger=${trigger || (c => html`<b class=${"oncount" + (c ? " on" : "")}>${c}</b>${(total != null ? " / " + total : "") + " " + T("val|online")}`)}/>`;
 }
 
@@ -1562,7 +1562,7 @@ export function dashToggleNode(id) {
    because a composed key cannot be verified statically — the audit would see the key "event|" and
    report all eight translations as orphaned. Rule: T() always takes a literal. */
 export const evItemLabel = item => ({
-  "Peer": T("event|Peer"), "User": T("event|User"), "Node": T("event|Node"),   // i18n-keys
+  "Peer": T("event|Device"), "User": T("event|User"), "Node": T("event|Node"),   // i18n-keys
   "Interface": T("event|Interface"), "Turn-proxy": T("event|Turn-proxy"), "Mesh": T("event|Mesh"),   // i18n-keys
   "Settings": T("event|Settings"), "Update": T("event|Update"),   // i18n-keys
 }[item] || item);
@@ -1626,7 +1626,7 @@ export function synthEvents() {
   }
   for (const p of Store.recon.peers) {
     const c = p.created_at || 0, m = p.modified_at || c;
-    ev.push({ ts: m, kind: "peer", id: p.id, verb: m > c + 5 ? T("Updated peer") : T("Created peer"), name: p.title || p.name || T("unassigned peer"), detail: "" });
+    ev.push({ ts: m, kind: "peer", id: p.id, verb: m > c + 5 ? T("act|Updated device") : T("act|Created device"), name: p.title || p.name || T("unassigned device"), detail: "" });
   }
   return ev.filter(e => e.ts).sort((a, b) => b.ts - a.ts);
 }

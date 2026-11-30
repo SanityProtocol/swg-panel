@@ -13,18 +13,20 @@
  * Run: node tests/spa_activity_i18n_selftest.mjs
  *      --perturb           the legacy-detail lookup taken out → RED
  *      --perturb-stand-in  the "unassigned peer" stand-in no longer translated → RED
+ *      --perturb-shown     a device's stored verbs shown as stored («Пир создан») → RED
  */
 import fs from "node:fs";
 import path from "node:path";
 import { check, done, ROOT } from "./spa_env.mjs";
 
-const STAND_IN = process.argv.includes("--perturb-stand-in");
-const PERTURB = process.argv.includes("--perturb") || STAND_IN;
+const STAND_IN = process.argv.includes("--perturb-stand-in"), SHOWN = process.argv.includes("--perturb-shown");
+const PERTURB = process.argv.includes("--perturb") || STAND_IN || SHOWN;
 globalThis.localStorage = { getItem: k => (k === "swg-lang" ? "ru" : null), setItem: () => {}, removeItem: () => {} };
 let file = path.join(ROOT, "js", "i18n.js");
 if (PERTURB) {
   const src = fs.readFileSync(file, "utf8");
-  const a = STAND_IN ? '  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned peer");\n'
+  const a = STAND_IN ? '  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned device");\n'
+    : SHOWN ? "  if (shown()[v]) return shown()[v]();\n"
     : "  for (const [re, f] of (d && LEGACY_DETAIL[e.verb]) || []) { const m = re.exec(d); if (m) return f(m); }\n";
   if (src.split(a).length !== 2) { console.log("ANCHOR MISSING — would FALSE-PASS"); process.exit(1); }
   file = path.join(ROOT, "js", ".i18n-perturbed.mjs");
@@ -57,10 +59,18 @@ check("Starting interface · name \"wg0 (automatic, attempt 2 of 5)\"",
       srvName({ verb: "Starting interface", name: "wg0 (automatic, attempt 2 of 5)" }) === "wg0 (автоматически, попытка 2 из 5)",
       srvName({ verb: "Starting interface", name: "wg0 (automatic, attempt 2 of 5)" }));
 check("any other name renders as it is", srvName({ verb: "Created user", name: "with the panel" }) === "with the panel");
-check("a peer logged under the stand-in \"unassigned peer\" reads «пир без владельца»",
-      srvName({ kind: "peer", verb: "Created peer", name: "unassigned peer" }) === "пир без владельца",
+check("a device logged under the stand-in \"unassigned peer\" reads «устройство без пользователя»",
+      srvName({ kind: "peer", verb: "Created peer", name: "unassigned peer" }) === "устройство без пользователя",
       srvName({ kind: "peer", verb: "Created peer", name: "unassigned peer" }));
 check("…a USER of that name stays as it is", srvName({ kind: "user", verb: "Created user", name: "unassigned peer" }) === "unassigned peer");
+
+console.log("\n[a device's stored verbs and details read in the words every screen uses (1.8.12 item 25)]");
+for (const [v, want] of [["Created peer", "Устройство создано"], ["Unassigned peer", "Устройство отвязано"], ["Added deployment", "Добавлено подключение"],
+                         ["Changed deployment speed limit", "Изменено ограничение скорости подключения"]])
+  check(`verb "${v}" → «${want}»`, srvVerb(v) === want, srvVerb(v));
+check("detail_key \"peers kept on {v1}; copies removed: {v2}\" → «устройства остались на …»",
+      srvDetail({ verb: "Detached a failover node", detail_key: "peers kept on {v1}; copies removed: {v2}", detail_vars: { v1: "a", v2: "b" } })
+        === "устройства остались на a; копии удалены: b");
 
 console.log("\n[a value is never mistaken for one of those phrases]");
 check("a user named \"1 target\" under another verb stays as it is", srvDetail({ verb: "Created user", detail: "1 target" }) === "1 target");
@@ -95,4 +105,4 @@ const ad = evDecorate({ verb: "Added deployment", kind: "peer", name: "p", detai
 check("an unkeyed deployment detail too", srvDetail(ad) === "msk-main/awg2", srvDetail(ad));
 check("an id the store does not know stays as it is", srvDetail(evDecorate({ verb: "Added deployment", kind: "peer", detail: "0138f33f65c3/wg0" }, 2)) === "0138f33f65c3/wg0");
 
-done(PERTURB, STAND_IN ? "stand-in translation removed" : "legacy-detail lookup removed");
+done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : "legacy-detail lookup removed");

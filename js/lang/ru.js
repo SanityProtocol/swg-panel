@@ -731,11 +731,11 @@ export const STR = {
   "No interfaces": "Нет интерфейсов",
   "Mesh": "Меш",
   "This node's mesh status:": "Меш-статус ноды:",
-  "Click to switch users / peers": "Переключить: пользователи / пиры",
-  "Online peers": "Пиры онлайн",
+  "Click to switch users / devices": "Переключить: пользователи / устройства",
+  "Online devices": "Устройства онлайн",
 
   // ── activity feed item labels (js/views.js EV_ITEMS stays canonical; these are its display forms) ──
-  "event|Peer": "Пир",
+  "event|Device": "Устройство",
   "event|User": "Пользователь",
   "event|Node": "Нода",
   "event|Interface": "Интерфейс",
@@ -2239,7 +2239,7 @@ export const STR = {
   "Open the interface (read-only) — recreate & rekey": "Открыть интерфейс (только чтение) — пересоздать и сменить ключи",
   "Open the WDTT server (read-only) — details and Restore": "Открыть сервер WDTT (только чтение) — детали и восстановление",
   "Cancel removal — keep this node": "Отменить удаление — оставить ноду",
-  "Deployments": "Подключения",
+  "ring|Connections": "Подключения",
   "Online": "Онлайн",
   "Dots": "Точки",
   "Arrows": "Стрелки",
@@ -2799,7 +2799,8 @@ export const STR = {
   "Packets waiting to go out were discarded before they could be sent.": "Пакеты, ждавшие отправки, отброшены, не успев уйти.",
   // budget-ok: bubble hint, wraps
   "Not counted: packets for clients that weren't connected, traffic to addresses no client owns, and traffic one client sent from outside its range. None of it is something a connected client lost.": "Не учтено: пакеты для клиентов, которые не были подключены, трафик на адреса, не принадлежащие ни одному клиенту, и трафик, который клиент отправил не со своего адреса. Подключённые клиенты ничего из этого не потеряли.",
-  "Sends failed outright — no route out, or a peer whose endpoint this node doesn't know yet.": "Отправка не удалась совсем: нет маршрута наружу или пир, чей адрес узлу ещё неизвестен.",
+  "Sends failed outright — no route out, or the other end's endpoint isn't known to this node yet.":
+    "Отправка не удалась совсем: нет маршрута наружу или адрес другой стороны узлу ещё неизвестен.",
   // budget-ok: bubble hint, wraps
   "Packets arrived faster than this node could take them in — local load, not the path.": "Пакеты приходили быстрее, чем узел успевал их принять, — локальная нагрузка, а не путь.",
   // budget-ok: bubble hint, wraps
@@ -4390,7 +4391,7 @@ export const STR = {
   "Fleet throughput": "Трафик флота",
   "Distribution": "Распределение",
   "Traffic flow map": "Карта потоков",
-  "Top nodes by peers": "Ноды по числу пиров",
+  "Top nodes by devices": "Ноды по числу устройств",
   "Top nodes by traffic": "Ноды по трафику",
   "Top talkers": "Самые активные",
   "Top destinations": "Куда идёт трафик",
@@ -4407,7 +4408,7 @@ export const STR = {
   "selected nodes": "выбранные ноды",
   "whole fleet": "весь флот",
   "signal flow · by category": "поток трафика · по категориям",
-  "total peers": "всего пиров",
+  "total devices": "всего устройств",
   "online now": "сейчас онлайн",
   "online · {range}": "онлайн · {range}",
   "{range} · by volume": "{range} · по объёму",
@@ -4420,24 +4421,24 @@ export const STR = {
   "Prev": "Назад",
   "Next": "Дальше",
   "Show all history »": "Вся история »",
-  "Everything's deployed and reporting. No drift across the fleet.":
-    "Всё развёрнуто и отчитывается. Расхождений по флоту нет.",
+  "Every device is in place and reporting. No drift across the fleet.":
+    "Все устройства на месте и отчитываются. Расхождений по флоту нет.",
   "gathering — no history yet": "собираем — истории пока нет",
   // budget-ok: empty state inside the chart area, its own block
   "gathering — fills as it polls": "собираем — заполнится по мере опросов",
   "No servers configured in fleet.json.": "В fleet.json не настроено ни одного сервера.",
   "No nodes selected.": "Ноды не выбраны.",
   "No nodes yet": "Нод пока нет",
-  "Add your first entry server to start deploying peers. The panel stays the source of truth — each node syncs to it over outbound HTTPS.":
-    "Добавьте первый входной сервер, чтобы начать разворачивать пиров. Панель остаётся источником истины — каждая нода синхронизируется с ней по исходящему HTTPS.",
+  "Add your first entry server to start adding devices. The panel stays the source of truth — each node syncs to it over outbound HTTPS.":
+    "Добавьте первый входной сервер, чтобы начать добавлять устройства. Панель остаётся источником истины — каждая нода синхронизируется с ней по исходящему HTTPS.",
   // budget-ok: sheet title and a toolbar button, both size to content
   "Add node": "Добавить ноду",
   "Traffic by node": "Трафик по нодам",
-  "Deployments by node": "Подключения по нодам",
+  "Connections by node": "Подключения по нодам",
   "Traffic by interface": "Трафик по интерфейсам",
-  "Deployments by interface": "Подключения по интерфейсам",
+  "Connections by interface": "Подключения по интерфейсам",
   "Traffic by turn-proxy": "Трафик по turn-прокси",
-  "Deployments by turn-proxy": "Подключения по turn-прокси",
+  "Connections by turn-proxy": "Подключения по turn-прокси",
   "↓ ingress": "↓ входящий",
   "↑ egress": "↑ исходящий",
   "Flow animation (saved for everyone)": "Анимация потока (сохраняется для всех)",
@@ -4528,9 +4529,9 @@ export const STR = {
   "No connections online": "Нет активных соединений",
   "No device is online with these filters.": "С этими фильтрами нет активных устройств.",
   // budget-ok: button tooltip, no box
-  "Hide client (peer) traffic": "Скрыть клиентский трафик (пиры)",
+  "Hide device traffic": "Скрыть трафик устройств",
   // budget-ok: button tooltip, no box
-  "Show client (peer) traffic": "Показать клиентский трафик (пиры)",
+  "Show device traffic": "Показать трафик устройств",
   "All actions": "Все действия",
   "Clear history": "Очистить историю",
   "Loading…": "Загрузка…",
@@ -4934,7 +4935,7 @@ export const STR = {
   " · no history yet for this range": " · истории за этот период пока нет",
   "{v1} here": "{v1} здесь",
   "{v1} total": "{v1} всего",
-  "Orphan peers {n}": "Чужих пиров {n}",
+  "Orphan devices {n}": "Чужих устройств {n}",
   "{n} Online": "{n} в сети",
   "created {v1}": "создан {v1}",
   " · last used {v1}": " · использован {v1}",
@@ -5589,7 +5590,7 @@ export const STR = {
   "Online users": "Кто в сети",
   "Updated user": "Изменён",
   "Created user": "Создан",
-  "Updated peer": "Пир изменён",
+  "act|Updated device": "Устройство изменено",
   "Created peer": "Пир создан",
   "Subscription server": "Сервер подписок",
   "Network & TLS helper": "Помощник сети и TLS",
@@ -5702,7 +5703,7 @@ export const STR = {
   "Service keeps crashing on the node": "Служба на ноде постоянно падает",
   "Clients can reach it, but every session through it is cut each time it dies. Its journal on the node says why.":
     "Клиенты до него достучатся, но каждое падение обрывает все сессии через него. Почему он падает — видно в его журнале на ноде.",
-  "no peers online": "пиров в сети нет",
+  "no devices online": "устройств в сети нет",
   "no one online": "никого в сети",
   // budget-ok: the app-bar tabs — measured in the real header, not estimated (see below)
   "nav|Overview": "Обзор",
@@ -5819,7 +5820,7 @@ export const STR = {
   "Saved & applied.": "Сохранено и применено.",
 
   // a peer with no name, and a peer with no user
-  "(peer)": "(пир)",
+  "(device)": "(устройство)",
   "(unnamed)": "(без имени)",
   "val|Unassigned": "Без владельца",   // NOT status|Unassigned («Свободен»), which is width-capped for the peer grid
 
@@ -6552,7 +6553,8 @@ export const STR = {
   "A read-only copy of {v1}. If {v1} goes down, point its domain here.": "Копия {v1} только для чтения. Если {v1} упадёт, направьте её домен сюда.",
   "{v1} keeps a live copy of this node. If this node goes down, point its domain at {v1}.": "{v1} держит живую копию этой ноды. Если эта нода упадёт, направьте её домен на {v1}.",
   "Copy's state: {v1}": "Состояние копии: {v1}",
-  "These peers are on this server: copies of {v1}'s, which the panel lists on {v1}. They connect here once {v1}'s domain points here.": "Эти пиры уже на этом сервере: копии пиров {v1}, которых панель показывает на {v1}. Они подключатся сюда, как только домен {v1} направят сюда.",
+  "These devices are on this server: copies of {v1}'s, which the panel lists on {v1}. They connect here once {v1}'s domain points here.":
+    "Эти устройства уже на этом сервере: копии устройств {v1}, которые панель показывает на {v1}. Они подключатся сюда, как только домен {v1} направят сюда.",
   "This interface is a copy of {v1}'s, listed there: {v2}. Each one is already on this server and connects here once {v1}'s domain points here.": "Этот интерфейс — копия интерфейса {v1}, на {v1} показано: {v2}. Каждый из них уже на этом сервере и подключится сюда, как только домен {v1} направят сюда.",
   "This interface is a copy of {v1}'s. Its peers are listed on {v1}; this server holds none of them yet.": "Этот интерфейс — копия интерфейса {v1}. Его пиры показаны на {v1}; на этом сервере их пока нет.",
   "Open it on {v1}": "Открыть на {v1}",
@@ -6991,7 +6993,7 @@ export const STR = {
   "node offline": "Нода не на связи",
   "sites caught": "сайтов поймано",
   "none flagged": "ничего нет",
-  "partially deployed": "развёрнут частично",
+  "partially connected": "— подключение частичное",
   "all events": "все события",
   "both ports": "оба порта",
   "subscription server": "сервер подписок",
@@ -7003,7 +7005,7 @@ export const STR = {
   "app default": "по умолчанию",
   "check failed": "не проверилось",
   "timed out": "истекло время",
-  "unassigned peer": "пир без владельца",
+  "unassigned device": "устройство без пользователя",
   "panel nginx server block": "блок server для nginx (панель)",
   "subscription nginx server block": "блок server для nginx (подписки)",
 
@@ -7400,6 +7402,27 @@ export const STR = {
   "Reset routing": "Маршрутизация сброшена",
   "Transfer cleared": "Отметка о переносе снята",
   "act|Reset learned IPs": "Выученные IP сброшены",
+  // a device's stored activity verbs and details, as js/i18n.js shows them (item 25; the stored English keys stay below)
+  "act|Created device": "Устройство создано",
+  "act|Created WDTT device": "Создано устройство WDTT",
+  "act|Created csqtt device": "Создано устройство csqtt",
+  "act|Deleted device": "Устройство удалено",
+  "act|Renamed device": "Устройство переименовано",
+  "act|Edited device config": "Конфиг устройства изменён",
+  "act|Assigned device": "Устройство назначено",
+  "act|Unassigned device": "Устройство отвязано",
+  "act|Adopted device": "Устройство принято",
+  "act|Corrected device address": "Адрес устройства исправлен",
+  "act|Rotated csqtt device password": "Пароль устройства csqtt заменён",
+  "act|Imported device from an adopted container": "Устройство импортировано из перенятого контейнера",
+  "act|Imported device from an onboarded interface": "Устройство импортировано с принятого интерфейса",
+  "act|Added connection": "Добавлено подключение",
+  "act|Removed connection": "Подключение убрано",
+  "act|Changed connection settings": "Изменены настройки подключения",
+  "act|Changed connection speed limit": "Изменено ограничение скорости подключения",
+  "devices kept on {v1}; copies removed: {v2}": "устройства остались на {v1}; копии удалены: {v2}",
+  "couldn't read {v1} — adopted from the live interface instead (keys, devices and ports kept; any DNS/Table/PostUp lines in that file are not)":
+    "не удалось прочитать {v1} — взят работающий интерфейс (ключи, устройства и порты сохранены; строки DNS/Table/PostUp из того файла — нет)",
   "with the panel": "вместе с панелью",
   "was {v1}": "был у {v1}",
   "fresh key issued": "выдан новый ключ",
@@ -8081,7 +8104,7 @@ export const STR = {
   "New proxy": "Новый прокси",
   "These interfaces' live logs": "Логи этих интерфейсов онлайн",
   "Nothing else needs attention — what you set aside is at the bottom.": "Больше ничего не требует внимания — скрытое внизу страницы.",
-  "Users or peers": "Пользователи или пиры",
+  "Users or devices": "Пользователи или устройства",
   "Sort by": "Сортировка",
   "Ascending": "По возрастанию",
   "Descending": "По убыванию",
