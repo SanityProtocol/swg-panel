@@ -256,7 +256,8 @@ export const STR = {
   "unknown group": "неизвестная группа",
   "users must be a list of user ids": "users должен быть списком id пользователей",
   "add and remove must be lists of user ids": "add и remove должны быть списками id пользователей",
-  "{total} other peers on {node}: {ok} can reach it, {soon} not yet, {no} can't": "Других пиров на {node}: {total}; доступ есть: {ok}, пока нет: {soon}, нет: {no}",
+  "{total} other devices on {node}: {ok} can reach it, {soon} not yet, {no} can't":
+    "Других устройств на {node}: {total}; доступ есть: {ok}, пока нет: {soon}, нет: {no}",
   "Who can reach it on {node}": "Кто может попасть сюда на {node}",
   "This device's address on {node}": "Адрес этого устройства на {node}",
   "Everyone on {node}": "Все на {node}",
@@ -317,8 +318,8 @@ export const STR = {
   "Every client arrives from {subnet} — the node gives clients of its other interfaces its own address there — so the device only needs to send {subnet} back.":
     "Все клиенты приходят из {subnet} — клиентам других своих интерфейсов нода даёт здесь свой адрес, — поэтому устройству достаточно отправлять обратно только {subnet}.",
   // budget-ok: disclosure body, wraps
-  "On the OpenWrt router itself (22.03 or newer). Put the peer section that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.":
-    "На самом роутере OpenWrt (22.03 или новее). Вместо <peer-section> подставьте секцию пира, которую выводит «{cmd}», а вместо <wg-interface> — имя интерфейса туннеля. Транслировать ничего не нужно — роутер и так шлюз своей сети.",
+  "On the OpenWrt router itself (22.03 or newer). Put the section name that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.":
+    "На самом роутере OpenWrt (22.03 или новее). Вместо <peer-section> подставьте имя секции, которое выводит «{cmd}», а вместо <wg-interface> — имя интерфейса туннеля. Транслировать ничего не нужно — роутер и так шлюз своей сети.",
   // budget-ok: disclosure body, wraps
   "Saved to the router's memory, so it survives a reboot, and safe to run again. The tunnel must be in no other firewall zone, wan or lan — “{cmd}” should name only swg.":
     "Настройки сохраняются в память роутера и переживают перезагрузку, а команды можно запускать повторно. Туннель не должен входить ни в какую другую зону файрвола, ни в wan, ни в lan, — «{cmd}» должна называть только swg.",
@@ -351,8 +352,8 @@ export const STR = {
   // budget-ok: disclosure body, wraps
   "Windows and macOS can be set up as the gateway, but not with a few lines that survive a restart — use a router or a Linux computer.":
     "Windows и macOS можно настроить шлюзом, но не несколькими строками, которые переживут перезагрузку, — используйте роутер или компьютер с Linux.",
-  "an unnamed peer": "пир без имени",
-  "another peer": "другой пир",
+  "an unnamed device": "устройство без имени",
+  "another device": "другое устройство",
   "{p} isn't a network address.": "{p} — не адрес сети.",
   "{p} is IPv6 — only IPv4 networks can be carried.": "{p} — это IPv6, а проводить можно только сети IPv4.",
   "{p} would send all of the node's internet traffic into this device.": "{p} отправил бы в это устройство весь интернет-трафик ноды.",
@@ -374,7 +375,8 @@ export const STR = {
   "{node} runs a version that can't check a route is safe — update it to carry networks.": "{node}: версия ноды не умеет проверять безопасность маршрута — обновите её, чтобы проводить сети.",
   "{node} hasn't reported yet; the network waits until it does.": "От {node} ещё нет отчёта — сеть ждёт его.",
   "{node} hasn't finished a sync yet; the network waits.": "{node}: синхронизация ещё не завершилась, сеть ждёт.",
-  "A turn server deployment has no key, so nothing can be routed through it.": "У развёртывания на turn-сервере нет ключа, через него ничего не маршрутизировать.",
+  "A turn server connection has no key, so nothing can be routed through it.":
+    "У подключения через turn-сервер нет ключа, через него ничего не маршрутизировать.",
   "{by} already carries {a} on {node} — a network has one device per node.": "{a} на {node} уже проводит {by}: у сети одно устройство на ноду.",
   "{p} overlaps {a}, which this device already lists.": "{p} пересекается с {a}, которая уже есть у этого устройства.",
   "A device can front at most 8 networks.": "Одно устройство проводит не больше 8 сетей.",
@@ -441,7 +443,8 @@ export const STR = {
   "The panel no longer has that test — run it again.": "Этой проверки в панели уже нет — запустите её снова.",
   "Tested a network": "Проверена доступность сети",
   // budget-ok: notice, wraps
-  "This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that deployment.": "Конфиг этого устройства для {node} не шлёт keepalive: когда устройство затихает, {node} теряет сессию, а с ней и эти сети. Задайте keepalive для этого развёртывания.",
+  "This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that connection.":
+    "Конфиг этого устройства для {node} не шлёт keepalive: когда устройство затихает, {node} теряет сессию, а с ней и эти сети. Задайте keepalive для этого подключения.",
   // the node's own local network (P2) — a disclosure on the node page, with the switch that closes it
   "Local network": "Локальная сеть",
   "Clients can reach it": "Клиентам доступна",
@@ -1994,7 +1997,7 @@ export const STR = {
   "Devices · {n}": "Устройства · {n}",
   "({n} no longer theirs)": "(больше не принадлежат: {n})",
   "No devices yet": "Устройств пока нет",
-  "Add a peer for this user and its traffic appears here.": "Добавьте пользователю пир — его трафик появится здесь.",
+  "Add a device for this user and its traffic appears here.": "Добавьте пользователю устройство — его трафик появится здесь.",
   "5 minutes": "5 минут",
   "15 minutes": "15 минут",
   "1 hour": "1 час",
@@ -2072,8 +2075,8 @@ export const STR = {
     "Любое устройство на этой ноде может открывать соединения с устройствами здесь, кроме помеченных как личные — к ним есть доступ только с устройств того же пользователя.",
   "Not enforced on {node} — it runs an older version, or hasn't reported yet. Devices there still reach this one.":
     "Не действует на {node} — там старая версия или нода ещё не отчиталась. Устройства на ней по-прежнему имеют доступ к этому устройству.",
-  "{by} carries {p} on {node}, and deploying this device there would take it over. Remove that network from this device first, or choose another node.":
-    "{by} обслуживает {p} на {node}, и размещение этого устройства там перехватит эту сеть. Сначала уберите сеть из этого устройства или выберите другую ноду.",
+  "{by} carries {p} on {node}, and connecting this device there would take it over. Remove that network from this device first, or choose another node.":
+    "{by} обслуживает {p} на {node}, и подключение этого устройства там перехватит эту сеть. Сначала уберите сеть из этого устройства или выберите другую ноду.",
   "{v1} is already carried on this node by another device — deploying this one there would take it over":
     "{v1} на этой ноде уже обслуживает другое устройство — размещение этого устройства там перехватит эту сеть",
   "Not enforced for {iface} on {node} — the device has no user, so every device there still reaches it.":
@@ -3934,7 +3937,7 @@ export const STR = {
   "Click to review & run the repair.": "Нажмите, чтобы посмотреть и запустить починку.",
 
   // ── create/edit sheets: peers, targets, nodes (js/sheets-crud.js) ──────────────────────────────
-  "Create peer": "Создать пира",
+  "Create device": "Создать устройство",
   "Create node": "Создать ноду",
   "Create only": "Только создать",
   "Rotate": "Сменить",
@@ -3984,12 +3987,12 @@ export const STR = {
     "Устройство не настроено на автозапуск после перезагрузки.",
   "Subscription certificate": "Сертификат подписки",
   // budget-ok: sheet-foot button, foot has a grow spacer
-  "Add peers ▸": "Добавить пиров ▸",
+  "Add devices ▸": "Добавить устройства ▸",
   "Alex": "Алексей",
   "Friend": "Друг",
   // budget-ok: <label> followed by a grow spacer
-  "This user’s peers": "Пиры этого пользователя",
-  "Create fresh peer": "Создать нового пира",
+  "This user’s devices": "Устройства этого пользователя",
+  "Create new device": "Создать новое устройство",
   "Backup": "Резерв",
   "Add or edit connections": "Добавить или изменить подключения",
   "Turn-proxies on this interface": "Turn-прокси на этом интерфейсе",
@@ -4011,9 +4014,9 @@ export const STR = {
   "Credentials rotated — send the user their new QR and links; the old ones no longer work.":
     "Данные сменены — отправьте пользователю новый QR и ссылки; старые больше не работают.",
   "Connections updated.": "Подключения обновлены.",
-  "Delete this peer?": "Удалить этого пира?",
+  "Delete this device?": "Удалить это устройство?",
   "Yes, delete": "Да, удалить",
-  "Peer deleted.": "Пир удалён.",
+  "Device deleted.": "Устройство удалено.",
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Save changes": "Сохранить изменения",
   "Panel address confirmed": "Адрес панели подтверждён",
@@ -5471,13 +5474,13 @@ export const STR = {
   "Give the user a name.": "Дайте пользователю имя.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "couldn't create user": "не удалось создать пользователя",
-  "No peers assigned to this user yet.": "У этого пользователя пока нет пиров.",
+  "No devices assigned to this user yet.": "У этого пользователя пока нет устройств.",
   // budget-ok: an empty-state block — nothing beside it
-  "No unassigned peers to add.": "Свободных пиров для добавления нет.",
+  "No unassigned devices to add.": "Свободных устройств для добавления нет.",
   "Unassign from this user": "Отвязать от пользователя",
   "Assign to this user (keeps its key)": "Назначить (ключ сохранится)",
-  "Add peers · {v1}": "Добавить пиры · {v1}",
-  "Add peers": "Добавить пиры",
+  "Add devices · {v1}": "Добавить устройства · {v1}",
+  "Add devices": "Добавить устройства",
   "finding a free address…": "ищем свободный адрес…",
   "Full tunnel by default. Narrow for split tunnel.": "По умолчанию весь трафик. Сузьте для раздельного туннеля.",
   "Comma-separated IPs. Blank = no DNS line.": "Адреса через запятую. Пусто — строки DNS не будет.",
@@ -5486,7 +5489,7 @@ export const STR = {
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "generating key…": "создаём ключ…",
   // an all-keyless peer mints no keypair — its credential is the panel-owned access password
-  "creating peer…": "создаём пира…",
+  "creating device…": "создаём устройство…",
   "A connection has an invalid address.": "У одного из подключений неверный адрес.",
   "Apply these changes?": "Применить изменения?",
   "This device's private key isn't available here, so new connections get the same key + PSK but a fresh QR / config can't be generated.":
@@ -5696,7 +5699,7 @@ export const STR = {
   "the old and new address": "старый и новый адрес",
   "the change": "изменение",
   "this mode": "этот режим",
-  "this peer": "этот пир",
+  "this device": "это устройство",
   "no free address": "нет свободных",
   "service is not running on the node": "служба на ноде не запущена",
   "Service keeps crashing on the node": "Служба на ноде постоянно падает",
@@ -6385,8 +6388,8 @@ export const STR = {
   "{v1} and {v2}": "{v1} и {v2}",
   "{v1} — subscribers get a TLS error": "{v1} — у подписчиков будет ошибка TLS",
   "mode → {v1}": "режим → {v1}",
-  "{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every peer pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.":
-    "{v1} ненадолго выпадет из сети (и каскадный/умный трафик через неё замрёт), пока каждый пир не заберёт новые настройки и не переподключится — обычно это несколько секунд. Связи других нод между собой не затронуты.",
+  "{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every node linked to it pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.":
+    "{v1} ненадолго выпадет из сети (и каскадный/умный трафик через неё замрёт), пока каждая связанная с ней нода не заберёт новые настройки и не переподключится — обычно это несколько секунд. Связи других нод между собой не затронуты.",
   "turn-proxy": "turn-прокси",
   "loading…": "загрузка…",
   "with {v1} core": "на ядре {v1}",
@@ -6468,7 +6471,8 @@ export const STR = {
   "Add a failover node — a second server that keeps a live copy of this one, ready to take its clients": "Добавить ноду-зеркало — второй сервер с живой копией этой ноды, готовый принять её клиентов",
   "Add failover node": "Добавить зеркало",
   "Add failover node · {v1}": "Зеркало для {v1}",
-  "A failover node is a second server that keeps a live copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and peers. If {v1} goes down, point its domain at the failover node and clients reconnect there — nobody re-imports a config.": "Нода-зеркало — второй сервер с живой копией {v1}: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и пиры. Если {v1} упадёт, направьте её домен на зеркало, и клиенты переподключатся туда — никому не нужно заново импортировать конфиг.",
+  "A failover node is a second server that keeps a live copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If {v1} goes down, point its domain at the failover node and clients reconnect there — nobody re-imports a config.":
+    "Нода-зеркало — второй сервер с живой копией {v1}: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и устройства. Если {v1} упадёт, направьте её домен на зеркало, и клиенты переподключатся туда — никому не нужно заново импортировать конфиг.",
   "being created on {v1}": "создаётся на {v1}",
   "Clients of {v1} dial an IP address, {v2} — a domain change can't move them. Give the interface a domain as its endpoint first.": "Клиенты {v1} подключаются по IP-адресу {v2} — смена домена их не переведёт. Сначала задайте интерфейсу домен в качестве адреса подключения.",
   "Clients of {v1} have no domain to dial — give the interface a domain as its endpoint first.": "У клиентов {v1} нет домена для подключения — сначала задайте интерфейсу домен в качестве адреса подключения.",
@@ -6485,8 +6489,10 @@ export const STR = {
   "Clients of {v1} dial {v2}'s IP address, not a domain: after the move they still dial {v2}, and need new configs to reach {v3}": "Клиенты {v1} подключаются к IP-адресу {v2}, а не к домену: после переноса они по-прежнему подключаются к {v2}, и чтобы попасть на {v3}, им нужны новые конфиги",
   "Couldn't check what this would do. Try again in a moment.": "Не удалось проверить, что это сделает. Попробуйте ещё раз чуть позже.",
   "Detach its failover node before a transfer": "Перед передачей отсоедините её зеркало",
-  "For every interface and WDTT or csqtt server {v1} runs as {v2}'s, the peers move to {v1} and {v2}'s copy is removed. Clients that dial a domain keep their configs: point it at {v1}. Use this when {v2} is gone for good.": "Для каждого интерфейса и сервера WDTT или csqtt, который {v1} запускает как копию {v2}, пиры переходят на {v1}, а копия на {v2} удаляется. Клиенты, подключающиеся по домену, сохраняют свои конфиги: направьте домен на {v1}. Выбирайте это, если {v2} больше не вернётся.",
-  "It is {v1}'s failover node: removing it removes its copies and the peers stay on {v1}. Clients connected here right now lose their connection.": "Это зеркало {v1}: при удалении удаляются его копии, а пиры остаются на {v1}. Клиенты, подключённые сюда сейчас, потеряют соединение.",
+  "For every interface and WDTT or csqtt server {v1} runs as {v2}'s, the devices move to {v1} and {v2}'s copy is removed. Clients that dial a domain keep their configs: point it at {v1}. Use this when {v2} is gone for good.":
+    "Для каждого интерфейса и сервера WDTT или csqtt, который {v1} запускает как копию {v2}, устройства переходят на {v1}, а копия на {v2} удаляется. Клиенты, подключающиеся по домену, сохраняют свои конфиги: направьте домен на {v1}. Выбирайте это, если {v2} больше не вернётся.",
+  "It is {v1}'s failover node: removing it removes its copies and the devices stay on {v1}. Clients connected here right now lose their connection.":
+    "Это зеркало {v1}: при удалении удаляются его копии, а устройства остаются на {v1}. Клиенты, подключённые сюда сейчас, потеряют соединение.",
   "Neither {v1} nor {v2} is reporting — bring one of them back before you move the domain.": "Ни {v1}, ни {v2} не выходят на связь — верните одну из них, прежде чем переносить домен.",
   "Nothing to re-sync: {v1} already runs {v2}'s copies": "Пересинхронизировать нечего: {v1} уже запускает копии {v2}",
   "Put back": "Вернуть",
@@ -6496,7 +6502,8 @@ export const STR = {
   "not on {v1} yet — a copy needs its key in the vault; if this stays, set up or unlock the vault": "на {v1} ещё нет — для копии нужен её ключ в хранилище; если так и остаётся, настройте или откройте хранилище",
   "the node's default exit": "выход ноды по умолчанию",
   "the node's torrent route": "маршрут торрентов ноды",
-  "{v1} keeps a copy of this node: when it goes, {v1} takes over the peers of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its peers on purpose, remove {v1} first.": "{v1} держит копию этой ноды: после удаления {v1} примет пиры всех интерфейсов и серверов WDTT и csqtt, копия которых у неё есть, а остальные уйдут вместе с этой нодой. Чтобы удалить ноду вместе с пирами намеренно, сначала удалите {v1}.",
+  "{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.":
+    "{v1} держит копию этой ноды: после удаления {v1} примет устройства всех интерфейсов и серверов WDTT и csqtt, копия которых у неё есть, а остальные уйдут вместе с этой нодой. Чтобы удалить ноду вместе с устройствами намеренно, сначала удалите {v1}.",
   "down on {v1} — it is being brought back": "не работает на {v1} — восстанавливается",
   "Failover": "Зеркало",
   "Failover · {v1}": "Зеркало · {v1}",
@@ -6507,12 +6514,13 @@ export const STR = {
   "fo|Waiting for the vault": "Ждёт хранилище",
   "Handing the keys to {v1}…": "Передаём ключи на {v1}…",
   "its port is still changing": "его порт ещё меняется",
-  "Keep the peers on {v1}": "Оставить пиры на {v1}",
-  "Move the peers to {v1}": "Перенести пиры на {v1}",
+  "Keep the devices on {v1}": "Оставить устройства на {v1}",
+  "Move the devices to {v1}": "Перенести устройства на {v1}",
   "Name of the failover node": "Имя ноды-зеркала",
   "needs AmneziaWG 3.1 on {v1} — update that node": "нужен AmneziaWG 3.1 на {v1} — обновите эту ноду",
   "Not possible yet": "Пока невозможно",
-  "{v1} has no usable copy of these, so they stay on {v2} with their peers: {v3}": "На {v1} нет их пригодной копии, поэтому они остаются на {v2} вместе с пирами: {v3}",
+  "{v1} has no usable copy of these, so they stay on {v2} with their devices: {v3}":
+    "На {v1} нет их пригодной копии, поэтому они остаются на {v2} вместе с устройствами: {v3}",
   "{v1} has a mesh link by this name, so it is not copied there — its clients have only {v2}": "На {v1} уже есть mesh-связь с этим именем, поэтому туда он не копируется — у его клиентов есть только {v2}",
   "the panel holds no confirmed key of {v1}'s for it yet, so the copy on {v2} can't be checked": "у панели пока нет подтверждённого ключа {v1} для него, поэтому копию на {v2} не с чем сверить",
   "{v1} runs it with a different key, and the vault the panel holds can't rebuild {v2}'s — unlock or set up the vault": "{v1} запускает его с другим ключом, а восстановить ключ {v2} из текущего хранилища панели нельзя — откройте или настройте хранилище",
@@ -6522,7 +6530,8 @@ export const STR = {
   "Re-syncing {v1}": "Пересинхронизируем {v1}",
   "Re-sync · {v1}": "Пересинхронизация · {v1}",
   "Serving now: {v1}.": "Сейчас обслуживает: {v1}.",
-  "The copies on {v1} are removed and the peers stay on {v2}. {v1} becomes an ordinary node.": "Копии на {v1} удаляются, пиры остаются на {v2}. {v1} становится обычной нодой.",
+  "The copies on {v1} are removed and the devices stay on {v2}. {v1} becomes an ordinary node.":
+    "Копии на {v1} удаляются, устройства остаются на {v2}. {v1} становится обычной нодой.",
   "A device of {v1}'s own can't be copied: what leaves through these leaves by the failover node's own address": "Собственное устройство {v1} не копируется: трафик через эти выходы уходит с собственного адреса зеркала",
   "Then run the command the panel gives you on the spare server. It follows {v1} from then on: change settings on {v1}, never on the copy.": "Затем выполните на запасном сервере команду, которую выдаст панель. Дальше зеркало повторяет {v1}: меняйте настройки на {v1}, а не на копии.",
   "This node is a read-only copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and peers. Change settings on {v1}; they follow here.": "Эта нода — копия {v1} только для чтения: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и пиры. Меняйте настройки на {v1}, сюда они придут сами.",

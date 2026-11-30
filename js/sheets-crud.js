@@ -59,7 +59,7 @@ export function CreateUserSheet() {
   const createOnly = async () => { const u = await createUser(); if (u) stayExpanded(u.id); };
   const createAndAdd = async () => { const u = await createUser(); if (u) openModal(html`<${AddPeersSheet} userId=${u.id} userName=${u.name}/>`); };
   return html`<${Sheet} title=${T("New user")}
-    foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button><button class="btn btn-ghost m-third" disabled=${busy} onClick=${createOnly}>${T("Create only")}</button><button class="btn btn-primary" disabled=${busy} onClick=${createAndAdd}>${T("Add peers ▸")}</button></>`}>
+    foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button><button class="btn btn-ghost m-third" disabled=${busy} onClick=${createOnly}>${T("Create only")}</button><button class="btn btn-primary" disabled=${busy} onClick=${createAndAdd}>${T("Add devices ▸")}</button></>`}>
     <div class="field"><label>${T("Name")}</label><input autofocus value=${name} onInput=${e => setName(e.target.value)} placeholder=${T("Alex")}/></div>
     <div class="field"><label>${T("Tag")}</label><input value=${tag} onInput=${e => setTag(e.target.value)} placeholder=${T("Friend")}/></div>
     <div class="field"><label>${T("Note")}</label><input value=${note} onInput=${e => setNote(e.target.value)} placeholder=${T("Uses iPhone and router")}/></div>
@@ -84,7 +84,7 @@ export function PeerBlockGrid({ peers, mode, act }) {
       const gr = el.getBoundingClientRect(), pr = n.getBoundingClientRect();
       el.scrollTo({ top: Math.max(0, el.scrollTop + (pr.top - gr.top) - (el.clientHeight - pr.height) / 2), behavior: "smooth" }); });
   }, [ids]);
-  if (!peers.length) return html`<div class="pg2-empty">${mode === "mine" ? T("No peers assigned to this user yet.") : T("No unassigned peers to add.")}</div>`;
+  if (!peers.length) return html`<div class="pg2-empty">${mode === "mine" ? T("No devices assigned to this user yet.") : T("No unassigned devices to add.")}</div>`;
   return html`<div class="pg2" ref=${gridRef}>${peers.map(p => {
     const ts = orderedTargets(p.targets || []); const multi = ts.length > 1;
     const fresh = Store.recentlyCreated[p.id] && (Date.now() - Store.recentlyCreated[p.id] < 2500);   // reuse the users/peers-grid glow (recentlyCreated + pcreate)
@@ -128,18 +128,18 @@ export function AddPeersSheet({ userId, userName }) {
     onOk: () => subReconcileUser(userId) }); };
   const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign device") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
     body=${userName
-      ? Trich("Revoke *{v1}* from {v2}? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer"), v2: userName })
-      : Trich("Revoke *{v1}* from the user? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer") })}
+      ? Trich("Revoke *{v1}* from {v2}? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this device"), v2: userName })
+      : Trich("Revoke *{v1}* from the user? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this device") })}
     onConfirm=${() => { Store.recentlyCreated[p.id] = Date.now(); mutate({ key: "peer:" + p.id,
       patch: s => { const pp = s.roster.peers[p.id]; if (pp) pp.user_id = null; },
       call: () => api.peerUnassign({ peer_id: p.id }),
       onOk: () => { delete Store.sessionConfigs[p.pubkey]; Store.configEpoch++; } }); }}/>`);
   const createFresh = () => openCreatePeer({ user_id: userId, userName, lockUser: true }, true);
 
-  return html`<${Sheet} title=${userName ? T("Add peers · {v1}", { v1: userName }) : T("Add peers")} width=${800}>
+  return html`<${Sheet} title=${userName ? T("Add devices · {v1}", { v1: userName }) : T("Add devices")} width=${800}>
     <div class="pg2-sec">
-      <div class="pg2-hdr"><label>${T("This user’s peers")}</label><span class="grow"></span>
-        <button class="btn btn-mini pg2-fresh" onClick=${createFresh}><${Ic} i="plus"/> ${T("Create fresh peer")}</button></div>
+      <div class="pg2-hdr"><label>${T("This user’s devices")}</label><span class="grow"></span>
+        <button class="btn btn-mini pg2-fresh" onClick=${createFresh}><${Ic} i="plus"/> ${T("Create new device")}</button></div>
       <${PeerBlockGrid} peers=${mine} mode="mine" act=${doUnassign}/>
     </div>
     <div class="pg2-sec">
@@ -403,7 +403,7 @@ export function TargetGear({ node, iface, kind, opts, onSave, readOnly }) {
 // the Phase-2 endpoint. Returns { ok, made, fails:[...] }.
 
 // New peer (mint a fresh keypair) deployed to one OR MORE (node,iface) targets as ONE
-// credential (redundancy / failover). For per-interface devices, use a user's "Add peers".
+// credential (redundancy / failover). For per-interface devices, use a user's "Add devices".
 export function openCreatePeer(prefill, child) { (child ? pushModal : openModal)(html`<${CreatePeerSheet} prefill=${prefill || {}}/>`); }
 export function CreatePeerSheet({ prefill }) {
   const [chosen, setChosen] = useState([]);
@@ -434,7 +434,7 @@ export function CreatePeerSheet({ prefill }) {
 
   const create = async () => {
     const err = validate(); if (err) return setMsg({ k: "err", t: err });
-    setBusy(true); setMsg({ k: "work", t: keyed.length ? T("generating key…") : T("creating peer…") });
+    setBusy(true); setMsg({ k: "work", t: keyed.length ? T("generating key…") : T("creating device…") });
     let keys = null, pskV = "", tgts, configs, body;
     try {                                            // browser-side crypto/config build is the only awaited part
       if (keyed.length) {
@@ -480,7 +480,7 @@ export function CreatePeerSheet({ prefill }) {
   };
 
   return html`<${Sheet} title=${T("New device")} width=${620}
-    foot=${footRow({ onCancel: closeModal, disabled: busy, onAction: create, action: T("Create peer") })}>
+    foot=${footRow({ onCancel: closeModal, disabled: busy, onAction: create, action: T("Create device") })}>
     ${prefill.lockUser
       ? html`<div class="field"><label>${T("col|User")}</label><div class="lockeduser">${prefill.userName || (Store.recon.users.find(u => u.id === userId) || {}).name || "—"}</div></div>`
       : html`<div class="field"><label>${T("col|User")}</label>
@@ -622,14 +622,14 @@ export function AddTargetSheet({ peer, back, child }) {
     if (nochange) { back(); return; }
     if (badIp) return setMsg({ k: "err", t: T("A connection has an invalid address.") });
     if (chosen.length === 0) {                       // a peer must live on at least one interface — none left = delete it
-      pushModal(html`<${ConfirmSheet} title=${T("Delete this peer?")} confirmLabel=${T("Yes, delete")} danger=${true}
+      pushModal(html`<${ConfirmSheet} title=${T("Delete this device?")} confirmLabel=${T("Yes, delete")} danger=${true}
         body=${T("You've unchecked every interface, so there's nothing left to connect this device to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?")
           + (nets.length ? " " + T("{device} carries {nets} — everyone who reaches them through it loses access.", { device: netDev, nets: nets.join(", ") }) : "")}
         onConfirm=${async () => {
           if (peer.user_id != null) { const u = await api.peerUnassign({ peer_id: peer.id }); if (!u.ok) return setMsg({ k: "err", t: T("Delete failed: {v1}", { v1: srvText(u) || u.code || "" }) }); }
           const r = await api.peerDelete({ peer_id: peer.id });
           if (!r.ok) return setMsg({ k: "err", t: T("Delete failed: {v1}", { v1: srvText(r) || r.code || "" }) });
-          closeModal(); back(); toast(T("Peer deleted."), "ok"); await Store.poll();
+          closeModal(); back(); toast(T("Device deleted."), "ok"); await Store.poll();
         }}/>`);
       return;
     }
@@ -798,7 +798,7 @@ export function UserViewSheet({ uid }) {
       ${u ? html`<button class="btn btn-ghost" onClick=${() => { closeModal(); openUserEdit(u); }}><${Ic} i="pencil"/> ${T("Edit user")}</button>` : null}<//>`}>
     <${TrafficBlock} by="user" id=${uid}/>
     <div class="lbl" style="margin:18px 2px 6px">${T("Devices · {n}", { n: all.length })}${gone ? html` <span class="faint">${T("({n} no longer theirs)", { n: gone })}</span>` : null}</div>
-    ${!all.length ? html`<div class="empty"><b>${T("No devices yet")}</b>${T("Add a peer for this user and its traffic appears here.")}</div>`
+    ${!all.length ? html`<div class="empty"><b>${T("No devices yet")}</b>${T("Add a device for this user and its traffic appears here.")}</div>`
       : html`<div class="uv-list">${pageSlice(all, pg).map(r => {
         const p = Store.peer(r.id);
         const open = p ? () => openPeerView(r.id, null, null, true) : null;
@@ -1253,7 +1253,7 @@ const homeClash = list => list.filter(p => { const r = v4Range(p);
   return r && HOME_RANGES.some(h => { const q = v4Range(h); return r[0] <= q[1] && q[0] <= r[1]; }); });
 const netPeerName = id => {
   const q = Store.peer(id);
-  return q ? ([q.name, q.title].filter(Boolean).join(" / ") || T("an unnamed peer")) : T("another peer");
+  return q ? ([q.name, q.title].filter(Boolean).join(" / ") || T("an unnamed device")) : T("another device");
 };
 // Every reason a network is not carried, in words. The tokens come from the panel (network_subnet_refusal,
 // node_networks) and from the node (network_route_refusal, net_route_install); one missing here falls through
@@ -1280,9 +1280,9 @@ function netWhy(r, node) {
     case "node_too_old": return T("{node} runs a version that can't check a route is safe — update it to carry networks.", v);
     case "no_snapshot": return T("{node} hasn't reported yet; the network waits until it does.", v);
     case "panel_unknown": return T("{node} hasn't finished a sync yet; the network waits.", v);
-    case "self_contained": return T("A turn server deployment has no key, so nothing can be routed through it.", v);
+    case "self_contained": return T("A turn server connection has no key, so nothing can be routed through it.", v);
     case "taken": return T("{by} already carries {a} on {node} — a network has one device per node.", v);
-    case "takes": return T("{by} carries {p} on {node}, and deploying this device there would take it over. Remove that network from this device first, or choose another node.", v);
+    case "takes": return T("{by} carries {p} on {node}, and connecting this device there would take it over. Remove that network from this device first, or choose another node.", v);
     case "overlap": return T("{p} overlaps {a}, which this device already lists.", v);
     case "cap": return T("A device can front at most 8 networks.", v);
     case "blocked": return T("This device is blocked or expired, so it carries nothing.", v);
@@ -1549,12 +1549,12 @@ function NetCounts({ t, node }) {
   for (const g of (s && s.grants) || []) { const w = g.keyless_why || {}; soonKl += w.not_connected || 0; noKl += Math.max(0, (g.keyless || 0) - (w.not_connected || 0)); }
   const widen = t.widen_total || 0;
   const ok = Math.max(0, (t.audience.peers || 0) - widen), soon = widen + soonKl, no = (s ? c.peers || 0 : 0) + noKl;
-  const au = { node, peers: plural(t.audience.peers || 0, "peer"), users: plural(t.audience.users || 0, "gen|user") };
+  const au = { node, peers: plural(t.audience.peers || 0, "device"), users: plural(t.audience.users || 0, "gen|user") };
   const lines = [["ok", s ? (t.audience.peers ? T("{peers} of {users} can reach it", au) : T("Nobody on {node} can reach it yet", au))
     : (t.audience.peers ? T("Every client on {node} can reach it: {peers} of {users}", au) : T("No other client is on {node} yet — anyone added there will reach it", au))]];
-  if (widen) lines.push(["soon", T("{peers} route around it — see “Narrowed routing” below", { peers: plural(widen, "peer") })]);
+  if (widen) lines.push(["soon", T("{peers} route around it — see “Narrowed routing” below", { peers: plural(widen, "device") })]);
   if (soonKl) lines.push(["soon", T("{devices} not connected yet — they reach it once connected", { devices: plural(soonKl, "device") })]);
-  if (s && c.peers) lines.push(["no", T("{peers} aren't among the people with access", { peers: plural(c.peers, "peer") })]);
+  if (s && c.peers) lines.push(["no", T("{peers} aren't among the people with access", { peers: plural(c.peers, "device") })]);
   if (noKl) lines.push(["no", T("{devices} on turn servers that can't reach a restricted network", { devices: plural(noKl, "device") })]);
   // Site to site: a device that fronts a network is a source too, so the devices on ITS network reach this one only when its
   // owner has access. Named, with its networks and the reason — the first three; the rest counted.
@@ -1569,7 +1569,7 @@ function NetCounts({ t, node }) {
   if (s && (s.lapsed || []).length) lines.push(["off", T("Access has ended for {users}", { users: plural(s.lapsed.length, "user") })]);
   if (s && (s.lapsed_groups || []).length) lines.push(["off", T("Access has ended for {groups}", { groups: plural(s.lapsed_groups.length, "group") })]);
   if (s && !st) lines.push(["off", T("{node} hasn't confirmed the restriction yet — it does on its next sync.", { node })]);
-  const aria = T("{total} other peers on {node}: {ok} can reach it, {soon} not yet, {no} can't", { total: ok + soon + no, node, ok, soon, no });
+  const aria = T("{total} other devices on {node}: {ok} can reach it, {soon} not yet, {no} can't", { total: ok + soon + no, node, ok, soon, no });
   return html`<${Popover} hoverOnly cls="netcount-pop" popCls="netroute-bub" trigger=${html`<span class="netcount" aria-label=${aria}>
       ${ok ? html`<span class="n ok">${ok}</span>` : null}${soon ? html`<span class="n soon">${soon}</span>` : null}${no ? html`<span class="n no">${no}</span>` : null}${ok + soon + no ? null : html`<span class="n zero">0</span>`}</span>`}>
     <span class="netroute-h">${T("Who can reach it on {node}", { node })}</span>
@@ -1892,7 +1892,7 @@ function NetSetup({ sub }) {
     <div class="dpsw netsw" role="radiogroup" aria-label=${T("Where the tunnel runs")}>${kinds.map(([k, label]) => html`<button type="button" role="radio"
       aria-checked=${kind === k} class=${kind === k ? "on" : ""} onClick=${() => setKind(k)}>${label}</button>`)}</div>
     ${kind === "openwrt" ? html`
-      <div class="hint">${T("On the OpenWrt router itself (22.03 or newer). Put the peer section that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.", { cmd: uciPeers })}</div>
+      <div class="hint">${T("On the OpenWrt router itself (22.03 or newer). Put the section name that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.", { cmd: uciPeers })}</div>
       ${box(S.openwrt)}
       <div class="hint">${T("Saved to the router's memory, so it survives a reboot, and safe to run again. The tunnel must be in no other firewall zone, wan or lan — “{cmd}” should name only swg.", { cmd: uciZones })}</div>` : null}
     ${kind === "mikrotik" ? html`
@@ -1983,7 +1983,7 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
         : T("The device is offline, so nothing reaches these networks until it reconnects.")}</span>
       ${t.gateway.online ? html`${rateCell(t.gateway.rx_speed, t.gateway.tx_speed)}${xferCell(...dlul(t.gateway.rx_bytes, t.gateway.tx_bytes))}` : null}
     </div>` : null}
-    ${kaOff ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that deployment.", { node })}</span></div>` : null}
+    ${kaOff ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that connection.", { node })}</span></div>` : null}
     ${/* Only a config that cannot work stays a warning (network_report gateway.no_return); the routing itself is on the line
           above, with its meaning on hover and the gear to change it. */""}
     ${t.gateway && t.gateway.no_return ? html`<div class="notice warn"><${Ic} i="warn"/><span>${
@@ -2007,8 +2007,8 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
     ${/* NETWORKS §17 F1: the device is blocked or expired, so its networks go nowhere — and the people who used them are
           not told by anything on their side. Said here, where the block is visible, with the list one click away. */""}
     ${t.lost ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Blocked, so {peers} of {users} lose these networks until it is unblocked — their devices keep sending that traffic into the tunnel, where nothing answers.",
-        { peers: plural(t.lost.peers, "peer"), users: plural(t.lost.users, "gen|user") })}</span></div>
-      <${Disclosure} title=${T("Who loses these networks: {peers}", { peers: plural(t.lost.total, "peer") })}
+        { peers: plural(t.lost.peers, "device"), users: plural(t.lost.users, "gen|user") })}</span></div>
+      <${Disclosure} title=${T("Who loses these networks: {peers}", { peers: plural(t.lost.total, "device") })}
         open=${!!open[t.node + "|l"]} onToggle=${() => toggle(t.node + "|l")}>
         <${NetPagedRows} rows=${t.lost.list} total=${t.lost.total}
           render=${w => html`<div class="netwiden" key=${w.peer_id}><span class="grow">${netPeerName(w.peer_id)}</span><span class="tp">${w.iface}</span></div>`}/>
@@ -2017,7 +2017,7 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
           names on it resolve — and a client that uses a resolver there skips Force DNS for everything it looks up. */""}
     ${t.force_dns ? t.force_dns.exempt.map(p => html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Clients of {ifaces} on {node} that use a DNS server on {p} skip Force DNS: those lookups aren't blocked or routed by name.",
         { ifaces: t.force_dns.ifaces.join(", "), node, p })}</span></div>`) : null}
-    ${t.widen_total ? html`<${Disclosure} title=${T("Narrowed routing, can't reach it: {peers}", { peers: plural(t.widen_total, "peer") })}
+    ${t.widen_total ? html`<${Disclosure} title=${T("Narrowed routing, can't reach it: {peers}", { peers: plural(t.widen_total, "device") })}
         open=${!!open[t.node + "|w"]} onToggle=${() => toggle(t.node + "|w")}>
       <${NetPagedRows} rows=${t.widen} total=${t.widen_total}
         render=${w => html`<div class="netwiden" key=${w.peer_id + "|" + w.iface}><span class="grow">${netPeerName(w.peer_id)}</span><span class="tp">${w.iface}</span>
@@ -2665,7 +2665,7 @@ export function NodeEditSheet({ node }) {
     if (!name.trim() || !V.nodeName(name)) return setMsg({ k: "err", t: T("Name: 1–40 chars, letters/digits/-/_ only.") });
     if (reprovChanged) {   // re-provisioning bounces this node's mesh links → confirm first
       return pushModal(html`<${ConfirmSheet} title=${T("Re-provision this node's mesh links?")} confirmLabel=${T("Re-provision")} warn=${true}
-        body=${T("Changing the mesh subnet / port / prefix of {v1} rebuilds all of its node-to-node links with the new settings.", { v1: node.name }) + " " + T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every peer pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name })}
+        body=${T("Changing the mesh subnet / port / prefix of {v1} rebuilds all of its node-to-node links with the new settings.", { v1: node.name }) + " " + T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every node linked to it pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name })}
         onConfirm=${doSave}/>`);
     }
     doSave();
@@ -2871,7 +2871,7 @@ function FailoverSetupSheet({ node }) {
   return html`<${Sheet} title=${T("Add failover node · {v1}", { v1: node.name })}
     foot=${footRow({ onCancel: closeModal, onAction: create, disabled: busy || !pf || refused.length > 0 || !name.trim() || nameBad,
                      action: busy ? T("creating…") : T("Create failover node") })}>
-    <div class="notice"><${Ic} i="info"/><span>${T("A failover node is a second server that keeps a live copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and peers. If {v1} goes down, point its domain at the failover node and clients reconnect there — nobody re-imports a config.", { v1: node.name })}</span></div>
+    <div class="notice"><${Ic} i="info"/><span>${T("A failover node is a second server that keeps a live copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If {v1} goes down, point its domain at the failover node and clients reconnect there — nobody re-imports a config.", { v1: node.name })}</span></div>
     ${pf === undefined ? html`<div class="hint">${T("Checking what this would do…")}</div>`
       : pf === null ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Couldn't check whether {v1} can have a failover node. Try again in a moment.", { v1: node.name })}</span></div>`
       : refused.length ? html`<div class="notice danger"><${Ic} i="err"/><div style="flex:1;min-width:0"><b>${T("Not possible yet")}</b>
@@ -2926,7 +2926,7 @@ function FailoverResyncSheet({ id }) {
 
 function detachSaid(d, aname, take) {
   const moved = (d.moved || []).join(", ") || "—", left = (d.left || []).join(", "), gone = (d.removed || []).join(", ");
-  if (!take) return T("peers kept on {v1}; copies removed: {v2}", { v1: aname, v2: gone || "—" });
+  if (!take) return T("devices kept on {v1}; copies removed: {v2}", { v1: aname, v2: gone || "—" });
   if (left && gone) return T("took over {v1}; left on {v2}: {v3}; old copies removed: {v4}", { v1: moved, v2: aname, v3: left, v4: gone });
   if (left) return T("took over {v1}; left on {v2}: {v3}", { v1: moved, v2: aname, v3: left });
   if (gone) return T("took over {v1}; old copies removed: {v4}", { v1: moved, v4: gone });
@@ -2976,17 +2976,17 @@ function FailoverDetachSheet({ id }) {
   const j = xs => (xs || []).join(", ");
   return html`<${Sheet} title=${T("Detach · {v1}", { v1: b.name })}
     foot=${footRow({ onCancel: closeModal, onAction: go, danger: true, disabled: busy || !d || (need && txt !== b.name), action: T("Detach") })}>
-    <div class="segrow" role="radiogroup" aria-label=${T("Detach")}>${seg("keep", T("Keep the peers on {v1}", { v1: aname }))}${seg("move", T("Move the peers to {v1}", { v1: b.name }))}</div>
+    <div class="segrow" role="radiogroup" aria-label=${T("Detach")}>${seg("keep", T("Keep the devices on {v1}", { v1: aname }))}${seg("move", T("Move the devices to {v1}", { v1: b.name }))}</div>
     <div class="notice"><${Ic} i="info"/><span>${mode === "keep"
-      ? T("The copies on {v1} are removed and the peers stay on {v2}. {v1} becomes an ordinary node.", { v1: b.name, v2: aname })
-      : T("For every interface and WDTT or csqtt server {v1} runs as {v2}'s, the peers move to {v1} and {v2}'s copy is removed. Clients that dial a domain keep their configs: point it at {v1}. Use this when {v2} is gone for good.", { v1: b.name, v2: aname })}
+      ? T("The copies on {v1} are removed and the devices stay on {v2}. {v1} becomes an ordinary node.", { v1: b.name, v2: aname })
+      : T("For every interface and WDTT or csqtt server {v1} runs as {v2}'s, the devices move to {v1} and {v2}'s copy is removed. Clients that dial a domain keep their configs: point it at {v1}. Use this when {v2} is gone for good.", { v1: b.name, v2: aname })}
       ${/* a turn proxy is never removed by the mirror (§12.7 R2): either way the ones on B stay, and are B's to remove */""}
       ${((Store.stats[id] || {}).turn_proxies || []).length ? " " + T("Turn proxies on {v1} stay either way — remove the ones nothing needs on its page.", { v1: b.name }) : ""}</span></div>
     ${pv === undefined ? html`<div class="hint">${T("Checking what this would do…")}</div>`
       : pv.err ? html`<div class="notice danger"><${Ic} i="err"/><span>${pv.err}</span></div>`
       : mode === "move" ? html`
         ${(d.ip_dial || []).length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Clients of {v1} dial {v2}'s IP address, not a domain: after the move they still dial {v2}, and need new configs to reach {v3}", { v1: j(d.ip_dial), v2: aname, v3: b.name })}</span></div>` : null}
-        ${(d.left || []).length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("{v1} has no usable copy of these, so they stay on {v2} with their peers: {v3}", { v1: b.name, v2: aname, v3: j(d.left) })}</span></div>` : null}` : null}
+        ${(d.left || []).length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("{v1} has no usable copy of these, so they stay on {v2} with their devices: {v3}", { v1: b.name, v2: aname, v3: j(d.left) })}</span></div>` : null}` : null}
     ${need ? html`<div class="field"><label>${typeToConfirm(b.name)}</label><input autofocus value=${txt} onInput=${e => setTxt(e.target.value)} placeholder=${b.name} autocomplete="off" spellcheck="false"/>
       <div class="hint">${T("{v1} is serving clients right now: they lose their connection there.", { v1: mode === "move" ? aname : b.name })}</div></div>` : null}
   <//>`;
@@ -3269,7 +3269,7 @@ export function ForceRemoveNodeSheet({ node }) {
   return html`<${Sheet} title=${T("Force remove · {v1}", { v1: node.name })}
     foot=${footRow({ onCancel: closeModal, danger: true, disabled: !ok || busy, onAction: del, action: T("Force remove") })}>
     <div class="notice warn"><${Ic} i="warn"/><span>${forceRemoveWarn(node.name, onlyHere)}</span></div>
-    ${foB ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the peers of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its peers on purpose, remove {v1} first.", { v1: Store.nodeName(foB) })}</span></div>` : null}
+    ${foB ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.", { v1: Store.nodeName(foB) })}</span></div>` : null}
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${txt} onInput=${e => setTxt(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
   <//>`;
 }
@@ -3278,7 +3278,7 @@ export function NodeRemoveSheet({ node }) {
   const here = Store.recon.peers.filter(p => p.targets.some(t => t.node === node.id));
   const onlyHere = here.filter(p => new Set(p.targets.map(t => t.node)).size === 1).length;
   const fo = node.failover || {}, isA = fo.primary === node.id, isB = !!fo.primary && !isA;
-  const note = isB ? T("It is {v1}'s failover node: removing it removes its copies and the peers stay on {v1}. Clients connected here right now lose their connection.", { v1: Store.nodeName(fo.primary) })
+  const note = isB ? T("It is {v1}'s failover node: removing it removes its copies and the devices stay on {v1}. Clients connected here right now lose their connection.", { v1: Store.nodeName(fo.primary) })
     : isA && here.length ? T("{v1} reference it.", { v1: plural(here.length, "peer") })
     : !here.length ? T("No peers reference it.")
     : onlyHere ? T("{v1} reference it; {n} live only here and will be dropped.", { v1: plural(here.length, "peer"), n: onlyHere })
@@ -3307,7 +3307,7 @@ export function NodeRemoveSheet({ node }) {
       : html`<div class="notice"><${Ic} i="info"/><span>${declarative
           ? T("This node is managed declaratively. Remove it from the configuration that declares it and rebuild — it won't sign off on its own, so Force-remove it here afterwards. It keeps serving its {v1} until then.", { v1: plural(here.length, "peer") })
           : T("Clean removal: flag the node, then run the uninstall command on the server. The node keeps serving its {v1} until it confirms, then drops itself from the panel.", { v1: plural(here.length, "peer") })} ${note}</span></div>`}
-    ${isA ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the peers of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its peers on purpose, remove {v1} first.", { v1: Store.nodeName(fo.failover) })}</span></div>` : null}
+    ${isA ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.", { v1: Store.nodeName(fo.failover) })}</span></div>` : null}
     ${uninstall ? html`<div class="field" style="margin-top:14px"><label>${declarative ? T("Set in the node's configuration, then rebuild") : T("Run on the node to uninstall + sign off")}</label>
       <div class="cmdrow"><div class=${"tokenbox" + (declarative ? " block" : "")}>${uninstall}</div><button class="copyaction" onClick=${() => copy(uninstall, T("Copied"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>
       <div class="hint">${declarative ? T("Removing the module stops swg-noded / swg-agent but does not tell the panel — Force remove clears it here.") : T("Removes swg-noded / swg-agent and tells the panel it's gone. Force remove is for when the server is unreachable.")}</div></div>` : null}

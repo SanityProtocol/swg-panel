@@ -397,7 +397,7 @@ try:
         for ifn in ifaces:
             tick(ifn)
         addresses_in(kept)
-        tab.ev("[...document.querySelectorAll('.overlay.show button')].find(b => b.textContent.trim() === 'Create peer').click()")
+        tab.ev("[...document.querySelectorAll('.overlay.show button')].find(b => b.textContent.trim() === 'Create device').click()")
         pid, end = None, time.time() + WAIT
         while time.time() < end:
             pid = next((p["id"] for p in roster().values() if p.get("user_id") == uid), None)

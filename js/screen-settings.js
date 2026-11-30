@@ -5405,7 +5405,7 @@ export function NodeMeshForm({ node, vals, set }) {
       <div style="display:flex;gap:8px;align-items:center">
         <button type="button" class="btn btn-ghost" onClick=${() => openConfirm({
             title: T("Re-provision this node's mesh links?"), confirmLabel: T("Re-provision"), warn: true,
-            body: T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every peer pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name }),
+            body: T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every node linked to it pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name }),
             onConfirm: async () => { const r = await api.nodeRemesh({ id: node.id });
               toast(r && r.ok ? T("Rebuilding this node's mesh links…") : (srvText(r) || T("Couldn't re-provision the mesh links.")), r && r.ok ? "ok" : "err");
               if (r && r.ok) await Store.poll(); } })}><${Ic} i="refresh"/> ${T("Re-provision now")}</button>
