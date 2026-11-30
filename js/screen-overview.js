@@ -337,10 +337,10 @@ function rangedTalkerRows(d, inScope, n) {
     const user = g.uid ? Store.user(g.uid) : null, p0 = g.uid ? null : Store.peer(g.pid);
     const devs = g.devices.filter(x => x.rx + x.tx > 0).sort((a, b) => (b.rx + b.tx) - (a.rx + a.tx));
     return {
-      label: user ? user.name : ((p0 && p0.title) || T("Unassigned peer")), value: g.rx + g.tx, count: devs.length,
+      label: user ? user.name : ((p0 && p0.title) || T("Unassigned device")), value: g.rx + g.tx, count: devs.length,
       sub: xferCell(...dlul(g.rx, g.tx)),
       bub: devs.length > 1 ? devs.map(x => { const t = ((x.peer || {}).targets || [])[0]; const oct = ((t || {}).ip || "").split(".").pop();
-        const nm = x.name || (oct ? T("Peer .{v1}", { v1: oct }) : T("Peer"));
+        const nm = x.name || (oct ? T("Device .{v1}", { v1: oct }) : T("Device"));
         return { kind: t ? targetType(t) : null, gen3: t ? tgt3(t) : false, value: x.rx + x.tx, sub: xferCell(...dlul(x.rx, x.tx)),
           name: x.gone === "deleted" ? nm + " · " + T("deleted") : x.gone === "handed" ? nm + " · " + T("handed on") : nm }; }) : null,
       color: dashRankColor(i, "talker"), href: "#/users",
@@ -1550,13 +1550,13 @@ export function Overview() {
     : talkers.map((g, i) => {
     const peers = g.peers.slice().sort((a, b) => (b.rx + b.tx) - (a.rx + a.tx));
     return {
-      label: g.user ? g.user.name : (g.sample.title || T("Unassigned peer")), value: g.rx + g.tx, count: peers.length,
+      label: g.user ? g.user.name : (g.sample.title || T("Unassigned device")), value: g.rx + g.tx, count: peers.length,
       sub: dRanged ? xferCell(...dlul(g.rx, g.tx)) : rateCell(g.rx, g.tx),
       // per-peer breakdown for the hover bubble — only when a user has >1 peer actually contributing traffic.
       // Each row carries its protocol (wg/awg, from the live interface) + a name: the peer's title, or — when it has
       // none — "Peer .<last octet of its tunnel IP>" (e.g. 10.99.3.43 → "Peer .43"), never the user's name.
       bub: peers.length > 1 ? peers.map(pp => { const t = (pp.p.targets || [])[0] || {}; const oct = (t.ip || "").split(".").pop();
-        return { kind: targetType(t), gen3: tgt3(t), name: pp.p.title || (oct ? T("Peer .{v1}", { v1: oct }) : T("Peer")), value: pp.rx + pp.tx,
+        return { kind: targetType(t), gen3: tgt3(t), name: pp.p.title || (oct ? T("Device .{v1}", { v1: oct }) : T("Device")), value: pp.rx + pp.tx,
           sub: dRanged ? xferCell(...dlul(pp.rx, pp.tx)) : rateCell(pp.rx, pp.tx) }; }) : null,
       color: dashRankColor(i, "talker"), href: "#/users",
       onClick: e => { e.preventDefault(); g.user ? revealUser(g.user.id) : revealPeer(g.sample); },

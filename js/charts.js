@@ -382,7 +382,7 @@ export function RankBars({ rows }) {
   const mx = Math.max(1, ...rows.map(r => r.value || 0));
   if (!rows.length) return html`<div class="harea-empty">${T("no data")}</div>`;
   return html`<div class="rankbars">${rows.map(r => {
-    const inner = html`<span class="rb-label"><span class="rb-nm">${r.label}</span>${r.count > 1 ? html`<span class="rb-n" title=${T("{v1} peers", { v1: r.count })}>${r.count}</span>` : ""}</span>
+    const inner = html`<span class="rb-label"><span class="rb-nm">${r.label}</span>${r.count > 1 ? html`<span class="rb-n" title=${T("{v1} devices", { v1: r.count })}>${r.count}</span>` : ""}</span>
       <span class="rb-track"><i style=${"width:" + Math.max(2, (r.value || 0) / mx * 100) + "%;background:" + (r.color || "var(--brand)")}></i></span>
       <span class="rb-val">${r.sub}</span>`;
     // a talker aggregating several peers carries a per-peer breakdown, shown on hover as its own mini bar list

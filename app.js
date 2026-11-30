@@ -666,7 +666,7 @@ function paintChrome() {
   if (!cryptoReady()) {
     const b = document.createElement("div");
     b.className = "insecure-banner";
-    b.innerHTML = `<b>${esc(T("Not a secure connection"))}</b> ${esc(T("Your browser only provides Web Crypto over https:// (or http://localhost), so creating peers, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected."))}`;
+    b.innerHTML = `<b>${esc(T("Not a secure connection"))}</b> ${esc(T("Your browser only provides Web Crypto over https:// (or http://localhost), so creating devices, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected."))}`;
     document.body.insertBefore(b, document.body.firstChild);
   }
   await subBootRestore();   // restore the config-encryption convenience cache from sessionStorage (post-login reload)

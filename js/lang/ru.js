@@ -1038,8 +1038,8 @@ export const STR = {
   "re-install failed": "ошибка переустановки",
   "convert failed": "ошибка конвертации",
   "Not a secure connection": "Соединение не защищено",
-  "Your browser only provides Web Crypto over https:// (or http://localhost), so creating peers, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected.":
-    "Браузер выдаёт Web Crypto только по https:// (или http://localhost), поэтому здесь не будут работать создание пиров, разблокировка Хранилища шифрования и показ конфигов и QR-кодов. На мониторинг это не влияет.",
+  "Your browser only provides Web Crypto over https:// (or http://localhost), so creating devices, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected.":
+    "Браузер выдаёт Web Crypto только по https:// (или http://localhost), поэтому здесь не будут работать создание устройств, разблокировка Хранилища шифрования и показ конфигов и QR-кодов. На мониторинг это не влияет.",
   "This panel needs a secure connection: your browser only provides the Web Crypto it uses to generate keys over https:// (or http://localhost). Reach the panel over https://, or tunnel it to http://127.0.0.1.":
     "Панели нужно защищённое соединение: браузер выдаёт Web Crypto, которым генерируются ключи, только по https:// (или http://localhost). Откройте панель по https:// или пробросьте её на http://127.0.0.1.",
   "update failed": "ошибка обновления",
@@ -1976,8 +1976,10 @@ export const STR = {
   "Nothing counted yet.": "Пока ничего не посчитано.",
   "Includes devices no longer theirs (deleted or handed on): {n}": "Включает устройства, которые им больше не принадлежат (удалены или переданы): {n}",
   "The whole device — including what it carried for an earlier owner.": "Всё устройство — включая то, что оно передало для прежнего владельца.",
-  "This peer's total across all its deployments — every row of it repeats it.": "Итог пира по всем его размещениям — он повторяется в каждой его строке.",
-  "The whole peer, not only the deployments this filter shows.": "Весь пир, а не только размещения, которые показывает этот фильтр.",
+  "This device's total across all its connections — every row of it repeats it.":
+    "Итог устройства по всем его подключениям — он повторяется в каждой его строке.",
+  "The whole device, not only the connections this filter shows.":
+    "Всё устройство, а не только подключения, которые показывает этот фильтр.",
   "On {v1} now: {v2} — since the interface came up": "Сейчас на {v1}: {v2} — с момента поднятия интерфейса",
   "No traffic in this window.": "За этот период трафика нет.",
   "Traffic": "Трафик",
@@ -2225,10 +2227,10 @@ export const STR = {
   "Delete interface": "Удалить интерфейс",
   "Reassigning to {v1} rotates the device's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.":
     "Переназначение на {v1} перевыпускает ключи устройства. Текущий пользователь теряет доступ немедленно и безвозвратно — даже если вернуть устройство ему позже, это будут совершенно новые учётные данные.",
-  "Issue a fresh link and invalidate the current one. A config already scanned keeps working until you rekey or remove the peer.":
-    "Выпустить новую ссылку и аннулировать текущую. Уже отсканированный конфиг продолжит работать, пока вы не смените ключи или не удалите пира.",
-  "This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their peers: existing connections keep working, and a config already scanned keeps working until you rekey or remove the peer. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs.":
-    "Это отключает только ССЫЛКУ подписки этого пользователя — страница перестаёт открываться. Пиры при этом НЕ отключаются: существующие соединения продолжают работать, и уже отсканированный конфиг тоже, пока вы не смените ключи или не удалите пира. Чтобы действительно закрыть доступ, используйте «Закрыть доступ». Повторное включение выпустит новую ссылку поверх тех же конфигов.",
+  "Issue a fresh link and invalidate the current one. A config already scanned keeps working until you rekey or remove the device.":
+    "Выпустить новую ссылку и аннулировать текущую. Уже отсканированный конфиг продолжит работать, пока вы не смените ключи или не удалите устройство.",
+  "This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their devices: existing connections keep working, and a config already scanned keeps working until you rekey or remove the device. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs.":
+    "Это отключает только ССЫЛКУ подписки этого пользователя — страница перестаёт открываться. Устройства при этом НЕ отключаются: существующие соединения продолжают работать, и уже отсканированный конфиг тоже, пока вы не смените ключи или не удалите устройство. Чтобы действительно закрыть доступ, используйте «Закрыть доступ». Повторное включение выпустит новую ссылку поверх тех же конфигов.",
   "Rebuilding this node's mesh link — it reconnects in a few seconds": "Пересобираем меш-линк этой ноды — она переподключится через несколько секунд",
   // budget-ok: button tooltip, no box
   "Interface defaults in Settings → Interfaces": "Значения по умолчанию для интерфейсов — в «Настройки → Интерфейсы»",
@@ -3952,9 +3954,9 @@ export const STR = {
   "Unlock to publish this config": "Откройте хранилище, чтобы опубликовать конфиг",
   // budget-ok: confirm sheet title, 480px wide
   "Unlock to update this subscription": "Откройте хранилище, чтобы обновить подписку",
-  "Their peers are revoked and become unassigned.": "Их пиры отзываются и остаются без пользователя.",
-  "Create a shareable link to this user's QR codes. New peers appear on it automatically; the unlock secret rides in the link and never reaches the server.":
-    "Создать ссылку на QR этого пользователя, которой можно поделиться. Новые пиры появляются на ней сами; секрет для расшифровки едет в самой ссылке и никогда не попадает на сервер.",
+  "Their devices are revoked and become unassigned.": "Их устройства отзываются и остаются без пользователя.",
+  "Create a shareable link to this user's QR codes. New devices appear on it automatically; the unlock secret rides in the link and never reaches the server.":
+    "Создать ссылку на QR этого пользователя, которой можно поделиться. Новые устройства появляются на ней сами; секрет для расшифровки едет в самой ссылке и никогда не попадает на сервер.",
   "A fresh access password is generated. The current WDTT link stops working — send the user their new link (from the subscription page) to re-import.":
     "Выпускается новый пароль доступа. Текущая ссылка WDTT перестанет работать — отправьте пользователю новую (со страницы подписки) для повторного импорта.",
   "A fresh keypair and preshared key are generated. The current config stops working — you'll need to send out the fresh QR / config to re-import. Useful if a config may have leaked.":
@@ -4256,11 +4258,11 @@ export const STR = {
   "Rotate token": "Сменить токен",
   // budget-ok: subscription row button, row wraps
   "Disable URL": "Отключить ссылку",
-  "Open this peer's configs": "Открыть конфиги этого пира",
+  "Open this device's configs": "Открыть конфиги этого устройства",
   // budget-ok: icon-button tooltip, no box
   "Copy subscription link": "Скопировать ссылку на подписку",
   // budget-ok: empty-state block, wraps
-  "This user has no peers yet.": "У этого пользователя пока нет пиров.",
+  "This user has no devices yet.": "У этого пользователя пока нет устройств.",
 
   // VK call links — the room a turn proxy pulls TURN credentials from. "VK" stays as-is.
   // budget-ok: field <label>, its own line
@@ -4316,11 +4318,11 @@ export const STR = {
   "Uses iPhone and router": "iPhone и роутер",
   "Access expires": "Доступ истекает",
   "— the whole subscription; blank = never": "— вся подписка; пусто = никогда",
-  "On this date the subscription and all its peers stop working (they reappear if you extend it). A peer's own expiry can't be later than this.":
-    "В эту дату подписка и все её пиры перестают работать (и вернутся, если продлить). Срок отдельного пира не может быть позже.",
+  "On this date the subscription and all its devices stop working (they reappear if you extend it). A device's own expiry can't be later than this.":
+    "В эту дату подписка и все её устройства перестают работать (и вернутся, если продлить). Срок отдельного устройства не может быть позже.",
   "Name can't be empty.": "Имя не может быть пустым.",
-  "Subscription expiry can't be earlier than a peer's expiry ({date}).":
-    "Срок действия подписки не может быть раньше срока действия пира ({date}).",
+  "Subscription expiry can't be earlier than a device's expiry ({date}).":
+    "Срок действия подписки не может быть раньше срока действия устройства ({date}).",
   "Clear": "Очистить",
   // budget-ok: sheet-foot button, foot has a grow spacer
   // Five buttons share one flex row in the user-edit footer. With the literal «Удалить пользователя» the row
@@ -4343,8 +4345,8 @@ export const STR = {
   // budget-ok: confirm sheet title, 620px wide
   "Delete user · {name}": "Удалить пользователя · {name}",
   // budget-ok: button tooltip, no box
-  "Rotate the keys of every peer this user holds — all configs/links must be re-imported":
-    "Сменить ключи у всех пиров этого пользователя — все конфиги и ссылки придётся импортировать заново",
+  "Rotate the keys of every device this user holds — all configs/links must be re-imported":
+    "Сменить ключи у всех устройств этого пользователя — все конфиги и ссылки придётся импортировать заново",
   "No turn-proxy forwards to this interface.": "Ни один turn-прокси не ведёт на этот интерфейс.",
   "Device": "Устройство",
   // .turncfg-os and .turncfg-app are flex rows at opposite ends of ONE line (margin-left:auto), so both
@@ -5073,23 +5075,24 @@ export const STR = {
   "User was blocked": "Доступ закрыт",
   "Assign to…": "Назначить…",
   "Unassigned peer": "Пир без владельца",
+  "Unassigned device": "Устройство без пользователя",
   "Couldn't create the subscription link": "Не удалось создать ссылку на подписку",
   "Couldn't add the VK link": "Не удалось добавить ссылку VK",
   "Couldn't save the VK links": "Не удалось сохранить ссылки VK",
   "Subscription expiry": "Срок действия подписки",
-  "After this date the whole subscription counts as expired — its page shows “Expired” and its peers stop being served. Blank = never expires.":
-    "После этой даты вся подписка считается истёкшей — на странице будет «Истекла», пиры перестанут отдаваться. Пусто — бессрочно.",
-  "After this date just this peer expires (its config stops working); the rest of the user's peers are unaffected. It can't be set later than the user's subscription expiry. Blank = follows the subscription.":
-    "После этой даты истечёт срок действия только этого пира (его конфиг перестанет работать), остальных это не коснётся. Дата не может быть позже окончания срока действия подписки. Пустая дата = срок действия как у подписки.",
+  "After this date the whole subscription counts as expired — its page shows “Expired” and its devices stop being served. Blank = never expires.":
+    "После этой даты вся подписка считается истёкшей — на странице будет «Истекла», устройства перестанут отдаваться. Пусто — бессрочно.",
+  "After this date just this device expires (its config stops working); the rest of the user's devices are unaffected. It can't be set later than the user's subscription expiry. Blank = follows the subscription.":
+    "После этой даты истечёт срок действия только этого устройства (его конфиг перестанет работать), остальных это не коснётся. Дата не может быть позже окончания срока действия подписки. Пустая дата = срок действия как у подписки.",
   "Show config": "Конфиг",
   "Show QR": "QR",
   "Show link": "Ссылка",
-  "Couldn't reach the panel just now, so this peer's stored config could not be read. It has not been lost — try again in a moment.":
-    "Сейчас не удалось связаться с панелью, поэтому сохранённый конфиг этого пира прочитать не вышло. Он не потерян — попробуйте ещё раз через минуту.",
+  "Couldn't reach the panel just now, so this device's stored config could not be read. It has not been lost — try again in a moment.":
+    "Сейчас не удалось связаться с панелью, поэтому сохранённый конфиг этого устройства прочитать не вышло. Он не потерян — попробуйте ещё раз через минуту.",
   "The node no longer reports interface {iface}, so this config can't be built.":
     "Нода больше не сообщает об интерфейсе {iface}, поэтому этот конфиг не собрать.",
-  "No stored config — re-issue this peer to enable its QR & download.":
-    "Конфиг не сохранён — перевыпустите пира, чтобы включить QR и загрузку.",
+  "No stored config — re-issue this device to enable its QR & download.":
+    "Конфиг не сохранён — перевыпустите устройство, чтобы включить QR и загрузку.",
   "Config shown right after creation, or enable store_configs to keep it.":
     "Конфиг показывается сразу после создания; включите store_configs, чтобы он хранился.",
   "You have unsaved changes that will be lost. Leave without saving?":
@@ -5662,7 +5665,7 @@ export const STR = {
   "created — not seen on a node yet": "создан — на ноде ещё не виден",
   "reaching the server but the handshake never completes — likely DPI / MTU / wrong {v1} params":
     "до сервера доходит, но рукопожатие не завершается — похоже на DPI, MTU или неверные параметры {v1}",
-  "this peer's access date has passed": "срок доступа этого пира истёк",
+  "this device's access date has passed": "срок доступа этого устройства истёк",
   "the subscription's access date has passed": "срок доступа по подписке истёк",
   "Where the panel itself is reached.": "По этому адресу открывается сама панель.",
   " Your proxy fronts this URL and forwards to the internal address below — the two are independent.":
@@ -5743,8 +5746,10 @@ export const STR = {
   "tag|hidden": "скрыт",
   "No longer offered for new proxies — listed while a node still runs it": "Больше не предлагается для новых прокси — показан, пока он работает на какой-нибудь ноде",
   "hdr|Encrypted DNS": "Шифрованный DNS",
-  "The Encryption Vault is locked, so this peer's stored config can't be read. Unlock it to show the QR — the config has not been lost.": "Хранилище ключей заблокировано, поэтому сохранённый конфиг этого пира не прочитать. Разблокируйте его, чтобы показать QR — конфиг не потерян.",
-  "This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this peer to give it a fresh config and QR.": "Этот конфиг зашифрован предыдущим ключом шифрования и больше не открывается. Перевыпустите пир, чтобы получить новый конфиг и QR.",
+  "The Encryption Vault is locked, so this device's stored config can't be read. Unlock it to show the QR — the config has not been lost.":
+    "Хранилище ключей заблокировано, поэтому сохранённый конфиг этого устройства не прочитать. Разблокируйте его, чтобы показать QR — конфиг не потерян.",
+  "This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this device to give it a fresh config and QR.":
+    "Этот конфиг зашифрован предыдущим ключом шифрования и больше не открывается. Перевыпустите устройство, чтобы получить новый конфиг и QR.",
   "its encryption bucket was sealed with a previous encryption key": "его хранилище запечатано предыдущим ключом шифрования",
   "This client resolves names over encrypted DNS, which the node can't see, so its hostname rules don't match and those sites leave by this node — rules by IP still route. Switch the client to plain DNS, move this node to an SNI mode, or turn on the interface's DoH / DoT / DoQ block.":
     "Этот клиент разрешает имена через шифрованный DNS, которого нода не видит, поэтому его правила по имени хоста не срабатывают и эти сайты уходят через эту ноду — правила по IP при этом работают. Переключите клиента на обычный DNS, переведите ноду в режим SNI или включите на интерфейсе блокировку DoH / DoT / DoQ.",
@@ -6034,7 +6039,7 @@ export const STR = {
   "val|with": "с",
   "val|turn": "turn",
   "{v1} online": "{v1} в сети",
-  "{v1} peers": "{v1} пиров",
+  "{v1} devices": "Устройств: {v1}",
   "{v1} static": "{v1} статич.",
   "Adopt {v1}": "Принять {v1}",
   "{v1} — start managing it from the panel": "{v1} — начать управлять из панели",
@@ -6070,12 +6075,11 @@ export const STR = {
   "User is about to expire on {v1}": "Пользователь истекает {v1}",
   "{v1} gets a fresh QR / config that must be re-distributed.":
     "{v1} получит свежий QR и конфиг — их нужно раздать заново.",
-  "Peer .{v1}": "Пир .{v1}",
-  "Peer": "Пир",
+  "Device .{v1}": "Устройство .{v1}",
   "{v1} configs)": "{v1} конфигов)",
   "Edit · {v1}": "Правка · {v1}",
   "Turn configs · {v1}": "Конфиги turn · {v1}",
-  "val|peer": "пир",
+  "val|device": "устройство",
   "WDTT client apps · {v1}": "Клиенты WDTT · {v1}",
   "CSQTT client apps · {v1}": "Клиенты CSQTT · {v1}",
   "Geolocation: {v1}": "Геолокация: {v1}",
@@ -7285,7 +7289,8 @@ export const STR = {
   "Review & update": "Просмотреть и обновить",
   "Server updates": "Обновления серверов",
   "Update all": "Обновить все",
-  "This peer's address on the RAW datapath — it holds both at once": "Адрес этого пира в RAW-датапате — он держит оба одновременно",
+  "This device's address on the RAW datapath — it holds both at once":
+    "Адрес этого устройства в RAW-датапате — оно держит оба одновременно",
   "Using the panel's fallback VK call link.": "Используется запасная VK-ссылка панели.",
   "Deployed servers on this node are behind their newest build — review and update": "Развёрнутые на этом узле серверы отстают от новейшей сборки — просмотреть и обновить",
   "Each update swaps the server's binary and *restarts it*, which briefly drops that server's clients. This one covers {v1} on {v2} — pick a quiet moment, or update them one at a time.": "Каждое обновление подменяет бинарник сервера и *перезапускает его*, из-за чего клиенты этого сервера ненадолго отключаются. Здесь это {v1} на {v2} — выберите спокойное время или обновляйте по одному.",
@@ -8238,7 +8243,7 @@ export const PLURALS = {
   "cap|Node": ["нода", "ноды", "нод"],
   "WDTT server": ["сервер WDTT", "сервера WDTT", "серверов WDTT"],   // the u-pc / servbub badges: capitalised in English, ordinary in Russian
   version: ["версия", "версии", "версий"],
-  deployment: ["развёртывание", "развёртывания", "развёртываний"],
+  connection: ["подключение", "подключения", "подключений"],
   change: ["изменение", "изменения", "изменений"],
   device: ["устройство", "устройства", "устройств"],
   exception: ["исключение", "исключения", "исключений"],

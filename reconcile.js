@@ -353,7 +353,7 @@ function reconcile(roster, stats, now, cfg) {
         : T("reaching the server but the handshake never completes — likely DPI / MTU / wrong {v1} params", { v1: proto });
     }
     else if (status === "broken") reason = T("the interface is up but this device's IP is outside its subnet — the record needs correcting, not the interface");
-    else if (status === "expired") reason = selfDate ? T("this peer's access date has passed") : userDate ? T("the subscription's access date has passed") : T("its volume limit is used up");   // a date first: raising the volume would not bring it back
+    else if (status === "expired") reason = selfDate ? T("this device's access date has passed") : userDate ? T("the subscription's access date has passed") : T("its volume limit is used up");   // a date first: raising the volume would not bring it back
 
     // Restore/Correct is a REAL-PROBLEM affordance, not a hiccup: each deployment tracks how long it has been
     // dangling/broken (per-target block above, gated by restoreGraceMs) so a just-created peer, a brief node

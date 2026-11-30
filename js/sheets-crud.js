@@ -705,7 +705,7 @@ export function PeerViewSheet({ pid, node, iface }) {
   // footer (Unblock the widest), so at 640 the last button fell to a second row. 700 holds one row; 760 also keeps the traffic block's
   // tabs and a custom window's two dates on the Traffic line (the peer, user and group windows share that width). A narrower window
   // still wraps (the sheet caps itself at calc(100vw - 32px)).
-  return html`<${Sheet} title=${p.title || (u ? u.name : T("Unassigned peer"))} width=${760} headExtra=${headExtra} subject=${{ kind: "peer", id: pid }}
+  return html`<${Sheet} title=${p.title || (u ? u.name : T("Unassigned device"))} width=${760} headExtra=${headExtra} subject=${{ kind: "peer", id: pid }}
     foot=${html`<${Fragment}>
       <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
       <button class="btn btn-ghost" onClick=${() => openPeerConfigs(p, { child: true })}><${Ic} i="qr"/>QR</button>
@@ -752,7 +752,7 @@ export function PeerViewSheet({ pid, node, iface }) {
           ${/* A qWDTT instance running RAW gives the peer a SECOND address, on its own TUN — it holds both at
                 once, so this sits BESIDE the wg address rather than replacing it. Absent for every other kind. */""}
           <span class=${t.raw_ip ? "pv-addr-raw" : ""}><span class="k">${T("col|Address")}</span> <span class="addr">${t.ip || "—"}</span>${t.raw_ip
-            ? html` <span class="tg tg-raw" title=${T("This peer's address on the RAW datapath — it holds both at once")}>RAW ${t.raw_ip}</span>`
+            ? html` <span class="tg tg-raw" title=${T("This device's address on the RAW datapath — it holds both at once")}>RAW ${t.raw_ip}</span>`
             : null}</span>
           <span><span class="k">${T("col|Rate")}</span> ${rateCell(xfer ? xfer.rx_speed : 0, xfer ? xfer.tx_speed : 0)}<${HeldMark} peer=${p} t=${t}/></span>
           <span><span class="k">${T("col|Total")}</span> ${xferCell(...dlul(xfer ? xfer.rx_bytes : 0, xfer ? xfer.tx_bytes : 0))}</span>
@@ -1657,7 +1657,7 @@ function NetworksSheet({ pid }) {
   const noShare = ((rep && rep.targets) || []).filter(x => x.can_share === false).map(x => Store.nodeName(x.node));
   const clash = homeClash(want);
   const checking = (want.length > 0 || stored.length > 0) && (!rep || rep._key !== reqKey);
-  const name = peer.title || (owner ? owner.name : T("Unassigned peer"));
+  const name = peer.title || (owner ? owner.name : T("Unassigned device"));
   const save = async () => {
     setBusy(true);
     try {
