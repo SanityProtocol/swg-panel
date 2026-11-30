@@ -410,7 +410,8 @@ rm_panel(){
     [ -f /etc/swg-panel/install.conf ] && run sed -i -E 's/^(CF_TOKEN|CF_ORIGIN_TOKEN)=.*/\1=/' /etc/swg-panel/install.conf
     _kept=""; [ -d /var/lib/swg-panel ] && _kept="/var/lib/swg-panel (users, peers, nodes)"
     [ -d /etc/swg-panel ] && _kept="${_kept:+$_kept and }/etc/swg-panel (its login, certificate and address)"
-    [ -n "$_kept" ] && ok "Kept $_kept — a re-install comes back as this same panel, and its nodes keep syncing"
+    [ -n "$_kept" ] && { ok "Kept $_kept — a re-install comes back as this same panel, and its nodes keep syncing"
+                         DID_KEEP+=("the panel's data — $_kept"); }   # …and the SUMMARY says so (a log's tail is read alone)
   fi
   # Hand any KEPT state back to root BEFORE the users go. State deliberately outlives an uninstall, and a
   # deleted user leaves its files holding a numeric uid that belongs to nobody — which `useradd -r` then
@@ -847,7 +848,7 @@ apply_full_data_fate(){   # run AFTER teardown, using the decision captured by a
       { [ -d "$DOCKER_DIR/data/lib" ] || [ -d "$DOCKER_DIR/data/etc" ]; } && _held="${_held:+$_held, }the panel's address and ports"
       _env=" + .env${_held:+ ($_held)}"
     fi
-    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"
+    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"; DID_KEEP+=("the Docker panel's data — $DOCKER_DIR/data$_env")
     return
   fi
   # CASES 2 & 3 — wiping the live data dir: first stash a recovery copy (node token + interface keys) under
@@ -1234,7 +1235,7 @@ rm_leftovers(){
   for _sd in $(_fork_orphans); do _g=CSQTT_DATA_DEL; [ "${_sd%/*}" = "$WDTT_DIR" ] && _g=WDTT_DATA_DEL
     _v="${_g}_${_sd##*/}"; _v="${_v//[^A-Za-z0-9_]/_}"; [ -n "${!_g:-}" ] && printf -v "$_v" '%s' "${!_g}"
     ask_yn "  Delete $_sd — a server's state a convert left here, run by nothing now? Without another copy its clients could never be restored." n "$_v"
-    if [ "${!_v}" = yes ]; then rmrf "$_sd"; else ok "Kept $_sd"; fi; done
+    if [ "${!_v}" = yes ]; then rmrf "$_sd"; else ok "Kept $_sd"; DID_KEEP+=("$_sd — a server's state a convert left"); fi; done
   for _sd in wdtt:"$WDTT_DIR" csqtt:"$CSQTT_DIR"; do ls $SD/swg-${_sd%%:*}-*.service >/dev/null 2>&1 || ls -d "${_sd#*:}"/*/ >/dev/null 2>&1 \
     || { rmrf "${_sd#*:}/.bin"; $DRYRUN || rmdir "${_sd#*:}" 2>/dev/null || true; }; done
   # Service identities the pre-convert BARE install created. rm_panel/rm_node own these, and neither runs on a
@@ -1483,6 +1484,7 @@ rm_wdtt(){ local unit="$1" name iface fork
     rmrf "$WDTT_DIR/$iface"
   else
     ok "Kept $WDTT_DIR/$iface (server identity + passwords) for a future re-install"
+    DID_KEEP+=("$WDTT_DIR/$iface — a WDTT server's identity + passwords")
   fi
   ls $SD/swg-wdtt-*.service >/dev/null 2>&1 || {          # last one out: shared per-fork binaries + the panel-facing record
     rmrf "$WDTT_DIR/.bin" $(rec_paths wdtt.json)
@@ -1510,6 +1512,7 @@ rm_csqtt(){ local unit="$1" name iface
     rmrf "$CSQTT_DIR/$iface"
   else
     ok "Kept $CSQTT_DIR/$iface (password store) for a future re-install"
+    DID_KEEP+=("$CSQTT_DIR/$iface — a csqtt server's password store")
   fi
   ls $SD/swg-csqtt-*.service >/dev/null 2>&1 || {          # last one out: shared binary + the panel-facing record
     rmrf "$CSQTT_DIR/.bin" $(rec_paths csqtt.json)
@@ -1885,7 +1888,8 @@ if [ -n "$(_archives)" ]; then
   ask_yn "  Delete them too? A future install can no longer offer them for recovery." n ARCHIVES_DEL
   if [ "${ARCHIVES_DEL:-}" = yes ]; then _archives | while IFS= read -r _a; do [ -n "$_a" ] && rmrf "$_a"; done
     ok "removed $_na recovery archive(s)$([ "$_nr" -gt 0 ] && printf ' — including the copy saved above: this node can no longer be recovered from this box')"
-  else info "  Kept — delete by hand once you no longer need them:"; _archives | sed 's/^/      /'; fi   # …naming them
+  else info "  Kept — delete by hand once you no longer need them:"; _archives | sed 's/^/      /'   # …naming them
+    DID_KEEP+=("$_na recovery archive(s) — node token + interface keys"); fi
 fi
 
 # group cleanup (shared by panel + agent) — only if we removed a bare-metal piece, or swept the bare-metal
@@ -1914,6 +1918,9 @@ fi
 # Docker Engine is not swg's to remove — other containers may use it, and an install may have found it here — but a run that
 # removed a Docker install says it stays, and how it goes (1.8.8 deferred #8)
 case " ${DID_REMOVE[*]-} " in *" Docker "*) command -v docker >/dev/null 2>&1 && DID_KEEP+=("Docker Engine — still installed, other containers may use it (to remove it: apt-get purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)");; esac
+# The SUMMARY's "Kept" names every component the operator kept AND the data a run keeps for a re-install (the panel's, a
+# Docker data dir, a server's password store, a convert's leftover state, the recovery archives) — each site adds its own
+# line beside its own "Kept": a reader of the summary alone (an app run's log tail) took the box for clean (D7, alb-onyx).
 
 echo; echo "$(b '──────────────── SUMMARY ────────────────')"; echo
 if [ "${#DID_REMOVE[@]}" -gt 0 ]; then echo "  $(b Removed):"

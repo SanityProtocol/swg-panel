@@ -277,12 +277,16 @@ try:
     open(os.path.join(state, "users.json"), "w").write("{}\n")
     fleet_cfg = os.path.join(TMP, "fleet.json")
     json.dump({"nodes_path": NODES, "roster_path": os.path.join(state, "users.json"), "stats_dir": stats}, open(fleet_cfg, "w"))
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]; s.close()
-    log = open(os.path.join(TMP, "panel.log"), "w+")
-    proc = subprocess.Popen([sys.executable, server], stdout=log, stderr=subprocess.STDOUT,
-                            env={**os.environ, "SWG_PANEL_FLEET": fleet_cfg, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1",
-                                 "SWG_PANEL_PORT": str(PORT), "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "",
-                                 "SWG_PANEL_TLS_KEY": "", "SWG_PANEL_STATE_TTL": "0"})
+    # up when ITS OWN log names its port: a port picked free and closed was taken by a neighbour gate's panel under load,
+    # and this gate's requests reached that one (KeyError: 'data' on /api/nodes/rotate, 4-wide, 2026-11-30) — tests/_panel_up.py
+    sys.path.insert(0, HERE)
+    from _panel_up import start_panel
+    try:
+        proc, PORT = start_panel(server, {**os.environ, "SWG_PANEL_FLEET": fleet_cfg, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1",
+                                          "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "",
+                                          "SWG_PANEL_STATE_TTL": "0"}, os.path.join(TMP, "panel.log"))
+    except RuntimeError as e:
+        sys.exit(str(e))
     try:
         def req(path, data=None, token=None):
             r = urllib.request.Request("http://127.0.0.1:%d%s" % (PORT, path),
@@ -295,13 +299,6 @@ try:
             except urllib.error.HTTPError as e:
                 return e.code, json.loads(e.read() or b"{}")
 
-        for _ in range(150):
-            try:
-                urllib.request.urlopen("http://127.0.0.1:%d/healthz" % PORT, timeout=2); break
-            except Exception:
-                if proc.poll() is not None:
-                    sys.exit("panel exited: " + open(log.name).read()[-2000:])
-                time.sleep(0.1)
         TOK = {n: req("/api/nodes/rotate", {"id": n})[1]["data"]["token"] for n in ("n1", "n2", "n3")}
         SN = snaps({"wg7": "10.8.0.0/24"})
         SN["n3"] = {"interfaces": {"wg4": iface("10.28.0.0/24"), "swg_pm": iface("10.255.0.2/31")}, "smartroute": dict(SR)}
