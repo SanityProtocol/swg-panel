@@ -29,10 +29,10 @@ acme.sh's --remove exited 1 and the journal read `reject` (seen there).
       written is said in the journal (review F8)
   [6] swg-netctl do_drop_cert: no entry of ours (a failed order's put-back) → no --remove, an ok answer; an entry →
       --remove as before
-  [7] uninstall.sh's ufw_forget, as shipped, deletes the 80/tcp rule the record names and removes the emptied record;
-      while another program listens on that port by then (a site put there later, nginx's default site after our vhost
-      goes) it KEEPS the rule, names the program with the command that closes it, and hands it over — the line leaves the
-      record (the operator's choice, 2026-11-30: review F3, verify F9, F11); a dry run judges no listener (F14)
+  [7] uninstall.sh's ufw_forget, as shipped: the panel's own port is taken back as before; 80/tcp NEVER is — kept, named
+      with the command that closes it, and handed over (its line leaves the record), a dry run saying the same: it is the
+      port most often shared, and telling a site put there later from a leftover of ours drew four rounds of guesses on
+      who listens (review F3, verify F9, F11, F14–F17); the operator dropped the guess, 2026-11-30
 
 No real ufw is ever run: the installer's blocks see only the stub this test puts first on PATH (or a PATH with no ufw at
 all), and the helper's `run` is replaced.
@@ -68,9 +68,8 @@ NC_REVERT = '        if opened:\n            _ufw_close_own_http01()\n'
 NC_RECLOG = ('    except OSError as e:          # said apart: uninstall will not take back a rule it has no record of (review F8)\n'
              '        log(LOG_NOTICE, "opened 80/tcp in ufw, but could not record it in %s (%s) — uninstalling will not close it; "\n'
              '            "`ufw delete allow 80/tcp` does" % (rec, e))\n')
-UN_LISTEN = ('      if ! $DRYRUN && command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH "sport = :${r%/tcp}" 2>/dev/null)" ]; then\n'
-             '        p="$(ss -lntpH "sport = :${r%/tcp}" 2>/dev/null | grep -oE \'"[^"]+"\' | sed -n 1p | tr -d \'"\' || true)"\n'
-             '        warn "  kept the ufw rule \'allow $r\' the installer added — ${p:-another program} listens on :${r%/tcp}; if nothing needs it: ufw delete allow $r"\n'
+UN_KEEP80 = ('      if [ "$r" = 80/tcp ]; then\n'
+             '        warn "  kept the ufw rule \'allow 80/tcp\' the installer opened for Let\'s Encrypt\'s check — other programs may serve :80 through it; if nothing needs it: ufw delete allow 80/tcp"\n'
              '        continue\n'
              '      fi\n')
 CLOSE_SAID = '  warn "took back the ufw rule for $1 — the Let\'s Encrypt order it was opened for failed'
@@ -120,13 +119,10 @@ PLANTS = [
      "[5] a record that cannot be written is said in the journal"),
     ("drop", "NETCTL", '    if d is None:\n        return "no acme.sh entry of ours for %s — nothing to stop" % (domain,)\n', "",
      "[6] drop-cert with no entry of ours: no --remove, an ok answer"),
-    ("forget", "UNINST", '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac',
-     '      case "$r" in 80/tcp) continue;; [0-9]*/tcp) ;; *) continue;; esac',
-     "[7] uninstall.sh's ufw_forget deletes 80/tcp and removes the emptied record"),
-    ("forget-listen", "UNINST", UN_LISTEN, "",
-     "[7] a recorded rule another program listens on by then is KEPT, named with the command that closes it, and leaves the record"),
-    ("forget-dry", "UNINST", '      if ! $DRYRUN && command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH',
-     '      if command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH', "[7] a dry run stops nothing, so it judges no listener"),
+    ("forget", "UNINST", '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac', '      case "$r" in *) continue;; esac',
+     "[7] the panel's own port is taken back as before, and the emptied record removed"),
+    ("forget-80", "UNINST", UN_KEEP80, "",
+     "[7] 80/tcp is never taken back — kept, named with the command that closes it, and handed over"),
     ("close-ip", "HOST", CLOSE_IP, "\n", "[1] internal, letsencrypt-ip: the advice speaks of the address — it has no name"),
     ("close-said", "HOST", CLOSE_SAID, '  : "', "[1] internal, a failed order takes back the 80/tcp rule this run opened"),
 ]
@@ -456,21 +452,17 @@ def forget(record, extra="", dry=False):
     return open(SEQ).read().splitlines(), (open(rec).read() if os.path.exists(rec) else None), r.stdout, r.stderr
 
 
-NO_LISTENER = 'ss(){ :; }'                    # nothing listens anywhere (the box's own ss is not asked)
-calls, rec, out, err = forget("443/tcp\n80/tcp\n", NO_LISTENER)
-check("[7] uninstall.sh's ufw_forget deletes 80/tcp and removes the emptied record",
-      "ufw delete allow 80/tcp" in calls and "ufw delete allow 443/tcp" in calls and rec is None, (calls, rec, err[-300:]))
-# nginx's default site keeps :80 once our vhost is gone (uninstall.sh removes it and reloads nginx first)
-SITE_ON_80 = ('ss(){ case "$*" in *"sport = :80"*) echo "LISTEN 0 511 0.0.0.0:80 0.0.0.0:* users:((\\"nginx\\",pid=812,fd=6))";; '
-              'esac; }')
-calls, rec, out, err = forget("443/tcp\n80/tcp\n", SITE_ON_80)
-check("[7] a recorded rule another program listens on by then is KEPT, named with the command that closes it, and leaves the record",
-      "ufw delete allow 80/tcp" not in calls and "ufw delete allow 443/tcp" in calls and rec is None
-      and "WARN   kept the ufw rule 'allow 80/tcp' the installer added — nginx listens on :80; if nothing needs it: ufw delete allow 80/tcp" in out,
+KEPT80 = ("WARN   kept the ufw rule 'allow 80/tcp' the installer opened for Let's Encrypt's check — other programs may serve "
+          ":80 through it; if nothing needs it: ufw delete allow 80/tcp")
+calls, rec, out, err = forget("443/tcp\n80/tcp\n")
+check("[7] the panel's own port is taken back as before, and the emptied record removed",
+      "ufw delete allow 443/tcp" in calls and rec is None, (calls, rec, out, err[-300:]))
+check("[7] 80/tcp is never taken back — kept, named with the command that closes it, and handed over",
+      "ufw delete allow 80/tcp" not in calls and KEPT80 in out and rec is None, (calls, rec, out, err[-300:]))
+calls, rec, out, err = forget("443/tcp\n80/tcp\n", dry=True)
+check("[7] a dry run says the same, and changes nothing", KEPT80 in out and calls == [] and "[dry]" in out
+      and "delete allow '443/tcp'" in out and "delete allow '80/tcp'" not in out and rec == "443/tcp\n80/tcp\n",
       (calls, rec, out, err[-300:]))
-calls, rec, out, err = forget("443/tcp\n80/tcp\n", SITE_ON_80, dry=True)
-check("[7] a dry run stops nothing, so it judges no listener", "kept the ufw rule" not in out and calls == []
-      and "[dry]" in out and rec == "443/tcp\n80/tcp\n", (calls, rec, out, err[-300:]))
 
 print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))
 sys.exit(1 if FAILS else 0)
