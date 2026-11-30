@@ -876,7 +876,13 @@ apply_full_data_fate(){   # run AFTER teardown, using the decision captured by a
     # CASE 2 — keep the peers (interface server keys) LIVE so existing client configs keep working
     run sh -c "find '$DOCKER_DIR' -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} + 2>/dev/null; find '$DOCKER_DIR/data' -mindepth 1 -maxdepth 1 ! -name node-confs ! -name node -exec rm -rf {} + 2>/dev/null"
     ok "Kept $DOCKER_DIR/data/node-confs (peers) + node (turn-proxies) live$([ "$_saved" = yes ] && printf '; token recoverable from the backup')"
-    KEPT_DATA+=("$DOCKER_DIR/data/node-confs (peers) + node (turn-proxies) — live")
+    # …listed by what is there, as ask_full_data_fate's question names it: WDTT and csqtt credentials live under data/node
+    local _what=""
+    [ -d "$DOCKER_DIR/data/node-confs" ] && _what="peers"
+    [ -d "$DOCKER_DIR/data/node" ] && _what="${_what:+$_what, }turn-proxies"
+    [ -d "$DOCKER_DIR/data/node/wdtt" ] && _what="${_what:+$_what, }WDTT identities + passwords"
+    [ -d "$DOCKER_DIR/data/node/csqtt" ] && _what="${_what:+$_what, }csqtt password stores"
+    [ -n "$_what" ] && KEPT_DATA+=("$DOCKER_DIR/data/node-confs + node ($_what) — live")
   else
     # CASE 3 — wipe everything live; full recovery (token + interface keys) is in the backup
     rmrf "$DOCKER_DIR"

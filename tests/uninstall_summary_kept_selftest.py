@@ -30,7 +30,7 @@ SRC = open(PATH, encoding="utf-8").read()
 
 C1C = "[1] rm_csqtt: a kept store is listed, a deleted one not, a missing one neither kept nor said; DID_KEEP untouched"
 C1W = "[1] rm_wdtt: the same"
-C2 = "[2] apply_full_data_fate: CASE 1 lists swg's Docker data (named by what it holds), CASE 2 the live peers, CASE 3 nothing"
+C2 = "[2] apply_full_data_fate: CASE 1 lists swg's Docker data (named by what it holds), CASE 2 what stays live — WDTT and csqtt credentials named, nothing when nothing is there — CASE 3 nothing"
 C3 = "[3] rm_panel: the kept panel data is listed, named; nothing when neither dir is there"
 C4O = "[4] a convert's leftover server state: kept → listed, deleted → not"
 C4A = "[4] the recovery archives: kept → listed, deleted → not"
@@ -46,7 +46,9 @@ PLANTS = [
     ("wdtt-guard", '''  elif [ -d "$WDTT_DIR/$iface" ]; then   # none there (a failed install, a hand deletion): nothing kept, nothing said''', "  else", C1W),
     ("docker-case1", '''; KEPT_DATA+=("swg's Docker data — $DOCKER_DIR/data$_env")''', "", C2),
     ("docker-label", '''KEPT_DATA+=("swg's Docker data — ''', '''KEPT_DATA+=("the Docker panel's data — ''', C2),
-    ("docker-case2", '''    KEPT_DATA+=("$DOCKER_DIR/data/node-confs (peers) + node (turn-proxies) — live")\n''', "", C2),
+    ("docker-case2", '''    [ -n "$_what" ] && KEPT_DATA+=("$DOCKER_DIR/data/node-confs + node ($_what) — live")\n''', "", C2),
+    ("docker-creds", '''    [ -d "$DOCKER_DIR/data/node/wdtt" ] && _what="${_what:+$_what, }WDTT identities + passwords"\n''', "", C2),
+    ("docker-none", '''    [ -n "$_what" ] && KEPT_DATA+=''', '''    KEPT_DATA+=''', C2),
     ("panel", '''\n                         KEPT_DATA+=("the panel's data — $_kept"); }''', "; }", C3),
     ("orphan", '''; KEPT_DATA+=("$_sd — a server's state a convert left")''', "", C4O),
     ("archives", '''    KEPT_DATA+=("$_na recovery archive(s) — node token + interface keys"); fi''', "    fi", C4A),
@@ -146,14 +148,18 @@ for name, fn, kind, var, label, must in (("csqtt", "rm_csqtt", "csqtt", "CSQTT_D
 print("\n[2] apply_full_data_fate, run as shipped")
 FN = lift("apply_full_data_fate")
 seen = {}
-for case, dele, confs in (("CASE 1", "no", "no"), ("CASE 2", "yes", "yes"), ("CASE 3", "yes", "no")):
-    fresh("docker/data/node-confs", "docker/data/node")
+for case, dele, confs, dirs in (("CASE 1", "no", "no", ("docker/data/node-confs", "docker/data/node")),
+                               ("CASE 2", "yes", "yes", ("docker/data/node-confs", "docker/data/node/wdtt")),
+                               ("CASE 2, nothing of a node's", "yes", "yes", ("docker/data/lib",)),
+                               ("CASE 3", "yes", "no", ("docker/data/node-confs", "docker/data/node"))):
+    fresh(*dirs)
     open(os.path.join(SB, "docker", ".env"), "w").write("NODE_TOKEN=abc\n")
     rc, keep, data, out = bash(FN + "apply_full_data_fate\n", DOCKER_DATA_DEL=dele, DOCKER_KEEP_CONFS=confs)
     seen[case] = (rc, keep, data)
 d = os.path.join(SB, "docker")
 want = {"CASE 1": ["swg's Docker data — " + d + "/data + .env (node token)"],   # a node-only box: no "panel" in it (F3)
-        "CASE 2": [d + "/data/node-confs (peers) + node (turn-proxies) — live"], "CASE 3": []}
+        "CASE 2": [d + "/data/node-confs + node (peers, turn-proxies, WDTT identities + passwords) — live"],   # F7: the credentials named
+        "CASE 2, nothing of a node's": [], "CASE 3": []}                                                       # F6: nothing there, nothing listed
 ok2 = bool(FN) and all(seen[c][0] == 0 and seen[c][1] == [] and seen[c][2] == want[c] for c in want)
 check(C2, ok2, seen)
 
