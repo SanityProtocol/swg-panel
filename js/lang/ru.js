@@ -234,7 +234,7 @@ export const STR = {
   "No other device can open connections to devices here; their own connections still work. Internet access and networks behind devices are not affected.": "Никакое другое устройство не может открывать соединения к устройствам здесь; их собственные соединения работают. На доступ в интернет и на сети за устройствами это не влияет.",
   "A device here can be reached by its user's other devices on this node and by users who share a group with them. Internet access and networks behind devices are not affected.": "Устройство здесь доступно другим устройствам его пользователя на этой ноде и пользователям, с которыми у него общая группа. На доступ в интернет и на сети за устройствами это не влияет.",
   "This server build can't prove which user a device belongs to, so no other device can reach any device here.": "Эта сборка сервера не может подтвердить, какому пользователю принадлежит устройство, поэтому ни одно другое устройство не достучится до устройств здесь.",
-  "Peers reachable by": "Пиры доступны",
+  "Devices reachable by": "Устройства доступны",
   "Not enforced on {node} — update it": "Не действует на {node} — обновите ноду",
   "reach|not enforced": "не действует",
   "Everyone on this node can open connections to devices here": "Все на этой ноде могут открывать соединения к устройствам здесь",
@@ -857,14 +857,14 @@ export const STR = {
   "*This panel could not fetch the published client fingerprints*, so it fell back to asking GitHub directly and hit the 60-an-hour limit. Check that the panel can reach *raw.githubusercontent.com* — with it, these rows cost no GitHub budget at all. It clears in about {v1} min.":
     "*Панели не удалось получить опубликованные отпечатки клиентов*, поэтому она обратилась к GitHub напрямую и упёрлась в лимит 60 запросов в час. Проверьте, что панель может достучаться до *raw.githubusercontent.com* — с ним эти строки не тратят лимит GitHub вообще. Лимит снимется примерно через {v1} мин.",
   "not watched": "не отслеживается",
-  "Take this interface over: stop that container and run the same server here, keeping its key, port and peers":
-    "Перенять этот интерфейс: остановить тот контейнер и поднять тот же сервер здесь, сохранив его ключ, порт и пиров",
+  "Take this interface over: stop that container and run the same server here, keeping its key, port and devices":
+    "Перенять этот интерфейс: остановить тот контейнер и поднять тот же сервер здесь, сохранив его ключ, порт и устройства",
   "Take over {v1}":
     "Перенять {v1}",
   "Take it over":
     "Перенять",
-  "swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its peers are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.":
-    "swgPanel ОСТАНОВИТ контейнер {v1} и поднимет {v2} здесь — тот же ключ, тот же порт, та же обфускация, поэтому конфигурации, уже стоящие на устройствах ваших пользователей, продолжат работать, а его пиры будут импортированы. Контейнер только останавливается, но не удаляется: если что-то пойдёт не так, нода запустит его снова, и вы сами можете запустить его, чтобы вернуться назад. Сам по себе он больше не поднимется. Дайте до минуты: контейнеру отводится время на корректное завершение, и его среде выполнения нужен момент, чтобы его убрать.",
+  "swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its devices are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.":
+    "swgPanel ОСТАНОВИТ контейнер {v1} и поднимет {v2} здесь — тот же ключ, тот же порт, та же обфускация, поэтому конфигурации, уже стоящие на устройствах ваших пользователей, продолжат работать, а его устройства будут импортированы. Контейнер только останавливается, но не удаляется: если что-то пойдёт не так, нода запустит его снова, и вы сами можете запустить его, чтобы вернуться назад. Сам по себе он больше не поднимется. Дайте до минуты: контейнеру отводится время на корректное завершение, и его среде выполнения нужен момент, чтобы его убрать.",
   "Taking it over — the node does this on its next sync.":
     "Перенимаем — нода сделает это на следующей синхронизации.",
   "Couldn't start the take-over.":
@@ -974,8 +974,8 @@ export const STR = {
     "{why} — {c} запущен снова и продолжает обслуживать клиентов, ничего не перенято",
   "name taken": "имя занято",
   "Why this can't be taken over": "Почему его нельзя перенять",
-  "This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its peers to another interface. Nothing has been changed here.":
-    "На этой ноде уже работает интерфейс с именем {v1}, поэтому перенос не сможет поднять этот под тем же именем — они столкнутся. Сначала освободите имя: откройте {v1} и удалите его, если он не нужен, либо перенесите его пиров на другой интерфейс. Здесь ничего не изменено.",
+  "This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its devices to another interface. Nothing has been changed here.":
+    "На этой ноде уже работает интерфейс с именем {v1}, поэтому перенос не сможет поднять этот под тем же именем — они столкнутся. Сначала освободите имя: откройте {v1} и удалите его, если он не нужен, либо перенесите его устройства на другой интерфейс. Здесь ничего не изменено.",
   "Container": "Контейнер",
   "Take over": "Перенять",
   "The node does this on its next sync": "Нода сделает это на следующей синхронизации",
@@ -1173,18 +1173,18 @@ export const STR = {
 
   // ── restoring a missing interface / fixing an out-of-subnet address ─────────────────────────────
   "more than {count}": "больше {count}",
-  "This isn't a brief hiccup or a peer still being created — the interface has stayed missing for {dur}.":
-    "Это не кратковременный сбой и не пир в процессе создания — интерфейс отсутствует уже {dur}.",
+  "This isn't a brief hiccup or a device still being created — the interface has stayed missing for {dur}.":
+    "Это не кратковременный сбой и не устройство в процессе создания — интерфейс отсутствует уже {dur}.",
   "the operator vault": "хранилища оператора",
   "the node's own backup": "резервной копии на ноде",
   "The panel has no saved configuration for interface {iface} on {node} yet, so it can't be recreated automatically. {gate}":
     "У панели пока нет сохранённой конфигурации интерфейса {iface} на {node}, поэтому пересоздать его автоматически нельзя. {gate}",
-  "Recreate the missing interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. This restores the INTERFACE, not a single peer — every peer that lives on {iface} re-converges over the next few syncs, and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
-    "Пересоздать пропавший интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не один пир — все пиры на {iface} сойдутся за несколько синхронизаций, а существующие клиенты продолжат работать (раздавать новые QR и конфиги не нужно). {unlock}{gate}",
+  "Recreate the missing interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. This restores the INTERFACE, not a single device — every device on {iface} re-converges over the next few syncs, and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
+    "Пересоздать пропавший интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не одно устройство — все устройства на {iface} сойдутся за несколько синхронизаций, а существующие клиенты продолжат работать (раздавать новые QR и конфиги не нужно). {unlock}{gate}",
   "You'll be asked to unlock the vault first to release the escrowed key. ":
     "Сначала попросим разблокировать хранилище, чтобы выдать депонированный ключ. ",
-  "Recreate the missing interface {iface} on {node} with its saved settings. This restores the INTERFACE, not a single peer. The original server key can't be recovered, so the interface gets a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
-    "Пересоздать пропавший интерфейс {iface} на {node} с сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не один пир. Исходный ключ сервера восстановить нельзя, поэтому интерфейс получит НОВЫЙ ключ — каждому клиенту на {iface} придётся импортировать свежий QR или конфиг. {gate}",
+  "Recreate the missing interface {iface} on {node} with its saved settings. This restores the INTERFACE, not a single device. The original server key can't be recovered, so the interface gets a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
+    "Пересоздать пропавший интерфейс {iface} на {node} с сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не одно устройство. Исходный ключ сервера восстановить нельзя, поэтому интерфейс получит НОВЫЙ ключ — каждому клиенту на {iface} придётся импортировать свежий QR или конфиг. {gate}",
   // budget-ok: sheet title, 620px wide
   "Restore interface · {where}": "Восстановление интерфейса · {where}",
   "Restore interface": "Восстановить интерфейс",
@@ -1200,14 +1200,14 @@ export const STR = {
     "Убеждаемся, что он действительно лежит (пара минут), прежде чем предлагать пересборку",
   "This isn't a brief bounce — the interface has been down on the node for {dur}.":
     "Это не короткий перезапуск — интерфейс лежит на ноде уже {dur}.",
-  "Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The device is gone from the node, so there is nothing left to restart — this recreates it. Every peer on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
-    "Пересобрать лежащий интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Устройство исчезло с ноды, перезапускать нечего — интерфейс будет создан заново. Все пиры на {iface} сойдутся за несколько синхронизаций, а уже розданные клиентам конфиги продолжат работать (перевыпускать QR не нужно). {unlock}{gate}",
+  "Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The interface is gone from the node, so there is nothing left to restart — this recreates it. Every device on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
+    "Пересобрать лежащий интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Интерфейс исчез с ноды, перезапускать нечего — он будет создан заново. Все устройства на {iface} сойдутся за несколько синхронизаций, а уже розданные клиентам конфиги продолжат работать (перевыпускать QR не нужно). {unlock}{gate}",
   "Rebuild the down interface {iface} on {node} with its saved settings. The device is gone from the node, so there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
     "Пересобрать лежащий интерфейс {iface} на {node} с сохранёнными настройками. Устройство исчезло с ноды, перезапускать нечего. Исходный ключ сервера восстановить неоткуда, поэтому интерфейс вернётся с НОВЫМ ключом — каждому клиенту на {iface} придётся заново импортировать конфиг или QR. {gate}",
   // budget-ok: toast, wraps
   "Vault restore failed: {err}": "Не удалось восстановить из хранилища: {err}",
-  "Restoring interface {iface} on {node} — its peers re-converge over the next syncs.":
-    "Восстанавливаем интерфейс {iface} на {node} — его пиры сойдутся за следующие синхронизации.",
+  "Restoring interface {iface} on {node} — its devices re-converge over the next syncs.":
+    "Восстанавливаем интерфейс {iface} на {node} — его устройства сойдутся за следующие синхронизации.",
   "Interface {iface} is back — rekeying {count}; hand out the fresh configs.":
     "Интерфейс {iface} вернулся — меняем ключи: {count}; раздайте свежие конфиги.",
   "No interfaces to restore yet — a missing interface must persist a couple of minutes first.":
@@ -1221,15 +1221,15 @@ export const STR = {
   "Restore {count} · {node}": "Восстановить {count} · {node}",
   // budget-ok: confirm button, foot has a grow spacer
   "Restore {n}": "Восстановить {n}",
-  "Recreate {count} missing on {node} with their saved settings and, where recoverable, their ORIGINAL server keys — every peer re-converges.{vault}{newkey} This is the node-rebuild recovery: after re-installing the box, one press brings its interfaces back.":
-    "Пересоздать пропавшие ({count}) на {node} с сохранёнными настройками и, где возможно, с ИСХОДНЫМИ ключами сервера — все пиры сойдутся.{vault}{newkey} Это восстановление после пересборки ноды: переустановили сервер — одно нажатие возвращает его интерфейсы.",
+  "Recreate {count} missing on {node} with their saved settings and, where recoverable, their ORIGINAL server keys — every device re-converges.{vault}{newkey} This is the node-rebuild recovery: after re-installing the box, one press brings its interfaces back.":
+    "Пересоздать пропавшие ({count}) на {node} с сохранёнными настройками и, где возможно, с ИСХОДНЫМИ ключами сервера — все устройства сойдутся.{vault}{newkey} Это восстановление после пересборки ноды: переустановили сервер — одно нажатие возвращает его интерфейсы.",
   " You'll unlock the vault once to release the escrowed keys.":   // budget-ok: modal body, wraps
     " Хранилище нужно будет разблокировать один раз, чтобы выдать депонированные ключи.",
   "new key": "новый ключ",
   "(from vault)": "(из хранилища)",
   "{iface}: {err}": "{iface}: {err}",
-  "Restoring {count} on {node}{failed} — peers re-converge over the next syncs.":
-    "Восстанавливаем {count} на {node}{failed} — пиры сойдутся за следующие синхронизации.",
+  "Restoring {count} on {node}{failed} — devices re-converge over the next syncs.":
+    "Восстанавливаем {count} на {node}{failed} — устройства сойдутся за следующие синхронизации.",
   " ({n} failed)": " ({n} с ошибкой)",
   "kind|device": "устройство",
   "kind|user": "пользователь",
@@ -1245,12 +1245,12 @@ export const STR = {
     "Восстанавливать пока нечего — интерфейс должен отсутствовать пару минут, прежде чем это предложат.",
   // budget-ok: sheet title, 620px wide
   "Restore {count} missing": "Восстановить пропавшие ({count})",
-  "Recreate {count} missing with saved settings and, where recoverable, the ORIGINAL server key — every dangling peer on {them} re-converges.{dirty} Only interfaces missing long enough to be a real outage are included.":
-    "Пересоздать пропавшие ({count}) с сохранёнными настройками и, где возможно, с ИСХОДНЫМ ключом сервера — все потерянные пиры на {them} сойдутся.{dirty} Включены только интерфейсы, отсутствующие достаточно долго, чтобы это был настоящий сбой.",
+  "Recreate {count} missing with saved settings and, where recoverable, the ORIGINAL server key — every dangling device on {them} re-converges.{dirty} Only interfaces missing long enough to be a real outage are included.":
+    "Пересоздать пропавшие ({count}) с сохранёнными настройками и, где возможно, с ИСХОДНЫМ ключом сервера — все потерянные устройства на {them} сойдутся.{dirty} Включены только интерфейсы, отсутствующие достаточно долго, чтобы это был настоящий сбой.",
   "ref|it": "нём",
   "ref|them": "них",
-  "Restoring {count} — peers re-converge over the next syncs.":
-    "Восстанавливаем {count} — пиры сойдутся за следующие синхронизации.",
+  "Restoring {count} — devices re-converge over the next syncs.":
+    "Восстанавливаем {count} — устройства сойдутся за следующие синхронизации.",
   "Nothing to fix yet — a broken address must persist a couple of minutes before it's offered.":
     "Исправлять пока нечего — неверный адрес должен продержаться пару минут, прежде чем это предложат.",
   // budget-ok: sheet title, 620px wide
@@ -2237,7 +2237,8 @@ export const STR = {
   "Rebuilding this node's mesh link — it reconnects in a few seconds": "Пересобираем меш-линк этой ноды — она переподключится через несколько секунд",
   // budget-ok: button tooltip, no box
   "Interface defaults in Settings → Interfaces": "Значения по умолчанию для интерфейсов — в «Настройки → Интерфейсы»",
-  "Open the interface (read-only) — peers, saved config, and Restore": "Открыть интерфейс (только чтение) — пиры, сохранённый конфиг и восстановление",
+  "Open the interface (read-only) — devices, saved config, and Restore":
+    "Открыть интерфейс (только чтение) — устройства, сохранённый конфиг и восстановление",
   // budget-ok: card tooltip, no box
   "Open the interface (read-only) — recreate & rekey": "Открыть интерфейс (только чтение) — пересоздать и сменить ключи",
   "Open the WDTT server (read-only) — details and Restore": "Открыть сервер WDTT (только чтение) — детали и восстановление",
@@ -3718,7 +3719,7 @@ export const STR = {
   "The node tears it down on its next sync": "Нода снесёт его на следующей синхронизации",
   "The node takes it over on its next sync": "Нода примет его на следующей синхронизации",
   "Taking it over — the node applies this on its next sync": "Принимаем — нода применит это на следующей синхронизации",
-  "Adopt this interface — choose its type, keys and peers are kept": "Принять интерфейс — выберите тип; ключи и пиры сохранятся",
+  "Adopt this interface — choose its type, keys and devices are kept": "Принять интерфейс — выберите тип; ключи и устройства сохранятся",
   "Adopt this WDTT server — its key and passwords are kept": "Принять этот сервер WDTT — его ключ и пароли сохранятся",
   "On the node, not managed by the panel": "Есть на ноде, но панелью не управляется",
   "Dismissed — the panel isn't managing it": "Скрыт — панель им не управляет",
@@ -3727,11 +3728,11 @@ export const STR = {
   // budget-ok: hover caption
   "Gone with no recoverable key — recreate fresh + rekey": "Пропал, ключ не восстановить — пересоздать заново и сменить ключи",
   // budget-ok: hover caption
-  "Recreate this interface with its original identity — recovers every peer on it":
-    "Пересоздать интерфейс с прежней идентичностью — вернёт всех его пиров",
+  "Recreate this interface with its original identity — recovers every device on it":
+    "Пересоздать интерфейс с прежней идентичностью — вернёт все его устройства",
   // budget-ok: hover caption
-  "Recreate this interface with a NEW key and rekey every peer on it (clients re-import)":
-    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем пирам (клиентам нужен повторный импорт)",
+  "Recreate this interface with a NEW key and rekey every device on it (clients re-import)":
+    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем устройствам (клиентам нужен повторный импорт)",
   // budget-ok: hover caption
   "Confirming it's really gone (a couple of minutes) before Restore is offered":
     "Убеждаемся, что он действительно пропал (пара минут), прежде чем предлагать восстановление",
@@ -6245,8 +6246,8 @@ export const STR = {
     "Перенести ноду на другой сервер — панель выдаст команду, которая пересоберёт её там из того, что хранит панель",
   "Forget the old box's token — the badge goes away and this panel keeps the new box":
     "Забыть токен старой машины — плашка исчезнет, панель останется на новой машине",
-  "Migrated {v1}. The old server is still running and still serving its peers — it's locked out of this panel by a rotated token, nothing else. Roll back to it in one click, or tell the panel it's gone.":
-    "Миграция {v1}. Старый сервер продолжает работать и обслуживать свои пиры — от панели его отрезал только смененный токен, больше ничего. Можно вернуться на него одним кликом или сказать панели, что его больше нет.",
+  "Migrated {v1}. The old server is still running and still serving its devices — it's locked out of this panel by a rotated token, nothing else. Roll back to it in one click, or tell the panel it's gone.":
+    "Миграция {v1}. Старый сервер продолжает работать и обслуживать свои устройства — от панели его отрезал только смененный токен, больше ничего. Можно вернуться на него одним кликом или сказать панели, что его больше нет.",
   // Tsplit sentences — the {markers} are split points, so every one of them has to survive translation.
   "This gives you a one-line command to run on the {newbox}. It pulls everything the panel holds for {name} — its interfaces with their original keys and settings, its turn-proxies, its place in the mesh — so the node comes back as itself.":
     "Панель выдаст команду в одну строку для запуска на {newbox}. Она заберёт всё, что панель хранит для {name} — интерфейсы с их исходными ключами и настройками, turn-прокси, место в меше — так что нода вернётся сама собой.",
@@ -6344,8 +6345,8 @@ export const STR = {
     "вернётся без параметра {v1}",
   "forwards to {v1}, which is not coming back":
     "ведёт на {v1}, а он не вернётся",
-  "The node runs this interface, but this panel holds no record of it: nothing here manages its peers or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the peers already on it.":
-    "Нода поднимает этот интерфейс, но в панели о нём нет записи: ни пиры, ни настройки отсюда не управляются, и пересборка его не вернёт. Принять его можно через «Создать интерфейс», указав ровно это имя — нода добавит его к тому, чем управляет, не трогая уже поднятые на нём пиры.",
+  "The node runs this interface, but this panel holds no record of it: nothing here manages its devices or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the devices already on it.":
+    "Нода поднимает этот интерфейс, но в панели о нём нет записи: ни устройства, ни настройки отсюда не управляются, и пересборка его не вернёт. Принять его можно через «Создать интерфейс», указав ровно это имя — нода добавит его к тому, чем управляет, не трогая уже подключённые к нему устройства.",
   "MTU":
     "MTU",
   "port":
@@ -6534,7 +6535,8 @@ export const STR = {
     "Копии на {v1} удаляются, устройства остаются на {v2}. {v1} становится обычной нодой.",
   "A device of {v1}'s own can't be copied: what leaves through these leaves by the failover node's own address": "Собственное устройство {v1} не копируется: трафик через эти выходы уходит с собственного адреса зеркала",
   "Then run the command the panel gives you on the spare server. It follows {v1} from then on: change settings on {v1}, never on the copy.": "Затем выполните на запасном сервере команду, которую выдаст панель. Дальше зеркало повторяет {v1}: меняйте настройки на {v1}, а не на копии.",
-  "This node is a read-only copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and peers. Change settings on {v1}; they follow here.": "Эта нода — копия {v1} только для чтения: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и пиры. Меняйте настройки на {v1}, сюда они придут сами.",
+  "This node is a read-only copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. Change settings on {v1}; they follow here.":
+    "Эта нода — копия {v1} только для чтения: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и устройства. Меняйте настройки на {v1}, сюда они придут сами.",
   "UDP {v1} is outside {v2}'s declared firewall range — clients can't reach it there": "UDP {v1} вне объявленного диапазона файрвола {v2} — клиенты туда не достучатся",
   "Unlock to hand over the keys": "Откройте хранилище, чтобы передать ключи",
   "{v1} does not point at {v2} — check the record. A proxied record cannot carry WireGuard.": "{v1} не указывает на {v2} — проверьте запись. Проксируемая запись не пропускает WireGuard.",
@@ -6545,7 +6547,8 @@ export const STR = {
   "Fill in for failover": "Заполнить для зеркала",
   "This server needs its own config for this exit before it can take over": "Этому серверу нужна своя конфигурация этого выхода, чтобы он мог подменить основной",
   "A copy of {v1}'s exit. Paste this server's own config from the provider — the same config can't run on two servers. The title and settings follow {v1}.": "Копия выхода {v1}. Вставьте собственную конфигурацию этого сервера от провайдера — одна конфигурация не может работать на двух серверах. Название и настройки следуют за {v1}.",
-  "{v1} needs its own dial-in for this exit — create it in {v1}'s exits, and add the router-side peer it shows to the router": "{v1} нужен свой входящий выход — создайте его в выходах {v1} и добавьте показанного пира на роутер",
+  "{v1} needs its own dial-in for this exit — create it in {v1}'s exits, and add the router-side settings it shows to the router":
+    "{v1} нужен свой входящий выход — создайте его в выходах {v1} и добавьте показанные настройки на роутер",
   "{v1} needs its own config for this exit — a provider's key works on one server only: add a second config from the provider in {v1}'s exits": "{v1} нужна своя конфигурация для этого выхода — ключ провайдера работает только на одном сервере: добавьте вторую конфигурацию от провайдера в выходах {v1}",
   "down on {v1}: {v2}": "не работает на {v1}: {v2}",
   "down on {v1}": "не работает на {v1}",
@@ -6554,7 +6557,8 @@ export const STR = {
   "{v1} is not reporting. Point its domain at {v2} ({v3}) so its clients reconnect there.": "{v1} не выходит на связь. Направьте её домен на {v2} ({v3}), чтобы клиенты переподключились туда.",
   "{v1} is serving clients right now: they lose their connection there.": "{v1} сейчас обслуживает клиентов: там они потеряют соединение.",
   "{v1} is waiting for {v2}'s keys. They are sealed to your vault: unlock it, and this browser re-seals each key to {v1} — the panel never sees one.": "{v1} ждёт ключи {v2}. Они запечатаны в вашем хранилище: откройте его, и этот браузер перепечатает каждый ключ для {v1} — панель их не видит.",
-  "{v1} keeps a live copy of this node: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and peers. If this node goes down, point its domain at {v1} and clients reconnect there.": "{v1} держит живую копию этой ноды: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и пиры. Если эта нода упадёт, направьте её домен на {v1}, и клиенты переподключатся туда.",
+  "{v1} keeps a live copy of this node: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If this node goes down, point its domain at {v1} and clients reconnect there.":
+    "{v1} держит живую копию этой ноды: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и устройства. Если эта нода упадёт, направьте её домен на {v1}, и клиенты переподключатся туда.",
   "{v1} keeps a live copy of {v2}": "{v1} держит живую копию {v2}",
   "Failover node of {v1}": "Зеркало ноды {v1}",
   "Has a failover node: {v1}": "Есть зеркало: {v1}",

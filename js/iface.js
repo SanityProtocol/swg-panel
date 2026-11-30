@@ -203,7 +203,7 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
       : ignored
       ? Trich("This interface is *ignored* — the panel isn't managing it and it's hidden from the node's page. It's listed in *Settings → Interfaces*. *Un-ignore* to bring it back as a candidate, or *Adopt* to start managing it now.")
       : ctr && _ctrClash
-      ? T("This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its peers to another interface. Nothing has been changed here.", { v1: ctr.name })
+      ? T("This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its devices to another interface. Nothing has been changed here.", { v1: ctr.name })
       : ctr
       ? Trich("This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and peers.", { v1: ctr.container })
       : dorm
@@ -237,12 +237,12 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
             ? null
             : _ctrClash
             ? html`<${StatusTag} cls="tg-warn tg-click" icon="warn" label=${T("name taken")}
-                msg=${T("This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its peers to another interface. Nothing has been changed here.", { v1: ctr.name })}
+                msg=${T("This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its devices to another interface. Nothing has been changed here.", { v1: ctr.name })}
                 title=${T("Why this can't be taken over")}/>`
             : ctr
             ? html`<button class="btn btn-mini btn-primary" onClick=${() => openConfirm({
                 title: T("Take over {v1}", { v1: ctr.name }), confirmLabel: T("Take it over"), warn: true,
-                body: T("swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its peers are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.", { v1: ctr.container, v2: ctr.name }),
+                body: T("swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its devices are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.", { v1: ctr.container, v2: ctr.name }),
                 onConfirm: async () => {
                   const k = node + "|" + ctr.container + ":" + ctr.name;
                   Store.ctrAdopt[k] = { at: Date.now() }; Store.apply();
@@ -719,7 +719,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
       ? T("Its original server key is recoverable, so Restore recreates it cleanly and every peer below reconnects with no changes.")
       : T("Its original server key can't be recovered, so Restore recreates it with a NEW key and the peers below must re-import a fresh config."))}</span></div>
         <${Panel} icon="key" title=${T("Interface details (saved)")} tone=""
-          actions=${html`<button class="btn btn-mini restore" disabled=${!missIf.ripe} title=${missIf.ripe ? T("Recreate this interface with its original identity — recovers every peer on it") : T("Confirming it's really gone (a couple of minutes) before Restore is offered")} onClick=${() => confirmRestoreInterface(node, iface, missIf)}><${Ic} i="refresh"/> ${T("Restore interface")}</button>`}>
+          actions=${html`<button class="btn btn-mini restore" disabled=${!missIf.ripe} title=${missIf.ripe ? T("Recreate this interface with its original identity — recovers every device on it") : T("Confirming it's really gone (a couple of minutes) before Restore is offered")} onClick=${() => confirmRestoreInterface(node, iface, missIf)}><${Ic} i="refresh"/> ${T("Restore interface")}</button>`}>
           <div class="iface-grid">
             <div class="ig-item"><span class="ig-l">${T("col|Endpoint")}</span><span class="ig-v">${((missIf.address ? missIf.address.split("/")[0] : "") + (missIf.listen_port ? ":" + missIf.listen_port : "")) || "—"}</span></div>
             <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${missIf.address || "—"}</span></div>
@@ -731,7 +731,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
       : ghostIf ? html`<${Fragment}>
           <div class="notice danger"><${Ic} i="warn"/><span>${Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — this view is *read-only*. Recreating it means a *new server key*, and every peer below must *re-import* a fresh QR / config. The only action here is *Recreate and rekey interface*.", { iface, node: dname })}</span></div>
         <${Panel} icon="key" title=${T("Interface (lost — no recoverable key)")} tone=""
-          actions=${html`<button class="btn btn-mini ghost" disabled=${!ghostIf.ripe} title=${ghostIf.ripe ? T("Recreate this interface with a NEW key and rekey every peer on it (clients re-import)") : T("Confirming it's really gone (a couple of minutes) before Recreate is offered")} onClick=${() => openRecreateRekey(node, iface)}><${Ic} i="refresh"/> ${T("Recreate and rekey interface")}</button>`}>
+          actions=${html`<button class="btn btn-mini ghost" disabled=${!ghostIf.ripe} title=${ghostIf.ripe ? T("Recreate this interface with a NEW key and rekey every device on it (clients re-import)") : T("Confirming it's really gone (a couple of minutes) before Recreate is offered")} onClick=${() => openRecreateRekey(node, iface)}><${Ic} i="refresh"/> ${T("Recreate and rekey interface")}</button>`}>
           <div class="iface-grid">
             <div class="ig-item"><span class="ig-l">${T("Subnet")}</span><span class="ig-v">${ghostIf.subnet || "—"}</span></div>
             <div class="ig-item"><span class="ig-l">${T("Peers affected")}</span><span class="ig-v">${ghostPeers(node, iface).length}</span></div>

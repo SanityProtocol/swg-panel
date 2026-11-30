@@ -234,7 +234,7 @@ function _openRestoreInterface({ node, iface, mi, problemMs, rowKey, back, broke
   const where = Store.nodeName(node) + " · " + iface;
   const gate = broken
     ? T("This isn't a brief bounce — the interface has been down on the node for {dur}.", { dur: _durText(problemMs) })
-    : T("This isn't a brief hiccup or a peer still being created — the interface has stayed missing for {dur}.", { dur: _durText(problemMs) });
+    : T("This isn't a brief hiccup or a device still being created — the interface has stayed missing for {dur}.", { dur: _durText(problemMs) });
   const clean = !!(mi && mi.key_source);                 // "backup" | "vault" → original key recoverable
   const vault = !!(mi && mi.key_source === "vault");     // key gone from the node → recover from the operator vault (full wipe)
   const src = vault ? T("the operator vault") : T("the node's own backup");
@@ -244,13 +244,13 @@ function _openRestoreInterface({ node, iface, mi, problemMs, rowKey, back, broke
     ? T("The panel has no saved configuration for interface {iface} on {node} yet, so it can't be recreated automatically. {gate}", vars)
     : broken
       ? (clean
-        ? T("Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The device is gone from the node, so there is nothing left to restart — this recreates it. Every peer on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}",
+        ? T("Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The interface is gone from the node, so there is nothing left to restart — this recreates it. Every device on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}",
             { ...vars, unlock: lockedVault ? T("You'll be asked to unlock the vault first to release the escrowed key. ") : "" })
         : T("Rebuild the down interface {iface} on {node} with its saved settings. The device is gone from the node, so there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}", vars))
     : clean
-      ? T("Recreate the missing interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. This restores the INTERFACE, not a single peer — every peer that lives on {iface} re-converges over the next few syncs, and existing clients keep working (no new QR / config to distribute). {unlock}{gate}",
+      ? T("Recreate the missing interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. This restores the INTERFACE, not a single device — every device on {iface} re-converges over the next few syncs, and existing clients keep working (no new QR / config to distribute). {unlock}{gate}",
           { ...vars, unlock: lockedVault ? T("You'll be asked to unlock the vault first to release the escrowed key. ") : "" })
-      : T("Recreate the missing interface {iface} on {node} with its saved settings. This restores the INTERFACE, not a single peer. The original server key can't be recovered, so the interface gets a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}", vars);
+      : T("Recreate the missing interface {iface} on {node} with its saved settings. This restores the INTERFACE, not a single device. The original server key can't be recovered, so the interface gets a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}", vars);
   openConfirm({ title: (broken ? T("Rebuild interface · {where}", { where }) : T("Restore interface · {where}", { where })),
     confirmLabel: mi ? (broken ? T("Rebuild interface") : T("Restore interface")) : T("Close"), danger: !!mi && !clean, back, body,
     note: (mi && clean) ? html`<${SubAutoNote}/>` : null,
@@ -259,7 +259,7 @@ function _openRestoreInterface({ node, iface, mi, problemMs, rowKey, back, broke
       try { sealed = await ivkResealForNode(node, mi); }   // vault key → unseal + re-seal to the node (null for a backup/new-key restore)
       catch (e) { toast(T("Vault restore failed: {err}", { err: (e && e.message) || e }), "err", 5000); return; }
       await mutate({ key: rowKey, call: () => api.ifaceRecreate({ node, iface, ...(sealed ? { sealed_key: sealed } : {}) }),
-        onOk: () => toast(T("Restoring interface {iface} on {node} — its peers re-converge over the next syncs.", { iface, node: Store.nodeName(node) }), "ok") });
+        onOk: () => toast(T("Restoring interface {iface} on {node} — its devices re-converge over the next syncs.", { iface, node: Store.nodeName(node) }), "ok") });
     }) : null });
 }
 export function confirmRestoreDeployment(peer, t, back) {
@@ -362,7 +362,7 @@ export function confirmRestoreAllInterfaces(nid, back) {
     : T(" {n} have no recoverable key, so they get a new one and those clients must re-import.", { n: newKey });
   openConfirm({ title: T("Restore {count} · {node}", { count: plural(miss.length, "interface"), node: Store.nodeName(nid) }),
     confirmLabel: T("Restore {n}", { n: miss.length }), danger: newKey > 0, back,
-    body: T("Recreate {count} missing on {node} with their saved settings and, where recoverable, their ORIGINAL server keys — every peer re-converges.{vault}{newkey} This is the node-rebuild recovery: after re-installing the box, one press brings its interfaces back.",
+    body: T("Recreate {count} missing on {node} with their saved settings and, where recoverable, their ORIGINAL server keys — every device re-converges.{vault}{newkey} This is the node-rebuild recovery: after re-installing the box, one press brings its interfaces back.",
       { count: plural(miss.length, "interface"), node: Store.nodeName(nid),
         vault: anyVault ? T(" You'll unlock the vault once to release the escrowed keys.") : "", newkey: newKeyNote }),
     note: html`<ul class="restore-list">${miss.map(([ifn, mi]) => html`<li>${ifn}${!mi.key_source ? html` <span class="rl-new">${T("new key")}</span>` : mi.key_source === "vault" ? html` <span class="faint">${T("(from vault)")}</span>` : null}</li>`)}</ul>`,
@@ -375,7 +375,7 @@ export function confirmRestoreAllInterfaces(nid, back) {
         const r = await mutate({ key: "iface:" + nid + "|" + ifn, call: () => api.ifaceRecreate({ node: nid, iface: ifn, ...(sealed ? { sealed_key: sealed } : {}) }) });
         if (r && r.ok) ok++; else failed++;
       }
-      toast(T("Restoring {count} on {node}{failed} — peers re-converge over the next syncs.",
+      toast(T("Restoring {count} on {node}{failed} — devices re-converge over the next syncs.",
         { count: plural(ok, "interface"), node: Store.nodeName(nid), failed: failed ? T(" ({n} failed)", { n: failed }) : "" }), failed ? "info" : "ok");
     } });
 }
@@ -403,10 +403,10 @@ export function confirmRestoreAll(rows, back) {
     : dirty === 1 ? T(" One has no recoverable key, so it gets a new one and those clients must re-import.")
     : T(" {n} have no recoverable key, so they get a new one and those clients must re-import.", { n: dirty });
   openConfirm({ title: T("Restore {count} missing", { count: plural(n, "interface") }), confirmLabel: T("Restore {n}", { n }), danger: dirty > 0, back,
-    body: T("Recreate {count} missing with saved settings and, where recoverable, the ORIGINAL server key — every dangling peer on {them} re-converges.{dirty} Only interfaces missing long enough to be a real outage are included.",
+    body: T("Recreate {count} missing with saved settings and, where recoverable, the ORIGINAL server key — every dangling device on {them} re-converges.{dirty} Only interfaces missing long enough to be a real outage are included.",
       { count: plural(n, "interface"), them: one ? T("ref|it") : T("ref|them"), dirty: dirtyNote }),
     note: html`<ul class="restore-list">${targets.map(t => html`<li>${Store.nodeName(t.node)} · ${t.iface}${_missingIface(t.node, t.iface) && !_missingIface(t.node, t.iface).key_source ? html` <span class="rl-new">${T("new key")}</span>` : null}</li>`)}</ul>`,
-    onConfirm: async () => { let ok = 0; for (const t of targets) { const r = await mutate({ call: () => api.ifaceRecreate({ node: t.node, iface: t.iface }) }); if (r && r.ok) ok++; } toast(T("Restoring {count} — peers re-converge over the next syncs.", { count: plural(ok, "interface") }), "ok"); } });
+    onConfirm: async () => { let ok = 0; for (const t of targets) { const r = await mutate({ call: () => api.ifaceRecreate({ node: t.node, iface: t.iface }) }); if (r && r.ok) ok++; } toast(T("Restoring {count} — devices re-converge over the next syncs.", { count: plural(ok, "interface") }), "ok"); } });
 }
 export function confirmCorrectAll(rows, back) {
   const seen = new Set(), items = [];
