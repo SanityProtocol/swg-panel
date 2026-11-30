@@ -989,7 +989,7 @@ export const STR = {
   "tun_addr must be an IPv4 /24 CIDR, e.g. 10.66.67.1/24":
     "tun_addr должен быть IPv4-подсетью /24, например 10.66.67.1/24",
   "unknown csqtt fork": "неизвестная сборка csqtt",
-  "unknown csqtt peer": "неизвестный пир csqtt",
+  "unknown csqtt device": "неизвестное устройство csqtt",
   "Adopting csqtt server": "Принимаем сервер csqtt",
   "Created csqtt peer": "Создан пир csqtt",
   "Imported csqtt user from adopted server": "Пользователь csqtt импортирован с принятого сервера",
@@ -2077,8 +2077,8 @@ export const STR = {
     "Не действует на {node} — там старая версия или нода ещё не отчиталась. Устройства на ней по-прежнему имеют доступ к этому устройству.",
   "{by} carries {p} on {node}, and connecting this device there would take it over. Remove that network from this device first, or choose another node.":
     "{by} обслуживает {p} на {node}, и подключение этого устройства там перехватит эту сеть. Сначала уберите сеть из этого устройства или выберите другую ноду.",
-  "{v1} is already carried on this node by another device — deploying this one there would take it over":
-    "{v1} на этой ноде уже обслуживает другое устройство — размещение этого устройства там перехватит эту сеть",
+  "{v1} is already carried on this node by another device — connecting this one there would take it over":
+    "{v1} на этой ноде уже обслуживает другое устройство — подключение этого устройства там перехватит эту сеть",
   "Not enforced for {iface} on {node} — the device has no user, so every device there still reaches it.":
     "Не действует для {iface} на {node} — у устройства нет пользователя, поэтому все устройства там по-прежнему имеют к нему доступ.",
   "Not enforced for {iface} on {node} — this server build can't prove which address the device has, so every device there still reaches it.":
@@ -3412,7 +3412,7 @@ export const STR = {
   "Up on the node. The router connects from {v1}.": "Поднят на ноде. Роутер подключается с {v1}.",
   "this panel does not know exits of kind {v1}": "эта панель не знает выходы вида {v1}",
   "this node does not know this kind of exit — update the node": "эта нода не знает такой вид выхода — обновите ноду",
-  "a dial-in exit has exactly one peer — the upstream": "у обратного выхода ровно один пир — апстрим",
+  "a dial-in exit's profile has exactly one [Peer] — the upstream": "в профиле обратного выхода ровно один [Peer] — апстрим",
   "the profile's ListenPort is not a usable port": "ListenPort в профиле — не пригодный порт",
   "a dial-in exit dials nothing, so it has no source address to pin — set Connect from to Auto":
     "обратный выход никуда не подключается сам, закреплять адрес-источник нечего — выберите «Подключаться с»: Авто",
@@ -6473,8 +6473,9 @@ export const STR = {
   "{v1} is serving clients: type {v2} to go on": "{v1} обслуживает клиентов: введите {v2}, чтобы продолжить",
   "not a failover node": "это не нода-зеркало",
   "{v1}'s copy of {v2} is not {v3}'s current key — re-sync it first": "Копия {v2} на {v1} — не с текущим ключом {v3}: сначала пересинхронизируйте",
-  "{v1} is not reporting — move the peers once it is": "{v1} не выходит на связь — переносите пиры, когда выйдет",
-  "Not running on {v1} with {v2}'s key right now: {v3} — move the peers once they are": "Сейчас не работают на {v1} с ключом {v2}: {v3} — переносите пиры, когда заработают",
+  "{v1} is not reporting — move the devices once it is": "{v1} не выходит на связь — переносите устройства, когда выйдет",
+  "Not running on {v1} with {v2}'s key right now: {v3} — move the devices once they are":
+    "Сейчас не работают на {v1} с ключом {v2}: {v3} — переносите устройства, когда заработают",
   "Running only on {v1} right now: {v2} — removing the copies there would cut its clients off. Move the peers to {v1}, or keep them once {v3} runs these again": "Сейчас работают только на {v1}: {v2} — удаление копий там отключит её клиентов. Перенесите пиры на {v1} или оставьте их, когда {v3} снова их запустит",
   "take_over must be true or false": "take_over должен быть true или false",
   "Add a failover node — a second server that keeps a live copy of this one, ready to take its clients": "Добавить ноду-зеркало — второй сервер с живой копией этой ноды, готовый принять её клиентов",
@@ -6707,7 +6708,7 @@ export const STR = {
   "that doesn't look like a WireGuard profile": "это не похоже на профиль WireGuard",
   "the profile has no usable PrivateKey": "в профиле нет пригодного PrivateKey",
   "the profile's PresharedKey is not a usable key": "PresharedKey в профиле не похож на ключ",
-  "the profile has no usable peer PublicKey": "в профиле нет пригодного PublicKey пира",
+  "the profile's [Peer] has no usable PublicKey": "в [Peer] профиля нет пригодного PublicKey",
   "the profile has no usable Endpoint": "в профиле нет пригодного Endpoint",
   "the profile has no IPv4 Address (this exit is IPv4-only)":
     "в профиле нет Address для IPv4 (этот выход работает только по IPv4)",
@@ -6741,7 +6742,7 @@ export const STR = {
   "name cannot be empty": "имя не может быть пустым",
   "name must be 1–40 chars: letters, digits, - or _": "имя: от 1 до 40 знаков — буквы, цифры, «-» или «_»",
   "no primary listener": "нет основного слушателя",
-  "not a WDTT peer": "это не пир WDTT",
+  "not a WDTT device": "это не устройство WDTT",
   "not resolved yet": "ещё не определено",
   "nothing to update": "обновлять нечего",
   "provider disabled": "поставщик выключен",
@@ -6754,7 +6755,7 @@ export const STR = {
   "unknown client": "неизвестный клиент",
   "unknown connection": "неизвестное соединение",
   "unknown node": "неизвестная нода",
-  "unknown peer": "неизвестный пир",
+  "unknown device": "неизвестное устройство",
   "unknown provider": "неизвестный поставщик",
   "unknown server": "неизвестный сервер",
   "unknown target": "неизвестное назначение",
@@ -6840,10 +6841,10 @@ export const STR = {
     "Для TLS с сертификатом Cloudflare Origin (cf15) нужен токен Origin CA — добавьте его в «Адрес панели» до переключения.",
   "Cloudflare TLS needs a Cloudflare DNS token — add it in Panel URL before switching, otherwise the panel would serve a self-signed certificate Cloudflare rejects (526).":
     "Для TLS через Cloudflare нужен токен DNS — добавьте его в «Адрес панели» до переключения, иначе панель отдаст самоподписанный сертификат, а Cloudflare его отвергнет (526).",
-  "Peer expiry can't be later than the subscription's expiry ({v1})":
-    "Срок действия пира не может быть позже срока действия подписки ({v1})",
-  "Subscription expiry can't be earlier than a peer's expiry ({v1})":
-    "Срок действия подписки не может быть раньше срока действия пира ({v1})",
+  "Device expiry can't be later than the subscription's expiry ({v1})":
+    "Срок действия устройства не может быть позже срока действия подписки ({v1})",
+  "Subscription expiry can't be earlier than a device's expiry ({v1})":
+    "Срок действия подписки не может быть раньше срока действия устройства ({v1})",
   "a change is still waiting to be confirmed — confirm it on the new address, cancel it, or wait for it to revert":
     "изменение ещё ждёт подтверждения — подтвердите его на новом адресе, отмените или дождитесь отката",
   "a peer with this key already exists (use add-target to deploy it elsewhere)":
@@ -6854,7 +6855,7 @@ export const STR = {
   "an address change is still waiting to be confirmed — confirm it on the new address, cancel it, or wait for it to revert before changing these settings.":
     "смена адреса ещё ждёт подтверждения — подтвердите её на новом адресе, отмените или дождитесь отката, прежде чем менять эти настройки.",
   "an install for this fork+port is already pending": "установка для этой сборки и порта уже запланирована",
-  "another peer already uses this key": "этот ключ уже занят другим пиром",
+  "another device already uses this key": "этот ключ уже занят другим устройством",
   "at least one WDTT target is required": "нужно хотя бы одно назначение WDTT",
   "at least one target is required": "нужно хотя бы одно назначение",
   "bad request signature ({v1})": "неверная подпись запроса ({v1})",
@@ -6890,7 +6891,7 @@ export const STR = {
     "порт {v1} на этой ноде уже занят: {v2} — выберите другой",
   "need nodes and iface": "нужны ноды и интерфейс",
   "no WDTT instance '{v1}' on node {v2}": "на ноде {v2} нет сервера WDTT «{v1}»",
-  "no encrypted config for this peer": "у этого пира нет зашифрованного конфига",
+  "no encrypted config for this device": "у этого устройства нет зашифрованного конфига",
   "no encryption key for this user — set up config encryption first":
     "у этого пользователя нет ключа шифрования — сначала настройте шифрование конфигов",
   "no free addresses across selected nodes": "на выбранных нодах нет свободных адресов",
@@ -6911,13 +6912,13 @@ export const STR = {
   "node and peer required": "нужны нода и пир",
   "node has not reported yet (is swg-noded running?)": "нода ещё не отчиталась (swg-noded запущен?)",
   "owner or service required": "нужен репозиторий или служба",
-  "peer IP is already inside the interface subnet — nothing to correct":
-    "адрес пира и так внутри подсети интерфейса — исправлять нечего",
-  "peer already has a target on that node/interface": "у пира уже есть назначение на этой ноде и интерфейсе",
-  "peer has no such target": "у пира нет такого назначения",
-  "peer has no target on that node/interface": "у пира нет назначения на этой ноде и интерфейсе",
-  "peer is assigned to a user — unassign it first": "пир привязан к пользователю — сначала отвяжите его",
-  "peer is not assigned to this user": "пир не принадлежит этому пользователю",
+  "the device's IP is already inside the interface subnet — nothing to correct":
+    "адрес устройства и так внутри подсети интерфейса — исправлять нечего",
+  "the device already has a connection on that node/interface": "у устройства уже есть подключение на этой ноде и интерфейсе",
+  "the device has no such connection": "у устройства нет такого подключения",
+  "the device has no connection on that node/interface": "у устройства нет подключения на этой ноде и интерфейсе",
+  "the device is assigned to a user — unassign it first": "устройство привязано к пользователю — сначала отвяжите его",
+  "the device is not assigned to this user": "устройство не принадлежит этому пользователю",
   "port {v1} is already used by {v2} on this node — pick another port":
     "порт {v1} на этой ноде уже занят: {v2} — выберите другой",
   "salt, sk_by_pw and sk_check are required": "нужны salt, sk_by_pw и sk_check",
@@ -6939,8 +6940,8 @@ export const STR = {
     "прежний адрес уже не отвечает — мгновенно отменить нельзя",
   "the previous change is still settling ({v1}s) — you can only cancel until it finishes":
     "предыдущее изменение ещё применяется ({v1} с) — до конца можно только отменить",
-  "this is the peer's only deployment — delete the peer instead (unassign it first)":
-    "это единственное развёртывание пира — удаляйте самого пира (сначала отвязав его)",
+  "this is the device's only connection — delete the device instead (unassign it first)":
+    "это единственное подключение устройства — удаляйте само устройство (сначала отвязав его)",
   "this node already manages a WDTT instance on {v1}": "на {v1} эта нода уже ведёт сервер WDTT",
   "this node doesn't report a WDTT server on {v1} — refresh and try again":
     "нода не сообщает о сервере WDTT на {v1} — обновите и повторите",
@@ -6973,20 +6974,20 @@ export const STR = {
   "target.{v1} is required": "нужно поле target.{v1}",
   "unknown node {v1}": "неизвестная нода {v1}",
   "unknown node(s): {v1}": "неизвестные ноды: {v1}",
-  "{v1} is a system mesh link — not a peer interface": "{v1} — служебная связь сети, а не интерфейс для пиров",
+  "{v1} is a system mesh link — not an interface for devices": "{v1} — служебная связь сети, а не интерфейс для устройств",
   // A peer may hold a mix of kinds; these three replace the flat "that's a WDTT interface" refusal.
-  "{v1} is a self-contained turn server — add its users from the peer sheet, not by adopting a WireGuard key":
-    "{v1} — самодостаточный turn-сервер: его пользователей добавляют из карточки пира, а не принятием ключа WireGuard",
-  "this peer has another key now — reopen it":
-    "у этого пира теперь другой ключ — откройте его заново",
-  "this peer changed since you opened it — reopen it":
-    "пир изменился, пока окно было открыто, — откройте его заново",
+  "{v1} is a self-contained turn server — add its users from the device sheet, not by adopting a WireGuard key":
+    "{v1} — самодостаточный turn-сервер: его пользователей добавляют из карточки устройства, а не принятием ключа WireGuard",
+  "this device has another key now — reopen it":
+    "у этого устройства теперь другой ключ — откройте его заново",
+  "this device changed since you opened it — reopen it":
+    "устройство изменилось, пока окно было открыто, — откройте его заново",
   "base, add, address and remove are lists of node / interface pairs":
     "base, add, address и remove — списки пар «узел / интерфейс»",
   "pubkey and psk are WireGuard keys":
     "pubkey и psk должны быть ключами WireGuard",
-  "{v1} needs a client key — this peer has none":
-    "{v1} нужен клиентский ключ, а у этого пира его нет",
+  "{v1} needs a client key — this device has none":
+    "{v1} нужен клиентский ключ, а у этого устройства его нет",
   "{v1} assigns the client address on connect — it can't be set here":
     "{v1} выдаёт адрес клиенту при подключении — здесь его не задать",
   "nothing to change (send ip and/or overrides)": "нечего менять (передайте ip и/или overrides)",
@@ -7046,8 +7047,8 @@ export const STR = {
   "Captcha mode": "Режим капчи",
   "Comma-separated DNS resolvers the app uses (Turn.user_dns). Blank = the app's default.":
     "DNS-резолверы приложения через запятую (Turn.user_dns). Пусто = умолчание приложения.",
-  "Comma-separated DNS resolvers. Blank = the peer's own config DNS (else 1.1.1.1).":
-    "DNS-резолверы через запятую. Пусто = DNS из конфига самого пира (иначе 1.1.1.1).",
+  "Comma-separated DNS resolvers. Blank = the device's own config DNS (else 1.1.1.1).":
+    "DNS-резолверы через запятую. Пусто = DNS из конфига самого устройства (иначе 1.1.1.1).",
   "Comma-separated DNS servers (-dns-servers). Blank = the app's default.":
     "DNS-серверы через запятую (-dns-servers). Пусто = умолчание приложения.",
   "Connections": "Соединения",

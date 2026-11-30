@@ -18631,7 +18631,7 @@ TURN_SERVERS = {
                                   {"key": "wrap_key", "flag": "-wrap-key", "type": "hexkey", "len": 64, "secret": True, "rotatable": True, "label": "Wrap key", "showIf": {"srtp_mode": "wrap"}}],
                      "client_settings": [{"key": "numConnections", "type": "int", "default": 30, "min": 1, "max": 50, "label": "Connections", "help": "Parallel TURN connections (1–50). The VK TURN Proxy app default is 30."},
                                          {"key": "useUDP", "type": "bool", "default": False, "label": "UDP control transport", "help": "Off = TCP-control (bypasses VK's per-cred allocation-rate throttle — recommended). On only if your network throttles TCP to the relay."},
-                                         {"key": "dnsServers", "type": "text", "default": "", "label": "Custom DNS", "help": "Comma-separated DNS resolvers. Blank = the peer's own config DNS (else 1.1.1.1)."},
+                                         {"key": "dnsServers", "type": "text", "default": "", "label": "Custom DNS", "help": "Comma-separated DNS resolvers. Blank = the device's own config DNS (else 1.1.1.1)."},
                                          {"key": "turnServerOverride", "type": "text", "default": "", "label": "TURN relay override", "help": "Pin fresh connections to a specific TURN relay (ip:port). Blank = the VK-returned relay."},
                                          {"key": "serverName", "type": "text", "default": "", "label": "Server name", "help": "Name this connection takes in the app's server list (build 179+, which keeps several named servers; older ones ignore it). Importing adds a server under this name and keeps the ones already there. This setting covers every proxy of this fork, so use {fork}, {host} or {port} to vary it per server — «Frankfurt {port}» becomes «Frankfurt 56005». Blank = the app names it ServerN."},
                                          {"key": "vkAuth", "type": "bool", "default": False, "label": "VK cookie auth", "help": "Use the VK cookie-auth path instead of anonymous proof-of-work."},
@@ -22577,7 +22577,7 @@ def parse_wg_profile(text):
     if not _WG_KEY_RE.match(prof["private_key"] or ""):
         return None, "the profile has no usable PrivateKey"
     if not _WG_KEY_RE.match(prof["peer_key"] or ""):
-        return None, "the profile has no usable peer PublicKey"
+        return None, "the profile's [Peer] has no usable PublicKey"
     if prof["psk"] and not _WG_KEY_RE.match(prof["psk"]):
         return None, "the profile's PresharedKey is not a usable key"
     if not prof["address"]:
@@ -22593,7 +22593,7 @@ def parse_wg_profile(text):
     _lp = str(iface.get("listenport") or "").strip()
     if not prof["endpoint"] and _lp:
         if npeer != 1:
-            return None, "a dial-in exit has exactly one peer — the upstream"
+            return None, "a dial-in exit's profile has exactly one [Peer] — the upstream"
         if not re.fullmatch(r"[0-9]{1,5}", _lp) or not 1 <= int(_lp) <= 65535:   # ASCII only: '²'.isdigit()
             return None, "the profile's ListenPort is not a usable port"
         prof["listen_port"], prof["keepalive"] = int(_lp), 0
@@ -28723,7 +28723,7 @@ def target_add_refusal(deps, nodes, snaps, roster, pid, p, target, nk):
     if target["node"] not in nodes:
         return 400, {"ok": False, **perr("unknown node {v1}", v1=repr(target["node"])), "code": "bad_request"}
     if is_system_iface(deps, nodes, target["node"], target["iface"]):
-        return 400, {"ok": False, **perr("{v1} is a system mesh link — not a peer interface", v1=target["iface"]), "code": "system_iface"}
+        return 400, {"ok": False, **perr("{v1} is a system mesh link — not an interface for devices", v1=target["iface"]), "code": "system_iface"}
     target["type"] = iface_kind(deps, nodes, snaps, target["node"], target["iface"], target.get("type") or "")
     if is_keyless_kind(target["type"]):
         target["ip"] = ""
@@ -28738,7 +28738,7 @@ def target_add_refusal(deps, nodes, snaps, roster, pid, p, target, nk):
         if addr_taken(roster, pid, target["node"], target["iface"], _ip):
             return 409, {"ok": False, **perr("{v1} is already used on {v2}", v1=_ip, v2=f"{target['node']}/{target['iface']}"), "code": "exists"}
     if any(t["node"] == target["node"] and t["iface"] == target["iface"] for t in p["targets"]):
-        return 409, {"ok": False, "error": "peer already has a target on that node/interface", "code": "exists"}
+        return 409, {"ok": False, "error": "the device already has a connection on that node/interface", "code": "exists"}
     full = turn_full(nodes, snaps, roster, target)
     if full:
         return 409, {"ok": False, **full, "code": "turn_full"}
@@ -28747,10 +28747,10 @@ def target_add_refusal(deps, nodes, snaps, roster, pid, p, target, nk):
     # way to get one: its Rotate is "Rotate link", passwords only.
     if not is_keyless_kind(target["type"]) and not p.get("pubkey"):
         if not nk:
-            return 400, {"ok": False, **perr("{v1} needs a client key — this peer has none", v1=target["iface"]), "code": "bad_request"}
+            return 400, {"ok": False, **perr("{v1} needs a client key — this device has none", v1=target["iface"]), "code": "bad_request"}
         clash = find_peer_by_pubkey(roster, nk)
         if clash and clash["id"] != pid:
-            return 409, {"ok": False, "error": "another peer already uses this key", "code": "exists"}
+            return 409, {"ok": False, "error": "another device already uses this key", "code": "exists"}
     return None
 
 
@@ -28779,13 +28779,13 @@ def key_refusal(p, nk):
     """A client key other than the one peer `p` has is refused, not dropped: a sheet opened before the first key would mint a
     second, and hand out a QR with a key no node has."""
     if nk and p.get("pubkey") and nk != p["pubkey"]:
-        return 409, {"ok": False, **perr("this peer has another key now — reopen it"), "code": "key_changed"}
+        return 409, {"ok": False, **perr("this device has another key now — reopen it"), "code": "key_changed"}
     return None
 
 
 def network_refusal(took):
     """The refusal of a deployment that would take networks over (network_takeover's list), one body for every door."""
-    return {**perr("{v1} is already carried on this node by another device — deploying this one there would take it over",
+    return {**perr("{v1} is already carried on this node by another device — connecting this one there would take it over",
                    v1=", ".join(r["prefix"] for r in took)), "code": "network_refused", "refusals": took}
 
 
@@ -28793,7 +28793,7 @@ def address_refusal(deps, nodes, snaps, roster, pid, cur, node, iface, ip):
     """Why peer `pid`'s deployment `cur` on (node, iface) cannot move to address `ip`, as (status, body), else None —
     update-target's checks, shared with /api/peers/targets."""
     if cur is None:
-        return 404, {"ok": False, "error": "peer has no target on that node/interface", "code": "not_found"}
+        return 404, {"ok": False, "error": "the device has no connection on that node/interface", "code": "not_found"}
     if is_keyless_kind(iface_kind(deps, nodes, snaps, node, iface, cur.get("type") or "")):
         return 400, {"ok": False, **perr("{v1} assigns the client address on connect — it can't be set here", v1=iface), "code": "bad_request"}
     if not valid_addr(ip):
@@ -31611,7 +31611,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = (roster.get("peers") or {}).get(pid)
         if not p:
-            return 404, {"ok": False, "error": "no encrypted config for this peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "no encrypted config for this device", "code": "not_found"}
         uid = p.get("user_id") or SUB_ORPHAN                          # unassigned peers live in the orphan bucket
         sec = (load_sub_blobs(deps, uid).get(pid) or {}).get("sec")   # ciphertext only — the panel can't read it
         if not sec and p.get("user_id"):
@@ -31636,11 +31636,11 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = (roster.get("peers") or {}).get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         # an assigned peer stores under its user; an unassigned peer stores under the orphan bucket
         want = p.get("user_id") or SUB_ORPHAN
         if uid != want:
-            return 409, {"ok": False, "error": "peer is not assigned to this user", "code": "not_assigned"}
+            return 409, {"ok": False, "error": "the device is not assigned to this user", "code": "not_assigned"}
         if uid not in load_sub_escrow(deps):     # the blob is encrypted under this bucket's escrow unlock-key
             return 404, {"ok": False, "error": "no encryption key for this user — set up config encryption first", "code": "not_found"}
         blobs = sub_gc_user(deps, uid, roster)
@@ -32393,7 +32393,7 @@ def api(method, path, qs, body, deps):
             return 503, {"ok": False, "code": "busy", "error": "the roster could not be read"}
         users, members = roster.get("users") or {}, None
         if kind == "peer" and rid not in (roster.get("peers") or {}):
-            return 404, {"ok": False, "code": "not_found", "error": "unknown peer"}
+            return 404, {"ok": False, "code": "not_found", "error": "unknown device"}
         if kind == "user":
             if rid not in users:
                 return 404, {"ok": False, "code": "not_found", "error": "unknown user"}
@@ -32497,7 +32497,7 @@ def api(method, path, qs, body, deps):
                 maxpeer = max((int(p.get("expiry") or 0) for p in roster["peers"].values()
                                if isinstance(p, dict) and p.get("user_id") == uid), default=0)
                 if maxpeer and exp < maxpeer:
-                    return 400, {"ok": False, **perr("Subscription expiry can't be earlier than a peer's expiry ({v1})", v1=fmt_day(maxpeer)), "code": "bad_request"}
+                    return 400, {"ok": False, **perr("Subscription expiry can't be earlier than a device's expiry ({v1})", v1=fmt_day(maxpeer)), "code": "bad_request"}
             fields["expiry"] = exp
         if "limits" in body:                                 # a speed limit (docs/LIMITS-PLAN.md §3.4); {} / null clears it
             _lim, _why = limits_clean(body.get("limits"))
@@ -32676,7 +32676,7 @@ def api(method, path, qs, body, deps):
             if not known(t["node"]):
                 return 400, {"ok": False, **perr("unknown node {v1}", v1=repr(t["node"])), "code": "bad_request"}
             if is_system_iface(deps, nodes, t["node"], t["iface"]):
-                return 400, {"ok": False, **perr("{v1} is a system mesh link — not a peer interface", v1=t["iface"]), "code": "system_iface"}
+                return 400, {"ok": False, **perr("{v1} is a system mesh link — not an interface for devices", v1=t["iface"]), "code": "system_iface"}
             t["type"] = iface_kind(deps, nodes, snaps, t["node"], t["iface"], t.get("type") or "")
             if is_keyless_kind(t["type"]):
                 t["ip"] = ""            # the server mints the client address on connect — there is none to assign
@@ -32740,7 +32740,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         nk = (body.get("pubkey") or "").strip()
         why = target_add_refusal(deps, nodes, snaps, roster, pid, p, target, nk)
         if why:
@@ -32767,13 +32767,13 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         kept = [t for t in p["targets"] if not (t["node"] == node and t["iface"] == iface)]
         if not kept:
             # Never silently delete via the last target — deletion is an explicit, gated act
             # (and only for unassigned peers). Caller must use peers/delete instead.
-            return 409, {"ok": False, "error": "this is the peer's only deployment — "
-                         "delete the peer instead (unassign it first)", "code": "last_target"}
+            return 409, {"ok": False, "error": "this is the device's only connection — "
+                         "delete the device instead (unassign it first)", "code": "last_target"}
         del_config(store_configs, config_dir, p["pubkey"], node, iface)
         retire_pubkey(nodes, deps["nodes_path"], [{"node": node, "iface": iface}], p["pubkey"])   # drop it even on add-only ifaces
         p2 = peer_set(roster, pid, {"targets": kept}, now())
@@ -32811,7 +32811,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         have = {key(t): t for t in p["targets"]}
         ipof = lambda x: (x.get("ip") or "").split("/")[0].strip()
         same = lambda t, x: is_keyless_kind(t.get("type") or "") or ipof(t) == ipof(x)    # a keyless one is stored with no address
@@ -32831,7 +32831,7 @@ def api(method, path, qs, body, deps):
         # this sheet's own last Deploy — its picture is not the peer, so nothing it asks is guessed at. The peer goes back with
         # the refusal: a sheet whose earlier Deploy took its minted key (the answer lost, the draft changed since) keeps it.
         if {key(x) for x in lists["base"]} != set(have):
-            return 409, {"ok": False, **perr("this peer changed since you opened it — reopen it"), "code": "changed", "data": p}
+            return 409, {"ok": False, **perr("this device changed since you opened it — reopen it"), "code": "changed", "data": p}
         why = key_refusal(p, nk)
         if why:
             return why
@@ -32856,7 +32856,7 @@ def api(method, path, qs, body, deps):
                 edits[key(x)] = ipof(x)
         for x in lists["remove"]:
             if key(x) not in have:
-                fail(x, "remove", (404, {"error": "peer has no target on that node/interface", "code": "not_found"}))
+                fail(x, "remove", (404, {"error": "the device has no connection on that node/interface", "code": "not_found"}))
         final = [dict(t, ip=edits[key(t)]) if key(t) in edits else t for t in p["targets"] if key(t) not in gone] + adds
         for nid in sorted({t["node"] for t in adds if not is_keyless_kind(t["type"])}):
             took = network_takeover(roster, pid, p, final, nid, snaps)
@@ -32866,7 +32866,7 @@ def api(method, path, qs, body, deps):
         if fails:
             return 409, {"ok": False, "error": "nothing was changed", "code": "refused", "fails": fails}
         if not final:                                    # every add was accepted, so an empty `final` removes the last one
-            return 409, {"ok": False, "error": "this is the peer's only deployment — delete the peer instead (unassign it first)",
+            return 409, {"ok": False, "error": "this is the device's only connection — delete the device instead (unassign it first)",
                          "code": "last_target"}
         fields = {"targets": final}
         if not p.get("pubkey") and any(not is_keyless_kind(t["type"]) for t in adds):
@@ -32900,7 +32900,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         tgts, found = [], False
         for t in p.get("targets", []):
             t = dict(t)
@@ -32926,7 +32926,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         changed = {}
         if "title" in body:
             changed["title"] = strip_ctrl(body.get("title", ""))
@@ -32960,7 +32960,7 @@ def api(method, path, qs, body, deps):
                 owner_uid = changed.get("user_id", p.get("user_id"))
                 uexp = int((roster["users"].get(owner_uid) or {}).get("expiry") or 0) if owner_uid else 0
                 if uexp and exp > uexp:
-                    return 400, {"ok": False, **perr("Peer expiry can't be later than the subscription's expiry ({v1})", v1=fmt_day(uexp)), "code": "bad_request"}
+                    return 400, {"ok": False, **perr("Device expiry can't be later than the subscription's expiry ({v1})", v1=fmt_day(uexp)), "code": "bad_request"}
             changed["expiry"] = exp
         if "limits" in body:                                 # a speed limit (docs/LIMITS-PLAN.md §3.4); {} / null clears it
             _lim, _why = limits_clean(body.get("limits"))
@@ -33072,7 +33072,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         pid = body.get("peer_id") or ""
         if pid not in (roster.get("peers") or {}):
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         _snaps = deps.get("node_snaps") or {}
         if "routes" not in body and "share" not in body:
             return 200, {"ok": True, "data": network_report(roster, pid, _snaps)}
@@ -33105,7 +33105,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         pid = body.get("peer_id") or ""
         if pid not in (roster.get("peers") or {}):
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         if body.get("id"):
             _pv = net_probe_status(pid, str(body.get("id")))
             if _pv is None:
@@ -33168,10 +33168,10 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         cur = next((t for t in p["targets"] if t["node"] == node and t["iface"] == iface), None)
         if cur is None:
-            return 404, {"ok": False, "error": "peer has no target on that node/interface", "code": "not_found"}
+            return 404, {"ok": False, "error": "the device has no connection on that node/interface", "code": "not_found"}
         why = address_refusal(deps, nodes, snaps, roster, pid, cur, node, iface, ip) if has_ip else None
         if why:
             return why
@@ -33205,11 +33205,11 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         if p.get("user_id"):
             # Deletion is for unassigned peers only — unassign first (which also revokes the
             # holder by rotating the PSK). Keeps an assigned peer from vanishing in one click.
-            return 409, {"ok": False, "error": "peer is assigned to a user — unassign it first",
+            return 409, {"ok": False, "error": "the device is assigned to a user — unassign it first",
                          "code": "assigned"}
         label = peer_label(roster, p)
         ntargets = len(p.get("targets") or [])
@@ -33233,7 +33233,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         label = peer_label(roster, p)
         former = ((roster.get("users") or {}).get(p.get("user_id")) or {}).get("name", "") if p.get("user_id") else ""
         unassign_peer(p, store_configs, config_dir, now())
@@ -33253,7 +33253,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         # A peer whose every deployment is keyless (WDTT / csqtt) has no keypair to reissue — its credential
         # is the panel-owned password, rotated by its own endpoint. Demanding a pubkey there refused a
         # legitimate reassignment; demanding none where a WireGuard deployment exists would hand the new
@@ -33266,7 +33266,7 @@ def api(method, path, qs, body, deps):
             return 400, {"ok": False, "error": "unknown user", "code": "bad_request"}
         clash = find_peer_by_pubkey(roster, pubkey)
         if clash and clash["id"] != pid:
-            return 409, {"ok": False, "error": "another peer already uses this key", "code": "exists"}
+            return 409, {"ok": False, "error": "another device already uses this key", "code": "exists"}
         old_pubkey = p.get("pubkey", "")
         if old_pubkey and old_pubkey != pubkey:
             for t in p.get("targets", []):
@@ -33293,14 +33293,14 @@ def api(method, path, qs, body, deps):
         if not known(target["node"]):
             return 400, {"ok": False, **perr("unknown node {v1}", v1=repr(target["node"])), "code": "bad_request"}
         if is_system_iface(deps, nodes, target["node"], target["iface"]):
-            return 400, {"ok": False, **perr("{v1} is a system mesh link — not a peer interface", v1=target["iface"]), "code": "system_iface"}
+            return 400, {"ok": False, **perr("{v1} is a system mesh link — not an interface for devices", v1=target["iface"]), "code": "system_iface"}
         # Adoption pulls in a pubkey the node OBSERVED on a WireGuard interface. A self-contained instance has
         # no such orphans (it mints its own device keys behind its own password), so this stays a rejection —
         # but it now asks the node/instance store what the interface IS instead of pattern-matching its name,
         # which missed every adopted instance the operator named themselves.
         _akind = iface_kind(deps, nodes, snaps, target["node"], target["iface"], target.get("type") or "")
         if is_keyless_kind(_akind):
-            return 400, {"ok": False, **perr("{v1} is a self-contained turn server — add its users from the peer sheet, not by adopting a WireGuard key", v1=target["iface"]), "code": "wdtt_iface"}
+            return 400, {"ok": False, **perr("{v1} is a self-contained turn server — add its users from the device sheet, not by adopting a WireGuard key", v1=target["iface"]), "code": "wdtt_iface"}
         if not valid_addr(target["ip"]):
             return 400, {"ok": False, **perr("invalid address {v1}", v1=repr(target["ip"])), "code": "bad_request"}
         roster = roster_load(roster_path)
@@ -33335,11 +33335,11 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = (roster.get("peers") or {}).get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         if node not in nodes:
             return 400, {"ok": False, "error": "unknown node", "code": "bad_request"}
         if not any(t.get("node") == node and t.get("iface") == iface for t in p.get("targets", [])):
-            return 400, {"ok": False, "error": "peer has no such target", "code": "bad_request"}
+            return 400, {"ok": False, "error": "the device has no such connection", "code": "bad_request"}
         meta = (((deps.get("node_snaps") or {}).get(node) or {}).get("interfaces") or {}).get(iface) or {}
         subnet = (meta.get("meta") or {}).get("subnet")
         if not subnet:
@@ -33353,7 +33353,7 @@ def api(method, path, qs, body, deps):
         cur = ((movers[0].get("ip") if movers else "") or "").split("/")[0]
         try:
             if cur and ipaddress.ip_address(cur) in net:
-                return 400, {"ok": False, "error": "peer IP is already inside the interface subnet — nothing to correct", "code": "bad_request"}
+                return 400, {"ok": False, "error": "the device's IP is already inside the interface subnet — nothing to correct", "code": "bad_request"}
         except ValueError:
             pass
         same_iface_nodes = sorted({t.get("node") for t in movers if t.get("node") in nodes})
@@ -33379,7 +33379,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = (roster.get("peers") or {}).get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         if not p.get("disabled"):
             p["disabled"] = True; p["disabled_at"] = now(); p.pop("unblock_at", None); p["modified_at"] = now()
             roster_save(roster_path, roster)
@@ -33391,7 +33391,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = (roster.get("peers") or {}).get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         if p.get("disabled"):
             p.pop("disabled", None); p.pop("disabled_at", None); p["unblock_at"] = now(); p["modified_at"] = now()
             roster_save(roster_path, roster)
@@ -33497,7 +33497,7 @@ def api(method, path, qs, body, deps):
         take = body.get("take_over") is True
         # ONE reading of who runs what, taken here and acted on as it is (F93): the table in _fo_holds.
         if take and not _fo_live(seen, bid, now()):
-            return 409, {"ok": False, **perr("{v1} is not reporting — move the peers once it is", v1=bname),
+            return 409, {"ok": False, **perr("{v1} is not reporting — move the devices once it is", v1=bname),
                          "code": "failover_unknown"}
         cls = _fo_holds(nodes, snaps, aid, bid, True) if take else None
         # an old copy can never serve these clients. Re-sync replaces it where the vault can rebuild A's key: wait for
@@ -33510,7 +33510,7 @@ def api(method, path, qs, body, deps):
             return 409, {"ok": False, **perr("{v1}'s copy of {v2} is not {v3}'s current key — re-sync it first",
                                              v1=bname, v2=", ".join(_rebuild), v3=aname), "code": "failover_stale"}
         if take and cls[2]:                            # in doubt there right now: neither moved nor deleted (F89, F96)
-            return 409, {"ok": False, **perr("Not running on {v1} with {v2}'s key right now: {v3} — move the peers once they are",
+            return 409, {"ok": False, **perr("Not running on {v1} with {v2}'s key right now: {v3} — move the devices once they are",
                                              v1=bname, v2=aname, v3=", ".join(cls[2])), "code": "failover_unsure"}
         if not take and not _fo_live(seen, aid, now()):
             return 409, {"ok": False, **perr("{v1} is not reporting: removing the copies on {v2} would delete the only one "
@@ -36141,7 +36141,7 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = (roster.get("peers") or {}).get(pid)
         if not p or not p.get("csqtt_password"):
-            return 404, {"ok": False, "error": "unknown csqtt peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown csqtt device", "code": "not_found"}
         p["csqtt_password"] = gen_csqtt_password(); p["modified_at"] = int(time.time())
         roster_save(roster_path, roster)
         ev_append(roster_path, "peer", pid, "Rotated csqtt peer password", peer_label(roster, p))
@@ -36312,9 +36312,9 @@ def api(method, path, qs, body, deps):
         roster = roster_load(roster_path)
         p = roster["peers"].get(pid)
         if not p:
-            return 404, {"ok": False, "error": "unknown peer", "code": "not_found"}
+            return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
         if not p.get("wdtt_password"):
-            return 400, {"ok": False, "error": "not a WDTT peer", "code": "bad_request"}
+            return 400, {"ok": False, "error": "not a WDTT device", "code": "bad_request"}
         p2 = peer_set(roster, pid, {"wdtt_password": gen_wdtt_password()}, now())
         roster_save(roster_path, roster)
         ev_append(roster_path, "peer", pid, "Rotated WDTT password", peer_label(roster, p2))
