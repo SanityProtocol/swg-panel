@@ -1122,8 +1122,8 @@ export const STR = {
   "Show QR / configs": "Показать QR и конфиги",
   "Unavailable while the node is down / converting": "Недоступно, пока нода не в строю или конвертируется",
   "Edit device": "Изменить устройство",
-  "Delete device": "Удалить устройство",
-  "Unassign device": "Отвязать устройство",
+  "Delete peer": "Удалить пира",
+  "Unassign peer": "Отвязать пира",
   "Recreate & rekey — {iface} is gone with no recoverable key; recreate it fresh and reissue every client's config":
     "Пересоздать с новым ключом — {iface} утерян, ключ восстановить нельзя; создать заново и переиздать конфиги всем клиентам",
   "Restore interface {iface} (recreate the missing interface with its original identity — recovers every device on it)":

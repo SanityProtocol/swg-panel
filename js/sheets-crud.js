@@ -126,7 +126,7 @@ export function AddPeersSheet({ userId, userName }) {
     patch: s => { const pp = s.roster.peers[p.id]; if (pp) pp.user_id = userId; },
     call: () => api.peerUpdate({ peer_id: p.id, user_id: userId }),
     onOk: () => subReconcileUser(userId) }); };
-  const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign device") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
+  const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign peer") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
     body=${userName
       ? Trich("Revoke *{v1}* from {v2}? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer"), v2: userName })
       : Trich("Revoke *{v1}* from the user? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer") })}
@@ -659,7 +659,7 @@ export function AddTargetSheet({ peer, back, child }) {
   };
 
   return html`<${Sheet} title=${T("Peer targets")} width=${620} onClose=${back} onBack=${child ? back : null} subject=${{ kind: "peer", id: peer.id }}
-    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete device") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Deploy")) })}>
+    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete peer") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Deploy")) })}>
     ${!confLoaded ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>`
       : html`<${Fragment}>
         ${/* ⚠️ NO ADVICE TO ROTATE HERE. A locked vault, a failed read, an interface gone and a key really lost all reach this line

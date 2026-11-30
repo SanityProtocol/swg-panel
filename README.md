@@ -144,7 +144,7 @@ subscription and no one else sitting in the middle of your traffic.
 
 | | |
 |---|---|
-| **Peers** — every device you’ve given access to, at a glance | ![Peers](screenshots/peers.png) |
+| **Devices** — every device you’ve given access to, at a glance | ![Devices](screenshots/peers.png) |
 | **Activity log** — every change, and anything that needs attention | ![Activity log](screenshots/activity-log.png) |
 | **Smart routing** — send chosen sites out through a chosen server | ![Smart routing](screenshots/smart-routing.png) |
 | **Routing lists** — pick a routing mode and manage lists per server | ![Routing lists](screenshots/settings-routing.png) |
@@ -277,7 +277,7 @@ no inbound ports, no SSH keys shared around. Within a few seconds it shows up in
 
 ## Step 3 — Add users and hand out access
 
-1. Go to **Peers → New peer**, give it a name (e.g. a person or a device), and pick which server(s) it
+1. Go to **Devices → New device**, give it a name (e.g. a person or a device), and pick which server(s) it
    may use.
 2. The panel shows a **QR code and a config file**. The person opens the **WireGuard** or **AmneziaWG**
    app on their phone/computer, scans the QR (or imports the file), and they’re online.
@@ -289,7 +289,7 @@ no inbound ports, no SSH keys shared around. Within a few seconds it shows up in
 
 That’s the whole flow. The secret half of their key is created in your browser and shown **once** — so
 save/hand over the config there and then. Need to give the same person a second device? Just make another
-peer.
+one.
 
 ## Subscriptions & access control
 
@@ -373,7 +373,7 @@ Its limits:
 
 - **Watch the dashboard.** The **Overview** page shows who’s online, the busiest servers, and where
   traffic is going — live, or over the last hour, day, week, month, or any days you pick from the last 33
-  (**Custom** on the side rail). Its top talkers are counted exactly, the same way as the **Peers** and **Users** pages.
+  (**Custom** on the side rail). Its top talkers are counted exactly, the same way as the **Devices** and **Users** pages.
 - **Add or remove users anytime.** Changes reach your servers within seconds. Remove someone and their
   access stops on the next check-in.
 - **Change the panel’s login** under **Settings → Authentication** — it takes effect immediately. While you’re there, switch on **two-factor authentication** (Google Authenticator) for stronger sign-in security.
@@ -381,7 +381,7 @@ Its limits:
   Moscow. Pick your zone under **Settings → Display → Days are counted in**: traffic totals, the charts and the
   turn-proxy update hour follow it. The charts draw what they recorded before the change shifted by the
   difference until it scrolls out of them (up to 33 days).
-- **See how much each person used — for any stretch of days.** The **Peers** and **Users** pages (users and groups) count
+- **See how much each person used — for any stretch of days.** The **Devices** and **Users** pages (users and groups) count
   every device’s traffic through counter restarts and reinstalls, for **All time**, a **Day**, **Week** or **Month**, or any
   dates you pick from the menu on the right edge; a user’s or a group’s graph icon opens their graph with every device
   (or member) behind it, including devices deleted or handed to someone else.
