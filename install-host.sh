@@ -2050,6 +2050,8 @@ ufw_close_own(){
   UFW_OPENED_NOW="$(printf '%s' " ${UFW_OPENED_NOW:-} " | sed "s# $1 # #g")"
   local _left; _left="$(grep -vx "$1" "$ETC_DIR/ufw-added" 2>/dev/null || true)"
   if [ -n "$_left" ]; then printf '%s\n' "$_left" > "$ETC_DIR/ufw-added"; else rm -f "$ETC_DIR/ufw-added"; fi
+  # SAID: the lines after this one speak of what the panel serves without a certificate, and ufw now keeps :80 shut (verify F10)
+  warn "closed $1 in ufw again — the Let's Encrypt order it was opened for failed, so nothing reaches :${1%/*} from outside. Fix what the order says (the name pointing here, :80 reachable), then re-run this installer."
 }
 
 # ---- internal: the panel serves its own TLS; cert lands in $TLS_DIR ----
