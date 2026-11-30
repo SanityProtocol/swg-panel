@@ -4158,7 +4158,12 @@ VK_POOL_PER_USER_DEFAULT, VK_POOL_PER_USER_MAX = 3, 16
 
 
 def _vk_pool_list(ps):
-    """The pool as stored — a list of dicts, tolerant of hand-edited settings."""
+    """The pool as stored — a list of dicts, tolerant of hand-edited settings.
+
+    ⚠️ A LINK THE USERS DOOR REFUSES IS DEAD (1.8.12). An older build's pool checked the hash alone, so it took an http://
+    link, a #fragment or a path after the hash; handed to a user, it made each later save of their links fail. Decided
+    HERE, where the pool is read, so every reader of `dead` follows with nothing of its own: the hand-out, the alive check,
+    the poll's count, the cascade (a holder's copy is replaced), the editor. Its URL normalised first: a bare hash is a link."""
     out = []
     for e in ((ps or {}).get("vk_pool") or []):
         if not isinstance(e, dict):
@@ -4166,7 +4171,7 @@ def _vk_pool_list(ps):
         url = str(e.get("url") or "").strip()[:VK_LINK_MAXLEN]
         eid = str(e.get("id") or "").strip()
         if url and eid:
-            dead = bool(e.get("dead"))
+            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))
             out.append({"id": eid, "url": url, "dead": dead, "added": int(e.get("added") or 0),
                         **({"dead_by": "check"} if dead and e.get("dead_by") == "check" else {})})
     return out
@@ -33956,7 +33961,7 @@ def api(method, path, qs, body, deps):
             if url in seen_url or h in seen_hash:
                 return 400, {"ok": False, **perr("{v1} is already in the pool.", v1=url[:80]), "code": "bad_request"}
             seen_url.add(url); seen_hash.add(h)
-            dead = bool(e.get("dead"))
+            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(url)   # a kept old row stays dead: a "mark alive" cannot hand it out
             pool.append({"id": eid, "url": url, "dead": dead, "added": int(e.get("added") or 0) or now(),
                          **({"dead_by": "check"} if dead and prev.get("dead_by") == "check" and prev.get("url") == url else {})})
         # ⚠️ LOST-UPDATE GUARD. The editor holds the whole pool and saves it back, so a second operator (or a

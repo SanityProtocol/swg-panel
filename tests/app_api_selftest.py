@@ -694,29 +694,31 @@ try:
     open(os.path.join(P.state, "nodes.json"), "w").write(keep_nodes)
     check("[3] a server named as a mesh link: 400 system_iface, as the device door says it — and no user is left behind",
           s1[0] == 400 and s1[1].get("code") == "system_iface" and users_now == users_then, (s1, users_now, users_then))
-    # a door that refuses AFTER the phone's user was made — here the users door, re-checking a link the pool holds that it
-    # refuses: an http:// one an OLDER build's pool took (its check was the hash alone; the pool's save refuses it since
-    # 1.8.12), written while the panel is stopped: every retry finds that user, never a second one
-    P.stop()
-    _psf = os.path.join(P.state, "panel-settings.json")
-    _ps = json.load(open(_psf)); rev = int(_ps.get("vk_pool_rev") or 0) + 1
-    _ps.update(vk_pool=[{"id": "legacy1", "url": "http://vk.com/call/join/PoolLinkByHttp0123456", "dead": False, "added": 1}], vk_pool_rev=rev,
-               vk_check_auto=False)                         # the pool's automatic check never asks the real VK from a gate
-    json.dump(_ps, open(_psf, "w"), indent=2)
-    P.start()
-    _pool = (P.admin("/api/vk-pool")[1].get("data") or {}).get("pool") or []
-    pool_set = (200 if [e.get("url") for e in _pool] == ["http://vk.com/call/join/PoolLinkByHttp0123456"] else 0, _pool)
+    # a door that refuses AFTER the phone's user was made: every retry finds that user, never a second one. ⚠️ PLANTED: no
+    # shipped door does any more — its last one was the users door re-checking a link an older build's pool held, and since
+    # 1.8.12 such a link is dead, never handed out (a csqtt device is keyless: no address to run out of; the device's own
+    # pre-checks come before the user). The retry's rule stays for a request cut off between the user and its device. So the
+    # panel is restarted from a copy whose /api/peers/create refuses this one label, and from the real one after.
+    _real = PATHS["PANEL"]
+    _src = open(_real, encoding="utf-8").read()
+    _door = '    if method == "POST" and path == "/api/peers/create":\n'
+    assert _src.count(_door) == 1, "the peers door's line moved — this check would plant nothing"
+    _planted = os.path.join(P.d, "swg-panel-server.refusing")
+    open(_planted, "w", encoding="utf-8").write(_src.replace(_door, _door + '        if body.get("title") == "pool phone":\n'
+                                                              '            return 400, {"ok": False, "error": "planted refusal", "code": "planted"}\n'))
+    P.stop(); PATHS["PANEL"] = _planted; P.start()
     b1 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone", "hashes": ["AbCdEfGhIjKlMnOp12345"]}, TOK_B)
     b2 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone", "hashes": ["AbCdEfGhIjKlMnOp12345"]}, TOK_B)
     users_mid = sorted(P.roster()["users"])
-    P.admin("/api/vk-pool", {"pool": [], "pool_v": 2, "rev": rev})
+    P.stop(); PATHS["PANEL"] = _real; P.start()
     b3 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "pool phone"}, TOK_B)
     ros = P.roster()
     b_pid = [a for a in P.settings()["api"]["apps"] if a["install"] == INST2][0]["made"]["peers"].get(NID + "/csqtt1")
     new_u = sorted(set(users_mid) - set(users_then))
     check("[3] a door that refuses after the phone's user was made: each retry finds that user, never a second one",
-          pool_set[0] == 200 and b1[0] == 400 and b2[0] == 400 and len(new_u) == 1 and b3[0] == 200 and sorted(ros["users"]) == users_mid
-          and (ros["peers"].get(b_pid) or {}).get("user_id") == new_u[0], (pool_set, b1, b2, b3, new_u, len(ros["users"]) - len(users_then)))
+          b1[0] == 400 and (b1[1] or {}).get("code") == "planted" and b2[0] == 400 and len(new_u) == 1 and b3[0] == 200
+          and sorted(ros["users"]) == users_mid and (ros["peers"].get(b_pid) or {}).get("user_id") == new_u[0],
+          (b1, b2, b3, new_u, len(ros["users"]) - len(users_then)))
     # a panel that holds no report of the node (a start with its stats mirror gone): node_offline, never "too old"
     P.stop()
     for f in os.listdir(P.stats):
