@@ -7995,8 +7995,6 @@ export const STR = {
   "{v1} of these isn't a VK call link or its hash.": "{v1} из них — не ссылка на VK-звонок и не её хеш.",
   "VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.": "Проверка VK показала, что этой ссылки больше нет — она больше не выдаётся. Проверьте её снова: если VK ответит, что она жива, она вернётся в выдачу.",
   "VK: no longer exists": "VK: ссылки больше нет",
-  "Not a VK call link": "Не ссылка на звонок VK",
-  "Saved by an older version, this is not a VK call link — it is not handed out. Edit it or remove it.": "Сохранена старой версией и не является ссылкой на звонок VK — она не выдаётся. Исправьте или удалите её.",
   "Ask VK whether this link still exists": "Спросить VK, жива ли эта ссылка",
   "VK: the link is alive — it is handed out again.": "VK: ссылка жива — она снова выдаётся.",
   "VK: the link is alive. You marked it dead — mark it alive to hand it out again.": "VK: ссылка жива. Вы отметили её мёртвой — отметьте живой, чтобы снова выдавать.",

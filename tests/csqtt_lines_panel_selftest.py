@@ -155,9 +155,13 @@ json.dump({"nodes_path": NODES, "roster_path": os.path.join(state, "users.json")
 # up when ITS OWN log names its port (a neighbour gate's panel can take a port picked free: tests/_panel_up.py)
 sys.path.insert(0, HERE)
 from _panel_up import start_panel  # noqa: E402
-proc, PORT = start_panel(server, {**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1",
-                                  "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "",
-                                  "SWG_PANEL_STATE_TTL": "0"}, os.path.join(TMP, "panel.log"))
+try:
+    proc, PORT = start_panel(server, {**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1",
+                                      "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "",
+                                      "SWG_PANEL_STATE_TTL": "0"}, os.path.join(TMP, "panel.log"))
+except RuntimeError:                       # it stopped its own panel; the copies and the state go too (the finally below is not reached)
+    shutil.rmtree(TMP, ignore_errors=True)
+    raise
 
 def req(path, data=None, token=None):
     r = urllib.request.Request("http://127.0.0.1:%d%s" % (PORT, path),
