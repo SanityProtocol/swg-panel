@@ -109,21 +109,19 @@ hand_ids_to_root(){
 # ufw-named-rules): exactly those, by name, then their profile files. A rule the operator wrote for the same port is a
 # different rule and stays — what made a shared port's keep-or-close a guess (acme-port80's four rounds) is gone. Said;
 # for a shared port, with what another program still serving it needs. A dry run deletes nothing.
+# Each profile goes with its rule; it stays only when deleting that rule failed, so the command said still works — and
+# goes without ufw too (removed since the install), whose rules are gone with it.
 UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
-ufw_forget_named(){ local p port
-  command -v ufw >/dev/null 2>&1 || return 0
+ufw_forget_named(){ local p port d="${UFW_APPS_DIR:-/etc/ufw/applications.d}"
   for p in swg-panel swg-panel-acme swg-panel-web; do
-    port="$(sed -n 's/^ports=//p' "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" 2>/dev/null | sed -n 1p)"
-    if ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then
+    port="$(sed -n 's/^ports=//p' "$d/$p" 2>/dev/null | sed -n 1p)"
+    if command -v ufw >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then
       if run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then
         info "  removed swg's ufw rule $p${port:+ ($port)}"
         [ "$p" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
-      else warn "  could not remove swg's ufw rule $p — ufw delete allow $p"; fi
+      else warn "  could not remove swg's ufw rule $p — its profile stays for: ufw delete allow $p"; continue; fi
     fi
-    # the profile only once no rule names it: one the operator wrote with it (`… app $p`) still needs it, as does ours
-    # when its delete failed
-    $DRYRUN || ! ufw show added 2>/dev/null | grep -cE "(^| )$p( |\$)" >/dev/null || continue
-    [ -e "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" ] && run rm -f "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p"
+    [ -e "$d/$p" ] && run rm -f "$d/$p"
   done
   return 0; }
 # ufw_forget <record-file> — delete EXACTLY the ufw rules an installer from before the named rules recorded opening (the
