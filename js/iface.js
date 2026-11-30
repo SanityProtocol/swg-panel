@@ -186,7 +186,7 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
   const doUnignore = () => panelOp("unignore", () => api.ifaceUnignore({ node, iface }), ctr ? T("Back on the node screen.") : T("Interface un-ignored — back as an adoption candidate."), false);
   // Never disable Adopt: the sheet lets the operator pick a different type, and for WDTT it explains exactly why
   // an identity-less server can't be taken over. A blocked action that says why beats a dead control.
-  // Same shape as a managed interface's page — head, "Interface details", "Peers on this interface" — so a
+  // Same shape as a managed interface's page — head, "Interface details", "Devices on this interface" — so a
   // candidate reads as the same kind of object, just not managed yet. Only those two sections: throughput,
   // turn-proxies and peer management all describe things the panel doesn't run for it.
   return html`<div class="screen">
@@ -205,13 +205,13 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
       : ctr && _ctrClash
       ? T("This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its devices to another interface. Nothing has been changed here.", { v1: ctr.name })
       : ctr
-      ? Trich("This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and peers.", { v1: ctr.container })
+      ? Trich("This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and devices.", { v1: ctr.container })
       : dorm
       ? html`${Trich("A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and users, so existing clients keep working; *Ignore* leaves it alone.")}
           ${!dorm.listen_port ? html`<div style="margin-top:8px">${Trich("*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing user unable to connect until you re-issue and re-distribute their links.")}</div>` : null}`
       : wd
       ? Trich("This is a *WDTT* interface — a userspace tunnel owned by its own server. *Adopt* takes it over keeping its identity and passwords, so existing clients keep working; *Ignore* leaves it alone.")
-      : Trich("This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing peers are kept), or *Ignore* to dismiss it.")}</span></div>
+      : Trich("This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing devices are kept), or *Ignore* to dismiss it.")}</span></div>
 
     <${Panel} icon="key" title=${T("Interface details")} tone="orphan"
           actions=${Store.ifaceGone[node + "|" + iface]
@@ -286,7 +286,7 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
     ${wd && ((cand.wdtt || {}).users || []).length ? html`<${Panel} icon="users" title=${T("Users on this server")} count=${((cand.wdtt || {}).users || []).length} pad=${false}>
       <table><thead><tr><th>${T("col|User")}</th><th>${T("col|Address")}</th><th>${T("LAST SEEN")}</th><th>${T("EXPIRES")}</th><th>VK</th><th class="num">${T("TRANSFER")}</th></tr></thead>
         <tbody>${((cand.wdtt || {}).users || []).map((u, i) => html`<tr key=${"wu" + i}>
-          <td>${u.label || html`<span class="faint">${T("Peer {n}", { n: i + 1 })}</span>`}${u.disabled ? html` <span class="tg tg-ign">${T("tag|disabled")}</span>` : null}</td>
+          <td>${u.label || html`<span class="faint">${T("Device {n}", { n: i + 1 })}</span>`}${u.disabled ? html` <span class="tg tg-ign">${T("tag|disabled")}</span>` : null}</td>
           <td class="addr">${u.ip || html`<span class="faint">—</span>`}</td>
           <td>${u.last_seen ? ago(u.last_seen) : u.bound ? html`<span class="faint">${T("connected before")}</span>` : html`<span class="faint">${T("never connected")}</span>`}</td>
           <td>${u.expires_at ? html`<span class=${u.expires_at * 1000 < Date.now() ? "mi-bad" : ""}>${fmtDate(u.expires_at)}</span>` : html`<span class="faint">${T("never")}</span>`}</td>
@@ -295,9 +295,9 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
         </tr>`)}</tbody></table>
     <//>` : null}
 
-    ${wd && ((cand.wdtt || {}).users || []).length ? null : html`<${Panel} icon="users" title=${T("Peers on this interface")} count=${cand.peers || 0} pad=${false}>
+    ${wd && ((cand.wdtt || {}).users || []).length ? null : html`<${Panel} icon="users" title=${T("Devices on this interface")} count=${cand.peers || 0} pad=${false}>
       ${(cand.peer_list || []).length
-        ? html`<table><thead><tr>${_named ? html`<th>${T("col|Peer")}</th>` : null}<th>${T("col|Address")}</th><th>${T("PUBLIC KEY")}</th><th>${T("col|Endpoint")}</th><th>${T("LAST HANDSHAKE")}</th><th class="num">${T("TRANSFER")}</th></tr></thead>
+        ? html`<table><thead><tr>${_named ? html`<th>${T("col|Device")}</th>` : null}<th>${T("col|Address")}</th><th>${T("PUBLIC KEY")}</th><th>${T("col|Endpoint")}</th><th>${T("LAST HANDSHAKE")}</th><th class="num">${T("TRANSFER")}</th></tr></thead>
             <tbody>${cand.peer_list.map(p => html`<tr key=${p.public_key}>
               ${_named ? html`<td>${p.name || html`<span class="faint">${T("unnamed")}</span>`}</td>` : null}
               <td class="addr">${p.allowed_ips || "—"}</td>
@@ -312,8 +312,8 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
             </tr>`)}</tbody></table>
             ${cand.peers > cand.peer_list.length ? html`<div class="hint" style="padding:8px 14px">${T("Showing {n} of {total} — the rest come across on adopt.", { n: cand.peer_list.length, total: cand.peers })}</div>` : null}`
         : html`<div class="empty">${cand.peers
-            ? Trich("*{v1} on this interface*The node couldn't read their details — they still come across when you adopt.", { v1: plural(cand.peers, "peer") })
-            : Trich("*{v1}*Nothing is configured on this interface yet. Adopt it to add peers from the panel.", { v1: T("No devices here") })}</div>`}
+            ? Trich("*{v1} on this interface*The node couldn't read their details — they still come across when you adopt.", { v1: plural(cand.peers, "device") })
+            : Trich("*{v1}*Nothing is configured on this interface yet. Adopt it to add devices from the panel.", { v1: T("No devices here") })}</div>`}
     <//>`}
   </div>`;
 }
@@ -358,7 +358,7 @@ export function AdoptCsqttSheet({ node, c }) {
     ${lineBlocked ? null : storeGone
       ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node *can't read this server's password store* at {v1}, so its users cannot come across. Adopting stops it and starts ours in its place with *no users at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.", { v1: c.config_dir })}</span></div>
         <div class="hint" style="margin:-6px 0 14px">${T("This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its users, stop it and re-create the server from the panel instead.")}</div>`
-      : html`<div class="notice ok"><${Ic} i="check"/><span>${Trich("Its *users are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a peer you can see and manage.")}</span></div>`}
+      : html`<div class="notice ok"><${Ic} i="check"/><span>${Trich("Its *users are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.")}</span></div>`}
     <div class="iface-grid" style="margin:0 0 16px">
       <div class="ig-item"><span class="ig-l">${T("Found at")}</span><span class="ig-v">${c.config_dir}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Listen")}</span><span class="ig-v">${c.listen || "—"}</span></div>
@@ -370,7 +370,7 @@ export function AdoptCsqttSheet({ node, c }) {
       ? T("This server runs {v1}, which can't be taken over: create one from the panel instead.", { v1: csqttLineName(c.line) })
       : T("This server runs csqtt {v1}, which this panel doesn't run: taking it over would cut off its clients.", { v1: (c.version || c.line).slice(0, 16) })}</span></div>` : null}
     ${lineUnknown ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${T("The node couldn't tell which csqtt version this server runs, and taking it over on a guess could cut off its clients. Refresh in a minute; if it stays unknown, stop that server and create one from the panel.")}</span></div>` : null}
-    ${n && !lineBlocked ? html`<div class="hint" style="margin:-6px 0 14px">${Trich("Adopting brings its *{count}* across — each becomes an unassigned peer you can hand to a user.", { count: plural(n, "user") })}</div>` : null}
+    ${n && !lineBlocked ? html`<div class="hint" style="margin:-6px 0 14px">${Trich("Adopting brings its *{count}* across — each becomes an unassigned device you can hand to a user.", { count: plural(n, "user") })}</div>` : null}
     <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${fork} onChange=${v => setFork(v)} options=${forkOpts(forks)} ariaLabel=${T("Server fork")}/>
       <div class="hint">${T("Which csqtt server implements this instance")}</div></div>
     ${lineBlocked ? null : storeGone
@@ -524,8 +524,8 @@ export function AdoptIfaceSheet({ node, iface, cand, nrec }) {
     <div class="iface-intro"><div>${adoptIntro(nrec.name || node)}${cand.type_why ? adoptPreselect((cand.type_hint || "wg").toUpperCase(), cand.type_why) : null}.</div></div>
     <div class="notice ok"><${Ic} i="check"/><span>${type === "wdtt"
       ? Trich("Its *server key and passwords are kept* — a panel-managed instance is built that reuses them, then the old process is stopped. Every client that already has a config keeps working.")
-      : Trich("Its *server key and existing peers are kept* (add-only — the panel never removes peers it didn't create), so nothing needs re-distributing.")}</span></div>
-    ${cand.peers ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("This interface has {count} existing. Changing the *listen port* or *endpoint* will break their current configs — you'd re-distribute the QR codes.", { count: plural(cand.peers, "peer") })}</span></div>` : null}
+      : Trich("Its *server key and existing devices are kept* (add-only — the panel never removes devices it didn't create), so nothing needs re-distributing.")}</span></div>
+    ${cand.peers ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("This interface has {count} existing. Changing the *listen port* or *endpoint* will break their current configs — you'd re-distribute the QR codes.", { count: plural(cand.peers, "device") })}</span></div>` : null}
     <div class="field"><label>${T("Interface type")}</label>
       <div class="typepick">${[["wg", "WireGuard", "var(--online)"], ["awg", "AmneziaWG", "var(--brand)"], ["wdtt", "WDTT", WDTT_COLOR]]
         // WDTT is offered ONLY where the node positively identified one — a server process on this interface, or
@@ -533,7 +533,7 @@ export function AdoptIfaceSheet({ node, iface, cand, nrec }) {
         // either the node refuses it anyway, and the option only invites a wrong answer.
         .filter(([id]) => id !== "wdtt" || wd).map(([id, label, col]) => html`
         <button type="button" key=${id} class=${"tp-opt" + (type === id ? " on" : "")} style=${"--tpc:" + col} onClick=${() => setType(id)}>${label}</button>`)}</div>
-      ${(wd && type !== "wdtt") ? html`<div class="notice warn" style="margin:8px 0 0"><${Ic} i="warn"/><span>${Trich("A *WDTT server owns this interface* and manages its own peers. Adopting it as {type} leaves both the panel and that server writing the same peer list — it appears to work until they disagree. Adopt it as *WDTT* unless you know why you want this.", { type: type.toUpperCase() })}</span></div>` : null}
+      ${(wd && type !== "wdtt") ? html`<div class="notice warn" style="margin:8px 0 0"><${Ic} i="warn"/><span>${Trich("A *WDTT server owns this interface* and manages its own devices. Adopting it as {type} leaves both the panel and that server writing the same device list — it appears to work until they disagree. Adopt it as *WDTT* unless you know why you want this.", { type: type.toUpperCase() })}</span></div>` : null}
       <div class="hint">${type === "wdtt" ? T("Managed as a WDTT server — the panel rebuilds it with our patched fork over its existing identity.")
         : type === "awg" ? T("Managed as AmneziaWG (obfuscated) — set its parameters below, or leave blank to keep the interface's existing ones.")
         : T("Managed as plain WireGuard.")}</div>
@@ -544,7 +544,7 @@ export function AdoptIfaceSheet({ node, iface, cand, nrec }) {
       ${/* For a WDTT server the interface's peer count is the WRONG number: it counts wg peers that have
             CONNECTED, so a server with three issued users nobody has used yet reads "0 existing peers" —
             the opposite of what an operator needs before taking it on. Its store knows what was issued. */ null}
-      <div class="ig-item"><span class="ig-l">${T("Existing peers")}</span><span class="ig-v">${(() => {
+      <div class="ig-item"><span class="ig-l">${T("Existing devices")}</span><span class="ig-v">${(() => {
         const wu = ((cand.wdtt || {}).users || []).length;
         return wu ? html`${wu}${cand.peers ? html` <span class="faint">${T("· {v1} connected", { v1: cand.peers })}</span>` : null}` : (cand.peers || 0);
       })()}</span></div>
@@ -587,8 +587,8 @@ export function AdoptIfaceSheet({ node, iface, cand, nrec }) {
 function FoPeersNote({ node, iface, n }) {   // n: the peers this copy holds, from the failover node's own report (foCountsOf(...).held)
   const a = foSrcOf(node), an = Store.nodeName(a);
   return html`<div class="notice fo-peers-note"><${Ic} i="info"/><span>${n
-    ? T("This interface is a copy of {v1}'s, listed there: {v2}. Each one is already on this server and connects here once {v1}'s domain points here.", { v1: an, v2: plural(n, "peer") })
-    : T("This interface is a copy of {v1}'s. Its peers are listed on {v1}; this server holds none of them yet.", { v1: an })}
+    ? T("This interface is a copy of {v1}'s, listed there: {v2}. Each one is already on this server and connects here once {v1}'s domain points here.", { v1: an, v2: plural(n, "device") })
+    : T("This interface is a copy of {v1}'s. Its devices are listed on {v1}; this server holds none of them yet.", { v1: an })}
     ${" "}<a href=${"#/node/" + encodeURIComponent(a) + "/" + encodeURIComponent(iface)}>${T("Open it on {v1}", { v1: an })}</a></span></div>`;
 }
 
@@ -716,8 +716,8 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
 
     ${missIf ? html`<${Fragment}>
         <div class="notice warn"><${Ic} i="warn"/><span>${ifaceGoneNote(iface, dname, missIf.key_source
-      ? T("Its original server key is recoverable, so Restore recreates it cleanly and every peer below reconnects with no changes.")
-      : T("Its original server key can't be recovered, so Restore recreates it with a NEW key and the peers below must re-import a fresh config."))}</span></div>
+      ? T("Its original server key is recoverable, so Restore recreates it cleanly and every device below reconnects with no changes.")
+      : T("Its original server key can't be recovered, so Restore recreates it with a NEW key and the devices below must re-import a fresh config."))}</span></div>
         <${Panel} icon="key" title=${T("Interface details (saved)")} tone=""
           actions=${html`<button class="btn btn-mini restore" disabled=${!missIf.ripe} title=${missIf.ripe ? T("Recreate this interface with its original identity — recovers every device on it") : T("Confirming it's really gone (a couple of minutes) before Restore is offered")} onClick=${() => confirmRestoreInterface(node, iface, missIf)}><${Ic} i="refresh"/> ${T("Restore interface")}</button>`}>
           <div class="iface-grid">
@@ -729,12 +729,12 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
           ${type === "awg" ? awgFold(html`<div class="iface-grid" style="margin-top:8px">${awgCols.map(g => html`<div class="ig-item"><span class="ig-v">${g.length ? g.map(l => html`<span>${l}</span>`) : "—"}</span></div>`)}</div><${Awg3Row} ap=${ap}/>`) : null}
         <//></>`
       : ghostIf ? html`<${Fragment}>
-          <div class="notice danger"><${Ic} i="warn"/><span>${Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — this view is *read-only*. Recreating it means a *new server key*, and every peer below must *re-import* a fresh QR / config. The only action here is *Recreate and rekey interface*.", { iface, node: dname })}</span></div>
+          <div class="notice danger"><${Ic} i="warn"/><span>${Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — this view is *read-only*. Recreating it means a *new server key*, and every device below must *re-import* a fresh QR / config. The only action here is *Recreate and rekey interface*.", { iface, node: dname })}</span></div>
         <${Panel} icon="key" title=${T("Interface (lost — no recoverable key)")} tone=""
           actions=${html`<button class="btn btn-mini ghost" disabled=${!ghostIf.ripe} title=${ghostIf.ripe ? T("Recreate this interface with a NEW key and rekey every device on it (clients re-import)") : T("Confirming it's really gone (a couple of minutes) before Recreate is offered")} onClick=${() => openRecreateRekey(node, iface)}><${Ic} i="refresh"/> ${T("Recreate and rekey interface")}</button>`}>
           <div class="iface-grid">
             <div class="ig-item"><span class="ig-l">${T("Subnet")}</span><span class="ig-v">${ghostIf.subnet || "—"}</span></div>
-            <div class="ig-item"><span class="ig-l">${T("Peers affected")}</span><span class="ig-v">${ghostPeers(node, iface).length}</span></div>
+            <div class="ig-item"><span class="ig-l">${T("Devices affected")}</span><span class="ig-v">${ghostPeers(node, iface).length}</span></div>
           </div>
         <//></>`
       : !meta ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This interface hasn't been reported in a snapshot yet.")}</span></div>`
@@ -745,7 +745,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
             ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
             : html`<${Fragment}>${op && op.phase === "busy" ? html`<span class="tg-busy"><${Ic} i="clock"/>${ifopBusy(op.verb)}…</span>` : op && op.phase === "ok" ? html`<span class="tg-ok"><${Ic} i="check"/>${ifopDone(op.verb)}</span>` : op && op.phase === "fail" ? html`<${StatusTag} cls="tg-del" icon="warn" label=${ifopFail(op.verb)} msg=${op.err || T("the action failed on the node")} title=${T("Action failed on the node")}/>` : null}${(op && op.phase === "busy") ? null : notup
               ? html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : T("Bring this interface up on the node")} onClick=${() => startOrRestartIface(node, iface, "start")}><${Ic} i="play"/> ${(isMobile() ? T("rowact|Start") : T("Start service"))}</button>`
-              : html`<${Fragment}><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : T("Take this interface down on the node (stays down until started)")} onClick=${() => startOrRestartIface(node, iface, "stop")}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : T("Bounce this interface's service on the node")} onClick=${() => startOrRestartIface(node, iface, "restart")}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button><//>`}<button class="btn btn-mini" disabled=${blocked || (op && op.phase === "busy")} title=${blocked ? offWhy : ""} onClick=${() => openEditIface(node, iface)}><${Ic} i="pencil"/>${(isMobile() ? T("Edit") : T("Edit interface"))}</button><button class="btn btn-mini danger" disabled=${blocked || (op && op.phase === "busy")} title=${roWhy || T("Stop + remove this interface and its peers' deployments on it")} onClick=${() => openModal(html`<${DeleteIfaceSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button><//>`}>
+              : html`<${Fragment}><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : T("Take this interface down on the node (stays down until started)")} onClick=${() => startOrRestartIface(node, iface, "stop")}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : T("Bounce this interface's service on the node")} onClick=${() => startOrRestartIface(node, iface, "restart")}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button><//>`}<button class="btn btn-mini" disabled=${blocked || (op && op.phase === "busy")} title=${blocked ? offWhy : ""} onClick=${() => openEditIface(node, iface)}><${Ic} i="pencil"/>${(isMobile() ? T("Edit") : T("Edit interface"))}</button><button class="btn btn-mini danger" disabled=${blocked || (op && op.phase === "busy")} title=${roWhy || T("Stop + remove this interface and the devices' connections on it")} onClick=${() => openModal(html`<${DeleteIfaceSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button><//>`}>
         <div class="iface-grid">
           <div class="ig-item"><span class="ig-l">${T("col|Endpoint")}</span><span class="ig-v">${meta.endpoint || "—"}</span></div>
           <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${meta.address || "—"}</span></div>
@@ -770,7 +770,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
 
     ${turnEnabled() ? html`<${TurnProxiesBlock} node=${node} nrec=${nrec} metas=${Store.describe[node] || {}} title=${isMobile() ? T("Reachable via") : T("Reachable via turn-proxy")} iface=${iface}/>` : null}
 
-    <${Panel} icon="users" title=${T("Peers on this interface")} count=${peers.length || foHeld || 0} pad=${false}
+    <${Panel} icon="users" title=${T("Devices on this interface")} count=${peers.length || foHeld || 0} pad=${false}
         lead=${foHeld != null ? null : html`<div class="search hdr"><${Ic} i="search"/><input placeholder=${T("Search title, user, address…")} value=${q} onInput=${e => setQ(e.target.value)}/></div>`}
         actions=${roWhy || Store.ifaceGone[node + "|" + iface] ? null   // a failover node's copy, or teardown in flight → adding a peer to it is a dead end
           : html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add device")}</button>`}>
@@ -824,7 +824,7 @@ export function ReclaimSheet({ node, iface, w, family, onBusy }) {
     <p class="hint" style="margin:0 0 12px">${Trich("The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its users. Reclaiming writes the record back from what the node reports.")}</p>
     <div class="field"><label>${T("Users in its store")}</label>
       <div class="ro-field"><span class="mono">${String(users)}</span></div>
-      <div class="hint">${users ? T("They are imported as peers, so reclaiming does not disconnect them.") : T("This server has no users yet.")}</div></div>
+      <div class="hint">${users ? T("They are imported as devices, so reclaiming does not disconnect them.") : T("This server has no users yet.")}</div></div>
     <div class="field"><label>${T("Subnet")}</label>
       <input value=${subnet} onInput=${e => setSubnet(e.target.value)} placeholder="10.66.70.1/24"/>
       <div class="hint">${T("Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.")}</div></div>
@@ -943,7 +943,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
           and nothing can be pointed at this interface. */""}
     ${turnEnabled() ? html`<${TurnProxiesBlock} node=${node} nrec=${nrec} metas=${Store.describe[node] || {}} title=${isCsq ? T("CSQTT proxy") : T("WDTT proxy")} iface=${iface}/>` : null}
 
-    <${Panel} icon="users" title=${T("Peers on this interface")} count=${peers.length || foHeld || 0} pad=${false}
+    <${Panel} icon="users" title=${T("Devices on this interface")} count=${peers.length || foHeld || 0} pad=${false}
         lead=${foHeld != null ? null : html`<div class="search hdr"><${Ic} i="search"/><input placeholder=${T("Search title, user, address…")} value=${q} onInput=${e => setQ(e.target.value)}/></div>`}
         actions=${roWhy || Store.ifaceGone[node + "|" + iface] ? null   // a failover node's copy, or teardown in flight → adding a peer to it is a dead end
           : html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add device")}</button>`}>
@@ -978,7 +978,7 @@ export function BridgePortSheet({ iface, port }) {   // shown after creating an 
   const p = port || "PORT";
   const portsLine = `- "${p}:${p}/udp"`;
   return html`<${Sheet} title=${T("Publish port · {v1}", { v1: iface })}>
-    <div class="iface-intro big"><div>${Trich("Creation requested — it applies on the node's next sync. This node runs on `bridge` networking, so this interface's UDP port isn't reachable from outside until you publish it on the host (otherwise peers won't handshake — rx stays 0).")}</div></div>
+    <div class="iface-intro big"><div>${Trich("Creation requested — it applies on the node's next sync. This node runs on `bridge` networking, so this interface's UDP port isn't reachable from outside until you publish it on the host (otherwise devices won't handshake — rx stays 0).")}</div></div>
     <div class="field"><label>${dockerPortsStep()}</label><div class="ipk-field"><span class="ipk-val" style="text-align:left">${portsLine}</span><button class="copybtn" onClick=${() => copy(portsLine, T("Copied"))}><${Ic} i="copy"/></button></div></div>
     <div class="field"><label>${T("2. Apply (in the node's compose dir)")}</label><div class="ipk-field"><span class="ipk-val" style="text-align:left">docker compose up -d</span><button class="copybtn" onClick=${() => copy("docker compose up -d", T("Copied"))}><${Ic} i="copy"/></button></div><div class="hint">${T("Re-installing the node with host networking avoids per-port publishing entirely.")}</div></div>
   <//>`;
@@ -1340,8 +1340,8 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       const n = ghost.peers.length;
       await ensureVaultUnlocked({
         title: T("Unlock to capture the rekeyed configs"),
-        reason: T("Recreating {v1} gives its {v2} brand-new keys once it's back. Unlock your encryption key now so each fresh config is captured the moment it's rekeyed — then it stays re-viewable in the panel and is served on the users' subscription pages.", { v1: ghost.iface, v2: plural(n, "peer") }),
-        consequence: T("the interface is recreated and its peers are rekeyed, but their new configs are NOT captured — they can't be re-viewed or served on subscription pages, and you'd have to hand every client a fresh QR by other means. (Unlock later in this same tab before reloading and they're still saved; after a reload the new keys are gone for good.)"),
+        reason: T("Recreating {v1} gives its {v2} brand-new keys once it's back. Unlock your encryption key now so each fresh config is captured the moment it's rekeyed — then it stays re-viewable in the panel and is served on the users' subscription pages.", { v1: ghost.iface, v2: plural(n, "device") }),
+        consequence: T("the interface is recreated and its devices are rekeyed, but their new configs are NOT captured — they can't be re-viewed or served on subscription pages, and you'd have to hand every client a fresh QR by other means. (Unlock later in this same tab before reloading and they're still saved; after a reload the new keys are gone for good.)"),
       });
       setMsg({ k: "work", t: T("requesting…") });   // the prompt may have taken a while → restore the working state
     }
@@ -1413,8 +1413,8 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
     closeModal(); Store.apply(); await Store.poll();
     if (!existing && !isWdtt && !isCsqtt && isBridge) { openModal(html`<${BridgePortSheet} iface=${_newName} port=${port.trim()}/>`); return; }
     toast(ghost ? ((ghost.peers || []).length === 1
-        ? T("Recreating {v1} — keep this tab open and its 1 peer is rekeyed automatically once it's back; otherwise rekey it from its peer view. Then hand out the fresh config.", { v1: _newName })
-        : T("Recreating {v1} — keep this tab open and its {v2} are rekeyed automatically once it's back; otherwise rekey each from its peer view. Then hand out the fresh configs.", { v1: _newName, v2: plural((ghost.peers || []).length, "peer") }))
+        ? T("Recreating {v1} — keep this tab open and its 1 device is rekeyed automatically once it's back; otherwise rekey it from its device view. Then hand out the fresh config.", { v1: _newName })
+        : T("Recreating {v1} — keep this tab open and its {v2} are rekeyed automatically once it's back; otherwise rekey each from its device view. Then hand out the fresh configs.", { v1: _newName, v2: plural((ghost.peers || []).length, "device") }))
                 : (existing ? T("Onboarding requested — applies on the node's next sync.") : T("Interface creation requested — applies on the node's next sync.")), "ok", ghost ? 6000 : 3600);
   };
   // subnets must be UNIQUE across the fleet (the mesh routes by subnet) → warn + block Save on a duplicate. Skip
@@ -1448,10 +1448,10 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
          zero clients is an instruction nobody can follow. */""}
     ${ghost ? html`<div class="notice danger" style="margin-bottom:16px"><${Ic} i="warn"/><span>${
       ghost.warm && !ghost.total
-        ? Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Nothing is deployed on it, so no client is affected. The settings below are its *last saved config* — review them and recreate.", { iface: ghost.iface, node: Store.nodeName(node) })
+        ? Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. No device is on it, so no client is affected. The settings below are its *last saved config* — review them and recreate.", { iface: ghost.iface, node: Store.nodeName(node) })
       : ghost.warm
-        ? Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. The settings below are its *last saved config* — review them and recreate.", { iface: ghost.iface, node: Store.nodeName(node), count: plural(ghost.total, "peer") })
-        : Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. Review the settings below (inferred from the peers) and recreate.", { iface: ghost.iface, node: Store.nodeName(node), count: plural(ghost.total, "peer") })
+        ? Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. The settings below are its *last saved config* — review them and recreate.", { iface: ghost.iface, node: Store.nodeName(node), count: plural(ghost.total, "device") })
+        : Trich("Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. Review the settings below (inferred from the devices) and recreate.", { iface: ghost.iface, node: Store.nodeName(node), count: plural(ghost.total, "device") })
     }</span></div>` : null}
     <div class="field"><label>${T("Protocol")}</label>
       <div class=${"chiprow" + (ghost ? "" : " proto3")}>
@@ -1463,7 +1463,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
           title=${adoptMode ? T("Taking over an interface already on the node") : T("Create a new interface — switch on to take over one already on the node")}
           onClick=${() => setAdoptMode(v => !v)}>${T("Adopt existing")}</button>`}
       </div>
-      ${adoptMode ? html`<div class="hint" style="margin-top:8px">${T("Taking over an interface already on the node — its keys and peers are kept.")}</div>` : null}
+      ${adoptMode ? html`<div class="hint" style="margin-top:8px">${T("Taking over an interface already on the node — its keys and devices are kept.")}</div>` : null}
     </div>
     ${proto === "awg" && !existing ? html`<${AwgGenField} value=${gen} onChange=${setGen} no3=${no31} no2="" node=${node} nrec=${nrec}/>` : null}
     ${existing ? html`<${Fragment}>
@@ -1472,10 +1472,10 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
         <div class="field"><label>${T("Public endpoint host / IP")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${host} onInput=${e => setHost(e.target.value)} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/><div class="hint">${T("What clients dial. Leave blank to use the node's detected address.")}</div></div>
       </div>`}
       <div class="field"><label>${exWdtt ? T("Config directory") : T("Config path")}</label><input autofocus value=${conf} onInput=${e => setConf(e.target.value)} placeholder=${exWdtt ? "/etc/wdtt" : (proto === "awg" ? "/etc/amnezia/amneziawg/awg0.conf" : "/etc/wireguard/wg0.conf")} autocomplete="off"/>${exWdtt ? html`<div class="hint">${T("The directory holding its")} <span class="mono">wg-keys.dat</span> ${T("— for an install the node hasn't discovered (moved, renamed, or stopped).")}</div>` : null}</div>
-      ${(!exWdtt && nrec.kind === "docker") ? html`<div class="notice"><${Ic} i="info"/><span>${Trich("This node runs in a container, so it can only read paths inside it — a config elsewhere on the host is invisible from here. *The interface must be running*: the node then adopts it from the live device (keys, peers, ports and AmneziaWG parameters, all fresher than any file). A stopped interface whose config the node can't read cannot be adopted.")}</span></div>` : null}
+      ${(!exWdtt && nrec.kind === "docker") ? html`<div class="notice"><${Ic} i="info"/><span>${Trich("This node runs in a container, so it can only read paths inside it — a config elsewhere on the host is invisible from here. *The interface must be running*: the node then adopts it from the live interface (keys, devices, ports and AmneziaWG parameters, all fresher than any file). A stopped interface whose config the node can't read cannot be adopted.")}</span></div>` : null}
     <//>` : html`<${Fragment}>
       <div class="row2">
-        <div class="field"><label>${T("Interface name")}</label><input autofocus=${!ghost} class=${nameErr ? "bad" : ""} value=${iface} onInput=${e => { if (!ghost) setIface(e.target.value); }} readOnly=${!!ghost} placeholder=${proto === "wg" ? "wg1" : proto === "wdtt" ? "wdtt1" : proto === "csqtt" ? "csqtt1" : "awg1"} autocomplete="off"/>${ghost ? html`<div class="hint">${T("Fixed — must match the peers that reference it.")}</div>` : nameErr ? html`<div class="hint err">${nameErr}</div>` : null}</div>
+        <div class="field"><label>${T("Interface name")}</label><input autofocus=${!ghost} class=${nameErr ? "bad" : ""} value=${iface} onInput=${e => { if (!ghost) setIface(e.target.value); }} readOnly=${!!ghost} placeholder=${proto === "wg" ? "wg1" : proto === "wdtt" ? "wdtt1" : proto === "csqtt" ? "csqtt1" : "awg1"} autocomplete="off"/>${ghost ? html`<div class="hint">${T("Fixed — must match the devices that reference it.")}</div>` : nameErr ? html`<div class="hint err">${nameErr}</div>` : null}</div>
         <div class="field"><label>${T("Tunnel subnet (CIDR)")}</label><input class=${_subConflict ? "bad" : ""} value=${subnet} onInput=${e => setSubnet(e.target.value)} placeholder="10.8.0.0/24" autocomplete="off"/>${_subConflict ? html`<div class="hint err">${subnetTaken(_subConflict.iface, Store.nodeName(_subConflict.node))}</div>` : null}</div>
       </div>
       ${(!isWdtt && !isCsqtt) ? html`<div class="row2">
@@ -1564,7 +1564,7 @@ export function DeleteIfaceSheet({ node, iface }) {
   };
   return html`<${Sheet} title=${T("Delete interface · {v1}", { v1: iface })}
     foot=${footRow({ onCancel: closeModal, danger: true, disabled: !ok || busy, onAction: del, action: T("Delete interface") })}>
-    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This permanently tears down *{iface}* on the node: the interface goes *down*, its *.conf and server key are removed*, and *every peer on this interface is destroyed*. Peers deployed only here are deleted from the panel and their configs/QRs stop working. This can't be undone.", { iface })}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This permanently tears down *{iface}* on the node: the interface goes *down*, its *.conf and server key are removed*, and *every device's connection on this interface is destroyed*. Devices with no other connection are deleted from the panel and their configs/QRs stop working. This can't be undone.", { iface })}</span></div>
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${txt} onInput=${e => setTxt(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
   <//>`;
 }
@@ -2066,7 +2066,7 @@ export function EditIfaceSheet({ node, iface }) {
       const title = !awgRm.length ? T("Change {what}?", { what }) : (portChanged || epChanged)
         ? T("Change {what} and remove {v1}?", { what, v1: awgRm.join(", ") }) : T("Remove {v1}?", { v1: awgRm.join(", ") });
       pushModal(html`<${ConfirmSheet} title=${title} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This reconfigures the interface on the node. Existing peers will NOT be able to connect using their old configs — you'll need to re-issue and re-distribute the QR codes. The interface's keys and peers are kept.")}
+        body=${T("This reconfigures the interface on the node. Existing devices will NOT be able to connect using their old configs — you'll need to re-issue and re-distribute the QR codes. The interface's keys and devices are kept.")}
         note=${html`<${SubAutoNote}/>`}
         onConfirm=${() => doSave()}/>`);
       return;
@@ -2188,7 +2188,7 @@ export function EditIfaceSheet({ node, iface }) {
       open=${disc.advanced} onToggle=${() => tog("advanced")}>
       <div class="field secdiv"><label>${isAwg ? T("AmneziaWG settings") : T("WireGuard settings")}</label></div>
       <div class="row2">
-        <div class="field"><label>MTU</label><input value=${mtu} onInput=${e => setMtu(e.target.value)} placeholder="1280"/><div class="hint">${T("Default for new peers")}</div></div>
+        <div class="field"><label>MTU</label><input value=${mtu} onInput=${e => setMtu(e.target.value)} placeholder="1280"/><div class="hint">${T("Default for new devices")}</div></div>
         <div class="field"><label>${T("Persistent keepalive (s)")}</label><input value=${ka} onInput=${e => setKa(e.target.value)} placeholder="25"/><div class="hint">${T("0 disables · blank = 25")}</div></div>
       </div>
       <div class="field"><label>DNS</label><input value=${dns} onInput=${e => setDns(e.target.value)} placeholder=${T("https://8.8.8.8/dns-query, 1.1.1.1")}/><div class="hint">${T("Comma-separated")}</div></div>

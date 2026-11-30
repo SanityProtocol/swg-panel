@@ -1009,10 +1009,10 @@ export const STR = {
   "fm|throughput": "скорость",
   "Another program owns this interface — it runs in its own container":
     "Этим интерфейсом владеет другая программа — он работает в своём контейнере",
-  "col|Peer": "ПИР",
+  "col|Device": "Устройство",
   "unnamed": "без имени",
-  "This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and peers.":
-    "Этот интерфейс работает внутри контейнера *{v1}*, со своей конфигурацией — swgPanel его видит, но управлять им там не может, и изменение, сделанное здесь, откатится при следующем перезапуске того контейнера. *Перенять* остановит тот контейнер и поднимет тот же сервер нативно, сохранив его ключ, порт и пиров.",
+  "This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and devices.":
+    "Этот интерфейс работает внутри контейнера *{v1}*, со своей конфигурацией — swgPanel его видит, но управлять им там не может, и изменение, сделанное здесь, откатится при следующем перезапуске того контейнера. *Перенять* остановит тот контейнер и поднимет тот же сервер нативно, сохранив его ключ, порт и устройства.",
   "the node no longer reports this interface inside that container — it may have been stopped, or the container removed.":
     "нода больше не сообщает об этом интерфейсе внутри того контейнера — возможно, он остановлен или контейнер удалён.",
   "tag|taking over": "перенимаем",
@@ -2221,8 +2221,8 @@ export const STR = {
     "Этот интерфейс *удаляется* — нода снесёт его на следующей синхронизации. Она всё ещё сообщает об устройстве, только поэтому страница и открывается.",
   "*{v1} on this interface*The node couldn't read their details — they still come across when you adopt.":
     "*{v1} на этом интерфейсе*Нода не смогла прочитать их детали — при приёме они всё равно перейдут.",
-  "*{v1}*Nothing is configured on this interface yet. Adopt it to add peers from the panel.":
-    "*{v1}*На этом интерфейсе пока ничего не настроено. Примите его, чтобы добавлять пиров из панели.",
+  "*{v1}*Nothing is configured on this interface yet. Adopt it to add devices from the panel.":
+    "*{v1}*На этом интерфейсе пока ничего не настроено. Примите его, чтобы добавлять устройства из панели.",
   "Ports recovered from its password store — its clients already dial these. The *subnet* is never written to disk, so set that below.":
     "Порты восстановлены из его хранилища паролей — клиенты уже звонят именно на них. *Подсеть* на диск не пишется, поэтому задайте её ниже.",
   // budget-ok: disclosure summary, own line
@@ -2549,8 +2549,8 @@ export const STR = {
     "*Порты определить не удалось*, поэтому при приёме предложат значения по умолчанию — замените их портами, которые сервер действительно слушал. Клиенты звонят на порт, записанный в уже выданном им конфиге, поэтому приём на неверном порту оставит всех существующих пользователей без связи, пока вы не перевыпустите и не раздадите их ссылки.",
   "This is a *WDTT* interface — a userspace tunnel owned by its own server. *Adopt* takes it over keeping its identity and passwords, so existing clients keep working; *Ignore* leaves it alone.":
     "Это интерфейс *WDTT* — туннель в userspace, которым владеет собственный сервер. *Принять* берёт его под управление, сохраняя идентичность и пароли, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
-  "This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing peers are kept), or *Ignore* to dismiss it.":
-    "Этот интерфейс есть на ноде, но панель им не управляет, поэтому его тип ещё не определён — *вы выбираете его при приёме*. *Принять* — начать управлять (существующие пиры сохранятся), *Скрыть* — убрать из предложений.",
+  "This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing devices are kept), or *Ignore* to dismiss it.":
+    "Этот интерфейс есть на ноде, но панель им не управляет, поэтому его тип ещё не определён — *вы выбираете его при приёме*. *Принять* — начать управлять (существующие устройства сохранятся), *Скрыть* — убрать из предложений.",
   "Un-ignore": "Вернуть",
   "Ignore": "Скрыть",
   "Interface details": "Об интерфейсе",
@@ -2567,7 +2567,7 @@ export const STR = {
   "Server name": "Имя сервера",
   // budget-ok: Panel heading, own line
   "Users on this server": "Пользователи этого сервера",
-  "Peers on this interface": "Пиры на этом интерфейсе",
+  "Devices on this interface": "Устройства на этом интерфейсе",
   "LAST SEEN": "БЫЛ",
   "EXPIRES": "ИСТЕКАЕТ",
   "TRANSFER": "ТРАФИК",
@@ -2586,12 +2586,12 @@ export const STR = {
     "Его *ключ сервера и пароли сохраняются* — панель ставит нашу сборку поверх этого каталога конфигурации и запускает её, поэтому любой клиент с уже выданным конфигом продолжает работать.",
   "Its *server key and passwords are kept* — a panel-managed instance is built that reuses them, then the old process is stopped. Every client that already has a config keeps working.":
     "Его *ключ сервера и пароли сохраняются* — собирается управляемый панелью экземпляр, который их переиспользует, после чего старый процесс останавливается. Каждый клиент с уже выданным конфигом продолжает работать.",
-  "Its *server key and existing peers are kept* (add-only — the panel never removes peers it didn't create), so nothing needs re-distributing.":
-    "Его *ключ сервера и существующие пиры сохраняются* (только добавление — панель никогда не удаляет пиров, которых не создавала), поэтому ничего раздавать заново не нужно.",
+  "Its *server key and existing devices are kept* (add-only — the panel never removes devices it didn't create), so nothing needs re-distributing.":
+    "Его *ключ сервера и существующие устройства сохраняются* (только добавление — панель никогда не удаляет устройства, которых не создавала), поэтому ничего раздавать заново не нужно.",
   "This interface has {count} existing. Changing the *listen port* or *endpoint* will break their current configs — you'd re-distribute the QR codes.":
     "На этом интерфейсе уже есть {count}. Смена *порта прослушивания* или *эндпоинта* сломает их текущие конфиги — QR придётся раздать заново.",
-  "A *WDTT server owns this interface* and manages its own peers. Adopting it as {type} leaves both the panel and that server writing the same peer list — it appears to work until they disagree. Adopt it as *WDTT* unless you know why you want this.":
-    "Этим интерфейсом *владеет сервер WDTT*, и он сам управляет своими пирами. Приём его как {type} оставит и панель, и этот сервер писать один и тот же список пиров — всё выглядит рабочим, пока они не разойдутся. Принимайте его как *WDTT*, если не знаете точно, зачем вам иначе.",
+  "A *WDTT server owns this interface* and manages its own devices. Adopting it as {type} leaves both the panel and that server writing the same device list — it appears to work until they disagree. Adopt it as *WDTT* unless you know why you want this.":
+    "Этим интерфейсом *владеет сервер WDTT*, и он сам управляет своими устройствами. Приём его как {type} оставит и панель, и этот сервер писать один и тот же список устройств — всё выглядит рабочим, пока они не разойдутся. Принимайте его как *WDTT*, если не знаете точно, зачем вам иначе.",
   "Start managing this interface on {node}. The panel doesn't know its type — {choose}":
     "Начать управлять этим интерфейсом на {node}. Панель не знает его тип — {choose}",
   "choose it below": "выберите его ниже",
@@ -2635,7 +2635,7 @@ export const STR = {
     "В релей уходят только те назначения, которые *{ifaces}* маршрутизирует через эту связь, — остальной трафик не затрагивается. И релей терминирует TCP, поэтому UDP в любом случае остаётся на пересылке.",
   "Nothing sends its whole traffic through this link yet. Set an interface's egress to *Forward to {peer}* and the datapath choice appears here.":
     "Пока ни один интерфейс не отправляет через эту связь весь свой трафик. Задайте в выходе интерфейса *Переслать на {peer}* — и выбор пути данных появится здесь.",
-  "Existing peers": "Существующие пиры",
+  "Existing devices": "Существующие устройства",
   // budget-ok: card row label, own cell
   "Config file": "Файл конфигурации",
   "Config directory": "Каталог конфигурации",
@@ -2653,16 +2653,16 @@ export const STR = {
     "— для установки, которую нода не обнаружила (перенесена, переименована или остановлена).",
   "the node no longer reports a WDTT install at this path — it may have been started (look for it as an interface) or removed.":
     "нода больше не сообщает об установке WDTT по этому пути — возможно, её запустили (ищите как интерфейс) или удалили.",
-  "This node runs in a container, so it can only read paths inside it — a config elsewhere on the host is invisible from here. *The interface must be running*: the node then adopts it from the live device (keys, peers, ports and AmneziaWG parameters, all fresher than any file). A stopped interface whose config the node can't read cannot be adopted.":
-    "Эта нода работает в контейнере, поэтому видит только пути внутри него — конфиг где-то ещё на хосте отсюда не виден. *Интерфейс должен быть запущен*: тогда нода примет его прямо с живого устройства (ключи, пиры, порты и параметры AmneziaWG — всё свежее любого файла). Остановленный интерфейс, чей конфиг нода прочитать не может, принять нельзя.",
+  "This node runs in a container, so it can only read paths inside it — a config elsewhere on the host is invisible from here. *The interface must be running*: the node then adopts it from the live interface (keys, devices, ports and AmneziaWG parameters, all fresher than any file). A stopped interface whose config the node can't read cannot be adopted.":
+    "Эта нода работает в контейнере, поэтому видит только пути внутри него — конфиг где-то ещё на хосте отсюда не виден. *Интерфейс должен быть запущен*: тогда нода примет его прямо с работающего интерфейса (ключи, устройства, порты и параметры AmneziaWG — всё свежее любого файла). Остановленный интерфейс, чей конфиг нода прочитать не может, принять нельзя.",
   // budget-ok: toolbar button, row has a grow spacer
   "Adopt existing": "Принять существующий",
-  "Taking over an interface already on the node — its keys and peers are kept.":
-    "Берём под управление интерфейс, который уже есть на ноде — его ключи и пиры сохраняются.",
+  "Taking over an interface already on the node — its keys and devices are kept.":
+    "Берём под управление интерфейс, который уже есть на ноде — его ключи и устройства сохраняются.",
   "If the node has discovered this server it is quicker to adopt it from its *orphan card* on the node screen — the node has already read its fork, ports and identity. Point at the directory here when it hasn't: an install that was moved, renamed, or is stopped.":
     "Если нода уже обнаружила этот интерфейс, лучше принять его с *карточки* на странице ноды — нода уже прочитала его форк, порты и идентичность. Используйте этот функционал только если нода не смогла обнаружить самостоятельно: установка перенесена, переименована или остановлена.",
   // budget-ok: field hint, wraps
-  "Fixed — must match the peers that reference it.": "Фиксировано — должно совпадать с пирами, которые на него ссылаются.",
+  "Fixed — must match the devices that reference it.": "Фиксировано — должно совпадать с устройствами, которые на него ссылаются.",
   "Subnet already used by {iface} on {node} — interface subnets must be unique across the fleet.":
     "Подсеть уже занята интерфейсом {iface} на {node} — подсети интерфейсов должны быть уникальны по всему флоту.",
   "AmneziaWG parameters": "Параметры AmneziaWG",
@@ -2720,7 +2720,7 @@ export const STR = {
   "0 disables · blank = 25": "0 отключает · пусто = 25",
   "Comma-separated": "Через запятую",
   // budget-ok: field hint, wraps
-  "Default for new peers": "По умолчанию для новых пиров",
+  "Default for new devices": "По умолчанию для новых устройств",
   // budget-ok: field <label>, own line
   "Host tunnel IP": "IP туннеля на хосте",
   // budget-ok: popover row tooltip, wraps
@@ -2820,20 +2820,20 @@ export const STR = {
     "Этот интерфейс *не поднят* на ноде. Смените *Внешний порт* на свободный и нажмите *Сохранить* — панель запишет новый порт и перезапустит интерфейс.",
   "Interface *{iface}* is gone from {node} — the panel no longer sees it, so this view is *read-only* and shows the panel's saved config. {verdict} The only action here is *Restore interface*.":
     "Интерфейс *{iface}* пропал с {node} — панель его больше не видит, поэтому это представление *только для чтения* и показывает сохранённый конфиг панели. {verdict} Единственное доступное действие — *Восстановить интерфейс*.",
-  "Its original server key is recoverable, so Restore recreates it cleanly and every peer below reconnects with no changes.":
-    "Исходный ключ сервера восстановим, поэтому восстановление пересоздаст его чисто, и все пиры ниже переподключатся без изменений.",
-  "Its original server key can't be recovered, so Restore recreates it with a NEW key and the peers below must re-import a fresh config.":
-    "Исходный ключ сервера восстановить нельзя, поэтому восстановление пересоздаст его с НОВЫМ ключом, и пирам ниже понадобится импортировать свежий конфиг.",
-  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — this view is *read-only*. Recreating it means a *new server key*, and every peer below must *re-import* a fresh QR / config. The only action here is *Recreate and rekey interface*.":
-    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому восстановить его не выйдет — это представление *только для чтения*. Пересоздание означает *новый ключ сервера*, и каждому пиру ниже придётся *импортировать заново* свежий QR или конфиг. Единственное доступное действие — *Пересоздать и сменить ключи*.",
-  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Nothing is deployed on it, so no client is affected. The settings below are its *last saved config* — review them and recreate.":
-    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. На нём ничего не развёрнуто, так что клиентов это не затронет. Настройки ниже — это *последняя сохранённая конфигурация* интерфейса; проверьте их и пересоздайте.",
+  "Its original server key is recoverable, so Restore recreates it cleanly and every device below reconnects with no changes.":
+    "Исходный ключ сервера восстановим, поэтому восстановление пересоздаст его чисто, и все устройства ниже переподключатся без изменений.",
+  "Its original server key can't be recovered, so Restore recreates it with a NEW key and the devices below must re-import a fresh config.":
+    "Исходный ключ сервера восстановить нельзя, поэтому восстановление пересоздаст его с НОВЫМ ключом, и устройствам ниже понадобится импортировать свежий конфиг.",
+  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — this view is *read-only*. Recreating it means a *new server key*, and every device below must *re-import* a fresh QR / config. The only action here is *Recreate and rekey interface*.":
+    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому восстановить его не выйдет — это представление *только для чтения*. Пересоздание означает *новый ключ сервера*, и каждому устройству ниже придётся *импортировать заново* свежий QR или конфиг. Единственное доступное действие — *Пересоздать и сменить ключи*.",
+  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. No device is on it, so no client is affected. The settings below are its *last saved config* — review them and recreate.":
+    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Устройств на нём нет, так что клиентов это не затронет. Настройки ниже — это *последняя сохранённая конфигурация* интерфейса; проверьте их и пересоздайте.",
   "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. The settings below are its *last saved config* — review them and recreate.":
     "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Как только он вернётся, ключи будут выданы заново — это *{count}*, поэтому *каждому клиенту нужен повторный импорт* свежего QR или конфига. Настройки ниже — это *последняя сохранённая конфигурация* интерфейса; проверьте их и пересоздайте.",
-  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. Review the settings below (inferred from the peers) and recreate.":
-    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Как только он вернётся, ключи будут выданы заново — это *{count}*, поэтому *каждому клиенту нужен повторный импорт* свежего QR или конфига. Проверьте настройки ниже (выведены из пиров) и пересоздайте.",
+  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. Review the settings below (inferred from the devices) and recreate.":
+    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Как только он вернётся, ключи будут выданы заново — это *{count}*, поэтому *каждому клиенту нужен повторный импорт* свежего QR или конфига. Проверьте настройки ниже (выведены из устройств) и пересоздайте.",
   "Recreate and rekey interface": "Пересоздать и сменить ключи",
-  "Peers affected": "Затронуто пиров",
+  "Devices affected": "Затронуто устройств",
   "This interface hasn't been reported in a snapshot yet.": "Этот интерфейс ещё не появлялся в снапшоте.",
   "Action failed on the node": "Действие не удалось на ноде",
 
@@ -2875,8 +2875,8 @@ export const STR = {
   "Key": "Ключ",
 
   // Docker bridge publishing
-  "Creation requested — it applies on the node's next sync. This node runs on `bridge` networking, so this interface's UDP port isn't reachable from outside until you publish it on the host (otherwise peers won't handshake — rx stays 0).":
-    "Создание запрошено — применится на следующей синхронизации ноды. Эта нода работает в режиме сети `bridge`, поэтому UDP-порт этого интерфейса недоступен снаружи, пока вы не опубликуете его на хосте (иначе пиры не сделают хендшейк — rx останется 0).",
+  "Creation requested — it applies on the node's next sync. This node runs on `bridge` networking, so this interface's UDP port isn't reachable from outside until you publish it on the host (otherwise devices won't handshake — rx stays 0).":
+    "Создание запрошено — применится на следующей синхронизации ноды. Эта нода работает в режиме сети `bridge`, поэтому UDP-порт этого интерфейса недоступен снаружи, пока вы не опубликуете его на хосте (иначе устройства не сделают хендшейк — rx останется 0).",
   "1. Add under {key} in the node's docker-compose.yml": "1. Добавьте в {key} в docker-compose.yml ноды",
   "2. Apply (in the node's compose dir)": "2. Примените (в каталоге compose ноды)",
   "Re-installing the node with host networking avoids per-port publishing entirely.":
@@ -2889,8 +2889,8 @@ export const STR = {
   // Delete
   "Interface deletion requested — the node tears it down on its next sync.":
     "Удаление интерфейса запрошено — нода снесёт его на следующей синхронизации.",
-  "This permanently tears down *{iface}* on the node: the interface goes *down*, its *.conf and server key are removed*, and *every peer on this interface is destroyed*. Peers deployed only here are deleted from the panel and their configs/QRs stop working. This can't be undone.":
-    "Это навсегда сносит *{iface}* на ноде: интерфейс *опускается*, его *.conf и ключ сервера удаляются*, и *все пиры на этом интерфейсе уничтожаются*. Пиры, развёрнутые только здесь, удаляются из панели, и их конфиги и QR перестают работать. Отменить нельзя.",
+  "This permanently tears down *{iface}* on the node: the interface goes *down*, its *.conf and server key are removed*, and *every device's connection on this interface is destroyed*. Devices with no other connection are deleted from the panel and their configs/QRs stop working. This can't be undone.":
+    "Это навсегда сносит *{iface}* на ноде: интерфейс *опускается*, его *.conf и ключ сервера удаляются*, и *все подключения устройств на этом интерфейсе уничтожаются*. Устройства без других подключений удаляются из панели, и их конфиги и QR перестают работать. Отменить нельзя.",
 
   // Mesh link details
   // budget-ok: field <label>, own line
@@ -4196,7 +4196,8 @@ export const STR = {
   "Subnet": "Подсеть",
   "Users in its store": "Юзеров в хранилище",
   "This server has no users yet.": "Пользователей пока нет.",
-  "They are imported as peers, so reclaiming does not disconnect them.": "Они импортируются как пиры, поэтому возврат их не отключает.",
+  "They are imported as devices, so reclaiming does not disconnect them.":
+    "Они импортируются как устройства, поэтому возврат их не отключает.",
   "Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.": "Должна быть свободна во всём флоте. Оба вида выдают адреса клиентам во время работы, поэтому её смена не делает недействительными ничьи учётные данные.",
   "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its users. Reclaiming writes the record back from what the node reports.": "Узел всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его пользователями никто не управляет. Возврат восстановит запись из того, что сообщает узел.",
   "This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its users aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, users and all.": "В панели нет записи об этом сервере {v1}, хотя узел его держит — поэтому его никто не запускает, его пользователей нет в ростере, а пересборка его не вернёт. Откройте его и нажмите «Вернуть», чтобы забрать его вместе с пользователями.",
@@ -4905,7 +4906,7 @@ export const STR = {
 
   // ── strings that were interleaved with interpolations (see i18n-extract --mixed) ──
   "peak {v1}": "пик {v1}",
-  "Peer {n}": "Пир {n}",
+  "Device {n}": "Устройство {n}",
   "tag|disabled": "выключен",
   "Showing {n} of {total} — the rest come across on adopt.":
     "Показано {n} из {total} — остальные придут при подключении.",
@@ -5041,8 +5042,8 @@ export const STR = {
   "Managed as plain WireGuard.": "Ведём как обычный WireGuard.",
   "keeping the interface's own": "оставляем как на интерфейсе",
   "Bounce this interface's service on the node": "Перезапустить службу этого интерфейса на ноде",
-  "the interface is recreated and its peers are rekeyed, but their new configs are NOT captured — they can't be re-viewed or served on subscription pages, and you'd have to hand every client a fresh QR by other means. (Unlock later in this same tab before reloading and they're still saved; after a reload the new keys are gone for good.)":
-    "интерфейс пересоздастся, ключи пиров сменятся, но новые конфиги НЕ сохранятся — их не посмотреть заново и не отдать на страницах подписки, каждому клиенту придётся передавать свежий QR другим путём. (Откроете ключ в этой же вкладке до перезагрузки — конфиги ещё сохранятся; после перезагрузки новые ключи потеряны навсегда.)",
+  "the interface is recreated and its devices are rekeyed, but their new configs are NOT captured — they can't be re-viewed or served on subscription pages, and you'd have to hand every client a fresh QR by other means. (Unlock later in this same tab before reloading and they're still saved; after a reload the new keys are gone for good.)":
+    "интерфейс пересоздастся, ключи устройств сменятся, но новые конфиги НЕ сохранятся — их не посмотреть заново и не отдать на страницах подписки, каждому клиенту придётся передавать свежий QR другим путём. (Откроете ключ в этой же вкладке до перезагрузки — конфиги ещё сохранятся; после перезагрузки новые ключи потеряны навсегда.)",
   "Enter the absolute path to the server's config directory (the one holding wg-keys.dat).":
     "Укажите полный путь к каталогу настроек сервера (тому, где лежит wg-keys.dat).",
   "Enter the absolute path to the interface's .conf.": "Укажите полный путь к файлу .conf интерфейса.",
@@ -5624,8 +5625,8 @@ export const STR = {
   "{v1} reference it.": "На него ссылаются {v1}.",
   "Invalid targets: {list}": "Неверные назначения: {list}",
   "Invalid target: {list}": "Неверное назначение: {list}",
-  "This reconfigures the interface on the node. Existing peers will NOT be able to connect using their old configs — you'll need to re-issue and re-distribute the QR codes. The interface's keys and peers are kept.":
-    "Интерфейс на ноде будет перенастроен. Прежние конфиги пиров работать НЕ будут — QR придётся перевыпустить и раздать заново. Ключи интерфейса и сами пиры сохранятся.",
+  "This reconfigures the interface on the node. Existing devices will NOT be able to connect using their old configs — you'll need to re-issue and re-distribute the QR codes. The interface's keys and devices are kept.":
+    "Интерфейс на ноде будет перенастроен. Прежние конфиги устройств работать НЕ будут — QR придётся перевыпустить и раздать заново. Ключи интерфейса и сами устройства сохранятся.",
   "VK links cleared.": "Ссылки VK удалены.",
   "This list has no routable records": "В списке нет записей для маршрутов",
   "ON — the node remembers each learned IP": "ВКЛ — нода запоминает каждый выученный адрес",
@@ -5942,8 +5943,8 @@ export const STR = {
   "Adopt this csqtt server — its users are kept and imported": "Принять этот сервер csqtt — его пользователи сохранятся и будут импортированы",
   "Adopting — the node takes it over on the next sync and its users keep connecting.":
     "Принимаем — нода заберёт его на следующей синхронизации, и его пользователи продолжат подключаться.",
-  "Its *users are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a peer you can see and manage.":
-    "Его *пользователи сохранятся* — панель заберёт сервер на его же адресе и порту, продолжит обслуживать все выданные им пароли и импортирует каждого как пира, которого вы видите и которым управляете.",
+  "Its *users are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.":
+    "Его *пользователи сохранятся* — панель заберёт сервер на его же адресе и порту, продолжит обслуживать все выданные им пароли и импортирует каждого как устройство, которое вы видите и которым управляете.",
   "The running server is stopped and ours starts in its place, on the same port — clients reconnect within seconds.":
     "Работающий сервер будет остановлен, а наш поднимется на его месте, на том же порту — клиенты переподключатся за секунды.",
   "The node *can't read this server's password store* at {v1}, so its users cannot come across. Adopting stops it and starts ours in its place with *no users at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.":
@@ -5983,8 +5984,8 @@ export const STR = {
   "· {v1} connected": "· подключено {v1}",
   "Adopting brings its *{count}* across — open the install from its card to see them.":
     "При приёме переносятся и его пользователи — это *{count}*; откройте установку с её карточки, чтобы их увидеть.",
-  "Adopting brings its *{count}* across — each becomes an unassigned peer you can hand to a user.":
-    "При приёме переносятся и его пользователи — это *{count}*; каждый станет непривязанным пиром, которого можно выдать пользователю.",
+  "Adopting brings its *{count}* across — each becomes an unassigned device you can hand to a user.":
+    "При приёме переносятся и его пользователи — это *{count}*; каждый станет свободным устройством, которое можно выдать пользователю.",
   "Turn-proxy": "Turn-прокси",
   "RAW mode on": "RAW включён",
   "Extra flags": "Дополнительные флаги",
@@ -6053,10 +6054,10 @@ export const STR = {
   "Publish port · {v1}": "Опубликовать порт · {v1}",
   "Recreating {v1} gives its {v2} brand-new keys once it's back. Unlock your encryption key now so each fresh config is captured the moment it's rekeyed — then it stays re-viewable in the panel and is served on the users' subscription pages.":
     "После пересоздания {v1} его {v2} получат совершенно новые ключи. Откройте ключ шифрования сейчас, чтобы каждый свежий конфиг сохранился сразу при смене ключей — тогда его можно будет посмотреть в панели, и он попадёт на страницы подписок.",
-  "Recreating {v1} — keep this tab open and its 1 peer is rekeyed automatically once it's back; otherwise rekey it from its peer view. Then hand out the fresh config.":
-    "Пересоздаём {v1} — не закрывайте вкладку, и единственному пиру ключи сменятся сами, когда интерфейс поднимется; иначе смените их вручную на странице пира. Потом раздайте свежий конфиг.",
-  "Recreating {v1} — keep this tab open and its {v2} are rekeyed automatically once it's back; otherwise rekey each from its peer view. Then hand out the fresh configs.":
-    "Пересоздаём {v1} — не закрывайте вкладку, и его {v2} получат новые ключи сами, когда интерфейс поднимется; иначе смените их вручную на странице каждого пира. Потом раздайте свежие конфиги.",
+  "Recreating {v1} — keep this tab open and its 1 device is rekeyed automatically once it's back; otherwise rekey it from its device view. Then hand out the fresh config.":
+    "Пересоздаём {v1} — не закрывайте вкладку, и единственному устройству ключи сменятся сами, когда интерфейс поднимется; иначе смените их вручную на странице устройства. Потом раздайте свежий конфиг.",
+  "Recreating {v1} — keep this tab open and its {v2} are rekeyed automatically once it's back; otherwise rekey each from its device view. Then hand out the fresh configs.":
+    "Пересоздаём {v1} — не закрывайте вкладку, и его {v2} получат новые ключи сами, когда интерфейс поднимется; иначе смените их вручную на странице каждого устройства. Потом раздайте свежие конфиги.",
   "An interface named {v1} already exists on this node.": "Интерфейс с именем {v1} на этой ноде уже есть.",
   "{v1} is already on this node but isn't managed by the panel — Adopt it instead (its keys and users are kept).":
     "{v1} на ноде уже есть, но панель им не управляет — лучше подключите его (ключи и пользователи сохранятся).",
@@ -6568,7 +6569,8 @@ export const STR = {
   "These devices are on this server: copies of {v1}'s, which the panel lists on {v1}. They connect here once {v1}'s domain points here.":
     "Эти устройства уже на этом сервере: копии устройств {v1}, которые панель показывает на {v1}. Они подключатся сюда, как только домен {v1} направят сюда.",
   "This interface is a copy of {v1}'s, listed there: {v2}. Each one is already on this server and connects here once {v1}'s domain points here.": "Этот интерфейс — копия интерфейса {v1}, на {v1} показано: {v2}. Каждый из них уже на этом сервере и подключится сюда, как только домен {v1} направят сюда.",
-  "This interface is a copy of {v1}'s. Its peers are listed on {v1}; this server holds none of them yet.": "Этот интерфейс — копия интерфейса {v1}. Его пиры показаны на {v1}; на этом сервере их пока нет.",
+  "This interface is a copy of {v1}'s. Its devices are listed on {v1}; this server holds none of them yet.":
+    "Этот интерфейс — копия интерфейса {v1}. Его устройства показаны на {v1}; на этом сервере их пока нет.",
   "Open it on {v1}": "Открыть на {v1}",
   "its clients dial {v1}, an IP address — a domain change can't move them to {v2}. Give the interface a domain as its endpoint on {v3}.": "его клиенты подключаются к {v1} — это IP-адрес, и смена домена не переведёт их на {v2}. Задайте интерфейсу домен как эндпоинт на {v3}.",
   "its clients dial {v1}, an IP address — a domain change can't move them to {v2}. Give it a domain to listen on, on {v3}.": "его клиенты подключаются к {v1} — это IP-адрес, и смена домена не переведёт их на {v2}. Задайте ему домен для прослушивания на {v3}.",
@@ -8101,7 +8103,8 @@ export const STR = {
   "Add an exit": "Добавить выход",
   "rowact|Restart": "Рестарт",
   "rowact|New": "Новый",
-  "Stop + remove this interface and its peers' deployments on it": "Остановить и удалить этот интерфейс вместе с размещениями пиров на нём",
+  "Stop + remove this interface and the devices' connections on it":
+    "Остановить и удалить этот интерфейс вместе с подключениями устройств на нём",
   "rowact|Stop": "Стоп",
   "rowact|Start": "Старт",
   "csqtt version": "Версия csqtt",
