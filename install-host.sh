@@ -2031,13 +2031,25 @@ PY
 # ufw_open <port/proto> — allow it in ufw, and RECORD a rule we actually opened, so uninstall.sh can take back exactly that
 # one (it outlived every uninstall). ufw says "Skipping adding existing rule" for one it already had — somebody else's,
 # never recorded. Nothing without ufw; a dry run records nothing. The panel's own port, and 80/tcp for an HTTP-01 order.
+UFW_OPENED_NOW=""   # the rules THIS run added — what ufw_close_own may take back
 ufw_open(){
   command -v ufw >/dev/null 2>&1 || return 0
   local _ufw_out; _ufw_out="$(run ufw allow "$1" 2>/dev/null || true)"
   if ! $DRYRUN && [ -n "$_ufw_out" ] && ! printf '%s' "$_ufw_out" | grep -c 'Skipping' >/dev/null; then
     grep -qsx "$1" "$ETC_DIR/ufw-added" || echo "$1" >> "$ETC_DIR/ufw-added"
     chmod 600 "$ETC_DIR/ufw-added" 2>/dev/null || true
+    UFW_OPENED_NOW="${UFW_OPENED_NOW:-} $1"
   fi
+}
+# ufw_close_own <port/proto> — an order that FAILED takes back the rule THIS run opened for it: nothing of ours will use the
+# port, and behind nginx a failed order leaves the whole panel served over plain HTTP on :80 (acme-port80 review F1, F6).
+# A rule that was already there — ours from an earlier run, or somebody else's — stays.
+ufw_close_own(){
+  case " ${UFW_OPENED_NOW:-} " in *" $1 "*) ;; *) return 0;; esac
+  run ufw delete allow "$1" >/dev/null 2>&1 || return 0
+  UFW_OPENED_NOW="$(printf '%s' " ${UFW_OPENED_NOW:-} " | sed "s# $1 # #g")"
+  local _left; _left="$(grep -vx "$1" "$ETC_DIR/ufw-added" 2>/dev/null || true)"
+  if [ -n "$_left" ]; then printf '%s\n' "$_left" > "$ETC_DIR/ufw-added"; else rm -f "$ETC_DIR/ufw-added"; fi
 }
 
 # ---- internal: the panel serves its own TLS; cert lands in $TLS_DIR ----
@@ -2073,8 +2085,9 @@ obtain_cert_internal(){
       # ⚠️ THE CA'S CHECK AND EVERY RENEWAL COME IN ON :80, which an active ufw drops: the order fails and the install
       # falls back to a self-signed certificate with only a warning, and acme.sh's renewals fail the same way. Both real
       # runs on alb-onyx (ufw active) needed 80/tcp opened by hand (backlog B11). Opened BEFORE the order; DNS-01
-      # (cloudflare) never uses it.
-      [ "$TLS_MODE" = cloudflare ] || ufw_open 80/tcp
+      # (cloudflare) never uses it. NOR when :80 was found busy and the operator chose to try anyway: that is another
+      # program's port, maybe kept private behind ufw, and the order fails on it regardless (review F2).
+      [ "$TLS_MODE" = cloudflare ] || [ "${_g80:-}" = yes ] || ufw_open 80/tcp
       [ -n "$ACME_EMAIL" ] && { acme --register-account -m "$ACME_EMAIL" --server letsencrypt || true; }
       # Re-run? acme.sh already holds a cert for this domain → install it instead of re-issuing.
       # Renewals run from acme's cron. (First install on a clean box has no cert → issue below.)
@@ -2089,6 +2102,7 @@ obtain_cert_internal(){
             warn "acme.sh exit $rc, but a cert for $PANEL_DOMAIN already exists — installing it."
           else
             acme_clear_unusable "$PANEL_DOMAIN"   # leave nothing that would mask this error next time
+            ufw_close_own 80/tcp                  # …nor a port opened for it
             warn "issuance failed (acme.sh exit $rc) — falling back to a self-signed cert."; tls_fallback_selfsigned; return
           fi
         fi
@@ -2169,6 +2183,7 @@ setup_tls_proxy(){   # issue/locate a cert into $TLS_DIR for a reverse proxy to 
         local rc=0; acme "${args[@]}" || rc=$?
         if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && ! { $DRYRUN || acme_has_cert "$PANEL_DOMAIN"; }; then
           acme_clear_unusable "$PANEL_DOMAIN"     # leave nothing that would mask this error next time
+          ufw_close_own 80/tcp                    # …and :80 closed again: the proxy now serves the panel there in plain HTTP
           warn "issuance failed (acme.sh exit $rc) — proxy will serve plain HTTP."; CERT_FULLCHAIN=""; CERT_KEY=""; return 0
         fi
       fi

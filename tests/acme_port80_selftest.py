@@ -11,18 +11,24 @@ put back after a failed order asked the helper to drop a renewal the failed orde
 acme.sh's --remove exited 1 and the journal read `reject` (seen there).
 
   [1] install-host.sh obtain_cert_internal, lifted AS SHIPPED and run with every call it makes logged: letsencrypt and
-      letsencrypt-ip allow 80/tcp in ufw BEFORE the acme order
-  [2] …cloudflare (DNS-01) and selfsigned never touch 80
-  [3] setup_tls_proxy, as shipped (nginx webroot, caddy standalone): letsencrypt allows 80/tcp before the order;
-      cloudflare does not
-  [4] ufw_open, as shipped: a rule it opened is recorded once in ufw-added (0600); ufw's "Skipping adding existing
-      rule" (somebody else's) is not; a dry run records nothing; no ufw, nothing; the panel's own port goes through it
-  [5] swg-netctl _issue_acme, as shipped: an HTTP-01 order allows 80/tcp before --issue and records it; DNS-01, a dry
-      run, "Skipping", a box with no ufw and a :80 another program holds (its port, maybe kept private behind ufw) do
-      not; _port80_held counts only EADDRINUSE as a holder
+      letsencrypt-ip allow 80/tcp in ufw BEFORE the acme order; an order that fails takes back the rule THIS run
+      opened, never one that was already there (review F6)
+  [2] …cloudflare (DNS-01) and selfsigned never touch 80, nor a run where :80 was found busy and the operator chose to
+      try anyway — another program's port (review F2)
+  [3] setup_tls_proxy, as shipped (nginx webroot, caddy standalone): letsencrypt allows 80/tcp before the order, and a
+      failed order closes it again — nginx then serves the whole panel over plain HTTP there (review F1); cloudflare
+      never touches it
+  [4] ufw_open / ufw_close_own, as shipped: a rule ufw_open opened is recorded once in ufw-added (0600); ufw's "Skipping
+      adding existing rule" (somebody else's) is not; a dry run records nothing; no ufw, nothing; the panel's own port
+      goes through it; ufw_close_own takes back only a rule this run opened, and only its line of the record
+  [5] swg-netctl _issue_acme, as shipped: an HTTP-01 order allows 80/tcp before --issue and records it, and takes it back
+      when the order fails; DNS-01, a dry run, "Skipping", a box with no ufw and a :80 another program holds do not;
+      _port80_held counts an EADDRINUSE on IPv4 OR IPv6 as a holder, nothing else (review F4); a record that cannot be
+      written is said in the journal (review F8)
   [6] swg-netctl do_drop_cert: no entry of ours (a failed order's put-back) → no --remove, an ok answer; an entry →
       --remove as before
-  [7] uninstall.sh's ufw_forget, as shipped, deletes the 80/tcp rule the record names and removes the emptied record
+  [7] uninstall.sh's ufw_forget, as shipped, deletes the 80/tcp rule the record names and removes the emptied record —
+      but keeps (named, still recorded) a rule another program listens on by then (review F3)
 
 No real ufw is ever run: the installer's blocks see only the stub this test puts first on PATH (or a PATH with no ufw at
 all), and the helper's `run` is replaced.
@@ -38,7 +44,7 @@ SRCS = {"HOST": "install-host.sh", "NETCTL": "swg-netctl", "UNINST": "uninstall.
 PATHS = {k: os.environ.get("SWG_P80_" + k) or os.path.join(ROOT, v) for k, v in SRCS.items()}
 SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
 
-INT_LINE = '      [ "$TLS_MODE" = cloudflare ] || ufw_open 80/tcp\n'          # obtain_cert_internal's (no comment after it)
+INT_LINE = '      [ "$TLS_MODE" = cloudflare ] || [ "${_g80:-}" = yes ] || ufw_open 80/tcp\n'   # obtain_cert_internal's
 ORDER = '        local rc=0; acme "${args[@]}" || rc=$?\n        # acme.sh exit 2'  # …and its order (proxy's has no such comment)
 
 
@@ -54,13 +60,28 @@ def _after_plant():
 
 
 _AO, _AN = _after_plant()
+NC_REVERT = '        if opened:\n            _ufw_close_own_http01()\n'
+NC_RECLOG = ('    except OSError as e:          # said apart: uninstall will not take back a rule it has no record of (review F8)\n'
+             '        log(LOG_NOTICE, "opened 80/tcp in ufw, but could not record it in %s (%s) — uninstalling will not close it; "\n'
+             '            "`ufw delete allow 80/tcp` does" % (rec, e))\n')
+UN_LISTEN = ('      if command -v ss >/dev/null 2>&1 && [ -n "$(ss -lntH "sport = :${r%/tcp}" 2>/dev/null)" ]; then\n'
+             '        info "  kept the ufw rule \'allow $r\' the installer added — something else listens on :${r%/tcp} now; if nothing needs it: ufw delete allow $r"\n'
+             '        left="$left$r"$\'\\n\'; continue\n'
+             '      fi\n')
 # (name, file key, anchor, replacement, the check that must go red)
 PLANTS = [
     ("internal", "HOST", INT_LINE, "", "[1] internal, letsencrypt: ufw allows 80/tcp before the acme order"),
     ("after", "HOST", _AO, _AN, "[1] internal, letsencrypt: ufw allows 80/tcp before the acme order"),
     ("dns01", "HOST", INT_LINE, "      ufw_open 80/tcp\n", "[2] internal, cloudflare (DNS-01): 80 untouched"),
+    ("busy", "HOST", '[ "${_g80:-}" = yes ] || ufw_open 80/tcp', "ufw_open 80/tcp",
+     "[2] internal, :80 found busy and the operator tries anyway: 80 left closed"),
+    ("revert-int", "HOST", "            ufw_close_own 80/tcp                  # …nor a port opened for it\n", "",
+     "[1] internal, a failed order takes back the 80/tcp rule this run opened"),
     ("proxy", "HOST", '      [ "$TLS_MODE" = cloudflare ] || ufw_open 80/tcp   # :80', "      : # :80",
      "[3] proxy (nginx webroot), letsencrypt: ufw allows 80/tcp before the acme order"),
+    ("revert-proxy", "HOST",
+     "          ufw_close_own 80/tcp                    # …and :80 closed again: the proxy now serves the panel there in plain HTTP\n",
+     "", "[3] proxy (nginx), a failed order closes 80/tcp again"),
     ("skipping", "HOST", "! printf '%s' \"$_ufw_out\" | grep -c 'Skipping' >/dev/null; then", "true; then",
      "[4] ufw's \"Skipping adding existing rule\" (somebody else's rule) is not recorded"),
     ("dryrun", "HOST", '  if ! $DRYRUN && [ -n "$_ufw_out" ]', '  if [ -n "$_ufw_out" ]', "[4] a dry run records nothing"),
@@ -68,7 +89,9 @@ PLANTS = [
      "[4] a rule ufw_open opened is recorded in ufw-added, 0600"),
     ("twice", "HOST", 'grep -qsx "$1" "$ETC_DIR/ufw-added" || echo', "echo", "[4] …once, however often it is opened"),
     ("panelport", "HOST", '  ufw_open "${PORT}/tcp"\n', "", "[4] the panel's own port still goes through ufw_open"),
-    ("helper", "NETCTL", '        issue += ["--standalone"]\n        _ufw_open_http01()\n', '        issue += ["--standalone"]\n',
+    ("revert-own", "HOST", '  case " ${UFW_OPENED_NOW:-} " in *" $1 "*) ;; *) return 0;; esac\n', "",
+     "[4] ufw_close_own takes back only a rule this run opened"),
+    ("helper", "NETCTL", '        issue += ["--standalone"]\n        opened = _ufw_open_http01()\n', '        issue += ["--standalone"]\n',
      "[5] the helper's HTTP-01 order allows 80/tcp before --issue, and records it"),
     ("helper-skip", "NETCTL", '    if rc or not out.strip() or "Skipping" in out:', "    if rc or not out.strip():",
      "[5] the helper does not record ufw's \"Skipping\""),
@@ -78,13 +101,22 @@ PLANTS = [
      "[5] the helper's HTTP-01 order allows 80/tcp before --issue, and records it"),
     ("held", "NETCTL", '    if DRYRUN or not shutil.which("ufw") or _port80_held():', '    if DRYRUN or not shutil.which("ufw"):',
      "[5] another program holds :80: the helper leaves it closed, the order goes on"),
-    ("held-errno", "NETCTL", "            return e.errno == errno.EADDRINUSE\n", "            return True\n",
-     "[5] _port80_held: only EADDRINUSE is a holder (a refusal for another reason is not)"),
+    ("held-errno", "NETCTL", "            if e.errno == errno.EADDRINUSE:\n                return True\n", "            return True\n",
+     "[5] _port80_held: an EADDRINUSE on IPv4 OR IPv6 is a holder, nothing else"),
+    ("held-v6", "NETCTL", '    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)), (socket.AF_INET6, ("::", 80))):',
+     '    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)),):',
+     "[5] _port80_held: an EADDRINUSE on IPv4 OR IPv6 is a holder, nothing else"),
+    ("helper-revert", "NETCTL", NC_REVERT, "", "[5] a failed HTTP-01 order takes back the 80/tcp rule it opened"),
+    ("helper-revert-own", "NETCTL", NC_REVERT, "        _ufw_close_own_http01()\n",
+     "[5] …never a rule that was already there"),
+    ("record-log", "NETCTL", NC_RECLOG, "    except OSError:\n        pass\n",
+     "[5] a record that cannot be written is said in the journal"),
     ("drop", "NETCTL", '    if d is None:\n        return "no acme.sh entry of ours for %s — nothing to stop" % (domain,)\n', "",
      "[6] drop-cert with no entry of ours: no --remove, an ok answer"),
     ("forget", "UNINST", '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac',
      '      case "$r" in 80/tcp) continue;; [0-9]*/tcp) ;; *) continue;; esac',
      "[7] uninstall.sh's ufw_forget deletes 80/tcp and removes the emptied record"),
+    ("forget-listen", "UNINST", UN_LISTEN, "", "[7] a recorded rule another program listens on by then is kept, named"),
 ]
 
 if "--perturb" in sys.argv:
@@ -92,7 +124,7 @@ if "--perturb" in sys.argv:
     for name, key, old, new, must in PLANTS:
         src = SRC[key]
         if src.count(old) != 1:
-            print("  %-12s STALE ANCHOR (%d) — this plant would plant nothing" % (name, src.count(old))); bad += 1; continue
+            print("  %-17s STALE ANCHOR (%d) — this plant would plant nothing" % (name, src.count(old))); bad += 1; continue
         d = tempfile.mkdtemp(prefix="p80-plant-")
         f = os.path.join(d, os.path.basename(PATHS[key]))
         with open(f, "w", encoding="utf-8") as fh:
@@ -101,7 +133,7 @@ if "--perturb" in sys.argv:
                            capture_output=True, text=True, timeout=300)
         shutil.rmtree(d, ignore_errors=True)
         red = ("FAIL " + must) in r.stdout and r.returncode != 0
-        print("  %-12s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in r.stderr else "NOT CAUGHT")))
+        print("  %-17s %s" % (name, "caught" if red else ("CRASHED" if "Traceback" in r.stderr else "NOT CAUGHT")))
         bad += not red
     print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - bad))
     sys.exit(1 if bad else 0)
@@ -140,24 +172,36 @@ RUN = next((l for l in SRC["HOST"].splitlines() if l.startswith("run(){")), "") 
 STUBS = r'''
 info(){ :; }; ok(){ :; }; warn(){ echo "warn $*" >> "$P80_SEQ"; }; die(){ echo "die $*" >> "$P80_SEQ"; exit 9; }
 b(){ printf '%s' "$*"; }; col(){ printf '%s' "$2"; }; have(){ return 1; }; ask_yn(){ :; }
-ensure_acme(){ :; }; acme(){ echo "acme $*" >> "$P80_SEQ"; return 0; }
+ensure_acme(){ :; }
+acme(){ echo "acme $*" >> "$P80_SEQ"; case "$*" in *--issue*) return "${P80_ACME_RC:-0}";; esac; return 0; }
 acme_has_cert(){ return 1; }; acme_clear_unusable(){ :; }; prune_stale_acme_installs(){ :; }
 acme_foreign_target(){ :; }; acme_copy_foreign(){ return 1; }; tls_fallback_selfsigned(){ echo fallback >> "$P80_SEQ"; }
 cert_perms(){ :; }; mk_selfsigned(){ echo mk_selfsigned >> "$P80_SEQ"; }; mk_cf_origin(){ echo mk_cf_origin >> "$P80_SEQ"; }
 use_provided_certs(){ return 1; }; reuse_cert(){ :; }; ensure_renewer_for_reuse(){ :; }
 '''
+# :80 found busy, and the operator answers "Try acme standalone on :80 anyway?" yes
+BUSY80 = r'''
+have(){ [ "$1" = ss ]; }
+ss(){ echo "LISTEN 0 4096 0.0.0.0:80 0.0.0.0:* users:((\"private-site\",pid=4242,fd=6))"; }
+ask_yn(){ printf -v "$3" '%s' yes; }
+'''
+HOST_FNS = "".join(lift(SRC["HOST"], n) for n in ("ufw_open", "ufw_close_own"))
+UFW_STATE = next((l for l in SRC["HOST"].splitlines() if l.startswith("UFW_OPENED_NOW=")), "")
 
 
-def bash(body, mode, serve="internal", dry=False, ufw_out="Rule added", path=None):
-    """Run a lifted block with the stubs; returns (rc, the calls it made in order, the ufw-added record or None)."""
+def bash(body, mode, serve="internal", dry=False, ufw_out="Rule added", path=None, acme_rc=0, extra="", record=None):
+    """Run a lifted block with the stubs; returns (rc, the calls it made in order, the ufw-added record or None, stderr)."""
     etc = tempfile.mkdtemp(prefix="etc-", dir=SB)
+    if record is not None:
+        open(os.path.join(etc, "ufw-added"), "w").write(record)
     open(SEQ, "w").close()
-    script = "\n".join(["set -u", "DRYRUN=%s" % ("true" if dry else "false"), 'PREFIX="%s/root"' % SB,
+    script = "\n".join(["set -euo pipefail", "DRYRUN=%s" % ("true" if dry else "false"), 'PREFIX="%s/root"' % SB,
                         'TLS_DIR="%s/tls"' % SB, 'ETC_DIR="%s"' % etc, "REUSE_TLS=no", "TLS_MODE=%s" % mode,
                         "SERVE_MODE=%s" % serve, "PANEL_DOMAIN=panel.example.org", "ACME_EMAIL=", "CF_TOKEN=cf-token",
                         "CF_ACCOUNT_ID=", 'ACME_WEBROOT="%s/webroot"' % SB, "SWG_CONVERT_DIR=", "C_YEL=", "PORT=443",
-                        'CERT_FULLCHAIN=""', 'CERT_KEY=""', RUN, STUBS, lift(SRC["HOST"], "ufw_open"), body])
-    env = dict(os.environ, P80_SEQ=SEQ, P80_UFW_OUT=ufw_out, PATH=path or (BIN + os.pathsep + os.environ.get("PATH", "")))
+                        'CERT_FULLCHAIN=""', 'CERT_KEY=""', RUN, STUBS, extra, UFW_STATE, HOST_FNS, body])
+    env = dict(os.environ, P80_SEQ=SEQ, P80_UFW_OUT=ufw_out, P80_ACME_RC=str(acme_rc),
+               PATH=path or (BIN + os.pathsep + os.environ.get("PATH", "")))
     r = subprocess.run([BASH, "-c", script], env=env, capture_output=True, text=True, timeout=60)
     calls = open(SEQ).read().splitlines()
     rec = os.path.join(etc, "ufw-added")
@@ -170,20 +214,35 @@ def before_order(calls):
     return u is not None and o is not None and u < o
 
 
+def closed_after_order(calls):
+    o = next((i for i, c in enumerate(calls) if c.startswith("acme --issue")), None)
+    d = next((i for i, c in enumerate(calls) if c == "ufw delete allow 80/tcp"), None)
+    return o is not None and d is not None and o < d
+
+
 # ── [1] [2] the internal (self-contained) serve mode ─────────────────────────────────────────────────────────────────
 print("[1] [2] install-host.sh obtain_cert_internal, as shipped")
 INTERNAL = lift(SRC["HOST"], "obtain_cert_internal") + "obtain_cert_internal\n"
-check("[0] the blocks lift out of install-host.sh", all(lift(SRC["HOST"], n) for n in ("obtain_cert_internal", "setup_tls_proxy", "ufw_open"))
-      and RUN.startswith("run(){"), RUN)
+check("[0] the blocks lift out of install-host.sh", all(lift(SRC["HOST"], n) for n in ("obtain_cert_internal", "setup_tls_proxy",
+      "ufw_open", "ufw_close_own")) and RUN.startswith("run(){") and UFW_STATE, (RUN, UFW_STATE))
 for mode in ("letsencrypt", "letsencrypt-ip"):
     rc, calls, rec, err = bash(INTERNAL, mode)
-    check("[1] internal, %s: ufw allows 80/tcp before the acme order" % mode.replace("letsencrypt-ip", "letsencrypt-ip"),
-          rc == 0 and before_order(calls), (rc, calls, err[-300:]))
+    check("[1] internal, %s: ufw allows 80/tcp before the acme order" % mode, rc == 0 and before_order(calls), (rc, calls, err[-300:]))
     check("[1] …and records it (uninstall takes back exactly that rule) — %s" % mode, rec is not None and rec[0] == "80/tcp\n", rec)
+rc, calls, rec, err = bash(INTERNAL, "letsencrypt", acme_rc=1, record="443/tcp\n")
+check("[1] internal, a failed order takes back the 80/tcp rule this run opened",
+      rc == 0 and closed_after_order(calls) and "fallback" in calls and rec is not None and rec[0] == "443/tcp\n", (rc, calls, rec, err[-300:]))
+rc, calls, rec, err = bash(INTERNAL, "letsencrypt", acme_rc=1, ufw_out="Skipping adding existing rule", record="80/tcp\n")
+check("[1] …never a rule that was already there (an earlier run's, or somebody else's)",
+      rc == 0 and "ufw delete allow 80/tcp" not in calls and rec is not None and rec[0] == "80/tcp\n", (calls, rec))
 for mode in ("cloudflare", "selfsigned"):
     rc, calls, rec, err = bash(INTERNAL, mode)
     check("[2] internal, %s: 80 untouched" % ("cloudflare (DNS-01)" if mode == "cloudflare" else mode),
           rc == 0 and not any("80/tcp" in c for c in calls) and rec is None, (rc, calls, rec, err[-300:]))
+rc, calls, rec, err = bash(INTERNAL, "letsencrypt", extra=BUSY80)
+check("[2] internal, :80 found busy and the operator tries anyway: 80 left closed",
+      rc == 0 and any(c.startswith("acme --issue") for c in calls) and not any("80/tcp" in c for c in calls) and rec is None,
+      (rc, calls, rec, err[-300:]))
 
 # ── [3] the reverse-proxy serve modes ────────────────────────────────────────────────────────────────────────────────
 print("\n[3] install-host.sh setup_tls_proxy, as shipped")
@@ -192,11 +251,14 @@ for serve, how in (("nginx", "nginx webroot"), ("caddy", "caddy standalone")):
     rc, calls, rec, err = bash(PROXY, "letsencrypt", serve=serve)
     check("[3] proxy (%s), letsencrypt: ufw allows 80/tcp before the acme order" % how, rc == 0 and before_order(calls),
           (rc, calls, err[-300:]))
+rc, calls, rec, err = bash(PROXY, "letsencrypt", serve="nginx", acme_rc=1)
+check("[3] proxy (nginx), a failed order closes 80/tcp again", rc == 0 and closed_after_order(calls) and rec is None,
+      (rc, calls, rec, err[-300:]))
 rc, calls, rec, err = bash(PROXY, "cloudflare", serve="nginx")
 check("[3] proxy (nginx), cloudflare (DNS-01): 80 untouched", rc == 0 and not any("80/tcp" in c for c in calls), calls)
 
-# ── [4] ufw_open itself ──────────────────────────────────────────────────────────────────────────────────────────────
-print("\n[4] install-host.sh ufw_open, as shipped")
+# ── [4] ufw_open / ufw_close_own themselves ──────────────────────────────────────────────────────────────────────────
+print("\n[4] install-host.sh ufw_open / ufw_close_own, as shipped")
 rc, calls, rec, err = bash("ufw_open 80/tcp", "letsencrypt")
 check("[4] a rule ufw_open opened is recorded in ufw-added, 0600", calls == ["ufw allow 80/tcp"] and rec == ("80/tcp\n", 0o600),
       (calls, rec, err))
@@ -212,6 +274,12 @@ check("[4] a box with no ufw: nothing, and no error", rc == 0 and calls == [] an
 SERVE_INTERNAL = lift(SRC["HOST"], "serve_internal")
 check("[4] the panel's own port still goes through ufw_open", '  ufw_open "${PORT}/tcp"\n' in SERVE_INTERNAL
       and "ufw allow" not in SERVE_INTERNAL, SERVE_INTERNAL[-600:])
+rc, calls, rec, err = bash("ufw_open 443/tcp; ufw_open 80/tcp; ufw_close_own 80/tcp", "letsencrypt")
+check("[4] ufw_close_own takes back a rule this run opened — that line of the record only",
+      calls[-1:] == ["ufw delete allow 80/tcp"] and rec is not None and rec[0] == "443/tcp\n", (calls, rec, err))
+rc, calls, rec, err = bash("ufw_close_own 80/tcp", "letsencrypt", record="80/tcp\n")
+check("[4] ufw_close_own takes back only a rule this run opened", rc == 0 and calls == [] and rec is not None and rec[0] == "80/tcp\n",
+      (calls, rec, err))
 
 # ── [5] [6] the root helper ──────────────────────────────────────────────────────────────────────────────────────────
 print("\n[5] [6] swg-netctl, as shipped")
@@ -226,84 +294,113 @@ with contextlib.redirect_stdout(io.StringIO()):
     _l.exec_module(N)
 CALLS = []
 UFW_OUT = ["Rule added"]
+ISSUE_RC = [0]
+LOGS = []
 
 
 def fake_run(argv, env=None, timeout=None, cwd=None):
     CALLS.append(list(argv))
-    return (0, UFW_OUT[0]) if argv[:1] == ["ufw"] else (0, "")
+    if argv[:1] == ["ufw"]:
+        return (0, UFW_OUT[0])
+    return (ISSUE_RC[0], "the CA said no") if "--issue" in argv else (0, "")
 
 
 N.run = fake_run
 N._locate_acme = lambda: "/fake/acme.sh"
 N.find_acme = lambda: "/fake/acme.sh"
+N.log = lambda prio, msg, *a: LOGS.append(msg % a if a else msg)
 CREDS = {"email": "", "cf_token": "cf-token", "cf_account": "", "cf_origin_token": "", "mode": "letsencrypt"}
 REC = os.path.join(ETC, "ufw-added")
-
-
 HELD = N._port80_held                         # as shipped, for its own check below; the orders pin it
 
 
-def order(mode, dry=False, path=BIN, ufw_out="Rule added", held=False):
-    del CALLS[:]
+def order(mode, dry=False, path=BIN, ufw_out="Rule added", held=False, issue_rc=0, record=None, etc=None):
+    del CALLS[:]; del LOGS[:]
+    UFW_OUT[0], ISSUE_RC[0] = ufw_out, issue_rc
     N._port80_held = lambda: held
-    UFW_OUT[0] = ufw_out
     with contextlib.suppress(FileNotFoundError):
         os.unlink(REC)
+    if record is not None:
+        open(REC, "w").write(record)
     N.DRYRUN = dry
-    old = os.environ.get("PATH", "")
+    old, old_etc = os.environ.get("PATH", ""), N.ETC_DIR
     os.environ["PATH"] = path
+    if etc:
+        N.ETC_DIR = etc
+    raised = None
     try:
         with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
             N._issue_acme(N.SERVICES["panel"], "panel", ["panel.example.org"], mode, CREDS, reloadcmd=True)
+    except Exception as e:                  # a failed order is a Reject
+        raised = e
     finally:
         os.environ["PATH"] = old
         N.DRYRUN = False
+        N.ETC_DIR = old_etc
     u = next((i for i, c in enumerate(CALLS) if c == ["ufw", "allow", "80/tcp"]), None)
     o = next((i for i, c in enumerate(CALLS) if "--issue" in c), None)
+    dl = next((i for i, c in enumerate(CALLS) if c == ["ufw", "delete", "allow", "80/tcp"]), None)
     rec = (open(REC).read(), stat.S_IMODE(os.stat(REC).st_mode)) if os.path.exists(REC) else None
-    return u, o, rec
+    return u, o, dl, rec, raised
 
 
-u, o, rec = order("letsencrypt")
+u, o, dl, rec, raised = order("letsencrypt")
 check("[5] the helper's HTTP-01 order allows 80/tcp before --issue, and records it",
-      u is not None and o is not None and u < o and rec == ("80/tcp\n", 0o600), (CALLS, rec))
-u, o, rec = order("letsencrypt", ufw_out="Skipping adding existing rule")
+      u is not None and o is not None and u < o and dl is None and rec == ("80/tcp\n", 0o600) and raised is None, (CALLS, rec, raised))
+u, o, dl, rec, raised = order("letsencrypt", ufw_out="Skipping adding existing rule")
 check("[5] the helper does not record ufw's \"Skipping\"", u is not None and rec is None, (CALLS, rec))
-u, o, rec = order("cloudflare")
+u, o, dl, rec, raised = order("cloudflare")
 check("[5] a DNS-01 order (cloudflare) runs no ufw", u is None and o is not None and rec is None, CALLS)
-u, o, rec = order("letsencrypt", dry=True)
+u, o, dl, rec, raised = order("letsencrypt", dry=True)
 check("[5] a dry run runs no ufw", u is None and rec is None, CALLS)
-u, o, rec = order("letsencrypt", path=NOUFW)
+u, o, dl, rec, raised = order("letsencrypt", path=NOUFW)
 check("[5] a box with no ufw: the order goes on without it", u is None and o is not None and rec is None, CALLS)
-u, o, rec = order("letsencrypt", held=True)
+u, o, dl, rec, raised = order("letsencrypt", held=True)
 check("[5] another program holds :80: the helper leaves it closed, the order goes on", u is None and o is not None and rec is None, CALLS)
+u, o, dl, rec, raised = order("letsencrypt", issue_rc=1, record="443/tcp\n")
+check("[5] a failed HTTP-01 order takes back the 80/tcp rule it opened",
+      raised is not None and u is not None and o is not None and dl is not None and o < dl and rec is not None
+      and rec[0] == "443/tcp\n" and any("closed 80/tcp" in l for l in LOGS), (CALLS, rec, LOGS))
+u, o, dl, rec, raised = order("letsencrypt", issue_rc=1, ufw_out="Skipping adding existing rule", record="80/tcp\n")
+check("[5] …never a rule that was already there", raised is not None and dl is None and rec is not None and rec[0] == "80/tcp\n",
+      (CALLS, rec))
+u, o, dl, rec, raised = order("letsencrypt", etc=os.path.join(SB, "no-such-dir"))
+check("[5] a record that cannot be written is said in the journal",
+      u is not None and o is not None and any("could not record" in l for l in LOGS), (CALLS, LOGS))
 
 
 class _Sock:
-    """socket.socket for _port80_held: bind raises what the case says (None = the port is free)."""
-    err = None
-    def __init__(self, *a): pass
+    """socket.socket for _port80_held: per family, bind raises what the case says (None = the port is free), or the
+    family cannot be made at all (no IPv6 on the box)."""
+    errs, nofam = {}, set()
+    def __init__(self, fam, *a):
+        if fam in _Sock.nofam:
+            raise OSError(errno.EAFNOSUPPORT, os.strerror(errno.EAFNOSUPPORT))
+        self.fam = fam
     def __enter__(self): return self
     def __exit__(self, *a): return False
     def setsockopt(self, *a): pass
     def bind(self, addr):
-        if _Sock.err is not None:
-            raise OSError(_Sock.err, os.strerror(_Sock.err))
+        e = _Sock.errs.get(self.fam)
+        if e is not None:
+            raise OSError(e, os.strerror(e))
 
 
 class _SockMod:
-    AF_INET, SOCK_STREAM, SOL_SOCKET, SO_REUSEADDR = 2, 1, 1, 2
+    AF_INET, AF_INET6, SOCK_STREAM, SOL_SOCKET, SO_REUSEADDR, IPPROTO_IPV6, IPV6_V6ONLY = 2, 10, 1, 1, 2, 41, 26
     socket = _Sock
 
 
 real_socket, N.socket = N.socket, _SockMod
 seen = {}
-for name, err in (("in use", errno.EADDRINUSE), ("not root", errno.EACCES), ("free", None)):
-    _Sock.err = err
+for name, errs, nofam in (("IPv4 in use", {2: errno.EADDRINUSE}, set()), ("IPv6 alone in use", {10: errno.EADDRINUSE}, set()),
+                          ("not root", {2: errno.EACCES, 10: errno.EACCES}, set()), ("free", {}, set()),
+                          ("free, no IPv6 on the box", {}, {10})):
+    _Sock.errs, _Sock.nofam = errs, nofam
     seen[name] = HELD()
 N.socket = real_socket
-check("[5] _port80_held: only EADDRINUSE is a holder (a refusal for another reason is not)",
-      seen == {"in use": True, "not root": False, "free": False}, seen)
+check("[5] _port80_held: an EADDRINUSE on IPv4 OR IPv6 is a holder, nothing else",
+      seen == {"IPv4 in use": True, "IPv6 alone in use": True, "not root": False, "free": False, "free, no IPv6 on the box": False}, seen)
 
 del CALLS[:]
 gone = "gone.example.org"
@@ -324,18 +421,30 @@ check("[6] drop-cert with our entry: --remove and the entry goes, as before",
 print("\n[7] uninstall.sh ufw_forget, as shipped")
 FORGET = lift(SRC["UNINST"], "ufw_forget")
 check("[7] ufw_forget lifts out of uninstall.sh", FORGET.startswith("ufw_forget(){"), FORGET[:80])
-rd = tempfile.mkdtemp(prefix="forget-", dir=SB)
-rec = os.path.join(rd, "ufw-added")
-open(rec, "w").write("443/tcp\n80/tcp\n")
-open(SEQ, "w").close()
 UN_RUN = next((l for l in SRC["UNINST"].splitlines() if l.startswith("run(){")), 'run(){ "$@"; }')
-r = subprocess.run([BASH, "-c", "\n".join(["DRYRUN=false", UN_RUN, "info(){ :; }", FORGET, 'ufw_forget "%s"' % rec])],
-                   env=dict(os.environ, P80_SEQ=SEQ, PATH=BIN + os.pathsep + os.environ.get("PATH", "")),
-                   capture_output=True, text=True, timeout=60)
-calls = open(SEQ).read().splitlines()
+
+
+def forget(record, extra=""):
+    rd = tempfile.mkdtemp(prefix="forget-", dir=SB)
+    rec = os.path.join(rd, "ufw-added")
+    open(rec, "w").write(record)
+    open(SEQ, "w").close()
+    r = subprocess.run([BASH, "-c", "\n".join(["DRYRUN=false", UN_RUN, 'info(){ echo "INFO $*"; }', extra, FORGET,
+                                               'ufw_forget "%s"' % rec])],
+                       env=dict(os.environ, P80_SEQ=SEQ, PATH=BIN + os.pathsep + os.environ.get("PATH", "")),
+                       capture_output=True, text=True, timeout=60)
+    return open(SEQ).read().splitlines(), (open(rec).read() if os.path.exists(rec) else None), r.stdout, r.stderr
+
+
+NO_LISTENER = 'ss(){ :; }'                    # nothing listens anywhere (the box's own ss is not asked)
+calls, rec, out, err = forget("443/tcp\n80/tcp\n", NO_LISTENER)
 check("[7] uninstall.sh's ufw_forget deletes 80/tcp and removes the emptied record",
-      "ufw delete allow 80/tcp" in calls and "ufw delete allow 443/tcp" in calls and not os.path.exists(rec),
-      (calls, os.path.exists(rec), r.stderr[-300:]))
+      "ufw delete allow 80/tcp" in calls and "ufw delete allow 443/tcp" in calls and rec is None, (calls, rec, err[-300:]))
+SITE_ON_80 = 'ss(){ case "$*" in *"sport = :80"*) echo "LISTEN 0 511 0.0.0.0:80 0.0.0.0:*";; esac; }'
+calls, rec, out, err = forget("443/tcp\n80/tcp\n", SITE_ON_80)
+check("[7] a recorded rule another program listens on by then is kept, named",
+      "ufw delete allow 80/tcp" not in calls and "ufw delete allow 443/tcp" in calls and rec == "80/tcp\n"
+      and "kept the ufw rule 'allow 80/tcp'" in out, (calls, rec, out, err[-300:]))
 
 print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))
 sys.exit(1 if FAILS else 0)

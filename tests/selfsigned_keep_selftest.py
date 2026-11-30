@@ -125,6 +125,7 @@ def issue(acme_rc):
               'run(){ "$@"; }; have(){ case "$1" in ss) return 1;; *) command -v "$1" >/dev/null 2>&1;; esac; }\n'
               'info(){ :; }; ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; b(){ printf %%s "$*"; }; col(){ shift; printf %%s "$*"; }\n'
               'ensure_acme(){ :; }; acme_has_cert(){ return 1; }; acme_clear_unusable(){ :; }; cert_perms(){ :; }\n'
+              'ufw_open(){ :; }; ufw_close_own(){ :; }\n'   # the port is tests/acme_port80_selftest.py's (acme-port80)
               'acme(){ return %d; }; prune_stale_acme_installs(){ :; }; acme_foreign_target(){ :; }\n'
               '%s%s%s%s%s'
               'obtain_cert_internal\necho "TLS_MODE_NOW=$TLS_MODE"\n') % (d, d, d, acme_rc, m.group(0), fn("san_for"), fn("mk_selfsigned"),

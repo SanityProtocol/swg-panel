@@ -858,13 +858,19 @@ def _issue_selfsigned(svc, domains):
 
 
 def _port80_held():
-    """Is :80 taken by a listener (EADDRINUSE on a test bind)? Any other refusal is not a holder: the helper runs as root."""
-    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
-        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)      # a port in TIME_WAIT is free for acme.sh's listener
+    """Is :80 taken by a listener — on IPv4 OR IPv6 (EADDRINUSE on a test bind of either)? A listener on [::]:80 alone
+    (nginx's `ipv6only=on`) does not stop an IPv4 bind, and `ufw allow 80/tcp` opens both (review F4). Any other refusal is
+    not a holder: the helper runs as root, and a box without IPv6 cannot even make the second socket."""
+    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)), (socket.AF_INET6, ("::", 80))):
         try:
-            s.bind(("0.0.0.0", 80))
+            with socket.socket(fam, socket.SOCK_STREAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # a port in TIME_WAIT is free for acme.sh's listener
+                if fam == socket.AF_INET6:
+                    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                s.bind(addr)
         except OSError as e:
-            return e.errno == errno.EADDRINUSE
+            if e.errno == errno.EADDRINUSE:
+                return True
     return False
 
 
@@ -875,21 +881,43 @@ def _ufw_open_http01():
     uninstall.sh takes back exactly that one; ufw's "Skipping adding existing rule" is somebody else's, never recorded.
     Nothing without ufw, nothing in a dry run; never fatal — the order below says what failed. ⚠️ NOR WHILE SOMETHING
     ELSE HOLDS :80: acme.sh's standalone listener could not bind it and the order fails on that anyway, and opening the
-    port would hand that program's port — one the operator may keep private behind ufw — to the internet."""
+    port would hand that program's port — one the operator may keep private behind ufw — to the internet.
+    Returns True when THIS call added the rule (an order that then fails takes it back: _ufw_close_own_http01)."""
     if DRYRUN or not shutil.which("ufw") or _port80_held():
-        return
+        return False
     rc, out = run(["ufw", "allow", "80/tcp"], timeout=30)
     if rc or not out.strip() or "Skipping" in out:
-        return
+        return False
     rec = os.path.join(ETC_DIR, "ufw-added")
-    with contextlib.suppress(OSError):
+    try:
         have = open(rec).read().split() if os.path.exists(rec) else []
         if "80/tcp" not in have:
             fd = os.open(rec, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
             with os.fdopen(fd, "a") as f:
                 f.write("80/tcp\n")
         os.chmod(rec, 0o600)
-    log(LOG_NOTICE, "opened 80/tcp in ufw — Let's Encrypt's HTTP-01 check and every renewal come in on it")
+        log(LOG_NOTICE, "opened 80/tcp in ufw — Let's Encrypt's HTTP-01 check and every renewal come in on it")
+    except OSError as e:          # said apart: uninstall will not take back a rule it has no record of (review F8)
+        log(LOG_NOTICE, "opened 80/tcp in ufw, but could not record it in %s (%s) — uninstalling will not close it; "
+            "`ufw delete allow 80/tcp` does" % (rec, e))
+    return True
+
+
+def _ufw_close_own_http01():
+    """An order that FAILED takes back the 80/tcp rule its own _ufw_open_http01 added: nothing of ours will use :80
+    (acme-port80 review F6). Its line leaves the record; an emptied record is removed, as uninstall.sh's ufw_forget does."""
+    rc, out = run(["ufw", "delete", "allow", "80/tcp"], timeout=30)
+    if rc:
+        return
+    rec = os.path.join(ETC_DIR, "ufw-added")
+    with contextlib.suppress(OSError):
+        left = [l for l in open(rec).read().split() if l != "80/tcp"]
+        if left:
+            with open(rec, "w") as f:
+                f.write("\n".join(left) + "\n")
+        else:
+            os.unlink(rec)
+    log(LOG_NOTICE, "closed 80/tcp in ufw again — the order it was opened for failed")
 
 
 def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
@@ -928,6 +956,7 @@ def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
     # operator would read "Domain key exists" instead of the reason issuance is actually failing on this box.
     _acme_clear_unusable(domains[0])
     issue = acme_argv(acme, "--issue", "--server", "letsencrypt", "--keylength", "ec-256")
+    opened = False                      # 80/tcp opened for THIS order (HTTP-01) — taken back if the order fails
     for d in domains:                   # one -d per SAN; the FIRST is the primary acme.sh installs/renews by
         issue += ["-d", d]
     if mode == "cloudflare":
@@ -939,7 +968,7 @@ def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
         issue += ["--dns", "dns_cf"]
     else:  # letsencrypt (HTTP-01)
         issue += ["--standalone"]
-        _ufw_open_http01()
+        opened = _ufw_open_http01()
     if creds["email"]:
         run(acme_argv(acme, "--register-account", "-m", creds["email"], "--server", "letsencrypt"), env=env)
     rc, out = run(issue, env=env)
@@ -947,6 +976,8 @@ def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
     if rc not in (0, 2) and not DRYRUN:
         # …and again on the way out, so the NEXT attempt meets the real error rather than this one's residue.
         _acme_clear_unusable(domains[0])
+        if opened:
+            _ufw_close_own_http01()
         raise Reject("acme --issue failed (rc %d) for %s: %s" % (rc, ",".join(domains), out.strip()[-400:]))
     inst = acme_argv(acme, "--install-cert", "-d", domains[0], "--ecc",   # install/renew keyed by the primary -d
                      "--key-file", svc["key"], "--fullchain-file", svc["cert"])
