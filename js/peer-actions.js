@@ -75,13 +75,13 @@ export async function rotatePeerKeys(peer) {
 // fresh WRAP password (wdttPeerRotate). All old configs/links die → every device must re-import. Confirmed once.
 export function rotateAllUserKeys(user, after) {
   const peers = Store.peersOfUser(user.id);
-  if (!peers.length) { toast(T("This user has no peers to rotate."), "err"); return; }
+  if (!peers.length) { toast(T("This user has no devices to rotate."), "err"); return; }
   // The count is bold and mid-sentence, so the sentence is translated whole and split on its own marker —
   // Russian puts the owner before the count, and two concatenated fragments could not express that.
   const [rotBefore, rotAfter] = Tsplit("Rotate the keys for all {what} of {name}. Every existing config, QR and link stops working — each device must re-import. This can't be undone.",
     "what", { name: user.name });
   openConfirm({ title: T("Rotate all keys · {name}", { name: user.name }), confirmLabel: T("Rotate all keys"), warn: true, back: after,
-    body: html`${rotBefore}<b>${plural(peers.length, "peer")}</b>${rotAfter}`,
+    body: html`${rotBefore}<b>${plural(peers.length, "device")}</b>${rotAfter}`,
     onConfirm: () => {
       // Optimistic + non-blocking: flip EVERY peer to "Rotating" the instant you confirm, close the dialog at once,
       // and fire the rotations in parallel (was 19 sequential rekeys → "Working…" hung). Each card re-resolves the
@@ -108,7 +108,7 @@ export function rotateAllUserKeys(user, after) {
         }));
         const n = oks.filter(Boolean).length;
         await Store.poll();
-        toast(T("Rotated keys for {count} — every device must re-import.", { count: plural(n, "peer") }), n ? "ok" : "err");
+        toast(T("Rotated keys for {count} — every device must re-import.", { count: plural(n, "device") }), n ? "ok" : "err");
       })();
     } });
 }
@@ -137,8 +137,8 @@ export function rotateOnePeerKeys(peer) {
   // waits on its vault prompt (F86, F92),
   // and a missed publish is not a partial rotate (F87).
   const { p, hasCsqtt, hasWdtt, hasKeyed, mixed, none, title } = rotateParts(peer);
-  if (none) return toast(T("This peer has nothing to rotate."), "err");   // F67: never "rotated" with no call made
-  const body = mixed ? T("This peer holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this peer already handed out stops working and must be re-imported.")
+  if (none) return toast(T("This device has nothing to rotate."), "err");   // F67: never "rotated" with no call made
+  const body = mixed ? T("This device holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this device already handed out stops working and must be re-imported.")
     : !hasKeyed ? (hasCsqtt ? T("A fresh access password is generated. The current csqtt link stops working — send the user their new link (from the subscription page) to re-import.")
                             : T("A fresh access password is generated. The current WDTT link stops working — send the user their new link (from the subscription page) to re-import."))
     : T("A fresh keypair and preshared key are generated. The current config stops working — you'll need to send out the fresh QR / config to re-import. Useful if a config may have leaked.");
@@ -185,7 +185,7 @@ function _userNetsLost(user) {
 // Confirmed unassign — revokes the holder (PSK rotates) and is irreversible (keys change).
 // `back` = where Cancel returns to (e.g. the peer view it was launched from).
 export function confirmUnassign(peer, back) {
-  openConfirm({ title: peer.name ? T("Unassign peer · {name}", { name: peer.name }) : T("Unassign peer"), confirmLabel: T("Unassign"), danger: true, back,
+  openConfirm({ title: peer.name ? T("Unassign device · {name}", { name: peer.name }) : T("Unassign device"), confirmLabel: T("Unassign"), danger: true, back,
     body: T("This revokes access immediately and is irreversible — the keys change, so re-assigning later means sending the user a brand-new QR / config to import.") + _netsLost(peer),
     onConfirm: () => mutate({ key: "peer:" + peer.id,
       patch: s => { const p = s.roster.peers[peer.id]; if (p) p.user_id = null; },
@@ -194,8 +194,8 @@ export function confirmUnassign(peer, back) {
 }
 // Confirmed delete (unassigned peers only). `back` = Cancel target.
 export function confirmDeletePeer(peer, back, closeOwner) {
-  openConfirm({ title: T("Delete peer"), confirmLabel: T("Delete"), danger: true, back,
-    body: T("This is irreversible — the peer's key is removed from every interface it's deployed on.") + _netsLost(peer),
+  openConfirm({ title: T("Delete device"), confirmLabel: T("Delete"), danger: true, back,
+    body: T("This is irreversible — the device's key is removed from every interface it has a connection on.") + _netsLost(peer),
     // `back` returns you where you came from, which is right for Cancel and wrong for a delete when the frame
     // you came from is a VIEW OF THIS PEER — it would return you to an editor for something that no longer
     // exists. But how far to close is the CALLER's fact, not this function's: deleting from the peer's own
@@ -343,7 +343,7 @@ export function maybeRekeyGhosts() {
     if (m.drift && m.drift.public_key) api.ifaceAdopt({ node, iface, key: "public_key" }).catch(() => {});
     const peers = (rec.peers || []).map(id => (Store.recon.peers || []).find(p => p.id === id)).filter(p => p && p.user_id);
     peers.forEach(p => { rotatePeerKeys(p).catch(() => {}); });
-    if (peers.length) toast(T("Interface {iface} is back — rekeying {count}; hand out the fresh configs.", { iface, count: plural(peers.length, "peer") }), "ok", 5000);
+    if (peers.length) toast(T("Interface {iface} is back — rekeying {count}; hand out the fresh configs.", { iface, count: plural(peers.length, "device") }), "ok", 5000);
   }
 }
 // Node-rebuild recovery (P5): after re-installing a wiped box (it re-enrolls empty), one press recreates ALL of
@@ -381,11 +381,11 @@ export function confirmRestoreAllInterfaces(nid, back) {
 }
 
 export function confirmCorrectDeployment(peer, t, back) {
-  const who = peer.title || peer.name || T("kind|peer");
+  const who = peer.title || peer.name || T("kind|device");
   const where = Store.nodeName(t.node) + " · " + t.iface;
   const gate = T("This isn't a transient state — the address has stayed out of range for {dur}.", { dur: _durText(t.problemMs) });
   openConfirm({ title: T("Fix {who} · {where}", { who, where }), confirmLabel: T("Fix address"), back,
-    body: T("This peer's address {ip} is outside {iface}'s subnet on {node}, so the node can't add it. Fix reassigns the peer the LOWEST free address in {iface}'s subnet — the next one not already taken by another peer on that interface — then the node re-converges. If this peer runs on {iface} across several nodes, they all move to the one new address. Keys and PSK stay the same. {gate}",
+    body: T("This device's address {ip} is outside {iface}'s subnet on {node}, so the node can't add it. Fix reassigns the device the LOWEST free address in {iface}'s subnet — the next one not already taken by another device on that interface — then the node re-converges. If this device runs on {iface} across several nodes, they all move to the one new address. Keys and PSK stay the same. {gate}",
       { ip: t.ip || "—", iface: t.iface, node: Store.nodeName(t.node), gate }),
     note: html`<${SubAutoNote}/>`,
     onConfirm: () => mutate({ key: "peer:" + peer.id, call: () => api.peerCorrect({ peer_id: peer.id, target: { node: t.node, iface: t.iface } }),
@@ -414,8 +414,8 @@ export function confirmCorrectAll(rows, back) {
   if (!items.length) { toast(T("Nothing to fix yet — a broken address must persist a couple of minutes before it's offered."), "info"); return; }
   openConfirm({ title: T("Fix {count}", { count: plural(items.length, "broken address") }), confirmLabel: T("Fix {n}", { n: items.length }), back,
     body: T("Reassign each of these {count} the LOWEST free address in its interface's subnet (the next one not already taken on that interface), then let the nodes re-converge. Keys and PSK are unchanged. Only records wrong long enough to be a real mismatch are included.",
-      { count: plural(items.length, "peer") }),
-    note: html`<${Fragment}><ul class="restore-list">${items.map(({ p, t }) => html`<li>${p.title || p.name || T("kind|peer")} · ${Store.nodeName(t.node)} · ${t.iface} <span class="faint">(${t.ip || "—"})</span></li>`)}</ul><${SubAutoNote}/></>`,
+      { count: plural(items.length, "device") }),
+    note: html`<${Fragment}><ul class="restore-list">${items.map(({ p, t }) => html`<li>${p.title || p.name || T("kind|device")} · ${Store.nodeName(t.node)} · ${t.iface} <span class="faint">(${t.ip || "—"})</span></li>`)}</ul><${SubAutoNote}/></>`,
     onConfirm: async () => { let ok = 0; for (const { p, t } of items) { const r = await mutate({ key: "peer:" + p.id, call: () => api.peerCorrect({ peer_id: p.id, target: { node: t.node, iface: t.iface } }) }); if (r && r.ok) ok++; } toast(T("Fixed {count}.", { count: plural(ok, "address") }), "ok"); } });
 }
 
@@ -428,28 +428,28 @@ export const now_s = () => Math.floor(Date.now() / 1000);
 const _peerName = p => p.title ? " · " + p.title : p.name ? " · " + p.name : "";
 export function confirmBlockPeer(peer, back) {
   openConfirm({ title: T("Block access") + _peerName(peer), confirmLabel: T("Block"), danger: true, back,
-    body: T("This removes the peer from every server it's deployed on, cutting its connection within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.") + _netsLost(peer, true),
+    body: T("This removes the device from every server it has a connection on, cutting it off within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.") + _netsLost(peer, true),
     onConfirm: () => mutate({ key: "peer:" + peer.id,
       patch: s => { const p = s.roster.peers[peer.id]; if (p) p.disabled = true; },
       call: () => api.peerBlock({ peer_id: peer.id }) }) });
 }
 export function confirmUnblockPeer(peer, back) {
   openConfirm({ title: T("Unblock access") + _peerName(peer), confirmLabel: T("Unblock"), back,
-    body: T("This restores the peer on every server it's deployed on. It reconnects with its existing keys once the servers converge."),
+    body: T("This restores the device on every server it has a connection on. It reconnects with its existing keys once the servers converge."),
     onConfirm: () => mutate({ key: "peer:" + peer.id,
       patch: s => { const p = s.roster.peers[peer.id]; if (p) { delete p.disabled; p.unblock_at = now_s(); } },
       call: () => api.peerUnblock({ peer_id: peer.id }) }) });
 }
 export function confirmBlockUser(user, back) {
   openConfirm({ title: T("Block access · {name}", { name: user.name || T("kind|user") }), confirmLabel: T("Block"), danger: true, back,
-    body: T("This blocks every peer of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.") + _userNetsLost(user),
+    body: T("This blocks every device of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.") + _userNetsLost(user),
     onConfirm: () => mutate({ key: "user:" + user.id,
       patch: s => { const u = s.roster.users[user.id]; if (u) u.disabled = true; },
       call: () => api.userBlock({ user_id: user.id }) }) });
 }
 export function confirmUnblockUser(user, back) {
   openConfirm({ title: T("Unblock access · {name}", { name: user.name || T("kind|user") }), confirmLabel: T("Unblock"), back,
-    body: T("This restores every peer and re-enables the subscription page. Connections come back once the servers converge."),
+    body: T("This restores every device and re-enables the subscription page. Connections come back once the servers converge."),
     onConfirm: () => mutate({ key: "user:" + user.id,
       patch: s => { const u = s.roster.users[user.id]; if (u) { delete u.disabled; u.unblock_at = now_s(); } },
       call: () => api.userUnblock({ user_id: user.id }) }) });
@@ -489,11 +489,11 @@ export function pubState(peer, src) {
   const only = !hidden && peerSubSources(peer).filter(s => !subHides(peer, s)).length <= 1;
   return {
     hidden, only,
-    title: only ? T("This is the last kind of config this peer publishes — a subscription can't be empty.")
+    title: only ? T("This is the last kind of config this device publishes — a subscription can't be empty.")
       : hidden ? T("Hidden from the subscription — click to publish it again")
       : T("Published to the subscription — click to hide it"),
     flip: () => {
-      if (only) { toast(T("A peer has to publish at least one kind of config — keep one selected."), "err", 4000); return; }
+      if (only) { toast(T("A device has to publish at least one kind of config — keep one selected."), "err", 4000); return; }
       const next = hidden ? subHidden(peer).filter(s => s !== src) : subHidden(peer).concat([src]);
       const showing = hidden;                            // what it becomes, not what it was
       mutate({
@@ -548,11 +548,11 @@ export function subState(user) {
 // common case → nothing to show). Same colour scheme as subState.
 export function peerState(peer) {
   const now = now_s(), p = peer || {}, exp = +(p.ownExpiry || 0);
-  if (p.selfDisabled) return { cls: "s-blocked", text: T("Peer was blocked") + (p.disabledAt ? " " + fmtDate(p.disabledAt) : "") };
-  if (exp && now >= exp) return { cls: "s-expired", text: T("Peer expired on {v1}", { v1: fmtDate(exp) })};
+  if (p.selfDisabled) return { cls: "s-blocked", text: T("Device was blocked") + (p.disabledAt ? " " + fmtDate(p.disabledAt) : "") };
+  if (exp && now >= exp) return { cls: "s-expired", text: T("Device expired on {v1}", { v1: fmtDate(exp) })};
   if (volCut(p.id)) return { cls: "s-expired", text: T("Cut off: the volume limit is used up") };
-  if (exp && now >= exp - expiryWarnDays() * DAY_S) return { cls: "s-expiring", text: T("Peer is about to expire on {v1}", { v1: fmtDate(exp) })};
-  if (exp) return { cls: "s-active", text: T("Peer is active until {v1}", { v1: fmtDate(exp) })};
+  if (exp && now >= exp - expiryWarnDays() * DAY_S) return { cls: "s-expiring", text: T("Device is about to expire on {v1}", { v1: fmtDate(exp) })};
+  if (exp) return { cls: "s-active", text: T("Device is active until {v1}", { v1: fmtDate(exp) })};
   return null;
 }
 // pos: "hd" = centred in a modal title row · "center" = its own centred line (edit-user card) · "bar" = a right-
@@ -701,11 +701,11 @@ export function confirmReassign(peer, userId, back) {
   const to = Store.recon.users.find(u => u.id === userId);
   const toName = to ? to.name : T("the selected user");
   openConfirm({
-    title: T("Reassign peer"), confirmLabel: T("Reassign"), danger: true, back,
+    title: T("Reassign device"), confirmLabel: T("Reassign"), danger: true, back,
     // ONE sentence per key, with the name as a placeholder. This was three pieces glued together — a key, the
     // name, then a bare English sentence — so a Russian operator read the irreversible part of an irreversible
     // action in English. Fragments cannot be translated anyway: the word order moves.
-    body: T("Reassigning to {v1} rotates the peer's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.", { v1: toName })
+    body: T("Reassigning to {v1} rotates the device's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.", { v1: toName })
           + " " + T("{v1} gets a fresh QR / config that must be re-distributed.", { v1: toName }),
     onConfirm: () => assignPeerToUser(peer, userId),
   });

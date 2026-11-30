@@ -32949,7 +32949,7 @@ def api(method, path, qs, body, deps):
                 return 400, {"ok": False, "error": "sub_hide must be a list", "code": "bad_request"}
             _clean = clean_sub_hide(_h, p, deps.get("node_snaps") or {})
             if _clean is None:
-                return 400, {"ok": False, **perr("A peer has to publish at least one kind of config — keep one selected."), "code": "bad_request"}
+                return 400, {"ok": False, **perr("A device has to publish at least one kind of config — keep one selected."), "code": "bad_request"}
             changed["sub_hide"] = _clean
         if "expiry" in body:                     # per-peer expiry date (epoch secs; 0/"" clears it)
             exp = coerce_expiry(body.get("expiry"))

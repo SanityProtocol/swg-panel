@@ -785,8 +785,8 @@ export const STR = {
   "reaching the server but the handshake never completes — likely DPI / MTU / wrong {proto} params":
     "доходит до сервера, но хендшейк не завершается — вероятно DPI / MTU / неверные параметры {proto}",
   "WireGuard or AmneziaWG": "WireGuard или AmneziaWG",
-  "the interface is up but this peer's IP is outside its subnet — the record needs correcting, not the interface":
-    "интерфейс поднят, но IP пира вне его подсети — исправить нужно запись, а не интерфейс",
+  "the interface is up but this device's IP is outside its subnet — the record needs correcting, not the interface":
+    "интерфейс поднят, но IP устройства вне его подсети — исправить нужно запись, а не интерфейс",
   "access is blocked — removed from every server until unblocked":
     "доступ закрыт — снят со всех серверов до разблокировки",
   "the access date has passed — removed from every server until the date is extended":
@@ -1089,11 +1089,11 @@ export const STR = {
   "Theme: Dark — click for Auto": "Тема: тёмная — нажмите для авто",
 
   // ── config-storage banner (js/ui.js StoreOffBanner) ────────────────────────────────────────────
-  "This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing peers then need a one-time Rotate-keys to capture a config):":
-    "Эта панель управляется декларативно, поэтому настройка хранения конфигов задаётся её конфигурацией. Задайте это и пересоберите (существующим пирам затем нужна разовая смена ключей, чтобы конфиг сохранился):",
+  "This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing devices then need a one-time Rotate-keys to capture a config):":
+    "Эта панель управляется декларативно, поэтому настройка хранения конфигов задаётся её конфигурацией. Задайте это и пересоберите (существующим устройствам затем нужна разовая смена ключей, чтобы конфиг сохранился):",
   "Config storage is off.": "Хранение конфигов выключено.",
-  "Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a peer is created — existing peers can't be re-shared. Run this on the {host} to enable it (existing peers then need a one-time Rotate-keys to capture a config):":
-    "Конфиги клиентов (с приватными ключами) не хранятся на панели — QR и загрузка работают только сразу после создания пира, переотправить существующие нельзя. Чтобы включить, выполните на {host} (существующим пирам затем понадобится однократная смена ключей, чтобы конфиг сохранился):",
+  "Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a device is created — existing devices can't be re-shared. Run this on the {host} to enable it (existing devices then need a one-time Rotate-keys to capture a config):":
+    "Конфиги клиентов (с приватными ключами) не хранятся на панели — QR и загрузка работают только сразу после создания устройства, переотправить существующие нельзя. Чтобы включить, выполните на {host} (существующим устройствам затем понадобится однократная смена ключей, чтобы конфиг сохранился):",
   "Docker host": "хосте Docker",
   "panel host": "хосте панели",
 
@@ -1122,8 +1122,8 @@ export const STR = {
   "Show QR / configs": "Показать QR и конфиги",
   "Unavailable while the node is down / converting": "Недоступно, пока нода не в строю или конвертируется",
   "Edit device": "Изменить устройство",
-  "Delete peer": "Удалить пира",
-  "Unassign peer": "Отвязать пира",
+  "Delete device": "Удалить устройство",
+  "Unassign device": "Отвязать устройство",
   "Recreate & rekey — {iface} is gone with no recoverable key; recreate it fresh and reissue every client's config":
     "Пересоздать с новым ключом — {iface} утерян, ключ восстановить нельзя; создать заново и переиздать конфиги всем клиентам",
   "Restore interface {iface} (recreate the missing interface with its original identity — recovers every device on it)":
@@ -1145,7 +1145,7 @@ export const STR = {
   // Counted nouns go through plural() (see PLURALS below) — Russian picks between three forms by the last
   // digit, so "3 интерфейса" and "5 интерфейсов" cannot both come from one string with an "s" glued on.
   // budget-ok: toast, wraps
-  "This user has no peers to rotate.": "У этого пользователя нет пиров для смены ключей.",
+  "This user has no devices to rotate.": "У этого пользователя нет устройств для смены ключей.",
   "Rotate all keys · {name}": "Смена всех ключей · {name}",
   "Rotate all keys": "Сменить ключи",
   // The count is INTERPOLATED, so it arrives nominative ("1 пир", "3 пира") and cannot be declined. The first
@@ -1157,7 +1157,7 @@ export const STR = {
     "Смена ключей у пользователя {name}. Затронуто: {what}. Все существующие конфиги, QR и ссылки перестанут работать — каждое устройство придётся импортировать заново. Отменить нельзя.",
   // budget-ok: toast, wraps
   "Rotated keys for {count} — every device must re-import.": "Ключи сменены: {count} — каждое устройство нужно импортировать заново.",
-  "Unassign peer · {name}": "Отвязать пира · {name}",
+  "Unassign device · {name}": "Отвязать устройство · {name}",
   "Unassign": "Отвязать",
   "This revokes access immediately and is irreversible — the keys change, so re-assigning later means sending the user a brand-new QR / config to import.":
     "Доступ отзывается сразу и необратимо — ключи меняются, поэтому при повторной привязке пользователю нужно выдать новый QR или конфиг.",
@@ -1165,8 +1165,8 @@ export const STR = {
   "Delete this entry?": "Удалить эту запись?",
   "Delete webhook": "Удалить вебхук",
   "Delete custom list": "Удалить свой список",
-  "This is irreversible — the peer's key is removed from every interface it's deployed on.":
-    "Действие необратимо — ключ пира удаляется со всех интерфейсов, где он развёрнут.",
+  "This is irreversible — the device's key is removed from every interface it has a connection on.":
+    "Действие необратимо — ключ устройства удаляется со всех интерфейсов, где у него есть подключение.",
 
   // ── restoring a missing interface / fixing an out-of-subnet address ─────────────────────────────
   "more than {count}": "больше {count}",
@@ -1228,15 +1228,15 @@ export const STR = {
   "Restoring {count} on {node}{failed} — peers re-converge over the next syncs.":
     "Восстанавливаем {count} на {node}{failed} — пиры сойдутся за следующие синхронизации.",
   " ({n} failed)": " ({n} с ошибкой)",
-  "kind|peer": "пир",
+  "kind|device": "устройство",
   "kind|user": "пользователь",
   "This isn't a transient state — the address has stayed out of range for {dur}.":
     "Это не временное состояние — адрес вне диапазона уже {dur}.",
   // budget-ok: sheet title, 620px wide
   "Fix {who} · {where}": "Исправить {who} · {where}",
   "Fix address": "Исправить адрес",
-  "This peer's address {ip} is outside {iface}'s subnet on {node}, so the node can't add it. Fix reassigns the peer the LOWEST free address in {iface}'s subnet — the next one not already taken by another peer on that interface — then the node re-converges. If this peer runs on {iface} across several nodes, they all move to the one new address. Keys and PSK stay the same. {gate}":
-    "Адрес пира {ip} вне подсети {iface} на {node}, поэтому нода не может его добавить. Исправление выдаст пиру САМЫЙ МЛАДШИЙ свободный адрес в подсети {iface} — первый не занятый другим пиром на этом интерфейсе — после чего нода сойдётся. Если этот пир живёт на {iface} сразу на нескольких нодах, все перейдут на один новый адрес. Ключи и PSK не меняются. {gate}",
+  "This device's address {ip} is outside {iface}'s subnet on {node}, so the node can't add it. Fix reassigns the device the LOWEST free address in {iface}'s subnet — the next one not already taken by another device on that interface — then the node re-converges. If this device runs on {iface} across several nodes, they all move to the one new address. Keys and PSK stay the same. {gate}":
+    "Адрес устройства {ip} вне подсети {iface} на {node}, поэтому нода не может его добавить. Исправление выдаст устройству САМЫЙ МЛАДШИЙ свободный адрес в подсети {iface} — первый не занятый другим устройством на этом интерфейсе — после чего нода сойдётся. Если это устройство подключено к {iface} сразу на нескольких нодах, все подключения перейдут на один новый адрес. Ключи и PSK не меняются. {gate}",
   "Address fixed{to}.": "Адрес исправлен{to}.",
   "Nothing to restore yet — a missing interface must persist a couple of minutes before it's offered.":
     "Восстанавливать пока нечего — интерфейс должен отсутствовать пару минут, прежде чем это предложат.",
@@ -1255,7 +1255,7 @@ export const STR = {
   // budget-ok: confirm button, foot has a grow spacer
   "Fix {n}": "Исправить {n}",
   "Reassign each of these {count} the LOWEST free address in its interface's subnet (the next one not already taken on that interface), then let the nodes re-converge. Keys and PSK are unchanged. Only records wrong long enough to be a real mismatch are included.":
-    "Выдать каждому из этих пиров ({count}) САМЫЙ МЛАДШИЙ свободный адрес в подсети его интерфейса (первый не занятый на этом интерфейсе), после чего ноды сойдутся. Ключи и PSK не меняются. Включены только записи, неверные достаточно долго, чтобы это было настоящим расхождением.",
+    "Выдать каждому из этих устройств ({count}) САМЫЙ МЛАДШИЙ свободный адрес в подсети его интерфейса (первый не занятый на этом интерфейсе), после чего ноды сойдутся. Ключи и PSK не меняются. Включены только записи, неверные достаточно долго, чтобы это было настоящим расхождением.",
   // budget-ok: toast, wraps
   "Fixed {count}.": "Исправлено: {count}.",
 
@@ -1266,14 +1266,14 @@ export const STR = {
   "Unblock access · {name}": "Открыть доступ · {name}",
   "Block": "Заблокировать",
   "Unblock": "Разблокировать",
-  "This removes the peer from every server it's deployed on, cutting its connection within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.":
-    "Пир снимается со всех серверов, где он развёрнут, и соединение обрывается в течение синхронизации. Ключи не меняются, поэтому при открытии доступа заработает тот же конфиг — новый QR не нужен.",
-  "This restores the peer on every server it's deployed on. It reconnects with its existing keys once the servers converge.":
-    "Пир возвращается на все серверы, где он развёрнут, и переподключается со своими ключами, как только серверы сойдутся.",
-  "This blocks every peer of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.":
-    "Закрываются все пиры пользователя, а если у него есть подписка — отключается её страница: ссылка по-прежнему открывается, но показывает «Подписка отключена». Ничего не удаляется: при открытии доступа возвращаются и связь, и тот же адрес подписки.",
-  "This restores every peer and re-enables the subscription page. Connections come back once the servers converge.":
-    "Возвращаются все пиры и включается страница подписки. Соединения восстановятся, как только серверы сойдутся.",
+  "This removes the device from every server it has a connection on, cutting it off within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.":
+    "Устройство снимается со всех серверов, где у него есть подключение, и отключается в течение синхронизации. Ключи не меняются, поэтому при открытии доступа заработает тот же конфиг — новый QR не нужен.",
+  "This restores the device on every server it has a connection on. It reconnects with its existing keys once the servers converge.":
+    "Устройство возвращается на все серверы, где у него есть подключение, и переподключается со своими ключами, как только серверы сойдутся.",
+  "This blocks every device of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.":
+    "Блокируются все устройства пользователя, а если у него есть подписка — отключается её страница: ссылка по-прежнему открывается, но показывает «Подписка отключена». Ничего не удаляется: при открытии доступа возвращаются и связь, и тот же адрес подписки.",
+  "This restores every device and re-enables the subscription page. Connections come back once the servers converge.":
+    "Возвращаются все устройства и включается страница подписки. Соединения восстановятся, как только серверы сойдутся.",
   "Blocked because the user is blocked — unblock the user": "Закрыт вместе с пользователем — откройте доступ пользователю",
 
   // ── the user picker (js/peer-actions.js UserCombo) ─────────────────────────────────────────────
@@ -2223,8 +2223,8 @@ export const STR = {
   // budget-ok: disclosure summary, own line
   // the collapsed routing summary. TWO sentences, one per engine arbitration — see rulesSummary().
   "Delete interface": "Удалить интерфейс",
-  "Reassigning to {v1} rotates the peer's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.":
-    "Переназначение на {v1} перевыпускает ключи пира. Текущий пользователь теряет доступ немедленно и безвозвратно — даже если вернуть пира ему позже, это будут совершенно новые учётные данные.",
+  "Reassigning to {v1} rotates the device's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.":
+    "Переназначение на {v1} перевыпускает ключи устройства. Текущий пользователь теряет доступ немедленно и безвозвратно — даже если вернуть устройство ему позже, это будут совершенно новые учётные данные.",
   "Issue a fresh link and invalidate the current one. A config already scanned keeps working until you rekey or remove the peer.":
     "Выпустить новую ссылку и аннулировать текущую. Уже отсканированный конфиг продолжит работать, пока вы не смените ключи или не удалите пира.",
   "This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their peers: existing connections keep working, and a config already scanned keeps working until you rekey or remove the peer. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs.":
@@ -3945,7 +3945,7 @@ export const STR = {
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Reassign": "Переназначить",
   // budget-ok: confirm sheet title, 620px wide
-  "Reassign peer": "Переназначить пира",
+  "Reassign device": "Переназначить устройство",
   "Log out": "Выйти",
   "Are you sure you want to logout?": "Точно выйти?",
   // budget-ok: confirm sheet title, 480px wide
@@ -4004,8 +4004,8 @@ export const STR = {
   // A peer holding several kinds holds several independent credentials — rotating it rotates all of them.
   "Rotate credentials": "Сменить данные",
   "Rotating credentials…": "Меняем данные…",
-  "This peer holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this peer already handed out stops working and must be re-imported.":
-    "У этого пира несколько учётных данных — пара ключей WireGuard и по паролю доступа на каждый turn-сервер. Заменяются все: каждый выданный конфиг, QR и ссылка перестанут работать, их нужно переимпортировать.",
+  "This device holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this device already handed out stops working and must be re-imported.":
+    "У этого устройства несколько учётных данных — пара ключей WireGuard и по паролю доступа на каждый turn-сервер. Заменяются все: каждый выданный конфиг, QR и ссылка перестанут работать, их нужно переимпортировать.",
   "Credentials rotated — send the user their new QR and links; the old ones no longer work.":
     "Данные сменены — отправьте пользователю новый QR и ссылки; старые больше не работают.",
   "Peer targets updated.": "Цели пира обновлены.",
@@ -5069,7 +5069,7 @@ export const STR = {
   "AWG params": "Параметры AWG",
   "Subscription was blocked": "Подписка заблокирована",
   "Subscription is active": "Подписка активна",
-  "Peer was blocked": "Пир заблокирован",
+  "Device was blocked": "Устройство заблокировано",
   "User was blocked": "Доступ закрыт",
   "Assign to…": "Назначить…",
   "Unassigned peer": "Пир без владельца",
@@ -5498,7 +5498,7 @@ export const STR = {
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "Rotate failed.": "Сменить не удалось.",
   // a phone's Rotate on one device: what it says when there is nothing to rotate, or only some credentials went through (review F67, F68)
-  "This peer has nothing to rotate.": "У этого пира нечего менять.",
+  "This device has nothing to rotate.": "У этого устройства нечего менять.",
   "the csqtt link": "ссылка csqtt",
   "the WDTT link": "ссылка WDTT",
   "the keypair": "ключи",
@@ -5770,8 +5770,8 @@ export const STR = {
   "btn|Grouped": "Объединено",
   // the grouped row's IF badge: the row stands for several deployments, so it counts them
   "{n} interfaces": "{n} интерф.",
-  "This peer's interfaces": "Интерфейсы этого пира",
-  "Other interfaces of this peer": "Другие интерфейсы этого пира",
+  "This device's interfaces": "Интерфейсы этого устройства",
+  "Other interfaces of this device": "Другие интерфейсы этого устройства",
   "Collapse each device's connections into one row": "Свернуть подключения каждого устройства в одну строку",
   "One row per device — its other connections are behind the +N": "По строке на устройство — остальные его подключения за +N",
   // the address column on a self-contained turn row: its server mints the client IP on connect
@@ -5906,10 +5906,10 @@ export const STR = {
   // ── what a peer publishes to its subscription (the clickable protocol tags) ──
   "Published to the subscription — click to hide it": "Публикуется в подписке — нажмите, чтобы скрыть",
   "Hidden from the subscription — click to publish it again": "Скрыто из подписки — нажмите, чтобы снова опубликовать",
-  "This is the last kind of config this peer publishes — a subscription can't be empty.":
-    "Это последний вид конфига, который публикует этот пир — подписка не может быть пустой.",
-  "A peer has to publish at least one kind of config — keep one selected.":
-    "Пир должен публиковать хотя бы один вид конфига — оставьте один выбранным.",
+  "This is the last kind of config this device publishes — a subscription can't be empty.":
+    "Это последний вид конфига, который публикует это устройство, — подписка не может быть пустой.",
+  "A device has to publish at least one kind of config — keep one selected.":
+    "Устройство должно публиковать хотя бы один вид конфига — оставьте один выбранным.",
 
   "RAW-IP port — no WireGuard, no forward secrecy": "RAW-IP порт — без WireGuard, без прямой секретности",
   "This server is using port {v1} itself — move its listen or internal WG port before turning RAW on.":
@@ -6063,9 +6063,9 @@ export const STR = {
   "Subscription expired on {v1}": "Подписка истекла {v1}",
   "Subscription is about to expire on {v1}": "Подписка истекает {v1}",
   "Subscription is active until {v1}": "Подписка активна до {v1}",
-  "Peer expired on {v1}": "Пир истёк {v1}",
-  "Peer is about to expire on {v1}": "Пир истекает {v1}",
-  "Peer is active until {v1}": "Пир активен до {v1}",
+  "Device expired on {v1}": "Устройство истекло {v1}",
+  "Device is about to expire on {v1}": "Устройство истекает {v1}",
+  "Device is active until {v1}": "Устройство активно до {v1}",
   "User expired on {v1}": "Пользователь истёк {v1}",
   "User is about to expire on {v1}": "Пользователь истекает {v1}",
   "{v1} gets a fresh QR / config that must be re-distributed.":

@@ -1180,7 +1180,7 @@ export function gridIfacesTag(prim, all) {
   // One deployment per line, same as the +N bubble this sits beside.
   return html`<${Popover} hoverOnly cls="tgt-frontpop" popCls="iflistbub"
     trigger=${html`<${Tag} kind=${targetType(prim)} label=${T("{n} interfaces", { n: ds.length })} muted=${!ds.some(d => d.online)} gen3=${tgt3(prim)} notip=${true}/>`}>
-    <span class="tgt-frontlbl">${T("This peer's interfaces")}</span>
+    <span class="tgt-frontlbl">${T("This device's interfaces")}</span>
     ${ds.map(d => html`<div class="deprow" key=${tkey(d.node, d.iface)}>
       <span class="dep-name" style=${"color:" + (Store.nodeColor(d.node) || "var(--ink)")}>${Store.nodeName(d.node)}</span>
       <${Tag} kind=${targetType(d)} label=${d.iface} muted=${!d.online} gen3=${tgt3(d)}/>
@@ -1192,7 +1192,7 @@ export function gridIfacesTag(prim, all) {
 // every grid regardless of which columns are shown. Otherwise the normal Badge.
 const STATUS_REASONS = once(() => ({
   blocked: blockedReason(null),
-  broken: T("the interface is up but this peer's IP is outside its subnet — the record needs correcting, not the interface"),
+  broken: T("the interface is up but this device's IP is outside its subnet — the record needs correcting, not the interface"),
   disabled: T("access is blocked — removed from every server until unblocked"),
   expired: T("the access date has passed — removed from every server until the date is extended"),
   expiring: T("the access date is coming up — will be removed from every server when it passes"),
@@ -1374,7 +1374,7 @@ export function DepBadge({ others }) {
         <${Tag} kind=${targetType(d)} label=${d.iface} muted=${!d.online} gen3=${tgt3(d)}/>
         <span class="dep-ip addr">${d.ip || "—"}</span></div>`);
   if (isMobile()) return html`<span class="depmore" role="button" onClick=${e => { e.stopPropagation(); e.preventDefault();
-      (_stack.length ? pushModal : openModal)(html`<${Sheet} title=${T("Other interfaces of this peer")} noGuard=${true}
+      (_stack.length ? pushModal : openModal)(html`<${Sheet} title=${T("Other interfaces of this device")} noGuard=${true}
         foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="m-deplist">${rows}</div><//>`); }}>+${others.length}</span>`;
   useEffect(() => {
     if (!show) return; place();
@@ -2261,8 +2261,8 @@ export function StoreOffBanner() {
     ? `docker exec swg-panel ${sed} && docker restart swg-panel`
     : `sudo ${sed} && sudo systemctl restart swg-panel-server`;
   const intro = declarative
-    ? T("This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing peers then need a one-time Rotate-keys to capture a config):")
-    : T("Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a peer is created — existing peers can't be re-shared. Run this on the {host} to enable it (existing peers then need a one-time Rotate-keys to capture a config):",
+    ? T("This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing devices then need a one-time Rotate-keys to capture a config):")
+    : T("Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a device is created — existing devices can't be re-shared. Run this on the {host} to enable it (existing devices then need a one-time Rotate-keys to capture a config):",
         { host: docker ? T("Docker host") : T("panel host") });
   return html`<div class="banner warn"><${Ic} i="warn"/><div class="banner-body">
     <b>${T("Config storage is off.")}</b> ${intro}
