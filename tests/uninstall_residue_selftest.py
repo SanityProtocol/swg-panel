@@ -50,8 +50,8 @@ if PERTURB:
     U = plant(U, "awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'", "awk '$1>=1 && $1<=0'")      # [1]
     U = plant(U, " /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n",
               " /var/www/acme /usr/local/bin/swg-app-code\n")    # [2] (3016459 moved its comment up; 0ff2b514 added swg-app-code)
-    H = plant(H, '      grep -qsx "${PORT}/tcp" "$ETC_DIR/ufw-added" || echo "${PORT}/tcp" >> "$ETC_DIR/ufw-added"\n',
-              '      :\n')                                                                                # [3]
+    H = plant(H, '    grep -qsx "$1" "$ETC_DIR/ufw-added" || echo "$1" >> "$ETC_DIR/ufw-added"\n',
+              '    :\n')                                                  # [3] (acme-port80: the panel port's block is ufw_open now)
     U = plant(U, "if [ ! -d /opt/swg-panel ] && [ ! -f $SD/swg-panel-server.service ] \\\n   && [ ! -d /opt/swg-noded ]",
               "if [ ! -d \"$DOCKER_DIR\" ] && [ ! -d /opt/swg-panel ] && [ ! -f $SD/swg-panel-server.service ] \\\n   && [ ! -d /opt/swg-noded ]")  # [4]
     U = plant(U, "|| { ! $DPANEL && _has_docker_netctl; }", "|| { [ ! -d /opt/swg-panel ] && _has_docker_netctl; }")  # [5]
@@ -137,7 +137,9 @@ ri = next((k for k, l in enumerate(lines) if l.startswith("RMRF") and " /etc/swg
 check("the ufw record is read BEFORE /etc/swg-panel (where it lives) is removed", fi is not None and ri is not None and fi < ri, out)
 
 print("\n[3] ufw: the installer records a rule it ADDED; the uninstaller closes exactly that")
-ublock = between(H, '  if command -v ufw >/dev/null 2>&1; then\n    _ufw_out=', '  local sch="https"')
+# the panel's port goes through install-host.sh's ufw_open (acme-port80: 80/tcp for Let's Encrypt goes through it too —
+# tests/acme_port80_selftest.py), called as serve_internal calls it
+ublock = fn(H, "ufw_open") + 'ufw_open "${PORT}/tcp"\n'
 def inst(ufw_says, dry=False):
     d = tempfile.mkdtemp(prefix="ufwi-")
     out, calls, t = bash('DRYRUN=%s\nrun(){ if $DRYRUN; then echo "    [skip] $*"; else "$@"; fi; }\nETC_DIR=%s\nPORT=2087\n%s'

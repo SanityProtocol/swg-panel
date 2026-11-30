@@ -2028,6 +2028,18 @@ PY
   printf '%s\n' "$key"  > "$PREFIX$CERT_KEY"
   cert_perms; ok "issued Cloudflare Origin certificate (15y) for ${PANEL_DOMAIN} — valid only behind Cloudflare's proxy"; }   # (a dry run returned above)
 
+# ufw_open <port/proto> — allow it in ufw, and RECORD a rule we actually opened, so uninstall.sh can take back exactly that
+# one (it outlived every uninstall). ufw says "Skipping adding existing rule" for one it already had — somebody else's,
+# never recorded. Nothing without ufw; a dry run records nothing. The panel's own port, and 80/tcp for an HTTP-01 order.
+ufw_open(){
+  command -v ufw >/dev/null 2>&1 || return 0
+  local _ufw_out; _ufw_out="$(run ufw allow "$1" 2>/dev/null || true)"
+  if ! $DRYRUN && [ -n "$_ufw_out" ] && ! printf '%s' "$_ufw_out" | grep -c 'Skipping' >/dev/null; then
+    grep -qsx "$1" "$ETC_DIR/ufw-added" || echo "$1" >> "$ETC_DIR/ufw-added"
+    chmod 600 "$ETC_DIR/ufw-added" 2>/dev/null || true
+  fi
+}
+
 # ---- internal: the panel serves its own TLS; cert lands in $TLS_DIR ----
 obtain_cert_internal(){
   mkdir -p "$PREFIX$TLS_DIR"
@@ -2058,6 +2070,11 @@ obtain_cert_internal(){
         fi
         info "Issuing $PANEL_DOMAIN via Let's Encrypt — HTTP-01 (acme standalone needs :80 free)…"
       fi
+      # ⚠️ THE CA'S CHECK AND EVERY RENEWAL COME IN ON :80, which an active ufw drops: the order fails and the install
+      # falls back to a self-signed certificate with only a warning, and acme.sh's renewals fail the same way. Both real
+      # runs on alb-onyx (ufw active) needed 80/tcp opened by hand (backlog B11). Opened BEFORE the order; DNS-01
+      # (cloudflare) never uses it.
+      [ "$TLS_MODE" = cloudflare ] || ufw_open 80/tcp
       [ -n "$ACME_EMAIL" ] && { acme --register-account -m "$ACME_EMAIL" --server letsencrypt || true; }
       # Re-run? acme.sh already holds a cert for this domain → install it instead of re-issuing.
       # Renewals run from acme's cron. (First install on a clean box has no cert → issue below.)
@@ -2118,15 +2135,8 @@ serve_internal(){
   # this restart just fails to bind — but not before the panel partial-boots and reconciles the staged settings/blessed
   # against a not-yet-live state (blanking the saved address / TLS mode). The convert starts it once at the switch.
   if [ "${SWG_DEFER_START:-}" != 1 ] && [ -n "${CERT_FULLCHAIN:-}" ] && [ -n "${CERT_KEY:-}" ]; then run systemctl restart swg-panel-server; fi
-  # …and RECORD a rule we actually opened, so uninstall.sh can take back exactly that one (it outlived every
-  # uninstall). ufw says "Skipping adding existing rule" for one it already had — somebody else's, never recorded.
-  if command -v ufw >/dev/null 2>&1; then
-    _ufw_out="$(run ufw allow "${PORT}/tcp" 2>/dev/null || true)"
-    if ! $DRYRUN && [ -n "$_ufw_out" ] && ! printf '%s' "$_ufw_out" | grep -c 'Skipping' >/dev/null; then
-      grep -qsx "${PORT}/tcp" "$ETC_DIR/ufw-added" || echo "${PORT}/tcp" >> "$ETC_DIR/ufw-added"
-      chmod 600 "$ETC_DIR/ufw-added" 2>/dev/null || true
-    fi
-  fi
+  # …and RECORD a rule we actually opened (ufw_open), so uninstall.sh can take back exactly that one.
+  ufw_open "${PORT}/tcp"
   local sch="https"; [ -n "${CERT_FULLCHAIN:-}" ] || sch="http"
   [ "$sch" = http ] && warn "TLS skipped — login travels in the clear. Use selfsigned/letsencrypt/cloudflare for real use."
   ok "Internal: panel serves ${sch}://${PANEL_DOMAIN}:${PORT}${PANEL_BASE}/ directly (no extra web server)"
@@ -2148,6 +2158,7 @@ setup_tls_proxy(){   # issue/locate a cert into $TLS_DIR for a reverse proxy to 
         info "Issuing $PANEL_DOMAIN via Let's Encrypt — DNS-01 challenge through Cloudflare (can take ~30–60s while DNS propagates)…"
       elif [ "$SERVE_MODE" = nginx ]; then args+=(--webroot "$ACME_WEBROOT")    # nginx already serves :80 for the challenge
       else args+=(--standalone); fi                                            # caddy not up yet → acme can hold :80
+      [ "$TLS_MODE" = cloudflare ] || ufw_open 80/tcp   # :80 for the CA's check and every renewal — see obtain_cert_internal
       [ -n "$ACME_EMAIL" ] && { acme --register-account -m "$ACME_EMAIL" --server letsencrypt || true; }
       local reload="systemctl reload nginx"; [ "$SERVE_MODE" = caddy ] && reload="systemctl reload caddy"
       # Re-run? install the existing cert instead of re-issuing. First install → no cert → issue.

@@ -46,6 +46,7 @@ import os
 import pwd
 import shutil
 import signal
+import socket
 import ssl
 import urllib.error
 import urllib.parse
@@ -856,6 +857,41 @@ def _issue_selfsigned(svc, domains):
         raise Reject("openssl self-signed failed (rc %d): %s" % (rc, out.strip()[-300:]))
 
 
+def _port80_held():
+    """Is :80 taken by a listener (EADDRINUSE on a test bind)? Any other refusal is not a holder: the helper runs as root."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)      # a port in TIME_WAIT is free for acme.sh's listener
+        try:
+            s.bind(("0.0.0.0", 80))
+        except OSError as e:
+            return e.errno == errno.EADDRINUSE
+    return False
+
+
+def _ufw_open_http01():
+    """⚠️ THE CA'S HTTP-01 CHECK AND EVERY RENEWAL COME IN ON :80, which an active ufw drops: the order fails with no word
+    about the firewall, and acme.sh's renewals fail the same way (backlog B11, found on alb-onyx 2026-11-30). Allow 80/tcp
+    before the order and RECORD a rule we actually opened in ufw-added, as install-host.sh's ufw_open does, so
+    uninstall.sh takes back exactly that one; ufw's "Skipping adding existing rule" is somebody else's, never recorded.
+    Nothing without ufw, nothing in a dry run; never fatal — the order below says what failed. ⚠️ NOR WHILE SOMETHING
+    ELSE HOLDS :80: acme.sh's standalone listener could not bind it and the order fails on that anyway, and opening the
+    port would hand that program's port — one the operator may keep private behind ufw — to the internet."""
+    if DRYRUN or not shutil.which("ufw") or _port80_held():
+        return
+    rc, out = run(["ufw", "allow", "80/tcp"], timeout=30)
+    if rc or not out.strip() or "Skipping" in out:
+        return
+    rec = os.path.join(ETC_DIR, "ufw-added")
+    with contextlib.suppress(OSError):
+        have = open(rec).read().split() if os.path.exists(rec) else []
+        if "80/tcp" not in have:
+            fd = os.open(rec, os.O_WRONLY | os.O_CREAT | os.O_APPEND | os.O_NOFOLLOW, 0o600)
+            with os.fdopen(fd, "a") as f:
+                f.write("80/tcp\n")
+        os.chmod(rec, 0o600)
+    log(LOG_NOTICE, "opened 80/tcp in ufw — Let's Encrypt's HTTP-01 check and every renewal come in on it")
+
+
 def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
     # ⚠️ NO IP LITERAL BESIDE A NAME. Let's Encrypt's default profile refuses IP identifiers, and one refused name fails the
     # whole order — a same-port IP→domain move asked for "<domain>,<old IP>" and got nothing (a user's report,
@@ -903,6 +939,7 @@ def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
         issue += ["--dns", "dns_cf"]
     else:  # letsencrypt (HTTP-01)
         issue += ["--standalone"]
+        _ufw_open_http01()
     if creds["email"]:
         run(acme_argv(acme, "--register-account", "-m", creds["email"], "--server", "letsencrypt"), env=env)
     rc, out = run(issue, env=env)
@@ -1205,6 +1242,11 @@ def do_drop_cert(service, domain):
     # install target it may well be — `issue-cert sub` re-points it). Kept while the other serves that name, or
     # while the entry installs into the other's paths.
     d = _acme_ecc_dir(domain)
+    # ⚠️ NO ENTRY OF OURS, NOTHING TO STOP. A change put back after a FAILED order drops the renewal of the name it ordered,
+    # which the failed order's own cleanup already removed (_acme_clear_unusable): `--remove` then exits 1, "is not an
+    # issued domain", and the journal read `reject` for a drop that had nothing left to do (alb-onyx 2026-11-30, B9).
+    if d is None:
+        return "no acme.sh entry of ours for %s — nothing to stop" % (domain,)
     for other in SERVICES:
         if other == service:
             continue
