@@ -153,13 +153,12 @@ h1,h2,h3{font-family:var(--sans)}
 .tabs a.active::after{content:"";position:absolute;left:11px;right:11px;bottom:-1px;height:2px;border-radius:2px;
   background:var(--brand);box-shadow:0 0 9px color-mix(in srgb,var(--brand) 55%,transparent)}
 .appbar-right{margin-left:auto;display:flex;align-items:center;gap:14px}
-/* With every header control on (an update pill, the deployment badge, the vault lock) the bar ran past the screen and pushed Log
-   out off it; there its parts sit closer together. The Devices tab (was Peers, 1.8.12 item 25) made English miss 1 280px by 11px,
-   and Russian's «УСТРОЙСТВА» (was «ПИРЫ») spill up to 1 439px — and with the usual controls below ~1 110px. So the desktop widths
-   tighten: English up to 1 365px, Russian up to 1 439px with a little less tab padding; wider screens keep their spacing. */
+/* With every header control on (an update pill, the deployment badge, the vault lock) the bar ran past the screen; its parts sit
+   closer on desktop widths — English to 1 365px, Russian to 1 439px with less tab padding and its underline to match, where its
+   «УСТРОЙСТВА» tab (1.8.12 item 25; «ПИРЫ» before) spilled. Wider screens keep their spacing. */
 @media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}
 @media (min-width:901px) and (max-width:1439px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,html[lang="ru"] .updslot{gap:8px}
-  html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}}
+  html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
@@ -3780,9 +3779,8 @@ a.tg:hover{filter:brightness(1.25)}
   .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 86px 158px 159px}
 }
 @media (max-width:900px){.gcard>.urow-head>.u-right{grid-template-columns:auto}}
-/* Russian counts devices in a longer word (1.8.12 item 25: «4 устройства · 2 в сети» 145px, «24 устройства · 12 в сети» 144px;
-   «пира» was 107px): its device-count track is 20px wider, taken from the name's minimum, so every row's total stays what the
-   steps above were sized for. The users rows need it only in the narrow step (their full track is 168px). */
+/* Russian counts devices in a longer word («4 устройства · 2 в сети» 145px, «пира» was 107px; 1.8.12 item 25): its count track is
+   20px wider, taken from the name's minimum, so every row's total stays what the steps above were sized for. */
 @media (min-width:901px){
   html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(90px,1fr) auto}
   html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 168px 158px 159px}}

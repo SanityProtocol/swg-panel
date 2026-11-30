@@ -26,6 +26,8 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
   [11] a tap outside an open list (the peer card's Assign to…) only closes it: nothing under the finger opens
   [10] Users: scrolled to the end, nothing of the list sits under the tab bar; a row's actions sit past its right edge and
        a swipe brings them on screen, labelled; the row shows a ⋮, and a tap on it opens the row's actions (not the row)
+  [10b] a user row's status stands before its name (operator, 2026-11-30, 1.8.12 item 25), so line 2 is the counts' whole width:
+       at 360 px in Russian, beside a live speed, no row's «N устройств · N в сети» is cut (it breaks at its dot if it must)
   [15] review F65–F85: a device's Rotate tries each credential on its own (a refused turn rotate still rotates the keypair, keeps
        the row Rotating, and the toast names what was replaced, once punctuated); a refused rekey is never called replaced; an
        accepted one whose config never reached the subscription says so, for 9 s; with the vault key not cached the outcome shows
@@ -43,7 +45,7 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
 Run: python3 tests/mobile_ui_selftest.py    (0 = pass; needs google-chrome / chromium, or $CHROME)
      --perturb-<name>  serves a copy of the SPA with one hook undone and expects RED:
                        nodetect | desktopsite | noswipe | swipeguard | swipefield | swipesecret | footorder | gate |
-                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock
+                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock | phonecount
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -112,6 +114,8 @@ PERTURBS = {
     "dotstap": ("js/ui.js", '  document.addEventListener("click", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);',
                 '  document.addEventListener("click-off", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);'),
     "rowswipe": ("m/m.css", "    position: absolute; top: 0; bottom: 0; left: calc(100% + 22px); display: flex; gap: 0; scroll-snap-align: end;", "    display: flex;"),
+    "phonecount": ("m/m.css", "  & .urow-head .u-counts { display: block; grid-column: 2 / 4; grid-row: 2; font-size: 12.5px; min-width: 0; white-space: normal; }\n",
+                   "  & .urow-head .u-counts { display: block; grid-column: 3; grid-row: 2; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n"),
 }
 assert PERTURB in (None,) + tuple(PERTURBS), "unknown perturbation %r" % PERTURB
 
@@ -469,6 +473,22 @@ try:
         check("[10] a row with actions shows a ⋮ at its right edge", dt and "\u22ee" in (dt.get("dots") or ""), dt)
         check("[10] a tap on the ⋮ slides the row open to its actions, and neither opens the row nor a sheet",
               dt and dt["sl"] >= dt["max"] - 2 and dt["max"] > 40 and not dt["body"] and not dt["sheet"], dt)
+        tab.close()
+
+    # ── [10b] the status before the name; the device count never cut ──
+    with guard("[10b]"):
+        tab = open_app("#/users", w=360, lang="ru")
+        m = tab.ev("""(() => { const out = [];
+          for (const h of document.querySelectorAll('.urow-head')) {
+            const st = h.querySelector('.ustat'), nm = h.querySelector('.u-name'), c = h.querySelector('.u-counts'), th = h.querySelector('.u-thru');
+            if (!st || !nm || !c) continue;
+            if (th && !th.querySelector('.ratecell.live')) th.insertAdjacentHTML('beforeend', '<span class="ratecell live">\u2193 1017 KB/s</span>');
+            const s = st.getBoundingClientRect(), n = nm.getBoundingClientRect();
+            out.push({ name: nm.textContent.trim().slice(0, 20), line: Math.round(s.top - n.top), cut: c.scrollWidth - c.clientWidth, txt: c.textContent.trim() });
+          }
+          return out; })()""")
+        check("[10b] ru 360 px: every user row's status stands on its name's first line", m and all(abs(r["line"]) <= 8 for r in m), m)
+        check("[10b] ru 360 px, a live speed beside it: no row's device count is cut", m and all(r["cut"] <= 0 for r in m), m)
         tab.close()
 
     # ── [6] the Settings drill-down ──

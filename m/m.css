@@ -456,15 +456,17 @@ html[data-ui="m"] {
     font: 700 18px/1 var(--sans); color: var(--faint); pointer-events: none;
   }
   & .urow-head > .u-exp { grid-column: 1; grid-row: 1 / span 2; scroll-snap-align: start; }
-  & .urow-head > .u-name { grid-column: 2 / -1; grid-row: 1; font-size: 15.5px; }
+  /* the status stands before the name (operator, 2026-11-30): line 2 is the counts' whole width — «3 устройства · 2 в сети» fits */
+  & .urow-head > .u-name { grid-column: 3 / -1; grid-row: 1; font-size: 15.5px; }
   /* a long name wraps rather than cutting it and its tag down to "O…" (a 360 px phone, the emulator) */
   & .urow-head > .u-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
   & .urow-head > .u-name > * { white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; }
   & .urow-head > .u-name .tagchip { flex: none; }
-  & .urow-head > .ustat { grid-column: 2; grid-row: 2; }
+  & .urow-head > .ustat { grid-column: 2; grid-row: 1; align-self: start; margin-top: 4px; }
   & .urow-head > .u-right { display: contents; }
   & .urow-head .u-right > * { padding: 0; }
-  & .urow-head .u-counts { display: block; grid-column: 3; grid-row: 2; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  & .urow-head .u-counts { display: block; grid-column: 2 / 4; grid-row: 2; font-size: 12.5px; min-width: 0; white-space: normal; }
+  & .urow-head .u-counts > :not(.u-dot) { white-space: nowrap; }   /* beside a wide speed it breaks at its dot, never cut (2026-11-30) */
   & .urow-head .u-thru { display: block; grid-column: 4; grid-row: 2; justify-self: end; font-size: 12px; }
   & .urow-head .u-thru:not(:has(.ratecell.live)), & .urow-head .u-thru .up, & .urow-head :is(.u-servers, .u-last, .u-total, .u-note) { display: none; }
   & .urow-head .u-acts {

@@ -40,7 +40,9 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         adding no width (it ran to 1 257 px, so every screen scrolled sideways) — and scrolls away with the page; at 1 280 px it
         is the one sticky 56 px row it was. English and Russian. And with every header control shown (an update pill, the
         deployment badge, the vault lock, the logs button) Log out stays on the screen at 1 280 px in Russian — its parts sit closer
-        together there (it ran to 1 308 px) — while English keeps its one 56 px row as it was
+        together there (it ran to 1 308 px) — while English keeps its one 56 px row as it was. Since the Devices tab (1.8.12 item
+        25, was Peers) both languages tighten on desktop widths: every control on at 1 280 px in English too (it ran to 1 291 px)
+        and at 1 340 px, Russian at 1 400 px. Plants rutight, entight
   [B15] the grids' traffic rail covers no row action (OE, 1.8.9): at 1 280×900 it sat over the last action of every row in its
         band (a click on Delete peer opened the rail's Custom dates); at 1 366 it never did (the control)
   [B16] the Add-node command names the panel's confirmed address (OE, 1.8.9): opened through a tunnel or another name, it was
@@ -74,7 +76,7 @@ to fetch dynamically imported module peer-ui.js") is opened again, once, and say
 only a fresh tab can load it. A second failure stands.
 Run: python3 tests/spa_render_selftest.py      (0 = pass)
      --flake-first-load  blocks js/peer-ui.js in the first tab only and expects GREEN, with one retry line
-     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: group-count | cap | cursor | total | flip | grow | netonline | netbubble | icons | lanwidth | phonebar | rutight | railclear | cmdhost | rqr | rkeep | rregen | rmark | rguard | rcancel | rfit | rside | rkind | rwhy | rlocked | rfwd | rlan | rrest | rinput | rstack | dintyped | dinedit | dinphone | tcplat | latbub | lineskey | linehold | lineswall | linefilter | enterbtn | enterroot | enterlayer | enterrepeat
+     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: group-count | cap | cursor | total | flip | grow | netonline | netbubble | icons | lanwidth | phonebar | rutight | entight | railclear | cmdhost | rqr | rkeep | rregen | rmark | rguard | rcancel | rfit | rside | rkind | rwhy | rlocked | rfwd | rlan | rrest | rinput | rstack | dintyped | dinedit | dinphone | tcplat | latbub | lineskey | linehold | lineswall | linefilter | enterbtn | enterroot | enterlayer | enterrepeat
                        | probebtn | gwclick | pillwidth | chipsend | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
@@ -137,8 +139,10 @@ PERTURBATIONS = {
     "footsize": ("app.css", ".sheet-foot :is(.btn-danger,.btn-warn,.btn-exp),.editfoot :is(.btn-danger,.btn-warn,.btn-exp){padding:8px 13px;font-size:13px;border-radius:var(--r-sm);gap:7px}", ""),
     "phonebar": ("app.css", "  .appbar{flex-wrap:wrap;height:auto;gap:8px 6px;padding:8px 14px;position:static}.brand{margin-right:auto}\n",
                  "  .appbar{gap:14px;padding:0 14px}\n"),
-    "rutight": ("app.css", '@media (min-width:1280px) and (max-width:1365px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,'
-                           'html[lang="ru"] .updslot{gap:8px}\n  html[lang="ru"] .tabs a{padding:8px 7px}}\n', ""),
+    "rutight": ("app.css", '@media (min-width:901px) and (max-width:1439px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,'
+                           'html[lang="ru"] .updslot{gap:8px}\n  html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}'
+                           'html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}\n', ""),
+    "entight": ("app.css", "@media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}\n", ""),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
@@ -784,6 +788,16 @@ try:
         else:
             check("[B14] en 1280 px, every header control on: still the one 56 px row, everything on the screen", m["n"] >= 12 and not bad and m["h"] == 56,
                   bad or {k: m[k] for k in ("vw", "right", "h")})
+        tab.close()
+
+    # …and the widths the 1.8.12 item-25 tightening was made for (verify F8): every control on, English up to 1 365px and Russian
+    # up to 1 439px. Each control on the screen, the bar one 56 px row.
+    for lang, w in (("en", 1340), ("ru", 1400)):
+        tab = open_app(lang, viewport=(w, 900))
+        m = tab.ev("(" + FULL + ", " + BAR + ")")
+        bad = [c for c in m["ctl"] if not c["ok"]]
+        check("[B14] %s %d px, every header control on: one 56 px row, every header control on the screen" % (lang, w),
+              m["n"] >= 10 and not bad and m["h"] == 56 and m["right"] <= m["vw"], bad or {k: m[k] for k in ("vw", "right", "h")})
         tab.close()
 
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────
