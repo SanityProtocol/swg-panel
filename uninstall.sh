@@ -114,11 +114,15 @@ ufw_forget_named(){ local p port
   command -v ufw >/dev/null 2>&1 || return 0
   for p in swg-panel swg-panel-acme swg-panel-web; do
     port="$(sed -n 's/^ports=//p' "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" 2>/dev/null | sed -n 1p)"
-    if ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null \
-       && run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then
-      info "  removed swg's ufw rule $p${port:+ ($port)}"
-      [ "$p" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
+    if ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then
+      if run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then
+        info "  removed swg's ufw rule $p${port:+ ($port)}"
+        [ "$p" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
+      else warn "  could not remove swg's ufw rule $p — ufw delete allow $p"; fi
     fi
+    # the profile only once no rule names it: one the operator wrote with it (`… app $p`) still needs it, as does ours
+    # when its delete failed
+    $DRYRUN || ! ufw show added 2>/dev/null | grep -cE "(^| )$p( |\$)" >/dev/null || continue
     [ -e "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" ] && run rm -f "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p"
   done
   return 0; }
@@ -1214,6 +1218,7 @@ rm_leftovers(){
   # FORWARD rules, never ufw's INPUT chain), so this rule never governed the port that panel serves.
   if ! docker_running swg-panel; then
     for _uf in "$DOCKER_DIR/data/etc/ufw-added" /etc/swg-panel.converted-*/ufw-added; do [ -f "$_uf" ] && ufw_forget "$_uf"; done
+    ufw_forget_named   # …and swg's named rules: a bare panel converted to Docker leaves them, and offers no rm_panel
   fi
   # ⚠️ AND THE RELAY UNITS, for the box the FIX CANNOT REACH. `rm_node` learned to remove swg-relay.slice,
   # but `rm_node` only runs when a node component is still detected — so a box uninstalled by an older
@@ -1287,6 +1292,7 @@ _has_bare_netctl(){ ls $SD/swg-netctl.* >/dev/null 2>&1; }
 _has_docker_netctl(){ ls $SD/swg-netctl-docker.* >/dev/null 2>&1; }
 _has_leftovers(){ [ -d /etc/swg-sub ] || [ -d /opt/swg-sub ] || [ -e "$SD/swg-sub.service" ] || [ -d "$SD/swg-sub.service.d" ] \
   || [ -d /var/www/wgstats ] || [ -e /usr/local/bin/swg-passwd ] || [ -e /usr/local/bin/swg-app-code ] \
+  || ls "${UFW_APPS_DIR:-/etc/ufw/applications.d}"/swg-panel* >/dev/null 2>&1 \
   || [ -e "$SD/swg-relay.slice" ] || [ -e "$SD/swg-relay@.service" ] || [ -d /etc/swg-panel/relay ] \
   || id swgpanel >/dev/null 2>&1 || id swgsub >/dev/null 2>&1 || id swgpush >/dev/null 2>&1 || id swgagent >/dev/null 2>&1 \
   || getent group swg >/dev/null 2>&1 || [ -n "$(_fork_orphans)" ]; }

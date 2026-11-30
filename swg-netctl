@@ -896,7 +896,11 @@ def _ufw_open_http01():
     Returns True when THIS call added the rule (an order that then fails takes it back: _ufw_close_own_http01)."""
     if DRYRUN or not shutil.which("ufw") or _port80_held():
         return False
-    _ufw_profile("swg-panel-acme", "80/tcp", "Let's Encrypt check")
+    try:
+        _ufw_profile("swg-panel-acme", "80/tcp", "Let's Encrypt check")
+    except OSError as e:               # never fatal: the order goes on, and says what failed if :80 is closed
+        log(LOG_NOTICE, "could not write swg's ufw profile swg-panel-acme (%s) — :80 left as it is" % e)
+        return False
     rc, out = run(["ufw", "allow", "swg-panel-acme"], timeout=30)
     if rc or not out.strip() or "Skipping" in out:
         return False

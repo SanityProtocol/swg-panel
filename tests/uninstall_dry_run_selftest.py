@@ -109,6 +109,8 @@ def mutating(tool, argv):
         return a[:1] not in (["is-enabled"], ["is-active"], ["list-units"], ["show"], ["status"], ["cat"], ["list-unit-files"])
     if tool in ("awg", "wg", "dpkg"):
         return False
+    if tool == "ufw":                     # `ufw show added` / `ufw status` read; anything else changes the firewall
+        return a[:1] not in (["show"], ["status"])
     return True   # awg-quick/wg-quick/userdel/apt-get/ufw/sysctl/modprobe/… — any call at all
 
 def tree(box):

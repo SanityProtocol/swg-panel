@@ -15,11 +15,15 @@ both stay, and deleting ours by name leaves theirs. The operator's rules are not
       swg-panel-web once they serve HTTPS (backlog B12), not when their reload failed or Caddy is missing, not for plain
       HTTP; the panel's own port as swg-panel
   [3] swg-netctl's runtime HTTP-01 order, as shipped: the profile, then `ufw allow swg-panel-acme`; a failed order takes
-      back what it added; "Skipping" is not its to take back; dry run / no ufw / a held :80 / DNS-01 — nothing
-  [4] swg-netctl do_drop_cert (acme-port80, B9): no entry of ours → no --remove, an ok answer
+      back what it added; "Skipping" is not its to take back; dry run / no ufw / a held :80 / DNS-01 — nothing; a
+      profile that cannot be written stops nothing (review F4); _port80_held counts EADDRINUSE on IPv4 or IPv6, nothing
+      else (carried from acme-port80's gate, review F7)
+  [4] swg-netctl do_drop_cert (acme-port80, B9): no entry of ours → no --remove, an ok answer; our entry → --remove
   [5] uninstall.sh ufw_forget_named, as shipped: exactly swg's named rules, by name, only those ufw still has; said,
-      with a hint for a shared port; profile files removed; the operator's own rule never touched; a dry run deletes
-      nothing. ufw_forget: the record of installs made before — every line deleted (80/tcp too); rm_panel runs both
+      with a hint for a shared port; a delete that fails is said; a profile file goes only once no rule names it (an
+      operator's own `… app <profile>` rule keeps it — review F3); the operator's own rule never touched; a dry run
+      deletes nothing. ufw_forget: the record of installs made before — every line deleted (80/tcp too); rm_panel runs
+      both, and a box converted to Docker takes the named rules back among its leftovers (review F1)
 
 No real ufw, systemctl or nginx is ever run.
 
@@ -50,6 +54,13 @@ C3 = "[3] the helper's HTTP-01 order: the profile, then `ufw allow swg-panel-acm
 C3F = "[3] a failed runtime order takes back the swg-panel-acme it added"
 C3S = "[3] \"Skipping\" is not the helper's to take back"
 C3N = "[3] never in a dry run, without ufw, with :80 held, nor for DNS-01"
+C3P = "[3] a profile that cannot be written stops nothing: the order goes on, and it is said"
+C3H = "[3] _port80_held: an EADDRINUSE on IPv4 OR IPv6 is a holder, nothing else"
+C4E = "[4] drop-cert with our entry: --remove and the entry goes, as before"
+C5U = "[5] a profile an operator's own rule still names stays"
+C5W = "[5] a delete that fails is said, and its profile stays"
+C5LV = "[5] a box converted to Docker takes swg's named rules back among its leftovers"
+C5LC = "[5] …and its leftovers count swg's profile files"
 C4 = "[4] drop-cert with no entry of ours: no --remove, an ok answer"
 C5 = "[5] exactly swg's named rules are deleted, by name, only those ufw still has; the operator's rule never"
 C5H = "[5] …said, with a hint for a shared port (none for the panel's own)"
@@ -81,17 +92,27 @@ PLANTS = [
     ("caddy-up", "HOST", '  [ "$sch" = https ] && [ -n "$_up" ] && ufw_open swg-panel-web', '  [ "$sch" = https ] && ufw_open swg-panel-web', C2C),
     ("caddy-plain", "HOST", '  [ "$sch" = https ] && [ -n "$_up" ] && ufw_open swg-panel-web', '  [ -n "$_up" ] && ufw_open swg-panel-web', C2C),
     ("panelport", "HOST", '  ufw_open swg-panel "${PORT}/tcp" "swg-panel"\n', "", C2S),
-    ("helper-profile", "NETCTL", '    _ufw_profile("swg-panel-acme", "80/tcp", "Let\'s Encrypt check")\n', "", C3),
+    ("helper-profile", "NETCTL", '        _ufw_profile("swg-panel-acme", "80/tcp", "Let\'s Encrypt check")\n', "        pass\n", C3),
     ("helper-named", "NETCTL", 'rc, out = run(["ufw", "allow", "swg-panel-acme"], timeout=30)', 'rc, out = run(["ufw", "allow", "80/tcp"], timeout=30)', C3),
     ("helper-skip", "NETCTL", '    if rc or not out.strip() or "Skipping" in out:\n        return False\n    log(LOG_NOTICE, "opened :80',
      '    if rc or not out.strip():\n        return False\n    log(LOG_NOTICE, "opened :80', C3S),
     ("helper-revert", "NETCTL", "        if opened:\n            _ufw_close_own_http01()\n", "", C3F),
-    ("helper-held", "NETCTL", '    if DRYRUN or not shutil.which("ufw") or _port80_held():\n        return False\n    _ufw_profile',
-     '    if DRYRUN or not shutil.which("ufw"):\n        return False\n    _ufw_profile', C3N),
+    ("helper-held", "NETCTL", '    if DRYRUN or not shutil.which("ufw") or _port80_held():\n        return False\n    try:',
+     '    if DRYRUN or not shutil.which("ufw"):\n        return False\n    try:', C3N),
     ("drop", "NETCTL", '    if d is None:\n        return "no acme.sh entry of ours for %s — nothing to stop" % (domain,)\n', "", C4),
-    ("named-delete", "UNINST", '''       && run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then''', "       && true; then", C5),
-    ("named-present", "UNINST", '    if ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null \\\n', "    if true \\\n", C5),
-    ("named-hint", "UNINST", '      [ "$p" = swg-panel ] || [ -z "$port" ] || info', '      true || info', C5H),
+    ("named-delete", "UNINST", '''      if run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then''', "      if true; then", C5),
+    ("named-present", "UNINST", '    if ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then\n', "    if true; then\n", C5),
+    ("named-hint", "UNINST", '[ "$p" = swg-panel ] || [ -z "$port" ] || info', 'true || info', C5H),
+    ("in-use", "UNINST", '    $DRYRUN || ! ufw show added 2>/dev/null | grep -cE "(^| )$p( |\\$)" >/dev/null || continue\n', "", C5U),
+    ("delete-said", "UNINST", '''      else warn "  could not remove swg's ufw rule $p — ufw delete allow $p"; fi\n''', "      fi\n", C5W),
+    ("leftovers-named", "UNINST", "    ufw_forget_named   # …and swg's named rules: a bare panel converted to Docker leaves them, and offers no rm_panel\n", "", C5LV),
+    ("leftovers-count", "UNINST", '  || ls "${UFW_APPS_DIR:-/etc/ufw/applications.d}"/swg-panel* >/dev/null 2>&1 \\\n', "", C5LC),
+    ("profile-oserror", "NETCTL", "    except OSError as e:               # never fatal: the order goes on, and says what failed if :80 is closed\n",
+     "    except ZeroDivisionError as e:\n", C3P),
+    ("held-errno", "NETCTL", "            if e.errno == errno.EADDRINUSE:\n                return True\n", "            return True\n", C3H),
+    ("held-v6", "NETCTL", '    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)), (socket.AF_INET6, ("::", 80))):',
+     '    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)),):', C3H),
+    ("drop-entry", "NETCTL", 'rc, out = run(acme_argv(acme, "--remove", "-d", domain, "--ecc"))', 'rc, out = (0, "")', C4E),
     ("named-files", "UNINST", '    [ -e "${UFW_APPS_DIR:-/etc/ufw/applications.d}/$p" ] && run rm -f', "    false && run rm -f", C5F),
     ("legacy-80", "UNINST", '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac', '      case "$r" in 80/tcp) continue;; [0-9]*/tcp) ;; *) continue;; esac', C5L),
     ("rm-panel-order", "UNINST", "  ufw_forget_named                     # swg's named rules close with the panel", "  :                     # swg's named rules close with the panel", C5O),
@@ -134,8 +155,11 @@ for p in (BIN, NOUFW):
 BASH = shutil.which("bash")
 # ufw: logs every call but `show added`; `show added` answers $U_ADDED; allow / delete answer $U_OUT
 with open(os.path.join(BIN, "ufw"), "w") as fh:
-    fh.write('#!/bin/sh\ncase "$*" in\n  "show added") printf "Added user rules (see \'ufw status\' for running firewall):\\n%b\\n" "${U_ADDED:-}"; exit 0;;\n'
-             'esac\necho "ufw $*" >> "$U_SEQ"\ncase "$1" in allow|delete) printf "%b\\n" "${U_OUT:-Rule added}";; esac\n')
+    fh.write('#!/bin/sh\ncase "$*" in\n  "show added") printf "Added user rules (see \'ufw status\' for running firewall):\\n"\n'
+             '    if [ -n "${U_STATE:-}" ]; then cat "$U_STATE"; else printf "%b\\n" "${U_ADDED:-}"; fi; exit 0;;\nesac\n'
+             'echo "ufw $*" >> "$U_SEQ"\ncase "$1" in\n'
+             '  delete) [ "${U_DELFAIL:-}" = 1 ] && exit 1; if [ -n "${U_STATE:-}" ]; then shift; grep -vx "ufw $*" "$U_STATE" > "$U_STATE.n"; '
+             'mv "$U_STATE.n" "$U_STATE"; fi; echo "Rule deleted";;\n  allow) printf "%b\\n" "${U_OUT:-Rule added}";;\nesac\n')
 os.chmod(os.path.join(BIN, "ufw"), 0o755)
 for tool in ("grep", "chmod", "sh", "cat", "mkdir", "rm", "dirname", "sed", "printf"):
     w = shutil.which(tool)
@@ -280,6 +304,7 @@ def fake_run(argv, env=None, timeout=None, cwd=None):
     return (ISSUE_RC[0], "the CA said no") if "--issue" in argv else (0, "")
 
 
+HELD = N._port80_held                         # as shipped, for its own check; the orders pin it
 N.run = fake_run
 N.log = lambda prio, msg, *a: LOGS.append(msg % a if a else msg)
 N._locate_acme = N.find_acme = lambda: "/fake/acme.sh"
@@ -287,8 +312,9 @@ CREDS = {"email": "", "cf_token": "cf-token", "cf_account": "", "cf_origin_token
 PROFILE = os.path.join(UFW, "applications.d", "swg-panel-acme")
 
 
-def order(dry=False, path=BIN, out="Rule added", held=False, issue_rc=0, mode="letsencrypt"):
+def order(dry=False, path=BIN, out="Rule added", held=False, issue_rc=0, mode="letsencrypt", ufw_dir=None):
     del CALLS[:]; del LOGS[:]
+    N.UFW_DIR = ufw_dir or UFW
     OUT[0], ISSUE_RC[0] = out, issue_rc
     with contextlib.suppress(FileNotFoundError):
         os.unlink(PROFILE)
@@ -325,11 +351,56 @@ for name, kw in (("dry run", {"dry": True}), ("no ufw", {"path": NOUFW}), ("a he
     a, o, d, prof, raised = order(**kw)
     seen[name] = a is None and not prof
 check(C3N, all(seen.values()), seen)
+blocker = os.path.join(SB, "not-a-dir")
+open(blocker, "w").write("x")
+a, o, d, prof, raised = order(ufw_dir=blocker)
+check(C3P, a is None and o is not None and raised is None and any("could not write swg's ufw profile swg-panel-acme" in l for l in LOGS),
+      (CALLS, LOGS, raised))
+
+
+class _Sock:
+    """socket.socket for _port80_held: per family, bind raises what the case says (None = free), or the family cannot be
+    made at all (no IPv6 on the box)."""
+    errs, nofam = {}, set()
+    def __init__(self, fam, *a):
+        if fam in _Sock.nofam:
+            raise OSError(97, "Address family not supported")
+        self.fam = fam
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def setsockopt(self, *a): pass
+    def bind(self, addr):
+        e = _Sock.errs.get(self.fam)
+        if e is not None:
+            raise OSError(e, os.strerror(e))
+
+
+class _SockMod:
+    AF_INET, AF_INET6, SOCK_STREAM, SOL_SOCKET, SO_REUSEADDR, IPPROTO_IPV6, IPV6_V6ONLY = 2, 10, 1, 1, 2, 41, 26
+    socket = _Sock
+
+
+import errno
+real_socket, N.socket = N.socket, _SockMod
+held = {}
+for name, errs, nofam in (("IPv4 in use", {2: errno.EADDRINUSE}, set()), ("IPv6 alone in use", {10: errno.EADDRINUSE}, set()),
+                          ("not root", {2: errno.EACCES, 10: errno.EACCES}, set()), ("free", {}, set()), ("free, no IPv6", {}, {10})):
+    _Sock.errs, _Sock.nofam = errs, nofam
+    held[name] = HELD()
+N.socket = real_socket
+check(C3H, held == {"IPv4 in use": True, "IPv6 alone in use": True, "not root": False, "free": False, "free, no IPv6": False}, held)
 
 del CALLS[:]
 with contextlib.redirect_stdout(io.StringIO()):
     msg = N.do_drop_cert("panel", "gone.example.org")
 check(C4, not any("--remove" in c for c in CALLS) and "nothing to stop" in msg, (CALLS, msg))
+entry = os.path.join(SB, "acme-home", "kept.example.org_ecc")
+os.makedirs(entry)
+open(os.path.join(entry, "kept.example.org.conf"), "w").write("Le_Domain='kept.example.org'\n")
+del CALLS[:]
+with contextlib.redirect_stdout(io.StringIO()):
+    msg = N.do_drop_cert("panel", "kept.example.org")
+check(C4E, any("--remove" in c for c in CALLS) and not os.path.isdir(entry) and "stopped auto-renewing" in msg, (CALLS, msg))
 
 # ── [5] uninstall ────────────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[5] uninstall.sh ufw_forget_named / ufw_forget, as shipped")
@@ -339,7 +410,9 @@ FORGET = lift(SRC["UNINST"], "ufw_forget")
 check("[0] ufw_forget_named and ufw_forget lift out of uninstall.sh", NAMED.startswith("ufw_forget_named(){") and FORGET.startswith("ufw_forget(){"))
 
 
-def uninstall(added, dry=False, body="ufw_forget_named", record=None):
+def uninstall(added, dry=False, body="ufw_forget_named", record=None, delfail=False):
+    state = os.path.join(SB, "ufw-state")
+    open(state, "w").write(added.replace("\\n", "\n") + ("\n" if added else ""))
     shutil.rmtree(APPS, ignore_errors=True)
     os.makedirs(APPS)
     for name, port in (("swg-panel", "2087/tcp"), ("swg-panel-acme", "80/tcp"), ("swg-panel-web", "443/tcp")):
@@ -350,7 +423,8 @@ def uninstall(added, dry=False, body="ufw_forget_named", record=None):
     open(SEQ, "w").close()
     script = "\n".join(["DRYRUN=%s" % ("true" if dry else "false"), UN_RUN, 'info(){ echo "INFO $*"; }', 'warn(){ echo "WARN $*"; }',
                         'UFW_APPS_DIR="%s"' % APPS, NAMED, FORGET, body.replace("RECORD", rec)])
-    r = subprocess.run([BASH, "-c", script], env=dict(os.environ, U_SEQ=SEQ, U_ADDED=added, PATH=BIN + os.pathsep + os.environ.get("PATH", "")),
+    r = subprocess.run([BASH, "-c", script], env=dict(os.environ, U_SEQ=SEQ, U_STATE=state, U_DELFAIL="1" if delfail else "",
+                                                     PATH=BIN + os.pathsep + os.environ.get("PATH", "")),
                        capture_output=True, text=True, timeout=60)
     calls = [c for c in open(SEQ).read().splitlines() if c]
     return calls, sorted(os.listdir(APPS)), r.stdout, (open(rec).read() if os.path.exists(rec) else None)
@@ -369,8 +443,29 @@ check(C5H, "INFO   removed swg's ufw rule swg-panel-acme (80/tcp)" in out
 check(C5F, left == [] and left2 == [], (left, left2))
 calls, left, out, _ = uninstall(ALL, dry=True)
 check(C5D, calls == [] and len(left) == 3 and "removed swg's ufw rule swg-panel-acme (80/tcp)" in out and "[dry]" in out, (calls, left, out))
+calls, left, out, _ = uninstall("ufw allow 22/tcp\\nufw allow from 173.245.48.0/20 to any app swg-panel-web")
+check(C5U, calls == [] and left == ["swg-panel-web"], (calls, left, out))
+calls, left, out, _ = uninstall(ALL, delfail=True)
+check(C5W, "WARN   could not remove swg's ufw rule swg-panel-acme — ufw delete allow swg-panel-acme" in out and left == ["swg-panel", "swg-panel-acme", "swg-panel-web"],
+      (left, out))
 calls, left, out, rec = uninstall("", body='ufw_forget "RECORD"', record="2087/tcp\n80/tcp\n")
 check(C5L, sorted(calls) == ["ufw delete allow 2087/tcp", "ufw delete allow 80/tcp"] and rec is None, (calls, rec))
+LEFT = lift(SRC["UNINST"], "rm_leftovers")
+g = LEFT.find("  if ! docker_running swg-panel; then\n")
+f = LEFT.find("\n  fi\n", g)
+check(C5LV, g > 0 and g < LEFT.find("    ufw_forget_named", g) < f, LEFT[g:f + 6])
+HAS = next((l for l in SRC["UNINST"].split("\n_has_leftovers(){")[1:2]), "")
+HAS = "_has_leftovers(){" + HAS.split("; }\n")[0] + "; }\n" if HAS else ""
+rcs = {}
+for name, files in (("empty", []), ("swg-panel-acme", ["swg-panel-acme"])):
+    shutil.rmtree(APPS, ignore_errors=True); os.makedirs(APPS)
+    for f in files:
+        open(os.path.join(APPS, f), "w").write("x")
+    r = subprocess.run([BASH, "-c", "\n".join(['SD=/nonexistent; WDTT_DIR=/nonexistent; CSQTT_DIR=/nonexistent; UFW_APPS_DIR="%s"' % APPS,
+                        "id(){ return 1; }; getent(){ return 2; }; _fork_orphans(){ :; }", HAS, "_has_leftovers"])],
+                       capture_output=True, text=True, timeout=30)
+    rcs[name] = r.returncode
+check(C5LC, bool(HAS) and rcs == {"empty": 1, "swg-panel-acme": 0}, (rcs, HAS[:120]))   # "empty" ≠ 1: this box has real leftovers
 RM = lift(SRC["UNINST"], "rm_panel")
 i, j = RM.find("  ufw_forget_named"), RM.find("  ufw_forget /etc/swg-panel/ufw-added")
 check(C5O, 0 < i < j, (i, j))
