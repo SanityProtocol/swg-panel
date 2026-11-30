@@ -112,6 +112,11 @@ earlier releases predate the changelog — see the git history. · Русски�
 
 ### Changed
 
+- **One name for each level: users → devices → connections.** The screens called a person's device a "peer" in some
+  places and a "device" in others, and its config on one server a "deployment". Every screen now says device and
+  connection (in Russian «устройство» and «подключение»): the Devices tab, its columns and buttons, the editors, the
+  panel's messages. Stored names, the API's fields and its values (`by=peer`) do not change; a `[Peer]` section in a
+  config is the file's own syntax and stays.
 - **Every device gets its incoming torrent port on a big fleet too.** A device's port was unique across the whole fleet,
   so past 10,000 devices with a WireGuard or AmneziaWG connection a device got none, without a word. Now each server
   has the 10,000 ports to itself, and a device's port is still the same on every server it is on. A device keeps its

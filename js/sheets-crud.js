@@ -126,7 +126,7 @@ export function AddPeersSheet({ userId, userName }) {
     patch: s => { const pp = s.roster.peers[p.id]; if (pp) pp.user_id = userId; },
     call: () => api.peerUpdate({ peer_id: p.id, user_id: userId }),
     onOk: () => subReconcileUser(userId) }); };
-  const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign peer") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
+  const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign device") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
     body=${userName
       ? Trich("Revoke *{v1}* from {v2}? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer"), v2: userName })
       : Trich("Revoke *{v1}* from the user? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer") })}
@@ -143,7 +143,7 @@ export function AddPeersSheet({ userId, userName }) {
       <${PeerBlockGrid} peers=${mine} mode="mine" act=${doUnassign}/>
     </div>
     <div class="pg2-sec">
-      <div class="pg2-hdr"><label>${T("Unassigned peers")}</label></div>
+      <div class="pg2-hdr"><label>${T("Unassigned devices")}</label></div>
       <${PeerBlockGrid} peers=${free} mode="free" act=${doAssign}/>
     </div>
   <//>`;
@@ -479,7 +479,7 @@ export function CreatePeerSheet({ prefill }) {
     });
   };
 
-  return html`<${Sheet} title=${T("New peer")} width=${620}
+  return html`<${Sheet} title=${T("New device")} width=${620}
     foot=${footRow({ onCancel: closeModal, disabled: busy, onAction: create, action: T("Create peer") })}>
     ${prefill.lockUser
       ? html`<div class="field"><label>${T("col|User")}</label><div class="lockeduser">${prefill.userName || (Store.recon.users.find(u => u.id === userId) || {}).name || "—"}</div></div>`
@@ -659,7 +659,7 @@ export function AddTargetSheet({ peer, back, child }) {
   };
 
   return html`<${Sheet} title=${T("Peer targets")} width=${620} onClose=${back} onBack=${child ? back : null} subject=${{ kind: "peer", id: peer.id }}
-    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete peer") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Deploy")) })}>
+    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete device") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Deploy")) })}>
     ${!confLoaded ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>`
       : html`<${Fragment}>
         ${/* ⚠️ NO ADVICE TO ROTATE HERE. A locked vault, a failed read, an interface gone and a key really lost all reach this line
@@ -1134,7 +1134,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   // Sheet still caps itself at calc(100vw - 32px), so this is a ceiling and not a floor.
   // dirtyRef: `_dirty`, the Save gate — the switches, a limit's pills and a deployment's staged limit are clicks the input listener
   // never sees, and an edit undone on a data-tracked field asks nothing (limits-l5 F14)
-  return html`<${Sheet} title=${T("Edit peer")} width=${880} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
+  return html`<${Sheet} title=${T("Edit device")} width=${880} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
     dirtyRef=${{ current: _dirty }}
     foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("Targets")}</button>${hasKeyed
         ? html`<button class="btn btn-ghost" onClick=${() => openPeerNetworks(live)}><${Ic} i="network"/> ${(live.routes || []).length ? T("Networks · {n}", { n: live.routes.length }) : T("Networks")}</button>` : isMobile() ? html`<button class="btn btn-danger m-pdel" onClick=${() => confirmDeletePeer(peer, null, true)}>${T("Delete")}</button>` : null}${fixBtn}${peerBlockBtn(peer)}`, onCancel: done, disabled: busy || !_dirty, title: _dirty ? "" : T("No changes to save"), onAction: save, action: T("Save") })}>

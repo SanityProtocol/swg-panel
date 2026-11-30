@@ -708,7 +708,7 @@ export function NodeDetail({ node: rawName }) {
                     operator is deciding about (and what that page shows). Every other candidate keeps the
                     device count, which is the right number for them. */ ""}
               ${(() => { const _wu = ((cd.wdtt || {}).users || []).length, _n = cd.wdtt ? _wu : cd.peers;
-                 return html`<div class="ifrow"><span class="l">${cd.wdtt ? T("Users") : T("Peers")}</span><span class="r">${_n
+                 return html`<div class="ifrow"><span class="l">${cd.wdtt ? T("Users") : T("Devices")}</span><span class="r">${_n
                    ? html`<b>${_n}</b>` : html`<span class="faint">${T("None")}</span>`}</span></div>`; })()}
             </div></a>`; };
         // A name the panel already has for THIS node is not an orphan — it is one of ours the node stopped
@@ -739,7 +739,7 @@ export function NodeDetail({ node: rawName }) {
             <div class="ifrow"><span class="l">${T("Ports")}</span><span class="r addr">${d.listen_port
               ? html`${d.listen_port}${d.wg_port ? " · " + d.wg_port : ""}`
               : html`<span class="faint">${T("set on adopt")}</span>`}</span></div>
-            <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${(d.users || []).length
+            <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${(d.users || []).length
               ? html`<b>${(d.users || []).length}</b>`
               : html`<span class="faint">${T("None")}</span>`}</span></div>
           </div></div>`; };
@@ -764,7 +764,7 @@ export function NodeDetail({ node: rawName }) {
             <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${c.tun_addr || "—"}</span></div>
             ${c.line != null                  /* which csqtt line runs (2.1 / 2.5) — both can sit side by side on one box; the label inside our 2.5.1 says 2.5.0 */
               ? html`<div class="ifrow"><span class="l">${T("Version")}</span><span class="r">${c.line || html`<span class="faint">${T("value|unknown")}</span>`}</span></div>` : null}
-            <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${(c.users || []).length
+            <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${(c.users || []).length
               ? html`<b>${(c.users || []).length}</b>` : html`<span class="faint">${T("None")}</span>`}</span></div>
           </div></div>`; };
         const cqcards = (nrec.csqtt_candidates || []).map(cqcard);
@@ -831,7 +831,7 @@ export function NodeDetail({ node: rawName }) {
               <div class="ifrow"><span class="l">${T("Container")}</span><span class="r addr">${x.container}</span></div>
               <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${listenAddr(x.host_port ? nrec.endpoint_host : "", x.host_port || x.listen_port)}</span></div>
               <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${x.address || "—"}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${x.peers
+              <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${x.peers
                 ? html`<b>${x.peers}</b>` : html`<span class="faint">${T("None")}</span>`}</span></div>
             </div></a>`);
         const gcards = Object.keys(_gset).map(ifn => [ifn, ghostIface(name, ifn)]).filter(([, g]) => g).map(([ifn, g]) => gcard(ifn, g));
@@ -884,7 +884,7 @@ export function NodeDetail({ node: rawName }) {
                 ? html`<span class="egb egb-smart" title=${T("{v1} destination rule(s)", { v1: (wcfg.routing || []).filter(r => r.action === "exit" || r.action === "dev").length })}><${Ic} i="cascade"/>${T("tag|smart")}</span>`
                 : html`<span class="egb egb-direct" title=${T("Exits directly from this node")}><${Ic} i="globe"/>${T("tag|direct")}</span>`}</span></div>
               <div class="ifrow"><span class="l">${T("Peers reachable by")}</span><span class="r">${reachChip(name, w.iface, wcfg.reach)}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${ps.length
+              <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${ps.length
                 ? html`<${OnlinePeersTag} nodeId=${name} iface=${w.iface} orphans=${0} orphHref=${href}
                     trigger=${() => html`<b class=${"oncount" + (onlc ? " on" : "")}>${onlc}</b><span class="faint">/${ps.length}</span>`}/>`
                 : foCountTag(name, w.iface, "row") || html`<span class="faint">${T("None")}</span>`}</span></div>
@@ -945,7 +945,7 @@ export function NodeDetail({ node: rawName }) {
                 ? html`<span class="egb egb-smart" title=${T("{v1} destination rule(s)", { v1: (ccfg.routing || []).filter(r => r.action === "exit" || r.action === "dev").length })}><${Ic} i="cascade"/>${T("tag|smart")}</span>`
                 : html`<span class="egb egb-direct" title=${T("Exits directly from this node")}><${Ic} i="globe"/>${T("tag|direct")}</span>`}</span></div>
               <div class="ifrow"><span class="l">${T("Peers reachable by")}</span><span class="r">${reachChip(name, c.iface, ccfg.reach)}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${ps.length
+              <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${ps.length
                 ? html`<${OnlinePeersTag} nodeId=${name} iface=${c.iface} orphans=${0} orphHref=${href}
                     trigger=${() => html`<b class=${"oncount" + (onlc ? " on" : "")}>${onlc}</b><span class="faint">/${ps.length}</span>`}/>`
                 : foCountTag(name, c.iface, "row") || html`<span class="faint">${T("None")}</span>`}</span></div>
@@ -1016,7 +1016,7 @@ export function NodeDetail({ node: rawName }) {
                     ? html`<span class="egb egb-smart" title=${T("{v1} destination rule(s)", { v1: (m.routing || []).filter(r => r.action === "exit" || r.action === "dev").length })}><${Ic} i="cascade"/>${T("tag|smart")}</span>`
                     : html`<span class="egb egb-direct" title=${T("Exits directly from this node")}><${Ic} i="globe"/>${T("tag|direct")}</span>`}</span></div>
                   <div class="ifrow"><span class="l">${T("Peers reachable by")}</span><span class="r">${reachChip(name, ifn, m.reach)}</span></div>
-                  <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${ps.length
+                  <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${ps.length
                     ? html`<${OnlinePeersTag} nodeId=${name} iface=${ifn} orphans=${orph} orphHref=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)}
                         trigger=${() => html`<b class=${"oncount" + (onlc ? " on" : "")}>${onlc}</b><span class="faint">/${ps.length}</span>${orph ? html` <span class="ifc-orph" title=${T("{v1} unmanaged (orphan)", { v1: plural(orph, "peer") })}>(${orph})</span>` : null}`}/>`
                     : (orph ? html`<span class="ifc-orph" title=${T("{v1} unmanaged (orphan)", { v1: plural(orph, "peer") })}>${orph}</span>` : foCountTag(name, ifn, "row") || html`<span class="faint">${T("None")}</span>`)}</span></div>
@@ -1516,7 +1516,7 @@ export function NodeThroughput({ name, nrec }) {
   const togM = () => { if (mesh && !peers) { setMesh(false); setPeers(true); } else setMesh(!mesh); };
   // Peers/Mesh sits on the LEFT (as the header's `lead`, right after the title); the range picker stays on the right.
   const lead = html`<div class="dcard-traf hdr-lead">
-    <button class=${"tbadge peers" + (peers ? " on" : "")} onClick=${togP} title=${peers ? T("Hide client (peer) traffic") : T("Show client (peer) traffic")}>${T("Peers")}</button>
+    <button class=${"tbadge peers" + (peers ? " on" : "")} onClick=${togP} title=${peers ? T("Hide client (peer) traffic") : T("Show client (peer) traffic")}>${T("Devices")}</button>
     <button class=${"tbadge mesh" + (mesh ? " on" : "")} onClick=${togM} title=${mesh ? T("Hide mesh (node-to-node relay) traffic") : T("Show mesh (node-to-node relay) traffic")}>${T("Mesh")}</button>
   </div>`;
   return html`<${Panel} icon="gauge" title=${T("Throughput")} lead=${lead} actions=${html`<${RangeTabs} range=${range} setRange=${setRange}/>`}>
@@ -1996,8 +1996,8 @@ export function NodeCard({ n, reorder }) {
 
     <span class="nc-peers nm-item">${here.length
       ? html`<${OnlinePeersTag} nodeId=${n.id} orphans=${orphCount(n.id, null)} cls="nm-peerpop"
-          trigger=${() => html`<span class="nm-l">${T("Peers")}</span><span class="nm-v nm-peers"><b class=${"oncount" + (onl ? " on" : "")}>${onl}</b><small>/${here.length}</small></span>`}/>`
-      : html`<span class="nm-l">${T("Peers")}</span>${foCountTag(n.id, "", "card") || html`<span class="nm-v nm-peers faint">${T("val|none")}</span>`}`}</span>
+          trigger=${() => html`<span class="nm-l">${T("Devices")}</span><span class="nm-v nm-peers"><b class=${"oncount" + (onl ? " on" : "")}>${onl}</b><small>/${here.length}</small></span>`}/>`
+      : html`<span class="nm-l">${T("Devices")}</span>${foCountTag(n.id, "", "card") || html`<span class="nm-v nm-peers faint">${T("val|none")}</span>`}`}</span>
     <div class="nc-ifaces nm-item"><span class="nm-l">${T("Interfaces")}</span><span class="tags">${isMobile() ? ifaceSummary(n.id, turnEnabled() ? tps.length : 0)
       : ifTags.length ? ifTags : html`<span class="nm-v faint">—</span>`}</span></div>
     <span class="nc-thru nm-thru"><span class="nm-l">${T("Throughput")}</span>${st === "online"

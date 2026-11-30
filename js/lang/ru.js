@@ -777,7 +777,7 @@ export const STR = {
   "status|Removing": "Удаление",
   "status|Empty": "Пусто",
   "All statuses": "Все статусы",
-  "No peers": "Нет пиров",
+  "No devices": "Нет устройств",
   "Offline": "Офлайн",
 
   // ── why a peer is in that state (js/ui.js STATUS_REASONS) ──────────────────────────────────────
@@ -1108,7 +1108,7 @@ export const STR = {
   "col|Address": "Адрес",
   "col|Node": "Нода",
   "col|IF": "IF",
-  "col|Peers": "Пиры",
+  "col|Devices": "Устройства",
   "col|Nodes": "Ноды",
   "col|Online": "Онлайн",
   "col|Rate": "Скорость",
@@ -1118,19 +1118,19 @@ export const STR = {
   // ── peer-grid rows, actions and pager (js/grids.js) ────────────────────────────────────────────
   "Double-click for QR / configs": "Двойной клик — QR и конфиги",
   "Click to open this user's details": "Открыть карточку пользователя",
-  "Assign this peer to a user": "Назначить пира пользователю",
+  "Assign this device to a user": "Назначить устройство пользователю",
   "Show QR / configs": "Показать QR и конфиги",
   "Unavailable while the node is down / converting": "Недоступно, пока нода не в строю или конвертируется",
-  "Edit peer": "Изменить пира",
-  "Delete peer": "Удалить пира",
-  "Unassign peer": "Отвязать пира",
+  "Edit device": "Изменить устройство",
+  "Delete device": "Удалить устройство",
+  "Unassign device": "Отвязать устройство",
   "Recreate & rekey — {iface} is gone with no recoverable key; recreate it fresh and reissue every client's config":
     "Пересоздать с новым ключом — {iface} утерян, ключ восстановить нельзя; создать заново и переиздать конфиги всем клиентам",
-  "Restore interface {iface} (recreate the missing interface with its original identity — recovers every peer on it)":
-    "Восстановить интерфейс {iface} (создать пропавший интерфейс с прежней идентичностью — вернёт всех его пиров)",
+  "Restore interface {iface} (recreate the missing interface with its original identity — recovers every device on it)":
+    "Восстановить интерфейс {iface} (создать пропавший интерфейс с прежней идентичностью — вернёт все его устройства)",
   "Fix address — {ip} is outside {iface}'s subnet": "Исправить адрес — {ip} вне подсети {iface}",
   "Search title, address…": "Поиск по имени, адресу…",
-  "New peer": "Новый пир",
+  "New device": "Новое устройство",
   "Rows per page": "Строк на странице",
   "{from}–{to} of {total}": "{from}–{to} из {total}",
   "Older release": "Предыдущий релиз",
@@ -4472,30 +4472,29 @@ export const STR = {
 
   // ── Peers / Users / Live / Activity screens (js/screen-roster.js) ──────────────────────────────
   // Section headings are plain nouns; the panel's nav already says where you are, so they stay terse.
-  "Peers": "Пиры",
-  "Peers on": "Пиры на",
+  "Devices on": "Устройства на",
   // budget-ok: measured — Overview stat cards are a fixed 235px and the label does not clip
   "Users": "Пользователи",
   "Overview": "Обзор",
   "Activity history": "История действий",
   "Unmanaged here": "Не под управлением",
   // budget-ok: section <h2>, its own line
-  "Unassigned peers": "Пиры без пользователя",
+  "Unassigned devices": "Устройства без пользователя",
   // budget-ok: measured — same 553px search box
   "Search title, user, address…": "Поиск по имени, пользователю, адресу…",
   // budget-ok: measured — 368px in a 553px search box
-  "Search users, tags, notes, peers…": "Поиск по пользователям, тегам, заметкам, пирам…",
+  "Search users, tags, notes, devices…": "Поиск по пользователям, тегам, заметкам, устройствам…",
   // budget-ok: measured — same 553px search box
-  "Search users, tags, peers…": "Поиск по пользователям, тегам, пирам…",
+  "Search users, tags, devices…": "Поиск по пользователям, тегам, устройствам…",
   // budget-ok: measured — same 553px search box
-  "Search peer, user, endpoint, IP…": "Поиск по пиру, пользователю, эндпоинту, IP…",
+  "Search device, user, endpoint, IP…": "Поиск по устройству, пользователю, эндпоинту, IP…",
   "Search action, name, detail…": "Поиск по действию, имени, деталям…",
   // budget-ok: measured — 191px button in a 1216px toolbar with a grow spacer, no overflow
   "New user": "Новый пользователь",
   // budget-ok: icon-button tooltip, no box
   "Edit user": "Изменить пользователя",
   // budget-ok: icon-button tooltip, no box
-  "Add peer": "Добавить пира",
+  "Add device": "Добавить устройство",
   "Delete entry": "Удалить запись",
   "Restore all dangling": "Восстановить потерянные",
   "Fix all broken": "Исправить неверные",
@@ -4503,29 +4502,29 @@ export const STR = {
   "Recreate every missing interface shown here with its original identity":
     "Пересоздать каждый показанный здесь пропавший интерфейс с его исходной идентичностью",
   // budget-ok: hover caption on a toolbar button, no box
-  "Assign each broken peer shown here the next free in-subnet address":
-    "Выдать каждому показанному здесь неверному пиру следующий свободный адрес в подсети",
+  "Assign each broken device shown here the next free in-subnet address":
+    "Выдать каждому показанному здесь устройству с неверным адресом следующий свободный адрес в подсети",
   // budget-ok: button tooltip, no box
   "Show only online connections": "Показывать только активные соединения",
   "{n} shown · {online} online": "показано {n} · онлайн {online}",
   "Never": "Никогда",
   // budget-ok: empty-state block, wraps
-  "No peers match.": "Нет подходящих пиров.",
-  "No peers yet — {add}.": "Пиров пока нет — {add}.",
+  "No devices match.": "Нет подходящих устройств.",
+  "No devices yet — {add}.": "Устройств пока нет — {add}.",
   "add one": "добавьте",
   // budget-ok: empty-state block, wraps
   "No users yet": "Пользователей пока нет",
-  "Create a user, then add devices for them — or create a peer on the Peers screen and assign it later.":
-    "Создайте пользователя и добавьте ему устройства — или создайте пир на экране «Пиры» и назначьте его позже.",
+  "Create a user, then add devices for them — or create a device on the Devices screen and assign it later.":
+    "Создайте пользователя и добавьте ему устройства — или создайте устройство на экране «Устройства» и назначьте его позже.",
   "Nothing matches": "Ничего не подходит",
   "Clear the search.": "Очистите поиск.",
   "Clear the filters.": "Сбросьте фильтры.",
   "Clear all activity?": "Очистить всю историю?",
   // budget-ok: empty-state block, wraps
   "No users online": "Нет пользователей онлайн",
-  "No user has an online peer right now.": "Сейчас ни у кого нет активных пиров.",
+  "No user has an online device right now.": "Сейчас ни у кого нет активных устройств.",
   "No connections online": "Нет активных соединений",
-  "No peer is online with these filters.": "С этими фильтрами нет активных пиров.",
+  "No device is online with these filters.": "С этими фильтрами нет активных устройств.",
   // budget-ok: button tooltip, no box
   "Hide client (peer) traffic": "Скрыть клиентский трафик (пиры)",
   // budget-ok: button tooltip, no box
@@ -4668,10 +4667,10 @@ export const STR = {
     "действие выполнится, но всё, чему нужен был ключ, не сохранится.",
   // budget-ok: grid empty state, its own block
   "No matches": "Ничего не найдено",
-  "No peers here": "Здесь нет пиров",
+  "No devices here": "Здесь нет устройств",
   "Try a different search.": "Попробуйте другой запрос.",
-  "Create one, or copy an existing peer onto this interface.": "Создайте пира или скопируйте существующего на этот интерфейс.",
-  "No peers deployed yet.": "Пиров пока нет.",
+  "Create one, or copy an existing device onto this interface.": "Создайте устройство или скопируйте существующее на этот интерфейс.",
+  "No devices yet.": "Устройств пока нет.",
 
   // ── Settings: addresses, TLS, encryption, routing lists, turn, subscriptions, 2FA ──
   "The panel POSTs a signed JSON body to your endpoint when a peer is added/removed or a node goes online/offline. Use them for alerting or automation.":
@@ -5707,7 +5706,7 @@ export const STR = {
   "nav|Live": "Онлайн",
   "nav|Users": "Пользователи",
   "nav|Nodes": "Ноды",
-  "nav|Peers": "Пиры",
+  "nav|Devices": "Устройства",
   "How this panel is deployed": "Как развёрнута эта панель",
   "Lock encryption key": "Запереть ключ шифрования",
   "Language": "Язык",
@@ -5773,8 +5772,8 @@ export const STR = {
   "{n} interfaces": "{n} интерф.",
   "This peer's interfaces": "Интерфейсы этого пира",
   "Other interfaces of this peer": "Другие интерфейсы этого пира",
-  "Collapse each peer's deployments into one row": "Свернуть развёртывания каждого пира в одну строку",
-  "One row per peer — its other deployments are behind the +N": "По строке на пира — остальные его развёртывания за +N",
+  "Collapse each device's connections into one row": "Свернуть подключения каждого устройства в одну строку",
+  "One row per device — its other connections are behind the +N": "По строке на устройство — остальные его подключения за +N",
   // the address column on a self-contained turn row: its server mints the client IP on connect
   "val|auto IP": "авто IP",
   "tag|unbound": "не привязан",
@@ -8049,7 +8048,7 @@ export const STR = {
   "theme|Dark": "Тёмная",
   "This app opens the old address for good: open the new one in the browser and install the app from there again.": "Это приложение всегда открывает старый адрес: откройте новый в браузере и установите приложение оттуда заново.",
   "Filters": "Фильтры",
-  "rowact|Device": "Девайс",   // the swipe action's word must fit a 62 px cell ("Устройство" was cut — operator, 2026-10-29)
+  "rowact|Device": "Устройство",   // its swipe cell is 80 px (m.css .iconbtn-add): in 62 px the word was cut (operator, 2026-10-29)
   "Check": "Проверить",
   "What this switch does": "Что делает этот переключатель",
   "Fix": "Исправить",
@@ -8234,7 +8233,7 @@ export const PLURALS = {
   "new host": ["новый домен", "новых домена", "новых доменов"],
   "prefix": ["префикс", "префикса", "префиксов"],
   "proxy": ["прокси", "прокси", "прокси"],
-  "cap|Peer": ["пир", "пира", "пиров"],
+  "cap|Device": ["устройство", "устройства", "устройств"],
   target: ["назначение", "назначения", "назначений"],
   "cap|Node": ["нода", "ноды", "нод"],
   "WDTT server": ["сервер WDTT", "сервера WDTT", "серверов WDTT"],   // the u-pc / servbub badges: capitalised in English, ordinary in Russian

@@ -270,7 +270,7 @@ export function userStatTag(user, live) {
   // Live monitor: a user is simply online (has an online peer, green) or offline (grey) — no ready/partial/etc.
   if (live) { const on = user.onlineCount > 0; return html`<span class=${"ustat s-" + (on ? "online" : "off")}>${on ? T("status|Online") : T("Offline")}</span>`; }
   const s = user.peerCount ? user.status : "empty";
-  return html`<span class=${"ustat s-" + s}>${s === "empty" ? T("No peers") : statusLabel(s)}</span>`;
+  return html`<span class=${"ustat s-" + s}>${s === "empty" ? T("No devices") : statusLabel(s)}</span>`;
 }
 // Combined live stats across ALL of a user's peers/targets — for the user row's rate/total/last columns.
 export function userStats(uid) {
@@ -1432,7 +1432,7 @@ export function OnlineSheet({ nodeId = null } = {}) {
   const count = peers ? rows.length : onlineUserCount(rows);
   const name = nodeId ? Store.nodeName(nodeId) : null;
   return html`<${Sheet} title=${(name ? name + " · " : "") + T("Online now · {n}", { n: count })} noGuard=${true} foot=${onsheetFoot(mode)}>
-    <div class="dpsw netsw-share onsheet-sw" role="radiogroup" aria-label=${T("Users or peers")}>${[["users", T("Users")], ["peers", T("Peers")]].map(([v, l]) =>
+    <div class="dpsw netsw-share onsheet-sw" role="radiogroup" aria-label=${T("Users or peers")}>${[["users", T("Users")], ["peers", T("Devices")]].map(([v, l]) =>
       html`<button type="button" role="radio" aria-checked=${mode === v} class=${mode === v ? "on" : ""} onClick=${() => setMode(v)}>${l}</button>`)}</div>
     ${!rows.length ? html`<div class="empty"><b>${peers ? T("No connections online") : T("No users online")}</b></div>` : onsheetRows(rows, peers)}
   <//>`;

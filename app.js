@@ -640,7 +640,7 @@ async function maybeConfirmApply() {
    is also what marks it active, and a text match would quietly stop finding it the moment it's translated. */
 function paintChrome() {
   const tab = { overview: T("nav|Overview"), connections: T("nav|Live"), users: T("nav|Users"),
-                nodes: T("nav|Nodes"), peers: T("nav|Peers") };
+                nodes: T("nav|Nodes"), peers: T("nav|Devices") };
   $$("#tabs a").forEach(a => { const k = a.dataset.tab; if (tab[k]) a.textContent = tab[k]; });
   const brand = $(".brand"); if (brand) brand.setAttribute("aria-label", T("nav|Overview"));
   const hint = [["#host-tport", T("How this panel is deployed")], ["#vaultlock-btn", T("Lock encryption key")],

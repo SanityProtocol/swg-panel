@@ -313,7 +313,7 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
             ${cand.peers > cand.peer_list.length ? html`<div class="hint" style="padding:8px 14px">${T("Showing {n} of {total} — the rest come across on adopt.", { n: cand.peer_list.length, total: cand.peers })}</div>` : null}`
         : html`<div class="empty">${cand.peers
             ? Trich("*{v1} on this interface*The node couldn't read their details — they still come across when you adopt.", { v1: plural(cand.peers, "peer") })
-            : Trich("*{v1}*Nothing is configured on this interface yet. Adopt it to add peers from the panel.", { v1: T("No peers here") })}</div>`}
+            : Trich("*{v1}*Nothing is configured on this interface yet. Adopt it to add peers from the panel.", { v1: T("No devices here") })}</div>`}
     <//>`}
   </div>`;
 }
@@ -773,7 +773,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
     <${Panel} icon="users" title=${T("Peers on this interface")} count=${peers.length || foHeld || 0} pad=${false}
         lead=${foHeld != null ? null : html`<div class="search hdr"><${Ic} i="search"/><input placeholder=${T("Search title, user, address…")} value=${q} onInput=${e => setQ(e.target.value)}/></div>`}
         actions=${roWhy || Store.ifaceGone[node + "|" + iface] ? null   // a failover node's copy, or teardown in flight → adding a peer to it is a dead end
-          : html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add peer")}</button>`}>
+          : html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add device")}</button>`}>
       ${foHeld != null ? html`<${FoPeersNote} node=${node} iface=${iface} n=${foHeld}/>`
         : html`<${PeerGrid} rows=${ifaceFiltered} agg=${false} node=${node} iface=${iface} shownByPeer=${ifaceShown} q=${q} blocked=${blocked}/>`}
     <//>
@@ -946,7 +946,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
     <${Panel} icon="users" title=${T("Peers on this interface")} count=${peers.length || foHeld || 0} pad=${false}
         lead=${foHeld != null ? null : html`<div class="search hdr"><${Ic} i="search"/><input placeholder=${T("Search title, user, address…")} value=${q} onInput=${e => setQ(e.target.value)}/></div>`}
         actions=${roWhy || Store.ifaceGone[node + "|" + iface] ? null   // a failover node's copy, or teardown in flight → adding a peer to it is a dead end
-          : html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add peer")}</button>`}>
+          : html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add device")}</button>`}>
       ${foHeld != null ? html`<${FoPeersNote} node=${node} iface=${iface} n=${foHeld}/>`
         : html`<${PeerGrid} rows=${ifaceFiltered} agg=${false} node=${node} iface=${iface} shownByPeer=${ifaceShown} q=${q} blocked=${blocked}/>`}
     <//>

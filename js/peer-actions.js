@@ -185,7 +185,7 @@ function _userNetsLost(user) {
 // Confirmed unassign — revokes the holder (PSK rotates) and is irreversible (keys change).
 // `back` = where Cancel returns to (e.g. the peer view it was launched from).
 export function confirmUnassign(peer, back) {
-  openConfirm({ title: peer.name ? T("Unassign peer · {name}", { name: peer.name }) : T("Unassign peer"), confirmLabel: T("Unassign"), danger: true, back,
+  openConfirm({ title: peer.name ? T("Unassign peer · {name}", { name: peer.name }) : T("Unassign device"), confirmLabel: T("Unassign"), danger: true, back,
     body: T("This revokes access immediately and is irreversible — the keys change, so re-assigning later means sending the user a brand-new QR / config to import.") + _netsLost(peer),
     onConfirm: () => mutate({ key: "peer:" + peer.id,
       patch: s => { const p = s.roster.peers[peer.id]; if (p) p.user_id = null; },
@@ -194,7 +194,7 @@ export function confirmUnassign(peer, back) {
 }
 // Confirmed delete (unassigned peers only). `back` = Cancel target.
 export function confirmDeletePeer(peer, back, closeOwner) {
-  openConfirm({ title: T("Delete peer"), confirmLabel: T("Delete"), danger: true, back,
+  openConfirm({ title: T("Delete device"), confirmLabel: T("Delete"), danger: true, back,
     body: T("This is irreversible — the peer's key is removed from every interface it's deployed on.") + _netsLost(peer),
     // `back` returns you where you came from, which is right for Cancel and wrong for a delete when the frame
     // you came from is a VIEW OF THIS PEER — it would return you to an editor for something that no longer

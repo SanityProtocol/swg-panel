@@ -476,6 +476,8 @@ html[data-ui="m"] {
     background: var(--surface-2); color: var(--brand); font: 600 11px/1.1 var(--sans);
   }
   & .urow-head .u-acts > .iconbtn::after { content: attr(data-lbl); max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Add device's word is the longest («Устройство», 58 px at 11 px — cut on a phone, 2026-10-29): its cell is wider, never shortened */
+  & .urow-head .u-acts > .iconbtn-add { width: 80px; } & .urow-head .u-acts > .iconbtn-add::after { max-width: 76px; }
   & .urow-head .u-acts > .iconbtn svg { width: 20px; height: 20px; }
   & .urow-head .u-acts > .iconbtn.danger { color: var(--dangling); }
   /* on line 2, right: two counts with their icons — nodes in the brand colour, interfaces in another — its tap the nodes sheet
