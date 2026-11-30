@@ -89,12 +89,11 @@ PLANTS = {   # name: (old text, planted text)
                      '            dead = bool(e.get("dead"))'),
     "dead-unnormed": ('            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))',
                       '            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(url)'),
-    "edit-stays-dead": ('                dead = bool(raw.get("dead"))      # an old row fixed by an edit',
-                        '                pass      # an old row fixed by an edit'),
-    "edit-new-row": ('            if raw and prev.get("url") != url and not _VK_CALL_RE.match(_vk_link_norm(str(raw.get("url") or ""))):',
-                     '            if prev.get("url") != url and not _VK_CALL_RE.match(_vk_link_norm(str(raw.get("url") or ""))):'),
-    "post-revives": ('            dead = dead or not _VK_CALL_RE.match(url)   # a kept old row stays dead',
-                     '            dead = dead   # a kept old row stays dead'),
+    "stored-flag-off": ('                dead = bool(stored.get("dead"))\n', '                pass\n'),
+    "edit-new-row": ('            if stored and not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):',
+                     '            if not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):'),
+    "writes-shape": ('                dead = bool(stored.get("dead"))\n', '                dead = bool(stored.get("dead"))\n            dead = dead or not _VK_CALL_RE.match(url)\n'),
+    "reply-unread": ('{"pool": _vk_pool_list(ps), "rev": ps["vk_pool_rev"], "reassigned": moved}', '{"pool": pool, "rev": ps["vk_pool_rev"], "reassigned": moved}'),
     "pool-door-kept": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h',
                        '            if (not _VK_CALL_RE.match(url)) or not h'),
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
@@ -612,7 +611,7 @@ def inproc(server, check):
         added = save2([{"id": "old", "url": old, "added": 1}, {"id": "ok", "url": good, "dead": True, "added": 1},
                        {"url": "http://vk.com/call/join/" + H("HT", 9103)}])
         check("[29] a row an older build stored, unchanged, does not refuse the save of another (here: marked dead)",
-              kept == 200 and after_kept == [("old", True), ("ok", True)], (kept, after_kept))   # the old row kept, and stored dead ([30])
+              kept == 200 and after_kept == [("old", False), ("ok", True)], (kept, after_kept))   # its stored flag kept: read dead ([30])
         check("[29] …but that row edited, or a new link of that shape, is refused", (edited, added) == (400, 400), (edited, added))
         # [30] that row is dead wherever the pool is read
         bare = H("BH", 9201)                              # a bare hash stored as it was typed (a hand-edited settings file)
@@ -632,8 +631,9 @@ def inproc(server, check):
                                                              {"id": "ok", "url": good, "added": 1}, {"id": "bare", "url": bare, "added": 1}],
                                                     "rev": 7, "pool_v": 2}, deps3)
         stored = {e["id"]: e.get("dead") for e in deps3["panel_settings"]["vk_pool"]}
-        check("[30] …a save that marks it alive stores it dead, and its reply says so",
-              st3 == 200 and stored["old"] is True and stored["ok"] is False
+        check("[30] …a save keeps its stored flag whatever dead it sends for it (the shape's dead is read, never written), "
+              "and its reply reads it dead",
+              st3 == 200 and stored["old"] is False and stored["ok"] is False
               and {e["id"]: e["dead"] for e in (r3.get("data") or {}).get("pool") or []}.get("old") is True, (st3, stored, r3))
         # …fixed by an edit (as the operator's hint says), it is alive again: the editor echoes the dead it read, and that
         # dead was the shape's — the stored flag decides; one the operator had marked dead stays so; a NEW row sent dead stays dead
@@ -648,6 +648,18 @@ def inproc(server, check):
         new_dead = edit_save(False, J + H("FX", 9303), ({"url": J + H("NW", 9304), "dead": True, "added": 1},))
         check("[30] …an old row fixed by an edit is saved alive (the editor sends the dead it read)",
               fixed == (200, [(J + H("FX", 9301), False)]), fixed)
+        ps5 = {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1}, {"id": "ok", "url": good, "dead": False, "added": 1}],
+               "vk_pool_rev": 11}
+        d5 = dict(deps2, panel_settings=ps5, panel_settings_path=D + "/ps5.json")
+        echo = [{"id": e["id"], "url": e["url"], "dead": e["dead"], "added": 1} for e in m._vk_pool_list(ps5)]   # as the editor holds it
+        s1 = m.api("POST", "/api/vk-pool", {}, {"pool": [dict(x, dead=True) if x["id"] == "ok" else x for x in echo],
+                                               "rev": 11, "pool_v": 2}, d5)[0]               # an unrelated save: another link marked dead
+        echo = [{"id": e["id"], "url": e["url"], "dead": e["dead"], "added": 1} for e in m._vk_pool_list(ps5)]
+        s2 = m.api("POST", "/api/vk-pool", {}, {"pool": [dict(x, url=J + H("FX", 9305)) if x["id"] == "old" else x for x in echo],
+                                               "rev": 12, "pool_v": 2}, d5)[0]               # then the old row fixed by an edit
+        flow = (s1, s2, {e["id"]: e.get("dead") for e in ps5["vk_pool"]})
+        check("[30] …and so after any save first: the old row fixed by an edit is saved alive",
+              flow == (200, 200, {"old": False, "ok": True}), flow)
         check("[30] …one the operator had marked dead stays dead; a new row sent dead stays dead",
               kept_dead == (200, [(J + H("FX", 9302), True)]) and new_dead[0] == 200 and new_dead[1][1] == (J + H("NW", 9304), True),
               (kept_dead, new_dead))

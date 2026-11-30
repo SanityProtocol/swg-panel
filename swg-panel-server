@@ -33963,10 +33963,11 @@ def api(method, path, qs, body, deps):
                 return 400, {"ok": False, **perr("{v1} is already in the pool.", v1=url[:80]), "code": "bad_request"}
             seen_url.add(url); seen_hash.add(h)
             dead = bool(e.get("dead"))
-            raw = raw_was.get(eid) or {}
-            if raw and prev.get("url") != url and not _VK_CALL_RE.match(_vk_link_norm(str(raw.get("url") or ""))):
-                dead = bool(raw.get("dead"))      # an old row fixed by an edit: the dead the editor echoes was its shape's — the stored flag decides
-            dead = dead or not _VK_CALL_RE.match(url)   # a kept old row stays dead: a "mark alive" cannot hand it out
+            stored = raw_was.get(eid) or {}
+            if stored and not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):
+                # an older build's row, kept or fixed by an edit: the dead the editor sends back is its SHAPE's — read in
+                # _vk_pool_list, never written — so its own stored flag stays (one the operator marked dead stays dead)
+                dead = bool(stored.get("dead"))
             pool.append({"id": eid, "url": url, "dead": dead, "added": int(e.get("added") or 0) or now(),
                          **({"dead_by": "check"} if dead and prev.get("dead_by") == "check" and prev.get("url") == url else {})})
         # ⚠️ LOST-UPDATE GUARD. The editor holds the whole pool and saves it back, so a second operator (or a
@@ -33994,7 +33995,7 @@ def api(method, path, qs, body, deps):
             roster_save(roster_path, roster)
             ev_append(roster_path, "settings", "", "VK pool changed", "", "reassigned %d user(s)" % moved,
                       detail_key="reassigned {count}", detail_vars={"count": {"n": moved, "noun": "user"}})
-        return 200, {"ok": True, "data": {"pool": pool, "rev": ps["vk_pool_rev"], "reassigned": moved}}
+        return 200, {"ok": True, "data": {"pool": _vk_pool_list(ps), "rev": ps["vk_pool_rev"], "reassigned": moved}}   # as read: an old row dead
 
     if method == "POST" and path == "/api/vk-pool/check":
         # ⚠️ RUNS WITHOUT _api_lock (_SELF_LOCKING_POST): a row check waits seconds on VK, and every sync would 503
