@@ -24,13 +24,11 @@ both stay, and deleting ours by name leaves theirs. The operator's rules are not
       is said (review F3) — and goes with ufw itself removed since the install (verify F8); the operator's own rule
       never touched, one naming swg's profile neither — that profile goes all the same, nothing read or said for it
       (verify F13); a dry run deletes nothing. ufw_forget: the record of installs made before — every line deleted (80/tcp too); rm_panel runs
-      both, and a box converted to Docker takes the named rules back among its leftovers (review F1); swg-panel-sub with
-      the others, no shared-port hint for it
+      both, and a box converted to Docker takes the named rules back among its leftovers (review F1)
   [6] card ufw-follow: ufw's `app update` skips the running firewall's reload under ssh ("Skipped reloading firewall")
-      — both writers of a profile reload it then, and only then; the subscription page's rule swg-panel-sub follows the
-      address swg-sub listens on (install: the drop-in over the unit, where the installer starts it; runtime:
-      set-listen("sub")) — public → its port, loopback → none; set-listen("panel") touches no ufw rule (the Access
-      rework's, 1.8.13 item 1)
+      — both writers of a profile reload it then, and only then; every ufw answer swg reads is asked for in English
+      (LC_ALL=C, LANGUAGE emptied: Ubuntu's language packs translate them); set-listen touches no ufw rule — the panel's
+      and the subscription page's addresses are the Access rework's (1.8.13 item 1)
 
 No real ufw, systemctl or nginx is ever run.
 
@@ -78,12 +76,7 @@ C5L = "[5] ufw_forget: the record of installs made before — every line deleted
 C5O = "[5] rm_panel runs ufw_forget_named, then the old record's ufw_forget"
 C6R = "[6] the installer reloads ufw when `app update` skipped it under ssh, and only then"
 C6RH = "[6] …and so does the helper's _ufw_profile"
-C6S = "[6] the installer: swg-sub on a public address gets swg-panel-sub for its port — the drop-in's address over the unit's"
-C6SL = "[6] the installer: swg-sub on loopback has no swg-panel-sub — deleted when ufw has it, nothing otherwise"
-C6SC = "[6] the installer runs ufw_sub where it starts swg-sub, never where it leaves an operator-stopped one alone"
-C6H = "[6] set-listen sub: a public address opens / moves swg-panel-sub; loopback deletes it when ufw has it"
-C6P = "[6] set-listen panel touches no ufw rule (the Access rework's, 1.8.13 item 1)"
-C6N = "[6] set-listen sub: nothing in a dry run or without ufw; a profile that cannot be written is said, never raised"
+C6P = "[6] set-listen touches no ufw rule — the panel's and the subscription page's addresses are the Access rework's (1.8.13 item 1)"
 C6L = "[6] the installer runs ufw in English where it reads the answer (LC_ALL=C, LANGUAGE emptied) — language packs translate it"
 C6LH = "[6] …and so does the helper: every ufw call with LC_ALL=C and no LANGUAGE"
 
@@ -121,8 +114,7 @@ PLANTS = [
     ("named-delete", "UNINST", '''      if run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then''', "      if true; then", C5),
     ("named-present", "UNINST", '    if command -v ufw >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then\n',
      "    if true; then\n", C5),
-    ("named-hint", "UNINST", '        case "$p" in swg-panel-acme|swg-panel-web) [ -z "$port" ] || info',
-     '        case "$p" in swg-panel-acme|swg-panel-web) true || info', C5H),
+    ("named-hint", "UNINST", '[ "$p" = swg-panel ] || [ -z "$port" ] || info', 'true || info', C5H),
     ("ufw-gone", "UNINST", 'ufw_forget_named(){ local p port d="${UFW_APPS_DIR:-/etc/ufw/applications.d}"\n',
      'ufw_forget_named(){ local p port d="${UFW_APPS_DIR:-/etc/ufw/applications.d}"\n  command -v ufw >/dev/null 2>&1 || return 0\n', C5G),
     ("delete-said", "UNINST", '''      else warn "  could not remove swg's ufw rule $p — its profile stays for: ufw delete allow $p"; continue; fi\n''',
@@ -143,33 +135,17 @@ PLANTS = [
     ("rm-panel-order", "UNINST", "  ufw_forget_named                     # swg's named rules close with the panel", "  :                     # swg's named rules close with the panel", C5O),
     ("keep-commented", "UNINST", '    [ -e "$d/$p" ] && run rm -f "$d/$p"\n',
      '    ufw show added 2>/dev/null | grep -c " app $p " >/dev/null && continue\n    [ -e "$d/$p" ] && run rm -f "$d/$p"\n', C5N),
-    ("uninstall-sub", "UNINST", "  for p in swg-panel swg-panel-sub swg-panel-acme swg-panel-web; do", "  for p in swg-panel swg-panel-acme swg-panel-web; do", C5),
-    ("uninstall-sub-hint", "UNINST", '        case "$p" in swg-panel-acme|swg-panel-web) [ -z "$port" ] || info',
-     '        case "$p" in swg-panel-acme|swg-panel-web|swg-panel-sub) [ -z "$port" ] || info', C5H),
     ("reload", "HOST", '  case "$(LC_ALL=C LANGUAGE= ufw app update "$1" 2>&1 || true)" in *"Skipped reloading firewall"*) ufw reload >/dev/null 2>&1 || true;; esac\n',
      '  ufw app update "$1" >/dev/null 2>&1 || true\n', C6R),
     ("reload-always", "HOST", '*"Skipped reloading firewall"*) ufw reload', '*) ufw reload', C6R),
     ("helper-reload", "NETCTL", '    if "Skipped reloading firewall" in (out or ""):\n        _ufw("reload", timeout=60)\n', "", C6RH),
-    ("sub-open", "HOST", '    *) ufw_open swg-panel-sub "$p/tcp" "swg-panel subscriptions" ;;', "    *) : ;;", C6S),
-    ("sub-dropin", "HOST", '[ -n "$v" ] && p="$v"', "true", C6S),
-    ("sub-guard", "HOST", '  if [ -f "$d" ]; then   # read only when there', '  if true; then   # read only when there', C6S),
-    ("sub-loopback", "HOST", "                           && { run ufw delete allow swg-panel-sub >/dev/null 2>&1 || true; } ;;",
-     "                           && true ;;", C6SL),
-    ("sub-callsite", "HOST", "       ufw_sub; fi                                  # swg's rule", "       fi                                  # swg's rule", C6SC),
-    ("sub-stopped", "HOST", '  if [ "$_sub_off" = yes ]; then ok "swg-sub left disabled and stopped',
-     '  if [ "$_sub_off" = yes ]; then ufw_sub; ok "swg-sub left disabled and stopped', C6SC),
-    ("helper-sub", "NETCTL", '    if v_service(service) == "sub":\n        _ufw_follow_sub(ip, port)\n', "", C6H),
-    ("helper-sub-loopback", "NETCTL", '                _ufw("delete", "allow", "swg-panel-sub")\n', "                pass\n", C6H),
-    ("helper-panel", "NETCTL", '    if v_service(service) == "sub":\n        _ufw_follow_sub(ip, port)', '    if True:\n        _ufw_follow_sub(ip, port)', C6P),
-    ("helper-sub-dry", "NETCTL", '    if DRYRUN or not shutil.which("ufw"):\n        return\n    try:\n        if ipaddress',
-     '    if False:\n        return\n    try:\n        if ipaddress', C6N),
+    ("listen-ufw", "NETCTL", '    return "persisted %s listen = %s:%d (takes effect on next restart)" % (service, ip, port)',
+     '    _ufw("allow", "swg-panel")\n    return "persisted %s listen = %s:%d (takes effect on next restart)" % (service, ip, port)', C6P),
     ("lc-helper", "NETCTL", '    env = dict(os.environ, LC_ALL="C")\n    env.pop("LANGUAGE", None)\n', "    env = None\n", C6LH),
     ("lc-helper-language", "NETCTL", '    env.pop("LANGUAGE", None)\n', "", C6LH),
     ("lc-profile", "HOST", 'case "$(LC_ALL=C LANGUAGE= ufw app update', 'case "$(ufw app update', C6L),
     ("lc-open", "HOST", '_o="$(LC_ALL=C LANGUAGE= run ufw allow', '_o="$(run ufw allow', C6L),
     ("lc-open-language", "HOST", '_o="$(LC_ALL=C LANGUAGE= run ufw allow', '_o="$(LC_ALL=C run ufw allow', C6L),
-    ("helper-sub-oserror", "NETCTL", '    except (OSError, ValueError) as e:\n        log(LOG_NOTICE, "could not set swg\'s ufw rule swg-panel-sub',
-     '    except (ZeroDivisionError,) as e:\n        log(LOG_NOTICE, "could not set swg\'s ufw rule swg-panel-sub', C6N),
 ]
 
 if "--perturb" in sys.argv:
@@ -353,34 +329,6 @@ open(LCLOG, "w").close()
 rc, calls, files, err = bash(OPEN80, env={"U_LCLOG": LCLOG, "LANGUAGE": "ru", "LC_ALL": "ru_RU.UTF-8", "LANG": "ru_RU.UTF-8"})
 lc = [l for l in open(LCLOG).read().splitlines() if l.split()[0] in ("app", "allow")]
 check(C6L, rc == 0 and len(lc) == 2 and all(l.endswith(" LC_ALL=C LANGUAGE=") for l in lc), lc)
-DROPIN = os.path.join(SB, "swg-sub.service.d", "10-access.conf")
-SUBFN = lift(SRC["HOST"], "ufw_sub").replace('"$PREFIX/etc/systemd/system/swg-sub.service.d/10-access.conf"', '"%s"' % DROPIN)
-check("[0] ufw_sub lifts out of install-host.sh and reads swg-netctl's drop-in", SUBFN.startswith("ufw_sub(){") and DROPIN in SUBFN)
-
-
-def sub(bind, dropin=None, added=""):
-    shutil.rmtree(os.path.dirname(DROPIN), ignore_errors=True)
-    if dropin:
-        os.makedirs(os.path.dirname(DROPIN))
-        open(DROPIN, "w").write("[Service]\nEnvironment=SWG_SUB_HOST=%s\nEnvironment=SWG_SUB_PORT=%s\n" % dropin)
-    return bash(SUBFN + "\nufw_sub\n", extra="SUB_BIND=%s; SUB_PORT=8444" % bind, env={"U_ADDED": added})
-
-
-rc, calls, files, err = sub("0.0.0.0")
-plain = rc == 0 and "ports=8444/tcp\n" in files.get("swg-panel-sub", "") and "ufw allow swg-panel-sub" in calls
-rc, calls, files, err = sub("0.0.0.0", ("0.0.0.0", "9555"))
-check(C6S, plain and rc == 0 and "ports=9555/tcp\n" in files.get("swg-panel-sub", "") and "ufw allow swg-panel-sub" in calls, (calls, files, err[-300:]))
-seen = {}
-rc, calls, files, err = sub("0.0.0.0", ("127.0.0.1", "9555"), added="ufw allow 22/tcp\\nufw allow swg-panel-sub")
-seen["drop-in loopback, rule there"] = rc == 0 and calls == ["ufw delete allow swg-panel-sub"] and files == {}
-rc, calls, files, err = sub("127.0.0.1", added="ufw allow 22/tcp")
-seen["proxy bind, no rule"] = rc == 0 and calls == [] and files == {}
-check(C6SL, all(seen.values()), seen)
-shutil.rmtree(os.path.dirname(DROPIN), ignore_errors=True)
-off = next((l for l in SRC["HOST"].splitlines() if l.startswith('  if [ "$_sub_off" = yes ]; then')), "")
-check(C6SC, '  else run systemctl enable --quiet $_NOW swg-sub || warn "couldn\'t start swg-sub"\n       ufw_sub; fi' in SRC["HOST"]
-      and off and "ufw_sub" not in off, off)
-
 # ── [3] [4] the helper ───────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[3] [4] swg-netctl's runtime order, as shipped")
 UFW = os.path.join(SB, "ufw")
@@ -393,20 +341,18 @@ _l = importlib.machinery.SourceFileLoader("netctl_unr", PATHS["NETCTL"])
 N = importlib.util.module_from_spec(importlib.util.spec_from_loader("netctl_unr", _l))
 with contextlib.redirect_stdout(io.StringIO()):
     _l.exec_module(N)
-CALLS, LOGS, OUT, ISSUE_RC, APPUPD, SHOWN, UFWENV = [], [], ["Rule added"], [0], [""], [""], []
+CALLS, LOGS, OUT, ISSUE_RC, APPUPD, UFWENV = [], [], ["Rule added"], [0], [""], []
 os.environ["LANGUAGE"] = "ru"                 # a box set to Russian: the helper must take it out of ufw's environment
 
 
 def fake_run(argv, env=None, timeout=None, cwd=None):
     CALLS.append(list(argv))
     if argv[:1] == ["ufw"]:
-        UFWENV.append(env)
+        UFWENV.append((argv[1] if len(argv) > 1 else "", env))
     if argv[:2] == ["ufw", "allow"]:
         return (0, OUT[0])
     if argv[:3] == ["ufw", "app", "update"]:
         return (0, APPUPD[0])
-    if argv[:3] == ["ufw", "show", "added"]:
-        return (0, SHOWN[0])
     return (ISSUE_RC[0], "the CA said no") if "--issue" in argv else (0, "")
 
 
@@ -509,55 +455,35 @@ with contextlib.redirect_stdout(io.StringIO()):
 check(C4E, any("--remove" in c for c in CALLS) and not os.path.isdir(entry) and "stopped auto-renewing" in msg, (CALLS, msg))
 
 # ── [6] card ufw-follow, the helper ─────────────────────────────────────────────────────────────────────────────────
-print("\n[6] card ufw-follow — swg-netctl set-listen")
-SUBPROF = os.path.join(UFW, "applications.d", "swg-panel-sub")
+print("\n[6] card ufw-follow — swg-netctl")
 
 
-def listen(service, ip, port, dry=False, path=BIN, shown="", ufw_dir=None, upd=""):
-    del CALLS[:]; del LOGS[:]
-    SHOWN[0], APPUPD[0] = shown, upd
-    N.UFW_DIR, N.DRYRUN = ufw_dir or UFW, dry
-    with contextlib.suppress(FileNotFoundError):
-        os.unlink(SUBPROF)
-    old = os.environ.get("PATH", "")
-    os.environ["PATH"] = path
+def profile(upd):
+    del CALLS[:]
+    APPUPD[0], N.UFW_DIR = upd, UFW
     try:
         with contextlib.redirect_stdout(io.StringIO()):
-            msg = N.do_set_listen(service, ip, port)
+            N._ufw_profile("swg-panel-acme", "80/tcp", "Let's Encrypt check")
     finally:
-        os.environ["PATH"] = old
-        N.DRYRUN, APPUPD[0] = False, ""
-    return [c for c in CALLS if c[:1] == ["ufw"]], msg
+        APPUPD[0] = ""
+    return [c for c in CALLS if c[:1] == ["ufw"]]
 
 
-uc, msg = listen("sub", "0.0.0.0", 9555, upd="Rules updated for profile 'swg-panel-sub'\nSkipped reloading firewall")
-skipped = uc[:2] == [["ufw", "app", "update", "swg-panel-sub"], ["ufw", "reload"]]
-uc, msg = listen("sub", "0.0.0.0", 9555, upd="Rules updated for profile 'swg-panel-sub'\nFirewall reloaded")
-check(C6RH, skipped and ["ufw", "reload"] not in uc, uc)
-uc, msg = listen("sub", "0.0.0.0", 9555)
-public = (uc == [["ufw", "app", "update", "swg-panel-sub"], ["ufw", "allow", "swg-panel-sub"]] and os.path.exists(SUBPROF)
-          and "ports=9555/tcp\n" in open(SUBPROF).read() and "9555" in open(os.path.join(SB, "units", "swg-sub.service.d", "10-access.conf")).read())
-SH = "Added user rules (see 'ufw status' for running firewall):\nufw allow 22/tcp\n"
-uc, msg = listen("sub", "127.0.0.1", 9555, shown=SH + "ufw allow swg-panel-sub\n")
-there = uc == [["ufw", "show", "added"], ["ufw", "delete", "allow", "swg-panel-sub"]]
-uc, msg = listen("sub", "127.0.0.1", 9555, shown=SH)
-check(C6H, public and there and uc == [["ufw", "show", "added"]], (public, there, uc))
-uc, msg = listen("panel", "0.0.0.0", 3000)
-check(C6P, uc == [] and "persisted panel listen" in msg, (uc, msg))
+uc = profile("Rules updated for profile 'swg-panel-acme'\nSkipped reloading firewall")
+skipped = uc == [["ufw", "app", "update", "swg-panel-acme"], ["ufw", "reload"]]
+uc = profile("Rules updated for profile 'swg-panel-acme'\nFirewall reloaded")
+check(C6RH, skipped and uc == [["ufw", "app", "update", "swg-panel-acme"]], uc)
 seen = {}
-for name, kw in (("dry run", {"dry": True}), ("no ufw", {"path": NOUFW})):
-    uc, msg = listen("sub", "0.0.0.0", 9555, **kw)
-    seen[name] = uc == []
-try:                                          # an error escaping set-listen is this check's failure, not a crash
-    uc, msg = listen("sub", "0.0.0.0", 9555, ufw_dir=blocker)
-    seen["profile unwritable"] = (["ufw", "allow", "swg-panel-sub"] not in uc and "persisted sub listen" in msg
-                                  and any("could not set swg's ufw rule swg-panel-sub" in l for l in LOGS))
-except Exception as e:
-    seen["profile unwritable"] = False
-    LOGS.append("raised %r" % (e,))
-check(C6N, all(seen.values()), (seen, LOGS))
-check(C6LH, len(UFWENV) > 10 and all(e is not None and e.get("LC_ALL") == "C" and "LANGUAGE" not in e for e in UFWENV),
-      [(e or {}).get("LC_ALL", "-") + "/" + str("LANGUAGE" in (e or {})) for e in UFWENV][:12])
+for svc, ip, port in (("panel", "0.0.0.0", 3000), ("sub", "0.0.0.0", 9555), ("sub", "127.0.0.1", 9555)):
+    del CALLS[:]
+    with contextlib.redirect_stdout(io.StringIO()):
+        msg = N.do_set_listen(svc, ip, port)
+    seen["%s %s" % (svc, ip)] = not any(c[:1] == ["ufw"] for c in CALLS) and ("persisted %s listen" % svc) in msg
+check(C6P, all(seen.values()), seen)
+kinds = {k for k, e in UFWENV}
+check(C6LH, {"allow", "app", "delete", "reload"} <= kinds
+      and all(e is not None and e.get("LC_ALL") == "C" and "LANGUAGE" not in e for k, e in UFWENV),
+      (sorted(kinds), [(k, (e or {}).get("LC_ALL", "-"), "LANGUAGE" in (e or {})) for k, e in UFWENV][:10]))
 
 # ── [5] uninstall ────────────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[5] uninstall.sh ufw_forget_named / ufw_forget, as shipped")
@@ -572,7 +498,7 @@ def uninstall(added, dry=False, body="ufw_forget_named", record=None, delfail=Fa
     open(state, "w").write(added.replace("\\n", "\n") + ("\n" if added else ""))
     shutil.rmtree(APPS, ignore_errors=True)
     os.makedirs(APPS)
-    for name, port in (("swg-panel", "2087/tcp"), ("swg-panel-sub", "8444/tcp"), ("swg-panel-acme", "80/tcp"), ("swg-panel-web", "443/tcp")):
+    for name, port in (("swg-panel", "2087/tcp"), ("swg-panel-acme", "80/tcp"), ("swg-panel-web", "443/tcp")):
         open(os.path.join(APPS, name), "w").write("[%s]\ntitle=x\ndescription=x (swg-panel)\nports=%s\n" % (name, port))
     rec = os.path.join(SB, "ufw-added")
     if record is not None:
@@ -587,28 +513,27 @@ def uninstall(added, dry=False, body="ufw_forget_named", record=None, delfail=Fa
     return calls, sorted(os.listdir(APPS)), r.stdout, (open(rec).read() if os.path.exists(rec) else None)
 
 
-ALL = "ufw allow 22/tcp\\nufw allow 80/tcp\\nufw allow swg-panel\\nufw allow swg-panel-sub\\nufw allow swg-panel-acme\\nufw allow swg-panel-web"
+ALL = "ufw allow 22/tcp\\nufw allow 80/tcp\\nufw allow swg-panel\\nufw allow swg-panel-acme\\nufw allow swg-panel-web"
 calls, left, out, _ = uninstall(ALL)
 named = sorted(c for c in calls if c.startswith("ufw delete"))
 calls2, left2, out2, _ = uninstall("ufw allow 22/tcp\\nufw allow 80/tcp\\nufw allow swg-panel-acme")
 calls3, left3, out3, _ = uninstall("ufw allow 22/tcp\\nufw allow from 173.245.48.0/20 to any app swg-panel-web")
 calls4, left4, out4, _ = uninstall("ufw allow 22/tcp\\nufw allow from 173.245.48.0/20 to any app swg-panel-web comment 'cf only'")
-check(C5, named == ["ufw delete allow swg-panel", "ufw delete allow swg-panel-acme", "ufw delete allow swg-panel-sub", "ufw delete allow swg-panel-web"]
+check(C5, named == ["ufw delete allow swg-panel", "ufw delete allow swg-panel-acme", "ufw delete allow swg-panel-web"]
       and calls2 == ["ufw delete allow swg-panel-acme"] and calls3 == [] and calls4 == [], (calls, calls2, calls3, calls4))
 check(C5N, left3 == [] and "swg-panel-web" not in out3 and left4 == [] and "swg-panel-web" not in out4, (left3, out3, left4, out4))
 check(C5H, "INFO   removed swg's ufw rule swg-panel-acme (80/tcp)" in out
       and "INFO     if another program here serves :80, it needs a rule of its own: ufw allow 80/tcp" in out
       and "INFO     if another program here serves :443, it needs a rule of its own: ufw allow 443/tcp" in out
-      and "INFO   removed swg's ufw rule swg-panel (2087/tcp)" in out and ":2087, it needs" not in out
-      and "INFO   removed swg's ufw rule swg-panel-sub (8444/tcp)" in out and ":8444, it needs" not in out, out)
+      and "INFO   removed swg's ufw rule swg-panel (2087/tcp)" in out and ":2087, it needs" not in out, out)
 check(C5F, left == [] and left2 == [], (left, left2))
 calls, left, out, _ = uninstall(ALL, dry=True)
-check(C5D, calls == [] and len(left) == 4 and "removed swg's ufw rule swg-panel-acme (80/tcp)" in out and "[dry]" in out, (calls, left, out))
+check(C5D, calls == [] and len(left) == 3 and "removed swg's ufw rule swg-panel-acme (80/tcp)" in out and "[dry]" in out, (calls, left, out))
 calls, left, out, _ = uninstall(ALL, path=NOUFW)
 check(C5G, calls == [] and left == [], (calls, left, out))
 calls, left, out, _ = uninstall(ALL, delfail=True)
 check(C5W, "WARN   could not remove swg's ufw rule swg-panel-acme — its profile stays for: ufw delete allow swg-panel-acme" in out
-      and left == ["swg-panel", "swg-panel-acme", "swg-panel-sub", "swg-panel-web"], (left, out))
+      and left == ["swg-panel", "swg-panel-acme", "swg-panel-web"], (left, out))
 calls, left, out, rec = uninstall("", body='ufw_forget "RECORD"', record="2087/tcp\n80/tcp\n")
 check(C5L, sorted(calls) == ["ufw delete allow 2087/tcp", "ufw delete allow 80/tcp"] and rec is None, (calls, rec))
 LEFT = lift(SRC["UNINST"], "rm_leftovers")

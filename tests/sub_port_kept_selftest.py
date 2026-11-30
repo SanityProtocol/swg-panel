@@ -171,7 +171,6 @@ def sub_block(was_up, change, panel_up=True, defer="", enabled=True, fresh=False
     os.chmod(os.path.join(stub, "systemctl"), 0o755)
     script = ('PREFIX=%s; SUB_DIR=/opt/swg-sub; DRYRUN=false; _NOW=--now; SUB_BIND=0.0.0.0; SUB_PORT=8446; SWG_DEFER_START="%s"\n'
               'run(){ "$@"; }; ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; sub(){ echo "SUB $*"; }\n'
-              'ufw_sub(){ :; }   # swg\'s ufw rule for swg-sub: tests/ufw_named_rules_selftest.py [6]\n'
               'write_sub_unit(){ printf "%s" > "$PREFIX/etc/systemd/system/swg-sub.service"; }\n%s%s%s'
               % (d, defer, "NEW\\n" if change else "OLD\\n", REC, EARLYW, SUBBLK))
     rc, out = bash(script, {"PATH": stub + ":" + os.environ["PATH"]})

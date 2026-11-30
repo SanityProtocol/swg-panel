@@ -670,8 +670,6 @@ def do_set_listen(service, ip, port):
     rc, out = run(["systemctl", "daemon-reload"])
     if rc:
         raise Reject("daemon-reload failed: " + out.strip())
-    if v_service(service) == "sub":
-        _ufw_follow_sub(ip, port)
     return "persisted %s listen = %s:%d (takes effect on next restart)" % (service, ip, port)
 
 
@@ -899,29 +897,6 @@ def _ufw_profile(name, ports, title):
     rc, out = _ufw("app", "update", name)
     if "Skipped reloading firewall" in (out or ""):
         _ufw("reload", timeout=60)
-
-
-def _ufw_follow_sub(ip, port):
-    """swg's ufw rule for the subscription page follows the address swg-sub listens on (card ufw-follow): on a public
-    address swg's named rule swg-panel-sub has its port, on loopback there is none. Called where that address is
-    written (set-listen: a change in Settings, the panel's start-up reconcile). The panel's own address is not followed
-    here: its change is confirmed on the new listener before set-listen runs — the Access rework's (1.8.13 item 1).
-    Nothing in a dry run or without ufw; never fatal."""
-    if DRYRUN or not shutil.which("ufw"):
-        return
-    try:
-        if ipaddress.ip_address(ip).is_loopback:
-            rc, out = _ufw("show", "added")
-            if rc == 0 and any(l.strip() == "ufw allow swg-panel-sub" for l in (out or "").splitlines()):
-                _ufw("delete", "allow", "swg-panel-sub")
-                log(LOG_NOTICE, "closed swg's ufw rule swg-panel-sub — the subscription page listens on loopback now")
-            return
-        _ufw_profile("swg-panel-sub", "%d/tcp" % port, "swg-panel subscriptions")
-        rc, out = _ufw("allow", "swg-panel-sub")
-        if rc == 0 and (out or "").strip() and "Skipping" not in out:
-            log(LOG_NOTICE, "opened :%d in ufw as swg's own rule swg-panel-sub — the subscription page listens there" % port)
-    except (OSError, ValueError) as e:
-        log(LOG_NOTICE, "could not set swg's ufw rule swg-panel-sub (%s) — the subscription page's port left as it is" % e)
 
 
 def _ufw_open_http01():
