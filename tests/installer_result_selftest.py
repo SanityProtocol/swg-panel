@@ -125,7 +125,8 @@ PLANTS = [
      "[3] install-host.sh: its probe marks a panel that holds its port and does not answer — and leaves PANEL_UP as it was"),
     ("url-back", "COMMON", '    p = {"up": e("R_PUP") == "yes", "user": ""}', '    p = {"up": e("R_PUP") == "yes", "user": "", "url": ""}',
      "[1] a master: v, ok, why, panel {up, user}, node {synced} — and nothing else"),
-    ("mode", "COMMON", "os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)", "os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)",
+    # swg_result_write's own open, by its comment: two more writers of lib/common.sh open the same way (card secret-files)
+    ("mode", "COMMON", "os.O_NOFOLLOW, 0o600)   # a new file of ours, never a link's target", "os.O_NOFOLLOW, 0o644)   # a new file of ours, never a link's target",
      "[1] the file is root's alone (600)"),
     ("moved", "COMMON", '    if [ -n "$cur" ] && [ "$cur" != "$base" ]; then return 0; fi', '    if [ -n "$cur" ]; then return 0; fi',
      "[2] a node the panel saw before, whose daemon never reaches it now: not synced"),

@@ -48,7 +48,8 @@ def plant(src, a, b):
 
 if PERTURB:
     U = plant(U, "awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'", "awk '$1>=1 && $1<=0'")      # [1]
-    U = plant(U, " /var/www/acme /usr/local/bin/swg-passwd\n", " /var/www/acme\n")    # [2] (3016459 moved its comment up)
+    U = plant(U, " /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n",
+              " /var/www/acme /usr/local/bin/swg-app-code\n")    # [2] (3016459 moved its comment up; 0ff2b514 added swg-app-code)
     H = plant(H, '      grep -qsx "${PORT}/tcp" "$ETC_DIR/ufw-added" || echo "${PORT}/tcp" >> "$ETC_DIR/ufw-added"\n',
               '      :\n')                                                                                # [3]
     U = plant(U, "if [ ! -d /opt/swg-panel ] && [ ! -f $SD/swg-panel-server.service ] \\\n   && [ ! -d /opt/swg-noded ]",

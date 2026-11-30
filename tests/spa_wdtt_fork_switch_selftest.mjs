@@ -40,7 +40,8 @@ const PLANTS = {
   backnoask: ["  const save = () => forkDirty && forkTo !== sw.run\n    ? confirmWdttSwitch(", "  const save = () => forkDirty\n    ? confirmWdttSwitch("],
   closefirst: ["() => { closeModal(); return save2(); }, !!cfg.stopped)", "save2, !!cfg.stopped)"],
   typednote: ["paramsDirty ? \"\" : (cfg.params || \"\").trim(), !!rawCur", "(cfg.params || \"\").trim(), !!rawCur"],
-  stoppednote: ["    body=${stopped ? T(\"The server is stopped", "    body=${false ? T(\"The server is stopped"],
+  // WDTT's sheet by its title's { v1: tl }: csqtt's switch confirm carries the same stopped body (54ba78d5)
+  stoppednote: ["{ v1: tl })} warn=${true}\n    body=${stopped ? T(\"The server is stopped", "{ v1: tl })} warn=${true}\n    body=${false ? T(\"The server is stopped"],
   rocopy: ["  ${sw.failed ? html`<div class=\"notice warn\"><${Ic} i=\"warn\"/><span>${ro\n", "  ${sw.failed ? html`<div class=\"notice warn\"><${Ic} i=\"warn\"/><span>${false\n"],
   keeprun: ["  const forks = (run && !shown.some(f => f.id === sw.run) ? [...shown, run] : shown).filter(f => f.kind === \"wdtt\");", "  const forks = shown.filter(f => f.kind === \"wdtt\");"],
   rawpick: ["  const rawCapable = !!(turnForkList().find(x => x.id === forkTo) || {}).raw;", "  const rawCapable = !!(turnForkList().find(x => x.id === fork) || {}).raw;"],
