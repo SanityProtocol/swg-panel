@@ -3781,17 +3781,12 @@ a.tg:hover{filter:brightness(1.25)}
 @media (max-width:900px){.gcard>.urow-head>.u-right{grid-template-columns:auto}}
 /* Russian counts devices in a longer word («4 устройства · 2 в сети» 145px, «пира» was 107px; 1.8.12 item 25): its count track is
    20px wider, taken from the name's minimum, so every row's total stays what the steps above were sized for. */
-@media (min-width:901px){
-  html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(90px,1fr) auto}
+@media (min-width:901px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(90px,1fr) auto}
   html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 168px 158px 159px}}
-@media (min-width:901px) and (max-width:1290px){
-  html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 158px 159px}}
-@media (min-width:901px) and (max-width:1100px){
-  html[lang="ru"] :is(.urow-head,.uhead){grid-template-columns:20px 74px minmax(90px,1fr) auto}
-  html[lang="ru"] .u-right{grid-template-columns:160px 86px 158px 144px}
-  html[lang="ru"] .u-right.live{grid-template-columns:160px 86px 158px}
-  html[lang="ru"] .urow-body .peergrid th.h-addr{width:160px}
-  html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 86px 158px 159px}}
+@media (min-width:901px) and (max-width:1290px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 158px 159px}}
+@media (min-width:901px) and (max-width:1100px){html[lang="ru"] :is(.urow-head,.uhead){grid-template-columns:20px 74px minmax(90px,1fr) auto}
+  html[lang="ru"] .u-right{grid-template-columns:160px 86px 158px 144px}html[lang="ru"] .u-right.live{grid-template-columns:160px 86px 158px}
+  html[lang="ru"] .urow-body .peergrid th.h-addr{width:160px}html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 86px 158px 159px}}
 .gcard .g-ico{display:inline-flex;color:var(--brand);flex:none}
 .gcard .g-ico svg{width:15px;height:15px}
 .gcard.open{border-color:color-mix(in srgb,var(--brand) 42%,var(--line-solid))}
