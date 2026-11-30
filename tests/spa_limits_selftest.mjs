@@ -439,10 +439,10 @@ print(json.dumps([m._node_issues({}, {"limit_err": {"awg0": "tc: no", "caps": "r
   console.log("\n[7] Russian");
   const keys = new Set(RUKEYS);
   for (const f of ["js/limits.js"]) for (const m of fs.readFileSync(path.join(ROOT, f), "utf8").matchAll(/\bT\("((?:[^"\\]|\\.)+)"/g)) keys.add(m[1]);
-  for (const k of ["The gauge sets that deployment's own speed limit.", "col|Speed limit",
-                   "Removing {target} removes its own speed limit. Deployed again, it starts without one.",
-                   "Removing {targets} removes their own speed limits. Deployed again, they start without one.", "A limit wasn't saved.",
-                   "This deployment's own speed limit: {lim}", "Saving removes this deployment and its own speed limit ({lim})."]) keys.add(k);
+  for (const k of ["The gauge sets that connection's own speed limit.", "col|Speed limit",
+                   "Removing {target} removes its own speed limit. Added again, it starts without one.",
+                   "Removing {targets} removes their own speed limits. Added again, they start without one.", "A limit wasn't saved.",
+                   "This connection's own speed limit: {lim}", "Saving removes this connection and its own speed limit ({lim})."]) keys.add(k);
   const missing = [...keys].filter(k => typeof RU[k] !== "string" || !RU[k]);
   check("a Russian line for each of " + keys.size + " strings", missing.length === 0, missing);
 } finally {

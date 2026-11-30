@@ -548,9 +548,9 @@ try:
         tab.ev("(() => { const i = [...%s.querySelectorAll('input')].find(x => x.value === %s); i.value = '10.8.0.77'; i.dispatchEvent(new Event('input', {bubbles: true})); })()" % (SHEET, json.dumps(ip0)))
         until(SAVE_ON, 5, "Save after a real edit")
         tab.ev("[...%s.querySelectorAll('button')].find(b => b.textContent.trim() === 'Save').click()" % SHEET)
-        until("window.__toasts.some(t => t.startsWith('Peer updated') || t.startsWith('Saved'))", 10, "the save's toast")
+        until("window.__toasts.some(t => t.startsWith('Device updated') || t.startsWith('Saved'))", 10, "the save's toast")
         toasts = tab.ev("window.__toasts")
-        check("[8] a real address change saves, with no failure", any(t.startswith("Peer updated") for t in toasts) and not any("couldn't be persisted" in t for t in toasts), toasts)
+        check("[8] a real address change saves, with no failure", any(t.startswith("Device updated") for t in toasts) and not any("couldn't be persisted" in t for t in toasts), toasts)
         check("[8] …and is in the roster", roster()[pid]["targets"][0]["ip"].split("/")[0] == "10.8.0.77", roster()[pid]["targets"])
         close_all()
 
@@ -607,7 +607,7 @@ try:
         check("[10] a target with a key: the warning, with no advice to rotate", "otate" not in w and "e-issue" not in w, w)
         watch_toasts()
         tab.ev(ACT + ".click()")
-        until("window.__toasts.some(t => t.startsWith('Peer targets updated'))", 10, "the save")
+        until("window.__toasts.some(t => t.startsWith('Connections updated'))", 10, "the save")
         # it closes itself after its refresh, which takes a while under load, and a sheet opened before that is the one it closes
         until("!document.querySelector('.overlay.show')", 15, "the Targets sheet closing itself")
         p = roster()[pid]
@@ -633,7 +633,7 @@ try:
         check("[11] no warning: Save makes the key, as for a new peer", not tab.ev(WARN), tab.ev(WARN))
         watch_toasts()
         tab.ev(ACT + ".click()")
-        until("window.__toasts.some(t => t.startsWith('Peer targets updated'))", 10, "the save")
+        until("window.__toasts.some(t => t.startsWith('Connections updated'))", 10, "the save")
         until("!document.querySelector('.overlay.show')", 15, "the Targets sheet closing itself")
         p = roster()[pid]
         check("[11] it saves: a key and a PSK now, and the csqtt password as it was",
@@ -669,7 +669,7 @@ try:
         check("[11] …and the panel was never written", not roster()[pid].get("pubkey") and {t["iface"] for t in roster()[pid]["targets"]} == {"csqtt25"}, roster()[pid])
         watch_toasts()
         tab.ev(ACT + ".click()")
-        until("window.__toasts.some(t => t.startsWith('Peer targets updated'))", 10, "the retry")
+        until("window.__toasts.some(t => t.startsWith('Connections updated'))", 10, "the retry")
         p = roster()[pid]
         check("[11] the retry sends the key it minted again: both deployments, that key", bool(k1) and p.get("pubkey") == k1 and {t["iface"] for t in p["targets"]} == {"csqtt25", "awg1", "awg2"}, p.get("targets"))
         close_all()
@@ -731,7 +731,7 @@ try:
         check("[13] the answer lost: an error shown, while the panel took it", bool(k1) and "Failed to fetch" in m, [m, roster()[pid]])
         watch_toasts()
         tab.ev(ACT + ".click()")
-        until("window.__toasts.some(t => t.startsWith('Peer targets updated'))", 10, "the second Deploy")
+        until("window.__toasts.some(t => t.startsWith('Connections updated'))", 10, "the second Deploy")
         until("!document.querySelector('.overlay.show')", 15, "the Targets sheet closing itself")
         p = roster()[pid]
         check("[13] Deploy again: answered as done — one key, both deployments", p.get("pubkey") == k1 and {t["iface"] for t in p["targets"]} == {"csqtt25", "awg2"}, p)
@@ -779,7 +779,7 @@ try:
         addresses_in()
         watch_toasts()
         tab.ev(ACT + ".click()")
-        until("window.__toasts.some(t => t.startsWith('Peer targets updated'))", 10, "the keyed peer's Deploy")
+        until("window.__toasts.some(t => t.startsWith('Connections updated'))", 10, "the keyed peer's Deploy")
         ipw = next((t["ip"] for t in roster()[pid]["targets"] if t["iface"] == "awg2"), "?")
         sc = ev("store", "return (S.Store.sessionConfigs[%s] || {})[%s] || '';" % (json.dumps(k0 or ""), json.dumps(NID + "|awg2")))
         check("[13] a keyed peer's new deployment: its QR config in the session, from the key it has, at the stored address",

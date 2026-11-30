@@ -425,9 +425,9 @@ try:
                    " M.openEditPeer(p); return true;" % (MOD, json.dumps(PID["boris-phone"]), json.dumps(blocked), json.dumps(keyless)))
             settle(tab, 1200)
             return tab.ev(FOOT)
-        for keyless, blocked, want in [(False, True, [["Targets", "Networks"], ["Unblock", "Rotate keys"], ["Cancel", "Save"]]),
-                                       (True, False, [["Targets", "Rotate link"], ["Block", "Delete"], ["Cancel", "Save"]]),
-                                       (True, True, [["Targets", "Rotate link"], ["Unblock", "Delete"], ["Cancel", "Save"]])]:
+        for keyless, blocked, want in [(False, True, [["Connections", "Networks"], ["Unblock", "Rotate keys"], ["Cancel", "Save"]]),
+                                       (True, False, [["Connections", "Rotate link"], ["Block", "Delete"], ["Cancel", "Save"]]),
+                                       (True, True, [["Connections", "Rotate link"], ["Unblock", "Delete"], ["Cancel", "Save"]])]:
             got = foot_of(keyless, blocked)
             what = ("a csqtt device" if keyless else "a WireGuard device") + (", blocked" if blocked else "")
             check("[4b] %s: %s" % (what, " / ".join(" | ".join(r) for r in want)), got and got["rows"] == want, got)

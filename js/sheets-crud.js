@@ -104,7 +104,7 @@ export function PeerBlockGrid({ peers, mode, act }) {
           : html`<${TargetFrontBadge} node=${t.node} iface=${t.iface}/><${Tag} kind=${targetType(t)} label=${targetType(t)} gen3=${tgt3(t)}/>`) : null}</span>
         <span class="pg2-c pg2-ifn">${t.node ? t.iface : ""}</span>
         <span class="pg2-c pg2-ip">${t.node ? (String(t.ip || "").split("/")[0] || "—") : ""}</span>
-        <span class="pg2-c pg2-ctl">${i === 0 ? html`<${Fragment}>${mode === "mine" ? html`<button type="button" class="pg2-act add" title=${T("Add or edit interface deployments")} onClick=${() => openAddTarget(p)}><${Ic} i="plus"/></button>` : null}<button type="button" class=${"pg2-act " + mode} title=${mode === "mine" ? T("Unassign from this user") : T("Assign to this user (keeps its key)")} onClick=${() => act(p)}><${Ic} i=${mode === "mine" ? "link" : "plus"}/></button><//>` : null}</span>
+        <span class="pg2-c pg2-ctl">${i === 0 ? html`<${Fragment}>${mode === "mine" ? html`<button type="button" class="pg2-act add" title=${T("Add or edit connections")} onClick=${() => openAddTarget(p)}><${Ic} i="plus"/></button>` : null}<button type="button" class=${"pg2-act " + mode} title=${mode === "mine" ? T("Unassign from this user") : T("Assign to this user (keeps its key)")} onClick=${() => act(p)}><${Ic} i=${mode === "mine" ? "link" : "plus"}/></button><//>` : null}</span>
       </div>`)}</div>`;
   })}</div>`;
 }
@@ -311,9 +311,9 @@ export function TargetPicker({ prefill, exclude, onChange, initial, pubPeer }) {
         <span class="box">${s ? html`<${Ic} i="check"/>` : ""}</span>
         <span class="nm" style=${"color:" + (Store.nodeColor(t.node) || "var(--ink)")} onMouseEnter=${nmTip}>${Store.nodeName(t.node)}</span>
         <span class="tp">${t.iface}</span>
-        ${ol ? html`<span class=${"tp-lim" + (s ? "" : " gone")} title=${s ? T("This deployment's own speed limit: {lim}", { lim: limWords(ol) })
-            : T("Saving removes this deployment and its own speed limit ({lim}).", { lim: limWords(ol) })}><${Ic} i="gauge"/></span>` : null}
-        ${t.missing ? html`<span class="topt-missing" title=${T("This interface is gone from the node — uncheck to remove this deployment from the peer")}>${T("tag|missing")}</span>` : null}</label>
+        ${ol ? html`<span class=${"tp-lim" + (s ? "" : " gone")} title=${s ? T("This connection's own speed limit: {lim}", { lim: limWords(ol) })
+            : T("Saving removes this connection and its own speed limit ({lim}).", { lim: limWords(ol) })}><${Ic} i="gauge"/></span>` : null}
+        ${t.missing ? html`<span class="topt-missing" title=${T("This interface is gone from the node — uncheck to remove this connection from the device")}>${T("tag|missing")}</span>` : null}</label>
       <div class="topt-right hasprim">
         ${(pubPeer && pubHave.has(k)) ? html`<${PubTag} peer=${pubPeer} src=${ity} label=${ity} gen3=${tgt3(t)}/>` : html`<${Tag} kind=${ity} label=${ity} gen3=${tgt3(t)}/>`}
         ${t.missing ? null : html`<${TargetFrontBadge} node=${t.node} iface=${t.iface} peer=${(pubPeer && pubHave.has(k)) ? pubPeer : null}/>`}
@@ -373,7 +373,7 @@ export function TargetSettingsSheet({ node, iface, opts, meta, onSave, readOnly 
     foot=${readOnly ? footRow({ onCancel: closeModal, cancelLabel: T("Close"), action: null })
       : footRow({ left: html`<button class="btn btn-ghost m-wide" onClick=${() => { setDns(d.dns); setMtu(d.mtu); setKa(d.keepalive); setAllowed(d.allowed); }}>${T("Reset to interface defaults")}</button>`,
                   onCancel: closeModal, onAction: save, action: T("Apply"), disabled: !!Object.keys(errs).length })}>
-    <div class="hint" style="margin-bottom:10px">${T("These apply to this deployment only — {v1} on {v2}. The peer's other deployments keep their own.", { v1: iface, v2: Store.nodeName(node) })}</div>
+    <div class="hint" style="margin-bottom:10px">${T("These apply to this connection only — {v1} on {v2}. The device's other connections keep their own.", { v1: iface, v2: Store.nodeName(node) })}</div>
     <div class="field"><label>${T("Client allowed IPs (routing)")}</label>
       <input class=${errs.allowed ? "bad" : ""} disabled=${readOnly} value=${allowed} onInput=${e => setAllowed(e.target.value)}/>${fld("allowed", T("Full tunnel by default. Narrow for split tunnel."))}</div>
     <div class="field"><label>DNS</label>
@@ -394,7 +394,7 @@ export function TargetGear({ node, iface, kind, opts, onSave, readOnly }) {
   const meta = Store.ifaceMeta(node, iface);
   const on = tgtCustomised(opts, meta);
   return html`<button type="button" class=${"btn btn-mini ico topt-gear" + (on ? " on" : "")}
-    title=${on ? T("Settings for this deployment (customised)") : T("Settings for this deployment (DNS, MTU, routing)")}
+    title=${on ? T("Settings for this connection (customised)") : T("Settings for this connection (DNS, MTU, routing)")}
     onClick=${e => { e.preventDefault(); e.stopPropagation(); openTargetSettings({ node, iface, opts, meta, onSave, readOnly }); }}><${Ic} i="gear"/></button>`;
 }
 
@@ -487,9 +487,9 @@ export function CreatePeerSheet({ prefill }) {
       <${UserPicker} value=${userId} allowUnassigned=${true} onChange=${setUserId}/></div>`}
     <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional, to tell devices apart")}</span></label>
       <input value=${title} onInput=${e => setTitle(e.target.value)} maxlength="64" placeholder=${T("iPhone, Router, Laptop…")}/></div>
-    <div class="field"><label>${T("Targets")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— one, or several for redundancy (same credential)")}</span></label>
+    <div class="field"><label>${T("label|Connections")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— one, or several for redundancy (same credential)")}</span></label>
       <${TargetPicker} prefill=${prefill} onChange=${setChosen}/>
-      ${keyed.length ? html`<div class="hint">${T("Use the gear on a row for that deployment's DNS, MTU and routing.")}</div>` : null}</div>
+      ${keyed.length ? html`<div class="hint">${T("Use the gear on a row for that connection's DNS, MTU and routing.")}</div>` : null}</div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
 }
@@ -616,14 +616,14 @@ export function AddTargetSheet({ peer, back, child }) {
         : T("Error: {v1}", { v1: srvText(r) || r.code || T("Failed") }) });
       return false;
     }
-    toast(T("Peer targets updated."), "ok"); await Store.poll(); return true;
+    toast(T("Connections updated."), "ok"); await Store.poll(); return true;
   };
   const save = () => {
     if (nochange) { back(); return; }
     if (badIp) return setMsg({ k: "err", t: T("A target has an invalid address.") });
     if (chosen.length === 0) {                       // a peer must live on at least one interface — none left = delete it
       pushModal(html`<${ConfirmSheet} title=${T("Delete this peer?")} confirmLabel=${T("Yes, delete")} danger=${true}
-        body=${T("You've unchecked every interface, so there's nothing left to deploy this peer to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?")
+        body=${T("You've unchecked every interface, so there's nothing left to connect this device to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?")
           + (nets.length ? " " + T("{device} carries {nets} — everyone who reaches them through it loses access.", { device: netDev, nets: nets.join(", ") }) : "")}
         onConfirm=${async () => {
           if (peer.user_id != null) { const u = await api.peerUnassign({ peer_id: peer.id }); if (!u.ok) return setMsg({ k: "err", t: T("Delete failed: {v1}", { v1: srvText(u) || u.code || "" }) }); }
@@ -638,16 +638,16 @@ export function AddTargetSheet({ peer, back, child }) {
       if (removed.length) {
       const where = removed.map(t => Store.nodeName(t.node) + "/" + t.iface).join(", ");
       parts.push(removed.length > 1
-        ? T("Remove the peer from {v1} — those tunnels drop immediately and the client can no longer connect through them.", { v1: where })
-        : T("Remove the peer from {v1} — that tunnel drops immediately and the client can no longer connect through it.", { v1: where }));
+        ? T("Remove the device from {v1} — those tunnels drop immediately and the client can no longer connect through them.", { v1: where })
+        : T("Remove the device from {v1} — that tunnel drops immediately and the client can no longer connect through it.", { v1: where }));
       if (netsGone.length) parts.push(T("{device} stops carrying {nets} on {where} — everyone who reaches them there loses access.",
         { device: netDev, nets: nets.join(", "), where: [...new Set(netsGone.map(t => Store.nodeName(t.node)))].join(", ") }));
     }
       if (ipChanged.length) {
       const where = ipChanged.map(c => Store.nodeName(c.node) + "/" + c.iface).join(", ");
       parts.push(ipChanged.length > 1
-        ? T("Change the peer's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.", { v1: where })
-        : T("Change the peer's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.", { v1: where }));
+        ? T("Change the device's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.", { v1: where })
+        : T("Change the device's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.", { v1: where }));
     }
       const title = removed.length && ipChanged.length ? T("Apply these changes?")
         : removed.length ? T("Remove from {v1}?", { v1: plural(removed.length, "interface") })
@@ -658,8 +658,8 @@ export function AddTargetSheet({ peer, back, child }) {
     } else doSave().then(ok => { if (ok) back(); });
   };
 
-  return html`<${Sheet} title=${T("Peer targets")} width=${620} onClose=${back} onBack=${child ? back : null} subject=${{ kind: "peer", id: peer.id }}
-    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete device") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Deploy")) })}>
+  return html`<${Sheet} title=${T("Device connections")} width=${620} onClose=${back} onBack=${child ? back : null} subject=${{ kind: "peer", id: peer.id }}
+    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete device") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Save")) })}>
     ${!confLoaded ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>`
       : html`<${Fragment}>
         ${/* ⚠️ NO ADVICE TO ROTATE HERE. A locked vault, a failed read, an interface gone and a key really lost all reach this line
@@ -667,13 +667,13 @@ export function AddTargetSheet({ peer, back, child }) {
               blob covers a new target), and the next step is the QR card's: it tells a locked vault, a failed read and a
               sealed config apart. A keyless target has no key or QR to miss, and a peer with no key yet gets one on Save. */""}
         ${added.some(c => !isSelfContainedKind(kindFor(c))) && !srcConf && !freshKey.current && peer.pubkey ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Store.storeConfigs
-            ? T("This peer's private key isn't available here, so newly-added targets get the same key + PSK but a fresh QR / config can't be generated.")
+            ? T("This device's private key isn't available here, so new connections get the same key + PSK but a fresh QR / config can't be generated.")
             : T("store_configs is off, so the client's private key isn't kept — new targets get the same key + PSK, but a fresh QR can't be shown.")}</span></div>` : null}
-        <div class="field"><label>${T("Targets")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— check to deploy, uncheck to remove")}</span></label>
+        <div class="field"><label>${T("label|Connections")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— check to connect, uncheck to remove")}</span></label>
           <${TargetPicker} initial=${initial} pubPeer=${peer} onChange=${setChosen}/></div>
         ${limGone.length ? html`<div class="notice warn"><${Ic} i="gauge"/><span>${limGone.length === 1
-            ? T("Removing {target} removes its own speed limit. Deployed again, it starts without one.", { target: limGone[0].iface + " · " + Store.nodeName(limGone[0].node) })
-            : T("Removing {targets} removes their own speed limits. Deployed again, they start without one.", { targets: limGone.map(t => t.iface + " · " + Store.nodeName(t.node)).join(", ") })}</span></div>` : null}
+            ? T("Removing {target} removes its own speed limit. Added again, it starts without one.", { target: limGone[0].iface + " · " + Store.nodeName(limGone[0].node) })
+            : T("Removing {targets} removes their own speed limits. Added again, they start without one.", { targets: limGone.map(t => t.iface + " · " + Store.nodeName(t.node)).join(", ") })}</span></div>` : null}
         ${netsAdded ? html`<div class="notice warn"><${Ic} i="network"/><span>${peer.share
             ? T("{device} carries {nets}. On a node you add, they're carried there too — for the same people as now.", { device: netDev, nets: nets.join(", ") })
             : T("{device} carries {nets}. On a node you add, they're carried there too, and every device on that node can reach them. Open Networks to limit who.", { device: netDev, nets: nets.join(", ") })}</span></div>` : null}
@@ -692,7 +692,7 @@ export function PeerViewSheet({ pid, node, iface }) {
   useStore();
   const p = Store.peer(pid);
   const depsOrdered = useStableOrder(p ? p.targets : []);   // frozen at open — toggling ★ won't re-shuffle the cards
-  if (!p) return html`<${Sheet} title=${T("sheet|Peer")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Peer not found")}</b>${T("It may have been removed.")}</div><//>`;
+  if (!p) return html`<${Sheet} title=${T("sheet|Device")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Device not found")}</b>${T("It may have been removed.")}</div><//>`;
   const u = p.user_id ? Store.user(p.user_id) : null;
   // Editing is peer-WIDE (keys, AmneziaWG params, DNS, address apply to every deployment), so it's locked while any
   // deployment is on a missing (dangling) or misconfigured (broken) interface — a change there can't reach that
@@ -709,7 +709,7 @@ export function PeerViewSheet({ pid, node, iface }) {
     foot=${html`<${Fragment}>
       <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
       <button class="btn btn-ghost" onClick=${() => openPeerConfigs(p, { child: true })}><${Ic} i="qr"/>QR</button>
-      <button class="btn btn-ghost" onClick=${() => openAddTarget(p)}><${Ic} i="copy"/> ${T("Targets")}</button>
+      <button class="btn btn-ghost" onClick=${() => openAddTarget(p)}><${Ic} i="copy"/> ${T("label|Connections")}</button>
       ${editLocked
         ? html`<button class="btn btn-ghost" disabled title=${T("Fix or remove the problem interface first — see the note above")}><${Ic} i="pencil"/> ${T("Edit")}</button>`
         : html`<button class="btn btn-ghost" onClick=${() => openEditPeer(p, node && iface ? { node, iface } : null)}><${Ic} i="pencil"/> ${T("Edit")}</button>`}
@@ -724,7 +724,7 @@ export function PeerViewSheet({ pid, node, iface }) {
           : html`<${UserCombo} onPick=${uid => assignPeer(p, uid)} placeholder=${T("Assign to a user…")}/>`}</div></div>
       ${(p.routes || []).length && p.targets.some(t => !isSelfContainedKind(targetType(t))) ? html`<${NetworksBadge} peer=${p}/>` : null}
       ${badgeWithReason(p.unassigned ? "unassigned" : p.status, p.reason)}</div>
-    <div class="lbl" style="margin:16px 2px 4px">${T("Deployments · {n}", { n: p.targets.length })}</div>
+    <div class="lbl" style="margin:16px 2px 4px">${T("Connections · {n}", { n: p.targets.length })}</div>
     <div class="pv-deps">${depsOrdered.map(t => {
       const obs = t.observed;
       const xfer = tgtXfer(t);            // wire counters for wg/awg, per-password byte deltas for a keyless server
@@ -743,8 +743,8 @@ export function PeerViewSheet({ pid, node, iface }) {
           <span class="grow"></span>
           <${RoleToggle} peer=${p} t=${t}/>
           ${(() => { const gh = ghostIface(t.node, t.iface); return (gh && gh.ripe)
-            ? html`<button class="btn btn-ghost gh" title=${T("Recreate this interface with a NEW key and rekey every peer on it — clients re-import")} onClick=${() => openRecreateRekey(t.node, t.iface)}><${Ic} i="refresh"/> ${T("Recreate & rekey interface")}</button>`
-            : t.restorable ? html`<button class="btn btn-ghost restore" title=${T("Recreate this missing interface with its original identity — recovers every peer on it")} onClick=${() => confirmRestoreDeployment(p, t)}><${Ic} i="refresh"/> ${T("Restore interface")}</button>`
+            ? html`<button class="btn btn-ghost gh" title=${T("Recreate this interface with a NEW key and rekey every device on it — clients re-import")} onClick=${() => openRecreateRekey(t.node, t.iface)}><${Ic} i="refresh"/> ${T("Recreate & rekey interface")}</button>`
+            : t.restorable ? html`<button class="btn btn-ghost restore" title=${T("Recreate this missing interface with its original identity — recovers every device on it")} onClick=${() => confirmRestoreDeployment(p, t)}><${Ic} i="refresh"/> ${T("Restore interface")}</button>`
             : t.correctable ? html`<button class="btn btn-ghost correct" title=${T("Assign the next free in-subnet address ({ip} is out of range)", { ip: t.ip || "?" })} onClick=${() => confirmCorrectDeployment(p, t)}><${Ic} i="check"/> ${T("Fix address")}</button>` : null; })()}</div>
         <div class="pv-dep-grid">
           <span><span class="k">${T("col|Node")}</span> <span style=${"color:" + (Store.nodeColor(t.node) || "var(--ink)")}>${Store.nodeName(t.node)}</span></span>
@@ -761,7 +761,7 @@ export function PeerViewSheet({ pid, node, iface }) {
           <${LimitCell} peer=${p} t=${t}/>
         </div></div>`;
     })}</div>
-    ${editLocked ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("Editing is off while a deployment sits on a missing or misconfigured interface. A peer edit (keys, AmneziaWG params, DNS, address) applies to every deployment, so it would leave this peer inconsistent. To edit it, either Restore / Fix the interface above, or open Targets and remove that interface from this peer.")}</span></div>` : null}
+    ${editLocked ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("Editing is off while a connection sits on a missing or misconfigured interface. A device edit (keys, AmneziaWG params, DNS, address) applies to every connection, so it would leave this device inconsistent. To edit it, either Restore / Fix the interface above, or open Connections and remove that interface from this device.")}</span></div>` : null}
     <${TrafficBlock} by="peer" id=${pid}/>
   <//>`;
 }
@@ -1026,7 +1026,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       const fresh = (Store.recon.peers.find(x => x.id === peer.id)) || peer;
       return newUid ? confirmReassign(fresh, newUid) : confirmUnassign(fresh);   // stacks over this sheet; Cancel pops back
     }
-    toast(fails ? T("Saved (some changes couldn't be persisted).") : T("Peer updated."), fails ? "info" : "ok");
+    toast(fails ? T("Saved (some changes couldn't be persisted).") : T("Device updated."), fails ? "info" : "ok");
     done(); await Store.poll();
   };
 
@@ -1136,21 +1136,21 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   // never sees, and an edit undone on a data-tracked field asks nothing (limits-l5 F14)
   return html`<${Sheet} title=${T("Edit device")} width=${880} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
     dirtyRef=${{ current: _dirty }}
-    foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("Targets")}</button>${hasKeyed
+    foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("label|Connections")}</button>${hasKeyed
         ? html`<button class="btn btn-ghost" onClick=${() => openPeerNetworks(live)}><${Ic} i="network"/> ${(live.routes || []).length ? T("Networks · {n}", { n: live.routes.length }) : T("Networks")}</button>` : isMobile() ? html`<button class="btn btn-danger m-pdel" onClick=${() => confirmDeletePeer(peer, null, true)}>${T("Delete")}</button>` : null}${fixBtn}${peerBlockBtn(peer)}`, onCancel: done, disabled: busy || !_dirty, title: _dirty ? "" : T("No changes to save"), onAction: save, action: T("Save") })}>
     <${PeerStatusLine} peer=${peer} pos="bar"/>
     <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input autofocus data-tracked value=${title} maxlength="64" onInput=${e => setTitle(e.target.value)} placeholder=${T("e.g. iPhone, Work laptop")}/></div>
     <div class="field" data-tracked><label>${T("col|User")}</label>
       <${UserPicker} value=${userId} allowUnassigned=${!peer.unassigned} onChange=${setUserId}/>
       <div class=${"hint"}>${
-        peer.unassigned ? T("Pick a user to assign this peer to — the existing key and config are kept, applied when you Save.")
+        peer.unassigned ? T("Pick a user to assign this device to — the existing key and config are kept, applied when you Save.")
         : (userId || "") === (peer.user_id || "") ? T("Reassigning rotates the keys; you'll confirm on Save and the new user needs a fresh config.")
         : !userId ? T("On Save you'll confirm unassigning — access is revoked and the keys rotate.")
         : T("On Save you'll confirm reassigning — the current user loses access for good and the new user needs a fresh config.")
       }</div></div>
-    <div class="field"><label>${T("Access expires")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— this peer only; blank = {fallback}", { fallback: ownerExp ? T("follows the subscription") : T("never") })}</span></label>
+    <div class="field"><label>${T("Access expires")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— this device only; blank = {fallback}", { fallback: ownerExp ? T("follows the subscription") : T("never") })}</span></label>
       <div class="daterow"><input type="date" class="datein" data-tracked max=${ownerExp ? expiryInputVal(ownerExp) : ""} value=${expDate} onInput=${e => setExpDate(e.target.value)}/>${expDate ? html`<button class="btn btn-ghost btn-mini" onClick=${() => setExpDate("")}>${T("Clear")}</button>` : null}</div>
-      <div class=${"hint"}>${T("On this date the peer stops working (it reappears if you extend it).")}${ownerExp ? T(" Can't be later than the subscription's expiry ({v1}).", { v1: fmtDate(ownerExp) }) : ""}</div></div>
+      <div class=${"hint"}>${T("On this date the device stops working (it reappears if you extend it).")}${ownerExp ? T(" Can't be later than the subscription's expiry ({v1}).", { v1: fmtDate(ownerExp) }) : ""}</div></div>
     <${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="device"
       fallback=${fallbackFor("device", { user_id: userId || null })} gaps=${() => limitGaps(live.targets)}/>
     <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="device" kind="peer" id=${peer.id}/>
@@ -1190,7 +1190,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     ${router || routerCapable(live) ? html`<div class="field">
       <label class="toggle-row" data-tracked><${Switch} on=${router} onChange=${v => setRouter(v)}/><span>${T("Router — several devices share this address")}</span></label>
       <div class="hint">${T("Torrents are still blocked connection by connection, but one device's torrent no longer cuts the other devices' VPNs, calls and games. The cost: an encrypted torrent behind it with DHT off gets through.")}</div></div>` : null}
-    <div class="field"><label>${T("label|Deployments")}</label>
+    <div class="field"><label>${T("label|Connections")}</label>
       <div class="targetpick">${targetsOrdered.map(t => {
         const k = tkey(t.node, t.iface);
         // ONE list for every kind. It used to be two mutually-exclusive lists chosen by whether the peer was
@@ -1219,9 +1219,9 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
         // config we cannot rebuild used to be told about a control that was never drawn. `editable` is the
         // same signal the warning below uses.
         ? (editable
-            ? T("Changing an address moves the peer on that interface. The gear holds that deployment's DNS, MTU and routing.")
-            : T("Changing an address moves the peer on that interface."))
-        : T("These servers assign each address on connect; the user's link per server is on their subscription. There's no client config (key/DNS/MTU) — the server owns the datapath.")} ${T("The gauge sets that deployment's own speed limit.")}</div>
+            ? T("Changing an address moves the device on that interface. The gear holds that connection's DNS, MTU and routing.")
+            : T("Changing an address moves the device on that interface."))
+        : T("These servers assign each address on connect; the user's link per server is on their subscription. There's no client config (key/DNS/MTU) — the server owns the datapath.")} ${T("The gauge sets that connection's own speed limit.")}</div>
     </div>
     ${(hasKeyed && !loaded) ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>` : null}
     ${(hasKeyed && loaded && !editable) ? html`<${VaultUnlockPanel}/><div class="notice warn"><${Ic} i="warn"/><span>${T("The client's private key isn't available, so DNS / MTU / routing can't be rebuilt")}${Store.storeConfigs ? "" : T(" (enable store_configs, or edit right after creating)")}${T(". Title and address can still change.")}</span></div>` : null}
@@ -1678,7 +1678,7 @@ function NetworksSheet({ pid }) {
       if (r && r.ok) { dirtyRef.current = false; toast(T("Networks removed."), "ok"); closeModals(2); Store.poll(); }
       else toast(srvText(r) || T("Networks weren't saved."), "err");
     }}/>`);
-  if (!found) return html`<${Sheet} title=${T("Networks")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Peer not found")}</b>${T("It may have been removed.")}</div><//>`;
+  if (!found) return html`<${Sheet} title=${T("Networks")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Device not found")}</b>${T("It may have been removed.")}</div><//>`;
   return html`<${Sheet} title=${T("Networks · {name}", { name })} width=${680} dirtyRef=${dirtyRef} closeRef=${closeRef} cleanRef=${cleanRef}
     subject=${{ kind: "peer", id: pid }}
     foot=${html`<${Fragment}>
@@ -1957,8 +1957,8 @@ function NetRouting({ t, node, sub, pid, onSaved }) {
     <${Popover} hoverOnly cls="netroute-pop" popCls="netroute-bub"
       trigger=${html`<span class=${"netroute-v mono" + (g.no_return ? " bad" : "")}>${g.allowed}</span>`}>
       <span class="netroute-h">${T("Client allowed IPs (routing)")}</span>${says}<//>
-    <button type="button" class="btn btn-mini ico topt-gear" title=${T("Settings for this deployment (DNS, MTU, routing)")}
-      aria-label=${T("Settings for this deployment (DNS, MTU, routing)")} onClick=${() => openTargetSettings({ node: t.node, iface: t.iface, opts, meta, onSave: save })}><${Ic} i="gear"/></button>
+    <button type="button" class="btn btn-mini ico topt-gear" title=${T("Settings for this connection (DNS, MTU, routing)")}
+      aria-label=${T("Settings for this connection (DNS, MTU, routing)")} onClick=${() => openTargetSettings({ node: t.node, iface: t.iface, opts, meta, onSave: save })}><${Ic} i="gear"/></button>
   </span>`;
 }
 

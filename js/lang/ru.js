@@ -2264,8 +2264,8 @@ export const STR = {
   "Delete *{v1}*? It's removed from *every node* it's enabled on, and its interface rules stop matching on the next sync. This can't be undone.":
     "Удалить *{v1}*? Он убирается со *всех нод*, где включён, и его правила на интерфейсах перестанут совпадать на следующей синхронизации. Отменить нельзя.",
   "Used for *unassigned* peers, and as the link the panel bakes in when you generate a config here to *test a connection yourself* before handing it out. Leave blank to emit a *{v1}* placeholder.": "Используется для *неназначенных* пиров и как ссылка, которую панель подставляет, когда вы генерируете конфиг здесь, чтобы *проверить соединение самому* перед выдачей. Оставьте пустым — подставится заглушка *{v1}*.",
-  "This interface is gone from the node — uncheck to remove this deployment from the peer":
-    "Этот интерфейс пропал с ноды — снимите галочку, чтобы убрать это развёртывание у пира",
+  "This interface is gone from the node — uncheck to remove this connection from the device":
+    "Этот интерфейс пропал с ноды — снимите галочку, чтобы убрать это подключение у устройства",
   "from server, or e.g. 1.1.1.1": "с сервера или, например, 1.1.1.1",
   // budget-ok: toast, wraps
   "Node force-removed.": "Нода удалена принудительно.",
@@ -3991,7 +3991,7 @@ export const STR = {
   "This user’s peers": "Пиры этого пользователя",
   "Create fresh peer": "Создать нового пира",
   "Backup": "Резерв",
-  "Add or edit interface deployments": "Добавить или изменить развёртывания",
+  "Add or edit connections": "Добавить или изменить подключения",
   "Turn-proxies on this interface": "Turn-прокси на этом интерфейсе",
   "No interfaces available — is a node online?": "Нет доступных интерфейсов — есть ли онлайн-нода?",
   "WDTT assigns the address on connect": "WDTT выдаёт адрес при подключении",
@@ -4001,9 +4001,8 @@ export const STR = {
   // budget-ok: label suffix, wraps with the label
   "— optional, to tell devices apart": "— необязательно, чтобы различать устройства",
   "iPhone, Router, Laptop…": "iPhone, роутер, ноутбук…",
-  "Targets": "Цели",
   "— one, or several for redundancy (same credential)": "— одна или несколько для резерва (тот же ключ)",
-  "— check to deploy, uncheck to remove": "— отметить = развернуть, снять = убрать",
+  "— check to connect, uncheck to remove": "— отметить = подключить, снять = убрать",
   // A peer holding several kinds holds several independent credentials — rotating it rotates all of them.
   "Rotate credentials": "Сменить данные",
   "Rotating credentials…": "Меняем данные…",
@@ -4011,20 +4010,19 @@ export const STR = {
     "У этого устройства несколько учётных данных — пара ключей WireGuard и по паролю доступа на каждый turn-сервер. Заменяются все: каждый выданный конфиг, QR и ссылка перестанут работать, их нужно переимпортировать.",
   "Credentials rotated — send the user their new QR and links; the old ones no longer work.":
     "Данные сменены — отправьте пользователю новый QR и ссылки; старые больше не работают.",
-  "Peer targets updated.": "Цели пира обновлены.",
+  "Connections updated.": "Подключения обновлены.",
   "Delete this peer?": "Удалить этого пира?",
   "Yes, delete": "Да, удалить",
   "Peer deleted.": "Пир удалён.",
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Save changes": "Сохранить изменения",
-  "Deploy": "Развернуть",
   "Panel address confirmed": "Адрес панели подтверждён",
   "This can't be undone.": "Отменить это нельзя.",
   "Remove this record — *{v1}{v2}*? This can't be undone.": "Удалить запись — *{v1}{v2}*? Отменить это нельзя.",
   "Delete *all {v1}* from the activity log? This can't be undone.": "Удалить из журнала *все {v1}*? Отменить это нельзя.",
   "loading config…": "загружаю конфиг…",
-  "sheet|Peer": "Пир",
-  "Peer not found": "Пир не найден",
+  "sheet|Device": "Устройство",
+  "Device not found": "Устройство не найдено",
   "It may have been removed.": "Возможно, его удалили.",
   "Edit": "Изменить",
   // budget-ok: disabled-button tooltip, no box
@@ -4032,27 +4030,27 @@ export const STR = {
     "Сначала исправьте или уберите проблемный интерфейс — см. заметку выше",
   "Recreate & rekey interface": "Пересоздать и сменить ключи",
   // budget-ok: button tooltip, no box
-  "Recreate this interface with a NEW key and rekey every peer on it — clients re-import":
-    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем его пирам — клиентам нужен повторный импорт",
+  "Recreate this interface with a NEW key and rekey every device on it — clients re-import":
+    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем его устройствам — клиентам нужен повторный импорт",
   // budget-ok: button tooltip, no box
-  "Recreate this missing interface with its original identity — recovers every peer on it":
-    "Пересоздать пропавший интерфейс с прежней идентичностью — вернёт всех его пиров",
+  "Recreate this missing interface with its original identity — recovers every device on it":
+    "Пересоздать пропавший интерфейс с прежней идентичностью — вернёт все его устройства",
   // budget-ok: button tooltip, no box
   "Assign the next free in-subnet address ({ip} is out of range)":
     "Выдать следующий свободный адрес в подсети ({ip} вне диапазона)",
   "col|Interface": "Интерфейс",
-  "Editing is off while a deployment sits on a missing or misconfigured interface. A peer edit (keys, AmneziaWG params, DNS, address) applies to every deployment, so it would leave this peer inconsistent. To edit it, either Restore / Fix the interface above, or open Targets and remove that interface from this peer.":
-    "Редактирование выключено, пока развёртывание сидит на пропавшем или неверно настроенном интерфейсе. Правка пира (ключи, параметры AmneziaWG, DNS, адрес) применяется ко всем развёртываниям и оставила бы пира несогласованным. Чтобы изменить его, восстановите или исправьте интерфейс выше либо откройте «Цели» и уберите этот интерфейс у пира.",
+  "Editing is off while a connection sits on a missing or misconfigured interface. A device edit (keys, AmneziaWG params, DNS, address) applies to every connection, so it would leave this device inconsistent. To edit it, either Restore / Fix the interface above, or open Connections and remove that interface from this device.":
+    "Редактирование выключено, пока подключение сидит на пропавшем или неверно настроенном интерфейсе. Правка устройства (ключи, параметры AmneziaWG, DNS, адрес) применяется ко всем подключениям и оставила бы устройство несогласованным. Чтобы изменить его, восстановите или исправьте интерфейс выше либо откройте «Подключения» и уберите этот интерфейс у устройства.",
   // budget-ok: label suffix, wraps with the label
   "— optional": "— необязательно",
   // budget-ok: input placeholder in a 620px sheet
   "e.g. iPhone, Work laptop": "например iPhone, рабочий ноутбук",
-  "— this peer only; blank = {fallback}": "— только этот пир; пусто = {fallback}",
+  "— this device only; blank = {fallback}": "— только это устройство; пусто = {fallback}",
   "follows the subscription": "как у подписки",
   "never": "никогда",
   // ONE list for every kind — a peer may hold wg/awg + WDTT + csqtt at once, so the old pair of
   // mutually-exclusive "Servers" / "Addresses" lists (and their per-kind hints) is gone.
-  "label|Deployments": "Развёртывания",
+  "label|Connections": "Подключения",
 
   // Naming a NEW self-contained turn instance. Creation used to demand wdtt<N> / csqtt<N>; the operator
   // picks the name now, so these are the checks that pattern was standing in for.
@@ -4062,23 +4060,23 @@ export const STR = {
     "Имена, начинающиеся с swg_, зарезервированы за служебными связями сети.",
   "{v1} is already a {v2} instance on this node.": "{v1} на этой ноде уже занят экземпляром {v2}.",
   "{v1} is already a WireGuard interface on this node.": "{v1} на этой ноде уже занят интерфейсом WireGuard.",
-  "Changing an address moves the peer on that interface.":
-    "Смена адреса переносит пира на этом интерфейсе.",
-  "Changing an address moves the peer on that interface. The gear holds that deployment's DNS, MTU and routing.":
-    "Смена адреса переносит пира на этом интерфейсе. За шестерёнкой — DNS, MTU и маршрутизация этого развёртывания.",
+  "Changing an address moves the device on that interface.":
+    "Смена адреса переносит устройство на этом интерфейсе.",
+  "Changing an address moves the device on that interface. The gear holds that connection's DNS, MTU and routing.":
+    "Смена адреса переносит устройство на этом интерфейсе. За шестерёнкой — DNS, MTU и маршрутизация этого подключения.",
   "These servers assign each address on connect; the user's link per server is on their subscription. There's no client config (key/DNS/MTU) — the server owns the datapath.":
     "Эти серверы выдают адрес при подключении; ссылка на каждый сервер — на подписке пользователя. Клиентского конфига (ключ/DNS/MTU) нет — датапас у сервера.",
 
   // Per-deployment settings (the gear on a wg/awg row) — see TargetSettingsSheet.
   "Settings — {v1}": "Настройки — {v1}",
-  "These apply to this deployment only — {v1} on {v2}. The peer's other deployments keep their own.":
-    "Действуют только на это развёртывание — {v1} на {v2}. У остальных развёртываний пира свои.",
+  "These apply to this connection only — {v1} on {v2}. The device's other connections keep their own.":
+    "Действуют только на это подключение — {v1} на {v2}. У остальных подключений устройства свои.",
   "Reset to interface defaults": "Сбросить к настройкам интерфейса",
   "Apply": "Применить",
-  "Settings for this deployment (customised)": "Настройки этого развёртывания (изменены)",
-  "Settings for this deployment (DNS, MTU, routing)": "Настройки этого развёртывания (DNS, MTU, маршруты)",
-  "Use the gear on a row for that deployment's DNS, MTU and routing.":
-    "Шестерёнка в строке — DNS, MTU и маршрутизация этого развёртывания.",
+  "Settings for this connection (customised)": "Настройки этого подключения (изменены)",
+  "Settings for this connection (DNS, MTU, routing)": "Настройки этого подключения (DNS, MTU, маршруты)",
+  "Use the gear on a row for that connection's DNS, MTU and routing.":
+    "Шестерёнка в строке — DNS, MTU и маршрутизация этого подключения.",
   "AmneziaWG obfuscation parameters come from the interface itself and are the same for every client on it — change them in the interface's settings.":
     "Параметры обфускации AmneziaWG задаются самим интерфейсом и одинаковы для всех его клиентов — меняйте их в настройках интерфейса.",
   "This is a plain WireGuard interface, so it carries no AmneziaWG obfuscation parameters.":
@@ -4951,9 +4949,9 @@ export const STR = {
   "No {v1} app for {v2} yet": "{v1} для {v2} пока нет",
   "{v1} — mesh": "{v1} — меш",
   "{v1} — outbound addresses": "{v1} — исходящие адреса",
-  "Deployments · {n}": "Развёрнуто · {n}",
-  "On this date the peer stops working (it reappears if you extend it).":
-    "В этот день пир перестанет работать (продлите — и он вернётся).",
+  "Connections · {n}": "Подключения · {n}",
+  "On this date the device stops working (it reappears if you extend it).":
+    "В этот день устройство перестанет работать (продлите — и оно вернётся).",
   " Can't be later than the subscription's expiry ({v1}).": " Не позже окончания подписки ({v1}).",
   "The client's private key isn't available, so DNS / MTU / routing can't be rebuilt":
     "Приватного ключа клиента нет, поэтому DNS, MTU и маршруты пересобрать нельзя",
@@ -5491,14 +5489,14 @@ export const STR = {
   "creating peer…": "создаём пира…",
   "A target has an invalid address.": "У одного из назначений неверный адрес.",
   "Apply these changes?": "Применить изменения?",
-  "This peer's private key isn't available here, so newly-added targets get the same key + PSK but a fresh QR / config can't be generated.":
-    "Приватного ключа пира здесь нет, поэтому новые назначения получат тот же ключ и PSK, но свежий QR или конфиг не собрать.",
+  "This device's private key isn't available here, so new connections get the same key + PSK but a fresh QR / config can't be generated.":
+    "Приватного ключа устройства здесь нет, поэтому новые подключения получат тот же ключ и PSK, но свежий QR или конфиг не собрать.",
   "store_configs is off, so the client's private key isn't kept — new targets get the same key + PSK, but a fresh QR can't be shown.":
     "store_configs выключен, приватный ключ клиента не хранится — новые назначения получат тот же ключ и PSK, но показать свежий QR не выйдет.",
   "Each address must be a valid IPv4.": "Каждый адрес должен быть верным IPv4.",
   "Expiry can't be later than the subscription's (": "Срок не может быть позже подписки (",
   "Saved (some changes couldn't be persisted).": "Сохранено (часть изменений записать не удалось).",
-  "Peer updated.": "Пир обновлён.",
+  "Device updated.": "Устройство обновлено.",
   "Link rotated — the old one no longer works.": "Ссылка сменена — прежняя больше не работает.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "Rotate failed.": "Сменить не удалось.",
@@ -5510,8 +5508,8 @@ export const STR = {
   "Not everything was rotated: {why}. Already replaced: {done} — send the user the new one.": "Сменено не всё: {why}. Уже заменено: {done} — отправьте пользователю новое.",
   "Keys rotated — send the user the new QR / config; the old one no longer works.":
     "Ключи сменены — отправьте пользователю новый QR или конфиг, прежний не работает.",
-  "Pick a user to assign this peer to — the existing key and config are kept, applied when you Save.":
-    "Выберите, кому назначить пира — ключ и конфиг сохранятся, применится при сохранении.",
+  "Pick a user to assign this device to — the existing key and config are kept, applied when you Save.":
+    "Выберите, кому назначить устройство — ключ и конфиг сохранятся, применится при сохранении.",
   "Reassigning rotates the keys; you'll confirm on Save and the new user needs a fresh config.":
     "Передача другому меняет ключи; подтвердите при сохранении, новому владельцу нужен свежий конфиг.",
   "On Save you'll confirm unassigning — access is revoked and the keys rotate.":
@@ -5647,9 +5645,9 @@ export const STR = {
   "This node reports no public address, so Auto has nothing to follow.": "Нода не сообщает ни одного внешнего адреса, так что Авто следовать не за чем.",
   "WDTT server": "Сервер WDTT",
   "not a valid IPv4 address": "неверный адрес IPv4",
-  "You've unchecked every interface, so there's nothing left to deploy this peer to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?":
-    "Вы сняли отметки со всех интерфейсов, разворачивать пира больше некуда — при сохранении он будет удалён совсем. Доступ пропадёт везде, конфиг и QR перестанут работать. Отменить это нельзя. Продолжаем?",
-  "Peer targets": "Назначения пира",
+  "You've unchecked every interface, so there's nothing left to connect this device to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?":
+    "Вы сняли отметки со всех интерфейсов, подключать устройство больше некуда — при сохранении оно будет удалено совсем. Доступ пропадёт везде, конфиг и QR перестанут работать. Отменить это нельзя. Продолжаем?",
+  "Device connections": "Подключения устройства",
   "Opens the app automatically": "Открывает приложение само",
   "Adopt turn-proxy": "Принять turn-прокси",
   "This rewrites every user's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.":
@@ -6201,14 +6199,14 @@ export const STR = {
   "{v1} (remove)": "{v1} (удаление)",
   "Nothing was changed: {v1}": "Ничего не изменено: {v1}",
   "Delete failed: {v1}": "Удалить не удалось: {v1}",
-  "Remove the peer from {v1} — those tunnels drop immediately and the client can no longer connect through them.":
-    "Убрать пира с {v1} — эти туннели сразу разорвутся, и клиент больше через них не подключится.",
-  "Remove the peer from {v1} — that tunnel drops immediately and the client can no longer connect through it.":
-    "Убрать пира с {v1} — туннель сразу разорвётся, и клиент больше через него не подключится.",
-  "Change the peer's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.":
-    "Сменить адрес пира на {v1} — уже розданные конфиги и QR для этих интерфейсов перестанут работать, их придётся перевыпустить и раздать заново.",
-  "Change the peer's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.":
-    "Сменить адрес пира на {v1} — уже розданный конфиг и QR для этого интерфейса перестанут работать, их придётся перевыпустить и раздать заново.",
+  "Remove the device from {v1} — those tunnels drop immediately and the client can no longer connect through them.":
+    "Убрать устройство с {v1} — эти туннели сразу разорвутся, и клиент больше через них не подключится.",
+  "Remove the device from {v1} — that tunnel drops immediately and the client can no longer connect through it.":
+    "Убрать устройство с {v1} — туннель сразу разорвётся, и клиент больше через него не подключится.",
+  "Change the device's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.":
+    "Сменить адрес устройства на {v1} — уже розданные конфиги и QR для этих интерфейсов перестанут работать, их придётся перевыпустить и раздать заново.",
+  "Change the device's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.":
+    "Сменить адрес устройства на {v1} — уже розданный конфиг и QR для этого интерфейса перестанут работать, их придётся перевыпустить и раздать заново.",
   "Remove from {v1}?": "Убрать с {v1}?",
   "Change {v1}?": "Сменить {v1}?",
   "Changing the mesh subnet / port / prefix of {v1} rebuilds all of its node-to-node links with the new settings.":
@@ -8155,13 +8153,14 @@ export const STR = {
   "Speed limit for this deployment": "Ограничение скорости этого развёртывания",
   "Speed limit for this deployment: {lim}": "Ограничение скорости этого развёртывания: {lim}",
   "Speed limit — {v1} on {v2}": "Ограничение скорости — {v1} на {v2}",
-  "The gauge sets that deployment's own speed limit.": "Значок спидометра задаёт собственное ограничение скорости развёртывания.",
-  "This deployment's own speed limit: {lim}": "Собственное ограничение скорости развёртывания: {lim}",
-  "Saving removes this deployment and its own speed limit ({lim}).": "При сохранении развёртывание удалится вместе со своим ограничением скорости ({lim}).",
-  "Removing {target} removes its own speed limit. Deployed again, it starts without one.":
-    "Вместе с {target} удалится и его собственное ограничение скорости. При повторном развёртывании его не будет.",
-  "Removing {targets} removes their own speed limits. Deployed again, they start without one.":
-    "Вместе с {targets} удалятся и их собственные ограничения скорости. При повторном развёртывании их не будет.",
+  "The gauge sets that connection's own speed limit.": "Значок спидометра задаёт собственное ограничение скорости подключения.",
+  "This connection's own speed limit: {lim}": "Собственное ограничение скорости подключения: {lim}",
+  "Saving removes this connection and its own speed limit ({lim}).":
+    "При сохранении подключение удалится вместе со своим ограничением скорости ({lim}).",
+  "Removing {target} removes its own speed limit. Added again, it starts without one.":
+    "Вместе с {target} удалится и его собственное ограничение скорости. При повторном подключении его не будет.",
+  "Removing {targets} removes their own speed limits. Added again, they start without one.":
+    "Вместе с {targets} удалятся и их собственные ограничения скорости. При повторном подключении их не будет.",
   "not enforced here": "здесь не действует",
   "not enforced over RAW": "не действует через RAW",
   "Write a limit without a thousands separator: 1000, or 1.5 for a fraction.": "Пишите без разделителя тысяч: 1000, а дробное — 1,5.",
