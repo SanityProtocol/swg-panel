@@ -22,7 +22,8 @@ both stay, and deleting ours by name leaves theirs. The operator's rules are not
   [5] uninstall.sh ufw_forget_named, as shipped: exactly swg's named rules, by name, only those ufw still has; said,
       with a hint for a shared port; each profile file goes with its rule and stays only when that delete failed, which
       is said (review F3) — and goes with ufw itself removed since the install (verify F8); the operator's own rule
-      never touched, one naming swg's profile neither; a dry run deletes nothing. ufw_forget: the record of installs made before — every line deleted (80/tcp too); rm_panel runs
+      never touched, one naming swg's profile neither — that profile goes all the same, nothing read or said for it
+      (verify F13); a dry run deletes nothing. ufw_forget: the record of installs made before — every line deleted (80/tcp too); rm_panel runs
       both, and a box converted to Docker takes the named rules back among its leftovers (review F1)
 
 No real ufw, systemctl or nginx is ever run.
@@ -58,6 +59,7 @@ C3P = "[3] a profile that cannot be written stops nothing: the order goes on, an
 C3H = "[3] _port80_held: an EADDRINUSE on IPv4 OR IPv6 is a holder, nothing else"
 C4E = "[4] drop-cert with our entry: --remove and the entry goes, as before"
 C5G = "[5] with ufw removed since the install, swg's profile files still go"
+C5N = "[5] an operator's rule naming swg's profile is not read: the profile goes, nothing said for it"
 C5W = "[5] a delete that fails is said, and its profile stays for the command said"
 C5LV = "[5] a box converted to Docker takes swg's named rules back among its leftovers"
 C5LC = "[5] …and its leftovers count swg's profile files"
@@ -117,6 +119,8 @@ PLANTS = [
     ("held-v6", "NETCTL", '    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)), (socket.AF_INET6, ("::", 80))):',
      '    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)),):', C3H),
     ("drop-entry", "NETCTL", 'rc, out = run(acme_argv(acme, "--remove", "-d", domain, "--ecc"))', 'rc, out = (0, "")', C4E),
+    ("keep-named", "UNINST", '    [ -e "$d/$p" ] && run rm -f "$d/$p"\n',
+     '    ufw show added 2>/dev/null | grep -c " app $p\\$" >/dev/null && continue\n    [ -e "$d/$p" ] && run rm -f "$d/$p"\n', C5N),
     ("named-files", "UNINST", '    [ -e "$d/$p" ] && run rm -f "$d/$p"', '    false && run rm -f "$d/$p"', C5F),
     ("legacy-80", "UNINST", '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac', '      case "$r" in 80/tcp) continue;; [0-9]*/tcp) ;; *) continue;; esac', C5L),
     ("rm-panel-order", "UNINST", "  ufw_forget_named                     # swg's named rules close with the panel", "  :                     # swg's named rules close with the panel", C5O),
@@ -441,6 +445,7 @@ calls2, left2, out2, _ = uninstall("ufw allow 22/tcp\\nufw allow 80/tcp\\nufw al
 calls3, left3, out3, _ = uninstall("ufw allow 22/tcp\\nufw allow from 173.245.48.0/20 to any app swg-panel-web")
 check(C5, named == ["ufw delete allow swg-panel", "ufw delete allow swg-panel-acme", "ufw delete allow swg-panel-web"]
       and calls2 == ["ufw delete allow swg-panel-acme"] and calls3 == [], (calls, calls2, calls3))
+check(C5N, left3 == [] and "swg-panel-web" not in out3, (left3, out3))
 check(C5H, "INFO   removed swg's ufw rule swg-panel-acme (80/tcp)" in out
       and "INFO     if another program here serves :80, it needs a rule of its own: ufw allow 80/tcp" in out
       and "INFO     if another program here serves :443, it needs a rule of its own: ufw allow 443/tcp" in out

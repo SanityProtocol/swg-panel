@@ -110,7 +110,8 @@ hand_ids_to_root(){
 # different rule and stays — what made a shared port's keep-or-close a guess (acme-port80's four rounds) is gone. Said;
 # for a shared port, with what another program still serving it needs. A dry run deletes nothing.
 # Each profile goes with its rule; it stays only when deleting that rule failed, so the command said still works — and
-# goes without ufw too (removed since the install), whose rules are gone with it.
+# goes without ufw too (removed since the install), though no rule can be deleted then: `apt remove` keeps ufw's rules in
+# /etc/ufw/user.rules (only purge deletes them), swg's among them.
 UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
 ufw_forget_named(){ local p port d="${UFW_APPS_DIR:-/etc/ufw/applications.d}"
   for p in swg-panel swg-panel-acme swg-panel-web; do
