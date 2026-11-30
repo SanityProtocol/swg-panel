@@ -14,23 +14,25 @@
  *      --perturb           the legacy-detail lookup taken out → RED
  *      --perturb-stand-in  the "unassigned peer" stand-in no longer translated → RED
  *      --perturb-shown     a device's stored verbs shown as stored («Пир создан») → RED
+ *      --perturb-noun      the panel's counted noun "peer" declined as it comes (no Russian left for it) → RED
  */
 import fs from "node:fs";
 import path from "node:path";
 import { check, done, ROOT } from "./spa_env.mjs";
 
-const STAND_IN = process.argv.includes("--perturb-stand-in"), SHOWN = process.argv.includes("--perturb-shown");
-const PERTURB = process.argv.includes("--perturb") || STAND_IN || SHOWN;
+const STAND_IN = process.argv.includes("--perturb-stand-in"), SHOWN = process.argv.includes("--perturb-shown"), NOUN = process.argv.includes("--perturb-noun");
+const PERTURB = process.argv.includes("--perturb") || STAND_IN || SHOWN || NOUN;
 globalThis.localStorage = { getItem: k => (k === "swg-lang" ? "ru" : null), setItem: () => {}, removeItem: () => {} };
 let file = path.join(ROOT, "js", "i18n.js");
 if (PERTURB) {
   const src = fs.readFileSync(file, "utf8");
   const a = STAND_IN ? '  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned device");\n'
     : SHOWN ? "  if (shown()[v]) return shown()[v]();\n"
+    : NOUN ? 'v.noun === "peer" ? "device" : v.noun'
     : "  for (const [re, f] of (d && LEGACY_DETAIL[e.verb]) || []) { const m = re.exec(d); if (m) return f(m); }\n";
   if (src.split(a).length !== 2) { console.log("ANCHOR MISSING — would FALSE-PASS"); process.exit(1); }
   file = path.join(ROOT, "js", ".i18n-perturbed.mjs");
-  fs.writeFileSync(file, src.replace(a, ""));
+  fs.writeFileSync(file, src.replace(a, NOUN ? "v.noun" : ""));
   process.on("exit", () => { try { fs.unlinkSync(file); } catch (_) { /* gone */ } });
 }
 const I = await import(new URL("file://" + file).href);
@@ -72,6 +74,9 @@ check("detail_key \"peers kept on {v1}; copies removed: {v2}\" → «устро�
       srvDetail({ verb: "Detached a failover node", detail_key: "peers kept on {v1}; copies removed: {v2}", detail_vars: { v1: "a", v2: "b" } })
         === "устройства остались на a; копии удалены: b");
 
+check("a counted \"peer\" the panel sends (Deleted user · {count} unassigned, rows on disk too) reads «отвязано: 3 устройства»",
+      srvDetail({ verb: "Deleted user", detail: "3 peers unassigned", detail_key: "{count} unassigned", detail_vars: { count: { n: 3, noun: "peer" } } }) === "отвязано: 3 устройства");
+
 console.log("\n[a value is never mistaken for one of those phrases]");
 check("a user named \"1 target\" under another verb stays as it is", srvDetail({ verb: "Created user", detail: "1 target" }) === "1 target");
 check("a bare node/iface detail stays as it is", srvDetail({ verb: "Added deployment", detail: "msk-main/wg1" }) === "msk-main/wg1");
@@ -105,4 +110,4 @@ const ad = evDecorate({ verb: "Added deployment", kind: "peer", name: "p", detai
 check("an unkeyed deployment detail too", srvDetail(ad) === "msk-main/awg2", srvDetail(ad));
 check("an id the store does not know stays as it is", srvDetail(evDecorate({ verb: "Added deployment", kind: "peer", detail: "0138f33f65c3/wg0" }, 2)) === "0138f33f65c3/wg0");
 
-done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : "legacy-detail lookup removed");
+done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : NOUN ? "the panel's noun \"peer\" declined as stored" : "legacy-detail lookup removed");

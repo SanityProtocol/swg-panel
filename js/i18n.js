@@ -193,7 +193,7 @@ export function srvVars(vars) {
     const v = vars[k];
     // …and a PHRASE the panel nested as a sentence of its own (`perr("traffic cascaded in")`) is translated before it goes in
     out[k] = (v && typeof v === "object" && "error_key" in v) ? srvText(v)
-      : (v && typeof v === "object" && "n" in v) ? plural(v.n, v.noun) : v;
+      : (v && typeof v === "object" && "n" in v) ? plural(v.n, v.noun === "peer" ? "device" : v.noun) : v;   // "peer": the panel's (and the log's) noun
   }
   return out;
 }

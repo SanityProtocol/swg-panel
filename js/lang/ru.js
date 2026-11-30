@@ -802,8 +802,8 @@ export const STR = {
   // Lowercase: these ride inside a tag next to the interface name, mid-phrase. "ignore" is the panel's
   // word for hiding an interface it doesn't manage, so it translates as скрыть, not игнорировать.
   "state|Default": "По умолчанию",
-  "A subscription or peer with an expiry date shows an orange *about to expire* warning this many days ahead.":
-    "Подписка или пир со сроком действия предупреждает об истечении за столько дней.",
+  "A subscription or device with an expiry date shows an orange *about to expire* warning this many days ahead.":
+    "Подписка или устройство со сроком действия предупреждает об истечении за столько дней.",
   "theme|dark": "тёмная",
   "theme|light": "светлая",
   "ifop|starting": "запуск",
@@ -1355,8 +1355,8 @@ export const STR = {
   "liveness + counts (no auth)": "живость и счётчики (без авторизации)",
   "Prometheus exposition": "экспозиция Prometheus",
   "nodes with status + counts": "ноды со статусом и счётчиками",
-  "peers + last-handshake timing": "пиры и время последнего хендшейка",
-  "all peers, per-node presence": "все пиры, присутствие по нодам",
+  "devices + last-handshake timing": "устройства и время последнего хендшейка",
+  "all devices, per-node presence": "все устройства, присутствие по нодам",
   "fleet totals": "итоги по флоту",
   "Test it": "Проверить",
   "Command": "Команда",
@@ -1485,8 +1485,8 @@ export const STR = {
   "The operator console is served here now, and you're signed in. The panel's own address answers only what the nodes ask for — so close the other tab, it can't open the console any more.":
     "Операторская консоль теперь обслуживается здесь, и вы уже вошли. Собственный адрес панели отвечает только на то, что спрашивают ноды, — так что закройте ту вкладку, консоль она больше не откроет.",
   "https://sub.example.com  or  https://example.com/swgsub": "https://sub.example.com  или  https://example.com/swgsub",
-  "*This panel's address is managed declaratively.* Its URL, listen address, mount path and certificate come from the configuration that built this machine, so they are shown here rather than edited here — change them there and rebuild. Everything the panel is *for* is unaffected: peers, interfaces, routing and subscriptions all work exactly as they do anywhere else.":
-    "*Адрес этой панели задан декларативно.* Её URL, адрес прослушивания, путь монтирования и сертификат берутся из конфигурации, которая собрала эту машину, поэтому здесь они показаны, а не редактируются — измените их там и пересоберите. На то, *ради чего* панель существует, это не влияет: пиры, интерфейсы, маршрутизация и подписки работают ровно так же, как везде.",
+  "*This panel's address is managed declaratively.* Its URL, listen address, mount path and certificate come from the configuration that built this machine, so they are shown here rather than edited here — change them there and rebuild. Everything the panel is *for* is unaffected: devices, interfaces, routing and subscriptions all work exactly as they do anywhere else.":
+    "*Адрес этой панели задан декларативно.* Её URL, адрес прослушивания, путь монтирования и сертификат берутся из конфигурации, которая собрала эту машину, поэтому здесь они показаны, а не редактируются — измените их там и пересоберите. На то, *ради чего* панель существует, это не влияет: устройства, интерфейсы, маршрутизация и подписки работают ровно так же, как везде.",
   "Where this panel's address is set": "Где задаётся адрес этой панели",
   "These options carry what this panel is running right now — where it listens, the hostname it advertises, the path it is mounted at. Edit them in your configuration, rebuild, and this screen follows.":
     "В этих опциях — то, с чем панель работает прямо сейчас: где она слушает, какое имя хоста объявляет, по какому пути смонтирована. Измените их в своей конфигурации, пересоберите — и этот экран последует за ними.",
@@ -1639,7 +1639,7 @@ export const STR = {
     "Когда каждая нода заново скачивает свои списки. Обновление ненадолго перезагружает наборы сопоставления на ноде, и клиенты могут это почувствовать — поэтому ставьте его на *тихий час*. (Неудачная загрузка повторится на следующей синхронизации; пока что работают прежние списки.)",
   "Continuous (rolling ": "Непрерывно (скользящее ",
   "Reset": "Сбросить",
-  "Peer health detection": "Определение состояния пиров",
+  "Device health detection": "Определение состояния устройств",
   // budget-ok: section heading, own line
   "Defaults": "Значения по умолчанию",
   "https://8.8.8.8/dns-query, 1.1.1.1": "https://8.8.8.8/dns-query, 1.1.1.1",
@@ -1675,8 +1675,8 @@ export const STR = {
     "Только сбои: то, что не применилось, не запустилось или не синхронизировалось.",
   "Failures, and anything degraded, retrying or falling back.":
     "Сбои, а также всё, что работает с деградацией, повторяет попытку или переключилось на запасной вариант.",
-  "Also every change of state: an interface coming up, a peer added, a route installed. The default.":
-    "Плюс каждое изменение состояния: интерфейс поднялся, пир добавлен, маршрут установлен. По умолчанию.",
+  "Also every change of state: an interface coming up, a device added, a route installed. The default.":
+    "Плюс каждое изменение состояния: интерфейс поднялся, устройство добавлено, маршрут установлен. По умолчанию.",
   "Everything, including each routing pass and every site your users open.":
     "Всё, включая каждый проход маршрутизации и каждый сайт, который открывают ваши пользователи.",
   // what Off deletes and what it cannot, per kind of server (q189 DN-2 / NLH-2)
@@ -2004,16 +2004,16 @@ export const STR = {
   "1 day": "1 день",
   "Infinite history": "Бесконечная история",
   "History resolution": "Детализация истории",
-  "How much detail the per-peer traffic graphs can show. Finer costs more disk. A change applies from the next day — today keeps the detail it started with.":
-    "Насколько подробными могут быть графики трафика пиров. Чем подробнее, тем больше места на диске. Изменение действует со следующих суток — сегодняшние сохраняют прежнюю детализацию.",
+  "How much detail the per-device traffic graphs can show. Finer costs more disk. A change applies from the next day — today keeps the detail it started with.":
+    "Насколько подробными могут быть графики трафика устройств. Чем подробнее, тем больше места на диске. Изменение действует со следующих суток — сегодняшние сохраняют прежнюю детализацию.",
   "Could not read how much disk the traffic history uses.": "Не удалось узнать, сколько места занимает история трафика.",
   "Measuring the traffic history…": "Измеряем историю трафика…",
   "Traffic totals are off, so nothing is being counted: {v1}": "Учёт трафика выключен, поэтому ничего не считается: {v1}",
   "Traffic history uses {v1} in {v2} ({v3} free on that disk).": "История трафика занимает {v1} в {v2} (свободно на этом диске: {v3}).",
-  "At {v1} resolution and {v2} active peers it will grow by about {v3} a day ({v4} a year) — an estimate until a full day is recorded.":
-    "При детализации {v1} и {v2} активных пирах она будет расти примерно на {v3} в сутки ({v4} в год) — это оценка, пока не записаны полные сутки.",
-  "At {v1} resolution and {v2} active peers it grows by about {v3} a day ({v4} a year).":
-    "При детализации {v1} и {v2} активных пирах она растёт примерно на {v3} в сутки ({v4} в год).",
+  "At {v1} resolution and {v2} active devices it will grow by about {v3} a day ({v4} a year) — an estimate until a full day is recorded.":
+    "При детализации {v1} и {v2} активных устройствах она будет расти примерно на {v3} в сутки ({v4} в год) — это оценка, пока не записаны полные сутки.",
+  "At {v1} resolution and {v2} active devices it grows by about {v3} a day ({v4} a year).":
+    "При детализации {v1} и {v2} активных устройствах она растёт примерно на {v3} в сутки ({v4} в год).",
   "Turn off infinite history?": "Выключить бесконечную историю?",
   "Turn off": "Выключить",
   "Infinite history — on": "Бесконечная история — включена",
@@ -2021,8 +2021,8 @@ export const STR = {
     "Бесконечная история — выключена: детализация старше 33 дней удаляется",
   "The detail is kept for the last 33 days; totals for any period are always kept.":
     "Детализация хранится за последние 33 дня; итоги за любой период хранятся всегда.",
-  "Keep every peer's detailed traffic — at the history resolution below — for ever. Turn this off to keep that detail for the last 33 days only; totals for any period are always kept.":
-    "Хранить подробный трафик каждого пира — с детализацией, заданной ниже, — всегда. Выключите, чтобы хранить эту детализацию только за последние 33 дня; итоги за любой период хранятся всегда.",
+  "Keep every device's detailed traffic — at the history resolution below — for ever. Turn this off to keep that detail for the last 33 days only; totals for any period are always kept.":
+    "Хранить подробный трафик каждого устройства — с детализацией, заданной ниже, — всегда. Выключите, чтобы хранить эту детализацию только за последние 33 дня; итоги за любой период хранятся всегда.",
   "The panel will keep the traffic detail — each day's figures at the history resolution — for the last 33 days only. When you save, older detail is deleted and cannot be recovered. Totals for any period are kept — a day further back still shows, as one figure for the whole day.":
     "Панель будет хранить детализацию трафика — цифры каждого дня с заданной детализацией истории — только за последние 33 дня. При сохранении более старая детализация удаляется без возможности восстановления. Итоги за любой период сохраняются — более давний день по-прежнему виден одной цифрой за весь день.",
   "The panel will keep the traffic detail — each day's figures at the history resolution — for the last 33 days only. When you save, the detail of {v1} older days — {v2} — is deleted and cannot be recovered. Totals for any period are kept — a day further back still shows, as one figure for the whole day.":
@@ -2033,7 +2033,7 @@ export const STR = {
   "id is required, by must be peer, user or group": "нужен id, а by должен быть peer, user или group",
   "No such group": "Такой группы нет",
   "Nodes — what the node downloads / uploads": "Ноды — что нода принимает / отдаёт",
-  "Peers — what the client downloads / uploads": "Пиры — что принимает / отдаёт клиент",
+  "Devices — what the client downloads / uploads": "Устройства — что принимает / отдаёт клиент",
   "Which way ↓/↑ are labelled across the panel. Same numbers, swapped arrows.": "Как по всей панели подписаны ↓ и ↑. Числа те же, стрелки меняются местами.",
   "Local networks": "Локальные сети",
   "A full mesh links every pair of nodes: every leg is measured and a new forward target works at once, but each node carries one link per other node. On demand links only the pairs a forward or a smart rule routes over, and removes a link nothing has used for an hour.": "Полный меш связывает каждую пару нод: измеряется каждое плечо, и новая цель пересылки работает сразу, но на каждой ноде держится по линку до каждой другой. «По требованию» связывает только пары, через которые идёт пересылка или умное правило, и удаляет линк, которым никто не пользуется час.",
@@ -2186,11 +2186,12 @@ export const STR = {
   "Node stale after (s)": "Нода считается молчащей через (с)",
   // budget-ok: field hint, wraps
   "No sync for this long → the node shows stale.": "Нет синхронизации столько времени → нода показывается как молчащая.",
-  "Peer grace window (s)": "Окно ожидания для пира (с)",
-  "A peer stays \"online\" this long after its last handshake.": "Пир считается «онлайн» столько времени после последнего хендшейка.",
+  "Device grace window (s)": "Окно ожидания для устройства (с)",
+  "A device stays \"online\" this long after its last handshake.":
+    "Устройство считается «онлайн» столько времени после последнего хендшейка.",
   "Overview lists": "Списки на обзоре",
   // budget-ok: field hint, wraps
-  "Number of peers in the Top talkers list (max 50).": "Сколько пиров показывать в списке самых активных (не больше 50).",
+  "Number of devices in the Top talkers list (max 50).": "Сколько устройств показывать в списке самых активных (не больше 50).",
   "Number of categories in the Top destinations list (max 50).": "Сколько категорий показывать в списке направлений (не больше 50).",
   "Title": "Название",
   "e.g. Streaming": "например, Стриминг",
@@ -2267,7 +2268,8 @@ export const STR = {
   "*All stored configs are encrypted.*": "*Все сохранённые конфиги зашифрованы.*",
   "Delete *{v1}*? It's removed from *every node* it's enabled on, and its interface rules stop matching on the next sync. This can't be undone.":
     "Удалить *{v1}*? Он убирается со *всех нод*, где включён, и его правила на интерфейсах перестанут совпадать на следующей синхронизации. Отменить нельзя.",
-  "Used for *unassigned* peers, and as the link the panel bakes in when you generate a config here to *test a connection yourself* before handing it out. Leave blank to emit a *{v1}* placeholder.": "Используется для *неназначенных* пиров и как ссылка, которую панель подставляет, когда вы генерируете конфиг здесь, чтобы *проверить соединение самому* перед выдачей. Оставьте пустым — подставится заглушка *{v1}*.",
+  "Used for *unassigned* devices, and as the link the panel bakes in when you generate a config here to *test a connection yourself* before handing it out. Leave blank to emit a *{v1}* placeholder.":
+    "Используется для *неназначенных* устройств и как ссылка, которую панель подставляет, когда вы генерируете конфиг здесь, чтобы *проверить соединение самому* перед выдачей. Оставьте пустым — подставится заглушка *{v1}*.",
   "This interface is gone from the node — uncheck to remove this connection from the device":
     "Этот интерфейс пропал с ноды — снимите галочку, чтобы убрать это подключение у устройства",
   "from server, or e.g. 1.1.1.1": "с сервера или, например, 1.1.1.1",
@@ -2303,8 +2305,8 @@ export const STR = {
     "Если та вкладка *не откроется*, просто закройте её: эта панель останется на текущем адресе и откатится сама. Пока новый адрес не ответит, ничего не фиксируется.",
   "*Behind a reverse proxy.*":
     "*За обратным прокси.*",
-  "*Save your encryption key now — it is shown only once.* It protects every stored client config (and your subscriptions) and is independent of your login password; store it somewhere safe (a password manager). Lose it and your login both, and you'd re-key the affected peers.":
-    "*Сохраните ключ шифрования сейчас — он показывается только один раз.* Он защищает все сохранённые конфиги клиентов (и ваши подписки) и не зависит от пароля входа; держите его в надёжном месте (менеджер паролей). Потеряете и его, и пароль — придётся перевыпускать ключи затронутым пирам.",
+  "*Save your encryption key now — it is shown only once.* It protects every stored client config (and your subscriptions) and is independent of your login password; store it somewhere safe (a password manager). Lose it and your login both, and you'd re-key the affected devices.":
+    "*Сохраните ключ шифрования сейчас — он показывается только один раз.* Он защищает все сохранённые конфиги клиентов (и ваши подписки) и не зависит от пароля входа; держите его в надёжном месте (менеджер паролей). Потеряете и его, и пароль — придётся перевыпускать ключи затронутым устройствам.",
   "*Your encryption key.* Anyone holding this can read every stored config — treat it like a password and store it in a password manager.":
     "*Ваш ключ шифрования.* Любой, у кого он есть, может прочитать все сохранённые конфиги — относитесь к нему как к паролю и храните в менеджере паролей.",
 
@@ -2753,11 +2755,13 @@ export const STR = {
   // budget-ok: settings description, wraps
   "The client's packets reach the server but no handshake has ever completed — blocked at the door (likely DPI / MTU / wrong WireGuard or AmneziaWG params).": "Пакеты клиента доходят до сервера, но рукопожатие ни разу не завершилось — блокировка на входе (вероятно DPI / MTU / неверные параметры WireGuard или AmneziaWG).",
   // budget-ok: settings description, wraps
-  "The tunnel keeps collapsing and being rebuilt: handshakes far more often than the 120s a healthy session renews at, from an endpoint that isn't moving. A peer that simply has nothing to send is not flagged.": "Туннель постоянно рвётся и пересобирается: рукопожатия намного чаще, чем раз в 120 с, как обновляется здоровая сессия, и при этом адрес не меняется. Пир, которому просто нечего передавать, не помечается.",
+  "The tunnel keeps collapsing and being rebuilt: handshakes far more often than the 120s a healthy session renews at, from an endpoint that isn't moving. A device that simply has nothing to send is not flagged.":
+    "Туннель постоянно рвётся и пересобирается: рукопожатия намного чаще, чем раз в 120 с, как обновляется здоровая сессия, и при этом адрес не меняется. Устройство, которому просто нечего передавать, не помечается.",
   // budget-ok: status reason sentence, wraps
   "the tunnel keeps collapsing and being rebuilt — the session won't hold, which is what a filtered or DPI'd connection looks like": "туннель постоянно рвётся и пересобирается — сессия не держится, так выглядит фильтруемое или DPI-подавленное соединение",
   // budget-ok: settings intro, wraps
-  "Two ways a peer can be under a filter, each independently switchable. Both raise the same {v1} badge — one is blocked at the door, the other gets in and can't stay. A peer that simply has nothing to send is never flagged.": "Два способа обнаружить фильтрацию пира, каждый включается отдельно. Оба поднимают один и тот же значок {v1}: в одном случае пира не пускают на входе, в другом он входит, но не может удержаться. Пир, которому просто нечего передавать, не помечается никогда.",
+  "Two ways a device can be under a filter, each independently switchable. Both raise the same {v1} badge — one is blocked at the door, the other gets in and can't stay. A device that simply has nothing to send is never flagged.":
+    "Два способа обнаружить фильтрацию устройства, каждый включается отдельно. Оба поднимают один и тот же значок {v1}: в одном случае устройство не пускают на входе, в другом оно входит, но не может удержаться. Устройство, которому просто нечего передавать, не помечается никогда.",
   "Drops · {v1}": "Отброшено · {v1}",
   "{v1} of {v2} packets": "{v1} из {v2} пакетов",
   "{v1} of {v2}": "{v1} из {v2}",
@@ -3391,8 +3395,8 @@ export const STR = {
   "This node's end": "Сторона ноды",
   "Paste this node's side: [Interface] with ListenPort, one [Peer] — the router — with no Endpoint":
     "Вставьте сторону этой ноды: [Interface] с ListenPort и один [Peer] — роутер — без Endpoint",
-  "This node's end of the tunnel: it listens on the ListenPort and the router dials it. The peer's AllowedIPs is ignored — everything is sent to the router. The PrivateKey line stands for this node's own key, which the panel keeps and never shows: leave it and the key is kept, replace it and the new one is used. The router has its own key — its config opens from the QR button on the exit's row.":
-    "Сторона ноды в туннеле: она слушает ListenPort, роутер подключается к ней сам. AllowedIPs пира не учитывается — весь трафик уходит на роутер. Строка PrivateKey обозначает собственный ключ ноды — панель хранит его и никогда не показывает: оставьте её, и ключ сохранится; замените — будет использован новый. У роутера свой ключ — его конфиг открывается кнопкой QR в строке выхода.",
+  "This node's end of the tunnel: it listens on the ListenPort and the router dials it. The AllowedIPs of its [Peer] is ignored — everything is sent to the router. The PrivateKey line stands for this node's own key, which the panel keeps and never shows: leave it and the key is kept, replace it and the new one is used. The router has its own key — its config opens from the QR button on the exit's row.":
+    "Сторона ноды в туннеле: она слушает ListenPort, роутер подключается к ней сам. AllowedIPs в [Peer] не учитывается — весь трафик уходит на роутер. Строка PrivateKey обозначает собственный ключ ноды — панель хранит его и никогда не показывает: оставьте её, и ключ сохранится; замените — будет использован новый. У роутера свой ключ — его конфиг открывается кнопкой QR в строке выхода.",
   "This docker node uses `bridge` networking — publish the exit's UDP port in the node's `docker-compose.yml` ({ports}) and `up -d`, or the router can't reach it.":
     "Эта docker-нода работает в сети `bridge` — опубликуйте UDP-порт выхода в `docker-compose.yml` ноды ({ports}) и выполните `up -d`, иначе роутер до неё не достучится.",
   "This panel does not know this kind of exit. It is kept as it is; you can switch it off or remove it.":
@@ -4682,8 +4686,8 @@ export const STR = {
   "No devices yet.": "Устройств пока нет.",
 
   // ── Settings: addresses, TLS, encryption, routing lists, turn, subscriptions, 2FA ──
-  "The panel POSTs a signed JSON body to your endpoint when a peer is added/removed or a node goes online/offline. Use them for alerting or automation.":
-    "Панель шлёт на ваш адрес подписанный JSON, когда пира добавили или убрали и когда нода ушла в офлайн. Годится для оповещений и автоматизации.",
+  "The panel POSTs a signed JSON body to your endpoint when a device is added/removed or a node goes online/offline. Use them for alerting or automation.":
+    "Панель шлёт на ваш адрес подписанный JSON, когда устройство добавили или убрали и когда нода ушла в офлайн. Годится для оповещений и автоматизации.",
   "Internal port {old} → {new} — point your proxy's upstream at {addr} (co-located loopback nodes follow automatically).":
     "Внутренний порт {old} → {new} — укажите в proxy_pass {addr} (нода на этой же машине перейдёт сама).",
   "Public address {old} → {new} — {what} (copy the *panel* nginx sample below), keeping the old one live for now.":
@@ -4783,11 +4787,11 @@ export const STR = {
     "Сначала настройте *хранилище ключей* в {v1} — ключ интерфейса каждого сервера запечатан им.",
   "Set up once. Confirm your panel password — an encryption key is generated in your browser and shown once; the server only ever stores it wrapped, so it can't read your clients' private keys.":
     "Настраивается один раз. Подтвердите пароль панели — ключ шифрования создастся в браузере и покажется один раз; сервер хранит только его в обёртке и не может прочитать приватные ключи клиентов.",
-  "*Reset drops all stored encrypted configs and invalidates every subscription URL.* You'll set up a new encryption key afterwards, then re-issue affected peers. Type *RESET* to confirm.":
-    "*Сброс удалит все зашифрованные конфиги и обесценит все ссылки на подписки.* Дальше вы заведёте новый ключ шифрования и перевыпустите затронутых пиров. Для подтверждения введите *RESET*.",
+  "*Reset drops all stored encrypted configs and invalidates every subscription URL.* You'll set up a new encryption key afterwards, then re-issue affected devices. Type *RESET* to confirm.":
+    "*Сброс удалит все зашифрованные конфиги и обесценит все ссылки на подписки.* Дальше вы заведёте новый ключ шифрования и перевыпустите затронутые устройства. Для подтверждения введите *RESET*.",
   "Encrypted {v1} of {v2} · purged {v3} plaintext": "Зашифровано {v1} из {v2} · вычищено {v3} в открытом виде",
   " +{n} more": " и ещё {n}",
-  "Every assigned peer with a stored key is encrypted.": "Все пиры с владельцем и сохранённым ключом зашифрованы.",
+  "Every assigned device with a stored key is encrypted.": "Все устройства с владельцем и сохранённым ключом зашифрованы.",
   "Applying can take up to a minute — the nodes reconfigure and re-pull their lists. This stays open until it finishes.":
     "Применение может занять до минуты — ноды перенастраиваются и заново тянут списки. Окно закроется по завершении.",
   "Reset this node's smart routing — clear just the learned IPs, or wipe + rebuild + re-pull every list. Use it to recover a stuck node.":
@@ -4873,8 +4877,8 @@ export const STR = {
   "This panel has no login configured — changes are disabled.": "У панели не настроен вход — изменения недоступны.",
   "Subscriptions are on and need encrypted config storage. Turn {v1} off first, or keep encrypted storage on — saving this as-is will be rejected.":
     "Подписки включены и требуют шифрованного хранения конфигов. Сначала выключите {v1} или оставьте шифрование включённым — иначе сохранение отклонят.",
-  "An encryption key held only by you (independent of your login password) protects stored client configs so the server can't read the private keys, and unlocks a peer's QR any time you're signed in. The same key powers subscriptions when you turn them on.":
-    "Ключ шифрования есть только у вас (он не связан с паролем входа): он закрывает сохранённые конфиги клиентов (чтобы сервер не читал приватные ключи), и позволяет открывать QR пира не только при создании. На нём же работают подписки, если их включить.",
+  "An encryption key held only by you (independent of your login password) protects stored client configs so the server can't read the private keys, and unlocks a device's QR any time you're signed in. The same key powers subscriptions when you turn them on.":
+    "Ключ шифрования есть только у вас (он не связан с паролем входа): он закрывает сохранённые конфиги клиентов (чтобы сервер не читал приватные ключи), и позволяет открывать QR устройства не только при создании. На нём же работают подписки, если их включить.",
   "Subscriptions serve the encrypted config blobs — turn on *Keep encrypted configs* in {v1} first.":
     "Подписки отдают зашифрованные конфиги — сначала включите *Хранить шифрованные конфиги* в {v1}.",
   "Auto-generate subscription links for new users": "Сразу выдавать ссылку на подписку новым пользователям",
@@ -4889,10 +4893,10 @@ export const STR = {
   "How many rows the Overview's ranked lists show (1–50).":
     "Сколько строк показывать в рейтингах на «Обзоре» (1–50).",
   "All settings saved": "Все настройки сохранены",
-  "Overrides for *{v1}* — blank inherits the default. Changing the subnet or prefix re-provisions this node's links on Save (it briefly drops off the mesh while peers reconnect with the new config). A link's type and AWG params are set on its card under Node connections.":
+  "Overrides for *{v1}* — blank inherits the default. Changing the subnet or prefix re-provisions this node's links on Save (it briefly drops off the mesh while the nodes linked to it reconnect with the new config). A link's type and AWG params are set on its card under Node connections.":
     "Параметры для *{v1}* — пустое поле берёт значение по умолчанию. Смена подсети или префикса пересоберёт подключения этой ноды при сохранении (она ненадолго выпадет из сети, пока соседи переподключаются с новыми настройками). Тип линка и его параметры AWG задаются на его карточке в «Связях ноды».",
   "Ingress address": "Адрес входа",
-  "— what peers and clients dial to reach this node": "— по нему к этой ноде подключаются и пиры, и клиенты",
+  "— what other nodes and clients dial to reach this node": "— по нему к этой ноде подключаются и другие ноды, и клиенты",
   "Hostname or IP — e.g. node.example.com": "Имя хоста или IP — например node.example.com",
   "(auto)": "(авто)",
   "Both ends of this link use these. A blank cell takes the fleet's default in Settings → Mesh, else a fresh value when the link is rebuilt.":
@@ -5331,8 +5335,8 @@ export const STR = {
   "New password must be at least 8 characters.": "В новом пароле должно быть не меньше 8 знаков.",
   "Failed to update.": "Не удалось обновить.",
   "Updated. Reloading — sign in with your new credentials…": "Обновлено. Перезагружаем — войдите с новыми данными…",
-  "Peer added": "Пир добавлен",
-  "Peer removed": "Пир удалён",
+  "Device added": "Устройство добавлено",
+  "Device removed": "Устройство удалено",
   "Node came online": "Нода на связи",
   "Node went offline": "Нода пропал",
   "Failed to save webhook": "Не удалось сохранить вебхук",
@@ -5416,7 +5420,7 @@ export const STR = {
   "Couldn't update credentials.": "Не удалось изменить учётные данные.",
   "Saved. Reloading — sign in with your new credentials…": "Сохранено. Перезагружаем — войдите с новыми данными…",
   "the panel didn't respond. Nothing was lost; try again.": "панель не ответила. Ничего не потеряно, повторите.",
-  "Heads up: changing a node's mesh subnet, interface prefix, or AWG params re-provisions its mesh links — it briefly drops off the mesh while every peer pulls the new config and reconnects.":
+  "Heads up: changing a node's mesh subnet, interface prefix, or AWG params re-provisions its mesh links — it briefly drops off the mesh while every node linked to it pulls the new config and reconnects.":
     "Учтите: смена подсети сети, префикса интерфейсов или параметров AWG пересоберёт подключения ноды — она ненадолго выпадет из сети, пока каждый сосед забирает новые настройки и переподключается.",
   "Routing lists — presets / custom": "Списки маршрутизации — готовые и свои",
   "Content filters — categories / lists": "Фильтры содержимого — категории и списки",
@@ -5463,10 +5467,10 @@ export const STR = {
   "Nodes update at this local time, on the chosen cadence.":
     "Ноды обновляются в это местное время, с выбранной частотой.",
   "Update all lists now": "Обновить все списки",
-  "Live tunnels and creation-time QRs are unaffected, but you won't be able to re-view a peer's QR/config later — you'd rotate its key and re-distribute.":
-    "На живые туннели и QR при создании это не влияет, но посмотреть конфиг или QR пира позже не выйдет — придётся сменить ключ и раздать заново.",
-  "Client configs are stored encrypted at rest (the server can't read the private keys) so a peer's QR stays re-viewable — you unlock it with your encryption key below. Requires the encryption key.":
-    "Конфиги клиентов хранятся зашифрованными (сервер не читает приватные ключи), поэтому QR пира можно посмотреть снова — открыв его своим ключом ниже. Нужен ключ шифрования.",
+  "Live tunnels and creation-time QRs are unaffected, but you won't be able to re-view a device's QR/config later — you'd rotate its key and re-distribute.":
+    "На живые туннели и QR при создании это не влияет, но посмотреть конфиг или QR устройства позже не выйдет — придётся сменить ключ и раздать заново.",
+  "Client configs are stored encrypted at rest (the server can't read the private keys) so a device's QR stays re-viewable — you unlock it with your encryption key below. Requires the encryption key.":
+    "Конфиги клиентов хранятся зашифрованными (сервер не читает приватные ключи), поэтому QR устройства можно посмотреть снова — открыв его своим ключом ниже. Нужен ключ шифрования.",
   "Set default": "По умолчанию",
   "Edit list": "Правка списка",
   "New list": "Новый список",
@@ -6335,8 +6339,8 @@ export const STR = {
     "Настройки панели → Сеть",
   "{v1} — ingress":
     "{v1} — вход",
-  "How peers, clients and turn-proxy links reach *{v1}*.":
-    "Как пиры, клиенты и ссылки turn-прокси попадают на *{v1}*.",
+  "How other nodes, clients and turn-proxy links reach *{v1}*.":
+    "Как другие ноды, клиенты и ссылки turn-прокси попадают на *{v1}*.",
   "This is the host in every client config and turn-proxy link for this node. Prefer a hostname: moving the box then costs one DNS change, and nothing a client already holds has to be re-issued.":
     "Это тот хост, который попадает в каждый клиентский конфиг и в каждую ссылку turn-прокси этой ноды. Лучше указать имя хоста: тогда переезд машины стоит одной записи DNS, и ничего из того, что уже есть у клиентов, переиздавать не придётся.",
   "No nodes yet — enroll a node to configure how it is reached and how it exits.":
@@ -8267,7 +8271,6 @@ export const PLURALS = {
   "threat-IP": ["опасный IP", "опасных IP", "опасных IP"],
   category: ["категория", "категории", "категорий"],
   "VK link": ["VK-ссылка", "VK-ссылки", "VK-ссылок"],
-  peer: ["пир", "пира", "пиров"],
   link: ["связь", "связи", "связей"],
   node: ["нода", "ноды", "нод"],
   user: ["пользователь", "пользователя", "пользователей"],
