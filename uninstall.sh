@@ -114,12 +114,12 @@ hand_ids_to_root(){
 # /etc/ufw/user.rules (only purge deletes them), swg's among them.
 UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
 ufw_forget_named(){ local p port d="${UFW_APPS_DIR:-/etc/ufw/applications.d}"
-  for p in swg-panel swg-panel-acme swg-panel-web; do
+  for p in swg-panel swg-panel-sub swg-panel-acme swg-panel-web; do
     port="$(sed -n 's/^ports=//p' "$d/$p" 2>/dev/null | sed -n 1p)"
     if command -v ufw >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then
       if run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then
         info "  removed swg's ufw rule $p${port:+ ($port)}"
-        [ "$p" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
+        case "$p" in swg-panel-acme|swg-panel-web) [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port";; esac
       else warn "  could not remove swg's ufw rule $p — its profile stays for: ufw delete allow $p"; continue; fi
     fi
     [ -e "$d/$p" ] && run rm -f "$d/$p"

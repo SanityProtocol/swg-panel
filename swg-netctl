@@ -670,6 +670,8 @@ def do_set_listen(service, ip, port):
     rc, out = run(["systemctl", "daemon-reload"])
     if rc:
         raise Reject("daemon-reload failed: " + out.strip())
+    if v_service(service) == "sub":
+        _ufw_follow_sub(ip, port)
     return "persisted %s listen = %s:%d (takes effect on next restart)" % (service, ip, port)
 
 
@@ -875,6 +877,15 @@ def _port80_held():
     return False
 
 
+def _ufw(*args, timeout=30):
+    """ufw with its words in English whatever the box's language: swg reads its answers ("Skipping", "Skipped reloading
+    firewall") and Ubuntu's language packs translate them — Python's gettext reads LANGUAGE before LC_ALL, so that goes
+    (card ufw-follow)."""
+    env = dict(os.environ, LC_ALL="C")
+    env.pop("LANGUAGE", None)
+    return run(["ufw"] + list(args), env=env, timeout=timeout)
+
+
 def _ufw_profile(name, ports, title):
     """swg's NAMED ufw app profile <name> — one file in UFW_DIR/applications.d — then ufw reads it."""
     d = os.path.join(UFW_DIR, "applications.d")
@@ -883,7 +894,34 @@ def _ufw_profile(name, ports, title):
     with open(path, "w") as f:
         f.write("[%s]\ntitle=%s\ndescription=%s (swg-panel)\nports=%s\n" % (name, title, title, ports))
     os.chmod(path, 0o644)
-    run(["ufw", "app", "update", name], timeout=30)
+    # A rule already there moves to the profile's port. Under ssh (a verb run by hand) ufw leaves the running firewall as
+    # it was — "Skipped reloading firewall" — so the moved rule would wait for a reboot: reload it then (card ufw-follow).
+    rc, out = _ufw("app", "update", name)
+    if "Skipped reloading firewall" in (out or ""):
+        _ufw("reload", timeout=60)
+
+
+def _ufw_follow_sub(ip, port):
+    """swg's ufw rule for the subscription page follows the address swg-sub listens on (card ufw-follow): on a public
+    address swg's named rule swg-panel-sub has its port, on loopback there is none. Called where that address is
+    written (set-listen: a change in Settings, the panel's start-up reconcile). The panel's own address is not followed
+    here: its change is confirmed on the new listener before set-listen runs — the Access rework's (1.8.13 item 1).
+    Nothing in a dry run or without ufw; never fatal."""
+    if DRYRUN or not shutil.which("ufw"):
+        return
+    try:
+        if ipaddress.ip_address(ip).is_loopback:
+            rc, out = _ufw("show", "added")
+            if rc == 0 and any(l.strip() == "ufw allow swg-panel-sub" for l in (out or "").splitlines()):
+                _ufw("delete", "allow", "swg-panel-sub")
+                log(LOG_NOTICE, "closed swg's ufw rule swg-panel-sub — the subscription page listens on loopback now")
+            return
+        _ufw_profile("swg-panel-sub", "%d/tcp" % port, "swg-panel subscriptions")
+        rc, out = _ufw("allow", "swg-panel-sub")
+        if rc == 0 and (out or "").strip() and "Skipping" not in out:
+            log(LOG_NOTICE, "opened :%d in ufw as swg's own rule swg-panel-sub — the subscription page listens there" % port)
+    except (OSError, ValueError) as e:
+        log(LOG_NOTICE, "could not set swg's ufw rule swg-panel-sub (%s) — the subscription page's port left as it is" % e)
 
 
 def _ufw_open_http01():
@@ -901,7 +939,7 @@ def _ufw_open_http01():
     except OSError as e:               # never fatal: the order goes on, and says what failed if :80 is closed
         log(LOG_NOTICE, "could not write swg's ufw profile swg-panel-acme (%s) — :80 left as it is" % e)
         return False
-    rc, out = run(["ufw", "allow", "swg-panel-acme"], timeout=30)
+    rc, out = _ufw("allow", "swg-panel-acme")
     if rc or not out.strip() or "Skipping" in out:
         return False
     log(LOG_NOTICE, "opened :80 in ufw as swg's own rule swg-panel-acme — Let's Encrypt's check and every renewal come in on it")
@@ -911,7 +949,7 @@ def _ufw_open_http01():
 def _ufw_close_own_http01():
     """An order that FAILED takes back the swg-panel-acme rule its own _ufw_open_http01 added: nothing of ours will use
     :80 (acme-port80 review F6)."""
-    rc, out = run(["ufw", "delete", "allow", "swg-panel-acme"], timeout=30)
+    rc, out = _ufw("delete", "allow", "swg-panel-acme")
     if not rc:
         log(LOG_NOTICE, "took back swg's ufw rule swg-panel-acme (:80) — the order it was opened for failed")
 

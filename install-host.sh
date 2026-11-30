@@ -2040,12 +2040,33 @@ ufw_profile(){   # ufw_profile <name> <port/proto> <title> — swg's profile fil
   mkdir -p "$PREFIX$UFW_APPS_DIR"
   printf '[%s]\ntitle=%s\ndescription=%s (swg-panel)\nports=%s\n' "$1" "$3" "$3" "$2" > "$PREFIX$UFW_APPS_DIR/$1"
   chmod 644 "$PREFIX$UFW_APPS_DIR/$1"
-  ufw app update "$1" >/dev/null 2>&1 || true
+  # A rule already there moves to the profile's port (a re-install that changed it). Under ssh — where this installer
+  # usually runs — ufw leaves the running firewall as it was, "Skipped reloading firewall", and the moved rule would wait
+  # for a reboot: reload it then (card ufw-follow; ufw 0.36's application_update).
+  # (ufw in English whatever the box's language: its answers are read here and in ufw_open, and Ubuntu's language packs
+  # translate them — Python's gettext reads LANGUAGE before LC_ALL, so that is emptied)
+  case "$(LC_ALL=C LANGUAGE= ufw app update "$1" 2>&1 || true)" in *"Skipped reloading firewall"*) ufw reload >/dev/null 2>&1 || true;; esac
+}
+# ufw_sub — swg's rule for the subscription page follows the address swg-sub listens on: swg-netctl's drop-in (a choice
+# made in Settings) over the unit, as systemd reads them. Public → swg-panel-sub for its port; loopback → none (card
+# ufw-follow; swg-netctl's set-listen does the same when the address moves).
+ufw_sub(){
+  local h="$SUB_BIND" p="$SUB_PORT" v d="$PREFIX/etc/systemd/system/swg-sub.service.d/10-access.conf"
+  if [ -f "$d" ]; then   # read only when there (pipefail: sed on a missing file would end the run)
+    v="$(sed -n 's/^Environment=SWG_SUB_HOST=//p' "$d" | tail -1)"; [ -n "$v" ] && h="$v"
+    v="$(sed -n 's/^Environment=SWG_SUB_PORT=//p' "$d" | tail -1)"; [ -n "$v" ] && p="$v"
+  fi
+  case "$h" in
+    127.*|::1|localhost) command -v ufw >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -cx "ufw allow swg-panel-sub" >/dev/null \
+                           && { run ufw delete allow swg-panel-sub >/dev/null 2>&1 || true; } ;;
+    *) ufw_open swg-panel-sub "$p/tcp" "swg-panel subscriptions" ;;
+  esac
+  return 0
 }
 ufw_open(){   # ufw_open <profile> <port/proto> <title>
   command -v ufw >/dev/null 2>&1 || return 0
   ufw_profile "$1" "$2" "$3"
-  local _o; _o="$(run ufw allow "$1" 2>/dev/null || true)"
+  local _o; _o="$(LC_ALL=C LANGUAGE= run ufw allow "$1" 2>/dev/null || true)"   # English: "Skipping" is read (ufw_profile)
   if ! $DRYRUN && [ -n "$_o" ] && ! printf '%s' "$_o" | grep -c 'Skipping' >/dev/null; then UFW_OPENED_NOW="${UFW_OPENED_NOW:-} $1"; fi
 }
 # ufw_close_own <profile> <port> — an order that FAILED takes back the rule THIS run opened for it: nothing of ours will use
@@ -2405,7 +2426,8 @@ if [ -f "$PREFIX$SUB_DIR/swg-sub" ]; then   # inert until enabled in Settings �
   # read before this run wrote the unit (above, F25).
   write_sub_unit; run systemctl daemon-reload
   if [ "$_sub_off" = yes ]; then ok "swg-sub left disabled and stopped, as it was (systemctl enable --now swg-sub to serve subscriptions)"
-  else run systemctl enable --quiet $_NOW swg-sub || warn "couldn't start swg-sub"; fi
+  else run systemctl enable --quiet $_NOW swg-sub || warn "couldn't start swg-sub"
+       ufw_sub; fi                                  # swg's rule for its port while it listens publicly (card ufw-follow)
   if [ "$_sub_was_up" = yes ] && [ "$(cat "$_subu" 2>/dev/null || true)" != "$_subu_was" ]; then
     if run systemctl restart swg-sub; then ok "swg-sub restarted — its unit changed (it listens on ${SUB_BIND}:${SUB_PORT} unless the panel's Settings set another address)"
       # ⚠️ …AND THE PANEL RECORDS WHERE IT LISTENS NOW. The panel was (re)started above, before swg-sub moved: its start
