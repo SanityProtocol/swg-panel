@@ -596,6 +596,8 @@ const whEventLabel = ev => ({
   "peer.added": T("Device added"), "peer.removed": T("Device removed"),
   "node.online": T("Node came online"), "node.offline": T("Node went offline"),
 }[ev] || ev);
+// a webhook's row says "all events" when it gets every one — the panel stores an empty list as all of them (operator, 2026-12-01)
+const whEventsSaid = evs => (evs || []).length && !WH_EVENTS.every(e => evs.includes(e)) ? evs.map(whEventLabel).join(", ") : T("all events");
 export function WebhookSheet({ hook, onSaved, onClose }) {
   const [url, setUrl] = useState((hook && hook.url) || "");
   const [events, setEvents] = useState(new Set((hook && hook.events) || WH_EVENTS));
@@ -691,9 +693,9 @@ export function IntegrationsSettings() {
 
     <div class="seclabel">${T("Webhooks")}</div>
     <p class="hint" style="margin:0 0 10px">${T("The panel POSTs a signed JSON body to your endpoint when a device is added/removed or a node goes online/offline. Use them for alerting or automation.")}</p>
-    ${(c.webhooks || []).length ? html`<div class="toklist">${c.webhooks.map(h => html`<div class=${"tokrow" + (h.enabled === false ? " off" : "")} key=${h.id}>
+    ${(c.webhooks || []).length ? html`<div class="toklist">${c.webhooks.map(h => html`<div class=${"tokrow wh" + (h.enabled === false ? " off" : "")} key=${h.id}>
       <div class="tokrow-main"><span class="tokrow-label mono">${h.url}</span>
-        <span class="tokrow-meta">${(h.events || []).map(whEventLabel).join(", ") || T("all events")}${h.enabled === false ? " · " + T("val|disabled") : ""}</span></div>
+        <span class="tokrow-meta">${whEventsSaid(h.events)}${h.enabled === false ? " · " + T("val|disabled") : ""}</span></div>
       <button class="btn btn-mini" title=${T("Send a test ping")} onClick=${() => testHook(h)}><${Ic} i="refresh"/> ${T("Test")}</button>
       <button class="btn btn-mini" onClick=${() => editHook(h)}><${Ic} i="pencil"/></button>
       <button class="btn btn-mini btn-danger" onClick=${() => delHook(h)}><${Ic} i="trash"/></button></div>`)}</div>` : null}

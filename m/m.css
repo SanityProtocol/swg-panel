@@ -1184,6 +1184,12 @@ html[data-ui="m"] {
   & .vkpool-pager { flex-wrap: wrap; gap: 8px; }
   /* its foot: Add links on a line of its own, then the pages and View all */
   & .vkpool-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  /* a webhook (Settings → Integrations; operator, 2026-12-01, «Stacked»): its whole URL, its events under it, its buttons on a
+     line of their own at the right — beside the buttons the URL was cut to «https://ho…» and the events took six lines */
+  & .tokrow.wh { flex-wrap: wrap; row-gap: 8px; }
+  & .tokrow.wh > .tokrow-main { flex: 1 1 100%; }
+  & .tokrow.wh .tokrow-label { white-space: normal; overflow-wrap: anywhere; }
+  & .tokrow.wh > button:first-of-type { margin-left: auto; }
   & .vkpool-bar > .btn:first-child { flex: 1 0 100%; min-height: 44px; justify-content: center; }
   & .vkpool-bar .vkpool-pager-in { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; }
   & .vkpool-bar .btn { min-height: 40px; }
