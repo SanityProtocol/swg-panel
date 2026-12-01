@@ -993,7 +993,8 @@ export const STR = {
   "unknown csqtt device": "неизвестное устройство csqtt",
   "Adopting csqtt server": "Принимаем сервер csqtt",
   "Created csqtt peer": "Создано устройство csqtt",
-  "Imported csqtt user from adopted server": "Пользователь csqtt импортирован с принятого сервера",
+  "Imported csqtt user from adopted server": "Устройство csqtt импортировано с принятого сервера",
+  "act|Imported csqtt device from adopted server": "Устройство csqtt импортировано с принятого сервера",
   "Imported peer from an adopted container": "Устройство импортировано из перенятого контейнера",
   "Removed csqtt instance": "Удалён экземпляр csqtt",
   "Rotated csqtt peer password": "Пароль устройства csqtt заменён",
@@ -2493,13 +2494,13 @@ export const STR = {
   "Not an address of this node, so it listens on all addresses (0.0.0.0).": "Это не адрес этой ноды, поэтому сервер слушает на всех адресах (0.0.0.0).",
 
   // WDTT server
-  "WDTT server requested — the node installs it on its next sync. Add users from Devices.":
-    "Сервер WDTT запрошен — нода установит его на следующей синхронизации. Пользователей добавляйте из «Устройств».",
+  "WDTT server requested — the node installs it on its next sync. Add its devices on the Devices tab.":
+    "Сервер WDTT запрошен — нода установит его на следующей синхронизации. Устройства для него добавляйте на вкладке «Устройства».",
   // budget-ok: field <label>, own line
   "Serves": "Обслуживает",
   "Built-in userspace WireGuard": "Встроенный WireGuard в userspace",
-  "WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Devices.":
-    "У WDTT собственный интерфейс WireGuard — пользователи подключаются прямо к нему (никуда вести не нужно). WDTT выпускает ключ и IP каждого пользователя при подключении; добавлять и вести пользователей — из «Устройств».",
+  "WDTT owns its own WireGuard interface — devices attach to it directly (no forwards-to). WDTT mints each device's key + IP on connect; you add + manage its devices on the Devices tab.":
+    "У WDTT собственный интерфейс WireGuard — устройства подключаются прямо к нему (никуда вести не нужно). WDTT выпускает ключ и IP каждого устройства при подключении; добавлять и вести устройства — на вкладке «Устройства».",
   // budget-ok: disclosure title, own line
   "Advanced — built-in interface": "Дополнительно — встроенный интерфейс",
   "Internal subnet": "Внутренняя подсеть",
@@ -2531,12 +2532,12 @@ export const STR = {
   "Recreate with a fresh identity?": "Пересоздать с новой идентичностью?",
   "This *abandons the vaulted server identity* and generates a NEW server key for *{iface}*. Every existing user must *re-import* their link. Use this only if the Encryption Vault can't be unlocked. Type *{iface}* to confirm.":
     "Это *отказывается от депонированной идентичности сервера* и выпускает НОВЫЙ ключ сервера для *{iface}*. Всем существующим пользователям придётся *импортировать заново* свою ссылку. Делайте это, только если хранилище шифрования не открывается. Введите *{iface}* для подтверждения.",
-  "This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.":
-    "Это останавливает и удаляет сервер WDTT *{iface}* на этой ноде и отключает его пользователей. Учётные данные каждого пользователя — это пароль на *этом* сервере, поэтому его устройства уходят вместе с ним (устройство, у которого есть подключения ещё где-то, их сохраняет). Введите *{iface}* для подтверждения.",
+  "This stops and removes the WDTT server *{iface}* on this node and disconnects its devices. Each device's credential is a password on *this* server, so the devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.":
+    "Это останавливает и удаляет сервер WDTT *{iface}* на этой ноде и отключает его устройства. Учётные данные каждого устройства — это пароль на *этом* сервере, поэтому устройства уходят вместе с ним (устройство, у которого есть подключения ещё где-то, их сохраняет). Введите *{iface}* для подтверждения.",
   "This server is being *taken over* right now — its settings are read-only until the node reports the result.":
     "Этот сервер *принимается* прямо сейчас — его настройки только для чтения, пока нода не сообщит результат.",
-  "*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each user's key on connect.":
-    "*WDTT* владеет собственным интерфейсом *WireGuard* *({iface} · {addr})* и выпускает ключ каждого пользователя при подключении.",
+  "*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each device's key on connect.":
+    "*WDTT* владеет собственным интерфейсом *WireGuard* *({iface} · {addr})* и выпускает ключ каждого устройства при подключении.",
 
   // ── interfaces: adopt, details, create/edit, key drift, mesh links (js/iface.js) ────────────────
   // "Adopt" is the panel's word for taking over an interface the node already runs — «принять», kept
@@ -2569,7 +2570,7 @@ export const STR = {
   "Server address": "Адрес сервера",
   "Server name": "Имя сервера",
   // budget-ok: Panel heading, own line
-  "Users on this server": "Пользователи этого сервера",
+  "Devices on this server": "Устройства этого сервера",
   "Devices on this interface": "Устройства на этом интерфейсе",
   "LAST SEEN": "БЫЛ",
   "EXPIRES": "ИСТЕКАЕТ",
@@ -5664,10 +5665,10 @@ export const STR = {
   "Device connections": "Подключения устройства",
   "Opens the app automatically": "Открывает приложение само",
   "Adopt turn-proxy": "Принять turn-прокси",
-  "This rewrites every user's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.":
-    "Ссылки всех пользователей изменятся — адрес и порт DTLS входят в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и пользователи сохранятся, сервер ненадолго переподключится.",
-  "This rewrites every user's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.":
-    "Ссылки всех пользователей изменятся — внутренний порт WG входит в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и пользователи сохранятся, сервер ненадолго переподключится.",
+  "This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.":
+    "Ссылки всех устройств изменятся — адрес и порт DTLS входят в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и устройства сохранятся, сервер ненадолго переподключится.",
+  "This rewrites every device's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.":
+    "Ссылки всех устройств изменятся — внутренний порт WG входит в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и устройства сохранятся, сервер ненадолго переподключится.",
   "Detected *{v1}*{v2} — change only if wrong": "Это *{v1}*{v2} — меняйте, если неверно",
   "Pick the fork this server runs": "Укажите, какая сборка здесь работает",
   "Scrape config": "конфиг сбора",
@@ -5902,11 +5903,11 @@ export const STR = {
   "Subnet must be an IPv4 /24 CIDR (e.g. 10.66.67.1/24).": "Подсеть должна быть IPv4 /24 CIDR (например 10.66.67.1/24).",
   "creating csqtt server… (the node installs it on its next sync)":
     "создаём сервер csqtt… (нода установит его на следующей синхронизации)",
-  "csqtt server requested — the node installs it on its next sync. Add users from Devices.":
-    "Сервер csqtt заказан — нода установит его на следующей синхронизации. Пользователей добавляйте на вкладке «Устройства».",
+  "csqtt server requested — the node installs it on its next sync. Add its devices on the Devices tab.":
+    "Сервер csqtt заказан — нода установит его на следующей синхронизации. Устройства для него добавляйте на вкладке «Устройства».",
   "Built-in raw-IP tunnel": "Встроенный raw-IP туннель",
-  "csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Devices.":
-    "csqtt владеет своим raw-IP TUN интерфейсом — пользователи подключаются прямо к нему (никуда не перенаправляет). Адрес каждому он выдаёт при подключении; добавляйте и ведите пользователей на вкладке «Устройства».",
+  "csqtt owns its own raw-IP TUN interface — devices attach to it directly (no forwards-to). It mints each device's address on connect; add + manage its devices on the Devices tab.":
+    "csqtt владеет своим raw-IP TUN интерфейсом — устройства подключаются прямо к нему (никуда не перенаправляет). Адрес каждому устройству он выдаёт при подключении; добавляйте и ведите устройства на вкладке «Устройства».",
   "Auto-assigned to avoid collisions with this node's other servers, interfaces, and ports. /24 only.":
     "Назначается автоматически, чтобы не столкнуться с другими серверами, интерфейсами и портами этой ноды. Только /24.",
   "Connected to this csqtt server": "Подключены к этому серверу csqtt",
@@ -5921,11 +5922,11 @@ export const STR = {
     "Сервер csqtt удалён — нода снесёт его на следующей синхронизации.",
   "Delete csqtt server · {v1}": "Удалить сервер csqtt · {v1}",
   "Delete server": "Удалить сервер",
-  "This removes the *{iface}* csqtt server and *unassigns + deletes* every user on it — their credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.":
-    "Это удалит сервер csqtt *{iface}* и *отвяжет и удалит* всех его пользователей — их учётные данные это пароль на этом сервере, а без сервера он ничего не значит. Введите *{iface}* для подтверждения.",
+  "This removes the *{iface}* csqtt server and *unassigns + deletes* every device on it — its credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.":
+    "Это удалит сервер csqtt *{iface}* и *отвяжет и удалит* все его устройства — их учётные данные это пароль на этом сервере, а без сервера он ничего не значит. Введите *{iface}* для подтверждения.",
   "Edit csqtt interface · {v1}": "Изменить интерфейс csqtt · {v1}",
-  "*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each user's address on connect.":
-    "*csqtt* владеет своим raw-IP туннелем *({iface} · {addr})* и выдаёт адрес каждому пользователю при подключении.",
+  "*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each device's address on connect.":
+    "*csqtt* владеет своим raw-IP туннелем *({iface} · {addr})* и выдаёт адрес каждому устройству при подключении.",
   "CSQTT fork: {v1}": "Форк CSQTT: {v1}",
 
   // ── what a peer publishes to its subscription (the clickable protocol tags) ──
@@ -5990,8 +5991,8 @@ export const STR = {
     "Нода не смогла определить, какая версия csqtt работает на этом сервере, а захват наугад может отключить его клиентов. Обновите страницу через минуту; если версия так и не определится, остановите этот сервер и создайте новый из панели.",
   "this server runs csqtt {v1}, a version this panel doesn't run — taking it over would cut off its clients":
     "этот сервер работает на csqtt {v1} — эту версию панель не запускает, и при захвате его клиенты потеряли бы связь",
-  "a csqtt server this panel doesn't manage already holds {v1} on this node — adopt it from the node's page to take it over with its users, or pick another name":
-    "сервер csqtt, которым эта панель не управляет, уже занимает {v1} на этой ноде — примите его со страницы ноды, чтобы забрать вместе с пользователями, или выберите другое имя",
+  "a csqtt server this panel doesn't manage already holds {v1} on this node — adopt it from the node's page to take it over with its devices, or pick another name":
+    "сервер csqtt, которым эта панель не управляет, уже занимает {v1} на этой ноде — примите его со страницы ноды, чтобы забрать вместе с устройствами, или выберите другое имя",
   "this server's tunnel subnet isn't an IPv4 /24: {v1}": "подсеть туннеля этого сервера не IPv4 /24: {v1}",
   "unknown csqtt fork: {v1}": "неизвестный форк csqtt: {v1}",
   "this node has no endpoint address yet, so clients would have nothing to dial — set the node's endpoint host, or pass one with the adopt":
@@ -6626,7 +6627,8 @@ export const STR = {
   "Fitted mesh link padding to its MTU (live)": "Паддинг связи сети подогнан под её MTU (на лету)",
   "Flagged node for removal": "Нода помечена к удалению",
   "Host update started": "Обновление хоста запущено",
-  "Imported WDTT user from adopted server": "Пользователь WDTT перенесён с принятого сервера",
+  "Imported WDTT user from adopted server": "Устройство WDTT перенесено с принятого сервера",
+  "act|Imported WDTT device from adopted server": "Устройство WDTT перенесено с принятого сервера",
   "Installed turn-proxy": "Установлен turn-прокси",
   "Linked node": "Ноды связаны",
   "Ingress address followed the public IP": "Адрес входа перешёл на новый внешний IP",
@@ -6987,8 +6989,8 @@ export const STR = {
   "unknown node(s): {v1}": "неизвестные ноды: {v1}",
   "{v1} is a system mesh link — not an interface for devices": "{v1} — служебная связь сети, а не интерфейс для устройств",
   // A peer may hold a mix of kinds; these three replace the flat "that's a WDTT interface" refusal.
-  "{v1} is a self-contained turn server — add its users from the device sheet, not by adopting a WireGuard key":
-    "{v1} — самодостаточный turn-сервер: его пользователей добавляют из карточки устройства, а не принятием ключа WireGuard",
+  "{v1} is a self-contained turn server — add its devices from the device sheet, not by adopting a WireGuard key":
+    "{v1} — самодостаточный turn-сервер: устройства для него добавляют из карточки устройства, а не принятием ключа WireGuard",
   "this device has another key now — reopen it":
     "у этого устройства теперь другой ключ — откройте его заново",
   "this device changed since you opened it — reopen it":

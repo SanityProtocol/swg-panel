@@ -1977,7 +1977,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
       listen: lhost + ":" + lport, wg_port: parseInt(String(wgPort).trim(), 10), max_passwords: 200, stopped: false, ...(pin ? { bind_ip: pin } : {}) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
-    toast(T("WDTT server requested — the node installs it on its next sync. Add users from Devices."), "ok");
+    toast(T("WDTT server requested — the node installs it on its next sync. Add its devices on the Devices tab."), "ok");
   };
   return html`<${Fragment}>
     <div class="field"><label>${T("Serves")}</label>
@@ -1985,7 +1985,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
         <span>${T("Built-in userspace WireGuard")}</span>
         <span class="mono faint">${iface} · ${subnet}</span>
       </div>
-      <div class="hint">${T("WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Devices.")}</div>
+      <div class="hint">${T("WDTT owns its own WireGuard interface — devices attach to it directly (no forwards-to). WDTT mints each device's key + IP on connect; you add + manage its devices on the Devices tab.")}</div>
     </div>
     <${Disclosure} title=${T("Advanced — built-in interface")} open=${adv} onToggle=${() => setAdv(a => !a)}>
       <div class="row2">
@@ -2280,7 +2280,7 @@ export function WdttManageSheet({ node, w: w0 }) {
     if (port.trim() && !/^\d+$/.test(port.trim())) return setMsg({ k: "err", t: T("Listen port must be a number.") });
     if (endpointDirty) {   // endpoint / DTLS port is baked into every user's link → confirm the re-issue
       pushModal(html`<${ConfirmSheet} title=${T("Change the endpoint or port?")} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This rewrites every user's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
+        body=${T("This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
       return;
     }
     if (rawErr) return setMsg({ k: "err", t: rawErr });
@@ -2412,7 +2412,7 @@ export function WdttDeleteSheet({ node, iface }) {
   };
   return html`<${Sheet} title=${T("Delete WDTT server · {v1}", { v1: iface })}
     foot=${footRow({ onCancel: closeModal, disabled: busy || confirm !== phrase, onAction: del, action: T("Delete server"), danger: true })}>
-    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.", { iface })}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This stops and removes the WDTT server *{iface}* on this node and disconnects its devices. Each device's credential is a password on *this* server, so the devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.", { iface })}</span></div>
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${confirm} onInput=${e => setConfirm(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
@@ -2465,7 +2465,7 @@ export function EditWdttSheet({ node, iface }) {
     // the internal WG port is baked into each wdtt:// link → a change re-issues it
     if (!!oldListen && (wgPort.trim() || "56001") !== String(cfg.wg_port || "56001")) {
       pushModal(html`<${ConfirmSheet} title=${T("Change the internal WG port?")} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This rewrites every user's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.")}
+        body=${T("This rewrites every device's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")}
         onConfirm=${doSave}/>`);
       return;
     }
@@ -2487,7 +2487,7 @@ export function EditWdttSheet({ node, iface }) {
           : html`<${Fragment}>${control("stop", "stop", (isMobile() ? T("rowact|Stop") : T("Stop service")), T("Take this WDTT server down (stays down until started)"))}${control("restart", "refresh", (isMobile() ? T("rowact|Restart") : T("Restart service")), T("Bounce this WDTT server on the node"))}<//>`}
       <//>`, onCancel: closeModal, disabled: busy || adopting || !!wgperr || !!egressSaveBlock(eg, emode), title: (adopting ? T("This server is being adopted — wait for the node to finish") : wgperr || egressSaveBlock(eg, emode)) || "", onAction: save, action: T("Save") })}>
     ${adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* right now — its settings are read-only until the node reports the result.")}</span></div>` : null}
-    <div class="iface-intro"><div>${Trich("*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each user's key on connect.", { iface, addr: wgAddr || "—" })}</div></div>
+    <div class="iface-intro"><div>${Trich("*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each device's key on connect.", { iface, addr: wgAddr || "—" })}</div></div>
     <div class="row2">
       <div class="field"><label>${T("WDTT server")}</label>
         <div class="ro-field" style="display:flex;align-items:center;gap:10px"><span class="mono">${forkLabel}</span><span class="grow"></span><span class="mono">${oldListen || "—"}</span></div>
@@ -2677,7 +2677,7 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
     const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), fork: csqttForkOfLine(line), ...(line !== CSQTT_DEFAULT_LINE ? { line } : {}) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
-    toast(T("csqtt server requested — the node installs it on its next sync. Add users from Devices."), "ok");
+    toast(T("csqtt server requested — the node installs it on its next sync. Add its devices on the Devices tab."), "ok");
   };
   return html`<${Fragment}>
     <div class="field"><label>${T("Serves")}</label>
@@ -2685,7 +2685,7 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
         <span>${T("Built-in raw-IP tunnel")}</span>
         <span class="mono faint">${iface} · ${subnet}</span>
       </div>
-      <div class="hint">${T("csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Devices.")}</div>
+      <div class="hint">${T("csqtt owns its own raw-IP TUN interface — devices attach to it directly (no forwards-to). It mints each device's address on connect; add + manage its devices on the Devices tab.")}</div>
     </div>
     <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
@@ -2786,7 +2786,7 @@ export function CsqttManageSheet({ node, c: c0 }) {
     // A version switch asks first, and carries any other change with it. Going back to what already runs (a switch
     // that failed, or one not landed yet) needs no question: nothing restarts that is not already restarting.
     const askEndpoint = () => pushModal(html`<${ConfirmSheet} title=${T("Change the endpoint or port?")} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This rewrites every user's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
+        body=${T("This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
     if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? askEndpoint : doSave)) return;
     if (endpointDirty) { askEndpoint(); return; }
     if (lineDirty) { doSave(); return; }
@@ -2848,7 +2848,7 @@ export function CsqttDeleteSheet({ node, iface }) {
   };
   return html`<${Sheet} title=${T("Delete csqtt server · {v1}", { v1: iface })}
     foot=${footRow({ onCancel: closeModal, danger: true, disabled: busy || confirm !== phrase, onAction: del, action: T("Delete server") })}>
-    <div class="notice warn"><${Ic} i="shield"/><span>${Trich("This removes the *{iface}* csqtt server and *unassigns + deletes* every user on it — their credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.", { iface })}</span></div>
+    <div class="notice warn"><${Ic} i="shield"/><span>${Trich("This removes the *{iface}* csqtt server and *unassigns + deletes* every device on it — its credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.", { iface })}</span></div>
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${confirm} onInput=${e => setConfirm(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
@@ -3030,7 +3030,7 @@ export function EditCsqttSheet({ node, iface, pick }) {
         ${notup ? control("start", "play", (isMobile() ? T("rowact|Start") : T("Start service")), T("Bring this csqtt server up on the node"))
           : html`<${Fragment}>${control("stop", "stop", (isMobile() ? T("rowact|Stop") : T("Stop service")), T("Take this csqtt server down (stays down until started)"))}${control("restart", "refresh", (isMobile() ? T("rowact|Restart") : T("Restart service")), T("Bounce this csqtt server on the node"))}<//>`}
       <//>`, onCancel: () => (closeRef.current ? closeRef.current() : closeModal()), disabled: busy || !!egressSaveBlock(eg, emode), title: egressSaveBlock(eg, emode) || "", onAction: save, action: T("Save") })}>
-    <div class="iface-intro"><div>${Trich("*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each user's address on connect.", { iface, addr: tunAddr || "—" })}</div></div>
+    <div class="iface-intro"><div>${Trich("*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each device's address on connect.", { iface, addr: tunAddr || "—" })}</div></div>
     ${/* Same read-only identity row WDTT's edit sheet carries. csqtt has no fork choice and no internal WG
           port — it is a raw-IP datapath — so this is the server and where it listens, and nothing else. */""}
     <div class="row2">

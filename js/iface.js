@@ -283,8 +283,8 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
       </div>
     <//>
 
-    ${wd && ((cand.wdtt || {}).users || []).length ? html`<${Panel} icon="users" title=${T("Users on this server")} count=${((cand.wdtt || {}).users || []).length} pad=${false}>
-      <table><thead><tr><th>${T("col|User")}</th><th>${T("col|Address")}</th><th>${T("LAST SEEN")}</th><th>${T("EXPIRES")}</th><th>VK</th><th class="num">${T("TRANSFER")}</th></tr></thead>
+    ${wd && ((cand.wdtt || {}).users || []).length ? html`<${Panel} icon="users" title=${T("Devices on this server")} count=${((cand.wdtt || {}).users || []).length} pad=${false}>
+      <table><thead><tr><th>${T("col|Device")}</th><th>${T("col|Address")}</th><th>${T("LAST SEEN")}</th><th>${T("EXPIRES")}</th><th>VK</th><th class="num">${T("TRANSFER")}</th></tr></thead>
         <tbody>${((cand.wdtt || {}).users || []).map((u, i) => html`<tr key=${"wu" + i}>
           <td>${u.label || html`<span class="faint">${T("Device {n}", { n: i + 1 })}</span>`}${u.disabled ? html` <span class="tg tg-ign">${T("tag|disabled")}</span>` : null}</td>
           <td class="addr">${u.ip || html`<span class="faint">—</span>`}</td>

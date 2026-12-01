@@ -268,6 +268,8 @@ const shown = () => _shown || (_shown = {
   "Assigned peer": () => T("act|Assigned device"), "Unassigned peer": () => T("act|Unassigned device"),
   "Adopted peer": () => T("act|Adopted device"), "Corrected peer address": () => T("act|Corrected device address"),
   "Rotated csqtt peer password": () => T("act|Rotated csqtt device password"),
+  "Imported WDTT user from adopted server": () => T("act|Imported WDTT device from adopted server"),
+  "Imported csqtt user from adopted server": () => T("act|Imported csqtt device from adopted server"),
   "Imported peer from an adopted container": () => T("act|Imported device from an adopted container"),
   "Imported peer from an onboarded interface": () => T("act|Imported device from an onboarded interface"),
   "Added deployment": () => T("act|Added connection"), "Removed deployment": () => T("act|Removed connection"),

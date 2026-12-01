@@ -33300,7 +33300,7 @@ def api(method, path, qs, body, deps):
         # which missed every adopted instance the operator named themselves.
         _akind = iface_kind(deps, nodes, snaps, target["node"], target["iface"], target.get("type") or "")
         if is_keyless_kind(_akind):
-            return 400, {"ok": False, **perr("{v1} is a self-contained turn server — add its users from the device sheet, not by adopting a WireGuard key", v1=target["iface"]), "code": "wdtt_iface"}
+            return 400, {"ok": False, **perr("{v1} is a self-contained turn server — add its devices from the device sheet, not by adopting a WireGuard key", v1=target["iface"]), "code": "wdtt_iface"}
         if not valid_addr(target["ip"]):
             return 400, {"ok": False, **perr("invalid address {v1}", v1=repr(target["ip"])), "code": "bad_request"}
         roster = roster_load(roster_path)
@@ -35507,7 +35507,7 @@ def api(method, path, qs, body, deps):
         if iface not in (nodes[nid].get("csqtt") or {}):
             _fsnap = ((deps.get("node_snaps") or {}).get(nid) or {})
             if any((c or {}).get("iface") == iface for c in (_fsnap.get("csqtt_candidates") or [])):
-                return 400, {"ok": False, **perr("a csqtt server this panel doesn't manage already holds {v1} on this node — adopt it from the node's page to take it over with its users, or pick another name", v1=iface), "code": "iface_taken"}
+                return 400, {"ok": False, **perr("a csqtt server this panel doesn't manage already holds {v1} on this node — adopt it from the node's page to take it over with its devices, or pick another name", v1=iface), "code": "iface_taken"}
         inst = dict((nodes[nid].get("csqtt") or {}).get(iface) or {}); inst["iface"] = iface
         _fork_from = str(inst.get("fork") or "")
         # csqtt is one implementation today (amurcanov), but the catalog is fork-shaped and others are being
