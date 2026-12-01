@@ -99,6 +99,8 @@ try {
   let oldSrc;
   try { oldSrc = execFileSync("git", ["-C", ROOT, "show", PRE_K3 + ":js/views.js"], { encoding: "utf8", maxBuffer: 1 << 26 }); }
   catch (e) { console.log("spa_scale_selftest: cannot read the pre-K3 views.js (" + PRE_K3 + "): " + String(e.message).slice(0, 200)); process.exit(1); }
+  // item 25 renamed a label these rows carry (screens only, not K3's logic): the oracle shows today's word
+  oldSrc = oldSrc.replaceAll('T("(peer)")', 'T("(device)")');
   OLD = await sibling("js/views.js", oldSrc, "prek3");
   V = await load("js/views.js");
   O = await load("js/screen-overview.js");

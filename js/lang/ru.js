@@ -4525,6 +4525,7 @@ export const STR = {
   "Clear all activity?": "Очистить всю историю?",
   // budget-ok: empty-state block, wraps
   "No users online": "Нет пользователей онлайн",
+  "No devices online": "Нет устройств онлайн",
   "No user has an online device right now.": "Сейчас ни у кого нет активных устройств.",
   "No connections online": "Нет активных соединений",
   "No device is online with these filters.": "С этими фильтрами нет активных устройств.",

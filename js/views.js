@@ -1397,7 +1397,7 @@ export function OnlineUsersTag({ nodeId, cls, trigger, presence, rangeLabel }) {
   const rows = isPeers ? peerRows : userRows;
   const count = isPeers ? peerRows.length : onlineUserCount(userRows);
   const title = isPeers ? T("Online devices") : (presence ? T("Users online · {v1}", { v1: rangeLabel || T("val|range") }) : T("Online users"));
-  const word = isPeers ? "peer" : "user";
+  const word = isPeers ? "device" : "user";
   const dflt = (c, w) => html`<span class="dot"></span><b class=${"oncount" + (c ? " on" : "")}>${c}</b> ${pluralWord(c, w || "user")}`;
   // hoverOnly on the popover frees the click to TOGGLE the mode (rather than pin the bubble); the bubble updates live.
   const trig = c => html`<span class="onl-toggle" title=${T("Click to switch users / devices")} onClick=${e => { e.stopPropagation(); e.preventDefault(); setMode(m => m === "users" ? "peers" : "users"); }}>${(trigger || dflt)(c, word)}</span>`;
@@ -1434,7 +1434,7 @@ export function OnlineSheet({ nodeId = null } = {}) {
   return html`<${Sheet} title=${(name ? name + " · " : "") + T("Online now · {n}", { n: count })} noGuard=${true} foot=${onsheetFoot(mode)}>
     <div class="dpsw netsw-share onsheet-sw" role="radiogroup" aria-label=${T("Users or devices")}>${[["users", T("Users")], ["peers", T("Devices")]].map(([v, l]) =>
       html`<button type="button" role="radio" aria-checked=${mode === v} class=${mode === v ? "on" : ""} onClick=${() => setMode(v)}>${l}</button>`)}</div>
-    ${!rows.length ? html`<div class="empty"><b>${peers ? T("No connections online") : T("No users online")}</b></div>` : onsheetRows(rows, peers)}
+    ${!rows.length ? html`<div class="empty"><b>${peers ? T("No devices online") : T("No users online")}</b></div>` : onsheetRows(rows, peers)}
   <//>`;
 }
 // Any other online count on a phone (a node's peers, an interface's, a turn proxy's connections): the same sheet, for the

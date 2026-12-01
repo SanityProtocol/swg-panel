@@ -208,7 +208,7 @@ export function ActivityHistoryScreen() {
   if (activityView.action) list = list.filter(e => e.action === activityView.action);
   // search the TRANSLATED text as well as the stored English: the operator types what they can see,
   // and a row written before the sweep still matches its English verb.
-  if (q) list = list.filter(e => (e.verb + " " + srvVerb(e.verb) + " " + e.name + " " + (e.detail || "") + " " + srvDetail(e))
+  if (q) list = list.filter(e => (e.verb + " " + srvVerb(e.verb) + " " + e.name + " " + srvName(e) + " " + (e.detail || "") + " " + srvDetail(e))
     .toLowerCase().includes(q));
   const pageSize = 25;
   const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
@@ -216,7 +216,7 @@ export function ActivityHistoryScreen() {
   const pageRows = list.slice((page - 1) * pageSize, page * pageSize);
   const setPage = p => { activityView.page = p; bump(); };
   const delOne = e => openConfirm({ title: T("Delete this entry?"), confirmLabel: T("Delete"), danger: true,
-    body: Trich("Remove this record — *{v1}{v2}*? This can't be undone.", { v1: srvVerb(e.verb), v2: e.name ? " · " + e.name : "" }),
+    body: Trich("Remove this record — *{v1}{v2}*? This can't be undone.", { v1: srvVerb(e.verb), v2: e.name ? " · " + srvName(e) : "" }),
     onConfirm: async () => { await api.eventDelete(e.eid); await load(); } });
   const clearAll = () => openConfirm({ title: T("Clear all activity?"), confirmLabel: T("Clear history"), danger: true,
     body: Trich("Delete *all {v1}* from the activity log? This can't be undone.", { v1: plural(all.length, "record") }),
