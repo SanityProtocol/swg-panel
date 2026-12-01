@@ -4001,7 +4001,7 @@ export const STR = {
   // budget-ok: label suffix, wraps with the label
   "— optional, to tell devices apart": "— необязательно, чтобы различать устройства",
   "iPhone, Router, Laptop…": "iPhone, роутер, ноутбук…",
-  "— one, or several for redundancy (same credential)": "— одна или несколько для резерва (тот же ключ)",
+  "— one, or several for redundancy (same credential)": "— одно или несколько для резерва (тот же ключ)",
   "— check to connect, uncheck to remove": "— отметить = подключить, снять = убрать",
   // A peer holding several kinds holds several independent credentials — rotating it rotates all of them.
   "Rotate credentials": "Сменить данные",
@@ -5482,17 +5482,17 @@ export const STR = {
   "Full tunnel by default. Narrow for split tunnel.": "По умолчанию весь трафик. Сузьте для раздельного туннеля.",
   "Comma-separated IPs. Blank = no DNS line.": "Адреса через запятую. Пусто — строки DNS не будет.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
-  "Pick at least one target.": "Выберите хотя бы одно назначение.",
+  "Pick at least one connection.": "Выберите хотя бы одно подключение.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "generating key…": "создаём ключ…",
   // an all-keyless peer mints no keypair — its credential is the panel-owned access password
   "creating peer…": "создаём пира…",
-  "A target has an invalid address.": "У одного из назначений неверный адрес.",
+  "A connection has an invalid address.": "У одного из подключений неверный адрес.",
   "Apply these changes?": "Применить изменения?",
   "This device's private key isn't available here, so new connections get the same key + PSK but a fresh QR / config can't be generated.":
     "Приватного ключа устройства здесь нет, поэтому новые подключения получат тот же ключ и PSK, но свежий QR или конфиг не собрать.",
-  "store_configs is off, so the client's private key isn't kept — new targets get the same key + PSK, but a fresh QR can't be shown.":
-    "store_configs выключен, приватный ключ клиента не хранится — новые назначения получат тот же ключ и PSK, но показать свежий QR не выйдет.",
+  "store_configs is off, so the client's private key isn't kept — new connections get the same key + PSK, but a fresh QR can't be shown.":
+    "store_configs выключен, приватный ключ клиента не хранится — новые подключения получат тот же ключ и PSK, но показать свежий QR не выйдет.",
   "Each address must be a valid IPv4.": "Каждый адрес должен быть верным IPv4.",
   "Expiry can't be later than the subscription's (": "Срок не может быть позже подписки (",
   "Saved (some changes couldn't be persisted).": "Сохранено (часть изменений записать не удалось).",

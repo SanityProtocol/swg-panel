@@ -421,7 +421,7 @@ export function CreatePeerSheet({ prefill }) {
   const keyed = chosen.filter(t => !isSelfContainedKind(kindFor(t)));
 
   const validate = () => {
-    if (!chosen.length) return T("Pick at least one target.");
+    if (!chosen.length) return T("Pick at least one connection.");
     const badIp = keyed.find(t => !V.ipv4(String(t.ip || "").trim()));
     if (badIp) return T("Invalid address for {v1}.", { v1: Store.nodeName(badIp.node) + "/" + badIp.iface });
     for (const t of keyed) {                      // each deployment's own settings, validated on its own
@@ -620,7 +620,7 @@ export function AddTargetSheet({ peer, back, child }) {
   };
   const save = () => {
     if (nochange) { back(); return; }
-    if (badIp) return setMsg({ k: "err", t: T("A target has an invalid address.") });
+    if (badIp) return setMsg({ k: "err", t: T("A connection has an invalid address.") });
     if (chosen.length === 0) {                       // a peer must live on at least one interface — none left = delete it
       pushModal(html`<${ConfirmSheet} title=${T("Delete this peer?")} confirmLabel=${T("Yes, delete")} danger=${true}
         body=${T("You've unchecked every interface, so there's nothing left to connect this device to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?")
@@ -668,7 +668,7 @@ export function AddTargetSheet({ peer, back, child }) {
               sealed config apart. A keyless target has no key or QR to miss, and a peer with no key yet gets one on Save. */""}
         ${added.some(c => !isSelfContainedKind(kindFor(c))) && !srcConf && !freshKey.current && peer.pubkey ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Store.storeConfigs
             ? T("This device's private key isn't available here, so new connections get the same key + PSK but a fresh QR / config can't be generated.")
-            : T("store_configs is off, so the client's private key isn't kept — new targets get the same key + PSK, but a fresh QR can't be shown.")}</span></div>` : null}
+            : T("store_configs is off, so the client's private key isn't kept — new connections get the same key + PSK, but a fresh QR can't be shown.")}</span></div>` : null}
         <div class="field"><label>${T("label|Connections")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— check to connect, uncheck to remove")}</span></label>
           <${TargetPicker} initial=${initial} pubPeer=${peer} onChange=${setChosen}/></div>
         ${limGone.length ? html`<div class="notice warn"><${Ic} i="gauge"/><span>${limGone.length === 1
@@ -701,10 +701,11 @@ export function PeerViewSheet({ pid, node, iface }) {
   // Same status treatment as the peer QR modal: in a subscription → subscription status in the header (right) + the
   // peer's own status on a line under it; not in a subscription → the peer's own status takes the header slot.
   const headExtra = u ? html`<${SubStatusLine} user=${u} pos="hr"/>` : html`<${PeerStatusLine} peer=${p} pos="hr"/>`;
-  // ⚠️ MEASURED in Russian, the tight case: Close · QR · Targets · Edit · Block/Unblock · Unassign/Delete need 658–669px of
-  // footer (Unblock the widest), so at 640 the last button fell to a second row. 700 holds one row; 760 also keeps the traffic block's
-  // tabs and a custom window's two dates on the Traffic line (the peer, user and group windows share that width). A narrower window
-  // still wraps (the sheet caps itself at calc(100vw - 32px)).
+  // ⚠️ MEASURED in Russian, the tight case: Close · QR · Connections · Edit · Block/Unblock · Unassign/Delete need 679px of
+  // footer with the 16px spacer (Unblock the widest; «Подключения» since item 25, re-measured 2026-12-01: 39px to spare at 760), so at
+  // 640 the last button fell to a second row. A 722px sheet is the least that holds one row; 760 also keeps the traffic block's tabs
+  // and a custom window's two dates on the Traffic line (the peer, user and group windows share that width). A narrower window still
+  // wraps (the sheet caps itself at calc(100vw - 32px)).
   return html`<${Sheet} title=${p.title || (u ? u.name : T("Unassigned device"))} width=${760} headExtra=${headExtra} subject=${{ kind: "peer", id: pid }}
     foot=${html`<${Fragment}>
       <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
@@ -1129,12 +1130,13 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
             : isKeyless ? (rotating ? T("Rotating link…") : T("Rotate link"))
             : (rotating ? T("Rotating keys…") : T("Rotate keys"))}</button>`;
   // ⚠️ MEASURED, not eyeballed, and measured in RUSSIAN because that is the tight case: the seven footer controls (QR,
-  // Targets, Networks, Rotate keys, Block, Cancel, Save) need ~686px of button plus a QR that is not always there, so 780
-  // fitted six labels and nothing more — the moment a peer had configs to show, they were shoulder to shoulder again.
+  // Connections, Networks · 12, Rotate keys, Unblock, Cancel, Save) hold one row from an 882px sheet, 890 with Rotate credentials
+  // («Подключения» since item 25, re-measured 2026-12-01; «Цели» needed 832 / 840), so 900; English needs at most 882. 780 fitted
+  // six labels and nothing more. A fix button in Rotate's place (Restore interface 942, Recreate & rekey 970) wraps, as at 880.
   // Sheet still caps itself at calc(100vw - 32px), so this is a ceiling and not a floor.
   // dirtyRef: `_dirty`, the Save gate — the switches, a limit's pills and a deployment's staged limit are clicks the input listener
   // never sees, and an edit undone on a data-tracked field asks nothing (limits-l5 F14)
-  return html`<${Sheet} title=${T("Edit device")} width=${880} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
+  return html`<${Sheet} title=${T("Edit device")} width=${900} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
     dirtyRef=${{ current: _dirty }}
     foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("label|Connections")}</button>${hasKeyed
         ? html`<button class="btn btn-ghost" onClick=${() => openPeerNetworks(live)}><${Ic} i="network"/> ${(live.routes || []).length ? T("Networks · {n}", { n: live.routes.length }) : T("Networks")}</button>` : isMobile() ? html`<button class="btn btn-danger m-pdel" onClick=${() => confirmDeletePeer(peer, null, true)}>${T("Delete")}</button>` : null}${fixBtn}${peerBlockBtn(peer)}`, onCancel: done, disabled: busy || !_dirty, title: _dirty ? "" : T("No changes to save"), onAction: save, action: T("Save") })}>
