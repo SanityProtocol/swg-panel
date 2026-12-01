@@ -146,7 +146,7 @@ check("call sites binding a count into a sentence were found", counted.length >=
 const EXEMPT = [{
   file: "iface.js",
   starts: "Recreating {v1} — keep this tab open and its {v2} are rekeyed",
-  proof: /\(ghost\.peers \|\| \[\]\)\.length === 1[\s\S]{0,400}its 1 peer is rekeyed automatically/,
+  proof: /\(ghost\.peers \|\| \[\]\)\.length === 1[\s\S]{0,400}its 1 device is rekeyed automatically/,
 }];
 for (const e of EXEMPT) {
   check("the '%s…' exemption still has its singular branch".replace("%s", e.starts.slice(0, 34)),
