@@ -37711,7 +37711,7 @@ def _app_device(deps, rec, nid, iface, body, nowv):
             return _app_no(deps, fo[0], str(fo[1].get("code") or "refused"), str(fo[1].get("error") or "refused"))
         # …and the device door's refusal of a mesh link's name (a server named under the node's mesh prefix)
         if is_system_iface(deps, nodes, nid, iface):
-            return _app_no(deps, 400, "system_iface", "%s is a system mesh link — not a peer interface" % iface)
+            return _app_no(deps, 400, "system_iface", "%s is a system mesh link — not an interface for devices" % iface)
         # the user: the one this phone's newest surviving device belongs to (it follows a device the admin moved to
         # another user), else the one made for this phone before, else a new one named as the phone — the VK pool gives
         # its links, as to any new user. It is recorded the moment it exists: whatever door refuses after it, a retry
