@@ -186,6 +186,8 @@ export function srvText(r) {
    panel deliberately doesn't guess the plural, because Russian picks between three forms and the rule
    isn't derivable from English. Declining it here means the same wire payload reads correctly in any
    language we add later. */
+// the panel's (and the log's) counted nouns, in the words every screen uses: a device, its connection (1.8.12 item 25)
+const SRV_NOUN = { peer: "device", target: "connection" };
 export function srvVars(vars) {
   if (!vars) return undefined;
   const out = {};
@@ -193,7 +195,7 @@ export function srvVars(vars) {
     const v = vars[k];
     // …and a PHRASE the panel nested as a sentence of its own (`perr("traffic cascaded in")`) is translated before it goes in
     out[k] = (v && typeof v === "object" && "error_key" in v) ? srvText(v)
-      : (v && typeof v === "object" && "n" in v) ? plural(v.n, v.noun === "peer" ? "device" : v.noun) : v;   // "peer": the panel's (and the log's) noun
+      : (v && typeof v === "object" && "n" in v) ? plural(v.n, SRV_NOUN[v.noun] || v.noun) : v;
   }
   return out;
 }
@@ -207,7 +209,7 @@ export function srvVars(vars) {
 const USER_FIELDS = { tag: "Tag", note: "Note", vk_link: "VK call link", vk_links: "VK call links", expiry: "Subscription expiry" };
 const ACT_FIELDS = { awg_params: "act|AmneziaWG parameters", listen_port: "act|listen port", mtu: "MTU" };
 const LEGACY_DETAIL = {
-  "Deleted peer": [[/^(\d+) targets?$/, m => plural(+m[1], "target")]],
+  "Deleted peer": [[/^(\d+) targets?$/, m => plural(+m[1], "connection")]],
   "Unassigned peer": [[/^was (.+)$/, m => T("was {v1}", { v1: m[1] })]],
   "Assigned peer": [[/^fresh key issued$/, () => T("fresh key issued")]],
   "An exit key restore expired without being applied": [[/^the node never reported the restored key — it may be too old to accept one$/,

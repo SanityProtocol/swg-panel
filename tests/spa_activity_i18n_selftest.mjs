@@ -14,7 +14,7 @@
  *      --perturb           the legacy-detail lookup taken out → RED
  *      --perturb-stand-in  the "unassigned peer" stand-in no longer translated → RED
  *      --perturb-shown     a device's stored verbs shown as stored («Пир создан») → RED
- *      --perturb-noun      the panel's counted noun "peer" declined as it comes (no Russian left for it) → RED
+ *      --perturb-noun      the panel's counted nouns ("peer", "target") declined as they come → RED
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -28,7 +28,7 @@ if (PERTURB) {
   const src = fs.readFileSync(file, "utf8");
   const a = STAND_IN ? '  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned device");\n'
     : SHOWN ? "  if (shown()[v]) return shown()[v]();\n"
-    : NOUN ? 'v.noun === "peer" ? "device" : v.noun'
+    : NOUN ? 'SRV_NOUN[v.noun] || v.noun'
     : "  for (const [re, f] of (d && LEGACY_DETAIL[e.verb]) || []) { const m = re.exec(d); if (m) return f(m); }\n";
   if (src.split(a).length !== 2) { console.log("ANCHOR MISSING — would FALSE-PASS"); process.exit(1); }
   file = path.join(ROOT, "js", ".i18n-perturbed.mjs");
@@ -42,8 +42,8 @@ check("the Russian catalog is loaded", lang() === "ru" && srvVerb("Deleted peer"
 
 console.log("\n[rows already on disk — English detail, no key]");
 const old = [
-  [{ verb: "Deleted peer", detail: "1 target" }, "1 назначение"],
-  [{ verb: "Deleted peer", detail: "3 targets" }, "3 назначения"],
+  [{ verb: "Deleted peer", detail: "1 target" }, "1 подключение"],
+  [{ verb: "Deleted peer", detail: "3 targets" }, "3 подключения"],
   [{ verb: "Unassigned peer", detail: "was anna" }, "был у anna"],
   [{ verb: "Assigned peer", detail: "fresh key issued" }, "выдан новый ключ"],
   [{ verb: "Interface came back different from the request", detail: "awg0: listen_port" }, "awg0: порт прослушивания"],
@@ -89,7 +89,7 @@ check("the log's \"Reset learned IPs\" says what happened, not the button's impe
       srvVerb("Reset learned IPs") === "Выученные IP сброшены", srvVerb("Reset learned IPs"));
 
 console.log("\n[rows the panel writes now — keys, counted nouns, nested phrases]");
-check("Deleted peer → {count} with a counted target", srvDetail({ verb: "Deleted peer", detail: "2 targets", detail_key: "{count}", detail_vars: { count: { n: 2, noun: "target" } } }) === "2 назначения");
+check("Deleted peer → {count} with a counted target, read as connections", srvDetail({ verb: "Deleted peer", detail: "2 targets", detail_key: "{count}", detail_vars: { count: { n: 2, noun: "target" } } }) === "2 подключения");
 check("VK pool changed → reassigned {count}", srvVerb("VK pool changed") === "Пул VK изменён"
       && srvDetail({ verb: "VK pool changed", detail_key: "reassigned {count}", detail_vars: { count: { n: 5, noun: "user" } } }) === "переназначено: 5 пользователей");
 check("Starting interface → the iface as the name, the attempt as a keyed detail",
@@ -105,7 +105,7 @@ const { evDecorate } = await import(new URL("file://" + path.join(ROOT, "js", "v
 Store.fleet = [{ id: "ebc7097094ab", name: "msk-main" }];
 const cp = evDecorate({ verb: "Created peer", kind: "peer", name: "qa-peer", detail: "1 target · ebc7097094ab/wgq", detail_key: "{count} · {where}",
                         detail_vars: { count: { n: 1, noun: "target" }, where: "ebc7097094ab/wgq" } }, 0);
-check("Created peer's `where` reads msk-main/wgq", srvDetail(cp) === "1 назначение · msk-main/wgq", srvDetail(cp));
+check("Created peer's `where` reads msk-main/wgq", srvDetail(cp) === "1 подключение · msk-main/wgq", srvDetail(cp));
 const ad = evDecorate({ verb: "Added deployment", kind: "peer", name: "p", detail: "ebc7097094ab/awg2" }, 1);
 check("an unkeyed deployment detail too", srvDetail(ad) === "msk-main/awg2", srvDetail(ad));
 check("an id the store does not know stays as it is", srvDetail(evDecorate({ verb: "Added deployment", kind: "peer", detail: "0138f33f65c3/wg0" }, 2)) === "0138f33f65c3/wg0");
@@ -119,4 +119,4 @@ check("English: the stored \"Created peer\" reads \"Created device\", \"Added de
       [E.lang(), E.srvVerb("Created peer"), E.srvVerb("Added deployment")]);
 check("English: the stored stand-in \"unassigned peer\" reads \"unassigned device\"", E.srvName({ kind: "peer", verb: "Created peer", name: "unassigned peer" }) === "unassigned device");
 
-done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : NOUN ? "the panel's noun \"peer\" declined as stored" : "legacy-detail lookup removed");
+done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : NOUN ? "the panel's nouns declined as stored" : "legacy-detail lookup removed");
