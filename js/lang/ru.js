@@ -1195,16 +1195,16 @@ export const STR = {
   "Rebuild interface · {where}": "Пересборка интерфейса · {where}",
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Rebuild interface": "Пересобрать интерфейс",
-  "The interface is down on the node and there is nothing left to restart — rebuild it from the saved config with its original server key":
-    "Интерфейс лежит на ноде, перезапускать нечего — пересоберите его из сохранённой конфигурации с исходным ключом сервера",
+  "The node still lists the interface, but the system no longer has it — rebuild it from the saved config with its original server key":
+    "Нода ещё видит интерфейс, но в системе его уже нет — пересоберите его из сохранённой конфигурации с исходным ключом сервера",
   "Confirming it's really down (a couple of minutes) before Rebuild is offered":
     "Убеждаемся, что он действительно лежит (пара минут), прежде чем предлагать пересборку",
   "This isn't a brief bounce — the interface has been down on the node for {dur}.":
     "Это не короткий перезапуск — интерфейс лежит на ноде уже {dur}.",
-  "Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The interface is down on the node and there is nothing left to restart — this recreates it. Every device on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
-    "Пересобрать лежащий интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Интерфейс лежит на ноде, перезапускать нечего — он будет создан заново. Все устройства на {iface} сойдутся за несколько синхронизаций, а уже розданные клиентам конфиги продолжат работать (перевыпускать QR не нужно). {unlock}{gate}",
-  "Rebuild the down interface {iface} on {node} with its saved settings. The interface is down on the node and there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
-    "Пересобрать лежащий интерфейс {iface} на {node} с сохранёнными настройками. Интерфейс лежит на ноде, перезапускать нечего. Исходный ключ сервера восстановить неоткуда, поэтому интерфейс вернётся с НОВЫМ ключом — каждому клиенту на {iface} придётся заново импортировать конфиг или QR. {gate}",
+  "Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The node still lists it, but the system no longer has it — there is nothing left to restart, so this recreates it. Every device on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
+    "Пересобрать лежащий интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Нода ещё видит его, но в системе его уже нет — перезапускать нечего, он будет создан заново. Все устройства на {iface} сойдутся за несколько синхронизаций, а уже розданные клиентам конфиги продолжат работать (перевыпускать QR не нужно). {unlock}{gate}",
+  "Rebuild the down interface {iface} on {node} with its saved settings. The node still lists it, but the system no longer has it — there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
+    "Пересобрать лежащий интерфейс {iface} на {node} с сохранёнными настройками. Нода ещё видит его, но в системе его уже нет — перезапускать нечего. Исходный ключ сервера восстановить неоткуда, поэтому интерфейс вернётся с НОВЫМ ключом — каждому клиенту на {iface} придётся заново импортировать конфиг или QR. {gate}",
   // budget-ok: toast, wraps
   "Vault restore failed: {err}": "Не удалось восстановить из хранилища: {err}",
   "Restoring interface {iface} on {node} — its devices re-converge over the next syncs.":
@@ -4171,8 +4171,8 @@ export const STR = {
   "The other panel's transfer token": "Токен переноса другой панели",
   "On the other panel: Nodes → Add node, then copy its Transfer token — it carries that panel's address and the new node's key together. An enrolment command still works if you have one; nothing is ever run.": "На другой панели: «Узлы» → «Добавить узел», затем скопируйте её токен переноса — он содержит адрес той панели и ключ нового узла. Команда установки тоже подойдёт, если она у вас есть; ничего не запускается.",
   "Escrowed server keys — re-sealed to the other panel's vault, not carried": "Депонированные ключи серверов — перезапечатываются в хранилище другой панели, а не переносятся",
-  "These users' devices also have connections on other nodes here — only this node moves, so those connections stay":
-    "У устройств этих пользователей есть подключения и на других узлах этой панели — переносится только этот узел, те подключения остаются",
+  "Some of these users' devices also have connections on other nodes here — only this node moves, so those connections stay":
+    "У некоторых устройств этих пользователей есть подключения и на других узлах этой панели — переносится только этот узел, те подключения остаются",
   "Worth knowing before you do this": "Что стоит знать перед переносом",
   "Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.":
     "Ничто из этого никого не отключает — все устройства продолжают работать. Это то, о чём не будет знать другая панель, чтобы вы знали, где искать потом.",
@@ -5704,6 +5704,12 @@ export const STR = {
   "fleet nodes not shown": "ноды флота не показаны",
   "by list size": "по размеру",
   "on a stale server": "на молчащем сервере",
+  // the attention row's word after a count («1 устройство без сервера», «5 устройств со сбоем»): a phrase that reads with any
+  // number, as «на молчащем сервере» (the operator 2026-12-01, «Short phrases»)
+  "attn|dangling": "без сервера",
+  "attn|restricted": "под фильтром",
+  "attn|faulty": "со сбоем",
+  "attn|pending": "в ожидании",
   "the new address": "новый адрес",
   "the panel": "панель",
   "the subscription server": "сервер подписок",

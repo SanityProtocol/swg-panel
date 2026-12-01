@@ -270,8 +270,8 @@ matters). The mirror never removes a turn proxy: one the failover node runs and 
 primary dropped) is listed there with a *Remove*. Its WDTT and csqtt servers run the build the primary runs; its turn
 proxies update from the updates list, as the primary's do.
 
-**Detach** (on the failover node's page): **Keep the peers on** the primary removes the copies and leaves an ordinary
-node (refused while the primary is not reporting: it would delete the only running copy); **Move the peers to** the
+**Detach** (on the failover node's page): **Keep the devices on** the primary removes the copies and leaves an ordinary
+node (refused while the primary is not reporting: it would delete the only running copy); **Move the devices to** the
 failover node makes it an ordinary node holding them, for every interface and WDTT or csqtt server it runs as the
 primary's, and drops them on the primary. Either way its turn proxies stay; remove the ones nothing needs on its page. Client configs stay byte-identical. An interface it has no usable copy of stays on the primary with its
 peers, and the sheet names it first. Removing the primary moves its peers the same way; to remove it with its peers on
@@ -287,7 +287,7 @@ detached.
 
 A **peer** is one identity (a keypair + IP + PSK) that can be deployed to several nodes at once for redundancy. Each deployment has its own config, dialling its own node and marked **Primary** or **Backup**: a device switches by switching configs. To have a second server take over with no new config at all, see [Failover nodes](#failover-nodes).
 
-- **Add peer** — pick the interface and one or more nodes, optionally a name. The panel allocates a free IP; your browser generates the keypair and PSK and builds the config(s). You are shown the **config + QR once** — the private key is never stored. The QR is large and tap-to-fullscreen for easy phone scanning.
+- **New device** — pick the interface and one or more nodes, optionally a name. The panel allocates a free IP; your browser generates the keypair and PSK and builds the config(s). You are shown the **config + QR once** — the private key is never stored. The QR is large and tap-to-fullscreen for easy phone scanning.
 - **Assign / unassign** — deploying the same identity to more nodes just adds its public key + PSK there; the device gets one more config, for that node.
 - **Copy to another server** — from a peer's page, copy it to a server it isn't on yet. It reuses the same key + PSK but gets a **fresh IP** from that server's subnet (a distinct tunnel sharing the identity). Needs the client private key, so it works when `store_configs` is on or right after the peer was created.
 - **Remove** — drops the peer from the roster; every node it lived on removes it on the next sync.

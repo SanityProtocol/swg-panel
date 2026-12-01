@@ -710,7 +710,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
             refused it, and the node retried a doomed set-iface every 5s in silence (§7.5). It is the same
             repair as a missing interface and deliberately the same flow. */
         (() => { const bi = brokenIface(node, iface); return bi ? html`<button class="btn btn-mini restore" style="margin-left:auto;flex:none" disabled=${!bi.ripe}
-          title=${bi.ripe ? T("The interface is down on the node and there is nothing left to restart — rebuild it from the saved config with its original server key") : T("Confirming it's really down (a couple of minutes) before Rebuild is offered")}
+          title=${bi.ripe ? T("The node still lists the interface, but the system no longer has it — rebuild it from the saved config with its original server key") : T("Confirming it's really down (a couple of minutes) before Rebuild is offered")}
           onClick=${() => confirmRebuildInterface(node, iface, bi)}><${Ic} i="refresh"/> ${T("Rebuild interface")}</button>` : null; })()}
       </div>` : null}
 

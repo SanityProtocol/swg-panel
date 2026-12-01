@@ -1454,7 +1454,7 @@ export function Overview() {
 
   // Needs-attention shown IN BULK: problem peers grouped by status, unassigned grouped by node, orphans
   // grouped by interface — each row lands where you'd fix it (Peers filtered, or the interface detail).
-  const STATUS_WORD = { dangling: "dangling", partial: T("partially connected"), blocked: "restricted", faulty: "faulty", pending: "pending", unknown: T("on a stale server") };
+  const STATUS_WORD = { dangling: T("attn|dangling"), partial: T("partially connected"), blocked: T("attn|restricted"), faulty: T("attn|faulty"), pending: T("attn|pending"), unknown: T("on a stale server") };
   const statusGroups = PROB_STATUSES.map(s => ({ status: s, peers: probs.filter(p => p.status === s) })).filter(g => g.peers.length);
   const unByNode = {};
   unassigned.forEach(p => p.targets.forEach(t => {
