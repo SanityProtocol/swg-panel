@@ -693,7 +693,7 @@ export function IntegrationsSettings() {
     <p class="hint" style="margin:0 0 10px">${T("The panel POSTs a signed JSON body to your endpoint when a device is added/removed or a node goes online/offline. Use them for alerting or automation.")}</p>
     ${(c.webhooks || []).length ? html`<div class="toklist">${c.webhooks.map(h => html`<div class=${"tokrow" + (h.enabled === false ? " off" : "")} key=${h.id}>
       <div class="tokrow-main"><span class="tokrow-label mono">${h.url}</span>
-        <span class="tokrow-meta">${(h.events || []).join(", ") || T("all events")}${h.enabled === false ? " · " + T("val|disabled") : ""}</span></div>
+        <span class="tokrow-meta">${(h.events || []).map(whEventLabel).join(", ") || T("all events")}${h.enabled === false ? " · " + T("val|disabled") : ""}</span></div>
       <button class="btn btn-mini" title=${T("Send a test ping")} onClick=${() => testHook(h)}><${Ic} i="refresh"/> ${T("Test")}</button>
       <button class="btn btn-mini" onClick=${() => editHook(h)}><${Ic} i="pencil"/></button>
       <button class="btn btn-mini btn-danger" onClick=${() => delHook(h)}><${Ic} i="trash"/></button></div>`)}</div>` : null}
@@ -3545,7 +3545,7 @@ const sectionLabel = k => ({
             <div class="field"><label>${T("Device grace window (s)")}</label><input value=${graceS} onInput=${e => setGraceS(e.target.value)} placeholder="60"/><div class="hint">${T("A device stays \"online\" this long after its last handshake.")}</div></div></div>
           <div class="seclabel">${T("Overview lists")}</div>
           <p class="hint" style="margin:0 0 12px">${T("How many rows the Overview's ranked lists show (1–50).")}</p>
-          <div class="row2"><div class="field"><label>${T("Top talkers")}</label><input type="text" inputmode="numeric" value=${topTalk} onDblClick=${e => e.target.select()} onInput=${e => { let v = e.target.value.replace(/[^0-9]/g, ""); if (+v > 50) v = "50"; setTopTalk(v); }} placeholder="10"/><div class="hint">${T("Number of devices in the Top talkers list (max 50).")}</div></div>
+          <div class="row2"><div class="field"><label>${T("Top talkers")}</label><input type="text" inputmode="numeric" value=${topTalk} onDblClick=${e => e.target.select()} onInput=${e => { let v = e.target.value.replace(/[^0-9]/g, ""); if (+v > 50) v = "50"; setTopTalk(v); }} placeholder="10"/><div class="hint">${T("Number of rows in the Top talkers list (max 50).")}</div></div>
             <div class="field"><label>${T("Top destinations")}</label><input type="text" inputmode="numeric" value=${topDest} onDblClick=${e => e.target.select()} onInput=${e => { let v = e.target.value.replace(/[^0-9]/g, ""); if (+v > 50) v = "50"; setTopDest(v); }} placeholder="10"/><div class="hint">${T("Number of categories in the Top destinations list (max 50).")}</div></div></div>
         </div>` : null}
         ${/* Mesh and egress are one topic — this node's addressing: how other nodes reach it, and what source

@@ -2191,7 +2191,7 @@ export const STR = {
     "Устройство считается «онлайн» столько времени после последнего хендшейка.",
   "Overview lists": "Списки на обзоре",
   // budget-ok: field hint, wraps
-  "Number of devices in the Top talkers list (max 50).": "Сколько устройств показывать в списке самых активных (не больше 50).",
+  "Number of rows in the Top talkers list (max 50).": "Сколько строк показывать в списке самых активных (не больше 50).",
   "Number of categories in the Top destinations list (max 50).": "Сколько категорий показывать в списке направлений (не больше 50).",
   "Title": "Название",
   "e.g. Streaming": "например, Стриминг",
@@ -5338,7 +5338,7 @@ export const STR = {
   "Device added": "Устройство добавлено",
   "Device removed": "Устройство удалено",
   "Node came online": "Нода на связи",
-  "Node went offline": "Нода пропал",
+  "Node went offline": "Нода пропала",
   "Failed to save webhook": "Не удалось сохранить вебхук",
   "Failed to create token": "Не удалось создать токен",
   "API on — tokens are accepted": "API включён — токены принимаются",
