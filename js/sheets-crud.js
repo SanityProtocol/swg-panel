@@ -3025,7 +3025,7 @@ export function TransferOutcome({ d, preview }) {
      node's. None of them stops a client connecting; all of them are things an operator has to know
      BEFORE the roster is on someone else's panel. */
   const lost = [
-    split.length ? [T("These users have devices on other nodes here too — only this node moves, so those devices stay"),
+    split.length ? [T("These users' devices also have connections on other nodes here — only this node moves, so those connections stay"),
                     [...new Set(split.map(x => x.user_name || x.user))].join(", "), "stack"] : null,
 
     vkfb.length ? [T("Devices on the panel-wide call link — the other panel resolves its own"), names(vkfb)] : null,

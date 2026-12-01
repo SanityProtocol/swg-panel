@@ -4164,8 +4164,8 @@ export const STR = {
   "The other panel's transfer token": "Токен переноса другой панели",
   "On the other panel: Nodes → Add node, then copy its Transfer token — it carries that panel's address and the new node's key together. An enrolment command still works if you have one; nothing is ever run.": "На другой панели: «Узлы» → «Добавить узел», затем скопируйте её токен переноса — он содержит адрес той панели и ключ нового узла. Команда установки тоже подойдёт, если она у вас есть; ничего не запускается.",
   "Escrowed server keys — re-sealed to the other panel's vault, not carried": "Депонированные ключи серверов — перезапечатываются в хранилище другой панели, а не переносятся",
-  "These users have devices on other nodes here too — only this node moves, so those devices stay":
-    "У этих пользователей есть устройства и на других узлах этой панели — переносится только этот узел, остальные устройства остаются",
+  "These users' devices also have connections on other nodes here — only this node moves, so those connections stay":
+    "У устройств этих пользователей есть подключения и на других узлах этой панели — переносится только этот узел, те подключения остаются",
   "Worth knowing before you do this": "Что стоит знать перед переносом",
   "Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.":
     "Ничто из этого никого не отключает — все устройства продолжают работать. Это то, о чём не будет знать другая панель, чтобы вы знали, где искать потом.",
