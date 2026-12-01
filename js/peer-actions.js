@@ -246,7 +246,7 @@ function _openRestoreInterface({ node, iface, mi, problemMs, rowKey, back, broke
       ? (clean
         ? T("Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The interface is gone from the node, so there is nothing left to restart — this recreates it. Every device on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}",
             { ...vars, unlock: lockedVault ? T("You'll be asked to unlock the vault first to release the escrowed key. ") : "" })
-        : T("Rebuild the down interface {iface} on {node} with its saved settings. The device is gone from the node, so there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}", vars))
+        : T("Rebuild the down interface {iface} on {node} with its saved settings. The interface is gone from the node, so there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}", vars))
     : clean
       ? T("Recreate the missing interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. This restores the INTERFACE, not a single device — every device on {iface} re-converges over the next few syncs, and existing clients keep working (no new QR / config to distribute). {unlock}{gate}",
           { ...vars, unlock: lockedVault ? T("You'll be asked to unlock the vault first to release the escrowed key. ") : "" })

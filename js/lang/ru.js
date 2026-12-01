@@ -1194,16 +1194,16 @@ export const STR = {
   "Rebuild interface · {where}": "Пересборка интерфейса · {where}",
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Rebuild interface": "Пересобрать интерфейс",
-  "The device is gone from the node — rebuild it from the saved config with its original server key":
-    "Устройство исчезло с ноды — пересоберите интерфейс из сохранённой конфигурации с его исходным ключом сервера",
+  "The interface is gone from the node — rebuild it from the saved config with its original server key":
+    "Интерфейс исчез с ноды — пересоберите его из сохранённой конфигурации с исходным ключом сервера",
   "Confirming it's really down (a couple of minutes) before Rebuild is offered":
     "Убеждаемся, что он действительно лежит (пара минут), прежде чем предлагать пересборку",
   "This isn't a brief bounce — the interface has been down on the node for {dur}.":
     "Это не короткий перезапуск — интерфейс лежит на ноде уже {dur}.",
   "Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The interface is gone from the node, so there is nothing left to restart — this recreates it. Every device on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
     "Пересобрать лежащий интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Интерфейс исчез с ноды, перезапускать нечего — он будет создан заново. Все устройства на {iface} сойдутся за несколько синхронизаций, а уже розданные клиентам конфиги продолжат работать (перевыпускать QR не нужно). {unlock}{gate}",
-  "Rebuild the down interface {iface} on {node} with its saved settings. The device is gone from the node, so there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
-    "Пересобрать лежащий интерфейс {iface} на {node} с сохранёнными настройками. Устройство исчезло с ноды, перезапускать нечего. Исходный ключ сервера восстановить неоткуда, поэтому интерфейс вернётся с НОВЫМ ключом — каждому клиенту на {iface} придётся заново импортировать конфиг или QR. {gate}",
+  "Rebuild the down interface {iface} on {node} with its saved settings. The interface is gone from the node, so there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
+    "Пересобрать лежащий интерфейс {iface} на {node} с сохранёнными настройками. Интерфейс исчез с ноды, перезапускать нечего. Исходный ключ сервера восстановить неоткуда, поэтому интерфейс вернётся с НОВЫМ ключом — каждому клиенту на {iface} придётся заново импортировать конфиг или QR. {gate}",
   // budget-ok: toast, wraps
   "Vault restore failed: {err}": "Не удалось восстановить из хранилища: {err}",
   "Restoring interface {iface} on {node} — its devices re-converge over the next syncs.":
