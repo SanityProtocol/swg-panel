@@ -708,7 +708,7 @@ export function NodeDetail({ node: rawName }) {
                     operator is deciding about (and what that page shows). Every other candidate keeps the
                     device count, which is the right number for them. */ ""}
               ${(() => { const _wu = ((cd.wdtt || {}).users || []).length, _n = cd.wdtt ? _wu : cd.peers;
-                 return html`<div class="ifrow"><span class="l">${cd.wdtt ? T("Users") : T("Devices")}</span><span class="r">${_n
+                 return html`<div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${_n
                    ? html`<b>${_n}</b>` : html`<span class="faint">${T("None")}</span>`}</span></div>`; })()}
             </div></a>`; };
         // A name the panel already has for THIS node is not an orphan — it is one of ours the node stopped

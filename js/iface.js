@@ -207,7 +207,7 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
       : ctr
       ? Trich("This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and devices.", { v1: ctr.container })
       : dorm
-      ? html`${Trich("A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and users, so existing clients keep working; *Ignore* leaves it alone.")}
+      ? html`${Trich("A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and devices, so existing clients keep working; *Ignore* leaves it alone.")}
           ${!dorm.listen_port ? html`<div style="margin-top:8px">${Trich("*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing user unable to connect until you re-issue and re-distribute their links.")}</div>` : null}`
       : wd
       ? Trich("This is a *WDTT* interface — a userspace tunnel owned by its own server. *Adopt* takes it over keeping its identity and passwords, so existing clients keep working; *Ignore* leaves it alone.")
@@ -350,31 +350,31 @@ export function AdoptCsqttSheet({ node, c }) {
     const r = await api.csqttAdopt({ node, iface: c.iface, fork, ...(storeGone ? { accept_no_store: true } : {}) });
     if (!r || !r.ok) { setBusy(false); return toast(srvText(r) || T("Adopt failed"), "err"); }
     closeAllModals(); await Store.poll();
-    toast(T("Adopting — the node takes it over on the next sync and its users keep connecting."), "ok");
+    toast(T("Adopting — the node takes it over on the next sync and its devices keep connecting."), "ok");
     location.hash = "#/node/" + encodeURIComponent(node);
   };
   return html`<${Sheet} title=${T("Adopt csqtt server · {v1}", { v1: c.iface })} width=${620}
     foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button><button class=${"btn " + (storeGone ? "btn-danger" : "btn-primary")} disabled=${busy || lineBlocked || (storeGone && !accept)} onClick=${doAdopt}>${storeGone ? T("Adopt without its users") : T("Adopt")}</button></>`}>
     ${lineBlocked ? null : storeGone
-      ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node *can't read this server's password store* at {v1}, so its users cannot come across. Adopting stops it and starts ours in its place with *no users at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.", { v1: c.config_dir })}</span></div>
-        <div class="hint" style="margin:-6px 0 14px">${T("This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its users, stop it and re-create the server from the panel instead.")}</div>`
-      : html`<div class="notice ok"><${Ic} i="check"/><span>${Trich("Its *users are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.")}</span></div>`}
+      ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node *can't read this server's password store* at {v1}, so its devices cannot come across. Adopting stops it and starts ours in its place with *no devices at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.", { v1: c.config_dir })}</span></div>
+        <div class="hint" style="margin:-6px 0 14px">${T("This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its devices, stop it and re-create the server from the panel instead.")}</div>`
+      : html`<div class="notice ok"><${Ic} i="check"/><span>${Trich("Its *devices are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.")}</span></div>`}
     <div class="iface-grid" style="margin:0 0 16px">
       <div class="ig-item"><span class="ig-l">${T("Found at")}</span><span class="ig-v">${c.config_dir}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Listen")}</span><span class="ig-v">${c.listen || "—"}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${c.tun_addr || "—"}</span></div>
       ${c.line != null ? html`<div class="ig-item"><span class="ig-l">${T("Version")}</span><span class="ig-v">${c.line || html`<span class="faint">${T("value|unknown")}</span>`}</span></div>` : null}
-      <div class="ig-item"><span class="ig-l">${T("Users")}</span><span class="ig-v">${storeGone ? html`<span class="faint">${T("couldn't be read")}</span>` : (n || html`<span class="faint">${T("none found")}</span>`)}</span></div>
+      <div class="ig-item"><span class="ig-l">${T("Devices")}</span><span class="ig-v">${storeGone ? html`<span class="faint">${T("couldn't be read")}</span>` : (n || html`<span class="faint">${T("none found")}</span>`)}</span></div>
     </div>
     ${lineUnoffered ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${csqttForkOfLine(c.line) !== "csqtt"   // a fork's own line (MRTT): the panel runs it, but only a server it created
       ? T("This server runs {v1}, which can't be taken over: create one from the panel instead.", { v1: csqttLineName(c.line) })
       : T("This server runs csqtt {v1}, which this panel doesn't run: taking it over would cut off its clients.", { v1: (c.version || c.line).slice(0, 16) })}</span></div>` : null}
     ${lineUnknown ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${T("The node couldn't tell which csqtt version this server runs, and taking it over on a guess could cut off its clients. Refresh in a minute; if it stays unknown, stop that server and create one from the panel.")}</span></div>` : null}
-    ${n && !lineBlocked ? html`<div class="hint" style="margin:-6px 0 14px">${Trich("Adopting brings its *{count}* across — each becomes an unassigned device you can hand to a user.", { count: plural(n, "user") })}</div>` : null}
+    ${n && !lineBlocked ? html`<div class="hint" style="margin:-6px 0 14px">${Trich("Adopting brings its *{count}* across — each becomes an unassigned device you can hand to a user.", { count: plural(n, "device") })}</div>` : null}
     <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${fork} onChange=${v => setFork(v)} options=${forkOpts(forks)} ariaLabel=${T("Server fork")}/>
       <div class="hint">${T("Which csqtt server implements this instance")}</div></div>
     ${lineBlocked ? null : storeGone
-      ? html`<label class="ivk-esc-row" style="margin-top:12px"><${Switch} on=${accept} onChange=${setAccept}/><span>${T("I understand its current users will be lost")}</span></label>`
+      ? html`<label class="ivk-esc-row" style="margin-top:12px"><${Switch} on=${accept} onChange=${setAccept}/><span>${T("I understand its current devices will be lost")}</span></label>`
       : html`<div class="notice warn" style="margin-top:12px"><${Ic} i="warn"/><span>${T("The running server is stopped and ours starts in its place, on the same port — clients reconnect within seconds.")}</span></div>`}
   <//>`;
 }
@@ -426,9 +426,9 @@ export function AdoptDormantWdttSheet({ node, d, nrec }) {
       <div class="ig-item"><span class="ig-l">${T("Found at")}</span><span class="ig-v">${d.config_dir}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Password store")}</span><span class="ig-v">${d.store || "—"}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Server identity")}</span><span class="ig-v"><span class="mi-ok">${T("tag|present")}</span></span></div>
-      <div class="ig-item"><span class="ig-l">${T("Users")}</span><span class="ig-v">${(d.users || []).length || html`<span class="faint">${T("none found")}</span>`}</span></div>
+      <div class="ig-item"><span class="ig-l">${T("Devices")}</span><span class="ig-v">${(d.users || []).length || html`<span class="faint">${T("none found")}</span>`}</span></div>
     </div>
-    ${(d.users || []).length ? html`<div class="hint" style="margin:-6px 0 14px">${Trich("Adopting brings its *{count}* across — open the install from its card to see them.", { count: plural((d.users || []).length, "user") })}</div>` : null}
+    ${(d.users || []).length ? html`<div class="hint" style="margin:-6px 0 14px">${Trich("Adopting brings its *{count}* across — open the install from its card to see them.", { count: plural((d.users || []).length, "device") })}</div>` : null}
     <div class="hint" style="margin:-6px 0 14px">${d.listen_port
       ? Trich("Ports recovered from its password store — its clients already dial these. The *subnet* is never written to disk, so set that below.")
       : T("Not running, so its ports and subnet can't be read from the server — set them here.")}</div>
@@ -814,17 +814,17 @@ export function ReclaimSheet({ node, iface, w, family, onBusy }) {
     if (r && r.ok) {
       const n = ((r.data || {}).users) || 0;
       closeModal();
-      toast(n ? T("Reclaimed {v1} — {v2} user(s) kept", { v1: iface, v2: String(n) })
+      toast(n ? T("Reclaimed {v1} — {v2} device(s) kept", { v1: iface, v2: String(n) })
               : T("Reclaimed {v1}", { v1: iface }), "ok");
       await Store.poll();
     } else setErr(srvText(r) || T("Couldn't reclaim {v1}", { v1: iface }));
   };
   return html`<${Sheet} title=${T("Reclaim {v1}", { v1: iface })} width=${520} onClose=${closeModal}
     foot=${footRow({ onCancel: closeModal, onAction: go, action: busy ? T("Reclaiming…") : T("Reclaim"), busy })}>
-    <p class="hint" style="margin:0 0 12px">${Trich("The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its users. Reclaiming writes the record back from what the node reports.")}</p>
-    <div class="field"><label>${T("Users in its store")}</label>
+    <p class="hint" style="margin:0 0 12px">${Trich("The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its devices. Reclaiming writes the record back from what the node reports.")}</p>
+    <div class="field"><label>${T("Devices in its store")}</label>
       <div class="ro-field"><span class="mono">${String(users)}</span></div>
-      <div class="hint">${users ? T("They are imported as devices, so reclaiming does not disconnect them.") : T("This server has no users yet.")}</div></div>
+      <div class="hint">${users ? T("They are imported as devices, so reclaiming does not disconnect them.") : T("This server has no devices yet.")}</div></div>
     <div class="field"><label>${T("Subnet")}</label>
       <input value=${subnet} onInput=${e => setSubnet(e.target.value)} placeholder="10.66.70.1/24"/>
       <div class="hint">${T("Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.")}</div></div>
@@ -923,7 +923,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
           // IPv4 CIDR", which reads as a corrupt server rather than a missing record. Reclaim writes the
           // record from what the node reports, keeping the users already in its store.
           ? html`<button class="btn btn-mini btn-primary" disabled=${blocked || reclaiming} onClick=${reclaim}
-              title=${roWhy || T("Take this server back under the panel, keeping the users in its store")}><${Ic} i="check"/>${
+              title=${roWhy || T("Take this server back under the panel, keeping the devices in its store")}><${Ic} i="check"/>${
               reclaiming ? T("Reclaiming…") : T("Reclaim")}</button>`
           : html`<${Fragment}>${opFlash}${(op && op.phase === "busy") || awaiting ? null : notup
           ? html`<button class="btn btn-mini" disabled=${blocked || awaiting} title=${blocked ? offWhy : (isCsq ? T("Bring this csqtt server up on the node") : T("Bring this WDTT server up on the node"))} onClick=${() => (isCsq ? startOrRestartCsqtt : startOrRestartWdtt)(node, iface, "start")}><${Ic} i="play"/> ${(isMobile() ? T("rowact|Start") : T("Start service"))}</button>`

@@ -2519,8 +2519,8 @@ export const STR = {
   "Apply change": "Применить",
   "Change {what}?": "Изменить {what}?",
   "saving…": "сохраняю…",
-  "Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every user's link is re-issued.":
-    "Смена эндпоинта или порта перезаписывает ExecStart юнита на ноде и перезапускает его — ссылки всех пользователей перевыпускаются.",
+  "Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every device's link is re-issued.":
+    "Смена эндпоинта или порта перезаписывает ExecStart юнита на ноде и перезапускает его — ссылки всех устройств перевыпускаются.",
   "— self-contained (its own userspace-WireGuard)": "— самодостаточен (свой WireGuard в userspace)",
   "Egress, routing & filters": "Выход, маршрутизация и фильтры",
   "Edit interface": "Изменить интерфейс",
@@ -2547,8 +2547,8 @@ export const STR = {
     "Интерфейсы, найденные на ваших нодах, которые вы велели панели не трогать. Они продолжают работать как есть — здесь ничем не управляют и на странице ноды ничего не показывают. *Примите* один, чтобы начать им управлять.",
   "This interface is *ignored* — the panel isn't managing it and it's hidden from the node's page. It's listed in *Settings → Interfaces*. *Un-ignore* to bring it back as a candidate, or *Adopt* to start managing it now.":
     "Этот интерфейс *скрыт* — панель им не управляет и не показывает его на странице ноды. Он перечислен в *Настройки → Интерфейсы*. *Вернуть* — чтобы снова считать его кандидатом, или *Принять* — чтобы начать управлять прямо сейчас.",
-  "A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and users, so existing clients keep working; *Ignore* leaves it alone.":
-    "Здесь *установлен, но не запущен* сервер WDTT. Он владеет собственным туннельным устройством, поэтому пока он остановлен, нет ни интерфейса, ни сокета, ни процесса — этот каталог его единственный след. *Принять* берёт его под управление и запускает, сохраняя ключ сервера и пользователей, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
+  "A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and devices, so existing clients keep working; *Ignore* leaves it alone.":
+    "Здесь *установлен, но не запущен* сервер WDTT. Он владеет собственным туннельным устройством, поэтому пока он остановлен, нет ни интерфейса, ни сокета, ни процесса — этот каталог его единственный след. *Принять* берёт его под управление и запускает, сохраняя ключ сервера и устройства, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
   "*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing user unable to connect until you re-issue and re-distribute their links.":
     "*Порты определить не удалось*, поэтому при приёме предложат значения по умолчанию — замените их портами, которые сервер действительно слушал. Клиенты звонят на порт, записанный в уже выданном им конфиге, поэтому приём на неверном порту оставит всех существующих пользователей без связи, пока вы не перевыпустите и не раздадите их ссылки.",
   "This is a *WDTT* interface — a userspace tunnel owned by its own server. *Adopt* takes it over keeping its identity and passwords, so existing clients keep working; *Ignore* leaves it alone.":
@@ -4204,18 +4204,18 @@ export const STR = {
   "Reclaim": "Вернуть",
   "Reclaim {v1}": "Вернуть {v1}",
   "Subnet": "Подсеть",
-  "Users in its store": "Юзеров в хранилище",
-  "This server has no users yet.": "Пользователей пока нет.",
+  "Devices in its store": "Устройств в хранилище",
+  "This server has no devices yet.": "Устройств пока нет.",
   "They are imported as devices, so reclaiming does not disconnect them.":
     "Они импортируются как устройства, поэтому возврат их не отключает.",
   "Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.": "Должна быть свободна во всём флоте. Оба вида выдают адреса клиентам во время работы, поэтому её смена не делает недействительными ничьи учётные данные.",
-  "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its users. Reclaiming writes the record back from what the node reports.": "Узел всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его пользователями никто не управляет. Возврат восстановит запись из того, что сообщает узел.",
+  "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its devices. Reclaiming writes the record back from what the node reports.": "Узел всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его устройствами никто не управляет. Возврат восстановит запись из того, что сообщает узел.",
   "This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its users aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, users and all.": "В панели нет записи об этом сервере {v1}, хотя узел его держит — поэтому его никто не запускает, его пользователей нет в ростере, а пересборка его не вернёт. Откройте его и нажмите «Вернуть», чтобы забрать его вместе с пользователями.",
   "Reclaiming…": "Возврат…",
   "Reclaimed {v1}": "{v1} возвращён",
-  "Reclaimed {v1} — {v2} user(s) kept": "{v1} возвращён, юзеров: {v2}",
+  "Reclaimed {v1} — {v2} device(s) kept": "{v1} возвращён, устройств: {v2}",
   "Couldn't reclaim {v1}": "Не удалось вернуть {v1}",
-  "Take this server back under the panel, keeping the users in its store": "Вернуть этот сервер под управление панели, сохранив пользователей из его хранилища",
+  "Take this server back under the panel, keeping the devices in its store": "Вернуть этот сервер под управление панели, сохранив устройства из его хранилища",
   "Mesh egress IP": "IP для меша",
   "— source to dial other nodes": "— источник для других узлов",
   "Which of this node's addresses it dials the other nodes' mesh links from. A single connection can still override it on its own card.": "С какого из адресов этого узла он подключается к меш-связям других узлов. Отдельное соединение может переопределить это на своей карточке.",
@@ -5957,18 +5957,18 @@ export const STR = {
     "Куда DTLS-половина переправляет трафик, по локальной петле. Ни один клиент туда не стучится и ни одна ссылка его не передаёт, поэтому смена порта лишь перезапускает сервер — но занимать порт RAW он не должен.",
   "Adopt csqtt server · {v1}": "Принять сервер csqtt · {v1}",
   "Adopt this csqtt server — its users are kept and imported": "Принять этот сервер csqtt — его пользователи сохранятся и будут импортированы",
-  "Adopting — the node takes it over on the next sync and its users keep connecting.":
-    "Принимаем — нода заберёт его на следующей синхронизации, и его пользователи продолжат подключаться.",
-  "Its *users are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.":
-    "Его *пользователи сохранятся* — панель заберёт сервер на его же адресе и порту, продолжит обслуживать все выданные им пароли и импортирует каждого как устройство, которое вы видите и которым управляете.",
+  "Adopting — the node takes it over on the next sync and its devices keep connecting.":
+    "Принимаем — нода заберёт его на следующей синхронизации, и его устройства продолжат подключаться.",
+  "Its *devices are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.":
+    "Его *устройства сохранятся* — панель заберёт сервер на его же адресе и порту, продолжит обслуживать все выданные им пароли и импортирует каждый пароль как устройство, которое вы видите и которым управляете.",
   "The running server is stopped and ours starts in its place, on the same port — clients reconnect within seconds.":
     "Работающий сервер будет остановлен, а наш поднимется на его месте, на том же порту — клиенты переподключатся за секунды.",
-  "The node *can't read this server's password store* at {v1}, so its users cannot come across. Adopting stops it and starts ours in its place with *no users at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.":
-    "Нода *не может прочитать хранилище паролей этого сервера* в {v1}, поэтому его пользователи не перейдут. При приёме он будет остановлен, а наш поднимется на его месте *вообще без пользователей* — все, кого он сейчас обслуживает, отвалятся, и восстановить их доступ будет не из чего.",
-  "This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its users, stop it and re-create the server from the panel instead.":
-    "Обычно это значит, что сервер работает в собственном контейнере, куда нода не достаёт до его файлов. Чтобы сохранить пользователей, остановите его и создайте сервер заново из панели.",
+  "The node *can't read this server's password store* at {v1}, so its devices cannot come across. Adopting stops it and starts ours in its place with *no devices at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.":
+    "Нода *не может прочитать хранилище паролей этого сервера* в {v1}, поэтому его устройства не перейдут. При приёме он будет остановлен, а наш поднимется на его месте *вообще без устройств* — все, кого он сейчас обслуживает, отвалятся, и восстановить их доступ будет не из чего.",
+  "This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its devices, stop it and re-create the server from the panel instead.":
+    "Обычно это значит, что сервер работает в собственном контейнере, куда нода не достаёт до его файлов. Чтобы сохранить его устройства, остановите его и создайте сервер заново из панели.",
   "Adopt without its users": "Принять без пользователей",
-  "I understand its current users will be lost": "Я понимаю, что его текущие пользователи будут потеряны",
+  "I understand its current devices will be lost": "Я понимаю, что его текущие устройства будут потеряны",
   "couldn't be read": "не удалось прочитать",
   "the node can't read this server's password store at {v1}, so adopting would stop it and take over with NO users — its clients would all be dropped. Confirm to adopt anyway.":
     "нода не может прочитать хранилище паролей этого сервера в {v1}: при приёме он будет остановлен, а мы заберём его БЕЗ пользователей — все его клиенты отвалятся. Подтвердите, чтобы принять всё равно.",
@@ -5999,9 +5999,9 @@ export const STR = {
     "у этой ноды ещё нет адреса подключения, клиентам будет некуда стучаться — задайте адрес ноды или передайте его при приёме",
   "· {v1} connected": "· подключено {v1}",
   "Adopting brings its *{count}* across — open the install from its card to see them.":
-    "При приёме переносятся и его пользователи — это *{count}*; откройте установку с её карточки, чтобы их увидеть.",
+    "При приёме переносятся и его устройства — это *{count}*; откройте установку с её карточки, чтобы их увидеть.",
   "Adopting brings its *{count}* across — each becomes an unassigned device you can hand to a user.":
-    "При приёме переносятся и его пользователи — это *{count}*; каждый станет свободным устройством, которое можно выдать пользователю.",
+    "При приёме переносятся и его устройства — это *{count}*; каждое станет свободным устройством, которое можно выдать пользователю.",
   "Turn-proxy": "Turn-прокси",
   "RAW mode on": "RAW включён",
   "Extra flags": "Дополнительные флаги",
