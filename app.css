@@ -890,7 +890,7 @@ a.ifcard.candidate.ignored:hover{opacity:.85;border-color:var(--brand)}
    (and the list grew a sideways scrollbar), and one proxy's name was cropped to its middle ("INGS-" of WINGS-N).
    It stays rigid, and a row never goes below its content (min-content): the column + the name area, which is its floor
    (~220) or, when its interface, "missing" tag and 7ch of name need more, that — so nothing in a row is ever drawn under
-   anything else. Edit peer (880px) and New peer / Peer targets (620px) are wider than a usual row; on a narrower
+   anything else. Edit peer (900px) and New peer / Peer targets (620px) are wider than a usual row; on a narrower
    sheet (a phone) the rows keep their minimum and the list scrolls sideways — usual rows together, columns lined up;
    only a row whose name area needs more than its floor (a long interface beside a "missing" tag) is wider. */
 .targetpick{--topt-col:300px}

@@ -169,6 +169,10 @@ html[data-ui="m"] {
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) > .m-rotate { order: 2 !important; grid-column: 4 / span 3 !important; font-size: inherit;
     background: color-mix(in srgb, #C0821A 11%, transparent); color: #C0821A; border-color: color-mix(in srgb, #C0821A 34%, transparent); }
   & :is(.sheet-foot, .editfoot):has(> .m-rotate):has(> .m-pdel) > .m-rotate { grid-row: 1; }
+  /* the device view (`.m-pvclose`, operator 2026-12-01, 1.8.12 item 25): its actions two to a row, as the device editor's, Close
+     under them at the full width. Three to a row left a label ~91px at 360px, and «Подключения», «Заблокировать» and
+     «Разблокировать» need 99–114 with their icon («Разблокировать» alone 95); a half leaves ~145. Six actions take three lines */
+  & .sheet-foot:has(> .m-pvclose) > :is(.btn, button):not(.btn-dismiss) { grid-column: span 3 !important; }
   /* an editor with a Save, a key rotation and destructive actions (the user editor): Rotate keys on the first line at the full
      width, Delete and Block on the second in halves, Cancel and Save on the last (operator, 2026-10-29) */
   & :is(.sheet-foot, .editfoot):has(> .btn-primary):has(> .btn-dismiss):has(> .btn-warn) > .btn-warn { order: 0 !important; grid-column: 1 / -1 !important; }

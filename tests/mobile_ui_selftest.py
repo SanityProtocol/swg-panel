@@ -22,6 +22,8 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
   [8] the device editor's role toggle shows its word on a phone (no hover for its title)
   [4b] the device editor's footer lines: a csqtt / WDTT device has Rotate on the first line and Delete beside Block; a blocked
        device's Unblock takes Block's place, keyless or not, and no button leaves the footer
+  [4c] the device view's footer at 360 px in Russian (operator, 2026-12-01, 1.8.12 item 25): its actions two to a row, every
+       label whole inside its button («Подключения», «Заблокировать» / «Разблокировать»), Close under them at the full width
   [9] a tap on a value that only lives in a title= shows it in the bottom bubble
   [11] a tap outside an open list (the peer card's Assign to…) only closes it: nothing under the finger opens
   [10] Users: scrolled to the end, nothing of the list sits under the tab bar; a row's actions sit past its right edge and
@@ -47,7 +49,7 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
 Run: python3 tests/mobile_ui_selftest.py    (0 = pass; needs google-chrome / chromium, or $CHROME)
      --perturb-<name>  serves a copy of the SPA with one hook undone and expects RED:
                        nodetect | desktopsite | noswipe | swipeguard | swipefield | swipesecret | footorder | gate |
-                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock | phonecount | phonetag
+                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock | phonecount | phonetag | pvhalves
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -116,6 +118,7 @@ PERTURBS = {
     "dotstap": ("js/ui.js", '  document.addEventListener("click", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);',
                 '  document.addEventListener("click-off", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);'),
     "rowswipe": ("m/m.css", "    position: absolute; top: 0; bottom: 0; left: calc(100% + 22px); display: flex; gap: 0; scroll-snap-align: end;", "    display: flex;"),
+    "pvhalves": ("m/m.css", "  & .sheet-foot:has(> .m-pvclose) > :is(.btn, button):not(.btn-dismiss) { grid-column: span 3 !important; }\n", ""),
     "phonetag": ("m/m.css", "  & .urow-head > .u-name > .tagchip { flex: 1 1 0; min-width: 3.5em; max-width: max-content; }", "  & .urow-head > .u-name > .tagchip { flex: none; }"),
     "phonecount": ("m/m.css", "  & .urow-head .u-counts { display: block; grid-column: 2 / 4; grid-row: 2; font-size: 12.5px; min-width: 0; white-space: normal; }\n",
                    "  & .urow-head .u-counts { display: block; grid-column: 3; grid-row: 2; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n"),
@@ -432,6 +435,35 @@ try:
             what = ("a csqtt device" if keyless else "a WireGuard device") + (", blocked" if blocked else "")
             check("[4b] %s: %s" % (what, " / ".join(" | ".join(r) for r in want)), got and got["rows"] == want, got)
             check("[4b] %s: every button in the footer, in halves" % what, got and got["inside"] and got["halves"], got)
+        ev_mod(tab, "ui", "const S = (await %s('store')).Store; if (S.__poll) { S.poll = S.__poll; delete S.__poll; } await S.poll(); return true;" % MOD)
+        close_all(tab)
+        tab.close()
+
+    # ── [4c] the device view's footer: two to a row (operator, 2026-12-01, 1.8.12 item 25) ──
+    with guard("[4c]"):
+        print("\n[4c] the device view's footer at 360 px in Russian: two to a row, every label whole")
+        tab = open_app("#/", w=360, lang="ru")
+        # whole = the label's box (icon and text) inside the button's content box: three to a row, «Подключения» ran 4px into
+        # each side's padding and «Разблокировать» 11px past each edge
+        PV = ("(() => { const f = [...document.querySelectorAll('.overlay.show .sheet-foot')].pop(); const fr = f.getBoundingClientRect();"
+              " const bs = [...f.querySelectorAll(':scope > button, :scope > .btn')].filter(b => b.getBoundingClientRect().width > 0);"
+              " const d = f.querySelector('.btn-dismiss'), acts = bs.filter(b => b !== d), R = b => b.getBoundingClientRect();"
+              " const whole = b => { const r = R(b), cs = getComputedStyle(b), g = document.createRange(); g.selectNodeContents(b); const t = g.getBoundingClientRect();"
+              " return t.left >= r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) - 0.5 && t.right <= r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) + 0.5; };"
+              " return {labels: acts.map(b => b.textContent.trim()), halves: acts.every(b => Math.abs(R(b).width - (fr.width - 32 - 12) / 2) < 12),"
+              " cut: bs.filter(b => !whole(b)).map(b => b.textContent.trim()),"
+              " closeLast: !!d && acts.every(b => R(b).bottom <= R(d).top + 1) && Math.abs(R(d).width - (fr.width - 32)) < 12}; })()")
+        for blocked in (False, True):
+            close_all(tab)
+            ev_mod(tab, "sheets-crud", "const S = (await %s('store')).Store; S.__poll = S.__poll || S.poll; S.poll = async () => {};"
+                   " const p = S.peer(%s); p.selfDisabled = %s; M.openPeerView(p.id); return true;" % (MOD, json.dumps(PID["boris-phone"]), json.dumps(blocked)))
+            settle(tab, 1200)
+            got = tab.ev(PV)
+            word = "Разблокировать" if blocked else "Заблокировать"
+            check("[4c] %s: «Подключения» and «%s» among its actions, two to a row" % ("a blocked device" if blocked else "a device", word),
+                  got and "Подключения" in got["labels"] and word in got["labels"] and got["halves"], got)
+            check("[4c] %s: every label whole inside its button, Close under them at the full width" % ("a blocked device" if blocked else "a device"),
+                  got and got["cut"] == [] and got["closeLast"], got)
         ev_mod(tab, "ui", "const S = (await %s('store')).Store; if (S.__poll) { S.poll = S.__poll; delete S.__poll; } await S.poll(); return true;" % MOD)
         close_all(tab)
         tab.close()

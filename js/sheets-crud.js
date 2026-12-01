@@ -708,7 +708,7 @@ export function PeerViewSheet({ pid, node, iface }) {
   // wraps (the sheet caps itself at calc(100vw - 32px)).
   return html`<${Sheet} title=${p.title || (u ? u.name : T("Unassigned device"))} width=${760} headExtra=${headExtra} subject=${{ kind: "peer", id: pid }}
     foot=${html`<${Fragment}>
-      <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
+      <button class="btn btn-ghost btn-dismiss m-pvclose" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
       <button class="btn btn-ghost" onClick=${() => openPeerConfigs(p, { child: true })}><${Ic} i="qr"/>QR</button>
       <button class="btn btn-ghost" onClick=${() => openAddTarget(p)}><${Ic} i="copy"/> ${T("label|Connections")}</button>
       ${editLocked

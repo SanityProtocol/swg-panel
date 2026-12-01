@@ -9,7 +9,7 @@ gone, the gauge mark after the interface of one with its own speed limit) — an
 (~line 182: one proxy, several behind the hover wrapper, a hidden one with its "off" icon, the name in .tgt-ttl).
 
 Widths are the lists' real ones: a sheet's width less its border (2) and body padding (40); the list's own
-padding-right is part of the list — Edit peer 880 → 838, New peer / Peer targets 620 → 578, and on a 390px phone the
+padding-right is part of the list — Edit peer 900 → 858, New peer / Peer targets 620 → 578, and on a 390px phone the
 overlay's 18px side padding leaves a 354px sheet → 312.
 
   [1] at Edit peer's width (both lists) and the create sheets' (the picker — the ★ list is Edit peer's alone) nothing
@@ -120,7 +120,7 @@ EDGE = ('<div class="targetpick" id="edge">'                                  # 
         + row("nixos", "awg2", None, "awg", "", ADDR % "10.9.0.163", True)
         + '</div>')
 PAGE = ('<!doctype html><html data-theme="light"><head><meta charset="utf-8"><link rel="stylesheet" href="app.css"></head>'
-        '<body style="background:var(--surface);padding:0;margin:0"><div class="frame" style="width:838px"><div class="field">'
+        '<body style="background:var(--surface);padding:0;margin:0"><div class="frame" style="width:858px"><div class="field">'
         + EDIT + '<div style="height:24px"></div>' + PICK + '<div style="height:24px"></div>' + EDGE + '</div></div></body></html>')
 
 D = tempfile.mkdtemp(prefix="rowlayout-")
@@ -190,16 +190,16 @@ aligned = lambda x: len({r["ipLeft"] for r in (x["rows"] if x["scroll"] <= 0 els
 CH7 = 7 * 7      # 7ch of the name's 600-weight face is ≥ 49px
 names = lambda x: all(r["tp"]["whole"] and (r["mi"] is None or r["mi"]["whole"]) and (r["nm"]["whole"] or r["nm"]["wd"] >= CH7)
                       and max(r["nm"]["end"], r["tp"]["end"], (r["mi"] or {}).get("end", 0)) <= r["colStart"] for r in x["rows"])
-SHEETS = ((838, "Edit peer (880px)"), (578, "New peer / Peer targets (620px)"), (312, "a 390px phone"))
+SHEETS = ((858, "Edit peer (900px)"), (578, "New peer / Peer targets (620px)"), (312, "a 390px phone"))
 M = {w: at(w) for w, _ in SHEETS}
-E, P, _ = M[838]
+E, P, _ = M[858]
 
 print("[1] at the sheets' widths")   # the ★ list is Edit peer's alone; the picker opens in New peer / Peer targets too
-check("[1] Edit peer (880px): every row's last control ends inside its row, neither list scrolls sideways",
-      fits(M[838][0]) and fits(M[838][1]), M[838][:2])
+check("[1] Edit peer (900px): every row's last control ends inside its row, neither list scrolls sideways",
+      fits(M[858][0]) and fits(M[858][1]), M[858][:2])
 check("[1] New peer / Peer targets (620px): every row of the picker ends inside its row, the list does not scroll sideways",
       fits(M[578][1]), M[578][1])
-check("[1] a picker with a long interface beside \"missing\" fits Edit peer's width", fits(M[838][2]), M[838][2])
+check("[1] a picker with a long interface beside \"missing\" fits Edit peer's width", fits(M[858][2]), M[858][2])
 print("[2] the front badges")
 many, one, long_ = (E["rows"][i]["front"] for i in range(3))
 check("[2] \"TURN ×4\" shows whole", bool(many) and not many["clipped"], many)
@@ -235,8 +235,8 @@ check("[5] the 64-character node name ends in an ellipsis on the create sheet (i
       not M[578][1]["rows"][-1]["nm"]["whole"] and M[578][1]["rows"][-1]["nm"]["ellip"] == "ellipsis" and M[578][1]["scroll"] <= 0, M[578][1])
 # a short name shows whole; on a "missing" row the tag shares its room, so at 620px it may end in an ellipsis — but stays readable
 check("[5] a short node name shows whole on every desktop sheet (a \"missing\" row's: at least 60px of it)",
-      all((r["nm"]["whole"] if r["mi"] is None else r["nm"]["wd"] >= 60) for w in (838, 578) for x in M[w] for r in x["rows"][:-1]),
-      [[r["nm"] for r in x["rows"][:-1]] for w in (838, 578) for x in M[w]])
+      all((r["nm"]["whole"] if r["mi"] is None else r["nm"]["wd"] >= 60) for w in (858, 578) for x in M[w] for r in x["rows"][:-1]),
+      [[r["nm"] for r in x["rows"][:-1]] for w in (858, 578) for x in M[w]])
 
 if FAILS:
     print("\n%d FAIL" % len(FAILS))
