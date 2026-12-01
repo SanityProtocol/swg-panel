@@ -457,10 +457,11 @@ html[data-ui="m"] {
   }
   & .urow-head > .u-exp { grid-column: 1; grid-row: 1 / span 2; scroll-snap-align: start; }
   & .urow-head > .u-name { grid-column: 3 / -1; grid-row: 1; font-size: 15.5px; }
-  /* the status stands before the name; a long name ends in «…» on its one line, its icon and tag kept whole (operator, 2026-11-30) */
+  /* the status stands before the name; the name keeps its one line and comes before its tag (operator, 2026-11-30 and 12-01) */
   & .urow-head > .u-name { display: flex; align-items: center; gap: 2px 8px; min-width: 0; }
   & .urow-head > .u-name > * { flex: none; }
   & .urow-head > .u-name > .un { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  & .urow-head > .u-name > .tagchip { flex: 1 1 0; min-width: 3.5em; max-width: max-content; }   /* from 0 it takes only the room the whole name leaves, its own «…» past that; only a name too long beside 3.5em of tag ends in «…» */
   & .urow-head > .ustat { grid-column: 2; grid-row: 1; }
   & .urow-head > .u-right { display: contents; }
   & .urow-head .u-right > * { padding: 0; }

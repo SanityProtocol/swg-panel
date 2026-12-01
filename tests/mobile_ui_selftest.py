@@ -27,7 +27,9 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
   [10] Users: scrolled to the end, nothing of the list sits under the tab bar; a row's actions sit past its right edge and
        a swipe brings them on screen, labelled; the row shows a ⋮, and a tap on it opens the row's actions (not the row)
   [10b] a user row's status stands before its name (operator, 2026-11-30, 1.8.12 item 25), so line 2 is the counts' whole width:
-       at 360 px in Russian, beside a live speed, no row's «N устройств · N в сети» is cut (it breaks at its dot if it must)
+       at 360 px in Russian, beside a live speed, no row's «N устройств · N в сети» is cut (it breaks at its dot if it must);
+       the name comes before its tag (operator, 2026-12-01): a 32-character tag beside a short name gives way, the name whole;
+       a name too long even beside 3.5em of tag ends in «…»; the name cell is one line and nothing runs past it
   [15] review F65–F85: a device's Rotate tries each credential on its own (a refused turn rotate still rotates the keypair, keeps
        the row Rotating, and the toast names what was replaced, once punctuated); a refused rekey is never called replaced; an
        accepted one whose config never reached the subscription says so, for 9 s; with the vault key not cached the outcome shows
@@ -45,7 +47,7 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
 Run: python3 tests/mobile_ui_selftest.py    (0 = pass; needs google-chrome / chromium, or $CHROME)
      --perturb-<name>  serves a copy of the SPA with one hook undone and expects RED:
                        nodetect | desktopsite | noswipe | swipeguard | swipefield | swipesecret | footorder | gate |
-                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock | phonecount
+                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock | phonecount | phonetag
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -114,6 +116,7 @@ PERTURBS = {
     "dotstap": ("js/ui.js", '  document.addEventListener("click", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);',
                 '  document.addEventListener("click-off", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);'),
     "rowswipe": ("m/m.css", "    position: absolute; top: 0; bottom: 0; left: calc(100% + 22px); display: flex; gap: 0; scroll-snap-align: end;", "    display: flex;"),
+    "phonetag": ("m/m.css", "  & .urow-head > .u-name > .tagchip { flex: 1 1 0; min-width: 3.5em; max-width: max-content; }", "  & .urow-head > .u-name > .tagchip { flex: none; }"),
     "phonecount": ("m/m.css", "  & .urow-head .u-counts { display: block; grid-column: 2 / 4; grid-row: 2; font-size: 12.5px; min-width: 0; white-space: normal; }\n",
                    "  & .urow-head .u-counts { display: block; grid-column: 3; grid-row: 2; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n"),
 }
@@ -489,6 +492,29 @@ try:
           return out; })()""")
         check("[10b] ru 360 px: every user row's status stands on its name's first line", m and all(abs(r["line"]) <= 8 for r in m), m)
         check("[10b] ru 360 px, a live speed beside it: no row's device count is cut", m and all(r["cut"] <= 0 for r in m), m)
+        # the name comes before its tag (operator, 2026-12-01, verify F17): a 32-character tag beside a short name gives way
+        # with «…» — the name stays whole; a name too long even beside 3.5em of tag ends in «…»; one line, nothing past the cell
+        t = tab.ev("""(() => { const cx = document.createElement('canvas').getContext('2d');
+          const need = el => { cx.font = getComputedStyle(el).font; return cx.measureText(el.textContent).width; };
+          const rows = [...document.querySelectorAll('.urow-head')].filter(h => h.querySelector('.u-name > .un'));
+          const set = (h, name, tag) => { const un = h.querySelector('.u-name > .un'); un.textContent = name;
+            if (!h.querySelector('.u-name > .tagchip')) un.insertAdjacentHTML('afterend', '<span class="tagchip"></span>');
+            h.querySelector('.u-name > .tagchip').textContent = tag; };
+          if (rows.length < 2) return null;
+          set(rows[0], 'Dmitri', 'Branch office routers and modems');
+          set(rows[1], 'Marketing team (shared laptops) and contractors', 'Branch office routers and modems');
+          return rows.map(h => { const nm = h.querySelector('.u-name'), un = nm.querySelector('.un'), tg = nm.querySelector('.tagchip'), b = nm.getBoundingClientRect();
+            const kids = [...nm.children].filter(k => getComputedStyle(k).display !== 'none');
+            return { name: un.textContent.slice(0, 16), w: +un.getBoundingClientRect().width.toFixed(1), need: +need(un).toFixed(1),
+              tag: tg ? +tg.getBoundingClientRect().width.toFixed(1) : null, tcut: tg ? tg.scrollWidth - tg.clientWidth : null, tmin: tg ? 3.5 * parseFloat(getComputedStyle(tg).fontSize) : null,
+              over: +(Math.max(...kids.map(k => k.getBoundingClientRect().right)) - b.right).toFixed(1),
+              h: Math.round(b.height), lh: Math.round(un.getBoundingClientRect().height) }; }); })()""")
+        check("[10b] ru 360 px, a 32-character tag beside a short name: the name is whole, the tag gives way",
+              t and t[0]["w"] >= t[0]["need"] - 1 and t[0]["tcut"] > 0, t and t[0])
+        check("[10b] ru 360 px, a long name beside that tag: the name ends in «…», the tag keeps its 3.5em",
+              t and 0 < t[1]["w"] < t[1]["need"] and t[1]["tag"] >= t[1]["tmin"] - 1, t and t[1])
+        check("[10b] ru 360 px: every row's name cell is one line and nothing in it runs past its edge",
+              t and all(r["h"] <= r["lh"] + 4 and r["over"] <= 0.5 for r in t), t)
         tab.close()
 
     # ── [6] the Settings drill-down ──
