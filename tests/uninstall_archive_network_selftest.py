@@ -61,8 +61,13 @@ def fn(name):
                 return text
     raise AssertionError("unterminated " + name)
 
+# The lifted functions call three uninstall.sh helpers whose work is no check's here, each after the action its check
+# reads: _seal_archive / _seal_archives (a recovery archive is root's alone — tests/orphan_ids_selftest.py [4] [6] [8])
+# and rm_netctl_gate_if_last (swg-netctl's idle gate goes with its last unit — tests/netctl_idle_gate_selftest.py [6]).
+# Stubbed, not lifted: the real ones act on this box's own /opt, /etc, /var/lib archives and /run, /usr/local/bin.
 PRE = ('set -uo pipefail\nDRYRUN=false\ninfo(){ echo "INFO $*"; }; ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; sub(){ :; }\n'
-       'b(){ printf %s "$*"; }\nrun(){ "$@"; }\nrmrf(){ local p; for p in "$@"; do rm -rf "$p"; done; }\n')
+       'b(){ printf %s "$*"; }\nrun(){ "$@"; }\nrmrf(){ local p; for p in "$@"; do rm -rf "$p"; done; }\n'
+       '_seal_archive(){ :; }; _seal_archives(){ :; }; rm_netctl_gate_if_last(){ :; }\n')
 
 def stubs(d, body):
     for n, b in body.items():
