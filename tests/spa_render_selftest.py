@@ -879,6 +879,18 @@ try:
                   not m["phone"] and m["row2"] and m["side"] <= 0, {k: m[k] for k in ("vw", "h", "phone", "row2", "side")})
         tab.close()
 
+    # …and a long host-process tag there (verify F5 F6): kept on one line (review F3), «container take-over failed» made the right
+    # half wider than a 681–~740 px window — the phone's arrangement holds it too.
+    for lang, w in (("ru", 720), ("en", 700)):
+        tab = open_app(lang, viewport=(w, 900))
+        m = bar_as(tab, {"host_proc": "adopt-container-failed", "host_proc_err": "x"})
+        tagh = tab.ev("(document.querySelector('.hostproc-tag') || {getBoundingClientRect: () => ({height: 0})}).getBoundingClientRect().height")
+        bad = [c for c in m["ctl"] if not c["ok"]]
+        check("[B14] %s %d px, a long host-process tag: the phone's arrangement, the tag on one line, every header control on the screen and"
+              " tappable, the page not scrolling sideways (plant barstack: the bar ran past the window)" % (lang, w),
+              m["phone"] and 0 < tagh <= 30 and not bad and m["side"] <= 0, bad or dict({k: m[k] for k in ("vw", "right", "h", "phone", "side")}, tagh=tagh))
+        tab.close()
+
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────
     RAIL = """(() => { const rail = document.querySelector('.trafficrail .railpanel'); if (!rail) return null;
       const btn = [...document.querySelectorAll('tbody tr button, .urow button')].map(b => { const r = b.getBoundingClientRect();
