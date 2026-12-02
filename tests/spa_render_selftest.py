@@ -46,7 +46,8 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         1 280 px in English too (it ran to 1 291 px) and at 1 340 px, Russian at 1 400 px. Both update badges and the check
         button do not fit one row (card 16e): at 1 200 px in both languages and at 1 440 px in Russian the tabs take a second row,
         every control on the screen, the page not scrolling sideways. The header is drawn by the app from a patched /api/state,
-        and read once its fit is made. Plants rutight, entight, barwrap
+        and read once its fit is made; a failed host update's tag keeps its one line just past the row (it broke onto two, and
+        the bar stayed one row). Plants rutight, entight, barwrap, tagnowrap
   [B15] the grids' traffic rail covers no row action (OE, 1.8.9): at 1 280×900 it sat over the last action of every row in its
         band (a click on Delete peer opened the rail's Custom dates); at 1 366 it never did (the control)
   [B16] the Add-node command names the panel's confirmed address (OE, 1.8.9): opened through a tunnel or another name, it was
@@ -148,7 +149,9 @@ PERTURBATIONS = {
                            'html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}\n', ""),
     "entight": ("app.css", "@media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}\n", ""),
     # [B14] (card 16e): the bar wider than 1 100 px never moves its tabs to a second row, whatever it holds
-    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.clientWidth);', 'bar.classList.toggle("wrapped", false);'),
+    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.getBoundingClientRect().width);', 'bar.classList.toggle("wrapped", false);'),
+    # [B14] (card 16e, review F3): the host update's tag may wrap its words again — on a crowded row it shrinks instead
+    "tagnowrap": ("app.css", ".livepill,.onlinetag,.onl-toggle,.tport,.hostproc-tag{white-space:nowrap}", ".livepill,.onlinetag,.onl-toggle,.tport{white-space:nowrap}"),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
@@ -830,6 +833,26 @@ try:
                   m["n"] >= 16 and m["row2"] and m["pos"] == "sticky" and not bad and m["side"] <= 0,
                   bad or {k: m[k] for k in ("vw", "right", "h", "n", "row2", "side")})
         tab.close()
+
+    # A part that shrinks on a crowded row hides the overflow from the fit (review F3): the failed host update's tag broke onto two
+    # lines there instead. Shown where the row fits (1 300 px: the same spacing as below), its need read off the layout — the bar
+    # less the room left between the tabs and the right half — then the window 8 px narrower than that need.
+    tab = open_app("en", viewport=(1300, 900))
+    bar_as(tab, {"host_proc": "update-failed", "host_proc_err": "x"})
+    fit = tab.ev("""(() => { const b = document.querySelector('.appbar'), a = [...document.querySelectorAll('#tabs a')], r = document.querySelector('.appbar-right');
+      const bw = b.getBoundingClientRect().width, spare = r.getBoundingClientRect().left - a[a.length - 1].getBoundingClientRect().right - parseFloat(getComputedStyle(b).columnGap);
+      return { bw, need: bw - spare, gutter: innerWidth - bw, tag: !!document.querySelector('.hostproc-tag'), one: !b.classList.contains('wrapped') }; })()""")
+    w = int(fit["need"] + fit["gutter"] - 8)
+    br.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": 900, "deviceScaleFactor": 1, "mobile": False}, session=tab.s)
+    settle(tab, 400)
+    m = tab.ev(BAR)
+    tagh = tab.ev("(document.querySelector('.hostproc-tag') || {getBoundingClientRect: () => ({height: 0})}).getBoundingClientRect().height")
+    bad = [c for c in m["ctl"] if not c["ok"]]
+    check("[B14] en %d px, a failed host update's tag 8 px past the one row: the tag keeps one line and the tabs take the second row"
+          " (plant tagnowrap: the tag broke onto two lines and the bar stayed one row)" % w,
+          fit["tag"] and fit["one"] and 1101 < w < 1300 and 0 < tagh <= 30 and m["row2"] and not bad and m["side"] <= 0,
+          bad or dict(fit, w=w, tagh=tagh, row2=m["row2"], side=m["side"]))
+    tab.close()
 
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────
     RAIL = """(() => { const rail = document.querySelector('.trafficrail .railpanel'); if (!rail) return null;

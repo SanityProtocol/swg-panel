@@ -434,7 +434,7 @@ function App() {
           need += e.id === "tabs" ? a[a.length - 1].getBoundingClientRect().right - a[0].getBoundingClientRect().left
             : e.getBoundingClientRect().width + parseFloat(s.marginRight) + (e.classList.contains("appbar-right") ? 0 : parseFloat(s.marginLeft));   // its left margin is the auto spacer
         }
-        bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.clientWidth);
+        bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.getBoundingClientRect().width);   // not clientWidth: rounded, it could hide a fraction of a pixel at a zoom
       };
       bar._hObs = new ResizeObserver(() => {
         document.documentElement.style.setProperty("--appbar-h", (getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0) + "px");

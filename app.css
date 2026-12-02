@@ -172,8 +172,9 @@ h1,h2,h3{font-family:var(--sans)}
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
    it. A pill that wraps is not a pill, and there is nothing here worth wrapping — they are short by
-   construction, so let them size to their text. */
-.livepill,.onlinetag,.onl-toggle,.tport{white-space:nowrap}
+   construction, so let them size to their text. The host update's tag too: on a crowded one-row bar it broke onto two lines, and
+   the bar's fit (app.js) reads its parts as one row and two would draw them, so a part that shrinks would keep it from wrapping. */
+.livepill,.onlinetag,.onl-toggle,.tport,.hostproc-tag{white-space:nowrap}
 .livepill{display:flex;align-items:center;gap:7px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;
   color:var(--dim);font-family:var(--mono);padding:5px 11px;border:1px solid var(--line-solid);border-radius:99px;background:var(--surface-2)}
 .livepill b{color:var(--online);font-weight:600;font-size:13px;letter-spacing:-.02em}
