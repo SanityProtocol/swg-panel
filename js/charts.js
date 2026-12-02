@@ -141,18 +141,15 @@ export function lossColor(pct, mesh) {
 export function MiniArea({ points, h, times, range, cap }) {
   const [hov, setHov] = useState(null);
   const wref = useRef(null);
-  const pts = (points || []).filter(v => v != null);
+  // a bucket with no reading is dropped WITH its time, so the hover's time stays the point's own
+  const P0 = points || [], keep = P0.map((v, i) => i).filter(i => P0[i] != null), pts = keep.map(i => P0[i]);
+  const TS = (times || []).length === P0.length ? keep.map(i => times[i]) : (times || []);
   h = h || 42; const w = 100;
   const n = pts.length;
-  // x-axis holds `cap` blocks (the ring's full capacity); data is pinned to the RIGHT edge and
-  // grows leftward as blocks arrive, so a fresh node fills one block at a time instead of stretching.
-  const C = Math.max(cap || n || 1, 2);
-  const xAt = i => w - (n - 1 - i) * (w / (C - 1));
-  const TS = times || [];
+  const X = xMap(TS, n, w, range, cap);   // by time (xMap); live and a series without times: right-pinned `cap` slots
   // map a mouse x to the nearest plotted block (null over the still-empty left area)
   const onMove = e => { const el = wref.current; if (!el) return; const r = el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width * w; const i = Math.round((n - 1) - (w - x) * (C - 1) / w);
-    setHov(i >= 0 && i < n ? i : null); };
+    const i = X.at((e.clientX - r.left) / r.width * w); setHov(i >= 0 ? i : null); };
   if (n === 0)   // empty plot area — fills from the right as the first blocks arrive
     return html`<div class="harea-wrap" style=${"height:" + h + "px"}></div>`;
   // FIXED stepped y-scale from 0 (not min/max autoscale) so CPU doesn't always touch the top. Pick the bar
@@ -160,9 +157,7 @@ export function MiniArea({ points, h, times, range, cap }) {
   const lo = Math.min(...pts), hi = Math.max(...pts), rng = (hi - lo) || 1, vpad = h * 0.06;
   const scaleMax = hi <= 10 ? 20 : hi <= 30 ? 50 : hi <= 60 ? 80 : 100;
   const Y = v => h - vpad - (Math.min(Math.max(v, 0), scaleMax) / scaleMax) * (h - 2 * vpad);
-  const xy = pts.map((v, i) => [xAt(i), Y(v)]);
-  const line = xy.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
-  const area = xy[0][0].toFixed(1) + "," + h + " " + line + " " + xy[n - 1][0].toFixed(1) + "," + h;
+  const xy = pts.map((v, i) => [X.x(i), Y(v)]), yi = i => xy[i][1];
   const id = "ha" + (MiniArea._n = (MiniArea._n || 0) + 1);
   // vertical stroke gradient: colour each height by its absolute utilization (green→orange→red).
   // Stops at the band edges that fall inside the visible [lo,hi] window — linear between them
@@ -181,8 +176,8 @@ export function MiniArea({ points, h, times, range, cap }) {
           <stop offset="0" stop-color=${cpuColor(cur)} stop-opacity="0.30"/><stop offset="1" stop-color=${cpuColor(cur)} stop-opacity="0"/>
         </linearGradient>
       </defs>
-      ${n >= 2 ? html`<polygon points=${area} fill=${"url(#" + id + "a)"}/>
-      <polyline points=${line} fill="none" stroke=${"url(#" + id + "s)"} stroke-width="1.4" vector-effect="non-scaling-stroke"/>` : null}
+      ${n >= 2 ? html`<path d=${areaPath(X, yi, h)} fill=${"url(#" + id + "a)"}/>
+      <path d=${linePath(X, yi)} fill="none" stroke=${"url(#" + id + "s)"} stroke-width="1.4" vector-effect="non-scaling-stroke"/>` : null}
     </svg>
     ${n === 1 ? html`<div class="ch-dot" style=${"left:" + xy[0][0] + "%;top:" + (xy[0][1] / h * 100) + "%;background:" + cpuColor(cur)}></div>` : null}
     ${(hov != null && hov < n) ? html`<${ChartHover} xp=${xy[hov][0]} dots=${[{ yp: xy[hov][1] / h * 100, color: cpuColor(pts[hov]) }]}
@@ -209,20 +204,16 @@ export function ThroughputChart({ rx, tx, h, head, times, range, cap }) {
   const scaleLabel = rate(scaleMax);
   const legend = html`<div class="tp-legend"><span class="tp-k"><i class="sw rx"></i>↓ ${rate(curR)}</span><span class="tp-k"><i class="sw tx"></i>↑ ${rate(curT)}</span><span class="tp-peak">${T("peak {v1}", { v1: rate(hi) })}</span><span class="tp-scale" title=${T("Vertical scale — nearest 1/5/10/50/100/500 unit above the peak (≥15% headroom)")}>${scaleLabel}</span><span class="grow"></span>${head || null}</div>`;
   h = h || 60; const w = 100;
-  // right-anchored to the ring's full capacity, like MiniArea — fills from the right as blocks arrive
-  const C = Math.max(cap || n || 1, 2);
-  const xAt = i => w - (n - 1 - i) * (w / (C - 1));
+  const X = xMap(times, n, w, range, cap), xAt = X.x;   // by time, like MiniArea (xMap)
   // baseline 0 at the bottom, scaleMax (the nice ceiling) at the very top — the ceiling itself carries the ≥15%
   // headroom, so no extra top padding is needed (the peak line lands at ≥15% below the top).
   const top = 0;
   const Y = v => h - (Math.max(0, Math.min(v, scaleMax)) / scaleMax) * (h - top);
-  const line = arr => arr.map((v, i) => xAt(i).toFixed(1) + "," + Y(v).toFixed(1)).join(" ");
-  const rxLine = line(R), rxArea = n >= 2 ? (xAt(0).toFixed(1) + "," + h + " " + rxLine + " " + xAt(n - 1).toFixed(1) + "," + h) : "";
+  const ry = i => Y(R[i] || 0), ty = i => Y(TS[i] || 0);
   const gid = "tp" + (ThroughputChart._n = (ThroughputChart._n || 0) + 1);
   const TSX = times || [];
   const onMove = e => { const el = wref.current; if (!el) return; const r = el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width * w; const i = Math.round((n - 1) - (w - x) * (C - 1) / w);
-    setHov(i >= 0 && i < n ? i : null); };
+    const i = X.at((e.clientX - r.left) / r.width * w); setHov(i >= 0 ? i : null); };
   return html`<div class="tp-wrap">
     ${legend}
     <div class="harea-wrap" ref=${wref} style=${"height:" + h + "px"} onMouseMove=${onMove} onMouseLeave=${() => setHov(null)}>
@@ -230,9 +221,9 @@ export function ThroughputChart({ rx, tx, h, head, times, range, cap }) {
         <defs><linearGradient id=${gid} x1="0" x2="0" y1="0" y2="1">
           <stop offset="0" stop-color="var(--tp-rx)" stop-opacity="0.30"/><stop offset="1" stop-color="var(--tp-rx)" stop-opacity="0"/>
         </linearGradient></defs>
-        ${n >= 2 ? html`<polygon points=${rxArea} fill=${"url(#" + gid + ")"}/>
-        <polyline points=${rxLine} fill="none" stroke="var(--tp-rx)" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
-        <polyline points=${line(TS)} fill="none" stroke="var(--tp-tx)" stroke-width="1.3" vector-effect="non-scaling-stroke" stroke-dasharray="3 2"/>` : null}
+        ${n >= 2 ? html`<path d=${areaPath(X, ry, h)} fill=${"url(#" + gid + ")"}/>
+        <path d=${linePath(X, ry)} fill="none" stroke="var(--tp-rx)" stroke-width="1.3" vector-effect="non-scaling-stroke"/>
+        <path d=${linePath(X, ty)} fill="none" stroke="var(--tp-tx)" stroke-width="1.3" vector-effect="non-scaling-stroke" stroke-dasharray="3 2"/>` : null}
       </svg>
       ${n === 1 ? html`<div class="ch-dot" style=${"left:" + xAt(0) + "%;top:" + (Y(R[0]) / h * 100) + "%;background:var(--tp-rx)"}></div>
         <div class="ch-dot" style=${"left:" + xAt(0) + "%;top:" + (Y(TS[0]) / h * 100) + "%;background:var(--tp-tx)"}></div>` : null}
@@ -358,20 +349,18 @@ export function TrendArea({ points, times, color, h, cap, fmt, range, label }) {
   const [hov, setHov] = useState(null); const wref = useRef(null);
   const pts = (points || []).map(v => v || 0); h = h || 46; const w = 100, n = pts.length;
   color = color || "var(--online)"; fmt = fmt || (v => v);
-  const C = Math.max(cap || n || 1, 2), xAt = i => w - (n - 1 - i) * (w / (C - 1)), TS = times || [];
+  const TS = times || [], X = xMap(TS, n, w, range || "live", cap);   // by time (xMap); live keeps its right-pinned slots
   const onMove = e => { const el = wref.current; if (!el) return; const r = el.getBoundingClientRect();
-    const x = (e.clientX - r.left) / r.width * w, i = Math.round((n - 1) - (w - x) * (C - 1) / w); setHov(i >= 0 && i < n ? i : null); };
+    const i = X.at((e.clientX - r.left) / r.width * w); setHov(i >= 0 ? i : null); };
   if (n === 0) return html`<div class="harea-wrap" style=${"height:" + h + "px"}></div>`;
   const hi = Math.max(1, ...pts), scaleMax = hi * 1.15, vpad = h * 0.08;
   const Y = v => h - vpad - (Math.min(Math.max(v, 0), scaleMax) / scaleMax) * (h - 2 * vpad);
-  const xy = pts.map((v, i) => [xAt(i), Y(v)]);
-  const line = xy.map(p => p[0].toFixed(1) + "," + p[1].toFixed(1)).join(" ");
-  const area = xy[0][0].toFixed(1) + "," + h + " " + line + " " + xy[n - 1][0].toFixed(1) + "," + h;
+  const xy = pts.map((v, i) => [X.x(i), Y(v)]), yi = i => xy[i][1];
   const id = "ta" + (TrendArea._n = (TrendArea._n || 0) + 1);
   return html`<div class="harea-wrap" ref=${wref} style=${"height:" + h + "px"} onMouseMove=${onMove} onMouseLeave=${() => setHov(null)}>
     <svg class="harea" viewBox=${"0 0 " + w + " " + h} preserveAspectRatio="none" height=${h}>
       <defs><linearGradient id=${id} x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color=${color} stop-opacity="0.28"/><stop offset="1" stop-color=${color} stop-opacity="0"/></linearGradient></defs>
-      ${n >= 2 ? html`<polygon points=${area} fill=${"url(#" + id + ")"}/><polyline points=${line} fill="none" stroke=${color} stroke-width="1.4" vector-effect="non-scaling-stroke"/>` : null}
+      ${n >= 2 ? html`<path d=${areaPath(X, yi, h)} fill=${"url(#" + id + ")"}/><path d=${linePath(X, yi)} fill="none" stroke=${color} stroke-width="1.4" vector-effect="non-scaling-stroke"/>` : null}
     </svg>
     ${(hov != null && hov < n) ? html`<${ChartHover} xp=${xy[hov][0]} dots=${[{ yp: xy[hov][1] / h * 100, color }]} label=${histTime(TS[hov], range || "live") + " · " + fmt(pts[hov]) + (label ? " " + label : "")}/>` : null}
   </div>`;
@@ -410,6 +399,31 @@ export const RANGE_CAP = { live: 200, hour: 250, day: 300, week: 350, month: 400
 export const RANGE_WIN = { live: 200 * 15, hour: 3600, day: 86400, week: 7 * 86400, month: 30 * 86400 };
 // A custom window's x-axis (P3): as many slots as the buckets of the `axis` a ranged reply carries; 0 without one.
 export const axisCap = a => a && a.step ? Math.max(1, Math.ceil((a.until - a.since) / a.step)) : 0;
+/* Where a history chart puts each point (card 16c; a user's report, 2026-12-02): by its TIME over the window that ends at
+   the newest point, so a stretch with no data — the panel offline for four hours — is a gap and the axis stays linear in
+   time. Placed index after index, an outage was spliced out (21:00 straight on to 01:00) and its missing slots piled up as
+   blank space at the left. A line breaks where neighbours are more than two steps apart. "live" (one sample per sync) and a
+   series without times keep the right-pinned slots of `cap`. → {x(i), runs: [[first, last]…], at(px): the nearest plotted
+   point, or -1}. */
+export function xMap(times, n, w, range, cap) {
+  const t = (times || []).slice(-n);
+  if (range !== "live" && n > 1 && t.length === n && t.every(Number.isFinite)) {
+    const d = []; for (let i = 1; i < n; i++) d.push(t[i] - t[i - 1]);
+    const step = d.slice().sort((a, b) => a - b)[d.length >> 1], win = RANGE_WIN[range] || (cap > 1 ? cap * step : 0);
+    if (win > 0 && step > 0) {
+      const end = t[n - 1], xs = t.map(v => w - (end - v) / win * w), runs = [];
+      for (let i = 1, a = 0; i <= n; i++) if (i === n || d[i - 1] > 2 * step) { runs.push([a, i - 1]); a = i; }
+      return { x: i => xs[i], runs, at: px => xs.reduce((b, v, i) => v >= 0 && (b < 0 || Math.abs(v - px) < Math.abs(xs[b] - px)) ? i : b, -1) };
+    }
+  }
+  const C = Math.max(cap || n || 1, 2), x = i => w - (n - 1 - i) * (w / (C - 1));
+  return { x, runs: n ? [[0, n - 1]] : [], at: px => { const i = Math.round((n - 1) - (w - px) * (C - 1) / w); return i >= 0 && i < n ? i : -1; } };
+}
+// One SVG path per series, a subpath per run: its line, and the area under it closed down to `h`.
+export const linePath = (X, y) => X.runs.map(([a, b]) => { let s = "M" + X.x(a).toFixed(1) + "," + y(a).toFixed(1);
+  for (let i = a + 1; i <= b; i++) s += "L" + X.x(i).toFixed(1) + "," + y(i).toFixed(1); return s; }).join("");
+export const areaPath = (X, y, h) => X.runs.map(([a, b]) => { let s = "M" + X.x(a).toFixed(1) + "," + h;
+  for (let i = a; i <= b; i++) s += "L" + X.x(i).toFixed(1) + "," + y(i).toFixed(1); return s + "L" + X.x(b).toFixed(1) + "," + h + "Z"; }).join("");
 
 /* How many slots this range's x-axis should hold FOR THIS SERIES.
 
