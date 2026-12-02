@@ -415,6 +415,14 @@ function App() {
     // the desktop view), so a mouse desktop's header is unchanged.
     const mv = $("#mview-btn");
     if (mv && !mv._wired) { mv._wired = true; mv.hidden = isMobile() || !matchMedia("(pointer: coarse)").matches; mv.onclick = () => setUiMode("m"); }
+    // The sticky bar's real height — one row, two or three, by its contents and the width — is --appbar-h, which the scroll
+    // offsets clear (a jump link's section title, a revealed user row); 0 where the bar scrolls away (≤680px desktop).
+    const bar = $(".appbar");
+    if (bar && !bar._hObs && window.ResizeObserver) {
+      bar._hObs = new ResizeObserver(() => document.documentElement.style.setProperty("--appbar-h",
+        (getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0) + "px"));
+      bar._hObs.observe(bar);
+    }
     const vl = $("#vaultlock-btn");   // padlock: removed from the header by request — kept (wired to lockVault) but always hidden
     if (vl) { vl.hidden = true; if (!vl._wired) { vl._wired = true; vl.onclick = lockVault; } }
   });

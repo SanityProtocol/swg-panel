@@ -162,10 +162,7 @@ h1,h2,h3{font-family:var(--sans)}
 /* 1100px and below (a narrowed window and a tablet keep the desktop UI): the tabs take a row of their own under the bar, where
    they pushed its right half off the screen (operator 2026-12-02, «tabs on a second row»). The phone UI has its own bar. */
 @media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
-  html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}
-  html:not([data-ui="m"]) .section-title{scroll-margin-top:93px}}   /* the 77px two-row bar + the same 16px (72 = 56 + 16) */
-/* …and below ~800px its buttons wrap to a third row (101px): the titles clear that too (round 2, verify F7) */
-@media (min-width:681px) and (max-width:800px){html:not([data-ui="m"]) .section-title{scroll-margin-top:117px}}
+  html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
@@ -281,7 +278,7 @@ button.upd-uptodate:hover{border-color:var(--online);background:color-mix(in srg
 .crumb b{color:var(--ink);font-weight:600}
 .lbl{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim);font-weight:600}
 .card{background:linear-gradient(180deg,var(--raise),var(--surface));border:1px solid var(--line);border-radius:var(--r);padding:22px}
-.section-title{display:flex;align-items:baseline;gap:9px;margin:22px 2px 9px;scroll-margin-top:72px}   /* clear the 56px sticky appbar + a ~16px buffer when the rail jump-nav scrolls to a section */
+.section-title{display:flex;align-items:baseline;gap:9px;margin:22px 2px 9px;scroll-margin-top:calc(var(--appbar-h, 56px) + 16px)}   /* clear the sticky appbar (its measured height, app.js; 56px before) + a 16px buffer when the rail jump-nav scrolls to a section */
 .section-title h2{margin:0;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:500}
 .section-title .count{font-family:var(--mono);font-size:11px;color:var(--faint)}
 .section-title .nodehint{font-size:11.5px;color:var(--faint);font-weight:400;letter-spacing:normal;text-transform:none;margin-left:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -3337,7 +3334,7 @@ a.tg:hover{filter:brightness(1.25)}
 .urows{display:flex;flex-direction:column;gap:8px}
 /* overflow VISIBLE so the Nodes hover bubble (in the header) isn't clipped; rounded corners kept via explicit
    radii on the header (full when collapsed, top-only when open) and the body (bottom). */
-.urow{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:visible;transition:border-color .12s;scroll-margin-top:96px}   /* scrolled-to user lands a bit below the top, clear of the sticky header */
+.urow{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:visible;transition:border-color .12s;scroll-margin-top:calc(var(--appbar-h, 56px) + 40px)}   /* scrolled-to user lands a bit below the top, clear of the sticky header */
 .urow>.urow-head{border-radius:calc(var(--r) - 1px)}
 .urow.open>.urow-head{border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0}
 .urow-body{border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px)}
