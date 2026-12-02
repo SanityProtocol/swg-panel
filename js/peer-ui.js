@@ -1125,15 +1125,24 @@ function NetsBody({ user }) {
 
 // A downloaded config's file name. A .conf a WireGuard / AmneziaWG app imports becomes the tunnel's name there, and wg-quick
 // and the Android app take only letters, digits and _ = + . -, at most 15 characters (wg-quick refuses the file otherwise): it is
-// named <node>-<last octet of the device's tunnel IP>, the node's part cut to fit and the octet always kept — "fra-edge-01-3";
+// named <node>-<last octet of the device's tunnel IP>, the node's part cut to fit (see the checksum below) and the octet always
+// kept — "fra-edge-01-3";
 // `tag` marks a second tunnel file of the same device and node (a turn proxy's sidecar config: its listen port, turnFileName).
 // A node named in other letters reads "swg". A text file (a link, a client command) has no such rule and says whose it is: the user, the device's
 // title, the node and the octet (the operator 2026-12-02: «User + device, all sheets», then «a 15-char name» for a tunnel).
 // downloadConf keeps only Latin letters, digits and _ . -, so a Cyrillic part of a text file's name becomes "_".
+// ⚠️ A CUT node name ends in a 2-character checksum of the whole name: a device has ONE address on every node (users.json
+// `ip`), so its Primary and Backup always share the octet and often the turn port, and a plain cut gave "fra-edge-01" and
+// "fra-edge-02" one name — the second import refused as "already exists" (item25-leftovers verify F15; the operator
+// 2026-12-02: «Cut + checksum»). Two cut names now clash only when their checksums match, 1 in 1296 for a pair.
 const ipOctet = ip => String(ip || "").split("/")[0].split(/[.:]/).pop().replace(/[^0-9A-Za-z]/g, "");
+const nameSum = s => { let h = 0x811c9dc5; for (const c of String(s)) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+  return (h % 1296).toString(36).padStart(2, "0"); };   // FNV-1a, two base-36 characters
 export function wgTunnelName(node, ip, tag) {
-  const oct = ipOctet(ip), tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : "");
-  const head = String(node || "").replace(/[^A-Za-z0-9_.-]+/g, "").slice(0, 15 - tail.length).replace(/[-_.]+$/, "");
+  const oct = ipOctet(ip), tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : ""), room = 15 - tail.length;
+  const clean = String(node || "").replace(/[^A-Za-z0-9_.-]+/g, "");
+  const head = clean.length <= room ? clean.replace(/[-_.]+$/, "")
+    : clean.slice(0, room - 2).replace(/[-_.]+$/, "") + nameSum(node);
   return (head || "swg") + tail;
 }
 // A turn proxy's download (TurnCfgItem). A sidecar's WireGuard file is a tunnel, tagged with the proxy's listen port so one

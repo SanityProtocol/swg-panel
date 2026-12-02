@@ -6,7 +6,8 @@
  * "anna-iPhone-msk-main" (20) was refused; 1.8.11's "anna-fra-edge-01" (16) already was.
  *
  * [1] A tunnel file's name: always [A-Za-z0-9_.-]{1,15} (long, short and odd node names); "<node>-<octet>", the node's part
- *     cut to fit and the octet kept whole; a node named in other letters reads "swg"; no tunnel IP → the node alone.
+ *     cut to fit, a cut one ending in a 2-character checksum of the whole name (two similar nodes stay apart, verify F15),
+ *     and the octet kept whole; a node named in other letters reads "swg"; no tunnel IP → the node alone.
  * [2] Two devices on one node download different tunnel names; the same device's turn sidecar (tagged with the proxy's listen
  *     port) differs from its WireGuard file and still fits, and two proxies' sidecar files of one device differ (verify F10).
  *     A turn proxy's text file: confBase, the fork, the port.
@@ -14,15 +15,15 @@
  *     with no user goes by its title, one with neither by "device".
  * [4] The call sites: the WireGuard card's Config goes through wgTunnelName, a turn proxy's download through turnFileName with
  *     the sheet's names; the turn and WDTT / csqtt sheets' text files through confBase with the device's IP.
- * [5] Every name a download handler in peer-ui.js uses is in scope where it runs (verify F9 F12: the turn sheet's handler used
- *     `t`, its CALLER's variable, and threw ReferenceError on the click while [4]'s text check passed). For each downloadConf(…)
- *     call: the enclosing function's parameters, its locals and arrow parameters above the call, the module's top-level names
- *     and imports, and the JS globals — any other name is red.
+ * [5] The turn sheet's Download, clicked (verify F9 F12: its handler used `t`, its CALLER's variable, and threw ReferenceError
+ *     on the click while [4]'s text check passed): the real TurnCfgItem with a sidecar's and a link's artifact, its own
+ *     onClick run, the saved name read back — no error, the names turnFileName gives, a Primary and a Backup apart (F15).
  *
  * Run: node tests/spa_conf_names_selftest.mjs
- *      --perturb <nocut | nooctet | notag | wgsite | turnsite | txtoct | turnscope>
+ *      --perturb <nocut | nosum | nooctet | notag | wgsite | turnsite | txtoct | turnscope>
  */
 import fs from "node:fs";
+import vm from "node:vm";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 import { ROOT, check, done } from "./spa_env.mjs";
@@ -30,9 +31,10 @@ import { ROOT, check, done } from "./spa_env.mjs";
 const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.indexOf("--perturb") + 1] : null;
 const F = "js/peer-ui.js";
 const PLANTS = {   // [anchor, what it becomes]
-  nocut: ['.replace(/[^A-Za-z0-9_.-]+/g, "").slice(0, 15 - tail.length)', '.replace(/[^A-Za-z0-9_.-]+/g, "")'],
-  nooctet: ['const oct = ipOctet(ip), tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : "");',
-            'const oct = ipOctet(ip), tail = (tag ? "-" + tag : "");'],
+  nocut: ["const head = clean.length <= room ? ", "const head = true ? "],
+  nosum: ['clean.slice(0, room - 2).replace(/[-_.]+$/, "") + nameSum(node)', 'clean.slice(0, room).replace(/[-_.]+$/, "")'],
+  nooctet: ['const oct = ipOctet(ip), tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : ""), room = 15 - tail.length;',
+            'const oct = ipOctet(ip), tail = (tag ? "-" + tag : ""), room = 15 - tail.length;'],
   notag: ['wgTunnelName(names.node, names.ip, port || "t")', 'wgTunnelName(names.node, names.ip, "t")'],
   wgsite: ["downloadConf(conf, wgTunnelName(dnode, t.ip))", "downloadConf(conf, confBase(peer, dnode, t.ip))"],
   turnsite: ["downloadConf(text, turnFileName(a, tp, names), a.ext)", "downloadConf(text, names.base, a.ext)"],
@@ -64,8 +66,14 @@ const bad = all.filter(([, , , w]) => !WG.test(w));
 check("[1] every tunnel name is letters, digits, _ . - and at most 15 characters (" + all.length + " node × IP × tag)", !bad.length, bad.slice(0, 4));
 check("[1] \"<node>-<octet>\": fra-edge-01 · 10.21.0.3 → fra-edge-01-3", wgTunnelName("fra-edge-01", "10.21.0.3") === "fra-edge-01-3",
       wgTunnelName("fra-edge-01", "10.21.0.3"));
-check("[1] a long node is cut, the octet kept whole: hetzner-helsinki-2 · .143 → hetzner-hel-143",
-      wgTunnelName("hetzner-helsinki-2", "10.21.0.143") === "hetzner-hel-143", wgTunnelName("hetzner-helsinki-2", "10.21.0.143"));
+const hh1 = wgTunnelName("hetzner-helsinki-1", "10.21.0.143"), hh2 = wgTunnelName("hetzner-helsinki-2", "10.21.0.143");
+check("[1] a long node is cut, ends in a 2-character checksum of its whole name, the octet kept whole: hetzner-helsinki-2 · .143 → hetzner-h??-143",
+      /^hetzner-h[0-9a-z]{2}-143$/.test(hh2), hh2);
+check("[1] two nodes cut to the same letters keep different names (a device's Primary and Backup share its octet, verify F15)",
+      hh1 !== hh2 && wgTunnelName("fra-edge-01", "10.21.0.123", "56002") !== wgTunnelName("fra-edge-02", "10.21.0.123", "56002"),
+      [hh1, hh2, wgTunnelName("fra-edge-01", "10.21.0.123", "56002"), wgTunnelName("fra-edge-02", "10.21.0.123", "56002")]);
+check("[1] a name that fits stays whole, no checksum: msk-main · .3 · 3478 → msk-main-3-3478",
+      wgTunnelName("msk-main", "10.21.0.3", "3478") === "msk-main-3-3478", wgTunnelName("msk-main", "10.21.0.3", "3478"));
 check("[1] a node named in other letters reads swg; no tunnel IP → the node alone",
       wgTunnelName("Москва", "10.21.0.3") === "swg-3" && wgTunnelName("msk-main", "") === "msk-main", [wgTunnelName("Москва", "10.21.0.3"), wgTunnelName("msk-main", "")]);
 
@@ -102,40 +110,35 @@ check("[4] a turn proxy's download by turnFileName with the sheet's names",
 check("[4] the WDTT / csqtt sheet's text files by confBase with the device's IP",
       src.includes("const base = confBase(peer, Store.nodeName(t.node), t.ip);"));
 
-// [5] the names each download handler uses are in scope where it runs
-const GLOBALS = new Set("undefined null true false NaN Infinity Math String Number Boolean JSON Object Array Date Promise window document navigator console encodeURIComponent".split(" "));
-const IDENT = /(?<![.\w$])[A-Za-z_$][\w$]*/g;
-const stripStr = x => x.replace(/"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`/g, '""');
-const idents = x => new Set((stripStr(x).match(IDENT) || []));
-const modNames = new Set();
-for (const m of src.matchAll(/^(?:export )?(?:async )?function\*? ([\w$]+)/gm)) modNames.add(m[1]);
-for (const m of src.matchAll(/^(?:export )?(?:const|let|var) ([\w$]+)/gm)) modNames.add(m[1]);
-for (const m of src.matchAll(/^import\s*\{([^}]*)\}\s*from/gm)) for (const n of m[1].split(",")) { const k = n.trim().split(/\s+as\s+/).pop(); if (k) modNames.add(k); }
-for (const m of src.matchAll(/^import ([\w$]+) from/gm)) modNames.add(m[1]);
-const KEYWORDS = new Set("const let var function return new typeof instanceof in of if else await async this".split(" "));
-const sites = [...src.matchAll(/downloadConf\(/g)].map(m => m.index);
-const outOfScope = [];
-for (const at of sites) {
-  let depth = 0, end = at + "downloadConf".length;          // the call's own text, to its closing parenthesis
-  for (; end < src.length; end++) { const c = src[end]; if (c === "(") depth++; else if (c === ")" && --depth === 0) break; }
-  const call = src.slice(at, end + 1);
-  const fnAt = Math.max(...[...src.slice(0, at).matchAll(/\n(?:export )?function [\w$]+\(/g)].map(m => m.index));
-  const before = src.slice(fnAt, at);
-  const local = idents((before.match(/^\n(?:export )?function [\w$]+\(([^)]*)\)/) || [])[1] || "");
-  // A local or an arrow's parameter counts only while its block or call is still open at the call: from where it is
-  // declared to the call, the brackets never close below their level there ("then(t => …)" above the call is not in scope).
-  const flat = before.replace(/"(?:[^"\\]|\\.)*"/g, q => '"' + " ".repeat(q.length - 2) + '"');
-  const open = p => { let d = 0; for (let i = p; i < flat.length; i++) { const c = flat[i];
-    if (c === "(" || c === "[" || c === "{") d++; else if ((c === ")" || c === "]" || c === "}") && --d < 0) return false; } return true; };
-  const add = (m, names) => { if (open(m.index)) for (const n of names) local.add(n); };
-  for (const m of flat.matchAll(/\b(?:const|let|var)\s+([^;=]+?)\s*=/g)) add(m, idents(m[1]));
-  for (const m of flat.matchAll(/,\s*([\w$]+)\s*=(?![=>])/g)) add(m, [m[1]]);    // const a = …, b = …
-  for (const m of flat.matchAll(/\(([^()]*)\)\s*=>/g)) add({ index: m.index + 1 }, idents(m[1]));
-  for (const m of flat.matchAll(/([\w$]+)\s*=>/g)) add(m, [m[1]]);
-  const keyed = new Set([...stripStr(call).matchAll(/[{,]\s*([\w$]+)\s*:/g)].map(m => m[1]));   // { v1: … } keys are not names
-  for (const n of idents(call)) if (!local.has(n) && !modNames.has(n) && !GLOBALS.has(n) && !KEYWORDS.has(n) && !keyed.has(n))
-    outOfScope.push(src.slice(0, at).split("\n").length + ": " + n);
+// [5] the turn sheet's Download, clicked: TurnCfgItem rendered as the sheet renders it (its hooks run outside a DOM — preact's
+// render hook given a bare component), a sidecar's artifact and a link's from turn-artifacts.js, the button's own onClick run,
+// and the name downloadConf gives the <a> read back. A name the handler cannot reach throws here, as it did on the click.
+vm.runInThisContext(fs.readFileSync(path.join(ROOT, "turn-artifacts.js"), "utf8"), { filename: "turn-artifacts.js" });
+const { options } = await import("preact");
+const got = [];
+const mkCE = document.createElement;
+document.createElement = tag => tag === "a" ? { click() { got.push(this.download); } } : mkCE(tag);
+const buttons = (v, out = []) => { if (!v || typeof v !== "object") return out; if (Array.isArray(v)) { v.forEach(x => buttons(x, out)); return out; }
+  if (v.props) { if (v.type === "button" && typeof v.props.onClick === "function") out.push(v); buttons(v.props.children, out); } return out; };
+const CONF = "[Interface]\nPrivateKey = aaaa\nAddress = 10.21.0.123/32\n[Peer]\nPublicKey = bbbb\nEndpoint = 203.0.113.9:51820\nAllowedIPs = 0.0.0.0/0\n";
+function clickDownload(tp, client, names) {
+  const props = { conf: CONF, tp, vk: "https://vk.com/call/join/abc", vkLinks: ["https://vk.com/call/join/abc"], names, client, os: "linux" };
+  if (options.__r) options.__r({ __c: { setState() {}, props } });
+  const dl = buttons(M.TurnCfgItem(props)).filter(b => String(b.props.onClick).includes("downloadConf"));
+  got.length = 0;
+  try { dl.forEach(b => b.props.onClick()); } catch (e) { return { buttons: dl.length, error: String(e && e.message || e) }; }
+  return { buttons: dl.length, names: [...got] };
 }
-check("[5] every name the " + sites.length + " download handlers in peer-ui.js use is in scope where they run", sites.length >= 4 && !outOfScope.length, outOfScope);
+const N1 = { base: "anna-iPhone-fra-edge-01-123", node: "fra-edge-01", ip: "10.21.0.123/32" };
+const sc1 = clickDownload({ service: "vk-turn-proxy-Moroka8-56002", listen: "0.0.0.0:56002" }, { encoder: "sidecar" }, N1);
+check("[5] a sidecar's Download .conf, clicked: no error, one file named by turnFileName — fra-edge-01 · .123 · :56002",
+      sc1.buttons === 1 && !sc1.error && sc1.names.length === 1 && sc1.names[0] === turnFileName({ ext: "conf" }, { listen: ":56002" }, N1) + ".conf"
+      && WG.test(sc1.names[0].replace(/\.conf$/, "")), sc1);
+const sc2 = clickDownload({ service: "vk-turn-proxy-Moroka8-56002", listen: "0.0.0.0:56002" }, { encoder: "sidecar" }, { ...N1, node: "fra-edge-02" });
+check("[5] …the same device's Backup on fra-edge-02 (same octet, same port) downloads another name (verify F15)",
+      sc2.names && sc1.names && sc2.names[0] !== sc1.names[0], [sc1, sc2]);
+const tx = clickDownload({ service: "vk-turn-proxy-samosvalishe-56005", listen: "0.0.0.0:56005", wrap_key: "k".repeat(64) }, undefined, N1);
+check("[5] a link's Download (a text file), clicked: no error, named confBase · fork · port",
+      tx.buttons === 1 && !tx.error && tx.names.length === 1 && tx.names[0].startsWith(N1.base + "-") && /-56005\.\w+$/.test(tx.names[0]), tx);
 
 done(MODE, MODE || "");
