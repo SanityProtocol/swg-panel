@@ -6,7 +6,8 @@ read from /proc/net/udp, which the kernel re-walks for every page it prints: 250
 laptop. One NETLINK_SOCK_DIAG dump gives the same table: 65 ms with the owner walk (1.8.12 item 20's analysis). Which
 proxy owns a socket is still read from its fds — never from anything the dump says about the socket.
 
-  [1] The real kernel: this process opens sockets and is named a proxy unit — the dump answers exactly its connected UDP
+  [1] The real kernel: this process opens sockets and is named a proxy unit — the answer is the dump's (one dump,
+      /proc/net/udp never opened), exactly its connected UDP
       sockets from 127.0.0.1 to 127.0.0.1 (not one to 127.0.0.53, an unconnected one, a TCP pair, one to a remote
       address, nor another process's loopback socket), and the same ports as the /proc/net/udp read of the same sockets.
   [2] Where the dump cannot be had: refused → /proc/net/udp this pass, the dump again on the next; a kernel without the
@@ -26,6 +27,8 @@ Run: python3 tests/turn_wg_sports_diag_selftest.py   (0 = pass)
      doneerr     a dump that ends in an error reads as "no sockets"
      errnoerr    a refusal does not carry the kernel's errno
      shortmsg    a message longer than what arrived is parsed (a struct.error escapes)
+     nodump      _turn_wg_sports_proc ignores the dump's answer (reads /proc/net/udp every pass)
+     nocall      _turn_wg_sports_proc never asks for the dump
 """
 import contextlib, importlib.machinery, importlib.util, os, socket, struct, subprocess, sys, tempfile, threading
 
@@ -59,6 +62,8 @@ PLANTS = {
                         raise OSError(-err, "sock_diag refused")""", """                    if typ == 2 and err < 0:
                         raise OSError(-err, "sock_diag refused")"""),
     "errnoerr": ("""raise OSError(-err, "sock_diag refused")""", """raise OSError("sock_diag refused")"""),
+    "nodump": ("""        if rows is not None:""", """        if False:"""),
+    "nocall": ("""        rows = _udp4_loopback()""", """        rows = None"""),
     "shortmsg": ("""                if ln < 16 or off + ln > len(data):
                     raise OSError("sock_diag: a short message")""", """                if ln < 16:
                     raise OSError("sock_diag: a short message")"""),
@@ -118,22 +123,37 @@ else:
     child = subprocess.Popen([sys.executable, "-c", "import socket,sys,time\ns=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)\n"
                               "s.bind(('127.0.0.1',0));s.connect(('127.0.0.1',51820))\nprint(s.getsockname()[1],flush=True)\n"
                               "time.sleep(60)"], stdout=subprocess.PIPE, text=True)
-    theirs = child.stdout.readline().strip()
-    me = str(os.getpid())
-    reset(_service_of_pid=lambda pid: U if pid == me else "")
-    got = N._turn_wg_sports_proc([U, OTHER])
-    N._SD_OFF[0] = True
-    old = N._turn_wg_sports_proc([U, OTHER])
-    N._SD_OFF[0] = False
-    mine = got.get(U, set())
-    check("[1] the unit's connected UDP sockets 127.0.0.1 → 127.0.0.1, as strings", good <= mine, (got, good))
-    check("[1] not one to 127.0.0.53, an unconnected one, a TCP pair, one to a remote address", not ({dns, unc, tcp, remote} & mine),
-          got)
-    check("[1] another process's loopback socket is not the unit's", theirs and theirs not in mine, (theirs, got))
-    check("[1] the same ports as the /proc/net/udp read of the same sockets", got == old, (got, old))
-    child.kill(); child.wait()
-    for s in keep:
-        s.close()
+    try:
+        theirs = child.stdout.readline().strip()
+        me = str(os.getpid())
+        CALLS, OPENS, real_open = [], [], open
+        def counted():
+            CALLS.append(1)
+            return REAL["_udp4_connected"]()
+        def watched(path, *a, **k):
+            if path == "/proc/net/udp":
+                OPENS.append(path)
+            return real_open(path, *a, **k)
+        reset(_service_of_pid=lambda pid: U if pid == me else "", _udp4_connected=counted)
+        N.open = watched
+        try:
+            got = N._turn_wg_sports_proc([U, OTHER])
+        finally:
+            del N.open
+        check("[1] the answer is the dump's: one dump, /proc/net/udp never opened", CALLS == [1] and not OPENS, (CALLS, OPENS))
+        N._SD_OFF[0] = True
+        old = N._turn_wg_sports_proc([U, OTHER])
+        N._SD_OFF[0] = False
+        mine = got.get(U, set())
+        check("[1] the unit's connected UDP sockets 127.0.0.1 → 127.0.0.1, as strings", good <= mine, (got, good))
+        check("[1] not one to 127.0.0.53, an unconnected one, a TCP pair, one to a remote address",
+              not ({dns, unc, tcp, remote} & mine), got)
+        check("[1] another process's loopback socket is not the unit's", theirs and theirs not in mine, (theirs, got))
+        check("[1] the same ports as the /proc/net/udp read of the same sockets", got == old, (got, old))
+    finally:
+        child.kill(); child.wait()
+        for s in keep:
+            s.close()
 
 # ── [2] where the dump cannot be had ──────────────────────────────────────────────────────────
 print("\n[2] where the dump cannot be had")
