@@ -174,7 +174,7 @@ def run_checks(src):
             ok(code == 200, "[2] the 248th user on a csqtt 2.5 server is taken", (code, r))
             before = open(users_p, "rb").read()
             code, r = req("/api/peers/create", {"targets": [{"node": "n1", "iface": "csqtt1"}]})
-            ok(code == 409 and r.get("code") == "turn_full" and "csqtt1 on node-a is full — users: 248 of 248" in (r.get("error") or "")
+            ok(code == 409 and r.get("code") == "turn_full" and "csqtt1 on node-a is full — devices: 248 of 248" in (r.get("error") or "")
                and r.get("error_key", "").startswith("{v1} on {v2} is full"),
                "[2] the 249th is refused, naming the server and the count", (code, r))
             code, r = req("/api/peers/create", {"targets": [{"node": "n1", "iface": "wdtt1"}, {"node": "n1", "iface": "csqtt1"}]})
@@ -201,7 +201,7 @@ def run_checks(src):
                 headers={"Content-Type": "application/json", "Authorization": "Bearer " + _tok}), timeout=30).read()
             nb, ub = open(nodes_p, "rb").read(), open(users_p, "rb").read()
             code, r = req("/api/wdtt/set", {"node": "n1", "iface": "wdtt9", "fork": "amurcanov", "fork_switch": True})
-            ok(code == 409 and r.get("code") == "turn_shrink" and "wdtt9 on node-a is too small — users: 301, addresses: 249. Move 52 of them" in (r.get("error") or ""),
+            ok(code == 409 and r.get("code") == "turn_shrink" and "wdtt9 on node-a is too small — devices: 301, addresses: 249. Move 52 of them" in (r.get("error") or ""),
                "[6] /api/wdtt/set: an unknown fork's 301 users onto amurcanov's 249 → refused, naming how many to move", (code, r))
             ok(open(nodes_p, "rb").read() == nb and open(users_p, "rb").read() == ub, "[6] nothing written by the refusal")
             code, r = req("/api/wdtt/set", {"node": "n1", "iface": "wdtt2", "title": "full one"})

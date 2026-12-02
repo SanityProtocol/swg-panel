@@ -90,8 +90,9 @@ check("all four shipped sentences match the rule", caught.length === SHIPPED.len
       SHIPPED.filter(s => !BAD.test(s)).join(" | "));
 
 console.log("\n[4] the replacements put the count somewhere Russian never inflects");
-const fixed = values.filter(v => /это \*?\{count\}\*?/.test(v));
-check("the rewritten sentences use the 'это {count}' form", fixed.length >= 4, fixed.length);
+// …or as the OBJECT of a verb, which agrees with its own subject (the adopt hints, 1.8.12 item 25: «Приём перенесёт его {count}»)
+const fixed = values.filter(v => /(?:это|перенесёт его) \*?\{count\}\*?/.test(v));
+check("the rewritten sentences put the count after 'это' or as a verb's object", fixed.length >= 4, fixed.length);
 
 console.log("\n[5] ⚠️ …and the ENGLISH sentence is checked too, because that is where the next one hid");
 // This gate was built for Russian and shipped blind to its own other half. `T("{v1} points nowhere",

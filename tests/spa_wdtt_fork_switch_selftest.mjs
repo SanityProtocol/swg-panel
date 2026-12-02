@@ -6,7 +6,7 @@
  *      older noded, or one older than the fork) — never "switching" for ever
  *  [2] the Fork field: absent with one WDTT fork on offer; the asked and the running fork are never refused; a fork with no
  *      published build and one the node can't run are refused, each with its reason
- *  [3] the confirm sheet: names the target, says how many users keep their passwords, links and apps, that a device online
+ *  [3] the confirm sheet: names the target, says how many devices keep their passwords, links and apps, that a device online
  *      carries on by itself — or, to ildarmaga or wdttplus, must reconnect once (they resume no connection after any restart
  *      of their own, measured on the rig with the qWDTT client) — and that the node falls back by itself; names the extra flags that go, and RAW turning off only for a target without RAW;
  *      confirming saves
@@ -129,7 +129,7 @@ const ask = (from, to, params, rawOn, users, stopped) => { UI.clearModalStack();
   if (p.onConfirm) p.onConfirm(); return { ...r, went }; };
 const a3 = ask("amurcanov", "qwdtt", "", false, 3);
 check("[3] the sheet names the target", a3.title === "Switch to SpaceNeuroX?", a3.title);
-check("[3] …how many users keep their passwords, links and apps", /3 users keep their passwords, links and apps/.test(a3.body), a3.body);
+check("[3] …how many devices keep their passwords, links and apps", /Passwords, links and apps stay the same for its 3 devices/.test(a3.body), a3.body);
 check("[3] …and that a device online carries on by itself", /carries on by itself/.test(a3.body), a3.body);
 const a3i = ask("amurcanov", "ildarmaga", "", false, 2);
 check("[3] to ildarmaga: a device online must turn the VPN off and on once (ildarmaga resumes no connection after a restart)",

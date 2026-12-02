@@ -3238,9 +3238,10 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
 .act-row:hover .act-arrow{color:var(--dim);transform:translateX(2px)}
 .act-row.noclk{cursor:default}
 .act-row.noclk:hover{background:var(--surface)}
-/* the desktop layout at a phone's width (below 600px; operator 2026-12-01): the Overview's activity row puts its count / where
+/* the desktop layout at a phone's width (600px and below; operator 2026-12-01): the Overview's activity row puts its count / where
    chip on a line of its own, so a long device name and «1 подключение» no longer push the time past the row's edge — the verb
-   and the name wrap, the time and the arrow stay on the first line. The phone UI has its own row (m/m.css). */
+   and the name wrap, the time and the arrow stay on the first line (a row with no arrow: its time at the right edge, as wider).
+   The phone UI has its own row (m/m.css). */
 @media (max-width: 600px){
   html:not([data-ui="m"]) .actlist > .act-row{display:grid;grid-template-columns:auto min-content minmax(0,1fr) auto auto;column-gap:11px;row-gap:5px}
   html:not([data-ui="m"]) .actlist > .act-row > .grow{display:none}
@@ -3248,6 +3249,7 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
   html:not([data-ui="m"]) .actlist > .act-row > .act-what{grid-column:2;min-width:9ch}
   html:not([data-ui="m"]) .actlist > .act-row > .act-name{grid-column:3;min-width:0;overflow-wrap:anywhere}
   html:not([data-ui="m"]) .actlist > .act-row > .when{grid-column:4;grid-row:1;white-space:nowrap}
+  html:not([data-ui="m"]) .actlist > .act-row.noclk > .when{grid-column:4/-1;justify-self:end}
   html:not([data-ui="m"]) .actlist > .act-row > .act-arrow{grid-column:5;grid-row:1}
   html:not([data-ui="m"]) .actlist > .act-row > .act-detail{grid-column:2/-1;grid-row:2;justify-self:start}
   html:not([data-ui="m"]) .actlist > .act-row > .act-detail + .act-detail{grid-row:3}

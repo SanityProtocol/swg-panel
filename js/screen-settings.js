@@ -3842,7 +3842,7 @@ function LogBudgetTable({ rows, onMb }) {
     </div>
     <${ListPager} page=${pg} setPage=${setPage} total=${shown.length}/>
     <div class="hint" style="margin-top:12px">${T("Relays, turn proxies and WDTT / csqtt servers join the budget the next time they restart.")}</div>
-    <div class="hint" style="margin-top:6px">${T("Kernel messages (the P2P guard, network devices) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.")}</div>
+    <div class="hint" style="margin-top:6px">${T("Kernel messages (the P2P guard, network interfaces) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.")}</div>
     ${anyDocker ? html`<div class="hint" style="margin-top:6px">${T("In docker the budget holds swg's own log files and the containers a node launches; each container's own docker log (10 MB × 3) is not counted.")}</div>` : null}
   </div>`;
 }

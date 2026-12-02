@@ -47,8 +47,8 @@ const old = [
   [{ verb: "Unassigned peer", detail: "was anna" }, "был у anna"],
   [{ verb: "Assigned peer", detail: "fresh key issued" }, "выдан новый ключ"],
   [{ verb: "Interface came back different from the request", detail: "awg0: listen_port" }, "awg0: порт прослушивания"],
-  [{ verb: "Reclaimed a wdtt server", detail: "2 user(s) kept" }, "сохранено: 2 пользователя"],
-  [{ verb: "Reclaimed a csqtt server", detail: "no users in its store" }, "в его хранилище нет пользователей"],
+  [{ verb: "Reclaimed a wdtt server", detail: "2 user(s) kept" }, "сохранено: 2 устройства"],
+  [{ verb: "Reclaimed a csqtt server", detail: "no users in its store" }, "в его хранилище нет устройств"],
   [{ verb: "Updated user", detail: "expiry, note" }, "Срок действия подписки, Заметка"],
   [{ verb: "Updated panel settings", detail: "Display, Network" }, "Отображение, Сеть"],
 ];
@@ -76,6 +76,10 @@ check("detail_key \"peers kept on {v1}; copies removed: {v2}\" → «устро�
 
 check("a counted \"peer\" the panel sends (Deleted user · {count} unassigned, rows on disk too) reads «отвязано: 3 устройства»",
       srvDetail({ verb: "Deleted user", detail: "3 peers unassigned", detail_key: "{count} unassigned", detail_vars: { count: { n: 3, noun: "peer" } } }) === "отвязано: 3 устройства");
+for (const [d, want] of [[{ detail_key: "{count} kept", detail_vars: { count: { n: 2, noun: "user" } } }, "сохранено: 2 устройства"],
+                         [{ detail_key: "no users in its store" }, "в его хранилище нет устройств"]])
+  check(`a reclaimed server's keyed detail "${d.detail_key}" → «${want}»`, srvDetail({ verb: "Reclaimed a WDTT server", ...d }) === want,
+        srvDetail({ verb: "Reclaimed a WDTT server", ...d }));
 
 console.log("\n[a value is never mistaken for one of those phrases]");
 check("a user named \"1 target\" under another verb stays as it is", srvDetail({ verb: "Created user", detail: "1 target" }) === "1 target");

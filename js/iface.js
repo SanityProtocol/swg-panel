@@ -208,7 +208,7 @@ export function CandidateIfaceDetail({ node, iface, cand, nrec, ignored, dorm, c
       ? Trich("This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and devices.", { v1: ctr.container })
       : dorm
       ? html`${Trich("A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and devices, so existing clients keep working; *Ignore* leaves it alone.")}
-          ${!dorm.listen_port ? html`<div style="margin-top:8px">${Trich("*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing user unable to connect until you re-issue and re-distribute their links.")}</div>` : null}`
+          ${!dorm.listen_port ? html`<div style="margin-top:8px">${Trich("*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing device unable to connect until you re-issue and re-distribute the links.")}</div>` : null}`
       : wd
       ? Trich("This is a *WDTT* interface — a userspace tunnel owned by its own server. *Adopt* takes it over keeping its identity and passwords, so existing clients keep working; *Ignore* leaves it alone.")
       : Trich("This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing devices are kept), or *Ignore* to dismiss it.")}</span></div>
@@ -354,7 +354,7 @@ export function AdoptCsqttSheet({ node, c }) {
     location.hash = "#/node/" + encodeURIComponent(node);
   };
   return html`<${Sheet} title=${T("Adopt csqtt server · {v1}", { v1: c.iface })} width=${620}
-    foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button><button class=${"btn " + (storeGone ? "btn-danger" : "btn-primary")} disabled=${busy || lineBlocked || (storeGone && !accept)} onClick=${doAdopt}>${storeGone ? T("Adopt without its users") : T("Adopt")}</button></>`}>
+    foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button><button class=${"btn " + (storeGone ? "btn-danger" : "btn-primary")} disabled=${busy || lineBlocked || (storeGone && !accept)} onClick=${doAdopt}>${storeGone ? T("Adopt without its devices") : T("Adopt")}</button></>`}>
     ${lineBlocked ? null : storeGone
       ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node *can't read this server's password store* at {v1}, so its devices cannot come across. Adopting stops it and starts ours in its place with *no devices at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.", { v1: c.config_dir })}</span></div>
         <div class="hint" style="margin:-6px 0 14px">${T("This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its devices, stop it and re-create the server from the panel instead.")}</div>`
@@ -791,10 +791,10 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
   </div>`;
 }
 
-// A WDTT interface's detail page: the self-contained server (info + lifecycle) + its users (the shared PeerGrid).
+// A WDTT interface's detail page: the self-contained server (info + lifecycle) + its devices (the shared PeerGrid).
 // One record — the server's turn-half is edited from its Turn-proxies card; here we manage the interface + peers.
 // A turn-family server the node still holds that this panel has no record of. Confirming rather than acting
-// straight away, because the operator needs two facts before they can judge it: how many users are in its
+// straight away, because the operator needs two facts before they can judge it: how many devices are in its
 // store (they are kept, and that is the whole reason not to just delete it and start again), and which
 // subnet it will come back on — the reported one can be unusable, since a server installed long ago may sit
 // on a range something else in the fleet has taken since, and mesh routes by subnet.
@@ -804,7 +804,7 @@ export function ReclaimSheet({ node, iface, w, family, onBusy }) {
   const [subnet, setSubnet] = useState(reported);
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState("");
-  const users = Object.keys(w.passwords || {}).length;
+  const stored = Object.keys(w.passwords || {}).length;
   const go = async () => {
     setBusy(true); setErr(""); if (onBusy) onBusy(true);
     const body = { node, family, iface };
@@ -823,8 +823,8 @@ export function ReclaimSheet({ node, iface, w, family, onBusy }) {
     foot=${footRow({ onCancel: closeModal, onAction: go, action: busy ? T("Reclaiming…") : T("Reclaim"), busy })}>
     <p class="hint" style="margin:0 0 12px">${Trich("The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its devices. Reclaiming writes the record back from what the node reports.")}</p>
     <div class="field"><label>${T("Devices in its store")}</label>
-      <div class="ro-field"><span class="mono">${String(users)}</span></div>
-      <div class="hint">${users ? T("They are imported as devices, so reclaiming does not disconnect them.") : T("This server has no devices yet.")}</div></div>
+      <div class="ro-field"><span class="mono">${String(stored)}</span></div>
+      <div class="hint">${stored ? T("They are imported as devices, so reclaiming does not disconnect them.") : T("This server has no devices yet.")}</div></div>
     <div class="field"><label>${T("Subnet")}</label>
       <input value=${subnet} onInput=${e => setSubnet(e.target.value)} placeholder="10.66.70.1/24"/>
       <div class="hint">${T("Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.")}</div></div>
@@ -902,7 +902,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
     ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node's copy: its controls are not there at all (operator, 2026-11-17: hidden reads cleaner than disabled) — this says why */""}
     ${adopting && failErr   /* the attempt failed and the node retries: say why and how it ends — never "never created" or Remove here */
       ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.", { err: failErr })}</span></div>`
-      : adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and users. Its controls stay disabled until that finishes.")}</span></div>` : null}
+      : adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and devices. Its controls stay disabled until that finishes.")}</span></div>` : null}
     ${never ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.", { err: failErr })}
       ${roWhy ? null : html`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary danger" onClick=${() => openModal(isCsq ? html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>` : html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/> ${T("Remove this server")}</button></div>`}</span></div>`
     : awaiting ? html`<div class="notice warn"><${Ic} i="shield"/><span>${missing ? T("This node isn't reporting this server — it's gone from the box (a rebuild, or a node running a build without WDTT support).") : T("This server was wiped.")} ${restorable
@@ -927,7 +927,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
               reclaiming ? T("Reclaiming…") : T("Reclaim")}</button>`
           : html`<${Fragment}>${opFlash}${(op && op.phase === "busy") || awaiting ? null : notup
           ? html`<button class="btn btn-mini" disabled=${blocked || awaiting} title=${blocked ? offWhy : (isCsq ? T("Bring this csqtt server up on the node") : T("Bring this WDTT server up on the node"))} onClick=${() => (isCsq ? startOrRestartCsqtt : startOrRestartWdtt)(node, iface, "start")}><${Ic} i="play"/> ${(isMobile() ? T("rowact|Start") : T("Start service"))}</button>`
-          : html`<${Fragment}><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : (isCsq ? T("Take this csqtt server down (stays down until started)") : T("Take this WDTT server down (stays down until started)"))} onClick=${() => (isCsq ? startOrRestartCsqtt : startOrRestartWdtt)(node, iface, "stop")}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : (isCsq ? T("Bounce this csqtt server on the node") : T("Bounce this WDTT server on the node"))} onClick=${() => (isCsq ? startOrRestartCsqtt : startOrRestartWdtt)(node, iface, "restart")}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button><//>`}<button class="btn btn-mini" disabled=${blocked || awaiting || (op && op.phase === "busy")} title=${blocked ? offWhy : ""} onClick=${() => (isCsq ? openEditCsqtt(node, iface) : openEditWdtt(node, iface))}><${Ic} i="pencil"/>${(isMobile() ? T("Edit") : T("Edit interface"))}</button><button class="btn btn-mini danger" disabled=${blocked || (op && op.phase === "busy")} title=${roWhy || (isCsq ? T("Stop + remove this csqtt server and disconnect its users") : T("Stop + remove this WDTT server and disconnect its users"))} onClick=${() => openModal(isCsq ? html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>` : html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button><//>`}>
+          : html`<${Fragment}><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : (isCsq ? T("Take this csqtt server down (stays down until started)") : T("Take this WDTT server down (stays down until started)"))} onClick=${() => (isCsq ? startOrRestartCsqtt : startOrRestartWdtt)(node, iface, "stop")}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button><button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : (isCsq ? T("Bounce this csqtt server on the node") : T("Bounce this WDTT server on the node"))} onClick=${() => (isCsq ? startOrRestartCsqtt : startOrRestartWdtt)(node, iface, "restart")}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button><//>`}<button class="btn btn-mini" disabled=${blocked || awaiting || (op && op.phase === "busy")} title=${blocked ? offWhy : ""} onClick=${() => (isCsq ? openEditCsqtt(node, iface) : openEditWdtt(node, iface))}><${Ic} i="pencil"/>${(isMobile() ? T("Edit") : T("Edit interface"))}</button><button class="btn btn-mini danger" disabled=${blocked || (op && op.phase === "busy")} title=${roWhy || (isCsq ? T("Stop + remove this csqtt server and disconnect its devices") : T("Stop + remove this WDTT server and disconnect its devices"))} onClick=${() => openModal(isCsq ? html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>` : html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button><//>`}>
       <div class="iface-grid">
         <div class="ig-item"><span class="ig-l">${T("col|Endpoint")}</span><span class="ig-v">${w.listen || cfg.listen || "—"}</span></div>
         <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${(isCsq ? (w.tun_addr || cfg.tun_addr) : w.wg_addr) || "—"}</span></div>
@@ -1432,7 +1432,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
     if ((nrec.iface_candidates || []).some(c => c && c.name === nm)) return "unmanaged";
     return null; })() : null;
   const nameErr = _nameTaken === "managed" ? T("An interface named {v1} already exists on this node.", { v1: iface.trim() })
-    : _nameTaken === "unmanaged" ? T("{v1} is already on this node but isn't managed by the panel — Adopt it instead (its keys and users are kept).", { v1: iface.trim() })
+    : _nameTaken === "unmanaged" ? T("{v1} is already on this node but isn't managed by the panel — Adopt it instead (its keys and devices are kept).", { v1: iface.trim() })
     : null;
   // live port-collision checks (new interface → no own ports). WDTT also needs its DTLS ≠ internal WG port.
   const pperr = portErrMsg(node, port, []);
@@ -1494,7 +1494,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       <${ListenNotice} st=${lst}/>
       <div class="row2">
         <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${cfork} onChange=${v => setCfork(v)} options=${forkOpts(_csqttForks)} ariaLabel=${T("Server fork")}/><div class="hint">${T("Which csqtt server implements this instance")}</div></div>
-        <div class="field"><label>${T("Max users")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${maxPw} onInput=${e => setMaxPw(e.target.value)} placeholder="500"/><div class="hint">${T("Cap on simultaneous access passwords · blank = 500")}</div></div>
+        <div class="field"><label>${T("Max devices")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${maxPw} onInput=${e => setMaxPw(e.target.value)} placeholder="500"/><div class="hint">${T("Cap on simultaneous access passwords · blank = 500")}</div></div>
       </div>
       ${csqttForkLine(cfork) ? null : html`<${CsqttVersionField} node=${node} value=${cline} onChange=${setCline}/>`}` : null}
       ${isBridge ? html`<div class="notice warn" style="margin:-6px 0 16px"><${Ic} i="warn"/><span>${Trich("This docker node uses `bridge` networking — after creating you must publish this port in the node's `docker-compose.yml` ({ports}) and `up -d`, or clients can't reach it. (A host-networking node needs none of this.)", { ports: 'ports: "' + (port || "PORT") + ":" + (port || "PORT") + '/udp"' })}</span></div>` : null}

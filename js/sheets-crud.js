@@ -232,7 +232,7 @@ function seatChip(t, own) {
   return html`<span class=${"topt-cap" + (full ? " full" : "")} title=${!full
     ? T("{v1} of {v2} addresses taken", { v1: st.n, v2: st.cap })
     : own ? T("Full — every address this server can give is taken.")
-    : T("Full — every address this server can give is taken. Put this user on another instance, or add one.")}>${st.n} / ${st.cap}</span>`;
+    : T("Full — every address this server can give is taken. Put this device on another instance, or add one.")}>${st.n} / ${st.cap}</span>`;
 }
 
 // Reusable (node,iface) picker with per-target IP allocation. `exclude` is a Set of tkeys
@@ -2133,7 +2133,7 @@ export function RebuildOutcome({ d, preview }) {
   const famNames = new Set(fam.map(x => x && x.iface));
   const REASON = {
     unrecorded_turn: x => (x.users
-      ? T("no record here — neither it nor its {v1} come back", { v1: plural(x.users, "user") })
+      ? T("no record here — neither it nor its {v1} come back", { v1: plural(x.users, "device") })
       : T("no record here — it does not come back")),
     unrecorded: () => T("no record here — it comes back only if the box's own configuration recreates it"),
     no_config: () => T("the panel never captured a config for it — it can only be recreated fresh"),

@@ -221,8 +221,8 @@ const LEGACY_DETAIL = {
   "Updated user": [[/^([a-z_]+(?:, [a-z_]+)*)$/, m => m[1].split(", ").map(f => (USER_FIELDS[f] ? T(USER_FIELDS[f]) : f)).join(", ")]],
 };
 // …and the reclaimed-server rows, whose verb carried the family (see LEGACY_VERB)
-const RECLAIMED = [[/^(\d+) user\(s\) kept$/, m => T("{count} kept", { count: plural(+m[1], "user") })],
-                   [/^no users in its store$/, () => T("no users in its store")]];
+const RECLAIMED = [[/^(\d+) user\(s\) kept$/, m => T("{count} kept", { count: plural(+m[1], "device") })],
+                   [/^no users in its store$/, () => T("no devices in its store")]];
 for (const v of ["Reclaimed a WDTT server", "Reclaimed a csqtt server", "Reclaimed a wdtt server"]) LEGACY_DETAIL[v] = RECLAIMED;
 
 /* An activity row's NAME is a value — a person, a node, an interface — and renders as it is. Two rows once carried
@@ -243,7 +243,7 @@ export function srvName(e) {
 
 export function srvDetail(e) {
   if (!e) return "";
-  if (e.detail_key) { const f = shown()[e.detail_key]; return f ? f(srvVars(e.detail_vars)) : T(e.detail_key, srvVars(e.detail_vars)); }
+  if (e.detail_key) { const f = shown()[e.detail_key]; return f ? f(srvVars(e.detail_vars), e.detail_vars || {}) : T(e.detail_key, srvVars(e.detail_vars)); }
   const d = e.detail || "";
   for (const [re, f] of (d && LEGACY_DETAIL[e.verb]) || []) { const m = re.exec(d); if (m) return f(m); }
   return d;
@@ -276,6 +276,9 @@ const shown = () => _shown || (_shown = {
   "Changed deployment settings": () => T("act|Changed connection settings"),
   "Changed deployment speed limit": () => T("act|Changed connection speed limit"),
   "peers kept on {v1}; copies removed: {v2}": v => T("devices kept on {v1}; copies removed: {v2}", v),
+  // a reclaimed WDTT / csqtt server (its only writer) counts the passwords in its store as "user": each is a device
+  "{count} kept": (v, d) => { const c = (d || {}).count || {}; return T("{count} kept", c.noun === "user" ? { count: plural(+c.n || 0, "device") } : v); },
+  "no users in its store": () => T("no devices in its store"),
   "couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)": v => T("couldn't read {v1} — adopted from the live interface instead (keys, devices and ports kept; any DNS/Table/PostUp lines in that file are not)", v),
 });
 export const srvVerb = v => {

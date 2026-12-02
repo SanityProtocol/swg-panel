@@ -1740,8 +1740,8 @@ export const STR = {
   "Applied": "Применён",
   "Relays, turn proxies and WDTT / csqtt servers join the budget the next time they restart.":
     "Ретрансляторы, turn-прокси и серверы WDTT / csqtt войдут в лимит при своём следующем перезапуске.",
-  "Kernel messages (the P2P guard, network devices) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.":
-    "Сообщения ядра (защита от P2P, сетевые устройства) и строки запуска и остановки интерфейсов WireGuard остаются в системном журнале, вне лимита.",
+  "Kernel messages (the P2P guard, network interfaces) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.":
+    "Сообщения ядра (защита от P2P, сетевые интерфейсы) и строки запуска и остановки интерфейсов WireGuard остаются в системном журнале, вне лимита.",
   "In docker the budget holds swg's own log files and the containers a node launches; each container's own docker log (10 MB × 3) is not counted.":
     "В docker лимит распространяется на файлы логов swg и на контейнеры, которые запускает нода; собственный docker-лог каждого контейнера (10 МБ × 3) не учитывается.",
   "log budget → {v1} MB": "лимит логов → {v1} МБ",
@@ -2549,8 +2549,8 @@ export const STR = {
     "Этот интерфейс *скрыт* — панель им не управляет и не показывает его на странице ноды. Он перечислен в *Настройки → Интерфейсы*. *Вернуть* — чтобы снова считать его кандидатом, или *Принять* — чтобы начать управлять прямо сейчас.",
   "A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and devices, so existing clients keep working; *Ignore* leaves it alone.":
     "Здесь *установлен, но не запущен* сервер WDTT. Он владеет собственным туннельным устройством, поэтому пока он остановлен, нет ни интерфейса, ни сокета, ни процесса — этот каталог его единственный след. *Принять* берёт его под управление и запускает, сохраняя ключ сервера и устройства, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
-  "*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing user unable to connect until you re-issue and re-distribute their links.":
-    "*Порты определить не удалось*, поэтому при приёме предложат значения по умолчанию — замените их портами, которые сервер действительно слушал. Клиенты звонят на порт, записанный в уже выданном им конфиге, поэтому приём на неверном порту оставит всех существующих пользователей без связи, пока вы не перевыпустите и не раздадите их ссылки.",
+  "*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing device unable to connect until you re-issue and re-distribute the links.":
+    "*Порты определить не удалось*, поэтому при приёме предложат значения по умолчанию — замените их портами, которые сервер действительно слушал. Клиенты звонят на порт, записанный в уже выданном им конфиге, поэтому приём на неверном порту оставит все существующие устройства без связи, пока вы не перевыпустите и не раздадите их ссылки.",
   "This is a *WDTT* interface — a userspace tunnel owned by its own server. *Adopt* takes it over keeping its identity and passwords, so existing clients keep working; *Ignore* leaves it alone.":
     "Это интерфейс *WDTT* — туннель в userspace, которым владеет собственный сервер. *Принять* берёт его под управление, сохраняя идентичность и пароли, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
   "This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing devices are kept), or *Ignore* to dismiss it.":
@@ -2853,16 +2853,16 @@ export const STR = {
   "Bounce this interface's service on the node (down then up)": "Перезапустить службу этого интерфейса на ноде (вниз, затем вверх)",
   "Take this WDTT server down (stays down until started)": "Остановить этот сервер WDTT (останется остановленным до запуска)",
   "Bounce this WDTT server on the node": "Перезапустить этот сервер WDTT на ноде",
-  "Stop + remove this WDTT server and disconnect its users": "Остановить и удалить этот сервер WDTT, отключив его пользователей",
-  "Stop + remove this csqtt server and disconnect its users": "Остановить и удалить этот сервер csqtt, отключив его пользователей",
+  "Stop + remove this WDTT server and disconnect its devices": "Остановить и удалить этот сервер WDTT, отключив его устройства",
+  "Stop + remove this csqtt server and disconnect its devices": "Остановить и удалить этот сервер csqtt, отключив его устройства",
   "Reachable via turn-proxy": "Доступен через turn-прокси",
   "Reachable via": "Доступен через",
   // budget-ok: Panel heading, own line
   "Unmanaged on this interface": "Не под управлением на этом интерфейсе",
   "Adopt all": "Принять все",
   "The node applies the take-over on its next sync": "Нода применит приём на следующей синхронизации",
-  "This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and users. Its controls stay disabled until that finishes.":
-    "Этот сервер *принимается* — нода останавливает существующий и поднимает его снова под панелью с исходной идентичностью и пользователями. До конца этого его управление остаётся выключенным.",
+  "This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and devices. Its controls stay disabled until that finishes.":
+    "Этот сервер *принимается* — нода останавливает существующий и поднимает его снова под панелью с исходной идентичностью и устройствами. До конца этого его управление остаётся выключенным.",
   "This node isn't reporting this server — it's gone from the box (a rebuild, or a node running a build without WDTT support).":
     "Нода не сообщает об этом сервере — он пропал с сервера (пересборка или нода со сборкой без поддержки WDTT).",
   "The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.":
@@ -3783,11 +3783,11 @@ export const STR = {
   // «перезапусков: N» — the count after a colon, so it never has to agree with a noun (3 перезапуска / 5 перезапусков)
   "{v1}: crash-looping — {v2} restarts in {v3} min": "{v1}: падает по кругу — перезапусков за {v3} мин: {v2}",
   "{v1}: all {v3} addresses are in use — users who can't connect: {v2}": "{v1}: заняты все адреса (их {v3}) — не могут подключиться пользователей: {v2}",
-  "{v1} on {v2} is full — users: {v3} of {v4}. Put this one on another instance, or add one.": "{v1} на {v2} заполнен — пользователей: {v3} из {v4}. Подключите этого к другому экземпляру или добавьте новый.",
-  "Full — every address this server can give is taken. Put this user on another instance, or add one.": "Заполнен — все адреса, которые может выдать этот сервер, заняты. Подключите пользователя к другому экземпляру или добавьте новый.",
+  "{v1} on {v2} is full — devices: {v3} of {v4}. Put this one on another instance, or add one.": "{v1} на {v2} заполнен — устройств: {v3} из {v4}. Поставьте это устройство на другой экземпляр или добавьте новый.",
+  "Full — every address this server can give is taken. Put this device on another instance, or add one.": "Заполнен — все адреса, которые может выдать этот сервер, заняты. Поставьте это устройство на другой экземпляр или добавьте новый.",
   "{v1} of {v2} addresses taken": "Занято адресов: {v1} из {v2}",
   "Full — every address this server can give is taken.": "Заполнен — все адреса, которые может выдать этот сервер, заняты.",
-  "With these settings {v1} on {v2} is too small — users: {v3}, addresses: {v4}. Move {v5} of them to another instance first.": "С этими настройками {v1} ({v2}) слишком мал — пользователей: {v3}, адресов: {v4}. Сначала перенесите на другой экземпляр пользователей: {v5}.",
+  "With these settings {v1} on {v2} is too small — devices: {v3}, addresses: {v4}. Move {v5} of them to another instance first.": "С этими настройками {v1} ({v2}) слишком мал — устройств: {v3}, адресов: {v4}. Сначала перенесите на другой экземпляр устройств: {v5}.",
   "the address clients dial ({v1}) is no longer on this node — new turn-proxies are created with it and will fail to start": "адрес, на который подключаются клиенты ({v1}), больше не принадлежит этой ноде — новые turn-прокси создаются с ним и не смогут запуститься",
   "the address clients dial ({v1}) is not on this node — fine behind NAT that forwards it here; otherwise clients cannot reach this node": "адрес, на который подключаются клиенты ({v1}), не принадлежит этой ноде — за NAT, который пробрасывает его сюда, это нормально; иначе клиенты не могут подключиться к этой ноде",
   "{v1} {v2} is bound to {v3}, which is no longer on this node": "{v1} {v2} привязан к {v3} — этого адреса больше нет на ноде",
@@ -4210,7 +4210,7 @@ export const STR = {
     "Они импортируются как устройства, поэтому возврат их не отключает.",
   "Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.": "Должна быть свободна во всём флоте. Оба вида выдают адреса клиентам во время работы, поэтому её смена не делает недействительными ничьи учётные данные.",
   "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its devices. Reclaiming writes the record back from what the node reports.": "Узел всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его устройствами никто не управляет. Возврат восстановит запись из того, что сообщает узел.",
-  "This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its users aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, users and all.": "В панели нет записи об этом сервере {v1}, хотя узел его держит — поэтому его никто не запускает, его пользователей нет в ростере, а пересборка его не вернёт. Откройте его и нажмите «Вернуть», чтобы забрать его вместе с пользователями.",
+  "This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.": "В панели нет записи об этом сервере {v1}, хотя нода его держит — поэтому его никто не запускает, его устройств нет в ростере, а пересборка его не вернёт. Откройте его и нажмите «Вернуть», чтобы забрать его вместе с устройствами.",
   "Reclaiming…": "Возврат…",
   "Reclaimed {v1}": "{v1} возвращён",
   "Reclaimed {v1} — {v2} device(s) kept": "{v1} возвращён, устройств: {v2}",
@@ -5880,7 +5880,7 @@ export const STR = {
   "csqtt needs a /24 tunnel subnet, e.g. 10.66.67.0/24.": "csqtt нужна подсеть туннеля /24, например 10.66.67.0/24.",
   "Max passwords must be a number.": "Максимум паролей должен быть числом.",
   "UDP DTLS listen (outside)": "Приём UDP DTLS (снаружи)",
-  "Max users": "Максимум пользователей",
+  "Max devices": "Максимум устройств",
   "Cap on simultaneous access passwords · blank = 500": "Предел одновременных паролей доступа · пусто = 500",
   "a csqtt proxy": "прокси csqtt",
   " (CSQTT)": " (CSQTT)",
@@ -5944,8 +5944,8 @@ export const STR = {
     "RAW-IP перенесён с {v1} на {v2} — на один адрес приходится один raw-слушатель.",
   "Move RAW-IP to this server?": "Перенести RAW-IP на этот сервер?",
   "Move RAW here": "Перенести RAW сюда",
-  "*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its users keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.":
-    "Сейчас RAW-IP на этом адресе отдаёт *{holder}*. Приложение стучится на один и тот же порт для всех серверов, поэтому на адресе может работать только один raw-слушатель — включив его здесь, вы выключите его на *{holder}*. Ссылки его пользователей останутся рабочими, они вернутся в режим WireGuard. Серверы на других IP этой ноды не затрагиваются.",
+  "*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its devices keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.":
+    "Сейчас RAW-IP на этом адресе отдаёт *{holder}*. Приложение стучится на один и тот же порт для всех серверов, поэтому на адресе может работать только один raw-слушатель — включив его здесь, вы выключите его на *{holder}*. Его устройства сохранят ссылки и вернутся в режим WireGuard. Серверы на других IP этой ноды не затрагиваются.",
   "port {v1}": "порт {v1}",
   "The user switches connection mode to *raw* in the app — nothing else. The port isn't theirs to set: the app dials *{v1}* for every server and no link or subscription can carry another one, which is why the panel fixes it. Their link keeps working for WireGuard mode.":
     "Пользователю остаётся переключить режим соединения на *raw* — и всё. Порт задавать не ему: приложение стучится на *{v1}* для всех серверов, и никакая ссылка или подписка другой порт не передаёт — поэтому панель фиксирует его. Ссылка продолжит работать в режиме WireGuard.",
@@ -5956,7 +5956,7 @@ export const STR = {
   "Where the DTLS half forwards, on loopback. No client dials it and no link carries it, so changing it only restarts the server — but it must not sit on the RAW port.":
     "Куда DTLS-половина переправляет трафик, по локальной петле. Ни один клиент туда не стучится и ни одна ссылка его не передаёт, поэтому смена порта лишь перезапускает сервер — но занимать порт RAW он не должен.",
   "Adopt csqtt server · {v1}": "Принять сервер csqtt · {v1}",
-  "Adopt this csqtt server — its users are kept and imported": "Принять этот сервер csqtt — его пользователи сохранятся и будут импортированы",
+  "Adopt this csqtt server — its devices are kept and imported": "Принять этот сервер csqtt — его устройства сохранятся и будут импортированы",
   "Adopting — the node takes it over on the next sync and its devices keep connecting.":
     "Принимаем — нода заберёт его на следующей синхронизации, и его устройства продолжат подключаться.",
   "Its *devices are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.":
@@ -5967,11 +5967,11 @@ export const STR = {
     "Нода *не может прочитать хранилище паролей этого сервера* в {v1}, поэтому его устройства не перейдут. При приёме он будет остановлен, а наш поднимется на его месте *вообще без устройств* — все, кого он сейчас обслуживает, отвалятся, и восстановить их доступ будет не из чего.",
   "This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its devices, stop it and re-create the server from the panel instead.":
     "Обычно это значит, что сервер работает в собственном контейнере, куда нода не достаёт до его файлов. Чтобы сохранить его устройства, остановите его и создайте сервер заново из панели.",
-  "Adopt without its users": "Принять без пользователей",
+  "Adopt without its devices": "Принять без устройств",
   "I understand its current devices will be lost": "Я понимаю, что его текущие устройства будут потеряны",
   "couldn't be read": "не удалось прочитать",
-  "the node can't read this server's password store at {v1}, so adopting would stop it and take over with NO users — its clients would all be dropped. Confirm to adopt anyway.":
-    "нода не может прочитать хранилище паролей этого сервера в {v1}: при приёме он будет остановлен, а мы заберём его БЕЗ пользователей — все его клиенты отвалятся. Подтвердите, чтобы принять всё равно.",
+  "the node can't read this server's password store at {v1}, so adopting would stop it and take over with NO devices — its clients would all be dropped. Confirm to adopt anyway.":
+    "нода не может прочитать хранилище паролей этого сервера в {v1}: при приёме он будет остановлен, а мы заберём его БЕЗ устройств — все его клиенты отвалятся. Подтвердите, чтобы принять всё равно.",
   "A csqtt server is adopted from its card on the node page — the node finds it and offers it there.":
     "Сервер csqtt принимается со своей карточки на странице ноды — нода находит его и предлагает там.",
   "RAW needs port {v1} and {v2} is using it on this node — move that first":
@@ -5999,9 +5999,9 @@ export const STR = {
     "у этой ноды ещё нет адреса подключения, клиентам будет некуда стучаться — задайте адрес ноды или передайте его при приёме",
   "· {v1} connected": "· подключено {v1}",
   "Adopting brings its *{count}* across — open the install from its card to see them.":
-    "При приёме переносятся и его устройства — это *{count}*; откройте установку с её карточки, чтобы их увидеть.",
+    "Приём перенесёт его *{count}* — откройте установку с её карточки, чтобы их увидеть.",
   "Adopting brings its *{count}* across — each becomes an unassigned device you can hand to a user.":
-    "При приёме переносятся и его устройства — это *{count}*; каждое станет свободным устройством, которое можно выдать пользователю.",
+    "Приём перенесёт его *{count}*: каждое станет свободным, и его можно выдать пользователю.",
   "Turn-proxy": "Turn-прокси",
   "RAW mode on": "RAW включён",
   "Extra flags": "Дополнительные флаги",
@@ -6076,8 +6076,8 @@ export const STR = {
   "Recreating {v1} — keep this tab open and its {v2} are rekeyed automatically once it's back; otherwise rekey each from its device view. Then hand out the fresh configs.":
     "Пересоздаём {v1} — не закрывайте вкладку, и его {v2} получат новые ключи сами, когда интерфейс поднимется; иначе смените их вручную на странице каждого устройства. Потом раздайте свежие конфиги.",
   "An interface named {v1} already exists on this node.": "Интерфейс с именем {v1} на этой ноде уже есть.",
-  "{v1} is already on this node but isn't managed by the panel — Adopt it instead (its keys and users are kept).":
-    "{v1} на ноде уже есть, но панель им не управляет — лучше подключите его (ключи и пользователи сохранятся).",
+  "{v1} is already on this node but isn't managed by the panel — Adopt it instead (its keys and devices are kept).":
+    "{v1} на ноде уже есть, но панель им не управляет — лучше подключите его (ключи и устройства сохранятся).",
   "DELETE {v1}": "УДАЛИТЬ {v1}",
   "Delete interface · {v1}": "Удалить интерфейс · {v1}",
   "Connection to {v1}": "Связь с {v1}",
@@ -7469,6 +7469,7 @@ export const STR = {
   "Reclaimed a csqtt server": "Возвращён сервер csqtt",
   "{count} kept": "сохранено: {count}",
   "no users in its store": "в его хранилище нет пользователей",
+  "no devices in its store": "в его хранилище нет устройств",
   "the node never reported the restored key — it may be too old to accept one": "нода так и не сообщила о восстановленном ключе — возможно, она слишком старая, чтобы его принять",
   "automatic, attempt {v1} of {v2}": "автоматически, попытка {v1} из {v2}",
   "act|AmneziaWG parameters": "параметры AmneziaWG",
@@ -7701,16 +7702,16 @@ export const STR = {
   "Version": "Версия",
   "MRTT: needs the MRTT app (Android) or Rawline on every device. The iPhone app does not connect to it.":
     "MRTT: на каждом устройстве нужно приложение MRTT (Android) или Rawline. Приложение для iPhone к нему не подключается.",
-  "The server restarts on MRTT. Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline. If MRTT won't start, the node puts the server back on {v2} by itself.":
-    "Сервер перезапустится на MRTT. Его пользователи ({v1}) сохранят пароли, но на каждом устройстве нужно приложение MRTT (Android) или Rawline. Если MRTT не запустится, нода сама вернёт сервер на {v2}.",
+  "The server restarts on MRTT. Passwords stay the same for its {v1}, but each needs the MRTT app (Android) or Rawline. If MRTT won't start, the node puts the server back on {v2} by itself.":
+    "Сервер перезапустится на MRTT. У него {v1}: пароли сохранятся, но на каждом нужно приложение MRTT (Android) или Rawline. Если MRTT не запустится, нода сама вернёт сервер на {v2}.",
   "Stable. For the csqtt {v1} apps, iPhone included.": "Стабильная. Для приложений csqtt {v1}, включая iPhone.",
   "Needs the csqtt {v1} app on every device. No {v2} app connects to it, the iPhone app included.": "Нужно приложение csqtt {v1} на каждом устройстве. Приложения {v2}, включая приложение для iPhone, к ней не подключатся.",
   "Update this node to run another csqtt version.": "Чтобы запускать другую версию csqtt, обновите эту ноду.",
   "Update this node to run {v1}.": "Чтобы запустить {v1}, обновите эту ноду.",
   "Switch to {v1}?": "Перейти на {v1}?",
   "Switch to {v1}": "Перейти на {v1}",
-  "The server restarts on {v1}. Its {v2} keep their passwords, but every device needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. Его пользователи ({v2}) сохранят пароли, но на каждом устройстве нужно приложение {v1}: приложение {v3} к нему не подключится. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
-  "The server restarts on {v1}. Its {v2} keep their passwords, but every device needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.": "Сервер перезапустится на {v1}. Его пользователи ({v2}) сохранят пароли, но на каждом устройстве нужны приложение для {v1} и новая ссылка: приложение MRTT к нему не подключится. Если {v1} не запустится, нода сама вернёт сервер на MRTT.",
+  "The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли сохранятся, но на каждом нужно приложение {v1} — приложение {v3} к нему не подключится. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
+  "The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли сохранятся, но на каждом нужны приложение для {v1} и новая ссылка — приложение MRTT к нему не подключится. Если {v1} не запустится, нода сама вернёт сервер на MRTT.",
   "The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.": "Сервер перезапустится на {v1}. Если он не запустится, нода сама вернёт сервер на {v2}.",
   "The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.": "Приложение для iPhone (Anton48) не подключается к {v1}: пользователи iPhone потеряют доступ, пока вы не переключите сервер обратно.",
   "Moving to {v1} on the node's next sync": "Переход на {v1} при следующей синхронизации ноды",
@@ -7719,17 +7720,17 @@ export const STR = {
   "Switching to {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.": "Переход на {v1} не удался: {v2}. Сервер снова на {v3}. Перезапустите службу, чтобы попробовать ещё раз, или выберите {v3}, чтобы остаться на ней.",
   "it did not start": "он не запустился",
   // WDTT fork switch (1.8.12 item 23): every WDTT fork speaks one wire, so users keep their links and apps
-  "Users keep their passwords, links and apps: every WDTT fork speaks the same protocol.": "Пользователи сохранят пароли, ссылки и приложения: все форки WDTT говорят на одном протоколе.",
-  "The server restarts on {v1}. Its {v2} keep their passwords, links and apps: a device online now loses the connection for up to half a minute and carries on by itself. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. Его пользователи ({v2}) сохранят пароли, ссылки и приложения: устройство, подключённое сейчас, потеряет связь до полуминуты и продолжит само. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
-  "The server restarts on {v1}. Its {v2} keep their passwords, links and apps, but a device online now must turn the VPN off and on once: {v1} does not resume a connection that was running before it restarted. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. Его пользователи ({v2}) сохранят пароли, ссылки и приложения, но на устройстве, подключённом сейчас, нужно один раз выключить и включить VPN: {v1} не возобновляет соединение, начатое до его перезапуска. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
+  "Devices keep their passwords, links and apps: every WDTT fork speaks the same protocol.": "Устройства сохранят пароли, ссылки и приложения: все форки WDTT говорят на одном протоколе.",
+  "The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}: a device online now loses the connection for up to half a minute and carries on by itself. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли, ссылки и приложения сохранятся, а устройство, подключённое сейчас, потеряет связь до полуминуты и продолжит само. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
+  "The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}, but a device online now must turn the VPN off and on once: {v1} does not resume a connection that was running before it restarted. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли, ссылки и приложения сохранятся, но на устройстве, подключённом сейчас, нужно один раз выключить и включить VPN: {v1} не возобновляет соединение, начатое до его перезапуска. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
   "Its extra flags ({v1}) are removed: they are {v2}'s.": "Его дополнительные флаги ({v1}) удаляются: это флаги {v2}.",
   "RAW turns off: {v1} has none. A device set to RAW connects again once its app is set back to the normal mode.": "RAW выключится: у {v1} его нет. Устройство в режиме RAW снова подключится, когда в его приложении вернут обычный режим.",
-  "Its {v1} keep their passwords, but every device needs an app for {v2}.":
-    "Его пользователи ({v1}) сохранят пароли, но на каждом устройстве нужно приложение для {v2}.",
-  "Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline.":
-    "Его пользователи ({v1}) сохранят пароли, но на каждом устройстве нужно приложение MRTT (Android) или Rawline.",
-  "Its {v1} keep their passwords, but every device needs an app for {v2} and a new link: the MRTT app cannot connect to it.":
-    "Его пользователи ({v1}) сохранят пароли, но на каждом устройстве нужны приложение для {v2} и новая ссылка: приложение MRTT к нему не подключится.",
+  "Passwords stay the same for its {v1}, but each needs an app for {v2}.":
+    "У него {v1}: пароли сохранятся, но на каждом нужно приложение для {v2}.",
+  "Passwords stay the same for its {v1}, but each needs the MRTT app (Android) or Rawline.":
+    "У него {v1}: пароли сохранятся, но на каждом нужно приложение MRTT (Android) или Rawline.",
+  "Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link: the MRTT app cannot connect to it.":
+    "У него {v1}: пароли сохранятся, но на каждом нужны приложение для {v2} и новая ссылка — приложение MRTT к нему не подключится.",
   "The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.":
     "Сервер остановлен: он переходит на {v1} сейчас и запустится на {v1}, когда вы его включите. До этого {v1} никто не проверяет.",
   "This node hasn't reported since the panel started. Try again in a few seconds.":

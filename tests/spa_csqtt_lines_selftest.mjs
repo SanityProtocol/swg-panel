@@ -46,8 +46,8 @@ import { ROOT, check, done } from "./spa_env.mjs";
 const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.indexOf("--perturb") + 1] : null;
 const PLANTS = {
   stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const lineNote", "  const stopped = false;\n  const lineNote"],
-  stoptomrtt: ["turn.js", '<p class="hint">${to === "mrtt" ? T("Its {v1} keep their passwords', '<p class="hint">${false ? T("Its {v1} keep their passwords'],
-  stopfrommrtt: ["turn.js", '      : from === "mrtt" ? T("Its {v1} keep their passwords', '      : false ? T("Its {v1} keep their passwords'],
+  stoptomrtt: ["turn.js", '<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}', '<p class="hint">${false ? T("Passwords stay the same for its {v1}'],
+  stopfrommrtt: ["turn.js", '      : from === "mrtt" ? T("Passwords stay the same for its {v1}', '      : false ? T("Passwords stay the same for its {v1}'],
   hide: ["turn.js", "export const csqttLinesOn = () => (Store.csqttLines || []).length > 1;", "export const csqttLinesOn = () => true;"],
   blocked: ["turn.js", "  const blocked = moving && !csqttNodeLines(node).includes(want);", "  const blocked = false;"],
   unoffered: ["turn.js", "  if (!csqttLinesOn() && value === CSQTT_DEFAULT_LINE) return null;", "  if (!csqttLinesOn()) return null;"],

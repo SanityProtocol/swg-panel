@@ -2126,7 +2126,7 @@ function TurnDnsField({ node, fork, rep, dns, params }) {
     <input class=${dns.err ? "bad" : ""} value=${dns.val} disabled=${unsupported} onInput=${e => dns.set(e.target.value)} placeholder=${dflt || "1.1.1.1"} autocomplete="off"/>
     <div class=${"hint" + (dns.err ? " err" : "")}>${dns.err || hint}</div></div>`;
 }
-// ── WDTT FORK SWITCH (1.8.12 item 23) — a server moves to another author's WDTT and keeps its users, links and apps: every
+// ── WDTT FORK SWITCH (1.8.12 item 23) — a server moves to another author's WDTT and keeps its devices, links and apps: every
 //    WDTT fork speaks one wire. The node checks the target stays up and puts the server back by itself if not; a node
 //    lists the forks it can switch to (snap.wdtt_forks), and the panel asks an older one for none.
 // The switch as the node reports it (csqttSwitchState's shape): `want` = the record's fork, `run` = the one it runs,
@@ -2150,7 +2150,7 @@ export function WdttForkField({ node, sw, value, onChange }) {
     : !can.includes(f.id) ? T("Update this node to run {v1}.", { v1: forkLabel(f.id) }) : "");
   return html`<div class="field"><label>${T("Server fork")}</label>
     <${Dropdown} value=${value} onChange=${onChange} options=${opts} ariaLabel=${T("Server fork")}/>
-    <div class="hint">${T("Users keep their passwords, links and apps: every WDTT fork speaks the same protocol.")}</div></div>`;
+    <div class="hint">${T("Devices keep their passwords, links and apps: every WDTT fork speaks the same protocol.")}</div></div>`;
 }
 // The forks that resume no connection that ran before ANY restart of their own — a switch, an update, a reboot: a device
 // online then reconnects once (VPN off and on) and gets its same address and key back. Measured 2026-11-27 on the published
@@ -2163,8 +2163,8 @@ export function confirmWdttSwitch(node, iface, from, to, params, rawOn, go, stop
   pushModal(html`<${ConfirmSheet} title=${T("Switch to {v1}?", { v1: tl })} confirmLabel=${T("Switch to {v1}", { v1: tl })} warn=${true}
     body=${stopped ? T("The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.", { v1: tl })
       : !n ? T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: tl, v2: fl })
-      : WDTT_NO_RESUME.includes(to) ? T("The server restarts on {v1}. Its {v2} keep their passwords, links and apps, but a device online now must turn the VPN off and on once: {v1} does not resume a connection that was running before it restarted. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: tl, v2: plural(n, "user"), v3: fl })
-      : T("The server restarts on {v1}. Its {v2} keep their passwords, links and apps: a device online now loses the connection for up to half a minute and carries on by itself. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: tl, v2: plural(n, "user"), v3: fl })}
+      : WDTT_NO_RESUME.includes(to) ? T("The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}, but a device online now must turn the VPN off and on once: {v1} does not resume a connection that was running before it restarted. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: tl, v2: plural(n, "device"), v3: fl })
+      : T("The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}: a device online now loses the connection for up to half a minute and carries on by itself. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: tl, v2: plural(n, "device"), v3: fl })}
     note=${params || rawGone ? html`${params ? html`<p class="hint">${T("Its extra flags ({v1}) are removed: they are {v2}'s.", { v1: params, v2: fl })}</p>` : null}${rawGone
       ? html`<p class="hint">${T("RAW turns off: {v1} has none. A device set to RAW connects again once its app is set back to the normal mode.", { v1: tl })}</p>` : null}` : null}
     onConfirm=${go}/>`);
@@ -2287,7 +2287,7 @@ export function WdttManageSheet({ node, w: w0 }) {
     if (wgErr) return setMsg({ k: "err", t: wgErr });
     if (rawWant && rawHolder) {   // one RAW listener per ADDRESS — turning it on here takes it from that one
       pushModal(html`<${ConfirmSheet} title=${T("Move RAW-IP to this server?")} confirmLabel=${T("Move RAW here")} warn=${true}
-        body=${Trich("*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its users keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.", { holder: rawHolder })} onConfirm=${doSave}/>`);
+        body=${Trich("*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its devices keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.", { holder: rawHolder })} onConfirm=${doSave}/>`);
       return;
     }
     if (forkDirty || paramsDirty || rawDirty || wgDirty || pinDirty) { doSave(); return; }   // fork / extra ExecStart flags / RAW listener / Listen on → the node rewrites the unit + restarts
@@ -2605,7 +2605,7 @@ export function CsqttVersionField({ node, value, onChange }) {
 // onto a line without it, where no switch confirmation runs (that line already runs), asks first: the rule is dropped.
 export const csqttArLine = line => (line || CSQTT_DEFAULT_LINE) !== CSQTT_DEFAULT_LINE;
 export const csqttArDropAsk = (cfg, line) => !csqttArLine(line) && !!(cfg && (cfg.app_routing || (cfg.app_routing_except || []).length));
-// Ask before a switch: the server restarts, its users keep their passwords, and every device needs the new line's app.
+// Ask before a switch: the server restarts, its devices keep their passwords, and each needs the new line's app.
 function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
   const n = ghostPeers(node, iface).length;
   const arOn = csqttArDropAsk(cfg, CSQTT_DEFAULT_LINE);
@@ -2615,13 +2615,13 @@ function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
     : !n ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.", { v1: csqttLineName(to) })}</p>`;
   pushModal(html`<${ConfirmSheet} title=${T("Switch to {v1}?", { v1: csqttLineName(to) })} confirmLabel=${T("Switch to {v1}", { v1: csqttLineName(to) })} warn=${true}
     body=${stopped ? T("The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.", { v1: csqttLineName(to) })
-      : n && to === "mrtt" ? T("The server restarts on MRTT. Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline. If MRTT won't start, the node puts the server back on {v2} by itself.", { v1: plural(n, "user"), v2: csqttLineName(from) })
-      : n && from === "mrtt" ? T("The server restarts on {v1}. Its {v2} keep their passwords, but every device needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.", { v1: csqttLineName(to), v2: plural(n, "user") })
-      : n ? T("The server restarts on {v1}. Its {v2} keep their passwords, but every device needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: csqttLineName(to), v2: plural(n, "user"), v3: csqttLineName(from) })
+      : n && to === "mrtt" ? T("The server restarts on MRTT. Passwords stay the same for its {v1}, but each needs the MRTT app (Android) or Rawline. If MRTT won't start, the node puts the server back on {v2} by itself.", { v1: plural(n, "device"), v2: csqttLineName(from) })
+      : n && from === "mrtt" ? T("The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.", { v1: csqttLineName(to), v2: plural(n, "device") })
+      : n ? T("The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: csqttLineName(to), v2: plural(n, "device"), v3: csqttLineName(from) })
       : T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: csqttLineName(to), v2: csqttLineName(from) })}
-    note=${stopped && n ? html`<p class="hint">${to === "mrtt" ? T("Its {v1} keep their passwords, but every device needs the MRTT app (Android) or Rawline.", { v1: plural(n, "user") })
-      : from === "mrtt" ? T("Its {v1} keep their passwords, but every device needs an app for {v2} and a new link: the MRTT app cannot connect to it.", { v1: plural(n, "user"), v2: csqttLineName(to) })
-      : T("Its {v1} keep their passwords, but every device needs an app for {v2}.", { v1: plural(n, "user"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
+    note=${stopped && n ? html`<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs the MRTT app (Android) or Rawline.", { v1: plural(n, "device") })
+      : from === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link: the MRTT app cannot connect to it.", { v1: plural(n, "device"), v2: csqttLineName(to) })
+      : T("Passwords stay the same for its {v1}, but each needs an app for {v2}.", { v1: plural(n, "device"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
     onConfirm=${onConfirm}/>`);
 }
 // The questions a version change asks before `go` saves it — one place for both sheets that offer the Version (the
