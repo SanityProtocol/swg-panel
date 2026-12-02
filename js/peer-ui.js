@@ -705,7 +705,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
   const vkUser = peer.user_id ? Store.recon.users.find(u => u.id === peer.user_id) : null;
   const vk = userVkLink(vkUser);   // this user's own link, falling back to the panel test link (subs never fall back)
   const vkLinks = userVkLinks(vkUser);   // all of the user's links — forks that support several embed them all
-  const base = confBase(peer, Store.nodeName(t.node));
+  const base = confBase(peer, Store.nodeName(t.node), t.ip);
   if (!order.length) return html`<div class="hint">${T("No turn-proxy forwards to this interface.")}</div>`;
   const fi = Math.min(selFork, order.length - 1); const fork = order[fi];
   const list = byFork[fork]; const ii = Math.min(inst[fork] || 0, list.length - 1); const cur = list[ii];
@@ -775,7 +775,7 @@ export function TurnCfgItem({ conf, tp, vk, vkLinks, base, client, os }) {
       ${a.qr ? html`<button class="btn btn-mini" onClick=${() => setView(v => v === "qr" ? "text" : "qr")}><${Ic} i=${qrView ? "doc" : "qr"}/> ${qrView ? T("Show config") : T("Show QR")}</button>` : null}
       <span class="grow"></span>
       <button class="btn btn-mini" disabled=${!ready} onClick=${() => qrView ? copyQrImage(text, T("QR image")) : copy(text, a.uri ? T("Link copied") : T("Config copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
-      <button class="btn btn-mini" disabled=${!ready} onClick=${() => downloadConf(text, base + "-" + forkLabel(a.fork) + (portOf(tp.listen) ? "-" + portOf(tp.listen) : ""), a.ext)}><${Ic} i="download"/> ${T("Download .{v1}", { v1: a.ext || "conf" })}</button>
+      <button class="btn btn-mini" disabled=${!ready} onClick=${() => downloadConf(text, a.ext === "conf" ? wgTunnelName(Store.nodeName(t.node), t.ip, "t") : base + "-" + forkLabel(a.fork) + (portOf(tp.listen) ? "-" + portOf(tp.listen) : ""), a.ext)}><${Ic} i="download"/> ${T("Download .{v1}", { v1: a.ext || "conf" })}</button>
     </div>
   </div>`;
 }
@@ -1123,17 +1123,28 @@ function NetsBody({ user }) {
   <//>`;
 }
 
+// A downloaded config's file name. A .conf a WireGuard / AmneziaWG app imports becomes the tunnel's name there, and wg-quick
+// and the Android app take only letters, digits and _ = + . -, at most 15 characters (wg-quick refuses the file otherwise): it is
+// named <node>-<last octet of the device's tunnel IP>, the node's part cut to fit and the octet always kept — "fra-edge-01-3";
+// `tag` marks a second tunnel file of the same device and node (a turn proxy's sidecar config, "t"). A node named in other
+// letters reads "swg". A text file (a link, a client command) has no such rule and says whose it is: the user, the device's
+// title, the node and the octet (the operator 2026-12-02: «User + device, all sheets», then «a 15-char name» for a tunnel).
+// downloadConf keeps only Latin letters, digits and _ . -, so a Cyrillic part of a text file's name becomes "_".
+const ipOctet = ip => String(ip || "").split("/")[0].split(/[.:]/).pop().replace(/[^0-9A-Za-z]/g, "");
+export function wgTunnelName(node, ip, tag) {
+  const oct = ipOctet(ip), tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : "");
+  const head = String(node || "").replace(/[^A-Za-z0-9_.-]+/g, "").slice(0, 15 - tail.length).replace(/[-_.]+$/, "");
+  return (head || "swg") + tail;
+}
+export function confBase(peer, node, ip) {
+  const oct = ipOctet(ip);
+  return ([peer.name, peer.title].filter(Boolean).join("-") || "device") + "-" + node + (oct ? "-" + oct : "");
+}
+
 // The two things a LIST can say about a person: who their devices reach, and which networks they reach. Same chip and bubble as
 // the Groups screen's counts, so one fact reads the same wherever it appears. A zero count renders nothing — a row of zeroes on
 // every line is noise. ⚠️ The networks count is the roster's own (their devices' networks + what is shared with them) until the
 // bubble has been opened once; from then on it is the panel's number, which is what the user's sheet shows.
-// A downloaded config's file name: the user's name, the device's title, then the node, so no two devices on one node — one
-// user's or two users' — download the same name (the operator 2026-12-02, «User + device, all sheets»). downloadConf keeps only
-// Latin letters, digits and _ . -, so a Cyrillic part becomes "_".
-export function confBase(peer, node) {
-  return ([peer.name, peer.title].filter(Boolean).join("-") || "device") + "-" + node;
-}
-
 export function UserCounts({ user, className }) {
   useStore();                                     // both the batch and netsFetch() emit when an answer lands
   useEffect(() => { wantNetsCount(user.id); });   // this row asks for its own number; the asks go out as one request
@@ -1628,7 +1639,7 @@ export function WdttConfigSheet({ peer, t, kind }) {
   const client = clients[cidx] || null;
   const authorOf = id => (turnClientAuthor(id) || {}).fork || (cmap[id] || {}).author || fork;
   const clr = id => turnClientColor(id) || turnColor(authorOf(id));
-  const base = confBase(peer, Store.nodeName(t.node));
+  const base = confBase(peer, Store.nodeName(t.node), t.ip);
   const who = peer.title || peer.name || T("val|device");
   return html`<${Sheet} title=${cs ? T("CSQTT client apps · {v1}", { v1: who }) : T("WDTT client apps · {v1}", { v1: who })} width=${600} noGuard=${true} onClose=${closeModal} onBack=${closeModal}
       headExtra=${html`<${PeerStatusLine} peer=${peer} pos="hr"/>`}>
@@ -1728,7 +1739,7 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
       </div>`}
     </div>
     ${conf ? html`<div class="acts">
-      <button class="btn btn-mini" onClick=${() => downloadConf(conf, confBase(peer, dnode))}><${Ic} i="download"/> ${T("Config")}</button>
+      <button class="btn btn-mini" onClick=${() => downloadConf(conf, wgTunnelName(dnode, t.ip))}><${Ic} i="download"/> ${T("Config")}</button>
       <button class="btn btn-mini" onClick=${() => copy(conf, T("Config copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
       ${tps.length ? html`<button class="btn btn-mini" title=${T("Generate turn-proxy client configs")} onClick=${() => openTurnConfigs(peer, t, conf)}><${Ic} i="relay"/> ${T("Turn")}</button>` : null}
     </div>` : null}
