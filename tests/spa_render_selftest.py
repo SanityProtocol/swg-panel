@@ -33,7 +33,8 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         carries a View that opens it too
   [B11] "Add to a group" is as wide as its words in English and in Russian, with the same room either side, and grows with a
         longer query
-  [B12] the users grid's reach and networks chips stand at the end of the name cell, just before the Peers column
+  [B12] a desktop users list's rows carry no reach and networks chips (card 16f: they took the name's room; the user's
+        configs window keeps them in its footer, where [B2] and [N] read them)
   [B13] a footer is one row of equals: in the device view and the user sheet, Block / Unassign / Delete / Rotate all keys are
         as tall as the buttons beside them, and in Russian the device view's six buttons stay on one row
   [B14] the app bar on a phone (q189): at 390 px it wraps — every visible header control on the screen and tappable, the bar
@@ -77,7 +78,7 @@ only a fresh tab can load it. A second failure stands.
 Run: python3 tests/spa_render_selftest.py      (0 = pass)
      --flake-first-load  blocks js/peer-ui.js in the first tab only and expects GREEN, with one retry line
      --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: group-count | cap | cursor | total | flip | grow | netonline | netbubble | icons | lanwidth | phonebar | rutight | entight | railclear | cmdhost | rqr | rkeep | rregen | rmark | rguard | rcancel | rfit | rside | rkind | rwhy | rlocked | rfwd | rlan | rrest | rinput | rstack | dintyped | dinedit | dinphone | tcplat | latbub | lineskey | linehold | lineswall | linefilter | enterbtn | enterroot | enterlayer | enterrepeat
-                       | probebtn | gwclick | pillwidth | chipsend | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
+                       | probebtn | gwclick | pillwidth | rowchips | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"   # the kernel is this test's model, read through run(): nftables via the CLI only
@@ -135,7 +136,7 @@ PERTURBATIONS = {
     "probebtn": ("js/sheets-crud.js", '<button class="btn btn-ghost" disabled=${pending || !addr.trim()}', '<button class="btn" disabled=${pending || !addr.trim()}'),
     "gwclick": ("js/grids.js", 'role="button" tabIndex="0" onClick=${() => openPeerNetworks(p)}', 'role="button" tabIndex="0"'),
     "pillwidth": ("app.css", "min-width:0;width:auto;height:28px;padding:0 10px;border-radius:999px;", "min-width:0;width:170px;height:28px;padding:0 10px;border-radius:999px;"),
-    "chipsend": ("app.css", ".u-name>.ucounts{margin-left:auto;margin-right:10px}", ".u-name>.ucounts{}"),
+    "rowchips": ("js/screen-roster.js", "${isMobile() ? html`<${UserCounts} user=${user}/>` : null}", "<${UserCounts} user=${user}/>"),
     "footsize": ("app.css", ".sheet-foot :is(.btn-danger,.btn-warn,.btn-exp),.editfoot :is(.btn-danger,.btn-warn,.btn-exp){padding:8px 13px;font-size:13px;border-radius:var(--r-sm);gap:7px}", ""),
     "phonebar": ("app.css", "  .appbar{flex-wrap:wrap;height:auto;gap:8px 6px;padding:8px 14px;position:static}.brand{margin-right:auto}\n",
                  "  .appbar{gap:14px;padding:0 14px}\n"),
@@ -456,16 +457,14 @@ try:
     close_modals(tab)
     tab.close()
 
-    # ── [B2] the users grid reach bubble, [B5] the configs window at a small window ────────────────────────────────────────
-    probe = open_app("en", viewport=(800, 600))
-    NARROW = probe.ev("""(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna');
-      const c = r && r.querySelector('.ucounts .grp-n'); if (!c) return null; const b = c.getBoundingClientRect();
-      const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-      return {chip: [b.left, b.right], under: e ? e.className : null, covered: !(e && c.contains(e))}; })()""")
-    print("       probe — users grid at 800×600:", NARROW)
-    probe.close()
+    # ── [B2] the reach bubble (the user's configs window footer), [B5] that window at a small window ──────────────────────
+    # The chips left the desktop users rows (card 16f); the configs window's footer is where a desktop shows them.
+    def open_configs(tab, who):
+        ev_mod(tab, "peer-ui", "M.openUserConfigs(M.__q4user || (await import(performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/js\\/store\\.js\\?v=/.test(u)))).Store.user(%s)); return true;" % json.dumps(uid[who]))
+        settle(tab, 1000)
     tab = open_app("en", viewport=(1400, 900))
-    ok = hover(tab, "(([...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna')) || document).querySelector('.urow .un') && [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna').querySelector('.ucounts .grp-n')")
+    open_configs(tab, "anna")
+    ok = hover(tab, "document.querySelector('.qrfoot-ucounts .grp-n[data-chip=reach]')")
     def reach_bubble():
         return tab.ev("""(() => { const b = document.querySelector('.deppop.netroute-bub'); if (!b) return null;
           const grps = [...b.querySelectorAll('.rb-grp')].map(g => ({u: (g.querySelector('.rb-u b')||{}).textContent, n: g.querySelectorAll('.rb-d').length,
@@ -474,7 +473,7 @@ try:
           return {grps, top}; })()""")
     rb = reach_bubble()
     check("[B2] anna's reach bubble opened", ok and rb and rb["grps"],
-          {"hovered": ok, "bubble": rb, "row": tab.ev("(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna'); return r ? r.querySelector('.u-name').innerHTML.slice(0, 400) : [...document.querySelectorAll('.urow .un')].map(x => x.textContent); })()")})
+          {"hovered": ok, "bubble": rb, "foot": tab.ev("(() => { const f = document.querySelector('.qrfoot-ucounts'); return f ? f.outerHTML.slice(0, 400) : null; })()")})
     if rb and rb["grps"]:
         bg = {g["u"]: g for g in rb["grps"]}
         check("[B2] 13 people → 8 shown and '+5 more' (the rule applies to the people list too)", len(rb["grps"]) == 8 and rb["top"] == ["+5 more"], rb)
@@ -487,12 +486,11 @@ try:
             c2 = {g["u"]: g for g in (reach_bubble() or {}).get("grps", [])}.get("carol")
             check("[B2] '+3 more' opens all 9 in place, offering to fold back", c2 and c2["n"] == 9 and c2["more"] == "show fewer", c2)
     unhover(tab)
-    check("[console] users grid: clean", not console_bad(tab), console_bad(tab)[:3])
+    check("[console] configs window reach bubble: clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
 
     tab = open_app("en", viewport=(900, 520))
-    ev_mod(tab, "peer-ui", "M.openUserConfigs(M.__q4user || (await import(performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/js\\/store\\.js\\?v=/.test(u)))).Store.user(%s)); return true;" % json.dumps(uid["anna"]))
-    settle(tab, 1000)
+    open_configs(tab, "anna")
     ok = hover(tab, "document.querySelector('.qrfoot-ucounts .grp-n')")
     geo = tab.ev("(() => { const b = document.querySelector('.deppop.netroute-bub'), t = document.querySelector('.qrfoot-ucounts .grp-n'); if (!b || !t) return null; const r = b.getBoundingClientRect(), q = t.getBoundingClientRect(); return {vh: innerHeight, vw: innerWidth, top: r.top, bottom: r.bottom, left: r.left, right: r.right, trig: q.top}; })()")
     check("[B5] 900×520: the configs window's footer bubble opened", ok and geo, geo)
@@ -553,25 +551,25 @@ try:
     check("[console] node page: clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
 
-    # ── [N] the users grid networks chip: online first, like the reach chip ─────────────────────────────────────────────────
+    # ── [N] the networks chip (the user's configs window footer): online first, like the reach chip ───────────────────────
     # anna reaches gw's 192.168.50.0/24 (gw online), gw2's 192.168.60.0/24 (silent) and the node's LAN (node live): 3 rows, 2 live.
-    def nets_chip(tab, who):
-        return tab.ev("""(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === %s);
-          const c = r && r.querySelector('.ucounts .grp-n[data-chip="networks"]');
+    def nets_chip(tab):
+        return tab.ev("""(() => { const r = document.querySelector('.qrfoot-ucounts');
+          const c = r && r.querySelector('.grp-n[data-chip="networks"]');
           const tone = v => { const probe = document.createElement('span'); probe.style.color = 'var(' + v + ')'; document.body.appendChild(probe);
             const c = getComputedStyle(probe).color; probe.remove(); return c; };
-          const re = r && r.querySelector('.ucounts .grp-n[data-chip=reach]');
+          const re = r && r.querySelector('.grp-n[data-chip=reach]');
           const ico = x => (x && x.querySelector('svg')) ? getComputedStyle(x.querySelector('svg')).color : null;
           return c ? {n: c.textContent.trim(), lit: c.classList.contains('lit-net'), label: c.getAttribute('aria-label'),
                       color: getComputedStyle(c).color, icon: ico(c), brand: tone('--brand'), faint: tone('--faint'),
-                      reachLit: !!(re && re.classList.contains('lit')), reachIcon: ico(re), online: tone('--online')} : null; })()""" % json.dumps(who))
+                      reachLit: !!(re && re.classList.contains('lit')), reachIcon: ico(re), online: tone('--online')} : null; })()""")
     def nets_bubble(tab):
         return tab.ev("""(() => { const b = document.querySelector('.deppop.netroute-bub'); if (!b || !b.querySelector('.nb-row, .netbub-row')) return null;
           const on = b.querySelector('.rb-sw button.on');
           return {rows: [...b.querySelectorAll('.nb-row')].map(x => x.querySelector('b.mono').textContent), live: b.querySelectorAll('.nb-row .nb-dot2.on').length,
                   sw: !!b.querySelector('.rb-sw'), mode: on ? on.textContent : null}; })()""")
-    def open_nets(tab, who):
-        hover(tab, "(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === %s); return r && r.querySelector('.ucounts .grp-n[data-chip=networks]'); })()" % json.dumps(who))
+    def open_nets(tab):
+        hover(tab, "document.querySelector('.qrfoot-ucounts .grp-n[data-chip=networks]')")
         got = None
         for _ in range(30):
             got = nets_bubble(tab)
@@ -580,9 +578,10 @@ try:
             settle(tab, 300)
         return got
     tab = open_app("en", viewport=(1400, 900))
+    open_configs(tab, "anna")
     chip = None
     for _ in range(40):
-        chip = nets_chip(tab, "anna")
+        chip = nets_chip(tab)
         if chip and chip["lit"]:
             break
         settle(tab, 300)
@@ -591,7 +590,7 @@ try:
     check("[N1] …and its colour is the connection colour (--brand), as the peers grid's network chip", chip and chip["color"] == chip["brand"], chip)
     check("[N1] …its icon lights with it (--brand)", chip and chip["icon"] == chip["brand"], chip)
     check("[N1] the reach chip beside it, lit: its icon is green (--online) too", chip and chip["reachLit"] and chip["reachIcon"] == chip["online"], chip)
-    bub = open_nets(tab, "anna")
+    bub = open_nets(tab)
     check("[N1] the bubble opens on the live ones — the 2 the chip counts, every dot live", bub and len(bub["rows"]) == 2 and bub["live"] == 2
           and "192.168.60.0/24" not in bub["rows"], bub)
     check("[N1] …with the Online / All switch, on Online", bub and bub["sw"] and bub["mode"] == "Online", bub)
@@ -604,16 +603,17 @@ try:
     check("[console] networks chip (live): clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
     tab = open_app("ru", viewport=(1400, 900))
+    open_configs(tab, "anna")
     chip = None
     for _ in range(40):
-        chip = nets_chip(tab, "anna")
+        chip = nets_chip(tab)
         if chip and chip["lit"]:
             break
         settle(tab, 300)
     check("[i18n] the chip's label in Russian: «Сейчас доступно 2 сети»", chip and chip["label"] == "Сейчас доступно 2 сети", chip)
     tab.close()
 
-    # ── [B9] the connection test row · [B10] the peers grid's networks chip · [B11] the group pill · [B12] users grid chips ───
+    # ── [B9] the connection test row · [B10] the peers grid's networks chip · [B11] the group pill · [B12] no chips in desktop rows
     tab = open_app("en", viewport=(1400, 900))
     ev_mod(tab, "sheets-crud", "const S = (await import(performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/js\\/store\\.js\\?v=/.test(u)))).Store; const p = S.recon.peers.find(x => x.id === %s); M.openPeerNetworks(p); return !!p;" % json.dumps(PID["gw"]))
     row = None
@@ -663,18 +663,15 @@ try:
             close_modals(tab)
         unhover(tab)
     check("[console] Networks window, peers grid chip and View: clean", not console_bad(tab), console_bad(tab)[:3])
-    # [B12] on the users grid, at a width where the name cell has room
+    # [B12] the desktop users list: its rows carry no reach and networks chips (card 16f)
     tab.goto(ORIGIN + "/#/users")
-    ends = None
+    rows = None
     for _ in range(40):
         settle(tab, 300)
-        ends = tab.ev("""(() => { const rows = [...document.querySelectorAll('.urow')].filter(r => r.querySelector('.u-name>.ucounts')); if (!rows.length) return null;
-          return rows.slice(0, 6).map(r => { const n = r.querySelector('.u-name'), c = n.querySelector(':scope>.ucounts'), pc = r.querySelector('.u-counts');
-            return {last: n.lastElementChild === c, gap: Math.round(pc.getBoundingClientRect().left - c.getBoundingClientRect().right), nameEnd: Math.round(n.getBoundingClientRect().right - c.getBoundingClientRect().right)}; }); })()""")
-        if ends:
+        rows = tab.ev("(() => { const r = document.querySelectorAll('.urow'); return r.length ? {rows: r.length, chips: document.querySelectorAll('.urow .ucounts').length, ui: document.documentElement.dataset.ui || ''} : null; })()")
+        if rows:
             break
-    check("[B12] the chips are the last thing in the name cell", ends and all(e["last"] for e in ends), ends)
-    check("[B12] …at its right end, just before Peers, with room between them", ends and all(e["nameEnd"] <= 12 and 12 <= e["gap"] <= 60 for e in ends), ends)
+    check("[B12] the desktop users list's rows carry no reach and networks chips", rows and rows["rows"] >= 10 and rows["chips"] == 0 and rows["ui"] != "m", rows)
     tab.close()
     for lang in ("en", "ru"):
         tab = open_app(lang, viewport=(1400, 900))
@@ -734,16 +731,17 @@ try:
     must(sync(), "sync with gw silent and no LAN")
     time.sleep(4)
     tab = open_app("en", viewport=(1400, 900))
+    open_configs(tab, "anna")
     chip = None
     for _ in range(40):
-        chip = nets_chip(tab, "anna")
+        chip = nets_chip(tab)
         if chip and not chip["lit"] and chip["n"] == "2":
             break
         settle(tab, 300)
     check("[N2] nothing live: the chip says the total (2), unlit", chip and chip["n"] == "2" and not chip["lit"], chip)
     check("[N2] …its label says none online", chip and chip["label"] == "Reaches 2 networks, none online", chip)
     check("[N2] …and an unlit chip keeps its quiet icon (--faint)", chip and chip["icon"] == chip["faint"], chip)
-    bub = open_nets(tab, "anna")
+    bub = open_nets(tab)
     check("[N2] the bubble opens on all of them, with no switch to offer", bub and len(bub["rows"]) == 2 and bub["live"] == 0 and not bub["sw"], bub)
     unhover(tab)
     check("[console] networks chip (nothing live): clean", not console_bad(tab), console_bad(tab)[:3])

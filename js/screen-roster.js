@@ -430,11 +430,15 @@ export function UserRow({ user, live, onlineOnly, q, nested }) {
   const [db, ub] = dlul(st.rxb, st.txb);
   const view = userPeerViews[user.id] || (userPeerViews[user.id] = { node: "", iface: "", q: "", page: 1, pageSize: 20, sort: "status", dir: -1 });
   // a member row inside an open group carries no id: the users list's own row is the one revealUser() scrolls to
+  // The reach and networks chips (UserCounts) stand in a row on the phone UI only. On a desktop the name cell is 182–318px
+  // at every window; with the chips a name read «Анна…» (44px) at 1366–1920, without them ~158px (RU, 1440; card 16f, the
+  // operator 2026-12-02: «Chips leave the rows»). The user's configs window keeps them in its footer; a desktop row asks no
+  // networks count.
   return html`<div class=${"urow" + (expanded ? " open" : "")} id=${nested ? null : "urow-" + user.id}>
     <div class="urow-head" title=${T("Double-click for QR / configs")} onMouseDown=${rowNoSelect} onClick=${e => rowSingle(e, toggle)} onDblClick=${e => rowDouble(e, () => openUserConfigs(user))}>
       <span class="u-exp"><${Ic} i="arrow"/></span>
       ${userStatTag(user, live)}
-      <span class="u-name">${lifecycleIcon(user, user.peerCount ? user.status : "empty")}<span class="un">${user.name}</span>${user.tag ? html`<span class="tagchip">${user.tag}</span>` : null}${user.note ? html`<span class="u-note" title=${user.note}>${user.note}</span>` : null}<${UserCounts} user=${user}/></span>
+      <span class="u-name">${lifecycleIcon(user, user.peerCount ? user.status : "empty")}<span class="un">${user.name}</span>${user.tag ? html`<span class="tagchip">${user.tag}</span>` : null}${user.note ? html`<span class="u-note" title=${user.note}>${user.note}</span>` : null}${isMobile() ? html`<${UserCounts} user=${user}/>` : null}</span>
       <span class=${"u-right" + (live ? " live" : "")}>
         <span class="u-counts">${(() => {
           const onc = html`<span class=${"u-onc" + (user.onlineCount ? " on" : "")}>${T("{n} Online", { n: user.onlineCount })}</span>`;
