@@ -1556,15 +1556,15 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
 // there, releasing the hold is the update, and the node swaps the binary and restarts every instance itself.
 // Returns "" on success, else a human-readable error.
 export async function applyTurnUpdate(row) {
-  const { fork, kind, node, ids = [], latest } = row || {};
+  const { fork, kind, node, ids = [] } = row || {};
   if (kind === "csqtt") { const r = await api.csqttVersion({ node, iface: ids[0] || "", ver: "" }); return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   if (kind === "wdtt")  { const r = await api.wdttVersion({ node, iface: ids[0] || "", ver: "" });  return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   const owner = (turnForkList().find(x => x.id === fork) || {}).owner || "";
-  // No tag: a tag is a ROLLBACK the server holds («Держим …», gone from this badge for good). `want`: the release this row
-  // shows — the server installs it, looking the newest up again only when its cache names another, and refuses (said here)
-  // when it cannot confirm it (a user's report, 2026-12-02; card 16b, round 3)
+  // No tag: a tag is a ROLLBACK the server holds («Держим …», gone from this badge for good). An update installs the newest
+  // release, and the server's pin cache follows the list this row comes from (_check_turn_latest), so it is this row's
+  // (a user's report, 2026-12-02; card 16b, round 4)
   for (const svc of ids) {   // one binary per service here — each is its own reinstall
-    const r = await api.turnReinstall({ node, service: svc, owner, ...(latest ? { want: latest } : {}) });
+    const r = await api.turnReinstall({ node, service: svc, owner });
     if (r && !r.ok) return srvText(r) || T("failed");
   }
   return "";

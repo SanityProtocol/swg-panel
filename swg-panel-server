@@ -2108,17 +2108,6 @@ def _turn_holds_view():
     return out
 
 _TURN_REPO_MOVED = {"samosvalishe/free-turn-proxy": "hackdiaz-dev/free-turn-proxy"}   # = swg-noded's (tests/turn_install_pin_selftest [10]), lowercase
-def turn_update_pin(owner, arches, want=""):
-    """The pin an update (a reinstall without a rollback tag) installs with. `want`: the release the update badge's row
-    shows. The 15-min pin cache can still name an older one, so a mismatch looks the newest up ONCE more (turn_pin's bounded
-    wait; it refreshes the cache, so a row's next services pin the same release from it); if that is still not `want` —
-    GitHub not answering — None: the caller refuses rather than install an older release than the badge said."""
-    pin = turn_pin(owner, arches)
-    if want and (pin or {}).get("tag") != want:
-        pin = turn_pin(owner, arches, force=True)
-        if (pin or {}).get("tag") != want:
-            return None
-    return pin
 def turn_install_pin(deps, nid, fork, owner, nodes=None):
     """The pin a NEW proxy of `fork` on node `nid` installs with. The fork's binary is SHARED on the node
     (.bin/<fork>/server): a newest-release pin for one install overwrote it, and every other proxy of the fork there moved to
@@ -2260,6 +2249,13 @@ def _check_turn_latest(deps):
                 got[fork] = v
     TURN_LATEST["forks"] = got
     TURN_LATEST["checked"] = int(time.time())
+    # ONE source of "the newest": a pin cached for a repo (turn_pin, 15 min) that names another release than the badge now
+    # offers is dropped, so the badge's Update installs the release its row shows (card 16b, round 4; a user's report)
+    for fork, v in got.items():
+        with contextlib.suppress(Exception):
+            own = turn_fork_owner(fork.partition("@")[0])
+            if ((_TURN_PIN_CACHE.get(own) or {}).get("pin") or {}).get("tag") not in (None, v):
+                _TURN_PIN_CACHE.pop(own, None)
     return bool(got)
 
 
@@ -35103,10 +35099,7 @@ def api(method, path, qs, body, deps):
                 _turn_hold_set(nid, "fork:" + turn_fork(svc), _tag)   # pin the choice so the auto-updater doesn't roll it forward (per node+fork — shared binary)
                 verb = "Rolling back turn-proxy"
             else:                                    # normal reinstall / update-to-latest → release any rollback hold
-                _want = (body.get("want") or "").strip()      # the update badge: the release its row shows (card 16b)
-                req["pin"] = turn_update_pin(_owner, _node_arch(deps, nid), _want if _TAG_RE.match(_want) else "")   # checksum gate (owner from the request, else the fork's catalog owner; this node's arch)
-                if req["pin"] is None:
-                    return 409, {"ok": False, **perr("couldn't confirm {v1} as the fork's newest release (GitHub did not answer) — nothing was changed; try again in a minute", v1=_want), "code": "not_confirmed"}
+                req["pin"] = turn_pin(_owner, _node_arch(deps, nid))   # checksum gate (owner from the request, else the fork's catalog owner; this node's arch)
                 _turn_hold_clear(nid, "fork:" + turn_fork(svc))
                 # Archive the OUTGOING deployed version into the rollback cache (best-effort, background). The mirror
                 # only ever kept versions installed THROUGH it, so the version running before this update — installed

@@ -2472,8 +2472,6 @@ export const STR = {
   "Installed": "Установлено",
   // budget-ok: <select> option, sizes to content
   "Use latest version": "Использовать последнюю версию",
-  "couldn't confirm {v1} as the fork's newest release (GitHub did not answer) — nothing was changed; try again in a minute":
-    "не удалось подтвердить {v1} как новейший релиз форка (GitHub не ответил) — ничего не изменено; попробуйте через минуту",
   "Held: updates skip this version until the fork's settings (the gear) say Use latest version.": "Держим эту версию: обновления её пропускают, пока в настройках форка (шестерёнка) не выбрано «Использовать последнюю версию».",
   "Version & rollback": "Версия и откат",
   "Pinned to *{held}* but the node is still running *{inst}* — the version swap failed on the node (often a checksum mismatch). Check the proxy's status, then re-try or pick a different version.":
