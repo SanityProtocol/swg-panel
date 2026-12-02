@@ -14,14 +14,17 @@ for all of them together. And the badge's update sent the newest tag, which the 
   [5] an update of the fork is PENDING on the node (v3.1.0; its report still says v3.0.0) → the pin names v3.1.0
   [6] the running proxy is from ANOTHER repo under the same fork id (a fork id whose repo changed) → the newest
   [7] a node that does not report its arch, the mirror holding both → the pin carries both sums
-  [8] the badge's update sends no tag (a tag is a rollback, held) but follow:true, and the server's no-tag reinstall then
-      looks the newest up fresh (turn_pin force) — the rollback path still holds
-  [9] a proxy from the fork's MOVED repo (samosvalishe/free-turn-proxy → hackdiaz-dev) is the same server: its version counts
+  [8] an update (turn_update_pin): the badge's row version `want` from the cache with no lookup; a cache naming an older
+      release → ONE more lookup, then `want`; still not confirmed → refused (None), never an older release; no `want` → the
+      plain pin. The badge sends `want` and no tag (a tag is a rollback, held); the server answers 409 not_confirmed.
+  [9] a proxy from the fork's MOVED repo (samosvalishe/free-turn-proxy → hackdiaz-dev) is the same server, in any case
+  [10] the panel's moved-repo map is the node's (swg-noded _TURN_REPO_MOVED)
 
 Hermetic: the module imported from a temp copy (removed at the end); the newest-release lookup and the mirror's GitHub
 fetch replaced. Run: python3 tests/turn_install_pin_selftest.py
      --perturb <name>   plants one regression and expects RED (PERTURB OK, exit 0):
-                        newest [1][2][3][5][9] · hold [3] · pending [5] · owner [6] · follow [8] · force [8] · moved [9]
+                        newest [1][2][3][5][9] · hold [3] · pending [5] · owner [6] · want [8] · retry [8] · refuse [8] ·
+                        moved [9] · case [9]
 """
 import hashlib, importlib.machinery, importlib.util, os, re, shutil, sys, tempfile, threading
 
@@ -32,9 +35,11 @@ PLANTS = {   # (file, old, new)
     "hold":    ("swg-panel-server", "or _turn_hold_get(nid, _turn_hold_key(\"turn\", fork)) or next(", "or next("),
     "pending": ("swg-panel-server", "    runs = ((pend[-1].get(\"pin\") or {}).get(\"tag\") if pend else \"\") or ", "    runs = "),
     "owner":   ("swg-panel-server", "\n         and own(tp.get(\"owner\") or turn_fork_owner(fork))), \"\")", "), \"\")"),
-    "follow":  ("js/turn.js", "api.turnReinstall({ node, service: svc, owner, follow: true })", "api.turnReinstall({ node, service: svc, owner, tag: \"v9\" })"),
-    "force":   ("swg-panel-server", "turn_pin(_owner, _node_arch(deps, nid), force=body.get(\"follow\") is True)", "turn_pin(_owner, _node_arch(deps, nid))"),
-    "moved":   ("swg-panel-server", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip(), (x or \"\").strip()).lower()", "n = lambda x: (x or \"\").strip().lower()"),
+    "want":    ("js/turn.js", "...(latest ? { want: latest } : {})", "...(latest ? { tag: latest } : {})"),
+    "retry":   ("swg-panel-server", "        pin = turn_pin(owner, arches, force=True)\n", "        pass\n"),
+    "refuse":  ("swg-panel-server", "        if (pin or {}).get(\"tag\") != want:\n            return None\n", "        pass\n"),
+    "moved":   ("swg-panel-server", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip().lower(), (x or \"\").strip().lower())", "n = lambda x: (x or \"\").strip().lower()"),
+    "case":    ("swg-panel-server", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip().lower(), (x or \"\").strip().lower())", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip(), (x or \"\").strip()).lower()"),
 }
 FAILS = []
 def check(name, ok, detail=""):
@@ -111,20 +116,40 @@ try:
     p = P.turn_install_pin(deps, "n3", FORK, OWNER)
     check("the pin carries both arches' sums", (p.get("sums") or {}) == {"amd64": sha, "arm64": sha_arm}, p)
 
-    print("\n[8] the update badge follows the newest without a hold")
+    print("\n[8] an update installs the badge row's release, or refuses")
+    calls = []
+    def pin_stub(cache, fresh):
+        def tp(owner, arches=None, wait=25, force=False):
+            calls.append(force); return {"tag": fresh if force else cache, "sums": {"amd64": "x"}}
+        return tp
+    P.turn_pin = pin_stub("v4.2.0", "v4.2.0"); calls.clear(); p = P.turn_update_pin(OWNER, ["amd64"], "v4.2.0")
+    check("the cache names the row's release: it, with no lookup", (p or {}).get("tag") == "v4.2.0" and calls == [False], (p, calls))
+    P.turn_pin = pin_stub("v4.1.3", "v4.2.0"); calls.clear(); p = P.turn_update_pin(OWNER, ["amd64"], "v4.2.0")
+    check("the cache names an older one: ONE more lookup, then the row's release", (p or {}).get("tag") == "v4.2.0" and calls == [False, True], (p, calls))
+    P.turn_pin = pin_stub("v4.1.3", "v4.1.3"); calls.clear(); p = P.turn_update_pin(OWNER, ["amd64"], "v4.2.0")
+    check("still not confirmed (GitHub not answering): refused, never the older release", p is None, p)
+    P.turn_pin = pin_stub("v4.1.3", "v4.2.0"); calls.clear(); p = P.turn_update_pin(OWNER, ["amd64"], "")
+    check("no row release: the plain pin, no lookup", (p or {}).get("tag") == "v4.1.3" and calls == [False], (p, calls))
     js = src["js/turn.js"]
     i = js.find("export async function applyTurnUpdate("); body = js[i:js.find("\n}\n", i)]
-    calls = re.findall(r"turnReinstall\(\{[^}]*\}\)", body)
-    check("its reinstall sends follow:true and no tag", calls and all("follow: true" in c and "tag" not in c for c in calls), calls)
-    srv = src["swg-panel-server"]; j = srv.find('if _tag:                                 # ROLLBACK to a specific mirrored version')
-    blk = srv[j:j + 2400]; k = blk.find("else:")
-    check("a tag still holds (the rollback path); no tag looks the newest up fresh when following",
-          "_turn_hold_set(" in blk[:k] and "follow" not in blk[:k] and 'force=body.get("follow") is True' in blk[k:] and "_turn_hold_clear(" in blk[k:], blk[k:k + 400])
+    rc = re.findall(r"turnReinstall\(\{[^}]*\}[^)]*\)", body)
+    check("the badge sends want:<its row's release> and no tag", rc and all("want: latest" in c and "tag" not in c for c in rc), rc)
+    srv = src["swg-panel-server"]
+    check("the server refuses an unconfirmed update with 409 not_confirmed",
+          re.search(r'req\["pin"\] = turn_update_pin\(_owner, _node_arch\(deps, nid\), [^\n]*\n\s+if req\["pin"\] is None:\n\s+return 409, \{[^\n]*"code": "not_confirmed"\}', srv) is not None, "")
 
     print("\n[9] a proxy from the fork's moved repo")
-    SF = "samosvalishe"; d9 = {"node_snaps": {"n5": {"arch": "amd64", "turn_proxies": [{"service": svc(SF, 443), "version": "v1.4.0", "owner": "samosvalishe/free-turn-proxy"}]}}}
-    p = P.turn_install_pin(d9, "n5", SF, "hackdiaz-dev/free-turn-proxy")
-    check("its version counts (the node maps the move too)", (p or {}).get("tag") == "v1.4.0", p)
+    SF = "samosvalishe"
+    for cap in ("samosvalishe/free-turn-proxy", "Samosvalishe/Free-Turn-Proxy"):
+        d9 = {"node_snaps": {"n5": {"arch": "amd64", "turn_proxies": [{"service": svc(SF, 443), "version": "v1.4.0", "owner": cap}]}}}
+        p = P.turn_install_pin(d9, "n5", SF, "hackdiaz-dev/free-turn-proxy")
+        check("its version counts (%s)" % cap, (p or {}).get("tag") == "v1.4.0", p)
+
+    print("\n[10] the panel's moved-repo map is the node's")
+    m = re.search(r"^_TURN_REPO_MOVED = (\{[^\n]*\})", open(os.path.join(ROOT, "swg-noded"), encoding="utf-8").read(), re.M)
+    import ast
+    node_map = ast.literal_eval(m.group(1)) if m else None
+    check("the same entries", node_map is not None and {k.lower(): v.lower() for k, v in node_map.items()} == P._TURN_REPO_MOVED, (node_map, P._TURN_REPO_MOVED))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
