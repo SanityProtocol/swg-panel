@@ -2800,7 +2800,7 @@ export const STR = {
   "Clear this leg's probe window at both ends and start measuring again from now": "Очистить окно замеров на обоих концах и начать измерять заново с этого момента",
   "Couldn't reset the probe window.": "Не удалось очистить окно замеров.",
   "measured over the last {v1}": "замер за последние {v1}",
-  "this node's own queues and datapath, not the path to the client": "собственные очереди и тракт узла, а не путь до клиента",
+  "this node's own queues and datapath, not the path to the client": "собственные очереди и тракт ноды, а не путь до клиента",
   // budget-ok: bubble hint, wraps
   "Packets held for the other server were discarded because the link had no working session — it was down.": "Пакеты, ждавшие отправки другому серверу, отброшены: у канала не было рабочей сессии — он лежал.",
   // budget-ok: bubble hint, wraps
@@ -2810,12 +2810,12 @@ export const STR = {
   // budget-ok: bubble hint, wraps
   "Not counted: packets for clients that weren't connected, traffic to addresses no client owns, and traffic one client sent from outside its range. None of it is something a connected client lost.": "Не учтено: пакеты для клиентов, которые не были подключены, трафик на адреса, не принадлежащие ни одному клиенту, и трафик, который клиент отправил не со своего адреса. Подключённые клиенты ничего из этого не потеряли.",
   "Sends failed outright — no route out, or the other end's endpoint isn't known to this node yet.":
-    "Отправка не удалась совсем: нет маршрута наружу или адрес другой стороны узлу ещё неизвестен.",
+    "Отправка не удалась совсем: нет маршрута наружу или адрес другой стороны ноде ещё неизвестен.",
   // budget-ok: bubble hint, wraps
-  "Packets arrived faster than this node could take them in — local load, not the path.": "Пакеты приходили быстрее, чем узел успевал их принять, — локальная нагрузка, а не путь.",
+  "Packets arrived faster than this node could take them in — local load, not the path.": "Пакеты приходили быстрее, чем нода успевала их принять, — локальная нагрузка, а не путь.",
   // budget-ok: bubble hint, wraps
   "Packets came from a source outside the sender's allowed range, or were malformed — usually one misconfigured sender.": "Пакеты пришли с адреса вне разрешённого диапазона отправителя или были повреждены — обычно это один неверно настроенный отправитель.",
-  "This node hasn't reported drop counters for this interface yet.": "Узел ещё не прислал счётчики потерь по этому интерфейсу.",
+  "This node hasn't reported drop counters for this interface yet.": "Нода ещё не прислала счётчики потерь по этому интерфейсу.",
   "unit|ms": "мс",
   "(set at creation — delete & recreate to change)": "(задаётся при создании — меняется пересозданием)",
 
@@ -3138,11 +3138,11 @@ export const STR = {
   "This doesn't send traffic out that card. It only changes the source address of traffic that already leaves by it — use it when you route to that card yourself, outside the panel. To leave by a card, pick it under “Leave by a device”.":
     "Это не отправляет трафик через сетевую карту. Оно лишь меняет адрес источника у трафика, который и так через неё уходит — нужно, если вы сами маршрутизируете на эту карту, вне панели. Чтобы выходить через карту, выберите её в «Выход через устройство».",
   "This node's traffic leaves by {v2}, not {v1}, so this rule can never match and clients would leave with no NAT at all. Choose “Off”, or {v2} — unless you route to {v1} yourself.":
-    "Трафик этого узла уходит через {v2}, а не через {v1}, поэтому правило никогда не сработает и клиенты будут выходить вообще без NAT. Выберите «Выключен» или {v2} — если только вы сами не маршрутизируете в {v1}.",
+    "Трафик этой ноды уходит через {v2}, а не через {v1}, поэтому правило никогда не сработает и клиенты будут выходить вообще без NAT. Выберите «Выключен» или {v2} — если только вы сами не маршрутизируете в {v1}.",
   "Leaves as {v1}. That source belongs to the exit, so every interface using it shares one — change it under Settings → Network.":
     "Уходит с адреса {v1}. Этот источник принадлежит exit'у, поэтому он общий для всех интерфейсов, которые им пользуются — изменить можно в Настройках → Сеть.",
   "Leaves as whichever address the node picks on {v1}. Pin one on the exit under Settings → Network.":
-    "Уходит с того адреса, который узел сам выберет на {v1}. Закрепить конкретный можно у exit'а в Настройках → Сеть.",
+    "Уходит с того адреса, который нода сама выберет на {v1}. Закрепить конкретный можно у exit'а в Настройках → Сеть.",
   // the Advanced section is now two named groups: the protocol's own settings, and the extra NAT.
   "WireGuard settings": "Настройки WireGuard",
   "AmneziaWG settings": "Настройки AmneziaWG",
@@ -3150,11 +3150,11 @@ export const STR = {
   // the heading no longer has. "pinned" was our implementation's metaphor anyway, never the operator's.
   "val|Off": "Выключен",
   "Leave by a device on this node, channel everything through another node, or route per-destination (smart).":
-    "Выходить через устройство на этом узле, направить весь трафик через другой узел или маршрутизировать по назначению (smart).",
+    "Выходить через устройство на этой ноде, направить весь трафик через другую ноду или маршрутизировать по назначению (smart).",
   "Leave normally, channel everything through another node, or route per-destination (smart).":
-    "Выходить обычным путём, направить весь трафик через другой узел или маршрутизировать по назначению (smart).",
+    "Выходить обычным путём, направить весь трафик через другую ноду или маршрутизировать по назначению (smart).",
   "Leave by a device on this node, or route per-destination (smart).":
-    "Выходить через устройство на этом узле или маршрутизировать по назначению (smart).",
+    "Выходить через устройство на этой ноде или маршрутизировать по назначению (smart).",
   "Leave normally, or route per-destination (smart).":
     "Выходить обычным путём или маршрутизировать по назначению (smart).",
   "Outbound (egress) IP": "IP выхода (egress)",
@@ -3255,11 +3255,11 @@ export const STR = {
     "Устройство этого exit'а использовать нельзя — трафик уходит напрямую, интерфейс сохраняет выбор",
   // The card's three verdicts. `nic` is "we have no data", not a claim about the card.
   "This node hasn't said which of its network cards have a gateway yet. Update the node, and a card that has one can be used as an exit.":
-    "Этот узел ещё не сообщил, у каких из его сетевых карт есть шлюз. Обновите узел — и карту со шлюзом можно будет использовать как exit.",
+    "Эта нода ещё не сообщила, у каких из её сетевых карт есть шлюз. Обновите ноду — и карту со шлюзом можно будет использовать как exit.",
   "This node reports no gateway for {v1}, so there's no way off the box through it. Give it a default route on the node, or set the gateway on the exit under Settings → Network.":
-    "Узел не сообщает шлюз для {v1}, поэтому через неё нет выхода с машины. Задайте на узле маршрут по умолчанию или укажите шлюз у exit'а в Настройках → Сеть.",
+    "Нода не сообщает шлюз для {v1}, поэтому выйти через {v1} с машины нельзя. Задайте на ноде маршрут по умолчанию или укажите шлюз у exit'а в Настройках → Сеть.",
   "That's already where this node's traffic leaves, so choosing it would change nothing — and it would report no traffic of its own. Leave the outbound interface on Auto instead.":
-    "Через неё трафик этого узла и так уходит, так что выбор ничего не изменит — и собственного трафика она показывать не будет. Оставьте интерфейс выхода на «Авто».",
+    "Через эту карту трафик ноды и так уходит, так что выбор ничего не изменит — и собственного трафика карта показывать не будет. Оставьте интерфейс выхода на «Авто».",
   "Leaves this node through {v1}": "Выходит с этой ноды через {v1}",
   "The exit this interface was set to is gone — traffic goes out directly, and the interface keeps the selection":
     "Указанного для этого интерфейса exit'а больше нет — трафик уходит напрямую, выбор сохраняется",
@@ -4167,21 +4167,21 @@ export const STR = {
   "The endpoint's own address when it is on this node, otherwise all addresses.":
     "Адрес эндпоинта, если он есть на этой ноде, иначе все адреса.",
   "Transfer token": "Токен переноса",
-  "— to move an existing node here": "— чтобы перенести сюда узел",
-  "Carries this panel's address and this token together. On the panel that has the node now: its Transfer window, and paste this — nothing is installed.": "Содержит адрес этой панели и этот токен вместе. На панели, где сейчас узел, откройте «Перенос» и вставьте это — ничего не устанавливается.",
+  "— to move an existing node here": "— чтобы перенести сюда ноду",
+  "Carries this panel's address and this token together. On the panel that has the node now: its Transfer window, and paste this — nothing is installed.": "Содержит адрес этой панели и этот токен вместе. На панели, где сейчас нода, нажмите у неё «Передать» и вставьте это — ничего не устанавливается.",
   "The other panel's transfer token": "Токен переноса другой панели",
-  "On the other panel: Nodes → Add node, then copy its Transfer token — it carries that panel's address and the new node's key together. An enrolment command still works if you have one; nothing is ever run.": "На другой панели: «Узлы» → «Добавить узел», затем скопируйте её токен переноса — он содержит адрес той панели и ключ нового узла. Команда установки тоже подойдёт, если она у вас есть; ничего не запускается.",
+  "On the other panel: Nodes → Add node, then copy its Transfer token — it carries that panel's address and the new node's key together. An enrolment command still works if you have one; nothing is ever run.": "На другой панели: «Ноды» → «Добавить ноду», затем скопируйте её токен переноса — он содержит адрес той панели и ключ новой ноды. Команда установки тоже подойдёт, если она у вас есть; ничего не запускается.",
   "Escrowed server keys — re-sealed to the other panel's vault, not carried": "Депонированные ключи серверов — перезапечатываются в хранилище другой панели, а не переносятся",
   "Some of these users' devices also have connections on other nodes here — only this node moves, so those connections stay":
-    "У некоторых устройств этих пользователей есть подключения и на других узлах этой панели — переносится только этот узел, те подключения остаются",
+    "У некоторых устройств этих пользователей есть подключения и на других нодах этой панели — переносится только эта нода, те подключения остаются",
   "Worth knowing before you do this": "Что стоит знать перед переносом",
   "Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.":
     "Ничто из этого никого не отключает — все устройства продолжают работать. Это то, о чём не будет знать другая панель, чтобы вы знали, где искать потом.",
-  "Hostnames for this node": "Имена (hostnames) этого узла",
+  "Hostnames for this node": "Имена (hostnames) этой ноды",
   "— offered wherever a host is asked for": "— предлагаются везде, где нужен хост",
   "Add a name": "Добавить имя",
   "vpn.example.com": "vpn.example.com",
-  "This doesn't resolve to an address on this node.": "Это имя не разрешается в адрес этого узла.",
+  "This doesn't resolve to an address on this node.": "Это имя не разрешается в адрес этой ноды.",
   "Every picker that asks for a host offers these — interfaces, turn proxies, WDTT and csqtt. They do not change what clients dial; the ingress address above does that.": "Эти имена предлагаются везде, где спрашивают хост — интерфейсы, turn-прокси, WDTT и csqtt. Они не меняют то, что набирают клиенты: за это отвечает адрес входа выше.",
   "other names": "другие имена",
   "Use a different token": "Другой токен",
@@ -4190,17 +4190,17 @@ export const STR = {
   "{date} at {time}": "{date} в {time}",
   "an unrecorded time": "неизвестно когда",
   "It was called «{v1}» there.": "Там он назывался «{v1}».",
-  "Anything from before that — its history, its stored baselines — is still on that panel. Clearing this only removes the note here; the node is not touched.": "Всё, что было до этого — история, сохранённые слепки — осталось на той панели. Очистка убирает только эту заметку; сам узел не затрагивается.",
+  "Anything from before that — its history, its stored baselines — is still on that panel. Clearing this only removes the note here; the node is not touched.": "Всё, что было до этого — история, сохранённые слепки — осталось на той панели. Очистка убирает только эту заметку; сама нода не затрагивается.",
   "Clearing…": "Очищаем…",
   "Couldn't clear it.": "Не удалось очистить.",
-  "The panel changes these for you when the node comes back. An address of the old box cannot be bound on the new one, and its address is not known yet — so a listener becomes 0.0.0.0, which is every address the new box turns out to have, and a source address becomes auto. Clients are unaffected either way: a wildcard listener is what tells the panel to advertise this node's ingress name, exactly as a wg/awg interface already does. Anything not listed keeps what it has.": "Панель меняет это за вас, когда узел вернётся. Адрес старой машины нельзя занять на новой, а её адрес пока неизвестен — поэтому слушатель становится 0.0.0.0, то есть всеми адресами, какие у новой машины окажутся, а исходящий адрес — «авто». Клиентов это никак не задевает: 0.0.0.0 как раз и означает, что панель объявляет имя входа этого узла — ровно так же, как уже делает интерфейс wg/awg. Всё, чего нет в списке, сохраняется как есть.",
+  "The panel changes these for you when the node comes back. An address of the old box cannot be bound on the new one, and its address is not known yet — so a listener becomes 0.0.0.0, which is every address the new box turns out to have, and a source address becomes auto. Clients are unaffected either way: a wildcard listener is what tells the panel to advertise this node's ingress name, exactly as a wg/awg interface already does. Anything not listed keeps what it has.": "Панель меняет это за вас, когда нода вернётся. Адрес старой машины нельзя занять на новой, а её адрес пока неизвестен — поэтому слушатель становится 0.0.0.0, то есть всеми адресами, какие у новой машины окажутся, а исходящий адрес — «авто». Клиентов это никак не задевает: 0.0.0.0 как раз и означает, что панель объявляет имя входа этой ноды — ровно так же, как уже делает интерфейс wg/awg. Всё, чего нет в списке, сохраняется как есть.",
   "word|endpoint": "эндпоинт",
   "word|egress": "egress",
   "word|panel source": "источник к панели",
-  "word|mesh source": "источник к узлам",
+  "word|mesh source": "источник к нодам",
   "What was armed": "Что подготовлено",
-  "The command below carries a token that authenticates the node to this panel — copy the command now. You can rotate the token later if it leaks.": "Команда ниже содержит токен, которым узел подтверждает себя этой панели — скопируйте команду сейчас. Токен потом можно сменить, если он утечёт.",
-  "Either works: the first is what this node runs today, and the panel follows whichever the new box reports.": "Подойдёт любая: первая — то, на чём узел работает сегодня. Но панель следует той модели, о которой сообщит новая машина.",
+  "The command below carries a token that authenticates the node to this panel — copy the command now. You can rotate the token later if it leaks.": "Команда ниже содержит токен, которым нода подтверждает себя этой панели — скопируйте команду сейчас. Токен потом можно сменить, если он утечёт.",
+  "Either works: the first is what this node runs today, and the panel follows whichever the new box reports.": "Подойдёт любая: первая — то, на чём нода работает сегодня. Но панель следует той модели, о которой сообщит новая машина.",
   "Reclaim": "Вернуть",
   "Reclaim {v1}": "Вернуть {v1}",
   "Subnet": "Подсеть",
@@ -4217,8 +4217,8 @@ export const STR = {
   "Couldn't reclaim {v1}": "Не удалось вернуть {v1}",
   "Take this server back under the panel, keeping the devices in its store": "Вернуть этот сервер под управление панели, сохранив устройства из его хранилища",
   "Mesh egress IP": "IP для меша",
-  "— source to dial other nodes": "— источник для других узлов",
-  "Which of this node's addresses it dials the other nodes' mesh links from. A single connection can still override it on its own card.": "С какого из адресов этого узла он подключается к меш-связям других узлов. Отдельное соединение может переопределить это на своей карточке.",
+  "— source to dial other nodes": "— источник для других нод",
+  "Which of this node's addresses it dials the other nodes' mesh links from. A single connection can still override it on its own card.": "С какого из адресов этой ноды она подключается к меш-связям других нод. Отдельное соединение может переопределить это на своей карточке.",
   "mesh egress IP → {v1}": "IP для меша → {v1}",
   "Source IP this node uses to reach the panel. Ignored on same-server installs; falls back to auto if it can't connect.":
     "Адрес источника, с которого нода обращается к панели. На установках на одном сервере игнорируется; при неудаче — авто.",
@@ -4929,8 +4929,8 @@ export const STR = {
   "Architecture": "Архитектура",
   "Rebuild links": "Пересобрать линки",
   "Re-provision now": "Пересобрать сейчас",
-  "Rebuilds this node's links under new interface names, with the settings above. Use it when a link won't come up — a name, address or port clashing with something else on that server. It cannot help two nodes that share one machine: their link is a single interface name that would have to exist twice there.": "Пересобирает линки этого узла под новыми именами интерфейсов, с настройками выше. Пригодится, когда линк не поднимается: имя, адрес или порт конфликтуют с чем-то ещё на этом сервере. Двум узлам на одной машине это не поможет — их линк это одно имя интерфейса, которое должно было бы существовать там дважды.",
-  "Rebuilding this node's mesh links…": "Пересобираем линки этого узла…",
+  "Rebuilds this node's links under new interface names, with the settings above. Use it when a link won't come up — a name, address or port clashing with something else on that server. It cannot help two nodes that share one machine: their link is a single interface name that would have to exist twice there.": "Пересобирает линки этой ноды под новыми именами интерфейсов, с настройками выше. Пригодится, когда линк не поднимается: имя, адрес или порт конфликтуют с чем-то ещё на этом сервере. Двум нодам на одной машине это не поможет — их линк это одно имя интерфейса, которое должно было бы существовать там дважды.",
+  "Rebuilding this node's mesh links…": "Пересобираем линки этой ноды…",
   "Couldn't re-provision the mesh links.": "Не удалось пересобрать линки.",
   "Set a public base URL in {v1} to build the link.": "Задайте публичный адрес в {v1}, чтобы собрать ссылку.",
   "Which {v1} proxy": "Какой прокси {v1}",
@@ -5439,9 +5439,9 @@ export const STR = {
   "Content filters": "Фильтры содержимого",
   "Routing lists": "Списки маршрутизации",
   "Filtering runs on the entry node — where a client's tunnel lands. Exit and relay hops in a multi-hop path never see the client, so there's nothing there for them to filter.":
-    "Фильтрация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные узлы клиента не видят, фильтровать им нечего.",
+    "Фильтрация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные ноды клиента не видят, фильтровать им нечего.",
   "Routing runs on the entry node — where a client's tunnel lands. Exit and relay hops in a multi-hop path just forward what's already been steered.":
-    "Маршрутизация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные узлы лишь передают то, что уже направлено.",
+    "Маршрутизация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные ноды лишь передают то, что уже направлено.",
   "Turn proxies are on": "Turn-прокси включены",
   "Turn proxies are off": "Turn-прокси выключены",
   "Self-contained WDTT server — owns its own WireGuard interface (not a WG/AWG front)":
@@ -6035,14 +6035,14 @@ export const STR = {
   "Accept RAW connections": "Принимать RAW-подключения",
   "RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a device's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.":
     "RAW убирает рукопожатие WireGuard: *нет forward secrecy и защиты от повтора*. Тот, кто потом узнает пароль устройства, прочитает записанный ранее трафик. Включайте для тех, кому нужна скорость и кого это устраивает.",
-  "The node refused to install WDTT server {iface}: {err}": "Узел отказался устанавливать WDTT-сервер {iface}: {err}",
+  "The node refused to install WDTT server {iface}: {err}": "Нода отказалась устанавливать WDTT-сервер {iface}: {err}",
   "This server was never installed — remove it or fix the cause": "Этот сервер так и не был установлен — удалите его или устраните причину",
   "Remove this WDTT server from the panel": "Удалить этот WDTT-сервер из панели",
   "no build published yet": "сборка ещё не опубликована",
-  "The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.": "Узел отказался устанавливать этот сервер, поэтому он так и не был создан: *{err}*. Устраните причину и создайте заново — либо удалите: восстанавливать нечего, пересоздавать тоже.",
+  "The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.": "Нода отказалась устанавливать этот сервер, поэтому он так и не был создан: *{err}*. Устраните причину и создайте заново — либо удалите: восстанавливать нечего, пересоздавать тоже.",
   "Remove this server": "Удалить сервер",
   "*No identity is escrowed for it*, so it can only come back with a new key — every user re-imports.": "*Личность сервера не депонирована*, поэтому он вернётся только с новым ключом — всем пользователям придётся переимпортировать.",
-  "No published build for {v1} yet, so a node has nothing to install. Pick another fork.": "Для {v1} ещё нет опубликованной сборки — узлу нечего устанавливать. Выберите другой форк.",
+  "No published build for {v1} yet, so a node has nothing to install. Pick another fork.": "Для {v1} ещё нет опубликованной сборки — ноде нечего устанавливать. Выберите другой форк.",
   "Which csqtt server implements this instance": "Какой csqtt-сервер реализует этот инстанс",
   "CSQTT proxy": "CSQTT-прокси",
   "Enable RAW on new servers": "Включать RAW на новых серверах",
@@ -6996,7 +6996,7 @@ export const STR = {
   "this device changed since you opened it — reopen it":
     "устройство изменилось, пока окно было открыто, — откройте его заново",
   "base, add, address and remove are lists of node / interface pairs":
-    "base, add, address и remove — списки пар «узел / интерфейс»",
+    "base, add, address и remove — списки пар «нода / интерфейс»",
   "pubkey and psk are WireGuard keys":
     "pubkey и psk должны быть ключами WireGuard",
   "{v1} needs a client key — this device has none":
@@ -7329,7 +7329,7 @@ export const STR = {
   "This device's address on the RAW datapath — it holds both at once":
     "Адрес этого устройства в RAW-датапате — оно держит оба одновременно",
   "Using the panel's fallback VK call link.": "Используется запасная VK-ссылка панели.",
-  "Deployed servers on this node are behind their newest build — review and update": "Развёрнутые на этом узле серверы отстают от новейшей сборки — просмотреть и обновить",
+  "Deployed servers on this node are behind their newest build — review and update": "Развёрнутые на этой ноде серверы отстают от новейшей сборки — просмотреть и обновить",
   "Each update swaps the server's binary and *restarts it*, which briefly drops that server's clients. This one covers {v1} on {v2} — pick a quiet moment, or update them one at a time.": "Каждое обновление подменяет бинарник сервера и *перезапускает его*, из-за чего клиенты этого сервера ненадолго отключаются. Здесь это {v1} на {v2} — выберите спокойное время или обновляйте по одному.",
   "Update {v1}": "Обновить {v1}",   // the per-fork button: {v1} is already declined ("2 ноды")
   "Update": "Обновить",
@@ -7817,7 +7817,7 @@ export const STR = {
   "None of the chosen people has a device on this interface — the rule routes nothing until one does.": "Ни у кого из выбранных нет устройства на этом интерфейсе — правило ничего не направляет, пока оно не появится.",
   "Choose at least one person or device, or pick “Everyone on this interface”.": "Выберите хотя бы одного человека или устройство либо «Все на этом интерфейсе».",
   "Kernel SNI on this node can't match hostnames for chosen people — only this rule's IP addresses and networks apply here. Switch to Hybrid SNI to match them.":
-    "Kernel SNI на этом узле не умеет сопоставлять имена хостов для выбранных людей — здесь действуют только IP-адреса и сети этого правила. Переключите узел на Hybrid SNI, чтобы они работали.",
+    "Kernel SNI на этой ноде не умеет сопоставлять имена хостов для выбранных людей — здесь действуют только IP-адреса и сети этого правила. Переключите ноду на Hybrid SNI, чтобы они работали.",
   "{devices} not covered": "не охвачено: {devices}",
   "{devices} · {v1} not covered": "{devices} · не охвачено: {v1}",
   "{devices} in the rule": "в правиле: {devices}",
@@ -7832,14 +7832,14 @@ export const STR = {
   "{v1} needs an update to route per person — these rules apply to nobody there until it is.": "{v1} нужно обновить для маршрутизации по людям — до обновления эти правила там ни на кого не действуют.",
   // Ports on a routing rule (1.8.11 S6, NEVER-BLOCK-AND-PORT-RULES B)
   "{v1} needs an update to route by port — rules with ports don't apply there until it is.": "{v1} нужно обновить для маршрутизации по портам — до обновления правила с портами там не действуют.",
-  "A node's default rules can't name ports — set them on an interface's rule": "В правилах узла по умолчанию нельзя указать порты — задайте их в правиле интерфейса",
+  "A node's default rules can't name ports — set them on an interface's rule": "В правилах ноды по умолчанию нельзя указать порты — задайте их в правиле интерфейса",
   "“Everything else” applies to every port — use a rule to 0.0.0.0/0 with ports": "«Всё остальное» действует на все порты — используйте правило на 0.0.0.0/0 с портами",
   "Ports: “Any” protocol needs at least one port": "Порты: для протокола «Любой» нужен хотя бы один порт",
   "proto|Any": "Любой",
   "Ports: at most 32 ports or ranges": "Порты: не больше 32 портов или диапазонов",
   "Ports: write ports and ranges from 1 to 65535, like 443, 8000-8100": "Порты: укажите порты и диапазоны от 1 до 65535, например 443, 8000-8100",
-  "This node drops QUIC (UDP 443) before any rule, so web browsers fall back to TCP — this rule never sees UDP 443.": "Этот узел отбрасывает QUIC (UDP 443) до всех правил, и браузеры переходят на TCP — UDP 443 до этого правила не доходит.",
-  "With Force DNS this node answers port 53 itself, whatever this rule says.": "С Force DNS этот узел сам отвечает на порт 53, что бы ни говорило это правило.",
+  "This node drops QUIC (UDP 443) before any rule, so web browsers fall back to TCP — this rule never sees UDP 443.": "Эта нода отбрасывает QUIC (UDP 443) до всех правил, и браузеры переходят на TCP — UDP 443 до этого правила не доходит.",
+  "With Force DNS this node answers port 53 itself, whatever this rule says.": "С Force DNS эта нода сама отвечает на порт 53, что бы ни говорило это правило.",
   "This rule drops your clients' DNS to these addresses before Force DNS can answer it.": "Это правило отбрасывает DNS ваших клиентов к этим адресам раньше, чем Force DNS успевает ответить.",
   "This interface's QUIC filter drops UDP 443 before any rule — this rule never sees it.": "Фильтр QUIC этого интерфейса отбрасывает UDP 443 до всех правил — это правило его не видит.",
   "This interface's SMTP filter drops TCP 25 before any rule — this rule never sees it.": "Фильтр SMTP этого интерфейса отбрасывает TCP 25 до всех правил — это правило его не видит.",
@@ -7868,44 +7868,44 @@ export const STR = {
   "Everything this interface sends straight out of {v1} leaves as this address.": "Всё, что этот интерфейс отправляет напрямую с {v1}, выходит с этого адреса.",
   "{v1} hasn't reported its addresses yet — type one it has, or leave this on Auto.": "{v1} ещё не сообщил свои адреса — введите один из его адресов или оставьте «Авто».",
   "{v1} isn't reporting this address. Traffic on this rule leaves it with a source it can't receive replies on, so it goes nowhere until the address is back or you choose another.":
-    "{v1} не сообщает этот адрес. Трафик этого правила выйдет с адреса, на который узел не сможет получить ответы, и никуда не дойдёт, пока адрес не вернётся или пока вы не выберете другой.",
+    "{v1} не сообщает этот адрес. Трафик этого правила выйдет с адреса, на который нода не сможет получить ответы, и никуда не дойдёт, пока адрес не вернётся или пока вы не выберете другой.",
   "as {v1}": "с {v1}",
   // …and the panel's refusals for it
   "the exit address must be an IPv4 address": "адрес выхода должен быть адресом IPv4",
-  "the exit address must name another node in this panel": "адрес выхода должен указывать на другой узел этой панели",
-  "the exit addresses must be given per node": "адреса выхода должны задаваться по узлам",
+  "the exit address must name another node in this panel": "адрес выхода должен указывать на другую ноду этой панели",
+  "the exit addresses must be given per node": "адреса выхода должны задаваться по нодам",
   // The node's default made smart (ROUTING-PEERS-MESH-PLAN §7.3, §7.4, D2/D9/D11): one rule list for its own clients and the
   // traffic other nodes cascade out through it
-  "This node's own clients": "Только клиенты этого узла",
-  "Traffic cascaded in from other nodes": "Только трафик с других узлов",
-  "All — this node's clients and traffic cascaded in": "Все — клиенты этого узла и трафик с других узлов",
+  "This node's own clients": "Только клиенты этой ноды",
+  "Traffic cascaded in from other nodes": "Только трафик с других нод",
+  "All — this node's clients and traffic cascaded in": "Все — клиенты этой ноды и трафик с других нод",
   "chip|own clients": "свои клиенты",
-  "chip|cascaded in": "с других узлов",
+  "chip|cascaded in": "с других нод",
   "aud|Everyone": "Все",
   "aud|Own clients": "Свои клиенты",
-  "aud|Cascaded in": "С других узлов",
+  "aud|Cascaded in": "С других нод",
   "Traffic that came from {node} skips this rule — it would go back where it came from.":
     "Трафик, пришедший с {node}, пропускает это правило — иначе он вернулся бы туда, откуда пришёл.",
   "Kernel SNI on this node can't match hostnames for traffic cascaded in — only IP addresses and networks apply to it.":
-    "Kernel SNI на этом узле не умеет сопоставлять имена хостов для трафика с других узлов — к нему применяются только IP-адреса и сети.",
+    "Kernel SNI на этой ноде не умеет сопоставлять имена хостов для трафика с других нод — к нему применяются только IP-адреса и сети.",
   "Every rule that sends {iface} through {node} leaves as {addr}.":
     "Все правила, которые отправляют {iface} через {node}, выходят с адреса {addr}.",
   "Every rule that sends {iface} through {node} leaves as {node}'s default address.":
-    "Все правила, которые отправляют {iface} через {node}, выходят с адреса по умолчанию узла {node}.",
+    "Все правила, которые отправляют {iface} через {node}, выходят с адреса по умолчанию ноды {node}.",
   "Everything {iface} sends straight out of {node} leaves as {addr}.":
     "Всё, что {iface} отправляет напрямую с {node}, выходит с адреса {addr}.",
   "Everything {iface} sends straight out of {node} leaves as {node}'s default address.":
-    "Всё, что {iface} отправляет напрямую с {node}, выходит с адреса по умолчанию узла {node}.",
+    "Всё, что {iface} отправляет напрямую с {node}, выходит с адреса по умолчанию ноды {node}.",
   "Every rule of this node's default that sends traffic through {node} leaves as {addr}.":
-    "Все правила по умолчанию этого узла, которые отправляют трафик через {node}, выходят с адреса {addr}.",
+    "Все правила по умолчанию этой ноды, которые отправляют трафик через {node}, выходят с адреса {addr}.",
   "Every rule of this node's default that sends traffic through {node} leaves as {node}'s default address.":
-    "Все правила по умолчанию этого узла, которые отправляют трафик через {node}, выходят с адреса по умолчанию узла {node}.",
+    "Все правила по умолчанию этой ноды, которые отправляют трафик через {node}, выходят с адреса по умолчанию ноды {node}.",
   "Routes {ifaces} here and the traffic {sources} send out through this node.":
-    "Направляет {ifaces} этого узла и трафик, который {sources} выпускают через этот узел.",
+    "Направляет {ifaces} этой ноды и трафик, который {sources} выпускают через эту ноду.",
   "{v1} arrive from two nodes at once and are left to this node's own route.":
-    "{v1} приходят сразу с двух узлов и выходят по собственному маршруту этого узла.",
+    "{v1} приходят сразу с двух нод и выходят по собственному маршруту этой ноды.",
   "default routing rules": "правила маршрутизации по умолчанию",
-  "a more specific rule in this node's default wins these hosts: {toks}": "в правилах этого узла по умолчанию есть более точное — эти адреса забирает оно: {toks}",
+  "a more specific rule in this node's default wins these hosts: {toks}": "в правилах этой ноды по умолчанию есть более точное — эти адреса забирает оно: {toks}",
   "Node default (Settings ▸ Network ▸ Default exit):": "Как у ноды (Настройки ▸ Сеть ▸ Выход по умолчанию):",
   "everything else": "всё остальное",
   "a more specific rule below wins these hosts for the traffic it names: {toks}": "ниже есть более точное правило — для своего трафика эти адреса забирает оно: {toks}",
@@ -7922,14 +7922,14 @@ export const STR = {
     "Правила в сторону {v1} для {v2} пропускаются, пока одному из них не дадут другую подсеть.",
   "Forwarding is off for {v1}, so its traffic leaves by this server's own address until one of them gets a different subnet.":
     "Пересылка для {v1} выключена, и его трафик выходит с собственного адреса этого сервера, пока одному из них не дадут другую подсеть.",
-  "traffic cascaded in": "трафик с других узлов",
-  "{v1} and traffic cascaded in": "{v1} и трафик с других узлов",
-  "this node's own address": "собственный адрес этого узла",
+  "traffic cascaded in": "трафик с других нод",
+  "{v1} and traffic cascaded in": "{v1} и трафик с других нод",
+  "this node's own address": "собственный адрес этой ноды",
   "A node's default rules apply to its own clients or to traffic cascaded in, not to chosen people":
-    "Правила узла по умолчанию действуют на его клиентов или на трафик с других узлов, а не на выбранных людей",
+    "Правила ноды по умолчанию действуют на её клиентов или на трафик с других нод, а не на выбранных людей",
   "a rule's audience must be local or cascaded": "аудитория правила должна быть local или cascaded",
   "“Everything else” applies to both this node's clients and traffic cascaded in":
-    "«Всё остальное» действует и на клиентов этого узла, и на трафик с других узлов",
+    "«Всё остальное» действует и на клиентов этой ноды, и на трафик с других нод",
 
   // Text that was written straight into a template (1.8.8 qualification): the audits skip a lone lowercase word
   // and never read a template's own text, so these reached the Russian panel in English.
