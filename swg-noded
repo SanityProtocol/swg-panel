@@ -2011,11 +2011,14 @@ def _udp4_connected():
             while off + 16 <= len(data):
                 ln, typ = struct.unpack_from("=IH", data, off)
                 if typ == 3:                                                 # NLMSG_DONE: its int is the dump's error
-                    if off + 20 <= len(data) and struct.unpack_from("=i", data, off + 16)[0] < 0:
-                        raise OSError("sock_diag dump failed")              # (-ENOENT: no udp_diag on this kernel)
+                    err = struct.unpack_from("=i", data, off + 16)[0] if off + 20 <= len(data) else 0
+                    if err < 0:
+                        raise OSError(-err, "sock_diag dump failed")        # (ENOENT: no udp_diag on this kernel)
                     return rows
-                if typ == 2 or ln < 88:                                                      # NLMSG_ERROR, or a short one
-                    raise OSError("sock_diag answered type %d" % typ)
+                if typ == 2:                                                 # NLMSG_ERROR (ENOENT: no inet_diag)
+                    raise OSError(-min(0, struct.unpack_from("=i", data, off + 16)[0]), "sock_diag refused")
+                if ln < 88:
+                    raise OSError("sock_diag answered a short message")
                 b, a, cg = off + 16, off + 88, None                                          # inet_diag_msg: 72 bytes
                 while a + 4 <= off + ln:
                     alen, atyp = struct.unpack_from("=HH", data, a)
@@ -2030,8 +2033,10 @@ def _udp4_connected():
 
 def _turn_wg_sports_diag(svcs):
     """_turn_wg_sports_proc's answer from the dump, or None when this box cannot give it — no cgroup2 hierarchy holding its
-    processes (a cgroup v1 box), a kernel that does not name a socket's cgroup (before 5.7): /proc from then on — or the dump
-    refused or failed this pass (no udp_diag: tried again on the next). A cgroup id is looked up in the cgroup tree once, when
+    processes (a cgroup v1 box), a kernel that does not name a socket's cgroup (before 5.7), no sock_diag / udp_diag (a
+    module request each pass otherwise): /proc from then on — or, for this pass only, the dump refused, or a loopback socket whose
+    owner is unknown because it sits in the cgroup2 root (5.7–5.14 kernels put every new socket there while cgroup v1
+    net_cls / net_prio is in use; any root socket otherwise). A cgroup id is looked up in the cgroup tree once, when
     it first shows (a unit's restart makes a new one), and remembered, a non-proxy's too, so a socket that comes and goes (a
     lookup through a resolver on 127.0.0.1) never walks the tree again; past _SD_KEEP ids, the unseen ones go."""
     st = _SD
@@ -2044,12 +2049,17 @@ def _turn_wg_sports_diag(svcs):
         return None
     try:
         rows = _udp4_connected()
-    except OSError:
+        top = os.stat(st["root"]).st_ino
+    except OSError as e:
+        if e.errno in (2, 93):          # ENOENT / EPROTONOSUPPORT: no udp_diag, inet_diag or sock_diag here, nor will there be
+            st["off"] = True
         return None
     lo = b"\x7f\x00\x00\x01"
     mine = [(p, cg) for p, src, dst, cg in rows if src == lo and dst == lo]
     if any(cg is None for _p, cg in mine):
         st["off"] = True
+        return None
+    if any(cg == top for _p, cg in mine):
         return None
     units = st["units"]
     if any(cg not in units for _p, cg in mine):

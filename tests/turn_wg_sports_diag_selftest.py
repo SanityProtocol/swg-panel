@@ -15,13 +15,16 @@ inode of the unit's cgroup2 directory: ~7.5 ms at 20,000 (1.8.12 item 20's analy
       that comes and goes (a lookup through a resolver on 127.0.0.1) never walks again; a unit's restart (a new id) walks
       again; past _SD_KEEP ids the unseen ones go.
   [4] Where the box cannot give it: a socket with no cgroup id (a kernel before 5.7), this process not in a cgroup2
-      directory (a cgroup v1 box), no cgroup2 hierarchy → None and /proc from then on (no dump again); the dump refused
-      → None this pass only; _attach_turn_wg_sports then reads /proc. A loopback socket in the root cgroup is no
-      proxy's and changes nothing.
+      directory (a cgroup v1 box), no cgroup2 hierarchy, no sock_diag / udp_diag (ENOENT, EPROTONOSUPPORT) → None and
+      /proc from then on (no dump again); the dump refused otherwise, or a loopback socket in the cgroup2 root (its owner
+      unknown: 5.7–5.14 kernels put every socket there while net_cls / net_prio is in use) → None this pass only, the
+      dump's answer again once it is gone; _attach_turn_wg_sports then reads /proc.
   [5] The cgroup2 mount: /sys/fs/cgroup, a hybrid box's /sys/fs/cgroup/unified, none on a cgroup v1 box.
   [6] A Docker node: nothing asked, no dump.
   [7] The kernel's answer, parsed: a socket's port (network order), addresses and cgroup id; a dump that ends in an
-      error (-ENOENT: no udp_diag on this kernel) is a refused dump, not "no sockets"; parts read 64 KiB at a time.
+      error (-ENOENT: no udp_diag on this kernel) is a refused dump, not "no sockets", and so is an NLMSG_ERROR — each
+      with its errno; parts read 64 KiB at a time.
+  [1] is skipped where this kernel names no socket's cgroup, or this process is not in a cgroup2 directory.
 
 Run: python3 tests/turn_wg_sports_diag_selftest.py   (0 = pass)
   --plant <x>  plant one defect and expect RED on its own check (exit 0 when caught).
@@ -33,6 +36,9 @@ Run: python3 tests/turn_wg_sports_diag_selftest.py   (0 = pass)
      dropeach    ids this dump did not show are dropped on every pass (a socket that comes and goes walks again)
      neverdrop   ids are kept past _SD_KEEP
      offonerr    a refused dump switches the box to /proc for good
+     rootcg      a loopback socket in the cgroup2 root is taken as no proxy's (a net_cls box answers {} for good)
+     enoentkeep  no udp_diag (ENOENT) asks the kernel again every pass
+     errnoerr    an NLMSG_ERROR's errno is not carried
      doneerr     a dump that ends in an error reads as "no sockets"
 """
 import importlib.machinery, importlib.util, io, os, socket, sys, tempfile, threading
@@ -58,14 +64,13 @@ PLANTS = {
     "walkeach": ("""    if any(cg not in units for _p, cg in mine):""", """    if mine:"""),
     "dropeach": ("""    if len(units) > _SD_KEEP:""", """    if True:"""),
     "neverdrop": ("""    if len(units) > _SD_KEEP:""", """    if False:"""),
-    "offonerr": ("""        rows = _udp4_connected()
-    except OSError:
-        return None""", """        rows = _udp4_connected()
-    except OSError:
-        st["off"] = True
-        return None"""),
-    "doneerr": ("""                    if off + 20 <= len(data) and struct.unpack_from("=i", data, off + 16)[0] < 0:""",
-                """                    if False:"""),
+    "offonerr": ("""        if e.errno in (2, 93):""", """        if True:"""),
+    "rootcg": ("""    if any(cg == top for _p, cg in mine):
+        return None""", """    pass"""),
+    "enoentkeep": ("""        if e.errno in (2, 93):""", """        if e.errno == 93:"""),
+    "errnoerr": ("""raise OSError(-min(0, struct.unpack_from("=i", data, off + 16)[0]), "sock_diag refused")""",
+                 """raise OSError("sock_diag refused")"""),
+    "doneerr": ("""                    if err < 0:""", """                    if False:"""),
 }
 if PLANT:
     a, b = PLANTS[PLANT]
@@ -112,7 +117,7 @@ if mycg is not None:
         s.bind(("127.0.0.1", 0)); s.connect(("127.0.0.1", 9))
         with __import__("contextlib").suppress(OSError):
             probe = [r for r in REAL["_udp4_connected"]() if r[3] == mycg]   # by its cgroup, not its port: a port read
-if not probe:                                                                     # wrong must not skip the checks below
+if not probe or not REAL["_cg2_holds_us"]():                                      # wrong must not skip the checks below
     print("  SKIP this kernel gives no socket cgroup id (cgroup2 %r, kernel before 5.7?) — [2]–[6] still run" % root)
 else:
     keep = []
@@ -208,17 +213,30 @@ DUMPS.clear()
 check("[4] this process not in a cgroup2 directory (a cgroup v1 box): None, no dump", N._turn_wg_sports_diag([U]) is None
       and not DUMPS and N._SD["off"], DUMPS)
 top = os.stat(fake).st_ino
-reset(_cg2_root=lambda: fake, _udp4_connected=dump_of([(50000, LO, LO, 101), (50009, LO, LO, top)]),
-      _cg2_turn_units=lambda r: {101: U})
+ROWS4 = [(50000, LO, LO, 101), (50009, LO, LO, top)]
+reset(_cg2_root=lambda: fake, _udp4_connected=lambda: (DUMPS.append(1), list(ROWS4))[1], _cg2_turn_units=lambda r: {101: U})
+DUMPS.clear()
 a = N._turn_wg_sports_diag([U]); b = N._turn_wg_sports_diag([U])
-check("[4] a loopback socket in the root cgroup is no proxy's and changes nothing", a == b == {U: {"50000"}}
-      and not N._SD["off"], (a, b))
+ROWS4[:] = [(50000, LO, LO, 101)]
+c = N._turn_wg_sports_diag([U])
+check("[4] a loopback socket in the cgroup2 root (owner unknown): None this pass, the dump again the next, its answer once "
+      "the socket is gone", a is None and b is None and c == {U: {"50000"}} and len(DUMPS) == 3 and not N._SD["off"],
+      (a, b, c, DUMPS))
+for code, label in ((2, "ENOENT: no udp_diag / inet_diag"), (93, "EPROTONOSUPPORT: no sock_diag")):
+    def nodiag(code=code):
+        DUMPS.append(1)
+        raise OSError(code, "sock_diag")
+    reset(_cg2_root=lambda: fake, _udp4_connected=nodiag)
+    DUMPS.clear()
+    a = N._turn_wg_sports_diag([U]); b = N._turn_wg_sports_diag([U])
+    check("[4] %s: None, and /proc from then on (no second dump)" % label, a is None and b is None and len(DUMPS) == 1,
+          (a, b, DUMPS))
 reset(_cg2_root=lambda: "", _udp4_connected=dump_of([]))
 DUMPS.clear()
 check("[4] no cgroup2 hierarchy: None, no dump", N._turn_wg_sports_diag([U]) is None and not DUMPS and N._SD["off"], DUMPS)
 def refused():
     DUMPS.append(1)
-    raise OSError(93, "Protocol not supported")
+    raise OSError(105, "No buffer space available")       # a transient refusal (a dump overrun), not a missing module
 reset(_cg2_root=lambda: fake, _udp4_connected=refused)
 DUMPS.clear()
 a = N._turn_wg_sports_diag([U]); b = N._turn_wg_sports_diag([U])
@@ -301,7 +319,16 @@ try:
     run_parse([done(-2)])
 except OSError as e:
     err = e
-check("[7] a dump that ends in -ENOENT (no udp_diag on this kernel) is refused, not \"no sockets\"", err is not None, err)
+check("[7] a dump that ends in -ENOENT (no udp_diag on this kernel) is refused, not \"no sockets\" — with its errno",
+      err is not None and err.errno == 2, err)
+def nlerr(e):
+    return struct.pack("=IHHII", 36, 2, 0, 1, 0) + struct.pack("=i", e) + b"\0" * 16
+err = None
+try:
+    run_parse([nlerr(-2)])
+except OSError as e:
+    err = e
+check("[7] an NLMSG_ERROR (-ENOENT: no inet_diag) is refused with its errno", err is not None and err.errno == 2, err)
 
 import shutil
 shutil.rmtree(T, ignore_errors=True)
