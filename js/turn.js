@@ -1560,9 +1560,10 @@ export async function applyTurnUpdate(row) {
   if (kind === "csqtt") { const r = await api.csqttVersion({ node, iface: ids[0] || "", ver: "" }); return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   if (kind === "wdtt")  { const r = await api.wdttVersion({ node, iface: ids[0] || "", ver: "" });  return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   const owner = (turnForkList().find(x => x.id === fork) || {}).owner || "";
-  // No tag: a tag is a ROLLBACK the server holds («Держим …», gone from this badge for good). An update installs the newest
-  // release, and the server's pin cache follows the list this row comes from (_check_turn_latest), so it is this row's
-  // (a user's report, 2026-12-02; card 16b, round 4)
+  // No tag — as Settings → Turn proxies' update: a tag is a ROLLBACK the server holds («Держим …», gone from this badge for
+  // good). The server installs the newest release (turn_pin re-checks a cached pin that disagrees with this badge's list;
+  // if GitHub does not answer it re-installs the last verified release and the badge keeps offering the new one). A
+  // user's report, 2026-12-02; card 16b
   for (const svc of ids) {   // one binary per service here — each is its own reinstall
     const r = await api.turnReinstall({ node, service: svc, owner });
     if (r && !r.ok) return srvText(r) || T("failed");

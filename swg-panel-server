@@ -2149,8 +2149,13 @@ def turn_pin(owner, arches=None, wait=25, force=False):
     now = time.time()
     if not force:
         c = _TURN_PIN_CACHE.get(owner)
-        if c and (now - c["at"]) < _TURN_PIN_TTL and all(a in (c["pin"].get("sums") or {}) for a in want):
-            return c["pin"]                          # cached AND covers every wanted arch
+        # …and names the release the newest-release list (TURN_LATEST, what the update badge offers) names: right after a
+        # release the cache can still hold the previous one, and an update from the badge installed that (card 16b). A
+        # mismatch re-resolves below like an expired entry — the same bounded wait, and on a failed lookup the cached pin
+        # is still the fallback.
+        lat = next((v for f, v in (TURN_LATEST.get("forks") or {}).items() if turn_fork_owner(f.partition("@")[0]).lower() == owner.lower()), "")
+        if c and (now - c["at"]) < _TURN_PIN_TTL and all(a in (c["pin"].get("sums") or {}) for a in want) and (not lat or c["pin"].get("tag") == lat):
+            return c["pin"]                          # cached, covers every wanted arch, agrees with the list
     tag = _resolve_turn_tag(owner)
     if not tag:
         c = _TURN_PIN_CACHE.get(owner)
@@ -2249,13 +2254,6 @@ def _check_turn_latest(deps):
                 got[fork] = v
     TURN_LATEST["forks"] = got
     TURN_LATEST["checked"] = int(time.time())
-    # ONE source of "the newest": a pin cached for a repo (turn_pin, 15 min) that names another release than the badge now
-    # offers is dropped, so the badge's Update installs the release its row shows (card 16b, round 4; a user's report)
-    for fork, v in got.items():
-        with contextlib.suppress(Exception):
-            own = turn_fork_owner(fork.partition("@")[0])
-            if ((_TURN_PIN_CACHE.get(own) or {}).get("pin") or {}).get("tag") not in (None, v):
-                _TURN_PIN_CACHE.pop(own, None)
     return bool(got)
 
 
