@@ -2478,6 +2478,8 @@ export const STR = {
     "Закреплена *{held}*, но нода всё ещё работает на *{inst}* — смена версии на ноде не удалась (часто из-за несовпадения контрольной суммы). Проверьте состояние прокси, затем повторите или выберите другую версию.",
   "{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* takes each new release when you update — from the update badge at the top, or on the schedule in Settings → Turn proxies when it is on.":
     "Серверы {fork} используют один бинарник на ноду, поэтому версия задаётся на ноду — все экземпляры {fork} на ноде переезжают вместе. Выбранная версия *удерживается*: обновления её пропускают. *Использовать последнюю* берёт каждый новый релиз при обновлении — из значка обновлений вверху или по расписанию в «Настройки → Turn-прокси», если оно включено.",
+  "{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* follows the panel's own build: it moves when the panel updates.":
+    "Серверы {fork} используют один бинарник на ноду, поэтому версия задаётся на ноду — все экземпляры {fork} на ноде переезжают вместе. Выбранная версия *удерживается*: обновления её пропускают. *Использовать последнюю* следует за сборкой самой панели: версия меняется, когда обновляется панель.",
 
   // Setup sheet
   "Source": "Источник",

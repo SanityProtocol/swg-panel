@@ -2107,20 +2107,31 @@ def _turn_holds_view():
             out.setdefault(nid, {})[fork] = tag
     return out
 
-def turn_install_pin(deps, nid, fork, owner):
+def turn_install_pin(deps, nid, fork, owner, nodes=None):
     """The pin a NEW proxy of `fork` on node `nid` installs with. The fork's binary is SHARED on the node
     (.bin/<fork>/server): a newest-release pin for one install overwrote it, and every other proxy of the fork there moved to
     that release at its next restart — without the operator's update (a user's report, 2026-12-02; the operator: «the
-    version the node runs»). So a node that HOLDS the fork, or RUNS it, installs that version — the update badge then offers
-    the newest for all of them together — and only a node without it takes the newest. A version the mirror does not hold
-    is pinned without a sum, never fetched here (turn_sum would block the request): the node keeps the binary it has."""
-    runs = _turn_hold_get(nid, _turn_hold_key("turn", fork)) or next(
+    version the node runs»). So the version this node's fork is GOING to (a pending install / update of it — its report still
+    names the old one), else the one it is HELD on, else the one it RUNS from this same repo (a fork id whose repo changed is
+    another server), is what it installs; the update badge then offers the newest for all of them together. Only a node
+    without the fork takes the newest. A version the mirror lacks is fetched into it with the same bounded wait turn_pin
+    uses (both arches when the node's is unknown); past that the pin names the version without a sum, the mirror goes on
+    in the background, and the node pulls that version through the panel."""
+    def own(o):
+        return (o or "").strip().lower() == (owner or "").strip().lower()
+    pend = [r for s, r in sorted((((nodes or {}).get(nid) or {}).get("turn") or {}).items(), key=lambda kv: str((kv[1] or {}).get("at") or ""))
+            if isinstance(r, dict) and turn_fork(s) == fork and r.get("action") in ("install", "reinstall")
+            and own(r.get("owner") or owner) and ((r.get("pin") or {}).get("tag"))]
+    runs = ((pend[-1].get("pin") or {}).get("tag") if pend else "") or _turn_hold_get(nid, _turn_hold_key("turn", fork)) or next(
         (str(tp.get("version") or "").strip() for tp in (((deps.get("node_snaps") or {}).get(nid) or {}).get("turn_proxies") or [])
-         if isinstance(tp, dict) and tp.get("service") and turn_fork(tp["service"]) == fork and str(tp.get("version") or "").strip()), "")
+         if isinstance(tp, dict) and tp.get("service") and turn_fork(tp["service"]) == fork and str(tp.get("version") or "").strip()
+         and own(tp.get("owner") or turn_fork_owner(fork))), "")
     arch = _node_arch(deps, nid)
     if runs and _TAG_RE.match(runs):
-        return (turn_pin_tag(owner, runs, arch) if arch and os.path.isfile(_turn_store_path(owner, runs, arch[0]))
-                else {"tag": runs, "sums": {}})
+        box = {}
+        th = threading.Thread(target=lambda: box.update(pin=turn_pin_tag(owner, runs, arch)), daemon=True)
+        th.start(); th.join(25)                    # as turn_pin: a slow mirror never holds the request longer
+        return box["pin"] if (box.get("pin") or {}).get("sums") else {"tag": runs, "sums": {}}
     return turn_pin(owner, arch)
 
 def turn_pin(owner, arches=None, wait=25, force=False):
@@ -35004,7 +35015,7 @@ def api(method, path, qs, body, deps):
             ireq["params"] = body.get("params") or ""
         if (body.get("bind_ip") or "").strip():   # Listen on: the one address to bind (else the node decides)
             ireq["bind_ip"] = body["bind_ip"].strip()
-        ireq["pin"] = turn_install_pin(deps, nid, fork, owner)   # checksum gate: the version + THIS node's-arch sha ride the FIRST sync
+        ireq["pin"] = turn_install_pin(deps, nid, fork, owner, nodes)   # checksum gate: the version + THIS node's-arch sha ride the FIRST sync
         nodes[nid].setdefault("turn", {})[svc] = ireq
         nodes_save(deps["nodes_path"], nodes)
         ev_append(roster_path, "node", nid, "Installed turn-proxy", svc)
@@ -35076,8 +35087,11 @@ def api(method, path, qs, body, deps):
                 req["pin"] = turn_pin_tag(_owner, _tag, _node_arch(deps, nid))
                 if not (req["pin"].get("sums") or {}):   # not in the rollback cache (pruned / never mirrored) → can't verify, refuse
                     return 409, {"ok": False, "error": "that version isn't in the rollback cache — the panel has no verified binary for it", "code": "no_mirror"}
-                _turn_hold_set(nid, "fork:" + turn_fork(svc), _tag)   # pin the choice so the auto-updater doesn't roll it forward (per node+fork — shared binary)
-                verb = "Rolling back turn-proxy"
+                if body.get("follow") is True:   # the update badge: this exact newest release, and the fork FOLLOWS latest (no hold)
+                    _turn_hold_clear(nid, "fork:" + turn_fork(svc))
+                else:
+                    _turn_hold_set(nid, "fork:" + turn_fork(svc), _tag)   # pin the choice so the auto-updater doesn't roll it forward (per node+fork — shared binary)
+                    verb = "Rolling back turn-proxy"
             else:                                    # normal reinstall / update-to-latest → release any rollback hold
                 req["pin"] = turn_pin(_owner, _node_arch(deps, nid))   # checksum gate (owner from the request, else the fork's catalog owner; this node's arch)
                 _turn_hold_clear(nid, "fork:" + turn_fork(svc))
