@@ -1935,7 +1935,7 @@ function NetRouting({ t, node, sub, pid, onSaved }) {
   const save = async cur => {
     const r = await api.peerUpdateTarget({ peer_id: pid, node: t.node, iface: t.iface, overrides: configOverrides(cur, meta) });
     if (!(r && r.ok)) { toast(srvText(r) || T("Settings weren't saved."), "err"); return; }
-    // The QR this panel shows is rebuilt from the stored config, as Edit peer does, so it carries the new routing.
+    // The QR this panel shows is rebuilt from the stored config, as Edit device does, so it carries the new routing.
     try {
       const c = p && await getConfig(p.pubkey, t.node, t.iface);
       if (c) { const s = parseFullConf(c);
