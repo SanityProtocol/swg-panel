@@ -4318,6 +4318,19 @@ body.loggedout .tabs,body.loggedout .appbar-right,body.loggedout .appver{display
    The wrap gave the rounded frame via its clip; with overflow:visible the table rounds its own corner cells
    (peergrid cells use only bottom-borders, so border-collapse:separate renders identically). */
 .tablewrap:has(>table.peergrid){overflow:visible}
+/* A device table on its own — Live, the Devices list, an interface page, the devices without a user (card 16d) — drops columns
+   by ITS OWN width, wherever it sits, in the user card's order (16a, the operator: Online first, then the addresses, then the
+   Node; Rate, the total and the names stay): squeezed, every column shrank until their texts ran into each other. The table
+   inside a user card keeps 16a's viewport steps (its user row's header mirrors them). */
+html:not([data-ui="m"]) .tablewrap:has(>table.peergrid):not(.urow-body .tablewrap){container:pgrid/inline-size}
+@container pgrid (max-width:1100px){table.peergrid :is(th.h-online,td.c-online){display:none}}
+@container pgrid (max-width:1000px){table.peergrid :is(th.h-addr,td.c-addr,th.h-ep,td.c-ep){display:none}}
+@container pgrid (max-width:880px){table.peergrid :is(th.h-node,td.c-node){display:none}}
+/* from 1060px down the up figures take a second line, halving the Rate and total columns, and an unassigned device's "Assign
+   to…" box narrows with its cell — nothing more is hidden */
+@container pgrid (max-width:1060px){table.peergrid :is(.ratecell,.xfer) .up{display:block}
+  table.peergrid td.usercell .usercombo{min-width:0;max-width:100%}
+  table.peergrid th.h-acts{width:110px}}   /* its three 30px buttons: 11% of a narrow table was ~82px */
 table.peergrid{border-collapse:separate;border-spacing:0}
 .peergrid thead th:first-child{border-top-left-radius:calc(var(--r) - 1px)}
 .peergrid thead th:last-child{border-top-right-radius:calc(var(--r) - 1px)}
