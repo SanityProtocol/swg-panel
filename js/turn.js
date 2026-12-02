@@ -965,9 +965,11 @@ const _OS_ICON = { android: "android", ios: "apple", linux: "os_linux", windows:
 function useOutsideClose(open, setOpen) {
   const ref = useRef(null);
   useEffect(() => { if (!open) return;
-    const press = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }, tap = () => setOpen(false);
-    document.addEventListener("pointerdown", press, true); document.addEventListener("m-outside-tap", tap);
-    return () => { document.removeEventListener("pointerdown", press, true); document.removeEventListener("m-outside-tap", tap); }; }, [open]);
+    // a press or the focus leaving (Tab, then Enter on another button) outside the box closes it
+    const out = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }, tap = () => setOpen(false);
+    document.addEventListener("pointerdown", out, true); document.addEventListener("focusin", out, true); document.addEventListener("m-outside-tap", tap);
+    return () => { document.removeEventListener("pointerdown", out, true); document.removeEventListener("focusin", out, true);
+      document.removeEventListener("m-outside-tap", tap); }; }, [open]);
   return ref;
 }
 export function OsDropdown({ value, options, onChange }) {

@@ -161,8 +161,9 @@ h1,h2,h3{font-family:var(--sans)}
   html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}
 /* 1100px and below (a narrowed window and a tablet keep the desktop UI): the tabs take a row of their own under the bar, where
    they pushed its right half off the screen (operator 2026-12-02, «tabs on a second row»). The phone UI has its own bar. */
-@media (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;row-gap:0;padding-top:6px}
-  html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
+@media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
+  html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}
+  html:not([data-ui="m"]) .section-title{scroll-margin-top:93px}}   /* the 77px two-row bar + the same 16px (72 = 56 + 16) */
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
@@ -3788,21 +3789,21 @@ a.tg:hover{filter:brightness(1.25)}
    over 1190px, the second over 1000px, the third over 900px (measured with a member row open inside a group, a classic
    scrollbar and the view's 22px sides). */
 @media (min-width:901px) and (max-width:1290px){
-  .u-last,.uhead .uh-last,.g-nets,.uhead .uh-gnets,.urow-body .peergrid th.h-online,.urow-body .peergrid td.c-online{display:none}
+  html:not([data-ui="m"]) :is(.u-last,.uhead .uh-last,.g-nets,.uhead .uh-gnets,.urow-body .peergrid th.h-online,.urow-body .peergrid td.c-online){display:none}
   .u-right{grid-template-columns:168px 120px 168px 158px 144px}
   .u-right.live{grid-template-columns:168px 120px 168px 158px}
   .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 140px 120px 168px 158px 159px}
 }
 @media (min-width:901px) and (max-width:1190px){
-  .u-servers,.uh-srv,.g-peers,.uh-gpeers,.urow-body .peergrid th.h-addr,.urow-body .peergrid td.c-addr{display:none}
+  html:not([data-ui="m"]) :is(.u-servers,.uh-srv,.g-peers,.uh-gpeers,.urow-body .peergrid th.h-addr,.urow-body .peergrid td.c-addr){display:none}
   .urow-head,.uhead{grid-template-columns:20px 74px minmax(110px,1fr) auto}
   .u-right{grid-template-columns:140px 168px 158px 144px}
   .u-right.live{grid-template-columns:140px 168px 158px}
-  .urow-body .peergrid th.h-node{width:140px}   /* ↔ the device count above it */
+  html .urow-body .peergrid th.h-node{width:140px}   /* ↔ the device count above it (html: the base 152px comes later) */
   .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 168px 158px 159px}
 }
 @media (min-width:901px) and (max-width:1000px){
-  .urow:not(.gcard)>.urow-head .u-counts,.uhead:not(.ghead) .uh-pc,.urow-body .peergrid th.h-node,.urow-body .peergrid td.c-node{display:none}
+  html:not([data-ui="m"]) :is(.urow:not(.gcard)>.urow-head .u-counts,.uhead:not(.ghead) .uh-pc,.urow-body .peergrid th.h-node,.urow-body .peergrid td.c-node){display:none}
   .u-right{grid-template-columns:168px 158px 144px}
   .u-right.live{grid-template-columns:168px 158px}
   html .gcard>.urow-head,html .uhead.ghead{grid-template-columns:20px minmax(82px,1fr) auto}
