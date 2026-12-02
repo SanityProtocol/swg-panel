@@ -176,7 +176,7 @@ export function UsersHeader({ sort, dir, onSort, live }) {
   const th = (c, label, cls) => html`<span class=${"clk" + (cls ? " " + cls : "")} onClick=${() => onSort(c)}>${arrow(c)}${label}</span>`;
   return html`<div class="uhead">
     <span></span>${th("status", T("col|Status"))}${th("name", T("col|User"))}
-    <span class=${"u-right" + (live ? " live" : "")}>${th("peers", T("col|Devices"), "uh-pc")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("last", T("col|Online"))}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${live ? th("total", T("col|Total") + " ↓↑", "uh-r") : th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}${live ? null : html`<span></span>`}</span>
+    <span class=${"u-right" + (live ? " live" : "")}>${th("peers", T("col|Devices"), "uh-pc")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("last", T("col|Online"), "uh-last")}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${live ? th("total", T("col|Total") + " ↓↑", "uh-r") : th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}${live ? null : html`<span></span>`}</span>
   </div>`;
 }
 

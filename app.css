@@ -159,6 +159,10 @@ h1,h2,h3{font-family:var(--sans)}
 @media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}
 @media (min-width:901px) and (max-width:1439px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,html[lang="ru"] .updslot{gap:8px}
   html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}
+/* 1100px and below (a narrowed window and a tablet keep the desktop UI): the tabs take a row of their own under the bar, where
+   they pushed its right half off the screen (operator 2026-12-02, «tabs on a second row»). The phone UI has its own bar. */
+@media (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;row-gap:0;padding-top:6px}
+  html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
@@ -3776,33 +3780,46 @@ a.tg:hover{filter:brightness(1.25)}
 .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 140px 120px 86px 168px 158px 159px}
 /* ⚠️ THE ROWS' FIXED TRACKS NEED ~1190px beside the name's minimum (a user row, a group row) — and a member row inside an open
    group 30px more (the body's padding) — so between the phone layout (900px) and a wide screen they spilled past the row's
-   edge (measured at 1100px: 93px and 127px). Two steps drop the least-needed columns instead, from the rows, their header
-   lines AND the peer grid inside a user, so everything stays aligned: Rate first, then Nodes (and a group's Peers, the
-   narrower Peers track and the name's smaller minimum). Sized with a classic scrollbar (15px) and the view's 22px sides:
-   the full rows need a viewport over 1290px, the first step over 1100px, the second over 900px. */
+   edge. Three steps drop columns instead, from the rows, their header lines AND the device table inside a user, so everything
+   stays aligned. The order is the operator's (2026-12-02, card 16a: «hide address and online … not the rate», «Hide node»):
+   a device's Online first, then its Address (with the row's Nodes), then its Node (with the row's device count) — Rate, the
+   ranged total and the device names stay. A group drops its Networks, then its Nodes and Devices, then the name's minimum
+   shrinks. Each step frees less than Rate did, so they start wider: the full rows need a viewport over 1290px, the first step
+   over 1190px, the second over 1000px, the third over 900px (measured with a member row open inside a group, a classic
+   scrollbar and the view's 22px sides). */
 @media (min-width:901px) and (max-width:1290px){
-  .u-thru,.uhead .uh-rate,.urow-body .peergrid th.h-rate,.urow-body .peergrid td.c-rate{display:none}
-  .u-right{grid-template-columns:168px 120px 86px 158px 144px}
-  .u-right.live{grid-template-columns:168px 120px 86px 158px}
-  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 140px 120px 86px 158px 159px}
+  .u-last,.uhead .uh-last,.g-nets,.uhead .uh-gnets,.urow-body .peergrid th.h-online,.urow-body .peergrid td.c-online{display:none}
+  .u-right{grid-template-columns:168px 120px 168px 158px 144px}
+  .u-right.live{grid-template-columns:168px 120px 168px 158px}
+  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 140px 120px 168px 158px 159px}
 }
-@media (min-width:901px) and (max-width:1100px){
-  .u-servers,.uh-srv,.g-peers,.uh-gpeers,.urow-body .peergrid th.h-node,.urow-body .peergrid td.c-node{display:none}
+@media (min-width:901px) and (max-width:1190px){
+  .u-servers,.uh-srv,.g-peers,.uh-gpeers,.urow-body .peergrid th.h-addr,.urow-body .peergrid td.c-addr{display:none}
   .urow-head,.uhead{grid-template-columns:20px 74px minmax(110px,1fr) auto}
-  .u-right{grid-template-columns:140px 86px 158px 144px}
-  .u-right.live{grid-template-columns:140px 86px 158px}
-  .urow-body .peergrid th.h-addr{width:140px}   /* ↔ the narrower Peers track */
-  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 86px 158px 159px}
+  .u-right{grid-template-columns:140px 168px 158px 144px}
+  .u-right.live{grid-template-columns:140px 168px 158px}
+  .urow-body .peergrid th.h-node{width:140px}   /* ↔ the device count above it */
+  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 168px 158px 159px}
 }
-@media (max-width:900px){.gcard>.urow-head>.u-right{grid-template-columns:auto}}
+@media (min-width:901px) and (max-width:1000px){
+  .urow:not(.gcard)>.urow-head .u-counts,.uhead:not(.ghead) .uh-pc,.urow-body .peergrid th.h-node,.urow-body .peergrid td.c-node{display:none}
+  .u-right{grid-template-columns:168px 158px 144px}
+  .u-right.live{grid-template-columns:168px 158px}
+  html .gcard>.urow-head,html .uhead.ghead{grid-template-columns:20px minmax(82px,1fr) auto}
+}
+/* 900px and below the row lines fold (the block above), and the device table inside a user drops the same three columns */
+@media (max-width:900px){.gcard>.urow-head>.u-right{grid-template-columns:auto}
+  html:not([data-ui="m"]) .urow-body .peergrid :is(th.h-online,td.c-online,th.h-addr,td.c-addr,th.h-node,td.c-node){display:none}}
 /* Russian counts devices in a longer word («4 устройства · 2 в сети» 145px, «пира» was 107px; 1.8.12 item 25): its count track is
    20px wider, taken from the name's minimum, so every row's total stays what the steps above were sized for. */
 @media (min-width:901px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(90px,1fr) auto}
   html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 168px 158px 159px}}
-@media (min-width:901px) and (max-width:1290px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 158px 159px}}
-@media (min-width:901px) and (max-width:1100px){html[lang="ru"] :is(.urow-head,.uhead){grid-template-columns:20px 74px minmax(90px,1fr) auto}
-  html[lang="ru"] .u-right{grid-template-columns:160px 86px 158px 144px}html[lang="ru"] .u-right.live{grid-template-columns:160px 86px 158px}
-  html[lang="ru"] .urow-body .peergrid th.h-addr{width:160px}html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 86px 158px 159px}}
+@media (min-width:901px) and (max-width:1290px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 168px 158px 159px}}
+@media (min-width:901px) and (max-width:1190px){html[lang="ru"] :is(.urow-head,.uhead){grid-template-columns:20px 74px minmax(90px,1fr) auto}
+  html[lang="ru"] .u-right{grid-template-columns:160px 168px 158px 144px}html[lang="ru"] .u-right.live{grid-template-columns:160px 168px 158px}
+  html[lang="ru"] .urow-body .peergrid th.h-node{width:160px}html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 168px 158px 159px}}
+@media (min-width:901px) and (max-width:1000px){html[lang="ru"] .u-right{grid-template-columns:168px 158px 144px}html[lang="ru"] .u-right.live{grid-template-columns:168px 158px}
+  html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(82px,1fr) auto}}
 .gcard .g-ico{display:inline-flex;color:var(--brand);flex:none}
 .gcard .g-ico svg{width:15px;height:15px}
 .gcard.open{border-color:color-mix(in srgb,var(--brand) 42%,var(--line-solid))}

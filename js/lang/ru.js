@@ -5712,8 +5712,6 @@ export const STR = {
   "attn|faulty": "со сбоем",
   "attn|pending": "в ожидании",
   "the new address": "новый адрес",
-  "the panel": "панель",
-  "the subscription server": "сервер подписок",
   "the old and new address": "старый и новый адрес",
   "the change": "изменение",
   "this mode": "этот режим",
@@ -5881,6 +5879,10 @@ export const STR = {
   "Max passwords must be a number.": "Максимум паролей должен быть числом.",
   "UDP DTLS listen (outside)": "Приём UDP DTLS (снаружи)",
   "Max devices": "Максимум устройств",
+  "The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the panel and Save, then set the subscription server's port and Save again.":
+    "Панель и сервер подписок меняются портами. Сделайте это в два сохранения, чтобы один освободил порт до того, как его займёт другой: сначала перенесите панель и сохраните, затем задайте порт сервера подписок и сохраните ещё раз.",
+  "The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the subscription server and Save, then set the panel's port and Save again.":
+    "Панель и сервер подписок меняются портами. Сделайте это в два сохранения, чтобы один освободил порт до того, как его займёт другой: сначала перенесите сервер подписок и сохраните, затем задайте порт панели и сохраните ещё раз.",
   "Cap on simultaneous access passwords · blank = 500": "Предел одновременных паролей доступа · пусто = 500",
   "a csqtt proxy": "прокси csqtt",
   " (CSQTT)": " (CSQTT)",

@@ -492,7 +492,7 @@ function GroupsHeader({ sort, dir, onSort }) {
   const th = (c, label, cls) => html`<span class=${"clk" + (cls ? " " + cls : "")} onClick=${() => onSort(c)}>${arrow(c)}${label}</span>`;
   return html`<div class="uhead ghead">
     <span></span>${th("name", T("col|Group"))}
-    <span class="u-right">${th("members", T("col|Members"), "uh-pc")}${th("peers", T("col|Devices"), "uh-gpeers")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("nets", T("col|Networks"))}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}<span></span></span>
+    <span class="u-right">${th("members", T("col|Members"), "uh-pc")}${th("peers", T("col|Devices"), "uh-gpeers")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("nets", T("col|Networks"), "uh-gnets")}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}<span></span></span>
   </div>`;
 }
 

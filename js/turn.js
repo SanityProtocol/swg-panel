@@ -960,12 +960,22 @@ export const _OS_TABS = [["android", "Android"], ["ios", "iOS"], ["linux", "Linu
 const _OS_ICON = { android: "android", ios: "apple", linux: "os_linux", windows: "windows", macos: "finder" };
 // A compact styled OS dropdown (glyph + name), matching the Clients-sheet OS tabs. `value` is an os key, `options`
 // the os keys to offer (in _OS_TABS order), `onChange(os)`. Closes on outside-click or pick.
+// Both pickers close on a press anywhere outside their own box — the other picker's button included, whose wrapper stops the
+// click (two lists stayed open, one over the other) — and on the phone guard's eaten tap (m-outside-tap), like usePopup.
+function useOutsideClose(open, setOpen) {
+  const ref = useRef(null);
+  useEffect(() => { if (!open) return;
+    const press = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }, tap = () => setOpen(false);
+    document.addEventListener("pointerdown", press, true); document.addEventListener("m-outside-tap", tap);
+    return () => { document.removeEventListener("pointerdown", press, true); document.removeEventListener("m-outside-tap", tap); }; }, [open]);
+  return ref;
+}
 export function OsDropdown({ value, options, onChange }) {
   const [open, setOpen] = useState(false);
   const opts = _OS_TABS.filter(([o]) => (options || []).includes(o));
   const cur = _OS_TABS.find(([o]) => o === value) || opts[0] || _OS_TABS[0];
-  useEffect(() => { if (!open) return; const h = () => setOpen(false); document.addEventListener("click", h); return () => document.removeEventListener("click", h); }, [open]);
-  return html`<div class="osdd" onClick=${e => e.stopPropagation()}>
+  const ref = useOutsideClose(open, setOpen);
+  return html`<div class="osdd" ref=${ref} onClick=${e => e.stopPropagation()}>
     <button type="button" class=${"osdd-btn" + (open ? " open" : "")} onClick=${() => setOpen(o => !o)}>
       <span class="osdd-ic"><${Ic} i=${_OS_ICON[cur[0]]}/></span><span class="osdd-lbl">${cur[1]}</span><span class="osdd-car">${open ? "▴" : "▾"}</span></button>
     ${open ? html`<div class="osdd-menu">${opts.map(([o, label]) => html`<button key=${o} type="button"
@@ -983,11 +993,11 @@ export function AppDropdown({ value, options, onChange }) {
   const [open, setOpen] = useState(false);
   const opts = options || [];
   const cur = opts.find(o => o.id === value) || opts[0];
-  useEffect(() => { if (!open) return; const h = () => setOpen(false); document.addEventListener("click", h); return () => document.removeEventListener("click", h); }, [open]);
+  const ref = useOutsideClose(open, setOpen);
   if (!cur) return null;
   // "by <author>" is one translated phrase (the key ClientEntryLabel already uses): a literal " by " stayed English on a RU panel.
   const lbl = o => html`<span class="osdd-lbl"><b style=${o.nameColor ? "color:" + o.nameColor : ""}>${o.name}</b><span class="app-by">${Trich("by {v1}", { v1: html`<span class="app-by-who" style=${"color:" + o.color}>${o.author ? forkLabel(o.author) : "—"}</span>` })}</span>${o.plain ? html`<span class="app-plain">${T("tag|plain").toUpperCase()}</span>` : null}${autostartIcon(o.autostart)}</span>`;
-  return html`<div class="osdd appdd" onClick=${e => e.stopPropagation()}>
+  return html`<div class="osdd appdd" ref=${ref} onClick=${e => e.stopPropagation()}>
     <button type="button" class=${"osdd-btn" + (open ? " open" : "")} onClick=${() => setOpen(o => !o)}>
       ${lbl(cur)}<span class="osdd-car">${open ? "▴" : "▾"}</span></button>
     ${open ? html`<div class="osdd-menu">${opts.map(o => html`<button key=${o.id} type="button"

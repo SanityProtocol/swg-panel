@@ -1187,9 +1187,10 @@ export function AccessTLSCard({ onChange }) {
     if (subWantsPanelLive() || panelWantsSubLive()) {
       if (subWantsPanelLive() && panelWantsSubLive())
         return setMsg({ ok: false, t: T("The panel and subscription are swapping ports — a single host can't swap two ports at once. First move one of them to a spare free port and Save, then set both to their final ports and Save again.") });
-      const first = subWantsPanelLive() ? T("the panel") : T("the subscription server");
-      const second = subWantsPanelLive() ? T("the subscription server") : T("the panel");
-      return setMsg({ ok: false, t: `The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move ${first} and Save, then set ${second}'s port and Save again.` });
+      // two whole sentences, not names spliced into one: Russian declines them («порт сервера подписок»)
+      return setMsg({ ok: false, t: subWantsPanelLive()
+        ? T("The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the panel and Save, then set the subscription server's port and Save again.")
+        : T("The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the subscription server and Save, then set the panel's port and Save again.") });
     }
     const needSub = subsOn && (subBindChanged() || certChanged() || subUrlChanged());   // sub-URL change → new mount base → swg-sub must re-read it
     const pBindChg = panelBindChanged(), pUrlChg = panelUrlChanged();   // capture BEFORE setOrig resets them → so the post-save proxy guidance knows what changed
