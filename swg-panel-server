@@ -2107,6 +2107,7 @@ def _turn_holds_view():
             out.setdefault(nid, {})[fork] = tag
     return out
 
+_TURN_REPO_MOVED = {"samosvalishe/free-turn-proxy": "hackdiaz-dev/free-turn-proxy"}   # = swg-noded's: a fork repo that moved
 def turn_install_pin(deps, nid, fork, owner, nodes=None):
     """The pin a NEW proxy of `fork` on node `nid` installs with. The fork's binary is SHARED on the node
     (.bin/<fork>/server): a newest-release pin for one install overwrote it, and every other proxy of the fork there moved to
@@ -2117,8 +2118,9 @@ def turn_install_pin(deps, nid, fork, owner, nodes=None):
     without the fork takes the newest. A version the mirror lacks is fetched into it with the same bounded wait turn_pin
     uses (both arches when the node's is unknown); past that the pin names the version without a sum, the mirror goes on
     in the background, and the node pulls that version through the panel."""
-    def own(o):
-        return (o or "").strip().lower() == (owner or "").strip().lower()
+    def own(o):   # the same repo — a moved one under its new name, as the node maps it (swg-noded _TURN_REPO_MOVED)
+        n = lambda x: _TURN_REPO_MOVED.get((x or "").strip(), (x or "").strip()).lower()
+        return n(o) == n(owner)
     pend = [r for s, r in sorted((((nodes or {}).get(nid) or {}).get("turn") or {}).items(), key=lambda kv: str((kv[1] or {}).get("at") or ""))
             if isinstance(r, dict) and turn_fork(s) == fork and r.get("action") in ("install", "reinstall")
             and own(r.get("owner") or owner) and ((r.get("pin") or {}).get("tag"))]
@@ -35087,13 +35089,12 @@ def api(method, path, qs, body, deps):
                 req["pin"] = turn_pin_tag(_owner, _tag, _node_arch(deps, nid))
                 if not (req["pin"].get("sums") or {}):   # not in the rollback cache (pruned / never mirrored) → can't verify, refuse
                     return 409, {"ok": False, "error": "that version isn't in the rollback cache — the panel has no verified binary for it", "code": "no_mirror"}
-                if body.get("follow") is True:   # the update badge: this exact newest release, and the fork FOLLOWS latest (no hold)
-                    _turn_hold_clear(nid, "fork:" + turn_fork(svc))
-                else:
-                    _turn_hold_set(nid, "fork:" + turn_fork(svc), _tag)   # pin the choice so the auto-updater doesn't roll it forward (per node+fork — shared binary)
-                    verb = "Rolling back turn-proxy"
+                _turn_hold_set(nid, "fork:" + turn_fork(svc), _tag)   # pin the choice so the auto-updater doesn't roll it forward (per node+fork — shared binary)
+                verb = "Rolling back turn-proxy"
             else:                                    # normal reinstall / update-to-latest → release any rollback hold
-                req["pin"] = turn_pin(_owner, _node_arch(deps, nid))   # checksum gate (owner from the request, else the fork's catalog owner; this node's arch)
+                # `follow` (the update badge): look the newest up NOW — the 15-min pin cache could still name an older
+                # release than the badge's row (card 16b review F2) — with turn_pin's bounded wait, never the rollback path
+                req["pin"] = turn_pin(_owner, _node_arch(deps, nid), force=body.get("follow") is True)   # checksum gate (owner from the request, else the fork's catalog owner; this node's arch)
                 _turn_hold_clear(nid, "fork:" + turn_fork(svc))
                 # Archive the OUTGOING deployed version into the rollback cache (best-effort, background). The mirror
                 # only ever kept versions installed THROUGH it, so the version running before this update — installed

@@ -14,12 +14,14 @@ for all of them together. And the badge's update sent the newest tag, which the 
   [5] an update of the fork is PENDING on the node (v3.1.0; its report still says v3.0.0) → the pin names v3.1.0
   [6] the running proxy is from ANOTHER repo under the same fork id (a fork id whose repo changed) → the newest
   [7] a node that does not report its arch, the mirror holding both → the pin carries both sums
-  [8] the badge's update sends its exact version with follow:true, and the server's reinstall clears the hold for it
+  [8] the badge's update sends no tag (a tag is a rollback, held) but follow:true, and the server's no-tag reinstall then
+      looks the newest up fresh (turn_pin force) — the rollback path still holds
+  [9] a proxy from the fork's MOVED repo (samosvalishe/free-turn-proxy → hackdiaz-dev) is the same server: its version counts
 
 Hermetic: the module imported from a temp copy (removed at the end); the newest-release lookup and the mirror's GitHub
 fetch replaced. Run: python3 tests/turn_install_pin_selftest.py
      --perturb <name>   plants one regression and expects RED (PERTURB OK, exit 0):
-                        newest [1][2][3][5] · hold [3] · pending [5] · owner [6] · follow [8]
+                        newest [1][2][3][5][9] · hold [3] · pending [5] · owner [6] · follow [8] · force [8] · moved [9]
 """
 import hashlib, importlib.machinery, importlib.util, os, re, shutil, sys, tempfile, threading
 
@@ -30,7 +32,9 @@ PLANTS = {   # (file, old, new)
     "hold":    ("swg-panel-server", "or _turn_hold_get(nid, _turn_hold_key(\"turn\", fork)) or next(", "or next("),
     "pending": ("swg-panel-server", "    runs = ((pend[-1].get(\"pin\") or {}).get(\"tag\") if pend else \"\") or ", "    runs = "),
     "owner":   ("swg-panel-server", "\n         and own(tp.get(\"owner\") or turn_fork_owner(fork))), \"\")", "), \"\")"),
-    "follow":  ("js/turn.js", "...(latest ? { tag: latest, follow: true } : {})", "...(latest ? { tag: latest } : {})"),
+    "follow":  ("js/turn.js", "api.turnReinstall({ node, service: svc, owner, follow: true })", "api.turnReinstall({ node, service: svc, owner, tag: \"v9\" })"),
+    "force":   ("swg-panel-server", "turn_pin(_owner, _node_arch(deps, nid), force=body.get(\"follow\") is True)", "turn_pin(_owner, _node_arch(deps, nid))"),
+    "moved":   ("swg-panel-server", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip(), (x or \"\").strip()).lower()", "n = lambda x: (x or \"\").strip().lower()"),
 }
 FAILS = []
 def check(name, ok, detail=""):
@@ -94,7 +98,7 @@ try:
     check("another fork's proxy on the node does not decide this one", (p3 or {}).get("tag") == "NEWEST", p3)
 
     print("\n[5] an update of the fork is pending on the node")
-    nodes = {"n1": {"turn": {svc(FORK, 443): {"action": "reinstall", "pin": {"tag": "v3.1.0", "sums": {}}, "at": "2026-12-02T10:00:00Z"}}}}
+    nodes = {"n1": {"turn": {svc(FORK, 443): {"action": "reinstall", "pin": {"tag": "v3.1.0", "sums": {}}, "at": 1764669600}}}}
     p = P.turn_install_pin(deps, "n1", FORK, OWNER, nodes)
     check("the pin names the pending v3.1.0, not the reported v3.0.0", (p or {}).get("tag") == "v3.1.0", p)
 
@@ -110,12 +114,17 @@ try:
     print("\n[8] the update badge follows the newest without a hold")
     js = src["js/turn.js"]
     i = js.find("export async function applyTurnUpdate("); body = js[i:js.find("\n}\n", i)]
-    calls = re.findall(r"turnReinstall\(\{[^}]*\}[^)]*\)", body)
-    check("its reinstall sends the tag with follow:true", calls and all("follow: true" in c for c in calls if "tag" in c), calls)
+    calls = re.findall(r"turnReinstall\(\{[^}]*\}\)", body)
+    check("its reinstall sends follow:true and no tag", calls and all("follow: true" in c and "tag" not in c for c in calls), calls)
     srv = src["swg-panel-server"]; j = srv.find('if _tag:                                 # ROLLBACK to a specific mirrored version')
-    blk = srv[j:j + 1400]
-    check("the server's reinstall clears the hold for a followed tag and holds a bare one",
-          re.search(r'if body\.get\("follow"\) is True:[^\n]*\n\s+_turn_hold_clear\(', blk) is not None and "_turn_hold_set(" in blk, blk[:300])
+    blk = srv[j:j + 2400]; k = blk.find("else:")
+    check("a tag still holds (the rollback path); no tag looks the newest up fresh when following",
+          "_turn_hold_set(" in blk[:k] and "follow" not in blk[:k] and 'force=body.get("follow") is True' in blk[k:] and "_turn_hold_clear(" in blk[k:], blk[k:k + 400])
+
+    print("\n[9] a proxy from the fork's moved repo")
+    SF = "samosvalishe"; d9 = {"node_snaps": {"n5": {"arch": "amd64", "turn_proxies": [{"service": svc(SF, 443), "version": "v1.4.0", "owner": "samosvalishe/free-turn-proxy"}]}}}
+    p = P.turn_install_pin(d9, "n5", SF, "hackdiaz-dev/free-turn-proxy")
+    check("its version counts (the node maps the move too)", (p or {}).get("tag") == "v1.4.0", p)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
