@@ -417,11 +417,30 @@ function App() {
     if (mv && !mv._wired) { mv._wired = true; mv.hidden = isMobile() || !matchMedia("(pointer: coarse)").matches; mv.onclick = () => setUiMode("m"); }
     // The sticky bar's real height — one row, two or three, by its contents and the width — is --appbar-h, which the scroll
     // offsets clear (a jump link's section title, a revealed user row); 0 where the bar scrolls away (≤680px desktop).
+    // Wider than 1100px the tabs take the second row too when the one row does not fit (.wrapped, app.css): the bar's padding and
+    // gaps and its parts' widths — the tabs' from their links, as wrapped they span the bar — measure the same on one row and on
+    // two, so the answer cannot flip back and forth. Read again a frame after the bar's width or a part's size changes (the poll
+    // rewrites the update badges): outside the observer's callback, whose own resize would otherwise be a loop.
     const bar = $(".appbar");
     if (bar && !bar._hObs && window.ResizeObserver) {
-      bar._hObs = new ResizeObserver(() => document.documentElement.style.setProperty("--appbar-h",
-        (getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0) + "px"));
-      bar._hObs.observe(bar);
+      const wide = matchMedia("(min-width:1101px)");
+      let raf = 0;
+      const fit = () => {
+        raf = 0;
+        const cs = getComputedStyle(bar), shown = [...bar.children].filter(e => e.getClientRects().length), a = $$("#tabs a");
+        let need = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.columnGap) * (shown.length - 1);
+        for (const e of shown) {
+          const s = getComputedStyle(e);
+          need += e.id === "tabs" ? a[a.length - 1].getBoundingClientRect().right - a[0].getBoundingClientRect().left
+            : e.getBoundingClientRect().width + parseFloat(s.marginRight) + (e.classList.contains("appbar-right") ? 0 : parseFloat(s.marginLeft));   // its left margin is the auto spacer
+        }
+        bar.classList.toggle("wrapped", wide.matches && !isMobile() && need > bar.clientWidth);
+      };
+      bar._hObs = new ResizeObserver(() => {
+        document.documentElement.style.setProperty("--appbar-h", (getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0) + "px");
+        if (!raf) raf = requestAnimationFrame(fit);
+      });
+      for (const e of [bar, ...bar.querySelectorAll(":scope > :not(#tabs), #tabs > a")]) bar._hObs.observe(e);
     }
     const vl = $("#vaultlock-btn");   // padlock: removed from the header by request — kept (wired to lockVault) but always hidden
     if (vl) { vl.hidden = true; if (!vl._wired) { vl._wired = true; vl.onclick = lockVault; } }

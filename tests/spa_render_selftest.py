@@ -39,11 +39,14 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         as tall as the buttons beside them, and in Russian the device view's six buttons stay on one row
   [B14] the app bar on a phone (q189): at 390 px it wraps — every visible header control on the screen and tappable, the bar
         adding no width (it ran to 1 257 px, so every screen scrolled sideways) — and scrolls away with the page; at 1 280 px it
-        is the one sticky 56 px row it was. English and Russian. And with every header control shown (an update pill, the
-        deployment badge, the vault lock, the logs button) Log out stays on the screen at 1 280 px in Russian — its parts sit closer
-        together there (it ran to 1 308 px) — while English keeps its one 56 px row as it was. Since the Devices tab (1.8.12 item
-        25, was Peers) both languages tighten on desktop widths: every control on at 1 280 px in English too (it ran to 1 291 px)
-        and at 1 340 px, Russian at 1 400 px. Plants rutight, entight
+        is the one sticky 56 px row it was. English and Russian. And with every header control shown (an update pill and its
+        check button, the deployment badge, the logs button; the vault lock is hidden for good) Log out stays on the screen at
+        1 280 px in Russian — its parts sit closer together there (it ran to 1 308 px) — while English keeps its one 56 px row as
+        it was. Since the Devices tab (1.8.12 item 25, was Peers) both languages tighten on desktop widths: every control on at
+        1 280 px in English too (it ran to 1 291 px) and at 1 340 px, Russian at 1 400 px. Both update badges and the check
+        button do not fit one row (card 16e): at 1 200 px in both languages and at 1 440 px in Russian the tabs take a second row,
+        every control on the screen, the page not scrolling sideways. The header is drawn by the app from a patched /api/state,
+        and read once its fit is made. Plants rutight, entight, barwrap
   [B15] the grids' traffic rail covers no row action (OE, 1.8.9): at 1 280×900 it sat over the last action of every row in its
         band (a click on Delete peer opened the rail's Custom dates); at 1 366 it never did (the control)
   [B16] the Add-node command names the panel's confirmed address (OE, 1.8.9): opened through a tunnel or another name, it was
@@ -144,6 +147,8 @@ PERTURBATIONS = {
                            'html[lang="ru"] .updslot{gap:8px}\n  html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}'
                            'html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}\n', ""),
     "entight": ("app.css", "@media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}\n", ""),
+    # [B14] (card 16e): the bar wider than 1 100 px never moves its tabs to a second row, whatever it holds
+    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", wide.matches && !isMobile() && need > bar.clientWidth);', 'bar.classList.toggle("wrapped", false);'),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
@@ -748,17 +753,29 @@ try:
     tab.close()
 
     # ── [B14] the app bar on a phone ─────────────────────────────────────────────────────────────────────────────────────────
-    FULL = """(() => { const u = document.getElementById('updslot');
-      if (u && !u.querySelector('.updpill')) u.insertAdjacentHTML('afterbegin', '<button class="livepill updpill">'
-        + (document.documentElement.lang === 'ru' ? 'обновить до <b>1.8.10-beta</b>' : 'update to <b>1.8.10-beta</b>') + '</button>');
-      for (const id of ['host-tport', 'vaultlock-btn', 'logs-btn']) { const e = document.getElementById(id); if (e) e.hidden = false; } })()"""
-    BAR = """(() => { const bar = document.querySelector('.appbar'), br = bar.getBoundingClientRect();
+    BAR = """(() => { const bar = document.querySelector('.appbar'), br = bar.getBoundingClientRect(), de = document.documentElement;
       const ctl = [...bar.querySelectorAll('a,button,.livepill,.tport')].filter(e => !e.hidden && e.getClientRects().length)
         .map(e => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(Math.min(innerWidth - 1, r.left + r.width / 2), r.top + r.height / 2);
           return { t: (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 20), l: Math.round(r.left), r: Math.round(r.right),
                    ok: r.left >= 0 && r.right <= innerWidth && !!hit && (hit === e || e.contains(hit)) }; });
       return { vw: innerWidth, right: Math.max(...[...bar.querySelectorAll('*')].map(e => e.getBoundingClientRect().right)), h: Math.round(br.height),
-               pos: getComputedStyle(bar).position, ctl, n: ctl.length }; })()"""
+               pos: getComputedStyle(bar).position, ctl, n: ctl.length, side: de.scrollWidth - de.clientWidth,
+               row2: document.getElementById('tabs').getBoundingClientRect().top >= document.querySelector('.brand').getBoundingClientRect().bottom }; })()"""
+    # The header as the app draws it from a state: /api/state answers with these fields on every poll (the header repaints its slots
+    # on each), and the bar is read once it has settled — the poll applied, the header drawn, the bar's fit (card 16e) made.
+    PATCH = """(p => { window.__statePatch = p; if (window.__fetchPatched) return; window.__fetchPatched = true; const f = window.fetch;
+      window.fetch = async function (u) { const r = await f.apply(this, arguments);
+        if (!/\\/api\\/state(\\?|$)/.test(String((u && u.url) || u))) return r;
+        const j = await r.clone().json().catch(() => null); if (!j || !j.data) return r;
+        Object.assign(j.data, window.__statePatch); return new Response(JSON.stringify(j), { status: r.status, headers: r.headers }); }; })"""
+    UPD = {"panel_outdated": True, "latest_remote": "1.8.10-beta"}   # the update pill, the check button beside it
+    TURN = [{"fork": f, "kind": k, "node": "n1", "installed": "1.0", "latest": "1.1", "ids": ["x"]}
+            for f, k in (("cacggghp", "turn"), ("MYSOREZ", "turn"), ("csqtt", "csqtt"))]   # «3 updates» beside it
+    def bar_as(tab, patch):
+        tab.ev("(%s)(%s)" % (PATCH, json.dumps(patch)))
+        ev_mod(tab, "store", "await M.Store.poll(); return true;")
+        settle(tab, 400)
+        return tab.ev(BAR)
     for lang in ("en", "ru"):
         tab = open_app(lang, viewport=(390, 844))
         m = tab.ev(BAR)
@@ -777,8 +794,9 @@ try:
         else:
             check("[B14] ru 1280 px: the one sticky 56 px row, every header control on the screen and tappable",
                   m["h"] == 56 and m["pos"] == "sticky" and not bad and m["right"] <= m["vw"], bad or {k: m[k] for k in ("vw", "right", "h", "pos")})
-        # every header control on — the widest the bar gets — and measured in the same task: the header repaints its slots on the poll
-        m = tab.ev("(" + FULL + ", " + BAR + ")")
+        # every header control on: the update pill and its check button, the deployment badge, Logs (the vault lock is not: the
+        # header hides it for good, removed by request)
+        m = bar_as(tab, UPD)
         bad = [c for c in m["ctl"] if not c["ok"]]
         if lang == "ru":
             check("[B14] ru 1280 px, every header control on: still one 56 px row, Log out and the rest on the screen and tappable (before: Log out at 1 272–1 308 px)",
@@ -792,10 +810,25 @@ try:
     # up to 1 439px. Each control on the screen, the bar one 56 px row.
     for lang, w in (("en", 1340), ("ru", 1400)):
         tab = open_app(lang, viewport=(w, 900))
-        m = tab.ev("(" + FULL + ", " + BAR + ")")
+        m = bar_as(tab, UPD)
         bad = [c for c in m["ctl"] if not c["ok"]]
         check("[B14] %s %d px, every header control on: one 56 px row, every header control on the screen" % (lang, w),
               m["n"] >= 12 and not bad and m["h"] == 56 and m["right"] <= m["vw"], bad or {k: m[k] for k in ("vw", "right", "h")})
+        tab.close()
+
+    # Both update badges and the check button do not fit one row (card 16e): Russian needs ~1 360 px with the bar's parts close,
+    # ~1 510 px at its full spacing, English ~1 335–1 375 / ~1 440. Wider than 1 100 px the tabs then take a second row too.
+    BEFORE = {("ru", 1200): "1 347", ("ru", 1440): "1 493", ("en", 1200): "1 321"}   # where Log out ended (plant barwrap)
+    for lang, widths in (("ru", (1200, 1440)), ("en", (1200,))):
+        tab = open_app(lang, viewport=(widths[0], 900))
+        for w in widths:
+            br.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": 900, "deviceScaleFactor": 1, "mobile": False}, session=tab.s)
+            m = bar_as(tab, dict(UPD, turn_updates=TURN))
+            bad = [c for c in m["ctl"] if not c["ok"]]
+            check("[B14] %s %d px, both update badges and the check button: the tabs on a second row, every header control on the screen"
+                  " and tappable, the page not scrolling sideways (before: Log out ran to %s px)" % (lang, w, BEFORE[lang, w]),
+                  m["n"] >= 16 and m["row2"] and m["pos"] == "sticky" and not bad and m["side"] <= 0,
+                  bad or {k: m[k] for k in ("vw", "right", "h", "n", "row2", "side")})
         tab.close()
 
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────

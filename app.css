@@ -153,9 +153,11 @@ h1,h2,h3{font-family:var(--sans)}
 .tabs a.active::after{content:"";position:absolute;left:11px;right:11px;bottom:-1px;height:2px;border-radius:2px;
   background:var(--brand);box-shadow:0 0 9px color-mix(in srgb,var(--brand) 55%,transparent)}
 .appbar-right{margin-left:auto;display:flex;align-items:center;gap:14px}
-/* With every header control on (an update pill, the deployment badge, the vault lock) the bar ran past the screen; its parts sit
-   closer on desktop widths — English to 1 365px, Russian to 1 439px with less tab padding and its underline to match, where its
-   «УСТРОЙСТВА» tab (1.8.12 item 25; «ПИРЫ» before) spilled. Wider screens keep their spacing. */
+/* An update pill and the deployment badge ran the bar past the screen; its parts sit closer on desktop widths — English to
+   1 365px, Russian to 1 439px with less tab padding and its underline to match, where its «УСТРОЙСТВА» tab (1.8.12 item 25;
+   «ПИРЫ» before) spilled — so that bar keeps one row there. Wider screens keep their spacing. A bar that still does not fit (both
+   update badges and the check button need ~1 360px in Russian, ~1 510px at its full spacing) moves its tabs to a second row:
+   .appbar.wrapped below. */
 @media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}
 @media (min-width:901px) and (max-width:1439px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,html[lang="ru"] .updslot{gap:8px}
   html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}
@@ -163,6 +165,9 @@ h1,h2,h3{font-family:var(--sans)}
    they pushed its right half off the screen (operator 2026-12-02, «tabs on a second row»). The phone UI has its own bar. */
 @media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
   html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
+/* …and wider, the same second row when the bar's one row does not fit: app.js measures its parts and sets .wrapped. */
+@media (min-width:1101px){html:not([data-ui="m"]) .appbar.wrapped{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
+  html:not([data-ui="m"]) .appbar.wrapped .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
