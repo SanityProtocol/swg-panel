@@ -1959,6 +1959,100 @@ def _turn_wg_sports_proc(svcs):
     return out
 
 
+# The same answer from ONE NETLINK_SOCK_DIAG dump: the kernel lists the connected IPv4 UDP sockets, each with the id of the
+# cgroup it was made in (INET_DIAG_CGROUP_ID, kernel 5.7+) — the inode of that cgroup2 directory, the unit's own (read on
+# 5.15 and 6.8, 2026-12-02). No pid walk, no fd walk, no /proc/net/udp, which the kernel re-walks for every page it prints:
+# ~130 ms a pass at 20,000 streams against ~7.5 ms (measured on a laptop, 1.8.12 item 20's analysis); 4.1 → 0.3 ms on swgt.
+_SD = {"root": None, "units": {}, "off": False}   # the cgroup2 mount ("" none); {cgroup id: unit or ""}; off = /proc for good
+
+
+def _cg2_root():
+    """Where the cgroup2 hierarchy is mounted — /sys/fs/cgroup, or a hybrid box's /sys/fs/cgroup/unified — "" when none."""
+    with contextlib.suppress(OSError):
+        with open("/proc/self/mounts") as f:
+            got = [p[1] for p in (ln.split() for ln in f) if len(p) > 2 and p[2] == "cgroup2"]
+        for want in ("/sys/fs/cgroup", "/sys/fs/cgroup/unified"):
+            if want in got:
+                return want
+        return got[0] if got else ""
+    return ""
+
+
+def _cg2_turn_units(root):
+    """{cgroup id: unit} for every cgroup directory whose path names a turn-proxy unit — the path _service_of_pid reads."""
+    out = {}
+    for d, _subs, _files in os.walk(root):
+        m = re.search(r"(vk-turn-proxy-[^/\s.]+)", d[len(root):])
+        if m:
+            with contextlib.suppress(OSError):
+                out[os.stat(d).st_ino] = m.group(1)
+    return out
+
+
+def _udp4_connected():
+    """[(local port, local IPv4, peer IPv4, cgroup id or None)] for every connected IPv4 UDP socket, one sock_diag dump."""
+    req = struct.pack("=BBBxI", socket.AF_INET, socket.IPPROTO_UDP, 0, 1 << 1) + b"\0" * 48   # inet_diag_req_v2: ESTABLISHED
+    rows, nl = [], socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, 4)                      # NETLINK_SOCK_DIAG
+    try:
+        nl.settimeout(2)
+        nl.sendto(struct.pack("=IHHII", 16 + len(req), 20, 0x301, 1, 0) + req, (0, 0))       # SOCK_DIAG_BY_FAMILY, dump
+        while True:
+            data, off = nl.recv(1 << 20), 0
+            while off + 16 <= len(data):
+                ln, typ = struct.unpack_from("=IH", data, off)
+                if typ == 3:                                                                 # NLMSG_DONE
+                    return rows
+                if typ == 2 or ln < 88:                                                      # NLMSG_ERROR, or a short one
+                    raise OSError("sock_diag answered type %d" % typ)
+                b, a, cg = off + 16, off + 88, None                                          # inet_diag_msg: 72 bytes
+                while a + 4 <= off + ln:
+                    alen, atyp = struct.unpack_from("=HH", data, a)
+                    if atyp == 21 and alen >= 12:                                            # INET_DIAG_CGROUP_ID
+                        cg = struct.unpack_from("=Q", data, a + 4)[0]
+                    a += max(4, (alen + 3) & ~3)
+                rows.append((struct.unpack_from(">H", data, b + 4)[0], data[b + 8:b + 12], data[b + 24:b + 28], cg))
+                off += (ln + 3) & ~3
+    finally:
+        nl.close()
+
+
+def _turn_wg_sports_diag(svcs):
+    """_turn_wg_sports_proc's answer from the dump, or None when this box cannot give it — no cgroup2 hierarchy, a kernel
+    that does not name a socket's cgroup (before 5.7), a loopback socket in the root cgroup (processes not kept in cgroup2):
+    /proc from then on — or sock_diag refused this pass (tried again on the next). A cgroup id is looked up in the cgroup
+    tree once, when it first shows (a unit's restart makes a new one); ids no longer seen are dropped."""
+    st = _SD
+    if st["off"]:
+        return None
+    if st["root"] is None:
+        st["root"] = _cg2_root()
+    if not st["root"]:
+        st["off"] = True
+        return None
+    try:
+        rows = _udp4_connected()
+        top = os.stat(st["root"]).st_ino
+    except OSError:
+        return None
+    lo = b"\x7f\x00\x00\x01"
+    mine = [(p, cg) for p, src, dst, cg in rows if src == lo and dst == lo]
+    if any(cg is None or cg == top for _p, cg in mine):
+        st["off"] = True
+        return None
+    units = st["units"]
+    if any(cg not in units for _p, cg in mine):
+        found = _cg2_turn_units(st["root"])
+        for _p, cg in mine:
+            units[cg] = found.get(cg, "")
+    for gone in set(units) - {cg for _p, cg in mine}:
+        del units[gone]
+    want, out = set(svcs), {}
+    for p, cg in mine:
+        if units[cg] in want:
+            out.setdefault(units[cg], set()).add(str(p))
+    return out
+
+
 def _attach_turn_wg_sports(tp):
     """Attach wg_sports — the localhost SOURCE ports this proxy uses to reach its wg backend. A wg peer that came
     in via a proxy has endpoint 127.0.0.1:<one of these ports>, so the panel can tell WHICH proxy a client used
@@ -1970,7 +2064,10 @@ def _attach_turn_wg_sports(tp):
         # (2026-10-10) and this was always empty there. Asking cost two `ss` a pass for it.
         if not tp or TURN_DOCKER:
             return
-        by_svc = _turn_wg_sports_proc(sorted({t.get("service") for t in tp if t.get("service")}))
+        svcs = sorted({t.get("service") for t in tp if t.get("service")})
+        by_svc = _turn_wg_sports_diag(svcs)          # one sock_diag dump; None → this box reads /proc
+        if by_svc is None:
+            by_svc = _turn_wg_sports_proc(svcs)
         for t in tp:
             svc = t.get("service") or ""
             if svc in by_svc:

@@ -1,0 +1,246 @@
+#!/usr/bin/env python3
+"""Self-test — a turn proxy's loopback source ports from ONE sock_diag dump, /proc only where the box cannot give them.
+
+`wg_sports` (turn_wg_sports_proc_selftest.py says what it is for) was read by walking every pid's cgroup, the proxies' fds
+and /proc/net/udp — which the kernel re-walks for every page it prints: ~130 ms a pass at 20,000 streams. One
+NETLINK_SOCK_DIAG dump lists the connected IPv4 UDP sockets with the id of the cgroup each was made in (kernel 5.7+), the
+inode of the unit's cgroup2 directory: ~7.5 ms at 20,000 (1.8.12 item 20's analysis; 4.1 → 0.3 ms on swgt).
+
+  [1] The real kernel: this process opens sockets and is named a proxy unit — the dump reports exactly its connected UDP
+      sockets from 127.0.0.1 to 127.0.0.1 (not one to 127.0.0.53, an unconnected one, a TCP pair, one to a remote
+      address), with the same ports as the /proc read; another unit's sockets are not its.
+  [2] The cgroup tree: every directory whose path names a turn-proxy unit (system.slice, a slice of its own, an LXC
+      container's hierarchy) maps its inode to the unit; other units do not.
+  [3] The cache: a new cgroup id walks the tree once, a known one never; a non-proxy id is remembered too; ids no longer
+      seen are dropped; a unit's restart (a new id) walks again.
+  [4] Where the box cannot give it: a socket with no cgroup id (a kernel before 5.7), a loopback socket in the root
+      cgroup, no cgroup2 hierarchy → None and /proc from then on (no dump again); sock_diag refused → None this pass
+      only; _attach_turn_wg_sports then reads /proc.
+  [5] The cgroup2 mount: /sys/fs/cgroup, a hybrid box's /sys/fs/cgroup/unified, none on a cgroup v1 box.
+  [6] A Docker node: nothing asked, no dump.
+
+Run: python3 tests/turn_wg_sports_diag_selftest.py   (0 = pass)
+  --plant <x>  plant one defect and expect RED on its own check (exit 0 when caught).
+     anypeer     the peer address is not checked (a socket to 127.0.0.53 counts)
+     byteorder   the port is read in host byte order
+     nocgfall    a socket without a cgroup id is taken as "not a proxy" instead of falling back to /proc
+     rootcg      a loopback socket in the root cgroup is not a reason to fall back
+     walkeach    the cgroup tree is walked on every pass
+     noprune     ids no longer seen are kept
+     offonerr    a refused dump switches the box to /proc for good
+"""
+import importlib.machinery, importlib.util, io, os, socket, sys, tempfile, threading
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else None
+SRC = open(os.path.join(ROOT, "swg-noded"), encoding="utf-8").read()
+FAILS = []
+
+
+def check(name, cond, detail=""):
+    print(("  PASS " if cond else "  FAIL ") + name + (("  — %s" % (detail,)) if detail and not cond else ""))
+    if not cond:
+        FAILS.append(name)
+
+
+PLANTS = {
+    "anypeer": ("""if src == lo and dst == lo]""", """if src == lo]"""),
+    "byteorder": ("""rows.append((struct.unpack_from(">H", data, b + 4)[0]""", """rows.append((struct.unpack_from("=H", data, b + 4)[0]"""),
+    "nocgfall": ("""    if any(cg is None or cg == top for _p, cg in mine):""", """    if any(cg == top for _p, cg in mine):"""),
+    "rootcg": ("""    if any(cg is None or cg == top for _p, cg in mine):""", """    if any(cg is None for _p, cg in mine):"""),
+    "walkeach": ("""    if any(cg not in units for _p, cg in mine):""", """    if mine:"""),
+    "noprune": ("""    for gone in set(units) - {cg for _p, cg in mine}:
+        del units[gone]""", """    pass"""),
+    "offonerr": ("""        top = os.stat(st["root"]).st_ino
+    except OSError:
+        return None""", """        top = os.stat(st["root"]).st_ino
+    except OSError:
+        st["off"] = True
+        return None"""),
+}
+if PLANT:
+    a, b = PLANTS[PLANT]
+    assert SRC.count(a) == 1, "plant anchor not unique/absent — this run would measure nothing: " + PLANT
+    SRC = SRC.replace(a, b)
+
+T = tempfile.mkdtemp(prefix="wgsdiag-")
+prog = os.path.join(T, "swg-noded")
+open(prog, "w", encoding="utf-8").write(SRC)
+os.environ["SWG_NODED_STATE"] = os.path.join(T, "state")
+ld = importlib.machinery.SourceFileLoader("wsd_noded", prog)
+N = importlib.util.module_from_spec(importlib.util.spec_from_loader("wsd_noded", ld))
+try:
+    ld.exec_module(N)
+except SystemExit:
+    pass
+sys.excepthook, threading.excepthook = sys.__excepthook__, threading.__excepthook__
+N.log = lambda *a, **k: None
+REAL = {k: getattr(N, k) for k in ("_udp4_connected", "_cg2_turn_units", "_cg2_root", "_service_of_pid")}
+U, OTHER = "vk-turn-proxy-WINGS-N-56004", "vk-turn-proxy-samosvalishe-56007"
+
+
+def reset(**over):
+    for k, v in REAL.items():
+        setattr(N, k, v)
+    for k, v in over.items():
+        setattr(N, k, v)
+    N._SD.update(root=None, units={}, off=False)
+
+
+# ── [1] the real kernel ──────────────────────────────────────────────────────────────────────
+print("[1] the real kernel")
+root = REAL["_cg2_root"]()
+cgpath = ""
+with open("/proc/self/cgroup") as f:
+    for ln in f:
+        if ln.startswith("0::"):
+            cgpath = ln.strip()[3:]
+mycg = os.stat(root + cgpath).st_ino if root and cgpath else None
+probe = None
+if mycg is not None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.bind(("127.0.0.1", 0)); s.connect(("127.0.0.1", 9))
+        with __import__("contextlib").suppress(OSError):
+            probe = [r for r in REAL["_udp4_connected"]() if r[3] == mycg]   # by its cgroup, not its port: a port read
+if not probe:                                                                     # wrong must not skip the checks below
+    print("  SKIP this kernel gives no socket cgroup id (cgroup2 %r, kernel before 5.7?) — [2]–[6] still run" % root)
+else:
+    keep = []
+    def sock(kind, bind, peer=None):
+        s = socket.socket(socket.AF_INET, kind); keep.append(s)
+        s.bind(bind)
+        if peer:
+            s.connect(peer)
+        return s.getsockname()[1]
+    lsn = socket.socket(socket.AF_INET, socket.SOCK_STREAM); keep.append(lsn); lsn.bind(("127.0.0.1", 0)); lsn.listen(1)
+    good = {str(sock(socket.SOCK_DGRAM, ("127.0.0.1", 0), ("127.0.0.1", 51820))) for _ in range(3)}
+    dns = str(sock(socket.SOCK_DGRAM, ("127.0.0.1", 0), ("127.0.0.53", 53)))
+    unc = str(sock(socket.SOCK_DGRAM, ("127.0.0.1", 0)))
+    tcp = str(sock(socket.SOCK_STREAM, ("127.0.0.1", 0), lsn.getsockname()))
+    remote = None
+    with __import__("contextlib").suppress(OSError):
+        remote = str(sock(socket.SOCK_DGRAM, ("0.0.0.0", 0), ("203.0.113.9", 443)))
+    def same_cg(pid):     # every process of this cgroup is the "unit", as its cgroup makes it for the dump
+        try:
+            with open("/proc/%s/cgroup" % pid) as f:
+                return any(ln.strip() == "0::" + cgpath for ln in f)
+        except OSError:
+            return False
+    reset(_cg2_turn_units=lambda r: {mycg: U}, _service_of_pid=lambda pid: U if same_cg(pid) else "")
+    got = N._turn_wg_sports_diag([U, OTHER])
+    old = N._turn_wg_sports_proc([U, OTHER])
+    mine = (got or {}).get(U, set())
+    check("[1] the connected UDP sockets 127.0.0.1 → 127.0.0.1 of the unit's cgroup, as strings", good <= mine, (got, good))
+    check("[1] not one to 127.0.0.53, an unconnected one, a TCP pair, one to a remote address",
+          not ({dns, unc, tcp, remote} & mine), got)
+    check("[1] the same ports as the /proc read of the same sockets", got == old, (got, old))
+    check("[1] another unit's sockets are not this one's", OTHER not in (got or {}), got)
+    reset(_cg2_turn_units=lambda r: {}, _service_of_pid=lambda pid: "")
+    check("[1] a cgroup that names no proxy: nothing", N._turn_wg_sports_diag([U]) == {}, N._turn_wg_sports_diag([U]))
+    for s in keep:
+        s.close()
+
+# ── [2] the cgroup tree ───────────────────────────────────────────────────────────────────────
+print("\n[2] the cgroup tree")
+reset()
+fake = os.path.join(T, "cg")
+dirs = {"system.slice/%s.service" % U: U, "swg-turn.slice/vk-turn-proxy-own-56010.service": "vk-turn-proxy-own-56010",
+        "lxc.payload.c1/system.slice/vk-turn-proxy-lxc-56012.service": "vk-turn-proxy-lxc-56012",
+        "system.slice/other.service": None, "user.slice": None}
+for d in dirs:
+    os.makedirs(os.path.join(fake, d))
+m = N._cg2_turn_units(fake)
+want = {os.stat(os.path.join(fake, d)).st_ino: u for d, u in dirs.items() if u}
+check("[2] system.slice, a slice of its own, an LXC container's hierarchy: each unit's directory by its inode", m == want, (m, want))
+
+# ── [3] the cache ────────────────────────────────────────────────────────────────────────────
+print("\n[3] the cache")
+LO = b"\x7f\x00\x00\x01"
+WALKS, ROWS = [], []
+reset(_cg2_root=lambda: fake, _udp4_connected=lambda: list(ROWS),
+      _cg2_turn_units=lambda r: (WALKS.append(r), {101: U, 202: OTHER})[1])
+ROWS[:] = [(50000, LO, LO, 101), (50001, LO, LO, 101), (50002, LO, LO, 999)]
+got = N._turn_wg_sports_diag([U, OTHER])
+check("[3] a new id walks the tree once; the unit's ports; a non-proxy id answers nothing",
+      len(WALKS) == 1 and got == {U: {"50000", "50001"}}, (WALKS, got))
+got = N._turn_wg_sports_diag([U, OTHER])
+check("[3] known ids (the proxy's and the non-proxy's) never walk again", len(WALKS) == 1 and got == {U: {"50000", "50001"}},
+      (WALKS, got))
+ROWS[:] = [(50003, LO, LO, 202)]
+got = N._turn_wg_sports_diag([U, OTHER])
+check("[3] a unit's restart (a new id) walks again", len(WALKS) == 2 and got == {OTHER: {"50003"}}, (WALKS, got))
+check("[3] ids no longer seen are dropped", set(N._SD["units"]) == {202}, N._SD["units"])
+
+# ── [4] where the box cannot give it ──────────────────────────────────────────────────────────
+print("\n[4] where the box cannot give it")
+DUMPS = []
+def dump_of(rows):
+    return lambda: (DUMPS.append(1), list(rows))[1]
+top = os.stat(fake).st_ino
+for label, rows in (("a socket with no cgroup id (a kernel before 5.7)", [(50000, LO, LO, None)]),
+                    ("a loopback socket in the root cgroup", [(50000, LO, LO, top)])):
+    reset(_cg2_root=lambda: fake, _udp4_connected=dump_of(rows), _cg2_turn_units=lambda r: {101: U})
+    DUMPS.clear()
+    a = N._turn_wg_sports_diag([U]); b = N._turn_wg_sports_diag([U])
+    check("[4] %s: None, and /proc from then on (no second dump)" % label, a is None and b is None and len(DUMPS) == 1,
+          (a, b, DUMPS))
+reset(_cg2_root=lambda: "", _udp4_connected=dump_of([]))
+DUMPS.clear()
+check("[4] no cgroup2 hierarchy: None, no dump", N._turn_wg_sports_diag([U]) is None and not DUMPS and N._SD["off"], DUMPS)
+def refused():
+    DUMPS.append(1)
+    raise OSError(93, "Protocol not supported")
+reset(_cg2_root=lambda: fake, _udp4_connected=refused)
+DUMPS.clear()
+a = N._turn_wg_sports_diag([U]); b = N._turn_wg_sports_diag([U])
+check("[4] sock_diag refused: None this pass, asked again the next", a is None and b is None and len(DUMPS) == 2, (a, b, DUMPS))
+PROC = []
+reset(_cg2_root=lambda: fake, _udp4_connected=refused)
+N._turn_wg_sports_proc = lambda svcs: (PROC.append(svcs), {U: {"50100"}})[1]
+N.TURN_DOCKER = False
+tp = [{"service": U}]
+N._attach_turn_wg_sports(tp)
+check("[4] _attach_turn_wg_sports then reads /proc", PROC == [[U]] and tp[0].get("wg_sports") == ["50100"], (PROC, tp))
+reset(_cg2_root=lambda: fake, _udp4_connected=dump_of([(50000, LO, LO, 101)]), _cg2_turn_units=lambda r: {101: U})
+PROC.clear(); tp = [{"service": U}]
+N._attach_turn_wg_sports(tp)
+check("[4] … and only then: a dump that answers is the answer", not PROC and tp[0].get("wg_sports") == ["50000"], (PROC, tp))
+
+# ── [5] the cgroup2 mount ─────────────────────────────────────────────────────────────────────
+print("\n[5] the cgroup2 mount")
+real_open = open
+def mounts(text):
+    def o(path, *a, **k):
+        if path == "/proc/self/mounts":
+            return io.StringIO(text)
+        return real_open(path, *a, **k)
+    return o
+for label, text, want in (
+        ("a cgroup2 box", "sysfs /sys sysfs rw 0 0\ncgroup2 /sys/fs/cgroup cgroup2 rw 0 0\n", "/sys/fs/cgroup"),
+        ("a hybrid box", "tmpfs /sys/fs/cgroup tmpfs ro 0 0\ncgroup2 /sys/fs/cgroup/unified cgroup2 rw 0 0\n"
+                         "cgroup /sys/fs/cgroup/systemd cgroup rw,name=systemd 0 0\n", "/sys/fs/cgroup/unified"),
+        ("a cgroup v1 box", "tmpfs /sys/fs/cgroup tmpfs ro 0 0\ncgroup /sys/fs/cgroup/pids cgroup rw,pids 0 0\n", "")):
+    reset()
+    N.open = mounts(text)
+    got = N._cg2_root()
+    del N.open
+    check("[5] %s: %r" % (label, want), got == want, got)
+
+# ── [6] a Docker node ────────────────────────────────────────────────────────────────────────
+print("\n[6] a Docker node")
+reset(_udp4_connected=dump_of([]))
+DUMPS.clear()
+N.TURN_DOCKER = True
+tp = [{"service": U}]
+N._attach_turn_wg_sports(tp)
+check("[6] no dump, nothing attached", not DUMPS and "wg_sports" not in tp[0], (DUMPS, tp))
+N.TURN_DOCKER = False
+
+import shutil
+shutil.rmtree(T, ignore_errors=True)
+print("\n%s — %d failed" % ("RED" if FAILS else "GREEN", len(FAILS)))
+if PLANT:
+    print("(--plant %s expects RED above)" % PLANT)
+    sys.exit(0 if FAILS else 1)
+sys.exit(1 if FAILS else 0)
