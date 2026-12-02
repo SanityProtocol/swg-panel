@@ -168,6 +168,14 @@ h1,h2,h3{font-family:var(--sans)}
 /* …and wider, the same second row when the bar's one row does not fit: app.js measures its parts and sets .wrapped. */
 @media not all and (max-width:1100px){html:not([data-ui="m"]) .appbar.wrapped{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
   html:not([data-ui="m"]) .appbar.wrapped .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
+/* 1100px and below, when even its own row is too narrow for the right half (both update badges and the check button, ~681–850px),
+   the bar takes the phone's arrangement — the icon buttons beside the brand, the tabs, then the version and the status pills —
+   still sticky, its sides the content's 22px (operator 2026-12-02, «B: phone layout»). app.js measures that half: .stacked. */
+@media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar.stacked{gap:8px 6px;padding-top:8px;padding-bottom:8px}
+  html:not([data-ui="m"]) .appbar.stacked .brand{margin-right:auto}html:not([data-ui="m"]) .appbar.stacked .appbar-right{display:contents}
+  html:not([data-ui="m"]) .appbar.stacked .appbar-right>:is(.iconbtn,.acct-wrap){order:1}html:not([data-ui="m"]) .appbar.stacked .tabs{order:2}
+  html:not([data-ui="m"]) .appbar.stacked :is(.appver,.appbar-right>.livepill,.appbar-right>.tport,.appbar-right>.updslot){order:3}
+  html:not([data-ui="m"]) .appbar.stacked .appbar-right>.livepill{margin-left:auto}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with

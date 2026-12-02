@@ -47,7 +47,10 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         button do not fit one row (card 16e): at 1 200 px in both languages and at 1 440 px in Russian the tabs take a second row,
         every control on the screen, the page not scrolling sideways. The header is drawn by the app from a patched /api/state,
         and read once its fit is made; a failed host update's tag keeps its one line just past the row (it broke onto two, and
-        the bar stayed one row). Plants rutight, entight, barwrap, tagnowrap
+        the bar stayed one row). At 1 100 px and below the right half has a row of its own; with both badges and the check button
+        that row is wider than a 768 px window in Russian and an 820 px one in English (card 16f): there the bar takes the phone's
+        arrangement, still sticky, every control on the screen — with no badge it keeps card 16a's look. Plants rutight, entight,
+        barwrap, tagnowrap, barstack
   [B15] the grids' traffic rail covers no row action (OE, 1.8.9): at 1 280×900 it sat over the last action of every row in its
         band (a click on Delete peer opened the rail's Custom dates); at 1 366 it never did (the control)
   [B16] the Add-node command names the panel's confirmed address (OE, 1.8.9): opened through a tunnel or another name, it was
@@ -149,9 +152,11 @@ PERTURBATIONS = {
                            'html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}\n', ""),
     "entight": ("app.css", "@media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}\n", ""),
     # [B14] (card 16e): the bar wider than 1 100 px never moves its tabs to a second row, whatever it holds
-    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.getBoundingClientRect().width);', 'bar.classList.toggle("wrapped", false);'),
+    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bw);', 'bar.classList.toggle("wrapped", false);'),
     # [B14] (card 16e, review F3): the host update's tag may wrap its words again — on a crowded row it shrinks instead
     "tagnowrap": ("app.css", ".livepill,.onlinetag,.onl-toggle,.tport,.hostproc-tag{white-space:nowrap}", ".livepill,.onlinetag,.onl-toggle,.tport{white-space:nowrap}"),
+    # [B14] (card 16f): 1 100 px and below, a right half wider than its own row never takes the phone's arrangement
+    "barstack": ("app.js", 'bar.classList.toggle("stacked", narrow.matches && !phone.matches && !isMobile() && half > bw', 'bar.classList.toggle("stacked", false && half > bw'),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
@@ -763,7 +768,9 @@ try:
                    ok: r.left >= 0 && r.right <= innerWidth && !!hit && (hit === e || e.contains(hit)) }; });
       return { vw: innerWidth, right: Math.max(...[...bar.querySelectorAll('*')].map(e => e.getBoundingClientRect().right)), h: Math.round(br.height),
                pos: getComputedStyle(bar).position, ctl, n: ctl.length, side: de.scrollWidth - de.clientWidth,
-               row2: document.getElementById('tabs').getBoundingClientRect().top >= document.querySelector('.brand').getBoundingClientRect().bottom }; })()"""
+               row2: document.getElementById('tabs').getBoundingClientRect().top >= document.querySelector('.brand').getBoundingClientRect().bottom,
+               phone: (t => document.getElementById('acct-btn').getBoundingClientRect().bottom <= t.top && document.getElementById('livepill').getBoundingClientRect().top >= t.bottom)
+                      (document.getElementById('tabs').getBoundingClientRect()) }; })()"""
     # The header as the app draws it from a state: /api/state answers with these fields on every poll (the header repaints its slots
     # on each), and the bar is read once it has settled — the poll applied, the header drawn, the bar's fit (card 16e) made.
     PATCH = """(p => { window.__statePatch = p; if (window.__fetchPatched) return; window.__fetchPatched = true; const f = window.fetch;
@@ -853,6 +860,24 @@ try:
           fit["tag"] and fit["one"] and 1101 < w < 1300 and 0 < tagh <= 30 and m["row2"] and not bad and m["side"] <= 0,
           bad or dict(fit, w=w, tagh=tagh, row2=m["row2"], side=m["side"]))
     tab.close()
+
+    # 1 100 px and below the right half has a row of its own, and with both badges and the check button that row is wider than a
+    # window of ~681–850 px (card 16f): there the bar takes the phone's arrangement — Log out and the icons beside the brand, the
+    # tabs, then the version and the status pills — and stays sticky. With no badge it keeps card 16a's look.
+    BEFORE = {("ru", 768): "841", ("en", 820): "834"}   # where Log out ended (plant barstack)
+    for lang, w in (("ru", 768), ("en", 820)):
+        tab = open_app(lang, viewport=(w, 900))
+        m = bar_as(tab, dict(UPD, turn_updates=TURN))
+        bad = [c for c in m["ctl"] if not c["ok"]]
+        check("[B14] %s %d px, both update badges and the check button: the phone's arrangement, every header control on the screen and"
+              " tappable, the page not scrolling sideways (before: Log out ran to %s px)" % (lang, w, BEFORE[lang, w]),
+              m["n"] >= 16 and m["phone"] and m["pos"] == "sticky" and not bad and m["side"] <= 0,
+              bad or {k: m[k] for k in ("vw", "right", "h", "n", "phone", "side")})
+        if lang == "ru":
+            m = bar_as(tab, {})
+            check("[B14] ru 768 px, no update badge: card 16a's bar — the right half on a row of its own, the tabs under it",
+                  not m["phone"] and m["row2"] and m["side"] <= 0, {k: m[k] for k in ("vw", "h", "phone", "row2", "side")})
+        tab.close()
 
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────
     RAIL = """(() => { const rail = document.querySelector('.trafficrail .railpanel'); if (!rail) return null;

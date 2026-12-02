@@ -421,9 +421,12 @@ function App() {
     // gaps and its parts' widths — the tabs' from their links, as wrapped they span the bar — measure the same on one row and on
     // two, so the answer cannot flip back and forth. Read again a frame after the bar's width or a part's size changes (the poll
     // rewrites the update badges): outside the observer's callback, whose own resize would otherwise be a loop.
+    // 1100px and below the right half has a row of its own; wider than that row, the bar takes the phone's arrangement
+    // (.stacked): that half's parts and its own gap (a display: contents box keeps its computed gap) also read the same either way.
     const bar = $(".appbar");
     if (bar && !bar._hObs && window.ResizeObserver) {
       const narrow = matchMedia("(max-width:1100px)");   // the 1100px rule's own bound: no gap at a zoomed, fractional width
+      const phone = matchMedia("(max-width:680px)");     // the phone arrangement's own rule
       let raf = 0;
       const fit = () => {
         raf = 0;
@@ -434,13 +437,17 @@ function App() {
           need += e.id === "tabs" ? a[a.length - 1].getBoundingClientRect().right - a[0].getBoundingClientRect().left
             : e.getBoundingClientRect().width + parseFloat(s.marginRight) + (e.classList.contains("appbar-right") ? 0 : parseFloat(s.marginLeft));   // its left margin is the auto spacer
         }
-        bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.getBoundingClientRect().width);   // not clientWidth: rounded, it could hide a fraction of a pixel at a zoom
+        const bw = bar.getBoundingClientRect().width;   // not clientWidth: rounded, it could hide a fraction of a pixel at a zoom
+        bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bw);
+        const right = $(".appbar-right"), parts = [...right.children].filter(e => e.getClientRects().length);
+        const half = parts.reduce((w, e) => w + e.getBoundingClientRect().width, 0) + parseFloat(getComputedStyle(right).columnGap) * Math.max(0, parts.length - 1);
+        bar.classList.toggle("stacked", narrow.matches && !phone.matches && !isMobile() && half > bw - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
       };
       bar._hObs = new ResizeObserver(() => {
         document.documentElement.style.setProperty("--appbar-h", (getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0) + "px");
         if (!raf) raf = requestAnimationFrame(fit);
       });
-      for (const e of [bar, ...bar.querySelectorAll(":scope > :not(#tabs), #tabs > a")]) bar._hObs.observe(e);
+      for (const e of [bar, ...bar.querySelectorAll(":scope > :not(#tabs), #tabs > a, .appbar-right > *")]) bar._hObs.observe(e);
     }
     const vl = $("#vaultlock-btn");   // padlock: removed from the header by request — kept (wired to lockVault) but always hidden
     if (vl) { vl.hidden = true; if (!vl._wired) { vl._wired = true; vl.onclick = lockVault; } }
