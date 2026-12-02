@@ -164,6 +164,8 @@ h1,h2,h3{font-family:var(--sans)}
 @media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
   html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}
   html:not([data-ui="m"]) .section-title{scroll-margin-top:93px}}   /* the 77px two-row bar + the same 16px (72 = 56 + 16) */
+/* …and below ~800px its buttons wrap to a third row (101px): the titles clear that too (round 2, verify F7) */
+@media (min-width:681px) and (max-width:800px){html:not([data-ui="m"]) .section-title{scroll-margin-top:117px}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
