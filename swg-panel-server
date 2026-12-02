@@ -2149,13 +2149,15 @@ def turn_pin(owner, arches=None, wait=25, force=False):
     now = time.time()
     if not force:
         c = _TURN_PIN_CACHE.get(owner)
-        # …and names the release the newest-release list (TURN_LATEST, what the update badge offers) names: right after a
-        # release the cache can still hold the previous one, and an update from the badge installed that (card 16b). A
-        # mismatch re-resolves below like an expired entry — the same bounded wait, and on a failed lookup the cached pin
-        # is still the fallback.
+        # …and is not older news than the newest-release list (TURN_LATEST, what the update badge offers): a pin cached
+        # BEFORE the list last learned another release can name the previous one, and an update from the badge installed
+        # that (card 16b). Such a pin re-resolves below like an expired entry — the same bounded wait; a failed lookup still
+        # returns it as the fallback. A pin resolved after the list's check is the newer news (GitHub ahead of the hourly
+        # list) and is served — re-resolving it would curl on every call until the next check.
         lat = next((v for f, v in (TURN_LATEST.get("forks") or {}).items() if turn_fork_owner(f.partition("@")[0]).lower() == owner.lower()), "")
-        if c and (now - c["at"]) < _TURN_PIN_TTL and all(a in (c["pin"].get("sums") or {}) for a in want) and (not lat or c["pin"].get("tag") == lat):
-            return c["pin"]                          # cached, covers every wanted arch, agrees with the list
+        if c and (now - c["at"]) < _TURN_PIN_TTL and all(a in (c["pin"].get("sums") or {}) for a in want) \
+                and (not lat or c["pin"].get("tag") == lat or c["at"] >= TURN_LATEST.get("checked", 0)):
+            return c["pin"]                          # cached, covers every wanted arch, not older than the list
     tag = _resolve_turn_tag(owner)
     if not tag:
         c = _TURN_PIN_CACHE.get(owner)

@@ -15,15 +15,16 @@ for all of them together. And the badge's update sent the newest tag, which the 
   [6] the running proxy is from ANOTHER repo under the same fork id (a fork id whose repo changed) → the newest
   [7] a node that does not report its arch, the mirror holding both → the pin carries both sums
   [8] the badge's update sends no tag (a tag is a rollback, held), as Settings' update does; turn_pin serves a cached pin
-      only while it names the release the newest-release list (what the badge shows) names — a mismatch re-resolves, and a
-      failed lookup still falls back to the cached pin, never to an empty one
+      unless it is older news than the newest-release list (what the badge shows): cached before the list's check AND naming
+      another release → it re-resolves (with sums), a failed lookup still falls back to it; one resolved after the list's
+      check is served (GitHub ahead of the hourly list) — no lookup on every call
   [9] a proxy from the fork's MOVED repo (samosvalishe/free-turn-proxy → hackdiaz-dev) is the same server, in any case
   [10] the panel's moved-repo map is the node's (swg-noded _TURN_REPO_MOVED)
 
 Hermetic: the module imported from a temp copy (removed at the end); the newest-release lookup and the mirror's GitHub
 fetch replaced. Run: python3 tests/turn_install_pin_selftest.py
      --perturb <name>   plants one regression and expects RED (PERTURB OK, exit 0):
-                        newest [1][2][3][5][9] · hold [3] · pending [5] · owner [6] · tagless [8] · listed [8] · moved [9] ·
+                        newest [1][2][3][5][9] · hold [3] · pending [5] · owner [6] · tagless [8] · listed [8] · ahead [8] · moved [9] ·
                         case [9]
 """
 import hashlib, importlib.machinery, importlib.util, os, re, shutil, sys, tempfile, threading
@@ -36,7 +37,8 @@ PLANTS = {   # (file, old, new)
     "pending": ("swg-panel-server", "    runs = ((pend[-1].get(\"pin\") or {}).get(\"tag\") if pend else \"\") or ", "    runs = "),
     "owner":   ("swg-panel-server", "\n         and own(tp.get(\"owner\") or turn_fork_owner(fork))), \"\")", "), \"\")"),
     "tagless": ("js/turn.js", "api.turnReinstall({ node, service: svc, owner })", "api.turnReinstall({ node, service: svc, owner, tag: \"v9\" })"),
-    "listed":  ("swg-panel-server", " and (not lat or c[\"pin\"].get(\"tag\") == lat):", ":"),
+    "listed":  ("swg-panel-server", "\\\n                and (not lat or c[\"pin\"].get(\"tag\") == lat or c[\"at\"] >= TURN_LATEST.get(\"checked\", 0)):", ":"),
+    "ahead":   ("swg-panel-server", " or c[\"at\"] >= TURN_LATEST.get(\"checked\", 0)):", "):"),
     "moved":   ("swg-panel-server", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip().lower(), (x or \"\").strip().lower())", "n = lambda x: (x or \"\").strip().lower()"),
     "case":    ("swg-panel-server", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip().lower(), (x or \"\").strip().lower())", "n = lambda x: _TURN_REPO_MOVED.get((x or \"\").strip(), (x or \"\").strip()).lower()"),
 }
@@ -122,26 +124,37 @@ try:
     rc = re.findall(r"turnReinstall\(\{[^}]*\}[^)]*\)", body)
     check("the badge's reinstall sends no tag (nor anything for one)", rc and all(c == "turnReinstall({ node, service: svc, owner })" for c in rc), rc)
     import time as _t
-    saved = (P._resolve_turn_tag, P.turn_sum)
+    saved = (P._resolve_turn_tag, P.turn_sum, dict(P.TURN_LATEST))
     try:
         resolved = []
         P._resolve_turn_tag = lambda owner: (resolved.append(owner), RESOLVE[0])[1]
-        P.turn_sum = lambda owner, tag, arch, need_file=False: "sum-" + tag
-        P.TURN_LATEST["forks"] = {FORK: "v4.2.0"}
+        def sum_stub(owner, tag, arch, need_file=False):   # as turn_sum: the sum lands in _TURN_SUMS, where turn_pin reads it
+            s = "sum-" + tag
+            with P._TURN_SUMS_LOCK:
+                P._TURN_SUMS[owner + "|" + tag + "|" + arch] = s
+            return s
+        P.turn_sum = sum_stub
+        T = _t.time()
+        P.TURN_LATEST.update(forks={FORK: "v4.2.0"}, checked=int(T) - 60)
         RESOLVE = ["v4.2.0"]
-        P._TURN_PIN_CACHE[OWNER] = {"at": _t.time(), "pin": {"tag": "v4.2.0", "sums": {"amd64": "sum-v4.2.0"}}}
+        P._TURN_PIN_CACHE[OWNER] = {"at": T - 600, "pin": {"tag": "v4.2.0", "sums": {"amd64": "sum-v4.2.0"}}}
         resolved.clear(); p = REAL_TURN_PIN(OWNER, ["amd64"])
         check("a cached pin naming the list's release is served, no lookup", p.get("tag") == "v4.2.0" and not resolved, (p, resolved))
-        P._TURN_PIN_CACHE[OWNER] = {"at": _t.time(), "pin": {"tag": "v4.1.3", "sums": {"amd64": "sum-v4.1.3"}}}
+        P._TURN_PIN_CACHE[OWNER] = {"at": T - 600, "pin": {"tag": "v4.1.3", "sums": {"amd64": "sum-v4.1.3"}}}
         resolved.clear(); p = REAL_TURN_PIN(OWNER, ["amd64"])
-        check("a cached pin naming another release re-resolves: the list's release", p.get("tag") == "v4.2.0" and resolved == [OWNER], (p, resolved))
-        P._TURN_PIN_CACHE[OWNER] = {"at": _t.time(), "pin": {"tag": "v4.1.3", "sums": {"amd64": "sum-v4.1.3"}}}
+        check("cached before the list's check, naming another release: re-resolved, with its sum", p == {"tag": "v4.2.0", "sums": {"amd64": "sum-v4.2.0"}} and resolved == [OWNER], (p, resolved))
+        resolved.clear(); p = REAL_TURN_PIN(OWNER, ["amd64"])
+        check("…and the re-resolved pin is then served, no second lookup", p.get("tag") == "v4.2.0" and not resolved, (p, resolved))
+        P._TURN_PIN_CACHE[OWNER] = {"at": T - 30, "pin": {"tag": "v4.3.0", "sums": {"amd64": "sum-v4.3.0"}}}
+        resolved.clear(); p = REAL_TURN_PIN(OWNER, ["amd64"])
+        check("resolved AFTER the list's check (GitHub ahead of it): served, no lookup on every call", p.get("tag") == "v4.3.0" and not resolved, (p, resolved))
+        P._TURN_PIN_CACHE[OWNER] = {"at": T - 600, "pin": {"tag": "v4.1.3", "sums": {"amd64": "sum-v4.1.3"}}}
         RESOLVE = [""]
         p = REAL_TURN_PIN(OWNER, ["amd64"])
         check("…GitHub not answering: the last verified pin, never an empty one", p == {"tag": "v4.1.3", "sums": {"amd64": "sum-v4.1.3"}}, p)
     finally:
-        P._resolve_turn_tag, P.turn_sum = saved
-        P.TURN_LATEST["forks"] = {}; P._TURN_PIN_CACHE.pop(OWNER, None)
+        P._resolve_turn_tag, P.turn_sum = saved[0], saved[1]
+        P.TURN_LATEST.clear(); P.TURN_LATEST.update(saved[2]); P._TURN_PIN_CACHE.pop(OWNER, None)
 
     print("\n[9] a proxy from the fork's moved repo")
     SF = "samosvalishe"
