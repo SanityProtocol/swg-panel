@@ -4209,7 +4209,7 @@ export const STR = {
   "They are imported as devices, so reclaiming does not disconnect them.":
     "Они импортируются как устройства, поэтому возврат их не отключает.",
   "Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.": "Должна быть свободна во всём флоте. Оба вида выдают адреса клиентам во время работы, поэтому её смена не делает недействительными ничьи учётные данные.",
-  "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its devices. Reclaiming writes the record back from what the node reports.": "Узел всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его устройствами никто не управляет. Возврат восстановит запись из того, что сообщает узел.",
+  "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its devices. Reclaiming writes the record back from what the node reports.": "Нода всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его устройствами никто не управляет. Возврат восстановит запись из того, что сообщает нода.",
   "This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.": "В панели нет записи об этом сервере {v1}, хотя нода его держит — поэтому его никто не запускает, его устройств нет в ростере, а пересборка его не вернёт. Откройте его и нажмите «Вернуть», чтобы забрать его вместе с устройствами.",
   "Reclaiming…": "Возврат…",
   "Reclaimed {v1}": "{v1} возвращён",
@@ -7468,7 +7468,7 @@ export const STR = {
   "Reclaimed a WDTT server": "Возвращён сервер WDTT",
   "Reclaimed a csqtt server": "Возвращён сервер csqtt",
   "{count} kept": "сохранено: {count}",
-  "no users in its store": "в его хранилище нет пользователей",
+  "no users in its store": "в его хранилище нет устройств",
   "no devices in its store": "в его хранилище нет устройств",
   "the node never reported the restored key — it may be too old to accept one": "нода так и не сообщила о восстановленном ключе — возможно, она слишком старая, чтобы его принять",
   "automatic, attempt {v1} of {v2}": "автоматически, попытка {v1} из {v2}",
