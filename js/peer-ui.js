@@ -705,7 +705,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
   const vkUser = peer.user_id ? Store.recon.users.find(u => u.id === peer.user_id) : null;
   const vk = userVkLink(vkUser);   // this user's own link, falling back to the panel test link (subs never fall back)
   const vkLinks = userVkLinks(vkUser);   // all of the user's links — forks that support several embed them all
-  const base = confBase(peer, Store.nodeName(t.node), t.ip);
+  const names = { base: confBase(peer, Store.nodeName(t.node), t.ip), node: Store.nodeName(t.node), ip: t.ip };   // what turnFileName names a download by
   if (!order.length) return html`<div class="hint">${T("No turn-proxy forwards to this interface.")}</div>`;
   const fi = Math.min(selFork, order.length - 1); const fork = order[fi];
   const list = byFork[fork]; const ii = Math.min(inst[fork] || 0, list.length - 1); const cur = list[ii];
@@ -738,7 +738,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
         onChange=${id => setSelClient(m => ({ ...m, [okey]: Math.max(0, clients.findIndex(c => c.id === id)) }))}/></div>` : null}
     </div>` : null}
     ${!vk ? html`<div class="notice warn"><${Ic} i="warn"/><span>${noVkSet(() => closeAllModals())}</span></div>` : null}
-    <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} base=${base} client=${client} os=${curOs}/>
+    <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} names=${names} client=${client} os=${curOs}/>
   </div>`;
 }
 // One turn-proxy's client artifact. Sync forks fill `text`; wingsv:// fills `buildAsync` (needs zlib), so
@@ -746,7 +746,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
 // client scans one, per `a.qr`) mirrors the sub page: in QR view the wg/awg config or link is a scannable
 // QR (tap to enlarge) and Copy grabs the IMAGE; the CLI command (`a.cmd`) always stays text — you can't scan a
 // shell line. Text view is the wrapping, auto-growing textarea.
-export function TurnCfgItem({ conf, tp, vk, vkLinks, base, client, os }) {
+export function TurnCfgItem({ conf, tp, vk, vkLinks, names, client, os }) {
   const a = turnArtifact(conf, tp, vk, vkLinks, client ? client.encoder : undefined, os);
   const [text, setText] = useState(a.text != null ? a.text : null);
   const [err, setErr] = useState(null);
@@ -775,7 +775,7 @@ export function TurnCfgItem({ conf, tp, vk, vkLinks, base, client, os }) {
       ${a.qr ? html`<button class="btn btn-mini" onClick=${() => setView(v => v === "qr" ? "text" : "qr")}><${Ic} i=${qrView ? "doc" : "qr"}/> ${qrView ? T("Show config") : T("Show QR")}</button>` : null}
       <span class="grow"></span>
       <button class="btn btn-mini" disabled=${!ready} onClick=${() => qrView ? copyQrImage(text, T("QR image")) : copy(text, a.uri ? T("Link copied") : T("Config copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
-      <button class="btn btn-mini" disabled=${!ready} onClick=${() => downloadConf(text, a.ext === "conf" ? wgTunnelName(Store.nodeName(t.node), t.ip, "t") : base + "-" + forkLabel(a.fork) + (portOf(tp.listen) ? "-" + portOf(tp.listen) : ""), a.ext)}><${Ic} i="download"/> ${T("Download .{v1}", { v1: a.ext || "conf" })}</button>
+      <button class="btn btn-mini" disabled=${!ready} onClick=${() => downloadConf(text, turnFileName(a, tp, names), a.ext)}><${Ic} i="download"/> ${T("Download .{v1}", { v1: a.ext || "conf" })}</button>
     </div>
   </div>`;
 }
@@ -1126,8 +1126,8 @@ function NetsBody({ user }) {
 // A downloaded config's file name. A .conf a WireGuard / AmneziaWG app imports becomes the tunnel's name there, and wg-quick
 // and the Android app take only letters, digits and _ = + . -, at most 15 characters (wg-quick refuses the file otherwise): it is
 // named <node>-<last octet of the device's tunnel IP>, the node's part cut to fit and the octet always kept — "fra-edge-01-3";
-// `tag` marks a second tunnel file of the same device and node (a turn proxy's sidecar config, "t"). A node named in other
-// letters reads "swg". A text file (a link, a client command) has no such rule and says whose it is: the user, the device's
+// `tag` marks a second tunnel file of the same device and node (a turn proxy's sidecar config: its listen port, turnFileName).
+// A node named in other letters reads "swg". A text file (a link, a client command) has no such rule and says whose it is: the user, the device's
 // title, the node and the octet (the operator 2026-12-02: «User + device, all sheets», then «a 15-char name» for a tunnel).
 // downloadConf keeps only Latin letters, digits and _ . -, so a Cyrillic part of a text file's name becomes "_".
 const ipOctet = ip => String(ip || "").split("/")[0].split(/[.:]/).pop().replace(/[^0-9A-Za-z]/g, "");
@@ -1135,6 +1135,13 @@ export function wgTunnelName(node, ip, tag) {
   const oct = ipOctet(ip), tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : "");
   const head = String(node || "").replace(/[^A-Za-z0-9_.-]+/g, "").slice(0, 15 - tail.length).replace(/[-_.]+$/, "");
   return (head || "swg") + tail;
+}
+// A turn proxy's download (TurnCfgItem). A sidecar's WireGuard file is a tunnel, tagged with the proxy's listen port so one
+// device's sidecar files from two proxies on one node differ ("msk-main-3-3478"; "t" when the proxy has no port); a link or a
+// client command is a text file: confBase, the fork and the port. `names` = { base: confBase(…), node, ip } from TurnConfigSheet.
+export function turnFileName(a, tp, names) {
+  const port = portOf(tp.listen);
+  return a.ext === "conf" ? wgTunnelName(names.node, names.ip, port || "t") : names.base + "-" + forkLabel(a.fork) + (port ? "-" + port : "");
 }
 export function confBase(peer, node, ip) {
   const oct = ipOctet(ip);
