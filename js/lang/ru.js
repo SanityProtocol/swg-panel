@@ -3142,7 +3142,7 @@ export const STR = {
   "Leaves as {v1}. That source belongs to the exit, so every interface using it shares one — change it under Settings → Network.":
     "Уходит с адреса {v1}. Этот источник принадлежит exit'у, поэтому он общий для всех интерфейсов, которые им пользуются — изменить можно в Настройках → Сеть.",
   "Leaves as whichever address the node picks on {v1}. Pin one on the exit under Settings → Network.":
-    "Уходит с того адреса, который нода сама выберет на {v1}. Закрепить конкретный можно у exit'а в Настройках → Сеть.",
+    "Уходит с того адреса, который на {v1} выберет сама нода. Закрепить конкретный можно у exit'а в Настройках → Сеть.",
   // the Advanced section is now two named groups: the protocol's own settings, and the extra NAT.
   "WireGuard settings": "Настройки WireGuard",
   "AmneziaWG settings": "Настройки AmneziaWG",
@@ -7868,7 +7868,7 @@ export const STR = {
   "Everything this interface sends straight out of {v1} leaves as this address.": "Всё, что этот интерфейс отправляет напрямую с {v1}, выходит с этого адреса.",
   "{v1} hasn't reported its addresses yet — type one it has, or leave this on Auto.": "{v1} ещё не сообщил свои адреса — введите один из его адресов или оставьте «Авто».",
   "{v1} isn't reporting this address. Traffic on this rule leaves it with a source it can't receive replies on, so it goes nowhere until the address is back or you choose another.":
-    "{v1} не сообщает этот адрес. Трафик этого правила выйдет с адреса, на который нода не сможет получить ответы, и никуда не дойдёт, пока адрес не вернётся или пока вы не выберете другой.",
+    "{v1} не сообщает этот адрес. Трафик этого правила выйдет с адреса, на который ноде не придут ответы, и никуда не дойдёт, пока адрес не вернётся или пока вы не выберете другой.",
   "as {v1}": "с {v1}",
   // …and the panel's refusals for it
   "the exit address must be an IPv4 address": "адрес выхода должен быть адресом IPv4",
