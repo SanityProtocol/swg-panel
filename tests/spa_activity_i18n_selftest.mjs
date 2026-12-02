@@ -15,13 +15,15 @@
  *      --perturb-stand-in  the "unassigned peer" stand-in no longer translated → RED
  *      --perturb-shown     a device's stored verbs shown as stored («Пир создан») → RED
  *      --perturb-noun      the panel's counted nouns ("peer", "target") declined as they come → RED
+ *      --perturb-detail    a keyed detail's stored words shown as stored (srvDetail's lookup in shown() taken out) → RED
  */
 import fs from "node:fs";
 import path from "node:path";
 import { check, done, ROOT } from "./spa_env.mjs";
 
 const STAND_IN = process.argv.includes("--perturb-stand-in"), SHOWN = process.argv.includes("--perturb-shown"), NOUN = process.argv.includes("--perturb-noun");
-const PERTURB = process.argv.includes("--perturb") || STAND_IN || SHOWN || NOUN;
+const DETAIL = process.argv.includes("--perturb-detail");
+const PERTURB = process.argv.includes("--perturb") || STAND_IN || SHOWN || NOUN || DETAIL;
 globalThis.localStorage = { getItem: k => (k === "swg-lang" ? "ru" : null), setItem: () => {}, removeItem: () => {} };
 let file = path.join(ROOT, "js", "i18n.js");
 if (PERTURB) {
@@ -29,10 +31,11 @@ if (PERTURB) {
   const a = STAND_IN ? '  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned device");\n'
     : SHOWN ? "  if (shown()[v]) return shown()[v]();\n"
     : NOUN ? 'SRV_NOUN[v.noun] || v.noun'
+    : DETAIL ? 'const f = shown()[e.detail_key]; return f ? f(srvVars(e.detail_vars), e.detail_vars || {}) : '
     : "  for (const [re, f] of (d && LEGACY_DETAIL[e.verb]) || []) { const m = re.exec(d); if (m) return f(m); }\n";
   if (src.split(a).length !== 2) { console.log("ANCHOR MISSING — would FALSE-PASS"); process.exit(1); }
   file = path.join(ROOT, "js", ".i18n-perturbed.mjs");
-  fs.writeFileSync(file, src.replace(a, NOUN ? "v.noun" : ""));
+  fs.writeFileSync(file, src.replace(a, NOUN ? "v.noun" : DETAIL ? "return " : ""));
   process.on("exit", () => { try { fs.unlinkSync(file); } catch (_) { /* gone */ } });
 }
 const I = await import(new URL("file://" + file).href);
@@ -123,4 +126,4 @@ check("English: the stored \"Created peer\" reads \"Created device\", \"Added de
       [E.lang(), E.srvVerb("Created peer"), E.srvVerb("Added deployment")]);
 check("English: the stored stand-in \"unassigned peer\" reads \"unassigned device\"", E.srvName({ kind: "peer", verb: "Created peer", name: "unassigned peer" }) === "unassigned device");
 
-done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : NOUN ? "the panel's nouns declined as stored" : "legacy-detail lookup removed");
+done(PERTURB, STAND_IN ? "stand-in translation removed" : SHOWN ? "the stored verbs shown as stored" : NOUN ? "the panel's nouns declined as stored" : DETAIL ? "a keyed detail's stored words shown as stored" : "legacy-detail lookup removed");

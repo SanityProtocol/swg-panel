@@ -1721,7 +1721,7 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
       </div>`}
     </div>
     ${conf ? html`<div class="acts">
-      <button class="btn btn-mini" onClick=${() => downloadConf(conf, (peer.name || "device") + "-" + dnode)}><${Ic} i="download"/> ${T("Config")}</button>
+      <button class="btn btn-mini" onClick=${() => downloadConf(conf, (peer.title || peer.name || "device") + "-" + dnode)}><${Ic} i="download"/> ${T("Config")}</button>
       <button class="btn btn-mini" onClick=${() => copy(conf, T("Config copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
       ${tps.length ? html`<button class="btn btn-mini" title=${T("Generate turn-proxy client configs")} onClick=${() => openTurnConfigs(peer, t, conf)}><${Ic} i="relay"/> ${T("Turn")}</button>` : null}
     </div>` : null}

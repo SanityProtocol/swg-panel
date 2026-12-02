@@ -496,10 +496,10 @@ export function CreatePeerSheet({ prefill }) {
 
 // Copy peer interface→interface (same key + PSK, new target). Needs the client's
 // private key (session config, or stored) to build the new client config / QR.
-// `back` = where Cancel / Deploy / Esc returns to (e.g. reopen the peer view); default just closes.
+// `back` = where Cancel / Save / Esc returns to (e.g. reopen the device view); default just closes.
 export function openAddTarget(peer, back) {
-  // The live peer, not the caller's copy: Edit peer's Targets button holds the peer as the Edit sheet opened, so after a Deploy from
-  // it a second Targets would open on the old interfaces — and every Deploy from it is "changed — reopen it" (F28 review F1).
+  // The live device, not the caller's copy: Edit device's Connections button holds the device as the Edit sheet opened, so after a
+  // Save from it a second Connections would open on the old interfaces — and every Save from it is "changed — reopen it" (F28 review F1).
   peer = Store.peer(peer.id) || peer;
   const child = modalDepth() > 0;   // opened from another modal (peer view / edit) → child; Cancel pops back to it
   (child ? pushModal : openModal)(html`<${AddTargetSheet} peer=${peer} back=${back || closeModal} child=${child}/>`);
@@ -850,7 +850,7 @@ export function openEditPeer(peer, focus, done, flash) {
   const child = modalDepth() > 0;   // opened from another modal (peer view) → child; closing pops back to it
   (child ? pushModal : openModal)(html`<${EditPeerSheet} peer=${peer} focus=${focus} done=${done || closeModal} flash=${flash} child=${child}/>`);
 }
-// Edit peer's address fields against the live deployments (see EditPeerSheet): a new one gets a field, an untouched one follows
+// Edit device's address fields against the live deployments (see EditPeerSheet): a new one gets a field, an untouched one follows
 // the live address, one typed in (`typed`, a Set of keys) is kept while it differs from the live address — a revert to the
 // opening address after a move elsewhere included (verify F11) — and follows again once they are equal. Equal the way Save reads
 // a field (ipNorm: trimmed, no /32 — verify F18). Exported for the gate (spa_limits_selftest [10]).
@@ -1918,7 +1918,7 @@ function NetSetup({ sub }) {
 }
 
 // The device's own routing on this node, as a VALUE on the node's line: the config's AllowedIPs, what it means on hover, and
-// the gear that opens the same per-deployment settings as Edit peer's. ⚠️ A full tunnel was a yellow warning box on every
+// the gear that opens the same per-deployment settings as Edit device's. ⚠️ A full tunnel was a yellow warning box on every
 // gateway, and it is the normal setup for a phone — it read as "something needs your attention". Only a config that leaves
 // the tunnel subnet out (answers never come back) is still a warning, under the line.
 function NetRouting({ t, node, sub, pid, onSaved }) {

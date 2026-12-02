@@ -1557,7 +1557,7 @@ export function Overview() {
       sub: dRanged ? xferCell(...dlul(g.rx, g.tx)) : rateCell(g.rx, g.tx),
       // per-peer breakdown for the hover bubble — only when a user has >1 peer actually contributing traffic.
       // Each row carries its protocol (wg/awg, from the live interface) + a name: the peer's title, or — when it has
-      // none — "Peer .<last octet of its tunnel IP>" (e.g. 10.99.3.43 → "Peer .43"), never the user's name.
+      // none — "Device .<last octet of its tunnel IP>" (e.g. 10.99.3.43 → "Device .43"), never the user's name.
       bub: peers.length > 1 ? peers.map(pp => { const t = (pp.p.targets || [])[0] || {}; const oct = (t.ip || "").split(".").pop();
         return { kind: targetType(t), gen3: tgt3(t), name: pp.p.title || (oct ? T("Device .{v1}", { v1: oct }) : T("Device")), value: pp.rx + pp.tx,
           sub: dRanged ? xferCell(...dlul(pp.rx, pp.tx)) : rateCell(pp.rx, pp.tx) }; }) : null,

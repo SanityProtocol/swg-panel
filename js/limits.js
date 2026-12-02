@@ -268,9 +268,9 @@ export function useLimit(stored) {
            take: () => { if (out.err) { setErr(out.err); return null; } return out.lim; } };
 }
 
-// A deployment's own limit (R7): a gauge on its row in Edit peer, lit when it has one, opening the sheet below. Staged like the gear's
-// settings: the row's limit is sent with Edit peer's Save, through update-target — the only door a deployment limit has. `peer` is
-// the device as Edit peer has it drafted (its limit, its owner), so the fallback line says what will apply after that Save.
+// A connection's own limit (R7): a gauge on its row in Edit device, lit when it has one, opening the sheet below. Staged like the gear's
+// settings: the row's limit is sent with Edit device's Save, through update-target — the only door a connection's limit has. `peer`
+// is the device as Edit device has it drafted (its limit, its owner), so the fallback line says what will apply after that Save.
 export function LimitGauge({ peer, t, value, onApply }) {
   const own = limClean(value);
   return html`<button type="button" class=${"btn btn-mini ico topt-lim" + (own ? " on" : "")}

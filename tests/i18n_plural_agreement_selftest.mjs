@@ -48,7 +48,7 @@ const PLURAL_VERBS = ["получат", "перейдут", "будут", "ст�
                       "указывают", "указывает"];
 // ⚠️ `{v1}` AS WELL AS `{count}`, and this gate was blind to half its own subject without it. A count
 // reaches a sentence through whichever slot the call site named, and the two idioms in this tree are
-// `T("…{count}…", { count: plural(n, "peer") })` and `T("…{v1}…", { v1: plural(n, "target") })` — the
+// `T("…{count}…", { count: plural(n, "device") })` and `T("…{v1}…", { v1: plural(n, "target") })` — the
 // second is what every routing summary uses. Measured when this list grew: adding `{v1}` to the pattern
 // matches ZERO existing values, so it costs nothing today and covers the half that was unwatched.
 // [[i18n-bare-gate]] is the same lesson: a slot the audit does not know about is a slot with no audit.
