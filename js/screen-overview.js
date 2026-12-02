@@ -265,8 +265,11 @@ export function DashRail() {
     let raf = 0;
     const compute = () => { raf = 0;
       let idx = 0;
+      // the top band is the sticky bar's measured height (app.js --appbar-h: 56px on one row, up to ~117 on three; 0 where it
+      // scrolls away) + the 74px it always had (130 = 56 + 74), so a title a jump left below a taller bar still counts
+      const bh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--appbar-h")), band = (isNaN(bh) ? 56 : bh) + 74;
       DASH_NAV.forEach(([label, find], i) => { const el = findSection(find);   // supports "A|B" fallback (Protection, else Top nodes)
-        if (el && el.getBoundingClientRect().top <= 130) idx = i; });   // last section whose title has reached the top band
+        if (el && el.getBoundingClientRect().top <= band) idx = i; });   // last section whose title has reached the top band
       setActive(idx); };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(compute); };
     window.addEventListener("scroll", onScroll, { passive: true }); compute();
