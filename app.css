@@ -3785,10 +3785,11 @@ a.tg:hover{filter:brightness(1.25)}
    stays aligned. The order is the operator's (2026-12-02, card 16a: «hide address and online … not the rate», «Hide node»):
    a device's Online first, then its Address (with the row's Nodes), then its Node (with the row's device count) — Rate, the
    ranged total and the device names stay. A group drops its Networks, then its Nodes and Devices, then the name's minimum
-   shrinks. Each step frees less than Rate did, so they start wider: the full rows need a viewport over 1290px, the first step
+   shrinks. Each step frees less than Rate did, so they start wider: the full rows need a viewport over 1352px — up to there the
+   view keeps 70px clear of the traffic rail (below), so its list is no wider at 1352 than at 1290 (card 16f, 2026-12-02) — the first step
    over 1190px, the second over 1000px, the third over 900px (measured with a member row open inside a group, a classic
    scrollbar and the view's 22px sides). */
-@media (min-width:901px) and (max-width:1290px){
+@media (min-width:901px) and (max-width:1352px){
   html:not([data-ui="m"]) :is(.u-last,.uhead .uh-last,.g-nets,.uhead .uh-gnets,.urow-body .peergrid th.h-online,.urow-body .peergrid td.c-online){display:none}
   .u-right{grid-template-columns:168px 120px 168px 158px 144px}
   .u-right.live{grid-template-columns:168px 120px 168px 158px}
@@ -3815,7 +3816,7 @@ a.tg:hover{filter:brightness(1.25)}
    20px wider, taken from the name's minimum, so every row's total stays what the steps above were sized for. */
 @media (min-width:901px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(90px,1fr) auto}
   html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 168px 158px 159px}}
-@media (min-width:901px) and (max-width:1290px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 168px 158px 159px}}
+@media (min-width:901px) and (max-width:1352px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 168px 158px 159px}}
 @media (min-width:901px) and (max-width:1190px){html[lang="ru"] :is(.urow-head,.uhead){grid-template-columns:20px 74px minmax(90px,1fr) auto}
   html[lang="ru"] .u-right{grid-template-columns:160px 168px 158px 144px}html[lang="ru"] .u-right.live{grid-template-columns:160px 168px 158px}
   html[lang="ru"] .urow-body .peergrid th.h-node{width:160px}html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 168px 158px 159px}}
