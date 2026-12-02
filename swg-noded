@@ -1964,6 +1964,7 @@ def _turn_wg_sports_proc(svcs):
 # 5.15 and 6.8, 2026-12-02). No pid walk, no fd walk, no /proc/net/udp, which the kernel re-walks for every page it prints:
 # ~130 ms a pass at 20,000 streams against ~7.5 ms (measured on a laptop, 1.8.12 item 20's analysis); 4.1 → 0.3 ms on swgt.
 _SD = {"root": None, "units": {}, "off": False}   # the cgroup2 mount ("" none); {cgroup id: unit or ""}; off = /proc for good
+_SD_KEEP = 512      # cgroup ids remembered (ids are never reused in a boot); past it, the ones this dump did not show go
 
 
 def _cg2_root():
@@ -1976,6 +1977,15 @@ def _cg2_root():
                 return want
         return got[0] if got else ""
     return ""
+
+
+def _cg2_holds_us():
+    """Whether this process sits in a cgroup2 directory below the root: the box keeps its processes in cgroup2, so a socket's
+    cgroup id names its unit. A cgroup v1 box has no "0::" line, or "0::/"."""
+    with contextlib.suppress(OSError):
+        with open("/proc/self/cgroup") as f:
+            return any(ln.startswith("0::/") and ln.strip() != "0::/" for ln in f)
+    return False
 
 
 def _cg2_turn_units(root):
@@ -1997,10 +2007,12 @@ def _udp4_connected():
         nl.settimeout(2)
         nl.sendto(struct.pack("=IHHII", 16 + len(req), 20, 0x301, 1, 0) + req, (0, 0))       # SOCK_DIAG_BY_FAMILY, dump
         while True:
-            data, off = nl.recv(1 << 20), 0
+            data, off = nl.recv(65536), 0                                                   # a dump part is ≤ 32 KiB
             while off + 16 <= len(data):
                 ln, typ = struct.unpack_from("=IH", data, off)
-                if typ == 3:                                                                 # NLMSG_DONE
+                if typ == 3:                                                 # NLMSG_DONE: its int is the dump's error
+                    if off + 20 <= len(data) and struct.unpack_from("=i", data, off + 16)[0] < 0:
+                        raise OSError("sock_diag dump failed")              # (-ENOENT: no udp_diag on this kernel)
                     return rows
                 if typ == 2 or ln < 88:                                                      # NLMSG_ERROR, or a short one
                     raise OSError("sock_diag answered type %d" % typ)
@@ -2017,26 +2029,26 @@ def _udp4_connected():
 
 
 def _turn_wg_sports_diag(svcs):
-    """_turn_wg_sports_proc's answer from the dump, or None when this box cannot give it — no cgroup2 hierarchy, a kernel
-    that does not name a socket's cgroup (before 5.7), a loopback socket in the root cgroup (processes not kept in cgroup2):
-    /proc from then on — or sock_diag refused this pass (tried again on the next). A cgroup id is looked up in the cgroup
-    tree once, when it first shows (a unit's restart makes a new one); ids no longer seen are dropped."""
+    """_turn_wg_sports_proc's answer from the dump, or None when this box cannot give it — no cgroup2 hierarchy holding its
+    processes (a cgroup v1 box), a kernel that does not name a socket's cgroup (before 5.7): /proc from then on — or the dump
+    refused or failed this pass (no udp_diag: tried again on the next). A cgroup id is looked up in the cgroup tree once, when
+    it first shows (a unit's restart makes a new one), and remembered, a non-proxy's too, so a socket that comes and goes (a
+    lookup through a resolver on 127.0.0.1) never walks the tree again; past _SD_KEEP ids, the unseen ones go."""
     st = _SD
     if st["off"]:
         return None
     if st["root"] is None:
-        st["root"] = _cg2_root()
+        st["root"] = _cg2_root() if _cg2_holds_us() else ""
     if not st["root"]:
         st["off"] = True
         return None
     try:
         rows = _udp4_connected()
-        top = os.stat(st["root"]).st_ino
     except OSError:
         return None
     lo = b"\x7f\x00\x00\x01"
     mine = [(p, cg) for p, src, dst, cg in rows if src == lo and dst == lo]
-    if any(cg is None or cg == top for _p, cg in mine):
+    if any(cg is None for _p, cg in mine):
         st["off"] = True
         return None
     units = st["units"]
@@ -2044,8 +2056,9 @@ def _turn_wg_sports_diag(svcs):
         found = _cg2_turn_units(st["root"])
         for _p, cg in mine:
             units[cg] = found.get(cg, "")
-    for gone in set(units) - {cg for _p, cg in mine}:
-        del units[gone]
+    if len(units) > _SD_KEEP:
+        for gone in set(units) - {cg for _p, cg in mine}:
+            del units[gone]
     want, out = set(svcs), {}
     for p, cg in mine:
         if units[cg] in want:
