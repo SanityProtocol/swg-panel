@@ -50,7 +50,7 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         the bar stayed one row). At 1 100 px and below the right half has a row of its own; with both badges and the check button
         that row is wider than a 768 px window in Russian and an 820 px one in English (card 16f): there the bar takes the phone's
         arrangement, still sticky, every control on the screen — with no badge it keeps card 16a's look. Plants rutight, entight,
-        barwrap, tagnowrap, barstack
+        barwrap, tagnowrap, barstack, stackout (a session ending on the stacked bar leaves only the brand)
   [B15] the grids' traffic rail covers no row action (OE, 1.8.9): at 1 280×900 it sat over the last action of every row in its
         band (a click on Delete peer opened the rail's Custom dates); at 1 366 it never did (the control)
   [B16] the Add-node command names the panel's confirmed address (OE, 1.8.9): opened through a tunnel or another name, it was
@@ -156,6 +156,8 @@ PERTURBATIONS = {
     # [B14] (card 16e, review F3): the host update's tag may wrap its words again — on a crowded row it shrinks instead
     "tagnowrap": ("app.css", ".livepill,.onlinetag,.onl-toggle,.tport,.hostproc-tag{white-space:nowrap}", ".livepill,.onlinetag,.onl-toggle,.tport{white-space:nowrap}"),
     # [B14] (card 16f): 1 100 px and below, a right half wider than its own row never takes the phone's arrangement
+    # [B14] (card 16e, verify F8): a stacked bar's right half outranks the signed-out hide again
+    "stackout": ("app.css", 'html:not([data-ui="m"]) body:not(.loggedout) .appbar.stacked .appbar-right{display:contents}', 'html:not([data-ui="m"]) .appbar.stacked .appbar-right{display:contents}'),
     "barstack": ("app.js", 'bar.classList.toggle("stacked", narrow.matches && !phone.matches && !isMobile() && half > bw', 'bar.classList.toggle("stacked", false && half > bw'),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
@@ -874,6 +876,13 @@ try:
               m["n"] >= 16 and m["phone"] and m["pos"] == "sticky" and not bad and m["side"] <= 0,
               bad or {k: m[k] for k in ("vw", "right", "h", "n", "phone", "side")})
         if lang == "ru":
+            # the session ends on that bar (a 401 → the sign-in card, body.loggedout): only the brand stays, as on any signed-out bar
+            tab.ev("document.body.classList.add('loggedout')"); settle(tab, 400)
+            lo = tab.ev("""(() => { const b = document.querySelector('.appbar'); return { h: Math.round(b.getBoundingClientRect().height), stacked: b.classList.contains('stacked'),
+              shown: [...b.querySelectorAll('a,button,.livepill,.tport')].filter(e => e.getClientRects().length).map(e => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 16)) }; })()""")
+            tab.ev("document.body.classList.remove('loggedout')"); settle(tab, 400)
+            check("[B14] ru 768 px, the session ends on that bar: only the brand stays, one 56 px row (verify F8: the right half's"
+                  " controls stayed over the sign-in card; plant stackout)", len(lo["shown"]) == 1 and lo["h"] == 56 and not lo["stacked"], lo)
             m = bar_as(tab, {})
             check("[B14] ru 768 px, no update badge: card 16a's bar — the right half on a row of its own, the tabs under it",
                   not m["phone"] and m["row2"] and m["side"] <= 0, {k: m[k] for k in ("vw", "h", "phone", "row2", "side")})
@@ -888,7 +897,8 @@ try:
         bad = [c for c in m["ctl"] if not c["ok"]]
         check("[B14] %s %d px, a long host-process tag: the phone's arrangement, the tag on one line, every header control on the screen and"
               " tappable, the page not scrolling sideways (plant barstack: the bar ran past the window)" % (lang, w),
-              m["phone"] and 0 < tagh <= 30 and not bad and m["side"] <= 0, bad or dict({k: m[k] for k in ("vw", "right", "h", "phone", "side")}, tagh=tagh))
+              m["phone"] and m["pos"] == "sticky" and 0 < tagh <= 30 and not bad and m["side"] <= 0,
+              bad or dict({k: m[k] for k in ("vw", "right", "h", "phone", "pos", "side")}, tagh=tagh))
         tab.close()
 
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────
