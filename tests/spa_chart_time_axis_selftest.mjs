@@ -10,10 +10,14 @@
  *   [3] a custom window (no named range): the window is cap × the series' step
  *   [4] "live" (one sample per sync) and a series without times keep the right-pinned index slots of `cap`
  *   [5] linePath / areaPath draw a subpath per run (the line breaks; the area closes down to the floor per run)
- *   [6] hover: at(px) is the nearest plotted point, and never one left of the axis
+ *   [6] hover: at(px) is the plotted point within 1.5 steps — an empty stretch or a hole answers none (-1)
+ *   [7] a ONE-point run (a bucket between two holes, the first after an outage) draws: a half-step dash, an area of width
+ *   [8] points older than the window (the hour range's 250 buckets reach past 60 min): `from` is the first on the axis, the
+ *       runs start there — the charts take their scale and peak from that point on
  *
  * Run: node tests/spa_chart_time_axis_selftest.mjs                 (0 = pass)
- *      node tests/spa_chart_time_axis_selftest.mjs --plant <name>  exits 0 only if a check went red. plants: index nobreak
+ *      node tests/spa_chart_time_axis_selftest.mjs --plant <name>  exits 0 only if a check went red.
+ *      plants: index nobreak near dash from
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -24,6 +28,9 @@ const PLANT = process.argv.includes("--plant") ? process.argv[process.argv.index
 const PLANTS = {   // name: [file, anchor, replacement]
   index: ["charts.js", `if (range !== "live" && n > 1 && t.length === n && t.every(Number.isFinite)) {`, `if (false) {`],
   nobreak: ["charts.js", `if (i === n || d[i - 1] > 2 * step) {`, `if (i === n) {`],
+  near: ["charts.js", `return b >= 0 && Math.abs(xs[b] - px) <= 1.5 * w1 ? b : -1; };`, `return b; };`],
+  dash: ["charts.js", `const x0 = (X, a, b) => (a === b ? Math.max(0, X.x(a) - X.w1 / 2) : X.x(a));`, `const x0 = (X, a, b) => X.x(a);`],
+  from: ["charts.js", `from = xs.findIndex(v => v >= 0), runs = [];`, `from = 0, runs = [];`],
 };
 const written = [];
 function load(file) {   // a planted module is a sibling copy in js/ (relative imports keep working) — removed at the end
@@ -72,10 +79,23 @@ try {
   check("the area closes each run down to the floor", (ap.match(/Z/g) || []).length === 2 && (ap.match(/,40/g) || []).length === 4, ap.slice(0, 80));
 
   console.log("\n[6] hover");
-  check("at() finds the nearest plotted point", X1.at(X1.x(k) + 0.01) === k && X1.at(X1.x(k - 1) - 0.01) === k - 1, "");
-  const t6 = t2.map(s => s - 2 * DAY).concat(t2);   // points older than the window sit left of the axis
-  const X6 = C.xMap(t6, t6.length, W, "day", 300);
-  check("…never a point left of the axis", X6.at(0) >= t2.length && X6.x(X6.at(0)) >= 0, X6.at(0));
+  check("at() on a point is that point", X1.at(X1.x(k)) === k && X1.at(X1.x(k - 1)) === k - 1, "");
+  check("…over the empty left of a 6 h series and in the middle of a 4 h hole: none", X2.at(5) === -1 && X1.at((X1.x(k - 1) + X1.x(k)) / 2) === -1,
+        [X2.at(5), X1.at((X1.x(k - 1) + X1.x(k)) / 2)]);
+
+  console.log("\n[7] a one-point run");
+  const t7 = t2.concat([T0 + 12 * 3600]);   // 6 h of data, a 6 h hole, one bucket
+  const X7 = C.xMap(t7, t7.length, W, "day", 300), last = X7.runs[X7.runs.length - 1];
+  const lp7 = C.linePath({ ...X7, runs: [last] }, () => 10), ap7 = C.areaPath({ ...X7, runs: [last] }, () => 10, 40);
+  check("the lone bucket is its own run", last[0] === last[1] && last[0] === t7.length - 1, JSON.stringify(X7.runs));
+  check("its line is a dash (M … L), half a step wide", /^M[\d.]+,10\.0L100\.0,10\.0$/.test(lp7) && near(100 - parseFloat(lp7.slice(1)), X7.w1 / 2, 0.06), lp7);
+  check("its area has a width", /^M([\d.]+),40L\1,10\.0L100\.0,10\.0L100\.0,40Z$/.test(ap7), ap7);
+
+  console.log("\n[8] points older than the window");
+  const t8 = []; for (let i = 0; i < 250; i++) t8.push(T0 + i * 15);   // the hour range: 250 buckets of 15 s = 62.5 min
+  const X8 = C.xMap(t8, 250, W, "hour", 250);
+  check("from = the first bucket inside the 60 min (the 10th, exactly at the edge)", X8.from === 9 && X8.x(8) < 0 && near(X8.x(9), 0), [X8.from, X8.x(8), X8.x(9)]);
+  check("the runs start there", X8.runs.length === 1 && X8.runs[0][0] === 9, JSON.stringify(X8.runs));
 } finally {
   for (const f of written) try { fs.unlinkSync(f); } catch (_) { /* gone */ }
 }
