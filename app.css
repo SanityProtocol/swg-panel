@@ -166,7 +166,7 @@ h1,h2,h3{font-family:var(--sans)}
 @media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
   html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
 /* …and wider, the same second row when the bar's one row does not fit: app.js measures its parts and sets .wrapped. */
-@media (min-width:1101px){html:not([data-ui="m"]) .appbar.wrapped{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
+@media not all and (max-width:1100px){html:not([data-ui="m"]) .appbar.wrapped{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
   html:not([data-ui="m"]) .appbar.wrapped .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:

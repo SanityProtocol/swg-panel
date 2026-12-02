@@ -423,7 +423,7 @@ function App() {
     // rewrites the update badges): outside the observer's callback, whose own resize would otherwise be a loop.
     const bar = $(".appbar");
     if (bar && !bar._hObs && window.ResizeObserver) {
-      const wide = matchMedia("(min-width:1101px)");
+      const narrow = matchMedia("(max-width:1100px)");   // the 1100px rule's own bound: no gap at a zoomed, fractional width
       let raf = 0;
       const fit = () => {
         raf = 0;
@@ -434,7 +434,7 @@ function App() {
           need += e.id === "tabs" ? a[a.length - 1].getBoundingClientRect().right - a[0].getBoundingClientRect().left
             : e.getBoundingClientRect().width + parseFloat(s.marginRight) + (e.classList.contains("appbar-right") ? 0 : parseFloat(s.marginLeft));   // its left margin is the auto spacer
         }
-        bar.classList.toggle("wrapped", wide.matches && !isMobile() && need > bar.clientWidth);
+        bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.clientWidth);
       };
       bar._hObs = new ResizeObserver(() => {
         document.documentElement.style.setProperty("--appbar-h", (getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0) + "px");

@@ -148,7 +148,7 @@ PERTURBATIONS = {
                            'html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}\n', ""),
     "entight": ("app.css", "@media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}\n", ""),
     # [B14] (card 16e): the bar wider than 1 100 px never moves its tabs to a second row, whatever it holds
-    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", wide.matches && !isMobile() && need > bar.clientWidth);', 'bar.classList.toggle("wrapped", false);'),
+    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bar.clientWidth);', 'bar.classList.toggle("wrapped", false);'),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
