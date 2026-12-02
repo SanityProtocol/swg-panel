@@ -1723,6 +1723,7 @@ button.nstat.asbtn:hover{text-decoration:underline}
   max-height:70vh;overflow-y:auto;scrollbar-color:var(--faint) transparent}   /* one row per node — a large fleet would otherwise run off the screen */
 .tf-verpop::-webkit-scrollbar-thumb{background:var(--faint)}
 .tf-verwrap:hover .tf-verpop{display:flex}
+.tf-vg-why{max-width:280px;white-space:normal;font-size:11.5px;line-height:1.4;color:var(--dim);padding-top:2px}   /* why a hold stays (card 16b) */
 .tf-vg-node{display:flex;align-items:center;gap:6px;font-size:11.5px}
 /* appbar panel version + info icon → the changelog bubble reuses the update bubble's .deppop.hostupd-bub + .hub-* look */
 .appver-wrap{display:inline-flex;align-items:center;gap:4px}

@@ -1611,8 +1611,8 @@ export const STR = {
   "Which forks appear in the *{v1}* picker when you add a proxy to a node, and each fork's colour. Unticking one only *hides it from that list* — it never touches proxies you've already deployed. {v2}":
     "Какие форки показываются в списке *{v1}*, когда вы добавляете прокси на ноду, и какого цвета каждый форк. Снятая галочка только *убирает форк из этого списка* — она никак не трогает уже развёрнутые прокси. {v2}",
   "Auto-update schedule": "Расписание автообновления",
-  "The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.)":
-    "Панель проверяет форк каждого развёрнутого прокси на новый релиз и, если он есть, сама обновляет бинарник и перезапускает прокси. Перезапуск ненадолго отключает клиентов этого прокси, поэтому выберите *тихий час*. (Панель готовит обновление; каждая нода применяет его на своей следующей синхронизации.)",
+  "The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.) A fork held on a version is skipped. WDTT and csqtt servers are not on this schedule: they follow the panel's own build when the panel updates.":
+    "Панель проверяет форк каждого развёрнутого прокси на новый релиз и, если он есть, сама обновляет бинарник и перезапускает прокси. Перезапуск ненадолго отключает клиентов этого прокси, поэтому выберите *тихий час*. (Панель готовит обновление; каждая нода применяет его на своей следующей синхронизации.) Форк, удерживаемый на версии, пропускается. Серверы WDTT и csqtt не входят в это расписание: они следуют сборке самой панели, когда обновляется панель.",
   "How often": "Как часто",
   "Every day": "Каждый день",
 
@@ -2472,11 +2472,12 @@ export const STR = {
   "Installed": "Установлено",
   // budget-ok: <select> option, sizes to content
   "Use latest version": "Использовать последнюю версию",
+  "Held: updates skip this version until the fork's settings (the gear) say Use latest version.": "Держим эту версию: обновления её пропускают, пока в настройках форка (шестерёнка) не выбрано «Использовать последнюю версию».",
   "Version & rollback": "Версия и откат",
   "Pinned to *{held}* but the node is still running *{inst}* — the version swap failed on the node (often a checksum mismatch). Check the proxy's status, then re-try or pick a different version.":
     "Закреплена *{held}*, но нода всё ещё работает на *{inst}* — смена версии на ноде не удалась (часто из-за несовпадения контрольной суммы). Проверьте состояние прокси, затем повторите или выберите другую версию.",
-  "{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Pinning an older version *holds* it (no auto-update); *Use latest* follows new releases.":
-    "Серверы {fork} используют один бинарник на ноду, поэтому версия задаётся на ноду — все экземпляры {fork} на ноде переезжают вместе. Закрепление старой версии *удерживает* её (без автообновления); *Использовать последнюю* следует за новыми релизами.",
+  "{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* takes each new release when you update — from the update badge at the top, or on the schedule in Settings → Turn proxies when it is on.":
+    "Серверы {fork} используют один бинарник на ноду, поэтому версия задаётся на ноду — все экземпляры {fork} на ноде переезжают вместе. Выбранная версия *удерживается*: обновления её пропускают. *Использовать последнюю* берёт каждый новый релиз при обновлении — из значка обновлений вверху или по расписанию в «Настройки → Turn-прокси», если оно включено.",
 
   // Setup sheet
   "Source": "Источник",

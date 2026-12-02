@@ -2107,6 +2107,22 @@ def _turn_holds_view():
             out.setdefault(nid, {})[fork] = tag
     return out
 
+def turn_install_pin(deps, nid, fork, owner):
+    """The pin a NEW proxy of `fork` on node `nid` installs with. The fork's binary is SHARED on the node
+    (.bin/<fork>/server): a newest-release pin for one install overwrote it, and every other proxy of the fork there moved to
+    that release at its next restart — without the operator's update (a user's report, 2026-12-02; the operator: «the
+    version the node runs»). So a node that HOLDS the fork, or RUNS it, installs that version — the update badge then offers
+    the newest for all of them together — and only a node without it takes the newest. A version the mirror does not hold
+    is pinned without a sum, never fetched here (turn_sum would block the request): the node keeps the binary it has."""
+    runs = _turn_hold_get(nid, _turn_hold_key("turn", fork)) or next(
+        (str(tp.get("version") or "").strip() for tp in (((deps.get("node_snaps") or {}).get(nid) or {}).get("turn_proxies") or [])
+         if isinstance(tp, dict) and tp.get("service") and turn_fork(tp["service"]) == fork and str(tp.get("version") or "").strip()), "")
+    arch = _node_arch(deps, nid)
+    if runs and _TAG_RE.match(runs):
+        return (turn_pin_tag(owner, runs, arch) if arch and os.path.isfile(_turn_store_path(owner, runs, arch[0]))
+                else {"tag": runs, "sums": {}})
+    return turn_pin(owner, arch)
+
 def turn_pin(owner, arches=None, wait=25, force=False):
     """{tag, sums:{arch:sha}} for a fork's latest release, attached to an install/reinstall request so the node
     pins + verifies. Fetches ONLY the target arch(es) (an install targets ONE node → one arch — no wasted/failing
@@ -34988,7 +35004,7 @@ def api(method, path, qs, body, deps):
             ireq["params"] = body.get("params") or ""
         if (body.get("bind_ip") or "").strip():   # Listen on: the one address to bind (else the node decides)
             ireq["bind_ip"] = body["bind_ip"].strip()
-        ireq["pin"] = turn_pin(owner, _node_arch(deps, nid))   # checksum gate: fetch+hash THIS node's-arch binary (bounded+bg) so the pin rides the FIRST sync delivery
+        ireq["pin"] = turn_install_pin(deps, nid, fork, owner)   # checksum gate: the version + THIS node's-arch sha ride the FIRST sync
         nodes[nid].setdefault("turn", {})[svc] = ireq
         nodes_save(deps["nodes_path"], nodes)
         ev_append(roster_path, "node", nid, "Installed turn-proxy", svc)

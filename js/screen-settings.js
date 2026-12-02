@@ -3194,6 +3194,7 @@ const sectionLabel = k => ({
                   <span class=${"tf-vg-ver" + (n.held ? " held" : "")}>${n.held ? html`<${Ic} i="off"/> ${T("Held on {v1}", { v1: n.held })}` : (n.version || "—")}</span>
                   ${n.installing ? html`<span class="tf-vg-st upd">${T("updating…")}</span>` : (n.updatePending && latest && n.version === latest) ? html`<span class="tf-vg-st ok"><${Ic} i="check"/>${T("updated")}</span>` : null}
                 </span>`)}
+                ${perNode.some(p => p.held) ? html`<span class="tf-vg-why">${T("Held: updates skip this version until the fork's settings (the gear) say Use latest version.")}</span>` : null}
               </span>`;
               if (distinct.length > 1) return html`<span class="tf-verwrap" style=${"--tfc:" + col}><span class="tf-ver">${plural(distinct.length, "version")}</span>${bub}</span>`;
               const ver = distinct[0] || v.join(", ");
@@ -3231,7 +3232,7 @@ const sectionLabel = k => ({
           <input class="vklink-in" value=${vkLinkS} onInput=${e => setVkLinkS(e.target.value)} placeholder=${T("https://vk.com/call/join/…")}/>
           ${turnEnabledS ? html`<${Fragment}>
           <div class="seclabel" style="margin-top:18px">${T("Auto-update schedule")}</div>
-          <p class="hint" style="margin:0 0 10px">${Trich("The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.)")}</p>
+          <p class="hint" style="margin:0 0 10px">${Trich("The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.) A fork held on a version is skipped. WDTT and csqtt servers are not on this schedule: they follow the panel's own build when the panel updates.")}</p>
           <div class="schedrow">
             <div class="field" style="margin:0"><label>${T("How often")}</label>
               <${Dropdown} value=${tuEvery} onChange=${v => setTuEvery(v)} options=${[

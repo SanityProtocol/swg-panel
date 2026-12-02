@@ -1556,12 +1556,14 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
 // there, releasing the hold is the update, and the node swaps the binary and restarts every instance itself.
 // Returns "" on success, else a human-readable error.
 export async function applyTurnUpdate(row) {
-  const { fork, kind, node, ids = [], latest } = row || {};
+  const { fork, kind, node, ids = [] } = row || {};
   if (kind === "csqtt") { const r = await api.csqttVersion({ node, iface: ids[0] || "", ver: "" }); return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   if (kind === "wdtt")  { const r = await api.wdttVersion({ node, iface: ids[0] || "", ver: "" });  return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   const owner = (turnForkList().find(x => x.id === fork) || {}).owner || "";
+  // No tag: the server takes a tag as a ROLLBACK and holds the fork on it («Держим …», gone from this badge for good); an
+  // update follows the newest release and releases any hold, as Settings → Turn proxies' update does (a user's report, 2026-12-02)
   for (const svc of ids) {   // one binary per service here — each is its own reinstall
-    const r = await api.turnReinstall({ node, service: svc, owner, ...(latest ? { tag: latest } : {}) });
+    const r = await api.turnReinstall({ node, service: svc, owner });
     if (r && !r.ok) return srvText(r) || T("failed");
   }
   return "";
@@ -1735,7 +1737,7 @@ export function ServerDefaultsSheet({ fork }) {
         <label class="swt" title=${rawDef ? T("New servers start with RAW on") : T("New servers start with RAW off")}><input type="checkbox" checked=${rawDef} onChange=${e => setRawDef(e.target.checked)}/><span class="track"></span><span class="knob"></span></label></div>
     <//>` : null}
     <${Disclosure} title=${T("Version & rollback")} sumCls="route" open=${verOpen} onToggle=${() => setVerOpen(o => !o)}>
-      <p class="hint" style="margin:0 0 10px">${Trich("{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Pinning an older version *holds* it (no auto-update); *Use latest* follows new releases.", { fork: f.kind === "csqtt" ? (f.product || fork) : (f.label || fork) })}</p>
+      <p class="hint" style="margin:0 0 10px">${Trich("{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* takes each new release when you update — from the update badge at the top, or on the schedule in Settings → Turn proxies when it is on.", { fork: f.kind === "csqtt" ? (f.product || fork) : (f.label || fork) })}</p>
       <${ForkVersionPanel} f=${f} commitRef=${verCommitRef} onDirty=${setVerDirty}/>
     <//>
   <//>`;
