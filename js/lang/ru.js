@@ -2374,7 +2374,7 @@ export const STR = {
   "Restart the service on the node": "Перезапустить службу на ноде",
   "Re-download the binary and start the service on the node": "Перекачать бинарник и запустить службу на ноде",
   "Installing…": "Устанавливаю…",
-  "Reinstall service": "Переустановить службу",
+  "Reinstall": "Переустановить",
 
   // ExecStart editor
   "Changing any field rewrites the unit's ExecStart on the node and restarts it.":

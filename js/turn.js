@@ -691,18 +691,26 @@ export function TurnManageSheet({ node, tp }) {
     foot=${html`<${Fragment}>
       ${roWhy ? null : html`<button class="btn btn-ghost danger" disabled=${dis} onClick=${() => openModal(html`<${DeleteTurnSheet} node=${node} service=${svc} label=${forkLabel(turnFork(svc))}/>`)}><${Ic} i="trash"/>${T("Delete")}</button>`}
       ${stopped
-        ? roWhy ? null : html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Start the service on the node")} onClick=${() => { startTurn(node, svc); closeModal(); }}><${Ic} i="play"/> ${(isMobile() ? T("rowact|Start") : T("Start service"))}</button>`
+        ? roWhy ? null : html`<button class="btn btn-ghost" disabled=${dis} title=${T("Start the service on the node")} onClick=${() => { startTurn(node, svc); closeModal(); }}><${Ic} i="play"/> ${(isMobile() ? T("rowact|Start") : T("Start service"))}</button>`
         : installing
-        ? html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${true} title=${T("Installing…")}><${Ic} i="refresh"/> ${T("Reinstall service")}</button>`
+        ? html`<button class="btn btn-ghost" disabled=${true} title=${T("Installing…")}><${Ic} i="download"/> ${T("Reinstall")}</button>`
         // a looping proxy keeps Stop + Restart however its state flickers between crashes — systemd is still
         // retrying it, so those are the controls that act on it, and a footer that swapped to Reinstall on every
         // crash would blink as badly as the verdict once did
         : ((!turnDown(tp) || looping) && !failed)
         ? roWhy ? null : html`<${Fragment}>
-            <button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Stop the service on the node (stays down until started)")} onClick=${() => { stopTurn(node, svc); closeModal(); }}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button>
-            <button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Restart the service on the node")} onClick=${() => { restartTurn(node, svc); closeModal(); }}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button>
+            <button class="btn btn-ghost" disabled=${dis} title=${T("Stop the service on the node (stays down until started)")} onClick=${() => { stopTurn(node, svc); closeModal(); }}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button>
+            <button class="btn btn-ghost" disabled=${dis} title=${T("Restart the service on the node")} onClick=${() => { restartTurn(node, svc); closeModal(); }}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button>
           <//>`
-        : html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Re-download the binary and start the service on the node")} onClick=${() => doReinstall("reinstall")}><${Ic} i="refresh"/> ${T("Reinstall service")}</button>`}
+        // down and not looping: most often a process that died and that systemd will not start again — a Go server
+        // killed by SIGPIPE when its journal stream closed is a CLEAN exit to it (msk-forge 2026-12-02, four proxies
+        // down 32 h). Restart starts it again on the binary it has; Reinstall also fetches the fork's latest release
+        // into the binary every proxy of that fork shares, so it stays the second choice. A failed install keeps
+        // Reinstall alone, and so does a failover copy: the panel takes only a reinstall for one (failover_ro_refusal).
+        : html`<${Fragment}>
+            ${(failed || roWhy) ? null : html`<button class="btn btn-ghost" disabled=${dis} title=${T("Restart the service on the node")} onClick=${() => { restartTurn(node, svc); closeModal(); }}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button>`}
+            <button class="btn btn-ghost" disabled=${dis} title=${T("Re-download the binary and start the service on the node")} onClick=${() => doReinstall("reinstall")}><${Ic} i="download"/> ${T("Reinstall")}</button>
+          <//>`}
       <span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${roWhy ? T("Close") : T("Cancel")}</button>
       ${roWhy ? null : html`<button class="btn btn-primary" disabled=${dis || !!tperr || !turnDirty} title=${tperr || (!turnDirty ? T("No changes to save") : "")} onClick=${save}>${T("Save")}</button>`}</>`}>
     ${roWhy ? html`<div class="notice" style="margin-bottom:16px"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}

@@ -675,7 +675,8 @@ rm_log_ns(){   # <namespace> <unit or unit prefix>...
 }
 # …and at the END of the run, once NOTHING of swg's is left on the box (1.8.9 qualification L8-a, L8-c): every swg-ns /
 # swg-log / swg-journal drop-in left anywhere (the Docker removal path never ran rm_log_ns, and a converted box carries the
-# other method's) and swg-noded's swg-restart.conf (its systemd < 254 back-off, D12-1), empty swg drop-in dirs, swg-logs. The
+# other method's) and swg-noded's swg-restart.conf (its systemd < 254 back-off, D12-1, and journald@swg-node's restart — kept
+# while anything of swg's runs: a kept turn proxy still logs into that journald), empty swg drop-in dirs, swg-logs. The
 # namespaces — swg's whole log history, never rotated again once no
 # journald@swg-* runs — go only on a FULL uninstall: their journald is stopped first, its sockets with it (the next line a
 # straggler wrote would start it again, and with it the directory), then the stored lines and their journald@ config.

@@ -9985,6 +9985,16 @@ LOG_MB_DEFAULT, LOG_MB_MIN = 100, 16
 LOG_NS_CONF = "/run/systemd/journald@%s.conf.d/swg.conf" % LOG_NS
 LOG_NS_DROPIN = "swg-ns.conf"
 LOG_NS_UNITS = ("swg-relay@.service", "vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service")
+# ⚠️ THE NAMESPACE'S JOURNALD MUST RESTART ITSELF. journald's namespace template has no Restart= (the main journald has one),
+# so when its watchdog kills it — a host stall, msk-forge 2026-12-02 08:09 UTC — the unit goes FAILED, a failed unit's fd
+# store is flushed, and every stdout stream into the namespace closes. A Go turn proxy then dies at its next log line:
+# SIGPIPE, which systemd counts as a clean exit, so Restart=on-failure never brings it back (four proxies down for 32 h).
+# With Restart= the kill is a restart, PID 1 keeps the fd store, and the new journald takes the same streams: no server
+# notices. on-failure, not always: a namespace journald exits by itself, cleanly, once idle, and must stay down then.
+# Written beside the namespace drop-ins; a running journald reads it at the daemon-reload. Both measured on systemd 255
+# (tests/journald_ns_restart_selftest.py).
+LOG_NS_JOURNALD_DROPIN = os.path.join("systemd-journald@%s.service.d" % LOG_NS, "swg-restart.conf")
+LOG_NS_JOURNALD_TEXT = "[Service]\nRestart=on-failure\nRestartSec=0\n"
 LOG_DIR_DOCKER = os.path.join(STATE_DIR, "log")
 LOG_STATUS_EVERY_S = 60
 # The budget the panel last sent, kept across a restart and a reboot (like the level, _log_boot): a node whose panel is
@@ -10057,14 +10067,15 @@ def journal_cmd():
 def _log_ns_dropins():
     """At start: the namespace on the units this node writes (see above). Only what is missing or different is written,
     then one daemon-reload; nothing is restarted here — a unit already running moves in the update window
-    (_log_ns_move). Where no unit can run in a namespace (_log_ns_refused), the drop-ins an earlier run wrote go instead:
-    left, each unit of their families would exit 226/NAMESPACE from its next start. Never raises."""
+    (_log_ns_move). And the restart the namespace's own journald needs (LOG_NS_JOURNALD_DROPIN). Where no unit can run in a
+    namespace (_log_ns_refused), the drop-ins an earlier run wrote go instead: left, each unit of their families would exit
+    226/NAMESPACE from its next start. Never raises."""
     if not log_ns_ok():
         if _LOG_BUDGET.get("ns_refused"):
             gone = 0
             for udir in (UNIT_DIR_PERSIST, UNIT_DIR_RUNTIME):
-                for u in LOG_NS_UNITS:
-                    p = os.path.join(udir, u + ".d", LOG_NS_DROPIN)
+                for p in ([os.path.join(udir, u + ".d", LOG_NS_DROPIN) for u in LOG_NS_UNITS]
+                          + [os.path.join(udir, LOG_NS_JOURNALD_DROPIN)]):
                     with contextlib.suppress(OSError):
                         os.remove(p)
                         gone += 1
@@ -10072,13 +10083,14 @@ def _log_ns_dropins():
                             os.rmdir(os.path.dirname(p))
             if gone:
                 run(["systemctl", "daemon-reload"])
-                log(LOG_NOTICE, "log budget: %d LogNamespace drop-in(s) removed — no unit can run in a journal namespace here",
+                log(LOG_NOTICE, "log budget: %d journal-namespace drop-in(s) removed — no unit can run in a journal namespace here",
                     gone)
         return
     udir = UNIT_DIR_PERSIST if unit_dir_persists() else UNIT_DIR_RUNTIME
-    want, changed = "[Service]\nLogNamespace=%s\n" % LOG_NS, 0
-    for u in LOG_NS_UNITS:
-        p = os.path.join(udir, u + ".d", LOG_NS_DROPIN)
+    ns_text, changed, jd = "[Service]\nLogNamespace=%s\n" % LOG_NS, 0, os.path.join(udir, LOG_NS_JOURNALD_DROPIN)
+    jd_new = False
+    for p, want in ([(os.path.join(udir, u + ".d", LOG_NS_DROPIN), ns_text) for u in LOG_NS_UNITS]
+                    + [(jd, LOG_NS_JOURNALD_TEXT)]):
         try:
             with open(p) as f:
                 if f.read() == want:
@@ -10091,11 +10103,15 @@ def _log_ns_dropins():
                 f.write(want)
             os.replace(p + ".tmp", p)
             changed += 1
+            jd_new = jd_new or p == jd
         except OSError as e:
             log(LOG_WARNING, "log budget: %s not written: %s", p, e)
     if changed:
         run(["systemctl", "daemon-reload"])
-        log(LOG_INFO, "log budget: %d kind(s) of unit log into the %s journal from their next start", changed, LOG_NS)
+        if changed > jd_new:
+            log(LOG_INFO, "log budget: %d kind(s) of unit log into the %s journal from their next start", changed - jd_new, LOG_NS)
+        if jd_new:
+            log(LOG_INFO, "log budget: journald@%s now restarts itself after a crash — its servers keep their log streams", LOG_NS)
 
 
 # ⚠️ systemd < 254 (Debian 12: 252, Ubuntu 22.04: 249) knows neither RestartSteps= nor RestartMaxDelaySec=, the back-off our

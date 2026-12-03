@@ -198,11 +198,14 @@ def noded(v, sr):
 sr = sandbox("noded-refused")
 for u in ("swg-relay@.service", "vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service"):
     put(sr, "etc/systemd/system/%s.d/swg-ns.conf" % u, "[Service]\nLogNamespace=swg-node\n")
+JDR = "etc/systemd/system/systemd-journald@swg-node.service.d/swg-restart.conf"
+put(sr, JDR, "[Service]\nRestart=on-failure\nRestartSec=0\n")
 N, log = noded("refused", sr)
 N._log_ns_dropins()
 check("refused (the installs' answer): log_ns_ok() is False", N.log_ns_ok() is False, log)
-check("…the prefix drop-ins an earlier run wrote are removed, systemd reloads",
-      dropins(sr) == [] and "systemctl daemon-reload" in log, (dropins(sr), log))
+check("…the prefix drop-ins an earlier run wrote are removed, journald@swg-node's restart with them, systemd reloads",
+      dropins(sr) == [] and not os.path.exists(os.path.dirname(os.path.join(sr, JDR)))
+      and "systemctl daemon-reload" in log, (dropins(sr), log))
 N._log_budget()
 st = N._LOG_BUDGET.get("status") or {}
 check("…the budget row reads unsupported, with the reason", st.get("unsupported") is True
