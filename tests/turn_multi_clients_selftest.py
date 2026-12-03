@@ -178,6 +178,9 @@ out.wdttRawline = T.wdttArtifact(w, "rawline").text; out.wdttMcrf = T.wdttArtifa
 const c = { host: "1.2.3.4", port: 46000, password: "p", vk_links: ["https://vk.ru/call/join/h1"] };
 out.c25 = [T.csqttArtifact(c, "rawline", "2.5"), T.csqttArtifact(c, "wdttplus", "2.5")].map(a => !!(a.src && a.buildAsync));
 out.c21 = T.csqttArtifact(c, "wdttplus", "2.1").text; out.c21other = T.csqttArtifact(c, "lalune", "2.1").text;
+out.c25src = [T.csqttArtifact(c, "rawline", "2.5").src, T.csqttArtifact(c, "wdttplus", "2.5").src];
+out.cvk = [T.csqttArtifact(c, "rawline", "2.5"), T.csqttArtifact(c, "wdttplus", "2.5"), T.csqttArtifact(c, "wdttplus", "2.1"),
+           T.csqttArtifact({ ...c, vk_links: [] }, "rawline", "2.5"), T.csqttArtifact({ ...c, vk_links: [] }, "wdttplus", "2.1")].map(a => a.vkMissing);
 out.gens = Object.fromEntries(["2.1.9-4", "2.0.1", "2.1.5", "2.4.0"].map(v => [v, (T.csqttArtifact({ ...c, version: v }, "wdttplus", "2.1").text.match(/mcrf_generation=([^&]*)/) || [])[1] || null]));
 console.log(JSON.stringify(out));
 """
@@ -200,6 +203,9 @@ if o:
     check("WDTT: Rawline the colon form, MCRF wdtt://connect", o["wdttRawline"].startswith("wdtt://1.2.3.4:") and o["wdttMcrf"].startswith("wdtt://connect?"),
           (o["wdttRawline"], o["wdttMcrf"]))
     check("csqtt 2.5: both sealed; 2.1: MCRF the plain link", o["c25"] == [True, True] and o["c21"].startswith("csqtt://connect?v=2"), (o["c25"], o["c21"]))
+    check("…Rawline and MCRF get the csqtt link with no VK hashes (2.5 sealed, 2.1 plain), the user's link set; no VK warning, with or without one",
+          all("hashes=" not in x for x in o["c25src"] + [o["c21"], o["c21other"]]) and o["c25src"][0] == o["c25src"][1] == "connect?v=2&host=1.2.3.4&peer=46000&password=p"
+          and o["cvk"] == [False] * 5, (o["c25src"], o["c21"], o["cvk"]))
     check("…MCRF's 2.1 link names its generation (its Windows app would ask), no other app's does",
           o["c21"].endswith("&mcrf_generation=2.1.9") and "mcrf_generation" not in o["c21other"], (o["c21"][-30:], o["c21other"][-30:]))
     check("…the generation the server runs: 2.1.9-4 → 2.1.9, a 2.0.1 rollback → 2.0, an adopted 2.1.5 → 2.1.5, a build MCRF has no engine for → none (it asks)",

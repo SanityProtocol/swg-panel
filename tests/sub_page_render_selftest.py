@@ -84,6 +84,8 @@ Fixture — node q-node, three deployments per device:
       devices beside one card — Start named and above the fold, the QR's text beside it, Download saving that text, a row
       showing its card — and a tablet upright puts the devices as tabs above it; every full-screen pop-up is modal and
       named by its title as it changes; a toast is read out from a status region already in the page
+  [21] 1.8.12 item 28: Ivan has no VK call link and a device on a csqtt 2.1 and a 2.5 server — neither cell warns of a missing
+      VK link, on Android (the csqtt links, no hashes in them) and on an iPhone (the 2.1 server's iPhone import)
   [19] the WG / AWG cards pick their app too (item 24, card B): "<protocol> · <app>" with a chip, the protocol dropped where
       the app repeats it ("WireGuard"); the list is AmneziaVPN (Recommended) then every app this OS has a link for, Linux
       without AmneziaWG, MCRF or WINGS V; a pick names the app's own download row and drives Start — RawlineMobile
@@ -128,6 +130,7 @@ Run: python3 tests/sub_page_render_selftest.py        (0 = pass)
      --perturb-linemrtt   serves a sub.js that resolves an MRTT server under csqtt's fork (its apps, defaults, name) → RED on [17]
      --perturb-mrttby     serves a sub.js that credits an MRTT server to csqtt's author (amurcanov) → RED on [17]
      --perturb-runfork    serves a sub.js that takes a csqtt server's fork from its record, not the line it runs → RED on [17]
+     --perturb-csqvk      serves a turn-artifacts.js whose csqtt links warn of a missing VK link again → RED on [21]
      --perturb-ll25       serves a sub.js whose La Lune 2.5 cell shows the generic steps (no CSQTTR) → RED on [11]/[13]
      --perturb-llfire     serves a sub.js that shows the steps instead of firing a one-tap app's link (La Lune on Android) → RED on [11]
      --perturb-ll21       serves a catalog where La Lune speaks 2.1 only again → RED on [11]/[13]
@@ -215,6 +218,7 @@ P_LINE25 = "--perturb-line25" in sys.argv
 P_LINEMRTT = "--perturb-linemrtt" in sys.argv
 P_MRTTBY = "--perturb-mrttby" in sys.argv
 P_RUNFORK = "--perturb-runfork" in sys.argv
+P_CSQVK = "--perturb-csqvk" in sys.argv
 P_LL25 = "--perturb-ll25" in sys.argv
 P_LLFIRE = "--perturb-llfire" in sys.argv
 P_LL21 = "--perturb-ll21" in sys.argv
@@ -259,7 +263,7 @@ P_LIVECLEAR = "--perturb-liveclear" in sys.argv
 P_WGZOOM = "--perturb-wgzoom" in sys.argv
 P_WGSCAN = "--perturb-wgscan" in sys.argv
 PERTURB = (P_VOLLINE or P_VOLDAY or P_VOLDEV or P_P2PALL or P_P2PPORT or P_SUBPORT or P_PICKMARK or P_PICKSHORT or P_SCROLLCLOSE or P_OVERSCROLL or P_TURTLESPAN or P_MACOS or P_BY or P_AUTO or P_TABS or P_COPY or P_NETSW or P_FORKNAME or P_XXSUB or P_PIN or P_AWGAPP or P_HIDDENMAP or P_GUARD
-           or P_LINE or P_OWNLINE or P_CHIPLINE or P_CSQRANK or P_CSQSTEPS or P_LL25 or P_LLFIRE or P_LL21 or P_LINE25 or P_LINEMRTT or P_MRTTBY or P_RUNFORK
+           or P_LINE or P_OWNLINE or P_CHIPLINE or P_CSQRANK or P_CSQSTEPS or P_LL25 or P_LLFIRE or P_LL21 or P_LINE25 or P_LINEMRTT or P_MRTTBY or P_RUNFORK or P_CSQVK
            or P_PICKRANK or P_CLIPHONE or P_PICKCLONE or P_PICKJUMP or P_STALEPICK or P_DUPPORT or P_STALEOFFER
            or P_SAMEPORT or P_ECHOPORT or P_OFFEROPEN or P_OFFERTOP
            or P_WGSTART or P_WGLIST or P_WGCOLLAPSE or P_WSVNOTE or P_WGDL or P_WGNOTE or P_WGZOOM or P_WGSCAN
@@ -351,7 +355,7 @@ VK = ["https://vk.ru/call/join/AAAAbbbbCCCCddddEEEEffffGGGGhhhh1234567890", "htt
 J("users.json", {"users": {"u1": {"name": "Anna", "vk_links": VK}, "u2": {"name": "Boris", "vk_links": VK[:1]}, "u3": {"name": "Cara"},
                            "u4": {"name": "Dana", "vk_links": VK[:1]}, "u5": {"name": "Eve", "vk_links": VK[:1]},
                            "u6": {"name": "Finn", "vk_links": VK[:1]}, "u7": {"name": "Gina", "vk_links": VK[:1]},
-                           "u8": {"name": "Hana"}},
+                           "u8": {"name": "Hana"}, "u9": {"name": "Ivan"}},
                  "peers": {
                      "p1": {"id": "p1", "user_id": "u1", "title": "laptop", "csqtt_password": "pw1csqtt", "wdtt_password": "pw1wdtt", "p2p_port": 20016,
                             "targets": [{"node": "n1", "iface": "csqtt1", "type": "csqtt"},
@@ -379,6 +383,9 @@ J("users.json", {"users": {"u1": {"name": "Anna", "vk_links": VK}, "u2": {"name"
                      "p8": {"id": "p8", "user_id": "u7", "title": "phone", "wdtt_password": "pw8wdtt",
                             "targets": [{"node": "n1", "iface": "wdtt1", "type": "wdtt", "primary": "primary"},
                                         {"node": "n2", "iface": "wdtt2", "type": "wdtt", "primary": "backup"}]},
+                     # [21] no VK call link, a device on a 2.1 and a 2.5 csqtt server
+                     "p10": {"id": "p10", "user_id": "u9", "title": "phone", "csqtt_password": "pw10csqtt",
+                             "targets": [{"node": "n1", "iface": "csqtt1", "type": "csqtt"}, {"node": "n1", "iface": "csqtt2", "type": "csqtt"}]},
                      # [20] one WireGuard config on a node with no networks: nothing to choose on a PC
                      "p9": {"id": "p9", "user_id": "u8", "title": "desktop", "targets": [{"node": "n3", "iface": "wg0", "type": "wg", "ip": "10.17.0.2/32"}]},
                      # [5] a blocked device: its page is a dead end with the device's name as the picker's trigger
@@ -424,7 +431,7 @@ const all = new Uint8Array(12 + ct.length); all.set(iv); all.set(ct, 12);
 console.log(Buffer.from(all).toString('base64'));
 """
 users_sub, links = {}, {}
-for uid, pid in (("u1", "p1"), ("u2", "p2"), ("u4", "p5"), ("u5", "p6"), ("u6", "p7"), ("u7", "p8"), ("u8", "p9")):
+for uid, pid in (("u1", "p1"), ("u2", "p2"), ("u4", "p5"), ("u5", "p6"), ("u6", "p7"), ("u7", "p8"), ("u8", "p9"), ("u9", "p10")):
     key, token = os.urandom(32), secrets.token_urlsafe(24)
     sec = subprocess.run(["node", "--input-type=module", "-e", SEAL, key.hex(), json.dumps({"k": b64(32), "p": b64(32)})],
                          capture_output=True, text=True, timeout=60).stdout.strip()
@@ -491,6 +498,10 @@ if P_LINEMRTT:
     perturbed_web('        var cga = turnGetApp(cfk, cd.version, false, cd.line);', '        var cga = turnGetApp("csqtt", cd.version, false, cd.line);', "the MRTT fork's own apps and defaults")
 if P_RUNFORK:
     perturbed_web('        var cfk = csqttRunFork(cd);', '        var cfk = cd.fork || "csqtt";', "the fork the server runs, not its record's")
+if P_CSQVK:
+    perturbed_web('      vkMissing: false, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", text: uri };',
+                  '      vkMissing: hs.length === 0, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", text: uri };',
+                  "a csqtt link that warns of a missing VK link", fname="turn-artifacts.js")
 if P_MRTTBY:
     perturbed_web('cga ? appAuthor(cga) : forkLabel(cfk), cffork);', 'forkLabel("csqtt"), cffork);', "MRTT's own author on its tag")
 if P_PICKRANK:
@@ -1857,6 +1868,16 @@ try:
     check("[20] PC, one config: the card alone, no list, and the name in the header (review F2)",
           lh["cls"] == ["lay-wide"] and not lh["nav"] and lh["pages"] == ["wg"] and hn == ["Hana", True], (lh, hn))
     tab.close()
+
+    # [21] item 28: no csqtt cell warns of a missing VK link, and no csqtt link carries VK hashes
+    for os_, want in (("android", ["CSQTT 2.1", "CSQTT 2.5"]), ("ios", ["CSQTT 2.1"])):
+        tab, r21 = render("u9", os_, "en")
+        cq = [c for pg in r21["pages"] for c in pg["cells"] if (c["role"] or "").startswith("CSQTT")]
+        warns = tab.ev("document.querySelectorAll('.scell-vkwarn').length")
+        check("[21] %s: Ivan, with no VK link — his csqtt cells (%s) warn of no missing VK link, and no link carries VK hashes" % (os_, ", ".join(want)),
+              sorted(c["role"] for c in cq) == want and warns == 0 and not any("hashes=" in (c["payload"] or "") for c in cq),
+              ([(c["role"], (c["payload"] or "")[:60]) for c in cq], warns))
+        tab.close()
 finally:
     br.close()
     srv.terminate()

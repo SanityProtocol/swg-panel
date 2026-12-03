@@ -77,7 +77,7 @@ try:
             time.sleep(0.1)
     tok = req("/api/nodes/rotate", {"id": "home"})[1]["data"]["token"]
     SNAP = {"hostname": "home", "generated_at": int(time.time()), "noded_version": "t", "turn_manage": True, "turn_capable": True,
-            "turn_bind_any": True, "node_ips": ["192.168.88.10", "192.168.88.11"], "interfaces": {},
+            "turn_bind_any": True, "node_ips": ["192.168.88.10", "192.168.88.11"], "interfaces": {}, "csqtt_lines": ["2.1", "2.5", "mrtt"],
             "turn_proxies": [{"service": "vk-turn-proxy-samosvalishe-57000", "listen": "abcd1234.sn.mynetname.net:57000",
                               "connect": "127.0.0.1:51820", "bind": "0.0.0.0:57000"}]}
     req("/api/node/sync", {"snapshot": SNAP}, tok)

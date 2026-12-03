@@ -90,6 +90,10 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         on a phone) every panel head's title stays at its left edge, the devices panel's search under it. Every B21 tab's
         console is read. Plants donutwrap, clwrap, cltail, provwrap, provid, ncards, lbcontainer, lgcontainer, capwrap,
         headwrap, headleft, nnameclip, ghostbox
+  [B22] csqtt after VK closed guest entry (1.8.12 item 28): a csqtt device of a user with no VK link, the panel's fallback link
+        set — its card carries no VK note (neither "no VK call link" nor "the panel's fallback"), in its own configs and in the
+        user's; the user's VK field is there, quiet (no amber, no "No VK links" hint); a turn proxy in front of the user's other
+        interface turns the same field amber with its hint. English and Russian
   [i18n] B1's words in Russian; [console] no error or exception on any view
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
@@ -102,6 +106,7 @@ Run: python3 tests/spa_render_selftest.py      (0 = pass)
                        | probebtn | gwclick | pillwidth | rowchips | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
                        | barwrap | tagnowrap | barstack | stackout | donutwrap | clwrap | cltail | provwrap | provid | ncards
                        | lbcontainer | lgcontainer | capwrap | headwrap | headleft | nnameclip | ghostbox
+                       | csqnote | vkquiet | vkwarn
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"   # the kernel is this test's model, read through run(): nftables via the CLI only
@@ -261,6 +266,11 @@ PERTURBATIONS = {
     # [B18] (dial-in batch B, verify F59): a drawn S4 is fitted to the MTU in the browser too — a cleared S4 at MTU 1420
     "dins4fit": ("js/screen-settings.js", 'out.S4 = dialinS4(out.S4, mtu || 1280, proto === "awg3" ? 12 : 0);', '0;'),
     "rkeep": ("js/screen-settings.js", "    const kept = await exitKeepRouter(node.id, rec.id, rk.pub, rk.priv, nk.pub, nk.priv);", "    const kept = false;"),
+    # [B22] (item 28): a csqtt card shows its VK note again; the VK field is amber for a csqtt-only user again; a turn proxy no
+    # longer turns it amber
+    "csqnote": ("js/peer-ui.js", "  const vkNote = !vkMrtt ? null\n", "  const vkNote = false ? null\n"),
+    "vkquiet": ("js/peer-ui.js", 'set ? " set" : warn ? " warn" : "")', 'set ? " set" : " warn")'),
+    "vkwarn": ("js/peer-ui.js", "export function targetsWarnVk(targets) {\n  if (turnEnabled() &&", "export function targetsWarnVk(targets) {\n  if (false &&"),
 }
 WEB = ROOT
 if PERTURB:
@@ -1783,6 +1793,37 @@ try:
           any(h["under"] for h in heads) and all(h["push"] <= 1 for h in heads), heads)
     b21_close(tab)
     check("[console] the narrow-window screens: clean — every B21 tab's, read before it closed", not b21_console, b21_console[:3])
+
+    # ── [B22] csqtt after VK closed guest entry (1.8.12 item 28): no VK note on a csqtt card; the user's VK field quiet unless a
+    # turn proxy or a WDTT server wants a link ──────────────────────────────────────────────────────────────────────────────
+    must(call("POST", "/api/panel/settings", {"vk_link": "https://vk.ru/call/join/PanelFallbackHash0123456"}), "the panel's fallback VK link")
+    VKF = ("(() => { const s = [...document.querySelectorAll('.overlay.show .sheet')].pop(); if (!s) return null; const f = s.querySelector('.vkfield');"
+           " return {field: !!f, warn: !!(f && f.classList.contains('warn')), hint: !!s.querySelector('.vk-warn'),"
+           " note: s.querySelectorAll('.vk-note').length, csq: s.querySelectorAll('.deploy-csqtt').length}; })()")
+    BORIS = "M.Store.recon.peers.find(p => p.title === 'boris csqtt')"
+    for lang in ("en", "ru"):
+        tab = open_app(lang)
+        ev_mod(tab, "store", "window.__b22 = %s; window.__b22u = M.Store.user(%s); return !!window.__b22;" % (BORIS, json.dumps(uid["boris"])))
+        ev_mod(tab, "peer-ui", "M.openPeerConfigs(window.__b22); return true;"); settle(tab, 1200)
+        dev = tab.ev(VKF)
+        check("[B22] %s: boris's csqtt device, no VK link of his own and the panel's fallback set: its card has no VK note, and his VK field is there, quiet" % lang,
+              bool(dev) and dev["csq"] == 1 and dev["note"] == 0 and dev["field"] and not dev["warn"] and not dev["hint"], dev)
+        close_modals(tab)
+        ev_mod(tab, "peer-ui", "M.openUserConfigs(window.__b22u); return true;"); settle(tab, 1200)
+        usr = tab.ev(VKF)
+        check("[B22] %s: …the same in his user configs (no turn proxy, no WDTT)" % lang,
+              bool(usr) and usr["csq"] >= 1 and usr["note"] == 0 and usr["field"] and not usr["warn"] and not usr["hint"], usr)
+        close_modals(tab)
+        # a turn proxy in front of awg0, where his other devices are: the field wants a link (this tab's Store only)
+        ev_mod(tab, "store", "M.Store.poll = () => Promise.resolve(); M.Store.stats[%s].turn_proxies = [{service: 'vk-turn-proxy-cacggghp-57000', "
+                             "listen: '0.0.0.0:57000', connect: '127.0.0.1:51820', bind: '0.0.0.0:57000'}]; return true;" % json.dumps(NID))
+        ev_mod(tab, "peer-ui", "M.openUserConfigs(window.__b22u); return true;"); settle(tab, 1200)
+        amb = tab.ev(VKF)
+        check("[B22] %s: …a turn proxy in front of his awg0 turns the field amber with its hint; the csqtt card still has no VK note" % lang,
+              bool(amb) and amb["field"] and amb["warn"] and amb["hint"] and amb["note"] == 0, amb)
+        shot(tab, "b22-%s" % lang)
+        check("[console] %s: the csqtt configs with the VK field: clean" % lang, not console_bad(tab), console_bad(tab)[:3])
+        tab.close()
 finally:
     stop.set()
     if br:

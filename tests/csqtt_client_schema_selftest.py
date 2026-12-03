@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Self-test: a csqtt server offers no client knobs, because its link IS the whole configuration.
 
-`csqtt://connect?v=2&host=&peer=&password=&hashes=` is everything a csqtt client is told — `csqttArtifact`
-builds it from those four values and reads nothing else. So a settings panel attached to a csqtt server has
+`csqtt://connect?v=2&host=&peer=&password=` is everything a csqtt client is told — `csqttArtifact`
+builds it from those three values and reads nothing else (no VK hashes: tests/csqtt_mrtt_line_selftest.py [4]). So a settings panel attached to a csqtt server has
 nothing true to put in it.
 
 ⚠️ AND A CLIENT FALLS BACK TO ITS NATIVE FORK'S SCHEMA WHEN NOTHING SAYS OTHERWISE. `_client_schema` maps a
@@ -76,7 +76,7 @@ print("\n[5] …and the link really is the whole configuration")
 art = open(os.path.join(ROOT, "turn-artifacts.js"), encoding="utf-8").read()
 blk = art[art.index("function csqttArtifact("):]
 blk = blk[:blk.index("\n  }")]
-for f in ("host", "port", "password", "hashes"):
+for f in ("host", "port", "password"):
     check("the csqtt link carries %s" % f, f in blk)
 check("⚠️ …and reads no client settings at all",
       not any(k in blk for k in LEAKED), [k for k in LEAKED if k in blk])

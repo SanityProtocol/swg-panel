@@ -75,7 +75,7 @@ export function openPeerConfigs(peer, opts) {
     subject=${{ kind: "peer", id: peer.id }} foot=${html`<${QRPeerFoot} pid=${peer.id}/>`}>
     ${vkUser ? html`<${PeerStatusLine} peer=${peer} pos="bar"/>` : null}
     <${VaultUnlockPanel} need=${(peer.targets || []).some(t => !isSelfContainedKind(targetType(t)))}/>
-    ${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser}/>` : null}
+    ${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser} warn=${targetsWarnVk(peer.targets)}/>` : null}
     <${QRRow} cards=${orderedTargets(peer.targets).map(t => html`<${TargetCard} key=${tkey(t.node, t.iface)} peer=${peer} t=${t} bare=${true} primary=${peer.targets.length > 1 ? targetRole(t) : ""}/>`)}/>
   <//>`);
 }
@@ -309,6 +309,13 @@ export function targetsWantVk(targets) {
   if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
   return (targets || []).some(isSelfContainedTgt);
 }
+// Does a missing VK link make one of these deployments' configs incomplete — a turn proxy, or a WDTT server? The field shows
+// for csqtt too (targetsWantVk: the iPhone import and an MRTT link carry the user's links), but a csqtt:// link carries none,
+// so a csqtt-only user's empty field is no warning.
+export function targetsWarnVk(targets) {
+  if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
+  return (targets || []).some(t => targetType(t) === "wdtt");
+}
 // The server's _VK_CALL_RE, its end included (tests/cross_language_twins_selftest.py [6]): without the `$` the pool editor and
 // a user's fields took a link with a #fragment or a path after the hash, and the save refused it.
 export const _VK_CALL_RE = /^https:\/\/(?:[\w.-]+\.)?vk(?:ontakte)?\.(?:com|ru)\/call\/join\/[\w-]+\/?(?:\?\S*)?$/i;
@@ -318,9 +325,9 @@ export const VK_JOIN_URL = "https://vk.ru/call/join/";
 export function normVkLink(s) { s = (s || "").trim(); if (/^[A-Za-z0-9_-]{16,}$/.test(s)) return VK_JOIN_URL + s;
   return s && !/^https?:\/\//i.test(s) ? "https://" + s : s; }
 // Per-user VK call link, editable inline from the QR modals. Shown only when the user has a peer behind a
-// turn-proxy. Empty → amber border + a hint (the panel falls back to the test link; the subscription page won't).
-// Saves on blur / Enter; re-renders turn configs with the new link.
-export function VkLinkField({ user }) {
+// turn-proxy. Empty with `warn` (targetsWarnVk) → amber border + a hint (the panel falls back to the test link; the
+// subscription page won't). Saves on blur / Enter; re-renders turn configs with the new link.
+export function VkLinkField({ user, warn }) {
   useStore();   // re-render on each poll so the count + field reflect a Manage-modal save (or an inline Add) without reopening the modal
   const lu = (Store.recon.users || []).find(x => x.id === user.id) || user;   // live user — the modal's `user` prop is a stale snapshot
   const primary = (lu.vk_links && lu.vk_links.length) ? lu.vk_links[0] : (lu.vk_link || "");   // the true primary = vk_links[0] (the Manage modal reorders it there); fall back to the single vk_link
@@ -352,7 +359,7 @@ export function VkLinkField({ user }) {
     flashStatus("saved");
     Store.poll(); Store.configEpoch++; bus.emit();   // turn configs re-render with the updated links
   };
-  return html`<div class=${"field vkfield" + (invalid ? " warn" : set ? " set" : " warn")} style="margin-bottom:14px">
+  return html`<div class=${"field vkfield" + (invalid ? " warn" : set ? " set" : warn ? " warn" : "")} style="margin-bottom:14px">
     <label>${T("VK call link")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— for this user's configs that ride a VK call")}</span></label>
     <div class="vkfield-row">
       <div class="vkbox">
@@ -370,7 +377,7 @@ export function VkLinkField({ user }) {
       </span>
     </div>
     ${invalid ? html`<div class="hint err">${T("Expected a VK call link or its hash, like")} <span class="mono">https://vk.ru/call/join/…</span></div>`
-      : empty ? html`<div class="hint vk-warn">${noVkLinks()}${subd ? html` ${noVkSubbed()}` : ""}</div>` : null}
+      : empty && warn ? html`<div class="hint vk-warn">${noVkLinks()}${subd ? html` ${noVkSubbed()}` : ""}</div>` : null}
   </div>`;
 }
 // Manage ALL of a user's VK call links (grid CRUD + which is primary). The primary is the one single-link apps use;
@@ -676,7 +683,7 @@ export function openUserConfigs(user, back) {
     subject=${{ kind: "user", id: user.id }} foot=${html`<${QRUserFoot} uid=${user.id}/>`}>
     <${VaultUnlockPanel}/>
     <${SubLinkActions} user=${user}/>
-    ${anyTurn ? html`<${VkLinkField} user=${user}/>` : null}
+    ${anyTurn ? html`<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>` : null}
     ${peers.length ? html`<${QRRow} cards=${peers.map(p => html`<${UserPeerCard} key=${p.id} peer=${p} onOpen=${(p.targets || []).length > 1 ? () => openPeerConfigs(p, { child: true, hideVk: true }) : null}/>`)}/>`
       : html`<div class="empty" style="padding:24px">${T("This user has no devices yet.")}</div>`}
   <//>`);
@@ -1385,7 +1392,7 @@ export function UserEditCard({ user, done, dirtyRef }) {
     <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="user" kind="user" id=${user.id}/>
     <${VaultUnlockPanel}/>
     <${SubLinkActions} user=${user}/>
-    ${showVk ? html`<${VkLinkField} user=${user}/>` : null}
+    ${showVk ? html`<${VkLinkField} user=${user} warn=${Store.peersOfUser(user.id).some(p => targetsWarnVk(p.targets))}/>` : null}
     <${UserNetworksPanel} user=${user}/>
     ${saveErr ? html`<div class="formmsg err" role="alert">${saveErr}</div>` : null}
     <div class="editfoot"><button class="btn btn-danger" onClick=${del}><${Ic} i="trash"/> ${T("Delete user")}</button><button class="btn btn-warn" onClick=${() => rotateAllUserKeys(user, done)} title=${T("Rotate the keys of every device this user holds — all configs/links must be re-imported")}><${Ic} i="key"/> ${T("Rotate all keys")}</button>${userBlockBtn(user, done)}<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${done}>${T("Cancel")}</button><button class="btn btn-primary" disabled=${!dirty || busy} onClick=${save}>${T("Save")}</button></div>
@@ -1455,7 +1462,7 @@ export function wdttArtInput(peer, t) {
     vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) };
 }
 // The csqtt:// client link input for a peer's csqtt deployment — assembled from the node read-back (endpoint /
-// listen port) + the panel-owned per-peer password + the user's VK call hashes. Mirrors wdttArtInput.
+// listen port) + the panel-owned per-peer password + the user's VK call hashes (the iPhone import's and MRTT's). Mirrors wdttArtInput.
 export function csqttArtInput(peer, t) {
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(c => c && c.iface === t.iface) || {};
   const nrec = (Store.nodes || []).find(n => n.id === t.node) || {};
@@ -1464,7 +1471,7 @@ export function csqttArtInput(peer, t) {
   const _pub = (((Store.stats[t.node] || {}).node_ips) || []).find(ip => ip && !/^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip)) || "";
   const host = (_lh && _lh !== "0.0.0.0" ? _lh : "") || (nrec.endpoint_host || "").trim() || _pub;   // bind wins (see above); never 0.0.0.0 — a dead link
   const port = String(rb.listen || "").split(":").pop() || "46000";
-  // Raw VK inputs — csqttArtifact strips/dedupes/caps them into the link's `hashes` (one place, shared with the sub page).
+  // Raw VK inputs — csqttArtifact strips/dedupes/caps them into the iPhone import's and the MRTT link's hashes (one place, shared with the sub page).
   return { host, port, password: peer.csqtt_password || "", vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) || [],
            line: rb.line || "", version: rb.version || "" };   // the line the server RUNS: 2.5 takes a sealed link (+ a QR), 2.1 the plain one; its build names MCRF's generation
 }
@@ -1505,13 +1512,17 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
   const clientIds = csqttClientIds(rb);   // same ordering as WDTT: [0] = the fork's own app (CSQTT); only apps of the server's line
   const dc = useCsqttCfg(inp, clientIds[0] || "csqttapp");
+  // A csqtt:// link carries no VK call link (turn-artifacts.js csqttArtifact), so its card has no VK note. An MRTT link
+  // carries the user's links, and its card keeps both notes.
+  const vkMrtt = inp.line === "mrtt";
   // the link is complete, but only because the panel-wide fallback filled it in — see vkOwnHash
   const vkFallbackHere = !vkOwnHash(peer, (peer.user_id != null) ? (Store.roster.users || {})[peer.user_id] : null);
   // An UNASSIGNED peer has no user, so the half of this note about "their subscription page" and "set a VK link
   // on the user" names something that does not exist — it reads as an instruction the operator cannot follow.
   // State the fact that still applies, and stop.
   const vkUnassigned = peer.user_id == null;
-  const vkNote = (dc.art && dc.art.vkMissing)
+  const vkNote = !vkMrtt ? null
+    : (dc.art && dc.art.vkMissing)
     ? html`<div class="hint vk-note">${T("No VK call link on this user — the link won't authenticate until one is set.")}</div>`
     : vkFallbackHere
       ? html`<div class="hint vk-note">${vkUnassigned ? T("Using the panel's fallback VK call link.")

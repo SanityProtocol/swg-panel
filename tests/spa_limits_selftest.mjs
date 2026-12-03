@@ -375,7 +375,7 @@ print(json.dumps([m._node_issues({}, {"limit_err": {"awg0": "tc: no", "caps": "r
           ue.includes("if (dirtyRef) dirtyRef.current = dirty;") && (ue.match(/<input[^>]*data-tracked/g) || []).length === 4
           && ["name", "tag", "note", "expDate"].every(v => new RegExp("<input[^>]*data-tracked[^>]*value=\\$\\{" + v + "\\}").test(ue)), (ue.match(/<input[^>]*data-tracked[^>]*>/g) || []));
     check("…the fields that save themselves are not (a VK link typed and not saved still asks)",
-          ue.includes("<${VkLinkField} user=${user}/>") && !/data-tracked[^\n]*VkLinkField|VkLinkField[^\n]*data-tracked/.test(ue));
+          ue.includes("<${VkLinkField} user=${user} warn=") && !/data-tracked[^\n]*VkLinkField|VkLinkField[^\n]*data-tracked/.test(ue));
     const ep = body(sc2, "export function EditPeerSheet(");
     check("Edit peer: the Sheet gets the Save gate, and title, user, date and each address are tracked",
           ep.includes("dirtyRef=${{ current: _dirty }}") && /<input autofocus data-tracked value=\$\{title\}/.test(ep)

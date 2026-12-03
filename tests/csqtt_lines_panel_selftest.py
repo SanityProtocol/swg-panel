@@ -48,13 +48,18 @@ Run: python3 tests/csqtt_lines_panel_selftest.py   (0 = pass)
                        override [9] · unoffered [10] · runline / runline-get / curver [11] · refuseoff [12] ·
                        arstore / arclear / ar21 [13] · list253 / listroll [14] · tunbad / tun21 [15] ·
                        stage / stayall / curpop / f8 [16] · forkline / forkleave / forkversion / forkver / forkcheck /
-                       forkunknown / forkadopt / forkhold / forkvouch [17]
+                       forkunknown / forkadopt / forkhold / forkvouch [17] · createline [18]
   [17] fork      MRTT is a csqtt FORK, not a version (operator 2026-11-25): created on the fork it records fork + line mrtt and
                  the node is sent MRTT's build; asked for as a Version it is refused; leaving it for amurcanov lands on 2.5 and
                  back; a node that cannot run it refuses it, naming MRTT; the Version control offers 2.1 and 2.5 only; its
                  latest is its own build; an unknown line is "not offered", never "a fork"; a found MRTT server is never
                  taken over; an MRTT server's hold is its line's (fork:csqtt@mrtt), so a held one leaves the update badge;
                  a csqtt-kind build vouches under either csqtt fork (a switch pending or fallen back)
+  1.8.12 item 28:
+  [18] create    2.1 is not offered for a NEW server: a create that names no line is made on 2.5 (the app's line); on a node
+                 that cannot run 2.5 it is refused (node_too_old) and nothing is written, never a 2.1 server instead; a create
+                 that names 2.1 is 2.1; an edit that names no line keeps the server's, and an edit's "line": "" is still 2.1;
+                 a record with no line still reads as 2.1
 """
 import importlib.machinery, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, time
 import urllib.error, urllib.request
@@ -65,7 +70,7 @@ SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-ser
 
 PLANTS = {
     "g1": ("[1]", "        elif _line != CSQTT_DEFAULT_LINE:\n            _cver = \"\"", "        elif False:\n            _cver = \"\""),
-    "refuse": ("[3]", "                if _ln not in (_lsnap.get(\"csqtt_lines\") or []):", "                if False:"),
+    "refuse": (("[3]", "[18]"), "                if _ln not in (_lsnap.get(\"csqtt_lines\") or []):", "                if False:"),
     "publish": ("[4]", "\"dns_orig\", \"bind_ip\", \"line\",\n", "\"dns_orig\", \"bind_ip\",\n"),
     "holdkey": (("[5]", "[11]"), "    return \"fork:csqtt\" if line == CSQTT_DEFAULT_LINE else \"fork:csqtt@\" + line",
                 "    return \"fork:csqtt\""),
@@ -104,6 +109,7 @@ PLANTS = {
     "forkadopt": ("[17]", "            if _ln not in _csqtt_version_lines():     # a fork's own line (MRTT)", "            if False:     # a fork's own line (MRTT)"),
     "forkhold": ("[17]", "_csqtt_hold_svc(_ln or CSQTT_DEFAULT_LINE) if kind == \"csqtt\" else _turn_hold_key(kind, fork)", "_turn_hold_key(kind, fork)"),
     "forkvouch": ("[17]", "             if (TURN_SERVERS.get(fork) or {}).get(\"kind\") == \"csqtt\" else [fork])", "             if False else [fork])"),
+    "createline": ("[18]", "            if \"line\" not in body:\n                body = dict(body, line=APP_LINE)\n", "            pass\n"),
     "forkver": ("[17]", "    if (TURN_SERVERS.get(fork.partition(\"@\")[0]) or {}).get(\"kind\") == \"csqtt\":", "    if fork == \"csqtt\" or fork.startswith(\"csqtt@\"):"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
@@ -373,7 +379,7 @@ try:
                                       "max_passwords": 500, "stopped": False, **({"line": line} if line else {})})
     for i, sub, port, line in (("csqtt40", "10.66.140.5/24", 46400, "2.5"), ("csqtt41", "10.66.141.1/24", 46410, "2.5"),
                                ("csqtt42", "10.66.142.0/24", 46420, "2.5"), ("csqtt43", "10.66.143.251/24", 46430, "2.5"),
-                               ("csqtt44", "10.66.144.5/24", 46440, None)):
+                               ("csqtt44", "10.66.144.5/24", 46440, "2.1")):
         code, r = mk(i, sub, port, line)
         check("%s saved on %s (%s)" % (i, sub, line or "2.1"), code == 200 and (rec(i) or {}).get("tun_addr") == sub, (code, r))
     put_csqtt("nnew", "csqtt45", dict(C1, tun_addr="10.66.145.250/24", listen="0.0.0.0:46450", line="2.5"))
@@ -499,6 +505,29 @@ try:
           and P.keyless_share_capable("mrtt", "raw", "mrtt-1.0-1") and not P.keyless_share_capable("mrtt", "raw", "2.1.9")
           and not P.keyless_share_capable("qwdtt", "wg", "1.2.4-3") and P.keyless_share_capable("amurcanov", "wg", "1.2.4-3"),
           [P.keyless_share_capable(f, "raw", v) for f, v in (("mrtt", "2.5.3"), ("csqtt", "mrtt-1.0-1"), ("mrtt", "2.1.9"))])
+
+    section("[18] a new server is never 2.1 unless asked")
+    rec18 = lambda i: (nodes()["nnew"].get("csqtt") or {}).get(i)
+    def mk18(nid, i, n, **kw):
+        return req("/api/csqtt/set", dict({"node": nid, "iface": i, "tun_addr": "10.66.%d.1/24" % n, "listen": "0.0.0.0:%d" % (46000 + n),
+                                           "max_passwords": 500, "stopped": False}, **kw))
+    code, r = mk18("nnew", "csqtt80", 180)
+    check("a create that names no line is made on 2.5", code == 200 and (rec18("csqtt80") or {}).get("line") == "2.5", (code, r, rec18("csqtt80")))
+    check("…and the next reply asks the node for 2.5 and its build", (sync("nnew").get("csqtt80") or {}).get("line") == "2.5"
+          and (sync("nnew").get("csqtt80") or {}).get("ver") == V25, sync("nnew").get("csqtt80"))
+    code, r = mk18("nold", "csqtt81", 181)
+    check("…on a node that cannot run 2.5 it is refused, and nothing is written (never a 2.1 server instead)",
+          code == 400 and r.get("code") == "node_too_old" and "csqtt81" not in (nodes()["nold"].get("csqtt") or {}), (code, r))
+    code, r = mk18("nnew", "csqtt82", 182, line="2.1")
+    check("a create that names 2.1 is 2.1 (no line in the record)", code == 200 and "line" not in (rec18("csqtt82") or {"line": "?"}), (code, r, rec18("csqtt82")))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt82", "title": "t82"})
+    check("an edit that names no line keeps the server's (2.1)", code == 200 and "line" not in rec18("csqtt82") and rec18("csqtt82").get("title") == "t82", (code, r, rec18("csqtt82")))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt80", "title": "t80"})
+    check("…and keeps a 2.5 server's (2.5)", code == 200 and rec18("csqtt80").get("line") == "2.5", (code, r, rec18("csqtt80")))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt80", "line": ""})
+    check("an edit's \"line\": \"\" still switches it to 2.1", code == 200 and "line" not in rec18("csqtt80"), (code, r, rec18("csqtt80")))
+    check("a record with no line still reads as 2.1", P._csqtt_line_of({}) == P._csqtt_line_of({"line": ""}) == "2.1"
+          and (sync("nnew").get("csqtt82") or {}).get("line") == "2.1", sync("nnew").get("csqtt82"))
 finally:
     proc.terminate()
     try: proc.wait(5)

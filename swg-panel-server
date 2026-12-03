@@ -3448,16 +3448,16 @@ _CSQTT_VK_MAX, _CSQTT_VK_MINLEN, _CSQTT_VK_MAXLEN = 6, 16, 1024
 
 
 def _csqtt_vk_hashes(p, u, fallback_vk=""):
-    """Every VK hash this peer's LINK carries, joined the way csqtt stores them.
+    """Every VK hash the panel holds for this peer, joined the way csqtt stores them.
 
-    Same order and the same cap of 6 as csqttArtifact in turn-artifacts.js — the peer's own hash, then each of
-    the user's links, then the panel-wide fallback when the user has none — so the record on the server says
-    what the client was actually issued.
+    Same order and the same cap of 6 as the hashes csqttArtifact in turn-artifacts.js puts in an MRTT link — the
+    peer's own hash, then each of the user's links, then the panel-wide fallback when the user has none. A
+    csqtt:// link carries none of them, so this is not what a csqtt client was issued, and a link csqtt's own
+    web panel regenerates from it differs from ours.
 
     A RECORD, not a credential: csqtt authenticates on the password alone (protocol.rs
-    CredentialSet::contains_password) and its dataplane never reads these fields. This keeps csqtt's own web
-    panel honest about a client the panel created, and a link regenerated there identical to ours. Validated
-    to upstream's rules HERE, because the reconcile in our patch stores what it is handed.
+    CredentialSet::contains_password) and its dataplane never reads these fields. Validated to upstream's rules
+    HERE, because the reconcile in our patch stores what it is handed.
     """
     links = list((u or {}).get("vk_links") or [])
     if not links and (u or {}).get("vk_link"):
@@ -18709,7 +18709,7 @@ TURN_SERVERS = {
     # binary ourselves (CSQTT_BUILDS). PolyForm-Noncommercial-1.0.0 — non-commercial use only.
     "csqtt":        {"label": "amurcanov",      "product": "CSQTT", "owner": "amurcanov/csqtt",                 "kind": "csqtt", "client_dns": "77.88.8.8,77.88.8.1", "wrap": "", "keyflag": "--password", "protocols": ["raw"], "color": {"dark": "#38BDF8", "light": "#0284C7"}, "clients": ["csqttapp", "focsq", "lalune", "csqsocks", "vkturnproxy"], "reload": "sighup",
                      # NO client settings. This carried the shared WDTT-family placeholder (workers/dns), which the panel saved and
-                     # NOTHING ever delivered: csqttArtifact builds `csqtt://connect?v=2&host=&peer=&password=&hashes=`
+                     # NOTHING ever delivered: csqttArtifact builds `csqtt://connect?v=2&host=&peer=&password=`
                      # and takes no client values at all. Verified against the app itself (amurcanov/csqtt,
                      # app/.../ui/utils/UiUtils.kt parseCsqttV2): it reads v, host, peer, password and hashes, and
                      # nothing else — an extra query param is silently ignored, not honoured. Its workers-per-hash
@@ -35544,6 +35544,11 @@ def api(method, path, qs, body, deps):
             _fsnap = ((deps.get("node_snaps") or {}).get(nid) or {})
             if any((c or {}).get("iface") == iface for c in (_fsnap.get("csqtt_candidates") or [])):
                 return 400, {"ok": False, **perr("a csqtt server this panel doesn't manage already holds {v1} on this node — adopt it from the node's page to take it over with its devices, or pick another name", v1=iface), "code": "iface_taken"}
+            # A new server asked for no line is made on the app's (2.5): 2.1 is not offered for a new server (js/turn-catalog.js
+            # CSQTT_CREATE_LINE). A node that can't run 2.5 refuses it below (node_too_old), never a 2.1 server instead.
+            # Only on create: a record with no line is 2.1 (CSQTT_DEFAULT_LINE), and an edit's "line": "" still means 2.1.
+            if "line" not in body:
+                body = dict(body, line=APP_LINE)
         inst = dict((nodes[nid].get("csqtt") or {}).get(iface) or {}); inst["iface"] = iface
         _fork_from = str(inst.get("fork") or "")
         # csqtt is one implementation today (amurcanov), but the catalog is fork-shaped and others are being
@@ -37714,9 +37719,11 @@ def _app_csqtt_create(deps, nid, body):
 
 def _app_device(deps, rec, nid, iface, body, nowv):
     """POST nodes/<id>/csqtt/<iface>/device {label, hashes?} → this phone's device on that server: {host, port, line,
-    password, hashes, disabled?}. One per server and phone (made.peers): again is the same device with no write, and one
-    removed in the panel meanwhile is made again. Made through /api/peers/create — the door the screens use: it mints
-    the password and fires the `peer.added` webhook (/api/csqtt-peer/create is API-only and fires none)."""
+    password, hashes, disabled?}. `hashes` is always [] — a csqtt:// link carries no VK call hashes (turn-artifacts.js
+    csqttArtifact); the phone's own `hashes` still go to a user made for it. One per server and phone (made.peers):
+    again is the same device with no write, and one removed in the panel meanwhile is made again. Made through
+    /api/peers/create — the door the screens use: it mints the password and fires the `peer.added` webhook
+    (/api/csqtt-peer/create is API-only and fires none)."""
     nodes = nodes_load(deps["nodes_path"])
     snaps = deps.get("node_snaps") or {}
     srv = ((nodes.get(nid) or {}).get("csqtt") or {}).get(iface)
@@ -37763,7 +37770,7 @@ def _app_device(deps, rec, nid, iface, body, nowv):
             _app_save_made(deps, rec.get("id"), made)
         # the phone's own links go to a user made for it, after the VK pool's (plan §2, W6 — the operator, 2026-11-29: "as
         # in the plan"): the call that makes it, or a retry before its first device. A user the phone already has a device
-        # under keeps its links as they are — the answer's `hashes` say what the device carries.
+        # under keeps its links as they are.
         if links and not mine:
             uu = roster_load(deps["roster_path"])["users"].get(uid) or {}
             have = list(uu.get("vk_links") or []) or ([uu["vk_link"]] if uu.get("vk_link") else [])
@@ -37788,9 +37795,8 @@ def _app_device(deps, rec, nid, iface, body, nowv):
     lh = lst[1:lst.find("]")] if lst[:1] == "[" and "]" in lst else lst.split(":")[0]     # js/util.js ipOf: a bracketed IPv6 whole
     host = (lh if lh not in ("", "0.0.0.0", "::", "*") else "") or str(nodes[nid].get("endpoint_host") or "").strip() \
         or next((ip for ip in (snap.get("node_ips") or []) if isinstance(ip, str) and ip and not _APP_PUBLIC_IP_NOT.match(ip)), "")
-    vkh = _csqtt_vk_hashes(p, u, str((deps.get("panel_settings") or {}).get("vk_link") or ""))
     return _app_ok(deps, {"host": host, "port": _app_num(_port_of(lst)) or 46000, "line": _csqtt_line_of(srv),
-                          "password": p.get("csqtt_password") or "", "hashes": vkh.split(",") if vkh else [],
+                          "password": p.get("csqtt_password") or "", "hashes": [],
                           **({"disabled": True} if access_cut(p, u, nowv) else {})})
 
 

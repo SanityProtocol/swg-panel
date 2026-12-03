@@ -2606,11 +2606,14 @@ export function CsqttForkField({ node, value, onChange }) {
   return html`<div class="field"><label>${T("Server fork")}</label>
     <${Dropdown} value=${cur} onChange=${id => onChange(csqttForkLine(id) || (id === cur ? value : "2.5"))} options=${opts} ariaLabel=${T("Server fork")}/></div>`;
 }
-export function CsqttVersionField({ node, value, onChange }) {
+// `lines`: the versions offered — every one the panel serves (Store.csqttLines) unless the sheet passes its own (the create
+// sheet: no 2.1 for a new server). Whether an existing server's sheet shows the field at all stays csqttLinesOn()'s.
+export function CsqttVersionField({ node, value, onChange, lines }) {
   if (csqttFixedLines().includes(value)) return null;   // a fork with its own line (MRTT) has no Version to pick
   if (!csqttLinesOn() && value === CSQTT_DEFAULT_LINE) return null;
   const can = csqttNodeLines(node);
-  const ids = (Store.csqttLines || []).includes(value) ? (Store.csqttLines || []) : [...(Store.csqttLines || []), value];
+  const offer = lines || Store.csqttLines || [];
+  const ids = offer.includes(value) ? offer : [...offer, value];
   const opts = ids.map(id => ({ value: id, label: csqttLineName(id),
     ...(id !== value && !can.includes(id) ? { refuse: T("Update this node to run {v1}.", { v1: csqttLineName(id) }) } : {}) }));
   const old = !can.some(l => l !== CSQTT_DEFAULT_LINE);

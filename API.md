@@ -225,8 +225,8 @@ panel answers 404 there).
 - `POST …/csqtt` creates and never edits: the same request again answers as the first did, other values answer
   `409 exists`.
 - `POST …/device` again answers the same device. `hashes` go to a user made for this phone, after the links the VK pool
-  gives it; a user the phone already has a device under keeps its own. The answer's `hashes` are the links the device
-  carries.
+  gives it; a user the phone already has a device under keeps its own. The answer's `hashes` is always empty: a csqtt://
+  link carries no VK call hashes.
 - `csqtt.why`, when no 2.5 server can be made on the node: `off`, `not_managed`, `arch` or `old`.
 - A server's `state`: `stopped`, `failed` (with `reason`), `running` or `starting`.
 

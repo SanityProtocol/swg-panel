@@ -11,15 +11,16 @@
  *   [1] the vkturnproxy:// link carries every call, one per line, in csqtt mode — byte for byte what the app's
  *       own generator (quick_link.py build_link) emits for the same settings
  *   [2] no cap: the 6 is the CSQTT app's limit, not this app's
- *   [3] CONTROL: the csqtt:// link is unchanged — with no client, and with the csqtt encoder
+ *   [3] CONTROL: the csqtt:// link carries no VK hashes (item 28) — with no client, and with the csqtt encoder
  *   [4] the panel card's helper picks the link by the CLIENT's encoder, from the catalog the panel serves
  *   [5] the csqtt server's client list still offers the iOS app (so the card's Alternatives sheet can show it)
  *   [6] …but only apps of the server's csqtt LINE (2.1 and 2.5 do not speak to each other): a 2.5 server offers the CSQTT
  *       app alone, a 2.1 one every app, and a node that reports no line (or no report yet) the 2.1 apps — no Rawline
- *   [7] a 2.5 server's link is SEALED, as the 2.5 app requires: byte for byte what the 2.5 server's own make_client_link
- *       gives for the same input (vectors proven against it, 2026-10-16, csqtt-2.5 work repo branch linkcheck), its escaping
- *       the server's url_encode; it is a QR (the 2.5 app scans one); a 2.1 server's link is the plain one, no QR; and the
- *       panel card's helper hands the line through
+ *   [7] a 2.5 server's link is SEALED, as the 2.5 app requires: the seal proven byte for byte against the 2.5 server's own
+ *       make_client_link (vectors with hashes, 2026-10-16, csqtt-2.5 work repo branch linkcheck), its escaping the server's
+ *       url_encode, applied to the same input with the hashes left out (item 28: the seal of the panel of 2026-12-03, which
+ *       reproduced both proven vectors); it is a QR (the 2.5 app scans one); a 2.1 server's link is the plain one, no QR;
+ *       and the panel card's helper hands the line through
  *
  * Run: node tests/spa_csqtt_ios_links_selftest.mjs
  *      --perturb   routes the iOS client back to the csqtt:// link — expects RED in [1] [2] [4].
@@ -82,17 +83,17 @@ check("every call, deduped, the peer's own hash first", lines.join(" ") === ["AA
 // quick_link.py build_link({csqttPassword, peerAddress, useCsqtt, vkLink}) for these values, captured from the script itself.
 const QL = "vkturnproxy://import?data=eyJzZXR0aW5ncyI6eyJjc3F0dFBhc3N3b3JkIjoicEBzcyIsInBlZXJBZGRyZXNzIjoiMS4yLjMuNDo0NjAwMCIsInVzZUNzcXR0Ijp0cnVlLCJ2a0xpbmsiOiJodHRwczovL3ZrLnJ1L2NhbGwvam9pbi9BQUFcbmh0dHBzOi8vdmsucnUvY2FsbC9qb2luL0JCQlxuaHR0cHM6Ly92ay5ydS9jYWxsL2pvaW4vQ0NDIn0sInR5cGUiOiJjb25uZWN0aW9uIiwidmVyc2lvbiI6MX0";
 check("byte-identical to quick_link.py", SWGTurn.csqttArtifact({ ...INP, vk_links: INP.vk_links.slice(0, 3) }, "vkturnproxy").text === QL);
-check("no call → an empty vkLink the app will not write, and the UI is told", (() => {
+check("no call → an empty vkLink the app will not write, and no VK warning (no csqtt artifact warns)", (() => {
   const a = SWGTurn.csqttArtifact({ host: "h", port: 1, password: "x" }, "anton48");
-  return a.vkMissing === true && a.text.startsWith("vkturnproxy://") && decode(a.text).settings.vkLink === "";
+  return a.vkMissing === false && a.text.startsWith("vkturnproxy://") && decode(a.text).settings.vkLink === "";
 })());
 
 console.log("\n[2] no cap on the iOS link");
 check("7 calls in, 7 carried", lines.length === 7, lines.length);
 
-console.log("\n[3] CONTROL: the csqtt:// link is unchanged");
+console.log("\n[3] CONTROL: the csqtt:// link carries no VK hashes");
 const plain = SWGTurn.csqttArtifact(INP).text;
-check("no client → csqtt://, first 6 hashes", plain === "csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=p%40ss&hashes=AAA+BBB+CCC+D+E+F", plain);
+check("no client → csqtt://, no hashes for the user's seven calls", plain === "csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=p%40ss", plain);
 check("csqtt encoder → the same link", SWGTurn.csqttArtifact(INP, "csqtt").text === plain);
 
 console.log("\n[4] the panel card picks the link by the client's encoder");
@@ -118,17 +119,18 @@ check("no report yet (no row): a 2.1 server — the 2.1 apps, Rawline not (its l
       csqttClientIds({ fork: "csqtt" }));
 
 console.log("\n[7] a 2.5 server's link is sealed, as the 2.5 app requires");
-// Proven against the 2.5 server's make_client_link + decrypt_csqtt_link (a deterministic iv: one payload, one link).
+// The seal proven against the 2.5 server's make_client_link + decrypt_csqtt_link (a deterministic iv: one payload, one link), on
+// these inputs with their hashes; the links below are that seal with the hashes left out, as every csqtt:// link is now.
 const V25 = [
   [{ host: "201.24.126.212", port: 56020, password: "Y8LrRU5ECsKmJpzX", hashes: ["bAzVQ_7VfpGDMiHn3RprNsDm_wAg8bwyPE7DbnchMsE", "MkrZeEH8RkaEPtG2iDBcqS8Piiojx_cOfD-jCbNBWI0"] },
-   "csqtt://wgM4Gob8TpOM29vlQ2Js3XB284EkSx7H5p_mdjcM93rfCL6fj0hLJWxLHkRqJRIjSEm4oyYkABntXK5hKHBkz-S8-_DRrDnvcWARflhJ6s-DfPzuChBg1B4YsBWL7BLJa32RQwfL9d8yG_TinJn5A5eRwa66jxbichBSyXxAWC-c_blcKKaoJdDxQEA0CGqtKC80g2BRm1-e9_ohzu0qwdeFTVORZVfwLuJGJkYTotvMyz0kND5mnSMST7DCiEU"],
+   "csqtt://8tCHo6Fs_PU5z9PSUpCJaRw7xQhSZ7lXseV5XhAYyXYclPKjlpv_TE-xlLpW9CcZ7xVHg2AFh0IRGG5UGje_x6piana_1h85E9G3_MWQBrcj9OpFcDHTGXa0CIZIziTz"],
   [{ host: "vpn.example.org", port: 46000, password: "p@ss w!rd(1)*~", hashes: ["a+b/c=", "x"] },
-   "csqtt://flvgIOKGjo_6ixoQp5eOgdytX7XjRt6K29gzsOd-rICB1Snu7_rympiuXcalM2z9a3FYdoaGwdY3Hb5pM2_KrbrOrNdNg8FM_WVvjE95u14sOYOzDNB-uKnMo6t1xbct4dDSPMUHs9_RCbs-M0r3E2vjOGw-MI7ecKUl804uoG_f"],
+   "csqtt://1UZmLo3FXWs3CilsxF6WULgzKyLlMIp8mz5qOxLKLxYnzBvyrsJ-L2xeqaLYTbBoDRj1e0WFRoVKhaYnBTnWgHseXZC0yOI4zdOxCX-Pi8wV4r5mM7v_GKw87OXzAObrItGZjCSWgbyvCUw"],
 ];
 for (const [inp, want] of V25) {
   const a = SWGTurn.csqttArtifact(inp, "csqtt", "2.5");
   let got = null; try { got = await a.buildAsync(); } catch (e) { got = String(e); }
-  check("2.5 link for " + inp.host + " is the server's, byte for byte", got === want, got);
+  check("2.5 link for " + inp.host + " is the server's seal, byte for byte, with no hashes", got === want, got);
   check("…and a QR, with no plain text", a.qr === true && a.text == null, a);
 }
 const a21 = SWGTurn.csqttArtifact(V25[0][0], "csqtt", "2.1"), a00 = SWGTurn.csqttArtifact(V25[0][0], "csqtt", "");

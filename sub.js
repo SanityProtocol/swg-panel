@@ -2316,10 +2316,10 @@
       if (it.csqtt) {
         // A csqtt peer, rendered as a cell IN the Turn group (csqtt is a raw-TUN VK-turn-family server). Keyless:
         // the panel mints the access password, csqtt mints the client address on connect, so the csqtt://connect
-        // link carries only the password + node host + UDP port; the VK hashes (peer.vk_hash + the user's VK call
-        // links) are the TURN credential. One app (CSQTT), which scans the QR.
+        // link carries only the password + node host + UDP port, and no VK hashes; the iPhone import and an MRTT
+        // link carry peer.vk_hash + the user's VK call links. One app (CSQTT), which scans the QR.
         var cd = it.csqtt, cfc = ifaceColor("csqtt");
-        // raw VK inputs → csqttArtifact combines/strips/dedupes them (same one place the operator app uses)
+        // raw VK inputs → csqttArtifact combines/strips/dedupes them for the links that carry them (same one place the operator app uses)
         var cfk = csqttRunFork(cd);   // the server's csqtt fork — amurcanov's, or MRTT (ttrroyy's): its own apps, defaults and name
         var cga = turnGetApp(cfk, cd.version, false, cd.line);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
         // …and its encoder: on iOS that is anton48's VK TURN Proxy, which is handed its own vkturnproxy:// link —
@@ -2344,7 +2344,7 @@
         // the app list names the server the way this chip does ("CSQTT 2.5", "MRTT")
         wireAppChip(ctag, appListInfo(appScope(cfk, cd.line), crole.lastChild.textContent, turnAppList(cfk, cd.version, false, cd.line), cga));
         ctrl.forkId = cfk; ctrl.app = (cga && (cga.productName || cga.app)) || "CSQTT"; ctrl.zoomTail = ctrl.app;
-        if (cart.vkMissing) {                                                  // no VK link yet → the same warning the turn/WDTT cells show
+        if (cart.vkMissing) {                                                  // no VK link yet → the same warning the turn/WDTT cells show (MRTT to Rawline only: a csqtt link never warns)
           var cvkw = el("div", "scell-vk scell-vkwarn");
           cvkw.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT")));
           cvkw.appendChild(el("div", "scell-vkwarn-d", t("vkMissing").replace("{app}", t("theApp"))));

@@ -36,7 +36,12 @@
  *      so it shows the take-over notice instead of "missing" with Recreate, and a failed attempt is not "never created"
  *      (seen live on swgt, 10-24). Read from the source: both are components with hooks, not rendered here
  *
- * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <cqadopt|cqtwice|ifadopt|ifnever|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt|stopped|stoptomrtt|stopfrommrtt> plants one regression, expects RED.
+ *  [14] 1.8.12 item 28 — 2.1 is not offered for a NEW server: the create sheet's Version lists every served line but 2.1 and
+ *      starts on 2.5 (CSQTT_CREATE_LINE), its note saying no iPhone connects; an existing 2.1 server's field still lists 2.1
+ *      and 2.5. The user's VK field shows for a csqtt or MRTT device as before (targetsWantVk) but warns only for a turn proxy
+ *      or a WDTT server (targetsWarnVk), and every place that shows it passes that warning
+ *
+ * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <cqadopt|cqtwice|ifadopt|ifnever|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt|stopped|stoptomrtt|stopfrommrtt|vlines|createline|createlist|warnwdtt|warncsq|warnsite> plants one regression, expects RED.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -45,6 +50,12 @@ import { ROOT, check, done } from "./spa_env.mjs";
 
 const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.indexOf("--perturb") + 1] : null;
 const PLANTS = {
+  vlines: ["turn.js", "  const offer = lines || Store.csqttLines || [];\n", "  const offer = Store.csqttLines || [];\n"],
+  createline: ["iface.js", "useState(CSQTT_CREATE_LINE);", "useState(CSQTT_DEFAULT_LINE);"],
+  createlist: ["iface.js", " lines=${(Store.csqttLines || []).filter(l => l !== CSQTT_DEFAULT_LINE)}/>", "/>"],
+  warnwdtt: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt");\n', "  return false;\n"],
+  warncsq: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt");\n', "  return (targets || []).some(isSelfContainedTgt);\n"],
+  warnsite: ["peer-ui.js", "<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>", "<${VkLinkField} user=${user} warn=${true}/>"],
   stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const lineNote", "  const stopped = false;\n  const lineNote"],
   stoptomrtt: ["turn.js", '<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}', '<p class="hint">${false ? T("Passwords stay the same for its {v1}'],
   stopfrommrtt: ["turn.js", '      : from === "mrtt" ? T("Passwords stay the same for its {v1}', '      : false ? T("Passwords stay the same for its {v1}'],
@@ -100,8 +111,10 @@ async function load(name) {
   const p = path.join(ROOT, "js", "__perturbed_" + name); fs.writeFileSync(p, src.replace(old, nu)); made.push(p);
   return import(pathToFileURL(p).href);
 }
-let TU, ST, TSRC, RSRC, ISRC, NSRC, SSRC;
+let TU, ST, TSRC, RSRC, ISRC, NSRC, SSRC, PU, PSRC, TC;
 try { TU = await load("turn.js"); TSRC = fs.readFileSync((MODE && PLANTS[MODE][0] === "turn.js" && made[0]) || path.join(ROOT, "js", "turn.js"), "utf8");
+  PU = await load("peer-ui.js"); PSRC = fs.readFileSync((MODE && PLANTS[MODE][0] === "peer-ui.js" && made[0]) || path.join(ROOT, "js", "peer-ui.js"), "utf8");
+  TC = await import(pathToFileURL(path.join(ROOT, "js", "turn-catalog.js")).href);
   ST = await import(pathToFileURL(path.join(ROOT, "js", "store.js")).href);
   RSRC = fs.readFileSync(path.join(ROOT, "js", "routing.js"), "utf8");   // read only (Rule settings is not rendered here)
   ISRC = fs.readFileSync(path.join(ROOT, "js", "iface.js"), "utf8");     // read only (the interface page has hooks)
@@ -348,5 +361,41 @@ check("[13] Settings' Update on a csqtt fork's row releases only that fork's ser
       SSRC.includes('for (const c of (snap.csqtt || [])) if (c && c.iface && (c.fork || "csqtt") === fid && !csqttOtherLine(c)) all.push('));
 check("[13] a found MRTT server's adopt sheet says it can't be taken over, never \"a version this panel doesn't run\"",
       ISRC.includes('${csqttForkOfLine(c.line) !== "csqtt"   //') && ISRC.includes("This server runs {v1}, which can't be taken over: create one from the panel instead."));
+
+// [14] 1.8.12 item 28
+Store.csqttLines = ["2.1", "2.5"];
+Store.stats = { ...(Store.stats || {}), nnew: { csqtt_lines: ["2.1", "2.5"] } };
+const createVer = ISRC.match(/<\$\{CsqttVersionField\} node=\$\{node\} value=\$\{cline\} onChange=\$\{setCline\}( lines=\$\{\(Store\.csqttLines \|\| \[\]\)\.filter\(l => l !== CSQTT_DEFAULT_LINE\)\})?\/>/);
+const createInit = /const \[cline, setCline\] = useState\(CSQTT_CREATE_LINE\);/.test(ISRC) ? TC.CSQTT_CREATE_LINE : TC.CSQTT_DEFAULT_LINE;
+// the create sheet's field, rendered with what the sheet passes it (read from its source) and its untouched value
+const f14 = TU.CsqttVersionField({ node: "nnew", value: createInit, onChange: () => {},
+  ...(createVer && createVer[1] ? { lines: (Store.csqttLines || []).filter(l => l !== TC.CSQTT_DEFAULT_LINE) } : {}) });
+const d14 = dropdown(f14) || { options: [] };
+check("[14] the create sheet's Version: csqtt 2.5 alone, chosen", !!createVer && JSON.stringify(d14.options.map(o => o.value)) === '["2.5"]' && d14.value === "2.5",
+      [!!createVer, d14.options, d14.value]);
+check("[14] …its note says no 2.1 app connects, the iPhone app included", /No 2\.1 app connects to it, the iPhone app included/.test(hint(f14)), hint(f14));
+check("[14] …the create line is 2.5, the read default still 2.1", TC.CSQTT_CREATE_LINE === "2.5" && TC.CSQTT_DEFAULT_LINE === "2.1", [TC.CSQTT_CREATE_LINE, TC.CSQTT_DEFAULT_LINE]);
+const f14e = dropdown(TU.CsqttVersionField({ node: "nnew", value: "2.1", onChange: () => {} })) || { options: [] };
+check("[14] an existing 2.1 server's sheet still lists 2.1 and 2.5", JSON.stringify(f14e.options.map(o => o.value)) === '["2.1","2.5"]', f14e.options);
+Store.panelSettings = {}; Store.describe = Store.describe || {};
+Store.stats.nnew.interfaces = { awg0: { meta: { listen_port: 51820 } }, awg1: { meta: { listen_port: 51821 } } };
+Store.stats.nnew.turn_proxies = [{ service: "vk-turn-proxy-cacggghp-57000", listen: "0.0.0.0:57000", connect: "127.0.0.1:51820" }];
+const T14 = { csqtt: [{ node: "nnew", iface: "csqtt1", type: "csqtt" }], mrtt: [{ node: "nnew", iface: "csqtt9", type: "csqtt" }],
+  wdtt: [{ node: "nnew", iface: "wdtt1", type: "wdtt" }], turn: [{ node: "nnew", iface: "awg0", type: "awg" }], plain: [{ node: "nnew", iface: "awg1", type: "awg" }] };
+const want14 = Object.fromEntries(Object.entries(T14).map(([k, t]) => [k, PU.targetsWantVk(t)]));
+const warn14 = Object.fromEntries(Object.entries(T14).map(([k, t]) => [k, PU.targetsWarnVk(t)]));
+check("[14] the VK field shows for csqtt and MRTT devices as before (and for a turn proxy or WDTT; not for a plain interface)",
+      JSON.stringify(want14) === '{"csqtt":true,"mrtt":true,"wdtt":true,"turn":true,"plain":false}', want14);
+check("[14] …but warns only for a turn proxy or a WDTT server", JSON.stringify(warn14) === '{"csqtt":false,"mrtt":false,"wdtt":true,"turn":true,"plain":false}', warn14);
+check("[14] …a csqtt device beside a turn-proxied one: it warns", PU.targetsWarnVk([...T14.csqtt, ...T14.turn]) === true);
+Store.panelSettings = { turn_enabled: false };
+check("[14] …turn proxies off panel-wide: a fronted interface no longer warns", PU.targetsWarnVk(T14.turn) === false && PU.targetsWarnVk(T14.wdtt) === true);
+Store.panelSettings = {};
+// the three places that show the field pass the warning (components with hooks: read from the source the run loaded)
+check("[14] every place that shows the VK field passes targetsWarnVk for the same devices it shows the field for",
+      PSRC.includes("${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser} warn=${targetsWarnVk(peer.targets)}/>` : null}")
+      && PSRC.includes("${anyTurn ? html`<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>` : null}")
+      && PSRC.includes("${showVk ? html`<${VkLinkField} user=${user} warn=${Store.peersOfUser(user.id).some(p => targetsWarnVk(p.targets))}/>` : null}")
+      && (PSRC.match(/<\$\{VkLinkField\} /g) || []).length === 3);
 
 done(!!MODE, MODE || "");

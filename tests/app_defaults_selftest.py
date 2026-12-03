@@ -296,13 +296,16 @@ check("[2] the body: the panel's default access level, direct routing, 500 passw
 m = re.search(r"r = await api\.csqttSet\(\{(.*?)\}\);\n", IFACE, re.S)
 call = " ".join(m.group(1).split()) if m else ""
 PIN = ('node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"), fork: cfork, max_passwords: maxPw.trim() || "500", '
-       'block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...(csqttForkLine(cfork) ? { line: csqttForkLine(cfork) } : cline !== CSQTT_DEFAULT_LINE ? { line: cline } : {}), ...egressBody(eg) ')
+       'block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...(csqttForkLine(cfork) ? { line: csqttForkLine(cfork) } : cline !== CSQTT_CREATE_LINE ? { line: cline } : {}), ...egressBody(eg) ')
 state = ['const [maxPw, setMaxPw] = useState("500");', 'const [cfork, setCfork] = useState((_csqttForks[0] || {}).id || "csqtt");',
          'const [reach, setReach] = useState((pre && pre.reach) || _idf.reach || "user");', "const [eg, setEg] = useState(() => egressInit({}));",
-         "const [blk, setBlk] = useState(() => defaultBlockFor(node));", "const [pin, setPin] = useState(\"\");"]
+         "const [blk, setBlk] = useState(() => defaultBlockFor(node));", "const [pin, setPin] = useState(\"\");",
+         "const [cline, setCline] = useState(CSQTT_CREATE_LINE);"]
+CREATE_LINE = 'export const CSQTT_CREATE_LINE = "2.5";'   # the sheet's untouched Version (js/turn-catalog.js): the app's line
 keys = {"node", "iface", "tun_addr", "listen", "fork", "max_passwords", "block", "reach", "line"} | set(s1["egress"])
-check("[2] the body has the sheet's keys, and the line", call + " " == PIN and all(x in IFACE for x in state) and set(b1) == keys and b1["line"] == "2.5",
-      (call, [x for x in state if x not in IFACE], sorted(set(b1) ^ keys)))
+CAT = open(os.path.join(ROOT, "js", "turn-catalog.js"), encoding="utf-8").read()
+check("[2] the body has the sheet's keys, and the line", call + " " == PIN and all(x in IFACE for x in state) and set(b1) == keys and b1["line"] == "2.5"
+      and CREATE_LINE in CAT, (call, [x for x in state if x not in IFACE], sorted(set(b1) ^ keys), CREATE_LINE in CAT))
 
 # ── [3] on top of the sheet ──────────────────────────────────────────────────────────────────────────────────
 print("\n[3] what only a pick made for someone skips")

@@ -989,8 +989,8 @@ def read_data(state, token):
                 continue
             if (t.get("type") or "") == "csqtt":
                 # csqtt peer: keyless raw-TUN turn server. Its client link (csqtt://connect?v=2) carries only the
-                # panel-owned access password + the node's public host + the instance's UDP/DTLS port; the VK hashes
-                # (peer.vk_hash + the user's VK call links) are the TURN credential. No WG meta / no `sec`.
+                # panel-owned access password + the node's public host + the instance's UDP/DTLS port, and no VK
+                # hashes; the iPhone import and an MRTT link carry peer.vk_hash + the user's VK call links. No WG meta / no `sec`.
                 node_cfg = nodes.get(t.get("node")) or {}
                 inst = ((node_cfg.get("csqtt")) or {}).get(t.get("iface")) or {}
                 port = ((inst.get("listen") or "").rsplit(":", 1)[-1]) or "46000"

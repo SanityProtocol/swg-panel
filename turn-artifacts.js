@@ -813,9 +813,11 @@
   }
   function csqttArtifact(c, asClient, line) {
     c = c || {};
-    // TURN-credential hashes: the peer's own vk_hash + every VK call link on the user (each stripped to its bare
-    // hash), deduped, max 6. One place — both the operator app and the sub page pass raw {vk_hash, vk_links} and
-    // get identical hashes. A caller may still pass a pre-built `hashes` array (tests / advanced) to override.
+    // VK call hashes: the peer's own vk_hash + every VK call link on the user (each stripped to its bare hash), deduped.
+    // Only the iPhone import (vkturnproxy://) and the MRTT link carry them. A csqtt:// link carries none and warns of
+    // none (the operator, 2026-12-03): VK has let no guest into a call since 2026-12-02. One place — both the operator
+    // app and the sub page pass raw {vk_hash, vk_links} and get identical links. A caller may still pass a pre-built
+    // `hashes` array (tests / advanced) to override.
     var hs = c.hashes;
     if (!hs) {
       hs = [];
@@ -837,33 +839,32 @@
         vkLink: hs.map(function (h) { return "https://vk.ru/call/join/" + h; }).join("\n") };
       var uriA = "vkturnproxy://import?data=" + b64urlUtf8(jsonSortedCompact({ version: 1, type: "connection", settings: s }));
       return { fork: "csqtt", app: "VK TURN Proxy", label: "CSQTT via VK TURN Proxy (iOS) by anton48", ext: "txt", uri: true, qr: false,
-        vkMissing: hs.length === 0, enc: asClient, hint: "Open the link on the iPhone (or VK TURN Proxy → Settings → Import from connection link) to import in csqtt mode. It needs VK TURN Proxy build 364 or newer — an older build imports it as a WireGuard server without keys.", text: uriA };
+        vkMissing: false, enc: asClient, hint: "Open the link on the iPhone (or VK TURN Proxy → Settings → Import from connection link) to import in csqtt mode. It needs VK TURN Proxy build 364 or newer — an older build imports it as a WireGuard server without keys.", text: uriA };
     }
     hs = hs.slice(0, VK_LINK_CAPS.csqtt);
-    var vkMissing = hs.length === 0;   // VK hashes are the TURN credential; a link without them only works for a self-test
     if (line && line !== "2.1") {
       // 2.5 (and mrtt): the sealed link, and a QR — the 2.5 app scans one. `src` is the payload it seals: what the link IS,
-      // for a caller that must tell two links apart before the async seal resolves. mrtt seals the same payload under its own
-      // seed and scheme (MRTT_LINK_SEED) — before 2.5's, since every line but 2.1 lands here.
+      // for a caller that must tell two links apart before the async seal resolves. mrtt seals the same payload plus the
+      // hashes under its own seed and scheme (MRTT_LINK_SEED) — before 2.5's, since every line but 2.1 lands here.
       var p25 = "connect?v=2&host=" + csqttUrlEnc(c.host) + "&peer=" + (parseInt(c.port, 10) || 46000)
-        + (c.password ? "&password=" + csqttUrlEnc(c.password) : "") + (hs.length ? "&hashes=" + hs.map(csqttUrlEnc).join("+") : "");
+        + (c.password ? "&password=" + csqttUrlEnc(c.password) : "");
       if (line === "mrtt") {
+        var pm = p25 + (hs.length ? "&hashes=" + hs.map(csqttUrlEnc).join("+") : "");
         // `src` names the scheme too: a sheet that caches the sealed link by `src` (js/peer-ui.js useCsqttCfg) seals again when
-        // its server moves between 2.5 and MRTT — the payload alone is the same on both.
+        // its server moves between 2.5 and MRTT — with no hashes the payload alone is the same on both.
         // no VK-link warning for the MRTT app: with no VK hash in the link it takes its TURN from a MAX call or the user's own
         // VK account, chosen in the app (MRTT v1.0 ConnectionTab / TunnelService). Rawline gets the same link and is not known
         // to — it keeps the warning.
         return { fork: "csqtt", app: "MRTT", label: "MRTT (mrtt://)", ext: "txt", uri: true, qr: true,
-          vkMissing: asClient === "rawline" ? vkMissing : false, hint: "Open the mrtt:// link in the MRTT app or Rawline, or scan the QR.", src: "mrtt:" + p25,
-          buildAsync: function () { return csqttSeal(p25, true); } };
+          vkMissing: asClient === "rawline" ? hs.length === 0 : false, hint: "Open the mrtt:// link in the MRTT app or Rawline, or scan the QR.", src: "mrtt:" + pm,
+          buildAsync: function () { return csqttSeal(pm, true); } };
       }
       return { fork: "csqtt", app: "CSQTT", label: "CSQTT (csqtt://connect)", ext: "txt", uri: true, qr: true,
-        vkMissing: vkMissing, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", src: p25,
+        vkMissing: false, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", src: p25,
         buildAsync: function () { return csqttSeal(p25); } };
     }
     var qp = ["v=2", "host=" + encodeURIComponent(String(c.host || "")),
               "peer=" + (parseInt(c.port, 10) || ""), "password=" + encodeURIComponent(String(c.password || ""))];
-    if (hs.length) qp.push("hashes=" + hs.map(function (h) { return h.replace(/\+/g, "%2B"); }).join("+"));
     // MCRF (its encoder is wdttplus — no WDTT-Plus app speaks csqtt): its Windows app asks which csqtt generation a plain link
     // is unless the link says (mcrf-desktop CsqttGenerations.Hint); its Android app reads a plain link as 2.1.9 and ignores it.
     // The generation is the build the server runs (mcrfGeneration); a build it has no engine for names none, so the app asks.
@@ -878,7 +879,7 @@
     // was tried and reverted: `artLabel` runs this through T(), and a URL scheme is not a sentence anyone
     // can translate — it would be catalogue noise for a string that is a literal in every language.)
     return { fork: "csqtt", app: "CSQTT", label: "CSQTT (csqtt://connect)", ext: "txt", uri: true, qr: false,
-      vkMissing: vkMissing, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", text: uri };
+      vkMissing: false, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", text: uri };
   }
 
   // The label is composed here as English prose ("<fork> via <app> (<platform>) by <author>"), which no catalog

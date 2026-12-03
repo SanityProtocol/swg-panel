@@ -559,9 +559,12 @@ try:
     st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8", "hashes": ["AbCdEfGhIjKlMnOp12345", "https://vk.ru/call/join/ZyXwVuTsRqPoNmLk98765"]}, TOK)
     dev = o.get("data") or {}
     ros = P.roster()
-    check("[2] the device: host, port, line, password and the VK hashes its record gets",
+    check("[2] the device: host, port, line, password, and no VK hashes (a csqtt link carries none, item 28)",
           st == 200 and sorted(dev) == ["hashes", "host", "line", "password", "port"] and dev["host"] == "203.0.113.9" and dev["port"] == 56002 and dev["line"] == "2.5"
-          and len(dev["password"]) >= 12 and dev["hashes"] == ["AbCdEfGhIjKlMnOp12345", "ZyXwVuTsRqPoNmLk98765"], (st, o))
+          and len(dev["password"]) >= 12 and dev["hashes"] == [], (st, o))
+    check("[2] …while the phone's own hashes go to the user made for it (W6)",
+          [l.rsplit("/", 1)[-1] for l in (list(ros["users"].values())[0].get("vk_links") or [])][-2:] == ["AbCdEfGhIjKlMnOp12345", "ZyXwVuTsRqPoNmLk98765"],
+          list(ros["users"].values())[0].get("vk_links"))
     check("[2] …one user named as the phone, one device on that server, through the door the screens use (its password is the roster's)",
           len(ros["users"]) == 1 and len(ros["peers"]) == 1 and list(ros["users"].values())[0]["name"] == "Pixel 8"
           and list(ros["peers"].values())[0].get("csqtt_password") == dev.get("password")
@@ -653,7 +656,7 @@ try:
     check("[3] a device moved to another user, then a second server: the new device follows it",
           st == 200 and st2 == 200 and new_pid in ros["peers"] and ros["peers"][new_pid]["user_id"] == UID2 and sorted(ros["users"]) == users_then
           and UID2 != uid, (st, o, st2, o2, sorted(ros["users"]), users_then))
-    check("[3] …and the phone's own links go to a user made for it only: the user it already has keeps its links, and the answer says what the device carries",
+    check("[3] …and the phone's own links go to a user made for it only: the user it already has keeps its links",
           (ros["users"].get(UID2) or {}).get("vk_links") == links_then
           and "SecondServerHash0123456" not in (o2.get("data") or {}).get("hashes", []), ((ros["users"].get(UID2) or {}).get("vk_links"), (o2.get("data") or {}).get("hashes")))
     P.admin("/api/peers/unassign", {"peer_id": pid}); P.admin("/api/peers/delete", {"peer_id": pid})
