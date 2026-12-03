@@ -76,6 +76,17 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         Done, not in the edit sheet; with it on and a vault, Create says the config is
         kept, closes like any sheet, and the row's QR button shows the same router key again. English and Russian, 1280 and
         390 px. SPA_SHOTS keeps the shots
+  [B21] a narrow desktop window (card 16g; a tablet held upright, a window narrowed to 700–1000 px), Russian: Overview's
+        doughnut cards keep their legend inside the card at 900 and 768 px (it ran out of both sides, into the next card);
+        Settings → Turn proxies: each fork row inside its box at 768 px, its gear at the row's right edge (the status, the
+        apps and the gear move down as one group), and one line each at 1 440 px; then a Block of Telegram on awg0 (the gate's
+        last change), and Settings → Geo data: each provider row inside its box at 768 px — the built-in one saying it is
+        used — a name and its tags on one line; Nodes: the card's gear and delete inside it and tappable,
+        its name on one line, at 768 px — and the one-line card at 1 280 px; Settings → Logs: the disk budget table's names
+        shown and every row inside the table at 768 px; Settings → Routing: Telegram's list row with its whole name, and on
+        Blocking each category's whole name, their rows inside the card at 768 px, the caption beside the tabs not cut at 700 px; an interface page's buttons inside their
+        panel and tappable at 700 px. The page never scrolls sideways there. Plants donutwrap, clwrap, cltail, provwrap,
+        provid, ncards, lbcontainer, lgcontainer, capwrap, headwrap
   [i18n] B1's words in Russian; [console] no error or exception on any view
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
@@ -160,6 +171,26 @@ PERTURBATIONS = {
     # [B14] (card 16e, verify F8): a stacked bar's right half outranks the signed-out hide again
     "stackout": ("app.css", 'html:not([data-ui="m"]) body:not(.loggedout) .appbar.stacked .appbar-right{display:contents}', 'html:not([data-ui="m"]) .appbar.stacked .appbar-right{display:contents}'),
     "barstack": ("app.js", 'bar.classList.toggle("stacked", narrow.matches && !phone.matches && !isMobile() && half > bw', 'bar.classList.toggle("stacked", false && half > bw'),
+    # [B21] (card 16g): a doughnut card's legend stays beside the doughnut however narrow the card
+    "donutwrap": ("app.css", ".donut-body{display:flex;flex-wrap:wrap;align-items:center;", ".donut-body{display:flex;align-items:center;"),
+    # [B21]: a turn fork row never wraps — its apps and gear run past it
+    "clwrap": ("app.css", ".cl-row{display:flex;flex-wrap:wrap;align-items:center;", ".cl-row{display:flex;align-items:center;"),
+    # [B21]: the status, apps and gear wrap one by one — the gear alone on a line, not at the right
+    "cltail": ("app.css", ".cl-tail{display:flex;align-items:center;gap:10px;margin-left:auto}", ".cl-tail{display:contents}"),
+    # [B21]: a provider's top line never wraps — «used by …» / «always on» run past its row
+    "provwrap": ("app.css", ".bprov-top{display:flex;flex-wrap:wrap;align-items:center;", ".bprov-top{display:flex;align-items:center;"),
+    # [B21]: a provider's name and tags no longer kept together — the tags drop under the name in a row that fitted
+    "provid": ("app.css", ".bprov-id{display:flex;align-items:center;gap:9px;min-width:0}", ".bprov-id{display:contents}"),
+    # [B21]: the node grid is no container — the one-line card at every width
+    "ncards": ("app.css", 'html:not([data-ui="m"]) .nodegrid{container:ncards / inline-size}\n', ""),
+    # [B21]: the disk budget table follows the window again (640 px), not its own width
+    "lbcontainer": ("app.css", "@container lbudget (width < 690px){\n  .lb-head{display:none}", "@media (max-width:640px){\n  .lb-head{display:none}"),
+    # [B21]: the list grids are no container — Blocking's (and Routing's) rows keep their columns at every width
+    "lgcontainer": ("app.css", 'html:not([data-ui="m"]) .lgrid{container:lgrid / inline-size}\n', ""),
+    # [B21]: the caption beside the tabs shrinks (cut) instead of sending the tabs under it
+    "capwrap": ("app.css", ".rltab-cap{flex:1 0 auto;max-width:100%;min-width:0;", ".rltab-cap{flex:1;min-width:0;"),
+    # [B21]: a panel's head never wraps — its last buttons run past the panel
+    "headwrap": ("app.css", 'html:not([data-ui="m"]) .panel-head{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}', ""),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
@@ -1572,6 +1603,135 @@ try:
     tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
     check("[B20] …and its Windows list is unfiltered (FOCSQ still there)", "FOCSQ" in tab.ev(MENU), tab.ev(MENU))
     check("[console] the client apps sheet with its line switch: clean", not console_bad(tab), console_bad(tab)[:3])
+    tab.close()
+
+    # ── [B21] a narrow desktop window (card 16g) ─────────────────────────────────────────────────────────────────────────
+    # How far anything in each box reaches past the box's inside (its border): a box's own overflow, the page's or not.
+    INSIDE = """(sel => [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length).map(e => {
+      const r = e.getBoundingClientRect(), cs = getComputedStyle(e), il = r.left + parseFloat(cs.borderLeftWidth), ir = r.right - parseFloat(cs.borderRightWidth);
+      let lo = il, hi = ir;
+      for (const d of e.querySelectorAll('*')) { if (!d.getClientRects().length || d.closest('.turnbub, .tf-verpop, .uc-pop, .fleet-pop')) continue;
+        const q = d.getBoundingClientRect(); if (q.width) { lo = Math.min(lo, q.left); hi = Math.max(hi, q.right); } }
+      return {t: (e.textContent || '').trim().slice(0, 28), out: Math.round(Math.max(hi - ir, il - lo))}; }))"""
+    # A control is tappable when it is inside the window and the point at its centre hits it.
+    TAPS = """(sel => [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length).map(e => { e.scrollIntoView({block: 'center'});
+      const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {t: (e.getAttribute('title') || e.textContent || '').trim().slice(0, 24), ok: r.left >= 0 && r.right <= innerWidth && !!hit && (hit === e || e.contains(hit))}; }))"""
+    SIDE = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    MIDY = "(e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; })"
+    def section(tab, sid):
+        tab.ev("location.hash = '#/'"); settle(tab, 500)
+        ev_mod(tab, "ui", "M.setPendingSection(%s); return true;" % json.dumps(sid))
+        tab.ev("location.hash = '#/panel/settings'"); settle(tab, 1500)
+    def outs(tab, sel):
+        got = tab.ev("(%s)(%s)" % (INSIDE, json.dumps(sel))) or []
+        return got, [g for g in got if g["out"] > 1]
+    # Overview: two cards a row in a 721–1000 px window, each narrower than its doughnut + legend (168 + 22 + 240 px)
+    for w in (900, 768):
+        tab = open_app("ru", viewport=(w, 900))
+        tab.ev("location.hash = '#/'"); settle(tab, 1800)
+        got, bad = outs(tab, ".donutcard")
+        check("[B21] ru %d px: every doughnut card holds its legend (under the doughnut when the pair does not fit), the page not"
+              " scrolling sideways (plant donutwrap: the pair ran out of both sides of its card)" % w, len(got) >= 2 and not bad and tab.ev(SIDE) <= 0,
+              {"cards": len(got), "out": bad, "side": tab.ev(SIDE)})
+        tab.close()
+    # Settings → Turn proxies: a fork's row — switch, colours, name, kinds, version … status, apps, gear
+    TAIL = """[...document.querySelectorAll('.cllist > .cl-row')].map(r => { const cs = getComputedStyle(r), g = r.querySelector('.tf-gear'), n = r.querySelector('.tf-name');
+      const inner = r.getBoundingClientRect().right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      return {t: n ? n.textContent : '', gearAtRight: !!g && Math.abs(g.getBoundingClientRect().right - inner) <= 2,
+              oneLine: !!g && !!n && Math.abs((%s)(g) - (%s)(n)) <= 6}; })""" % (MIDY, MIDY)
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "turn")
+    got, bad = outs(tab, ".cllist > .cl-row")
+    tail = tab.ev(TAIL) or []
+    check("[B21] ru 768 px: every turn fork row inside its box, the page not scrolling sideways (plant clwrap: the apps and the gear ran"
+          " past the row and the window)", len(got) >= 5 and not bad and tab.ev(SIDE) <= 0, {"rows": len(got), "out": bad[:4], "side": tab.ev(SIDE)})
+    check("[B21] ru 768 px: each row's gear at its right edge — the status, the apps and the gear move down together (plant cltail:"
+          " one by one, the gear stopped short of the edge)", len(tail) >= 5 and all(t["gearAtRight"] for t in tail),
+          [t for t in tail if not t["gearAtRight"]][:4] or tail[:2])
+    tab.close()
+    tab = open_app("ru", viewport=(1440, 900))
+    section(tab, "turn")
+    tail = tab.ev(TAIL) or []
+    check("[B21] ru 1 440 px: every turn fork row the one line it was, its gear at the right edge",
+          len(tail) >= 5 and all(t["oneLine"] and t["gearAtRight"] for t in tail), [t for t in tail if not (t["oneLine"] and t["gearAtRight"])][:4])
+    tab.close()
+    # Settings → Geo data: a provider's top line — its name, tags, «used by …», «always on» / «updated …». A rule naming one of
+    # the curated lists (a Block of Telegram on awg0, the gate's last change) gives the built-in row its «used by» — the line
+    # that ran past it — and Routing's provider lists a row
+    must(call("POST", "/api/iface/update", {"node": NID, "iface": "awg0", "egress_mode": "smart", "routing_v": 2, "routing_exit_ips": {},
+                                            "routing": [{"enabled": True, "action": "block", "category": "telegram"}]}), "a Block of Telegram on awg0")
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "geo")
+    use = tab.ev("[...document.querySelectorAll('.prov-use')].map(e => e.textContent.trim())") or []
+    got, bad = outs(tab, ".provlist > .provrow")
+    ids = tab.ev("[...document.querySelectorAll('.bprov-top')].map(t => { const n = t.querySelector('.prov-name'), g = t.querySelector('.prov-tiers .capb');"
+                 " return {t: n ? n.textContent : '', one: !n || !g || Math.abs((%s)(n) - (%s)(g)) <= 4}; })" % (MIDY, MIDY)) or []
+    check("[B21] ru 768 px: every geo provider row inside its box — the built-in one says it is used — the page not scrolling sideways"
+          " (plant provwrap: its «used by …» and «always on» ran past it)", len(got) >= 3 and bool(use) and not bad and tab.ev(SIDE) <= 0,
+          {"rows": len(got), "used": use, "out": bad[:3], "side": tab.ev(SIDE)})
+    check("[B21] ru 768 px: each provider's name and its tags on one line (plant provid: the tags dropped under the name in rows"
+          " that fitted)", len(ids) >= 3 and all(i["one"] for i in ids), [i for i in ids if not i["one"]][:4])
+    tab.close()
+    # Nodes: a node card — the gear and delete at its right, CPU and throughput beside them
+    for w in (768, 1280):
+        tab = open_app("ru", viewport=(w, 900))
+        tab.ev("location.hash = '#/nodes'"); settle(tab, 1500)
+        got, bad = outs(tab, ".ncard")
+        taps = tab.ev("(%s)('.ncard .nc-ctl')" % TAPS) or []
+        nm = tab.ev("(() => { const n = document.querySelector('.ncard .nname'), g = document.querySelector('.ncard .nc-ctl:not(.danger)'), c = document.querySelector('.ncard .nc-cpu');"
+                    " return n && g && c ? {h: Math.round(n.getBoundingClientRect().height), gear: Math.round(Math.abs((%s)(g) - (%s)(n))), cpu: Math.round(Math.abs((%s)(c) - (%s)(n)))} : null; })()"
+                    % (MIDY, MIDY, MIDY, MIDY))
+        if w == 768:
+            check("[B21] ru 768 px: the node card's gear and delete inside it and tappable, its name on one line, the page not scrolling"
+                  " sideways (plant ncards: the one-line card lost them past its edge)",
+                  bool(got) and not bad and len(taps) >= 2 and all(t["ok"] for t in taps) and bool(nm) and nm["h"] <= 24 and tab.ev(SIDE) <= 0,
+                  {"out": bad, "taps": taps, "name": nm, "side": tab.ev(SIDE)})
+        else:
+            check("[B21] ru 1 280 px: the one-line node card it was — the gear and the CPU on the name's line, everything inside",
+                  bool(got) and not bad and len(taps) >= 2 and all(t["ok"] for t in taps) and bool(nm) and nm["gear"] <= 8 and nm["cpu"] <= 8,
+                  {"out": bad, "taps": taps, "name": nm})
+        tab.close()
+    # Settings → Logs: the disk budget table (server · budget · used · holds · state)
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "logs")
+    got, bad = outs(tab, ".lb-row:not(.lb-head)")
+    names = tab.ev("[...document.querySelectorAll('.lb-row:not(.lb-head) .lb-name')].map(n => ({t: n.textContent, w: Math.round(n.getBoundingClientRect().width), cut: n.scrollWidth - n.clientWidth}))") or []
+    check("[B21] ru 768 px: the disk budget table shows every server's whole name and keeps each row inside it (plant lbcontainer: at"
+          " the window's 640 px rule the names had no room and the state ran past the table)",
+          len(names) >= 2 and all(n["w"] > 0 and n["cut"] <= 1 for n in names) and not bad and tab.ev(SIDE) <= 0, {"names": names, "out": bad[:3], "side": tab.ev(SIDE)})
+    tab.close()
+    # Settings → Routing: the caption beside the section's tabs (700 px), Blocking's categories (768 px)
+    tab = open_app("ru", viewport=(700, 900))
+    section(tab, "routing")
+    cap = tab.ev("(() => { const c = document.querySelector('.rltab-cap'); return c ? {cut: c.scrollWidth - c.clientWidth, t: c.textContent.trim()} : null; })()")
+    check("[B21] ru 700 px: the caption beside the routing tabs is whole — the tabs go under it (plant capwrap: «Списки маршрутизац…»)",
+          bool(cap) and cap["cut"] <= 1, cap)
+    tab.close()
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "routing")
+    got, bad = outs(tab, ".lgrow")
+    lists = tab.ev("[...document.querySelectorAll('.lgrow .lg-title')].map(n => ({t: n.textContent, w: Math.round(n.getBoundingClientRect().width), cut: n.scrollWidth - n.clientWidth}))") or []
+    check("[B21] ru 768 px: a routing provider list shows its whole name, its row inside the card (plant lgcontainer: «Telegram» had"
+          " no room, its id read «t»)", len(lists) >= 1 and all(t["w"] > 0 and t["cut"] <= 1 for t in lists) and not bad,
+          {"lists": lists, "out": bad[:3]})
+    tab.ev("(() => { const b = [...document.querySelectorAll('.rltabs button, .rltabs .rltab')].find(x => /Блокировки/.test(x.textContent)); if (b) b.click(); })()")
+    settle(tab, 1200)
+    got, bad = outs(tab, ".bkrow")
+    titles = tab.ev("[...document.querySelectorAll('.bkrow .lg-title')].map(n => ({t: n.textContent, w: Math.round(n.getBoundingClientRect().width), cut: n.scrollWidth - n.clientWidth}))") or []
+    check("[B21] ru 768 px: every Blocking category shows its whole name and keeps its row inside the card, the page not scrolling"
+          " sideways (plant lgcontainer: the names had no room and «Добавить список» ran past the card)",
+          len(titles) >= 3 and all(t["w"] > 0 and t["cut"] <= 1 for t in titles) and not bad and tab.ev(SIDE) <= 0,
+          {"titles": [t for t in titles if not (t["w"] > 0 and t["cut"] <= 1)][:4] or titles[:3], "out": bad[:3], "side": tab.ev(SIDE)})
+    tab.close()
+    # An interface page: «Об интерфейсе» and its buttons (Stop, Restart, Edit interface, Delete)
+    tab = open_app("ru", viewport=(700, 900))
+    tab.ev("location.hash = '#/node/%s/awg0'" % NID); settle(tab, 1800)
+    taps = tab.ev("(%s)('.panel-head .btn')" % TAPS) or []
+    got, bad = outs(tab, ".panel-head")
+    check("[B21] ru 700 px: an interface page's buttons inside their panel and tappable (plant headwrap: the last ran past it)",
+          len(taps) >= 3 and all(t["ok"] for t in taps) and not bad and tab.ev(SIDE) <= 0, {"taps": taps, "out": bad[:3], "side": tab.ev(SIDE)})
+    check("[console] the narrow-window screens: clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
 finally:
     stop.set()

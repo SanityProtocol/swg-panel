@@ -363,7 +363,7 @@ button.upd-uptodate:hover{border-color:var(--online);background:color-mix(in srg
 .donutcard{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:14px 16px 16px}
 .donutcard-h{display:flex;align-items:center;gap:8px;margin-bottom:10px;min-height:24px}   /* uniform height so the badge row never nudges the doughnut down vs a title-only card */
 .donutcard-h h3{font-size:12.5px;font-weight:600;color:var(--ink);margin:0;letter-spacing:.01em}
-.donut-body{display:flex;align-items:center;justify-content:center;gap:22px}   /* doughnut + legend are both fixed-width → the group width is constant, so centring pins the doughnut X and the values' right edge identically across cards, with equal left/right insets */
+.donut-body{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px 22px}   /* doughnut + legend are both fixed-width → the group width is constant, so centring pins the doughnut X and the values' right edge identically across cards, with equal left/right insets. A card narrower than the pair (two a row in a ~720–1000px window) puts the legend under the doughnut: centred, the pair ran out of BOTH sides of its card, into the next one */
 /* no loading dim — we keep the previous range's data on screen through a fetch, so dimming just reads as a flicker */
 .mring{position:relative;flex:none}
 .mring svg{display:block}
@@ -1353,6 +1353,24 @@ input.bad,.bad{border-color:var(--dangling) !important;box-shadow:0 0 0 3px colo
 .nm-ver.out{color:var(--amber)}
 .spin.sm{width:10px;height:10px;border-width:1.5px}
 .ncard .grow{flex:1}
+/* A narrow window (card 16g): the one-line card needs ~1000px — its fixed columns (750 with gaps and padding), the interfaces
+   and a name with its badges (from 946px in Russian, ~990 in English, measured); narrower, the name broke at every hyphen and
+   the gear and delete fell off the card. Below it the same parts on three lines: name … gear; devices · interfaces · mesh …
+   delete; CPU · throughput. The phone has its own card (m.css). */
+html:not([data-ui="m"]) .nodegrid{container:ncards / inline-size}
+@container ncards (width < 1000px){
+  html:not([data-ui="m"]) .ncard{grid-template-columns:16px minmax(0,1fr) minmax(0,1fr) auto 28px;row-gap:12px}
+  html:not([data-ui="m"]) .ncard>.nc-gutter{grid-area:1/1}
+  html:not([data-ui="m"]) .ncard>.nc-name{grid-area:1/2/2/5}
+  html:not([data-ui="m"]) .ncard>.nc-ctl:not(.danger){grid-area:1/5}
+  html:not([data-ui="m"]) .ncard>.nc-peers{grid-area:2/2}
+  html:not([data-ui="m"]) .ncard>.nc-ifaces{grid-area:2/3}
+  html:not([data-ui="m"]) .ncard>.nc-mesh{grid-area:2/4}
+  html:not([data-ui="m"]) .ncard>.nc-ctl.danger{grid-area:2/5}
+  html:not([data-ui="m"]) .ncard>.nc-cpu{grid-area:3/2/4/4;justify-self:start}
+  html:not([data-ui="m"]) .ncard>.nc-thru{grid-area:3/4}
+  html:not([data-ui="m"]) .ncard>.nc-turn{grid-area:4/2/5/5}
+  html:not([data-ui="m"]) .ncard .nname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}}
 .nstat{display:inline-flex;align-items:center;gap:6px;line-height:normal;font-size:10px;letter-spacing:.05em;text-transform:uppercase;font-weight:700;font-family:var(--mono)}   /* line-height:normal matches .reporting + the .tport pills so every status tag's label sits on the same baseline */
 .nstat::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .nstat.online{color:var(--online)} .nstat.online::before{animation:pulse 2.6s infinite}
@@ -1668,9 +1686,12 @@ button.nstat.asbtn:hover{text-decoration:underline}
 /* disabled row: dim the content but NOT the colour swatch (.tswrow) — opacity on the whole row would wash out its
    picker + preview bubbles, so exclude them so the colours stay solid/visible */
 .provrow.off > :not(.tswrow):not(.prov-swro){opacity:.55}
-.cl-row.off > :not(.tswrow){opacity:.55}
+.cl-row.off > :not(.tswrow,.cl-tail),.cl-row.off > .cl-tail > :not(.tf-plats){opacity:.55}   /* never the tail itself: its opacity would dim the apps' bubbles too (.tf-plats below) */
 .bprov-meta{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;flex:1 1 auto}
-.bprov-top{display:flex;align-items:center;gap:9px;min-width:0}
+/* A line that does not fit (a narrow window: «used by …» and «always on» or «updated …» beside the name) wraps them under
+   the name and its tags, which stay together (.bprov-id); a line that fits is as before. The phone has its own layout. */
+.bprov-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;min-width:0}
+.bprov-id{display:flex;align-items:center;gap:9px;min-width:0}
 .bprov-note{font-size:11.5px;color:var(--dim);line-height:1.3;white-space:normal}
 .bprow{align-items:center}
 .prov-name{font-size:13.5px;font-weight:600;color:var(--ink);text-decoration:none;white-space:nowrap}
@@ -1702,8 +1723,11 @@ button.nstat.asbtn:hover{text-decoration:underline}
 .timein{width:100%;box-sizing:border-box;padding:8px 10px;font-family:var(--mono);font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line-solid);border-radius:7px}
 .timein:disabled{opacity:.5}
 .cllist{display:flex;flex-direction:column;gap:6px}
-.cl-row{display:flex;align-items:center;gap:10px;padding:7px 11px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--ink) 2%,transparent)}
+.cl-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:7px 11px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--ink) 2%,transparent)}
 .cl-row .grow{flex:1}
+/* the update status, the apps and the gear: one group, so a row that does not fit (a narrow window) moves them to a line of
+   their own together, on the right — wrapping one by one left the gear alone on a line. The phone: m.css (display: contents) */
+.cl-tail{display:flex;align-items:center;gap:10px;margin-left:auto}
 .tf-name{font-weight:600;color:var(--ink);font-family:var(--mono);font-size:12.5px;text-decoration:none;cursor:pointer}
 .tf-name:hover{text-decoration:underline dotted;text-underline-offset:3px}
 /* version chip — tinted with the fork's picker colour (--tfc, set on .tf-verwrap) so the picker visibly drives it */
@@ -1795,9 +1819,9 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 /* the per-OS hover bubble is purely informational — never let it (or its .turnbub::before bridge) capture the
    pointer, so it can't block the buttons: it shows on button-hover and the pointer moves freely underneath. */
 .tf-plbub{pointer-events:none}
-/* a disabled fork dims its row via opacity — keep the platform GROUP at full opacity (so the hover bubble stays solid)
-   and dim just the buttons instead; the bubble is a sibling of the button, so it reads clearly even when the fork is off */
-.cl-row.off > .tf-plats{opacity:1}
+/* a disabled fork dims its row via opacity — keep the platform GROUP at full opacity (so the hover bubble stays solid;
+   the .cl-row.off rule above leaves it out) and dim just the buttons instead; the bubble is a sibling of the button, so it
+   reads clearly even when the fork is off */
 .cl-row.off .tf-plat:not(.off){opacity:.5}
 .cl-row.off .tf-plat.off{opacity:.2}
 /* hover bubble on a platform button: app · by author / with <core> core, obfuscation type aligned right */
@@ -2291,8 +2315,8 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .rmtab:hover{color:var(--mc);border-color:color-mix(in srgb,var(--mc) 55%,var(--line-solid));background:color-mix(in srgb,var(--mc) 8%,var(--surface-2))}
 .rmtab.on{color:#fff;background:var(--mc);border-color:var(--mc);box-shadow:0 3px 10px color-mix(in srgb,var(--mc) 38%,transparent)}
 /* Routing & Blocking — context caption (left) + tab control (right), sharing one ruled baseline */
-.rltabs{display:flex;align-items:flex-end;gap:16px;margin:16px 0 14px;border-bottom:1px solid var(--line-solid)}
-.rltab-cap{flex:1;min-width:0;padding-bottom:8px;color:var(--ink);font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rltabs{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 16px;margin:16px 0 14px;border-bottom:1px solid var(--line-solid)}   /* the caption and the tabs share a line when they fit; else the tabs go under it (a narrow window, 16g — the caption was cut to «Списки маршрутизац…») */
+.rltab-cap{flex:1 0 auto;max-width:100%;min-width:0;padding-bottom:8px;color:var(--ink);font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rltab-cap b{font-weight:700;font-size:16px}
 .rltab-group{display:flex;gap:4px;margin-left:auto}
 /* the declarative install's two arms, right-aligned ON the tab row: a switch, not a second tablist.
@@ -2839,6 +2863,26 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .lgrow{display:grid;grid-template-columns:minmax(0,1fr) 120px minmax(0,150px) 78px 52px;align-items:center;gap:12px;
   padding:9px 4px;border-top:1px solid var(--line)}   /* pull · category(fills, truncates last) · size · fleet · caps · actions — fixed right cols keep rows vertically aligned */
 .lgrow:first-child{border-top:none}
+/* A narrow window (card 16g): the phone's row (m.css) — the list's name on its own line, what it is under it — when the grid is
+   narrower than 690px: its fixed columns left the name under ~234px, then none (Routing at 768 and 900px showed «Telegram»
+   as nothing and its id as «t»). */
+html:not([data-ui="m"]) .lgrid{container:lgrid / inline-size}
+@container lgrid (width < 690px){
+  html:not([data-ui="m"]) .lgrow{grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px 10px;padding:10px 4px}
+  html:not([data-ui="m"]) .lgrow>.lg-cat{grid-column:1/-1;min-width:0}
+  html:not([data-ui="m"]) .lgrow .lg-catmain{flex-wrap:wrap;row-gap:4px}
+  html:not([data-ui="m"]) .lgrow>.lg-fleet{min-width:0}
+  html:not([data-ui="m"]) .lgrow .lg-used{flex-wrap:wrap;gap:4px}
+  /* Blocking's categories, the same: the switch and the name on a line, the rest under them on the right (their eight
+     columns left no room for the name at 768px and ran «Add list» past the card) */
+  html:not([data-ui="m"]) .bkrow{display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:14px;row-gap:8px}
+  html:not([data-ui="m"]) .bkrow>.lg-pull{flex:none;width:40px}
+  html:not([data-ui="m"]) .bkrow>.bk-cat{flex:1 1 calc(100% - 54px);min-width:0}
+  /* …and an open category's lists: the list's name and what it is on a line, its badges and buttons under them on the
+     right (the phone's, m.css — «Not available with …» lay over the name) */
+  html:not([data-ui="m"]) .bk-lrow{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
+  html:not([data-ui="m"]) .bk-lrow>.bk-linfo{flex:1 1 100%;min-width:0}
+  html:not([data-ui="m"]) .bk-lrow>.grow{display:none}}
 .lgrow:hover{background:color-mix(in srgb,var(--ink) 2.5%,transparent)}
 .lgrow.lg-lock{opacity:.5}
 .lgrow.clk{cursor:pointer}   /* the whole row opens the editor; its buttons opt out in JS */
@@ -2953,6 +2997,9 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
 /* ───── titled icon-headed panels (information grouping) ───── */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin:0 0 14px;overflow:hidden}
 .panel-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+/* a head whose buttons do not fit (an interface's four in a ~700px window, 16g: «Удалить» was cut off by the panel) moves the
+   last of them to a line of their own, on the right; one that fits is as before — its spacer takes the room. The phone: m.css */
+html:not([data-ui="m"]) .panel-head{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
 .panel-ic{width:27px;height:27px;border-radius:8px;flex:none;display:inline-flex;align-items:center;justify-content:center;
   background:color-mix(in srgb,var(--brand) 15%,transparent);color:var(--brand)}
 .panel-ic .ic{display:flex;align-items:center;justify-content:center}   /* kill the inline baseline gap so the glyph centres H+V */
@@ -4857,8 +4904,10 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
 
 /* Settings → Logs, the disk budget table (js/screen-settings.js LogBudgetTable): a row per server — name, its MB, used (with a
    thin meter against the budget), how far back it reaches once full, and the state the server itself reported. On a phone a
-   row wraps into two lines: the name and its state, then the numbers. */
-.lb-table{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2);margin-top:12px;overflow:hidden}
+   row wraps into two lines: the name and its state, then the numbers — and in a narrow window (card 16g): it follows the
+   table's own width (inside its border), not the window's. Its fixed columns take 548px; below 690 a name had under ~140 (the window's 640px
+   rule left 700–900px windows with the names gone and the headers over each other). */
+.lb-table{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2);margin-top:12px;overflow:hidden;container:lbudget / inline-size}
 .lb-row{display:grid;grid-template-columns:minmax(0,1fr) 112px 150px 96px 118px;align-items:center;gap:12px;min-height:44px;padding:0 12px;font-size:13px;color:var(--ink)}
 .lb-row+.lb-row{border-top:1px solid var(--line)}
 .lb-head{min-height:32px;font-size:11.5px;color:var(--dim);font-weight:600}
@@ -4877,7 +4926,7 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
 .lb-state.t-bad{color:var(--dangling)}
 .lb-state.t-faint{color:var(--dim);font-weight:500}
 .lb-table>.hint{padding:10px 12px;margin:0}
-@media (max-width:640px){
+@container lbudget (width < 690px){
   .lb-head{display:none}
   .lb-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name state" "mb used" "holds holds";row-gap:6px;padding:10px 12px}
   .lb-name{grid-area:name}.lb-state{grid-area:state;text-align:right}
@@ -4886,7 +4935,7 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
   .lb-holds.none{display:none}
 }
 .lb-holdsl{display:none}
-@media (max-width:640px){.lb-holdsl{display:inline}}
+@container lbudget (width < 690px){.lb-holdsl{display:inline}}
 
 /* Settings → Logs, the live viewer (js/journal.js): the facets (servers × sources, each opening its picker in place), the
    servers' states as counted chips, a bar (levels with counts, search, Pause, Wrap, Clear, Download), then ONE dense mono

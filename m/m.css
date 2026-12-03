@@ -992,11 +992,13 @@ html[data-ui="m"] {
   & .provrow.bprow > :not(.swt, .prov-nosw, .tswrow) { grid-column: 1 / -1; min-width: 0; }
   & .provrow.bprow .bprov-top { flex-wrap: wrap; row-gap: 4px; width: auto; }
   & .provrow.bprow .bprov-note { width: auto; }
+  & .bprov-id { display: contents; }   /* the desktop's name + tags group (16g): here each wraps on its own, as before */
   /* Turn proxies: a fork's switch, colours, name and version on its first line; its apps and its gear on the next */
   & .cl-row { flex-wrap: wrap; row-gap: 8px; }
   & .cl-row > .grow { flex: 1 0 100%; height: 0; }
   & .cl-row .tf-plats { margin-right: 0; flex-wrap: wrap; }
   & .cl-row .tf-gear { margin-left: auto; }
+  & .cl-tail { display: contents; }   /* the desktop's group of status, apps and gear (16g): here they are the row's own items, as before */
   /* Interfaces → peer health: the switch and its badge on a line, what it means under them */
   & .condrow { grid-template-columns: 44px auto minmax(0, 1fr); gap: 8px 12px; }
   & .condrow .cond-t { grid-column: 1 / -1; font-size: 13px; }
