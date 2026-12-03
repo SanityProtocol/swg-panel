@@ -3901,7 +3901,7 @@ a.tg:hover{filter:brightness(1.25)}
 .ddopt.ddopt-new{border-top:1px solid var(--line);margin-top:4px;padding-top:9px;color:var(--brand);font-weight:600}
 /* groups + networks as two counts wherever a user is listed — the Groups screen's chip, at the size of the line it sits on */
 .ucounts{display:inline-flex;align-items:center;gap:6px;flex:none}
-.u-name>.ucounts{margin-left:auto;margin-right:10px}   /* the row's chips stand at the end of the name cell, just before Peers (operator, 2026-09-17) */
+.u-name>.ucounts{margin-left:auto;margin-right:10px}   /* a row's chips stand at the end of its name cell (operator, 2026-09-17) — a phone's row wider than 640px only: desktop rows carry none since card 16f */
 .ucounts .grp-n{height:22px;padding:0 9px;font-size:11.5px}
 .qrfoot-ucounts{margin-left:10px}
 @media (max-width:640px){.u-name .ucounts{display:none}}   /* the name and its tag come first when the row is this narrow */
