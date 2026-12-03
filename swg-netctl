@@ -1839,6 +1839,14 @@ LOG_MB_DEFAULT, LOG_MB_MIN = 100, 16
 LOG_NS_CONF = os.environ.get("SWG_LOG_NS_CONF") or "/run/systemd/journald@%s.conf.d/swg.conf" % LOG_NS
 LOG_STATUS = "_log.json"
 _JOURNAL_NAME_RE = re.compile(r"^[\w-]+@[0-9a-f]{32}-[0-9a-f]{16}-([0-9a-f]{16})\.journal$")
+# ⚠️ journald@swg-panel MUST RESTART ITSELF — swg-noded's LOG_NS_JOURNALD_DROPIN, the same story (msk-forge 2026-12-02).
+# journald's namespace template has no Restart=, so a watchdog kill leaves the unit failed, its fd store flushed and every
+# stdout stream into swg-panel closed. Nothing here dies of it — the panel, swg-sub and this helper are Python and swallow
+# the broken pipe — but their lines are lost until each one restarts, and Settings → Logs shows nothing new. With Restart=
+# the kill is a restart and the streams survive. on-failure, not always: a namespace journald exits by itself once idle.
+# Under LOG_DROPIN_DIR (/run) beside the level drop-ins: rewritten by the first run after a boot, read at the daemon-reload.
+LOG_NS_JOURNALD_DROPIN = os.path.join("systemd-journald@%s.service.d" % LOG_NS, "swg-restart.conf")
+LOG_NS_JOURNALD_TEXT = "[Service]\nRestart=on-failure\nRestartSec=0\n"
 
 
 def log_budget_mb(ps):
@@ -1945,6 +1953,32 @@ def _apply_log_conf(want, have, off):
     return True, None
 
 
+def log_ns_journald_restart(on):
+    """journald@swg-panel's restart drop-in there (`on`) or gone (no unit logs into a namespace here): written or removed
+    only when that differs, then one daemon-reload. Never raises."""
+    p = os.path.join(LOG_DROPIN_DIR, LOG_NS_JOURNALD_DROPIN)
+    want, have = LOG_NS_JOURNALD_TEXT if on else None, None
+    with contextlib.suppress(OSError):
+        with open(p) as f:
+            have = f.read()
+    if have == want:
+        return
+    try:
+        if want is None:
+            os.unlink(p)
+            with contextlib.suppress(OSError):
+                os.rmdir(os.path.dirname(p))           # only if empty: an operator's own drop-in there stays
+        else:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w") as f:
+                f.write(want)
+            os.replace(p + ".tmp", p)
+    except OSError as e:
+        log(LOG_WARNING, "log budget: %s not written: %s", p, e)
+        return
+    run(["systemctl", "daemon-reload"])
+
+
 def mb_of(conf):
     m = re.search(r"^SystemMaxUse=(\d+)M$", conf or "", re.M)
     return int(m.group(1)) if m else None
@@ -1966,6 +2000,7 @@ def log_budget(ps):
             have = f.read()
     prev = _read_log_status()
     unsupported = not log_ns_ok()
+    log_ns_journald_restart(not unsupported)
     if unsupported:
         err = ("a unit cannot run in a journal namespace here (mount namespaces are refused)" if log_ns_template_only()
                else "this system's journald has no namespaces")
