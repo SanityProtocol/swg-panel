@@ -973,6 +973,7 @@ export function useReorder(ids, onReorder, axis = "x", sel = {}) {   // axis "x"
   const [drag, setDrag] = useState(null);     // { id, k } — for the highlight (k = insertion index among the OTHER cards)
   const dragId = drag && drag.id;
   const prev = useRef(null);      // our floating translucent preview
+  const box = useRef(null);       // the preview's box: a bare copy of the container (see onDragStart)
   const off = useRef([0, 0]);     // cursor offset within the grabbed card
   const cont = useRef(null);      // container element (dragEnd has no event target for it)
   const liveK = useRef(-1);       // CURRENT insertion index — a ref so dragEnd never reads a stale closure
@@ -999,7 +1000,7 @@ export function useReorder(ids, onReorder, axis = "x", sel = {}) {   // axis "x"
     return i;
   };
   const movePrev = (x, y) => { if (prev.current) prev.current.style.transform = "translate(" + (x - off.current[0]) + "px," + (y - off.current[1]) + "px)"; };
-  const stopPreview = () => { if (prev.current) { prev.current.remove(); prev.current = null; } };
+  const stopPreview = () => { if (box.current) { box.current.remove(); box.current = null; } prev.current = null; };
   // Commit on dragEND (always fires) using the LAST highlighted position, so releasing OUTSIDE the
   // container still drops at the highlighted gap. ESC, or never highlighting a spot, returns to origin.
   const finish = () => {
@@ -1035,8 +1036,18 @@ export function useReorder(ids, onReorder, axis = "x", sel = {}) {   // axis "x"
               const g = card.cloneNode(true);
               g.classList.add("drag-ghost");
               g.style.cssText = "position:fixed;left:0;top:0;margin:0;width:" + r.width + "px;height:" + r.height + "px;pointer-events:none;z-index:9999;transform:translate(" + r.left + "px," + r.top + "px)";
-              document.body.appendChild(g);
-              prev.current = g;
+              // the ghost stands in a bare copy of its container, as wide as the container's inside, so a card laid out by a
+              // container query keeps that layout while dragged (the node grid's narrow card, 16g review F3: straight under
+              // <body> the ghost fell back to the one-line grid and lost its gear and delete). Outside the container, so the
+              // drop index never counts it
+              const c = cont.current, b = c ? c.cloneNode(false) : document.createElement("div");
+              const cs = c && getComputedStyle(c);
+              b.removeAttribute("id");
+              b.style.cssText = "position:fixed;left:0;top:0;margin:0;padding:0;border:0;height:0;overflow:visible;pointer-events:none;z-index:9999"
+                + (c ? ";width:" + (c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + "px" : "");
+              b.appendChild(g);
+              document.body.appendChild(b);
+              prev.current = g; box.current = b;
             }
           } catch (_) {}
           setDrag({ id, k: -1 });

@@ -85,8 +85,11 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         its name on one line, at 768 px — and the one-line card at 1 280 px; Settings → Logs: the disk budget table's names
         shown and every row inside the table at 768 px; Settings → Routing: Telegram's list row with its whole name, and on
         Blocking each category's whole name, their rows inside the card at 768 px, the caption beside the tabs not cut at 700 px; an interface page's buttons inside their
-        panel and tappable at 700 px. The page never scrolls sideways there. Plants donutwrap, clwrap, cltail, provwrap,
-        provid, ncards, lbcontainer, lgcontainer, capwrap, headwrap
+        panel and tappable at 700 px. The page never scrolls sideways there. At 768 px a node's name keeps the marks above
+        its capitals (Й, Ё, Å, É), and a node card dragged by its grip shows the card's own layout; at 480 px (the desktop UI
+        on a phone) every panel head's title stays at its left edge, the devices panel's search under it. Every B21 tab's
+        console is read. Plants donutwrap, clwrap, cltail, provwrap, provid, ncards, lbcontainer, lgcontainer, capwrap,
+        headwrap, headleft, nnameclip, ghostbox
   [i18n] B1's words in Russian; [console] no error or exception on any view
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
@@ -97,7 +100,8 @@ Run: python3 tests/spa_render_selftest.py      (0 = pass)
      --flake-first-load  blocks js/peer-ui.js in the first tab only and expects GREEN, with one retry line
      --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: group-count | cap | cursor | total | flip | grow | netonline | netbubble | icons | lanwidth | phonebar | rutight | entight | railclear | cmdhost | rqr | rkeep | rregen | rmark | rguard | rcancel | rfit | rside | rkind | rwhy | rlocked | rfwd | rlan | rrest | rinput | rstack | dintyped | dinedit | dinphone | tcplat | latbub | lineskey | linehold | lineswall | linefilter | enterbtn | enterroot | enterlayer | enterrepeat
                        | probebtn | gwclick | pillwidth | rowchips | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
-                       | barwrap | tagnowrap | barstack | stackout
+                       | barwrap | tagnowrap | barstack | stackout | donutwrap | clwrap | cltail | provwrap | provid | ncards
+                       | lbcontainer | lgcontainer | capwrap | headwrap | headleft | nnameclip | ghostbox
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"   # the kernel is this test's model, read through run(): nftables via the CLI only
@@ -191,6 +195,12 @@ PERTURBATIONS = {
     "capwrap": ("app.css", ".rltab-cap{flex:1 0 auto;max-width:100%;min-width:0;", ".rltab-cap{flex:1;min-width:0;"),
     # [B21]: a panel's head never wraps — its last buttons run past the panel
     "headwrap": ("app.css", 'html:not([data-ui="m"]) .panel-head{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}', ""),
+    # [B21] (review F1): a first line left with the title alone goes to the right with the wrapped buttons' alignment
+    "headleft": ("app.css", 'html:not([data-ui="m"]) .panel-head>:is(h3:not(:has(+ .panel-count)),.panel-count){margin-right:auto}', ""),
+    # [B21] (review F2): the narrow card's name clips at its line box again — the marks above Й, Ё, Å, É are cut
+    "nnameclip": ("app.css", "overflow:hidden;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;min-width:0}}", "overflow:hidden;text-overflow:ellipsis;min-width:0}}"),
+    # [B21] (review F3): the drag ghost's box is a plain div, no copy of the node grid — the ghost gets the one-line card
+    "ghostbox": ("js/ui.js", 'b = c ? c.cloneNode(false) : document.createElement("div");', 'b = document.createElement("div");'),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
@@ -1626,6 +1636,10 @@ try:
     def outs(tab, sel):
         got = tab.ev("(%s)(%s)" % (INSIDE, json.dumps(sel))) or []
         return got, [g for g in got if g["out"] > 1]
+    b21_console = []
+    def b21_close(tab):   # each B21 tab's console is read before it closes (review F5: only the last tab's was)
+        b21_console.extend(console_bad(tab))
+        tab.close()
     # Overview: two cards a row in a 721–1000 px window, each narrower than its doughnut + legend (168 + 22 + 240 px)
     for w in (900, 768):
         tab = open_app("ru", viewport=(w, 900))
@@ -1634,7 +1648,7 @@ try:
         check("[B21] ru %d px: every doughnut card holds its legend (under the doughnut when the pair does not fit), the page not"
               " scrolling sideways (plant donutwrap: the pair ran out of both sides of its card)" % w, len(got) >= 2 and not bad and tab.ev(SIDE) <= 0,
               {"cards": len(got), "out": bad, "side": tab.ev(SIDE)})
-        tab.close()
+        b21_close(tab)
     # Settings → Turn proxies: a fork's row — switch, colours, name, kinds, version … status, apps, gear
     TAIL = """[...document.querySelectorAll('.cllist > .cl-row')].map(r => { const cs = getComputedStyle(r), g = r.querySelector('.tf-gear'), n = r.querySelector('.tf-name');
       const inner = r.getBoundingClientRect().right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
@@ -1649,13 +1663,13 @@ try:
     check("[B21] ru 768 px: each row's gear at its right edge — the status, the apps and the gear move down together (plant cltail:"
           " one by one, the gear stopped short of the edge)", len(tail) >= 5 and all(t["gearAtRight"] for t in tail),
           [t for t in tail if not t["gearAtRight"]][:4] or tail[:2])
-    tab.close()
+    b21_close(tab)
     tab = open_app("ru", viewport=(1440, 900))
     section(tab, "turn")
     tail = tab.ev(TAIL) or []
     check("[B21] ru 1 440 px: every turn fork row the one line it was, its gear at the right edge",
           len(tail) >= 5 and all(t["oneLine"] and t["gearAtRight"] for t in tail), [t for t in tail if not (t["oneLine"] and t["gearAtRight"])][:4])
-    tab.close()
+    b21_close(tab)
     # Settings → Geo data: a provider's top line — its name, tags, «used by …», «always on» / «updated …». A rule naming one of
     # the curated lists (a Block of Telegram on awg0, the gate's last change) gives the built-in row its «used by» — the line
     # that ran past it — and Routing's provider lists a row
@@ -1672,7 +1686,7 @@ try:
           {"rows": len(got), "used": use, "out": bad[:3], "side": tab.ev(SIDE)})
     check("[B21] ru 768 px: each provider's name and its tags on one line (plant provid: the tags dropped under the name in rows"
           " that fitted)", len(ids) >= 3 and all(i["one"] for i in ids), [i for i in ids if not i["one"]][:4])
-    tab.close()
+    b21_close(tab)
     # Nodes: a node card — the gear and delete at its right, CPU and throughput beside them
     for w in (768, 1280):
         tab = open_app("ru", viewport=(w, 900))
@@ -1687,11 +1701,35 @@ try:
                   " sideways (plant ncards: the one-line card lost them past its edge)",
                   bool(got) and not bad and len(taps) >= 2 and all(t["ok"] for t in taps) and bool(nm) and nm["h"] <= 24 and tab.ev(SIDE) <= 0,
                   {"out": bad, "taps": taps, "name": nm, "side": tab.ev(SIDE)})
+            # the name's ellipsis clips sideways only: the same pixels with its overflow shown (review F2: Й's breve was cut)
+            box = tab.ev("(() => { const n = document.querySelector('.ncard .nname'); if (!n) return null; n.scrollIntoView({block: 'center'});"
+                         " n.dataset.was = n.textContent; n.textContent = 'Йошкар-Ёлка ÅÉ'; const r = n.getBoundingClientRect();"
+                         " return {x: r.left - 2, y: r.top - 6, width: r.width + 4, height: r.height + 12, scale: 2}; })()")
+            snap = lambda: br.send("Page.captureScreenshot", {"format": "png", "clip": box}, session=tab.s)["data"] if box else None
+            cut = snap()
+            tab.ev("document.querySelector('.ncard .nname').style.overflow = 'visible'")
+            whole = snap()
+            tab.ev("(() => { const n = document.querySelector('.ncard .nname'); n.style.overflow = ''; n.textContent = n.dataset.was; })()")
+            check("[B21] ru 768 px: a node's name keeps the marks above its capitals — Й, Ё, Å, É (plant nnameclip: the ellipsis's"
+                  " overflow cut them at the line box)", bool(box) and cut == whole, {"box": box, "same": cut == whole})
+            # a card dragged by its grip: the ghost is laid out as the card is (review F3: it fell back to the one-line card)
+            gh = tab.ev("""(() => { const c = document.querySelector('.nodegrid .ncard'), grip = c && c.querySelector('[draggable="true"]'); if (!grip) return null;
+              c.scrollIntoView({block: 'center'}); const q = c.getBoundingClientRect();
+              grip.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: q.left + 8, clientY: q.top + 8}));
+              const g = document.querySelector('.drag-ghost'), d = g && g.querySelector('.nc-ctl.danger');
+              const r = {card: getComputedStyle(c).gridTemplateColumns, ghost: g ? getComputedStyle(g).gridTemplateColumns : null,
+                del: d ? Math.round(g.getBoundingClientRect().right - d.getBoundingClientRect().right) : null};
+              grip.dispatchEvent(new DragEvent('dragend', {bubbles: true})); return r; })()""")
+            settle(tab, 300)
+            left = tab.ev("document.querySelectorAll('.drag-ghost').length + document.querySelectorAll('body > .nodegrid').length")
+            check("[B21] ru 768 px: a node card dragged by its grip — its ghost laid out as the card (three lines, the delete inside it),"
+                  " gone on release (plant ghostbox: the one-line card, its delete past the ghost's edge)",
+                  bool(gh) and gh["ghost"] == gh["card"] and gh["del"] is not None and gh["del"] >= 0 and left == 0, {"drag": gh, "left": left})
         else:
             check("[B21] ru 1 280 px: the one-line node card it was — the gear and the CPU on the name's line, everything inside",
                   bool(got) and not bad and len(taps) >= 2 and all(t["ok"] for t in taps) and bool(nm) and nm["gear"] <= 8 and nm["cpu"] <= 8,
                   {"out": bad, "taps": taps, "name": nm})
-        tab.close()
+        b21_close(tab)
     # Settings → Logs: the disk budget table (server · budget · used · holds · state)
     tab = open_app("ru", viewport=(768, 900))
     section(tab, "logs")
@@ -1700,14 +1738,14 @@ try:
     check("[B21] ru 768 px: the disk budget table shows every server's whole name and keeps each row inside it (plant lbcontainer: at"
           " the window's 640 px rule the names had no room and the state ran past the table)",
           len(names) >= 2 and all(n["w"] > 0 and n["cut"] <= 1 for n in names) and not bad and tab.ev(SIDE) <= 0, {"names": names, "out": bad[:3], "side": tab.ev(SIDE)})
-    tab.close()
+    b21_close(tab)
     # Settings → Routing: the caption beside the section's tabs (700 px), Blocking's categories (768 px)
     tab = open_app("ru", viewport=(700, 900))
     section(tab, "routing")
     cap = tab.ev("(() => { const c = document.querySelector('.rltab-cap'); return c ? {cut: c.scrollWidth - c.clientWidth, t: c.textContent.trim()} : null; })()")
     check("[B21] ru 700 px: the caption beside the routing tabs is whole — the tabs go under it (plant capwrap: «Списки маршрутизац…»)",
           bool(cap) and cap["cut"] <= 1, cap)
-    tab.close()
+    b21_close(tab)
     tab = open_app("ru", viewport=(768, 900))
     section(tab, "routing")
     got, bad = outs(tab, ".lgrow")
@@ -1723,7 +1761,7 @@ try:
           " sideways (plant lgcontainer: the names had no room and «Добавить список» ran past the card)",
           len(titles) >= 3 and all(t["w"] > 0 and t["cut"] <= 1 for t in titles) and not bad and tab.ev(SIDE) <= 0,
           {"titles": [t for t in titles if not (t["w"] > 0 and t["cut"] <= 1)][:4] or titles[:3], "out": bad[:3], "side": tab.ev(SIDE)})
-    tab.close()
+    b21_close(tab)
     # An interface page: «Об интерфейсе» and its buttons (Stop, Restart, Edit interface, Delete)
     tab = open_app("ru", viewport=(700, 900))
     tab.ev("location.hash = '#/node/%s/awg0'" % NID); settle(tab, 1800)
@@ -1731,8 +1769,20 @@ try:
     got, bad = outs(tab, ".panel-head")
     check("[B21] ru 700 px: an interface page's buttons inside their panel and tappable (plant headwrap: the last ran past it)",
           len(taps) >= 3 and all(t["ok"] for t in taps) and not bad and tab.ev(SIDE) <= 0, {"taps": taps, "out": bad[:3], "side": tab.ev(SIDE)})
-    check("[console] the narrow-window screens: clean", not console_bad(tab), console_bad(tab)[:3])
-    tab.close()
+    b21_close(tab)
+    # The same page in the desktop UI on a phone (480 px): the devices panel's search goes under its title (review F1)
+    tab = open_app("ru", viewport=(480, 900))
+    tab.ev("location.hash = '#/node/%s/awg0'" % NID); settle(tab, 1800)
+    heads = tab.ev("""[...document.querySelectorAll('.panel-head')].filter(h => h.getClientRects().length).map(h => {
+      const cs = getComputedStyle(h), k = [...h.children].filter(e => e.getClientRects().length), t = h.querySelector('h3'), s = h.querySelector('.search.hdr');
+      const left = h.getBoundingClientRect().left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      return {t: t ? t.textContent.trim().slice(0, 24) : '', push: k.length ? Math.round(k[0].getBoundingClientRect().left - left) : 0,
+        under: s && t ? s.getBoundingClientRect().top >= t.getBoundingClientRect().bottom : null}; })""") or []
+    check("[B21] ru 480 px (the desktop UI on a phone): every panel head's title at its left edge, the devices panel's search under it"
+          " (plant headleft: that title's line went to the right, as the wrapped buttons do)",
+          any(h["under"] for h in heads) and all(h["push"] <= 1 for h in heads), heads)
+    b21_close(tab)
+    check("[console] the narrow-window screens: clean — every B21 tab's, read before it closed", not b21_console, b21_console[:3])
 finally:
     stop.set()
     if br:

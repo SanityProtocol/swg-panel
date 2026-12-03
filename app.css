@@ -1370,7 +1370,9 @@ html:not([data-ui="m"]) .nodegrid{container:ncards / inline-size}
   html:not([data-ui="m"]) .ncard>.nc-cpu{grid-area:3/2/4/4;justify-self:start}
   html:not([data-ui="m"]) .ncard>.nc-thru{grid-area:3/4}
   html:not([data-ui="m"]) .ncard>.nc-turn{grid-area:4/2/5/5}
-  html:not([data-ui="m"]) .ncard .nname{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}}
+  /* the ellipsis clips sideways only: overflow hidden also cut the name at its line box (the card's line-height 1), taking the
+     marks off a capital — Й, Ё, Å, É (16g, review F2). A browser without clip keeps hidden */
+  html:not([data-ui="m"]) .ncard .nname{white-space:nowrap;overflow:hidden;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;min-width:0}}
 .nstat{display:inline-flex;align-items:center;gap:6px;line-height:normal;font-size:10px;letter-spacing:.05em;text-transform:uppercase;font-weight:700;font-family:var(--mono)}   /* line-height:normal matches .reporting + the .tport pills so every status tag's label sits on the same baseline */
 .nstat::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .nstat.online{color:var(--online)} .nstat.online::before{animation:pulse 2.6s infinite}
@@ -3000,6 +3002,10 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
 /* a head whose buttons do not fit (an interface's four in a ~700px window, 16g: «Удалить» was cut off by the panel) moves the
    last of them to a line of their own, on the right; one that fits is as before — its spacer takes the room. The phone: m.css */
 html:not([data-ui="m"]) .panel-head{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
+/* …and a first line left with the title alone (an interface's search gone under it: the desktop UI on a ~480px phone) keeps the
+   title on the left: the title's (or its count's) auto margin takes that line's room. A line with the spacer gives it none —
+   the spacer grows first — so a head that fits is as before (16g, review F1) */
+html:not([data-ui="m"]) .panel-head>:is(h3:not(:has(+ .panel-count)),.panel-count){margin-right:auto}
 .panel-ic{width:27px;height:27px;border-radius:8px;flex:none;display:inline-flex;align-items:center;justify-content:center;
   background:color-mix(in srgb,var(--brand) 15%,transparent);color:var(--brand)}
 .panel-ic .ic{display:flex;align-items:center;justify-content:center}   /* kill the inline baseline gap so the glyph centres H+V */
