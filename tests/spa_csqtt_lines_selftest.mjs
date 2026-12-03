@@ -375,6 +375,10 @@ check("[14] the create sheet's Version: csqtt 2.5 alone, chosen", !!createVer &&
       [!!createVer, d14.options, d14.value]);
 check("[14] …its note says no 2.1 app connects, the iPhone app included", /No 2\.1 app connects to it, the iPhone app included/.test(hint(f14)), hint(f14));
 check("[14] …the create line is 2.5, the read default still 2.1", TC.CSQTT_CREATE_LINE === "2.5" && TC.CSQTT_DEFAULT_LINE === "2.1", [TC.CSQTT_CREATE_LINE, TC.CSQTT_DEFAULT_LINE]);
+const f14o = TU.CsqttVersionField({ node: "nold", value: createInit, onChange: () => {},
+  ...(createVer && createVer[1] ? { lines: (Store.csqttLines || []).filter(l => l !== TC.CSQTT_DEFAULT_LINE) } : {}) });
+check("[14] …on a node that can't run 2.5 it says to update the node before the save (which /api/csqtt/set refuses, node_too_old)",
+      /Update this node/.test(hint(f14o)) && JSON.stringify((dropdown(f14o) || { options: [] }).options.map(o => o.value)) === '["2.5"]', hint(f14o));
 const f14e = dropdown(TU.CsqttVersionField({ node: "nnew", value: "2.1", onChange: () => {} })) || { options: [] };
 check("[14] an existing 2.1 server's sheet still lists 2.1 and 2.5", JSON.stringify(f14e.options.map(o => o.value)) === '["2.1","2.5"]', f14e.options);
 Store.panelSettings = {}; Store.describe = Store.describe || {};

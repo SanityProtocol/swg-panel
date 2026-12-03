@@ -18791,8 +18791,8 @@ _TURN_CLIENT_COMPAT = {
     # is exactly what `friendly` means in this table (the WDTT rows use it the same way).
     #
     # VERIFIED AGAINST THE APP'S OWN PARSER, not its release notes (BackupManager.parseCsqttLink): it takes
-    # `csqtt://connect?v=2&host=&peer=&password=&hashes=` — the identical link `csqttArtifact` already emits for
-    # the Android app — plus an optional `&device=`. So nothing about the link changes; only who is offered it.
+    # `csqtt://connect?v=2&host=&peer=&password=&hashes=` — the form of the link `csqttArtifact` emits for the Android app,
+    # which carries no `hashes` — plus an optional `&device=`. So nothing about the link changes; only who is offered it.
     #   · `v` must be 2 or absent (it rejects any other version outright)
     #   · `peer` is the port, `hashes` is `+`-joined and the app takes only the FIRST one
     # ⚠️ AND PARSING A LINK IS NOT REGISTERING ITS SCHEME — the sub page AUTO-FIRES `ctrl.openUri` when the

@@ -764,6 +764,8 @@
   // Format is authoritative from the app's own CsqttLinkTest.kt: host = server IP (IPv6 gets bracketed by the app on
   // read, so we just URL-encode it), peer = the DTLS listen port, password URL-encoded, hashes = VK call hashes joined
   // by '+' (a literal '+' inside a hash is %2B-escaped), max 6, omitted when there are none. `c` = {host,port,password,hashes[]}.
+  // The panel writes no `hashes` into a csqtt:// link (the operator, 2026-12-03); only the MRTT payload below carries them,
+  // in this form, and the iPhone import as its vkLink.
   // ── csqtt 2.5+ link: the same connect payload, SEALED. The 2.5 app accepts only this form (it rejects the plain
   // csqtt://connect?… link 2.1 takes): csqtt:// + base64url(iv ‖ AES-256-GCM(payload) ‖ tag), the key SHA-256 of a fixed
   // seed, the iv the first 12 bytes of HMAC-SHA256(key, payload) — so one payload is one link. Mirrors the 2.5 server's

@@ -192,7 +192,7 @@ try:
     must(call("POST", "/api/wdtt/set", {"node": A["id"], "iface": "wdtt1", "listen": "203.0.113.10:56000", "wg_port": 56001, "fork": "amurcanov",
                                         "wg_addr": "10.11.0.1/24", "title": "", "params": "", "raw": False, "block": []}), "WDTT server")
     must(call("POST", "/api/csqtt/set", {"node": A["id"], "iface": "csqtt1", "listen": "203.0.113.10:56002", "tun_addr": "10.10.0.1/24",
-                                         "title": "", "params": "", "block": []}), "csqtt server")
+                                         "title": "", "params": "", "block": [], "line": "2.1"}), "csqtt server")   # a 2.1 server, as node A reports it
     _w, _c = nodes()[A["id"]]["wdtt"]["wdtt1"], nodes()[A["id"]]["csqtt"]["csqtt1"]
     EXTRA.update(wdtt=[{"iface": "wdtt1", "service": "swg-wdtt-wdtt1", "active": "active", "listen": _w["listen"], "bind": _w["listen"],
                         "wg_addr": _w.get("wg_addr") or "10.11.0.1/24", "wg_port": 56001, "fork": "amurcanov", "version": "1.2.4-3",
