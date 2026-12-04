@@ -83,9 +83,9 @@
   },
   "vkturnproxy": {
    "anton48/vk-turn-proxy-ios@main:quick_link.py": {
-    "date": "2026-09-28T20:02:28Z",
-    "sha": "12454cbb3dc0621c6dd2a543ac7c991a7129ab03",
-    "url": "https://github.com/anton48/vk-turn-proxy-ios/commit/12454cbb3dc0621c6dd2a543ac7c991a7129ab03"
+    "date": "2026-12-03T16:02:18Z",
+    "sha": "c3332a92b4f81146d391ce5779392267fea45b2e",
+    "url": "https://github.com/anton48/vk-turn-proxy-ios/commit/c3332a92b4f81146d391ce5779392267fea45b2e"
    }
   },
   "wdttplus": {
@@ -103,6 +103,6 @@
    }
   }
  },
- "generated_at": 1796269441,
+ "generated_at": 1796360969,
  "schema": 1
 }
