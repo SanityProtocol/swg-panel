@@ -96,7 +96,7 @@ PLANTS = {
     "system-late": ("PANEL", '        if is_system_iface(deps, nodes, nid, iface):\n            return _app_no(deps, 400, "system_iface"', '        if False:\n            return _app_no(deps, 400, "system_iface"',
      "[3] a server named as a mesh link: 400 system_iface, as the device door says it — and no user is left behind"),
     "links-everywhere": ("PANEL", "        if links and not mine:\n", "        if links:\n",
-     "[3] …and the phone's own links go to a user made for it only: the user it already has keeps its links, and the answer says what the device carries"),
+     "[3] …and the phone's own links go to a user made for it only: the user it already has keeps its links"),
     "holder-dict": ("PANEL", '% (port, _pc.get("error") if isinstance(_pc, dict) else _pc)', "% (port, _pc)",
      "[2] …a port whose holder is a phrase (RAW-IP's reserved one): that phrase in the sentence, never a Python dict"),
     "num-isdigit": ("PANEL", "return int(s) if s.isascii() and s.isdigit() and len(s) <= 12 else 0", "return int(s) if s.isdigit() else 0",
