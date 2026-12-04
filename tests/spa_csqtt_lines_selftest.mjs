@@ -108,7 +108,8 @@ async function load(name) {
   const [, old, nu] = PLANTS[MODE];
   const src = fs.readFileSync(path.join(ROOT, "js", name), "utf8");
   if (src.split(old).length !== 2) throw new Error("plant anchor did not match exactly once — this run would measure nothing");
-  const p = path.join(ROOT, "js", "__perturbed_" + name); fs.writeFileSync(p, src.replace(old, nu)); made.push(p);
+  // one file per run (the plant runner runs this gate's plants two at a time in one tree); `__perturbed_` stays its prefix
+  const p = path.join(ROOT, "js", "__perturbed_" + process.pid + "_" + name); fs.writeFileSync(p, src.replace(old, nu)); made.push(p);
   return import(pathToFileURL(p).href);
 }
 let TU, ST, TSRC, RSRC, ISRC, NSRC, SSRC, PU, PSRC, TC;
