@@ -76,23 +76,23 @@
   },
   "sidecar": {
    "hackdiaz-dev/free-turn-proxy@master:internal/config/cliflags.go": {
-    "date": "2026-12-02T18:51:21Z",
-    "sha": "c8a10a1f341ce3fdc542a9266c5d99eea7dd273e",
-    "url": "https://github.com/hackdiaz-dev/free-turn-proxy/commit/c8a10a1f341ce3fdc542a9266c5d99eea7dd273e"
+    "date": "2026-12-05T13:30:39Z",
+    "sha": "b68f5540af84418a00a00392ecfbce1e38b4afb0",
+    "url": "https://github.com/hackdiaz-dev/free-turn-proxy/commit/b68f5540af84418a00a00392ecfbce1e38b4afb0"
    }
   },
   "vkturnproxy": {
    "anton48/vk-turn-proxy-ios@main:quick_link.py": {
-    "date": "2026-12-03T16:02:18Z",
-    "sha": "c3332a92b4f81146d391ce5779392267fea45b2e",
-    "url": "https://github.com/anton48/vk-turn-proxy-ios/commit/c3332a92b4f81146d391ce5779392267fea45b2e"
+    "date": "2026-12-06T11:17:38Z",
+    "sha": "3a30daf12c53855b31741f903d5095ceafe3bc16",
+    "url": "https://github.com/anton48/vk-turn-proxy-ios/commit/3a30daf12c53855b31741f903d5095ceafe3bc16"
    }
   },
   "wdttplus": {
    "Ivan4537/WDTT-Plus@main:app/src/main/java/com/wdtt/plus/SettingsStore.kt": {
-    "date": "2026-09-29T07:52:29Z",
-    "sha": "ed8893a2a6a7088330c6ba712f0970651169f4c5",
-    "url": "https://github.com/Ivan4537/WDTT-Plus/commit/ed8893a2a6a7088330c6ba712f0970651169f4c5"
+    "date": "2026-12-05T19:22:22Z",
+    "sha": "e04d73b0f8bd8f8bc5defee831bf6313cfa6eca2",
+    "url": "https://github.com/Ivan4537/WDTT-Plus/commit/e04d73b0f8bd8f8bc5defee831bf6313cfa6eca2"
    }
   },
   "wingsv": {
@@ -103,6 +103,6 @@
    }
   }
  },
- "generated_at": 1796476538,
+ "generated_at": 1796563355,
  "schema": 1
 }
