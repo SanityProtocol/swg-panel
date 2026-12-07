@@ -90,9 +90,9 @@
   },
   "wdttplus": {
    "Ivan4537/WDTT-Plus@main:app/src/main/java/com/wdtt/plus/SettingsStore.kt": {
-    "date": "2026-12-05T19:22:22Z",
-    "sha": "e04d73b0f8bd8f8bc5defee831bf6313cfa6eca2",
-    "url": "https://github.com/Ivan4537/WDTT-Plus/commit/e04d73b0f8bd8f8bc5defee831bf6313cfa6eca2"
+    "date": "2026-12-06T21:13:50Z",
+    "sha": "d5b1048bf8adceb173bd6bbd6f4b042714a55055",
+    "url": "https://github.com/Ivan4537/WDTT-Plus/commit/d5b1048bf8adceb173bd6bbd6f4b042714a55055"
    }
   },
   "wingsv": {
@@ -103,6 +103,6 @@
    }
   }
  },
- "generated_at": 1796563355,
+ "generated_at": 1796656124,
  "schema": 1
 }
