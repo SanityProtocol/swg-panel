@@ -17,9 +17,13 @@ make_session / verify_session against whatever session.key holds.
   [4] a username-only change keeps sessions (the in-panel change rotates only on a new password); the tool says so in its
       summary either way
   [5] no session.key yet (a panel that never started): the reset still completes
+  [6] no SWG_PANEL_STATE (a NixOS stateDir, or any panel whose state is not /var/lib/swg-panel): the tool finds the state
+      where the panel keeps it — beside fleet.json's roster_path — ends the sessions there and leaves the vault marker
+      there; and it resolves the state dir as swg-app-code does (its twin), in each case
 
 Run: python3 tests/passwd_ends_sessions_selftest.py      (0 = pass)
-     --perturb   runs a swg-passwd that never rewrites session.key and expects RED on [1] ("PERTURB OK", exit 0).
+     --perturb         runs a swg-passwd that never rewrites session.key and expects RED on [1] ("PERTURB OK", exit 0).
+     --perturb-state   runs one that looks in SWG_PANEL_STATE or /var/lib/swg-panel only (before 1.8.12) — RED on [6].
 """
 import importlib.machinery, importlib.util, os, pty, re, select, stat, subprocess, sys, tempfile, time
 
@@ -28,6 +32,8 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PASSWD = os.environ.get("SWG_PASSWD") or os.path.join(ROOT, "swg-passwd")
 PANEL = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-server")
 PERTURB = "--perturb" in sys.argv
+PERTURB_STATE = "--perturb-state" in sys.argv
+APPCODE = os.path.join(ROOT, "swg-app-code")
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -52,6 +58,14 @@ if PERTURB:
         sys.exit(1)
     tool = os.path.join(tempfile.mkdtemp(), "swg-passwd")
     open(tool, "w").write(src.replace(anchor, '        revoked = "ok"'))
+if PERTURB_STATE:
+    src = open(PASSWD).read()
+    anchor = "STATE = _state_dir()\n"
+    if src.count(anchor) != 1:
+        print("PERTURB FAILED — anchor missing: STATE = _state_dir() is not in swg-passwd exactly once")
+        sys.exit(1)
+    tool = os.path.join(tempfile.mkdtemp(), "swg-passwd")
+    open(tool, "w").write(src.replace(anchor, 'STATE = os.environ.get("SWG_PANEL_STATE") or "/var/lib/swg-panel"\n'))
 
 def box(with_key=True):
     d = tempfile.mkdtemp(prefix="passwd-")
@@ -69,9 +83,13 @@ def box(with_key=True):
     os.chmod(os.path.join(bindir, "systemctl"), 0o755)
     return d, etc, state, bindir
 
-def run_passwd(d, etc, state, bindir, argv, answers):
+def run_passwd(d, etc, state, bindir, argv, answers, fleet=None):
     env = dict(os.environ, SWG_PANEL_AUTH=os.path.join(etc, "auth"), SWG_PANEL_STATE=state,
                SWG_PANEL_SUBS=os.path.join(state, "subs"), PATH=bindir + ":" + os.environ.get("PATH", ""))
+    if fleet:                                            # the state found through fleet.json, as on NixOS: nothing else set
+        for k in ("SWG_PANEL_STATE", "SWG_PANEL_SUBS"):
+            env.pop(k, None)
+        env["SWG_PANEL_FLEET"] = fleet
     pid, fd = pty.fork()
     if pid == 0:
         os.execvpe(sys.executable, [sys.executable, tool] + argv, env)
@@ -136,7 +154,42 @@ rc, out = run_passwd(d, etc, state, bindir, ["admin"], ["new-password-789", "new
 check("[5] no session.key: the reset still completes and does not create one (the panel mints it on start)",
       rc == 0 and "Applied" in out and not os.path.exists(os.path.join(state, "session.key")), (rc, out[-300:]))
 
+# [6] the state found where the panel keeps it — beside fleet.json's roster_path — with nothing set
+d, etc, state, bindir = box()
+fleet = os.path.join(etc, "fleet.json")
+with open(fleet, "w") as f:
+    f.write('{"roster_path": "%s", "nodes_path": "%s"}' % (os.path.join(state, "users.json"), os.path.join(state, "nodes.json")))
+cookie = P.make_session("admin", secret(state))
+rc, out = run_passwd(d, etc, state, bindir, ["admin"], ["new-password-606", "new-password-606"], fleet=fleet)
+check("[6] no SWG_PANEL_STATE: the reset completed", rc == 0 and "Applied" in out, (rc, out[-300:]))
+check("[6] …it ended the sessions in the state fleet.json names (a cookie from before no longer verifies)",
+      P.verify_session(cookie, secret(state)) is None and "Signed-in sessions:  ended" in out, (secret(state)[:12], out[-400:]))
+check("[6] …and left the vault marker there, where the panel looks", os.path.exists(os.path.join(state, "subs", "vault.reset")))
+ldp = importlib.machinery.SourceFileLoader("passwd_twin", tool)
+PW = importlib.util.module_from_spec(importlib.util.spec_from_loader("passwd_twin", ldp))
+lda = importlib.machinery.SourceFileLoader("appcode_twin", APPCODE)
+AC = importlib.util.module_from_spec(importlib.util.spec_from_loader("appcode_twin", lda))
+ldp.exec_module(PW); lda.exec_module(AC)
+twin, keep = [], {k: os.environ.get(k) for k in ("SWG_PANEL_STATE", "SWG_PANEL_FLEET")}
+for env in ({"SWG_PANEL_STATE": "/srv/st"}, {"SWG_PANEL_FLEET": fleet}, {"SWG_PANEL_FLEET": os.path.join(d, "none.json")},
+            {"SWG_PANEL_STATE": "/srv/st", "SWG_PANEL_FLEET": fleet}):
+    for k in keep:
+        os.environ.pop(k, None)
+    os.environ.update(env)
+    twin.append((sorted(env), PW._state_dir(), AC.state_dir()))
+for k, v in keep.items():
+    os.environ.pop(k, None)
+    if v is not None:
+        os.environ[k] = v
+check("[6] …and it resolves the state dir as swg-app-code does, in each case (its twin)",
+      all(a == b for _e, a, b in twin) and twin[1][1] == state and twin[2][1] == "/var/lib/swg-panel", twin)
+
 print()
+if PERTURB_STATE:
+    ok = any(f.startswith("[6]") for f in FAILS)
+    print("PERTURB OK — %s" % [f for f in FAILS if f.startswith("[6]")] if ok
+          else "PERTURB FAILED — a swg-passwd that ignores fleet.json passed [6]")
+    sys.exit(0 if ok else 1)
 if PERTURB:
     ok = bool(FAILS)
     print("PERTURB OK — %d check(s) went red" % len(FAILS) if ok else "PERTURB FAILED — sessions were not revoked and every check still passed")

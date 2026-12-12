@@ -171,7 +171,7 @@ check("a device whose kind no longer matches the profile is rebuilt",
       '_have_kind not in ("", _want_kind)' in nsrc)
 
 print("\n[4] health stops meaning 'the interface exists'")
-check("the node reports a handshake age", '"handshake": (_exit_handshake(rec, dev) if _live and prov != "socks5" else None)' in nsrc)
+check("the node reports a handshake age", '_hs = _exit_handshake(rec, dev) if _live and _exit_is_wg(prov) else None' in nsrc and '"handshake": _hs,' in nsrc)
 # Asked by what the device IS, with the other tool as a fallback. Keyed off the RECORD it returned nothing
 # the moment record and device disagreed — exactly the case worth reporting — and `None` reads as "cannot
 # say", so the panel fell through to `ok` and the broken exit went GREEN again with no IP and no latency.
@@ -292,7 +292,8 @@ else:
 
 check("the 3.1 exit badge reads the profile through awgDict3 (model.js, the one 3.1 test) and says AmneziaWG 3.1 on hover",
       'awgDict3(((ex || {}).profile || {}).awg)' in SSRC and '["exawg exawg3", T("val|Custom"), T("AmneziaWG 3.1")]' in SSRC
-      and SSRC.count('title=${bk || ""}') == 2 and "[kind ||" in SSRC)
+      and SSRC.count('title=${bk || ""}') == 1 and "[kind ||" in SSRC   # the sheet's header; both grids draw it through exitTypeCell
+      and "${exitTypeCell(exitBadge(ex, l))}" in SSRC and SSRC.count('title=${tip || ""}') == 2)
 
 print("\n[8] the exits save refuses a 3.1 profile the node cannot run — and only a 3.1 profile it changes")
 def snap(module=None, fallback=None, tools=None, gen=True):
@@ -320,7 +321,7 @@ check("…and renamed with no paste: taken", V([{k: v for k, v in X31.items() if
 c, e = V([dict(X31, profile_text=AWG31_CONF.replace("10-100", "20-80"))], S20MOD, ok31)
 check("…but a CHANGED 3.1 profile on it: refused", c is None and isinstance(e, dict), e)
 check("the node update passes its snapshot and answers a perr as one",
-      "wan=(_sn.get(\"wan_iface\") or \"\"), gen_snap=_sn)" in PSRC and
+      "wan=(_sn.get(\"wan_iface\") or \"\"), gen_snap=_sn," in PSRC and
       'if isinstance(_err, dict):                   # a perr' in PSRC)
 ru = open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read()
 for e2 in (V([X31], S20MOD)[1], V([X31], S20GO)[1], V([X31], SOLD)[1]):

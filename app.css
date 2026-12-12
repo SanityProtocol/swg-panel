@@ -153,17 +153,37 @@ h1,h2,h3{font-family:var(--sans)}
 .tabs a.active::after{content:"";position:absolute;left:11px;right:11px;bottom:-1px;height:2px;border-radius:2px;
   background:var(--brand);box-shadow:0 0 9px color-mix(in srgb,var(--brand) 55%,transparent)}
 .appbar-right{margin-left:auto;display:flex;align-items:center;gap:14px}
-/* Russian's header words are wider: with every header control on (an update pill, the deployment badge, the vault lock) the bar ran
-   past the screen up to 1 365px and pushed Log out off it. There its parts sit closer together. Russian only, in that band: English
-   fits at 1 280px by a hair, and every other width keeps its spacing. */
-@media (min-width:1280px) and (max-width:1365px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,html[lang="ru"] .updslot{gap:8px}
-  html[lang="ru"] .tabs a{padding:8px 7px}}
+/* An update pill and the deployment badge ran the bar past the screen; its parts sit closer on desktop widths — English to
+   1 365px, Russian to 1 439px with less tab padding and its underline to match, where its «УСТРОЙСТВА» tab (1.8.12 item 25;
+   «ПИРЫ» before) spilled — so that bar keeps one row there. Wider screens keep their spacing. A bar that still does not fit (both
+   update badges and the check button need ~1 360px in Russian, ~1 510px at its full spacing) moves its tabs to a second row:
+   .appbar.wrapped below. */
+@media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}
+@media (min-width:901px) and (max-width:1439px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,html[lang="ru"] .updslot{gap:8px}
+  html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}
+/* 1100px and below (a narrowed window and a tablet keep the desktop UI): the tabs take a row of their own under the bar, where
+   they pushed its right half off the screen (operator 2026-12-02, «tabs on a second row»). The phone UI has its own bar. */
+@media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
+  html:not([data-ui="m"]) .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
+/* …and wider, the same second row when the bar's one row does not fit: app.js measures its parts and sets .wrapped. */
+@media not all and (max-width:1100px){html:not([data-ui="m"]) .appbar.wrapped{flex-wrap:wrap;height:auto;min-height:56px;row-gap:0;padding-top:6px}
+  html:not([data-ui="m"]) .appbar.wrapped .tabs{order:3;flex:1 0 100%;padding-bottom:2px}}
+/* 1100px and below, when even its own row is too narrow for the right half (both update badges and the check button, ~681–850px),
+   the bar takes the phone's arrangement — the icon buttons beside the brand, the tabs, then the version and the status pills —
+   still sticky, its sides the content's 22px (operator 2026-12-02, «B: phone layout»). app.js measures that half: .stacked.
+   Signed out, the right half stays hidden (body.loggedout): its display: contents would outrank that rule. */
+@media (min-width:681px) and (max-width:1100px){html:not([data-ui="m"]) .appbar.stacked{gap:8px 6px;padding-top:8px;padding-bottom:8px}
+  html:not([data-ui="m"]) .appbar.stacked .brand{margin-right:auto}html:not([data-ui="m"]) body:not(.loggedout) .appbar.stacked .appbar-right{display:contents}
+  html:not([data-ui="m"]) .appbar.stacked .appbar-right>:is(.iconbtn,.acct-wrap){order:1}html:not([data-ui="m"]) .appbar.stacked .tabs{order:2}
+  html:not([data-ui="m"]) .appbar.stacked :is(.appver,.appbar-right>.livepill,.appbar-right>.tport,.appbar-right>.updslot){order:3}
+  html:not([data-ui="m"]) .appbar.stacked .appbar-right>.livepill{margin-left:auto}}
 /* NOWRAP ON EVERY HEADER PILL. These are single-token status chips — a count and a word, a version, an
    action — and the English happens to be short enough that none of them ever wrapped. Russian is not:
    "FIX 2 ISSUES" becomes "ИСПРАВИТЬ 2 ПРОБЛЕМЫ" and broke onto FOUR lines, taking the whole header bar with
    it. A pill that wraps is not a pill, and there is nothing here worth wrapping — they are short by
-   construction, so let them size to their text. */
-.livepill,.onlinetag,.onl-toggle,.tport{white-space:nowrap}
+   construction, so let them size to their text. The host update's tag too: on a crowded one-row bar it broke onto two lines, and
+   the bar's fit (app.js) reads its parts as one row and two would draw them, so a part that shrinks would keep it from wrapping. */
+.livepill,.onlinetag,.onl-toggle,.tport,.hostproc-tag{white-space:nowrap}
 .livepill{display:flex;align-items:center;gap:7px;font-size:11px;text-transform:uppercase;letter-spacing:.08em;
   color:var(--dim);font-family:var(--mono);padding:5px 11px;border:1px solid var(--line-solid);border-radius:99px;background:var(--surface-2)}
 .livepill b{color:var(--online);font-weight:600;font-size:13px;letter-spacing:-.02em}
@@ -273,7 +293,7 @@ button.upd-uptodate:hover{border-color:var(--online);background:color-mix(in srg
 .crumb b{color:var(--ink);font-weight:600}
 .lbl{font-size:10.5px;letter-spacing:.13em;text-transform:uppercase;color:var(--dim);font-weight:600}
 .card{background:linear-gradient(180deg,var(--raise),var(--surface));border:1px solid var(--line);border-radius:var(--r);padding:22px}
-.section-title{display:flex;align-items:baseline;gap:9px;margin:22px 2px 9px;scroll-margin-top:72px}   /* clear the 56px sticky appbar + a ~16px buffer when the rail jump-nav scrolls to a section */
+.section-title{display:flex;align-items:baseline;gap:9px;margin:22px 2px 9px;scroll-margin-top:calc(var(--appbar-h, 56px) + 16px)}   /* clear the sticky appbar (its measured height, app.js; 56px before) + a 16px buffer when the rail jump-nav scrolls to a section */
 .section-title h2{margin:0;font-family:var(--mono);font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;color:var(--dim);font-weight:500}
 .section-title .count{font-family:var(--mono);font-size:11px;color:var(--faint)}
 .section-title .nodehint{font-size:11.5px;color:var(--faint);font-weight:400;letter-spacing:normal;text-transform:none;margin-left:8px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -343,7 +363,7 @@ button.upd-uptodate:hover{border-color:var(--online);background:color-mix(in srg
 .donutcard{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);padding:14px 16px 16px}
 .donutcard-h{display:flex;align-items:center;gap:8px;margin-bottom:10px;min-height:24px}   /* uniform height so the badge row never nudges the doughnut down vs a title-only card */
 .donutcard-h h3{font-size:12.5px;font-weight:600;color:var(--ink);margin:0;letter-spacing:.01em}
-.donut-body{display:flex;align-items:center;justify-content:center;gap:22px}   /* doughnut + legend are both fixed-width → the group width is constant, so centring pins the doughnut X and the values' right edge identically across cards, with equal left/right insets */
+.donut-body{display:flex;flex-wrap:wrap;align-items:center;justify-content:center;gap:12px 22px}   /* doughnut + legend are both fixed-width → the group width is constant, so centring pins the doughnut X and the values' right edge identically across cards, with equal left/right insets. A card narrower than the pair (two a row in a ~720–1000px window) puts the legend under the doughnut: centred, the pair ran out of BOTH sides of its card, into the next one */
 /* no loading dim — we keep the previous range's data on screen through a fetch, so dimming just reads as a flicker */
 .mring{position:relative;flex:none}
 .mring svg{display:block}
@@ -688,7 +708,8 @@ a.ifcard:hover{border-color:var(--brand);box-shadow:0 6px 16px rgba(0,0,0,.28)} 
 /* Two distinct dims, and they can co-occur:
      .down   — THIS card's own state needs attention (iface down/stopped/error, proxy failed, mesh link down).
                Red-tinted border: something here is wrong.
-     .locked — the NODE forbids editing right now (offline, converting, re-installing, updating). Nothing is
+     .locked — the NODE forbids editing (offline, converting, re-installing, updating — or a failover node, read-only
+               for good: its copies are its primary's to edit). Nothing is
                wrong with the card, so no red: just muted, matching the disabled buttons. Every card on the
                page carries it together, so a node-wide state never dims one section and leaves the rest lit. */
 .ifcard.locked{opacity:.55}
@@ -780,6 +801,11 @@ a.ifcard:hover{border-color:var(--brand);box-shadow:0 6px 16px rgba(0,0,0,.28)} 
 .addrrow .l{color:var(--ink-2)} .addrrow .r{white-space:nowrap}
 .ifrow-stack{display:block}
 .ifrow-stack .r{display:block;margin-top:3px}
+/* a failover row's copy: a server or a proxy behind its kind's badge, as its own card names it (FAILOVER-PLAN §12.5) */
+.fo-copy{display:inline-flex;align-items:center;gap:7px;min-width:0}
+.fo-copy .iftype{flex:none}
+.ifrow .r.fo-own{display:flex;flex-direction:column;align-items:flex-start;gap:6px;font-family:inherit}
+.fo-own-row{display:inline-flex;align-items:center;gap:10px}
 .iftype{font-family:var(--mono);font-size:10px;font-weight:500;letter-spacing:.06em;text-transform:uppercase;padding:2px 7px;border-radius:6px}
 .iftype.wg{background:rgba(63,216,154,.14);color:var(--online)}
 .iftype.awg{background:rgba(31,200,214,.15);color:var(--brand)}
@@ -883,11 +909,10 @@ a.ifcard.candidate.ignored:hover{opacity:.85;border-color:var(--brand)}
    (and the list grew a sideways scrollbar), and one proxy's name was cropped to its middle ("INGS-" of WINGS-N).
    It stays rigid, and a row never goes below its content (min-content): the column + the name area, which is its floor
    (~220) or, when its interface, "missing" tag and 7ch of name need more, that — so nothing in a row is ever drawn under
-   anything else. Edit peer (880px) and New peer / Peer targets (620px) are wider than a usual row; on a narrower
+   anything else. Edit peer (900px) and New peer / Peer targets (620px) are wider than a usual row; on a narrower
    sheet (a phone) the rows keep their minimum and the list scrolls sideways — usual rows together, columns lined up;
    only a row whose name area needs more than its floor (a long interface beside a "missing" tag) is wider. */
 .targetpick{--topt-col:300px}
-.targetpick:has(.primtog){--topt-col:340px}
 .targetopt .topt-right.hasprim{width:var(--topt-col)}
 .targetpick > .targetopt{min-width:min-content}
 /* BOTH pickers use hasprim. The narrow 222 has no room for a front badge, and .tgt-front is the only
@@ -911,7 +936,18 @@ a.ifcard.candidate.ignored:hover{opacity:.85;border-color:var(--brand)}
    row whatever the badges before them (a ★ or not, a short or a long front badge), as the leading chip does on the left */
 .targetopt .topt-right > .topt-ip:last-child{margin-right:38px}   /* no gear on this row (a self-contained server, or its
    config not loaded yet): keep the gear's 28 + gap, so the address column does not jump */
+/* Edit peer's speed-limit gauge (limits-l3) sits between the address and the gear on every row: the column grows by its 28 + gap
+   (the ★ list is Edit peer's alone, so it always has the gauge: 300 + ★ 40 + gauge 38), and a gear-less row keeps the gear's
+   place after the gauge instead */
+.targetpick:has(.topt-lim){--topt-col:338px}
+.targetpick:has(.primtog):has(.topt-lim){--topt-col:378px}
+.targetopt .topt-right > .topt-lim:last-child{margin-right:38px}
 .targetopt .topt-right .topt-ip.faint{padding-left:2px}   /* "auto" is a word in the address column, starting where the boxes do */
+/* a turn server's seats ("12 / 249") at the right end of its address column — the word "auto IP" keeps its place on the left,
+   the gear's slot after it stays empty, so no column moves. Red when the server has no address left (Scale T1). */
+.targetopt .topt-ip.faint:has(.topt-cap){display:inline-flex;align-items:center;gap:6px}
+.topt-cap{margin-left:auto;font-family:var(--mono);font-size:11px;color:var(--faint);font-variant-numeric:tabular-nums;white-space:nowrap}
+.topt-cap.full{color:var(--dangling);font-weight:700}
 .targetopt .topt-ip.existing{display:inline-flex;align-items:center;justify-content:flex-end;font-family:var(--mono);color:var(--ink-2);text-align:right}   /* already-deployed address, read-only */
 .targetopt .topt-ip[readonly]{color:var(--ink-2);text-align:right;font-family:var(--mono)}
 /* Per-deployment settings (DNS/MTU/routing) live behind this gear — see TargetSettingsSheet. It sits after the
@@ -920,6 +956,9 @@ a.ifcard.candidate.ignored:hover{opacity:.85;border-color:var(--brand)}
 .targetopt .topt-gear{flex:none;width:28px;height:28px;padding:0;color:var(--faint)}
 .targetopt .topt-gear:hover{color:var(--ink)}
 .targetopt .topt-gear.on{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 40%,transparent);background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.targetopt .topt-lim{flex:none;width:28px;height:28px;padding:0;color:var(--faint)}
+.targetopt .topt-lim:hover{color:var(--ink)}
+.targetopt .topt-lim.on{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 40%,transparent);background:color-mix(in srgb,var(--brand) 10%,transparent)}
 .targetpick.scroll{max-height:232px}   /* Add-peers carousel grid: scroll after ~5 rows */
 
 /* Add-peers — two grids (this user's peers · unassigned pool). Each peer is a bordered block; a multi-deployment
@@ -1031,7 +1070,10 @@ textarea.ta::-webkit-scrollbar-thumb:hover{background:var(--dim)}
 .detail-head{display:flex;align-items:flex-start;gap:16px;flex-wrap:wrap;margin-bottom:22px}
 .detail-head:has(+ .noderibbon){margin-bottom:14px}   /* node detail: space between the title and the tags/sync ribbon */
 .detail-head .title{display:flex;align-items:center;gap:12px}
-.dh-ver{display:flex;align-items:center;gap:8px;align-self:center;margin-right:-4px}   /* version + check/update + node controls, level with the title */
+.dh-ver{display:flex;flex-wrap:wrap;align-items:center;gap:8px;align-self:center;margin-right:-4px}   /* version + check/update + node controls, level with the title */
+/* flex-wrap: on a window narrower than the row (the desktop UI at 390 px: a down node's controls + "Restore or migrate" ran
+   32 px past the edge in English, 75 in Russian, once the failover button joined them) the controls wrap instead of
+   scrolling the page sideways; wherever the row fits, nothing moves. The phone UI lays this row out as a grid (m/m.css). */
 .dh-sep{width:1px;height:18px;background:var(--line-solid);margin:0 3px}
 .dh-ver .nm-ver{margin-left:0}
 .upd-busy{pointer-events:none;cursor:default;color:var(--partial);border-color:color-mix(in srgb,var(--partial) 45%,var(--line-solid))}
@@ -1284,11 +1326,53 @@ input.bad,.bad{border-color:var(--dangling) !important;box-shadow:0 0 0 3px colo
 .nc-ctl{grid-column:7;flex:none}
 .ncard .nname{font-family:var(--mono);font-size:15px;line-height:1;font-weight:600;color:var(--ink)}
 .ncard:hover .nname{color:var(--brand)}
+/* the failover pair mark beside a node's name (js/screen-nodes.js FoMark): its colour is the pair's state — green ready,
+   amber catching up or waiting for the vault, red needs a look; the failover node down is red on the primary and grey on
+   the failover node's own mark. The glyph is the trigger; its bubble says who the twin is. */
+.fo-mark{display:inline-flex;align-items:center;flex:none;margin-left:6px;cursor:help;border-radius:4px;color:var(--online)}   /* ready: green (operator 11-17: grey read as "inactive") */
+.fo-mark.fo-wait{color:var(--amber)}
+.fo-mark.fo-bad{color:var(--dangling)}
+.fo-mark.fo-off{color:var(--unknown)}   /* the failover node's own mark while it is not reporting: the stale grey of .tg-off */
+.fo-mark-g{display:inline-flex;padding:2px}
+.fo-mark-g svg{display:block}
+.deppop.fo-bub{max-width:min(300px,calc(100vw - 16px))}
+.fo-bub .fo-bub-h{font-weight:600;color:var(--ink);margin-bottom:3px}
+.fo-bub .fo-bub-st{margin-top:7px;display:flex;align-items:center;gap:6px;font-size:12px;color:var(--ink-2)}
+.fo-bub .fo-bub-sv{margin-top:6px;font-size:12px;color:var(--ink-2)}   /* the primary down: who serves its clients now */
+.fo-bub .fo-bub-st::before{content:"";width:7px;height:7px;border-radius:50%;background:var(--online);flex:none}
+.fo-bub .fo-bub-st.fo-wait::before{background:var(--amber)}
+.fo-bub .fo-bub-st.fo-bad::before{background:var(--dangling)}
+.fo-bub .fo-bub-st.fo-off::before{background:var(--unknown)}
+/* a failover node's copy where its peers would be: they are on the box, listed on the primary (FoPeersNote, foPeersCell) */
+.notice.fo-peers-note{margin:12px 14px}
+.notice.fo-peers-note a{white-space:nowrap;color:var(--brand);font-weight:600;text-decoration:none}
+.notice.fo-peers-note a:hover{text-decoration:underline}
+.fo-peers{cursor:help}
 .upd-dot{display:inline-flex;align-items:center;color:var(--amber);flex:none}
 .nm-ver{font-family:var(--mono);font-size:11px;color:var(--dim);display:inline-flex;align-items:center;gap:8px;margin-left:12px}
 .nm-ver.out{color:var(--amber)}
 .spin.sm{width:10px;height:10px;border-width:1.5px}
 .ncard .grow{flex:1}
+/* A narrow window (card 16g): the one-line card needs ~1000px — its fixed columns (750 with gaps and padding), the interfaces
+   and a name with its badges (from 946px in Russian, ~990 in English, measured); narrower, the name broke at every hyphen and
+   the gear and delete fell off the card. Below it the same parts on three lines: name … gear; devices · interfaces · mesh …
+   delete; CPU · throughput. The phone has its own card (m.css). */
+html:not([data-ui="m"]) .nodegrid{container:ncards / inline-size}
+@container ncards (width < 1000px){
+  html:not([data-ui="m"]) .ncard{grid-template-columns:16px minmax(0,1fr) minmax(0,1fr) auto 28px;row-gap:12px}
+  html:not([data-ui="m"]) .ncard>.nc-gutter{grid-area:1/1}
+  html:not([data-ui="m"]) .ncard>.nc-name{grid-area:1/2/2/5}
+  html:not([data-ui="m"]) .ncard>.nc-ctl:not(.danger){grid-area:1/5}
+  html:not([data-ui="m"]) .ncard>.nc-peers{grid-area:2/2}
+  html:not([data-ui="m"]) .ncard>.nc-ifaces{grid-area:2/3}
+  html:not([data-ui="m"]) .ncard>.nc-mesh{grid-area:2/4}
+  html:not([data-ui="m"]) .ncard>.nc-ctl.danger{grid-area:2/5}
+  html:not([data-ui="m"]) .ncard>.nc-cpu{grid-area:3/2/4/4;justify-self:start}
+  html:not([data-ui="m"]) .ncard>.nc-thru{grid-area:3/4}
+  html:not([data-ui="m"]) .ncard>.nc-turn{grid-area:4/2/5/5}
+  /* the ellipsis clips sideways only: overflow hidden also cut the name at its line box (the card's line-height 1), taking the
+     marks off a capital — Й, Ё, Å, É (16g, review F2) */
+  html:not([data-ui="m"]) .ncard .nname{white-space:nowrap;overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;min-width:0}}
 .nstat{display:inline-flex;align-items:center;gap:6px;line-height:normal;font-size:10px;letter-spacing:.05em;text-transform:uppercase;font-weight:700;font-family:var(--mono)}   /* line-height:normal matches .reporting + the .tport pills so every status tag's label sits on the same baseline */
 .nstat::before{content:"";width:7px;height:7px;border-radius:50%;background:currentColor}
 .nstat.online{color:var(--online)} .nstat.online::before{animation:pulse 2.6s infinite}
@@ -1347,6 +1431,14 @@ button.nstat.asbtn:hover{text-decoration:underline}
 .btn-exp:hover{color:var(--ink);border-color:color-mix(in srgb,var(--dim) 45%,var(--line-solid))}
 .btn-exp.on{color:#e0a85f;background:color-mix(in srgb,#e0a85f 10%,transparent);border-color:color-mix(in srgb,#e0a85f 34%,transparent)}
 .btn-exp.on:hover{background:color-mix(in srgb,#e0a85f 16%,transparent);border-color:color-mix(in srgb,#e0a85f 46%,transparent)}
+/* Limits (limits-l5): something set = the brand's tint, slowed now = amber, cut off now = the danger red; the count of what is set */
+.btn-lims.on{color:var(--sel-ink);background:color-mix(in srgb,var(--brand) 9%,transparent);border-color:color-mix(in srgb,var(--brand) 32%,transparent)}
+.btn-lims.on:hover{background:color-mix(in srgb,var(--brand) 15%,transparent);border-color:color-mix(in srgb,var(--brand) 46%,transparent)}
+.btn-lims.slow{color:var(--amber);background:color-mix(in srgb,var(--amber) 10%,transparent);border-color:color-mix(in srgb,var(--amber) 36%,transparent)}
+.btn-lims.cut{color:var(--dangling);background:color-mix(in srgb,var(--dangling) 10%,transparent);border-color:color-mix(in srgb,var(--dangling) 34%,transparent)}
+.btn-lims.slow:hover,.btn-lims.cut:hover{background:color-mix(in srgb,currentColor 16%,transparent)}
+.lims-n{display:inline-grid;place-items:center;min-width:18px;height:18px;padding:0 5px;margin-left:2px;border-radius:9px;font:600 11px/1 var(--mono);
+  color:inherit;background:color-mix(in srgb,currentColor 16%,transparent)}
 .btn-danger:hover{background:color-mix(in srgb,var(--dangling) 20%,transparent)}
 .btn-danger:disabled{opacity:.5;cursor:not-allowed}
 .btn-warn{background:color-mix(in srgb,#C0821A 11%,transparent);color:#C0821A;border:1px solid color-mix(in srgb,#C0821A 34%,transparent);padding:5px 11px;font-size:12px;border-radius:7px;cursor:pointer;transition:all .15s var(--ease);display:inline-flex;align-items:center;gap:5px}
@@ -1596,9 +1688,12 @@ button.nstat.asbtn:hover{text-decoration:underline}
 /* disabled row: dim the content but NOT the colour swatch (.tswrow) — opacity on the whole row would wash out its
    picker + preview bubbles, so exclude them so the colours stay solid/visible */
 .provrow.off > :not(.tswrow):not(.prov-swro){opacity:.55}
-.cl-row.off > :not(.tswrow){opacity:.55}
+.cl-row.off > :not(.tswrow,.cl-tail),.cl-row.off > .cl-tail > :not(.tf-plats){opacity:.55}   /* never the tail itself: its opacity would dim the apps' bubbles too (.tf-plats below) */
 .bprov-meta{display:flex;flex-direction:column;align-items:flex-start;gap:2px;min-width:0;flex:1 1 auto}
-.bprov-top{display:flex;align-items:center;gap:9px;min-width:0}
+/* A line that does not fit (a narrow window: «used by …» and «always on» or «updated …» beside the name) wraps them under
+   the name and its tags, which stay together (.bprov-id); a line that fits is as before. The phone has its own layout. */
+.bprov-top{display:flex;flex-wrap:wrap;align-items:center;gap:4px 9px;min-width:0}
+.bprov-id{display:flex;align-items:center;gap:9px;min-width:0}
 .bprov-note{font-size:11.5px;color:var(--dim);line-height:1.3;white-space:normal}
 .bprow{align-items:center}
 .prov-name{font-size:13.5px;font-weight:600;color:var(--ink);text-decoration:none;white-space:nowrap}
@@ -1630,8 +1725,11 @@ button.nstat.asbtn:hover{text-decoration:underline}
 .timein{width:100%;box-sizing:border-box;padding:8px 10px;font-family:var(--mono);font-size:13px;color:var(--ink);background:var(--bg);border:1px solid var(--line-solid);border-radius:7px}
 .timein:disabled{opacity:.5}
 .cllist{display:flex;flex-direction:column;gap:6px}
-.cl-row{display:flex;align-items:center;gap:10px;padding:7px 11px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--ink) 2%,transparent)}
+.cl-row{display:flex;flex-wrap:wrap;align-items:center;gap:8px 10px;padding:7px 11px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--ink) 2%,transparent)}
 .cl-row .grow{flex:1}
+/* the update status, the apps and the gear: one group, so a row that does not fit (a narrow window) moves them to a line of
+   their own together, on the right — wrapping one by one left the gear alone on a line. The phone: m.css (display: contents) */
+.cl-tail{display:flex;align-items:center;gap:10px;margin-left:auto}
 .tf-name{font-weight:600;color:var(--ink);font-family:var(--mono);font-size:12.5px;text-decoration:none;cursor:pointer}
 .tf-name:hover{text-decoration:underline dotted;text-underline-offset:3px}
 /* version chip — tinted with the fork's picker colour (--tfc, set on .tf-verwrap) so the picker visibly drives it */
@@ -1666,6 +1764,7 @@ button.nstat.asbtn:hover{text-decoration:underline}
   max-height:70vh;overflow-y:auto;scrollbar-color:var(--faint) transparent}   /* one row per node — a large fleet would otherwise run off the screen */
 .tf-verpop::-webkit-scrollbar-thumb{background:var(--faint)}
 .tf-verwrap:hover .tf-verpop{display:flex}
+.tf-vg-why{max-width:280px;white-space:normal;font-size:11.5px;line-height:1.4;color:var(--dim);padding-top:2px}   /* why a hold stays (card 16b) */
 .tf-vg-node{display:flex;align-items:center;gap:6px;font-size:11.5px}
 /* appbar panel version + info icon → the changelog bubble reuses the update bubble's .deppop.hostupd-bub + .hub-* look */
 .appver-wrap{display:inline-flex;align-items:center;gap:4px}
@@ -1722,9 +1821,9 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 /* the per-OS hover bubble is purely informational — never let it (or its .turnbub::before bridge) capture the
    pointer, so it can't block the buttons: it shows on button-hover and the pointer moves freely underneath. */
 .tf-plbub{pointer-events:none}
-/* a disabled fork dims its row via opacity — keep the platform GROUP at full opacity (so the hover bubble stays solid)
-   and dim just the buttons instead; the bubble is a sibling of the button, so it reads clearly even when the fork is off */
-.cl-row.off > .tf-plats{opacity:1}
+/* a disabled fork dims its row via opacity — keep the platform GROUP at full opacity (so the hover bubble stays solid;
+   the .cl-row.off rule above leaves it out) and dim just the buttons instead; the bubble is a sibling of the button, so it
+   reads clearly even when the fork is off */
 .cl-row.off .tf-plat:not(.off){opacity:.5}
 .cl-row.off .tf-plat.off{opacity:.2}
 /* hover bubble on a platform button: app · by author / with <core> core, obfuscation type aligned right */
@@ -1945,6 +2044,14 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .tok-add input{flex:1}
 .tokreveal{display:flex;align-items:center;gap:8px;margin:0 0 14px;padding:9px 11px;border:1px solid var(--line-solid);border-radius:9px;background:var(--bg)}
 .tokval{flex:1;font-family:var(--mono);font-size:12.5px;color:var(--ink);word-break:break-all;user-select:all}
+/* «Code for the app» (js/sheets-crud.js AppCodeSheet): the link box every config uses (.turncfg-tawrap) with a Copy
+   BUTTON where that box has its corner icon (operator, 2026-11-27) — on a band of its own under the code, so it covers
+   none of it. And a QR a phone reads off a monitor from arm's length. */
+.appcode-box{margin:0 0 12px}
+.appcode-box .turncfg-ta{padding-bottom:44px}
+.appcode-box .btn{position:absolute;right:8px;bottom:8px}
+.appcode-qr .qr .qrimg{width:min(264px,68vw)}
+.appcode-ask{margin:12px 0 0;font-size:11.5px;color:var(--faint)}   /* «Add node»: one quiet line, the field hint's size and colour */
 .toklist{display:flex;flex-direction:column;gap:7px;margin:2px 0 4px}
 .tokrow{display:flex;align-items:center;gap:10px;padding:8px 11px;border:1px solid var(--line);border-radius:9px;background:color-mix(in srgb,var(--ink) 2%,transparent)}
 .tokrow.off{opacity:.6}
@@ -1966,6 +2073,18 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .apisnip{margin:10px 0 0;border:1px solid var(--line-solid);border-radius:9px;overflow:hidden}
 .apisnip-h{display:flex;align-items:center;justify-content:space-between;padding:7px 11px;font-size:11px;font-weight:700;letter-spacing:.05em;text-transform:uppercase;color:var(--faint);background:color-mix(in srgb,var(--ink) 3%,transparent);border-bottom:1px solid var(--line)}
 .apisnip-c{display:block;font-family:var(--mono);font-size:12px;color:var(--ink);padding:11px 13px;white-space:pre;overflow-x:auto;line-height:1.5}
+/* A phone-wide window of the desktop UI (a phone that kept it, a browser too old for the phone UI): Settings → Integrations
+   follows the window. Its card was as wide as its longest line — a webhook's address, the curl command — 628–834 px at 390 px.
+   A label and a command keep their one line inside their box (the label cut, the command scrolled), so their length no longer
+   sets the card's; a webhook's address wraps above its buttons, as on the phone UI (m.css); an endpoint's note goes under its
+   path when it does not fit beside it. */
+@media (max-width:680px){
+  html:not([data-ui="m"]) :is(.tokrow-main,.apisnip-c){contain:inline-size}
+  html:not([data-ui="m"]) .tokrow.wh{flex-wrap:wrap;row-gap:8px}
+  html:not([data-ui="m"]) .tokrow.wh>.tokrow-main{flex:1 1 100%}
+  html:not([data-ui="m"]) .tokrow.wh .tokrow-label{white-space:normal;overflow-wrap:anywhere}
+  html:not([data-ui="m"]) .tokrow.wh>button:first-of-type{margin-left:auto}
+  html:not([data-ui="m"]) .apiep{flex-wrap:wrap;row-gap:2px}}
 /* ───── turn-proxy collected client IPs (header bubble + settings grid) ───── */
 .tipdot{width:7px;height:7px;border-radius:50%;background:var(--dim);flex:none;opacity:.55}
 .tipdot.on{background:var(--online);opacity:1;animation:sdotpulse 1.6s ease-in-out infinite}
@@ -2210,8 +2329,8 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .rmtab:hover{color:var(--mc);border-color:color-mix(in srgb,var(--mc) 55%,var(--line-solid));background:color-mix(in srgb,var(--mc) 8%,var(--surface-2))}
 .rmtab.on{color:#fff;background:var(--mc);border-color:var(--mc);box-shadow:0 3px 10px color-mix(in srgb,var(--mc) 38%,transparent)}
 /* Routing & Blocking — context caption (left) + tab control (right), sharing one ruled baseline */
-.rltabs{display:flex;align-items:flex-end;gap:16px;margin:16px 0 14px;border-bottom:1px solid var(--line-solid)}
-.rltab-cap{flex:1;min-width:0;padding-bottom:8px;color:var(--ink);font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.rltabs{display:flex;flex-wrap:wrap;align-items:flex-end;gap:8px 16px;margin:16px 0 14px;border-bottom:1px solid var(--line-solid)}   /* the caption and the tabs share a line when they fit; else the tabs go under it (a narrow window, 16g — the caption was cut to «Списки маршрутизац…») */
+.rltab-cap{flex:1 0 auto;max-width:100%;min-width:0;padding-bottom:8px;color:var(--ink);font-size:15px;font-weight:600;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .rltab-cap b{font-weight:700;font-size:16px}
 .rltab-group{display:flex;gap:4px;margin-left:auto}
 /* the declarative install's two arms, right-aligned ON the tab row: a switch, not a second tablist.
@@ -2690,6 +2809,14 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .exg-act{justify-content:flex-end;gap:5px}
 .exg-t{font-size:10.5px;padding:2px 8px;border-radius:99px;white-space:nowrap;font-weight:600}
 .exg-t.warp{background:color-mix(in srgb,var(--online) 15%,transparent);color:var(--online)}
+/* A cell's second line: what qualifies its first — a MASQUE exit's transport under its pill, where an exit lands (a MASQUE
+   exit's Cloudflare site, a SOCKS5 proxy's country) under its address. Beside them, both ran past their columns: the badge into
+   the exit IP, the site over the latency (P4-1). Small and quiet, so the first line stays the one read. */
+.exg-two{display:flex;flex-direction:column;align-items:flex-start;gap:1px;min-width:0}
+.exg-sub{font-family:var(--mono);font-size:10px;line-height:1.25;letter-spacing:.04em;color:var(--faint);white-space:nowrap}
+.exg-two>.exg-t+.exg-sub{padding-left:8px}   /* under the pill's word, not its rounded edge */
+/* a site in Russia (sites blocked there stay blocked): the warning colour, the sentence on hover and in the sheet */
+.exg-colo.ru{color:var(--partial);font-weight:700;text-decoration:underline dotted;text-underline-offset:3px;cursor:help}
 /* WARP+ — the one row in the list somebody paid for. Same green, so it reads as the same family, but lit:
    a ring plus a soft bloom is enough to find it at a glance without inventing a second colour. */
 /* The "+" carries the meaning, so it gets the weight and the accent — and 1px up, because a "+" sits on the
@@ -2754,6 +2881,26 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .lgrow{display:grid;grid-template-columns:minmax(0,1fr) 120px minmax(0,150px) 78px 52px;align-items:center;gap:12px;
   padding:9px 4px;border-top:1px solid var(--line)}   /* pull · category(fills, truncates last) · size · fleet · caps · actions — fixed right cols keep rows vertically aligned */
 .lgrow:first-child{border-top:none}
+/* A narrow window (card 16g): the phone's row (m.css) — the list's name on its own line, what it is under it — when the grid is
+   narrower than 690px: its fixed columns left the name under ~234px, then none (Routing at 768 and 900px showed «Telegram»
+   as nothing and its id as «t»). */
+html:not([data-ui="m"]) .lgrid{container:lgrid / inline-size}
+@container lgrid (width < 690px){
+  html:not([data-ui="m"]) .lgrow{grid-template-columns:auto minmax(0,1fr) auto auto;gap:6px 10px;padding:10px 4px}
+  html:not([data-ui="m"]) .lgrow>.lg-cat{grid-column:1/-1;min-width:0}
+  html:not([data-ui="m"]) .lgrow .lg-catmain{flex-wrap:wrap;row-gap:4px}
+  html:not([data-ui="m"]) .lgrow>.lg-fleet{min-width:0}
+  html:not([data-ui="m"]) .lgrow .lg-used{flex-wrap:wrap;gap:4px}
+  /* Blocking's categories, the same: the switch and the name on a line, the rest under them on the right (their eight
+     columns left no room for the name at 768px and ran «Add list» past the card) */
+  html:not([data-ui="m"]) .bkrow{display:flex;flex-wrap:wrap;justify-content:flex-end;column-gap:14px;row-gap:8px}
+  html:not([data-ui="m"]) .bkrow>.lg-pull{flex:none;width:40px}
+  html:not([data-ui="m"]) .bkrow>.bk-cat{flex:1 1 calc(100% - 54px);min-width:0}
+  /* …and an open category's lists: the list's name and what it is on a line, its badges and buttons under them on the
+     right (the phone's, m.css — «Not available with …» lay over the name) */
+  html:not([data-ui="m"]) .bk-lrow{flex-wrap:wrap;justify-content:flex-end;row-gap:6px}
+  html:not([data-ui="m"]) .bk-lrow>.bk-linfo{flex:1 1 100%;min-width:0}
+  html:not([data-ui="m"]) .bk-lrow>.grow{display:none}}
 .lgrow:hover{background:color-mix(in srgb,var(--ink) 2.5%,transparent)}
 .lgrow.lg-lock{opacity:.5}
 .lgrow.clk{cursor:pointer}   /* the whole row opens the editor; its buttons opt out in JS */
@@ -2868,6 +3015,13 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
 /* ───── titled icon-headed panels (information grouping) ───── */
 .panel{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);margin:0 0 14px;overflow:hidden}
 .panel-head{display:flex;align-items:center;gap:10px;padding:10px 14px;border-bottom:1px solid var(--line)}
+/* a head whose buttons do not fit (an interface's four in a ~700px window, 16g: «Удалить» was cut off by the panel) moves the
+   last of them to a line of their own, on the right; one that fits is as before — its spacer takes the room. The phone: m.css */
+html:not([data-ui="m"]) .panel-head{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}
+/* …and a first line left with the title alone (an interface's search gone under it: the desktop UI on a ~480px phone) keeps the
+   title on the left: the title's (or its count's) auto margin takes that line's room. A line with the spacer gives it none —
+   the spacer grows first — so a head that fits is as before (16g, review F1) */
+html:not([data-ui="m"]) .panel-head>:is(h3:not(:has(+ .panel-count)),.panel-count){margin-right:auto}
 .panel-ic{width:27px;height:27px;border-radius:8px;flex:none;display:inline-flex;align-items:center;justify-content:center;
   background:color-mix(in srgb,var(--brand) 15%,transparent);color:var(--brand)}
 .panel-ic .ic{display:flex;align-items:center;justify-content:center}   /* kill the inline baseline gap so the glyph centres H+V */
@@ -3139,6 +3293,7 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
 .fnode-main{padding:13px 15px;display:flex;flex-direction:column;gap:11px;min-width:0}
 .fnode-top .fnode-name{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}   /* a long node name gives way, never the badges */
 .fnode-top{display:flex;align-items:center;gap:8px}
+.fnode-top .fo-mark{margin-left:-3px}   /* the row's gap already spaces it */
 .fnode-name{font-family:var(--mono);font-weight:600;font-size:14px;color:var(--ink)}
 .fnode-top .tport{font-family:var(--mono);font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--faint);background:var(--surface-2);padding:2px 6px;border-radius:5px}
 .fnode-top .rowarrow{color:var(--faint)}
@@ -3172,6 +3327,22 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
 .act-row:hover .act-arrow{color:var(--dim);transform:translateX(2px)}
 .act-row.noclk{cursor:default}
 .act-row.noclk:hover{background:var(--surface)}
+/* the desktop layout at a phone's width (600px and below; operator 2026-12-01): the Overview's activity row puts its count / where
+   chip on a line of its own, so a long device name and «1 подключение» no longer push the time past the row's edge — the verb
+   and the name wrap, the time and the arrow stay on the first line (a row with no arrow: its time at the right edge, as wider).
+   The phone UI has its own row (m/m.css). */
+@media (max-width: 600px){
+  html:not([data-ui="m"]) .actlist > .act-row{display:grid;grid-template-columns:auto min-content minmax(0,1fr) auto auto;column-gap:11px;row-gap:5px}
+  html:not([data-ui="m"]) .actlist > .act-row > .grow{display:none}
+  html:not([data-ui="m"]) .actlist > .act-row > .act-ic{grid-row:1/span 2;align-self:start}
+  html:not([data-ui="m"]) .actlist > .act-row > .act-what{grid-column:2;min-width:9ch}
+  html:not([data-ui="m"]) .actlist > .act-row > .act-name{grid-column:3;min-width:0;overflow-wrap:anywhere}
+  html:not([data-ui="m"]) .actlist > .act-row > .when{grid-column:4;grid-row:1;white-space:nowrap}
+  html:not([data-ui="m"]) .actlist > .act-row.noclk > .when{grid-column:4/-1;justify-self:end}
+  html:not([data-ui="m"]) .actlist > .act-row > .act-arrow{grid-column:5;grid-row:1}
+  html:not([data-ui="m"]) .actlist > .act-row > .act-detail{grid-column:2/-1;grid-row:2;justify-self:start}
+  html:not([data-ui="m"]) .actlist > .act-row > .act-detail + .act-detail{grid-row:3}
+}
 .act-more{font-family:var(--mono);font-size:11.5px;color:var(--brand);text-decoration:none;letter-spacing:.02em}
 .act-more:hover{text-decoration:underline}
 .act-morewrap{display:flex;justify-content:flex-end;margin-top:9px}   /* "Show all history" sits under the feed, right-aligned */
@@ -3248,7 +3419,7 @@ a.tg:hover{filter:brightness(1.25)}
 .urows{display:flex;flex-direction:column;gap:8px}
 /* overflow VISIBLE so the Nodes hover bubble (in the header) isn't clipped; rounded corners kept via explicit
    radii on the header (full when collapsed, top-only when open) and the body (bottom). */
-.urow{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:visible;transition:border-color .12s;scroll-margin-top:96px}   /* scrolled-to user lands a bit below the top, clear of the sticky header */
+.urow{border:1px solid var(--line);border-radius:var(--r);background:var(--surface);overflow:visible;transition:border-color .12s;scroll-margin-top:calc(var(--appbar-h, 56px) + 40px)}   /* scrolled-to user lands a bit below the top, clear of the sticky header */
 .urow>.urow-head{border-radius:calc(var(--r) - 1px)}
 .urow.open>.urow-head{border-radius:calc(var(--r) - 1px) calc(var(--r) - 1px) 0 0}
 .urow-body{border-radius:0 0 calc(var(--r) - 1px) calc(var(--r) - 1px)}
@@ -3694,25 +3865,47 @@ a.tg:hover{filter:brightness(1.25)}
 .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 140px 120px 86px 168px 158px 159px}
 /* ⚠️ THE ROWS' FIXED TRACKS NEED ~1190px beside the name's minimum (a user row, a group row) — and a member row inside an open
    group 30px more (the body's padding) — so between the phone layout (900px) and a wide screen they spilled past the row's
-   edge (measured at 1100px: 93px and 127px). Two steps drop the least-needed columns instead, from the rows, their header
-   lines AND the peer grid inside a user, so everything stays aligned: Rate first, then Nodes (and a group's Peers, the
-   narrower Peers track and the name's smaller minimum). Sized with a classic scrollbar (15px) and the view's 22px sides:
-   the full rows need a viewport over 1290px, the first step over 1100px, the second over 900px. */
-@media (min-width:901px) and (max-width:1290px){
-  .u-thru,.uhead .uh-rate,.urow-body .peergrid th.h-rate,.urow-body .peergrid td.c-rate{display:none}
-  .u-right{grid-template-columns:168px 120px 86px 158px 144px}
-  .u-right.live{grid-template-columns:168px 120px 86px 158px}
-  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 140px 120px 86px 158px 159px}
+   edge. Three steps drop columns instead, from the rows, their header lines AND the device table inside a user, so everything
+   stays aligned. The order is the operator's (2026-12-02, card 16a: «hide address and online … not the rate», «Hide node»):
+   a device's Online first, then its Address (with the row's Nodes), then its Node (with the row's device count) — Rate, the
+   ranged total and the device names stay. A group drops its Networks, then its Nodes and Devices, then the name's minimum
+   shrinks. Each step frees less than Rate did, so they start wider: the full rows need a viewport over 1352px — up to there the
+   view keeps 70px clear of the traffic rail (below), so its list is no wider at 1352 than at 1290 (card 16f, 2026-12-02) — the first step
+   over 1190px, the second over 1000px, the third over 900px (measured with a member row open inside a group, a classic
+   scrollbar and the view's 22px sides). */
+@media (min-width:901px) and (max-width:1352px){
+  html:not([data-ui="m"]) :is(.u-last,.uhead .uh-last,.g-nets,.uhead .uh-gnets,.urow-body .peergrid th.h-online,.urow-body .peergrid td.c-online){display:none}
+  .u-right{grid-template-columns:168px 120px 168px 158px 144px}
+  .u-right.live{grid-template-columns:168px 120px 168px 158px}
+  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 140px 120px 168px 158px 159px}
 }
-@media (min-width:901px) and (max-width:1100px){
-  .u-servers,.uh-srv,.g-peers,.uh-gpeers,.urow-body .peergrid th.h-node,.urow-body .peergrid td.c-node{display:none}
+@media (min-width:901px) and (max-width:1190px){
+  html:not([data-ui="m"]) :is(.u-servers,.uh-srv,.g-peers,.uh-gpeers,.urow-body .peergrid th.h-addr,.urow-body .peergrid td.c-addr){display:none}
   .urow-head,.uhead{grid-template-columns:20px 74px minmax(110px,1fr) auto}
-  .u-right{grid-template-columns:140px 86px 158px 144px}
-  .u-right.live{grid-template-columns:140px 86px 158px}
-  .urow-body .peergrid th.h-addr{width:140px}   /* ↔ the narrower Peers track */
-  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 86px 158px 159px}
+  .u-right{grid-template-columns:140px 168px 158px 144px}
+  .u-right.live{grid-template-columns:140px 168px 158px}
+  html .urow-body .peergrid th.h-node{width:140px}   /* ↔ the device count above it (html: the base 152px comes later) */
+  .gcard>.urow-head>.u-right,.uhead.ghead>.u-right{grid-template-columns:173px 168px 158px 159px}
 }
-@media (max-width:900px){.gcard>.urow-head>.u-right{grid-template-columns:auto}}
+@media (min-width:901px) and (max-width:1000px){
+  html:not([data-ui="m"]) :is(.urow:not(.gcard)>.urow-head .u-counts,.uhead:not(.ghead) .uh-pc,.urow-body .peergrid th.h-node,.urow-body .peergrid td.c-node){display:none}
+  .u-right{grid-template-columns:168px 158px 144px}
+  .u-right.live{grid-template-columns:168px 158px}
+  html .gcard>.urow-head,html .uhead.ghead{grid-template-columns:20px minmax(82px,1fr) auto}
+}
+/* 900px and below the row lines fold (the block above), and the device table inside a user drops the same three columns */
+@media (max-width:900px){.gcard>.urow-head>.u-right{grid-template-columns:auto}
+  html:not([data-ui="m"]) .urow-body .peergrid :is(th.h-online,td.c-online,th.h-addr,td.c-addr,th.h-node,td.c-node){display:none}}
+/* Russian counts devices in a longer word («4 устройства · 2 в сети» 145px, «пира» was 107px; 1.8.12 item 25): its count track is
+   20px wider, taken from the name's minimum, so every row's total stays what the steps above were sized for. */
+@media (min-width:901px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(90px,1fr) auto}
+  html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 86px 168px 158px 159px}}
+@media (min-width:901px) and (max-width:1352px){html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 160px 120px 168px 158px 159px}}
+@media (min-width:901px) and (max-width:1190px){html[lang="ru"] :is(.urow-head,.uhead){grid-template-columns:20px 74px minmax(90px,1fr) auto}
+  html[lang="ru"] .u-right{grid-template-columns:160px 168px 158px 144px}html[lang="ru"] .u-right.live{grid-template-columns:160px 168px 158px}
+  html[lang="ru"] .urow-body .peergrid th.h-node{width:160px}html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead)>.u-right{grid-template-columns:173px 168px 158px 159px}}
+@media (min-width:901px) and (max-width:1000px){html[lang="ru"] .u-right{grid-template-columns:168px 158px 144px}html[lang="ru"] .u-right.live{grid-template-columns:168px 158px}
+  html[lang="ru"] :is(.gcard>.urow-head,.uhead.ghead){grid-template-columns:20px minmax(82px,1fr) auto}}
 .gcard .g-ico{display:inline-flex;color:var(--brand);flex:none}
 .gcard .g-ico svg{width:15px;height:15px}
 .gcard.open{border-color:color-mix(in srgb,var(--brand) 42%,var(--line-solid))}
@@ -3777,7 +3970,7 @@ a.tg:hover{filter:brightness(1.25)}
 .ddopt.ddopt-new{border-top:1px solid var(--line);margin-top:4px;padding-top:9px;color:var(--brand);font-weight:600}
 /* groups + networks as two counts wherever a user is listed — the Groups screen's chip, at the size of the line it sits on */
 .ucounts{display:inline-flex;align-items:center;gap:6px;flex:none}
-.u-name>.ucounts{margin-left:auto;margin-right:10px}   /* the row's chips stand at the end of the name cell, just before Peers (operator, 2026-09-17) */
+.u-name>.ucounts{margin-left:auto;margin-right:10px}   /* a row's chips stand at the end of its name cell (operator, 2026-09-17) — a phone's row wider than 640px only: desktop rows carry none since card 16f */
 .ucounts .grp-n{height:22px;padding:0 9px;font-size:11.5px}
 .qrfoot-ucounts{margin-left:10px}
 @media (max-width:640px){.u-name .ucounts{display:none}}   /* the name and its tag come first when the row is this narrow */
@@ -3954,6 +4147,12 @@ a.tg:hover{filter:brightness(1.25)}
   font-weight:700;padding:5px 13px;border-radius:20px;cursor:pointer}
 .seg:hover{color:var(--brand);border-color:color-mix(in srgb,var(--brand) 55%,var(--line-solid))}
 .seg.on{background:color-mix(in srgb,var(--brand) 16%,transparent);border-color:var(--brand);color:var(--brand)}
+/* a WARP exit's transport, then — over MASQUE only — its HTTP: two groups a wider gap apart, which wrap whole on a phone */
+.segrow.wtr{flex-wrap:wrap;column-gap:22px;row-gap:8px}
+.wtr-g{display:flex;gap:6px}
+/* an exit's backups (1.8.12 item 18): one picker a row, in order — each row's label is the field label's, a step apart */
+.exbk-r>label{display:block;font-size:10.5px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:600;margin-bottom:7px}
+.exbk-r+.exbk-r{margin-top:12px}
 /* ── Datapath switch ───────────────────────────────────────────────────────────────────────────────────
    ONE control with two halves, not two buttons that happen to be adjacent: a single track, equal-width
    sides, and the chosen one filled. Equal widths are fixed rather than content-sized, so the switch does
@@ -4204,6 +4403,19 @@ body.loggedout .tabs,body.loggedout .appbar-right,body.loggedout .appver{display
    The wrap gave the rounded frame via its clip; with overflow:visible the table rounds its own corner cells
    (peergrid cells use only bottom-borders, so border-collapse:separate renders identically). */
 .tablewrap:has(>table.peergrid){overflow:visible}
+/* A device table on its own — Live, the Devices list, an interface page, the devices without a user (card 16d) — drops columns
+   by ITS OWN width, wherever it sits, in the user card's order (16a, the operator: Online first, then the addresses, then the
+   Node; Rate, the total and the names stay): squeezed, every column shrank until their texts ran into each other. The table
+   inside a user card keeps 16a's viewport steps (its user row's header mirrors them). */
+html:not([data-ui="m"]) .tablewrap:has(>table.peergrid):not(.urow-body .tablewrap){container:pgrid/inline-size}
+@container pgrid (max-width:1100px){table.peergrid :is(th.h-online,td.c-online){display:none}}
+@container pgrid (max-width:1000px){table.peergrid :is(th.h-addr,td.c-addr,th.h-ep,td.c-ep){display:none}}
+@container pgrid (max-width:880px){table.peergrid :is(th.h-node,td.c-node){display:none}}
+/* from 1060px down the up figures take a second line, halving the Rate and total columns, and an unassigned device's "Assign
+   to…" box narrows with its cell — nothing more is hidden */
+@container pgrid (max-width:1060px){table.peergrid :is(.ratecell,.xfer) .up{display:block}
+  table.peergrid td.usercell .usercombo{min-width:0;max-width:100%}
+  table.peergrid th.h-acts{width:110px}}   /* its three 30px buttons: 11% of a narrow table was ~82px */
 table.peergrid{border-collapse:separate;border-spacing:0}
 .peergrid thead th:first-child{border-top-left-radius:calc(var(--r) - 1px)}
 .peergrid thead th:last-child{border-top-right-radius:calc(var(--r) - 1px)}
@@ -4714,8 +4926,10 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
 
 /* Settings → Logs, the disk budget table (js/screen-settings.js LogBudgetTable): a row per server — name, its MB, used (with a
    thin meter against the budget), how far back it reaches once full, and the state the server itself reported. On a phone a
-   row wraps into two lines: the name and its state, then the numbers. */
-.lb-table{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2);margin-top:12px;overflow:hidden}
+   row wraps into two lines: the name and its state, then the numbers — and in a narrow window (card 16g): it follows the
+   table's own width (inside its border), not the window's. Its fixed columns take 548px; below 690 a name had under ~140 (the window's 640px
+   rule left 700–900px windows with the names gone and the headers over each other). */
+.lb-table{border:1px solid var(--line);border-radius:var(--r-sm);background:var(--surface-2);margin-top:12px;overflow:hidden;container:lbudget / inline-size}
 .lb-row{display:grid;grid-template-columns:minmax(0,1fr) 112px 150px 96px 118px;align-items:center;gap:12px;min-height:44px;padding:0 12px;font-size:13px;color:var(--ink)}
 .lb-row+.lb-row{border-top:1px solid var(--line)}
 .lb-head{min-height:32px;font-size:11.5px;color:var(--dim);font-weight:600}
@@ -4734,7 +4948,7 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
 .lb-state.t-bad{color:var(--dangling)}
 .lb-state.t-faint{color:var(--dim);font-weight:500}
 .lb-table>.hint{padding:10px 12px;margin:0}
-@media (max-width:640px){
+@container lbudget (width < 690px){
   .lb-head{display:none}
   .lb-row{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"name state" "mb used" "holds holds";row-gap:6px;padding:10px 12px}
   .lb-name{grid-area:name}.lb-state{grid-area:state;text-align:right}
@@ -4743,7 +4957,7 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
   .lb-holds.none{display:none}
 }
 .lb-holdsl{display:none}
-@media (max-width:640px){.lb-holdsl{display:inline}}
+@container lbudget (width < 690px){.lb-holdsl{display:inline}}
 
 /* Settings → Logs, the live viewer (js/journal.js): the facets (servers × sources, each opening its picker in place), the
    servers' states as counted chips, a bar (levels with counts, search, Pause, Wrap, Clear, Download), then ONE dense mono
@@ -4902,3 +5116,30 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
   .lv-lvb{border:1px solid var(--line-solid);border-radius:var(--r-sm)}
 }
 @media (prefers-reduced-motion:reduce){.lv-stream{scroll-behavior:auto}}
+/* ── speed limits (docs/LIMITS-PLAN.md, limits-l3) ─────────────────────────────────────────────────────────────────────────
+   One signifier on every level: the gauge. Brand where a limit is set (a deployment's row, its gauge button), amber where one
+   is holding a device right now (the rate cell) — a state the operator watches, not a fault, so never the error red. */
+.limfield .segrow{margin-bottom:8px}
+.limrow{display:flex;gap:10px 18px;flex-wrap:wrap;align-items:center}
+.limin{display:flex;align-items:center;gap:8px;font-size:12.5px;color:var(--dim);margin:0}
+.limin input{width:116px;flex:none;text-align:right;font-family:var(--mono)}
+.limin-k{white-space:nowrap;min-width:5.5em}   /* the two boxes line up when the row wraps (a phone), whatever each label's length */
+.limin-u{font-family:var(--mono);font-size:11.5px;color:var(--faint);min-width:6ch}   /* Mbit/s and GB boxes line up */
+.limheld{display:inline-flex;vertical-align:-3px;margin-left:6px;color:var(--amber)}
+.limheld svg{width:14px;height:14px}
+.peergrid td.c-rate.held-dn .ratecell{color:var(--amber)}   /* held at its limit, the held direction's figure: no room for a mark */
+.peergrid td.c-rate.held-up .ratecell .up{color:var(--amber);opacity:1}   /* in a fixed 15 % column (a phone shows only ↓) */
+.pv-dep-grid > span.pv-lim{grid-column:1 / -1}
+.pv-lim svg{width:13px;height:13px;vertical-align:-2px;margin-right:4px;color:var(--brand)}   /* the source ("group Family") must never be cut */
+.pv-lim .limgap{color:var(--amber)}
+.targetopt .tp-lim{display:inline-flex;flex:none;margin-left:-4px;color:var(--brand)}   /* Peer targets: this row has its own limit */
+.targetopt .tp-lim svg{width:13px;height:13px}
+.targetopt .tp-lim.gone{color:var(--faint);opacity:.6}
+/* volume limits (limits-l4): the period and "at the limit" pills under the GB boxes; what is used so far under the hint */
+.volfield .limrow{margin-bottom:8px}
+.volopts{display:grid;grid-template-columns:auto 1fr;gap:8px 12px;align-items:center;font-size:12.5px;color:var(--dim)}
+.volopts .segrow{margin:0}
+.volused{display:flex;align-items:baseline;gap:6px}
+.volused svg{width:13px;height:13px;flex:none;align-self:center;color:var(--brand)}
+.volused.at{color:var(--amber)}
+.volused.at svg{color:var(--amber)}

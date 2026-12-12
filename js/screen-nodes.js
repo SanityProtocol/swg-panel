@@ -9,12 +9,12 @@
  */
 
 import { openLogs, NODE_SOURCES } from "./journal.js";   // the node's live logs, from its page
-import { $, esc, seen, dur, ago, fmtBytes, tkey, ipOf, portOf, listenAddr, panelNowS, isMobile } from "./util.js";
+import { $, esc, seen, dur, ago, fmtBytes, tkey, ipOf, portOf, listenAddr, panelNowS, isMobile, isPrivIp } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { go } from "./router.js";
 import { pickThemed, NODE_COLOR_DEFAULT, toThemed, themeMode } from "./theme.js";
 import { kindOf, iTypeOf, targetType, nodeStale, nodeStatusOf, lastHeard, ifaceNotUp, wdttOn, ghostIface, ghostPeers, turnDown,
-         turnProxiesFor, ifaceIsAwg, kindLabel, platformLabel, candDialPort, scKindByName, awgDict3, awg3Cls, awg3Tip, tip3 } from "./model.js";
+         turnProxiesFor, ifaceIsAwg, kindLabel, platformLabel, candDialPort, scKindByName, awgDict3, awg3Cls, awg3Tip, tip3, foRoWhy, ifFieldLabel, foServingOn } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkLabel, forkProduct, forkPickLabel } from "./turn-catalog.js";
 import {
   Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown,
@@ -31,14 +31,16 @@ import { Sparkline, MiniArea, MultiRing, RingLegend, TrendArea, TrendSpark, Rank
          RANGE_CAP, axisCap, lossColorMesh } from "./charts.js";
 import { orphCount, OnlinePeersTag, OnlineUsersTag, MeshStat, meshHealth, DropsPop, DropsFigure, dropsEnough, LossPop, onlineUserRows, onlinePeerRows,
          serviceIssues, recentActivity, evItem, evAction, evClick, evDecorate, dashState, DASH_RANGES, reachSkipText, reachStaleText,
-         promotedAt, promotedBy } from "./views.js";
+         promotedAt, promotedBy, foCountTag } from "./views.js";
 import { TurnProxiesBlock, turnEnabled, WdttCard, WDTT_COLOR, ForkTag, ifaceTurnBadges, openEditWdtt, openEditCsqtt,
-         openSetupTurn, wdttRecreateFresh, wdttRestoreIdentity, WdttDeleteSheet, csqttRunLine } from "./turn.js";
+         openSetupTurn, wdttRecreateFresh, wdttRestoreIdentity, WdttDeleteSheet, csqttRunLine, csqttLineTag, DeleteTurnSheet } from "./turn.js";
 import { PeerGrid, NodeRail, NodesRailPanel } from "./grids.js";
 import { IgnoredIfacesCard, openOnboardIface, openEditIface, openConnectionEdit, OrphanRow,
          AdoptIfaceSheet, AdoptDormantWdttSheet, AdoptCsqttSheet } from "./iface.js";
 import { openNodeCreate, openNodeEdit, openNodeRemove, openNodeRecover, openNodeRotate, openNodeRollback, openNodeTransferWatch,
-         openNodeMigrate, openNodeTransfer, unflagNode, bootCmd } from "./sheets-crud.js";
+         openNodeMigrate, openNodeTransfer, unflagNode, bootCmd, openFailoverSetup, openFailoverResync, openFailoverDetach,
+         FoCopy, foCopyText } from "./sheets-crud.js";
+import { ensureVaultUnlocked, ifaceKeyAutoRestore, ifaceKeyRetry } from "./crypto.js";
 import { confirmRestoreInterface, confirmRestoreAllInterfaces, openRecreateRekey } from "./peer-actions.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
@@ -145,7 +147,7 @@ const _CTR_PROC = new Set(["adopted-container", "adopt-container-failed"]);   //
 function supersededTitle(n) {
   const at = (n.superseded_box || {}).at;
   const when = at ? T("{ago} ago", { ago: seen(Math.floor(panelNowS() - at)) }) : T("recently");
-  return T("Migrated {v1}. The old server is still running and still serving its peers — it's locked out of this panel by a rotated token, nothing else. Roll back to it in one click, or tell the panel it's gone.", { v1: when });
+  return T("Migrated {v1}. The old server is still running and still serving its devices — it's locked out of this panel by a rotated token, nothing else. Roll back to it in one click, or tell the panel it's gone.", { v1: when });
 }
 function SupersededTag({ n, onClick }) {
   const inner = html`<${Fragment}><${Ic} i="server"/> ${T("tag|old box alive")}<//>`;
@@ -278,6 +280,12 @@ export function NodeDetail({ node: rawName }) {
   const migrating = !!nrec.migrating;
   const blocked = migrating || !live || inProc(nrec.proc_status);   // node down or mid convert/re-install → only recovery actions (rotate key, delete) stay enabled (a timed-out/failed tag doesn't block)
   const down = !live && !inProc(nrec.proc_status);      // genuinely not reporting (not just mid-convert) → offer one-click Recover in place of rotate-token
+  // A failover node is a read-only copy of its primary (docs/FAILOVER-PLAN.md §4.7): what EDITS reads `ro` too — the
+  // interface cards and their adopt / restore buttons, Migrate, Transfer. Not the header's Update / Check / Settings or the
+  // connection cards: those concern its own box, and "Unavailable while the node is down" would be false here.
+  const roWhy = foRoWhy(name), ro = !!roWhy;
+  const edBlocked = blocked || ro;
+  const edWhy = roWhy || (blocked ? T("Unavailable while the node is down / converting") : "");   // why an edit control is off, "" when on
   // the header's "update node to" button (updateNode: the node's own updater) — the one condition both that button and the
   // "from <ref>" / "own update command" label beside the version read, so the label always names what the button runs
   const nodeUpd = nrec.outdated && !(nrec.local && Store.panelOutdated);
@@ -307,7 +315,7 @@ export function NodeDetail({ node: rawName }) {
     <${NodeRail} active=${name}/>
     <div class="crumb"><a href="#/nodes">${T("col|Nodes")}</a><span class="sep">/</span><b>${dname}</b></div>
     <div class="detail-head">
-      <div class="title">${(nrec.outdated || (nrec.local && Store.panelOutdated)) && !nrec.updating ? html`<span class="upd-dot" title=${T("Update available")}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v4h-4"/></svg></span>` : null}<h1>${dname}</h1>${nrec.kind ? html`<span class=${"tport " + nrec.kind}>${kindLabel(nrec.kind, nrec.runtime)}</span>` : null}${platformPill(nrec)}${nrec.uninstalled ? html`<span class="nstat uninst"><${Ic} i="info"/> ${T("tag|uninstalled")}</span>` : live ? html`<span class="reporting">${T("reporting")}</span>` : nrec.status === "dangling" ? html`<span class="nstat enroll"><${Ic} i="clock"/> ${T("awaiting enroll")}</span>` : html`<span class="nstat stale"><${Ic} i="info"/> ${T("stale")}</span>`}${nrec.proc_status && !isUpdateState(nrec.proc_status) && !_CTR_PROC.has(nrec.proc_status) ? procTag(nrec.proc_status, () => dismissNodeProc(nrec.id), procErr(nrec), !live && nrec.status === "dangling") : null}${nrec.superseded_box ? html`<${SupersededTag} n=${nrec} onClick=${() => openNodeRollback(nrec)}/>` : null}${nrec.transfer ? html`<${TransferTag} n=${nrec} onClick=${() => openNodeTransferWatch(nrec)}/>` : null}${nrec.transferred_from ? html`<${ArrivedTag} n=${nrec}/>` : null}<${HealthDot} issues=${nrec.issues} i18n=${nrec.issues_i18n}/></div>
+      <div class="title">${(nrec.outdated || (nrec.local && Store.panelOutdated)) && !nrec.updating ? html`<span class="upd-dot" title=${T("Update available")}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v4h-4"/></svg></span>` : null}<h1>${dname}</h1>${nrec.kind ? html`<span class=${"tport " + nrec.kind}>${kindLabel(nrec.kind, nrec.runtime)}</span>` : null}${platformPill(nrec)}${nrec.uninstalled ? html`<span class="nstat uninst"><${Ic} i="info"/> ${T("tag|uninstalled")}</span>` : live ? html`<span class="reporting">${T("reporting")}</span>` : nrec.status === "dangling" ? html`<span class="nstat enroll"><${Ic} i="clock"/> ${T("awaiting enroll")}</span>` : html`<span class="nstat stale"><${Ic} i="info"/> ${T("stale")}</span>`}${nrec.proc_status && !isUpdateState(nrec.proc_status) && !_CTR_PROC.has(nrec.proc_status) ? procTag(nrec.proc_status, () => dismissNodeProc(nrec.id), procErr(nrec), !live && nrec.status === "dangling") : null}${nrec.superseded_box ? html`<${SupersededTag} n=${nrec} onClick=${() => openNodeRollback(nrec)}/>` : null}${nrec.transfer ? html`<${TransferTag} n=${nrec} onClick=${() => openNodeTransferWatch(nrec)}/>` : null}${nrec.transferred_from ? html`<${ArrivedTag} n=${nrec}/>` : null}${nrec.failover ? html`<${FailoverTag} fo=${nrec.failover} nid=${nrec.id}/>` : null}<${HealthDot} issues=${nrec.issues} i18n=${nrec.issues_i18n}/></div>
       <div class="grow"></div>
       <div class="dh-ver">
         ${nrec.version && !nrec.uninstalled ? html`<span class=${"nm-ver" + (nrec.ahead ? " out" : "")} title=${nrec.ahead ? T("Node is running a newer version than the panel — update the panel to catch up") : ""}>v${nrec.version}</span>` : null}
@@ -355,18 +363,22 @@ export function NodeDetail({ node: rawName }) {
               and having to open Settings first to find them made them read as a sub-setting of something.
               Transfer follows the sheet's own rule: while one is in flight the button WATCHES it rather
               than starting a second. */ null}
-        <button class="iconbtn" disabled=${blocked} title=${blocked ? T("Unavailable while the node is down / converting") : T("Move this node to another server — the panel gives you a command that rebuilds it there from what it holds")} onClick=${() => openNodeMigrate(nrec)}><${Ic} i="server"/></button>
-        <button class="iconbtn" disabled=${blocked} title=${blocked ? T("Unavailable while the node is down / converting") : T("Hand this node to another panel — the box keeps running exactly as it is and starts syncing there instead")} onClick=${() => (nrec.transfer ? openNodeTransferWatch(nrec) : openNodeTransfer(nrec))}><${Ic} i="link"/></button>
+        ${nrec.failover ? null : html`<button class="iconbtn" disabled=${blocked} title=${blocked ? T("Unavailable while the node is down / converting") : T("Add a failover node — a second server that keeps a live copy of this one, ready to take its clients")} onClick=${() => openFailoverSetup(nrec)}><${Ic} i="shield"/></button>`}
+        ${ro ? null : html`<button class="iconbtn" disabled=${blocked} title=${edWhy || T("Move this node to another server — the panel gives you a command that rebuilds it there from what it holds")} onClick=${() => openNodeMigrate(nrec)}><${Ic} i="server"/></button>`}
+        ${ro ? null : html`<button class="iconbtn" disabled=${blocked || !!nrec.failover} title=${edWhy || (nrec.failover ? T("Detach its failover node before a transfer") : T("Hand this node to another panel — the box keeps running exactly as it is and starts syncing there instead"))} onClick=${() => (nrec.transfer ? openNodeTransferWatch(nrec) : openNodeTransfer(nrec))}><${Ic} i="link"/></button>`}
         <button class="iconbtn danger" title=${nrec.removing ? T("Force remove node") : T("Remove node")} onClick=${() => openNodeRemove(nrec)}><${Ic} i="trash"/></button>
         <//>`}
         ${/* §3.1: the door for a node that is NOT reporting — and it says "or migrate" because not
               reporting is not the same as gone for good: the same command rebuilds this node on the same
               box, a damaged one, or a brand-new one. The reporting node's door is "Migrate", in its settings. */
-          down ? html`<button class="iconbtn recover" title=${T("Rebuild this node from what the panel holds — a paste-on-the-server command that brings back its interfaces, keys and turn-proxies, on this box or a new one")} onClick=${() => openNodeRecover(nrec)}><${Ic} i="refresh"/> ${T("Restore or migrate")}</button>` : null}
+          down && !ro ? html`<button class="iconbtn recover" title=${T("Rebuild this node from what the panel holds — a paste-on-the-server command that brings back its interfaces, keys and turn-proxies, on this box or a new one")} onClick=${() => openNodeRecover(nrec)}><${Ic} i="refresh"/> ${T("Restore or migrate")}</button>` : null}
       </div>
     </div>
+    ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node: its controls are hidden (verify F2 of fo-hide-serving) — this says why, once */""}
 
-    ${!snap ? html`<div class="node-nodata"><${Ic} i="activity"/><p>${T("This node isn't sending any data right now")}</p></div>` : html`<div class="noderibbon">
+    ${!snap ? html`<div class="node-nodata"><${Ic} i="activity"/><p>${T("This node isn't sending any data right now")}</p></div>
+      ${/* a failover node never installed still needs its Detach, which lives on this panel */""}
+      ${nrec.failover ? html`<${FailoverPanel} nrec=${nrec}/>` : null}` : html`<div class="noderibbon">
       <div class="nr-tags">
         ${/* a phone counts them by kind, as its node card does; each one is in the sections below */""}
         ${isMobile() ? ifaceSummary(name, turnEnabled() ? nodeTurns(name).length : 0) : html`${nodeIfaces(name).map(x => IfaceTag(name, x))}
@@ -376,6 +388,7 @@ export function NodeDetail({ node: rawName }) {
       <div class="nr-sync"><span class="when">${syncTxt}</span>${nrec.health && nrec.health.uptime != null ? html`<span class="when">${T("up {v1}", { v1: dur(nrec.health.uptime) })}</span>` : null}</div>
     </div>
 
+    ${nrec.failover ? html`<${FailoverPanel} nrec=${nrec}/>` : null}
     ${nrec.health ? html`<${NodeHealthPanel} name=${name} nrec=${nrec}/>` : null}
 
     ${nrec.health_history ? html`<${NodeThroughput} name=${name} nrec=${nrec}/>` : null}
@@ -411,7 +424,7 @@ export function NodeDetail({ node: rawName }) {
           <div class="ifcard-top"><span class="iftype turn" style=${"--tfc:" + col}><${Ic} i="server"/></span><span class="ifname">${Store.nodeName(peer)}</span><span class="grow"></span>${smartCarried.length ? html`<span class="egb egb-smart" title=${T("Smart cascade: routes selected destinations out via {node}", { node: Store.nodeName(peer) })}><${Ic} i="cascade"/>${T("smart cascade")}</span>` : carried.length ? html`<span class="egb egb-cascade" title=${T("Cascade: relays {v1} out via {v2}", { v1: plural(carried.length, "interface"), v2: Store.nodeName(peer) })}><${Ic} i="cascade"/>${T("tag|cascade")}</span>` : null}${_lkErr ? html`<${CmdErr} err=${_lkErr}/>` : null}${(!reprov && !blocked && (_lkErr || lk === "down")) ? html`<button class="mi-restore" title=${T("Rebuild this link under a new interface name — for a name, address or port that clashes with something else on that server")}
               onClick=${e => { e.preventDefault(); e.stopPropagation(); openConfirm({
                 title: T("Re-provision this node's mesh links?"), confirmLabel: T("Re-provision"), warn: true,
-                body: T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every peer pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: Store.nodeName(name) }),
+                body: T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every node linked to it pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: Store.nodeName(name) }),
                 onConfirm: async () => { const r = await api.nodeRemesh({ id: name });
                   toast(r && r.ok ? T("Rebuilding this node's mesh links…") : (srvText(r) || T("Couldn't re-provision the mesh links.")), r && r.ok ? "ok" : "err");
                   if (r && r.ok) await Store.poll(); } }); }}><${Ic} i="refresh"/> ${T("Re-provision")}</button>` : null}${reprov ? html`<span class="tg tg-busy" title=${migrating ? T("This node is being migrated — its mesh links are rebuilt automatically") : T("Rebuilding this node's mesh link — it reconnects in a few seconds")}><${Ic} i="clock"/>${T("tag|re-provisioning")}</span>` : html`<span class=${"lkdot " + lk} title=${lkTitle}></span>`}</div>
@@ -449,7 +462,7 @@ export function NodeDetail({ node: rawName }) {
     <//>` : null}
 
     <${Panel} icon="globe" title=${T("User interfaces")} tone="ready" count=${userKeys.length + wdttIfaces.length + Object.keys(nrec.wdtt_cfg || {}).filter(ifn => !wdttIfaces.some(w => w.iface === ifn)).length + csqttIfaces.length + Object.keys(nrec.csqtt_cfg || {}).filter(ifn => !csqttIfaces.some(c => c.iface === ifn)).length}
-        actions=${html`<${Fragment}>${(() => { const mr = Object.values(nrec.missing_ifaces || {}).filter(mi => mi && mi.ripe).length; return mr ? html`<button class="btn btn-mini restore" title=${T("Recreate this node's missing interfaces with their original identities — node-rebuild recovery")} onClick=${() => confirmRestoreAllInterfaces(name)}><${Ic} i="refresh"/> ${mr > 1 ? T("Restore {v1}", { v1: plural(mr, "interface") }) : T("Restore interface")}</button>` : null; })()}${turnEnabled() && nrec.turn_manage && !hasTurns && !hasWdtt && !hasCsqtt && canFrontTurn ? html`<button class="btn btn-mini" disabled=${blocked || nrec.turn_arch_ok === false} title=${blocked ? T("Unavailable while the node is down / converting") : nrec.turn_arch_ok === false ? T("No turn-proxy build for this node's architecture{arch} — only amd64 and arm64 are supported.", { arch: nrec.arch ? " (" + nrec.arch + ")" : "" }) : T("Set up the node's first turn-proxy")} onClick=${() => openSetupTurn(name)}><${Ic} i="plus"/> ${isMobile() ? T("New proxy") : T("Setup turn-proxy")}</button>` : null}${isMobile() ? html`<button class="btn btn-mini ico" title=${T("These interfaces' live logs")} onClick=${() => openLogs({ nodes: [nrec.id], src: ["iface:*"] })}><${Ic} i="doc"/></button>` : null}<button class="btn btn-mini ico" title=${T("Interface defaults in Settings → Interfaces")} onClick=${() => goSettings("defaults")}><${Ic} i="gear"/></button><button class="btn btn-mini" disabled=${blocked} title=${blocked ? T("Unavailable while the node is down / converting") : ""} onClick=${() => openOnboardIface(name)}><${Ic} i="plus"/> ${isMobile() ? T("rowact|New") : T("Create new interface")}</button><//>`}>
+        actions=${html`<${Fragment}>${(() => { const mr = Object.values(nrec.missing_ifaces || {}).filter(mi => mi && mi.ripe).length; return mr && !ro ? html`<button class="btn btn-mini restore" title=${T("Recreate this node's missing interfaces with their original identities — node-rebuild recovery")} onClick=${() => confirmRestoreAllInterfaces(name)}><${Ic} i="refresh"/> ${mr > 1 ? T("Restore {v1}", { v1: plural(mr, "interface") }) : T("Restore interface")}</button>` : null; })()}${!ro && turnEnabled() && nrec.turn_manage && !hasTurns && !hasWdtt && !hasCsqtt && canFrontTurn ? html`<button class="btn btn-mini" disabled=${blocked || nrec.turn_arch_ok === false} title=${edWhy || (nrec.turn_arch_ok === false ? T("No turn-proxy build for this node's architecture{arch} — only amd64 and arm64 are supported.", { arch: nrec.arch ? " (" + nrec.arch + ")" : "" }) : T("Set up the node's first turn-proxy"))} onClick=${() => openSetupTurn(name)}><${Ic} i="plus"/> ${isMobile() ? T("New proxy") : T("Setup turn-proxy")}</button>` : null}${isMobile() ? html`<button class="btn btn-mini ico" title=${T("These interfaces' live logs")} onClick=${() => openLogs({ nodes: [nrec.id], src: ["iface:*"] })}><${Ic} i="doc"/></button>` : null}<button class="btn btn-mini ico" title=${T("Interface defaults in Settings → Interfaces")} onClick=${() => goSettings("defaults")}><${Ic} i="gear"/></button>${ro ? null : html`<button class="btn btn-mini" disabled=${blocked} title=${edWhy} onClick=${() => openOnboardIface(name)}><${Ic} i="plus"/> ${isMobile() ? T("rowact|New") : T("Create new interface")}</button>`}<//>`}>
       ${(() => {
         // server-side pending (no data yet): the simple "waiting…" chip. creating → wg/awg tag; onboarding → "load".
         const pcard = (ifn, label, type) => html`<div class="ifcard pending" key=${label + ":" + ifn}>
@@ -474,7 +487,7 @@ export function NodeDetail({ node: rawName }) {
               ? T("the node refused — open the error above")   /* badge says failed; this line must not still say creating */
               : (nrec.awaiting_key || []).includes(ifn) ? T("waiting for the Encryption Vault — its original key is escrowed")
               : migrating ? T("it comes back with the node — nothing to do")
-              : label === "creating" ? T("the node is creating it…") : T("the node is adding it…")}</span>${migrating ? null : html`<button class="btn btn-mini warn" title=${T("Drop this pending request")} onClick=${() => mutate({ key: "ifcancel:" + name + "|" + ifn, call: () => api.ifaceCancel({ node: name, iface: ifn }) })}>${T("Cancel")}</button>`}</div>${migrating ? null : html`<${RowError} k=${"ifcancel:" + name + "|" + ifn}/>`}</div></div>`;
+              : label === "creating" ? T("the node is creating it…") : T("the node is adding it…")}</span>${migrating || ro ? null : html`<button class="btn btn-mini warn" title=${T("Drop this pending request")} onClick=${() => mutate({ key: "ifcancel:" + name + "|" + ifn, call: () => api.ifaceCancel({ node: name, iface: ifn }) })}>${T("Cancel")}</button>`}</div>${migrating ? null : html`<${RowError} k=${"ifcancel:" + name + "|" + ifn}/>`}</div></div>`;
         // client-optimistic create: the FULL card with the values just entered, dimmed + "creating" + × in the
         // header — identical layout to the turn-proxy optimistic card. Shown until the node reports the iface.
         const optIfCard = (ifn, e) => html`<div class="ifcard down" key=${"new:" + ifn}>
@@ -488,7 +501,7 @@ export function NodeDetail({ node: rawName }) {
                 cls=${_ce ? "tg tg-warn" : "tg-busy"} icon=${_ce ? "warn" : "clock"}
                 label=${_ce ? T("tag|failed") : (e.type ? T("tag|creating") : T("tag|onboarding"))}
                 title=${_ce ? T("The node could not set it up — open the error for what to do") : T("Setting it up on the node")}/>`;
-            })()}<button class="xbtn" title=${T("Cancel this request")} onClick=${() => { delete Store.ifaceNew[name + "|" + ifn]; mutate({ key: "ifcancel:" + name + "|" + ifn, call: () => api.ifaceCancel({ node: name, iface: ifn }) }); }}><${Ic} i="x"/></button></div>
+            })()}${ro ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => { delete Store.ifaceNew[name + "|" + ifn]; mutate({ key: "ifcancel:" + name + "|" + ifn, call: () => api.ifaceCancel({ node: name, iface: ifn }) }); }}><${Ic} i="x"/></button>`}</div>
           <div class="ifcard-rows">
             ${(e.endpoint || e.port) ? html`<div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${(e.endpoint || "") + (e.port ? ":" + e.port : "") || "—"}</span></div>` : null}
             ${e.subnet ? html`<div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${e.subnet}</span></div>` : null}
@@ -568,9 +581,9 @@ export function NodeDetail({ node: rawName }) {
                 { iface: ifn, subnet: mi.subnet || "?" }), true, T("Its original server key is recoverable"))
             : goneSentence(T("The node no longer reports interface {iface} (subnet {subnet}). {verdict}, so Restore recreates it with a new key — clients re-import.",
                 { iface: ifn, subnet: mi.subnet || "?" }), false, T("Its original server key can't be recovered"));
-          return html`<a class="ifcard missing" key=${"missing:" + ifn} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} title=${T("Open the interface (read-only) — peers, saved config, and Restore")}>
+          return html`<a class="ifcard missing" key=${"missing:" + ifn} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} title=${T("Open the interface (read-only) — devices, saved config, and Restore")}>
             <div class="ifcard-top"><span class=${"iftype " + mtype + (awgDict3(mi.awg_params) ? " awg3" : "")} ...${tip3(awgDict3(mi.awg_params))}>${mtype}</span><span class="ifname">${ifn}</span><span class="grow"></span>
-              <button class="mi-restore" disabled=${blocked || !mi.ripe} title=${mi.ripe ? T("Recreate this interface with its original identity — recovers every peer on it") : T("Confirming it's really gone (a couple of minutes) before Restore is offered")} onClick=${e => { e.preventDefault(); e.stopPropagation(); confirmRestoreInterface(name, ifn, mi); }}><${Ic} i="refresh"/> ${T("Restore")}</button>
+              ${ro ? null : html`<button class="mi-restore" disabled=${blocked || !mi.ripe} title=${mi.ripe ? T("Recreate this interface with its original identity — recovers every device on it") : T("Confirming it's really gone (a couple of minutes) before Restore is offered")} onClick=${e => { e.preventDefault(); e.stopPropagation(); confirmRestoreInterface(name, ifn, mi); }}><${Ic} i="refresh"/> ${T("Restore")}</button>`}
               <${StatusTag} cls="tg-del" icon="warn" label="missing" title=${T("This interface is gone from the node")}/></div>
             <div class="ifcard-rows"><div class="mi-text">${sentence}</div></div></a>`; };
         // GHOST card — a lost interface with NO recoverable key (cold: no saved config; or a keyless missing
@@ -579,9 +592,9 @@ export function NodeDetail({ node: rawName }) {
         const gcard = (ifn, g) => { const gp = ghostPeers(name, ifn);
           return html`<a class="ifcard ghost" key=${"ghost:" + ifn} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} title=${T("Open the interface (read-only) — recreate & rekey")}>
             <div class="ifcard-top"><span class="iftype gh">${T("tag|gone")}</span><span class="ifname">${ifn}</span><span class="grow"></span>
-              <button class="mi-restore ghost" disabled=${blocked || !g.ripe} title=${g.ripe ? T("Recreate this interface with a NEW key and rekey every peer on it (clients re-import)") : T("Confirming it's really gone (a couple of minutes) before Recreate is offered")} onClick=${e => { e.preventDefault(); e.stopPropagation(); openRecreateRekey(name, ifn); }}><${Ic} i="refresh"/> ${T("Recreate")}</button>
+              ${ro ? null : html`<button class="mi-restore ghost" disabled=${blocked || !g.ripe} title=${g.ripe ? T("Recreate this interface with a NEW key and rekey every device on it (clients re-import)") : T("Confirming it's really gone (a couple of minutes) before Recreate is offered")} onClick=${e => { e.preventDefault(); e.stopPropagation(); openRecreateRekey(name, ifn); }}><${Ic} i="refresh"/> ${T("Recreate")}</button>`}
               <${StatusTag} cls="tg-del" icon="warn" label="ghost" title=${T("Gone with no recoverable key — recreate fresh + rekey")}/></div>
-            <div class="ifcard-rows"><div class="mi-text">${goneSentence(T("The node no longer reports {iface}, and {verdict} — there's nothing to restore. Recreate it with a new key; {count} get fresh configs to re-import.", { iface: ifn, count: plural(gp.length, "peer") }), false, T("its server key can't be recovered"))}</div></div></a>`; };
+            <div class="ifcard-rows"><div class="mi-text">${goneSentence(T("The node no longer reports {iface}, and {verdict} — there's nothing to restore. Recreate it with a new key; {count} get fresh configs to re-import.", { iface: ifn, count: plural(gp.length, "device") }), false, T("its server key can't be recovered"))}</div></div></a>`; };
         // MISSING WDTT server: the panel still wants it (wdtt_cfg) but the node reports nothing for it in
         // snap.wdtt — a rebuilt box, or a node running a build without WDTT support. The whole WDTT UI keys off
         // the snapshot, so without this the server simply VANISHED: no card, no hint that its identity is safely
@@ -615,10 +628,10 @@ export function NodeDetail({ node: rawName }) {
                 { iface: ifn, subnet: wc.wg_addr || "?" }), false, T("No escrowed identity is stored"));
           return html`<a class=${"ifcard missing" + (never ? " failed" : "")} key=${"wdtt-missing:" + ifn} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} title=${never ? T("This server was never installed — remove it or fix the cause") : T("Open the WDTT server (read-only) — details and Restore")}>
             <div class="ifcard-top"><span class="iftype wdtt">WDTT</span><span class="ifname">${ifn}</span><span class="grow"></span>
-              ${never ? null : html`<button class="mi-restore" disabled=${blocked || restoring} title=${vaulted ? T("Bring this WDTT server back with its original identity — no user re-imports") : T("Recreate this WDTT server with a NEW identity — every user re-imports")}
+              ${never || (ro && !vaulted) ? null : html`<button class="mi-restore" disabled=${blocked || restoring} title=${vaulted ? T("Bring this WDTT server back with its original identity — no user re-imports") : T("Recreate this WDTT server with a NEW identity — every user re-imports")}
                 onClick=${e => { e.preventDefault(); e.stopPropagation(); vaulted ? wdttRestoreIdentity(name, ifn) : wdttRecreateFresh(name, ifn); }}><${Ic} i=${vaulted ? "shield" : "refresh"}/> ${restoring ? T("Restoring…") : vaulted ? T("Restore") : T("Recreate")}</button>`}
-              <button class="mi-restore danger" disabled=${blocked} title=${T("Remove this WDTT server from the panel")}
-                onClick=${e => { e.preventDefault(); e.stopPropagation(); openModal(html`<${WdttDeleteSheet} node=${name} iface=${ifn}/>`); }}><${Ic} i="trash"/> ${T("Delete")}</button>
+              ${ro ? null : html`<button class="mi-restore danger" disabled=${blocked} title=${T("Remove this WDTT server from the panel")}
+                onClick=${e => { e.preventDefault(); e.stopPropagation(); openModal(html`<${WdttDeleteSheet} node=${name} iface=${ifn}/>`); }}><${Ic} i="trash"/> ${T("Delete")}</button>`}
               <${StatusTag} cls="tg-del" icon="warn" label=${never ? T("not installed") : "missing"} title=${never ? nerr : T("This WDTT server is gone from the node")}/></div>
             <div class="ifcard-rows"><div class="mi-text">${sentence}</div></div></a>`; };
         // ADOPTING card — a take-over in flight, before the node has started the server. Same chrome as the
@@ -666,14 +679,14 @@ export function NodeDetail({ node: rawName }) {
           // when it happens to be a container — it is not what decides the word.
           const wctr = (cd.wdtt || {}).container || "";
           const alien = !!cd.wdtt;                    // a server process owns this interface
-          // `blocked` = the node is converting / re-installing / down. Every managed card dims and disables for
+          // `edBlocked` = the node is converting / re-installing / down, or a failover node's read-only copy. Every managed card dims and disables for
           // it; the candidate cards were the exception, still offering an Adopt that the node cannot act on.
-          return html`<a class=${"ifcard candidate" + (ig ? " ignored" : "") + ((adopting || blocked || _cop) ? " down" : "") + (blocked ? " locked" : "")} key=${(ig ? "ign:" : "cand:") + cd.name}
-            onClick=${blocked ? (e => e.preventDefault()) : null} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(cd.name)} title=${ig ? T("Ignored — the panel isn't managing it. Open to Un-ignore or Adopt.") : T("Found on the node — not managed by the panel. Open to Adopt or Ignore.")}>
+          return html`<a class=${"ifcard candidate" + (ig ? " ignored" : "") + ((adopting || edBlocked || _cop) ? " down" : "") + (edBlocked ? " locked" : "")} key=${(ig ? "ign:" : "cand:") + cd.name}
+            onClick=${edBlocked ? (e => e.preventDefault()) : null} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(cd.name)} title=${ro ? T("A failover node runs only {v1}'s interfaces: remove this one on the server", { v1: Store.nodeName(nrec.failover_of) }) : ig ? T("Ignored — the panel isn't managing it. Open to Un-ignore or Adopt.") : T("Found on the node — not managed by the panel. Open to Adopt or Ignore.")}>
             <div class="ifcard-top"><span class=${"iftype " + (wd ? "wdtt" : (cd.type_hint === "awg" ? "awg" : "orph"))}
                 title=${wd ? T("A WDTT server is running on it") : cd.type_why ? T("Looks like {v1} — {v2}", { v1: String(cd.type_hint || "wg").toUpperCase(), v2: cd.type_why }) : T("Type not established — you choose it when adopting")}>${wd ? "wdtt" : cd.type_hint === "awg" ? "awg?" : "wg?"}</span><span class="ifname">${cd.name}</span>
               <span class="grow"></span>
-              ${(ig || adopting || blocked || _cop) ? null : html`<button class="mi-restore" title=${T("Adopt this interface — choose its type, keys and peers are kept")}
+              ${(ig || adopting || edBlocked || _cop) ? null : html`<button class="mi-restore" title=${T("Adopt this interface — choose its type, keys and devices are kept")}
                 onClick=${e => { e.preventDefault(); e.stopPropagation(); openModal(html`<${AdoptIfaceSheet} node=${name} iface=${cd.name} cand=${cd} nrec=${nrec}/>`); }}><${Ic} i="plus"/> ${alien ? T("Take over") : T("Adopt")}</button>`}
               ${_cop
                 ? _cop
@@ -695,7 +708,7 @@ export function NodeDetail({ node: rawName }) {
                     operator is deciding about (and what that page shows). Every other candidate keeps the
                     device count, which is the right number for them. */ ""}
               ${(() => { const _wu = ((cd.wdtt || {}).users || []).length, _n = cd.wdtt ? _wu : cd.peers;
-                 return html`<div class="ifrow"><span class="l">${cd.wdtt ? T("Users") : T("Peers")}</span><span class="r">${_n
+                 return html`<div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${_n
                    ? html`<b>${_n}</b>` : html`<span class="faint">${T("None")}</span>`}</span></div>`; })()}
             </div></a>`; };
         // A name the panel already has for THIS node is not an orphan — it is one of ours the node stopped
@@ -711,11 +724,11 @@ export function NodeDetail({ node: rawName }) {
         // password store, so "go start it yourself" would be pointless advice from the one thing that can.
         const _claimed = new Set(nrec.wdtt_claimed_dirs || []);
         const dcard = d => { const taking = _claimed.has(d.config_dir);   // an instance already points at this dir
-          return html`<div class=${"ifcard candidate" + ((taking || blocked) ? " down" : " clickable") + (blocked ? " locked" : "")} key=${"dormant:" + d.config_dir}
+          return html`<div class=${"ifcard candidate" + ((taking || edBlocked) ? " down" : " clickable") + (edBlocked ? " locked" : "")} key=${"dormant:" + d.config_dir}
             title=${taking ? T("Being taken over — the node applies this on its next sync") : T("Adopt this WDTT server — its key and passwords are kept")}
-            onClick=${() => { if (!taking && !blocked) go("#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(d.config_dir || "")); }}>
+            onClick=${() => { if (!taking && !edBlocked) go("#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(d.config_dir || "")); }}>
           <div class="ifcard-top"><span class="iftype wdtt">wdtt</span><span class="ifname">${(d.config_dir || "").split("/").filter(Boolean).pop() || "wdtt"}</span><span class="grow"></span>
-            ${(taking || blocked) ? null : html`<button class="mi-restore" title=${T("Adopt this WDTT server — its key and passwords are kept")}
+            ${(taking || edBlocked) ? null : html`<button class="mi-restore" title=${T("Adopt this WDTT server — its key and passwords are kept")}
               onClick=${e => { e.preventDefault(); e.stopPropagation(); openModal(html`<${AdoptDormantWdttSheet} node=${name} d=${d} nrec=${nrec}/>`); }}><${Ic} i="plus"/> ${T("Adopt")}</button>`}
             ${taking
               ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("Taking it over — the node applies this on its next sync")}/>`
@@ -726,7 +739,7 @@ export function NodeDetail({ node: rawName }) {
             <div class="ifrow"><span class="l">${T("Ports")}</span><span class="r addr">${d.listen_port
               ? html`${d.listen_port}${d.wg_port ? " · " + d.wg_port : ""}`
               : html`<span class="faint">${T("set on adopt")}</span>`}</span></div>
-            <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${(d.users || []).length
+            <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${(d.users || []).length
               ? html`<b>${(d.users || []).length}</b>`
               : html`<span class="faint">${T("None")}</span>`}</span></div>
           </div></div>`; };
@@ -736,9 +749,9 @@ export function NodeDetail({ node: rawName }) {
         // of its own the operator sees nothing where a real server, with real users, is running.
         const _cAdopting = new Set(nrec.csqtt_adopting || []);
         const cqcard = c => { const taking = _cAdopting.has(c.iface);
-          return html`<div class=${"ifcard candidate" + ((taking || blocked) ? " down" : "") + (blocked ? " locked" : "")} key=${"csqcand:" + c.iface}>
+          return html`<div class=${"ifcard candidate" + ((taking || edBlocked) ? " down" : "") + (edBlocked ? " locked" : "")} key=${"csqcand:" + c.iface}>
           <div class="ifcard-top"><span class="iftype csqtt">CSQTT</span><span class="ifname">${c.iface}</span><span class="grow"></span>
-            ${(taking || blocked) ? null : html`<button class="mi-restore" title=${T("Adopt this csqtt server — its users are kept and imported")}
+            ${(taking || edBlocked) ? null : html`<button class="mi-restore" title=${T("Adopt this csqtt server — its devices are kept and imported")}
               onClick=${e => { e.preventDefault(); e.stopPropagation(); openModal(html`<${AdoptCsqttSheet} node=${name} c=${c}/>`); }}><${Ic} i="plus"/> ${T("Take over")}</button>`}
             ${taking
               ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("Taking it over — the node applies this on its next sync")}/>`
@@ -751,7 +764,7 @@ export function NodeDetail({ node: rawName }) {
             <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${c.tun_addr || "—"}</span></div>
             ${c.line != null                  /* which csqtt line runs (2.1 / 2.5) — both can sit side by side on one box; the label inside our 2.5.1 says 2.5.0 */
               ? html`<div class="ifrow"><span class="l">${T("Version")}</span><span class="r">${c.line || html`<span class="faint">${T("value|unknown")}</span>`}</span></div>` : null}
-            <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${(c.users || []).length
+            <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${(c.users || []).length
               ? html`<b>${(c.users || []).length}</b>` : html`<span class="faint">${T("None")}</span>`}</span></div>
           </div></div>`; };
         const cqcards = (nrec.csqtt_candidates || []).map(cqcard);
@@ -790,17 +803,17 @@ export function NodeDetail({ node: rawName }) {
           return srv || !!Store.ctrAdopt[_ck(x)];
         };
         const xcards = (nrec.container_ifaces || []).filter(x => x && x.name && x.container).map(x =>
-          html`<a class=${"ifcard candidate" + (_pend(x) ? " down" : "") + (blocked ? " locked" : "")} key=${"ctr:" + x.container + ":" + x.name}
+          html`<a class=${"ifcard candidate" + (_pend(x) ? " down" : "") + (edBlocked ? " locked" : "")} key=${"ctr:" + x.container + ":" + x.name}
               href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent("ctr:" + x.container + ":" + x.name)}>
             <div class="ifcard-top"><span class=${"iftype " + (x.proto === "awg" ? "awg" : "wg")}
                 title=${T("Running inside container {v1} — swgPanel cannot manage it there", { v1: x.container })}>${x.proto === "awg" ? "awg" : "wg"}</span>
               <span class="ifname">${x.name}</span><span class="grow"></span>
-              ${(blocked || _pend(x) || (_adFail && _adFail.c === x.container)) ? null : _clash(x) ? html`<${StatusTag} cls="tg-warn tg-click" icon="warn" label=${T("name taken")}
-        msg=${T("This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its peers to another interface. Nothing has been changed here.", { v1: x.name })}
-        title=${T("Why this can't be taken over")}/>` : html`<button class="mi-restore" title=${T("Take this interface over: stop that container and run the same server here, keeping its key, port and peers")}
+              ${(edBlocked || _pend(x) || (_adFail && _adFail.c === x.container)) ? null : _clash(x) ? html`<${StatusTag} cls="tg-warn tg-click" icon="warn" label=${T("name taken")}
+        msg=${T("This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its devices to another interface. Nothing has been changed here.", { v1: x.name })}
+        title=${T("Why this can't be taken over")}/>` : html`<button class="mi-restore" title=${T("Take this interface over: stop that container and run the same server here, keeping its key, port and devices")}
                 onClick=${e => { e.preventDefault(); e.stopPropagation(); openConfirm({
                   title: T("Take over {v1}", { v1: x.name }), confirmLabel: T("Take it over"), warn: true,
-                  body: T("swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its peers are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.", { v1: x.container, v2: x.name }),
+                  body: T("swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its devices are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.", { v1: x.container, v2: x.name }),
                   onConfirm: async () => {
                     Store.ctrAdopt[_ck(x)] = { at: Date.now() }; Store.apply();   // show it NOW, not on the next poll
                     const r = await api.containerAdopt({ node: name, container: x.container, iface: x.name });
@@ -818,7 +831,7 @@ export function NodeDetail({ node: rawName }) {
               <div class="ifrow"><span class="l">${T("Container")}</span><span class="r addr">${x.container}</span></div>
               <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${listenAddr(x.host_port ? nrec.endpoint_host : "", x.host_port || x.listen_port)}</span></div>
               <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${x.address || "—"}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${x.peers
+              <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${x.peers
                 ? html`<b>${x.peers}</b>` : html`<span class="faint">${T("None")}</span>`}</span></div>
             </div></a>`);
         const gcards = Object.keys(_gset).map(ifn => [ifn, ghostIface(name, ifn)]).filter(([, g]) => g).map(([ifn, g]) => gcard(ifn, g));
@@ -844,8 +857,8 @@ export function NodeDetail({ node: rawName }) {
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(w.iface);
           const it = ifReorder.item(w.iface);
           const badge = html`<span class="iftype wdtt">WDTT</span><span class="ifname">${w.iface}</span>`;
-          return html`<a key=${"wdtt-if:" + w.iface} class=${"ifcard" + (idim ? " down" : "") + (blocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
-            <div class="ifcard-top"><span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(w.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>${(blocked || (_wop && _wop.phase === "busy")) ? badge
+          return html`<a key=${"wdtt-if:" + w.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
+            <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(w.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_wop && _wop.phase === "busy")) ? badge
               : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ForkTag} fork=${fork}/>${wconverting
                 ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
                 : _wopTag
@@ -858,7 +871,7 @@ export function NodeDetail({ node: rawName }) {
                    wdtt1 and csqtt1 with a user each and no record, and below `active` they got no tag at
                    all. Below it the label only appeared on `nixos`'s INACTIVE pair, where it replaced a
                    "starting" that would never end — true, but the smaller half of the same fact. */
-                : !(nrec.wdtt_cfg || {})[w.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its users aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, users and all.", { v1: "WDTT" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
+                : !(nrec.wdtt_cfg || {})[w.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "WDTT" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
                 : active ? null
                 : wcfg.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
                 : html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|starting")}</span>`}</div>
@@ -870,11 +883,11 @@ export function NodeDetail({ node: rawName }) {
                 : wcfg.egress_mode === "smart"
                 ? html`<span class="egb egb-smart" title=${T("{v1} destination rule(s)", { v1: (wcfg.routing || []).filter(r => r.action === "exit" || r.action === "dev").length })}><${Ic} i="cascade"/>${T("tag|smart")}</span>`
                 : html`<span class="egb egb-direct" title=${T("Exits directly from this node")}><${Ic} i="globe"/>${T("tag|direct")}</span>`}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers reachable by")}</span><span class="r">${reachChip(name, w.iface, wcfg.reach)}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${ps.length
+              <div class="ifrow"><span class="l">${T("Devices reachable by")}</span><span class="r">${reachChip(name, w.iface, wcfg.reach)}</span></div>
+              <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${ps.length
                 ? html`<${OnlinePeersTag} nodeId=${name} iface=${w.iface} orphans=${0} orphHref=${href}
                     trigger=${() => html`<b class=${"oncount" + (onlc ? " on" : "")}>${onlc}</b><span class="faint">/${ps.length}</span>`}/>`
-                : html`<span class="faint">${T("None")}</span>`}</span></div>
+                : foCountTag(name, w.iface, "row") || html`<span class="faint">${T("None")}</span>`}</span></div>
             </div></a>`; };
         // csqtt in the node store (csqtt_cfg) but NOT yet reported in snap.csqtt — a just-created instance the node
         // hasn't brought up yet, or a wiped one it will re-establish (csqtt self-heals from panel state, no vault).
@@ -914,12 +927,12 @@ export function NodeDetail({ node: rawName }) {
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(c.iface);
           const it = ifReorder.item(c.iface);
           const badge = html`<span class="iftype csqtt">CSQTT</span><span class="ifname">${c.iface}</span>`;
-          return html`<a key=${"csqtt-if:" + c.iface} class=${"ifcard" + (idim ? " down" : "") + (blocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
-            <div class="ifcard-top"><span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(c.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>${(blocked || (_cop && _cop.phase === "busy")) ? badge
-              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ForkTag} fork=${c.fork || "csqtt"} suffix=${" " + csqttRunLine(name, c.iface)}/>${cconverting
+          return html`<a key=${"csqtt-if:" + c.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
+            <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(c.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_cop && _cop.phase === "busy")) ? badge
+              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ForkTag} fork=${c.fork || "csqtt"} suffix=${" " + csqttLineTag(csqttRunLine(name, c.iface))}/>${cconverting
                 ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
                 : _copTag ? _copTag
-                : !(nrec.csqtt_cfg || {})[c.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its users aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, users and all.", { v1: "csqtt" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
+                : !(nrec.csqtt_cfg || {})[c.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "csqtt" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
                 : active ? null
                 : ccfg.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
                 : html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|starting")}</span>`}</div>
@@ -931,11 +944,11 @@ export function NodeDetail({ node: rawName }) {
                 : ccfg.egress_mode === "smart"
                 ? html`<span class="egb egb-smart" title=${T("{v1} destination rule(s)", { v1: (ccfg.routing || []).filter(r => r.action === "exit" || r.action === "dev").length })}><${Ic} i="cascade"/>${T("tag|smart")}</span>`
                 : html`<span class="egb egb-direct" title=${T("Exits directly from this node")}><${Ic} i="globe"/>${T("tag|direct")}</span>`}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers reachable by")}</span><span class="r">${reachChip(name, c.iface, ccfg.reach)}</span></div>
-              <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${ps.length
+              <div class="ifrow"><span class="l">${T("Devices reachable by")}</span><span class="r">${reachChip(name, c.iface, ccfg.reach)}</span></div>
+              <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${ps.length
                 ? html`<${OnlinePeersTag} nodeId=${name} iface=${c.iface} orphans=${0} orphHref=${href}
                     trigger=${() => html`<b class=${"oncount" + (onlc ? " on" : "")}>${onlc}</b><span class="faint">/${ps.length}</span>`}/>`
-                : html`<span class="faint">${T("None")}</span>`}</span></div>
+                : foCountTag(name, c.iface, "row") || html`<span class="faint">${T("None")}</span>`}</span></div>
             </div></a>`; };
         return metaErr ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This node hasn't reported in yet — its interfaces will show up here once it runs the installer and syncs.")}<br/><br/>${T("Lost the enrollment token or the install command? Rotate the node's token to generate a fresh install command.")}</span></div>`
           : !meta ? html`<div class="loading"><span class="spin"></span>${T("reading server…")}</div>`
@@ -973,8 +986,8 @@ export function NodeDetail({ node: rawName }) {
               // of here into `blocked` for exactly that reason.
               const idim = deleting || idown || istopped || irestarting || iopBusy || !!iprog || !!(nrec.cmd_errors || {})[ifn];
               const iflash = ifaceFlash[name + "|" + ifn] && Date.now() < ifaceFlash[name + "|" + ifn];
-              return html`<a key=${ifn} class=${"ifcard" + (deleting ? " pending" : "") + (idim ? " down" : "") + (blocked ? " locked" : "") + (iflash ? " flash" : "") + it.cls} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} draggable=${false} data-rid=${it.rid}>
-                <div class="ifcard-top"><span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(ifn)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>${(blocked || iopBusy || deleting || irestarting) ? html`<span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span>` : html`<button class="ifc-edit" title=${T("Edit interface · {v1}", { v1: type.toUpperCase() })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditIface(name, ifn); }}><span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span><span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${_unmanaged.has(ifn) ? html`<span class="tg tg-pending" title=${T("The node runs this interface, but this panel holds no record of it: nothing here manages its peers or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the peers already on it.")}><${Ic} i="info"/>${T("tag|unclaimed")}</span>` : null}${ifaceTurnBadges(name, fwdTurns, tight)}${iprog ? html`<${CmdErr} err=${iprog} cls="warn" title=${T("Working on the node")}/>` : null}${iopBusy ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${ifopBusy(iop.verb)}</span>` : iconverting ? html`<span class="tg tg-convert" title=${T("The node is converting between bare-metal and docker")}><${Ic} i="clock"/>${T("tag|converting")}</span>` : deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : istopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>` : idown ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="down" msg=${(nrec.cmd_errors || {})[ifn] || (T("interface is down on the node — awg-quick couldn't bring it up: {v1}", { v1: idown }))} title=${T("Interface down on the node")}/>` : irestarting ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|restarting")}</span>` : ((nrec.cmd_errors || {})[ifn] ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="error" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : awgSwitchTag(name, ifn, true) ? awgSwitchTag(name, ifn, true) : (m.drift && Object.keys(m.drift).length) ? html`<span class="tg tg-pending" title=${T("A setting was edited directly on the server — open to Adopt or Restore")}><${Ic} i="warn"/>${T("tag|modified")}</span>` : (ifaceReady[name + "|" + ifn] && Date.now() < ifaceReady[name + "|" + ifn]) ? html`<span class="tg tg-ready"><${Ic} i="check"/>${T("tag|ready")}</span>` : null)}</div>
+              return html`<a key=${ifn} class=${"ifcard" + (deleting ? " pending" : "") + (idim ? " down" : "") + (edBlocked ? " locked" : "") + (iflash ? " flash" : "") + it.cls} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} draggable=${false} data-rid=${it.rid}>
+                <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(ifn)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || iopBusy || deleting || irestarting) ? html`<span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span>` : html`<button class="ifc-edit" title=${T("Edit interface · {v1}", { v1: type.toUpperCase() })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditIface(name, ifn); }}><span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span><span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${_unmanaged.has(ifn) ? html`<span class="tg tg-pending" title=${ro ? T("A failover node runs only {v1}'s interfaces: remove this one on the server", { v1: Store.nodeName(nrec.failover_of) }) : T("The node runs this interface, but this panel holds no record of it: nothing here manages its devices or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the devices already on it.")}><${Ic} i="info"/>${T("tag|unclaimed")}</span>` : null}${ifaceTurnBadges(name, fwdTurns, tight)}${iprog ? html`<${CmdErr} err=${iprog} cls="warn" title=${T("Working on the node")}/>` : null}${iopBusy ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${ifopBusy(iop.verb)}</span>` : iconverting ? html`<span class="tg tg-convert" title=${T("The node is converting between bare-metal and docker")}><${Ic} i="clock"/>${T("tag|converting")}</span>` : deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : istopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>` : idown ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="down" msg=${(nrec.cmd_errors || {})[ifn] || (T("interface is down on the node — awg-quick couldn't bring it up: {v1}", { v1: idown }))} title=${T("Interface down on the node")}/>` : irestarting ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|restarting")}</span>` : ((nrec.cmd_errors || {})[ifn] ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="error" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : awgSwitchTag(name, ifn, true) ? awgSwitchTag(name, ifn, true) : (m.drift && Object.keys(m.drift).length) ? html`<span class="tg tg-pending" title=${T("A setting was edited directly on the server — open to Adopt or Restore")}><${Ic} i="warn"/>${T("tag|modified")}</span>` : (ifaceReady[name + "|" + ifn] && Date.now() < ifaceReady[name + "|" + ifn]) ? html`<span class="tg tg-ready"><${Ic} i="check"/>${T("tag|ready")}</span>` : null)}</div>
                 <div class="ifcard-rows">
                   <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${m.endpoint || ((m.address || "").split("/")[0] + (m.listen_port ? ":" + m.listen_port : "")) || "—"}</span></div>
                   <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${m.subnet || "—"}</span></div>
@@ -1002,11 +1015,11 @@ export function NodeDetail({ node: rawName }) {
                     : m.egress_mode === "smart"
                     ? html`<span class="egb egb-smart" title=${T("{v1} destination rule(s)", { v1: (m.routing || []).filter(r => r.action === "exit" || r.action === "dev").length })}><${Ic} i="cascade"/>${T("tag|smart")}</span>`
                     : html`<span class="egb egb-direct" title=${T("Exits directly from this node")}><${Ic} i="globe"/>${T("tag|direct")}</span>`}</span></div>
-                  <div class="ifrow"><span class="l">${T("Peers reachable by")}</span><span class="r">${reachChip(name, ifn, m.reach)}</span></div>
-                  <div class="ifrow"><span class="l">${T("Peers")}</span><span class="r">${ps.length
+                  <div class="ifrow"><span class="l">${T("Devices reachable by")}</span><span class="r">${reachChip(name, ifn, m.reach)}</span></div>
+                  <div class="ifrow"><span class="l">${T("Devices")}</span><span class="r">${ps.length
                     ? html`<${OnlinePeersTag} nodeId=${name} iface=${ifn} orphans=${orph} orphHref=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)}
-                        trigger=${() => html`<b class=${"oncount" + (onlc ? " on" : "")}>${onlc}</b><span class="faint">/${ps.length}</span>${orph ? html` <span class="ifc-orph" title=${T("{v1} unmanaged (orphan)", { v1: plural(orph, "peer") })}>(${orph})</span>` : null}`}/>`
-                    : (orph ? html`<span class="ifc-orph" title=${T("{v1} unmanaged (orphan)", { v1: plural(orph, "peer") })}>${orph}</span>` : html`<span class="faint">${T("None")}</span>`)}</span></div>
+                        trigger=${() => html`<b class=${"oncount" + (onlc ? " on" : "")}>${onlc}</b><span class="faint">/${ps.length}</span>${orph ? html` <span class="ifc-orph" title=${T("{v1} unmanaged (orphan)", { v1: plural(orph, "device") })}>(${orph})</span>` : null}`}/>`
+                    : (orph ? html`<span class="ifc-orph" title=${T("{v1} unmanaged (orphan)", { v1: plural(orph, "device") })}>${orph}</span>` : foCountTag(name, ifn, "row") || html`<span class="faint">${T("None")}</span>`)}</span></div>
                 </div></a>`;
             })}${pcards}${ccards}${xcards}${dcards}${cqcards}</div>`; })()}
     <//>
@@ -1113,6 +1126,13 @@ export function healthAlerts(health) {
   for (const d of (health && health.disk || [])) if (d.total && d.used / d.total > 0.9) out.push({ sev: "hot", msg: "disk " + d.mount + " " + Math.round(d.used / d.total * 100) + "%" });
   const m = health && health.mem;
   if (m && m.total && m.used / m.total > 0.9) out.push({ sev: "hot", msg: "memory " + Math.round(m.used / m.total * 100) + "%" });
+  // conntrack's table (node 1.8.12, SCALE-PLAN N2): full, it refuses NEW connections for every user on the node at once.
+  // The node raises it from RAM; this is how the operator learns a provider image or another sysctl file held it down.
+  const ct = health && health.ct;
+  if (Array.isArray(ct) && typeof ct[0] === "number" && typeof ct[1] === "number" && ct[1] > 0 && ct[0] / ct[1] >= 0.8) {
+    const p = Math.round(ct[0] / ct[1] * 100);
+    out.push({ sev: p >= 95 ? "hot" : "warn", msg: T("connection table {v1}%", { v1: p }) });
+  }
   const ncpu = (health && health.ncpu) || 1;
   if (health && typeof health.cpu_pct === "number") {
     // Saturation is described per-CPU, counted from the node's per-vCPU list — never inferred from
@@ -1255,7 +1275,7 @@ export const nodeTurns = node => {
   const nrec = (Store.nodes || []).find(n => n.id === node) || {};
   return orderById(((Store.stats[node] || {}).turn_proxies) || [], nrec.turn_order, tp => tp.service);
 };
-// One turn-proxy badge: fork-coloured, labelled with the fork's name — forkLabel, never the id in its service name ("hack-diaz",
+// One turn-proxy badge: fork-coloured, labelled with the fork's name — forkLabel, never the id in its service name ("hackdiaz",
 // not "samosvalishe": q189 V-FEAT-A F5).
 export const TurnTag = (node, tp) =>
   html`<span class=${"tg tg-turn tf-" + turnFork(tp.service) + ((nodeStale(node) || turnDown(tp)) ? " muted" : "")}>${forkLabel(turnFork(tp.service))}</span>`;
@@ -1289,8 +1309,8 @@ function NodeLanPanel({ nrec }) {
       ? T("Clients of this node can reach the private network it sits on — every device on it, not only this node — and so can clients of other nodes whose traffic leaves through this one. A client whose traffic this node sends on to another node reaches that node's network instead. Nobody set this up: it is what routing does when the node's local network is also its way out.")
       : T("Clients of this node, and of other nodes whose traffic leaves through it, are kept off the private network it sits on. They still reach the internet and this node itself.");
   return html`<${Panel} icon="shield" title=${T("Local network")} tone=${share ? "pending" : "online"}
-      actions=${html`<span class="lanswitch">${T("Clients can reach it")}<${Switch} on=${share} onChange=${set}
-        title=${share ? T("Keep this node's clients off its local network") : T("Let this node's clients reach its local network")}/></span>`}>
+      actions=${html`<span class="lanswitch">${T("Clients can reach it")}<${Switch} on=${share} onChange=${set} disabled=${Store.isMirror(nrec.id)}
+        title=${foRoWhy(nrec.id) || (share ? T("Keep this node's clients off its local network") : T("Let this node's clients reach its local network"))}/></span>`}>
     <div class="lanlist">${lans.map(l => html`<span class="lanaddr"><span class="mono">${l.ip}</span>${l.iface ? html`<span class="faint">${l.iface}</span>` : null}</span>`)}</div>
     ${/* a phone folds the explanation under one line (MOBILE-PLAN P0), the switch and the addresses stay */""}
     ${isMobile() ? html`<details class="lanfold"><summary>${T("What this switch does")}</summary><p class="lanmsg">${lanMsg}</p></details>`
@@ -1309,17 +1329,168 @@ function NodeMoreSheet({ id }) {
   useEffect(() => { if (!nrec) closeModal(); }, [!nrec]);
   if (!nrec) return null;
   const blocked = !!nrec.migrating || Store.recon.nodeStatus[id] !== "live" || inProc(nrec.proc_status);   // NodeDetail's own rule
+  const roWhy = foRoWhy(id), ro = !!roWhy;                                // a failover node: read-only (§4.7)
   const row = (icon, label, on, off, cls) => html`<button class=${"msheet-it" + (cls ? " " + cls : "")} disabled=${off} onClick=${() => { closeModal(); on(); }}>
     <${Ic} i=${icon}/><span class="msheet-l">${label}</span></button>`;
   return html`<${Sheet} title=${Store.nodeName(id)} noGuard=${true}>
     <div class="msheet"><div class="msheet-g">
       ${row("key", T("Rotate token"), () => openNodeRotate(nrec))}
-      ${row("server", T("Migrate"), () => openNodeMigrate(nrec), blocked)}
-      ${row("link", T("Transfer"), () => (nrec.transfer ? openNodeTransferWatch(nrec) : openNodeTransfer(nrec)), blocked)}
+      ${ro ? null : row("server", T("Migrate"), () => openNodeMigrate(nrec), blocked)}
+      ${ro ? null : row("link", T("Transfer"), () => (nrec.transfer ? openNodeTransferWatch(nrec) : openNodeTransfer(nrec)), blocked || !!nrec.failover)}
+      ${nrec.failover ? null : row("shield", T("Add failover node"), () => openFailoverSetup(nrec), blocked)}
+      ${ro ? row("x", T("Detach"), () => openFailoverDetach(nrec)) : null}
       ${/* flagged for removal: the way back, which the desktop has on the Health panel (F5) */""}
       ${nrec.removing ? row("refresh", T("Cancel removal — keep this node"), () => unflagNode(nrec)) : null}
       ${row("trash", nrec.removing ? T("Force remove node") : T("Remove node"), () => openNodeRemove(nrec), false, "danger")}
-    </div>${blocked ? html`<p class="hint msheet-note">${T("Unavailable while the node is down / converting")}</p>` : null}</div>
+    </div>${roWhy || blocked ? html`<p class="hint msheet-note">${roWhy || T("Unavailable while the node is down / converting")}</p>` : null}</div>
+  <//>`;
+}
+/* ── Failover (docs/FAILOVER-PLAN.md §4.6): one status for the pair, on both members' pages. The panel sends codes;
+   they are worded here, each with what to do about it. */
+const foState = st => ({ ready: ["tg-ok", "check", T("fo|Ready")], syncing: ["tg-busy", "clock", T("fo|Syncing")],
+  needs_vault: ["tg-pending", "key", T("fo|Waiting for the vault")], offline: ["tg-off", "info", T("fo|Not reporting")] })[st]
+  || ["tg-warn", "warn", T("fo|Needs attention")];        // "problem", and any state this build does not know
+// A failover node's copy in place of "None" (operator, 2026-11-16: an empty-looking copy read as a fault): the peers it HOLDS,
+// from its own report — every target names the primary. None held (or not a copy): null, and "None" stays, the truth then.
+// The pair's state as node `nid` shows it: the failover node not reporting ("offline" — failover_view reads B's liveness
+// only) is a lost cover on the primary, so it reads as needing attention there (warn tag, red mark), and stays the stale
+// grey on the failover node itself, whose card already reads stale (operator, 2026-11-17). One rule for the mark and the
+// page tag (verify F6).
+const foLook = (fo, nid) => fo.state === "offline" && nid !== fo.failover ? ["tg-warn", "warn", foState("offline")[2]] : foState(fo.state);
+// the tone from foState's own tag class — one table of the pair's states (review F2); never a bare .bad (an invalid field's outline)
+const FO_TONE = { "tg-ok": "fo-ok", "tg-busy": "fo-wait", "tg-pending": "fo-wait", "tg-off": "fo-off" };
+// The pair mark beside a node's name on the Nodes list and the overview (operator, 2026-11-16): one glyph, two slabs — the
+// solid one is THIS node, the dashed one its twin, so a primary's is solid on the left and a failover node's on the right.
+// Green while the pair is ready; amber while it catches up or waits for the vault; red when it needs attention — on the
+// primary, that includes its failover node not reporting; grey on the failover node's own mark then (foLook). The
+// bubble (hover, or a tap on a phone — the tap never opens the card under it) says who the twin is.
+export function FoMark({ n }) {
+  const fo = n && n.failover;
+  if (!fo || !fo.primary || !fo.failover) return null;
+  const isB = n.id === fo.failover, an = Store.nodeName(fo.primary), bn = Store.nodeName(fo.failover);
+  const [cls, , label] = foLook(fo, n.id), tone = FO_TONE[cls] || "fo-bad";   // one lookup a render (F13)
+  const head = isB ? T("Failover node of {v1}", { v1: an }) : T("Has a failover node: {v1}", { v1: bn });   // the label and the heading, one string (F3)
+  const slab = (x, me) => me ? html`<rect x=${x} y="5" width="8" height="14" rx="1.6" fill="currentColor" fill-opacity=".3"/>`
+    : html`<rect x=${x} y="5" width="8" height="14" rx="1.6" stroke-dasharray="2.2 2"/>`;
+  const glyph = html`<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" aria-hidden="true">${slab(3, !isB)}${slab(13, isB)}</svg>`;
+  return html`<${Popover} cls=${"fo-mark " + tone} popCls="netroute-bub fo-bub" trigger=${html`<span class="fo-mark-g" role="img"
+      aria-label=${head}>${glyph}</span>`}>
+    <div class="fo-bub-h">${head}</div>
+    <div>${isB ? T("A read-only copy of {v1}. If {v1} goes down, point its domain here.", { v1: an })
+      : T("{v1} keeps a live copy of this node. If this node goes down, point its domain at {v1}.", { v1: bn })}</div>
+    <div class=${"fo-bub-st " + tone}>${T("Copy's state: {v1}", { v1: label })}</div>
+    ${fo.primary_live || fo.state === "offline" ? null : (() => { const k = foServingOn(fo.primary, fo.failover);   // the primary down, the failover node up
+      return html`<div class="fo-bub-sv">${k ? T("{v1} is serving {v2}'s clients — online there now: {v3}.", { v1: bn, v2: an, v3: plural(k, "device") })
+        : T("{v1} is not reporting. Point its domain at {v2} so its clients reconnect there.", { v1: an, v2: bn })}</div>`; })()}
+  <//>`;
+}
+function FailoverTag({ fo, nid }) {
+  const [cls, icon, label] = foLook(fo, nid);
+  return html`<${StatusTag} cls=${cls} icon=${icon} label=${T("Failover · {v1}", { v1: label })}
+    title=${T("{v1} keeps a live copy of {v2}", { v1: Store.nodeName(fo.failover), v2: Store.nodeName(fo.primary) })}/>`;
+}
+// a turn proxy's followed fields as its sheet names them (§12.7 R2: listen, connect, params)
+const foTpField = k => ({ listen: T("listen address"), connect: T("forwards to"), params: T("server parameters") })[k] || k;
+function foWhy(r, bn, an) {
+  const iface = !r.kind || r.kind === "iface";
+  switch (r.why) {
+    case "no_turn": return T("{v1} can't run turn proxies — turn-proxy management is off there, or there is no build for its CPU", { v1: bn });
+    case "name_taken": return T("{v1} has a mesh link by this name, so it is not copied there — its clients have only {v2}", { v1: bn, v2: an });
+    case "primary_no_key": return T("the panel holds no confirmed key of {v1}'s for it yet, so the copy on {v2} can't be checked", { v1: an, v2: bn });
+    case "no_copy": return T("not on {v1} yet — a copy needs its key in the vault; if this stays, set up or unlock the vault", { v1: bn });
+    case "awaiting_key": return T("waiting for its key — unlock the vault in this browser to hand it over");
+    case "creating": return T("being created on {v1}", { v1: bn });
+    // A's device exit on the failover node (FAILOVER-PLAN §14.3): one B cannot run until it has its own config — a provider's
+    // key works on one box only; a dial-in needs the router to dial B as well. Said on both members' cards, as ip_dial is.
+    case "exit_unfilled": return r.dialin
+      ? T("{v1} needs its own dial-in for this exit — create it in {v1}'s exits, and add the router-side settings it shows to the router", { v1: bn })
+      : T("{v1} needs its own config for this exit — a provider's key works on one server only: add a second config from the provider in {v1}'s exits", { v1: bn });
+    case "exit_down": return r.err ? T("down on {v1}: {v2}", { v1: bn, v2: r.err }) : T("down on {v1}", { v1: bn });
+    case "awg": return T("needs AmneziaWG 3.1 on {v1} — update that node", { v1: bn });
+    case "down": return iface ? T("down on {v1} — it is being brought back", { v1: bn }) : T("not running on {v1} — its logs there say why", { v1: bn });
+    case "key": return r.resync ? T("{v1} runs it with a different key — re-sync it", { v1: bn })
+      : T("{v1} runs it with a different key, and the vault the panel holds can't rebuild {v2}'s — unlock or set up the vault", { v1: bn, v2: an });
+    case "subnet": return T("{v1} runs it on a different subnet — re-sync it", { v1: bn });
+    case "drift": return r.kind === "turn"
+      ? T("being brought in line with {v1}: {v2}", { v1: an, v2: (r.keys || []).map(foTpField).join(", ") })   // the follow is on its way
+      : T("changed by hand on {v1}'s server: {v2} — put {v3}'s back", { v1: bn, v2: (r.keys || []).map(ifFieldLabel).join(", "), v3: an });
+    case "firewall": return T("UDP {v1} is outside {v2}'s declared firewall range — clients can't reach it there", { v1: r.port, v2: bn });
+    case "peers": return T("{v1} still to copy", { v1: plural(r.n || 0, "device") });
+    case "port": return T("its port is still changing");
+    // the fix differs by kind (review F1): an interface's clients dial its endpoint; a server's or proxy's dial its listen address
+    case "ip_dial": return r.via   // a proxy on every address, dialled at the interface it forwards to: that endpoint (F8)
+      ? T("its clients dial {v1}, the endpoint of {v2} — an IP address, so a domain change can't move them to {v3}. Give {v2} a domain as its endpoint on {v4}.", { v1: r.host, v2: r.via, v3: bn, v4: an })
+      : r.host
+      ? (iface ? T("its clients dial {v1}, an IP address — a domain change can't move them to {v2}. Give the interface a domain as its endpoint on {v3}.", { v1: r.host, v2: bn, v3: an })
+               : T("its clients dial {v1}, an IP address — a domain change can't move them to {v2}. Give it a domain to listen on, on {v3}.", { v1: r.host, v2: bn, v3: an }))
+      : (iface ? T("its clients have no domain to dial — a domain change can't move them to {v1}. Give the interface a domain as its endpoint on {v2}.", { v1: bn, v2: an })
+               : T("its clients have no domain to dial — a domain change can't move them to {v1}. Give it a domain to listen on, on {v2}.", { v1: bn, v2: an }));
+    default: return r.why;
+  }
+}
+// a drift row's repair: re-assert the record — on a failover node, its primary's value. Never the key: that is Re-sync's
+const foPutKeys = r => (r.keys || []).filter(k => k !== "public_key");
+let _foPutting = false;
+async function foPutBack(b, r) {
+  if (_foPutting) return; _foPutting = true;
+  try {
+    for (const k of foPutKeys(r)) {
+      const res = await api.ifaceRestore({ node: b, iface: r.iface, key: k });
+      if (!res.ok) return toast(srvText(res) || T("Failed"), "err");
+    }
+    toast(T("Restoring the panel value on the next sync."), "ok"); Store.poll().catch(() => {});
+  } catch (_) { toast(T("Failed"), "err"); }
+  finally { _foPutting = false; }
+}
+function FailoverPanel({ nrec }) {
+  const fo = nrec.failover;
+  const a = fo.primary, b = fo.failover, an = Store.nodeName(a), bn = Store.nodeName(b);
+  const isB = nrec.id === b;
+  const bRec = (Store.nodes || []).find(n => n.id === b) || {};
+  const bLive = fo.state !== "offline";
+  // the primary down and the failover node up: how many of its devices are online there — the repoint took (foServingOn)
+  const serving = !fo.primary_live && bLive ? foServingOn(a, b) : 0;
+  const waiting = (fo.rows || []).some(r => r.why === "awaiting_key");
+  const unlock = async () => {
+    const ok = await ensureVaultUnlocked({ always: true, title: T("Unlock to hand over the keys"),
+      reason: T("{v1} is waiting for {v2}'s keys. They are sealed to your vault: unlock it, and this browser re-seals each key to {v1} — the panel never sees one.", { v1: bn, v2: an }),
+      consequence: T("{v1} keeps waiting, and serves nobody on those copies until the vault is unlocked here.", { v1: bn }) });
+    if (!ok) return;
+    // a pass that ran while the vault was locked, or before B listed the interface, marked it tried: the press asks again
+    ifaceKeyRetry(b); ifaceKeyAutoRestore(); toast(T("Handing the keys to {v1}…", { v1: bn }), "ok");
+  };
+  // the address to point the domain at: a public one B reports (never a private, CGNAT or link-local one), else none named
+  const bAddr = (bRec.ips || []).find(ip => ip && !isPrivIp(ip) && !/^(fe80|fd|fc|::1)/i.test(ip)) || "";
+  // each row names its copy as that copy's own page does — a server or a proxy behind its kind's tag (§12.5)
+  const rows = (fo.rows || []).map(r => html`<div class="ifrow"><span class="l"><${FoCopy} node=${a} kind=${r.kind} name=${r.iface}/></span><span class="r">${foWhy(r, bn, an)}${r.why === "drift" && (!r.kind || r.kind === "iface") && bLive && foPutKeys(r).length
+    ? html` <button class="btn btn-mini" style="margin-left:6px" onClick=${() => foPutBack(b, r)}>${T("Put back")}</button>` : null}</span></div>`);
+  // B's own turn proxies — or a copy of one A no longer runs: the mirror never removes a proxy (§12.7 R2), the operator
+  // does, here; the panel allows exactly these on B (_fo_turn_b_own)
+  const tpDel = svc => openModal(html`<${DeleteTurnSheet} node=${b} service=${svc} label=${foCopyText(b, "turn", svc)}/>`);
+  const probs = (fo.problems || []).map(p => p.kind === "unmanaged_turn"
+    ? html`<div class="ifrow ifrow-stack"><span class="l">${T("{v1} runs turn proxies {v2} doesn't — remove the ones nothing on {v1} needs", { v1: bn, v2: an })}</span>
+        <span class="r fo-own">${(p.services || []).map(svc => html`<span class="fo-own-row"><${FoCopy} node=${b} kind="turn" name=${svc}/>${bLive
+          ? html`<button class="btn btn-mini danger" onClick=${() => tpDel(svc)}><${Ic} i="trash"/> ${T("Remove")}</button>` : null}</span>`)}</span></div>`
+    : html`<div class="ifrow ifrow-stack"><span class="l">${p.kind === "cmd_errors"
+    ? T("{v1} reports commands that failed — its page says which", { v1: bn })
+    : T("{v1} runs interfaces or servers the panel doesn't manage — remove them on that server", { v1: bn })}</span><span class="r">${(p.ifaces || []).join(", ")}</span></div>`);
+  const actions = html`<div class="panel-tools">
+    ${waiting ? html`<button class="btn btn-mini" onClick=${unlock}><${Ic} i="key"/> ${T("Unlock vault")}</button>` : null}
+    ${fo.resync ? html`<button class="btn btn-mini" style="margin-left:9px" onClick=${() => openFailoverResync(bRec)}><${Ic} i="refresh"/> ${T("Re-sync")}</button>` : null}
+    ${isB ? html`<button class="btn btn-mini" style="margin-left:9px" onClick=${() => openFailoverDetach(nrec)}>${T("Detach")}</button>` : null}
+  </div>`;
+  return html`<${Panel} icon="shield" title=${T("Failover")} actions=${actions}>
+    <p class="hint" style="margin:0 0 10px">${isB
+      ? T("This node is a read-only copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. Change settings on {v1}; they follow here.", { v1: an })
+      : T("{v1} keeps a live copy of this node: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If this node goes down, point its domain at {v1} and clients reconnect there.", { v1: bn })}
+      ${/* who serves, while both report — with A down the notice below says what to do, and the planner's pick would name A */""}
+      ${fo.primary_live && bLive ? " " + T("Serving now: {v1}.", { v1: fo.serving === b ? bn : an }) : ""}</p>
+    ${fo.primary_live ? null : bLive && serving ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("{v1} is not reporting; {v2} is serving its clients — online there now: {v3}.", { v1: an, v2: bn, v3: plural(serving, "device") })}</span></div>`
+      : bLive ? html`<div class="notice warn"><${Ic} i="warn"/><span>${bAddr
+      ? T("{v1} is not reporting. Point its domain at {v2} ({v3}) so its clients reconnect there.", { v1: an, v2: bn, v3: bAddr })
+      : T("{v1} is not reporting. Point its domain at {v2} so its clients reconnect there.", { v1: an, v2: bn })}</span></div>`
+      : html`<div class="notice danger"><${Ic} i="err"/><span>${T("Neither {v1} nor {v2} is reporting — bring one of them back before you move the domain.", { v1: an, v2: bn })}</span></div>`}
+    ${rows.length || probs.length ? html`<div class="ifcard-rows">${rows}${probs}</div>` : null}
   <//>`;
 }
 export function NodeHealthPanel({ name, nrec }) {
@@ -1345,7 +1516,7 @@ export function NodeThroughput({ name, nrec }) {
   const togM = () => { if (mesh && !peers) { setMesh(false); setPeers(true); } else setMesh(!mesh); };
   // Peers/Mesh sits on the LEFT (as the header's `lead`, right after the title); the range picker stays on the right.
   const lead = html`<div class="dcard-traf hdr-lead">
-    <button class=${"tbadge peers" + (peers ? " on" : "")} onClick=${togP} title=${peers ? T("Hide client (peer) traffic") : T("Show client (peer) traffic")}>${T("Peers")}</button>
+    <button class=${"tbadge peers" + (peers ? " on" : "")} onClick=${togP} title=${peers ? T("Hide device traffic") : T("Show device traffic")}>${T("Devices")}</button>
     <button class=${"tbadge mesh" + (mesh ? " on" : "")} onClick=${togM} title=${mesh ? T("Hide mesh (node-to-node relay) traffic") : T("Show mesh (node-to-node relay) traffic")}>${T("Mesh")}</button>
   </div>`;
   return html`<${Panel} icon="gauge" title=${T("Throughput")} lead=${lead} actions=${html`<${RangeTabs} range=${range} setRange=${setRange}/>`}>
@@ -1807,7 +1978,7 @@ export function NodeCard({ n, reorder }) {
     <div class="nc-gutter">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(n.id)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}</div>
     <div class="nc-name">
       ${!n.uninstalled && (n.outdated || (n.local && Store.panelOutdated)) && !n.updating ? html`<span class="upd-dot" title=${T("Update available — open the node to update")}><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v4h-4"/></svg></span>` : null}
-      <span class="nname">${n.name}</span>
+      <span class="nname">${n.name}</span><${FoMark} n=${n}/>
       ${n.kind ? html`<span class=${"tport " + n.kind}>${kindLabel(n.kind, n.runtime)}</span>` : null}
       ${platformPill(n)}
       ${n.uninstalled ? html`<span class="nstat uninst"><${Ic} i="info"/> ${T("tag|uninstalled")}</span>`
@@ -1825,8 +1996,8 @@ export function NodeCard({ n, reorder }) {
 
     <span class="nc-peers nm-item">${here.length
       ? html`<${OnlinePeersTag} nodeId=${n.id} orphans=${orphCount(n.id, null)} cls="nm-peerpop"
-          trigger=${() => html`<span class="nm-l">${T("Peers")}</span><span class="nm-v nm-peers"><b class=${"oncount" + (onl ? " on" : "")}>${onl}</b><small>/${here.length}</small></span>`}/>`
-      : html`<span class="nm-l">${T("Peers")}</span><span class="nm-v nm-peers faint">${T("val|none")}</span>`}</span>
+          trigger=${() => html`<span class="nm-l">${T("Devices")}</span><span class="nm-v nm-peers"><b class=${"oncount" + (onl ? " on" : "")}>${onl}</b><small>/${here.length}</small></span>`}/>`
+      : html`<span class="nm-l">${T("Devices")}</span>${foCountTag(n.id, "", "card") || html`<span class="nm-v nm-peers faint">${T("val|none")}</span>`}`}</span>
     <div class="nc-ifaces nm-item"><span class="nm-l">${T("Interfaces")}</span><span class="tags">${isMobile() ? ifaceSummary(n.id, turnEnabled() ? tps.length : 0)
       : ifTags.length ? ifTags : html`<span class="nm-v faint">—</span>`}</span></div>
     <span class="nc-thru nm-thru"><span class="nm-l">${T("Throughput")}</span>${st === "online"

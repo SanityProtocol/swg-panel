@@ -27,18 +27,24 @@
   var STR = {
     en: {
       loading: "Loading…", noConfigs: "No configs yet",
-      noConfigsSub: "There are no active peers on this subscription. New peers will appear here automatically.",
+      noConfigsSub: "There are no active devices on this subscription. New devices will appear here automatically.",
       netsTitle: "Networks you can reach",
       netsPick: "Available networks",
       netsVia: "on {node} · through {via}",
       netsNotCovered: "This device's settings leave it out — ask your administrator to include it.",
       netsHowTo: "Open them by address — for example 192.168.50.10 in a browser, or \\\\192.168.50.10 for shared folders on Windows.",
       netsNames: "A name from that network works only if your administrator set your device to use that network's DNS server. Automatic discovery — printers, the “Network” folder, .local names — doesn't reach across the tunnel.",
-      peer: "Peer", primary: "Primary", download: "Download .conf", dl: "Download", copyConfig: "Copy config",
+      peer: "Device", primary: "Primary", download: "Download .conf", dlQR: "Download QR", dlLink: "Download link", dl: "Download", copyConfig: "Copy config",
       copied: "Copied", copiedClip: "Copied to clipboard", copyFailed: "Copy failed", showConfig: "Show config text", showLink: "Show link", showQR: "Show QR",
-      dlShort: "Download", enlarge: "Tap to enlarge", share: "Share",
+      enlarge: "Tap to enlarge", share: "Share",
       getApp: "Get {app}", getAppBy: "Get {app} by {author} manually", getAppManual: "Get {app} manually", by: " by {author}",
-      getWgClient: "WireGuard clients", getAwgClient: "AmneziaWG clients",
+      apTitle: "Choose your app", apChange: "Choose another app", apRec: "Recommended", apOneTap: "Opens with one tap",
+      apScan: "Scan the QR in the app", apPaste: "Paste the link in the app", apCli: "Runs from the command line",
+      apHint: "Tap to choose another app", apAlso1: "{app} also works for 1 more connection",
+      apAlsoN: "{app} also works for {n} more connections", apUse: "Use it there too",
+      apFile: "Import the config file in the app", startConf: "Start — saves the config for {app}", confSaved: "Config file saved",
+      liConf1: "1. Open *{app}*", liConf2: "2. Add a tunnel: *Import from file*", liConf3: "3. Pick *{file}* in Downloads, then connect",
+      wingsvOld: "Imported this server into WINGS V before? Delete that profile first — WINGS V keeps the old one.",
       dlOpenPage: "Open {host}({app}) downloads page", dlLatest: "Latest release · {ver}", dlPinned: "Release {ver} · matches this server",
       start: "Start", startOpen: "Start — opens {app}", startGet: "Start — installs {app} if you don't have it",
       startHow: "Open the app, or install it?", startOpenApp: "Open {app}", startHaveIt: "I already have it", startGetApp: "Get {app}", startNeedIt: "Install it",
@@ -59,6 +65,11 @@
       csqSocksSteps: { linux:   ["1. Download *csq-socks* and open a *terminal* where it was saved", "2. Install it: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Run csq-socks set, paste the copied link and press Enter", "4. Run csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or csq-socks tun to send all traffic through the tunnel"],
                        windows: ["1. Download *csq-socks* and unpack the zip", "2. Open *PowerShell* in that folder", "3. Run .\\csq-socks set, paste the copied link and press Enter", "4. Run .\\csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or .\\csq-socks tun from an administrator PowerShell to send all traffic through the tunnel"] },
       laluneSteps25: ["1. Open *{app}*", "2. Add a profile and choose the *CSQTTR* protocol", "3. *Paste* the copied link", "4. Save, then connect"],
+      // Rawline / RawlineMobile on a csqtt 2.5 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes)
+      rawlineNote25: "On a CSQTT 2.5 server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app.",
+      // a note in an app's download bubble, by catalog id
+      dlNotes: { "mcrf@android": "Needs Android 10 or newer. On first start MCRF downloads its engines (the CSQTT / WDTT one is about 11 MB) — allow it." },
+      dlNotesWg: { "mcrf@android": "Needs Android 10 or newer." },
       mzBtn1: "Download the GUI app", mzBtn2: "Install TURN Proxy core", mzBtn3: "Assemble and connect", mzBtn3Sub: "Follow the instructions",
       mzCopied: "Config string copied", mzGetCore: "Don't forget to download the core",
       mzStep1: "1. Open the *TURN Proxy* app", mzStep2: "2. Go to *Settings*", mzStep3: "3. Click on *Core (Binary)*", mzStep4: "4. Press *Import*",
@@ -72,12 +83,12 @@
       p2pMark: "Torrents work here — the setting for full speed",
       p2pPortL: "Incoming port",
       p2pPortD: "Set exactly this port for incoming connections in the torrent client, and turn off the random port at startup (qBittorrent: Options → Connection).",
-      p2pPortAt: "Other peers reach you at {addr}:{port}.",
+      p2pPortAt: "Other torrent clients reach you at {addr}:{port}.",
       p2pHint: "Torrents work here. For full speed, set the torrent client to TCP only, or µTP‑TCP mixed mode to “Prefer TCP” (qBittorrent: Options → Connection / Advanced).",
       rawT: "Faster mode available", rawD: "In the app's settings set the RAW port to {port} and the connection mode to RAW — they live there, not in this link. It drops WireGuard for speed.",
-      notReady: "Not ready yet — open this peer once in the panel to publish it.",
+      notReady: "Not ready yet — open this device once in the panel to publish it.",
       outOfDate: "This link is out of date — ask your administrator for a fresh one.",
-      someBad: "Some peers couldn’t be decrypted — this link may be out of date. Ask your administrator for a fresh one.",
+      someBad: "Some devices couldn’t be decrypted — this link may be out of date. Ask your administrator for a fresh one.",
       invalid: "Invalid link", invalidSub: "This subscription link is missing its identifier.",
       badKey: "The unlock key in this link isn’t valid.",
       incomplete: "Incomplete link",
@@ -85,7 +96,13 @@
       notFound: "Link not found", notFoundSub: "This subscription doesn’t exist, was revoked, or subscriptions are turned off.",
       subDisabledSub: "This subscription has been turned off\nPlease contact your administrator",
       subBlockedWord: "BLOCKED", subExpiredWord: "EXPIRED",
-      pickDevices: "Your devices", pickOpen: "Jump to any device or connection", close: "Close", connections: "Connections",
+      volWord: "LIMIT REACHED", volSubUntil: "Your data limit is used up\nAccess returns on {date}",
+      volSubNever: "Your data limit is used up\nPlease contact your administrator",
+      volDevUntil: "This device's data limit is used up\nAccess returns on {date}",
+      volDevNever: "This device's data limit is used up\nPlease contact your administrator",
+      volUsed: "{used} of {limit} GB used {when}", volResets: "resets {date}", volSlowed: "slowed to 1 Mbit/s",
+      volDay: "today", volWeek: "this week", volMonth: "this month", volTotal: "in total",
+      pickDevices: "Your devices", back: "Back", pickOpen: "Jump to any device or connection", close: "Close", connections: "Connections",
       subExpiredSub: "This subscription has expired\nPlease contact your administrator",
       err: "Something went wrong", errServer: "Couldn’t load this subscription (server error). Please try again later.",
       errNet: "Couldn’t load this subscription. Check your connection and try again.",
@@ -99,18 +116,24 @@
     },
     ru: {
       loading: "Загрузка…", noConfigs: "Пока нет конфигураций",
-      noConfigsSub: "На этой подписке нет активных пиров. Новые появятся здесь автоматически.",
+      noConfigsSub: "На этой подписке нет активных устройств. Новые появятся здесь автоматически.",
       netsTitle: "Сети, к которым у вас есть доступ",
       netsPick: "Доступные сети",
       netsVia: "на {node} · через {via}",
       netsNotCovered: "Настройки этого устройства её не включают — попросите администратора добавить.",
       netsHowTo: "Открывайте их по адресу — например, 192.168.50.10 в браузере или \\\\192.168.50.10 для общих папок Windows.",
       netsNames: "Имя из той сети работает, только если администратор настроил ваше устройство на DNS-сервер этой сети. Автоматический поиск — принтеры, папка «Сеть», имена .local — через туннель не работает.",
-      peer: "Пир", primary: "Главный", download: "Скачать .conf", dl: "Скачать", copyConfig: "Скопировать",
+      peer: "Устройство", primary: "Главный", download: "Скачать .conf", dlQR: "Скачать QR", dlLink: "Скачать ссылку", dl: "Скачать", copyConfig: "Скопировать",
       copied: "Скопировано", copiedClip: "Скопировано в буфер обмена", copyFailed: "Не удалось", showConfig: "Показать текст конфига", showLink: "Показать ссылку", showQR: "Показать QR",
-      dlShort: "Скачать", enlarge: "Нажмите, чтобы увеличить", share: "Поделиться",
+      enlarge: "Нажмите, чтобы увеличить", share: "Поделиться",
       getApp: "Установить {app}", getAppBy: "Скачать {app} от {author} вручную", getAppManual: "Установить {app} вручную", by: " от {author}",
-      getWgClient: "Клиенты WireGuard", getAwgClient: "Клиенты AmneziaWG",
+      apTitle: "Выберите приложение", apChange: "Выбрать другое приложение", apRec: "Рекомендуется", apOneTap: "Открывается одним нажатием",
+      apScan: "Отсканируйте QR в приложении", apPaste: "Вставьте ссылку в приложение", apCli: "Запускается из командной строки",
+      apHint: "Нажмите, чтобы выбрать другое приложение", apAlso1: "{app} подходит ещё для 1 подключения",
+      apAlsoN: "{app} подходит ещё для {n} подключений", apUse: "Использовать и там",
+      apFile: "Импортируйте файл конфигурации в приложении", startConf: "Старт — сохранит конфигурацию для {app}", confSaved: "Файл конфигурации сохранён",
+      liConf1: "1. Откройте *{app}*", liConf2: "2. Добавьте туннель: *Импорт из файла*", liConf3: "3. Выберите *{file}* в «Загрузках» и подключитесь",
+      wingsvOld: "Уже импортировали этот сервер в WINGS V? Сначала удалите тот профиль — WINGS V оставляет старый.",
       dlOpenPage: "Открыть страницу загрузок {host}({app})", dlLatest: "Последняя версия · {ver}", dlPinned: "Версия {ver} · как у этого сервера",
       start: "Старт", startOpen: "Старт — откроет {app}", startGet: "Старт — установит {app}, если его нет",
       startHow: "Открыть приложение или установить?", startOpenApp: "Открыть {app}", startHaveIt: "Уже установлено", startGetApp: "Установить {app}", startNeedIt: "Установить",
@@ -130,6 +153,9 @@
       csqSocksSteps: { linux:   ["1. Скачайте *csq-socks* и откройте *терминал* в папке, куда он сохранился", "2. Установите его: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Выполните csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или csq-socks tun, чтобы весь трафик шёл через туннель"],
                        windows: ["1. Скачайте *csq-socks* и распакуйте архив", "2. Откройте *PowerShell* в этой папке", "3. Выполните .\\csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните .\\csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или .\\csq-socks tun в PowerShell от имени администратора, чтобы весь трафик шёл через туннель"] },
       laluneSteps25: ["1. Откройте *{app}*", "2. Добавьте профиль и выберите протокол *CSQTTR*", "3. *Вставьте* скопированную ссылку", "4. Сохраните и подключитесь"],
+      rawlineNote25: "На сервере CSQTT 2.5 отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT.",
+      dlNotes: { "mcrf@android": "Нужен Android 10 или новее. При первом запуске MCRF скачивает свои движки (для CSQTT / WDTT — около 11 МБ) — разрешите это." },
+      dlNotesWg: { "mcrf@android": "Нужен Android 10 или новее." },
       mzBtn1: "Скачать приложение (GUI)", mzBtn2: "Установить ядро TURN Proxy", mzBtn3: "Собрать и подключиться", mzBtn3Sub: "Следуйте инструкциям",
       mzCopied: "Строка конфигурации скопирована", mzGetCore: "Не забудьте скачать ядро",
       mzStep1: "1. Откройте приложение *TURN Proxy*", mzStep2: "2. Перейдите в *«Настройки»*", mzStep3: "3. Нажмите *«Ядро (Binary)»*", mzStep4: "4. Нажмите *«Импорт»*",
@@ -146,9 +172,9 @@
       p2pPortAt: "Другие участники подключаются к вам по {addr}:{port}.",
       p2pHint: "Торренты здесь работают. Для полной скорости включите в торрент-клиенте только TCP или алгоритм смешанного режима µTP‑TCP «Предпочитать TCP» (qBittorrent: Настройки → Соединение / Дополнительно).",
       rawT: "Доступен быстрый режим", rawD: "В настройках приложения укажите RAW-порт {port} и режим подключения RAW — они хранятся там, а не в этой ссылке. Работает без WireGuard.",
-      notReady: "Ещё не готово — откройте этот пир один раз в панели, чтобы опубликовать.",
+      notReady: "Ещё не готово — откройте это устройство один раз в панели, чтобы опубликовать.",
       outOfDate: "Эта ссылка устарела — попросите у администратора новую.",
-      someBad: "Некоторые пиры не удалось расшифровать — возможно, ссылка устарела. Попросите у администратора новую.",
+      someBad: "Некоторые устройства не удалось расшифровать — возможно, ссылка устарела. Попросите у администратора новую.",
       invalid: "Неверная ссылка", invalidSub: "В этой ссылке отсутствует идентификатор.",
       badKey: "Ключ разблокировки в этой ссылке недействителен.",
       incomplete: "Неполная ссылка",
@@ -156,7 +182,13 @@
       notFound: "Ссылка не найдена", notFoundSub: "Эта подписка не существует, была отозвана или подписки отключены.",
       subDisabledSub: "Эта подписка отключена\nОбратитесь к администратору",
       subBlockedWord: "ЗАБЛОКИРОВАНО", subExpiredWord: "ИСТЕКЛО",
-      pickDevices: "Ваши устройства", pickOpen: "Перейти к любому устройству или подключению", close: "Закрыть", connections: "Подключения",
+      volWord: "ЛИМИТ ИСЧЕРПАН", volSubUntil: "Лимит трафика исчерпан\nДоступ вернётся {date}",
+      volSubNever: "Лимит трафика исчерпан\nОбратитесь к администратору",
+      volDevUntil: "Лимит трафика этого устройства исчерпан\nДоступ вернётся {date}",
+      volDevNever: "Лимит трафика этого устройства исчерпан\nОбратитесь к администратору",
+      volUsed: "Использовано {used} из {limit} ГБ {when}", volResets: "сброс {date}", volSlowed: "скорость снижена до 1 Мбит/с",
+      volDay: "сегодня", volWeek: "за неделю", volMonth: "за месяц", volTotal: "всего",
+      pickDevices: "Ваши устройства", back: "Назад", pickOpen: "Перейти к любому устройству или подключению", close: "Закрыть", connections: "Подключения",
       subExpiredSub: "Срок действия этой подписки истёк\nОбратитесь к администратору",
       err: "Что-то пошло не так", errServer: "Не удалось загрузить подписку (ошибка сервера). Попробуйте позже.",
       errNet: "Не удалось загрузить подписку. Проверьте соединение и попробуйте снова.",
@@ -185,14 +217,22 @@
   var FORK_ORDER_FALLBACK = ["cacggghp", "WINGS-N", "samosvalishe", "Moroka8", "anton48"];
   function turnServers() { return (_lastData && _lastData.turn_catalog && _lastData.turn_catalog.servers) || null; }
   function turnServer(f) { var s = turnServers() || []; for (var i = 0; i < s.length; i++) if (s[i].id === f) return s[i]; return null; }
-  // A fork's shown name is its catalog label, never the internal id (they differ where a fork changed hands: samosvalishe → hack-diaz).
+  // A fork's shown name is its catalog label, never the internal id (they differ where a fork changed hands: samosvalishe → hackdiaz).
   function forkLabel(f) { var s = turnServer(f); return (s && s.label) || f; }
+  // The csqtt fork a server RUNS — its line, from the binary the node reports — not the one its record names: while a fork
+  // switch is pending, or after one failed and the node fell back, they differ, and MRTT's apps and amurcanov's can't cross lines.
+  function csqttRunFork(cd) {
+    var fk = (cd && cd.fork) || "csqtt", line = cd && cd.line, s = turnServers() || [];
+    if (!line) return fk;
+    for (var i = 0; i < s.length; i++) if (s[i].kind === "csqtt" && s[i].line && s[i].line === line) return s[i].id;
+    return (turnServer(fk) || {}).line ? "csqtt" : fk;
+  }
   if (window.SWGTurn && SWGTurn.setForkLabel) SWGTurn.setForkLabel(forkLabel);   // {fork} in a server name is the name (q189 HE-8)
   if (window.SWGTurn && SWGTurn.setCliAuthors) SWGTurn.setCliAuthors(function (f) { var s = turnServer(f); return s && s.cli_authors; });   // the served CLI builds
   function forkRank(f) { var s = turnServers(); if (s && s.length) { for (var i = 0; i < s.length; i++) if (s[i].id === f) return i; return s.length; } var j = FORK_ORDER_FALLBACK.indexOf(f); return j < 0 ? FORK_ORDER_FALLBACK.length : j; }
   // WireGuard-only forks (the client can't front AmneziaWG) — from the catalog server's `protocols` (no "awg"); so
   // such a fork isn't offered for an AWG peer. The fallback mirrors the panel's old TURN_WG_ONLY.
-  var TURN_WG_ONLY_FALLBACK = { anton48: 1 };   // samosvalishe (hack-diaz) carries AmneziaWG since free-turn-proxy v3.2.0, as the catalog says
+  var TURN_WG_ONLY_FALLBACK = { anton48: 1 };   // samosvalishe (hackdiaz) carries AmneziaWG since free-turn-proxy v3.2.0, as the catalog says
   function turnWgOnly(f) { var s = turnServer(f); if (s && s.protocols) return s.protocols.indexOf("awg") < 0; return !!TURN_WG_ONLY_FALLBACK[f]; }
 
   // AXIS-3: the client-app install link for a server fork, from the panel's turn_catalog (server → clients[0] →
@@ -214,7 +254,7 @@
   // Rank a turn-proxy fork by the class of the client it resolves to for THIS visitor — matching the panel picker:
   // native app · friendly app · native sidecar · friendly sidecar · plain (so the "best" connection sorts first).
   function turnCellRank(forkId, awg) {
-    var ga = turnGetApp(forkId, null, awg); if (!ga) return 9;
+    var ga = turnGetApp(forkId, null, awg, undefined, "default"); if (!ga) return 9;   // the operator's default: a pick never moves a card
     var srv = turnServer(forkId), compat = (srv && srv.compat) || {};
     var isCli = ga.cid === "sidecar" || ga.enc === "sidecar";
     var cls = isCli ? (compat.sidecar || "native") : (compat[ga.cid] || "");
@@ -254,7 +294,15 @@
   // catalog — anton48's VK TURN Proxy on iOS) is never handed out for it; the next app is, or none.
   // `line` — a csqtt server's running line (2.1 / 2.5): the two do not speak to each other, so only an app of the server's
   // line is offered. "" (an older node, which runs 2.1 only) filters nothing.
-  function turnGetApp(forkId, ver, awg, line) {
+  // `mode` (item 24): none = what the card hands out — the visitor's own pick (appPick) while it is still in the list, else
+  // the operator's default; "default" = the operator's default alone (card ranking: a pick never moves a card); "all" = every
+  // app this OS can use for the server, in the picker's order, each with its compat class (`cls`).
+  function turnGetApp(forkId, ver, awg, line, mode) {
+    if (!mode) {
+      var lst = turnAppList(forkId, ver, awg, line), pk = appPick(appScope(forkId, line));
+      for (var pi = 0; pk && pi < lst.length; pi++) if (lst[pi].cid === pk) return lst[pi];
+      return lst[0] || null;   // a stale pick (line switched, app retired) falls back silently; the key stays
+    }
     var srv = turnServer(forkId), clients = ((_lastData && _lastData.turn_catalog) || {}).clients || {};
     var os = subOs();
     function has(links) { return links && (links.url || links.github || links.play || links.appstore); }
@@ -275,7 +323,8 @@
       var cl = clients[cid], links = cl && cl.platforms && cl.platforms[os];   // this OS only — no cross-OS fallback
       if (!has(links) || (awg && cl.awg === false)) return null;
       var lineGate = !!line && forkId === "csqtt";
-      if (lineGate && (cl.csqtt_lines || ["2.1"]).indexOf(line) < 0) return null;   // this app speaks another csqtt line
+      // a node that reports no line runs 2.1, so an app without 2.1 (Rawline) is not offered there either
+      if (forkId === "csqtt" && (cl.csqtt_lines || ["2.1"]).indexOf(line || "2.1") < 0) return null;   // this app speaks another csqtt line
       links = pinned(links);
       // The server's own app follows the server through its release pin. With no release of this server's line yet, the
       // fallback is the latest release — the OTHER line's app, which cannot connect: offer nothing rather than it.
@@ -306,16 +355,16 @@
     // 1) the admin's chosen END-USER default for this (fork, OS): a client id, or "sidecar@<author>" (a CLI build).
     //    Honoured ONLY if that client is still COMPATIBLE with the fork — a saved default goes stale when a pairing is
     //    retired (e.g. VK TURN Proxy dropped from MYSOREZ), and a stale default must never resurrect a dead pairing.
-    // A csqtt 2.5 server reads the operator's default for its line first (turn_client_default["csqtt@2.5"]; operator,
-    // 2026-10-29): "none" hides only 2.5 servers on this OS, an app of the line is handed out, and anything else — unset,
-    // stale, of the other line — falls through to the path below, unchanged (the "csqtt" default if it speaks 2.5, else
-    // the rank).
-    if (forkId === "csqtt" && line === "2.5") {
-      var d25 = (((_lastData && _lastData.turn_client_default) || {})["csqtt@2.5"] || {})[os];
+    // A csqtt server on a Version other than 2.1 (2.5) reads the operator's default for its line first
+    // (turn_client_default["csqtt@<line>"]; operator, 2026-10-29; MRTT is a fork — its own key, "mrtt"): "none" hides only that line's servers on this OS, an app
+    // of the line is handed out, and anything else — unset, stale, of another line — falls through to the path below,
+    // unchanged (the "csqtt" default if it speaks the line, else the rank).
+    if (mode === "default" && forkId === "csqtt" && line && line !== "2.1") {
+      var d25 = (((_lastData && _lastData.turn_client_default) || {})["csqtt@" + line] || {})[os];
       if (d25 === "none") return null;
       if (d25 && clients[d25] && (compat[d25] || !hasCompat)) { var b25 = build(d25); if (b25) return b25; }
     }
-    var def = (((_lastData && _lastData.turn_client_default) || {})[forkId] || {})[os];
+    var def = mode === "all" ? "" : (((_lastData && _lastData.turn_client_default) || {})[forkId] || {})[os];
     // "none" = the operator chose DON'T OFFER this server on this OS. Return nothing and stop — every caller
     // already treats a falsy app as "hide this deployment entirely" (no card, no dot), which is exactly the
     // intent. It must short-circuit BEFORE the compat-ranked fallback below, or the deliberate choice would
@@ -338,6 +387,7 @@
     for (var id in clients) if (compat[id] && has(clients[id].platforms && clients[id].platforms[os])) ranked.push(id);
     // compat band first, then the one-tap (autostart) apps ahead of paste/QR-only ones, then alphabetical — mirrors the panel picker.
     ranked.sort(function (a, b) { return rank(a) - rank(b) || ((autostartOf(b) ? 1 : 0) - (autostartOf(a) ? 1 : 0)) || (a < b ? -1 : a > b ? 1 : 0); });
+    if (mode === "all") return ranked.map(function (cid) { var r = build(cid); if (r) r.cls = compat[cid]; return withCli(r, cliAuthors[0]); }).filter(Boolean);
     // A WDTT fork's system default is its own app, the top of this rank (until 2026-10-14 XXcipherX's one-tap app
     // stood in where a fork's own could not open one-tap; its repository is gone — the panel's picker agrees).
     for (var k = 0; k < ranked.length; k++) { var r2 = build(ranked[k]); if (r2) return withCli(r2, cliAuthors[0]); }
@@ -348,6 +398,208 @@
       for (var j = 0; j < cids.length; j++) { var r = build(cids[j]); if (r) return withCli(r, cliAuthors[0]); }
     }
     return null;
+  }
+  // ── Item 24: the visitor picks the app (operator, 2026-11-25) ────────────────────────────────────────────────────────
+  // A pick is kept on THIS device (which app is installed is a fact about the phone), per server type × OS, under the
+  // operator default's own key: the fork, csqtt@<line> for a csqtt line other than 2.1, mrtt. A pick of the default clears it.
+  function appScope(forkId, line) { return (forkId === "csqtt" && line && line !== "2.1") ? "csqtt@" + line : forkId; }
+  function appPickKey(scope) { return "swgsub-app:" + scope + ":" + subOs(); }
+  function appPick(scope) { return _ls(appPickKey(scope)) || ""; }
+  function setAppPick(scope, cid) { _lsSet(appPickKey(scope), cid); }
+  function appIsCli(cid) { var cl = (((_lastData && _lastData.turn_catalog) || {}).clients || {})[cid] || {}; return cid === "sidecar" || cl.encoder === "sidecar" || !!cl.cli; }
+  // The list: the operator's default first, then every other app this OS can use for the server. A slow (plain) app is left
+  // out unless it IS the default, and so is a command-line client on a phone (Termux only in practice; operator, 2026-11-25).
+  function turnAppList(forkId, ver, awg, line) {
+    var def = turnGetApp(forkId, ver, awg, line, "default"); if (!def) return [];
+    var out = [def], phone = subOs() === "android" || subOs() === "ios";
+    turnGetApp(forkId, ver, awg, line, "all").forEach(function (r) {
+      if (r.cid !== def.cid && r.cls !== "plain" && !(phone && appIsCli(r.cid))) out.push(r);
+    });
+    return out;
+  }
+  var SWAP_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 13.5V2.5M2.3 5.2 5 2.5l2.7 2.7M11 2.5v11M8.3 10.8 11 13.5l2.7-2.7"/></svg>';
+  var CHECK_SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 16" width="1em" height="1em" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 8.6 6.4 12 13 4.6"/></svg>';
+  var _appCells = [];   // this render's connections with a choice — the "Use it there too" offer reads them
+  function appAuthor(r) { return (r && (r.author || r.cliAuthor)) || ""; }
+  function appHow(r) {
+    if (r.autostart) return t("apOneTap");
+    if (appIsCli(r.cid)) return t("apCli");
+    var cl = (((_lastData && _lastData.turn_catalog) || {}).clients || {})[r.cid] || {};
+    return (cl.qr && appScans(r.cid)) ? t("apScan") : t("apPaste");
+  }
+  function appListInfo(scope, sub, list, cur) {
+    return { scope: scope, sub: sub, cur: cur ? cur.cid : "", def: list.length ? list[0].cid : "",
+             list: list.map(function (r) { return { cid: r.cid, name: r.productName || r.app, author: appAuthor(r), how: r.how || appHow(r) }; }) };
+  }
+  // "<app> by <author>" as one label: the badge, the roll and the list all build it here
+  function appLabel(name, author) {
+    var lbl = el("span", "ap-lbl"); lbl.appendChild(el("span", "ap-nm", name));
+    if (author) { var by = tagBy(author); by.classList.add("ap-au"); lbl.appendChild(by); }
+    return lbl;
+  }
+  // The badge of a csqtt / WDTT / turn card: "<app> by <author>" — no fork in front, the author always, a native app's too
+  // (operator, 2026-11-25) — then the port that tells two relays of one fork apart. `kind` leads only in the connection list,
+  // which names connections side by side: an interface's type (CSQTT, WDTT), a turn proxy's server author; hidden on the
+  // card, and dropped where it repeats the app ("CSQTT", not "CSQTT · CSQTT").
+  function appBadge(kind, kindColor, name, author, color, port) {
+    var tag = el("span", "scell-tag");
+    // the kind drops where the app repeats it, its port aside ("WDTT :56000 · WDTT" reads "WDTT :56000"): the port then
+    // shows in the connection list too, where it otherwise rides the kind
+    var echo = !!kind && String(kind).replace(/ :\d+$/, "").toUpperCase() === String(name).toUpperCase();
+    if (kind && !echo) {
+      var kd = el("span", "scell-tag-kind"), ks = el("span", null, kind); ks.style.color = kindColor;
+      kd.appendChild(ks); kd.appendChild(el("span", "scell-tag-sep", " · ")); tag.appendChild(kd);
+    }
+    var app = el("span", "scell-app"); app.style.color = color; app.appendChild(appLabel(name, author)); tag.appendChild(app);
+    if (port) tag.appendChild(el("span", "scell-tag-port" + (echo ? " scell-tag-port-on" : ""), ":" + port));
+    return tag;
+  }
+  // With two or more apps the label is a chip and the whole badge is the target (≥44 px tall); one app (most of iOS) stays
+  // text, no dead control.
+  var _apHintT = 0;
+  function wireAppChip(tag, info) {
+    if (info.list.length < 2) return;
+    _appCells.push(info);
+    var chip = tag.querySelector(".scell-app");
+    tag.classList.add("scell-tag-pick"); tag.setAttribute("role", "button"); tag.tabIndex = 0;
+    tag.setAttribute("aria-label", t("apChange") + ": " + chip.textContent);
+    chip.classList.add("scell-appchip");
+    var sw = el("span", "ap-swap"); sw.appendChild(svgNode(SWAP_SVG)); chip.appendChild(sw);
+    var open = function (e) { e.preventDefault(); e.stopPropagation(); appHintDone(); openAppPicker(info); };
+    tag.onclick = open;
+    tag.onkeydown = function (e) { if (e.key === "Enter" || e.key === " ") open(e); };
+    tag._apInfo = info; info._tag = tag;
+    if (!appHintSeen()) { clearTimeout(_apHintT); _apHintT = setTimeout(scheduleAppHint, 0); }   // once the page is built
+  }
+  // A pick rebuilds the page and the tapped badge stays where it was on screen (the lang/theme rebuild lands on the
+  // connection's top instead: right for a header button, a jump for a badge mid-screen). The offer's rebuild has no tapped
+  // badge, so the one nearest the middle of the screen stays put.
+  function reRenderAt(tag) {
+    var tags = function () { return document.querySelectorAll(".scell-tag-pick"); };
+    if (!tag || !document.body.contains(tag)) {
+      var bd = Infinity, mid = innerHeight / 2;
+      Array.prototype.forEach.call(tags(), function (x) {
+        var r = x.getBoundingClientRect(); if (!r.width || r.right < 0 || r.left > innerWidth) return;
+        if (Math.abs(r.top - mid) < bd) { bd = Math.abs(r.top - mid); tag = x; }
+      });
+    }
+    var idx = tag ? Array.prototype.indexOf.call(tags(), tag) : -1, top0 = tag ? tag.getBoundingClientRect().top : 0;
+    return Promise.resolve(reRender()).then(function () {
+      var nt = idx >= 0 ? tags()[idx] : null; if (!nt) return;
+      var d = nt.getBoundingClientRect().top - top0; if (Math.abs(d) < 1) return;
+      var pg = nt.closest(".pager");   // the pager scrolls in portrait, the window on a desktop
+      if (pg && pg.scrollHeight > pg.clientHeight + 1 && getComputedStyle(pg).overflowY !== "visible") pg.scrollTop += d;
+      else window.scrollTo(window.scrollX || 0, (window.scrollY || 0) + d);
+    });
+  }
+  function openAppPicker(info) {
+    closeAllHints();
+    var ov = el("div", "cp-overlay"), panel = el("div", "cp-panel ap-panel");
+    var head = el("div", "cp-head"), title = el("div", "cp-title"), list = el("div", "cp-list");
+    var x = el("button", "cp-close"); x.type = "button"; x.setAttribute("aria-label", t("close")); x.textContent = "×";
+    x.onclick = dismissHints;
+    title.appendChild(el("span", "cp-eyebrow", t("apTitle")));
+    head.appendChild(title); head.appendChild(x);
+    panel.appendChild(head);
+    panel.appendChild(el("div", "ap-sub", info.sub + (platLbl(subOs()) ? " · " + platLbl(subOs()) : "")));
+    panel.appendChild(list); ov.appendChild(panel);
+    ov.onclick = function (e) { if (e.target === ov) dismissHints(); };
+    info.list.forEach(function (a) {
+      var on = a.cid === info.cur, r = el("button", "cp-row ap-row" + (on ? " on" : "")); r.type = "button";
+      var main = el("span", "ap-main"), top = el("span", "ap-top"), end = el("span", "ap-end"), ck = el("span", "ap-check");
+      top.appendChild(el("span", "cp-name", a.name));
+      if (a.author) top.appendChild(el("span", "ap-by", t("by").replace("{author}", forkLabel(a.author)).trim()));
+      main.appendChild(top); main.appendChild(el("span", "ap-how", a.how)); r.appendChild(main);
+      if (a.cid === info.def) end.appendChild(el("span", "ap-rec", t("apRec")));
+      if (on) ck.appendChild(svgNode(CHECK_SVG));
+      end.appendChild(ck); r.appendChild(end);
+      r.onclick = function () { dismissHints(); if (!on) pickApp(info, a); };
+      list.appendChild(r);
+    });
+    document.body.appendChild(ov);
+    _pickOv = ov;   // the config picker's slot: closeAllHints, Escape and Back close it the same way
+    attachSwipeClose(ov, dismissHints, panel);
+    setTimeout(function () { document.addEventListener("keydown", _pickKey, true); }, 0);
+    armOverlayBack();
+  }
+  function pickApp(info, a) {
+    if (_toastEl && _toastEl.classList.contains("ap-toast")) { try { _toastEl.remove(); } catch (_) {} _toastEl = null; clearTimeout(_toastT); }   // an earlier offer would overwrite this pick
+    // The offer, counted BEFORE the rebuild (render is async, and the registry is empty until it finishes): this app on the
+    // page's other connections that still follow their default — one whose default already is this app has nothing to change.
+    var scopes = {}, n = 0, reset = a.cid === info.def;
+    if (!reset) _appCells.forEach(function (c) {
+      if (c.scope === info.scope || appPick(c.scope) || c.cur === a.cid || !c.list.some(function (x) { return x.cid === a.cid; })) return;
+      scopes[c.scope] = 1; n++;
+    });
+    setAppPick(info.scope, reset ? "" : a.cid);
+    reRenderAt(info._tag);
+    if (n) showActionToast(t(n === 1 ? "apAlso1" : "apAlsoN").replace("{app}", a.name).replace("{n}", n), t("apUse"), function () {
+      for (var s in scopes) setAppPick(s, a.cid);
+      reRenderAt(null);
+    });
+  }
+  function showActionToast(msg, label, fn) {
+    if (_toastEl) { try { _toastEl.remove(); } catch (_) {} clearTimeout(_toastT); }
+    var box = el("div", "sub-toast ap-toast"), b = el("button", "ap-toast-b", label); b.type = "button";
+    var gone = function () { try { box.remove(); } catch (_) {} if (_toastEl === box) _toastEl = null; clearTimeout(_toastT); };
+    b.onclick = function (e) { e.stopPropagation(); gone(); fn(); };
+    box.appendChild(el("span", "ap-toast-t", msg)); box.appendChild(b);
+    document.body.appendChild(box); _toastEl = box; _toastT = setTimeout(gone, 8000);
+  }
+  // Once per device, the first chip to come fully into view rolls its label through up to three other apps and lands back
+  // on its own; never again after it played or after any chip tap. Reduced motion: a one-line hint under it instead.
+  var _apHintIO = null;
+  function appHintSeen() { return _ls("swgsub-apphint") === "1"; }
+  function appHintDone() {
+    _lsSet("swgsub-apphint", "1");
+    if (_apHintIO) { _apHintIO.disconnect(); _apHintIO = null; }
+    var h = document.querySelector(".ap-hint"); if (h) h.remove();
+  }
+  function scheduleAppHint() {
+    if (appHintSeen() || !window.IntersectionObserver) return;
+    if (_apHintIO) _apHintIO.disconnect();
+    _apHintIO = new IntersectionObserver(function (ents) {
+      for (var i = 0; i < ents.length; i++) if (ents[i].isIntersecting) {
+        var tag = ents[i].target.closest(".scell-tag-pick"); _apHintIO.disconnect(); _apHintIO = null;
+        setTimeout(function () { if (!appHintSeen() && document.body.contains(tag)) playAppHint(tag); }, 700);
+        return;
+      }
+    }, { threshold: [1] });
+    // the chip itself: the badge's hit-area padding reaches past the card row's clipped edge, so the badge is never wholly "in view"
+    Array.prototype.forEach.call(document.querySelectorAll(".scell-tag-pick .scell-appchip"), function (c) { _apHintIO.observe(c); });
+  }
+  function playAppHint(tag) {
+    _lsSet("swgsub-apphint", "1");
+    var info = tag._apInfo, chip = tag.querySelector(".scell-appchip"), lbl = chip && chip.querySelector(".ap-lbl");
+    if (!info || !lbl) return;
+    if (!chip.animate || (window.matchMedia && matchMedia("(prefers-reduced-motion: reduce)").matches)) {   // no Web Animations: the hint too
+      var row = tag.parentNode; row.parentNode.insertBefore(el("div", "ap-hint", t("apHint")), row.nextSibling); return;
+    }
+    // the whole "<app> by <author>" rolls, the chip's width following each label in turn
+    var me = info.list.filter(function (a) { return a.cid === info.cur; })[0]; if (!me) return;
+    var seq = [me].concat(info.list.filter(function (a) { return a !== me; }).slice(0, 3)).concat([me]);
+    var w0 = lbl.getBoundingClientRect().width, roll = el("span", "ap-roll"), inner = el("span", "ap-roll-in");
+    seq.forEach(function (a) { var r = appLabel(a.name, a.author); r.classList.add("ap-roll-i"); inner.appendChild(r); });
+    roll.appendChild(inner); lbl.replaceWith(roll);
+    var kids = Array.prototype.slice.call(inner.children);
+    var ws = kids.map(function (r) { return r.getBoundingClientRect().width; });
+    var lh = Math.max.apply(null, kids.map(function (r) { return r.getBoundingClientRect().height; }));
+    kids.forEach(function (r) { r.style.height = lh + "px"; });   // one row height, so each step lands exactly
+    roll.style.height = lh + "px"; roll.style.width = w0 + "px";
+    var steps = seq.length - 1, dur = 420 * steps + 300, kf = [], kw = [], ease = "cubic-bezier(.55,0,.25,1)";
+    for (var i = 0; i < steps; i++) {
+      kf.push({ transform: "translateY(" + (-i * lh) + "px)", offset: i / steps });
+      kf.push({ transform: "translateY(" + (-i * lh) + "px)", offset: (i + 0.5) / steps, easing: ease });
+      kw.push({ width: ws[i] + "px", offset: i / steps });
+      kw.push({ width: ws[i] + "px", offset: (i + 0.5) / steps, easing: ease });
+    }
+    kf.push({ transform: "translateY(" + (-steps * lh) + "px)", offset: 1 }); kw.push({ width: ws[steps] + "px", offset: 1 });
+    inner.animate(kf, { duration: dur, fill: "forwards" });
+    roll.animate(kw, { duration: dur });
+    var c = getComputedStyle(chip).color.replace(/^rgba?\(([^)]*)\)$/, "$1").split(",").slice(0, 3).join(",");
+    chip.animate([{ boxShadow: "0 0 0 0 rgba(" + c + ",0)" }, { boxShadow: "0 0 0 4px rgba(" + c + ",.28)", offset: 0.25 },
+                  { boxShadow: "0 0 0 4px rgba(" + c + ",.28)", offset: 0.75 }, { boxShadow: "0 0 0 0 rgba(" + c + ",0)" }],
+                 { duration: dur, easing: "ease-in-out" }).onfinish = function () { roll.replaceWith(lbl); };
   }
   // The visitor's device OS, mapped to a catalog platform key (best-effort from the UA / platform string).
   function _subDetectOs() {
@@ -400,10 +652,11 @@
   // forks, these are the well-known official apps, so their store links are hardcoded defaults (not admin-curated).
   // Platform-aware — the sub page is opened on the user's OWN device, so we link to the matching store; desktop
   // falls back to the app's install page.
-  // The WG/AWG client apps, per OS. Amnezia VPN is the one app with a `vpn://` browser one-tap import (Android only —
-  // WireGuard/AmneziaWG register NO URL scheme on any OS), so it leads; the others import a .conf by file/QR.
+  // The WG/AWG client apps, per OS. Amnezia VPN leads (its `vpn://` link, one tap on Android); Rawline and WINGS V open
+  // with links of their own; WireGuard, AmneziaWG and MCRF register NO URL scheme, so they import the .conf by file/QR.
   // ── Vendor brand marks, inline ───────────────────────────────────────────────────────────────────
-  // These were three files swg-sub served (_a/wireguard.svg, _a/amneziavpn.svg, _a/amneziawg.png).
+  // These were three files swg-sub served (_a/wireguard.svg, _a/amneziavpn.svg, _a/amneziawg.png); the AmneziaWG
+  // raster went with the WG / AWG multi-app bubble (item 24 — the card names its one app now).
   // Inline now, like the turn mark further down: a logo is one place in one file instead of an asset
   // named in FOUR shipped-file lists (Dockerfile COPY, swg-sub's serve map, nix/package.nix subWeb,
   // lib/common.sh SUB_WEB) whose omission breaks only a FRESH build, never a running box.
@@ -413,31 +666,37 @@
     wireguard: '<svg viewBox="0 0 300 300" xmlns="http://www.w3.org/2000/svg"><path d="m 299.74526,145.56 c 0,0 6.9396,-145.56 -153.04,-145.56 C 5.2252602,0 0.80526022,139.63 0.80526022,139.63 c 0,0 -20.81100022,160.37 149.15999978,160.37 163.02,0 149.78,-154.44 149.78,-154.44 z" fill="#88171a" /><path fill="#ffffff" d="m 101.94526,94.697 c 30.017,-18.364 68.366,-7.1401 82.735,20.476 2.7233,5.2338 3.0694,13.291 1.3447,18.782 -5.9546,18.956 -20.014,29.587 -39.312,34.103 5.6892,-4.8707 10.218,-10.394 11.659,-18.025 a 26.402,26.402 0 0 0 -4.5425,-20.956 26.76,26.76 0 0 0 -30.811,-9.3892 c -11.881,4.5111 -18.389,15.354 -17.216,28.683 1.0898,12.381 10.484,20.405 28.061,23.453 -2.627,1.3904 -4.6503,2.4144 -6.6299,3.5172 a 63.918,63.918 0 0 0 -20.544,17.868 c -1.7839,2.4084 -3.0104,2.6024 -5.727,0.94116 -35.338,-21.61 -37.609,-75.844 0.98226,-99.453 z m -26.449,133.53 c -5.6769,1.441 -11.178,3.5742 -16.981,5.4775 2.8385,-19.151 25.265,-36.788 44.23,-34.776 a 48.881,48.881 0 0 0 -9.242,25.893 c -6.302,1.1606 -12.241,1.9414 -18.007,3.405 z m 120.79,-186.98 c 5.6099,0.20612 11.23,0.12091 16.844,0.25378 a 29.052,29.052 0 0 1 4.1674,0.58069 40.607,40.607 0 0 1 -4.2357,5.4332 c -2.007,1.8701 -4.2745,3.6986 -7.1661,0.856 -0.6955,-0.68372 -2.3386,-0.52679 -3.5487,-0.54272 -5.5823,-0.07336 -11.172,-0.25177 -16.746,-0.04132 a 104.04,104.04 0 0 0 -14.425,1.473 c -0.89368,0.16046 -2.2299,3.1315 -1.8191,4.227 0.9693,2.5853 2.3833,5.4363 4.4779,7.0898 7.7403,6.11 15.972,11.596 23.748,17.664 7.556,5.8966 14.589,12.358 18.875,21.253 5.5843,11.59 5.747,23.743 3.3388,35.95 -4.0203,20.378 -14.333,37.261 -31.032,49.524 -6.7288,4.941 -15.06,7.7451 -22.767,11.295 -6.778,3.1225 -13.755,5.8115 -20.549,8.9008 -12.249,5.5695 -19.133,18.865 -17.108,32.688 1.8585,12.685 12.987,23.271 25.735,25.456 15.292,2.6216 31.071,-7.3163 34.812,-22.86 4.2067,-17.478 -5.2898,-33.083 -23.065,-37.813 -0.78271,-0.20831 -1.5684,-0.40552 -3.2012,-0.8269 4.7549,-2.1245 8.8614,-3.6381 12.653,-5.7244 q 9.9213,-5.4594 19.481,-11.562 c 1.8742,-1.199 2.8868,-1.1996 4.4852,0.18225 12.225,10.57 19.518,23.718 21.563,39.839 3.3845,26.684 -9.2471,51.198 -33.072,63.762 -36.86,19.439 -81.965,-2.6864 -90.106,-43.552 -6.9738,-35.003 17.73,-66.754 47.462,-72.884 12.787,-2.6364 24.48,-7.9596 33.57,-17.807 5.8652,-6.3541 8.7084,-11.806 9.6772,-14.266 a 39.565,39.565 0 0 0 2.7211,-14.469 33.867,33.867 0 0 0 -2.9654,-12.398 c -3.104,-7.075 -14.995,-18.33 -17.939,-20.704 l -28,-21.921 c -0.98761,-0.81256 -2.0994,-0.75366 -4.5079,-0.59045 -2.8611,0.19391 -10.175,0.59888 -13.331,-0.22815 2.553,-1.9321 9.5132,-4.7451 12.502,-7.007 -9.0734,-6.1297 -19.43,-3.9158 -28.941,-5.7461 2.1992,-4.0959 13.081,-10.39 19.27,-11.091 a 91.533,91.533 0 0 0 -1.6876,-10.281 c -0.37781,-1.3917 -1.9312,-2.7408 -3.2864,-3.5355 -3.286,-1.9267 -6.7694,-3.5167 -10.549,-5.4327 a 21.936,21.936 0 0 1 11.332,-3.5055 42.316,42.316 0 0 1 11.348,1.1056 c 6.7422,1.5405 12.124,0.53491 17.488,-4.048 -4.222,-1.7002 -8.4435,-3.2535 -12.538,-5.0907 a 123.04,123.04 0 0 1 -11.779,-6.1583 c 10.622,1.4755 20.896,5.4585 31.757,4.0034 q 0.1387,-0.74048 0.27728,-1.4809 c -8.1194,-1.8899 -16.239,-3.7798 -25.229,-5.8724 15.04,-1.3769 29.042,-1.604 42.301,4.8541 3.731,1.8173 7.6348,3.3215 11.211,5.3972 1.7443,1.0124 2.9186,3.0078 4.3496,4.5594 1.1366,1.2325 2.0495,2.8837 3.446,3.6264 5.3,2.8184 11.134,2.9291 17.078,2.7879 0.0444,-0.67694 0.0861,-1.3114 0.1308,-1.9933 5.9821,1.8693 12.715,8.7679 12.704,13.806 -9.6911,0 -19.374,-0.037 -29.056,0.05389 -1.0348,0.0097 -2.0626,0.76563 -3.0936,1.1754 0.97986,0.57067 1.9428,1.5994 2.9423,1.6362 z" /><path fill="#88171a" d="m 183.78526,26.906 a 1.4806,1.4806 0 0 0 -0.18927,2.3686 2.2326,2.2326 0 0 0 3.0724,0.8219 c 0.9328,-0.47052 1.8478,-0.97137 2.975,-1.5665 -0.9079,-0.775 -1.6362,-1.4148 -2.3857,-2.0324 -1.318,-1.086 -2.411,-0.40386 -3.4724,0.40833 z" /></svg>',
     amnezia: '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><path d="M174.6 444.7c7.7-.6 18.2.3 17-12.5-5.1-1.9-10.6-3.8-15.4-6.1-.6-.3-1.3-.6-1.9-1-9.6 6.1-15.4 16.3-24.6 22.7-.3.6-1 1-1.3 1.6 1.6.3 3.5 1 5.4 1.6 7.4.4 13.8-5.3 20.8-6.3" fill="#fedaa5"/><path d="M0 388.4c.3.3.6.6 1 .3h.3v-2.9L0 387.1zm280.5-152.9c6.7-.3 13.4-.3 19.8 3.8 1 0 1.9-.3 2.6 0 16.3 10.2 7.7-7.7 7.7-8.6 0-2.9.3-5.4 1-7.7-2.2-4.2-4.2-8.3-5.8-12.5-4.2-11.5-7.7-23.3-11.5-34.9-4.2 9-8 18.2-11.2 27.8-.3.6-.6 1.3-1.3 1.9-2.2 2.6-6.7 2.6-10.9 1.9 2.6 5.4 4.8 10.9 6.7 16.6 1.6 3.7 2.6 7.9 2.9 11.7m28.2-90.2c-1.9 4.5-4.2 9-6.1 13.1 22.4 8.3 42.5 20.2 60.1 36.1 2.9 2.6 5.1 5.4 7.4 8.3 1.3 1.6 2.2 3.5 3.2 5.4 4.5.3 9.3 0 13.8-2.2 3.2-1.6 6.1-4.5 9-6.7 0 0-.3 0-.3-.3 5.4-7.7 12.8-14.7 16.6-22.7-2.6-1.9-5.1-3.8-8-5.4-2.6-1.6-3.8-4.5-2.6-7.4.3-.6.6-1.6 1.3-2.2 1-2.2.3-5.1-1.6-6.4-2.6-1.6-5.4-2.9-8.3-2.9-1.6 0-3.5-.3-4.8-1.6-8.6-7.7-16.3-15.7-24.9-22.4-12.2-9.6-24.6-18.6-37.1-27.5-4.5-3.2-9.9-4.5-15.7-4.5-4.8.3-9.6 0-14.1 0h-.6c1.9 5.1 4.5 9.9 5.1 15.4 1.2 12.2 12.7 22.7 7.6 33.9" fill="#fce8ec"/><path d="M127.6 472.5c-1.9 2.9-4.5 5.1-6.1 8.3-4.2 9-4.8-1.6-8-1.6h-3.2c-.6 2.6-1.3 5.4-1.6 8-.6 2.9-.6 6.1-1 9-.3 3.2 2.2 5.8 5.1 4.8 3.5-1.3 5.8-3.5 7.4-7 2.2-5.4 4.2-10.6 6.1-16-.3-1 1-3.5 1.3-5.5m328.2-251.4 1.6-1.6c14.1-12.8 30.4-21.7 47.7-29.4 2.2-1 4.5-2.2 6.7-3.2.3 0 .3-.6 0-.6h-.3c-9.6-1.3-18.2-.3-27.5 1.6-6.1 1.3-12.2 2.9-18.2 4.2-.3 2.2-1 4.8-1.9 7-2.7 7.6-5.2 15-8.1 22m-21.1 35.2c-2.2 3.5-4.2 7.7-6.7 11.2-3.2 4.5-7.7 8.3-15 8.6-2.9 0-6.4-2.6-9.3-2.2-.6 23.3-2.6 46.7-8.3 69.7-2.9 10.9-7 21.1-12.5 31.7-1.6 3.2-6.4 3.8-8.3 1-.3-.3-.3-.6-.6-1.3-6.1-13.1-12.2-25.9-17.3-39-.6-1.6-1-2.9-1.6-4.5l-4.8 4.8c-4.2 4.5-10.9 6.7-15.7 10.6-3.2 2.6-6.7 4.2-10.2 5.1 1.9 3.8 3.8 7.7 6.1 11.2 6.4 10.9 12.2 21.7 15.4 33.9 3.5 13.4 2.6 17-9.6 24-11.5 6.7-23.7 12.8-35.8 18.9-2.2 1.3-5.1 1.6-7.7 1.6-9.6.3-19.2 0-28.8 0-21.4.6-42.9.3-63.7-5.8-.6 13.4-12.8 19.8-21.4 24.6-1.3.6-2.2 1.3-2.9 1.9 2.6 1.3 4.8 2.6 7.4 3.5 1.3.6 2.6 1 3.8 1.3 5.4 1 10.9 1.3 16 2.2 16 2.6 31.7 6.1 47.7 8 16.6 1.9 33.3.6 49.3-5.4 14.4-5.4 29.1-10.6 43.5-15.7 7.4-2.6 15.4-3.5 23-3.5 1.9 0 3.8 1.3 4.8 3.2 1.3 2.2 2.9 3.5 6.7 5.1 1.3.6 2.2 1.6 2.9 2.6 1.6 3.8 3.5 7.7 5.1 11.5 4.2 8.6 9 17 17 22.7 1.3 1 2.9 1.6 4.8 2.2s4.2-.6 3.8-2.6c-1.3-10.9-2.2-21.4-4.5-32-2.9-12.8-6.1-25.6-7-39-.6-10.2 1.6-19.5 8.3-27.5 6.4-8 12.5-16 18.9-24 8-9.9 13.1-20.8 12.2-34.2-1-13.1-.6-25.9 3.5-38.7 2.9-8.6 5.4-17.3 11.5-24.6 3.8-4.8 6.4-10.2 7.4-16.3.3-2.9-1.9-5.1-4.8-5.1H444c-2.6 0-4.8-1.9-5.1-4.5v-.6c-.6 1-1.3 1.9-1.9 2.6-.7.6-1.7 1.9-2.3 2.8" fill="#f18928"/><path d="M97.9 250.9c2.2-.6 4.5-1 7-1.6.6-.3 1.3-.3 1.9-.6.3 0 .3 0 .6-.3 9.6-20.5 23.7-37.4 40-52.8 11.5-10.9 24-20.2 37.4-28.5 0-3.2.3-6.4 1.3-9.6 1.3-4.2 1.6-9 2.6-13.4 0-.6.3-1.3.3-1.9 0-.3 0-.6.3-1.3 3.2-10.2 5.1-20.5 6.1-30.7-14.1 4.2-27.8 8.6-42.2 12.5-4.8 1.3-7.7 3.8-10.2 8-5.4 9-11.5 17.6-17.6 26.2-1.3 1.9-2.9 3.2-4.5 4.8-1.3 1.3-3.5 1.3-4.8 0-1.6-1.6-4.5-1-5.4 1.3-1 2.6-1.9 5.1-3.2 7.4-2.2 3.8-3.2 9-7.4 10.6-1.9.6-3.8 1.6-4.8 3.5-6.7 14.4-13.4 28.5-20.2 42.5-4.2 10.2-8 19.5-11.2 29.1 9.3-.6 18.2-1.6 27.2-3.5 2.3-.4 4.5-1.1 6.8-1.7" fill="#80c9c1"/><path d="M221.3 218.3c-1.6 1.9-1.3 5.1-2.2 7.4.3 0 .3.3.6.3 1-2.6 1.6-5.4 2.6-8-.6-.4-1-.1-1 .3M189 142.4c-.3.6-.3 1.3-.6 1.9-1 4.5-1 9-2.6 13.4-1 3.2-1.3 6.4-1.3 9.6 1.3-.6 2.2-1.6 3.5-2.2 3.5-1.9 7-3.5 11.2-3.5 1.9 0 3.2 1.9 2.6 3.8-6.1 19.5-12.5 39-18.6 58.5 11.2-1.3 20.5-8.6 29.1-18.2l1-1c.6-.6 2.6-1.6 2.6-1.6 2.6 3.2 5.1 6.4 7.7 9.6 2.2-7 4.5-13.8 6.4-20.8 2.6-8 5.4-16 8.3-24 .6-1.6 1.3-3.5 2.2-4.8 1.9-2.9 4.8-2.9 6.7 0 8.3 14.7 17 29.1 24 44.5 4.2.6 8.6.6 10.9-1.9.3-.3.6-1 1-1.6 3.2-9.6 7-18.9 11.5-28.1-1.9-6.1-3.8-12.2-5.8-18.2v-.6l1-1c3.5.6 7.4 1 10.9 2.2.6.3 1.3.6 1.9.6 1.9-4.2 4.2-8.6 6.1-13.1 4.8-11.5-6.7-22.1-8-33.6-.6-5.4-3.2-10.6-5.4-15.7-11.8-.6-20.5-5.4-24.9-17-3.5-8.6-6.4-17.6-9.3-26.9-1-3.5-2.2-7-3.2-10.6-1 2.9-1 6.1-1.3 8.3-.3 6.4-4.5 9.6-6.1 14.7-.6-.3-1-.3-1.6-.3-5.1-.3-10.6 4.5-15.4 5.4-.3 2.6-.6 4.8-1 7.4-1.6 10.6-8.3 16-18.6 17.6-9.6 1.6-10.6 2.2-11.5 11.8 0 .6-1 1-1.6 1.3-1.9.6-3.8 1.3-5.8 1.9-1 10.2-2.6 20.8-6.1 30.7.5.9.1 1.2.1 1.5" fill="#95c7db"/><path d="M250.8 65.7c1.6-5.1 5.8-8.3 6.1-14.7 0-2.2.3-5.4 1.3-8.3-2.2-7-4.2-14.1-6.4-21.1-1-2.9-2.2-5.4-3.5-8s-4.5-3.8-6.7-1.6c-1.6 1.9-2.6 4.2-3.2 8-1 9-1.6 17.6-2.6 26.5-.6 8-1.3 16-2.2 24 4.8-1 10.2-5.8 15.4-5.4.8.3 1.1.6 1.8.6" fill="#87add4"/><path d="M409.7 205.5c-5.4 9-4.8 22.4-17 26.5-3.5 1.3-7 1.6-10.6 1.9-2.6.3-5.1.6-7.7 1-1 .3-1.6.3-2.6.6-12.8 3.5-20.2 12.8-30.1 19.2-2.9 1.9-6.4 2.6-9.6 3.8.6 11.5-2.9 22.4-8 32.3-1.9 3.5 1.6 9.6-1.9 11.8-.6.6-1.9 1-3.5 1-1.9 0-3.8.6-5.4 1 1.3 3.5 2.2 7 2.9 10.9 11.2-.6 21.4-3.8 30.7-9.3-1.9-6.1-3.8-12.2-5.8-17.9-1-2.6-1.3-5.1-1.6-7.7-1.3-7 0-9.6 6.4-13.1 11.5-6.7 23.7-11.2 36.5-14.4 5.8-1.6 11.8-2.2 17.9-3.5 1.3-.3 2.6 0 3.8 0 0 .6.3 1.3.3 1.9v2.9c2.2-7 6.4-13.4 14.4-19.8 13.4-10.2 23.7-23 28.8-38.1-5.4 1-10.2 0-14.7-3.5-2.6-1.9-5.4-4.2-7.7-6.1-.3-.3-1-.6-1.3-1-4.3 7.4-7.8 14.4-14.2 19.6" fill="#fedaa5"/><path d="M374.9 216.7c0 1.6-1.3 3.2-2.6 3.8-13.4 6.7-26.5 14.7-42.2 16.3-6.7.6-11.5-1.6-14.7-7-1.3-2.2-2.2-4.5-3.5-6.4-.6 2.2-1 4.8-1 7.7 0 1 8.6 18.9-7.7 8.6-.6-.3-1.6 0-2.6 0 10.6 6.4 20.8 13.1 31.3 19.5 3.2-1.3 6.7-1.9 9.6-3.8 9.9-6.1 17.3-15.7 30.1-19.2 1-.3 1.6-.3 2.6-.6 2.6-.6 5.1-1 7.7-1 3.5-.3 7-1 10.6-1.9 12.2-4.2 11.8-17.6 17-26.5l-.3.3c-3.8-1.9-8-3.8-11.8-5.8-.3-.3-.6-.3-1.3-.6-2.9 2.2-5.8 4.8-9 6.7-4.8 2.2-9.3 2.9-13.8 2.2.9 1.9 1.6 4.8 1.6 7.7" fill="#fff1cf"/><path d="M332 258.6c-10.6-6.4-20.8-13.1-31.3-19.5-6.1-4.2-12.8-3.8-19.8-3.8 0 .6.3 1.3.3 1.9 1 7-1.6 12.8-7.7 16.6-6.4 4.2-13.4 7.4-20.5 9.6.3 2.9.6 5.8 1 8.6.6 7 1.3 13.8 1.6 20.8 13.1-2.9 26.2-3.8 39.7-3.8 7 0 12.2 3.2 15.7 9.3 1 1.9 1.9 4.2 2.9 6.4 1.6-.6 3.5-1 5.4-1.3 1.6 0 2.6-.3 3.2-1 3.5-2.2.3-8.3 1.9-11.8 4.7-9.7 7.9-20.2 7.6-32" fill="#a29ea1"/><path d="M86.7 302.1c1.6 0 3.2.3 4.5.3h3.5c.6-8.6 1.6-17.3 3.5-25.6-13.4.3-26.9.6-40.3.3-1.9 8-3.5 16.3-4.5 24.6 11.2-.9 22.4-.6 33.3.4" fill="#797aaa"/><path d="M418 235.2c-8 6.1-12.2 12.8-14.4 19.8v18.6c2.9-.3 6.4 2.6 9.3 2.2 7.4-.3 11.5-3.8 15-8.3 2.6-3.5 4.5-7.4 6.7-11.2.6-1.3 1.6-2.2 2.6-3.5.6-.6 1.3-1.6 1.9-2.6 0-6.1 1.3-11.8 5.1-16.3 3.5-4.5 7.4-9 11.5-12.8 3.2-7 5.8-14.4 8-21.7.6-2.2 1.3-4.8 1.9-7-5.8 1.3-11.2 2.9-17 4.2-.6 0-1.3.3-1.6.3-5.3 15-15.5 28.1-29 38.3" fill="#f8b570"/><path d="M176.6 245.8c4.2.6 8 1.6 11.8 3.8 2.9.3 6.1 1 9 1.3 4.8 0 9.3.3 14.1.3 2.9-8.6 5.4-17.3 8.3-26.2-.3 0-.3-.3-.6-.3 1.3-2.2.6-5.4 2.2-7.4.3-.3.6-.3 1-.6.6-1.6 1-3.2 1.6-4.8-2.6-3.2-4.8-6.4-7.7-9.6 0 0-1.9 1-2.6 1.6l-1 1c-8.6 9.6-17.9 17-29.1 18.2-2.6 7.9-4.8 15.3-7 22.7" fill="#87add4"/><path d="M396.3 199.7c.3.3.6.3 1.3.6 3.8 1.9 8 3.8 11.8 5.8l.3-.3c6.4-5.1 9.9-12.2 13.4-19.5-3.5-3.2-6.7-6.4-10.2-9.3-3.8 8-11.2 15-16.6 22.7q0-.45 0 0" fill="#f8c9d1"/><path d="M2.6 388.4v-3.5l-1 1v2.9c.3-.1.6-.1 1-.4" fill="#9b8bc1"/><path d="M10.9 386.5c13.1-2.9 25.9-6.4 39-9 2.9-.6 5.4-.6 7.7-.3 2.2-1 4.2-2.2 6.1-3.5 10.9-9 23.7-10.9 36.8-11.2.3-3.2 2.6-5.8 5.1-8 7.4-6.4 16-8.6 25.6-9.6 3.2-.3 6.1 2.6 5.4 5.4 0 .6-.3 1.3-.3 1.6-1.3 4.2-2.2 8.3-3.5 12.8 3.8-1.9 8-3.2 12.8-1 7 3.5 15-.3 22.7 0 10.9-29.1 33.6-51.8 65.2-64.3-1-6.7-2.9-13.4-5.8-19.8-3.8-8.3-11.5-11.5-22.7-6.1-12.5 6.1-26.2 10.6-40 8-.3 1-.6 1.6-.6 2.6-.6 1.9-1.9 4.2-3.8 5.4-4.5 3.2-9 6.4-13.8 8.6-15.4 7.7-31 13.8-48 16.6-1.3.3-2.6.3-4.5.3 0-4.5.3-8.6.6-13.1h-3.5c-1.6 0-3.2 0-4.8-.3-10.9-1-22.1-1-32.9-.6-1.3 11.8-1.6 24-1 36.5 0 1.6-.6 3.5-1.6 4.8-5.4 5.4-10.9 10.9-16.6 15.7-9.6 8.3-19.8 16.3-29.4 24.3-1 .6-1.6 1.3-2.2 2.2v3.5c2.5-.2 5.1-.9 8-1.5" fill="#6e5ea6"/><path d="M238.3 297.6c5.4-1.9 11.2-3.5 17-4.5-.3-7-1-13.8-1.6-20.8-.3-2.9-.6-5.8-1-8.6-1.6.3-2.9 1-4.5 1.3-13.1 3.5-26.5 4.5-40 4.5-.6 0-1.3-.3-2.2-.3.3-1 .3-1.9.6-2.6 1.3-4.2 2.6-8.3 3.8-12.8-7-.6-12.5-1.6-13.4-2.9-2.9-.3-6.1-1-9-1.3-3.8-2.2-8-3.5-11.8-3.8-3.8 12.2-7.7 24-11.5 36.1 13.4 2.6 27.2-1.9 40-8 11.2-5.4 18.9-2.2 22.7 6.1 2.9 6.4 4.8 13.1 5.8 19.8 1.6-.9 3.5-1.6 5.1-2.2m-49.9-47.7c2.9.3 5.8 1 9 1.3-3.3-.3-6.1-1-9-1.3M124.1 405c5.8 1.6 11.8 1 17.3-2.6 6.4-4.2 13.1-8 20.2-10.6 1-9.9 3.2-19.2 6.4-28.1-7.7-.3-15.4 3.5-22.7 0-4.8-2.2-9-1-13.1 1-2.2 8-4.5 16-6.7 24-.3 1.3-1.3 2.6-2.6 2.9-2.6.6-4.8 0-7-1.3-9.3-6.1-13.8-15-15.7-25.6v-2.6c-13.1.3-25.6 2.2-36.8 11.2-1.6 1.3-3.8 2.6-5.8 3.5 4.8.6 9 2.9 12.2 8.6 5.1 9.3 12.8 17.3 20.5 24.6l2.6 2.6c6.9-7.6 18.7-11.1 31.2-7.6" fill="#797aaa"/><path d="M144.9 446.6c2.9-1.6 3.8-1 4.8 1.3 9-6.4 15-16.6 24.6-22.7-9-4.8-13.4-12.5-13.4-23.3 0-3.2.3-6.7.6-9.9-7 2.6-13.4 6.4-20.2 10.6-5.4 3.5-11.5 4.5-17.3 2.6-12.5-3.5-24.3 0-31 8 6.4 6.4 12.8 12.5 18.9 18.9 1 1 2.2 2.6 2.2 3.8 0 5.4.3 10.9 0 16.3 5.4 0 10.9-.3 16.6-.6 4.9-.5 9.7-2.4 14.2-5" fill="#a29ea1"/><path d="M350.6 335.3c1.6-1.6 2.9-3.2 4.5-4.8-2.9-8-5.4-15.7-8-23.7-9.3 5.4-19.5 8.6-30.7 9.3.3 1.6.3 3.5.3 5.4.3 10.6 3.2 20.5 7.7 29.7 3.5-1 7-2.6 10.6-5.4 4.7-3.8 11.4-6 15.6-10.5" fill="#f8b570"/><path d="M149.7 447.9c-1.3-2.2-2.2-2.9-4.8-1.3-4.5 2.6-9.3 4.5-14.1 4.8-5.4.3-10.9.3-16.6.6 0 3.2-.3 6.7-.6 9.9-.6 5.8-1.9 11.8-3.2 17.6h3.2c3.5 0 4.2 10.6 8 1.6 1.3-3.2 3.8-5.4 6.1-8.3.3-.3.6-.6 1-1.3 1-3.5 1.9-7 3.2-10.6 3.2-8.6 9-12.5 16.6-11.2.6-.8.9-1.5 1.2-1.8" fill="#b59259"/><path d="M200.2 435.1c-.6-.3-1.3-.3-1.9-.6-2.2-.6-4.5-1.3-6.7-2.2 1.3 12.8-9.3 11.8-17 12.5-7.4.6-13.4 6.7-20.8 6.4.3 0 .3 0 .6.3 7.4 3.2 14.4 7 21.4 10.6 1-.6 1.9-1.3 2.9-1.9 8.7-5.3 20.9-11.7 21.5-25.1m-72.6 37.4c-.6 2.2-1.6 4.5-1.3 6.1.6-1.3 1-2.9 1.6-4.2.3-1 .6-1.9 1-3.2-.3.4-1 .7-1.3 1.3" fill="#f8b570"/><path d="M98.5 276.1c1.6-7 3.5-13.8 6.1-20.5 1-2.6 1.9-4.8 3.2-7.4-.3 0-.3 0-.6.3-.6.3-1.3.3-1.9.6-2.6.6-4.8 1-7 1.6s-4.5 1-6.7 1.6c-9 1.9-17.9 2.9-27.2 3.5-2.2 6.7-4.2 13.8-5.8 20.5 12.7.5 26.2.5 39.9-.2" fill="#a29ea1"/><path d="M211.4 251.8c-4.8 0-9.3-.3-14.1-.3.6 1.3 6.4 2.2 13.4 2.9.1-1.3.4-1.9.7-2.6" fill="#7d89c1"/><path d="M197.3 251.2c-2.9-.3-5.8-1-9-1.3" fill="none"/></svg>'
   };
-  // AmneziaWG's mark is the one with no vector to inline: a flat multi-colour raster. Re-sampled to
-  // 96px (it renders at 26 CSS px, so this is still 2x on a 3x screen) and palette-quantised —
-  // 2.5 kB against the 44 kB original, which is why it can sit in the file at all.
-  var AWG_PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGAAAABgCAMAAADVRocKAAAA/1BMVEUAAABgmTNebZOHozPhjTk9VKe0e6recgFmnDGmrl5+fxZ2eHm0dq/ydxD+/QFWqVXvmEz7wzfDhapeljJcY5leljIA/wCPqDKqrVvnljK4ga7hjjq4cR46fzo9VKYCAvy0e6c9VKa0e6n/AAA7V6VjcYmFozLikTg+Pr1jcIywY2H3o1SGozP///80NH/ccQGorV/ccQD6f3qnrV3/AP8teXumpqZVqqr/f/96j2j//2p//wB/f//6wjnQxGF//38AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAADgms7HAAAAQHRSTlMA+vv6+/v6+xb6AgMRCwID+/3+pBRZAR0NHv1iAwOcAWJkogEVnpugBFwDBmoBA1mhpAJhAQUEAwL2AgICU/8CdnWMowAACCtJREFUeNrVWol24sgOFWaJsbFxwJg9hLATSKezddLr///VSKUqu8pboHnvzBmd7owzgG7deyVV2TTAfy4c79/Fj5yS13yOqOTzHgzH8HQ27A/bdn7ovzt2288H8GsbKBbJBbuHP8zwFSm7L8K2pdgGJsc9jINxCcAUuhXbNSTwB5iqf1iv19Uk1utDX8BMKNdisn/inIvFsFYrA4igUulC20xvH6q5sV736R2TSfL2CYxrpRKBXalUbIiNxvT9gvQiauMh6T7ebIaLPV3ta+UMoF3RKCCOva6WBuXb4I9gQ4u5JwIIMClWiBggBXTBmU4BDuXpqxVC4BiC73vDWjmAzwA9NJuM7lc/jQRhDPcebBhq/wkAatTGeu1Wq+cg4LKHkkuhBw4DoEZ8cRbCZjyOxfoMoCf/axTlAUufuqzfB/xxOOhGG+GXDJsYoGsAYFvlvLu/zgXYYDFBsQkicZfzM8ChL9pi4LQd36eJR3+dge3HRWwClBQRtoFcekUBiGYFZ5A3Yx2y6rCupACGZX3mmADdPo264gFOgwTscQpgsS/bDvT0Nk3M8jnu2/gGb2N6UAZgJ/l7mN4/ZYtCycenUoggzm/D1DlxO/LvDRIlZeQ4dpLfPmPH82CiU/CLlmYnHp+Vn+rbKNR9UZH2NIX8sxgMdRewTj2veFBIAOcMgL0JUMt1IXK0/GJknx73Rh1d1a6uvn7xFiUC0cg+B2ACsoqukviSGhlRpBOoVCI4S6JNKj0BDFMnlp4BIPbNvHrJ9eYpnZ4AvJzNTAdon1Gkw0z+K8+UKE0AXW7npsL9xsnW330mPwL4uYO6V+qyA4d1FgDbQCbVAHK3+2QzQ4A8sX2/Wu3nFJHMDBqCSUAphAcK5UWeQgM6yvTpjJVi8EXk/Kou6Nq0wJULt5N5lNfLA8BNMqvRRObFwvHyAdRu3wXXiXolZWTTHtzPSvRV+urJq7REyYGoDYkb01yFCOBHIcDia67JakwQeVVP3SwDB8Qx4pCa5Qvl7QQ0E/LauMcAvUKXHT4JOVEK15Oye5Okjoaw0N/Si5tL+ZF12WcLSCMnr0oRwE8APBOgm6RUGmV6GbkxwCENoIposoCJzI/no+/mvRkfejVDMr3ch+cmHyXzATwx3iTA9S9fm6Z/BIBq3sipxJbr8R0em00G+GMO67sOKFEWksBv83AR6XWj2to2KfgwaDYZIYW8b4wajQ6IG2AFcH2tnSEjdePhpA7ZU7PbBzJ/1TgSHKHVwOjcQQspPMn8tetxsuM4JoCyOTXvvqMFzWaFy8jWFbodEcAtAhzZBMp//Qv6qT6LW2uq9Z3ex4/MoNl81ufdG1rAAHt4RzYyPzL4XgSQTI7IkIgAKH4/GgP1nSxojFrI4A3ZkP4Uv4oBECI7747sMYeW/50taDTIAZSrEVwzgp+YHANMzf2tp2s0EBY0mcUzrlVGC247ymP6ZSQA8I9WCGo/i//XVCG6ZpvR2p9/E0yiUWJBi+jcNTrMYKMfWyLH1Lyd3M9qAGLxPgsVabNUWIAKvcMLydVhBr4OMFWSTE1KxjgaSHsFQDuxPrYAGwJaI8lgo4+ieMWJ5tP0zj/gzIOIiQyUnC3uglEDl4+/oFwEULv+tejnbJlx2WRbjbvgUXndVu9sSQvI45djqyEYIMIw91ikdULPdIXnRPPZF0w+rJ3y340taMmC4ipK3V/E8y2KDM1iE1zYfQhl/oBvUYRHaXFLAby8vAiwDjoQQPpuOTLnm+pliDVyLQs+PmYEtSKAHXwzJ52rOoIoZJ8MJhSmiSnNUeO4kARCyrrCi1fYCQqsUUsbpe6RyQS1AC14yn8OErtgVz5GgvkTA8hluwrLCiHU+hjb7GnGWEENAbIPmDM78SiewVIhmXQmAVZCo1bSx3TZCQK6E8l7duqqw8SRM3Jx8ITBtJzUpaIK4abOaC59TACIIoIOZ8c/eU9EkgMXfu5FFUfjlV57ZYVY9y2aUJd6YXOpPkYCKL5ggARybjMdWUgftHEc1QBoiHVKhVZ8Dct6Xf72BjtBtCHMIHcFhfv7ReF9eJNX8y4BRrTOb7JwuDRnCCAohMJ8topW1JG3sUHRc8e2Q+kxbsk9CbAiA6RC5LBw5MYiDoS9sCypEJcnP6T1ip69q6x3t607tqBhvcWFuZLjYQtzAbDiV7gU0GsGCIKhV/TM640nI35iJC1GgN0sZIXqc3gQbyON6oTwU5hPCqE+qBDnH5c8kdrLZo8DV3ojJanXl6xQopGsXkFaKRSUPhRUfaPS47ItzBuKBddVfqlR3VrNVgpATojgk/xiU+0k6S1a6M1SELBuMDHHw4wBZPDbOyL/sOypKcWLHC7ys7x0jiW8yjfNwACwFIFg432Wn51uxB+tx5EQmC1FI6QpBCT/CfnFGTmbnwDI3u32J6j8BkBHDIjTHpO1ZN0bAORFKF5ezpVqukY4H+Dk7wC/gbtL52cvbjDqyQsJQCcYwhnfMaJK4W6VAlAJ079TdGB45vd/NNViKQojBriD879fDEOeCCchvP7F95c0EeYnUnAz30+eiLCtZ/xMtchF+dXM4RK6mc+xguqilOZ4nQCEf5sfZrO4peYPcgwt5YXE1raJSyhgG8+2GCHvaA/bh+V2qRiE7t8DEAUm4G7jQWfuCRcRQEXSe01CDke2dZkDFD9FL6BCbrbZ9QPeJQhIQdtrMgAhHC8CeCCbLbXdGwiudbEDvD2KbdnNGYg7cRZ7vRBAzItwljdywxVY7qUERCHNIcwH34VwOQDM/u//HCUslPl/INDF8Q9Q/LZ1gHSMggAAAABJRU5ErkJggg==";
   function svgUri(raw) { return "data:image/svg+xml," + encodeURIComponent(raw); }   // for an <img src>
   function svgNode(raw) {   // for the DOM — no innerHTML, so the strict CSP is satisfied
     return document.importNode(new DOMParser().parseFromString(raw, "image/svg+xml").documentElement, true);
   }
 
   var WG_CLIENTS = {
-    amneziavpn: { name: "AmneziaVPN", autostart: true, logo: svgUri(BRAND_SVG.amnezia), page: "https://amnezia.org/en/downloads",   // "— Autostart" (the vpn:// one-tap auto-import) only applies on Android
+    amneziavpn: { name: "AmneziaVPN", oneTap: ["android"], logo: svgUri(BRAND_SVG.amnezia), page: "https://amnezia.org/en/downloads",   // the vpn:// one-tap import opens the app on Android only
       android: "https://play.google.com/store/apps/details?id=org.amnezia.vpn",
       ios: "https://apps.apple.com/app/amneziavpn/id1600529900",
       macos: "https://apps.apple.com/app/amneziavpn/id1600529900",   // Apple-Silicon Macs run the iOS app from the App Store (same id) → "just tap open"
       windows: "https://amnezia.org/en/downloads", linux: "https://amnezia.org/en/downloads" },   // Win/Linux = .exe/.tar via the downloads page (no store)
-    amneziawg: { name: "AmneziaWG", logo: AWG_PNG, page: "https://github.com/amnezia-vpn/amneziawg-windows-client/releases",
+    amneziawg: { name: "AmneziaWG", page: "https://github.com/amnezia-vpn/amneziawg-windows-client/releases",
       android: "https://play.google.com/store/apps/details?id=org.amnezia.awg",
       ios: "https://apps.apple.com/app/amneziawg/id6478942365", macos: "https://apps.apple.com/app/amneziawg/id6478942365",   // one App Store listing runs on iPhone/iPad + Mac
       windows: "https://github.com/amnezia-vpn/amneziawg-windows-client/releases", linux: "" },   // no standalone Linux app
-    wireguard: { name: "WireGuard", logo: svgUri(BRAND_SVG.wireguard), page: "https://www.wireguard.com/install/",
+    wireguard: { name: "WireGuard", page: "https://www.wireguard.com/install/",
       android: "https://play.google.com/store/apps/details?id=com.wireguard.android",
       ios: "https://apps.apple.com/app/wireguard/id1441195209", macos: "https://apps.apple.com/app/wireguard/id1451685025",
-      windows: "https://download.wireguard.com/windows-client/wireguard-installer.exe", linux: "https://www.wireguard.com/install/" }   // Linux = per-distro
+      windows: "https://download.wireguard.com/windows-client/wireguard-installer.exe", linux: "https://www.wireguard.com/install/" },   // Linux = per-distro
+    // MCRF imports a WG / AWG config too (AWG 3.1 included). Android and Windows: an app is offered only on an OS it has a
+    // link for (wgAppList). The direct installer (APK / exe) comes from the panel's wg_catalog (WG_APPS, its tag_re).
+    mcrf: { name: "MCRF", author: "vnenapravo7-source", android: "https://github.com/vnenapravo7-source/mcrf/releases", windows: "https://github.com/vnenapravo7-source/mcrf-desktop/releases" },
+    // 1.8.12 item 24 (operator 2026-11-25). Rawline / RawlineMobile: rawline:// on every OS, its add/ link around the .conf.
+    // WINGS V: its own wingsv:// link (SWGTurn.wingsvDirect), Android; a re-import keeps an old profile of the same server.
+    rawline: { name: "Rawline", names: { android: "RawlineMobile" }, author: "ttrroyy", oneTap: ["android", "windows", "macos", "linux"],
+      android: "https://github.com/ttrroyy/RawlineMobile/releases", windows: "https://github.com/ttrroyy/Rawline/releases",
+      macos: "https://github.com/ttrroyy/Rawline/releases", linux: "https://github.com/ttrroyy/Rawline/releases" },
+    wingsv: { name: "WINGS V", author: "WINGS-N", oneTap: ["android"], android: "https://github.com/WINGS-N/WINGSV/releases" }
   };
-  var WG_ORDER = { awg: ["amneziavpn", "amneziawg"], wg: ["amneziavpn", "amneziawg", "wireguard"] };
+  // AmneziaVPN stays first, the default of every WG / AWG card (no operator choice); Rawline after MCRF (operator 2026-11-25)
+  var WG_ORDER = { awg: ["amneziavpn", "amneziawg", "mcrf", "rawline", "wingsv"], wg: ["amneziavpn", "amneziawg", "wireguard", "mcrf", "rawline", "wingsv"] };
   // Real Safari on iOS/iPadOS specifically — the ONLY browser that pops a modal "Safari cannot open the page because
   // the address is invalid" when an unregistered custom scheme (e.g. vkturnproxy://) is fired. Chrome/Firefox/Edge on
   // iOS fail silently, so they keep the auto-fire + fallback. Best-effort (Brave / SFSafariViewController can slip in).
@@ -447,25 +706,29 @@
     return ios && /Version\/\d/.test(ua) && /Safari\//.test(ua) &&
       !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|GSA\/|YaBrowser|FBAN|FBAV|FB_IAB|Instagram|Line\/|SnapChat|Twitter/.test(ua);
   }
-  function wgGetApp(type) {   // returns the WG/AWG client apps for the CURRENT OS → the "Get … manually" bubble (two-target rows)
-    var awg = type === "awg";
-    var order = WG_ORDER[awg ? "awg" : "wg"], os = subOs(), items = [];
-    var cat = (_lastData && _lastData.wg_catalog) || {};
-    order.forEach(function (id) {
-      var app = WG_CLIENTS[id]; if (!app) return;
-      var res = cat[id] || null, plat = (res && res.platforms && res.platforms[os]) || null;
-      var page = (res && res.page) || app.page || app[os] || "";                          // row body → the app's downloads page
-      // download icon → the best DIRECT installer for this OS (panel-resolved), else the store / page
-      var dl = (plat && (plat.url || plat.store || plat.page || plat.github)) || app[os] || page;
-      if (!dl && !page) return;                                                            // nothing offered for this OS
-      var nm = app.name + ((app.autostart && os === "android") ? " — Autostart" : "");     // Autostart (one-tap auto-import) is Android-only
-      items.push({ id: id, name: nm, logo: app.logo, page: page || dl, dl: dl, isFile: !!urlFileName(dl) });
+  // Item 24 — the WG / AWG apps this OS can use, in WG_ORDER: AmneziaVPN first, the default. Each is shaped like a turn app
+  // record (turnGetApp's build), so the badge, the list, the download row and Start read both the same way; the panel's
+  // wg_catalog adds the resolved release (its files, the direct installer) where the app has a releases page for this OS.
+  function wgAppList(type) {
+    var os = subOs(), cat = (_lastData && _lastData.wg_catalog) || {}, out = [];
+    WG_ORDER[type === "awg" ? "awg" : "wg"].forEach(function (id) {
+      var app = WG_CLIENTS[id], plat = ((cat[id] || {}).platforms || {})[os] || {};
+      if (!app || !app[os]) return;                                    // nothing for this OS (AmneziaWG on Linux, WINGS V off Android)
+      var one = (app.oneTap || []).indexOf(os) >= 0, store = plat.store || "";
+      var page = plat.page || plat.github || store || plat.url || app.page || app[os], file = plat.url || store || app[os];
+      var files = (plat.assets && plat.assets.length) ? plat.assets : urlFileName(file) ? [{ name: urlFileName(file), url: file }] : [];   // WireGuard's one installer
+      out.push({ cid: id, app: (app.names || {})[os] || app.name, author: app.author || "", platform: os, autostart: one,
+                 store: store, page: page, file: file, fileName: urlFileName(file), tag: plat.tag || "", assets: files,
+                 how: t(one ? "apOneTap" : id === "amneziavpn" ? "apPaste" : "apFile"),
+                 note: (t("dlNotesWg") || {})[id + "@" + os] || "" });   // its own note, never a turn card's (MCRF's engines)
     });
-    if (!items.length) return null;
-    var primary = items[0];   // Amnezia VPN → the Start button's get-app fallback
-    return { app: awg ? "AmneziaWG" : "WireGuard", platform: os,
-             file: primary.dl, fileName: "", page: primary.page,
-             headerTitle: t(awg ? "getAwgClient" : "getWgClient"), wgItems: items };
+    return out;
+  }
+  // The visitor's pick (scope wg / awg) while this OS still lists it, else the default — the same rule as turnGetApp
+  function wgGetApp(type) {
+    var lst = wgAppList(type), pk = appPick(type);
+    for (var i = 0; pk && i < lst.length; i++) if (lst[i].cid === pk) return lst[i];
+    return lst[0] || null;
   }
   var AMNEZIA_VPN = { name: "Amnezia VPN" };
   // The MYSOREZ VK TURN Proxy app un-bundled its engine ("core") in v2.0.0 — the arm64 core binary the app imports.
@@ -483,8 +746,8 @@
     var L = String(name || "").toLowerCase();
     if (/\.apk$|client-android|[-_]android[-_.]/.test(L)) return "android";
     if (/\.ipa$/.test(L)) return "ios";
-    if (/\.(exe|msi)$|client-windows|[-_]windows[-_.]|win(?:64|32)/.test(L)) return "windows";
-    if (/\.(dmg|pkg)$|client-darwin|darwin|mac(?:os)?[-_.]/.test(L)) return "macos";
+    if (/\.(exe|msi)$|client-windows|[-_]windows(?:legacy)?(?:32|64)?[-_.]|win(?:64|32)/.test(L)) return "windows";   // + Rawline's windows64 / windowslegacy64 zips
+    if (/\.(dmg|pkg)$|client-darwin|darwin|mac(?:os)?(?:legacy)?[-_.]/.test(L)) return "macos";
     if (/\.(deb|appimage|rpm)$|client-linux|[-_]linux[-_.]|\.tar(?:\.|$)/.test(L)) return "linux";
     if (/client-freebsd|[-_]freebsd[-_.]/.test(L)) return "freebsd";   // a real client, but for an OS we don't list → scoped out of every bubble
     return "";
@@ -504,6 +767,13 @@
     document.body.appendChild(a); a.click();
     setTimeout(function () { try { a.remove(); } catch (_) {} }, 0);
   }
+  // Can this app scan a QR on this OS? The catalog's `qr` is the app's; its platform may say otherwise (MCRF's Windows app
+  // imports a pasted link only) — the cell then opens on the link, with no QR to switch to.
+  function appScans(cid) {
+    var cl = ((_lastData && _lastData.turn_catalog && _lastData.turn_catalog.clients) || {})[cid];
+    var p = cl && cl.platforms && cl.platforms[subOs()];
+    return !(p && p.qr === false);
+  }
   // Installer assets only — drop checksums / signatures / patch-deltas / source archives / server-role binaries, which
   // aren't things a user installs. Leaves the real .apk/.exe/.deb/.dmg/… + extensionless CLI client binaries.
   function installerAssets(assets) {
@@ -513,6 +783,8 @@
       if (/(^|[-_.])sources?([-_.]|$)/i.test(n)) return false;
       if (/^server[-_]/i.test(n)) return false;
       if (/^lib[a-z0-9]|\.aar$|xcframework/i.test(n)) return false;   // dev libraries/frameworks (libfreeturn-*, mobile.aar, Mobile.xcframework.zip) — not user-run clients
+      if (/^runtime-[0-9a-f]{64}\.bin$|[-_]app[-_]update\.zip$/i.test(n)) return false;   // an app's own update payload (mcrf-desktop: ~33 runtime-<sha256>.bin + mcrf-app-update.zip)
+      if (/^mcrf-(engine|anubis)[-_]/i.test(n)) return false;   // MCRF's engine APKs (mcrf-engine-bs-*, mcrf-anubis): the app fetches its engines itself
       return true;
     });
   }
@@ -538,13 +810,6 @@
   }
   function getAppRow(ga) {
     var wrap = el("div", "scell-getapp");
-    if (ga.wgItems) {   // WG/AWG multi-app bubble: each row = logo/name → downloads page + a download icon → direct file
-      var btnW = el("button", "scell-getapp-a scell-getapp-btn"); btnW.type = "button";
-      btnW.textContent = t("getAppManual").replace("{app}", ga.app) + " ▾";
-      btnW.onclick = function (e) { e.stopPropagation(); openDlBubble(btnW, ga, null); };
-      wrap.appendChild(btnW);
-      return wrap;
-    }
     var files = installerAssets(ga.assets);
     var want = ga.platform;   // keep only this OS's files (drop other-OS variants); OS-less items (store links) stay
     var scoped = files.filter(function (f) { var o = assetOs(urlFileName(f.url) || f.name); return !o || o === want; });
@@ -590,6 +855,40 @@
   // history.back() whose scroll restore snapped the document back to wherever the entry was pushed — which
   // silently undid the picker's jump in the landscape/desktop layout, where the jump IS the document scroll.
   try { if ("scrollRestoration" in history) history.scrollRestoration = "manual"; } catch (_) {}
+  // ── A full-screen pop-up (the app and connection lists, an import hint, the enlarged QR) is MODAL: while one is open
+  //    everything else on <body> is `inert` — no Tab, no screen reader, no click reaches the page behind its dim — and
+  //    the pop-up is a dialog that takes the focus, handed back to what opened it once the last one closes. Each pop-up
+  //    appends itself to <body>, so one watcher there covers them all. An engine without `inert` keeps today's page. ──
+  var _modalSel = ".cp-overlay, .ih-overlay, .qz-overlay", _modalFrom = null, _modalN = 0;
+  function syncModal() {
+    var ovs = document.querySelectorAll(_modalSel), top = ovs[ovs.length - 1];
+    Array.prototype.forEach.call(document.body.children, function (n) {
+      if (n.tagName === "SCRIPT") return;
+      // the status region stays live, so a copy confirmation shown over a pop-up is still read out
+      var live = n.matches && (n.matches(_modalSel) || n.matches(".sub-live"));
+      n.inert = !!top && !live;
+    });
+    if (top) {
+      if (!top.hasAttribute("role")) {
+        top.setAttribute("role", "dialog"); top.setAttribute("aria-modal", "true");
+        // named by its own title, or the enlarged QR's caption — by reference, so the name follows the text (the connections
+        // picker names itself per level)
+        var nm = top.querySelector(".cp-title, .ph-title, .qz-cap");
+        if (nm && !top.hasAttribute("aria-labelledby")) { if (!nm.id) nm.id = "swg-dlg-" + (++_modalN); top.setAttribute("aria-labelledby", nm.id); }
+      }
+      if (!top.contains(document.activeElement)) {
+        var was = document.activeElement;
+        if (!_modalFrom && was && was !== document.body) _modalFrom = was;
+        var f = top.querySelector("button:not([disabled]), [href], [tabindex]:not([tabindex='-1'])");
+        if (!f) { top.tabIndex = -1; f = top; }   // the enlarged QR holds no control: the dialog itself takes the focus
+        f.focus({ preventScroll: true });
+      }
+    } else if (_modalFrom) {
+      var back = _modalFrom; _modalFrom = null;
+      if (document.body.contains(back)) back.focus({ preventScroll: true });
+    }
+  }
+  try { new MutationObserver(syncModal).observe(document.body, { childList: true }); } catch (_) {}
   function armOverlayBack() {
     if (_ovArmed) return;
     try { history.pushState({ swgOv: 1 }, ""); } catch (_) { return; }
@@ -751,6 +1050,77 @@
   // peers: [{ title, dead, entries: [{ pi, ci, srv, color, badge }] }] · cur: {pi, ci} · jump(pi, ci)
   // `extra` is the networks page, when this subscription has one: {pi, n}. It carries no config, so it is in no device's list —
   // and nothing led to it, leaving the only way there a swipe past every config on the subscription.
+  // One connection's row lead — the protocol's own mark, then a COPY of the card's badge row — for the Connections
+  // list and the PC layout's list alike, so both read exactly as the card does.
+  function pickLead(en) {
+    var lead = el("span", "cp-lead");
+    // the protocol's own brand mark leads the row, in full colour — see rowIcon()
+    var mark = rowIcon(en.mode);
+    if (mark) { var ic = el("span", "cp-ico"); ic.appendChild(mark); lead.appendChild(ic); }
+    if (en.badge) {   // a COPY of the cell's badge row: its marker buttons would be dead (no handlers) and nested in this row's
+      var bc = en.badge.cloneNode(true);   // button — each becomes its icon alone (the turtle, the magnet), shown, not pressable
+      Array.prototype.forEach.call(bc.querySelectorAll(".scell-tag-pick"), function (x) {   // the app chip: text here, not a button in a button
+        x.classList.remove("scell-tag-pick"); x.removeAttribute("role"); x.removeAttribute("tabindex"); x.removeAttribute("aria-label");
+      });
+      Array.prototype.forEach.call(bc.querySelectorAll(".scell-mark"), function (x) {
+        var icon = el("span"); icon.className = x.className; icon.classList.remove("scell-mark");
+        icon.setAttribute("role", "img"); icon.setAttribute("aria-label", x.getAttribute("aria-label") || "");
+        icon.title = x.getAttribute("data-note") || x.getAttribute("aria-label") || "";   // no bubble in a row button: the note
+        while (x.firstChild) icon.appendChild(x.firstChild);
+        x.replaceWith(icon);
+      });
+      lead.appendChild(bc);
+    }
+    return lead;
+  }
+  // The PC / tablet list: every device with its connections (the Connections list, always open). `col` shows the devices as
+  // tabs and the chosen one's connections under them; `wide` shows them all down the side. go(pi, ci) shows that card.
+  var _layDev = 0;   // the device the list last showed, kept across a rebuild (language, theme, a turn of the tablet)
+  function layoutNav(peers, nets, name, go) {
+    var nav = el("nav", "wnav"), rows = [], tabs = [], grps = [];
+    nav.setAttribute("aria-label", t("connections"));
+    if (name) nav.appendChild(el("div", "wnav-who", name));
+    var devs = el("div", "wnav-devs"), groups = el("div", "wnav-groups");
+    peers.forEach(function (g) {
+      var first = g.entries[0];
+      var tab = el("button", "wnav-dev"); tab.type = "button"; tab.textContent = g.title;
+      tab.onclick = function () { if (first) go(first.pi, first.ci); };
+      tab._g = g; tabs.push(tab); devs.appendChild(tab);
+      var grp = el("div", "wnav-grp"); grp._g = g; grps.push(grp);
+      grp.appendChild(el("div", "wnav-dev-t", g.title));
+      g.entries.forEach(function (en) {
+        var r = el("button", "cp-row wnav-row"); r.type = "button";
+        var ld = pickLead(en), sub = el("span", "wnav-srv");
+        var role = ld.querySelector(".scell-role.scell-role-on");   // Primary / Backup reads with the server, under the badge
+        if (role) { sub.appendChild(role); sub.appendChild(document.createTextNode(" · ")); }
+        Array.prototype.forEach.call(ld.querySelectorAll(".scell-role"), function (x) { x.remove(); });
+        if (en.srv && !g.dead) sub.appendChild(document.createTextNode(en.srv));
+        var col = el("span", "wnav-col"); col.appendChild(ld); if (sub.childNodes.length) col.appendChild(sub);
+        r.appendChild(col);
+        r.onclick = function () { go(en.pi, en.ci); };
+        r._en = en; rows.push(r); grp.appendChild(r);
+      });
+      groups.appendChild(grp);
+    });
+    if (nets) {
+      var nr = el("button", "cp-row wnav-row cp-nets"); nr.type = "button";
+      nr.appendChild(el("span", "cp-name", t("netsPick"))); nr.appendChild(el("span", "cp-nets-n", String(nets.n)));
+      nr.onclick = function () { go(nets.pi, 0); };
+      nr._en = { pi: nets.pi, ci: 0 }; rows.push(nr); groups.appendChild(nr);
+    }
+    if (peers.length > 1) nav.appendChild(devs);
+    nav.appendChild(groups);
+    nav._mark = function (pi, ci) {
+      rows.forEach(function (r) { var on = r._en.pi === pi && r._en.ci === ci; r.classList.toggle("on", on); if (on) r.setAttribute("aria-current", "true"); else r.removeAttribute("aria-current"); });
+      var mine = function (g) { return g.entries.some(function (en) { return en.pi === pi && en.ci === ci; }); };
+      var at = -1; peers.forEach(function (g, i) { if (at < 0 && mine(g)) at = i; });
+      // the networks page: the device last shown stays open — on a tablet its row is the way back, after a rebuild too
+      if (at < 0) at = Math.min(_layDev, peers.length - 1); else _layDev = at;
+      tabs.forEach(function (b, i) { b.classList.toggle("on", i === at); });
+      grps.forEach(function (d, i) { d.classList.toggle("cur", i === at); });
+    };
+    return nav;
+  }
   function openConfigPicker(peers, cur, jump, extra) {
     // Raw close, not dismissHints: this is a TRANSITION between overlays, so the Back entry has to carry over —
     // disarming here would queue a history.back() that lands on the entry armOverlayBack() pushes below.
@@ -783,33 +1153,23 @@
       list.appendChild(r);
     }
 
+    // The dialog is named by the level's own name (a device, or "Your devices"), not the whole title: the back button
+    // carries its own spoken name — what it shows, then where it goes, "laptop — Back: Your devices", so voice control
+    // presses it by the name on it (WCAG 2.5.3).
+    function nameBy(n) { if (!n.id) n.id = "swg-dlg-" + (++_modalN); ov.setAttribute("aria-labelledby", n.id); return n; }
     function showConnections(g, back) {
       title.textContent = ""; list.textContent = "";
       if (back) {
         var b = el("button", "cp-back"); b.type = "button";
+        b.setAttribute("aria-label", g.title + " — " + t("back") + ": " + t("pickDevices"));
         b.appendChild(el("span", "cp-back-ar", "‹"));
-        b.appendChild(el("span", "cp-back-t", g.title));
+        b.appendChild(nameBy(el("span", "cp-back-t", g.title)));
         b.onclick = showPeers;
         title.appendChild(b);
-      } else title.appendChild(el("span", "cp-eyebrow", g.title));
+      } else title.appendChild(nameBy(el("span", "cp-eyebrow", g.title)));
       g.entries.forEach(function (en) {
         var r = row(isHere(en));
-        var lead = el("span", "cp-lead");
-        // the protocol's own brand mark leads the row, in full colour — see rowIcon()
-        var mark = rowIcon(en.mode);
-        if (mark) { var ic = el("span", "cp-ico"); ic.appendChild(mark); lead.appendChild(ic); }
-        if (en.badge) {   // a COPY of the cell's badge row: its marker buttons would be dead (no handlers) and nested in this row's
-          var bc = en.badge.cloneNode(true);   // button — each becomes its icon alone (the turtle, the magnet), shown, not pressable
-          Array.prototype.forEach.call(bc.querySelectorAll(".scell-mark"), function (x) {
-            var icon = el("span"); icon.className = x.className; icon.classList.remove("scell-mark");
-            icon.setAttribute("role", "img"); icon.setAttribute("aria-label", x.getAttribute("aria-label") || "");
-            icon.title = x.getAttribute("data-note") || x.getAttribute("aria-label") || "";   // no bubble in a row button: the note
-            while (x.firstChild) icon.appendChild(x.firstChild);
-            x.replaceWith(icon);
-          });
-          lead.appendChild(bc);
-        }
-        r.appendChild(lead);
+        r.appendChild(pickLead(en));
         r.onclick = function () { go(en); };
         list.appendChild(r);
       });
@@ -817,7 +1177,7 @@
     }
     function showPeers() {
       title.textContent = ""; list.textContent = "";
-      title.appendChild(el("span", "cp-eyebrow", t("pickDevices")));
+      title.appendChild(nameBy(el("span", "cp-eyebrow", t("pickDevices"))));
       peers.forEach(function (g) {
         var r = row(cur && g.entries.some(function (en) { return en.pi === cur.pi; }));
         r.appendChild(el("span", "cp-name", g.title));
@@ -863,34 +1223,15 @@
     if (_dlBubble && _dlBubble._anchor === anchor) { closeDlBubble(); return; }   // second click on same trigger → toggle off
     closeDlBubble(); closeNoteBubble();
     var b = el("div", "dl-bubble"); b._anchor = anchor;
-    if (ga.headerTitle) {   // multi-app bubble (WG/AWG) — a plain title, no single releases page to link
-      b.appendChild(el("div", "dl-bubble-title", ga.headerTitle));
-    } else {
-      var isGithub = /github\.com/.test(ga.page || "");
-      var head = el("a", "dl-bubble-head"); head.href = ga.page; head.target = "_blank"; head.rel = "noopener";
-      head.textContent = t("dlOpenPage").replace("{host}", isGithub ? "GitHub " : "").replace("{app}", ga.app) + " ↗";
-      b.appendChild(head);
-      if (ga.tag) b.appendChild(el("div", "dl-bubble-ver", t(ga.pinned ? "dlPinned" : "dlLatest").replace("{ver}", ga.tag)));
-    }
+    var isGithub = /github\.com/.test(ga.page || "");
+    var head = el("a", "dl-bubble-head"); head.href = ga.page; head.target = "_blank"; head.rel = "noopener";
+    head.textContent = t("dlOpenPage").replace("{host}", isGithub ? "GitHub " : "").replace("{app}", ga.app) + " ↗";
+    b.appendChild(head);
+    if (ga.tag) b.appendChild(el("div", "dl-bubble-ver", t(ga.pinned ? "dlPinned" : "dlLatest").replace("{ver}", ga.tag)));
+    var dnotes = t("dlNotes") || {}, dnote = ga.note != null ? ga.note : dnotes[ga.cid + "@" + ga.platform] || dnotes[ga.cid];   // what to know before installing (MCRF on Android: 10+ and its engines; Rawline on csqtt 2.5)
+    if (dnote) b.appendChild(el("div", "dl-bubble-ver", dnote));
     var list = el("div", "dl-bubble-list");
-    if (ga.wgItems) {   // WG/AWG two-target rows: [logo + name] → downloads page · [⬇] → best direct installer for this OS
-      ga.wgItems.forEach(function (f) {
-        var row = el("div", "dl-bubble-item has-logo wg-row");
-        var body = el("a", "dl-row-body"); body.href = f.page; body.target = "_blank"; body.rel = "noopener";
-        if (f.logo) { var lg = el("img", "dl-item-logo"); lg.src = f.logo; lg.alt = ""; body.appendChild(lg); }
-        var colw = el("span", "dl-item-col");
-        colw.appendChild(el("span", "dl-item-label", f.name));
-        colw.appendChild(el("span", "dl-item-file", String(f.page).replace(/^https?:\/\//, "").split(/[\/?#]/)[0]));
-        body.appendChild(colw);
-        body.addEventListener("click", function () { setTimeout(closeDlBubble, 60); });
-        row.appendChild(body);
-        var dlb = el("a", "dl-row-dl"); dlb.href = f.dl; dlb.title = t("dlShort"); dlb.setAttribute("aria-label", t("dlShort")); dlb.appendChild(iconEl("download"));
-        if (f.isFile) dlb.onclick = function (e) { e.preventDefault(); triggerDownload(f.dl); setTimeout(closeDlBubble, 60); };   // direct installer → download in place
-        else { dlb.target = "_blank"; dlb.rel = "noopener"; dlb.addEventListener("click", function () { setTimeout(closeDlBubble, 60); }); }   // store / page → new tab
-        row.appendChild(dlb);
-        list.appendChild(row);
-      });
-    } else files.forEach(function (f) {
+    files.forEach(function (f) {
       var fn = urlFileName(f.url);
       var it = el("a", "dl-bubble-item" + (f.logo ? " has-logo" : "")); it.href = f.url; it.rel = "noopener";
       if (!fn) it.target = "_blank";   // store / page → new tab; a direct file downloads in the same tab (correct name)
@@ -1104,12 +1445,22 @@
     document.removeEventListener("keydown", _liKey, true);
   }
   function _liKey(e) { if (e.key === "Escape") dismissHints(); }
+  // What Start hands the resolved app. Rawline and RawlineMobile register rawline://, and rawline://add/<base64url> imports
+  // any link they read: the desktop takes a JSON document there (an array of link strings — Rawline SubscriptionParser.cpp
+  // Parser::json), RawlineMobile any text (ProfileImport.kt document(), which rejects a string inside an array). So their
+  // csqtt 2.5, WDTT and FreeTurn links all open the app in one tap; the QR and the shown link stay the plain one.
+  function appOpenUri(cid, link) {
+    if (cid !== "rawline") return link;
+    var bytes = new TextEncoder().encode(subOs() === "android" ? link : JSON.stringify([link])), bin = "";
+    for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+    return "rawline://add/" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
   function showLinkImportHint(c) {
     closeLinkImportHint(); closePasteHint();
     var app = (c && c.app) || (c && c.dlAppName) || t("theApp");
     var ov = el("div", "ih-overlay ph-overlay");
     var inner = el("div", "ih-inner ph-inner");
-    var done = el("div", "ph-copied"); done.appendChild(iconEl("checks")); done.appendChild(el("span", null, t("linkCopied")));
+    var done = el("div", "ph-copied"); done.appendChild(iconEl("checks")); done.appendChild(el("span", null, (c && c.doneText) || t("linkCopied")));
     inner.appendChild(done);   // green "Connection link copied" ✓✓
     var head = el("div", "ph-head"); head.appendChild(el("span", "ph-title", app)); inner.appendChild(head);
     var steps = el("div", "ph-steps");
@@ -1233,7 +1584,7 @@
     var links = el("div", "mz-links");
     var la = el("a", "ph-dl"); la.href = "#"; la.textContent = t("pasteDownload"); la.onclick = function (e) { e.preventDefault(); _openUrl(c.dlAppUrl); }; links.appendChild(la);
     var lc = el("a", "ph-dl"); lc.href = "#"; lc.textContent = t("mzGetCore"); lc.onclick = function (e) { e.preventDefault(); _openUrl(coreUrlFor(c.forkId)); }; links.appendChild(lc);
-    var lg = el("a", "ph-dl"); lg.href = "#"; lg.textContent = t("mzGetConfig"); lg.onclick = function (e) { e.preventDefault(); if (c.wgConf) download(c.wgConf, c.base, "conf"); }; links.appendChild(lg);
+    var lg = el("a", "ph-dl"); lg.href = "#"; lg.textContent = t("mzGetConfig"); lg.onclick = function (e) { e.preventDefault(); if (c.wgConf) download(c.wgConf, c.tun, "conf"); }; links.appendChild(lg);
     links.appendChild(copyRow("copyCfg", function () { return c.payload; }, "mzCopied"));   // what step 7 pastes ("Import -> From clipboard")
     inner.appendChild(links);
     ov.appendChild(inner);
@@ -1281,7 +1632,7 @@
       links.appendChild(lnk);
     });
     var lg = el("a", "ph-dl"); lg.href = "#"; lg.textContent = t("mzGetConfig");
-    lg.onclick = function (e) { e.preventDefault(); if (c.payload) download(c.payload, c.base, c.ext || "conf"); };
+    lg.onclick = function (e) { e.preventDefault(); if (c.payload) download(c.payload, dlBase(c, c.ext || "conf"), c.ext || "conf"); };
     links.appendChild(lg);
     var lc = el("a", "ph-dl"); lc.href = "#"; lc.textContent = t("copyCmd");
     lc.onclick = function (e) { e.preventDefault(); var cmd = cliCommand(c); if (navigator.clipboard) navigator.clipboard.writeText(cmd).catch(function () {}); showToast(t("cmdCopied")); };
@@ -1304,11 +1655,20 @@
     armOverlayBack();
   }
 
-  // brief centred toast (e.g. "link copied")
-  var _toastEl = null, _toastT = 0;
+  // brief centred toast (e.g. "link copied"). A screen reader hears it from one status region kept in the page from the
+  // first render on: not every reader announces a region that arrives with its text already in it.
+  var _toastEl = null, _toastT = 0, _liveEl = null, _liveT = 0;
+  function liveRegion() {
+    if (!_liveEl) { _liveEl = el("div", "sub-live"); _liveEl.setAttribute("role", "status"); document.body.appendChild(_liveEl); }
+    return _liveEl;
+  }
   function showToast(msg) {
     if (_toastEl) { try { _toastEl.remove(); } catch (_) {} clearTimeout(_toastT); }
     var el2 = el("div", "sub-toast", msg); document.body.appendChild(el2); _toastEl = el2;
+    var lv = liveRegion(); lv.textContent = ""; clearTimeout(_liveT);
+    // a change, after the clear: the same text twice is read twice. The region empties on its own clock, not the toast's —
+    // an offer that replaces the toast stops the toast's.
+    _liveT = setTimeout(function () { lv.textContent = msg; _liveT = setTimeout(function () { lv.textContent = ""; }, 2800); }, 100);
     _toastT = setTimeout(function () { try { el2.remove(); } catch (_) {} if (_toastEl === el2) _toastEl = null; }, 2800);
   }
 
@@ -1445,6 +1805,7 @@
   }
   // The signature START button face: a glowing brand orb (radial gradient) with two pairs of radiating "connect"
   // arcs and a central power glyph — reads as start / turn-on / go. Inline SVG so it themes off the CSS vars.
+  var _startN = 0;
   var START_SVG =
     '<svg viewBox="0 0 100 100" aria-hidden="true" focusable="false">' +
     '<defs><radialGradient id="startorb" cx="50%" cy="34%" r="74%">' +
@@ -1516,7 +1877,7 @@
     if (!pres.length) return;
     // Landscape/desktop is a simple scrolling document — every config box uses ONE uniform CSS font size (no
     // per-config fit-shrinking, which made wrapping links render larger than the width-limited AWG config).
-    if (window.matchMedia && window.matchMedia("(orientation: landscape)").matches) {
+    if (subLayout() || (window.matchMedia && window.matchMedia("(orientation: landscape)").matches)) {   // …and so is a PC / tablet layout
       for (var q = 0; q < pres.length; q++) pres[q].style.fontSize = "";
       return;
     }
@@ -1617,7 +1978,7 @@
   function reRender() {   // rebuild for a lang/theme change, but land the reader back where they were
     if (!_lastData || !_lastKey) return;
     var pos = capturePos();
-    render(_lastData, _lastKey, pos);
+    return render(_lastData, _lastKey, pos);   // its promise: a pick puts the tapped badge back once the page is rebuilt
   }
   function setLang(l) { LANG = l; _lsSet("swgsub-lang", l); document.documentElement.lang = l; paintCtl(); reRender(); }
   function setTheme(mode) {   // "light" | "dark" | "" (auto)
@@ -1684,10 +2045,27 @@
     }, false);
   }
   var _stickWired = false;
+  // ── PC / tablet layouts. A phone keeps its one-screen pager (and a phone on its side, the scrolling column): neither
+  //    class is ever set there, so nothing below touches it. `wide` (≥1024 × 600: a PC, a tablet on its side) puts the
+  //    devices beside the card; `col` (≥640 × 600: a tablet held upright, a narrow window) puts them above it. Either
+  //    shows ONE connection at a time — the list is the navigation, so the pages stop stacking down the window. ──
+  var _layWideMQ = window.matchMedia ? matchMedia("(min-width: 1024px) and (min-height: 600px)") : null;
+  var _layColMQ = window.matchMedia ? matchMedia("(min-width: 640px) and (min-height: 600px)") : null;
+  function subLayout() { return _layWideMQ && _layWideMQ.matches ? "wide" : _layColMQ && _layColMQ.matches ? "col" : ""; }
+  function applyLayout() {
+    var lay = subLayout();
+    document.body.classList.toggle("lay-wide", lay === "wide");
+    document.body.classList.toggle("lay-col", lay === "col");
+    return lay;
+  }
+  applyLayout();
+  [_layWideMQ, _layColMQ].forEach(function (mq) {
+    if (mq && mq.addEventListener) mq.addEventListener("change", function () { var was = document.body.className; applyLayout(); if (document.body.className !== was) reRender(); });
+  });
   function wireStickyHeader() {   // landscape/desktop only: past the fold, collapse the header into a sticky top bar + a side rail
     if (_stickWired) return; _stickWired = true;
     var update = function () {
-      var landscape = window.matchMedia && window.matchMedia("(orientation: landscape)").matches;
+      var landscape = window.matchMedia && window.matchMedia("(orientation: landscape)").matches && !subLayout();
       var y = window.scrollY || document.documentElement.scrollTop || 0;
       // Hysteresis: engage past 90px, release below 40px. Collapsing the header flips .bar to position:fixed and
       // changes document height; a single hard threshold let that height change re-cross the line and oscillate
@@ -1725,12 +2103,16 @@
     document.getElementById("peers").hidden = true;
   }
 
-  // Download base name: nodename_<port>_<peer-last-ip-octet>. The port is the interface's listen port for a WG/AWG
-  // config, or the turn-proxy's listen port for a turn config — so WG and turn files for the same peer never collide.
+  function turnPort(tp) {   // a turn proxy's listen port (its service name's, for a proxy that reports no listen address)
+    return tp ? ((String(tp.listen || "").split(":").pop()) || (String(tp.service || "").match(/(\d+)\D*$/) || [])[1] || "") : "";
+  }
+  // A text file's (and a QR picture's) name: nodename_<port>_<peer-last-ip-octet>. The port is the interface's listen port
+  // for a WG/AWG config, or the turn-proxy's listen port for a turn config — so WG and turn files for the same peer never
+  // collide. A WireGuard tunnel file is named by tunName below.
   function fileName(tgt, mode, tp) {
     var node = tgt.node_name || tgt.node || "node";
     var port = (mode === "turn" && tp)
-      ? ((String(tp.listen || "").split(":").pop()) || (String(tp.service || "").match(/(\d+)\D*$/) || [])[1] || "")   // turn-proxy listen port
+      ? turnPort(tp)                                                                                                    // turn-proxy listen port
       : (tgt.type === "wdtt" && tgt.wdtt) ? (tgt.wdtt.dtls_port || "")                                                  // WDTT DTLS port
       : (tgt.type === "csqtt" && tgt.csqtt) ? (tgt.csqtt.port || "")                                                    // csqtt UDP/DTLS port
       : (String(tgt.endpoint || "").split(":").pop() || "");                                                            // iface listen port (from Endpoint)
@@ -1738,6 +2120,33 @@
     var s = node + "_" + port + "_" + ipLast;
     return s.replace(/[^\w.-]+/g, "_").replace(/^_+|_+$/g, "").slice(0, 60) || "swg";
   }
+  // A WireGuard tunnel file's name, by the panel's rule (js/peer-ui.js wgTunnelName): the app that imports a .conf names the
+  // tunnel after the file, and wg-quick and WireGuard for Android take only [A-Za-z0-9_=+.-], at most 15 characters — so
+  // "msk-shadow_51820_143" (20) was refused. "<node>-<octet>", a turn proxy's sidecar tagged with its listen port; a node too
+  // long for the rest is cut and ends in a 2-character checksum of its whole name (FNV-1a), so two similar nodes stay apart.
+  function nameSum(s) {
+    var h = 0x811c9dc5, c;
+    for (var i = 0; i < s.length; i++) { c = s.codePointAt(i); if (c > 0xffff) i++; h = Math.imul(h ^ c, 16777619) >>> 0; }
+    return ("0" + (h % 1296).toString(36)).slice(-2);
+  }
+  function ipOct(ip) { return String(ip || "").split("/")[0].split(/[.:]/).pop().replace(/[^0-9A-Za-z]/g, ""); }
+  function tunName(tgt, tag) {
+    var node = String(tgt.node_name || tgt.node || ""), oct = ipOct(tgt.ip);
+    var tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : ""), room = 15 - tail.length;
+    var clean = node.replace(/[^A-Za-z0-9_.-]+/g, "");
+    var head = clean.length <= room ? clean.replace(/[-_.]+$/, "") : clean.slice(0, room - 2).replace(/[-_.]+$/, "") + nameSum(node);
+    return (head || "swg") + tail;
+  }
+  // The tag, as the panel gives it (js/peer-ui.js turnFileName, wgTwinTag): a turn proxy's sidecar, the proxy's listen port as
+  // js/util.js portOf reads it ("t" when the listen address has none — review F2: the service name's digits were this page's
+  // alone); a device with two WireGuard / AmneziaWG configs on one node — the octet is the device's on every interface — the
+  // port its config dials, and only then (review F1: both saved as "q-node-2.conf"). swg-sub marks those `twin`, counted
+  // over every deployment of the device, a hidden one too (review F4).
+  function tunTag(tgt, mode, tp) {
+    if (mode === "turn") { var l = String((tp || {}).listen || ""), i = l.lastIndexOf(":"); return (i < 0 ? "" : l.slice(i + 1)) || "t"; }
+    return tgt.twin ? ((/:(\d+)$/.exec(String(tgt.endpoint || "")) || [])[1] || "") : "";
+  }
+  function dlBase(c, ext) { return ext === "conf" ? c.tun : c.base; }   // a .conf is a tunnel; anything else keeps the long name
   function download(text, name, ext) {
     var blob = new Blob([text], { type: "application/octet-stream" });
     var a = document.createElement("a");
@@ -1804,10 +2213,13 @@
     var srvRow = el("div", "scell-srv");   // holds the protocol/app badge + the Primary/Backup role — the server name rides the peer-title line
     node.appendChild(srvRow);
     if (mode !== "turn") {   // WG/AWG cells get a protocol badge (like the turn app badge) + Primary/Backup when there's >1 deployment
-      var ic0 = ifaceColor(tgt.type);
-      var ib = el("span", "scell-tag", tgt.type === "awg" ? t("awg") : t("wg"));
-      ib.style.color = ic0;
+      // "AmneziaWG · AmneziaVPN": the protocol, then the card's app (item 24) — the visitor's pick, else AmneziaVPN; the
+      // protocol stays on the card here and drops where the app repeats it ("WireGuard", not "WireGuard · WireGuard")
+      var ic0 = ifaceColor(tgt.type), wproto = tgt.type === "awg" ? t("awg") : t("wg"), wga = wgGetApp(tgt.type);
+      var ib = wga ? appBadge(wproto, ic0, wga.app, wga.author, ic0) : appBadge("", "", wproto, "", ic0);
+      var ibk = ib.querySelector(".scell-tag-kind"); if (ibk) ibk.classList.add("scell-tag-kind-on");
       srvRow.appendChild(ib);
+      if (wga) wireAppChip(ib, appListInfo(tgt.type, wproto, wgAppList(tgt.type), wga));
       if (multi) {
         var rl0 = tgt.primary || "";
         var isBk0 = rl0 === "backup";
@@ -1815,19 +2227,20 @@
         if (!isBk0) role0.style.color = ic0;
         srvRow.appendChild(role0);
       }
-      // "Get … manually" → a bubble of the WG/AWG client apps for this OS (Amnezia VPN, AmneziaWG, WireGuard). Amnezia
-      // VPN leads (the only vpn:// one-tap, Android) but all are offered; the Start button's get-app falls back to it.
-      var wga = wgGetApp(tgt.type);
+      // "Get <app> manually" → the card app's own bubble, as on a turn card: its files for this OS, its store link first
       if (wga) node.appendChild(getAppRow(wga));   // under the server/app name line (in the header block)
+      if (wga && wga.cid === "wingsv") node.appendChild(el("div", "scell-appnote", t("wingsvOld")));   // its import keeps an old profile of the same server
     }
     var stage = el("div", "scell-stage");
-    cell.appendChild(node); cell.appendChild(stage);
+    var side = el("div", "scell-side");   // PC: the QR's text beside it, to copy (empty and hidden elsewhere)
+    cell.appendChild(node); cell.appendChild(stage); cell.appendChild(side);
 
     var conf = secret && secret.k ? confFor(secret, tgt) : null;
     var ctrl = { ready: false, payload: "", ext: "conf", isLink: false, hasQR: false, cmd: null, view: "qr",
-                 base: fileName(tgt, mode, it.tp), redraw: null, notify: null,
+                 base: fileName(tgt, mode, it.tp), tun: tunName(tgt, tunTag(tgt, mode, it.tp)), redraw: null, notify: null,
                  srvName: (tgt.node_name || tgt.node || tgt.iface || "server"), srvColor: nodeColor(tgt.node, ifaceColor(tgt.type)),
-                 // enlarged-QR caption tail = the CLIENT app: WG/AWG cells name WireGuard/AmneziaWG; a turn cell overrides it with its app below.
+                 // enlarged-QR caption tail = the CLIENT app that scans it: a WG/AWG cell names its picked app where that app
+                 // scans a QR, else WireGuard/AmneziaWG (any app of the protocol reads the .conf QR); a turn cell names its app below.
                  zoomTail: (mode !== "turn" ? (tgt.type === "awg" ? "AmneziaWG" : "WireGuard") : (tgt.node_name || tgt.node || tgt.iface || "")) };
 
     ctrl.copyInto = function (btn, restore) {
@@ -1872,9 +2285,19 @@
         ctrl._ro.observe(stage); }
       else setTimeout(doFit, 0);
     }
+    function drawSide() {   // PC: while the stage shows the QR, the text it encodes sits beside it — read, copied, no toggling
+      side.textContent = "";
+      if (subLayout() !== "wide" || !ctrl.ready || ctrl.view !== "qr" || !ctrl.hasQR || !ctrl.payload) return;
+      var cw = el("div", "cfgwrap");
+      var pre = el("pre", "cfgtext" + (ctrl.wrapCfg ? " wrap" : ""), ctrl.payload); pre.title = t("tapCopy");
+      pre.onclick = function () { ctrl.copyInto(null, ""); flashCopied(cw); };
+      cw.appendChild(pre); cw.appendChild(copyBtn("cfgcopy", function () { return ctrl.payload; }, cw));
+      side.appendChild(cw);
+    }
     function draw() {
       if (ctrl._ro) { ctrl._ro.disconnect(); ctrl._ro = null; }
       stage.innerHTML = "";
+      drawSide();
       if (!ctrl.ready) { stage.appendChild(el("div", "cfg-fail", reason || (mode === "turn" ? t("generating") : t("notReady")))); if (ctrl.notify) ctrl.notify(); return; }
       if (ctrl.view === "qr" && ctrl.hasQR) {
         var box = el("div", "qrbox");
@@ -1925,26 +2348,22 @@
       if (it.csqtt) {
         // A csqtt peer, rendered as a cell IN the Turn group (csqtt is a raw-TUN VK-turn-family server). Keyless:
         // the panel mints the access password, csqtt mints the client address on connect, so the csqtt://connect
-        // link carries only the password + node host + UDP port; the VK hashes (peer.vk_hash + the user's VK call
-        // links) are the TURN credential. One app (CSQTT), which scans the QR.
+        // link carries only the password + node host + UDP port, and no VK hashes, nor does an MRTT one (its app takes its TURN
+        // itself: VK Teams by default, no call link) — so the cell never warns of a missing VK link; the iPhone import carries
+        // peer.vk_hash + the user's VK call links. One app (CSQTT), which scans the QR.
         var cd = it.csqtt, cfc = ifaceColor("csqtt");
-        // raw VK inputs → csqttArtifact combines/strips/dedupes them (same one place the operator app uses)
-        var cga = turnGetApp("csqtt", cd.version, false, cd.line);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
+        // raw VK inputs → csqttArtifact combines/strips/dedupes them for the links that carry them (same one place the operator app uses)
+        var cfk = csqttRunFork(cd);   // the server's csqtt fork — amurcanov's, or MRTT (ttrroyy's): its own apps, defaults and name
+        var cga = turnGetApp(cfk, cd.version, false, cd.line);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
         // …and its encoder: on iOS that is anton48's VK TURN Proxy, which is handed its own vkturnproxy:// link —
         // it reads a csqtt:// one too, but keeps only the first VK call link of it.
         var cart = SWGTurn.csqttArtifact({ host: cd.endpoint_host, port: cd.port, password: cd.password,
-          vk_hash: cd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [] }, cga && cga.enc, cd.line);   // 2.5 → the sealed link + a QR
-        // Badge "<fork> · <app>", + " by <author>" only when the client is CROSS-AUTHOR (author !== fork) — same
-        // guard the WDTT/turn cells use. csqtt is a single self-contained fork whose one client (CSQTT) is by the
-        // same author (amurcanov), so today it collapses to "amurcanov · CSQTT"; the guard stays for future clients.
-        var csfork = forkLabel(cd.fork || "csqtt");   // the catalog's name (amurcanov), never a copy of it here
-        var cffork = forkColor("csqtt");   // the csqtt FORK colour (catalog key "csqtt"), distinct from the iface colour cfc
+          vk_hash: cd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [], version: cd.version }, cga && cga.enc, cd.line);   // 2.5 → the sealed link + a QR
+        // Badge: the app and its author (item 24) in the csqtt FORK colour; the role chip below keeps the iface colour. Behind it,
+        // the apps of this server's fork and line for the visitor to choose from.
+        var cffork = forkColor(cfk);   // the csqtt FORK colour (catalog key), distinct from the iface colour cfc
         var cAppName = (cga && (cga.productName || cga.app)) || "CSQTT";
-        var ctag = el("span", "scell-tag");
-        // server + app chips take the FORK colour (like the WDTT/turn cells); the role chip below keeps the iface colour.
-        var csrv = el("span", null, csfork); csrv.style.color = cffork; ctag.appendChild(csrv);
-        ctag.appendChild(el("span", "scell-tag-sep", " · ")); var capp = el("span", null, cAppName); capp.style.color = cffork; ctag.appendChild(capp);
-        if (cga && cga.author && cga.author !== csfork) ctag.appendChild(tagBy(cga.author));   // cross-author client only
+        var ctag = appBadge(cd.line === "mrtt" ? "MRTT" : "CSQTT", cfc, cAppName, cga ? appAuthor(cga) : forkLabel(cfk), cffork);
         srvRow.appendChild(ctag);
         var crl = tgt.primary || "";
         var cBackup = multi && crl === "backup";                                // csqtt is its own protocol family → the "CSQTT" role chip, in the csqtt type colour
@@ -1952,22 +2371,19 @@
         if (multi && crl) crole.appendChild(document.createTextNode(t(crl) + " "));
         // 2.1 and 2.5 cannot reach each other's servers, and their cards were alike until the app was downloaded: the chip
         // names the server's version (operator, 2026-10-20). No line = a node too old to say = 2.1 (swg-sub _running_lines).
-        crole.appendChild(el("span", "scell-role-if", "CSQTT " + (cd.line || "2.1")));
+        crole.appendChild(el("span", "scell-role-if", cd.line === "mrtt" ? "MRTT" : "CSQTT " + (cd.line || "2.1")));   // MRTT: its own name
         if (!cBackup) crole.style.color = cfc;
         srvRow.appendChild(crole);
-        ctrl.forkId = "csqtt"; ctrl.app = (cga && (cga.productName || cga.app)) || "CSQTT"; ctrl.zoomTail = ctrl.app;
-        if (cart.vkMissing) {                                                  // no VK link yet → the same warning the turn/WDTT cells show
-          var cvkw = el("div", "scell-vk scell-vkwarn");
-          cvkw.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT")));
-          cvkw.appendChild(el("div", "scell-vkwarn-d", t("vkMissing").replace("{app}", t("theApp"))));
-          cell.appendChild(cvkw);
-        }
+        // the app list names the server the way this chip does ("CSQTT 2.5", "MRTT")
+        wireAppChip(ctag, appListInfo(appScope(cfk, cd.line), crole.lastChild.textContent, turnAppList(cfk, cd.version, false, cd.line), cga));
+        ctrl.forkId = cfk; ctrl.app = (cga && (cga.productName || cga.app)) || "CSQTT"; ctrl.zoomTail = ctrl.app;
         if (cga) {
           ctrl.dlAppUrl = cga.file; ctrl.dlAppFile = cga.fileName; ctrl.dlAppName = cga.app; ctrl.dlAppPage = cga.page;
           // "Get CSQTT 2.5.1 …": the version of the release it fetches (a rebuild's -N kept), so which app it is shows before the tap
           var cver = /(\d+\.\d+\.\d+(?:-\d+)?)/.exec(cga.pinned ? cga.tag : "");
           var cshown = {}; for (var ck in cga) cshown[ck] = cga[ck];
           if (cver) cshown.app = cga.app + " " + cver[1];
+          if (cga.cid === "rawline" && cd.line === "2.5") cshown.note = t("rawlineNote25").replace("{app}", cga.app);
           node.appendChild(getAppRow(cshown));
         }
         ctrl.cliApp = false; ctrl.vktgz = false;         // csqtt client is an app, never a CLI/VKTGZ flow
@@ -1975,12 +2391,12 @@
         // asynchronously (Web Crypto) — the same draw-then-apply as a turn proxy's buildAsync artifact.
         var capply = function (text) {
           ctrl.payload = text; ctrl.ready = true; ctrl.ext = cart.ext || "txt";
-          ctrl.isLink = true; ctrl.hasQR = !!cart.qr; ctrl.cmd = null; ctrl.wrapCfg = true;
+          ctrl.isLink = true; ctrl.hasQR = !!cart.qr && appScans(cga && cga.cid); ctrl.cmd = null; ctrl.wrapCfg = true;
           ctrl.stepList = !cga ? null : cga.cid === "csqsocks" ? ((t("csqSocksSteps") || {})[subOs()] || null)
             : (cga.cid === "lalune" && cd.line === "2.5") ? t("laluneSteps25") : null;   // La Lune's Add dialog defaults to 2.1
           // the steps show where Start copies the link (the desktop); a one-tap app (La Lune on Android) is handed the link as
           // before (operator, 2026-10-29)
-          ctrl.openUri = text; ctrl.noAutoFire = !(cga && cga.autostart); ctrl.instructions = (cga && cga.instructions) || "";
+          ctrl.openUri = appOpenUri(cga && cga.cid, text); ctrl.noAutoFire = !(cga && cga.autostart); ctrl.instructions = (cga && cga.instructions) || "";
           // A one-tap csqtt app (the CSQTT app, La Lune on Android) is handed the link by the scheme — AND it is copied, so a
           // visitor sent to install the app first still has the link when they come back to it.
           ctrl.copyOnOpen = true;
@@ -1992,32 +2408,33 @@
       } else if (it.wdtt) {
         // A WDTT peer, rendered as a cell IN the Turn group (WDTT is a VK-TURN-family server). It's keyless: the
         // server owns its WireGuard + mints the client keypair via GETCONF, so the link carries only the WRAP
-        // password + VK link + endpoint. Per-OS client: iOS → anton48 VK TURN Proxy (WRAP-A), else → WDTT app / PWDTT.
+        // password + VK link + endpoint. Per-OS client: the app turnGetApp resolves; with none, peerProtoPage made no cell.
         var wd = it.wdtt, wfork = wd.fork || "amurcanov", wfc = forkColor(wfork);
         var wclients = ((_lastData && _lastData.turn_catalog) || {}).clients || {};
         var wga = turnGetApp(wfork, wd.version);   // the operator's per-OS default client for THIS fork → encoder + app name + download (this server's release)
         var wasClient = (wga && wga.enc) ? wga.enc : ((subOs() === "ios") ? "anton48" : "wdtt");
-        var wclientQR = !!(wga && wclients[wga.cid] && wclients[wga.cid].qr);   // only some clients scan a QR; the rest import a pasted link
+        var wclientQR = !!(wga && wclients[wga.cid] && wclients[wga.cid].qr) && appScans(wga.cid);   // only some clients scan a QR; the rest import a pasted link
         // SETTINGS SPLIT: qWDTT is the one WDTT-family app whose link carries a client knob (`workers`), so the
         // admin's saved value for (fork, qWDTT, this visitor's OS) rides along. Blank stays blank — the encoder
         // omits the parameter and the app uses its own default. No other family encoder reads client values.
         var wcs = (wasClient === "qwdtt") ? (turnClientCS(wfork, wasClient) || {}) : {};
         var wWorkers = String(wcs.workers == null ? "" : wcs.workers).trim();
         var wart = SWGTurn.wdttArtifact({ password: wd.password, endpoint_host: wd.endpoint_host, dtls_port: wd.dtls_port,
-          wg_port: wd.wg_port, tun_port: wd.tun_port, raw_port: wd.raw_port, workers: wWorkers,
-          vk_hash: wd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [] }, wasClient);
+          wg_port: wd.wg_port, tun_port: wd.tun_port, raw_port: wd.raw_port, workers: wWorkers, dk: wd.dk,
+          version: (wga && wga.pinned) ? wga.tag : "",   // the release of the app handed out (its pin; "" = the latest): the VK warning follows the APP
+          vk_hash: wd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [] }, wasClient, wga && wga.cid);
         var wAppName = (wga && (wga.productName || wga.app)) || wart.app;
-        // Badge "<fork> · <app>", collapsing to just the fork when the app name echoes it — same rule the turn cells use.
+        // Badge: the app and its author (item 24), just the fork when the app name echoes it — same rule the turn cells use.
         var wHasApp = wAppName && wAppName !== wfork;
-        var wtag = el("span", "scell-tag");
-        var wsrv = el("span", null, forkLabel(wfork)); wsrv.style.color = wfc; wtag.appendChild(wsrv);
-        // Colour the app chip by the fork its client is NATIVE to (not the server fork) — same rule the turn cells use,
-        // so "AMURCANOV · PWDTT" shows PWDTT in its home fork's colour, not amurcanov's.
+        // Colour the app by the fork its client is NATIVE to (not the server fork) — same rule the turn cells use,
+        // so PWDTT on amurcanov's server shows in its home fork's colour, not amurcanov's.
         var wAppFork = (wga && wclients[wga.cid] && wclients[wga.cid].native_fork) || wfork;
         var wAppColor = forkColor(wAppFork);
-        if (wHasApp) { wtag.appendChild(el("span", "scell-tag-sep", " · ")); var wapp = el("span", null, wAppName); wapp.style.color = wAppColor; wtag.appendChild(wapp);
-          if (wga && wga.author && wga.author !== wfork) wtag.appendChild(tagBy(wga.author)); }   // app author (e.g. luminescq)
+        var wport = it.dupFork ? String(wd.dtls_port || "") : "";
+        var wtag = wHasApp ? appBadge("WDTT" + (wport ? " :" + wport : ""), ifaceColor("wdtt"), wAppName, appAuthor(wga), wAppColor, wport)
+                           : appBadge("", "", forkLabel(wfork) + (wport ? " :" + wport : ""), "", wfc);
         srvRow.appendChild(wtag);
+        if (wHasApp && wga) wireAppChip(wtag, appListInfo(appScope(wfork), "WDTT · " + forkLabel(wfork), turnAppList(wfork, wd.version), wga));
         var wrl = tgt.primary || "";
         var wBackup = multi && wrl === "backup";                                 // WDTT is its own protocol family in the panel → the "WDTT" role chip (not the built-in WG), in the WDTT type colour
         var wrole = el("span", "scell-role" + (wBackup ? " scell-backup" : "") + (multi && wrl ? " scell-role-on" : ""));
@@ -2026,7 +2443,7 @@
         if (!wBackup) wrole.style.color = ifaceColor("wdtt");
         srvRow.appendChild(wrole);
         ctrl.forkId = wfork; ctrl.app = wAppName; ctrl.zoomTail = wHasApp ? wAppName : forkLabel(wfork);
-        if (wart.vkMissing) {                                                   // no VK link yet → the same warning the turn cells show
+        if (wart.vkMissing && !wart.vkOptional) {                               // no VK link yet → the same warning the turn cells show (not for an app that needs none: qWDTT)
           var wvkw = el("div", "scell-vk scell-vkwarn");
           wvkw.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT")));
           wvkw.appendChild(el("div", "scell-vkwarn-d", t("vkMissing").replace("{app}", t("theApp"))));
@@ -2056,7 +2473,7 @@
         // Start opens the app ONLY when this app+OS declares `autostart` in the catalog (registers a BROWSABLE URL
         // scheme: wdttplus / xxcipher / VK TURN Proxy iOS). No autostart (amurcanov / qWDTT / PWDTT) → noAutoFire: Start
         // COPIES the link + shows the import steps (like the other turn cells), never a dead-scheme fire or a bare download.
-        if (wart.uri) { ctrl.openUri = wart.text; ctrl.noAutoFire = !(wga && wga.autostart); ctrl.instructions = (wga && wga.instructions) || ""; }
+        if (wart.uri) { ctrl.openUri = appOpenUri(wga && wga.cid, wart.text); ctrl.noAutoFire = !(wga && wga.autostart); ctrl.instructions = (wga && wga.instructions) || ""; }
         ctrl.view = (wart.qr && wclientQR) ? "qr" : "text";
         draw();
       } else {
@@ -2073,11 +2490,11 @@
       // "WINGS V" — else that client's name, e.g. the CLI on desktop); only when NO client ships for this OS does it
       // fall back to the encoder's app name. Keeps the badge in step with the OS-correct download (never a wrong-OS app).
       var appName = (ga && (ga.productName || ga.app)) || (art && art.app);
-      // app badge: a branded/resolved app name → "{fork} · {app}"; otherwise just "{fork} app". Every fork now resolves
-      // to a client for the visitor's OS (cacggghp → VK TURN Proxy on mobile, CLI on desktop), so there's no "no app" case.
+      // Every fork resolves to a client for the visitor's OS (cacggghp → VK TURN Proxy on mobile, CLI on desktop), so
+      // there's no "no app" case; the VK prompt below still names the fork for one.
       var appInfo = appName ? { badge: appName, kind: "app", app: appName }
                   : { badge: t("forkApp").replace("{fork}", forkLabel(forkId)), kind: "fork", fork: forkId };
-      // badge = just the fork when it echoes its own id (a generic fork like Moroka8 with no app name); "fork · App"
+      // badge = just the fork when it echoes its own id (a generic fork like Moroka8 with no app name); "<app> by <author>"
       // when there's a real app name (WINGS V/DeX, FreeTurn, VK TURN Proxy, CLI client)
       var hasAppName = appName && appName !== forkId;
       ctrl.app = appName;   // Axis-3: the client app name for the "Open in {app}" deep-link button
@@ -2087,28 +2504,24 @@
       var appColor = forkColor(appFork);
       // Enlarged-QR caption (peer.title · …): a turn cell names the APP; the main-screen caption keeps the server name.
       ctrl.zoomTail = hasAppName ? appName : forkLabel(forkId);
-      // Badge = "<server used> · <app>": the server chip in the used fork's colour, the app chip in its native fork's.
-      var tag = el("span", "scell-tag");
-      // Two relays of the SAME fork on one deployment would otherwise render as two identical badges, leaving
-      // the reader to guess which is which. The port is the one thing that always separates them.
-      var srvName = it.dupFork ? (forkLabel(forkId) + " :" + String(tp.listen || "").split(":").pop()) : forkLabel(forkId);
-      var srvChip = el("span", null, srvName); srvChip.style.color = fc; tag.appendChild(srvChip);
-      if (hasAppName) {
-        tag.appendChild(el("span", "scell-tag-sep", " · "));
-        var appChip = el("span", null, appName); appChip.style.color = appColor; tag.appendChild(appChip);
-        if (ga && ga.author && ga.author !== forkId) tag.appendChild(tagBy(ga.author));   // app author (e.g. luminescq / SpaceNeuroX)
-      }
+      // Badge = "<app> by <author>" (item 24) in the app's native fork's colour; the server used leads it in the connection
+      // list. Two relays of the SAME fork on one node would otherwise render as two identical badges, leaving the
+      // reader to guess which is which: their ports differ, so the port separates them (dupFork, peerProtoPage).
+      var tport = it.dupFork ? String(tp.listen || "").split(":").pop() : "";
+      var srvName = forkLabel(forkId) + (tport ? " :" + tport : "");
+      var tag = hasAppName ? appBadge(srvName, fc, appName, appAuthor(ga), appColor, tport) : appBadge("", "", srvName, "", fc);
       srvRow.appendChild(tag);
-      // role + interface next to the badge: multi → "Primary/Backup WG"; single → "WG". Primary/single = iface colour, backup = grey.
-      // The interface word is its OWN span (and the whole role is marked when that's all it says) so the jump
+      if (hasAppName && ga) wireAppChip(tag, appListInfo(appScope(forkId), forkLabel(forkId), turnAppList(forkId, tp.version, it.tgt.type === "awg"), ga));
+      // role + server next to the badge: multi → "Primary/Backup hackdiaz"; single → "hackdiaz". An interface's card names
+      // its type there, a turn proxy's its server author (operator, 2026-11-25), in the fork colour; backup = grey.
+      // The server word is its OWN span (and the whole role is marked when that's all it says) so the jump
       // picker can drop it: there, the row already leads with the protocol icon and the fork name.
-      var ifaceUp = (tgt.type === "awg") ? "AWG" : "WG";
       var rl = tgt.primary || "";
       var isBackup = multi && rl === "backup";
       var role = el("span", "scell-role" + (isBackup ? " scell-backup" : "") + (multi && rl ? " scell-role-on" : ""));
       if (multi && rl) role.appendChild(document.createTextNode(t(rl) + " "));
-      role.appendChild(el("span", "scell-role-if", ifaceUp));
-      if (!isBackup) role.style.color = ifaceColor(tgt.type);
+      role.appendChild(el("span", "scell-role-if", forkLabel(forkId)));
+      if (!isBackup) role.style.color = fc;
       srvRow.appendChild(role);
       // Plain (unobfuscated) → the fork's normal transport, which VK throttles: mark it slow with a brand-coloured turtle.
       // A tap opens the same bubble as the torrent magnet (operator, 2026-10-21) — a title alone never showed on a phone.
@@ -2162,7 +2575,7 @@
         ctrl.wrapCfg = !!(art.uri || art.wrap);
         // Axis-3: a scheme fork's config IS the tappable open-in-app URI (ctrl.app already = art.app). Start fires it
         // ONLY when this app+OS declares `autostart`; otherwise noAutoFire → copy the link + show the import steps.
-        if (art.uri) { ctrl.openUri = text; ctrl.noAutoFire = !(ga && ga.autostart); ctrl.instructions = (ga && ga.instructions) || ""; }
+        if (art.uri) { ctrl.openUri = appOpenUri(ga && ga.cid, text); ctrl.noAutoFire = !(ga && ga.autostart); ctrl.instructions = (ga && ga.instructions) || ""; }
         ctrl.view = art.qr ? "qr" : "text";   // anything scannable (incl. dual config + command) opens on the QR
         draw();
       };
@@ -2170,16 +2583,24 @@
       else { draw(); Promise.resolve().then(art.buildAsync).then(apply).catch(function (e) { ctrl.ready = false; stage.innerHTML = ""; stage.appendChild(el("div", "cfg-fail", (e && e.message) || t("cantGen"))); if (ctrl.notify) ctrl.notify(); }); }
       }
     } else {
-      if (wga) { ctrl.dlAppUrl = wga.file; ctrl.dlAppFile = wga.fileName; ctrl.dlAppName = wga.app; }   // Start-button download-fallback (WG/AWG client app)
+      var wcid = wga ? wga.cid : "";
+      if (wga) { ctrl.dlAppUrl = wga.file; ctrl.dlAppFile = wga.fileName; ctrl.dlAppPage = wga.page;   // Start-button download-fallback (the card's app)
+                 ctrl.app = ctrl.dlAppName = wcid === "amneziavpn" ? AMNEZIA_VPN.name : wga.app;   // the ask reads "Open/Get Amnezia VPN"
+                 if (appScans(wcid)) ctrl.zoomTail = wga.app; }   // the enlarged QR names the app that scans it, as a turn card's does
       if (conf) { ctrl.payload = conf; ctrl.ready = true; ctrl.hasQR = true; ctrl.ext = "conf"; ctrl.view = "qr"; }
-      // "Open in Amnezia VPN" — build the vpn:// deep link (base64url(qCompress(.conf))) async off the same config, then
-      // refresh the bar. Amnezia imports the WG/AWG .conf (AWG obfuscation included). Offered on ALL platforms now (the
-      // Start button deep-links it like a turn fork; Safari-iOS gets the same ask-on-tap + its own `vpn` installed-flag).
-      if (conf) {
-        ctrl.app = AMNEZIA_VPN.name; ctrl.dlAppName = AMNEZIA_VPN.name;   // the Start button opens/gets Amnezia VPN → the ask reads "Open/Get Amnezia VPN"
-        Promise.resolve().then(function () { return SWGTurn.amneziaVpn(conf); })
+      // Start follows the card's app (item 24). Rawline: rawline://add/ around the .conf (one tap on every OS). AmneziaVPN:
+      // the vpn:// link (base64url(qCompress(.conf))), one tap on Android, pasted elsewhere; WINGS V: its own wingsv://
+      // link — both built async, then the bar refreshes, and the third view shows the link they paste. An app with no link
+      // of its own (AmneziaWG, WireGuard, MCRF): Start saves the .conf and shows how to import it.
+      if (conf && wcid === "rawline") { ctrl.openUri = appOpenUri("rawline", conf); ctrl.noAutoFire = false; }
+      else if (conf && (wcid === "amneziavpn" || wcid === "wingsv")) {
+        ctrl.linkView = true;
+        Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", [peer.title, ctrl.srvName].filter(Boolean).join(" · ")) : SWGTurn.amneziaVpn(conf); })
           .then(function (link) { ctrl.openUri = link; if (ctrl.notify) ctrl.notify(); })
           .catch(function () {});   // no deep link (no CompressionStream) → QR + download + "Get the app" remain
+      } else if (conf && wga) {
+        ctrl.confStart = true; ctrl.doneText = t("confSaved");
+        ctrl.stepList = [t("liConf1"), t("liConf2"), t("liConf3").replace("{file}", ctrl.tun + ".conf")];
       }
       draw();
     }
@@ -2227,9 +2648,16 @@
     // opens the picker, and here the heading does. The wide layout keeps its one button in the header.
     return page;
   }
+  // A volume limit's reset day, YYYYMMDD in the panel's own time zone: shown as that date wherever the reader is (an
+  // instant would read as the day before west of the panel).
+  function volDay(d) {
+    var y = Math.floor(d / 10000), m = Math.floor(d / 100) % 100, dd = d % 100;
+    return new Date(Date.UTC(y, m - 1, dd)).toLocaleDateString(LANG === "ru" ? "ru-RU" : undefined, { timeZone: "UTC" });
+  }
   function deadPeerPage(row) {
     var peer = row.peer;
     var expired = !!peer.expired && !peer.disabled;   // an explicit block wins over a lapsed date if somehow both
+    var volCut = expired && peer.vol_back != null;    // cut by its own volume limit: said as the limit, with the day it returns
     var page = el("section", "ppage");
     page.setAttribute("data-mode", "dead");
     var srow = el("div", "srow");
@@ -2239,8 +2667,9 @@
     var nameEl = el("p", "peer-dead-name", peer.title || t("peer"));
     nameEl.setAttribute("data-pick", "");   // the picker's trigger on a page that has no title bar
     box.appendChild(nameEl);
-    box.appendChild(el("p", "state-word", expired ? t("subExpiredWord") : t("subBlockedWord")));
-    box.appendChild(el("p", "state-sub", expired ? t("subExpiredSub") : t("subDisabledSub")));
+    box.appendChild(el("p", "state-word", volCut ? t("volWord") : expired ? t("subExpiredWord") : t("subBlockedWord")));
+    box.appendChild(el("p", "state-sub", volCut ? (peer.vol_back ? t("volDevUntil").replace("{date}", volDay(peer.vol_back)) : t("volDevNever"))
+                                       : expired ? t("subExpiredSub") : t("subDisabledSub")));
     stage.appendChild(box); cell.appendChild(stage); srow.appendChild(cell); page.appendChild(srow);
     // up/down peer-nav hints so the carousel still walks past this page (render hides the ends)
     page.appendChild(hint("vhint vhint-u", "u")); page.appendChild(hint("vhint vhint-d", "d"));
@@ -2250,27 +2679,28 @@
     // one config stopped working. Its "badge" is the state word, in place of a protocol tag.
     page._pick = { row: row, dead: true, title: peer.title || t("peer"),
                    cells: [{ srv: "", kind: "",
-                             badge: el("span", "scell-tag cp-dead", expired ? t("subExpiredWord") : t("subBlockedWord")) }] };
+                             badge: el("span", "scell-tag cp-dead", volCut ? t("volWord") : expired ? t("subExpiredWord") : t("subBlockedWord")) }] };
     return page;
   }
   function peerProtoPage(mode, row, vkLink, userName) {
     var peer = row.peer, secret = row.secret, items = [];
     if (mode === "turn") {
       orderedTargets(peer.targets).forEach(function (tt) {
-        // WDTT peer → a cell in the Turn group (a client ships for every OS: anton48/iOS, WDTT app/Android,
-        // PWDTT/desktop). Unlike a turn-proxy the WDTT cell has an encoder FALLBACK, so a missing app never hides
-        // it — but "don't offer on this OS" is a decision, not a missing app, and must hide it like any other.
+        // WDTT peer → a cell in the Turn group, when an app on the visitor's OS takes it. No app → no cell, the csqtt
+        // rule below. The cell's encoder fallback (the colon wdtt:// link) is the link of amurcanov's WDTT app and
+        // luminescq's PWDTT, which connect nowhere since VK closed guest joins and no fork offers (TURN_GONE_CLIENTS):
+        // it named them on a hidden XXcipherX server visited from a Mac, where PWDTT was that fork's only app.
+        // turnGetApp also answers the operator's "don't offer on this OS" ("none") with nothing: that choice still hides it.
         if (tt.type === "wdtt") {
-          var wfk = ((tt.wdtt || {}).fork) || "amurcanov";
-          if ((((_lastData && _lastData.turn_client_default) || {})[wfk] || {})[subOs()] === "none") return;
+          if (!turnGetApp(((tt.wdtt || {}).fork) || "amurcanov", (tt.wdtt || {}).version)) return;
           items.push({ tgt: tt, wdtt: tt.wdtt || {} }); return;
         }
         if (tt.type === "csqtt") {   // csqtt peer → a cell in the Turn group (raw-TUN VK-turn server)
-          // No csqtt client for the visitor's OS → no cell, the turn-proxy rule below. Unlike WDTT (a client ships for
-          // every OS, so its encoder fallback is honest) a csqtt link on macOS named an app that does not exist there —
-          // "amurcanov · CSQTT", a link and nothing to open it with. turnGetApp also answers "none" (the operator's
-          // "don't offer on this OS") with nothing, so that choice keeps hiding it too.
-          if (!turnGetApp("csqtt", (tt.csqtt || {}).version, false, (tt.csqtt || {}).line)) return;
+          // No csqtt client for the visitor's OS → no cell, the turn-proxy rule below — the same rule as WDTT's above.
+          // A csqtt link on macOS named an app that does not exist there — "amurcanov · CSQTT", a link and nothing to
+          // open it with. turnGetApp also answers "none" (the operator's "don't offer on this OS") with nothing, so that
+          // choice keeps hiding it too.
+          if (!turnGetApp(csqttRunFork(tt.csqtt), (tt.csqtt || {}).version, false, (tt.csqtt || {}).line)) return;
           items.push({ tgt: tt, csqtt: tt.csqtt || {} }); return;
         }
         var seen = {}, tps = [], isAwg = (tt.type === "awg");
@@ -2285,9 +2715,17 @@
         // listen is the tiebreak so two relays of one fork keep a fixed order between polls instead of swapping.
         tps.sort(function (a, b) { return turnCellRank(a.f, isAwg) - turnCellRank(b.f, isAwg) || forkRank(a.f) - forkRank(b.f)
                  || String(a.tp.listen || "").localeCompare(String(b.tp.listen || "")); });   // client-priority, then canonical fork order
-        var nfork = {}; tps.forEach(function (x) { nfork[x.f] = (nfork[x.f] || 0) + 1; });
-        tps.forEach(function (x) { items.push({ tgt: tt, tp: x.tp, dupFork: nfork[x.f] > 1 }); });
+        tps.forEach(function (x) { items.push({ tgt: tt, tp: x.tp, f: x.f }); });
       });
+      // Two cards of this device that would read alike keep their port after the badge — two relays of one fork, on one
+      // interface or two (wg0 and awg0 behind hackdiaz: the card names the server's author, no longer WG / AWG), and two
+      // WDTT servers (the badge names the app, no longer the fork) — where the port tells them apart. Two on one port sit
+      // on two nodes, and the card's title line names its node ("phone · q-node"), a list row its server: one port on
+      // both would only add noise
+      var nport = {}, same = function (x) { return x.tp ? "t:" + x.f : x.wdtt ? "wdtt" : ""; },
+          portOf = function (x) { return x.tp ? String(x.tp.listen || "").split(":").pop() : String(x.wdtt.dtls_port || ""); };
+      items.forEach(function (x) { var k = same(x); if (k) (nport[k] = nport[k] || {})[portOf(x)] = 1; });
+      items.forEach(function (x) { var k = same(x); x.dupFork = !!k && Object.keys(nport[k]).length > 1; });
     } else {
       orderedTargets(peer.targets).forEach(function (tt) { if (isSelfContained(tt.type) || tt.direct === false) return; if ((tt.type === "awg") === (mode === "awg")) items.push({ tgt: tt }); });   // WDTT + csqtt belong to the Turn group only — never the wg/awg lists; primary connection first
     }
@@ -2367,10 +2805,14 @@
     // The signature START button — deep-links into the app if installed, else downloads it (apk/exe/deb). Replaces the
     // old plain "Open in app" button: bigger, round, glowing. The utility icons stay small, centred on its centre.
     var startB = el("button", "pbtn-start"); startB.type = "button";
-    startB.innerHTML = START_SVG; startB.setAttribute("aria-label", t("start"));
+    // its gradient id is this button's own: the PC layout hides every page but one, and a url(#id) that resolves into a
+    // hidden page paints nothing — the first page's orb would be the only one left with its colour
+    startB.innerHTML = START_SVG.replace(/startorb/g, "startorb" + (++_startN)); startB.setAttribute("aria-label", t("start"));
     // START is the CENTRE slot — utilities split to its left (Config, Download) and right (Share, Connections).
     // Every slot is only visibility-toggled, never removed, so START stays centred whatever is available.
-    bar.appendChild(toggle); bar.appendChild(dlB); bar.appendChild(startB); bar.appendChild(shareB); bar.appendChild(connB);
+    var startLbl = el("span", "pbtn-start-lbl");   // PC / tablet: what Start does, beside it (a phone keeps the button alone)
+    bar.appendChild(toggle); bar.appendChild(dlB); bar.appendChild(startB); bar.appendChild(startLbl); bar.appendChild(el("span", "pbar-brk"));
+    bar.appendChild(shareB); bar.appendChild(connB);
     page.appendChild(bar);
 
     var curIdx = 0;
@@ -2397,7 +2839,7 @@
 
       // Desktop / landscape scrolls as a normal document — restore FULL in-flow layout (CSS handles the rest); the
       // up/down chevrons are hidden (CSS), and the L/R deployment buttons are centred on the content column.
-      if (window.matchMedia && window.matchMedia("(orientation: landscape)").matches) {
+      if (subLayout() || (window.matchMedia && window.matchMedia("(orientation: landscape)").matches)) {   // a PC / tablet layout is in-flow too
         head.style.top = ""; head.style.gap = ""; head.style.paddingTop = "";
         vUp.style.left = ""; vDown.style.left = ""; vUp.style.top = ""; vDown.style.top = "";
         Array.prototype.forEach.call(srow.children, function (c) {   // clear ALL portrait inline positioning on every cell
@@ -2532,12 +2974,18 @@
       }
       var v = (c.ready && c.payload) ? "" : "hidden";
       dlB.style.visibility = v; shareB.style.visibility = v;   // Connections is not tied to the cell's payload
+      // what Download saves follows the view (dlB.onclick): the QR's image, the .conf, or the link as text — and says so,
+      // since the PC / tablet layouts print the label
+      var dlL = (c.view === "qr" && c.qrUrl && subLayout() !== "wide") ? t("dlQR") : (c.view === "config" && c.wgConf) ? t("download")
+              : ((c.view === "link" && c.openUri) || c.isLink) ? t("dlLink") : c.ext === "txt" ? t("dl") : t("download");
+      dlB.title = dlL; dlB.setAttribute("aria-label", dlL);
       // START: enabled whenever the cell is ready. Title reflects what it does — open the app (has a deep-link) or
       // get it (download only). "app" name falls back to a generic label.
       startB.style.visibility = c.ready ? "" : "hidden";
       var appNm = c.app || c.dlAppName || t("turnApp");
-      var st = c.openUri ? t("startOpen").replace("{app}", appNm) : t("startGet").replace("{app}", appNm);
+      var st = t(c.openUri ? "startOpen" : c.confStart ? "startConf" : "startGet").replace("{app}", appNm);
       startB.title = st; startB.setAttribute("aria-label", t("start") + " · " + st);
+      startLbl.textContent = st;
       for (var i = 0; i < dotEls.length; i++) dotEls[i].className = "pdot" + (i === curIdx ? " on" : "");
       if (sL) { sL.style.opacity = (curIdx <= 0) ? "0" : ""; sR.style.opacity = (curIdx >= items.length - 1) ? "0" : ""; }
       scheduleVH();
@@ -2548,7 +2996,7 @@
     function cellViews(c) {
       if (!c.hasQR) return ["text"];
       if (c.vktgz && c.wgConf) return ["qr", "link", "config"];
-      return (mode !== "turn" && c.openUri) ? ["qr", "link", "text"] : ["qr", "text"];
+      return (mode !== "turn" && c.openUri && c.linkView) ? ["qr", "link", "text"] : ["qr", "text"];
     }
     function viewText(c) {   // what Download/Share act on
       if (c.view === "config" && c.wgConf) return c.wgConf;
@@ -2557,13 +3005,14 @@
     toggle.onclick = function () { var c = cur(); if (!c.hasQR) return;
       var vs = cellViews(c), i = vs.indexOf(c.view); if (i < 0) i = 0; c.view = vs[(i + 1) % vs.length]; c.redraw(); syncBar(); };
     dlB.onclick = function () { var c = cur(); var nm = c.base;
-      if (c.view === "qr" && c.qrUrl) downloadImage(c.qrUrl, nm);
-      else if (c.view === "config" && c.wgConf) download(c.wgConf, nm, "conf");
+      // the PC layout saves the text beside the QR — the .conf or the link — not a picture of it (operator, 2026-11-26)
+      if (c.view === "qr" && c.qrUrl && subLayout() !== "wide") downloadImage(c.qrUrl, nm);
+      else if (c.view === "config" && c.wgConf) download(c.wgConf, c.tun, "conf");
       else if (c.view === "link" && c.openUri) download(c.openUri, nm, "txt");
-      else download(c.payload, nm, c.ext || "conf"); };
+      else download(c.payload, dlBase(c, c.ext || "conf"), c.ext || "conf"); };
     shareB.onclick = function () { var c = cur();
       var isConfV = (c.view === "config" && c.wgConf), isLinkV = (c.view === "link" && c.openUri);
-      var content = viewText(c), nm = c.base + "." + (isConfV ? "conf" : isLinkV ? "txt" : (c.ext || "conf"));
+      var ext = isConfV ? "conf" : isLinkV ? "txt" : (c.ext || "conf"), content = viewText(c), nm = dlBase(c, ext) + "." + ext;
       if (navigator.share) {
         try { var f = new File([content], nm, { type: "text/plain" });
           if (navigator.canShare && navigator.canShare({ files: [f] })) { navigator.share({ files: [f], title: nm }).catch(function () {}); return; }
@@ -2580,7 +3029,7 @@
       if (c.dlAppUrl && c.dlAppFile) triggerDownload(c.dlAppUrl);                 // direct installer → same-tab attachment download (real name, not a GUID)
       else if (c.dlAppUrl && (os === "ios" || os === "android")) window.location.href = c.dlAppUrl;   // store / TestFlight: same-tab (window.open in the fallback timer is popup-blocked on mobile)
       else if (c.dlAppUrl) window.open(c.dlAppUrl, "_blank", "noopener");         // desktop store / install page → new tab
-      else if (c.payload) download(c.payload, c.base, c.ext || "conf");
+      else if (c.payload) download(c.payload, dlBase(c, c.ext || "conf"), c.ext || "conf");
     }
     // Per-app "this app is installed" flag, keyed by the scheme (e.g. vkturnproxy). Set once the user deliberately
     // opens the app (or an auto-fire is detected as opened) so Safari-on-iOS skips the ask next time.
@@ -2627,6 +3076,7 @@
         if (c.vktgz) { showVktgzChoice(c, startB); return; }   // MYSOREZ: 3-button popover (get app · get core · assemble+connect)
         if (c.cliApp && c.cmd) { var cmd = cliCommand(c); if (navigator.clipboard) navigator.clipboard.writeText(cmd).catch(function () {}); showCliHint(c); return; }   // CLI/sidecar → copy the per-OS command (matching the downloaded binary) + show the run steps
         if (c.cmd) { if (navigator.clipboard) navigator.clipboard.writeText(c.cmd).catch(function () {}); showToast(t("cmdCopied")); return; }
+        if (c.confStart) { download(c.payload, c.tun, "conf"); showLinkImportHint(c); return; }   // WG / AWG app with no link → the .conf + its import steps
         startDownload(c); return;                                                          // no scheme, no command → get the app
       }
       if (c.noAutoFire) { if (navigator.clipboard) navigator.clipboard.writeText(c.openUri).catch(function () {}); showLinkImportHint(c); return; }   // WDTT app with no URL scheme (amurcanov/qWDTT/PWDTT) → copy the link + import steps, never fire a dead scheme
@@ -2635,31 +3085,37 @@
       // an app that hasn't registered the scheme, so the auto-fire below would silently fail (or error) and drop the
       // link. Instead COPY the connection link + show the app's import steps (WINGS V DeX: Add profile → From clipboard,
       // which reads exactly this). Mobile keeps the deep-link auto-fire.
+      // An app that DID register its scheme on this desktop (`autostart` there: Rawline's rawline://) opens instead — asked
+      // once (Open / Get), as on iOS Safari, since a desktop browser gives no sign of whether an app took the link.
       var _dos = subOs();
       if (_dos === "macos" || _dos === "windows" || _dos === "linux") {
+        if (c.noAutoFire === false) {
+          if (c.copyOnOpen && navigator.clipboard) navigator.clipboard.writeText(c.payload || c.openUri).catch(function () {});   // as on mobile: the csqtt link survives "Get"
+          askThenOpen(c); return;
+        }
         if (navigator.clipboard) navigator.clipboard.writeText(c.openUri).catch(function () {});
         showLinkImportHint(c); return;
       }
       // freeturn/samosvalishe: the app imports the config via its scheme but CAN'T auto-receive the VK call link →
       // copy the primary VK link so the user can paste it, THEN fire the scheme (below) as usual.
       if (c.vkPrimary) { if (navigator.clipboard) navigator.clipboard.writeText(c.vkPrimary).catch(function () {}); showToast(t("vkCopied")); }
-      else if (c.copyOnOpen && navigator.clipboard) navigator.clipboard.writeText(c.openUri).catch(function () {});   // csqtt: the link survives an install detour
+      else if (c.copyOnOpen && navigator.clipboard) navigator.clipboard.writeText(c.payload || c.openUri).catch(function () {});   // csqtt: the link survives an install detour (the plain link: every app reads it, not only Rawline its rawline:// form)
       // Safari-on-iOS (+ in-app webviews it can't be told apart from): firing an unregistered scheme pops an
       // un-suppressable "address is invalid" modal, so ASK — Open (deliberate) fires the scheme with NO fallback,
       // Get goes to the store. Every OTHER browser fails silently → keep the clean auto-fire + fallback.
-      if (isIOSSafari() && c.dlAppUrl) {
-        var key = hasAppKey(c);
-        var open = function () { _lsSet(key, "1"); fireScheme(c); };          // "Open": remember + open, NO TestFlight fallback
-        var get = function () { startDownload(c); };
-        if (_ls(key)) {   // remembered as installed → open directly; a quick re-tap (didn't open) clears it + re-asks
-          if (_schemeFiredAt[key] && Date.now() - _schemeFiredAt[key] < 4000) { _lsSet(key, ""); openStartChoice(startB, c, open, get); return; }
-          fireScheme(c); return;
-        }
-        openStartChoice(startB, c, open, get);
-        return;
-      }
+      if (isIOSSafari() && c.dlAppUrl) { askThenOpen(c); return; }
       fireDeepLink(c);
     };
+    function askThenOpen(c) {
+      var key = hasAppKey(c);
+      var open = function () { _lsSet(key, "1"); fireScheme(c); };          // "Open": remember + open, NO TestFlight fallback
+      var get = function () { startDownload(c); };
+      if (_ls(key)) {   // remembered as installed → open directly; a quick re-tap (didn't open) clears it + re-asks
+        if (_schemeFiredAt[key] && Date.now() - _schemeFiredAt[key] < 4000) { _lsSet(key, ""); openStartChoice(startB, c, open, get); return; }
+        fireScheme(c); return;
+      }
+      openStartChoice(startB, c, open, get);
+    }
 
     function current() { var sl = srow.scrollLeft, best = 0, bd = Infinity; for (var i = 0; i < srow.children.length; i++) { var dd = Math.abs((srow.children[i].offsetLeft - srow.offsetLeft) - sl); if (dd < bd) { bd = dd; best = i; } } return best; }
     var raf = 0;
@@ -2704,7 +3160,10 @@
   }
 
   function render(data, cryptoKey, keepPos) {
+    document.body.classList.remove("lay-nav");   // set again below only where the PC / tablet list is built
+    liveRegion();                                      // in the page before the first toast, so the toast is read out
     closeNoteBubble();                                 // its marker is about to leave the DOM, and its text may change language
+    _appCells = [];
     _lastData = data; _lastKey = cryptoKey;
     LANGS = (data.langs && data.langs.enabled && data.langs.enabled.length) ? data.langs.enabled : ["en"];
     LANG_DEFAULT = (data.langs && data.langs.default) || "en";
@@ -2724,13 +3183,24 @@
       showState(t("subBlockedWord"), t("subDisabledSub"), "blocked");
       return Promise.resolve();
     }
+    // A volume limit (the panel's usage.json): used up = this page's EXPIRED, said as the limit, with the day access returns.
+    var vol = data.user && data.user.volume;
     if (data.expired) {
       document.getElementById("peers").hidden = true;
-      showState(t("subExpiredWord"), t("subExpiredSub"), "expired");
+      if (vol && vol.state === "cut") showState(t("volWord"), vol.day ? t("volSubUntil").replace("{date}", volDay(vol.day)) : t("volSubNever"), "expired");
+      else showState(t("subExpiredWord"), t("subExpiredSub"), "expired");
       return Promise.resolve();
     }
     var wrap = document.getElementById("peers");
     wrap.innerHTML = "";
+    if (vol && vol.limit) {                          // used / left of a volume limit, above the devices
+      var gb = function (b) { return String(+(b / 1e9).toFixed(b >= 1e10 ? 1 : 2)); };
+      var when = { d: "volDay", w: "volWeek", m: "volMonth", n: "volTotal" }[vol.period] || "volMonth";
+      var line = t("volUsed").replace("{used}", gb(vol.used)).replace("{limit}", gb(vol.limit)).replace("{when}", t(when));
+      if (vol.state === "slow") line += " · " + t("volSlowed");
+      else if (vol.day) line += " · " + t("volResets").replace("{date}", volDay(vol.day));
+      wrap.appendChild(el("p", "usage-line" + (vol.state ? " at" : ""), line));
+    }
     var peers = data.peers || [];
     if (!peers.length) {
       showState(t("noConfigs"), t("noConfigsSub"));
@@ -2854,8 +3324,9 @@
       // ⚠️ A single config USED TO mean no picker at all — nothing to choose between. With a networks page there are still two
       // places to be, and it is the one nothing else leads to, so the button is offered for it as well.
       var pickOn = pickTotal > 1 || netsIdx >= 0;
-      headerSwitch(pickOn ? openPicker : null);   // one button beside the username (wide layout only)
-      if (pickOn) {
+      var pickWire = pickOn && !subLayout();   // the PC / tablet layouts list the connections instead of a picker
+      headerSwitch(pickWire ? openPicker : null);   // one button beside the username (wide layout only)
+      if (pickWire) {
         pages.forEach(function (pg) {
           Array.prototype.forEach.call(pg.querySelectorAll("[data-pick]"), function (trg) {
             if (trg.tagName === "BUTTON") { trg.hidden = false; trg.style.visibility = ""; trg.onclick = openPicker; return; }
@@ -2928,7 +3399,31 @@
       window.addEventListener("resize", onScroll, { passive: true });
       // Restore the reader's place (deployment + QR/config view + which page) after a lang/theme rebuild — BEFORE
       // the first syncGroup so nothing flashes the top config first.
-      if (keepPos && pages.length) {
+      var lay = applyLayout();
+      if (lay && pickPeers.length) {
+        var layAt = { pi: 0, ci: 0 };
+        var layShow = function (pi, ci, view) {
+          pi = Math.max(0, Math.min(pi | 0, pages.length - 1));
+          var pg = pages[pi], cells = pg ? pg.querySelectorAll(".srow > .scell") : [];
+          ci = Math.max(0, Math.min(ci | 0, Math.max(0, cells.length - 1)));
+          pages.forEach(function (p, i) { p.classList.toggle("cur", i === pi); });
+          Array.prototype.forEach.call(cells, function (c, i) { c.classList.toggle("cur", i === ci); });
+          if (pg && pg._seek) pg._seek(ci, view || null);
+          layAt = { pi: pi, ci: ci };
+          nav._mark(pi, ci);
+          syncGroup();
+        };
+        var nav = layoutNav(pickPeers, netsIdx >= 0 ? { pi: netsIdx, n: (data.networks || []).length } : null, userName,
+                            function (pi, ci) { layShow(pi, ci); if (lay === "col") window.scrollTo(0, 0); });
+        if (pickOn) wrap.insertBefore(nav, pager);   // one connection and no networks page: nothing to choose, the card alone
+        document.body.classList.toggle("lay-nav", pickOn);   // the list carries the name; without one the header keeps it
+        wrap.classList.toggle("lay-solo", !pickOn);
+        pager._cur = function () { return layAt.pi; };
+        jumpTo = function (pi, ci) { layShow(pi, ci); };
+        var e0 = pickPeers[0].entries[0] || { pi: 0, ci: 0 };
+        if (keepPos && pages.length) layShow(keepPos.page, keepPos.cell, keepPos.view);
+        else layShow(e0.pi, e0.ci);
+      } else if (keepPos && pages.length) {
         var kp = Math.max(0, Math.min(keepPos.page | 0, pages.length - 1));
         var kpg = pages[kp];
         if (kpg && kpg._seek) kpg._seek(keepPos.cell, keepPos.view);

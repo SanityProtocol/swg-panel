@@ -44,10 +44,11 @@ if PERTURB:
     plant("including the copy saved above: this node can no longer be recovered from this box", "")            # [1] wording
     plant('docker_rm_project_networks(){\n  command -v docker >/dev/null 2>&1 || return 0\n',
           'docker_rm_project_networks(){\n  return 0\n')                                                        # [2]
-    plant('    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"\n',
-          '    ok "Kept $DOCKER_DIR/data + .env (node token) for a future reinstall"\n')                          # [3]
-    plant('  else info "  Kept — delete by hand once you no longer need them:"; _archives | sed \'s/^/      /\'; fi   # …naming them\n',
-          '  else info "  Kept — delete by hand once you no longer need them."; fi\n')                               # [4]
+    # [3] and [4] anchor on the statement alone: what follows it on the line (the SUMMARY's KEPT_DATA, since 1.8.12) is not theirs
+    plant('    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"',
+          '    ok "Kept $DOCKER_DIR/data + .env (node token) for a future reinstall"')                            # [3]
+    plant('info "  Kept — delete by hand once you no longer need them:"; _archives | sed \'s/^/      /\'',
+          'info "  Kept — delete by hand once you no longer need them."')                                        # [4]
 
 def fn(name):
     m = re.search(r"^%s\(\)\{" % re.escape(name), U, re.M)
@@ -60,8 +61,13 @@ def fn(name):
                 return text
     raise AssertionError("unterminated " + name)
 
+# The lifted functions call three uninstall.sh helpers whose work is no check's here, each after the action its check
+# reads: _seal_archive / _seal_archives (a recovery archive is root's alone — tests/orphan_ids_selftest.py [4] [6] [8])
+# and rm_netctl_gate_if_last (swg-netctl's idle gate goes with its last unit — tests/netctl_idle_gate_selftest.py [6]).
+# Stubbed, not lifted: the real ones act on this box's own /opt, /etc, /var/lib archives and /run, /usr/local/bin.
 PRE = ('set -uo pipefail\nDRYRUN=false\ninfo(){ echo "INFO $*"; }; ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; sub(){ :; }\n'
-       'b(){ printf %s "$*"; }\nrun(){ "$@"; }\nrmrf(){ local p; for p in "$@"; do rm -rf "$p"; done; }\n')
+       'b(){ printf %s "$*"; }\nrun(){ "$@"; }\nrmrf(){ local p; for p in "$@"; do rm -rf "$p"; done; }\n'
+       '_seal_archive(){ :; }; _seal_archives(){ :; }; rm_netctl_gate_if_last(){ :; }\n')
 
 def stubs(d, body):
     for n, b in body.items():

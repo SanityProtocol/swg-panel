@@ -139,7 +139,7 @@ export function PeersScreen() {
   // three filters behind its Filters button (MOBILE-PLAN, Peers promoted to T1 on 2026-10-29). `r` redraws that sheet.
   const re = r => { peersView.page = 1; force(x => x + 1); if (r) r(); };
   const groupBtn = html`<button class=${"onlbtn" + (grouped ? " on" : "")}
-        title=${grouped ? T("One row per peer — its other deployments are behind the +N") : T("Collapse each peer's deployments into one row")}
+        title=${grouped ? T("One row per device — its other connections are behind the +N") : T("Collapse each device's connections into one row")}
         onClick=${() => { peersView.group = !peersView.group; re(); }}>${grouped ? T("btn|Grouped") : T("btn|Group")}</button>`;
   const filters = r => html`<${Fragment}>
       ${isMobile() ? null : groupBtn}
@@ -169,11 +169,11 @@ export function PeersScreen() {
       ${isMobile() ? filterBtn(node !== (multiServer ? "*" : (fleet[0] ? fleet[0].id : "")) || iface !== ifaceDefault() || !!peersView.status,
         r => html`${filters(r)}${sortField(peersView, "sort", "dir", PEER_SORT(), PEER_DEFDIR, () => re(r))}`) : filters()}
       ${restorableCount ? html`<button class="btn btn-restore" title=${T("Recreate every missing interface shown here with its original identity")} onClick=${() => confirmRestoreAll(rows)}><${Ic} i="refresh"/> ${T("Restore all dangling")}${restorableCount > 1 ? " · " + restorableCount : ""}</button>` : null}
-      ${correctableCount ? html`<button class="btn btn-correct" title=${T("Assign each broken peer shown here the next free in-subnet address")} onClick=${() => confirmCorrectAll(rows)}><${Ic} i="check"/> ${T("Fix all broken")}${correctableCount > 1 ? " · " + correctableCount : ""}</button>` : null}
-      <button class=${"btn btn-primary" + (isMobile() ? " mfab" : "")} onClick=${() => openCreatePeer(agg ? {} : { node, iface })}><span class="plus"><${Ic} i="plus"/></span> ${T("New peer")}</button>
+      ${correctableCount ? html`<button class="btn btn-correct" title=${T("Assign each broken device shown here the next free in-subnet address")} onClick=${() => confirmCorrectAll(rows)}><${Ic} i="check"/> ${T("Fix all broken")}${correctableCount > 1 ? " · " + correctableCount : ""}</button>` : null}
+      <button class=${"btn btn-primary" + (isMobile() ? " mfab" : "")} onClick=${() => openCreatePeer(agg ? {} : { node, iface })}><span class="plus"><${Ic} i="plus"/></span> ${T("New device")}</button>
     </div>
 
-    <div class="section-title"><h2>${agg ? T("Peers") : T("Peers on")}</h2><span class="tags">
+    <div class="section-title"><h2>${agg ? T("Devices") : T("Devices on")}</h2><span class="tags">
       ${node !== "*" ? html`<${Tag} kind="iface" label=${Store.nodeName(node) || "—"} color=${Store.nodeColor(node)}/>` : null}
       ${iface !== "*" && iface ? html`<${Tag} kind=${itype} label=${iface} gen3=${itype === "awg" && awgGen(node, iface) === "3.1"}/>` : null}
     </span><span class="count">${rows.length}</span></div>
@@ -191,7 +191,7 @@ export function PeersScreen() {
 // "No peers yet — add one." The call to action is a BUTTON mid-sentence, so the sentence is translated whole
 // and split on its marker (see Tsplit) rather than glued together around it.
 function noPeersYet(onAdd) {
-  const [before, after] = Tsplit("No peers yet — {add}.", "add");
+  const [before, after] = Tsplit("No devices yet — {add}.", "add");
   return html`<${Fragment}>${before}<button class="linkbtn" onClick=${onAdd}>${T("add one")}</button>${after}<//>`;
 }
 
@@ -208,7 +208,7 @@ export function ActivityHistoryScreen() {
   if (activityView.action) list = list.filter(e => e.action === activityView.action);
   // search the TRANSLATED text as well as the stored English: the operator types what they can see,
   // and a row written before the sweep still matches its English verb.
-  if (q) list = list.filter(e => (e.verb + " " + srvVerb(e.verb) + " " + e.name + " " + (e.detail || "") + " " + srvDetail(e))
+  if (q) list = list.filter(e => (e.verb + " " + srvVerb(e.verb) + " " + e.name + " " + srvName(e) + " " + (e.detail || "") + " " + srvDetail(e))
     .toLowerCase().includes(q));
   const pageSize = 25;
   const totalPages = Math.max(1, Math.ceil(list.length / pageSize));
@@ -216,7 +216,7 @@ export function ActivityHistoryScreen() {
   const pageRows = list.slice((page - 1) * pageSize, page * pageSize);
   const setPage = p => { activityView.page = p; bump(); };
   const delOne = e => openConfirm({ title: T("Delete this entry?"), confirmLabel: T("Delete"), danger: true,
-    body: Trich("Remove this record — *{v1}{v2}*? This can't be undone.", { v1: srvVerb(e.verb), v2: e.name ? " · " + e.name : "" }),
+    body: Trich("Remove this record — *{v1}{v2}*? This can't be undone.", { v1: srvVerb(e.verb), v2: e.name ? " · " + srvName(e) : "" }),
     onConfirm: async () => { await api.eventDelete(e.eid); await load(); } });
   const clearAll = () => openConfirm({ title: T("Clear all activity?"), confirmLabel: T("Clear history"), danger: true,
     body: Trich("Delete *all {v1}* from the activity log? This can't be undone.", { v1: plural(all.length, "record") }),
@@ -247,6 +247,7 @@ export function ActivityHistoryScreen() {
             ? html`<a class="act-link" href=${e.click.href} onClick=${e.click.on ? (ev => { ev.preventDefault(); e.click.on(); }) : null}><span class="act-what">${srvVerb(e.verb)}</span>${e.name ? html`<span class="act-name">${srvName(e)}</span>` : null}</a>`
             : html`<span class="act-what">${srvVerb(e.verb)}</span>${e.name ? html`<span class="act-name">${srvName(e)}</span>` : null}`}
           ${e.detail || e.detail_key ? html`<span class="act-detail">${srvDetail(e)}</span>` : null}
+          ${e.by ? html`<span class="act-detail">${T("via the app {v1}", { v1: e.by })}</span>` : null}
           <span class="grow"></span>
           <span class="act-cat">${e.itemLabel || e.item}</span>
           <span class="when">${ago(e.ts)}</span>
@@ -306,10 +307,10 @@ export function ConnectionsScreen() {
   const toolbar = html`<div class=${"toolbar" + (isMobile() ? " mtoolbar" : "")}>
     <div class="pmode">
       ${/* a phone: the device and person icons, the words kept for a screen reader (operator, 2026-10-29: "to save space") */""}
-      <button class=${"pm-opt pm-peers" + (mode === "peers" ? " on" : "") + (isMobile() ? " pm-ico" : "")} aria-label=${isMobile() ? T("Peers") : null} onClick=${() => setMode("peers")}>${isMobile() ? html`<${Ic} i="device"/>` : T("Peers")}</button>
+      <button class=${"pm-opt pm-peers" + (mode === "peers" ? " on" : "") + (isMobile() ? " pm-ico" : "")} aria-label=${isMobile() ? T("Devices") : null} onClick=${() => setMode("peers")}>${isMobile() ? html`<${Ic} i="device"/>` : T("Devices")}</button>
       <button class=${"pm-opt pm-users" + (mode === "users" ? " on" : "") + (isMobile() ? " pm-ico" : "")} aria-label=${isMobile() ? T("Users") : null} onClick=${() => setMode("users")}>${isMobile() ? html`<${Ic} i="user"/>` : T("Users")}</button>
     </div>
-    <${SearchBox} placeholder=${mode === "users" ? T("Search users, tags, peers…") : T("Search peer, user, endpoint, IP…")} value=${connView.q} onInput=${e => { connView.q = e.target.value; reset(); }}/>
+    <${SearchBox} placeholder=${mode === "users" ? T("Search users, tags, devices…") : T("Search device, user, endpoint, IP…")} value=${connView.q} onInput=${e => { connView.q = e.target.value; reset(); }}/>
     ${isMobile() ? filterBtn(!!(connView.node || connView.iface || connView.online), r => html`${filters(r)}${mode === "users"
         ? sortField(connView, "usort", "udir", USER_SORT(true), USER_DEFDIR, () => { reset(); if (r) r(); })
         : sortField(connView, "sort", "dir", [...PEER_SORT().slice(0, 4), ["endpoint", T("col|Endpoint")], ...PEER_SORT().slice(4)], PEER_DEFDIR, () => { reset(); if (r) r(); })}`) : filters()}
@@ -325,7 +326,7 @@ export function ConnectionsScreen() {
         <${UsersHeader} live=${true} sort=${connView.usort} dir=${connView.udir} onSort=${c => { sortColToggle(connView, "usort", "udir", c, USER_DEFDIR); connView.page = 1; bump(); }}/>
         <div class="urows">${paginate(users).map(u => html`<${UserRow} key=${u.id} user=${u} live=${true} onlineOnly=${connView.online} q=${q}/>`)}</div>
       <//>`
-        : html`<div class="empty"><b>${connView.online ? T("No users online") : T("Nothing matches")}</b>${connView.online ? T("No user has an online peer right now.") : T("Clear the filters.")}</div>`}
+        : html`<div class="empty"><b>${connView.online ? T("No users online") : T("Nothing matches")}</b>${connView.online ? T("No user has an online device right now.") : T("Clear the filters.")}</div>`}
       ${pager(users.length)}
     </div>`;
   }
@@ -348,10 +349,10 @@ export function ConnectionsScreen() {
 
   return html`<div class="screen">
     ${toolbar}
-    <div class="section-title"><h2 class="live-peers">${T("Peers")}</h2><span class="count">${T("{n} shown · {online} online", { n: rows.length, online: onlineCount })}</span></div>
+    <div class="section-title"><h2 class="live-peers">${T("Devices")}</h2><span class="count">${T("{n} shown · {online} online", { n: rows.length, online: onlineCount })}</span></div>
     ${rows.length
       ? html`<${PeerGrid} rows=${paginate(rows)} agg=${true} node="*" iface="*" shownByPeer=${shownByPeer} q=${connView.q} live=${true} loc=${true} hideUser=${false} sort=${connView.sort} dir=${connView.dir} onSort=${c => { peerSortBy(connView, c); connView.page = 1; bump(); }}/>`
-      : html`<div class="empty"><b>${connView.online ? T("No connections online") : T("Nothing matches")}</b>${connView.online ? T("No peer is online with these filters.") : T("Clear the filters.")}</div>`}
+      : html`<div class="empty"><b>${connView.online ? T("No connections online") : T("Nothing matches")}</b>${connView.online ? T("No device is online with these filters.") : T("Clear the filters.")}</div>`}
     ${pager(rows.length)}
   </div>`;
 }
@@ -389,7 +390,7 @@ function NodesSheet({ title, label, srvNodes }) {
       ${srvNodes.map(n => html`<div class="m-ns-node" key=${n.node}>
         <button class="m-ns-nm" onClick=${() => to("#/node/" + encodeURIComponent(n.node))}><span class="nsrv" style=${"--c:" + Store.nodeColor(n.node)}>${Store.nodeName(n.node)}</span><${Ic} i="arrow"/></button>
         ${n.ifaces.map(f => html`<button class="m-ns-if" key=${f.iface} onClick=${() => to("#/node/" + encodeURIComponent(n.node) + "/" + encodeURIComponent(f.iface))}>
-          <${Tag} kind=${f.type} label=${f.iface} gen3=${f.gen3}/><span class="m-ns-pc">${plural(f.count, "cap|Peer")}</span><${Ic} i="arrow"/></button>`)}
+          <${Tag} kind=${f.type} label=${f.iface} gen3=${f.gen3}/><span class="m-ns-pc">${plural(f.count, "cap|Device")}</span><${Ic} i="arrow"/></button>`)}
       </div>`)}
     </div>
   <//>`;
@@ -405,7 +406,7 @@ function nodesChip(srvNodes) {
     <span class="turnbub servbub">${srvNodes.flatMap(n => n.ifaces.map(f => html`<span class="servbub-row">
       <span class="nsrv" style=${"--c:" + Store.nodeColor(n.node)}>${Store.nodeName(n.node)}</span>
       <${Tag} kind=${f.type} label=${f.iface} gen3=${f.gen3}/>
-      <span class="servbub-pc">${plural(f.count, "cap|Peer")}</span>
+      <span class="servbub-pc">${plural(f.count, "cap|Device")}</span>
     </span>`))}</span>
   </span>`;
 }
@@ -429,15 +430,20 @@ export function UserRow({ user, live, onlineOnly, q, nested }) {
   const [db, ub] = dlul(st.rxb, st.txb);
   const view = userPeerViews[user.id] || (userPeerViews[user.id] = { node: "", iface: "", q: "", page: 1, pageSize: 20, sort: "status", dir: -1 });
   // a member row inside an open group carries no id: the users list's own row is the one revealUser() scrolls to
+  // The reach and networks chips (UserCounts) stand in a row on the phone UI only, and there only wider than 640px (app.css
+  // hides them narrower: the name and its tag come first). On a desktop the name cell is 182–318px
+  // at every window; with the chips a name read «Анна…» (44px) at 1366–1920, without them ~158px (RU, 1440; card 16f, the
+  // operator 2026-12-02: «Chips leave the rows»). The user's configs window keeps them in its footer; a desktop row asks no
+  // networks count.
   return html`<div class=${"urow" + (expanded ? " open" : "")} id=${nested ? null : "urow-" + user.id}>
     <div class="urow-head" title=${T("Double-click for QR / configs")} onMouseDown=${rowNoSelect} onClick=${e => rowSingle(e, toggle)} onDblClick=${e => rowDouble(e, () => openUserConfigs(user))}>
       <span class="u-exp"><${Ic} i="arrow"/></span>
       ${userStatTag(user, live)}
-      <span class="u-name">${lifecycleIcon(user, user.peerCount ? user.status : "empty")}<span class="un">${user.name}</span>${user.tag ? html`<span class="tagchip">${user.tag}</span>` : null}${user.note ? html`<span class="u-note" title=${user.note}>${user.note}</span>` : null}<${UserCounts} user=${user}/></span>
+      <span class="u-name">${lifecycleIcon(user, user.peerCount ? user.status : "empty")}<span class="un">${user.name}</span>${user.tag ? html`<span class="tagchip">${user.tag}</span>` : null}${user.note ? html`<span class="u-note" title=${user.note}>${user.note}</span>` : null}${isMobile() ? html`<${UserCounts} user=${user}/>` : null}</span>
       <span class=${"u-right" + (live ? " live" : "")}>
         <span class="u-counts">${(() => {
           const onc = html`<span class=${"u-onc" + (user.onlineCount ? " on" : "")}>${T("{n} Online", { n: user.onlineCount })}</span>`;
-          const pc = html`<span class="u-pc">${plural(user.peerCount, "cap|Peer")}</span>`;
+          const pc = html`<span class="u-pc">${plural(user.peerCount, "cap|Device")}</span>`;
           const sep = html`<span class="u-dot"> · </span>`;
           return live ? html`${onc}${sep}${pc}` : html`${pc}${user.peerCount ? html`${sep}${onc}` : null}`;
         })()}</span>
@@ -456,13 +462,13 @@ export function UserRow({ user, live, onlineOnly, q, nested }) {
           <button class="iconbtn qr" title=${T("Show QR / configs")} data-lbl="QR" onClick=${() => openUserConfigs(user)}><${Ic} i="qr"/></button>
           <button class="iconbtn" title=${T("Traffic — graph and devices")} aria-label=${T("Traffic — graph and devices")} data-lbl=${T("Traffic")} onClick=${() => openUserView(user.id)}><${Ic} i="bars"/></button>
           <button class="iconbtn" title=${T("Edit user")} data-lbl=${T("Edit")} onClick=${() => openUserEdit(user)}><${Ic} i="pencil"/></button>
-          <button class="iconbtn iconbtn-add" title=${T("Add peer")} data-lbl=${T("rowact|Device")} onClick=${() => openAddPeers(user.id, user.name)}><${Ic} i="plus"/></button>
+          <button class="iconbtn iconbtn-add" title=${T("Add device")} data-lbl=${T("rowact|Device")} onClick=${() => openAddPeers(user.id, user.name)}><${Ic} i="plus"/></button>
         </span>`}
       </span>
     </div>
     ${expanded ? html`<div class="urow-body">
       ${shownPeers.length ? html`<${EmbeddedPeers} peers=${shownPeers} view=${view} hideUser=${true} hideToolbar=${true} collapse=${true} live=${live} onlineOnly=${onlineOnly} owner=${user.id} freezeKey=${"uembed|" + user.id}/>`
-        : html`<div class="ug-empty">${user.peerCount ? T("No peers match.") : noPeersYet(() => openAddPeers(user.id, user.name))}</div>`}
+        : html`<div class="ug-empty">${user.peerCount ? T("No devices match.") : noPeersYet(() => openAddPeers(user.id, user.name))}</div>`}
     </div>` : null}
     <${RowError} k=${"user:" + user.id}/>
   </div>`;
@@ -491,7 +497,7 @@ function GroupsHeader({ sort, dir, onSort }) {
   const th = (c, label, cls) => html`<span class=${"clk" + (cls ? " " + cls : "")} onClick=${() => onSort(c)}>${arrow(c)}${label}</span>`;
   return html`<div class="uhead ghead">
     <span></span>${th("name", T("col|Group"))}
-    <span class="u-right">${th("members", T("col|Members"), "uh-pc")}${th("peers", T("col|Peers"), "uh-gpeers")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("nets", T("col|Networks"))}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}<span></span></span>
+    <span class="u-right">${th("members", T("col|Members"), "uh-pc")}${th("peers", T("col|Devices"), "uh-gpeers")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("nets", T("col|Networks"), "uh-gnets")}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}<span></span></span>
   </div>`;
 }
 
@@ -530,7 +536,7 @@ function GroupRow({ g, st, q }) {
       <span class="u-name"><span class="g-ico"><${Ic} i="users"/></span><span class="un">${g.name}</span></span>
       <span class="u-right">
         <span class="u-counts"><span class="u-pc">${plural(st.members, "cap|Member")}</span>${st.members ? html`<span class="u-dot"> · </span><span class=${"u-onc" + (lit ? " on" : "")}>${T("{n} Online", { n: st.online })}</span>` : null}</span>
-        <span class="u-counts g-peers"><span class="u-pc">${plural(st.peers, "cap|Peer")}</span>${st.peers ? html`<span class="u-dot"> · </span><span class=${"u-onc" + (st.peersOn ? " on" : "")}>${T("{n} Online", { n: st.peersOn })}</span>` : null}</span>
+        <span class="u-counts g-peers"><span class="u-pc">${plural(st.peers, "cap|Device")}</span>${st.peers ? html`<span class="u-dot"> · </span><span class=${"u-onc" + (st.peersOn ? " on" : "")}>${T("{n} Online", { n: st.peersOn })}</span>` : null}</span>
         ${(() => { const gn = nodesOfPeers(g.users.flatMap(u => Store.peersByUser(u)));
           return html`<span class="u-servers">${nodesChip(gn)}</span>${nodesTap(gn, g.name)}`; })()}
         <span class="g-nets" onClick=${e => e.stopPropagation()}>
@@ -646,7 +652,7 @@ export function UsersScreen() {
     ${isMobile() ? null : html`<${TrafficRail}/>`}
     ${isMobile() ? html`<div class="toolbar mtoolbar">
       <${ModeIcons} users=${true} force=${force}/>
-      <${SearchBox} placeholder=${T("Search users, tags, notes, peers…")} value=${usersView.q} onInput=${e => { usersView.q = e.target.value; usersView.page = 1; force(x => x + 1); }}/>
+      <${SearchBox} placeholder=${T("Search users, tags, notes, devices…")} value=${usersView.q} onInput=${e => { usersView.q = e.target.value; usersView.page = 1; force(x => x + 1); }}/>
       ${filterBtn(filtersOn() || usersView.group, redraw => { const reset = () => { usersView.page = 1; redraw(); force(x => x + 1); };
         return html`<${Fragment}>
           <${Dropdown} className="selwrap grpsel" ariaLabel=${T("Groups")} value=${usersView.group}
@@ -660,13 +666,13 @@ export function UsersScreen() {
         onChange=${v => { usersView.group = v; usersView.page = 1; force(x => x + 1); }}
         options=${[{ value: "", label: T("All groups") }, ...groups.map(g => ({ value: g.id, label: g.name }))]}/>
       <${ModeIcons} users=${false} force=${force}/>
-      <${SearchBox} placeholder=${T("Search users, tags, notes, peers…")} value=${usersView.q} onInput=${e => { usersView.q = e.target.value; usersView.page = 1; force(x => x + 1); }}/>
+      <${SearchBox} placeholder=${T("Search users, tags, notes, devices…")} value=${usersView.q} onInput=${e => { usersView.q = e.target.value; usersView.page = 1; force(x => x + 1); }}/>
       <${RosterFilters} reset=${() => { usersView.page = 1; force(x => x + 1); }}/>
       <button class="btn btn-primary" onClick=${openCreateUser}><span class="plus"><${Ic} i="plus"/></span> ${T("New user")}</button>
     </div>`}
 
     ${secTitle(inGroup ? T("{name} users", { name: Store.group(usersView.group).name }) : T("Total users"), users.length, false)}
-    ${!allUsers.length ? html`<div class="empty"><b>${T("No users yet")}</b>${T("Create a user, then add devices for them — or create a peer on the Peers screen and assign it later.")}</div>`
+    ${!allUsers.length ? html`<div class="empty"><b>${T("No users yet")}</b>${T("Create a user, then add devices for them — or create a device on the Devices screen and assign it later.")}</div>`
       : !users.length ? html`<div class="empty"><b>${T("Nothing matches")}</b>${inGroup || filtersOn() ? T("Clear the filters.") : T("Clear the search.")}</div>`
       : html`<${Fragment}>
         <${UsersHeader} sort=${usersView.sort} dir=${usersView.dir} onSort=${c => { sortColToggle(usersView, "sort", "dir", c, USER_DEFDIR); usersView.page = 1; force(x => x + 1); }}/>
@@ -676,7 +682,7 @@ export function UsersScreen() {
       onSize=${v => { usersView.pageSize = v; usersView.page = 1; force(x => x + 1); }}/>
 
     ${unassigned.length ? html`<${Fragment}>
-      <div class="section-title"><h2 style="color:var(--faint)">${T("Unassigned peers")}</h2><span class="count">${unassigned.length}</span></div>
+      <div class="section-title"><h2 style="color:var(--faint)">${T("Unassigned devices")}</h2><span class="count">${unassigned.length}</span></div>
       <${EmbeddedPeers} peers=${unassigned} view=${unassignedView} collapse=${true} freezeKey=${"unassigned-embed"}/>
     <//>` : null}
   </div>`;

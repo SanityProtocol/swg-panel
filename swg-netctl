@@ -46,6 +46,7 @@ import os
 import pwd
 import shutil
 import signal
+import socket
 import ssl
 import urllib.error
 import urllib.parse
@@ -55,6 +56,7 @@ import stat
 import struct
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import traceback
@@ -64,6 +66,7 @@ PANEL_USER = os.environ.get("SWG_PANEL_USER", "swgpanel")
 PANEL_GROUP = os.environ.get("SWG_PANEL_GROUP", "swg")
 STATE_DIR = os.environ.get("SWG_STATE_DIR", "/var/lib/swg-panel")
 ETC_DIR = os.environ.get("SWG_ETC_DIR", "/etc/swg-panel")
+UFW_DIR = os.environ.get("SWG_UFW_DIR", "/etc/ufw")                       # ufw's own rule files and app profiles
 SUB_TLS_DIR = os.environ.get("SWG_SUB_TLS_DIR", "/etc/swg-sub/tls")
 UNIT_DIR = os.environ.get("SWG_UNIT_DIR", "/etc/systemd/system")
 CONF = os.path.join(ETC_DIR, "install.conf")
@@ -277,7 +280,7 @@ def v_domain(s):
 
 
 # ── low-level helpers ─────────────────────────────────────────────────────────────
-def run(argv, env=None, timeout=None):
+def run(argv, env=None, timeout=None, cwd=None):
     """Run an argv list (never a shell string). Returns (rc, combined_output).
 
     `timeout` (seconds) bounds it: this helper drains ONE queue, one request at a time, so a command that hangs
@@ -287,7 +290,7 @@ def run(argv, env=None, timeout=None):
     log(LOG_INFO if DRYRUN else LOG_DEBUG, "exec: %s", " ".join(argv))   # before: a command that hangs is still named
     if DRYRUN:
         return 0, "(dry-run)"
-    p = subprocess.Popen(argv, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+    p = subprocess.Popen(argv, env=env, cwd=cwd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                          start_new_session=timeout is not None)
     try:
         out, _ = p.communicate(timeout=timeout)
@@ -349,18 +352,146 @@ def acme_argv(acme, *args):
     return [acme, "--home", ACME_HOME] + list(args)
 
 
-def find_acme():
-    for a in _ACME_CANDIDATES:
+def _acme_paths():
+    """Every place acme.sh is looked for, in order. The store's own program first: _acme_install puts it there
+    (LE_WORKING_DIR), and an ACME_HOME other than /root/.acme.sh is in none of the fixed candidates. De-duplicated, order
+    kept: under root `~` IS /root, and the "not found" message named /root/.acme.sh twice."""
+    return tuple(dict.fromkeys((os.path.join(ACME_HOME, "acme.sh"),) + _ACME_CANDIDATES))
+
+
+def _locate_acme():
+    """The acme.sh to run, or None."""
+    for a in _acme_paths():
         if os.path.isfile(a) and os.access(a, os.X_OK):
             return a
-    onpath = shutil.which("acme.sh")           # what install-host.sh's find_acme() also accepts
-    if onpath:
-        return onpath
+    return shutil.which("acme.sh")             # what install-host.sh's find_acme() also accepts
+
+
+def find_acme():
+    a = _locate_acme()
+    if a:
+        return a
     if DRYRUN:
         return "/root/.acme.sh/acme.sh"      # so the argv is visible without a live install
     # Name every place actually looked. The old message listed two of the three paths it tried,
     # so an operator with acme.sh in ~/.acme.sh was told it had not been looked for there.
-    raise Reject("acme.sh not found (looked in %s, and on PATH)" % ", ".join(_ACME_CANDIDATES))
+    raise Reject("acme.sh not found (looked in %s, and on PATH)" % ", ".join(_acme_paths()))
+
+
+# ⚠️ AN ISSUANCE THAT FINDS NO acme.sh INSTALLS IT (1.8.12 item 19). install-host.sh installs acme.sh only for the TLS
+# modes that issue through it, and update.sh heals only those — so a panel installed with a self-signed certificate
+# (or none, or a Cloudflare Origin one) had none, and moving it to a domain with Let's Encrypt answered "acme.sh not
+# found" (a user's report, 2026-11-21). These are install-host.sh ensure_acme's steps for a box without it, as argv
+# lists: cron first (lib/common.sh ensure_acme_cron), get.acme.sh, acme.sh's renewal entry, the version floor —
+# tests/acme_on_demand_selftest.py holds the two in step. Only issuance installs: sync-acme / renew-acme / drop-cert have
+# nothing to act on without acme.sh, and the 6-hourly sync-acme must not reach GitHub on a panel that never uses it.
+# The installer and update.sh's heal already run this script as root from this URL, so running it for an issuance the
+# operator asked for trusts nothing new; the panel names no URL, argv or path here — only the email, checked below.
+ACME_GET_URL = "https://get.acme.sh"
+ACME_MIN = (3, 1, 4)        # install-host.sh's ACME_MIN: ≤3.1.3 records a failed issuance as a certificate
+# ⚠️ ONE BUDGET FOR THE STEPS THAT MAY BE STOPPED. Separate step limits added up past the panel's wait for the issuance
+# this is part of (_place_cert), so a box with slow apt and a slow GitHub — the boxes this is for — read "timed out
+# waiting for the root helper" instead of this helper's own answer (review F1). apt's index, the fetch, the installer and
+# an upgrade share these seconds. `apt-get install` does NOT (verify F4): a SIGKILL mid-dpkg leaves "dpkg was interrupted"
+# and breaks apt on the box until someone repairs it by hand, so it keeps its own cap like the local steps (systemctl,
+# --install-cronjob, crontab -l, --version), and _place_cert's 600 s covers this budget plus all of those caps plus the
+# order (tests/acme_on_demand_selftest.py checks the sum against the source).
+ACME_INSTALL_BUDGET = 150
+ACME_FETCH_MIN = 30         # less than this left after apt: say so, rather than start a fetch the budget will cut short
+# get.acme.sh turns `email=<x>` into `--email <x>` with `tr '=' ' '` and expands it UNQUOTED (word-split and globbed), so
+# a space, '=', a glob character or a backslash would hand acme.sh's installer arguments of the value's choosing.
+_ACME_EMAIL_RE = re.compile(r"^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+$")
+
+
+def _acme_manual(email):
+    return ("install it by hand as root and retry: apt-get install -y cron curl, then curl -fsSL %s | sh%s"
+            % (ACME_GET_URL, " -s email=" + email if email else ""))
+
+
+def _last_line(out):
+    lines = [l.strip() for l in (out or "").splitlines() if l.strip()]
+    return lines[-1][-200:] if lines else ""
+
+
+def _left(deadline, cap):
+    """A step's timeout: its own cap, or what is left of the install's budget, whichever is less."""
+    return max(1, min(cap, int(deadline - time.monotonic())))
+
+
+def _acme_prereqs(email, deadline):
+    """cron FIRST, as lib/common.sh ensure_acme_cron does: acme.sh's installer refuses to install without crontab
+    (`_precheck`, 3.1.4) and registers its daily renewal — the certificate's ONLY renewer — only where crontab is.
+    And curl, which fetches get.acme.sh here (and the script fetches acme.sh with)."""
+    want = (("cron", "crontab"), ("curl", "curl"))
+    missing = [pkg for pkg, binary in want if not shutil.which(binary)]
+    if not missing:
+        return
+    if not shutil.which("apt-get"):
+        raise Reject("acme.sh is not installed, and this box has no %s and no apt-get to install it — %s"
+                     % (" or ".join(missing), _acme_manual(email)))
+    env = dict(os.environ, DEBIAN_FRONTEND="noninteractive")
+    run(["apt-get", "update", "-qq"], env=env, timeout=_left(deadline, 120))
+    rc, out = run(["apt-get", "install", "-y"] + missing, env=env, timeout=180)   # never the budget's: dpkg (above)
+    still = [pkg for pkg, binary in want if not shutil.which(binary)]
+    if still and not DRYRUN:
+        err = [l for l in out.splitlines() if l.startswith("E: ")]
+        raise Reject("acme.sh is not installed, and %s could not be installed (%s) — %s"
+                     % (" and ".join(still), err[-1] if err else "apt-get rc %d" % rc, _acme_manual(email)))
+    if "cron" in missing and run(["systemctl", "enable", "--now", "cron"], timeout=60)[0]:
+        log(LOG_WARNING, "cron is installed but did not start — acme.sh renews the certificate only from its daily cron "
+            "entry: systemctl enable --now cron")
+
+
+def _acme_install(email):
+    """Install acme.sh into ACME_HOME, as install-host.sh's ensure_acme does on a box without it. Returns its path.
+    `email` is the stored account address or "" — it is optional (1.8.12 item 26): with none, acme.sh is installed with
+    none, never with a made-up admin@<panel address>."""
+    if email and not _ACME_EMAIL_RE.match(email):
+        raise Reject("the ACME account email %r is not a plain email address — correct or clear it in Access & TLS" % (email,))
+    log(LOG_NOTICE, "acme.sh is not installed — installing it from %s for this certificate" % ACME_GET_URL)
+    started = time.monotonic()
+    deadline = started + ACME_INSTALL_BUDGET
+    _acme_prereqs(email, deadline)
+    if deadline - time.monotonic() < ACME_FETCH_MIN and not DRYRUN:
+        # apt spent the budget — on a slow mirror, not GitHub (verify F6). Nothing is lost: cron is in place now.
+        raise Reject("acme.sh is not installed yet: installing cron took %d s of the %d s the install may use, which "
+                     "left too little to download acme.sh — apply the change again (cron is installed now, so the "
+                     "next attempt goes straight to the download), or %s"
+                     % (int(time.monotonic() - started), ACME_INSTALL_BUDGET, _acme_manual(email)))
+    # A fresh root-only directory: get.acme.sh's installOnline downloads its tarball to the CWD and unpacks it there —
+    # under this unit that is / — and the script itself must not sit anywhere the panel can write.
+    tmp = os.path.join(tempfile.gettempdir(), "swg-acme-XXXXXX") if DRYRUN else tempfile.mkdtemp(prefix="swg-acme-")
+    # HOME: the unit has none, and acme.sh installs into "$HOME/.acme.sh" unless LE_WORKING_DIR says otherwise — both set,
+    # so the program lands in the store every other call pins with --home (and its profile line in root's, as the installer's).
+    env = dict(os.environ, HOME=pwd.getpwuid(0).pw_dir, LE_WORKING_DIR=ACME_HOME)
+    try:
+        script = os.path.join(tmp, "get.acme.sh")
+        rc, out = run(["curl", "-fsSL", "--max-time", "60", "-o", script, ACME_GET_URL], timeout=_left(deadline, 90))
+        if rc and not DRYRUN:
+            raise Reject("acme.sh is not installed, and its installer could not be downloaded from %s (curl rc %d: %s) — "
+                         "does this box reach GitHub? %s" % (ACME_GET_URL, rc, _last_line(out), _acme_manual(email)))
+        rc, out = run(["sh", script] + (["email=" + email] if email else []), env=env, cwd=tmp, timeout=_left(deadline, 180))
+    finally:
+        if not DRYRUN:
+            shutil.rmtree(tmp, ignore_errors=True)
+    # get.acme.sh exits 0 even when its own download fails — the program being there is the only success
+    acme = _locate_acme() or ("/root/.acme.sh/acme.sh" if DRYRUN else None)
+    if not acme:
+        raise Reject("acme.sh is not installed, and its installer did not install it (%s) — does this box reach GitHub? %s"
+                     % (_last_line(out) or "rc %d" % rc, _acme_manual(email)))
+    # ensure_acme_cron's second half: the installer registers the daily renewal itself where crontab exists; this makes
+    # sure (acme.sh skips an entry already there), and says so when it could not — the certificate would not renew.
+    run(acme_argv(acme, "--install-cronjob"), env=env, timeout=30)
+    if not DRYRUN and "acme.sh --cron" not in run(["crontab", "-l"], timeout=30)[1]:
+        log(LOG_WARNING, "acme.sh's daily renewal entry is not in root's crontab and could not be added — the certificate "
+            "will NOT renew on its own. Fix: %s --install-cronjob --home %s" % (acme, ACME_HOME))
+    m = re.search(r"(\d+)\.(\d+)\.(\d+)", run([acme, "--version"], timeout=30)[1])
+    if m and tuple(int(x) for x in m.groups()) < ACME_MIN:
+        if run(acme_argv(acme, "--upgrade"), env=env, timeout=_left(deadline, 180))[0]:
+            log(LOG_WARNING, "acme.sh %s is older than %s and could not be upgraded — continuing on it"
+                % (".".join(m.groups()), ".".join(map(str, ACME_MIN))))
+    log(LOG_NOTICE, "acme.sh installed at %s" % acme)
+    return acme
 
 
 # ⚠️ AN ACME ENTRY WITH NO CERTIFICATE IS A TRAP, NOT STATE WORTH KEEPING — and it is self-perpetuating.
@@ -370,14 +501,22 @@ def find_acme():
 # every retry reports the mask instead. It cannot heal itself: issue() calls createDomainKey only when the
 # requested keylength differs from Le_Keylength in the domain conf, and that value is written ONLY on a
 # successful key creation — so a failed run leaves a conf without it, the 2048 default never matches our
-# ec-256, and the next run walks straight back into the same refusal. Measured on a live box: the same
+# EC length, and the next run walks straight back into the same refusal. Measured on a live box: the same
 # error, to the letter, two hours and several attempts apart. (acme.sh 3.1.4: issue():5044, createDomainKey():1669.)
 #
-# --force is the WRONG cure: _issue_acme relies on rc 2 = RENEW_SKIP, and forcing re-issues on every apply,
-# burning Let's Encrypt's 5-duplicates-per-week. Drop the useless entry instead — the same thing
-# do_drop_cert already does after a --remove, and install-host.sh's prune does for a superseded one.
+# --force on every order is the WRONG cure: _issue_acme relies on rc 2 = RENEW_SKIP, and forcing re-issues on
+# every apply, burning Let's Encrypt's 5-duplicates-per-week. Drop the useless entry instead — the same thing
+# do_drop_cert already does after a --remove, and install-host.sh's prune does for a superseded one. (_issue_acme's
+# one --force, which moves an entry made at another key length, follows only a failed plain order over that entry.)
+#
+# The key length our orders ask for. ec-256 before 1.8.12: acme.sh 3.1.8 — what get.acme.sh serves — refuses
+# `--keylength ec-256` without --force ("no longer recommended, please use ec-384", after Let's Encrypt's advice of
+# 2026-12-03), so a box with it got no certificate at all. Every EC length lands in the same `<domain>_ecc` entry.
+ACME_KEYLENGTH = "ec-384"
+
+
 def _acme_ecc_dir(domain):
-    """The store directory OUR issuance uses for `domain` — we always issue --keylength ec-256, and acme.sh
+    """The store directory OUR issuance uses for `domain` — we always issue an EC key (ACME_KEYLENGTH), and acme.sh
     puts EC certs in `<domain>_ecc`. Only ever a directory sitting DIRECTLY under the store we pin: never a
     symlink pointing out of it, and never the RSA `<domain>` entry beside it, which on a shared box may
     belong to another tool entirely. Returns None when there is nothing of ours there."""
@@ -405,7 +544,8 @@ def _acme_clear_unusable(domain):
 
     A directory with a key and no certificate is worth nothing to anyone. One that HAS a certificate is
     never touched: --issue RENEW_SKIPs it (rc 2), and a multi-SAN change re-issues from it happily because
-    a successful entry carries the matching Le_Keylength, so createDomainKey is never even reached."""
+    a successful entry made at our length carries the matching Le_Keylength, so createDomainKey is never even
+    reached (one made at another length — ec-256 before 1.8.12 — is moved by _issue_acme's --force retry)."""
     d = _acme_ecc_dir(domain)
     if d is None or DRYRUN or _acme_entry_usable(d, domain):
         return False
@@ -413,6 +553,48 @@ def _acme_clear_unusable(domain):
     log(LOG_NOTICE, "cleared a failed acme entry for %s (a domain key with no certificate) — it would have masked "
         "every re-issue with \"Domain key exists\"" % domain)
     return True
+
+
+def _acme_entry_keylength(d, domain):
+    """The key length `domain`'s entry records (Le_Keylength in its conf), or "" when it records none."""
+    with contextlib.suppress(OSError):
+        with open(os.path.join(d, "%s.conf" % domain), encoding="utf-8", errors="replace") as f:
+            for line in f:
+                if line.startswith("Le_Keylength="):
+                    return line.split("=", 1)[1].strip().strip("'\"")
+    return ""
+
+
+def _acme_keep_files(d, domain):
+    """The entry's certificate, key and conf as they are now ({"cer"|"key"|"conf": (path, bytes)}), for _acme_put_back."""
+    kept = {}
+    for what in ("cer", "key", "conf"):
+        p = os.path.join(d, "%s.%s" % (domain, what))
+        with contextlib.suppress(OSError):
+            with open(p, "rb") as f:
+                kept[what] = (p, f.read())
+    return kept
+
+
+def _acme_put_back(kept):
+    """Write the kept key and conf back in place — only while the entry still holds the certificate it had (a new one
+    belongs to the new key, which then stays). A key file acme.sh removed is made again owner-only."""
+    if "cer" not in kept:
+        return
+    with contextlib.suppress(OSError):
+        with open(kept["cer"][0], "rb") as f:
+            if f.read() != kept["cer"][1]:
+                return
+    for what in ("key", "conf"):
+        if what not in kept:
+            continue
+        p, data = kept[what]
+        try:
+            fd = os.open(p, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+            with os.fdopen(fd, "wb") as f:
+                f.write(data)
+        except OSError as e:
+            log(LOG_WARNING, "could not put %s back after a failed order: %s" % (p, e))
 
 
 def _acme_owner(d, name):
@@ -727,8 +909,88 @@ def _issue_selfsigned(svc, domains):
         raise Reject("openssl self-signed failed (rc %d): %s" % (rc, out.strip()[-300:]))
 
 
+def _port80_held():
+    """Is :80 taken by a listener — on IPv4 OR IPv6 (EADDRINUSE on a test bind of either)? A listener on [::]:80 alone
+    (nginx's `ipv6only=on`) does not stop an IPv4 bind, and `ufw allow 80/tcp` opens both (review F4). Any other refusal is
+    not a holder: the helper runs as root, and a box without IPv6 cannot even make the second socket."""
+    for fam, addr in ((socket.AF_INET, ("0.0.0.0", 80)), (socket.AF_INET6, ("::", 80))):
+        try:
+            with socket.socket(fam, socket.SOCK_STREAM) as s:
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)   # a port in TIME_WAIT is free for acme.sh's listener
+                if fam == socket.AF_INET6:
+                    s.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 1)
+                s.bind(addr)
+        except OSError as e:
+            if e.errno == errno.EADDRINUSE:
+                return True
+    return False
+
+
+def _ufw(*args, timeout=30):
+    """ufw with its words in English whatever the box's language: swg reads its answers ("Skipping", "Skipped reloading
+    firewall") and Ubuntu's language packs translate them — Python's gettext reads LANGUAGE before LC_ALL, so that goes
+    (card ufw-follow)."""
+    env = dict(os.environ, LC_ALL="C")
+    env.pop("LANGUAGE", None)
+    return run(["ufw"] + list(args), env=env, timeout=timeout)
+
+
+def _ufw_profile(name, ports, title):
+    """swg's NAMED ufw app profile <name> — one file in UFW_DIR/applications.d — then ufw reads it."""
+    d = os.path.join(UFW_DIR, "applications.d")
+    os.makedirs(d, exist_ok=True)
+    path = os.path.join(d, name)
+    with open(path, "w") as f:
+        f.write("[%s]\ntitle=%s\ndescription=%s (swg-panel)\nports=%s\n" % (name, title, title, ports))
+    os.chmod(path, 0o644)
+    # A rule already there moves to the profile's port. Under ssh (a verb run by hand) ufw leaves the running firewall as
+    # it was — "Skipped reloading firewall" — so the moved rule would wait for a reboot: reload it then (card ufw-follow).
+    rc, out = _ufw("app", "update", name)
+    if "Skipped reloading firewall" in (out or ""):
+        _ufw("reload", timeout=60)
+
+
+def _ufw_open_http01():
+    """⚠️ THE CA'S HTTP-01 CHECK AND EVERY RENEWAL COME IN ON :80, which an active ufw drops: the order fails with no word
+    about the firewall, and acme.sh's renewals fail the same way (backlog B11, alb-onyx 2026-11-30). Opened as swg's OWN
+    named rule, swg-panel-acme (card ufw-named-rules): a rule apart from any the operator writes for :80, which never
+    replaces theirs and is taken back by name. Nothing without ufw, nothing in a dry run; never fatal.
+    ⚠️ NOR WHILE SOMETHING ELSE HOLDS :80: acme.sh's standalone listener could not bind it, the order fails on that
+    anyway, and opening the port would hand that program's port to the internet.
+    Returns True when THIS call added the rule (an order that then fails takes it back: _ufw_close_own_http01)."""
+    if DRYRUN or not shutil.which("ufw") or _port80_held():
+        return False
+    try:
+        _ufw_profile("swg-panel-acme", "80/tcp", "Let's Encrypt check")
+    except OSError as e:               # never fatal: the order goes on, and says what failed if :80 is closed
+        log(LOG_NOTICE, "could not write swg's ufw profile swg-panel-acme (%s) — :80 left as it is" % e)
+        return False
+    rc, out = _ufw("allow", "swg-panel-acme")
+    if rc or not out.strip() or "Skipping" in out:
+        return False
+    log(LOG_NOTICE, "opened :80 in ufw as swg's own rule swg-panel-acme — Let's Encrypt's check and every renewal come in on it")
+    return True
+
+
+def _ufw_close_own_http01():
+    """An order that FAILED takes back the swg-panel-acme rule its own _ufw_open_http01 added: nothing of ours will use
+    :80 (acme-port80 review F6)."""
+    rc, out = _ufw("delete", "allow", "swg-panel-acme")
+    if not rc:
+        log(LOG_NOTICE, "took back swg's ufw rule swg-panel-acme (:80) — the order it was opened for failed")
+
+
 def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
-    acme = find_acme()
+    # ⚠️ NO IP LITERAL BESIDE A NAME. Let's Encrypt's default profile refuses IP identifiers, and one refused name fails the
+    # whole order — a same-port IP→domain move asked for "<domain>,<old IP>" and got nothing (a user's report,
+    # 2026-11-21). The panel leaves the IP out itself (_apply_panel_cert_only); this keeps any other caller from
+    # reaching the CA with one. An order of IPs alone is left for the CA to answer.
+    names = [d for d in domains if not _ip_norm(d)]
+    if names and len(names) < len(domains):
+        log(LOG_NOTICE, "left %s out of the certificate order for %s — Let's Encrypt's default profile refuses IP "
+            "addresses" % (", ".join(d for d in domains if d not in names), ",".join(names)))
+        domains = names
+    acme = _locate_acme() or _acme_install(creds["email"])
     env = dict(os.environ)
     # ⚠️ ANOTHER PROGRAM'S ENTRY IS ASKED ABOUT FIRST — before anything is cleared or issued. `--issue` saves OUR
     # challenge method (`--standalone`, or our DNS hook) into the entry whenever its certificate is due, over whatever
@@ -753,7 +1015,8 @@ def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
     # BEFORE the order, not after: a leftover from a previous failure would refuse THIS attempt too, and the
     # operator would read "Domain key exists" instead of the reason issuance is actually failing on this box.
     _acme_clear_unusable(domains[0])
-    issue = acme_argv(acme, "--issue", "--server", "letsencrypt", "--keylength", "ec-256")
+    issue = acme_argv(acme, "--issue", "--server", "letsencrypt", "--keylength", ACME_KEYLENGTH)
+    opened = False                      # 80/tcp opened for THIS order (HTTP-01) — taken back if the order fails
     for d in domains:                   # one -d per SAN; the FIRST is the primary acme.sh installs/renews by
         issue += ["-d", d]
     if mode == "cloudflare":
@@ -765,13 +1028,38 @@ def _issue_acme(svc, service, domains, mode, creds, reloadcmd=True):
         issue += ["--dns", "dns_cf"]
     else:  # letsencrypt (HTTP-01)
         issue += ["--standalone"]
+        opened = _ufw_open_http01()
     if creds["email"]:
         run(acme_argv(acme, "--register-account", "-m", creds["email"], "--server", "letsencrypt"), env=env)
+    # ⚠️ AN ENTRY MADE AT ANOTHER KEY LENGTH (every one before 1.8.12: ec-256) IS MOVED WITH --force — ONLY AFTER A PLAIN
+    # ORDER OVER IT FAILED. While its certificate is not due and its names are the same, acme.sh RENEW_SKIPs it (rc 2)
+    # and it is installed as before, with no order. When acme.sh must order (due, or the names changed), the two lengths
+    # differ, so issue() reaches createDomainKey, which stops at "Domain key exists ... add '--force'" before anything
+    # reaches the CA — for ever on acme.sh ≤3.1.7, whose renewals keep the entry's length; and 3.1.8 refuses ec-256
+    # itself, so asking for the old length is no way out. The order is then made again with --force, which makes the new
+    # key; the entry records ACME_KEYLENGTH and is never forced again (not the every-order --force warned of above).
+    # Every failed plain order over such an entry is retried this way, not only that refusal, so the notice says the order
+    # failed, never that acme.sh refused it. One that failed at an earlier step (the CA unreachable, :80 taken — steps
+    # issue() runs before createDomainKey) is simply tried again: when that step fails again the retry touches nothing and
+    # its error is the one reported; when it passes, the order is one acme.sh had to make anyway (the skip comes first).
+    # createDomainKey writes that key BEFORE the CA answers, so a failed forced order would leave a key that does not match
+    # the certificate beside it (a re-install installs the two as a pair): key and conf go back as they were.
+    entry = _acme_ecc_dir(domains[0])
+    old_len = _acme_entry_keylength(entry, domains[0]) if entry else ACME_KEYLENGTH
+    kept = _acme_keep_files(entry, domains[0]) if old_len != ACME_KEYLENGTH else {}   # read only
     rc, out = run(issue, env=env)
+    if rc not in (0, 2) and old_len != ACME_KEYLENGTH:     # a dry run's run() returns 0: never here
+        log(LOG_NOTICE, "the order for %s over its %s key failed — ordering again with --force, which moves the key to %s "
+            "(acme.sh orders a new key length over an old key only with it)"
+            % (domains[0], old_len or "unrecorded", ACME_KEYLENGTH))
+        rc, out = run(issue + ["--force"], env=env)
     # acme.sh: 0 = issued, 2 = RENEW_SKIP (a still-valid cert already exists). Else a failure.
     if rc not in (0, 2) and not DRYRUN:
+        _acme_put_back(kept)            # the entry as it was before a forced order (above); first, so it stays usable
         # …and again on the way out, so the NEXT attempt meets the real error rather than this one's residue.
         _acme_clear_unusable(domains[0])
+        if opened:
+            _ufw_close_own_http01()
         raise Reject("acme --issue failed (rc %d) for %s: %s" % (rc, ",".join(domains), out.strip()[-400:]))
     inst = acme_argv(acme, "--install-cert", "-d", domains[0], "--ecc",   # install/renew keyed by the primary -d
                      "--key-file", svc["key"], "--fullchain-file", svc["cert"])
@@ -819,7 +1107,9 @@ def _issue_cf15(svc, domains, creds):
         raise Reject("Cloudflare rejected the Origin cert request (check the token + that %s is on this account): %s" % (",".join(domains), msgs))
     with open(svc["cert"], "w") as f:
         f.write(d["result"]["certificate"].rstrip("\n") + "\n")
-    with open(svc["key"], "wb") as f:
+    # a NEW key file 0600 from its first byte (the service's umask is 022); one already there keeps its mode — _fix_cert_perms
+    # then gives both their own (1.8.12, the operator: with the secret-files card's follow-ups)
+    with os.fdopen(os.open(svc["key"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:
         f.write(key)
 
 
@@ -843,6 +1133,13 @@ def do_issue_cert(service, domain, reload="reload"):
         raise Reject("bad reload flag %r" % (reload,))
     creds = _load_access_tls()
     mode = creds["mode"] or "letsencrypt"
+    # ⚠️ A NAME UNDER `letsencrypt-ip` IS ORDERED AS `letsencrypt`: the same CA, the same HTTP-01 challenge. A panel by
+    # IP keeps that type until its move to a domain is CONFIRMED (never at the save: a move that fails must have
+    # nothing to put back), and its subscription page may sit on a name of its own. The refusal below answered both,
+    # and the move stopped at the apply; the container's entrypoint has always ordered a name in this type. Only an
+    # ADDRESS has no path here — the installer issues it. (_issue_acme itself leaves an address out beside a name.)
+    if mode == "letsencrypt-ip" and any(not _ip_norm(d) for d in domains):
+        mode = "letsencrypt"
     if not DRYRUN:
         os.makedirs(os.path.dirname(svc["cert"]), exist_ok=True)
     acme_mode = mode in ("cloudflare", "letsencrypt")
@@ -1058,6 +1355,11 @@ def do_drop_cert(service, domain):
     # install target it may well be — `issue-cert sub` re-points it). Kept while the other serves that name, or
     # while the entry installs into the other's paths.
     d = _acme_ecc_dir(domain)
+    # ⚠️ NO ENTRY OF OURS, NOTHING TO STOP. A change put back after a FAILED order drops the renewal of the name it ordered,
+    # which the failed order's own cleanup already removed (_acme_clear_unusable): `--remove` then exits 1, "is not an
+    # issued domain", and the journal read `reject` for a drop that had nothing left to do (alb-onyx 2026-11-30, B9).
+    if d is None:
+        return "no acme.sh entry of ours for %s — nothing to stop" % (domain,)
     for other in SERVICES:
         if other == service:
             continue
@@ -1092,7 +1394,7 @@ def do_drop_cert(service, domain):
     # apply, burning Let's Encrypt's 5-per-week duplicate limit. We have just declared we do not want
     # this certificate, so drop its directory — the same thing install-host.sh's
     # prune_stale_acme_installs already does for a superseded entry.
-    # Only the `_ecc` entry: we always issue ec-256, so an RSA `<domain>` directory beside it was never ours —
+    # Only the `_ecc` entry: we always issue an EC key, so an RSA `<domain>` directory beside it was never ours —
     # on a shared box it is another tool's (see _acme_ecc_dir), and deleting it took their renewal state too.
     for _d in ("%s_ecc" % domain,):
         _p = os.path.join(ACME_HOME, _d)
@@ -1307,9 +1609,12 @@ def _update_conf(updates):
         return
     os.makedirs(os.path.dirname(CONF), exist_ok=True)
     tmp = CONF + ".tmp"
-    with open(tmp, "w") as f:
+    with contextlib.suppress(OSError):
+        os.unlink(tmp)
+    # 0600 from its first byte — under the service's umask 022 a plain open() made it 0644 until the chmod (1.8.12)
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+    with os.fdopen(fd, "w") as f:
         f.write(body)
-    os.chmod(tmp, 0o600)
     os.replace(tmp, CONF)
 
 
@@ -1607,6 +1912,14 @@ LOG_MB_DEFAULT, LOG_MB_MIN = 100, 16
 LOG_NS_CONF = os.environ.get("SWG_LOG_NS_CONF") or "/run/systemd/journald@%s.conf.d/swg.conf" % LOG_NS
 LOG_STATUS = "_log.json"
 _JOURNAL_NAME_RE = re.compile(r"^[\w-]+@[0-9a-f]{32}-[0-9a-f]{16}-([0-9a-f]{16})\.journal$")
+# ⚠️ journald@swg-panel MUST RESTART ITSELF — swg-noded's LOG_NS_JOURNALD_DROPIN, the same story (msk-forge 2026-12-02).
+# journald's namespace template has no Restart=, so a watchdog kill leaves the unit failed, its fd store flushed and every
+# stdout stream into swg-panel closed. Nothing here dies of it — the panel, swg-sub and this helper are Python and swallow
+# the broken pipe — but their lines are lost until each one restarts, and Settings → Logs shows nothing new. With Restart=
+# the kill is a restart and the streams survive. on-failure, not always: a namespace journald exits by itself once idle.
+# Under LOG_DROPIN_DIR (/run) beside the level drop-ins: rewritten by the first run after a boot, read at the daemon-reload.
+LOG_NS_JOURNALD_DROPIN = os.path.join("systemd-journald@%s.service.d" % LOG_NS, "swg-restart.conf")
+LOG_NS_JOURNALD_TEXT = "[Service]\nRestart=on-failure\nRestartSec=0\n"
 
 
 def log_budget_mb(ps):
@@ -1713,6 +2026,32 @@ def _apply_log_conf(want, have, off):
     return True, None
 
 
+def log_ns_journald_restart(on):
+    """journald@swg-panel's restart drop-in there (`on`) or gone (no unit logs into a namespace here): written or removed
+    only when that differs, then one daemon-reload. Never raises."""
+    p = os.path.join(LOG_DROPIN_DIR, LOG_NS_JOURNALD_DROPIN)
+    want, have = LOG_NS_JOURNALD_TEXT if on else None, None
+    with contextlib.suppress(OSError):
+        with open(p) as f:
+            have = f.read()
+    if have == want:
+        return
+    try:
+        if want is None:
+            os.unlink(p)
+            with contextlib.suppress(OSError):
+                os.rmdir(os.path.dirname(p))           # only if empty: an operator's own drop-in there stays
+        else:
+            os.makedirs(os.path.dirname(p), exist_ok=True)
+            with open(p + ".tmp", "w") as f:
+                f.write(want)
+            os.replace(p + ".tmp", p)
+    except OSError as e:
+        log(LOG_WARNING, "log budget: %s not written: %s", p, e)
+        return
+    run(["systemctl", "daemon-reload"])
+
+
 def mb_of(conf):
     m = re.search(r"^SystemMaxUse=(\d+)M$", conf or "", re.M)
     return int(m.group(1)) if m else None
@@ -1734,6 +2073,7 @@ def log_budget(ps):
             have = f.read()
     prev = _read_log_status()
     unsupported = not log_ns_ok()
+    log_ns_journald_restart(not unsupported)
     if unsupported:
         err = ("a unit cannot run in a journal namespace here (mount namespaces are refused)" if log_ns_template_only()
                else "this system's journald has no namespaces")

@@ -27,6 +27,7 @@
 #   -endpoint <ip>  public IP clients dial   (-> NODE_ENDPOINT)
 #   -iface <name>   node interface name      (-> NODE_IFACE, default awg0)
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 # ⚠️ ONLY THE TERMINAL'S FOREGROUND CAN READ IT. Under `curl … | sudo bash`, sudo-rs (Ubuntu 26.04's sudo) runs the
 # script in the BACKGROUND of its own terminal: /dev/tty still opens, and the first read STOPS the process (SIGTTIN) with
 # nothing on screen — the installer "hung at the TLS question" (client report 2026-10-06; sudo-rs issue #1263). So every
@@ -203,7 +204,6 @@ v_freeport(){ v_port "$1" && port_free "$1"; }
 # smart default ports: first install offers the base; later ones offer (highest used OF THAT KIND)+1, then
 # the next host-free port. turn = TP_LISTEN record; wg/awg = ListenPort across persisted confs + this session's spec.
 turn_default_port(){ detect_turn; local hi=0 lis p; if [ "${#TP_LISTEN[@]}" -gt 0 ]; then for lis in "${TP_LISTEN[@]}"; do p="${lis##*:}"; case "$p" in ''|*[!0-9]*) :;; *) [ "$p" -gt "$hi" ] && hi="$p";; esac; done; fi; [ "$hi" -gt 0 ] && next_free_port $((hi+1)) || next_free_port 56000; }
-v_email(){   case "$1" in ?*@?*.?*) return 0;; *) return 1;; esac; }
 v_cfport(){  case "$1" in 443|2053|2083|2087|2096|8443) return 0;; *) return 1;; esac; }  # ports Cloudflare's proxy forwards (HTTPS)
 # 0 iff $1 is a public, routable IPv4 literal (excludes RFC1918 / loopback / link-local / CGNAT) — gates letsencrypt-ip
 ip_public(){ case "$1" in *[!0-9.]*|*.*.*.*.*|*..*) return 1;; *.*.*.*) ;; *) return 1;; esac
@@ -465,6 +465,7 @@ case "$ROLE" in ""|master|host) ;; *) die "role must be master|host";; esac
 $DRYRUN && { info "DRY RUN — the .env renders under ./dryrun; nothing is installed, pulled, started or changed."; rm -rf "$PREFIX"; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
+swg_result_begin   # SWG_RESULT_FILE: a new file's absolute path, in a directory this run can write (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — the docker path laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-node = { enable = true; delivery = "container"; ... };   # or services.swg-panel'
@@ -755,7 +756,7 @@ ask_panel_tls(){     # TLS certificate (same look as bare-metal); issued INSIDE 
     [ "$_reuse_avail" = yes ] && { _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(keyd r 'euse (default)')"    "Keep the existing $(b "${EXIST_TLS:-cert}") certificate — it already covers $(b "$PANEL_DOMAIN"), no re-issue (recommended for a re-install)"; }
     if [ "$_url_is_domain" = yes ]; then
       _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $_le"                                "Let's Encrypt cert via acme.sh HTTP-01 (publish port 80: -p 80:80)"
-      _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key c 'loudflare') + letsencrypt"  "Let's Encrypt cert, validated via Cloudflare DNS-01 (no port 80) — needs a Zone:DNS:Edit+Read token + email"
+      _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key c 'loudflare') + letsencrypt"  "Let's Encrypt cert, validated via Cloudflare DNS-01 (no port 80) — needs a Zone:DNS:Edit+Read token"
       _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key 15 'years cloudflare')"        "Cloudflare Origin certificate, 15 years — ONLY valid behind Cloudflare's proxy (orange cloud); needs an API token (Zone → SSL and Certificates → Edit)"
       _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key s 'elfsigned')"                "OK for testing"
     elif [ "$_ip_public" = yes ]; then
@@ -810,15 +811,15 @@ ask_panel_tls(){     # TLS certificate (same look as bare-metal); issued INSIDE 
     fi;;
   esac
   case "$TLS" in
-    letsencrypt) ask_valid "ACME account email" "$ACME_EMAIL" ACME_EMAIL v_email "enter a valid email, e.g. you@example.com"
+    letsencrypt) acme_email_take   # never asked (item 26, lib/common.sh); a kept .env's address is already in ACME_EMAIL
                  sub "letsencrypt validates over HTTP-01 — the installer publishes host port $(b 80) to the panel container for you (compose override, written below)";;
     letsencrypt-ip) warn "letsencrypt-ip issues a $(b 'short-lived (~6 day)') cert for the IP $(b "$PANEL_DOMAIN") — the container renews it every 12h; if renewal is down ~6 days the cert expires."
                  sub "Host port $(b 80) is published for you (compose override, written below); the IP must be reachable directly (grey-cloud / no proxy)."
-                 ask_valid "ACME account email" "$ACME_EMAIL" ACME_EMAIL v_email "enter a valid email, e.g. you@example.com";;
+                 acme_email_take;;
     # ask_SECRET for a token: ask_valid shows its default, and a saved token IS the default — on screen, and with no
     # terminal in the "(no terminal — default taken)" line of the install log (install-host.sh, same note)
     cloudflare)  ask_secret "Cloudflare API token (needs Zone:DNS:Edit + Zone:Read)" "${CF_TOKEN_SAVED:-}" CF_TOKEN v_cftoken "paste a scoped API token (40 chars)"
-                 ask_valid "ACME account email" "$ACME_EMAIL" ACME_EMAIL v_email "enter a valid email, e.g. you@example.com";;
+                 acme_email_take;;
     cf15)        warn "cf15 issues a Cloudflare Origin cert — it is ONLY trusted behind Cloudflare's proxy (orange cloud)."
                  if ! v_cfport "$PANEL_PORT"; then
                    warn "port $(col "$C_YEL" "$PANEL_PORT") is NOT one Cloudflare's proxy forwards (only 443, 2053, 2083, 2087, 2096, 8443) —"
@@ -1088,7 +1089,8 @@ migrate_baremetal_ifaces(){
   for n in $ifs; do
     src="/etc/amnezia/amneziawg/$n.conf"; [ -f "$src" ] || src="/etc/wireguard/$n.conf"; [ -f "$src" ] || continue
     dest="$INSTALL_DIR/data/node-confs/$n.conf"
-    grep -viE '^[[:space:]]*Post(Up|Down)[[:space:]]*=' "$src" > "$dest" 2>/dev/null && chmod 600 "$dest"   # strip host NAT (container NATs); keys preserved
+    swg_mode_first "$dest" 600   # 0600 before its first byte: the private key (lib/common.sh)
+    grep -viE '^[[:space:]]*Post(Up|Down)[[:space:]]*=' "$src" > "$dest" 2>/dev/null || true   # strip host NAT (container NATs); keys preserved
     if grep -qE '^[[:space:]]*#swg:onboarded([[:space:]]|$)' "$src" 2>/dev/null; then
       [ -n "$_cbak" ] || { _cbak="/etc/swg-panel-confs.converted-$(date +%Y%m%d-%H%M%S 2>/dev/null || echo bak)"; mkdir -p "$_cbak" && chmod 700 "$_cbak"; }
       cp -p "$src" "$_cbak/$n.conf" && chmod 600 "$_cbak/$n.conf"
@@ -1244,7 +1246,7 @@ mkdir -p "$PREFIX$INSTALL_DIR"
 cp -a "$SRC/docker-compose.yml" "$PREFIX$INSTALL_DIR/" 2>/dev/null || true
 if $BUILD; then
   for f in Dockerfile Dockerfile.node .dockerignore VERSION \
-           swg-panel-server swg-agent swg-noded swg-sni swg-sub swg-passwd \
+           swg-panel-server swg-agent swg-noded swg-sni swg-sub swg-passwd swg-app-code \
            index.html app.css app.js reconcile.js $SUB_WEB; do
     [ -e "$SRC/$f" ] && cp -a "$SRC/$f" "$PREFIX$INSTALL_DIR/" 2>/dev/null || true
   done
@@ -1327,6 +1329,11 @@ PYHOST
   else turn_sock_buf_host
     [ "$TURN_SOCK_BUF_CHANGED" = 1 ] && ok "UDP socket-buffer caps raised on the host for turn-family listeners (/etc/sysctl.d/99-swg-turn.conf)"
     [ "$TURN_SOCK_BUF_LOW" = 1 ] && warn "UDP socket-buffer caps could not be raised on this host (net.core.{r,w}mem_max) — csqtt handshakes may fail under load"
+  fi
+  if $DRYRUN; then echo "    [skip] raise the host's conntrack table (/etc/sysctl.d/99-swg-conntrack.conf + modules-load.d)"
+  else conntrack_size_host
+    [ "$CT_SIZE_CHANGED" = 1 ] && ok "conntrack table raised on the host (/etc/sysctl.d/99-swg-conntrack.conf)"
+    [ "$CT_SIZE_LOW" = 1 ] && warn "the conntrack table could not be raised on this host (net.netfilter.nf_conntrack_max) — a full table refuses new connections"
   fi
 
   # ── turn-proxy management — how this node's host turn-proxy services are managed ──
@@ -1421,6 +1428,7 @@ if [ "${SWG_CONVERT_DIR:-}" = convert-docker ]; then
   _CONV_DIR="$(ls -d "$INSTALL_DIR".converted-*/ 2>/dev/null | sort | tail -n 1 || true)"; _CONV_DIR="${_CONV_DIR%/}"
   [ -n "$_CONV_DIR" ] && _CONV_ENV="$(cat "$_CONV_DIR/.env" 2>/dev/null || true)"
 fi
+swg_mode_first "$PREFIX$INSTALL_DIR/.env" 600   # 0600 before its first byte: it holds PANEL_PASSWORD, the tokens (lib/common.sh)
 cat > "$PREFIX$INSTALL_DIR/.env" <<EOF
 # generated by install-docker.sh — profile: $_ENV_PROFILE
 # ───────── Panel (profiles: host, master) ─────────
@@ -1504,16 +1512,25 @@ if [ -n "$_CONV_ENV" ]; then
     sub "kept from the Docker install this box was converted from ($_CONV_DIR/.env): $(printf '%s\n' "$_carried" | sed -n 's/=.*//p' | tr '\n' ' ')"
   fi
 fi
-chmod 600 "$PREFIX$INSTALL_DIR/.env" 2>/dev/null || true
 ok "${_WROTE:-wrote} $INSTALL_DIR/.env (profile $PROFILE)"
 # ⚠️ THE .env NOW NAMES THE PANEL THIS NODE SYNCS WITH, SO ITS LEARNED COPY GOES. docker/node-entrypoint.sh reads
 # data/node/panel-url / -token / -verify / -fp AHEAD of the .env at every start: left behind, a copy from an earlier
 # transfer or re-point overrode the panel this run decided — an address or key given here (-host / -key, typed at the
 # prompt, or a fresh install over a kept data/node) was replaced by the old one at the next start, silently. The .env
 # carries what they said (docker_node_panel above); swg-noded writes them again after the next transfer or re-point.
-if [ "$PROFILE" = node ] && [ -z "${SWG_CONVERT_DIR:-}" ]; then
+# ⚠️ A MASTER TOO. Its .env names this box's own panel (http://127.0.0.1:<PANEL_LOCAL_PORT>), which this run enrolls
+# the node into; a copy kept from an earlier install outranked it, and a node a heal had moved to another local port
+# while the panel was down for the re-install kept syncing there — "waiting for connection" for good (client report
+# 2026-11-07: data/node/panel-url = http://127.0.0.1:80, every sync reset). …BUT NOT A TRANSFER: a panel-token means the
+# node was handed to another panel, which holds it now — a master re-install does not take it back unasked, it says so.
+# A copy the old node writes after this point (it runs until just before `up`; a heal while the panel is down for this
+# very run) is not swept again: a transfer completed meanwhile is the node's new panel, and a loopback re-point is undone
+# by the new node itself — its heal tries the configured address first (swg-noded _heal_local_panel).
+if { [ "$PROFILE" = node ] || [ "$PROFILE" = master ]; } && [ -z "${SWG_CONVERT_DIR:-}" ]; then
   _lrn=""; for _lf in panel-url panel-token panel-verify panel-fp; do [ -e "$INSTALL_DIR/data/node/$_lf" ] && _lrn="${_lrn:+$_lrn, }$_lf"; done
-  if [ -n "$_lrn" ]; then
+  if [ "$PROFILE" = master ] && [ -e "$INSTALL_DIR/data/node/panel-token" ]; then
+    sub "this box's node was transferred to $(b "$(head -n1 "$INSTALL_DIR/data/node/panel-url" 2>/dev/null || echo 'another panel')") and syncs there — kept (data/node: $_lrn). To bring it back to this panel, delete those files and re-run."
+  elif [ -n "$_lrn" ]; then
     if $DRYRUN; then sub "(dry run) the node's learned copy of its panel (data/node: $_lrn) would be removed — the .env names that panel now"
     else rm -f "$INSTALL_DIR/data/node/panel-url" "$INSTALL_DIR/data/node/panel-token" "$INSTALL_DIR/data/node/panel-verify" "$INSTALL_DIR/data/node/panel-fp"
       sub "the .env names the panel this node syncs with — its learned copy (data/node: $_lrn) is not needed any more, removed"
@@ -1638,9 +1655,11 @@ if [ "${AUTOENROLL:-}" = yes ] && ! $DRYRUN; then
      && [ -z "$(printf '%s' "${NODE_IFACES:-}" | tr ',' '\n' | cut -s -d: -f5 | grep -vxF -e '' -e "$NODE_ENDPOINT" || true)" ]; then
     _EP_SEED="$NODE_ENDPOINT"
   fi
-  if python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_TOKEN" "$NODE_COLOR" "$_EP_SEED" <<'PY'
+  # the node's key in the ENVIRONMENT, never a word of the command line (every user of the box reads /proc/<pid>/cmdline)
+  if SWG_TOK="$NODE_TOKEN" python3 - "$ndir/nodes.json" "$NODE_NAME" "$NODE_COLOR" "$_EP_SEED" <<'PY'
 import sys, os, json, hashlib, base64
-path, name, token, color, given_ep = sys.argv[1:6]
+path, name, color, given_ep = sys.argv[1:5]
+token = os.environ["SWG_TOK"]
 try:
     nodes = json.load(open(path)); assert isinstance(nodes, dict)
 except Exception:
@@ -1679,10 +1698,10 @@ else:
         # that has one — leaving it here beside a new hash locks the node out for good ("invalid node token" on
         # every sync). Drop it and let the panel re-index on the node's first sync.
         e.pop("token_sha", None)
-json.dump(nodes, open(path, "w"), indent=2)
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.fchmod(fd, 0o600)   # 0600 before its first byte
+with os.fdopen(fd, "w") as f: json.dump(nodes, f, indent=2)
 PY
-  then chmod 600 "$ndir/nodes.json" 2>/dev/null || true
-       ok "auto-enrolled local node $(col "$C_GREEN" "$NODE_NAME") (single-pass master — no key to paste)"
+  then ok "auto-enrolled local node $(col "$C_GREEN" "$NODE_NAME") (single-pass master — no key to paste)"
   else warn "couldn't pre-write nodes.json — add the node in the panel (Nodes → Add node) and set NODE_TOKEN in .env"; fi
 fi
 
@@ -1989,4 +2008,37 @@ print_summary "$([ -n "${SWG_CONVERT_DIR:-}" ] && echo CONVERSION || { [ "$EXIST
 unset SWG_SUMMARY_PASS SWG_SUMMARY_PASS_GIVEN
 [ "${KEPT_LOGIN:-no}" = yes ] && { echo; info "The panel login $(b "$PANEL_USER") was kept with its existing password — this re-install had none to set (.env keeps none once the panel holds its login). Forgot it? $(b 'docker exec -it swg-panel swg-passwd')"; }
 fi   # end of the full summary (suppressed for a master sub-step)
+# ───────────────────────── THE RUN'S RESULT (1.8.12 item 27, lib/common.sh) ─────────────────────────
+# This installer never concluded that the panel is down: it read the served certificate (TLS modes only) and warned. The
+# panel's own loopback door answers /healthz in every posture (compose publishes it on 127.0.0.1) — asked for up to 20 s
+# more. Status 3 = installed, not working — the last word, after the summary. Not in a dry run, and not as part of a
+# convert (every one of convert.sh's calls carries SWG_CONVERT_DIR; a convert's end is its own). A node's first sync is
+# asked only when a result file is.
+# ⚠️ "DID NOT START" ONLY WHEN THE CONTAINER IS NOT RUNNING. It issues its certificate BEFORE it starts serving, and a
+# DNS-01 issuance can outlast every wait here: a container that runs and does not answer yet is said as that, and ends
+# this run with status 3 only for a caller that asked for a result (it needs a verdict now; a person reads the line).
+if ! $DRYRUN && [ -z "${SWG_CONVERT_DIR:-}" ]; then
+  _res_why=""; _res_sync=""; _res_up=""; _res_wurl="${PANEL_URL:-}"
+  if [ "$PROFILE" != node ]; then
+    _res_up=no; _res_wurl="http://127.0.0.1:${PANEL_LOCAL_PORT}"
+    if panel_wait_answer "http://127.0.0.1:${PANEL_LOCAL_PORT}/healthz" "$SWG_PANEL_WAIT"; then _res_up=yes; fi
+    if [ "$_res_up" = no ]; then
+      if [ "$(docker inspect -f '{{.State.Running}}{{.State.Restarting}}' swg-panel 2>/dev/null || true)" = truefalse ]; then
+        warn "the panel's container runs but does not answer yet on 127.0.0.1:${PANEL_LOCAL_PORT} — it may still be issuing its certificate"
+        [ -z "${SWG_RESULT_FILE:-}" ] || _res_why="the panel did not answer within the wait (it may still be issuing its certificate)"
+      else _res_why="the panel is installed but did not start"
+        warn "the panel did NOT start — its container is not running"; fi
+      echo "    What went wrong:  $COMPOSE -f $INSTALL_DIR/docker-compose.yml logs --tail 40 swg-panel"
+    fi
+  fi
+  if [ -n "${SWG_RESULT_FILE:-}" ] && [ "$PROFILE" != host ] && [ -z "$_res_why" ]; then
+    info "Waiting for the node's first sync…"
+    if node_first_sync "$_res_wurl" "$NODE_TOKEN" "$([ "$PROFILE" = master ] && echo no || echo "${TLS_VERIFY:-no}")" \
+         "$([ "$PROFILE" = master ] || echo "${TLS_FINGERPRINT:-}")" 40; then _res_sync=yes; ok "the node synced with its panel"
+    else _res_sync=no; _res_why="the node did not sync with its panel within 40 s"
+      warn "$_res_why — what went wrong: $COMPOSE -f $INSTALL_DIR/docker-compose.yml logs --tail 40 swg-node"; fi
+  fi
+  swg_result_write "$([ -z "$_res_why" ] && echo yes || echo no)" "$_res_why" "$_res_up" "$INSTALL_DIR/data/etc/auth" "$_res_sync"
+  [ -z "$_res_why" ] || swg_exit_not_working
+fi
 if $DRYRUN; then echo; ok "DRY RUN done — inspect ./dryrun$INSTALL_DIR/.env"; fi   # `if` (not `&&`) so a real run doesn't exit the script non-zero on its last command

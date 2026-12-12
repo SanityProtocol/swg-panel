@@ -180,7 +180,7 @@ def fn(src, name):
                 return text
     raise AssertionError("unterminated " + name)
 
-COMMON = 'SWG_SYS_PREFIX=swg_\n' + fn(C, "is_sys_iface") + fn(C, "drop_sys_ifaces")
+COMMON = 'SWG_SYS_PREFIX=swg_\n' + fn(C, "is_sys_iface") + fn(C, "drop_sys_ifaces") + fn(C, "swg_mode_first")
 PRE = ('set -euo pipefail\nDRYRUN=false; BOLD=""; RESET=""; C_BLUE=""; C_GREEN=""; C_BL=""; C_BROWN=""; _SWG_NL=""\n'
        'info(){ echo "INFO $*"; }; ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; sub(){ :; }; die(){ echo "DIE $*"; exit 1; }\n'
        'b(){ printf %s "$*"; }; bb(){ printf %s "$*"; }; col(){ shift; printf %s "$*"; }; have(){ command -v "$1" >/dev/null 2>&1; }\n'

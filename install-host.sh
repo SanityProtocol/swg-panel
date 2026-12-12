@@ -8,6 +8,10 @@
 # Fill the CONFIG block to run unattended, or leave blanks to be prompted.
 # Run as root. Use --dry-run to render every file under ./dryrun and execute nothing.
 set -euo pipefail
+# ⚠️ NEVER UNDER THE CALLER'S MASK (1.8.12 item 27). What is made here is read by the service users, and a strict mask
+# was inherited: started under `umask 077` the installer made /opt/swg-panel root-only and the panel died with
+# 203/EXEC "Permission denied" (alb-onyx, 2026-11-27); a hardened root shell has 027. Secrets get their own modes below.
+umask 022
 
 # ───────────────────────── CONFIG (blank = ask) ─────────────────────────
 METHOD="${METHOD:-baremetal}"          # baremetal (systemd). For Docker, use docker-compose instead.
@@ -99,6 +103,7 @@ PREFIX=""; $DRYRUN && PREFIX="$(pwd)/dryrun"
 _WROTE=wrote; $DRYRUN && _WROTE="would write"   # a dry run writes the preview copy, not the file it names (1.8.8 deferred #13)
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
+swg_result_begin   # SWG_RESULT_FILE: a new file's absolute path, in a directory this run can write (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — the panel laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-panel = { enable = true; ... };'
@@ -162,9 +167,9 @@ bringup(){ local tool="$1" ifn="$2" out
   if $DRYRUN; then echo "    [skip] $tool up $ifn"; return 0; fi
   if out="$("$tool" up "$ifn" 2>&1)"; then return 0
   else [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/      /' >&2; return 1; fi; }
-writef(){ # writef <abs_path> <mode>   (content on stdin)
-  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; cat > "$full"
-  chmod "$m" "$full" 2>/dev/null || true; ok "${_WROTE:-wrote} $p ($m)"; }
+writef(){ # writef <abs_path> <mode>   (content on stdin) — the file has <mode> before its first byte (lib/common.sh)
+  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; swg_mode_first "$full" "$m"; cat > "$full"
+  ok "${_WROTE:-wrote} $p ($m)"; }
 # writef, but the file arrives by RENAME instead of by truncating in place — a NEW inode, not the same one
 # refilled. For a script that can be REPLACED WHILE IT IS RUNNING this is the difference between working and
 # not: /usr/local/bin/swg-update re-bakes itself during the update it is performing, and bash reads a script
@@ -172,9 +177,9 @@ writef(){ # writef <abs_path> <mode>   (content on stdin)
 # inside the NEW file's text. A rename leaves that fd pointing at the old, unlinked bytes, where the offset
 # is simply EOF. (It is also the only safe way to replace a root-owned executable: an interrupted `cat >`
 # leaves a truncated one behind, a rename cannot.)
-writef_atomic(){ # writef_atomic <abs_path> <mode>   (content on stdin)
-  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; cat > "$full.new"
-  chmod "$m" "$full.new" 2>/dev/null || true; mv -f "$full.new" "$full"; ok "${_WROTE:-wrote} $p ($m)"; }
+writef_atomic(){ # writef_atomic <abs_path> <mode>   (content on stdin; <mode> before its first byte, as writef)
+  local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; swg_mode_first "$full.new" "$m"; cat > "$full.new"
+  mv -f "$full.new" "$full"; ok "${_WROTE:-wrote} $p ($m)"; }
 menu(){ printf '  %s\n      %s\n\n' "$1" "$2"; }   # menu <styled-label> <description>
 key(){  printf '%s[%s]%s%s'   "$C_BLUE"        "$1" "$2" "$RESET"; }   # whole label blue:        key  a 'mneziawg'           → [a]mneziawg
 keyd(){ printf '%s%s[%s]%s%s' "$BOLD" "$C_BLUE" "$1" "$2" "$RESET"; }   # default label bold+blue: keyd a 'mneziawg (default)'  → [a]mneziawg (default)
@@ -226,7 +231,6 @@ panel_probe_url(){
 turn_default_port(){ detect_turn; local hi=0 lis p; if [ "${#TP_LISTEN[@]}" -gt 0 ]; then for lis in "${TP_LISTEN[@]}"; do p="${lis##*:}"; case "$p" in ''|*[!0-9]*) :;; *) [ "$p" -gt "$hi" ] && hi="$p";; esac; done; fi; [ "$hi" -gt 0 ] && next_free_port $((hi+1)) || next_free_port 56000; }
 v_name(){    case "$1" in ""|*[!a-zA-Z0-9_-]*) return 1;; esac; [ "${#1}" -le 40 ]; }
 v_user(){    case "$1" in ""|*:*|*" "*) return 1;; esac; [ "${#1}" -le 40 ]; }
-v_email(){   case "$1" in ?*@?*.?*) return 0;; *) return 1;; esac; }
 v_cfport(){  case "$1" in 443|2053|2083|2087|2096|8443) return 0;; *) return 1;; esac; }  # ports Cloudflare's proxy forwards (HTTPS)
 # 0 iff $1 is a public, routable IPv4 literal — excludes RFC1918 / loopback / link-local / CGNAT.
 # Let's Encrypt only issues IP certs for public IPs, so this gates the letsencrypt-ip TLS option.
@@ -880,7 +884,7 @@ if [ "$EXISTING_HOST" = yes ] && ! $DRYRUN; then
   [ "${SWG_LC_PARENT:-}" = 1 ] || lc_init "${SWG_CONVERT_DIR:-reinstall}" lc_emit_host   # convert.sh passes convert-bare → "converting/converted to bare-metal"
   [ -z "${SWG_CONVERT_DIR:-}" ] && LC_SUCCESS="reinstalled-updated"   # plain re-install installs the latest; a convert keeps its converted-bare success
   # …"and updated" only if it actually changed what is installed (checked against this, before the summary)
-  _SUM_BEFORE="$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd)"
+  _SUM_BEFORE="$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code)"
   # …and after an uninstall that kept the data there are no programs to compare: the version the panel last ran is the
   # one thing left that tells a same-build re-install from an update (the panel writes it at every start)
   [ -n "$_SUM_BEFORE" ] || _VER_BEFORE="$(head -1 "$STATE_DIR/panel_version" 2>/dev/null || true)"
@@ -1008,7 +1012,7 @@ while :; do
   [ "$_reuse_avail" = yes ] && { _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(keyd r 'euse (default)')"       "Keep the existing $(b "${TLS_SAVED:-cert}") certificate — it already covers $(b "$PANEL_DOMAIN"), no re-issue (recommended for a re-install)"; }
   if [ "$_url_is_domain" = yes ]; then
     _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $_le_lbl"                           "Let's Encrypt cert via acme.sh HTTP-01 (needs port 80 reachable)"
-    _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key c 'loudflare') + letsencrypt" "Let's Encrypt cert, validated via Cloudflare DNS-01 (no port 80) — needs a Zone:DNS:Edit+Read token + email"
+    _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key c 'loudflare') + letsencrypt" "Let's Encrypt cert, validated via Cloudflare DNS-01 (no port 80) — needs a Zone:DNS:Edit+Read token"
     _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key 15 'years cloudflare')"       "Cloudflare Origin certificate, 15 years — ONLY valid behind Cloudflare's proxy (orange cloud); needs an API token (Zone → SSL and Certificates → Edit)"
     _tn=$((_tn+1)); menu "$(col "$C_BLUE" "[$_tn]") $(key s 'elfsigned')"               "OK for testing"
   elif [ "$_ip_public" = yes ]; then
@@ -1040,15 +1044,15 @@ while :; do
   break
 done
 case "$TLS_MODE" in
-  letsencrypt) ask_valid "ACME account email"                                     "${ACME_EMAIL:-$EMAIL_SAVED}" ACME_EMAIL v_email "enter a valid email, e.g. you@example.com";;
+  letsencrypt) acme_email_take "${EMAIL_SAVED:-}";;   # never asked (item 26, lib/common.sh)
   letsencrypt-ip) warn "letsencrypt-ip issues a $(b 'short-lived (~6 day)') cert for $(b "$PANEL_DOMAIN") — acme.sh renews it daily; if renewal is down for ~6 days the cert expires."
                warn "Needs host port $(col "$C_YEL" ':80') reachable for HTTP-01 and the IP hit directly (grey-cloud / no proxy)."
-               ask_valid "ACME account email"                                     "${ACME_EMAIL:-$EMAIL_SAVED}" ACME_EMAIL v_email "enter a valid email, e.g. you@example.com";;
+               acme_email_take "${EMAIL_SAVED:-}";;
   # ⚠️ ask_SECRET, never ask_valid: the saved token is this prompt's DEFAULT, and ask_valid shows a default — on the
   # screen in its [brackets], and with no terminal in the "(no terminal — default taken)" line, i.e. in the install log.
   # ask_secret reads with echo off and offers a saved value as [keep current]. Enter still keeps it, re-validated.
   cloudflare)  ask_secret "Cloudflare API token (needs Zone:DNS:Edit + Zone:Read)" "${CF_TOKEN_SAVED:-}" CF_TOKEN  v_cftoken "paste a scoped API token (40 chars)"   # saved value is the DEFAULT — Enter keeps it, and it is re-validated
-               ask_valid "ACME account email"                                     "${ACME_EMAIL:-$EMAIL_SAVED}" ACME_EMAIL v_email "enter a valid email, e.g. you@example.com";;
+               acme_email_take "${EMAIL_SAVED:-}";;
   cf15)        warn "cf15 issues a Cloudflare Origin cert — it is ONLY trusted behind Cloudflare's proxy."
                warn "$PANEL_DOMAIN must be on Cloudflare with the orange cloud ON; a direct hit to the origin shows an untrusted cert."
                if [ -n "$URL_PORT" ] && ! v_cfport "$URL_PORT"; then
@@ -1233,6 +1237,8 @@ if ! _jsbad="$(verify_js_tree "$SRC/js" "$PREFIX$PANEL_DIR/js")"; then
 fi
 [ -f "$SRC/VERSION" ] && cp "$SRC/VERSION" "$PREFIX$PANEL_DIR/" || true   # version stamp (update.sh reports it)
 [ -f "$SRC/swg-passwd" ] && { mkdir -p "$PREFIX/usr/local/bin"; cp "$SRC/swg-passwd" "$PREFIX/usr/local/bin/swg-passwd"; chmod 755 "$PREFIX/usr/local/bin/swg-passwd"; }   # `sudo swg-passwd` — reset the panel login like the system passwd (mkdir so --dry-run's $PREFIX tree exists)
+# swg-app-code: root prints a one-time code that pairs the CSQTT app with this panel (it reads session.key, talks to nobody)
+[ -f "$SRC/swg-app-code" ] && { mkdir -p "$PREFIX/usr/local/bin"; cp "$SRC/swg-app-code" "$PREFIX/usr/local/bin/swg-app-code"; chmod 755 "$PREFIX/usr/local/bin/swg-app-code"; }
 ok "installed panel + SPA to $PANEL_DIR"
 
 # ───────────────────────── subscription surface (swg-sub) ─────────────────────────
@@ -1329,7 +1335,8 @@ PY
     [ -f "$PREFIX/etc/swg-agent/config.json" ] && info "re-pointing the local node to this panel (was syncing to ${_agent_purl:-another panel})"
     # auto-enroll: mint a token for the local node; its hash goes into nodes.json below
     LOCAL_TOKEN="$(head -c18 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=')"
-    LOCAL_TOKHASH="$(python3 -c 'import hashlib,os,base64,sys;t=sys.argv[1].encode();s=os.urandom(16);h=hashlib.pbkdf2_hmac("sha256",t,s,200000);print("pbkdf2_sha256$200000$"+base64.b64encode(s).decode()+"$"+base64.b64encode(h).decode())' "$LOCAL_TOKEN")"
+    # the key in the ENVIRONMENT, never a word of the command line: every user of the box reads /proc/<pid>/cmdline
+    LOCAL_TOKHASH="$(SWG_TOK="$LOCAL_TOKEN" python3 -c 'import hashlib,os,base64;t=os.environ["SWG_TOK"].encode();s=os.urandom(16);h=hashlib.pbkdf2_hmac("sha256",t,s,200000);print("pbkdf2_sha256$200000$"+base64.b64encode(s).decode()+"$"+base64.b64encode(h).decode())')"
     IFJSON=""; sep=""
     for n in "${SELECTED[@]}"; do n="${n// /}"; [ -z "$n" ] && continue
       _onb=""; iface_onboarded "$n" && _onb=', "onboarded": true'   # add-only (adopted interface — keep its peers)
@@ -1791,19 +1798,20 @@ if [ -f "$PREFIX$SUB_DIR/swg-sub" ] && [ ! -e "$PREFIX/etc/systemd/system/swg-su
 
 # ───────────────────────── login + TLS + serve mode ─────────────────────────
 mk_auth_file(){   # panel login file (pbkdf2) — used by every serve mode so the Account tab works
-  mkdir -p "$PREFIX$ETC_DIR"
+  mkdir -p "$PREFIX$ETC_DIR"; swg_mode_first "$PREFIX$ETC_DIR/auth" 640   # 640 before its first byte (lib/common.sh)
   if $DRYRUN; then echo "    [skip] write ${ETC_DIR}/auth (pbkdf2 login for $BASIC_USER)"
     printf '%s:pbkdf2_sha256$200000$DRYRUN$DRYRUN\n' "$BASIC_USER" > "$PREFIX$ETC_DIR/auth"
   else
-    python3 - "$BASIC_USER" "$BASIC_PASS" > "$PREFIX$ETC_DIR/auth" <<'PYAUTH'
+    # the password in the ENVIRONMENT, never a word of the command line: every user of the box reads /proc/<pid>/cmdline
+    SWG_PW="$BASIC_PASS" python3 - "$BASIC_USER" > "$PREFIX$ETC_DIR/auth" <<'PYAUTH'
 import sys, os, hashlib, base64
-u, pw = sys.argv[1], sys.argv[2]
+u, pw = sys.argv[1], os.environ["SWG_PW"]
 salt = os.urandom(16); it = 200000
 h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, it)
 print("%s:pbkdf2_sha256$%d$%s$%s" % (u, it, base64.b64encode(salt).decode(), base64.b64encode(h).decode()))
 PYAUTH
   fi
-  chmod 640 "$PREFIX$ETC_DIR/auth" 2>/dev/null || true; run chown root:swg "$ETC_DIR/auth"
+  run chown root:swg "$ETC_DIR/auth"
   # A vault that predates the auth file we just minted is wrapped under a password that no longer exists
   # anywhere, and we cannot re-wrap it — the key only ever lives in the admin's browser. Reached by
   # uninstall(keep the data dir) -> re-install: the uninstaller takes /etc/swg-panel WITH the auth file but
@@ -1867,7 +1875,7 @@ acme_has_cert(){
 # requested keylength differs from Le_Keylength in the domain conf, and that is written ONLY on a successful
 # key creation — so each failure leaves a conf without it and the next run repeats verbatim.
 # NOT --force (it re-issues on every run and burns Let's Encrypt's 5-duplicates-per-week): drop the entry.
-# Scoped to the _ecc entry, which is the one our --keylength ec-256 issuance uses — an RSA `<domain>` entry
+# Scoped to the _ecc entry, which is the one our EC (ec-384) issuance uses — an RSA `<domain>` entry
 # beside it may belong to another tool on this box and is never touched. The twin of swg-netctl's
 # _acme_clear_unusable(); keep the two in step.
 acme_clear_unusable(){
@@ -1897,7 +1905,9 @@ ensure_acme(){
     return 0
   fi
   ensure_acme_cron   # cron FIRST: acme.sh's installer refuses to install without crontab, and registers its renewal only where it is
-  info "Installing acme.sh"; run sh -c "curl -fsSL https://get.acme.sh | sh -s email=${ACME_EMAIL:-admin@$PANEL_DOMAIN}"
+  # …with the account address only when one was given: a made-up admin@<panel address> (admin@203.0.113.77 on an IP) used
+  # to be written into acme.sh's account settings and presented at the first registration (item 26)
+  info "Installing acme.sh"; run sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}"
   find_acme && { ensure_acme_cron "$ACME" "$ACME_HOME"; return 0; }; $DRYRUN && { ACME=/root/.acme.sh/acme.sh; return 0; }
   die "acme.sh not found after install — install it manually or use TLS=selfsigned/skip"; }
 # A REUSED cert still needs its RENEWER. TLS_MODE carries the real mode forward, so the panel renews — and any
@@ -2018,6 +2028,43 @@ PY
   printf '%s\n' "$key"  > "$PREFIX$CERT_KEY"
   cert_perms; ok "issued Cloudflare Origin certificate (15y) for ${PANEL_DOMAIN} — valid only behind Cloudflare's proxy"; }   # (a dry run returned above)
 
+# ⚠️ SWG'S UFW RULES ARE NAMED (card ufw-named-rules; the operator, 2026-11-30): each port swg opens is a ufw app profile
+# of its own — swg-panel (the panel's port), swg-panel-acme (80/tcp, Let's Encrypt's check), swg-panel-web (443/tcp, the
+# web server behind nginx / Caddy). `ufw allow <profile>` is a rule apart from any the operator writes for the port — it
+# never replaces theirs — and uninstall.sh deletes exactly it, by name. The operator's own rules are not read: an
+# operator who restricts one of these ports deletes swg's rule by its name (the READMEs say so).
+UFW_OPENED_NOW=""   # the profiles THIS run allowed — what ufw_close_own may take back
+UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
+ufw_profile(){   # ufw_profile <name> <port/proto> <title> — swg's profile file, then ufw reads it
+  $DRYRUN && return 0
+  mkdir -p "$PREFIX$UFW_APPS_DIR"
+  printf '[%s]\ntitle=%s\ndescription=%s (swg-panel)\nports=%s\n' "$1" "$3" "$3" "$2" > "$PREFIX$UFW_APPS_DIR/$1"
+  chmod 644 "$PREFIX$UFW_APPS_DIR/$1"
+  # A rule already there moves to the profile's port (a re-install that changed it). Under ssh — where this installer
+  # usually runs — ufw leaves the running firewall as it was, "Skipped reloading firewall", and the moved rule would wait
+  # for a reboot: reload it then (card ufw-follow; ufw 0.36's application_update).
+  # (ufw in English whatever the box's language: its answers are read here and in ufw_open, and Ubuntu's language packs
+  # translate them — Python's gettext reads LANGUAGE before LC_ALL, so that is emptied)
+  case "$(LC_ALL=C LANGUAGE= ufw app update "$1" 2>&1 || true)" in *"Skipped reloading firewall"*) ufw reload >/dev/null 2>&1 || true;; esac
+}
+ufw_open(){   # ufw_open <profile> <port/proto> <title>
+  command -v ufw >/dev/null 2>&1 || return 0
+  ufw_profile "$1" "$2" "$3"
+  local _o; _o="$(LC_ALL=C LANGUAGE= run ufw allow "$1" 2>/dev/null || true)"   # English: "Skipping" is read (ufw_profile)
+  if ! $DRYRUN && [ -n "$_o" ] && ! printf '%s' "$_o" | grep -c 'Skipping' >/dev/null; then UFW_OPENED_NOW="${UFW_OPENED_NOW:-} $1"; fi
+}
+# ufw_close_own <profile> <port> — an order that FAILED takes back the rule THIS run opened for it: nothing of ours will use
+# the port, and behind nginx a failed order leaves the whole panel served over plain HTTP on :80 (acme-port80 review F1,
+# F6). A rule that was already there stays. SAID — what was done to ufw, never what reaches the port (ufw may be installed
+# and inactive, Ubuntu's own default) — with advice by type: an address has no name.
+ufw_close_own(){
+  case " ${UFW_OPENED_NOW:-} " in *" $1 "*) ;; *) return 0;; esac
+  run ufw delete allow "$1" >/dev/null 2>&1 || return 0
+  UFW_OPENED_NOW="$(printf '%s' " ${UFW_OPENED_NOW:-} " | sed "s# $1 # #g")"
+  local _fix="the name pointing at this server, :80 reachable"; [ "${TLS_MODE:-}" = letsencrypt-ip ] && _fix=":80 reachable on this address"
+  warn "took back swg's ufw rule $1 (:$2) — the Let's Encrypt order it was opened for failed. Fix what the order says ($_fix), then re-run this installer."
+}
+
 # ---- internal: the panel serves its own TLS; cert lands in $TLS_DIR ----
 obtain_cert_internal(){
   mkdir -p "$PREFIX$TLS_DIR"
@@ -2028,7 +2075,11 @@ obtain_cert_internal(){
     cf15) mk_cf_origin;;
     letsencrypt|letsencrypt-ip|cloudflare)
       ensure_acme
-      local args=(--issue -d "$PANEL_DOMAIN" --server letsencrypt --keylength ec-256)
+      # ec-384, not ec-256 (before 1.8.12): acme.sh 3.1.8 — what get.acme.sh serves — refuses ec-256 without --force ("no
+      # longer recommended, please use ec-384"), and every fresh install fell back to a self-signed certificate. This orders
+      # only where no usable entry exists (below), so an older ec-256 entry is never asked to change here; swg-netctl's
+      # issue-cert, which does order over one, moves it once (_issue_acme). Both lengths land in the same `<domain>_ecc`.
+      local args=(--issue -d "$PANEL_DOMAIN" --server letsencrypt --keylength ec-384)
       # IP certs MUST be short-lived (~6 days); --days 3 makes acme.sh's daily cron renew ~2 days in (≈4-day buffer)
       [ "$TLS_MODE" = letsencrypt-ip ] && args+=(--certificate-profile shortlived --days 3)
       if [ "$TLS_MODE" = cloudflare ]; then [ -n "$CF_TOKEN" ] || die "cloudflare needs a CF token (re-run Step 3, or set CF_TOKEN)"
@@ -2048,6 +2099,12 @@ obtain_cert_internal(){
         fi
         info "Issuing $PANEL_DOMAIN via Let's Encrypt — HTTP-01 (acme standalone needs :80 free)…"
       fi
+      # ⚠️ THE CA'S CHECK AND EVERY RENEWAL COME IN ON :80, which an active ufw drops: the order fails and the install
+      # falls back to a self-signed certificate with only a warning, and acme.sh's renewals fail the same way. Both real
+      # runs on alb-onyx (ufw active) needed 80/tcp opened by hand (backlog B11). Opened BEFORE the order; DNS-01
+      # (cloudflare) never uses it. NOR when :80 was found busy and the operator chose to try anyway: that is another
+      # program's port, maybe kept private behind ufw, and the order fails on it regardless (review F2).
+      [ "$TLS_MODE" = cloudflare ] || [ "${_g80:-}" = yes ] || ufw_open swg-panel-acme 80/tcp "Let's Encrypt check"
       [ -n "$ACME_EMAIL" ] && { acme --register-account -m "$ACME_EMAIL" --server letsencrypt || true; }
       # Re-run? acme.sh already holds a cert for this domain → install it instead of re-issuing.
       # Renewals run from acme's cron. (First install on a clean box has no cert → issue below.)
@@ -2062,6 +2119,7 @@ obtain_cert_internal(){
             warn "acme.sh exit $rc, but a cert for $PANEL_DOMAIN already exists — installing it."
           else
             acme_clear_unusable "$PANEL_DOMAIN"   # leave nothing that would mask this error next time
+            ufw_close_own swg-panel-acme 80       # …nor a port opened for it
             warn "issuance failed (acme.sh exit $rc) — falling back to a self-signed cert."; tls_fallback_selfsigned; return
           fi
         fi
@@ -2108,15 +2166,8 @@ serve_internal(){
   # this restart just fails to bind — but not before the panel partial-boots and reconciles the staged settings/blessed
   # against a not-yet-live state (blanking the saved address / TLS mode). The convert starts it once at the switch.
   if [ "${SWG_DEFER_START:-}" != 1 ] && [ -n "${CERT_FULLCHAIN:-}" ] && [ -n "${CERT_KEY:-}" ]; then run systemctl restart swg-panel-server; fi
-  # …and RECORD a rule we actually opened, so uninstall.sh can take back exactly that one (it outlived every
-  # uninstall). ufw says "Skipping adding existing rule" for one it already had — somebody else's, never recorded.
-  if command -v ufw >/dev/null 2>&1; then
-    _ufw_out="$(run ufw allow "${PORT}/tcp" 2>/dev/null || true)"
-    if ! $DRYRUN && [ -n "$_ufw_out" ] && ! printf '%s' "$_ufw_out" | grep -c 'Skipping' >/dev/null; then
-      grep -qsx "${PORT}/tcp" "$ETC_DIR/ufw-added" || echo "${PORT}/tcp" >> "$ETC_DIR/ufw-added"
-      chmod 600 "$ETC_DIR/ufw-added" 2>/dev/null || true
-    fi
-  fi
+  # …as swg's own named rule (ufw_open), which uninstall.sh deletes by name.
+  ufw_open swg-panel "${PORT}/tcp" "swg-panel"
   local sch="https"; [ -n "${CERT_FULLCHAIN:-}" ] || sch="http"
   [ "$sch" = http ] && warn "TLS skipped — login travels in the clear. Use selfsigned/letsencrypt/cloudflare for real use."
   ok "Internal: panel serves ${sch}://${PANEL_DOMAIN}:${PORT}${PANEL_BASE}/ directly (no extra web server)"
@@ -2131,13 +2182,14 @@ setup_tls_proxy(){   # issue/locate a cert into $TLS_DIR for a reverse proxy to 
     skip) use_provided_certs || { CERT_FULLCHAIN=""; CERT_KEY=""; ok "TLS skipped — proxy will serve plain HTTP (or add your own cert)"; }; return 0;;
     letsencrypt|letsencrypt-ip|cloudflare)
       mkdir -p "$PREFIX$TLS_DIR"; ensure_acme
-      local args=(--issue -d "$PANEL_DOMAIN" --server letsencrypt --keylength ec-256)
+      local args=(--issue -d "$PANEL_DOMAIN" --server letsencrypt --keylength ec-384)   # not ec-256: see obtain_cert_internal
       [ "$TLS_MODE" = letsencrypt-ip ] && args+=(--certificate-profile shortlived --days 3)   # short-lived IP cert
       if [ "$TLS_MODE" = cloudflare ]; then [ -n "$CF_TOKEN" ] || die "cloudflare needs a CF token (re-run Step 3, or set CF_TOKEN)"
         export CF_Token="$CF_TOKEN"; [ -n "$CF_ACCOUNT_ID" ] && export CF_Account_ID="$CF_ACCOUNT_ID"; args+=(--dns dns_cf)
         info "Issuing $PANEL_DOMAIN via Let's Encrypt — DNS-01 challenge through Cloudflare (can take ~30–60s while DNS propagates)…"
       elif [ "$SERVE_MODE" = nginx ]; then args+=(--webroot "$ACME_WEBROOT")    # nginx already serves :80 for the challenge
       else args+=(--standalone); fi                                            # caddy not up yet → acme can hold :80
+      [ "$TLS_MODE" = cloudflare ] || ufw_open swg-panel-acme 80/tcp "Let's Encrypt check"   # :80 for the CA — see obtain_cert_internal
       [ -n "$ACME_EMAIL" ] && { acme --register-account -m "$ACME_EMAIL" --server letsencrypt || true; }
       local reload="systemctl reload nginx"; [ "$SERVE_MODE" = caddy ] && reload="systemctl reload caddy"
       # Re-run? install the existing cert instead of re-issuing. First install → no cert → issue.
@@ -2148,6 +2200,7 @@ setup_tls_proxy(){   # issue/locate a cert into $TLS_DIR for a reverse proxy to 
         local rc=0; acme "${args[@]}" || rc=$?
         if [ "$rc" -ne 0 ] && [ "$rc" -ne 2 ] && ! { $DRYRUN || acme_has_cert "$PANEL_DOMAIN"; }; then
           acme_clear_unusable "$PANEL_DOMAIN"     # leave nothing that would mask this error next time
+          ufw_close_own swg-panel-acme 80         # …and :80 closed again: the proxy now serves the panel there in plain HTTP
           warn "issuance failed (acme.sh exit $rc) — proxy will serve plain HTTP."; CERT_FULLCHAIN=""; CERT_KEY=""; return 0
         fi
       fi
@@ -2226,7 +2279,11 @@ serve_nginx(){
   setup_tls_proxy
   if [ -n "${CERT_FULLCHAIN:-}" ] && [ -n "${CERT_KEY:-}" ]; then
     write_vhost tls
-    run nginx -t && run systemctl reload nginx || warn "nginx -t failed after enabling TLS — check $CERT_FULLCHAIN"
+    # ⚠️ THE PANEL IS REACHED THROUGH NGINX'S 443, which nothing opened: with ufw active it answered nobody (backlog B12).
+    # Opened once nginx SERVES HTTPS (its reload went through) — never for the plain-HTTP bootstrap, which proxies the
+    # whole panel (acme-port80 review F1).
+    if run nginx -t && run systemctl reload nginx; then ufw_open swg-panel-web 443/tcp "swg-panel web server"
+    else warn "nginx -t failed after enabling TLS — check $CERT_FULLCHAIN"; fi
     ok "nginx: TLS enabled for https://${PANEL_DOMAIN}${PANEL_BASE}/"
   else warn "nginx: serving on :80 without TLS — front with TLS before exposing."; fi
   note_sub_proxy
@@ -2256,13 +2313,15 @@ EOF
 }
 serve_caddy(){
   SUB_BIND=127.0.0.1; SUB_TRUST_XFF=1        # the panel site is auto-managed; swg-sub stays on loopback until you proxy it too
-  have caddy || warn "caddy not found — install it (https://caddyserver.com), then re-run or 'systemctl reload caddy'"
+  local _up=yes   # Caddy serves the site — the condition for opening its 443
+  have caddy || { warn "caddy not found — install it (https://caddyserver.com), then re-run or 'systemctl reload caddy'"; _up=""; }
   write_panel_unit
   run systemctl daemon-reload; run systemctl enable --quiet $_NOW swg-panel-server
   setup_tls_proxy            # caddy isn't up yet, so acme standalone (:80) is free for letsencrypt
   write_caddy_site
-  run systemctl reload caddy 2>/dev/null || run systemctl restart caddy 2>/dev/null || warn "couldn't (re)load caddy — start it after checking /etc/caddy/conf.d/swg-panel.caddy"
+  run systemctl reload caddy 2>/dev/null || run systemctl restart caddy 2>/dev/null || { warn "couldn't (re)load caddy — start it after checking /etc/caddy/conf.d/swg-panel.caddy"; _up=""; }
   local sch="https"; { [ "$TLS_MODE" = skip ] && [ -z "${CERT_FULLCHAIN:-}" ]; } && sch="http"
+  [ "$sch" = https ] && [ -n "$_up" ] && ufw_open swg-panel-web 443/tcp "swg-panel web server"   # B12, as nginx's
   ok "caddy: serving ${sch}://${PANEL_DOMAIN}${PANEL_BASE}/"
   note_sub_proxy
 }
@@ -2311,21 +2370,22 @@ run systemctl enable --quiet $_NOW swg-panel-server
 # different port, but its prompt reads from /dev/tty, so unattended (--yes, curl|bash, CI) that read fails
 # and falls through to "force" — which guarantees this. Found on a box where a leftover nginx held :443.
 # SWG_DEFER_START=1 means a convert is still holding the old panel up and starts this one later.
+PANEL_UP=""; PANEL_SLOW=""   # this run's own verdicts, never a value the caller's environment carried in
 if [ "${SWG_DEFER_START:-}" != 1 ] && ! $DRYRUN; then
   # Ask the PANEL, not systemd. The unit is Type=simple, so systemd reports "active" the moment it forks the
   # process — a panel that dies on bind a second later still looks active, and then Restart=on-failure keeps
   # it flapping between activating and failed. Probing a port the unit serves is the only answer that means
   # "serving" — see panel_probe_url for which one.
   _pu="$(panel_probe_url)"
-  _pw=0; while [ $_pw -lt 12 ] && ! curl -kfsS -o /dev/null --max-time 2 "$_pu" 2>/dev/null; do sleep 1; _pw=$((_pw+1)); done
-  if ! curl -kfsS -o /dev/null --max-time 2 "$_pu" 2>/dev/null; then
+  if ! panel_wait_answer "$_pu" "$SWG_PANEL_WAIT"; then
     # ⚠️ THE PORT THE UNIT BINDS, and NEVER BLAME OUR OWN PANEL FOR HOLDING IT. This read the URL's port (443 when
     # the URL names none), which is the web server's in a proxy mode, and it named whatever held it — so a panel
     # that was serving (probed at the wrong door, above) was reported as "held by python3", which was itself.
     _bp="$PORT"
     if panel_owns_port "$_bp"; then
-      warn "the panel is running (it holds :$_bp) but did not answer $_pu within ${_pw}s"
+      warn "the panel is running (it holds :$_bp) but did not answer $_pu within ${SWG_PANEL_WAIT}s"
       echo "    What went wrong:  swg-logs panel -n 30"
+      PANEL_SLOW=1     # status 3 only for a caller that asked for a result (below), as install-docker.sh does
     else
       PANEL_UP=no
       _bw="$(ss -lntpH "sport = :$_bp" 2>/dev/null | grep -oE '"[^"]+"' | sed -n 1p | tr -d '"' || true)"
@@ -2376,7 +2436,7 @@ if ! $DRYRUN && [ -n "$(ls -A "$STATE_DIR/netctl/queue" 2>/dev/null)" ]; then ru
 # ⚠️ "RE-INSTALLED AND UPDATED" ONLY WHEN SOMETHING WAS. A re-install of the same build said "updated" on every run —
 # the panel's header then announced an update that never happened. Same files before and after → plain "re-installed".
 if [ "${LC_SUCCESS:-}" = reinstalled-updated ] && [ -n "${_SUM_BEFORE:-}" ] \
-   && [ "$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd)" = "$_SUM_BEFORE" ]; then
+   && [ "$(installed_sum "$PANEL_DIR" "$SUB_DIR" "$NODED_DIR" "$AGENT_DIR" /usr/local/bin/swg-netctl /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code)" = "$_SUM_BEFORE" ]; then
   LC_SUCCESS=reinstalled
 elif [ "${LC_SUCCESS:-}" = reinstalled-updated ] && [ -z "${_SUM_BEFORE:-}" ] && [ -n "${_VER_BEFORE:-}" ] \
    && [ "$_VER_BEFORE" = "$(head -1 "$SRC/VERSION" 2>/dev/null)" ]; then
@@ -2411,4 +2471,25 @@ print_summary "$([ "$EXISTING_HOST" = yes ] && echo RE-INSTALL || echo INSTALL)"
 unset SWG_SUMMARY_PASS SWG_SUMMARY_PASS_GIVEN
 fi
 else ok "panel installed on bare-metal — continuing…"; fi   # convert: brief line; convert.sh prints the unified summary
+# ───────────────────────── THE RUN'S RESULT (1.8.12 item 27) ─────────────────────────
+# What was installed must also WORK, and a caller that is a program must be able to tell: "the panel is NOT running"
+# ended this run with status 0. Status 3 = installed, not working — the last word, after the summary. Not in a dry run,
+# and not as a step of a convert (convert.sh owns that run's end, and starts this panel later: SWG_DEFER_START).
+# The local node's first sync is asked only when a result file is: up to 40 s with no reader on a terminal otherwise.
+if ! $DRYRUN && [ -z "${SWG_CONVERT_DIR:-}" ] && [ "${SWG_DEFER_START:-}" != 1 ]; then
+  _res_why=""; _res_sync=""; _res_up=yes
+  if [ "${PANEL_UP:-yes}" = no ]; then _res_up=no; _res_why="the panel is installed but did not start"; fi
+  if [ -n "${SWG_RESULT_FILE:-}" ] && [ "$HOST_HAS_WG" = yes ] && [ "$_res_up" = yes ]; then
+    # ⚠️ THE NODE'S OWN KEY, FROM ITS CONFIG. LOCAL_TOKEN is minted on a first install only: a re-install KEEPS the
+    # enrolment and never sets it, so asking with it would read every re-installed master as "did not sync".
+    _res_tok="$(python3 -c 'import json,sys;print((json.load(open(sys.argv[1])).get("panel") or {}).get("token") or "")' "$PREFIX/etc/swg-agent/config.json" 2>/dev/null || true)"
+    info "Waiting for the local node's first sync…"
+    if node_first_sync "http://127.0.0.1:${LOCAL_PORT}" "$_res_tok" no "" 40; then _res_sync=yes; ok "the local node synced with the panel"
+    else _res_sync=no; _res_why="the local node did not sync with the panel within 40 s"; warn "$_res_why — what went wrong: swg-logs node -n 30"; fi
+  fi
+  # a panel that holds its port but did not answer the probe (PANEL_SLOW): a local node that synced since has answered for it
+  [ -n "${PANEL_SLOW:-}" ] && [ -n "${SWG_RESULT_FILE:-}" ] && [ "$_res_sync" != yes ] && { _res_up=no; _res_why="${_res_why:-the panel runs but did not answer within the wait}"; }
+  swg_result_write "$([ -z "$_res_why" ] && echo yes || echo no)" "$_res_why" "$_res_up" "$ETC_DIR/auth" "$_res_sync"
+  [ -z "$_res_why" ] || swg_exit_not_working
+fi
 if $DRYRUN; then echo; ok "DRY RUN done — inspect ./dryrun"; fi   # `if` (not `&&`) so a real run doesn't exit the script non-zero on its last command

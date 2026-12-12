@@ -7,8 +7,11 @@ so every bare-metal host install ended "! the panel did NOT start … port :2087
 panel a free port" and "! Host install finished, but the panel is NOT running" — over a panel serving on :2087 with
 /healthz 200 (1.8.8 qualification, q5). The "held by" line blamed the panel's own process for holding its own port.
 
-The probe block and its two helpers are lifted out of install-host.sh AS SHIPPED and run against stubs: `curl`
-answers only the URL the case's panel serves, `ss` names who holds the port, and /proc/<pid>/cgroup is a temp file.
+The probe block and its two helpers are lifted out of install-host.sh AS SHIPPED, and the wait it asks out of
+lib/common.sh (panel_wait_answer, SWG_PANEL_WAIT — 1.8.12 item 27: the same 40 s bound the Docker installer waits, by the
+clock and the count; "did not start" is status 3 now, so a panel that is slow to start must not be read as one that
+failed), and run against stubs: `curl` answers only the URL the case's panel serves (from its N-th ask, for a slow
+one), `ss` names who holds the port, and /proc/<pid>/cgroup is a temp file.
 
 Run: python3 tests/host_start_probe_selftest.py          (0 = pass)
      --perturb         the probe aimed back at the loopback on every role (the shipped behaviour) → RED
@@ -21,6 +24,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PERTURB = "--perturb" in sys.argv
 PERTURB_BLAME = "--perturb-blame" in sys.argv
 src = open(os.path.join(ROOT, "install-host.sh"), encoding="utf-8").read()
+lib = open(os.path.join(ROOT, "lib", "common.sh"), encoding="utf-8").read()
 
 FAILS = []
 def check(name, ok, detail=""):
@@ -37,6 +41,9 @@ i = src.index('if [ "${SWG_DEFER_START:-}" != 1 ] && ! $DRYRUN; then\n')
 j = src.index('if [ -f "$PREFIX$SUB_DIR/swg-sub" ]; then   # inert until enabled in Settings', i)   # swg-sub's block (round 12: it restarts a changed unit)
 block = src[i:j]
 helpers = fn("panel_owns_port") + fn("panel_probe_url")
+_w = re.search(r"^SWG_PANEL_WAIT=\d+\npanel_wait_answer\(\)\{.*?\n  curl [^\n]*; \}\n", lib, re.S | re.M)
+assert _w, "cannot extract panel_wait_answer from lib/common.sh — this run would FALSE-PASS"
+helpers = _w.group(0) + helpers
 if PERTURB:
     a = "  if [ \"$_HAS_LOCAL_NODE\" = yes ]; then printf 'http://127.0.0.1:%s/' \"$LOCAL_PORT\"; return 0; fi\n"
     assert helpers.count(a) == 1, "perturbation anchor missing — would FALSE-PASS"
@@ -46,13 +53,13 @@ if PERTURB_BLAME:
     assert block.count(a) == 1, "perturbation anchor missing — would FALSE-PASS"
     block = block.replace(a, '    if false; then\n')
 
-def run(role, serve, cert, serving_url, holder=None, own=False, base=""):
+def run(role, serve, cert, serving_url, holder=None, own=False, base="", late=0):
     """role: master|host · serving_url: the one URL curl answers · holder: (comm, pid) that `ss` reports on :PORT."""
     d = tempfile.mkdtemp(prefix="probe-"); log = os.path.join(d, "curl.log")
     proc = os.path.join(d, "proc")
     def stub(name, body):
         p = os.path.join(d, name); open(p, "w").write("#!/bin/bash\n" + body + "\n"); os.chmod(p, 0o755)
-    stub("curl", 'u="${@: -1}"; echo "$u" >> %s; [ "$u" = "$OK_URL" ]' % log)
+    stub("curl", 'u="${@: -1}"; echo "$u" >> %s; [ "$u" = "$OK_URL" ] && [ "$(wc -l < %s)" -gt %d ]' % (log, log, late))
     hold = ""
     if holder:
         comm, pid = holder
@@ -82,6 +89,12 @@ check("internal, TLS skipped → plain http on the same port", "PANEL_UP=yes" in
 out, urls = run("host", "nginx", "", "http://127.0.0.1:2087/swg/healthz", base="/swg")
 check("behind nginx with a base path → http://127.0.0.1:<loopback port>/swg/healthz", "PANEL_UP=yes" in out
       and "did NOT start" not in out, (out, urls))
+
+out, urls = run("host", "internal", "/etc/swg-panel/tls/fullchain.pem", "https://127.0.0.1:2087/healthz", late=25)
+check("a panel that answers only at its 26th ask (slow to start) is running, not 'did NOT start'",
+      "PANEL_UP=yes" in out and "did NOT start" not in out and "did not answer" not in out and len(urls) == 26, (out[-300:], len(urls)))
+out, urls = run("host", "internal", "/x", "https://nothing/", holder=("python3", 4242), own=True)
+check("…and one that never answers is asked for the whole wait, then judged", len(urls) == 41 and "within 40s" in out, (len(urls), out[-300:]))
 
 print("\n[2] a MASTER keeps asking the co-located node's loopback, exactly as before")
 out, urls = run("master", "internal", "/etc/swg-panel/tls/fullchain.pem", "http://127.0.0.1:8088/")

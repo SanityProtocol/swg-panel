@@ -16,27 +16,43 @@ Upstream ships no server binary, so we build from a pinned commit and host the r
 GOARCH=arm64 ./build.sh      # cross-build (amd64/arm64 only — same arch gate as turn)
 ```
 
-- Pinned upstream: **`a296c57e`** (`v1.4.4`, 2026-09-13).
+- Pinned upstream: **`81179e54`** (`v1.5.1`, "Release 1.5.1", 2026-12-08).
   ⚠️ **Pin a commit, never a tag** — `v1.3.8`/`v1.3.9`/`v1.4.0`/`v1.4.0-beta` all still point at the
   July commit `2dd5d37f`.
-- swg-panel build label: **`1.4.4-2`**. That is pin `a296c57e` plus this patch, which carries the RAW keyless-gap
+- swg-panel build label: **`1.5.1-1`**. That is pin `81179e54` plus this patch, which carries the RAW keyless-gap
   fixes (build `1.4.3-2`), the two fixes under "One config on several devices" (`1.4.3-3`), the downlink crash fix
-  (`1.4.3-4`) and the RAW store-write fix (`1.4.4-2`), all below.
-  - Published as `wdtt-qwdtt-1.4.4-2` (2026-10-30), amd64 `22d52c3a…`, arm64 `871f0191…` (Go 1.27.1,
-    `golang:1.27.1-bookworm`). Rig-proven on the published amd64 bytes; the arm64 build comes from the same recipe but was
-    not run.
+  (`1.4.3-4`), the RAW store-write fix (`1.4.4-2`) and the two `1.5.1-1` hunks (the panel's diagnostics key, no false
+  device limit), all below.
+  - `wdtt-qwdtt-1.4.4-2` (pin `a296c57e`, v1.4.4; published 2026-10-30, amd64 `22d52c3a…`, arm64 `871f0191…`, Go 1.27.1,
+    `golang:1.27.1-bookworm`) is its rollback target; the store format is the same both ways, and the qWDTT 1.5.1 app
+    speaks to it (legacy framing). Its diagnostics say the server is too old only for a password that works: a password
+    the server refuses gets no answer to a `dk=` probe, which the 1.5.1 app reports as «server unreachable — the password
+    has nothing to do with it» (rig row D below). A link without `dk=` gets `no_reply` there instead.
   - `wdtt-qwdtt-1.4.4-1` (amd64 `c4641fa4…`) is published but never listed by the panel: the same build without the
     store-write fix. Its release says it is superseded.
-  - `wdtt-qwdtt-1.4.3-4` (pin `fae121ef`, v1.4.3; amd64 `d90c7501…`, arm64 `85de0e28…`) is its rollback target. The
+  - `wdtt-qwdtt-1.4.3-4` (pin `fae121ef`, v1.4.3; amd64 `d90c7501…`, arm64 `85de0e28…`) is `1.4.4-2`'s rollback target. The
     store format is the same both ways. `1.4.3-3` and `1.4.3-2` stay listed too, but both carry the downlink crash.
 - What v1.4.4 changed upstream (`d90930ea`, "Fix device rebinding for renewed subscriptions"): the device-owner check
   (`authorizeDeviceOwnerLocked`) is gone from the WG and RAW connect paths and from startup, and a connecting password
   re-stamps the device's owner. None of our fixes is covered by it: the RAW takeover, the downlink race, the AUTH
   exemption and the fixed-config keys all re-anchored unchanged. The only thing dropped is the AUTH save exception for
   an owner stamp (see below), which no longer has anything to save. The patch applies to `a296c57e` with no fuzz.
+- What v1.4.5–v1.5.1 changed upstream (server: +2029/−341 lines in 12 files, no new flag, no store change):
+  - a client keepalive (`0xFF`, 2 bytes or more) is answered with one `0xFF`, so the 1.5 app's liveness check drops a dead
+    stream — only once the server has answered (an older server leaves the check off);
+  - WebRTC-like packets: an RTP header extension (abs-send-time + TWCC), clock-based timestamps, a voice and a video SSRC.
+    The client offers it (marker bit on its first packets) and the server switches only when it sees the offer, so a
+    client that does not offer it (the 1.4 apps, anton48's WRAP-A) keeps the old framing; the replay window is per SSRC;
+  - in-app diagnostics (`netdiag.go`): a probe inside the normal RTP traffic, answered under a password's key or under the
+    server's diagnostics key (`<config-dir>/diag.key`, the link's `dk=`), which also answers for a password the server
+    refuses and says why;
+  - RAW MTU 1300 → 1280 (sent to the client in RAWCONF; the node's MSS clamp follows the path MTU, no change).
 - Static (`CGO_ENABLED=0`). Upstream `go.mod` says Go 1.25; the published builds use Go 1.27.1.
-- Tests: upstream ships no Go tests of its own. Ours (`swgpanel_raw_test.go`) pass on `1.4.3-4`, `1.4.4-1` and `1.4.4-2`, the
-  downlink race test 20 times in a row. Upstream's `go_client` does not build its tests at v1.4.3 or v1.4.4 (`go.sum` lacks
+- Tests: upstream ships Go tests since v1.5 (`obfs_test.go`, `netdiag_test.go`); ours are `swgpanel_raw_test.go` and
+  `swgpanel_diag_test.go`. On `1.5.1-1` all pass (Go 1.27.1), the downlink race test 20 times in a row, and ours pass
+  under `-race`. Upstream's `TestDiag*` alone fail `-race` now and then (1 run in 4 with `-count=3` on pristine v1.5.1):
+  its test fixture swaps the `db` and `serverDiag` globals while the previous test's server goroutine still reads them —
+  a test-only race, not in the server. Before v1.5 upstream shipped no Go tests; Upstream's `go_client` does not build its tests at v1.4.3 or v1.4.4 (`go.sum` lacks
   entries); our patch does not touch the client. The RAW store-write fix (`1.4.4-2`) has no Go test — it needs a full
   connection harness — so re-count it on every rebase as under **RAW store writes** below: the `1.4.4-2` column must hold,
   on a build run with `-fixed-config` as the panel runs it.
@@ -203,6 +219,50 @@ every earlier build; `1.4.3-3`'s takeover made it easy to hit.
   the lock is held for one pick and one non-blocking send.
 - **Result:** no panic in repeated runs.
 - **Test:** `TestRawDownlinkSurvivesTakeoversUnderTraffic`.
+
+### Rebased onto v1.5.1 (build `1.5.1-1`, 2026-12-09)
+
+Every hunk re-anchored onto `81179e54` but `core.go`'s const block, rewritten by hand because upstream's comment lines
+around it changed; `patch -p1` applies with no offset or fuzz. That rewrite did not carry over the block's two comments:
+why the interface names are vars (each instance sets its own from flags) and why the raw ones must stay so (upstream's
+`newRawRouter()` runs `ip link del wdttraw0`) — both are under «Raw mode was single-instance» above. Keep them vars on
+every rebase. Two new hunks:
+
+- **The panel's diagnostics key.** Upstream reads `<config-dir>/diag.key` only at start and makes one if it is absent.
+  Under swg-panel the panel owns the key (`gen_wdtt_diag_key`, one per WDTT record, carried in every qwdtt:// link as
+  `dk=`); swg-noded writes the file before the first start and HUPs a running server when it changes, and the SIGHUP
+  handler re-reads it (`swgReloadDiagKey`) — before its "WireGuard not up yet" skip, so a HUP in the start window is not
+  lost. A missing or malformed file keeps the loaded key. **Test:** `TestDiagKeyReloadTakesThePanelsKey`.
+- **No false device limit.** Under `-fixed-config` the connect paths never bind a device to a generated password, but
+  upstream's diagnostics (`diagPasswordStatusLocked` → `wouldBindDevice`) read `DeviceIDs` — and a store from our early
+  builds (RAW before A2) or an adopted server carries such bindings, so the app would have said «device limit» for a
+  password that connects. The check is skipped exactly where connect skips it. **Test:**
+  `TestDiagStatusUnderFixedConfigIgnoresStaleBindings`.
+
+Rigs on the local Go 1.27.1 amd64 build (`5e9cb43e…`), with the published `1.4.4-2` (`22d52c3a…`) as the control and
+upstream's own clients unpatched, v1.4.4 (`a296c57e`) and v1.5.1 (`81179e54`); local pion TURN, namespaces only.
+
+| rig | check | `1.4.4-2` (control) | `1.5.1-1` + 1.4.4 client | `1.5.1-1` + 1.5.1 client |
+|---|---|---|---|---|
+| `keyless-qwdtt-wg.sh` | T1 reach, T2 spoof 0, T4 same address, T5 churn kept, T7 owner kept | pass | pass | pass |
+| | T3 revoke: live tunnel cut, fresh connect refused, same server process | pass | pass | pass |
+| `keyless-qwdtt-raw.sh` | reach, spoof 0, T6 0, same address, T3-raw revoke (uplink delta 0) | pass | pass | pass |
+| `keyless-qwdtt-t6.sh` | T6 alias hijack | — | 0/0 | 0/0 |
+| `two-device-qwdtt.sh` | W1 4/4 workers; W2/W3 WG two devices; R1–R3 RAW takeover; S 60 s, evictions 0 | — | pass (R2 50/50) | pass (R2 50/50) |
+| `qwdtt-raw-writes.sh` | store writes per RAW session start: new password / same device / other device ID | 1 / 0 / 0 | 1 / 0 / 0 | 1 / 0 / 0 |
+| `qwdtt151-wire.sh` E | server packets carrying the RTP extension (X bit) / without | 0 / 33 (both clients) | **0 / 33** (legacy) | **35 / 0** |
+| L | the server's replies cut 25 s: the stream reconnects; the tunnel answers after | 1.5.1 client: 0, **dead after** | — | **2, answers** |
+| D | a `dk=` probe under the panel's key: expired / deactivated / unknown / live password | 1.5.1 client: no answer (`server_unreachable`; live: `server_old`) | — | expired / deactivated / unknown / path ok |
+| | the expired password with no `dk=` | 1.5.1 client: `no_reply` | — | `no_reply` |
+| H | a new diag.key + HUP: the new key answers, the old one does not; same process | — | — | pass |
+| Go tests | ours under `-race`; `TestRawDownlinkSurvivesTakeoversUnderTraffic` ×20 | — | — | pass |
+
+The L row is the point of 1.5's liveness: with the replies gone, a 1.4.4-2 server dropped the session and nothing told
+the client, so its tunnel stayed dead; 1.5.1-1 answers keepalives, the client saw the silence and rebuilt the stream.
+The D row is why links carry `dk=`: an expired or deactivated password has no key of its own on the server, so without
+the server's key its user's probe is never answered. The control column ran the 1.4.4 client in the keyless rows and
+both clients in E. The host's firewall hash was the same before and after every run that checks it (all but the
+store-write count); server CPU after a revoke 0–1 ticks/10 s on every build. Logs: `.campaign/rigs/results-qwdtt-151-1/` (local).
 
 ### Rebased onto v1.4.4 (builds `1.4.4-1` and `1.4.4-2`, 2026-10-30)
 

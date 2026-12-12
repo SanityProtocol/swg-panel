@@ -198,11 +198,14 @@ def noded(v, sr):
 sr = sandbox("noded-refused")
 for u in ("swg-relay@.service", "vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service"):
     put(sr, "etc/systemd/system/%s.d/swg-ns.conf" % u, "[Service]\nLogNamespace=swg-node\n")
+JDR = "etc/systemd/system/systemd-journald@swg-node.service.d/swg-restart.conf"
+put(sr, JDR, "[Service]\nRestart=on-failure\nRestartSec=0\n")
 N, log = noded("refused", sr)
 N._log_ns_dropins()
 check("refused (the installs' answer): log_ns_ok() is False", N.log_ns_ok() is False, log)
-check("…the prefix drop-ins an earlier run wrote are removed, systemd reloads",
-      dropins(sr) == [] and "systemctl daemon-reload" in log, (dropins(sr), log))
+check("…the prefix drop-ins an earlier run wrote are removed, journald@swg-node's restart with them, systemd reloads",
+      dropins(sr) == [] and not os.path.exists(os.path.dirname(os.path.join(sr, JDR)))
+      and "systemctl daemon-reload" in log, (dropins(sr), log))
 N._log_budget()
 st = N._LOG_BUDGET.get("status") or {}
 check("…the budget row reads unsupported, with the reason", st.get("unsupported") is True
@@ -231,12 +234,15 @@ def netctl(v, sr):
     M = types.ModuleType("m"); M.__dict__.update({"__name__": "m", "__file__": "swg-netctl"})
     exec(compile(nsrc.split("\nif __name__ ==")[0], "swg-netctl", "exec"), M.__dict__)
     M.LOG_NS_CONF = os.environ["SWG_LOG_NS_CONF"]
+    M.LOG_DROPIN_DIR = os.path.join(sr, "run/systemd/system")
     log, docs = [], []
     M.run = lambda argv, env=None, timeout=None: log.append(" ".join(argv)) or (0, "")
     M._read_log_status = lambda: {}; M._write_log_status = docs.append
     M.log_budget_mb = lambda ps: 100; M.log_level = lambda: M.LOG_INFO
     return M, log, docs
 sr = sandbox("netctl-refused")
+NJDR = "run/systemd/system/systemd-journald@swg-panel.service.d/swg-restart.conf"
+put(sr, NJDR, "[Service]\nRestart=on-failure\nRestartSec=0\n")
 M, log, docs = netctl("refused", sr)
 M.log_budget({})
 d = docs[-1] if docs else {}
@@ -244,12 +250,14 @@ check("refused: the panel's budget is unsupported, with the reason", d.get("unsu
       and "cannot run in a journal namespace" in str(d.get("err")), (d, log))
 check("…no size file, no journald restart, no unit started", not os.path.exists(M.LOG_NS_CONF)
       and not any("try-restart" in l or l.startswith("systemd-run") for l in log), log)
+check("…and journald@swg-panel's restart an earlier run wrote is removed", not os.path.exists(os.path.join(sr, NJDR)), log)
 for label, v in (("ok", "ok"), ("no answer", None)):
     sr = sandbox("netctl-" + label.replace(" ", ""))
     M, log, docs = netctl(v, sr)
     M.log_budget({})
     check("CONTROL %s: the size file is written and its journald restarted, as before" % label,
           os.path.exists(M.LOG_NS_CONF) and any("try-restart systemd-journald@swg-panel.service" in l for l in log), (docs, log))
+    check("CONTROL %s: …and journald@swg-panel gets its restart" % label, os.path.exists(os.path.join(sr, NJDR)), log)
 
 shutil.rmtree(T, ignore_errors=True)
 print("")

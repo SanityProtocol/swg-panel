@@ -47,7 +47,20 @@ Run: python3 tests/csqtt_lines_panel_selftest.py   (0 = pass)
                        g1 [1] · refuse [3] · publish [4] · holdkey [5] · split [6] · needed [7] · mirror [8] ·
                        override [9] · unoffered [10] · runline / runline-get / curver [11] · refuseoff [12] ·
                        arstore / arclear / ar21 [13] · list253 / listroll [14] · tunbad / tun21 [15] ·
-                       stage / stayall / curpop / f8 [16]
+                       stage / stayall / curpop / f8 [16] · forkline / forkleave / forkversion / forkver / forkcheck /
+                       forkunknown / forkadopt / forkhold / forkvouch [17] · createline [18]
+  [17] fork      MRTT is a csqtt FORK, not a version (operator 2026-11-25): created on the fork it records fork + line mrtt and
+                 the node is sent MRTT's build; asked for as a Version it is refused; leaving it for amurcanov lands on 2.5 and
+                 back; a node that cannot run it refuses it, naming MRTT; the Version control offers 2.1 and 2.5 only; its
+                 latest is upstream's newest, chosen by the line (1.8.12 item 33); an unknown line is "not offered", never "a fork"; a found MRTT server is never
+                 taken over; an MRTT server's hold is its line's (fork:csqtt@mrtt), so a held one leaves the update badge;
+                 a csqtt-kind build vouches under either csqtt fork (a switch pending or fallen back); a fork switch keeps
+                 the extra flags, both ways — MRTT takes none (the node does not pass them), csqtt's apply again on csqtt
+  1.8.12 item 28:
+  [18] create    2.1 is not offered for a NEW server: a create that names no line is made on 2.5 (the app's line); on a node
+                 that cannot run 2.5 it is refused (node_too_old) and nothing is written, never a 2.1 server instead; a create
+                 that names 2.1 is 2.1; an edit that names no line keeps the server's, and an edit's "line": "" is still 2.1;
+                 a record with no line still reads as 2.1
 """
 import importlib.machinery, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, time
 import urllib.error, urllib.request
@@ -58,7 +71,7 @@ SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-ser
 
 PLANTS = {
     "g1": ("[1]", "        elif _line != CSQTT_DEFAULT_LINE:\n            _cver = \"\"", "        elif False:\n            _cver = \"\""),
-    "refuse": ("[3]", "                if _ln not in (_lsnap.get(\"csqtt_lines\") or []):", "                if False:"),
+    "refuse": (("[3]", "[18]"), "                if _ln not in (_lsnap.get(\"csqtt_lines\") or []):", "                if False:"),
     "publish": ("[4]", "\"dns_orig\", \"bind_ip\", \"line\",\n", "\"dns_orig\", \"bind_ip\",\n"),
     "holdkey": (("[5]", "[11]"), "    return \"fork:csqtt\" if line == CSQTT_DEFAULT_LINE else \"fork:csqtt@\" + line",
                 "    return \"fork:csqtt\""),
@@ -87,6 +100,18 @@ PLANTS = {
     "curpop": ("[16]", "            merged.pop(\"cur_ver\", None)\n", "            pass\n"),
     "f8": ("[16]", "(_line != CSQTT_DEFAULT_LINE or _run not in (\"\", CSQTT_DEFAULT_LINE))", "_line != CSQTT_DEFAULT_LINE"),
     "mirror": (("[8]", "[10]"), "                    _inst[\"line\"] = _rep[\"line\"]", "                    pass"),
+    "forkline": ("[17]", "        if _fl:\n            body = dict(body, line=_fl)\n", "        if False:\n            body = dict(body, line=_fl)\n"),
+    "forkleave": ("[17]", "            body = dict(body, line=\"2.5\")\n", "            pass\n"),
+    "forkversion": (("[4]", "[17]"), "            \"csqtt_lines\": _csqtt_version_lines(),", "            \"csqtt_lines\": list(CSQTT_LINES),"),
+    "forkcheck": ("[17]", "                _l = _csqtt_fork_line(fid) or CSQTT_DEFAULT_LINE   # MRTT: upstream's newest",
+                  "                _l = CSQTT_DEFAULT_LINE   # MRTT: upstream's newest"),
+    "forkunknown": ("[17]", "str(body.get(\"line\") or \"\").strip() in set(CSQTT_LINES) - set(_csqtt_version_lines()):",
+                    "str(body.get(\"line\") or \"\").strip() not in [CSQTT_DEFAULT_LINE, \"\"] + _csqtt_version_lines():"),
+    "forkadopt": ("[17]", "            if _ln not in _csqtt_version_lines():     # a fork's own line (MRTT)", "            if False:     # a fork's own line (MRTT)"),
+    "forkhold": ("[17]", "_csqtt_hold_svc(_ln or CSQTT_DEFAULT_LINE) if kind == \"csqtt\" else _turn_hold_key(kind, fork)", "_turn_hold_key(kind, fork)"),
+    "forkvouch": ("[17]", "] if csq else [fork]\n", "] if False else [fork]\n"),
+    "createline": ("[18]", "            if \"line\" not in body:\n                body = dict(body, line=APP_LINE)\n", "            pass\n"),
+    "forkver": ("[17]", "    if (TURN_SERVERS.get(fork.partition(\"@\")[0]) or {}).get(\"kind\") == \"csqtt\":", "    if fork == \"csqtt\" or fork.startswith(\"csqtt@\"):"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
 SECTION = [""]
@@ -100,6 +125,13 @@ def check(name, cond, detail=""):
 
 TMP = tempfile.mkdtemp(prefix="csqtt-lines-panel-")
 server = SERVER
+# No GitHub: upstream's newest MRTT (1.8.12 item 33) reads as v2.3, every other curl fails as an unreachable host would —
+# for the panel this gate starts and for the copies it loads alike.
+os.makedirs(os.path.join(TMP, "bin"))
+open(os.path.join(TMP, "bin", "curl"), "w").write("#!/bin/sh\ncase \"$*\" in *ttrroyy/MRTT/releases/latest*) "
+                                               "printf %s https://github.com/ttrroyy/MRTT/releases/tag/v2.3; exit 0;; esac\nexit 6\n")
+os.chmod(os.path.join(TMP, "bin", "curl"), 0o755)
+os.environ["PATH"] = os.path.join(TMP, "bin") + os.pathsep + os.environ.get("PATH", "")
 if MODE:
     _sec, old, new = PLANTS[MODE]
     src = open(SERVER, encoding="utf-8").read()
@@ -121,11 +153,11 @@ def load(name, standin):
     return m
 P = load("swgpanel_lines", "")
 P1 = load("swgpanel_lines_off", "")
+for _m in (P, P1):   # MRTT's version: MRTT_BASE, never a panel installed on this host
+    _m.MRTT_VERSION_PATH = os.path.join(TMP, "mrtt-version.json"); _m._MRTT_VER.clear()
 V25, T25 = P.CSQTT_LINES["2.5"][0]   # the released 2.5 build — read, not spelled: a new 2.5.x needs no edit here
 L25 = list(P.CSQTT_LINES["2.5"])      # …and every 2.5 build the panel lists, newest first (2.5.1-2, 2.5.1 kept for a rollback)
 
-def free_port():
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); p = s.getsockname()[1]; s.close(); return p
 
 state = os.path.join(TMP, "state"); os.makedirs(state); stats = os.path.join(TMP, "stats"); os.makedirs(stats)
 NODES = os.path.join(state, "nodes.json")
@@ -136,12 +168,16 @@ json.dump({n: {"id": n, "name": n, "links": {}, "ifaces": {},
 open(os.path.join(state, "users.json"), "w").write("{}\n")
 fleet = os.path.join(TMP, "fleet.json")
 json.dump({"nodes_path": NODES, "roster_path": os.path.join(state, "users.json"), "stats_dir": stats}, open(fleet, "w"))
-PORT = free_port()
-log = open(os.path.join(TMP, "panel.log"), "w+")
-proc = subprocess.Popen([sys.executable, server], stdout=log, stderr=subprocess.STDOUT,
-                        env={**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT,
-                             "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(PORT), "SWG_PANEL_AUTH": "",
-                             "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_PANEL_STATE_TTL": "0"})
+# up when ITS OWN log names its port (a neighbour gate's panel can take a port picked free: tests/_panel_up.py)
+sys.path.insert(0, HERE)
+from _panel_up import start_panel  # noqa: E402
+try:
+    proc, PORT = start_panel(server, {**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1",
+                                      "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "",
+                                      "SWG_PANEL_STATE_TTL": "0"}, os.path.join(TMP, "panel.log"))
+except RuntimeError:                       # it stopped its own panel; the copies and the state go too (the finally below is not reached)
+    shutil.rmtree(TMP, ignore_errors=True)
+    raise
 
 def req(path, data=None, token=None):
     r = urllib.request.Request("http://127.0.0.1:%d%s" % (PORT, path),
@@ -158,13 +194,6 @@ def req(path, data=None, token=None):
         return code, {"raw": raw[:200]}
 
 try:
-    for _ in range(150):
-        try:
-            urllib.request.urlopen("http://127.0.0.1:%d/healthz" % PORT, timeout=2); break
-        except Exception:
-            if proc.poll() is not None:
-                sys.exit("panel exited: " + open(log.name).read()[-2000:])
-            time.sleep(0.1)
     TOK = {n: req("/api/nodes/rotate", {"id": n})[1]["data"]["token"] for n in ("nnew", "nold")}
 
     def nodes():
@@ -174,13 +203,14 @@ try:
         with open(NODES + ".tmp", "w") as f:
             json.dump(n, f)
         os.replace(NODES + ".tmp", NODES)
+    NNEW_LINES = ["2.1", "2.5"]
     def snap(nid, rows=None):
         s = {"hostname": nid, "generated_at": int(time.time()), "noded_version": "t", "interfaces": {},
              "csqtt": rows if rows is not None else [{"iface": i, "kind": "csqtt", "fork": "csqtt", "active": "active",
                                                        "version": "2.1.9-4", "line": "2.1", "max_passwords": 500, "params": ""}
                                                       for i in (nodes()[nid].get("csqtt") or {})]}
         if nid == "nnew":
-            s["csqtt_lines"] = ["2.1", "2.5"]
+            s["csqtt_lines"] = list(NNEW_LINES)
         else:
             for r in s["csqtt"]:
                 r.pop("line", None)
@@ -222,7 +252,7 @@ try:
     d = st.get("data") or st
     nn = next((n for n in (d.get("nodes") or []) if n.get("id") == "nnew"), {})
     check("csqtt_cfg publishes the line", ((nn.get("csqtt_cfg") or {}).get("csqtt1") or {}).get("line") == "2.5", nn.get("csqtt_cfg"))
-    check("/api/state offers 2.1 and 2.5", d.get("csqtt_lines") == ["2.1", "2.5"], d.get("csqtt_lines"))
+    check("/api/state offers the Versions 2.1 and 2.5 (MRTT is a fork, not a version)", d.get("csqtt_lines") == ["2.1", "2.5"], d.get("csqtt_lines"))
 
     section("[5] versions and holds per line")
     put_csqtt("nnew", "csqtt2", dict(C1, tun_addr="10.66.91.1/24", listen="0.0.0.0:46020"))
@@ -279,8 +309,8 @@ try:
           ((sync("nnew", rows).get("csqtt7") or {}).get("line") == "2.5"), rr.get("csqtt7"))
 
     section("[9] the default: the released lines")
-    check("2.1 and 2.5 on offer", list(P1.CSQTT_LINES) == ["2.1", "2.5"], list(P1.CSQTT_LINES))
-    check("a stand-in naming an unpublished build adds nothing", (P1._csqtt_standin("2.6=9.9.9") or True) and list(P1.CSQTT_LINES) == ["2.1", "2.5"])
+    check("2.1, 2.5 and mrtt on offer", list(P1.CSQTT_LINES) == ["2.1", "2.5", "mrtt"], list(P1.CSQTT_LINES))
+    check("a stand-in naming an unpublished build adds nothing", (P1._csqtt_standin("2.6=9.9.9") or True) and list(P1.CSQTT_LINES) == ["2.1", "2.5", "mrtt"])
     check("a stand-in cannot replace 2.1", (P1._csqtt_standin("2.1=2.0.1") or True) and P1.CSQTT_LINES["2.1"][0][0] == "2.1.9-4")
     P1._csqtt_standin("2.5=2.1.9-3")
     check("a stand-in cannot replace the released 2.5", P1.CSQTT_LINES["2.5"] == L25, P1.CSQTT_LINES["2.5"])
@@ -359,7 +389,7 @@ try:
                                       "max_passwords": 500, "stopped": False, **({"line": line} if line else {})})
     for i, sub, port, line in (("csqtt40", "10.66.140.5/24", 46400, "2.5"), ("csqtt41", "10.66.141.1/24", 46410, "2.5"),
                                ("csqtt42", "10.66.142.0/24", 46420, "2.5"), ("csqtt43", "10.66.143.251/24", 46430, "2.5"),
-                               ("csqtt44", "10.66.144.5/24", 46440, None)):
+                               ("csqtt44", "10.66.144.5/24", 46440, "2.1")):
         code, r = mk(i, sub, port, line)
         check("%s saved on %s (%s)" % (i, sub, line or "2.1"), code == 200 and (rec(i) or {}).get("tun_addr") == sub, (code, r))
     put_csqtt("nnew", "csqtt45", dict(C1, tun_addr="10.66.145.250/24", listen="0.0.0.0:46450", line="2.5"))
@@ -421,6 +451,107 @@ try:
     r = sync("nnew", [row("csqtt50", "2.5", "2.5.1-2", "10.66.150.5/24"), R51, R52, R53, R55])
     check("while a 2.5 server moves, one running 2.5 on its way to 2.1 gets no 2.5 build to swap (no cur_ver)",
           "cur_ver" not in (r.get("csqtt55") or {}) and (r.get("csqtt55") or {}).get("line") == "2.1", r.get("csqtt55"))
+
+    section("[17] the fork MRTT")
+    NNEW_LINES[:] = ["2.1", "2.5", "mrtt"]
+    sync("nnew")
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt70", "tun_addr": "10.66.170.1/24", "listen": "0.0.0.0:46700", "fork": "mrtt", "max_passwords": 500})
+    rec = nodes()["nnew"]["csqtt"].get("csqtt70") or {}
+    check("a server created on the fork MRTT records fork mrtt and its line (no Version asked)",
+          code == 200 and rec.get("fork") == "mrtt" and rec.get("line") == "mrtt", (code, r, rec))
+    d = sync("nnew").get("csqtt70") or {}
+    check("…the node is sent fork mrtt, line mrtt and the panel's MRTT version (MRTT_BASE until an Update)",
+          d.get("fork") == "mrtt" and d.get("line") == "mrtt" and d.get("ver") == P.MRTT_BASE, d)
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt71", "tun_addr": "10.66.171.1/24", "listen": "0.0.0.0:46710", "line": "mrtt", "max_passwords": 500})
+    check("MRTT asked for as a csqtt Version is refused — a fork, not a version",
+          code == 400 and "fork, not a version" in json.dumps(r) and "csqtt71" not in (nodes()["nnew"].get("csqtt") or {}), (code, r))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt70", "fork": "csqtt"})
+    rec = nodes()["nnew"]["csqtt"].get("csqtt70") or {}
+    check("leaving MRTT for amurcanov's csqtt lands on 2.5 (a new csqtt server's line)", code == 200 and rec.get("fork") == "csqtt" and rec.get("line") == "2.5", (code, r, rec))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt70", "fork": "mrtt", "line": "2.5"})
+    rec = nodes()["nnew"]["csqtt"].get("csqtt70") or {}
+    check("…and back: the fork sets its own line, whatever version the save carries", code == 200 and rec.get("fork") == "mrtt" and rec.get("line") == "mrtt", (code, r, rec))
+    sync("nnew", [{"iface": "csqtt70", "kind": "csqtt", "fork": "mrtt", "active": "active", "line": "mrtt", "version": "mrtt-1.9",
+                   "tun_addr": "10.66.170.1/24", "listen": "0.0.0.0:46700", "passwords": {}, "devices": {}}])   # the node runs it on MRTT
+    req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt70", "params": "--samples 50"})   # csqtt's flags, stored from before
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt70", "fork": "csqtt"})
+    rec = nodes()["nnew"]["csqtt"].get("csqtt70") or {}
+    check("a fork switch neither refuses nor clears the extra flags: MRTT takes none (the node does not pass them), csqtt's stay "
+          "stored and apply again on csqtt (the operator 2026-12-06: «MRTT takes no Extra flags»)",
+          code == 200 and rec.get("fork") == "csqtt" and rec.get("line") == "2.5" and rec.get("params") == "--samples 50", (code, r, rec))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt70", "fork": "mrtt"})
+    rec = nodes()["nnew"]["csqtt"].get("csqtt70") or {}
+    check("…both ways", code == 200 and rec.get("fork") == "mrtt" and rec.get("line") == "mrtt" and rec.get("params") == "--samples 50", (code, r, rec))
+    NNEW_LINES[:] = ["2.1", "2.5"]
+    sync("nnew")
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt72", "tun_addr": "10.66.172.1/24", "listen": "0.0.0.0:46720", "fork": "mrtt", "max_passwords": 500})
+    check("a node that cannot run MRTT refuses it, naming MRTT", code == 400 and r.get("code") == "node_too_old" and "MRTT" in json.dumps(r), (code, r))
+    d = req("/api/state")[1].get("data") or {}
+    ms = next((x for x in ((d.get("turn_catalog") or {}).get("servers") or []) if x.get("id") == "mrtt"), {})
+    check("the Version control offers 2.1 and 2.5; the catalog has MRTT as a csqtt fork of ttrroyy with its line",
+          d.get("csqtt_lines") == ["2.1", "2.5"] and ms.get("kind") == "csqtt" and ms.get("line") == "mrtt" and ms.get("label") == "ttrroyy",
+          (d.get("csqtt_lines"), {k: ms.get(k) for k in ("kind", "line", "label")}))
+    code, r = req("/api/turn/check-updates", {"forks": [{"id": "mrtt", "owner": "ttrroyy/MRTT"}, {"id": "csqtt", "owner": "amurcanov/csqtt"}]})
+    lt = ((r.get("data") or {}).get("latest") or {})
+    check("Settings' update check names upstream's newest MRTT (item 33), and our build for csqtt — never its upstream tag",
+          code == 200 and lt.get("mrtt") == "mrtt-2.3" and lt.get("csqtt") == P1._csqtt_current_version(), (code, lt))
+    check("its latest is upstream's newest, chosen by the LINE: an update row mrtt@mrtt, the fork alone, csqtt on MRTT's line; "
+          "MRTT on 2.5's line (a switch pending or fallen back) keeps 2.5's build",
+          P1._turn_latest_for("mrtt@mrtt") == P1._turn_latest_for("mrtt") == P1._turn_latest_for("csqtt@mrtt") == "mrtt-2.3"
+          and P1._turn_latest_for("mrtt@2.5") == V25,
+          [P1._turn_latest_for(f) for f in ("mrtt@mrtt", "mrtt", "csqtt@mrtt", "mrtt@2.5")])
+    # mrtt-fork review F7: an unknown line is told so — only a fork's own line is "a fork, not a version"
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt73", "tun_addr": "10.66.173.1/24", "listen": "0.0.0.0:46730", "line": "3.0", "max_passwords": 500})
+    check("a line the panel doesn't know is refused as not offered, never called a fork",
+          code == 400 and "isn't a version this panel offers" in json.dumps(r) and "fork" not in json.dumps(r), (code, r))
+    # mrtt-fork review F6: a found server that runs MRTT's line is never taken over — as amurcanov's csqtt either
+    s0 = snap("nnew")
+    s0["csqtt_candidates"] = [{"iface": "csqttx", "line": "mrtt", "version": "mrtt-1.9", "config_dir": "/etc/mrtt",
+                               "listen": "0.0.0.0:46790", "tun_addr": "10.66.179.1/24", "store_found": True}]
+    NNEW_LINES[:] = ["2.1", "2.5", "mrtt"]
+    s0["csqtt_lines"] = list(NNEW_LINES)
+    assert req("/api/node/sync", {"snapshot": s0}, TOK["nnew"])[0] == 200
+    code, r = req("/api/csqtt/adopt", {"node": "nnew", "iface": "csqttx"})
+    check("a found MRTT server is not taken over, even with no fork named (never fork csqtt on line mrtt)",
+          code == 400 and "can't be taken over" in json.dumps(r) and "csqttx" not in (nodes()["nnew"].get("csqtt") or {}), (code, r))
+    NNEW_LINES[:] = ["2.1", "2.5"]
+    # mrtt-fork review F2: an MRTT server's hold is its line's (fork:csqtt@mrtt), where every writer and the SPA keep it
+    deps = {"node_snaps": {"n": {"csqtt": [{"iface": "m", "fork": "mrtt", "line": "mrtt", "version": "mrtt-0.9"}]}}}
+    P.TURN_HOLDS_PATH = os.path.join(TMP, "holds-fork.json")
+    P._check_turn_latest(deps)
+    check("an MRTT server behind upstream's newest is one update row: fork mrtt, line mrtt",
+          [(x.get("fork"), x.get("line"), x.get("latest")) for x in P.turn_updates_view(deps)] == [("mrtt", "mrtt", "mrtt-2.3")], P.turn_updates_view(deps))
+    json.dump({"n|" + P._csqtt_hold_svc("mrtt"): {"tag": "mrtt-0.9"}}, open(P.TURN_HOLDS_PATH, "w"))
+    check("…held where /api/csqtt/version holds it: no row, so the header badge clears", P.turn_updates_view(deps) == [], P.turn_updates_view(deps))
+    # mrtt-fork review F5: a csqtt-kind build vouches whichever csqtt fork the node's report names (a switch pending or fallen back)
+    check("a csqtt-kind build vouches under either csqtt fork; an unvetted build under neither; a WDTT fork stays its own",
+          P.keyless_share_capable("mrtt", "raw", "2.5.3") and P.keyless_share_capable("csqtt", "raw", P.MRTT_BASE)
+          and P.keyless_share_capable("mrtt", "raw", P.MRTT_BASE) and not P.keyless_share_capable("mrtt", "raw", "2.1.9")
+          and not P.keyless_share_capable("qwdtt", "wg", "1.2.4-3") and P.keyless_share_capable("amurcanov", "wg", "1.2.4-3"),
+          [P.keyless_share_capable(f, "raw", v) for f, v in (("mrtt", "2.5.3"), ("csqtt", P.MRTT_BASE), ("mrtt", "2.1.9"))])
+
+    section("[18] a new server is never 2.1 unless asked")
+    rec18 = lambda i: (nodes()["nnew"].get("csqtt") or {}).get(i)
+    def mk18(nid, i, n, **kw):
+        return req("/api/csqtt/set", dict({"node": nid, "iface": i, "tun_addr": "10.66.%d.1/24" % n, "listen": "0.0.0.0:%d" % (46000 + n),
+                                           "max_passwords": 500, "stopped": False}, **kw))
+    code, r = mk18("nnew", "csqtt80", 180)
+    check("a create that names no line is made on 2.5", code == 200 and (rec18("csqtt80") or {}).get("line") == "2.5", (code, r, rec18("csqtt80")))
+    check("…and the next reply asks the node for 2.5 and its build", (sync("nnew").get("csqtt80") or {}).get("line") == "2.5"
+          and (sync("nnew").get("csqtt80") or {}).get("ver") == V25, sync("nnew").get("csqtt80"))
+    code, r = mk18("nold", "csqtt81", 181)
+    check("…on a node that cannot run 2.5 it is refused, and nothing is written (never a 2.1 server instead)",
+          code == 400 and r.get("code") == "node_too_old" and "csqtt81" not in (nodes()["nold"].get("csqtt") or {}), (code, r))
+    code, r = mk18("nnew", "csqtt82", 182, line="2.1")
+    check("a create that names 2.1 is 2.1 (no line in the record)", code == 200 and "line" not in (rec18("csqtt82") or {"line": "?"}), (code, r, rec18("csqtt82")))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt82", "title": "t82"})
+    check("an edit that names no line keeps the server's (2.1)", code == 200 and "line" not in rec18("csqtt82") and rec18("csqtt82").get("title") == "t82", (code, r, rec18("csqtt82")))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt80", "title": "t80"})
+    check("…and keeps a 2.5 server's (2.5)", code == 200 and rec18("csqtt80").get("line") == "2.5", (code, r, rec18("csqtt80")))
+    code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt80", "line": ""})
+    check("an edit's \"line\": \"\" still switches it to 2.1", code == 200 and "line" not in rec18("csqtt80"), (code, r, rec18("csqtt80")))
+    check("a record with no line still reads as 2.1", P._csqtt_line_of({}) == P._csqtt_line_of({"line": ""}) == "2.1"
+          and (sync("nnew").get("csqtt82") or {}).get("line") == "2.1", sync("nnew").get("csqtt82"))
 finally:
     proc.terminate()
     try: proc.wait(5)

@@ -60,8 +60,9 @@ ported to it and one datapath fix, so it carries our own version, the same as ou
 
 - **A new protocol.** A 2.1 app cannot connect to a 2.5 server, nor a 2.5 app to a 2.1 one (both directions refused on the
   rig). The panel offers each server only apps of its line.
-- **Built into 2.5:** no devices — the address is the password's own, so one config works on several devices and no
-  password can borrow another's address; the uplink source check is upstream's own.
+- **Built into 2.5:** no devices — the address is the password's own, so one config connects from any device (one at a
+  time: the newer of two cuts the older off) and no password can borrow another's address; the uplink source check is
+  upstream's own.
 - **Ported:** `--iface`, `--tun-addr`, `--no-web`, `--desired` as in 2.1.9-4. `--max-passwords` is accepted and does
   nothing: 2.5 has no password limit. `--no-nat` now stops 2.5's own host changes at start (host-wide sysctls, `FORWARD` /
   `MASQUERADE`, the TCPMSS purge). Under `--desired` IPv6 uplink is dropped, and the pre-tunnel path gets the source check

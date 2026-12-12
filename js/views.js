@@ -19,7 +19,7 @@ import { tkey, seen, fmtBytes, isMobile } from "./util.js";
 import { lossColor, lossColorMesh } from "./charts.js";
 import { Store, api, bus, isCustomKey, customKeyWindow, useStore } from "./store.js";
 import { ifaceIsAwg, ifaceMatch, ifaceIsAll, nodeStale, tgtXfer, tgtSeenAge,
-         isWdttName, isCsqttName, isSelfContainedName } from "./model.js";
+         isWdttName, isCsqttName, isSelfContainedName, foCountsOf, foSrcOf } from "./model.js";
 import { go } from "./router.js";
 import { statusLabel, Popover, Ic, Tag, toast, inProc, setPendingSection, Sheet, closeModal, openChildOrRoot } from "./ui.js";
 import { subFeatureOn } from "./crypto.js";
@@ -204,13 +204,17 @@ export function stableOrder(freezeKey, items, idOf, cmp) {
   const frozen = _orderFreeze[freezeKey];
   if (!frozen) { const s = items.slice().sort(cmp); _orderFreeze[freezeKey] = s.map(idOf); return s; }
   const pos = new Map(frozen.map((id, i) => [id, i]));
-  const s = items.slice().sort((a, b) => {
-    const ai = pos.has(idOf(a)) ? pos.get(idOf(a)) : Infinity;   // known rows keep their frozen slot
-    const bi = pos.has(idOf(b)) ? pos.get(idOf(b)) : Infinity;   // new rows sort live, after the known ones
-    return ai !== bi ? ai - bi : cmp(a, b);
+  // Each row's id and frozen slot once, not four idOf calls a compare (1.8.12 Scale K7b L3: ~150 ms a poll on Peers at
+  // 10,000 devices, 4× CPU throttle). Known rows keep their frozen slot; new rows sort live, after the known ones.
+  let fresh = false;                                         // a row the freeze has not seen
+  const rs = items.map(it => {
+    const id = idOf(it), at = pos.get(id);
+    if (at === undefined) fresh = true;
+    return { it, id, at: at === undefined ? Infinity : at };
   });
-  if (items.length !== frozen.length || items.some(it => !pos.has(idOf(it)))) _orderFreeze[freezeKey] = s.map(idOf);
-  return s;
+  rs.sort((a, b) => a.at !== b.at ? a.at - b.at : cmp(a.it, b.it));
+  if (items.length !== frozen.length || fresh) _orderFreeze[freezeKey] = rs.map(r => r.id);
+  return rs.map(r => r.it);
 }
 export function sortPeerRows(rows, sort, dir, freeze) {
   const key = PEER_SORT[sort] || PEER_SORT.status;
@@ -266,7 +270,7 @@ export function userStatTag(user, live) {
   // Live monitor: a user is simply online (has an online peer, green) or offline (grey) — no ready/partial/etc.
   if (live) { const on = user.onlineCount > 0; return html`<span class=${"ustat s-" + (on ? "online" : "off")}>${on ? T("status|Online") : T("Offline")}</span>`; }
   const s = user.peerCount ? user.status : "empty";
-  return html`<span class=${"ustat s-" + s}>${s === "empty" ? T("No peers") : statusLabel(s)}</span>`;
+  return html`<span class=${"ustat s-" + s}>${s === "empty" ? T("No devices") : statusLabel(s)}</span>`;
 }
 // Combined live stats across ALL of a user's peers/targets — for the user row's rate/total/last columns.
 export function userStats(uid) {
@@ -438,10 +442,13 @@ export function privateUnenforced(peer) {
   const out = [], seen = new Set();
   for (const t of (peer.targets || [])) {
     if (!t || !t.node) continue;
-    if (!nodeEnforces(t.node)) {
-      if (!seen.has(t.node)) { seen.add(t.node); out.push({ node: t.node, why: "old" }); }
+    const en = t.served || t.node;                     // a failover pair: the member serving it, as targetOpen reads it
+    if (!nodeEnforces(en)) {
+      if (!seen.has(en)) { seen.add(en); out.push({ node: en, why: "old" }); }
     } else if (ifaceLevelOf(t) === "everyone" && (!Store.user(peer.user_id) || unvouchedTarget(t))) {
-      out.push({ node: t.node, iface: t.iface, why: Store.user(peer.user_id) ? "unvouched" : "no_user" });
+      out.push({ node: en, iface: t.iface, why: Store.user(peer.user_id) ? "unvouched" : "no_user" });
+    } else if (ifaceLevelOf(t) === "everyone" && rawUnvouchedAt(t)) {
+      out.push({ node: en, iface: t.iface, why: "raw" });   // guarded by its WG address; the RAW one is not vouched, so not guarded
     }
   }
   return out;
@@ -464,13 +471,31 @@ const ifaceLevelOf = t => {
 // ⚠️ A node below `reach: 2`, or one not reporting now, ENFORCES NOTHING — so everything on it reaches everything, and that is
 // what this says. Claiming isolation a box does not have is the one answer worse than no answer.
 const nodeEnforces = nid => ((Store.stats[nid] || {}).net_deps || {}).reach >= 2 && Store.recon.nodeStatus[nid] === "live";
-// A7: an instance whose REPORTED build cannot prove who owns a device acts as Nobody; one that proves only its WireGuard path
-// does so for the devices on its RAW TUN — the node names the INSTANCE, so its RAW tun is found through the node's wdtt_cfg.
-const unvouchedTarget = t => {
-  const nr = (Store.nodes || []).find(x => x.id === t.node) || {};
-  if ((nr.reach_unvouched || []).includes(t.iface)) return true;
-  return (nr.reach_unvouched_raw || []).some(ifn => ((nr.wdtt_cfg || {})[ifn] || {}).raw_iface === t.iface);
-};
+// A7: an instance whose REPORTED build cannot prove who owns a device acts as Nobody at "user" — on every path. One that proves
+// only its WireGuard path (`reach_unvouched_raw`) is rawUnvouchedAt's, below: a per-path note, never a level.
+// A failover pair: the serving member's build is the one that vouches (`served`, as nodeEnforces reads it — R3 review F2).
+const unvouchedTarget = t => (((Store.nodes || []).find(x => x.id === (t.served || t.node)) || {}).reach_unvouched || []).includes(t.iface);
+// A WDTT instance whose build vouches for the WG path but not RAW (qWDTT 1.4.3): the panel's `reach_unvouched_raw` names the
+// INSTANCE, which is what a deployment's iface is (wdttN, never its RAW TUN wdttrawN — the clause that compared raw_iface with
+// it never matched, limits-l3 F5). Which path a device dials is the client's choice, so this is a per-path note, never a level:
+// at "Same user and their groups" a device connected over RAW is reached by nobody (A7); at Everyone a Private one is guarded
+// by its WG address only.
+export const rawUnvouchedIn = (nr, iface) => ((nr || {}).reach_unvouched_raw || []).includes(iface);   // with the node record in hand
+export const rawUnvouchedAt = t => !!t && rawUnvouchedIn((Store.nodes || []).find(x => x.id === (t.served || t.node)), t.iface);
+// Which deployment names a device's row, of those that let the viewer in (`lv` = each one's targetOpen, computed once). The first,
+// as always (spa_scale's equivalence with the pre-K3 walk) — unless RAW narrows it: on a qWDTT 1.4.3 instance at "user" a device
+// is reached over WG only (`raw`), while the same device at Everyone on awg0 is reached whichever path it dials. Then a deployment
+// RAW does not narrow names it, but only one at least as online as the device's RAW-narrowed ones — any of them, not only the
+// first (verify F9/F10/F17): a device connected only over a narrowed one reads online there, with its note. ⚠️ RAW NARROWS ONE
+// DEPLOYMENT, NOT THE DEVICE. Both bubbles ask here.
+function reachPick(ok) {
+  if (!ok.length) return null;
+  const rawOf = o => o.lv === "user" && rawUnvouchedAt(o.t);
+  if (!rawOf(ok[0])) return { t: ok[0].t, raw: false };                     // the usual case: one lookup, no list
+  const rows = ok.map(o => ({ t: o.t, raw: rawOf(o) }));
+  const onRaw = rows.find(r => r.raw && r.t.online);
+  return rows.find(r => !r.raw && (r.t.online || !onRaw)) || onRaw || rows[0];
+}
 // PROMOTED: an interface set to Everyone with a private device on it, so the node has a table for it — it guards the private
 // devices by address and passes everything else. The PANEL decides which (it builds the table) and publishes it per node;
 // this reads that verdict rather than deriving a second one. It changes nobody's reach but the private devices' — it is what
@@ -485,7 +510,7 @@ export const promotedBy = (node, iface) => (Store.recon.peers || []).filter(p =>
 // ⚠️ An unvouched build is Nobody only at "user" (A7) — at Everyone nothing guards it, and reading it as Nobody there told a
 // viewer that devices everybody on the node reaches could not be reached.
 const targetOpen = t => {
-  if (!nodeEnforces(t.node)) return "everyone";
+  if (!nodeEnforces(t.served || t.node)) return "everyone";   // a failover pair: the member serving it (FAILOVER-PLAN R6)
   const lv = ifaceLevelOf(t);
   return lv === "user" && unvouchedTarget(t) ? "none" : lv;
 };
@@ -495,7 +520,12 @@ const targetOpen = t => {
 // interface allows it — Everyone to anyone there, Nobody to nobody, "user" to the same person and whoever shares a group with
 // them. Cross-node reach is never claimed: it does not exist (§12). Blocked and expired are off the node, so neither reaches
 // nor is reached.
-let _reachOf = null, _reachIdx = null;
+// ⚠️ PER NODE, NOT PER PAIR (SCALE-PLAN K3). The index used to hold every user × user pair per node: on a node that enforces
+// nothing (an old build, or a STALE one — nodeEnforces needs "live") everyone there reaches everyone, so 2,000 people on one
+// box made 4,000,000 entries every poll (0.5–1.4 GB of heap at 5,000 users). It now keeps who is on each node and at which
+// level, and works out one person's set only when asked — the rows on screen and an open bubble — in the order the pair walk
+// produced it: node by node, everyone at Everyone there, then their groups' members at "user" there.
+let _reachOf = null, _reachIdx = null, _ownCache = new Map();
 function reachIndex() {
   if (_reachOf === Store.recon && _reachIdx) return _reachIdx;
   const open = new Map(), lvl = new Map(), here = new Map();
@@ -511,22 +541,24 @@ function reachIndex() {
       else if (lv === "user") put(lvl, t.node, p.user_id);
     }
   }
-  const out = new Map();
-  const add = (uid, other) => { if (other !== uid) put(out, uid, other); };
+  _reachOf = Store.recon; _reachIdx = { open, lvl, here }; _ownCache = new Map();
+  return _reachIdx;
+}
+export function reachOwners(uid) {
+  const { open, lvl, here } = reachIndex();
+  const hit = _ownCache.get(uid);
+  if (hit) return hit;
+  const out = new Set(), groups = Store.groupsByUser(uid);
   for (const [nid, users] of here) {
-    for (const uid of users) for (const o of open.get(nid) || []) add(uid, o);
-    // "user": every member of a group reaches every other member's devices there — walked per GROUP, never per pair of people
-    const atUser = lvl.get(nid) || new Set();
-    for (const g of Store.groups()) {
-      const mates = g.users.filter(x => users.has(x));
-      if (mates.length < 2) continue;
-      for (const a of mates) for (const b of mates) if (atUser.has(b)) add(a, b);
-    }
+    if (!users.has(uid)) continue;
+    for (const o of open.get(nid) || []) if (o !== uid) out.add(o);
+    // "user": every member of a group reaches every other member's devices there (a member at "user" there is on the node)
+    const atUser = lvl.get(nid);
+    if (atUser) for (const g of groups) for (const b of g.users) if (b !== uid && atUser.has(b)) out.add(b);
   }
-  _reachOf = Store.recon; _reachIdx = out;
+  _ownCache.set(uid, out);
   return out;
 }
-export const reachOwners = uid => reachIndex().get(uid) || new Set();
 
 // The devices of ONE person that the other members of a group can open connections to — the group sheet's per-member number
 // and its bubble. Same test the reach index applies at the destination: a live device (not blocked, expired, unassigned, of a
@@ -539,9 +571,14 @@ export function reachableByGroup(uid) {
   const out = [];
   for (const p of Store.peersByUser(uid)) {
     if (p.disabled || p.expired || p.unassigned) continue;
-    const t = (p.targets || []).find(x => x && x.node && !(p.private && nodeEnforces(x.node))
-      && (targetOpen(x) === "everyone" || targetOpen(x) === "user"));
-    if (t) out.push({ peer: p, node: t.node, online: (p.targets || []).some(x => x && x.online) });
+    const ok = [];
+    for (const x of p.targets || []) {
+      if (!x || !x.node || (p.private && nodeEnforces(x.served || x.node))) continue;
+      const lv = targetOpen(x);
+      if (lv === "everyone" || lv === "user") ok.push({ t: x, lv });
+    }
+    const pick = reachPick(ok);
+    if (pick) out.push({ peer: p, node: pick.t.node, online: (p.targets || []).some(x => x && x.online), raw: pick.raw });
   }
   return out.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || deviceLabel(a.peer).localeCompare(deviceLabel(b.peer)));
 }
@@ -565,10 +602,10 @@ export function userReach(uid) {
     if (p.disabled || p.expired || p.unassigned) continue;
     for (const t of p.targets || []) if (t && t.node) myNodes.add(t.node);
   }
-  const allows = (t, owner) => {
-    if (!t || !t.node || !myNodes.has(t.node)) return false;
+  const allowed = (t, owner) => {             // the level that lets this user in there, or null
+    if (!t || !t.node || !myNodes.has(t.node)) return null;
     const lv = targetOpen(t);
-    return lv === "everyone" || (lv === "user" && mates.has(owner));
+    return lv === "everyone" || (lv === "user" && mates.has(owner)) ? lv : null;
   };
   const rows = [];
   for (const other of reachOwners(uid)) {
@@ -578,15 +615,23 @@ export function userReach(uid) {
     for (const p of Store.peersByUser(other)) {
       if (p.disabled || p.expired) continue;
       // The deployment that ALLOWS it names the row: its address and its node. A device reachable on two shared nodes is
-      // still one device — it is listed once, at the first deployment that lets this user in.
+      // still one device — it is listed once, at the deployment reachPick chooses of those that let this user in.
       // ⚠️ Every device in this loop belongs to SOMEBODY ELSE (reachOwners never returns the viewer), so a private one is
       // not reachable — but only WHERE THE NODE ENFORCES IT. Private was applied before targetOpen() was consulted, so on a
       // node too old to restrict, or one not reporting, the bubble reported a device as reached by nobody while everything
       // on that subnet still reached it: claiming an isolation the box does not have, which is the one answer this file
       // says is worse than none. The panel plans the node's table the same way, so the two cannot disagree.
-      const t = (p.targets || []).find(x => allows(x, other) && !(p.private && nodeEnforces(x.node)));
-      if (!t) continue;
-      devices.push({ peer: p, online: !!t.online, node: t.node, ip: t.ip ? String(t.ip).split("/")[0] : "" });
+      // Of several that allow it, reachPick chooses (online first, then one RAW does not narrow).
+      const ok = [];
+      for (const x of p.targets || []) {
+        if (p.private && x && nodeEnforces(x.served || x.node)) continue;
+        const lv = allowed(x, other);
+        if (lv) ok.push({ t: x, lv });
+      }
+      const pick = reachPick(ok);
+      if (!pick) continue;
+      const t = pick.t;
+      devices.push({ peer: p, online: !!t.online, node: t.node, ip: t.ip ? String(t.ip).split("/")[0] : "", raw: pick.raw });
     }
     devices.sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0) || deviceLabel(a.peer).localeCompare(deviceLabel(b.peer)));
     if (devices.length) rows.push({ user: u, devices, online: devices.filter(d => d.online).length });
@@ -900,11 +945,29 @@ export function orphCount(nodeId, iface) {
   return (Store.recon.orphans || []).filter(o => o.node === nodeId && (iface == null || o.iface === iface)).length;
 }
 
+// Per node, the peers with an online target there, in recon order — one pass per recon.peers ARRAY (1.8.12 Scale K7b L2):
+// every online tag on screen walked the whole fleet twice, once a node (~50–70 ms a poll at 10,000 devices, 4× throttle).
+// Keyed on the array, not the recon: a gate replaces recon.peers on the same recon object.
+const _onlineAt = new WeakMap();
+function onlineAt(nodeId) {
+  const peers = Store.recon.peers || [];
+  let idx = _onlineAt.get(peers);
+  if (!idx) {
+    idx = new Map();
+    for (const p of peers) for (const t of p.targets) if (t.online) {
+      const a = idx.get(t.node);
+      if (!a) idx.set(t.node, [p]);
+      else if (a[a.length - 1] !== p) a.push(p);           // once a peer, however many of its targets are online there
+    }
+    _onlineAt.set(peers, idx);
+  }
+  return idx.get(nodeId) || [];
+}
+
 export function onlineUserRows(nodeId) {
   const m = {};
-  (Store.recon.peers || []).forEach(p => {
-    const isOn = nodeId ? p.targets.some(t => t.node === nodeId && t.online) : p.online;
-    if (!isOn) return;
+  (nodeId ? onlineAt(nodeId) : (Store.recon.peers || [])).forEach(p => {
+    if (!nodeId && !p.online) return;                       // a node's bucket holds only peers online there
     const id = p.unassigned ? "_un" : ("u" + p.user_id);
     if (!m[id]) m[id] = { name: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), count: 0, unassigned: !!p.unassigned, lastAge: null, uid: p.user_id || null };
     m[id].count++;
@@ -921,9 +984,9 @@ export function onlineUserCount(rows) { return (rows || []).reduce((a, r) => a +
 // online PEERS on an interface (or the whole node when iface == null, or the whole fleet when nodeId == null)
 export function onlinePeerRows(nodeId, iface) {
   const onT = (t) => (nodeId == null || t.node === nodeId) && (iface == null || t.iface === iface) && t.online;
-  return (Store.recon.peers || []).filter(p => p.targets.some(onT))
+  return (nodeId == null ? (Store.recon.peers || []) : onlineAt(nodeId)).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(peer)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")),
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")),
                ip: t.ip || "", iface: t.iface, unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
     .sort(_byHandshake);
 }
@@ -937,7 +1000,7 @@ export function turnConnRows(nodeId, iface, service) {
   const onT = (t) => t.node === nodeId && t.iface === iface && t.online && t.viaTurn === service;
   return (Store.recon.peers || []).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(peer)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
     .sort(_byHandshake);
 }
 
@@ -947,7 +1010,7 @@ export function wdttConnRows(nodeId, iface) {
   const onT = (t) => t.node === nodeId && t.iface === iface && t.online;
   return (Store.recon.peers || []).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(peer)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
     .sort(_byHandshake);
 }
 
@@ -962,11 +1025,11 @@ export function OnlPop({ title, rows, peer, orphans, orphHref, trigger, cls, cou
   }
   const renderRow = peer
     ? r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.title}</span><span class="on-user faint">${r.user}${r.iface ? " · " + r.iface : ""}${r.ip ? " · " + r.ip : ""}</span></div>`
-    : r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.name}</span><span class="on-ct">${r.count} <span class="faint">${pluralWord(r.count, "peer")}</span></span></div>`;
+    : r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.name}</span><span class="on-ct">${r.count} <span class="faint">${pluralWord(r.count, "device")}</span></span></div>`;
   return html`<${Popover} cls=${"onlinetag " + (cls || "")} hoverOnly=${hoverOnly} trigger=${trigger(n)}>
     <a class="onpop-h onpop-link" href="#/connections" onClick=${openLiveTab(tab)}>${title} · ${n} →</a>
-    ${rows.length ? rows.slice(0, 10).map(renderRow) : html`<div class="onrow faint">${peer ? T("no peers online") : T("no one online")}</div>`}
-    ${orphans ? html`<a class="onpop-orph" href=${orphHref || "#/connections"} onClick=${openLiveTab("peers")}>${T("{v1} unmanaged orphan", { v1: plural(orphans, "peer") })}</a>` : null}
+    ${rows.length ? rows.slice(0, 10).map(renderRow) : html`<div class="onrow faint">${peer ? T("no devices online") : T("no one online")}</div>`}
+    ${orphans ? html`<a class="onpop-orph" href=${orphHref || "#/connections"} onClick=${openLiveTab("peers")}>${T("{v1} unmanaged orphan", { v1: plural(orphans, "device") })}</a>` : null}
     ${rows.length > 10 ? html`<a class="onpop-viewall" href="#/connections" onClick=${openLiveTab(tab)}>${T("view all {n} connections →", { n: rows.length })}</a>` : null}
   </${Popover}>`;
 }
@@ -1109,7 +1172,7 @@ const DROP_KINDS = [
       : d.dp === "tun" ? T("The program serving this interface didn't read its queue in time — local load, or it was restarting.")
       : T("Packets waiting to go out were discarded before they could be sent.") },
   { k: "tx_err",  dir: "out", lbl: () => T("failed"),
-    hint: () => T("Sends failed outright — no route out, or a peer whose endpoint this node doesn't know yet.") },
+    hint: () => T("Sends failed outright — no route out, or the other end's endpoint isn't known to this node yet.") },
   { k: "rx_drop", dir: "in",  lbl: () => T("overflow"),
     hint: () => T("Packets arrived faster than this node could take them in — local load, not the path.") },
   { k: "rx_err",  dir: "in",  lbl: () => T("refused"),
@@ -1333,11 +1396,11 @@ export function OnlineUsersTag({ nodeId, cls, trigger, presence, rangeLabel }) {
   const peerRows = onlinePeerRows(nodeId, null);          // live online peers on this node (or the fleet when nodeId==null)
   const rows = isPeers ? peerRows : userRows;
   const count = isPeers ? peerRows.length : onlineUserCount(userRows);
-  const title = isPeers ? T("Online peers") : (presence ? T("Users online · {v1}", { v1: rangeLabel || T("val|range") }) : T("Online users"));
-  const word = isPeers ? "peer" : "user";
+  const title = isPeers ? T("Online devices") : (presence ? T("Users online · {v1}", { v1: rangeLabel || T("val|range") }) : T("Online users"));
+  const word = isPeers ? "device" : "user";
   const dflt = (c, w) => html`<span class="dot"></span><b class=${"oncount" + (c ? " on" : "")}>${c}</b> ${pluralWord(c, w || "user")}`;
   // hoverOnly on the popover frees the click to TOGGLE the mode (rather than pin the bubble); the bubble updates live.
-  const trig = c => html`<span class="onl-toggle" title=${T("Click to switch users / peers")} onClick=${e => { e.stopPropagation(); e.preventDefault(); setMode(m => m === "users" ? "peers" : "users"); }}>${(trigger || dflt)(c, word)}</span>`;
+  const trig = c => html`<span class="onl-toggle" title=${T("Click to switch users / devices")} onClick=${e => { e.stopPropagation(); e.preventDefault(); setMode(m => m === "users" ? "peers" : "users"); }}>${(trigger || dflt)(c, word)}</span>`;
   // a phone: the users count opens the node's (or the fleet's) Online sheet, its Users / Peers switch inside it
   if (isMobile()) return onlTap(cls, () => openChildOrRoot(html`<${OnlineSheet} nodeId=${nodeId}/>`), (trigger || dflt)(onlineUserCount(onlineUserRows(nodeId)), "user"));
   return html`<${OnlPop} peer=${isPeers} title=${title} rows=${rows} count=${count} cls=${cls} hoverOnly=${true} trigger=${trig}/>`;
@@ -1354,7 +1417,7 @@ function onsheetRows(rows, peers) {
     return html`<div class=${"onsheet-row" + (open ? " clk" : "")} key=${i} onClick=${open}>
       <span class="dot"></span>
       <span class="onsheet-main"><b>${peers ? r.title : r.name}</b>${peers ? html`<span class="onsheet-sub">${[r.user, r.iface, r.ip].filter(Boolean).join(" · ")}</span>` : null}</span>
-      <span class="onsheet-side">${peers ? (r.lastAge != null ? seen(r.lastAge) : "") : plural(r.count, "peer")}</span>
+      <span class="onsheet-side">${peers ? (r.lastAge != null ? seen(r.lastAge) : "") : plural(r.count, "device")}</span>
     </div>`; })}</div>
     ${rows.length > ONLINE_SHEET_CAP ? html`<div class="hint">${T("and {n} more", { n: rows.length - ONLINE_SHEET_CAP })}</div>` : null}`;
 }
@@ -1369,9 +1432,9 @@ export function OnlineSheet({ nodeId = null } = {}) {
   const count = peers ? rows.length : onlineUserCount(rows);
   const name = nodeId ? Store.nodeName(nodeId) : null;
   return html`<${Sheet} title=${(name ? name + " · " : "") + T("Online now · {n}", { n: count })} noGuard=${true} foot=${onsheetFoot(mode)}>
-    <div class="dpsw netsw-share onsheet-sw" role="radiogroup" aria-label=${T("Users or peers")}>${[["users", T("Users")], ["peers", T("Peers")]].map(([v, l]) =>
+    <div class="dpsw netsw-share onsheet-sw" role="radiogroup" aria-label=${T("Users or devices")}>${[["users", T("Users")], ["peers", T("Devices")]].map(([v, l]) =>
       html`<button type="button" role="radio" aria-checked=${mode === v} class=${mode === v ? "on" : ""} onClick=${() => setMode(v)}>${l}</button>`)}</div>
-    ${!rows.length ? html`<div class="empty"><b>${peers ? T("No connections online") : T("No users online")}</b></div>` : onsheetRows(rows, peers)}
+    ${!rows.length ? html`<div class="empty"><b>${peers ? T("No devices online") : T("No users online")}</b></div>` : onsheetRows(rows, peers)}
   <//>`;
 }
 // Any other online count on a phone (a node's peers, an interface's, a turn proxy's connections): the same sheet, for the
@@ -1379,10 +1442,10 @@ export function OnlineSheet({ nodeId = null } = {}) {
 const _onlSrc = new WeakMap();   // keyed by each count's own ref object: a count that leaves the screen takes its entry with it
 function OnlineListSheet({ src }) {
   useStore();
-  const d = _onlSrc.get(src) || { title: T("Online peers"), rows: [], peer: true, n: 0 };
+  const d = _onlSrc.get(src) || { title: T("Online devices"), rows: [], peer: true, n: 0 };
   return html`<${Sheet} title=${d.title + " · " + d.n} noGuard=${true} foot=${onsheetFoot(d.peer ? "peers" : "users")}>
-    ${!d.rows.length ? html`<div class="empty"><b>${d.peer ? T("no peers online") : T("no one online")}</b></div>` : onsheetRows(d.rows, d.peer)}
-    ${d.orphans ? html`<div class="hint">${T("{v1} unmanaged orphan", { v1: plural(d.orphans, "peer") })}</div>` : null}
+    ${!d.rows.length ? html`<div class="empty"><b>${d.peer ? T("no devices online") : T("no one online")}</b></div>` : onsheetRows(d.rows, d.peer)}
+    ${d.orphans ? html`<div class="hint">${T("{v1} unmanaged orphan", { v1: plural(d.orphans, "device") })}</div>` : null}
   <//>`;
 }
 // the tap target a phone draws instead of a hover bubble: the trigger as it is, its tap opening a sheet (and nothing under it —
@@ -1390,9 +1453,22 @@ function OnlineListSheet({ src }) {
 const onlTap = (cls, open, body) => html`<span class=${"onlinetag m-onltap " + (cls || "")} role="button"
   onClick=${e => { e.stopPropagation(); e.preventDefault(); open(); }}>${body}</span>`;
 
+// A failover node's copy: online / held from its own report, with who lists the peers in the hover — ONE markup for the
+// Nodes card (`card`), an interface card's row (`row`) and a page header (`head`); null when the copy holds none, so each
+// caller keeps its own empty form ("none", "None", "0 / 0 online") and nothing claims peers that are not there (verify F6, F8).
+export function foCountTag(node, iface, variant, counts) {   // counts: the caller's own foCountsOf, if it has one (F9)
+  const c = counts !== undefined ? counts : foCountsOf(node, iface);
+  if (!c || !c.held) return null;
+  const an = Store.nodeName(foSrcOf(node));
+  const tip = T("These devices are on this server: copies of {v1}'s, which the panel lists on {v1}. They connect here once {v1}'s domain points here.", { v1: an });
+  const on = html`<b class=${"oncount" + (c.online ? " on" : "")}>${c.online}</b>`;
+  return variant === "card" ? html`<span class="nm-v nm-peers fo-peers" title=${tip}>${on}<small>/${c.held}</small></span>`
+    : variant === "head" ? html`<span title=${tip}>${on}${" / " + c.held + " " + T("val|online")}</span>`
+    : html`<span class="fo-peers" title=${tip}>${on}<span class="faint">/${c.held}</span></span>`;
+}
 // "N online" peers bubble (device · user · ip). orphans: count to append. Used on interface cards/screens.
 export function OnlinePeersTag({ nodeId, iface, total, cls, trigger, orphans, orphHref }) {
-  return html`<${OnlPop} peer title=${T("Online peers")} rows=${onlinePeerRows(nodeId, iface)} orphans=${orphans} orphHref=${orphHref} cls=${cls}
+  return html`<${OnlPop} peer title=${T("Online devices")} rows=${onlinePeerRows(nodeId, iface)} orphans=${orphans} orphHref=${orphHref} cls=${cls}
     trigger=${trigger || (c => html`<b class=${"oncount" + (c ? " on" : "")}>${c}</b>${(total != null ? " / " + total : "") + " " + T("val|online")}`)}/>`;
 }
 
@@ -1486,7 +1562,7 @@ export function dashToggleNode(id) {
    because a composed key cannot be verified statically — the audit would see the key "event|" and
    report all eight translations as orphaned. Rule: T() always takes a literal. */
 export const evItemLabel = item => ({
-  "Peer": T("event|Peer"), "User": T("event|User"), "Node": T("event|Node"),   // i18n-keys
+  "Peer": T("event|Device"), "User": T("event|User"), "Node": T("event|Node"),   // i18n-keys
   "Interface": T("event|Interface"), "Turn-proxy": T("event|Turn-proxy"), "Mesh": T("event|Mesh"),   // i18n-keys
   "Settings": T("event|Settings"), "Update": T("event|Update"),   // i18n-keys
 }[item] || item);
@@ -1550,7 +1626,7 @@ export function synthEvents() {
   }
   for (const p of Store.recon.peers) {
     const c = p.created_at || 0, m = p.modified_at || c;
-    ev.push({ ts: m, kind: "peer", id: p.id, verb: m > c + 5 ? T("Updated peer") : T("Created peer"), name: p.title || p.name || T("unassigned peer"), detail: "" });
+    ev.push({ ts: m, kind: "peer", id: p.id, verb: m > c + 5 ? T("act|Updated device") : T("act|Created device"), name: p.title || p.name || T("unassigned device"), detail: "" });
   }
   return ev.filter(e => e.ts).sort((a, b) => b.ts - a.ts);
 }
@@ -1608,7 +1684,7 @@ export function serviceIssues() {
   // docker→bare-metal convert, where swg-sub was down for seconds and the alert then outlived the cause by
   // hours. An operation in flight already has its own status surface; this one only adds noise to it.
   if (inProc(Store.hostProc)) return [];
-  // `fix: false` — an issue the updater cannot repair (Secure Boot wants a key enrolled at the console): still shown and still
+  // `fix: false` — an issue the updater cannot repair (Secure Boot wants a key enrolled at the console, a reboot pending): still shown and still
   // alerted, but never counted on the Fix button, toasted as repairable, or offered "Run update" (ServiceIssueSheet).
   const out = [], add = (id, sev, kind, msg, fix = true) => out.push({ id, sev, kind, msg, fix, label: SVC_LABEL[id], unit: SVC_UNIT[id] });
   // EVERY check below this point reads Store.panelServices, which is a bare-metal systemd probe — a docker
@@ -1651,6 +1727,10 @@ export function serviceIssues() {
           v1: dp.fallback ? T("awg interfaces run on the slower fallback datapath") : T("awg interfaces can’t come up"), v2: dp.mok })
       : T("Secure Boot refuses the AmneziaWG kernel module — its signing key is not enrolled ({v1}). Enrol the key DKMS signed it with once — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der on Ubuntu, /var/lib/dkms/mok.pub on Debian — then reboot and pick “Enroll MOK” at the console", {
           v1: dp.fallback ? T("awg interfaces run on the slower fallback datapath") : T("awg interfaces can’t come up") }), false);
+    // a reboot pending: the newest installed kernel has the module, the running one has none — no update helps (user report 2026-11-13)
+    else if (dp.why === "reboot" && dp.kernel) add("awg", dp.fallback ? "warn" : "critical", "reboot", dp.fallback
+      ? T("AmneziaWG runs on the slower fallback datapath — its kernel module is ready for kernel {v1}, installed but not running yet; reboot this server to start it", { v1: dp.kernel })
+      : T("the AmneziaWG kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces can’t come up until this server is rebooted", { v1: dp.kernel }), false);
     else if (dp.why === "compile") add("awg", dp.fallback ? "warn" : "critical", "compile", dp.fallback
       ? T("AmneziaWG runs on the slower fallback datapath — its kernel module does not compile on this kernel yet; an update tries again when a new kernel or a newer AmneziaWG build arrives")
       : T("the AmneziaWG kernel module does not compile on this kernel yet — awg interfaces can’t come up; an update tries again when a new kernel or a newer AmneziaWG build arrives"));

@@ -32,7 +32,8 @@ def check(name, cond, detail=""):
 
 
 src = open(os.path.join(ROOT, "install-docker.sh"), encoding="utf-8").read()
-m = re.search(r'  if python3 - "\$ndir/nodes\.json" (.*?) <<\'PY\'\n(.*?)\nPY\n', src, re.S)
+# the node's key reaches the writer in its ENVIRONMENT (SWG_TOK), never as a word of its command line (card item27-followups)
+m = re.search(r'  if SWG_TOK="\$NODE_TOKEN" python3 - "\$ndir/nodes\.json" (.*?) <<\'PY\'\n(.*?)\nPY\n', src, re.S)
 assert m, "auto-enroll writer missing — this run would FALSE-PASS"
 call_args, WRITER = m.group(1), m.group(2)
 if PERTURB:
@@ -52,7 +53,7 @@ def run(nodes, given, name="q6-dmaster", token="tok-0123456789abcdef"):
             os.remove(p)
     else:
         json.dump(nodes, open(p, "w"))
-    r = subprocess.run([sys.executable, W, p, name, token, "#34d399", given], capture_output=True, text=True)
+    r = subprocess.run([sys.executable, W, p, name, "#34d399", given], capture_output=True, text=True, env=dict(os.environ, SWG_TOK=token))
     return r.returncode, json.load(open(p))
 
 
@@ -78,7 +79,7 @@ check("endpoint_host ''", rc == 0 and entry(d).get("endpoint_host") == "", entry
 
 print("\n[5] the shell call passes the seed — the GIVEN endpoint on a fresh install (a re-install's own is")
 print("    tests/docker_master_ep_seed_selftest.py)")
-check('the 5th argument is "$_EP_SEED"', call_args.strip().endswith('"$_EP_SEED"'), call_args)
+check('the last argument is "$_EP_SEED"', call_args.strip().endswith('"$_EP_SEED"'), call_args)
 check("…which starts as the GIVEN endpoint, never an auto-detected one", '_EP_SEED="${_GIVEN_NODE_ENDPOINT:-}"' in src)
 
 print("\n%s — %d failed" % ("RED" if FAILS else "GREEN", len(FAILS)))

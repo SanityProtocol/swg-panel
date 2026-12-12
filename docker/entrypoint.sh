@@ -204,7 +204,7 @@ else:
         sys.stderr.write("%s (code %s)\n" % (_e.get("message", "?"), _e.get("code", "?")))
     sys.exit(1)
 PY
-)" 2>"$_scferr" && [ -n "$cert" ] && { mkdir -p "$SUB_TLS_DIR"; printf '%s\n' "$cert" > "$SC"; printf '%s\n' "$key" > "$SK"; log "swg-sub: Cloudflare Origin cert for $SUB_DOMAIN installed (15y)"; } \
+)" 2>"$_scferr" && [ -n "$cert" ] && { mkdir -p "$SUB_TLS_DIR"; printf '%s\n' "$cert" > "$SC"; ( umask 077; : >> "$SK" ); chmod 600 "$SK"; printf '%s\n' "$key" > "$SK"; log "swg-sub: Cloudflare Origin cert for $SUB_DOMAIN installed (15y)"; } \
         || { log "WARNING: swg-sub cf15 cert for $SUB_DOMAIN failed — Cloudflare's response:"
              while IFS= read -r _l; do [ -n "$_l" ] && log "  [cf] $_l"; done < "$_scferr"
              sub_selfsigned; }
@@ -240,14 +240,16 @@ if [ -n "${SWG_PANEL_AUTH:-}" ] && [ ! -s "$SWG_PANEL_AUTH" ]; then
   esac
   if [ -n "${PANEL_PASSWORD:-}" ]; then
     mkdir -p "$(dirname "$SWG_PANEL_AUTH")"
-    python3 - "$PANEL_USER" "$PANEL_PASSWORD" > "$SWG_PANEL_AUTH" <<'PY'
+    # 0600 before its first byte — it lies in ./data on the host (TWIN of lib/common.sh swg_mode_first; not sourced here)
+    ( umask 077; : >> "$SWG_PANEL_AUTH" ); chmod 600 "$SWG_PANEL_AUTH"
+    # the password in the ENVIRONMENT, never a word of the command line: a container's processes are in the host's `ps`
+    SWG_PW="$PANEL_PASSWORD" python3 - "$PANEL_USER" > "$SWG_PANEL_AUTH" <<'PY'
 import sys, os, hashlib, base64
-u, pw = sys.argv[1], sys.argv[2]
+u, pw = sys.argv[1], os.environ["SWG_PW"]
 salt = os.urandom(16); it = 200000
 h = hashlib.pbkdf2_hmac("sha256", pw.encode(), salt, it)
 print("%s:pbkdf2_sha256$%d$%s$%s" % (u, it, base64.b64encode(salt).decode(), base64.b64encode(h).decode()))
 PY
-    chmod 600 "$SWG_PANEL_AUTH"
     log "login configured for user '$PANEL_USER'"
   else
     log "WARNING: no PANEL_PASSWORD and no auth file mounted — running WITHOUT a login"
@@ -438,7 +440,7 @@ else:
         sys.stderr.write("%s (code %s)\n" % (_e.get("message", "?"), _e.get("code", "?")))
     sys.exit(1)
 PY
-)" 2>"$_cferr" && [ -n "$cert" ] && { printf '%s\n' "$cert" > "$SWG_PANEL_TLS_CERT"; printf '%s\n' "$key" > "$SWG_PANEL_TLS_KEY"; log "Cloudflare Origin cert installed (15y) — valid only behind Cloudflare's proxy"; } \
+)" 2>"$_cferr" && [ -n "$cert" ] && { printf '%s\n' "$cert" > "$SWG_PANEL_TLS_CERT"; ( umask 077; : >> "$SWG_PANEL_TLS_KEY" ); chmod 600 "$SWG_PANEL_TLS_KEY"; printf '%s\n' "$key" > "$SWG_PANEL_TLS_KEY"; log "Cloudflare Origin cert installed (15y) — valid only behind Cloudflare's proxy"; } \
           || { log "WARNING: cf15 request failed — Cloudflare's response:"
                while IFS= read -r _l; do [ -n "$_l" ] && log "  [cf] $_l"; done < "$_cferr"
                log "  the token needs Zone → SSL and Certificates → Edit, and $PANEL_DOMAIN must be on that account"

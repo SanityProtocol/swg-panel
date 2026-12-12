@@ -120,6 +120,8 @@ html[data-ui="m"] {
   /* typed in: the full height, kept until it closes (ui.js attachTypingHold) — the field stays put while the rest changes */
   & .sheet.m-typed { height: calc(100dvh - env(safe-area-inset-top, 0px) - 16px); }
   & .sheet.m-springback { transition: transform .22s var(--ease); }
+  /* Limits (limits-l5): three to a row leaves its cell no room for the count beside the label — the colour says the state */
+  & :is(.sheet-foot, .editfoot) .btn-lims .lims-n { display: none; }
 
   /* ───── sheet footers (the operator's rule, 2026-10-21): the dismiss button (Close / Cancel / Back — .btn-dismiss) and the
      main action share the BOTTOM line, dismiss left, in equal halves; every other action sits above in a grid of equal cells,
@@ -167,6 +169,10 @@ html[data-ui="m"] {
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) > .m-rotate { order: 2 !important; grid-column: 4 / span 3 !important; font-size: inherit;
     background: color-mix(in srgb, #C0821A 11%, transparent); color: #C0821A; border-color: color-mix(in srgb, #C0821A 34%, transparent); }
   & :is(.sheet-foot, .editfoot):has(> .m-rotate):has(> .m-pdel) > .m-rotate { grid-row: 1; }
+  /* the device view (`.m-pvclose`, operator 2026-12-01, 1.8.12 item 25): its actions two to a row, as the device editor's, Close
+     under them at the full width. Three to a row left a label ~91px at 360px, and «Подключения», «Заблокировать» and
+     «Разблокировать» need 99–114 with their icon («Разблокировать» alone 95); a half leaves ~145. Six actions take three lines */
+  & .sheet-foot:has(> .m-pvclose) > :is(.btn, button):not(.btn-dismiss) { grid-column: span 3 !important; }
   /* an editor with a Save, a key rotation and destructive actions (the user editor): Rotate keys on the first line at the full
      width, Delete and Block on the second in halves, Cancel and Save on the last (operator, 2026-10-29) */
   & :is(.sheet-foot, .editfoot):has(> .btn-primary):has(> .btn-dismiss):has(> .btn-warn) > .btn-warn { order: 0 !important; grid-column: 1 / -1 !important; }
@@ -454,15 +460,17 @@ html[data-ui="m"] {
     font: 700 18px/1 var(--sans); color: var(--faint); pointer-events: none;
   }
   & .urow-head > .u-exp { grid-column: 1; grid-row: 1 / span 2; scroll-snap-align: start; }
-  & .urow-head > .u-name { grid-column: 2 / -1; grid-row: 1; font-size: 15.5px; }
-  /* a long name wraps rather than cutting it and its tag down to "O…" (a 360 px phone, the emulator) */
-  & .urow-head > .u-name { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; min-width: 0; }
-  & .urow-head > .u-name > * { white-space: normal; overflow: visible; text-overflow: clip; min-width: 0; }
-  & .urow-head > .u-name .tagchip { flex: none; }
-  & .urow-head > .ustat { grid-column: 2; grid-row: 2; }
+  & .urow-head > .u-name { grid-column: 3 / -1; grid-row: 1; font-size: 15.5px; }
+  /* the status stands before the name; the name keeps its one line and comes before its tag (operator, 2026-11-30 and 12-01) */
+  & .urow-head > .u-name { display: flex; align-items: center; gap: 2px 8px; min-width: 0; }
+  & .urow-head > .u-name > * { flex: none; }
+  & .urow-head > .u-name > .un { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  & .urow-head > .u-name > .tagchip { flex: 1 1 0; min-width: 3.5em; max-width: max-content; }   /* from 0 it takes only the room the whole name leaves, its own «…» past that; only a name too long beside 3.5em of tag ends in «…» */
+  & .urow-head > .ustat { grid-column: 2; grid-row: 1; }
   & .urow-head > .u-right { display: contents; }
   & .urow-head .u-right > * { padding: 0; }
-  & .urow-head .u-counts { display: block; grid-column: 3; grid-row: 2; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  & .urow-head .u-counts { display: block; grid-column: 2 / 4; grid-row: 2; font-size: 12.5px; min-width: 0; white-space: normal; }
+  & .urow-head .u-counts > :not(.u-dot) { white-space: nowrap; }   /* beside a wide speed it breaks at its dot, never cut (2026-11-30) */
   & .urow-head .u-thru { display: block; grid-column: 4; grid-row: 2; justify-self: end; font-size: 12px; }
   & .urow-head .u-thru:not(:has(.ratecell.live)), & .urow-head .u-thru .up, & .urow-head :is(.u-servers, .u-last, .u-total, .u-note) { display: none; }
   & .urow-head .u-acts {
@@ -474,6 +482,8 @@ html[data-ui="m"] {
     background: var(--surface-2); color: var(--brand); font: 600 11px/1.1 var(--sans);
   }
   & .urow-head .u-acts > .iconbtn::after { content: attr(data-lbl); max-width: 58px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  /* Add device's word is the longest («Устройство», 58 px at 11 px — cut on a phone, 2026-10-29): its cell is wider, never shortened */
+  & .urow-head .u-acts > .iconbtn-add { width: 80px; } & .urow-head .u-acts > .iconbtn-add::after { max-width: 76px; }
   & .urow-head .u-acts > .iconbtn svg { width: 20px; height: 20px; }
   & .urow-head .u-acts > .iconbtn.danger { color: var(--dangling); }
   /* on line 2, right: two counts with their icons — nodes in the brand colour, interfaces in another — its tap the nodes sheet
@@ -517,8 +527,8 @@ html[data-ui="m"] {
   & .targetpick > .targetopt { min-width: 0; }
   & .targetopt { flex-wrap: wrap; row-gap: 8px; column-gap: 8px; padding: 8px 10px; }
   & .targetopt::after { content: ""; order: 3; flex: 1 0 100%; height: 0; }
-  & .targetopt:not(:has(.topt-right > :not(.tg))) { flex-wrap: nowrap; }
-  & .targetopt:not(:has(.topt-right > :not(.tg)))::after { display: none; }
+  & .targetopt:not(:has(.topt-right > :not(.tg, .topt-seat))) { flex-wrap: nowrap; }
+  & .targetopt:not(:has(.topt-right > :not(.tg, .topt-seat)))::after { display: none; }
   & .targetopt .topt-main { order: 1; flex: 1 1 0; min-width: 0; min-height: 32px; }
   & .targetopt .nm { flex: 0 1 auto; width: auto; }
   & .targetopt .topt-right, & .targetopt .topt-right.hasprim { display: contents; }
@@ -527,7 +537,10 @@ html[data-ui="m"] {
   & .targetopt .topt-right > .tgt-front { flex: 0 1 auto; }
   & .targetopt .topt-right > .topt-ip { order: 5; flex: 1 1 0; width: auto; min-width: 0; margin: 0; min-height: 36px; }
   & .targetopt .topt-right > .topt-ip:last-child { margin-right: 0; }
-  & .targetopt .topt-right > .topt-gear { order: 6; width: 36px; height: 36px; }
+  & .targetopt .topt-right > :is(.topt-lim, .topt-gear) { order: 6; width: 36px; height: 36px; }
+  & .targetopt .topt-right > .topt-lim:last-child { margin-right: 0; }
+  /* an unticked turn server's "n / cap" alone is a tag-like word: it stays on the first line, after the type tag (K6) */
+  & .targetopt .topt-right > .topt-ip.topt-seat { order: 2; flex: none; min-height: 0; }
   & .targetopt .box { width: 20px; height: 20px; }
   & .targetopt .topt-right > .topt-err { order: 7; flex: 1 0 100%; margin: -2px 0 0; font-size: 12.5px; }
 
@@ -556,6 +569,11 @@ html[data-ui="m"] {
   & .pv-dep-grid > span:nth-child(4) { grid-column: 1 / 3; grid-row: 2; }
   & .pv-dep-grid > span:nth-child(6) { grid-column: 3; grid-row: 2; justify-self: end; color: var(--dim); }
   & .pv-dep-grid > span:nth-child(5) { grid-column: 1 / -1; grid-row: 3; font-size: 12px; color: var(--dim); }
+  & .pv-dep-grid > span.pv-lim { grid-column: 1 / -1; grid-row: 4; font-size: 12px; color: var(--dim); }   /* limits-l3: last, its own row */
+  /* volume limit (limits-l4): each label over its pills, which wrap — the desktop's two columns do not fit 390px */
+  & .volopts { grid-template-columns: 1fr; gap: 4px 0; }
+  & .volopts .segrow { flex-wrap: wrap; row-gap: 6px; }
+  & .volopts .limin-k + .segrow { margin-bottom: 8px; }
   & .pv-dep-grid > span:nth-child(5)::before { content: "\03A3"; margin-right: 6px; color: var(--faint); }
 
   /* ───── a mesh link's sheet (iface.js ConnectionEditSheet) and the sheets like it: the link's facts as rows, its label left
@@ -637,6 +655,8 @@ html[data-ui="m"] {
   & table.peergrid td.usercell { max-width: calc(100vw - 2 * var(--m-gutter) - 160px); overflow: hidden; }
   & table.peergrid td.usercell .namecell > span { max-width: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   & table.peergrid td.usercell .namecell { display: inline-flex; align-items: center; width: auto; min-height: 36px; padding: 0 10px; margin: 0 -10px; }
+  /* held to its cell (+ the 10px it reaches out on each side), so a long name ends in «…» instead of being cut at the cell's edge */
+  & table.peergrid td.usercell .namecell { max-width: calc(100% + 20px); }
   & table.peergrid td.usercell .namecell > span { max-width: 230px; }
   & table.peergrid td.usercell .namecell svg { display: none; }
   & table.peergrid td.usercell .assigncell { max-width: 220px; }
@@ -972,11 +992,13 @@ html[data-ui="m"] {
   & .provrow.bprow > :not(.swt, .prov-nosw, .tswrow) { grid-column: 1 / -1; min-width: 0; }
   & .provrow.bprow .bprov-top { flex-wrap: wrap; row-gap: 4px; width: auto; }
   & .provrow.bprow .bprov-note { width: auto; }
+  & .bprov-id { display: contents; }   /* the desktop's name + tags group (16g): here each wraps on its own, as before */
   /* Turn proxies: a fork's switch, colours, name and version on its first line; its apps and its gear on the next */
   & .cl-row { flex-wrap: wrap; row-gap: 8px; }
   & .cl-row > .grow { flex: 1 0 100%; height: 0; }
   & .cl-row .tf-plats { margin-right: 0; flex-wrap: wrap; }
   & .cl-row .tf-gear { margin-left: auto; }
+  & .cl-tail { display: contents; }   /* the desktop's group of status, apps and gear (16g): here they are the row's own items, as before */
   /* Interfaces → peer health: the switch and its badge on a line, what it means under them */
   & .condrow { grid-template-columns: 44px auto minmax(0, 1fr); gap: 8px 12px; }
   & .condrow .cond-t { grid-column: 1 / -1; font-size: 13px; }
@@ -994,6 +1016,9 @@ html[data-ui="m"] {
   & .exgrid.g8 > .exg-r > .exg-c { padding: 0; border: 0; background: none !important; min-width: 0; }
   & .exgrid.g8 > .exg-r > :nth-child(1) { grid-column: 1; grid-row: 1; font-size: 15px; font-weight: 600; }
   & .exgrid.g8 > .exg-r > :nth-child(3) { grid-column: 2; grid-row: 1; justify-self: end; }
+  /* …a MASQUE exit's transport under its pill, at the card's right edge with it (both grids put the type there) */
+  & .exg-two:has(> .exg-t) { align-items: flex-end; }
+  & .exg-two > .exg-t + .exg-sub { padding: 0 8px 0 0; }
   & .exgrid.g8 > .exg-r > :nth-child(2) { grid-column: 1; grid-row: 2; font-size: 13px; }
   & .exgrid.g8 > .exg-r > :nth-child(5) { grid-column: 2; grid-row: 2; justify-self: end; font-size: 13px; }
   & .exgrid.g8 > .exg-r > :nth-child(4) { grid-column: 1 / -1; grid-row: 3; font-size: 13px; }
@@ -1169,6 +1194,12 @@ html[data-ui="m"] {
   & .vkpool-bar > .btn:first-child { flex: 1 0 100%; min-height: 44px; justify-content: center; }
   & .vkpool-bar .vkpool-pager-in { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; }
   & .vkpool-bar .btn { min-height: 40px; }
+  /* a webhook (Settings → Integrations; operator, 2026-12-01, «Stacked»): its whole URL, its events under it, its buttons on a
+     line of their own at the right — beside the buttons the URL was cut to «https://ho…» and the events took six lines */
+  & .tokrow.wh { flex-wrap: wrap; row-gap: 8px; }
+  & .tokrow.wh > .tokrow-main { flex: 1 1 100%; }
+  & .tokrow.wh .tokrow-label { white-space: normal; overflow-wrap: anywhere; }
+  & .tokrow.wh > button:first-of-type { margin-left: auto; }
 
   /* ───── the Logs view (T2): already full screen; clear of the notch and the home indicator, a thumb-sized close ───── */
   & .lv-full { padding-top: calc(12px + env(safe-area-inset-top, 0px)); padding-bottom: calc(12px + var(--m-safe-b)); }

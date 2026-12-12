@@ -1069,7 +1069,7 @@ iptables-**legacy**. `iptables-nft` это не затрагивает, и по�
 | `libexec/swg-noded/` | `swg-noded`, `swg-sni`, `VERSION` |
 | `libexec/swg-agent/` | `swg-agent` |
 | `libexec/swg-node/` | `node-entrypoint.sh` — bootstrap узла, общий с образами контейнеров |
-| `bin/` | `swg-netctl`, `swg-passwd`, `swg-logs` (читает журналы swg по имени источника) и обёртки для пяти программ выше |
+| `bin/` | `swg-netctl`, `swg-passwd`, `swg-app-code` (одноразовый код для приложения CSQTT), `swg-logs` (читает журналы swg по имени источника) и обёртки для пяти программ выше |
 
 Две программы ищут файлы **относительно себя** — `swg-noded` ищет рядом с собой `VERSION` и
 `swg-sni`, а панель и `swg-sub` откатываются к `VERSION` рядом с собой, — поэтому каждая программа

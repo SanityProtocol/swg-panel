@@ -65,6 +65,18 @@ jobs:
                   rows = json.loads(r.read().decode("utf-8", "replace"))
               if not rows:
                   return None
+              # A path that is gone still lists the commit that moved or deleted it, so a moved file read as
+              # "no drift" forever (qWDTT's two files, 2026-08-19 .. 12-09). It must exist at the branch head.
+              # A 404 there is an answer, not a failure: the path is published as gone (a panel reads it as
+              # unknown) and every other path keeps being published — failing the run would freeze them all.
+              head = ("https://api.github.com/repos/%s/%s/contents/%s?ref=%s"
+                      % (owner, repo, urllib.parse.quote(path), urllib.parse.quote(branch)))
+              try:
+                  urllib.request.urlopen(urllib.request.Request(head, headers=hdr, method="HEAD"), timeout=20).close()
+              except urllib.error.HTTPError as e:
+                  if e.code != 404:
+                      raise
+                  return {"gone": True}
               c = rows[0]
               return {"sha": c.get("sha") or "",
                       "date": (((c.get("commit") or {}).get("committer") or {}).get("date") or ""),
@@ -79,6 +91,8 @@ jobs:
                       res = latest(s["owner"], s["repo"], s["branch"], s["path"])
                   except Exception as e:                    # a repo that vanished or was renamed
                       failed.append("%s :: %s" % (key, str(e)[:120])); continue
+                  if res and res.get("gone"):
+                      print("::warning::gone from its branch (moved or deleted upstream): " + key)
                   if res:
                       files[key] = res
               if files:

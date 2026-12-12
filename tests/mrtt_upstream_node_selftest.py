@@ -1,0 +1,338 @@
+#!/usr/bin/env python3
+"""Self-test — MRTT from upstream, the node's half (1.8.12 item 33, docs/MRTT-UPSTREAM-UPDATES-PLAN.md D5, D6).
+
+swg-noded is loaded as a module with its csqtt roots in a temp dir. For D6's docker shape a server is a supervised CHILD
+PROCESS — a "binary" is a shell script that really runs and really dies; its tunnel is `lo`, the one interface the
+stable verify can see here. The systemd shape is a fake systemctl that answers what a crash-looping unit would.
+
+  [1] D5 direct    MRTT has no release of ours: when the panel's mirror does not serve it, the node takes upstream's
+                   archive — its .sha256 checked, the ONE member for its arch taken out (755, beside the slot, renamed in),
+                   the archive deleted, said in the log; GitHub silent → the SWG_TURN_MIRROR prefix; a checksum mismatch,
+                   no .sha256, no member for this arch, a version that is not one → refused, the slot untouched; the
+                   archive's curl has a speed floor and one retry (it runs inside the sync pass);
+                   _csqtt_fetch_bin goes there for the mrtt line only (2.5 keeps our release)
+  [2] D6 docker    an update whose build does not stay up is undone: the old program back in the slot (its bytes), its
+                   version stamped, the server running again, no .prev left, the reason returned and memoed (for a build
+                   that exits at once, the server's own last words); the snapshot
+                   reports ver_failed; the reconcile does not try that version again (no fetch, no restart), and another
+                   named version clears the memo and is installed; with no server running before the swap nothing is
+                   judged (as before: the new build stays); a fetch that fails leaves the slot as it was; a good build on
+                   2.5 stays, its .prev removed; a line switch into a version this node undid fetches nothing and ends as
+                   line_failed (memo True); a process's age is read from /proc (a server just started is under 5 s)
+  [3] D6 systemd   the same on systemd: a unit whose process keeps changing after the restart is judged failed, the old
+                   program goes back and every server of the line restarts on it; a unit that stays up keeps the new build;
+                   a unit that was not running before is not judged, nor one crash-looping for its own reason (its process
+                   younger than 5 s): the healthy server after it judges, and a good build stays
+
+Run: python3 tests/mrtt_upstream_node_selftest.py   (0 = pass)
+     --plant NAME    the defect it names, planted → RED  (names: see PLANTS)
+"""
+import hashlib, importlib.machinery, importlib.util, io, json, os, shutil, subprocess, sys, tarfile, tempfile, time
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
+PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else ""
+PLANTS = {
+    "ours":      ('    okd, why = (_mrtt_release_get(ver, arch, binshared) if line == "mrtt"',
+                  '    okd, why = (_mrtt_release_get(ver, arch, binshared) if False'),
+    "unchecked": ("            if os.path.getsize(arc) > MRTT_ARCHIVE_MAX or not _turn_sha_ok(arc, want[0].lower()):",
+                  "            if os.path.getsize(arc) > MRTT_ARCHIVE_MAX:"),
+    "nomirror":  ('    for pre in [""] + [p.rstrip("/") + "/" for p in (os.environ.get("SWG_TURN_MIRROR") or "").split()]:',
+                  '    for pre in [""]:'),
+    "inplace":   ('    arc, tmp = dest + ".arc.dl", dest + ".dl"   # beside it', '    arc, tmp = dest + ".arc.dl", dest   # beside it'),
+    "norevert":  ("    why = _csqtt_verify_stable(judge)\n    if not why:", "    why = \"\"\n    if not why:"),
+    "nolink":    ("        os.link(binshared, prevp); kept = True", "        kept = True"),
+    "anyjudge":  ('    judge = next((i for i in ifs if not (insts.get(i) or {}).get("stopped") and _csqtt_up_s(_csqtt_main_pid(i)) >= 5), "")',
+                  '    judge = next((i for i in ifs if not (insts.get(i) or {}).get("stopped")), "")'),
+    "noslow":    ('"--speed-limit", "80000", "--speed-time", "60", "--retry", "1",', '"--retry", "3",'),
+    "lowfloor":  ('"--speed-limit", "80000",', '"--speed-limit", "65536",'),
+    "young":     ("and _csqtt_up_s(_csqtt_main_pid(i)) >= 5), \"\")", "and _csqtt_main_pid(i)), \"\")"),
+    "agefield":  ('        return up - int(st.rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")',
+                  '        return up - int(st.rsplit(")", 1)[1].split()[20]) / os.sysconf("SC_CLK_TCK")'),
+    "switchmemo": ("    if _rf and _rf.get(\"ver\") == ver:             # undone on this node (D6): never into the slot", "    if False:             # undone on this node (D6): never into the slot"),
+    "nostamp":   ("    os.replace(prevp, binshared)\n    _csqtt_write_ver(old, line)\n", "    os.replace(prevp, binshared)\n"),
+    "norestart": ("    os.replace(prevp, binshared)\n    _csqtt_write_ver(old, line)\n    _csqtt_restart_line(binshared, ifs, insts, line)\n",
+                  "    os.replace(prevp, binshared)\n    _csqtt_write_ver(old, line)\n"),
+    "nomemo":    ('    _CSQTT_RUN_FAILED[line] = {"ver": ver, "why": why[:200]}\n', ""),
+    "retry":     ("                if (not _switched and _run_ver and _run_ver != _csqtt_installed_ver(_cur) and not _rf\n",
+                  "                if (not _switched and _run_ver and _run_ver != _csqtt_installed_ver(_cur)\n"),
+    "sticky":    ("                    _CSQTT_RUN_FAILED.pop(_cur, None); _rf = None   # another version named", "                    pass   # another version named"),
+    "noreport":  ('                    **({"ver_failed": dict(_vf)} if _vf else {}),\n', ""),
+    "nowords":   ("    why = err or why                              # docker:", "    pass                              # docker:"),
+    "keepprev":  ("    if not why:\n        with contextlib.suppress(OSError): os.remove(prevp)\n", "    if not why:\n"),
+}
+FAILS = []
+def check(name, ok, detail=""):
+    print(("  PASS " if ok else "  FAIL ") + name + (("  — " + str(detail)[:400]) if detail and not ok else ""), flush=True)
+    if not ok:
+        FAILS.append(name)
+
+src = open(NODED, encoding="utf-8").read()
+if PLANT:
+    a, b = PLANTS[PLANT]
+    assert src.count(a) == 1, "plant anchor not unique/absent — this run would measure nothing: " + PLANT
+    src = src.replace(a, b)
+TMP = tempfile.mkdtemp(prefix="mrtt-upstream-node-")
+p = os.path.join(TMP, "swg-noded"); open(p, "w", encoding="utf-8").write(src)
+os.environ["SWG_NO_REEXEC"] = "1"
+ld = importlib.machinery.SourceFileLoader("swgnoded_mrtt_upstream", p)
+N = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+try:
+    ld.exec_module(N)
+except SystemExit:
+    pass
+sys.excepthook = sys.__excepthook__              # noded's own hook sends a traceback to its log, where nobody reads it
+
+LOG = []
+N.log = lambda lvl, msg, *a: LOG.append(msg % a if a else msg)
+N._turn_arch = lambda: "amd64"
+N._turn_arch_ok = lambda: True
+N.CSQTT_ROOT = os.path.join(TMP, "csqtt"); N.CSQTT_BIN_DIR = N.CSQTT_ROOT + "/.bin"
+N.CSQTT_RECORD = os.path.join(TMP, "csqtt.json")
+
+# ── upstream, faked: curl answers from these archives; a host listed in DOWN does not answer ─────────────────────────
+REL, DOWN, CURLS, ARGS = {}, set(), [], []
+def release(x, members=None, sha=None):
+    if members is None:
+        members = {"mrtt-server-v%s/mrtt-server-linux-%s" % (x, a): ("#!/bin/sh\n# MRTT %s %s\n" % (x, a)).encode() for a in ("amd64", "arm64", "armv7")}
+        members["mrtt-server-v%s/deploy.sh" % x] = b"#!/bin/sh\n"
+    bio = io.BytesIO()
+    with tarfile.open(fileobj=bio, mode="w:gz") as tf:
+        for n, body in members.items():
+            ti = tarfile.TarInfo(n); ti.size, ti.mode = len(body), 0o755
+            tf.addfile(ti, io.BytesIO(body))
+    raw = bio.getvalue()
+    REL[x] = {"tgz": raw, "sha": sha if sha is not None else hashlib.sha256(raw).hexdigest() + "  mrtt_server-v%s.tar.gz\n" % x}
+    return members
+class R:
+    def __init__(s, rc, out="", err=""): s.returncode, s.stdout, s.stderr = rc, out, err
+def fake_run(args, **kw):
+    if not args or args[0] != "curl":
+        return R(1)
+    url = next(a for a in args if "://" in a)
+    CURLS.append(url); ARGS.append(list(args))
+    if any(url.startswith(h) for h in DOWN):
+        return R(7, "", "curl: (7) Failed to connect")
+    x = url.split("/download/v", 1)[1].split("/", 1)[0] if "/download/v" in url else ""
+    rel = REL.get(x)
+    if not rel:
+        return R(22, "", "curl: (22) 404")
+    if url.endswith(".sha256"):
+        return R(0, rel["sha"])
+    open(args[args.index("-o") + 1], "wb").write(rel["tgz"])
+    return R(0)
+N.run = fake_run
+
+GOOD = "#!/bin/sh\ntrap '' HUP\nexec sleep 300\n"
+DIES = "#!/bin/sh\nsleep 2\nexit 2\n"            # as a build that exits on a flag it does not know, a beat after starting
+
+try:
+    print("[1] D5 upstream's archive, direct")
+    m = release("2.3")
+    dest = os.path.join(TMP, "slot", "csqtt-server")
+    ok, why = N._mrtt_release_get("mrtt-2.3", "amd64", dest)
+    check("fetched: this arch's member, byte for byte, executable", ok and os.path.isfile(dest) and open(dest, "rb").read() == m["mrtt-server-v2.3/mrtt-server-linux-amd64"]
+          and os.stat(dest).st_mode & 0o777 == 0o755, (ok, why))
+    check("…nothing left beside it (archive, temp file)", sorted(os.listdir(os.path.dirname(dest))) == ["csqtt-server"], os.listdir(os.path.dirname(dest)))
+    check("…its .sha256 and the archive were asked of upstream's release v2.3",
+          CURLS[-2:] == ["https://github.com/ttrroyy/MRTT/releases/download/v2.3/mrtt_server-v2.3.tar.gz.sha256",
+                         "https://github.com/ttrroyy/MRTT/releases/download/v2.3/mrtt_server-v2.3.tar.gz"], CURLS[-2:])
+    check("…and said: it came from GitHub direct", any("came from GitHub direct" in l for l in LOG), LOG)
+    a = ARGS[-1]
+    check("…the archive's curl stops on a link too slow to bring it in its 600 s (the floor at least v2.1's need, one retry)",
+          "--speed-limit" in a and int(a[a.index("--speed-limit") + 1]) * 600 >= 46974854 and "--speed-time" in a
+          and a[a.index("--max-time") + 1] == "600" and a[a.index("--retry") + 1] == "1", a)
+    os.environ["SWG_TURN_MIRROR"] = "https://ghproxy.test/"
+    DOWN.add("https://github.com/"); CURLS.clear(); os.remove(dest)
+    ok, why = N._mrtt_release_get("mrtt-2.3", "amd64", dest)
+    check("GitHub silent → the operator's mirror prefix, checksum through it", ok and CURLS[-1].startswith("https://ghproxy.test/https://github.com/"), (ok, why, CURLS))
+    DOWN.clear(); os.environ.pop("SWG_TURN_MIRROR")
+    if not os.path.exists(dest):                 # the mirror leg failed: the next checks still need a slot to compare
+        N._mrtt_release_get("mrtt-2.3", "amd64", dest)
+    old = open(dest, "rb").read()
+    release("2.4", sha="ab" * 32 + "  mrtt_server-v2.4.tar.gz\n")
+    ok, why = N._mrtt_release_get("mrtt-2.4", "amd64", dest)
+    check("a checksum mismatch → refused, the slot untouched", not ok and "checksum mismatch" in why and open(dest, "rb").read() == old, why)
+    ok, why = N._mrtt_release_get("mrtt-2.5", "amd64", dest)
+    check("no .sha256 (no release) → refused, said", not ok and "checksum" in why and open(dest, "rb").read() == old, why)
+    release("2.6", members={"mrtt-server-v2.6/mrtt-server-linux-arm64": b"arm"})
+    ok, why = N._mrtt_release_get("mrtt-2.6", "amd64", dest)
+    check("no member for this arch → refused, said", not ok and "no server for amd64" in why and open(dest, "rb").read() == old, why)
+    CURLS.clear()
+    ok, why = N._mrtt_release_get("2.5.3", "amd64", dest)
+    check("a version that is not an MRTT one → refused, nothing asked", not ok and not CURLS, why)
+    check("no temp file left by any of them", sorted(os.listdir(os.path.dirname(dest))) == ["csqtt-server"], os.listdir(os.path.dirname(dest)))
+    SRC = []
+    N._csqtt_panel_fetch = lambda *a, **k: False
+    real_mrtt, real_swg = N._mrtt_release_get, N._swg_release_get
+    N._mrtt_release_get = lambda *a: SRC.append("upstream") or (True, "")
+    N._swg_release_get = lambda *a: SRC.append("ours") or (True, "")
+    N._csqtt_fetch_bin({"ver": "mrtt-2.3"}, dest, "mrtt"); N._csqtt_fetch_bin({"ver": "2.5.3"}, dest, "2.5")
+    N._mrtt_release_get, N._swg_release_get = real_mrtt, real_swg
+    check("_csqtt_fetch_bin after the mirror: upstream for the mrtt line, our release for 2.5", SRC == ["upstream", "ours"], SRC)
+
+    print("\n[2] D6 a build that does not stay up — docker")
+    N.NODE_KIND = "docker"
+    N._csqtt_clear_stale_tun = lambda iface: None
+    N._csqtt_argv = lambda inst, binp: [binp, N._csqtt_dir(inst["iface"])]
+    N._csqtt_adopted_users = lambda *a, **k: {}
+    N._csqtt_env_drifted = lambda *a, **k: False
+    N.bind_heal_due = lambda *a, **k: False
+    def guard(cmd, *a, **k):
+        if "link" in str(cmd) and "del" in str(cmd):
+            raise AssertionError("the test reached a link delete: " + str(cmd))
+        return R(0)
+    N.host_sh = guard
+    BUILD, FETCHES = {}, []
+    def fake_fetch(inst, dest, line="2.1"):
+        v = inst.get("ver") or ""
+        FETCHES.append(v)
+        if BUILD.get(v) is None:
+            return "the mirror had no " + v
+        os.makedirs(os.path.dirname(dest), exist_ok=True)
+        open(dest + ".pdl", "w").write(BUILD[v]); os.chmod(dest + ".pdl", 0o755); os.replace(dest + ".pdl", dest)   # as every fetch: a new inode
+        N._csqtt_write_ver(v, line)
+        return ""
+    N._csqtt_fetch_bin = fake_fetch
+    BUILD.update({"mrtt-2.1": GOOD, "mrtt-2.2": DIES, "mrtt-2.3": GOOD + "# 2.3\n", "mrtt-2.4": DIES,
+                  "mrtt-2.5": "#!/bin/sh\necho 'flag provided but not defined: -no-such-flag' >&2\nexit 2\n"})
+    slot = N._csqtt_bin_shared("mrtt")
+    REC = {"lo": {"iface": "lo", "listen": "0.0.0.0:46000", "tun_addr": "10.66.67.1/24", "line": "mrtt", "fork": "mrtt",
+                  "panel_managed": True, "pw_seen": True, "passwords": {"pw1": {}}, "password": "owner", "web_pass": "w"}}
+    json.dump(REC, open(N.CSQTT_RECORD, "w"))
+    fake_fetch({"ver": "mrtt-2.1"}, slot, "mrtt")
+    os.makedirs(N._csqtt_dir("lo"), exist_ok=True); N._csqtt_relink(N._csqtt_dir("lo") + "/server", slot)
+    N._csqtt_docker_start(dict(REC["lo"]))
+    p0 = N._csqtt_docker_pid("lo")
+    real_up = N._csqtt_up_s
+    check("a process's age from /proc: the server just started is under 5 s, PID 1 is older, no pid is 0",
+          0 <= real_up(p0) < 5 and real_up(1) > 5 and real_up(0) == 0, (real_up(p0), real_up(1)))
+    N._csqtt_up_s = lambda pid: 60.0 if pid else 0.0   # the servers below count as up a while before each swap
+    t0 = time.time()
+    err = N._csqtt_update_binary(dict(REC["lo"]), "mrtt-2.2", ["lo"], "mrtt")
+    check("the update says it did not stay up, and what it went back to", "mrtt-2.2 did not stay up" in err and "back on mrtt-2.1" in err, err)
+    check("…the old program is back in the slot, its version stamped", open(slot).read() == GOOD and N._csqtt_installed_ver("mrtt") == "mrtt-2.1",
+          (open(slot).read()[:40], N._csqtt_installed_ver("mrtt")))
+    check("…the server runs again (on it)", bool(N._csqtt_docker_pid("lo")) and N._csqtt_docker_pid("lo") != p0, (p0, N._csqtt_docker_pid("lo")))
+    check("…no .prev left", not os.path.exists(slot + ".prev"))
+    check("…memoed: this version, and why", (N._CSQTT_RUN_FAILED.get("mrtt") or {}).get("ver") == "mrtt-2.2"
+          and (N._CSQTT_RUN_FAILED["mrtt"].get("why") or ""), N._CSQTT_RUN_FAILED)
+    check("…within the stable verify's bound (about 10 s, not a loop)", time.time() - t0 < 30, time.time() - t0)
+    N._csqtt_read_store = lambda *a, **k: {}
+    row = next((r for r in N.csqtt_snapshot() if r.get("iface") == "lo"), {})
+    check("the snapshot reports ver_failed on the line's server, beside what it runs",
+          (row.get("ver_failed") or {}).get("ver") == "mrtt-2.2" and row.get("version") == "mrtt-2.1", row)
+    want = {"lo": {"listen": "0.0.0.0:46000", "tun_addr": "10.66.67.1/24", "passwords": {"pw1": {}}, "line": "mrtt", "fork": "mrtt", "ver": "mrtt-2.2"}}
+    FETCHES.clear(); p1 = N._csqtt_docker_pid("lo")
+    res = N.reconcile_csqtt(want)
+    check("the reconcile does not try that version again: no fetch, no restart, no error every pass",
+          FETCHES == [] and N._csqtt_docker_pid("lo") == p1 and not res.get("errors"), (FETCHES, res))
+    want["lo"]["ver"] = "mrtt-2.3"
+    N.reconcile_csqtt(want)
+    check("another version named: the memo goes, it is fetched and installed", FETCHES == ["mrtt-2.3"] and "mrtt" not in N._CSQTT_RUN_FAILED
+          and N._csqtt_installed_ver("mrtt") == "mrtt-2.3" and not os.path.exists(slot + ".prev"), (FETCHES, N._CSQTT_RUN_FAILED))
+    row = next((r for r in N.csqtt_snapshot() if r.get("iface") == "lo"), {})
+    check("…and the snapshot no longer reports it", "ver_failed" not in row, row)
+    err = N._csqtt_update_binary(dict(REC["lo"]), "mrtt-2.5", ["lo"], "mrtt")
+    check("a build that exits at once: the reason is the server's own last words (an unknown flag)",
+          "flag provided but not defined: -no-such-flag" in err and "flag provided" in (N._CSQTT_RUN_FAILED.get("mrtt") or {}).get("why", "")
+          and N._csqtt_installed_ver("mrtt") == "mrtt-2.3" and bool(N._csqtt_docker_pid("lo")), (err, N._CSQTT_RUN_FAILED))
+    N._CSQTT_RUN_FAILED.clear()
+    N._csqtt_docker_stop("lo")
+    err = N._csqtt_update_binary(dict(REC["lo"]), "mrtt-2.4", ["lo"], "mrtt")
+    check("no server running before the swap: nothing judged — the new build stays, nothing memoed (as before)",
+          N._csqtt_installed_ver("mrtt") == "mrtt-2.4" and "mrtt" not in N._CSQTT_RUN_FAILED and not os.path.exists(slot + ".prev"), err)
+    N._csqtt_docker_stop("lo")
+    ino = os.stat(slot).st_ino
+    err = N._csqtt_update_binary(dict(REC["lo"]), "mrtt-9.9", ["lo"], "mrtt")
+    check("a fetch that fails: the slot as it was (same file), no .prev, the reason, nothing memoed",
+          "no mrtt-9.9" in err and os.stat(slot).st_ino == ino and not os.path.exists(slot + ".prev") and "mrtt" not in N._CSQTT_RUN_FAILED, err)
+    BUILD.update({"2.5.3": GOOD, "2.5.4": GOOD + "# 2.5.4\n"})
+    REC["lo"]["line"] = "2.5"; json.dump(REC, open(N.CSQTT_RECORD, "w"))
+    s25 = N._csqtt_bin_shared("2.5"); fake_fetch({"ver": "2.5.3"}, s25, "2.5"); N._csqtt_relink(N._csqtt_dir("lo") + "/server", s25)
+    N._csqtt_docker_start(dict(REC["lo"])); p2 = N._csqtt_docker_pid("lo")
+    err = N._csqtt_update_binary(dict(REC["lo"]), "2.5.4", ["lo"], "2.5")
+    check("csqtt 2.5: a build that stays up stays — restarted onto it, its .prev removed",
+          err == "" and N._csqtt_installed_ver("2.5") == "2.5.4" and open(s25).read().endswith("# 2.5.4\n")
+          and N._csqtt_docker_pid("lo") not in (None, p2) and not os.path.exists(s25 + ".prev"), err)
+    N._CSQTT_RUN_FAILED["mrtt"] = {"ver": "mrtt-2.2", "why": "the server exited within seconds of starting"}
+    FETCHES.clear(); stamp = N._csqtt_installed_ver("mrtt"); p3 = N._csqtt_docker_pid("lo")
+    res = N._csqtt_switch_line(dict(REC["lo"]), "2.5", "mrtt", "mrtt-2.2", siblings=(), stopped=())
+    check("a line switch into a version this node undid: nothing fetched, the slot and the server as they were, line_failed",
+          res[1] is True and "mrtt-2.2 did not stay up here" in res[0] and FETCHES == [] and N._csqtt_installed_ver("mrtt") == stamp
+          and N._csqtt_docker_pid("lo") == p3, (res, FETCHES, N._csqtt_installed_ver("mrtt")))
+    N._CSQTT_RUN_FAILED.clear()
+    N._csqtt_docker_stop("lo")
+
+    print("\n[3] D6 — systemd")
+    N.NODE_KIND = "systemd"
+    UNITS = {}                                  # unit -> {"pid", "loop"}
+    SH = []
+    def systemctl(cmd, *a, **k):
+        SH.append(cmd)
+        if "systemctl restart" in cmd:
+            u = cmd.split("systemctl restart ", 1)[1].split()[0]
+            own = (UNITS.get(u) or {}).get("own")   # crash-looping for its own reason, whatever the build
+            UNITS[u] = {"pid": UNITS.get(u, {}).get("pid", 100) + 1, "own": own,
+                        "loop": own or open(N._csqtt_bin_shared("mrtt")).read() == DIES}
+        if "show -p MainPID" in cmd:
+            u = cmd.split("--value ", 1)[1].split()[0]
+            st = UNITS.get(u) or {}
+            if st.get("loop"):
+                st["pid"] += 1                 # Restart=on-failure: a new process every time it is looked at
+            return R(0, str(st.get("pid", 0)))
+        if "is-active" in cmd:
+            u = cmd.split("is-active ", 1)[1].split()[0]
+            return R(0, "active" if u in UNITS else "inactive")
+        return R(0)
+    N.host_sh = systemctl
+    N._csqtt_lay = lambda *a, **k: ""
+    REC2 = {i: dict(REC["lo"], iface=i, line="mrtt") for i in ("lo", "csqtt2")}
+    N._csqtt_load = lambda: REC2
+    fake_fetch({"ver": "mrtt-2.1"}, slot, "mrtt")
+    N._CSQTT_RUN_FAILED.clear()
+    for i in REC2:
+        UNITS[N._csqtt_svc(i)] = {"pid": 50, "loop": False}
+    SH.clear()
+    err = N._csqtt_update_binary(dict(REC2["lo"]), "mrtt-2.2", ["lo", "csqtt2"], "mrtt")
+    rs = [c for c in SH if "systemctl restart" in c]
+    check("a unit whose process keeps changing is judged failed: the old program back, its version stamped, memoed",
+          "did not stay up" in err and open(slot).read() == GOOD and N._csqtt_installed_ver("mrtt") == "mrtt-2.1"
+          and (N._CSQTT_RUN_FAILED.get("mrtt") or {}).get("ver") == "mrtt-2.2", (err, N._CSQTT_RUN_FAILED))
+    check("…every server of the line restarted twice: onto the new build, then back", len(rs) == 4
+          and sum(N._csqtt_svc("csqtt2") in c for c in rs) == 2, rs)
+    N._CSQTT_RUN_FAILED.clear(); SH.clear()
+    err = N._csqtt_update_binary(dict(REC2["lo"]), "mrtt-2.3", ["lo", "csqtt2"], "mrtt")
+    check("a unit that stays up keeps the new build, one restart each", err == "" and N._csqtt_installed_ver("mrtt") == "mrtt-2.3"
+          and len([c for c in SH if "systemctl restart" in c]) == 2 and not os.path.exists(slot + ".prev"), (err, SH))
+    BUILD["mrtt-2.6"] = GOOD + "# 2.6\n"
+    UNITS[N._csqtt_svc("csqtt2")] = {"pid": 1000, "loop": True, "own": True}   # a server crash-looping on its own config
+    N._csqtt_up_s = lambda pid: 0.0 if not pid else (1.0 if pid >= 1000 else 60.0)   # …so each of its runs is young
+    err = N._csqtt_update_binary(dict(REC2["lo"]), "mrtt-2.6", ["csqtt2", "lo"], "mrtt")
+    check("a server crash-looping for its own reason is not the judge: the healthy one after it is, and a good build stays",
+          err == "" and N._csqtt_installed_ver("mrtt") == "mrtt-2.6" and "mrtt" not in N._CSQTT_RUN_FAILED
+          and not os.path.exists(slot + ".prev"), (err, N._CSQTT_RUN_FAILED))
+    N._csqtt_up_s = lambda pid: 60.0 if pid else 0.0
+    UNITS.clear(); SH.clear()
+    N._csqtt_verify = lambda iface: ""
+    err = N._csqtt_update_binary(dict(REC2["lo"]), "mrtt-2.4", ["lo", "csqtt2"], "mrtt")
+    check("no unit running before the swap: not judged, the new build stays", N._csqtt_installed_ver("mrtt") == "mrtt-2.4"
+          and "mrtt" not in N._CSQTT_RUN_FAILED and not os.path.exists(slot + ".prev"), err)
+except Exception as e:                           # a defect that raises is a check that could not pass: said as one
+    check("the run reached its end", False, "%s: %s" % (type(e).__name__, e))
+finally:
+    N.NODE_KIND = "docker"
+    for i in ("lo",):
+        try:
+            N._csqtt_docker_stop(i)
+        except Exception:
+            pass
+    shutil.rmtree(TMP, ignore_errors=True)
+
+print()
+if FAILS:
+    print("FAIL (%d): %s" % (len(FAILS), "; ".join(FAILS)))
+    sys.exit(1)
+print("ALL PASS" + (" — but plant %r was planted and should have gone RED" % PLANT if PLANT else ""))
+sys.exit(2 if PLANT else 0)

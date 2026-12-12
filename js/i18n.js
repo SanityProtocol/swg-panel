@@ -3,7 +3,7 @@
  * LAYER 0 (see docs/APP-JS-SPLIT-PLAN.md §8). A LEAF: imports nothing from js/, because util.js's
  * formatters (T("just now"), "3d ago") are themselves translatable and import THIS.
  *
- * The key IS the English text. `T("Delete peer")` — not `T("peers.delete.title")`. Three reasons, in a
+ * The key IS the English text. `T("Delete device")` — not `T("devices.delete.title")`. Three reasons, in a
  * ~2,300-string retrofit: nobody has to invent 2,300 names, the call site still shows you the sentence
  * you are reading, and an untranslated string renders as correct English instead of a bare key. The cost
  * is that editing the English silently orphans its translation — which is why the catalog is GENERATED
@@ -12,7 +12,7 @@
  * Two escapes from plain lookup:
  *   context   T("nodes|Remove") — same English, different translation. The prefix is stripped for the
  *             fallback, so an untranslated context key still renders "Remove".
- *   variables T("Rotated keys for {n} peers", { n }) — never build a sentence with `+`. Word order
+ *   variables T("Rotated keys for {n} devices", { n }) — never build a sentence with `+`. Word order
  *             differs between languages, and three concatenated fragments cannot be reordered.
  *
  * WHY `T` AND NOT THE CONVENTIONAL `t`: this codebase had `t` long before it had translations — it is the
@@ -21,7 +21,7 @@
  * TypeError at render. Renaming one import beat renaming hundreds of locals.
  *
  * Counting is not interpolation. Russian has three plural forms where English has two, so a count needs
- * plural(n, "peer"), which consults the catalog's own noun table — see PLURALS in js/lang/ru.js.
+ * plural(n, "device"), which consults the catalog's own noun table — see PLURALS in js/lang/ru.js.
  */
 
 import { h } from "preact";
@@ -98,7 +98,7 @@ export function T(key, vars) {
    let the caller render the pieces around the styled element.
 
      const [before, after] = Tsplit("Rotate the keys for {what} of {name}.", "what", { name });
-     html`${before}<b>${plural(n, "peer")}</b>${after}`
+     html`${before}<b>${plural(n, "device")}</b>${after}`
 
    Returns [before, after] — `after` is "" when the marker is missing, so a broken key degrades to a prefix
    rather than throwing. */
@@ -119,7 +119,7 @@ export function Tsplit(key, marker, vars) {
    than as something to copy, and it silently changes a UI the translation is supposed to leave alone.
 
    Only these two are understood, so a catalog entry can never inject markup — and vars are substituted
-   AFTER the markers are parsed, so a value that happens to contain a `*` or a backtick (a URL, a peer
+   AFTER the markers are parsed, so a value that happens to contain a `*` or a backtick (a URL, a device
    name someone typed) is text, not markup.
 
    Use T() for anything with one styled run or none, and Tsplit() when the styled part is a value the code
@@ -156,7 +156,7 @@ export function Trich(key, vars) {
 }
 
 /* Just the noun in the form `n` requires, without the number — for the layouts that style the count
-   separately ("12" in one span, "peers" in the next). Same table, same rules; only the number is dropped. */
+   separately ("12" in one span, "devices" in the next). Same table, same rules; only the number is dropped. */
 export function pluralWord(n, noun) {
   const out = plural(n, noun), sp = out.indexOf(" ");
   return sp < 0 ? out : out.slice(sp + 1);
@@ -186,6 +186,8 @@ export function srvText(r) {
    panel deliberately doesn't guess the plural, because Russian picks between three forms and the rule
    isn't derivable from English. Declining it here means the same wire payload reads correctly in any
    language we add later. */
+// the panel's (and the log's) counted nouns, in the words every screen uses: a device, its connection (1.8.12 item 25)
+const SRV_NOUN = { peer: "device", target: "connection" };
 export function srvVars(vars) {
   if (!vars) return undefined;
   const out = {};
@@ -193,7 +195,7 @@ export function srvVars(vars) {
     const v = vars[k];
     // …and a PHRASE the panel nested as a sentence of its own (`perr("traffic cascaded in")`) is translated before it goes in
     out[k] = (v && typeof v === "object" && "error_key" in v) ? srvText(v)
-      : (v && typeof v === "object" && "n" in v) ? plural(v.n, v.noun) : v;
+      : (v && typeof v === "object" && "n" in v) ? plural(v.n, SRV_NOUN[v.noun] || v.noun) : v;
   }
   return out;
 }
@@ -207,20 +209,20 @@ export function srvVars(vars) {
 const USER_FIELDS = { tag: "Tag", note: "Note", vk_link: "VK call link", vk_links: "VK call links", expiry: "Subscription expiry" };
 const ACT_FIELDS = { awg_params: "act|AmneziaWG parameters", listen_port: "act|listen port", mtu: "MTU" };
 const LEGACY_DETAIL = {
-  "Deleted peer": [[/^(\d+) targets?$/, m => plural(+m[1], "target")]],
+  "Deleted peer": [[/^(\d+) targets?$/, m => plural(+m[1], "connection")]],
   "Unassigned peer": [[/^was (.+)$/, m => T("was {v1}", { v1: m[1] })]],
   "Assigned peer": [[/^fresh key issued$/, () => T("fresh key issued")]],
   "An exit key restore expired without being applied": [[/^the node never reported the restored key — it may be too old to accept one$/,
     () => T("the node never reported the restored key — it may be too old to accept one")]],
   "Interface came back different from the request": [[/^(.+): (awg_params|listen_port|mtu)$/, m => `${m[1]}: ${T(ACT_FIELDS[m[2]])}`]],
   "Adopted from the live interface": [[/^couldn't read (.+?) — adopted from the live interface instead \(keys, peers and ports kept; any DNS\/Table\/PostUp lines in that file are not\)$/,
-    m => T("couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)", { v1: m[1] })]],
+    m => T("couldn't read {v1} — adopted from the live interface instead (keys, devices and ports kept; any DNS/Table/PostUp lines in that file are not)", { v1: m[1] })]],
   "Updated panel settings": [[/^(.+)$/, m => m[1].split(", ").map(x => T(x)).join(", ")]],
   "Updated user": [[/^([a-z_]+(?:, [a-z_]+)*)$/, m => m[1].split(", ").map(f => (USER_FIELDS[f] ? T(USER_FIELDS[f]) : f)).join(", ")]],
 };
 // …and the reclaimed-server rows, whose verb carried the family (see LEGACY_VERB)
-const RECLAIMED = [[/^(\d+) user\(s\) kept$/, m => T("{count} kept", { count: plural(+m[1], "user") })],
-                   [/^no users in its store$/, () => T("no users in its store")]];
+const RECLAIMED = [[/^(\d+) user\(s\) kept$/, m => T("{count} kept", { count: plural(+m[1], "device") })],
+                   [/^no users in its store$/, () => T("no devices in its store")]];
 for (const v of ["Reclaimed a WDTT server", "Reclaimed a csqtt server", "Reclaimed a wdtt server"]) LEGACY_DETAIL[v] = RECLAIMED;
 
 /* An activity row's NAME is a value — a person, a node, an interface — and renders as it is. Two rows once carried
@@ -230,8 +232,8 @@ for (const v of ["Reclaimed a WDTT server", "Reclaimed a csqtt server", "Reclaim
 export function srvName(e) {
   const n = (e && e.name) || "";
   if (e && e.verb === "Update requested" && n === "with the panel") return T("with the panel");
-  // A peer with no title and no owner is logged under this stand-in (peer_label), not under a name of its own.
-  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned peer");
+  // A device with no title and no owner is logged under this stand-in (peer_label), not under a name of its own.
+  if (e && e.kind === "peer" && n === "unassigned peer") return T("unassigned device");
   // the settings sections a Save touched: the SPA's own labels, written in English (OE, 1.8.9: «Subscriptions» on a Russian screen)
   if (e && e.verb === "Updated panel settings") return n.split(", ").map(x => T(x)).join(", ");
   const m = e && e.verb === "Starting interface" && /^(.+) \(automatic, attempt (\d+) of (\d+)\)$/.exec(n);
@@ -241,7 +243,7 @@ export function srvName(e) {
 
 export function srvDetail(e) {
   if (!e) return "";
-  if (e.detail_key) return T(e.detail_key, srvVars(e.detail_vars));
+  if (e.detail_key) { const f = shown()[e.detail_key]; return f ? f(srvVars(e.detail_vars), e.detail_vars || {}) : T(e.detail_key, srvVars(e.detail_vars)); }
   const d = e.detail || "";
   for (const [re, f] of (d && LEGACY_DETAIL[e.verb]) || []) { const m = re.exec(d); if (m) return f(m); }
   return d;
@@ -256,11 +258,35 @@ const LEGACY_VERB = [
   [/^VK links per new user: (\d+) → (\d+)$/, m => T("VK links per new user: %d → %d").replace("%d", m[1]).replace("%d", m[2])],
   [/^Reclaimed a (wdtt|csqtt) server$/, m => T(m[1] === "wdtt" ? "Reclaimed a WDTT server" : "Reclaimed a csqtt server")],
 ];
+/* A device's verbs and details as the log stored them ("Created peer"): the panel still writes them and rows on disk are never
+   rewritten, so they are shown in the words every screen uses (1.8.12 item 25) — built once, after the catalog has loaded. */
+let _shown = null;
+const shown = () => _shown || (_shown = {
+  "Created peer": () => T("act|Created device"), "Created WDTT peer": () => T("act|Created WDTT device"),
+  "Created csqtt peer": () => T("act|Created csqtt device"), "Deleted peer": () => T("act|Deleted device"),
+  "Renamed peer": () => T("act|Renamed device"), "Edited peer config": () => T("act|Edited device config"),
+  "Assigned peer": () => T("act|Assigned device"), "Unassigned peer": () => T("act|Unassigned device"),
+  "Adopted peer": () => T("act|Adopted device"), "Corrected peer address": () => T("act|Corrected device address"),
+  "Rotated csqtt peer password": () => T("act|Rotated csqtt device password"),
+  "Imported WDTT user from adopted server": () => T("act|Imported WDTT device from adopted server"),
+  "Imported csqtt user from adopted server": () => T("act|Imported csqtt device from adopted server"),
+  "Imported peer from an adopted container": () => T("act|Imported device from an adopted container"),
+  "Imported peer from an onboarded interface": () => T("act|Imported device from an onboarded interface"),
+  "Added deployment": () => T("act|Added connection"), "Removed deployment": () => T("act|Removed connection"),
+  "Changed deployment settings": () => T("act|Changed connection settings"),
+  "Changed deployment speed limit": () => T("act|Changed connection speed limit"),
+  "peers kept on {v1}; copies removed: {v2}": v => T("devices kept on {v1}; copies removed: {v2}", v),
+  // a reclaimed WDTT / csqtt server (its only writer) counts the passwords in its store as "user": each is a device
+  "{count} kept": (v, d) => { const c = (d || {}).count || {}; return T("{count} kept", c.noun === "user" ? { count: plural(+c.n || 0, "device") } : v); },
+  "no users in its store": () => T("no devices in its store"),
+  "couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)": v => T("couldn't read {v1} — adopted from the live interface instead (keys, devices and ports kept; any DNS/Table/PostUp lines in that file are not)", v),
+});
 export const srvVerb = v => {
   if (!v) return "";
   // A verb whose English is also a BUTTON's: the catalog holds the button's imperative («Сбросить выученные IP»),
   // and the log needs what happened — its own context key, for the rows already on disk too.
   if (v === "Reset learned IPs") return T("act|Reset learned IPs");
+  if (shown()[v]) return shown()[v]();
   if (STR[v] == null) for (const [re, f] of LEGACY_VERB) { const m = re.exec(v); if (m) return f(m); }
   return T(v);
 };

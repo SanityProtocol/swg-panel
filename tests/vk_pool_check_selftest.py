@@ -5,7 +5,8 @@ Drives the REAL panel over HTTP against a stub of VK's API (SWG_PANEL_VK_API), w
 
   [1]  a pool of 100 links is saved and read back whole — no 64 cap
   [2]  a bare hash becomes https://vk.ru/call/join/<hash> on every server entry path (pool save, user vk_link, user
-       vk_links); a 15-character one is refused on both; a full link is stored as typed
+       vk_links); a 15-character one is refused on both; a full link is stored as typed; a link the users door refuses
+       (http://, a #fragment, a path after the hash, another site) is refused by the pool's save too (1.8.12)
   [3]  the poll carries no vk_pool, but vk_pool_rev and the live count; GET /api/vk-pool carries the list
   [4]  a row check against the stub: alive → nothing marked; dead twice → marked `dead_by: "check"` and its holders
        moved; dead once then alive → not marked
@@ -33,6 +34,11 @@ Drives the REAL panel over HTTP against a stub of VK's API (SWG_PANEL_VK_API), w
   [26] GET /api/vk-pool reads the rev before the pool (a torn read is refused, never accepted)  (in-process)
   [27] the automatic run waits out the settle after a start
   [28] a run that finds most of the pool dead marks nothing and says so ("suspect"); a row's Check still marks
+  [29] a row an older build stored that the users door refuses, unchanged, does not refuse a save of another; edited,
+       or a new link of that shape, is refused (1.8.12)  (in-process)
+  [30] …and that row is DEAD, read so where the pool is read: not live, never picked, a holder's copy replaced at the
+       cascade; a "mark alive" saves it dead; a stored bare hash is a good link; the editor marks the row and offers no
+       "mark alive" for it (1.8.12, card pool-old-row)  (in-process, and the editor's source)
 
 Run: python3 tests/vk_pool_check_selftest.py     (0 = pass)
      --perturb   plant each defect in turn → every one must go RED (exit 0 when all are caught)
@@ -78,6 +84,18 @@ PLANTS = {   # name: (old text, planted text)
     "res-anyurl": ('if at >= cut and urls.get(k) == u}', 'if at >= cut and k in urls}'),
     "settle-sleep": ('    wait = VK_CHECK_SETTLE ', '    time.sleep(VK_CHECK_SETTLE); wait = VK_CHECK_TICK '),
     "poolv-off": ('        if body.get("pool_v") != 2:', '        if False:'),
+    "pool-door-rule": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h', '            if not h'),
+    "dead-derived": ('            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))',
+                     '            dead = bool(e.get("dead"))'),
+    "dead-unnormed": ('            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))',
+                      '            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(url)'),
+    "stored-flag-off": ('                dead = bool(stored.get("dead"))\n', '                pass\n'),
+    "edit-new-row": ('            if stored and not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):',
+                     '            if not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):'),
+    "writes-shape": ('                dead = bool(stored.get("dead"))\n', '                dead = bool(stored.get("dead"))\n            dead = dead or not _VK_CALL_RE.match(url)\n'),
+    "reply-unread": ('{"pool": _vk_pool_list(ps), "rev": ps["vk_pool_rev"], "reassigned": moved}', '{"pool": pool, "rev": ps["vk_pool_rev"], "reassigned": moved}'),
+    "pool-door-kept": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h',
+                       '            if (not _VK_CALL_RE.match(url)) or not h'),
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
                   '                         if _vk_mark(idx.get(eid), url, True))'),
     "pace-off": ('            if gap <= 0:\n                try:', '            if True:\n                try:'),
@@ -312,6 +330,13 @@ def run(server):
         check("[2] a bare hash in the pool becomes its link", code == 200 and J + a in urls and a not in urls, (code, r, urls[:2]))
         check("[2] a full link is stored as typed", J + b in urls)
         check("[2] a 15-character hash is refused in the pool", save_pool([{"url": "A" * 15}])[0] == 400)
+        # …and a link the users door refuses is refused by the pool too: the pool's own check was the hash alone, so it
+        # took these and handed them to every new user, whose saves were then refused (1.8.12: one check for both doors)
+        door_no = ["http://vk.com/call/join/" + H("HT", 1), J + H("FR", 2) + "#frag", J + H("SG", 3) + "/extra",
+                   "https://example.com/call/join/" + H("EX", 4)]
+        pool_codes = [save_pool([{"url": u}])[0] for u in door_no]
+        check("[2] a link the users door refuses is refused by the pool's save as well (http://, a #fragment, a path after "
+              "the hash, another site)", pool_codes == [400] * len(door_no), list(zip(door_no, pool_codes)))
         for n in ("u1", "u2", "u3", "u4"):
             call("POST", "/api/users/create", {"name": n})
         uid = sorted(users())[0]
@@ -321,6 +346,8 @@ def run(server):
         code, r = call("POST", "/api/users/update", {"id": uid, "vk_links": [h2, J + h1]})
         check("[2] a bare hash in a user's links becomes its link", code == 200 and users()[uid].get("vk_links") == [J + h2, J + h1], users()[uid].get("vk_links"))
         check("[2] a 15-character hash is refused for a user", call("POST", "/api/users/update", {"id": uid, "vk_link": "B" * 15})[0] == 400)
+        check("[2] …and the users door refuses each link the pool refuses above (the same rule, not a stricter one)",
+              [call("POST", "/api/users/update", {"id": uid, "vk_links": [u]})[0] for u in door_no] == [400] * len(door_no))
 
         # [3] the poll
         ps = ps_poll()
@@ -567,6 +594,84 @@ def inproc(server, check):
         m.vk_pool_api_get("/api/vk-pool", {"panel_settings": rec})
         o = [k for k in rec.order if k in ("vk_pool", "vk_pool_rev")]
         check("[26] GET /api/vk-pool reads the rev before the pool", o[:1] == ["vk_pool_rev"] and "vk_pool" in o, o)
+        # [29] a pool an older build saved holds a link the users door refuses (its check was the hash alone): the editor
+        # sends the whole pool, so that row, unchanged, must not refuse a save of another; a new or edited one is refused
+        json.dump({"users": {}, "peers": {}, "groups": {}}, open(D + "/users.json", "w"))
+        old, good = J + H("LG", 9101) + "#from-an-older-build", J + H("AL", 9102)
+        deps2 = {"panel_settings": {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1},
+                                                {"id": "ok", "url": good, "dead": False, "added": 1}], "vk_pool_rev": 5},
+                 "panel_settings_path": D + "/ps2.json", "roster_path": D + "/users.json", "node_snaps": {},
+                 "fleet": {"stats_dir": D}, "nodes_path": D + "/nodes.json"}
+        json.dump({}, open(D + "/nodes.json", "w"))
+        save2 = lambda pool: m.api("POST", "/api/vk-pool", {}, {"pool": pool, "rev": deps2["panel_settings"].get("vk_pool_rev"),
+                                                               "pool_v": 2}, deps2)[0]
+        kept = save2([{"id": "old", "url": old, "added": 1}, {"id": "ok", "url": good, "dead": True, "added": 1}])
+        after_kept = [(e["id"], e["dead"]) for e in deps2["panel_settings"]["vk_pool"]]
+        edited = save2([{"id": "old", "url": old + "x", "added": 1}, {"id": "ok", "url": good, "dead": True, "added": 1}])
+        added = save2([{"id": "old", "url": old, "added": 1}, {"id": "ok", "url": good, "dead": True, "added": 1},
+                       {"url": "http://vk.com/call/join/" + H("HT", 9103)}])
+        check("[29] a row an older build stored, unchanged, does not refuse the save of another (here: marked dead)",
+              kept == 200 and after_kept == [("old", False), ("ok", True)], (kept, after_kept))   # its stored flag kept: read dead ([30])
+        check("[29] …but that row edited, or a new link of that shape, is refused", (edited, added) == (400, 400), (edited, added))
+        # [30] that row is dead wherever the pool is read
+        bare = H("BH", 9201)                              # a bare hash stored as it was typed (a hand-edited settings file)
+        ps3 = {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1}, {"id": "ok", "url": good, "dead": False, "added": 1},
+                           {"id": "bare", "url": bare, "dead": False, "added": 1}], "vk_pool_rev": 7}
+        lst = {e["id"]: e["dead"] for e in m._vk_pool_list(ps3)}
+        check("[30] the old row reads dead; a good link and a stored bare hash do not", lst == {"old": True, "ok": False, "bare": False}, lst)
+        picks = {(m._vk_pool_pick(ps3, counts={}) or {}).get("id") for _ in range(30)}
+        check("[30] …so it is not live and never handed out", sorted(e["id"] for e in m._vk_pool_live(ps3)) == ["bare", "ok"]
+              and "old" not in picks, picks)
+        u = {"vk_links": [old], "vk_link": old, "vk_pool": {"old": old}}
+        moved = m._vk_user_sync(u, ps3)
+        check("[30] …a user holding it gets another pool link at the cascade, as for a dead one",
+              moved and old not in u["vk_links"] and len(u["vk_links"]) == 1 and "old" not in u["vk_pool"], (moved, u))
+        deps3 = dict(deps2, panel_settings=ps3, panel_settings_path=D + "/ps3.json")
+        st3, r3 = m.api("POST", "/api/vk-pool", {}, {"pool": [{"id": "old", "url": old, "dead": False, "added": 1},
+                                                             {"id": "ok", "url": good, "added": 1}, {"id": "bare", "url": bare, "added": 1}],
+                                                    "rev": 7, "pool_v": 2}, deps3)
+        stored = {e["id"]: e.get("dead") for e in deps3["panel_settings"]["vk_pool"]}
+        check("[30] …a save keeps its stored flag whatever dead it sends for it (the shape's dead is read, never written), "
+              "and its reply reads it dead",
+              st3 == 200 and stored["old"] is False and stored["ok"] is False
+              and {e["id"]: e["dead"] for e in (r3.get("data") or {}).get("pool") or []}.get("old") is True, (st3, stored, r3))
+        # …fixed by an edit (as the operator's hint says), it is alive again: the editor echoes the dead it read, and that
+        # dead was the shape's — the stored flag decides; one the operator had marked dead stays so; a NEW row sent dead stays dead
+        def edit_save(stored_dead, new_url, rows_extra=()):
+            ps4 = {"vk_pool": [{"id": "old", "url": old, "dead": stored_dead, "added": 1}], "vk_pool_rev": 9}
+            d4 = dict(deps2, panel_settings=ps4, panel_settings_path=D + "/ps4.json")
+            st4, _r4 = m.api("POST", "/api/vk-pool", {}, {"pool": [{"id": "old", "url": new_url, "dead": True, "added": 1}, *rows_extra],
+                                                          "rev": 9, "pool_v": 2}, d4)
+            return st4, [(e.get("url"), e.get("dead")) for e in d4["panel_settings"]["vk_pool"]]
+        fixed = edit_save(False, J + H("FX", 9301))
+        kept_dead = edit_save(True, J + H("FX", 9302))
+        new_dead = edit_save(False, J + H("FX", 9303), ({"url": J + H("NW", 9304), "dead": True, "added": 1},))
+        check("[30] …an old row fixed by an edit is saved alive (the editor sends the dead it read)",
+              fixed == (200, [(J + H("FX", 9301), False)]), fixed)
+        ps5 = {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1}, {"id": "ok", "url": good, "dead": False, "added": 1}],
+               "vk_pool_rev": 11}
+        d5 = dict(deps2, panel_settings=ps5, panel_settings_path=D + "/ps5.json")
+        echo = [{"id": e["id"], "url": e["url"], "dead": e["dead"], "added": 1} for e in m._vk_pool_list(ps5)]   # as the editor holds it
+        s1 = m.api("POST", "/api/vk-pool", {}, {"pool": [dict(x, dead=True) if x["id"] == "ok" else x for x in echo],
+                                               "rev": 11, "pool_v": 2}, d5)[0]               # an unrelated save: another link marked dead
+        echo = [{"id": e["id"], "url": e["url"], "dead": e["dead"], "added": 1} for e in m._vk_pool_list(ps5)]
+        s2 = m.api("POST", "/api/vk-pool", {}, {"pool": [dict(x, url=J + H("FX", 9305)) if x["id"] == "old" else x for x in echo],
+                                               "rev": 12, "pool_v": 2}, d5)[0]               # then the old row fixed by an edit
+        flow = (s1, s2, {e["id"]: e.get("dead") for e in ps5["vk_pool"]})
+        check("[30] …and so after any save first: the old row fixed by an edit is saved alive",
+              flow == (200, 200, {"old": False, "ok": True}), flow)
+        check("[30] …one the operator had marked dead stays dead; a new row sent dead stays dead",
+              kept_dead == (200, [(J + H("FX", 9302), True)]) and new_dead[0] == 200 and new_dead[1][1] == (J + H("NW", 9304), True),
+              (kept_dead, new_dead))
+        js = open(os.path.join(ROOT, "js", "screen-settings.js"), encoding="utf-8").read()
+        ru = open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read()
+        check("[30] …the editor marks the row from its own URL — one label — and offers neither \"mark alive\" nor a Check for "
+              "it (VK's answer cannot change it), in both languages",
+              "const notCall = !_VK_CALL_RE.test(normVkLink(e.url));" in js and "${notCall && !edited ? html`<span class=\"vkpool-gone\"" in js
+              and "${notCall ? null : html`<button class=${\"btn btn-ghost btn-mini iconbtn vkpool-dead\"" in js
+              and "${notCall ? null : html`<${VkCheckBtn} P=${P} e=${e}/>`}" in js
+              and '${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone"' in js
+              and '"Not a VK call link": "Не ссылка на звонок VK"' in ru)
     finally:
         shutil.rmtree(D, ignore_errors=True)
 

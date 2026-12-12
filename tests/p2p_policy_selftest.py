@@ -113,7 +113,8 @@ PLANTS = {   # name: (old text, planted text) — each re-introduces a defect th
                      'P2P_PROBE = "table inet swg_p2p_probe { chain c { meta l4proto udp @ih,0,64 0x0000041727101980 counter } }\\n"'),
     "route-open":   ('        return "route" if _p2p_entry(p2p) else "block"', '        return "route"'),
     "route-strict": ('                    if n.version == 4 and str(n) not in strict:', '                    if n.version == 4:'),
-    "rt-borrowed":  ('    if _pe:\n        arr_exit = arr_exit + [', '    if False:\n        arr_exit = arr_exit + ['),
+    "rt-borrowed":  ('    if _pe:\n        _pd = _xd(_pe["table"], _pe["via_iface"])\n        arr_exit = arr_exit + [',
+                     '    if False:\n        _pd = _xd(_pe["table"], _pe["via_iface"])\n        arr_exit = arr_exit + ['),
     "rt-nostate":   ('            return any(ln.split()[:1] == ["default"] for ln in _rt.splitlines())',
                      '            return True'),
     "iface-any":    ('and re.fullmatch(r"[A-Za-z0-9_.:-]{1,15}", str(e.get("via_iface") or ""))):', 'and e.get("via_iface")):'),
@@ -121,8 +122,9 @@ PLANTS = {   # name: (old text, planted text) — each re-introduces a defect th
     "rt-prohibit":  ('            return any(ln.split()[:1] == ["default"] for ln in _rt.splitlines())',
                      '            return "default" in _rt'),
     "withhold-down":('        return dev in _dxnogw or _lst[dev][0] != "up"', '        return dev in _dxnogw'),
-    "rp-gate":      ('        if fwd or smart_e or exit_ or arr_exit:', '        if fwd or smart_e or exit_:'),
-    "status-stale": ('if d in (_P2P.get("route_down") or ()) or _devexit_state(d) != "up"}) if _r else []', 'if d in (_P2P.get("route_down") or ())}) if _r else []'),
+    "rp-gate":      ('    if _drift and (fwd or smart_e or exit_ or arr_exit):', '    if _drift and (fwd or smart_e or exit_):'),   # 9502fe61
+    "status-stale": ('if d in (_P2P.get("route_down") or ())\n                      or (_devexit_state(d) != "up" and d not in _EXIT_VIA["carried"])}) if _r else []',
+                     'if d in (_P2P.get("route_down") or ())}) if _r else []'),
     "route-stale":  ('        _P2P.update(route="", route_dev="", route_devs=[], route_down=[], fwd=[])', '        pass'),
     "read-table":   ('            cj = json.loads(run(["nft", "-j", "list", "counters", "table", "inet", P2P_NFT_TABLE]).stdout or "{}")',
                      '            cj = json.loads(run(["nft", "-j", "list", "table", "inet", P2P_NFT_TABLE]).stdout or "{}")'),
@@ -156,10 +158,16 @@ PLANTS = {   # name: (old text, planted text) — each re-introduces a defect th
 }
 
 
+_CODE = [None, None]   # (source, its code): the last one compiled — a pass loads one source ~33 times, a compile is ~0.23 s
+
+
 def load(src):
-    ld = importlib.machinery.SourceFileLoader("noded_p2p", NODED)
+    """A fresh module from `src` each call; its code object is compiled once per source (a code object is immutable — each
+    exec still makes its own globals and functions). Compiling every call made a --perturb run ~550 s of runperturb's 600."""
+    if _CODE[0] != src:
+        _CODE[:] = [src, compile(src, NODED, "exec")]
     m = types.ModuleType("noded_p2p"); m.__file__ = NODED
-    exec(compile(src, NODED, "exec"), m.__dict__)
+    exec(_CODE[1], m.__dict__)
     return m
 
 

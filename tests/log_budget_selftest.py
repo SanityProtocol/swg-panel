@@ -11,13 +11,15 @@
       once and reported as `err`.
   [3] The status: used bytes on disk, the oldest ARCHIVED file's head time (a damaged `~` file skipped, nothing while only
       the active file exists).
-  [4] The namespace on the units the node writes: prefix drop-ins beside them, written once; the unit texts the drift checks
+  [4] The namespace on the units the node writes: prefix drop-ins beside them, written once, and journald@swg-node's restart
+      (on-failure: a watchdog kill keeps every server's log stream); the unit texts the drift checks
       compare carry no LogNamespace (a changed text would restart a datapath unit).
   [5] docker: our own log file (timestamped, two files of half the budget, removed at Off); a launched container's share,
       or no log at all at Off; the supervised logs emptied at Off. The share NAMES its driver (json-file): a daemon whose
       default is journald (NixOS's docker backend, a daemon.json) refused the sizes, and every turn proxy and relay with
       them (1.8.9 qualification DN-6) — asked of the local docker daemon where one answers without root (SKIPPED otherwise).
-  [6] swg-netctl, the panel box's writer: the size file from panel-settings.json, the status file only when it changes and
+  [6] swg-netctl, the panel box's writer: the size file from panel-settings.json, journald@swg-panel's restart (on-failure:
+      a watchdog kill keeps the panel's log streams), the status file only when it changes and
       kept out of the 1-hour sweep, Off removes the stored files.
       Settings it cannot read as the panel writes them — emptied to {}, missing, truncated, not a dict, a value the panel
       never writes — keep what is applied (the size, Off, the drop-ins) and never
@@ -61,6 +63,9 @@ Run: python3 tests/log_budget_selftest.py   (0 = pass)
      settingsdropins   netctl writes the drop-ins with no settings read (Off's emerg flips back to Info's cap)
      settingsunguarded a value the panel never writes kills the tick before the queue
      logsopts          swg-logs takes an option given alone for a source name again
+     jdalways          journald@swg-node restarts always (an idle exit would restart it for ever)
+     nojdrestart       journald@swg-node gets no restart (a watchdog kill closes every server's log stream; msk-forge 12-02)
+     ncjdrestart       journald@swg-panel gets no restart from swg-netctl (the panel's lines lost after a watchdog kill)
 """
 import importlib.machinery, importlib.util, io, json, os, re, shutil, socket, stat, struct, subprocess, sys, tempfile, threading
 import time, urllib.error, urllib.request
@@ -121,6 +126,10 @@ PLANTS = {   # (program, anchor, replacement)
                         '''        if True:                           # no settings this run: what is applied stays (HE-3)'''),
     "settingsunguarded": ("netctl", '''        with contextlib.suppress(Exception):         # never kept from the queue''', '''        if True:         # never kept from the queue'''),
     "logsopts": ("logs", '''case "$src" in -h|--help) ;; -*) set -- "$src" "$@"; src="" ;; esac''', ''':'''),
+    "jdalways": ("noded", '''LOG_NS_JOURNALD_TEXT = "[Service]\\nRestart=on-failure\\nRestartSec=0\\n"''',
+                 '''LOG_NS_JOURNALD_TEXT = "[Service]\\nRestart=always\\nRestartSec=0\\n"'''),
+    "nojdrestart": ("noded", '''                    + [(jd, LOG_NS_JOURNALD_TEXT)]):''', '''                    ):'''),
+    "ncjdrestart": ("netctl", '''    log_ns_journald_restart(not unsupported)\n''', ''),
 }
 SRC = {k: open(p, encoding="utf-8").read() for k, p in PROG.items()}
 if PLANT:
@@ -385,12 +394,21 @@ N.unit_dir_persists = lambda: True
 CALLS.clear()
 N._log_ns_dropins()
 files = sorted(os.path.relpath(os.path.join(dp, f), UD) for dp, _d, fs in os.walk(UD) for f in fs)
-check("[4] four prefix drop-ins beside the units", files == sorted(u + ".d/swg-ns.conf" for u in N.LOG_NS_UNITS), files)
+JDP = "systemd-journald@swg-node.service.d/swg-restart.conf"
+check("[4] four prefix drop-ins beside the units, and journald@swg-node's restart",
+      files == sorted([u + ".d/swg-ns.conf" for u in N.LOG_NS_UNITS] + [JDP]), files)
 check("[4] …each LogNamespace=swg-node, one daemon-reload",
-      all(open(os.path.join(UD, f)).read() == "[Service]\nLogNamespace=swg-node\n" for f in files)
+      all(open(os.path.join(UD, f)).read() == "[Service]\nLogNamespace=swg-node\n" for f in files if f != JDP)
       and CALLS == [["systemctl", "daemon-reload"]], CALLS)
+jdt = open(os.path.join(UD, JDP)).read() if os.path.exists(os.path.join(UD, JDP)) else ""
+check("[4] …the namespace's journald restarts after a crash or a watchdog kill — on-failure, never always (an idle "
+      "namespace journald exits cleanly by itself and must stay down), at once (msk-forge 2026-12-02)",
+      jdt == "[Service]\nRestart=on-failure\nRestartSec=0\n", jdt)
 CALLS.clear(); N._log_ns_dropins()
 check("[4] a second start writes and reloads nothing", not CALLS, CALLS)
+os.path.exists(os.path.join(UD, JDP)) and os.remove(os.path.join(UD, JDP)); CALLS.clear(); N._log_ns_dropins()
+check("[4] a node updated from a build before it: the first start adds journald's restart alone, one daemon-reload",
+      os.path.exists(os.path.join(UD, JDP)) and CALLS == [["systemctl", "daemon-reload"]], CALLS)
 texts = {"relay": N._relay_unit_text(), "wdtt": N._wdtt_unit_text("wdtt1", "/x/server", "/x", "amurcanov"),
          "csqtt": N._csqtt_unit_text("csq1", "/x/server", "/x"), "turn": N.TURN_UNIT_HARDENING}
 check("[4] the unit texts the drift checks compare carry no LogNamespace", not [k for k, t in texts.items() if "LogNamespace" in t],
@@ -488,6 +506,8 @@ def mrun(argv, env=None, timeout=None):
 
 
 M.run, M.log_ns_ok, M._log_ns_dir = mrun, (lambda: True), (lambda: JP)
+M.LOG_DROPIN_DIR = os.path.join(TMP, "netctl-run-units"); os.makedirs(M.LOG_DROPIN_DIR)   # never the real /run
+NJD = os.path.join(M.LOG_DROPIN_DIR, "systemd-journald@swg-panel.service.d", "swg-restart.conf")
 
 
 def tick():
@@ -501,7 +521,11 @@ json.dump({"log_level": "info", "log_mb_panel": 48}, open(os.path.join(PST, "pan
 M.log_from_settings(); tick()
 SF = os.path.join(PST, "netctl", "status", "_log.json")
 check("[6] the size file from panel-settings.json", "SystemMaxUse=48M" in open(M.LOG_NS_CONF).read() and
-      MC == [["systemctl", "try-restart", "systemd-journald@swg-panel.service"]], MC)
+      MC == [["systemctl", "daemon-reload"], ["systemctl", "try-restart", "systemd-journald@swg-panel.service"]], MC)
+njd = open(NJD).read() if os.path.exists(NJD) else ""
+check("[6] …and journald@swg-panel restarts itself after a crash or a watchdog kill (on-failure, at once), one daemon-reload "
+      "— its streams survive, the panel's lines keep reaching Settings → Logs (msk-forge 2026-12-02)",
+      njd == "[Service]\nRestart=on-failure\nRestartSec=0\n", njd)
 def sf():
     try:
         return json.load(open(SF))

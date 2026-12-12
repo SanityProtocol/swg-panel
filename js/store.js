@@ -72,6 +72,7 @@ export const api = {
   login(b) { return this.post("/api/login", b); },
   logout() { return this.post("/api/logout", {}); },
   state() { return this.get("/api/state"); },
+  roster(rev) { return this.get("/api/roster?rev=" + encodeURIComponent(rev)); },   // the roster of the revision /api/state named
   events(limit) { return this.get("/api/events?limit=" + (limit || 15)); },
   eventDelete(eid) { return this.post("/api/events/delete", { eid }); },
   eventsClear() { return this.post("/api/events/clear", {}); },
@@ -115,7 +116,8 @@ export const api = {
   twofaDisable(b) { return this.post("/api/account/2fa/disable", b); },
   nodes() { return this.get("/api/nodes"); },
   nodeCreate(b) { return this.post("/api/nodes/create", b); },
-  nodeUpdate(b) { return this.post("/api/nodes/update", b); },
+  // `only` (a Set): send just these fields and the id — a failover node's own (screen-settings FO_NODE_OWN)
+  nodeUpdate(b, only) { return this.post("/api/nodes/update", only ? Object.fromEntries(Object.entries(b).filter(([k]) => k === "id" || only.has(k))) : b); },
   nodeArrivedClear(b) { return this.post("/api/nodes/arrived/clear", b); },   // dismiss the "arrived here" note
   turnReclaim(b) { return this.post("/api/turn/reclaim", b); },   // a wdtt/csqtt server the node holds and no panel claims
   escrowVerified(b) { return this.post("/api/iface/escrow/verified", b); },   // the browser opened the blob: it is for THIS vault
@@ -154,6 +156,8 @@ export const api = {
   // external integration API (Settings → Integrations): read-only tokens + webhooks
   apiTokenCreate(label) { return this.post("/api/integrations/token", { label }); },
   apiTokenRevoke(id) { return this.post("/api/integrations/token/revoke", { id }); },
+  appCode() { return this.post("/api/integrations/app-code", {}); },            // a one-time code that pairs the CSQTT app: built by the panel, stored nowhere
+  appRevoke(id) { return this.post("/api/integrations/app/revoke", { id }); },   // a paired app's off switch — what it made stays
   apiWebhookSave(b) { return this.post("/api/integrations/webhook", b); },
   apiWebhookDelete(id) { return this.post("/api/integrations/webhook/delete", { id }); },
   apiWebhookTest(id) { return this.post("/api/integrations/webhook/test", { id }); },
@@ -168,6 +172,11 @@ export const api = {
   // T-11: the SAME analysis, read-only and before the token rotates. It writes nothing, so the confirm
   // sheets can show what a rebuild would do while the operator can still decide not to.
   nodeRebuildPreflight(nid) { return this.get("/api/nodes/rebuild/preflight?node=" + encodeURIComponent(nid)); },
+  // Failover nodes (docs/FAILOVER-PLAN.md §4.1, §4.6, §4.8): the preview, set-up, re-sync and detach
+  failoverPreflight(nid) { return this.get("/api/nodes/failover/preflight?node=" + encodeURIComponent(nid)); },
+  failoverCreate(b) { return this.post("/api/nodes/failover", b); },
+  failoverResync(b) { return this.post("/api/nodes/failover/resync", b); },
+  failoverDetach(b) { return this.post("/api/nodes/failover/detach", b); },
   nodeRebuildRollback(b) { return this.post("/api/nodes/rebuild/rollback", b); },   // {discard:true} = forget the old box instead
   nodeRemesh(b) { return this.post("/api/nodes/remesh", b); },   // rebuild THIS node's mesh links on demand
   // T-10 — Transfer to ANOTHER panel. One endpoint in two modes so the preview and the act cannot answer
@@ -199,10 +208,9 @@ export const api = {
   routingWho(b) { return this.post("/api/routing/who", b); },   // {node, iface, rows:[who]} — what each per-person selection covers there
   userNetworks(b) { return this.post("/api/users/networks", b); },   // {user_id} — what that user's devices can reach; on demand, never per poll
   peerNetworkProbe(b) { return this.post("/api/peers/networks/probe", b); },   // {peer_id, node, addr, port?} arms one reachability test from that node · {peer_id, id} reads it · {peer_id} lists this peer's
-  peerAddTarget(b) { return this.post("/api/peers/add-target", b); },
   exitTest(b) { return this.post("/api/exit/test", b); },   // {node, exit_id?, socks_text, socks_pass} tests a SOCKS5 proxy from that node · {node, id} reads it
   peerUpdateTarget(b) { return this.post("/api/peers/update-target", b); },
-  peerRemoveTarget(b) { return this.post("/api/peers/remove-target", b); },
+  peerTargets(b) { return this.post("/api/peers/targets", b); },   // Peer targets' Deploy: adds, address edits and removals, all or none
   peerSetRole(b) { return this.post("/api/peers/set-role", b); },   // role: "primary" | "backup" | "" (clear)
   peerDelete(b) { return this.post("/api/peers/delete", b); },
   peerUnassign(b) { return this.post("/api/peers/unassign", b); },
@@ -247,6 +255,7 @@ export const api = {
   wdttVersion(b) { return this.post("/api/wdtt/version", b); },              // roll a WDTT instance to a build (ver) or release the hold (ver="")
   csqttVersions(q) { return this.get("/api/csqtt/versions?node=" + encodeURIComponent(q.node || "") + (q.iface ? "&iface=" + encodeURIComponent(q.iface) : "")); },   // our published csqtt builds (rollback targets) + any hold — per (node, version): the iface names the version, none = 2.1
   csqttVersion(b) { return this.post("/api/csqtt/version", b); },            // roll a node's csqtt to a build (ver) or release the hold (ver="")
+  mrttUpdate() { return this.post("/api/mrtt/update", {}); },               // MRTT: upstream's newest becomes the panel's version — every MRTT server not held follows (1.8.12 item 33)
   csqttSet(b) { return this.post("/api/csqtt/set", b); },                    // create/update a csqtt instance on a node (declarative)
   containerAdopt(b) { return this.post("/api/container/adopt", b); },   // take a wg/awg server over from another container (Amnezia)
   csqttAdopt(b) { return this.post("/api/csqtt/adopt", b); },                // adopt a FOREIGN csqtt server (its users come across)
@@ -271,6 +280,16 @@ export const api = {
 export const bus = { subs: new Set(), emit() { this.subs.forEach(f => { try { f(); } catch (e) { console.error(e); } }); }, sub(f) { this.subs.add(f); return () => this.subs.delete(f); } };
 export function useStore() { const [, set] = useState(0); useEffect(() => bus.sub(() => set(x => x + 1)), []); }
 
+const _idMaps = { peers: [null, null], users: [null, null] };   // kind → [the array it was built from, Map id → item]
+function _byId(store, kind) {
+  const arr = (store.recon && store.recon[kind]) || [], c = _idMaps[kind];
+  if (c[0] !== arr) {
+    const m = new Map();
+    for (const x of arr) if (x && !m.has(x.id)) m.set(x.id, x);
+    c[0] = arr; c[1] = m;
+  }
+  return c[1];
+}
 export const Store = {
   fleet: [], storeConfigs: false, env: {}, versions: {},
   roster: { version: 1, users: {}, peers: {} }, stats: {}, nodes: [], describe: {}, events: [],
@@ -296,13 +315,35 @@ export const Store = {
     setInterval(() => { if (document.visibilityState !== "hidden") this.poll().catch(() => {}); }, 5000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") this.poll().catch(() => {}); });
   },
-  // One round trip: /api/state bundles roster + nodes (incl. health_history) + per-node
-  // interface meta + raw snapshots. Status is still derived in the browser via reconcile.js.
+  // /api/state bundles nodes (incl. health_history) + per-node interface meta + raw snapshots, and NAMES the roster's
+  // revision; the roster itself comes from /api/roster only when that moves (SCALE-PLAN K4: it was 6 of the 12.9 MB every
+  // poll moved and parsed at 10,000 users, and it changes only on a save). Status is still derived in the browser via
+  // reconcile.js.
   _server: { roster: { version: 1, users: {}, peers: {} }, nodes: [] },   // pristine, last fetched
+  _rosterRev: null,                                                        // the revision _server.roster is
+  _pollSeq: 0, _pollApplied: 0,                                            // polls started / the last one applied
   async poll() {
+    const seq = ++this._pollSeq;
     const [s, ev] = await Promise.all([api.state(), api.events().catch(() => null)]);
     const d = (s && s.data) || {};
-    this._server = { roster: d.roster || { version: 1, users: {}, peers: {} }, nodes: d.nodes || [] };
+    // Fetched BEFORE apply(): a mutation's own poll must see its record before apply() drops the done patch. A failed
+    // fetch fails the poll, as a failed /api/state does — nothing applied, the last roster kept (its identity too: K3's
+    // memos key on it) and its revision unrecorded, so the next poll asks again. An unchanged revision keeps the SAME
+    // object; a state without one (an error reply) keeps the held roster. Polls overlap (the interval's, a mutation's, a
+    // tab coming back): each waits only on its own requests — never on another poll's fetch, which may have stalled
+    // (scale-k4 F14) — and a poll that lands after a LATER-started poll was applied applies nothing: its state and roster
+    // are an older pair, and a newer pair is already on screen (F3 F9 F10). Only a good state takes its place in that
+    // order, so an error reply never drops an earlier poll that brings a good one (F15).
+    let roster = null, rev = null;
+    if (typeof d.roster_rev === "string" && d.roster_rev !== this._rosterRev) {
+      const r = await api.roster(d.roster_rev);
+      if (!r || !r.ok || typeof r.rev !== "string" || !r.data) throw new Error(T("request failed"));
+      roster = r.data; rev = r.rev;
+    }
+    if (seq < this._pollApplied) return;
+    if (s && s.ok) this._pollApplied = seq;
+    if (roster) this._rosterRev = rev;
+    this._server = { roster: roster || this._server.roster, nodes: d.nodes || [] };
     this.describe = d.describe || {};
     this.stats = d.snapshots || {};
     // How far ahead of the PANEL this browser's clock reads — every age the SPA measures or prints is read on the
@@ -354,6 +395,7 @@ export const Store = {
     this.tls = d.tls || this.tls || {};   // cert expiry + renewal health → the Access & TLS card
 
     this.latestRemote = d.latest_remote; this.panelOutdated = !!d.panel_outdated;
+    this.vol = d.vol || null;                          // volume limits at their end: {id: "cut" | "slow"}, absent when none
     this.panelUpdateRef = d.panel_update_ref || "";   // the host updater's branch when not main (swg-update's baked ref)
     this.turnUpdates = d.turn_updates || this.turnUpdates || [];   // [{fork,kind,node,installed,latest,ids}] — deployed turn-family servers behind their newest build, one row per (fork, node). Held forks are already excluded server-side.
     if (s && s.ok) { this.hostProc = d.host_proc || null; this.hostProcErr = d.host_proc_err || null; }   // only on a clean poll → the tag HOLDS through the panel's own re-install downtime
@@ -400,8 +442,12 @@ export const Store = {
   // an in-flight change never blinks out between polls.
   apply() {
     for (const id of Object.keys(this.pending)) if (this.pending[id].done) delete this.pending[id];
-    const snap = (typeof structuredClone === "function") ? structuredClone(this._server)
-                                                         : JSON.parse(JSON.stringify(this._server));
+    // A pending patch writes into roster / nodes, so it gets a CLONE of the fetched data — dropped with the patch, the fetched
+    // copy untouched. With none pending the screens read the fetched objects themselves: nothing writes them outside a patch
+    // (reconcile() is pure), and at 10,000 users the clone was ~140 ms of every poll at a mid laptop's speed (SCALE-PLAN K3).
+    const pend = Object.keys(this.pending).length > 0;
+    const snap = !pend ? this._server : (typeof structuredClone === "function") ? structuredClone(this._server)
+                                                                               : JSON.parse(JSON.stringify(this._server));
     this.roster = snap.roster; this.nodes = snap.nodes;
     for (const id of Object.keys(this.pending)) { try { this.pending[id].apply(this); } catch (_) {} }
     // fleet entries carry the stable id (the connector everywhere) + the mutable name (display)
@@ -418,7 +464,11 @@ export const Store = {
     // `nodeSeen`: when the PANEL received each node's last sync (its own clock, `node_seen` → nodes_view). Paired with
     // panelNow() this is one machine's clock at both ends of every window reconcile measures — see reconcile.js.
     const nodeSeen = {}; for (const n of (this.nodes || [])) if (n && n.last_seen != null) nodeSeen[n.id] = n.last_seen;
+    // Failover pairs {primary: failover node} (docs/FAILOVER-PLAN.md §4.6) — empty with none, so reconcile runs as before.
+    const mirrors = {}; for (const n of (this.nodes || [])) if (n && n.failover_of) mirrors[n.failover_of] = n.id;
+    this.foIds = new Set(Object.values(mirrors));   // the failover nodes: read-only copies, nobody's target or way out (isMirror)
     this.recon = reconcile(this.roster, this.stats, panelNow(), { retiring, systemIfaces, nodeSeen, rotating: new Set(Object.keys(this.rotating)),
+      vol: this.vol, mirrors,
       probSince: this._probSince,
       ...(_adv.churn_gap_s ? { churnGapS: _adv.churn_gap_s } : {}), ...(_adv.churn_min ? { churnMin: _adv.churn_min } : {}),
       // Both detectors raise the SAME badge ("restricted") from different evidence, and each stays
@@ -477,6 +527,7 @@ export const Store = {
   },
   node(id) { return this.fleet.find(n => n.id === id); },              // lookup by stable id
   nodeName(id) { const n = this.node(id); return (n && n.name) || id; }, // display title (falls back to id)
+  isMirror(id) { return !!(this.foIds && this.foIds.has(id)); },        // a failover node (docs/FAILOVER-PLAN.md §4.7)
   // ⚠️ THE FLEET HAS AN ORDER AND IT IS THE OPERATOR'S. The Nodes screen is drag-reorderable and the
   // position is persisted per node (`pos`, POST /api/order); the server sorts every node list it builds by
   // it, so `Store.nodes` — and this projection — arrive in that order. Screens that grouped by node then
@@ -527,8 +578,11 @@ export const Store = {
     const cs = ((this.stats[node] || {}).csqtt || []).map(c => c && c.iface).filter(Boolean);
     return Array.from(new Set([...base, ...wd, ...cs]));
   },
-  peer(id) { return this.recon.peers.find(p => p.id === id); },
-  user(id) { return this.recon.users.find(u => u.id === id); },
+  // By id, through a Map built on first use per ARRAY — a linear find a call made a list that asks per row O(rows · peers), and
+  // the reach index asks per peer (SCALE-PLAN K3: 4 s of 25 on the Users screen at 10,000). Keyed on the array, not the recon:
+  // a replaced `recon.peers` is a new array. The first of two equal ids wins, as find() did.
+  peer(id) { return _byId(this, "peers").get(id); },
+  user(id) { return _byId(this, "users").get(id); },
   // A user GROUP as the screens read it (docs/GROUPS-PLAN.md G1): the members that still exist — a deleted user stays in the stored
   // list and is filtered here, where it is read. Sorted by name.
   // Built ONCE per roster: apply() replaces the roster object on every poll and every optimistic patch, so its identity is the
@@ -537,7 +591,8 @@ export const Store = {
     if (this._groupsOf !== this.roster) {
       const g = (this.roster && this.roster.groups) || {}, us = (this.roster && this.roster.users) || {};
       this._groupsList = Object.keys(g).filter(id => g[id] && typeof g[id] === "object")
-        .map(id => ({ id, name: String(g[id].name || ""), users: (Array.isArray(g[id].users) ? g[id].users : []).filter(u => us[u]) }))
+        .map(id => ({ id, name: String(g[id].name || ""), users: (Array.isArray(g[id].users) ? g[id].users : []).filter(u => us[u]),
+                      limits: g[id].limits || null, volume: g[id].volume || null }))   // the group's speed limit (docs/LIMITS-PLAN.md §3.4)
         .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
       this._groupsById = new Map(this._groupsList.map(x => [x.id, x]));
       this._groupsOf = this.roster;

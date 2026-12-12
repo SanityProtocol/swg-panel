@@ -366,7 +366,7 @@ check("a store without dns (amurcanov) → None", N._turn_own_dns(wd3) is None)
 check("no store → None", N._turn_own_dns(os.path.join(TMP, "nothing")) is None)
 check("reports carry dns_server (wdttplus + csqtt)",
       '_own = _turn_own_dns(_wdtt_dir(iface)) if _wdtt_fork(inst) == "wdttplus" else OWN_DNS_UNKNOWN' in src
-      and '_own = _turn_own_dns(_csqtt_dir(iface))' in src)
+      and '_own = _turn_own_dns(_sd)' in src and '_sd = _csqtt_store_dir(_csqtt_dir(iface), _rl)' in src)
 inst = {}
 check("first set keeps the server's own as dns_orig",
       P.apply_turn_client_dns(inst, {"dns": ["9.9.9.9"]}, "csqtt", {"dns_server": "1.1.1.1"}) is None

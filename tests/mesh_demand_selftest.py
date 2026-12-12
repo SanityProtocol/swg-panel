@@ -33,7 +33,7 @@ SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-ser
 
 # One plant per guard: (name, exact source text, replacement, the check that must go red).
 PLANTS = [
-    ("auto-line", '    return "full" if len(nodes) <= MESH_AUTO_FULL_MAX else "demand"', '    return "demand"',
+    ("auto-line", '    return "full" if n <= MESH_AUTO_FULL_MAX else "demand"', '    return "demand"',
      "auto: 30 nodes are a full mesh"),
     ("need-smart", '                    if rule_on(r) and r.get("action") == "exit":',
      '                    if False:', "every pair the plan routes over is in the need set"),
@@ -57,7 +57,8 @@ PLANTS = [
     ("name-pending", '    existing |= set(node.get("delete") or {})', '    existing |= set()',
      "re-needed during its delete: a different interface name"),
     ("events-cap", 'log=made < MESH_LINK_EVENTS_MAX)', 'log=True)', "a mass link: 30 per-pair events + one summary"),
-    ("full-untouched", '        _MESH_IDLE.clear()\n        pairs = ((a, b)', '        mesh_need(nodes, deps); _MESH_IDLE.clear()\n        pairs = ((a, b)',
+    ("full-untouched", '    if mode == "full":                                           # 1) every pair linked — today\'s loop, today\'s order\n        pairs = ((a, b)',
+     '    if mode == "full":                                           # 1) every pair linked — today\'s loop, today\'s order\n        mesh_need(nodes, deps); pairs = ((a, b)',
      "full mode never computes the need set"),
 ]
 

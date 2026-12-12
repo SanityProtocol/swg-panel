@@ -50,7 +50,7 @@ import {
   NodesRailPanel,
 } from "./grids.js";
 import {
-  NodeHealth, healthAlerts, updateHost,
+  NodeHealth, healthAlerts, updateHost, FoMark,
 } from "./screen-nodes.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
@@ -90,12 +90,12 @@ export function FleetNodeCard({ n, traffic, ranged, histRange, nodeHist, presenc
   const ifBadges = []; if (awg) ifBadges.push(["awg", awg]); if (awg3) ifBadges.push(["awg", awg3, true]); if (wg) ifBadges.push(["wg", wg]); if (wdtt) ifBadges.push(["wdtt", wdtt]); if (csqtt) ifBadges.push(["csqtt", csqtt]);
   return html`<a class=${"fnode " + (live ? "" : "stale")} href=${"#/node/" + encodeURIComponent(n.id)}>
     <div class="fnode-main">
-      <div class="fnode-top"><span class="dot ${live ? "live" : "stale"}"></span><span class="fnode-name">${n.name}</span>${al.length ? html`<span class="halert hot"><${Ic} i="warn"/> ${al.length}</span>` : ""}<span class="grow"></span>${ifBadges.length ? html`<div class="fnode-ifs">${ifBadges.map(([t, c, g3]) => html`<span key=${t + (g3 ? "3" : "")} class=${"iftype " + t + (g3 ? " awg3" : "")} ...${tip3(g3)}>${t}${c > 1 ? " ×" + c : ""}</span>`)}</div>` : null}<span class="rowarrow"><${Ic} i="arrow"/></span></div>
+      <div class="fnode-top"><span class="dot ${live ? "live" : "stale"}"></span><span class="fnode-name">${n.name}</span><${FoMark} n=${nrec}/>${al.length ? html`<span class="halert hot"><${Ic} i="warn"/> ${al.length}</span>` : ""}<span class="grow"></span>${ifBadges.length ? html`<div class="fnode-ifs">${ifBadges.map(([t, c, g3]) => html`<span key=${t + (g3 ? "3" : "")} class=${"iftype " + t + (g3 ? " awg3" : "")} ...${tip3(g3)}>${t}${c > 1 ? " ×" + c : ""}</span>`)}</div>` : null}<span class="rowarrow"><${Ic} i="arrow"/></span></div>
       <div class="fnode-stats">
         <div><span class="fl">${T("Throughput")}</span>${trafCell}</div>
         <div><span class="fl">${T("status|Online")}</span><span class="fv"><${OnlineUsersTag} nodeId=${n.id} presence=${presence} rangeLabel=${rangeWord(histRange)} trigger=${isMobile()
           // a phone: who and how many devices, one tap target opening the node's Online sheet (operator, 2026-10-29)
-          ? c => html`<span class="faint">${plural(c, "user")} · ${plural(onlinePeerRows(n.id, null).length, "peer")}</span>`
+          ? c => html`<span class="faint">${plural(c, "user")} · ${plural(onlinePeerRows(n.id, null).length, "device")}</span>`
           : (c, w) => html`<span class="faint">${plural(c, w || "user")}</span>`}/></span></div>
         <div><span class="fl">${T("Sync")}</span><span class="fv">${sync}</span></div>
       </div>
@@ -265,8 +265,11 @@ export function DashRail() {
     let raf = 0;
     const compute = () => { raf = 0;
       let idx = 0;
+      // the top band is the sticky bar's measured height (app.js --appbar-h: 56px on one row, up to ~117 on three; 0 where it
+      // scrolls away) + the 74px it always had (130 = 56 + 74), so a title a jump left below a taller bar still counts
+      const bh = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--appbar-h")), band = (isNaN(bh) ? 56 : bh) + 74;
       DASH_NAV.forEach(([label, find], i) => { const el = findSection(find);   // supports "A|B" fallback (Protection, else Top nodes)
-        if (el && el.getBoundingClientRect().top <= 130) idx = i; });   // last section whose title has reached the top band
+        if (el && el.getBoundingClientRect().top <= band) idx = i; });   // last section whose title has reached the top band
       setActive(idx); };
     const onScroll = () => { if (!raf) raf = requestAnimationFrame(compute); };
     window.addEventListener("scroll", onScroll, { passive: true }); compute();
@@ -337,10 +340,10 @@ function rangedTalkerRows(d, inScope, n) {
     const user = g.uid ? Store.user(g.uid) : null, p0 = g.uid ? null : Store.peer(g.pid);
     const devs = g.devices.filter(x => x.rx + x.tx > 0).sort((a, b) => (b.rx + b.tx) - (a.rx + a.tx));
     return {
-      label: user ? user.name : ((p0 && p0.title) || T("Unassigned peer")), value: g.rx + g.tx, count: devs.length,
+      label: user ? user.name : ((p0 && p0.title) || T("Unassigned device")), value: g.rx + g.tx, count: devs.length,
       sub: xferCell(...dlul(g.rx, g.tx)),
       bub: devs.length > 1 ? devs.map(x => { const t = ((x.peer || {}).targets || [])[0]; const oct = ((t || {}).ip || "").split(".").pop();
-        const nm = x.name || (oct ? T("Peer .{v1}", { v1: oct }) : T("Peer"));
+        const nm = x.name || (oct ? T("Device .{v1}", { v1: oct }) : T("Device"));
         return { kind: t ? targetType(t) : null, gen3: t ? tgt3(t) : false, value: x.rx + x.tx, sub: xferCell(...dlul(x.rx, x.tx)),
           name: x.gone === "deleted" ? nm + " · " + T("deleted") : x.gone === "handed" ? nm + " · " + T("handed on") : nm }; }) : null,
       color: dashRankColor(i, "talker"), href: "#/users",
@@ -588,7 +591,7 @@ export function DashDoughnuts({ selIds, range, hist }) {
     const dn = povPeers ? txS : rxS, up = povPeers ? rxS : txS;
     return [{ label: T("traffic|Download"), dir: "dn", fmt: turnFmt, unitColor: "var(--online)", segments: dn }, { label: T("traffic|Upload"), dir: "up", fmt: turnFmt, unitColor: "var(--rate-up)", segments: up }]; };
   const turnCntRings = () => [
-    { label: T("Deployments"), fmt: v => v, segments: forks.map(fk => ({ key: fk, name: fkName[fk], value: fCnt(fk).tot, color: turnColor(fk) })) },
+    { label: T("ring|Connections"), fmt: v => v, segments: forks.map(fk => ({ key: fk, name: fkName[fk], value: fCnt(fk).tot, color: turnColor(fk) })) },
     { label: T("Online"), fmt: v => v, segments: forks.map(fk => ({ key: fk, name: fkName[fk], value: fCnt(fk).on, color: turnColor(fk) })) }];
   const turnTrafLeg = forks.map(fk => ({ key: fk, name: fkName[fk], color: turnColor(fk), ...(() => { const t = fTraf(fk), [d, u] = dlul(t.rx, t.tx); return { down: turnFmt(d), up: turnFmt(u) }; })() }));
   const turnCntLeg = forks.map(fk => { const c = fCnt(fk); return { key: fk, name: fkName[fk], color: turnColor(fk), right: c.on + " / " + c.tot }; });
@@ -600,7 +603,7 @@ export function DashDoughnuts({ selIds, range, hist }) {
   const loading = !live && hist.loading;
   // Each traffic doughnut gets its OWN Peers/Mesh toggle (its own override key) so they operate independently.
   const trafBadgesFor = (key, F) => html`<div class="dcard-traf">
-    <button class=${"tbadge peers" + (F.peers ? " on" : "")} onClick=${() => dashToggleTrafKey(key, "peers")} title=${F.peers ? T("Hide client (peer) traffic") : T("Show client (peer) traffic")}>${T("Peers")}</button>
+    <button class=${"tbadge peers" + (F.peers ? " on" : "")} onClick=${() => dashToggleTrafKey(key, "peers")} title=${F.peers ? T("Hide device traffic") : T("Show device traffic")}>${T("Devices")}</button>
     <button class=${"tbadge mesh" + (F.mesh ? " on" : "")} onClick=${() => dashToggleTrafKey(key, "mesh")} title=${F.mesh ? T("Hide mesh (node-to-node relay) traffic") : T("Show mesh (node-to-node relay) traffic")}>${T("Mesh")}</button>
   </div>`;
   // Grid rows group BY DIMENSION: row 1 = the two "by node" rings, row 2 = the two "by interface" rings.
@@ -608,16 +611,16 @@ export function DashDoughnuts({ selIds, range, hist }) {
     <${DoughCard} title=${T("Traffic by node")} badges=${trafBadgesFor("dnode", FN)} loading=${loading}
       rings=${trafRings(segNodes("rx"), segNodes("tx"))} center=${trafCenter(totDownN, totUpN)} legend=${trafLegNodes} note=${loadingNote || volNote}/>
 
-    <${DoughCard} title=${T("Deployments by node")} loading=${loading}
-      rings=${[{ label: T("Deployments"), fmt: v => v, segments: fleet.map(n => ({ key: n.id, name: nodeName(n.id), value: nodeCnt[n.id].tot, color: nodeColor(n.id) })) },
+    <${DoughCard} title=${T("Connections by node")} loading=${loading}
+      rings=${[{ label: T("ring|Connections"), fmt: v => v, segments: fleet.map(n => ({ key: n.id, name: nodeName(n.id), value: nodeCnt[n.id].tot, color: nodeColor(n.id) })) },
                { label: T("Online"), fmt: v => v, segments: fleet.map(n => ({ key: n.id, name: nodeName(n.id), value: nodeCnt[n.id].on, color: nodeColor(n.id) })) }]}
       center=${cntCenter(nodeOn, nodeTot)} legend=${cntLegNodes} note=${loadingNote || avgNote}/>
 
     <${DoughCard} title=${T("Traffic by interface")} badges=${trafBadgesFor("dtype", FT)} loading=${loading}
       rings=${trafRings(segTypes("rx"), segTypes("tx"))} center=${trafCenter(totDownT, totUpT)} legend=${trafLegTypes} note=${loadingNote || volNote}/>
 
-    <${DoughCard} title=${T("Deployments by interface")} loading=${loading}
-      rings=${[{ label: T("Deployments"), fmt: v => v, segments: TYPES.map(([t, nm]) => ({ key: t, name: nm, value: (typeCnt[t] || {}).tot || 0, color: ifaceColor(t) })) },
+    <${DoughCard} title=${T("Connections by interface")} loading=${loading}
+      rings=${[{ label: T("ring|Connections"), fmt: v => v, segments: TYPES.map(([t, nm]) => ({ key: t, name: nm, value: (typeCnt[t] || {}).tot || 0, color: ifaceColor(t) })) },
                { label: T("Online"), fmt: v => v, segments: TYPES.map(([t, nm]) => ({ key: t, name: nm, value: (typeCnt[t] || {}).on || 0, color: ifaceColor(t) })) }]}
       center=${cntCenter(typeOn, typeTot)} legend=${cntLegTypes} note=${loadingNote || avgNote}/>
 
@@ -625,7 +628,7 @@ export function DashDoughnuts({ selIds, range, hist }) {
       <${DoughCard} title=${T("Traffic by turn-proxy")} loading=${loading}
         rings=${turnTrafRings()} center=${turnCenter(turnTot.rx, turnTot.tx)} legend=${turnTrafLeg} note=${loadingNote || turnNote}/>
 
-      <${DoughCard} title=${T("Deployments by turn-proxy")} loading=${loading}
+      <${DoughCard} title=${T("Connections by turn-proxy")} loading=${loading}
         rings=${turnCntRings()} center=${cntCenter(turnTot.on, turnTot.tot)} legend=${turnCntLeg} note=${loadingNote || turnAvgNote}/>
     <//>` : null}
   </div>`;
@@ -834,18 +837,22 @@ export function FlowMap2({ selIds, range, hist }) {
   // size a node by the traffic it VISIBLY shows — Σ of its incident line widths — NOT raw bps. Line widths are
   // sqrt-compressed and capped at 25px, so two nodes whose lines all read "max" look equally busy; sizing by raw
   // bps would still blow one up 10× for having more underlying Mbps behind those same-looking lines.
-  const visBusy = id => flows.reduce((a, f) => (f.from === id || f.to === id) ? a + wOf(f.bps) : a, 0);
+  // ⚠️ MEMOISED PER RENDER (SCALE-PLAN K3): each of these re-reduced every flow per call, and the relaxation below asks satR
+  // for every satellite pair 70 times — ~1 s a poll at 20 nodes. Every input (flows, sats, the mappers, the names) is fixed
+  // for the render, so one answer per id is the same answer.
+  const memo = f => { const m = new Map(); return id => { if (!m.has(id)) m.set(id, f(id)); return m.get(id); }; };
+  const visBusy = memo(id => flows.reduce((a, f) => (f.from === id || f.to === id) ? a + wOf(f.bps) : a, 0));
   const fontMap = mapper(fleet.map(n => visBusy(n.id)), NODE_FLOOR, 21, 0);    // nodes: few & all meaningful → no tail clamp
   const satMap = mapper(sats.map(s => (satTot[s.id] || {}).tot || 0), SAT_FLOOR, 22, 0);
-  const seatNeed = id => flows.reduce((a, f) => (f.from === id || f.to === id) ? a + wOf(f.bps) + 4 : a, 0);   // Σ incident line widths + gaps (ref px)
+  const seatNeed = memo(id => flows.reduce((a, f) => (f.from === id || f.to === id) ? a + wOf(f.bps) + 4 : a, 0));   // Σ incident line widths + gaps (ref px)
   // the thickest SINGLE connection's pair (both lanes + gap) — a bidirectional link lands as a tight parallel pair on one
   // rim point, so the node's cross-dimension must span it even if the total perimeter (seatNeed) looks roomy.
-  const pairThick = id => { const bo = {}; flows.forEach(f => { const o = f.from === id ? f.to : f.to === id ? f.from : null; if (o == null) return; bo[o] = (bo[o] || 0) + wOf(f.bps); }); let mx = 0; for (const k in bo) if (bo[k] > mx) mx = bo[k]; return mx ? mx + 2 : 0; };
+  const pairThick = memo(id => { const bo = {}; flows.forEach(f => { const o = f.from === id ? f.to : f.to === id ? f.from : null; if (o == null) return; bo[o] = (bo[o] || 0) + wOf(f.bps); }); let mx = 0; for (const k in bo) if (bo[k] > mx) mx = bo[k]; return mx ? mx + 2 : 0; });
   // a satellite's lines all enter from ONE side (toward its parent), so its DIAMETER must span the line stack → r ≥ Σ/2
-  const satR = id => Math.max(satMap((satTot[id] || {}).tot || 0), seatNeed(id) / 2);
+  const satR = memo(id => Math.max(satMap((satTot[id] || {}).tot || 0), seatNeed(id) / 2));
   // node height is 2·hh = 2·fs+6; the pill's 8px rounded CORNERS eat into the straight edge a pair can seat on, so
   // require the straight run (2fs+6 − 2·8) ≥ pairThick (which already includes the inter-lane gap) → fs ≥ pairThick/2+5.
-  const nodeFont = id => Math.max(fontMap(visBusy(id)), (seatNeed(id) / 4 - 5) / (0.31 * nameLen(id) + 1.85), pairThick(id) / 2 + 5);    // size by VISIBLE traffic · pill perimeter 4·(hw+hh) ≥ Σ lines · straight edge ≥ thickest pair
+  const nodeFont = memo(id => Math.max(fontMap(visBusy(id)), (seatNeed(id) / 4 - 5) / (0.31 * nameLen(id) + 1.85), pairThick(id) / 2 + 5));    // size by VISIBLE traffic · pill perimeter 4·(hw+hh) ≥ Σ lines · straight edge ≥ thickest pair
   const nR = id => (0.31 * nameLen(id) + 0.85) * nodeFont(id) + 2;        // ≈ pill half-width
   const nmeta = id => { if (!nodeIds.has(id)) { const r = satR(id); return { hw: r, hh: r }; }   // sat = circle; node = pill (est.)
     const fs = nodeFont(id), L = nameLen(id); return { hw: (0.31 * L + 0.85) * fs + 2, hh: fs + 3 }; };
@@ -1148,11 +1155,13 @@ export function ServiceIssueSheet({ issues }) {
           <span class=${"svc-tag " + i.sev}>${i.sev === "critical" ? T("sev|Critical") : T("sev|Warning")}</span></div>
         <div class="svc-msg">${i.msg}.</div>
         ${i.unit ? html`<div class="svc-cmd"><code>systemctl status ${i.unit}</code> · <code>${svcLogCmd(i.unit)}</code></div>`
+          : i.fix === false && i.kind === "reboot" ? html`<div class="svc-cmd"><code>uname -r</code> · <code>dkms status</code></div>`
           : i.fix === false ? html`<div class="svc-cmd"><code>mokutil --sb-state</code> · <code>modprobe amneziawg</code></div>`
           : html`<div class="svc-cmd"><code>dkms status</code> · <code>modprobe amneziawg</code></div>`}
       </div>`)}
       <div class="svc-foot">${certOnly
         ? T("The subscription service is installed — what is missing is its certificate, which only a reissue can create. “Run update” cannot fix this one.")
+        : noUpdate && list.every(i => i.id === "subcert" || i.kind === "reboot") ? T("A reboot fixes this — the kernel module is built for the newer kernel, and the reboot starts it. Until then awg interfaces stay on the userspace datapath, if it is installed.")
         : noUpdate ? T("An update cannot fix this — the key has to be enrolled once at the box's console, after a reboot. Until then awg interfaces stay on the userspace datapath, if it is installed.")
         : T("“Run update” reinstalls anything missing and re-enables the service — the same repair the Update button runs. A service that keeps crashing needs the logs above.")}</div>
     </div>
@@ -1376,6 +1385,20 @@ function attnAct(key, awaySet) {   // awaySet: the render's one read of the dism
       if (!away) { _attnDismissAt = Date.now(); setTimeout(() => bus.emit(), 5100); } bus.emit(); }}>
     <${Ic} i=${away ? "refresh" : "x"}/></button></span>`;
 }
+// The scoped peers counted ONCE for the whole screen (SCALE-PLAN K3): their owners, and per node how many have a deployment there
+// and how many an online one. Overview walked every peer per user and every peer per node three times — 7 s of every 25 at
+// 10,000 users for the owners alone. A peer counts once per node, however many of its deployments sit there.
+export function scopeCounts(sPeers) {
+  const users = new Set(), total = new Map(), online = new Map();
+  for (const p of sPeers) {
+    if (p.user_id != null) users.add(p.user_id);
+    const seen = new Set(), on = new Set();
+    for (const t of p.targets) { seen.add(t.node); if (t.online) on.add(t.node); }
+    for (const n of seen) total.set(n, (total.get(n) || 0) + 1);
+    for (const n of on) online.set(n, (online.get(n) || 0) + 1);
+  }
+  return { users, total, online };
+}
 export function Overview() {
   useStore();
   const peers = Store.recon.peers, users = Store.recon.users, fleet = Store.fleet, ns = Store.recon.nodeStatus;
@@ -1393,7 +1416,7 @@ export function Overview() {
   if (fleet.length === 0) return html`<div class="screen"><div class="nonodes">
     <div class="nonodes-ic"><${Ic} i="server"/></div>
     <h2>${T("No nodes yet")}</h2>
-    <p>${T("Add your first entry server to start deploying peers. The panel stays the source of truth — each node syncs to it over outbound HTTPS.")}</p>
+    <p>${T("Add your first entry server to start adding devices. The panel stays the source of truth — each node syncs to it over outbound HTTPS.")}</p>
     <button class="btn btn-primary" onClick=${openNodeCreate}><span class="plus"><${Ic} i="plus"/></span> ${T("Add node")}</button>
   </div></div>`;
   const fleetSel = fleet.filter(n => sel.has(n.id));
@@ -1416,9 +1439,11 @@ export function Overview() {
   const attention = sPeers.length - online - ready;
   const pAssigned = sPeers.filter(p => !p.unassigned).length;   // peers attached to a user vs. floating (no owner)
   const pUnassigned = sPeers.length - pAssigned;
-  const sUsers = users.filter(u => sPeers.some(p => p.user_id === u.id));
+  const sc = scopeCounts(sPeers);
+  const sUsers = users.filter(u => sc.users.has(u.id));
   const liveNodes = fleetSel.filter(n => ns[n.id] === "live").length;
-  const ifaceCount = selIds.reduce((a, id) => a + Object.keys(Store.describe[id] || {}).filter(ifn => !isSys(id, ifn)).length + ((Store.stats[id] || {}).wdtt || []).filter(w => w && w.iface).length + ((Store.stats[id] || {}).csqtt || []).filter(c => c && c.iface).length, 0);   // + WDTT + csqtt interfaces (own their TUN, not in describe)
+  // a failover node's copies are not more interfaces
+  const ifaceCount = selIds.filter(id => !Store.isMirror(id)).reduce((a, id) => a + Object.keys(Store.describe[id] || {}).filter(ifn => !isSys(id, ifn)).length + ((Store.stats[id] || {}).wdtt || []).filter(w => w && w.iface).length + ((Store.stats[id] || {}).csqtt || []).filter(c => c && c.iface).length, 0);   // + WDTT + csqtt interfaces (own their TUN, not in describe)
   const nodesAlerting = fleetSel.filter(n => healthAlerts(((Store.nodes || []).find(x => x.id === n.id) || {}).health).length).length;
   let rx = 0, tx = 0;
   fleetSel.forEach(n => { const [r, t] = nodeRate(n.id); rx += r; tx += t; });
@@ -1432,7 +1457,7 @@ export function Overview() {
 
   // Needs-attention shown IN BULK: problem peers grouped by status, unassigned grouped by node, orphans
   // grouped by interface — each row lands where you'd fix it (Peers filtered, or the interface detail).
-  const STATUS_WORD = { dangling: "dangling", partial: T("partially deployed"), blocked: "restricted", faulty: "faulty", pending: "pending", unknown: T("on a stale server") };
+  const STATUS_WORD = { dangling: T("attn|dangling"), partial: T("partially connected"), blocked: T("attn|restricted"), faulty: T("attn|faulty"), pending: T("attn|pending"), unknown: T("on a stale server") };
   const statusGroups = PROB_STATUSES.map(s => ({ status: s, peers: probs.filter(p => p.status === s) })).filter(g => g.peers.length);
   const unByNode = {};
   unassigned.forEach(p => p.targets.forEach(t => {
@@ -1462,15 +1487,15 @@ export function Overview() {
     return { rx: rx * dStep, tx: tx * dStep }; };
   const nodeTraffic = fleetSel.map(n => {
     const [lr, lt] = nodeRate(n.id); const v = dRanged ? nodeVol(n.id) : { rx: lr, tx: lt };
-    return { id: n.id, name: n.name, color: Store.nodeColor(n.id), rx: v.rx, tx: v.tx, peers: sPeers.filter(p => p.targets.some(d => d.node === n.id)).length };
+    return { id: n.id, name: n.name, color: Store.nodeColor(n.id), rx: v.rx, tx: v.tx, peers: sc.total.get(n.id) || 0 };
   });
   // Top nodes by ONLINE peers — live = online right now; a range = DISTINCT peers seen online over the window
   // (presence bitmaps, same source as the online-peers hero). If live and NOBODY is online, fall back to each
   // node's total peer count so the chart still says something.
   const onlineOf = n => dRanged ? (((rangeHist.presence || {}).nodes || {})[n.id] || {}).peers || 0
-                                 : sPeers.filter(p => p.targets.some(t => t.node === n.id && t.online)).length;
+                                 : sc.online.get(n.id) || 0;
   const nodeOnline = fleetSel.map(n => ({ id: n.id, name: n.name, color: Store.nodeColor(n.id),
-    online: onlineOf(n), total: sPeers.filter(p => p.targets.some(t => t.node === n.id)).length }));
+    online: onlineOf(n), total: sc.total.get(n.id) || 0 }));
   const rnkTotal = !dRanged && !nodeOnline.some(x => x.online > 0);   // live + nobody online → show totals
   const rankRows = nodeOnline.slice()
     .sort((a, b) => rnkTotal ? b.total - a.total : (b.online - a.online) || (b.total - a.total))
@@ -1528,13 +1553,13 @@ export function Overview() {
     : talkers.map((g, i) => {
     const peers = g.peers.slice().sort((a, b) => (b.rx + b.tx) - (a.rx + a.tx));
     return {
-      label: g.user ? g.user.name : (g.sample.title || T("Unassigned peer")), value: g.rx + g.tx, count: peers.length,
+      label: g.user ? g.user.name : (g.sample.title || T("Unassigned device")), value: g.rx + g.tx, count: peers.length,
       sub: dRanged ? xferCell(...dlul(g.rx, g.tx)) : rateCell(g.rx, g.tx),
       // per-peer breakdown for the hover bubble — only when a user has >1 peer actually contributing traffic.
       // Each row carries its protocol (wg/awg, from the live interface) + a name: the peer's title, or — when it has
-      // none — "Peer .<last octet of its tunnel IP>" (e.g. 10.99.3.43 → "Peer .43"), never the user's name.
+      // none — "Device .<last octet of its tunnel IP>" (e.g. 10.99.3.43 → "Device .43"), never the user's name.
       bub: peers.length > 1 ? peers.map(pp => { const t = (pp.p.targets || [])[0] || {}; const oct = (t.ip || "").split(".").pop();
-        return { kind: targetType(t), gen3: tgt3(t), name: pp.p.title || (oct ? T("Peer .{v1}", { v1: oct }) : T("Peer")), value: pp.rx + pp.tx,
+        return { kind: targetType(t), gen3: tgt3(t), name: pp.p.title || (oct ? T("Device .{v1}", { v1: oct }) : T("Device")), value: pp.rx + pp.tx,
           sub: dRanged ? xferCell(...dlul(pp.rx, pp.tx)) : rateCell(pp.rx, pp.tx) }; }) : null,
       color: dashRankColor(i, "talker"), href: "#/users",
       onClick: e => { e.preventDefault(); g.user ? revealUser(g.user.id) : revealPeer(g.sample); },
@@ -1594,8 +1619,8 @@ export function Overview() {
     ${isCustomKey(dKey) && rangeHist.range === dKey && rangeHist.err ? html`<div class="notice warn">${srvText(rangeHist.err)}</div>` : null}
     <div class="statgrid">
       <a class="stat accent clk" href="#/connections" onClick=${openLiveTab("peers")}><span class="stat-ic"><${Ic} i="activity"/></span><div class="stat-c"><div class="k">${T("Online now")}</div><div class="v">${online}<small> / ${sPeers.length}</small></div><div class="sub">${T("live connections →")}</div></div></a>
-      <a class="stat clk" href="#/users"><span class="stat-ic"><${Ic} i="users"/></span><div class="stat-c"><div class="k">${T("Users")}</div><div class="v">${sUsers.length}</div><div class="sub">${scoped ? T("{v1} here", { v1: plural(sPeers.length, "peer") }) : T("{v1} total", { v1: plural(sPeers.length, "peer") })}</div></div></a>
-      <a class="stat clk" href="#/peers"><span class="stat-ic"><${Ic} i="device"/></span><div class="stat-c"><div class="k">${T("Peers")}</div><div class="v" style="font-size:19px"><span style="color:var(--ink)">${pAssigned}</span> · <span style="color:var(--dim)">${pUnassigned}</span></div><div class="sub">${T("assigned · unassigned")}</div>${orphans.length ? html`<div class="sub" style="color:#E8912D;font-weight:600">${T("Orphan peers {n}", { n: orphans.length })}</div>` : ""}</div></a>
+      <a class="stat clk" href="#/users"><span class="stat-ic"><${Ic} i="users"/></span><div class="stat-c"><div class="k">${T("Users")}</div><div class="v">${sUsers.length}</div><div class="sub">${scoped ? T("{v1} here", { v1: plural(sPeers.length, "device") }) : T("{v1} total", { v1: plural(sPeers.length, "device") })}</div></div></a>
+      <a class="stat clk" href="#/peers"><span class="stat-ic"><${Ic} i="device"/></span><div class="stat-c"><div class="k">${T("Devices")}</div><div class="v" style="font-size:19px"><span style="color:var(--ink)">${pAssigned}</span> · <span style="color:var(--dim)">${pUnassigned}</span></div><div class="sub">${T("assigned · unassigned")}</div>${orphans.length ? html`<div class="sub" style="color:#E8912D;font-weight:600">${T("Orphan devices {n}", { n: orphans.length })}</div>` : ""}</div></a>
       <a class="stat clk" href="#/nodes"><span class="stat-ic"><${Ic} i="server"/></span><div class="stat-c"><div class="k">${T("col|Nodes")}</div><div class="v">${liveNodes}<small> / ${fleetSel.length}</small></div><div class="sub">${plural(ifaceCount, "interface")}</div>${nodesAlerting ? html`<div class="sub" style="color:var(--dangling)">${T("{n} alerting", { n: nodesAlerting })}</div>` : ""}</div></a>
       <div class="stat"><span class="stat-ic"><${Ic} i="gauge"/></span><div class="stat-c"><div class="k">${T("Throughput")}</div><div class="v" style=${"font-size:19px;color:" + (rx + tx > 0 ? "var(--online)" : "var(--faint)")}>↓ ${rate(dlul(rx, tx)[0])}</div><div class="sub"><span style=${"color:" + (rx + tx > 0 ? "var(--ready)" : "var(--faint)")}>↑ ${rate(dlul(rx, tx)[1])}</span>${" " + (scoped ? T("sum|selected") : T("sum|aggregate"))}</div></div></div>
     </div>
@@ -1609,7 +1634,7 @@ export function Overview() {
           : html`<div class="harea-empty">${T("gathering — no history yet")}</div>`}
       </div>
       <div class="trendcard">
-        <div class="donutcard-h"><h3>${T("Online peers")}</h3><span class="grow"></span><span class="trend-now">${dRanged && _pres ? (_pres.total || {}).peers : online}</span></div>
+        <div class="donutcard-h"><h3>${T("Online devices")}</h3><span class="grow"></span><span class="trend-now">${dRanged && _pres ? (_pres.total || {}).peers : online}</span></div>
         ${hasOnline
           ? html`<${OnlineBlocks} blocks=${onlineBlocks} step=${obStep} endTs=${onlineEndTs} times=${onlineTimes} range=${effRange} color="var(--online)" h=${70}/>`
           : html`<div class="harea-empty">${T("gathering — fills as it polls")}</div>`}
@@ -1631,7 +1656,7 @@ export function Overview() {
     ${fleetSel.length ? html`<${Protection} range=${effRange} bs=${blockStats}/>` : null}
 
     ${fleetSel.length > 1 && !m ? html`<${Fragment}>
-      ${secTitle(T("Top nodes by peers"), rnkTotal ? T("total peers") : (dRanged ? T("online · {range}", { range: rangeWord(effRange) }) : T("online now")), undefined, "topnodes")}
+      ${secTitle(T("Top nodes by devices"), rnkTotal ? T("total devices") : (dRanged ? T("online · {range}", { range: rangeWord(effRange) }) : T("online now")), undefined, "topnodes")}
       <div class="rankcard"><${RankBars} rows=${rankRows}/></div>
     <//>` : null}
 
@@ -1665,6 +1690,7 @@ export function Overview() {
         <span class=${"act-ic t-" + e.slug}><${Ic} i=${e.icon}/></span>
         <span class="act-what">${srvVerb(e.verb)}</span>${e.name ? html`<span class="act-name">${srvName(e)}</span>` : null}
         ${e.detail || e.detail_key ? html`<span class="act-detail">${srvDetail(e)}</span>` : null}
+        ${e.by ? html`<span class="act-detail">${T("via the app {v1}", { v1: e.by })}</span>` : null}
         <span class="grow"></span><span class="when">${ago(e.ts)}</span>${e.click ? html`<span class="act-arrow"><${Ic} i="arrow"/></span>` : null}</a>`)}</div>
       <div class="act-morewrap"><a class="act-more" href="#/activity">${T("Show all history »")}</a></div>
     <//>` : null}
@@ -1678,13 +1704,13 @@ export function Overview() {
             <span class="name">${is.label} — ${SVC_KINDWORD[is.kind] || is.kind}</span>
             <span class="why">${is.msg}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("svc" + svcKey(is), awaySet)}</div>`]),
         ...statusGroups.map(g => ["s" + g.status + ":" + g.peers.length, html`<div class="attn-row" key=${"s" + g.status} onClick=${() => revealPeersFiltered({ status: g.status })}>
-            <${Badge} s=${g.status}/><span class="name">${Trich("*{v1}* {v2}", { v1: plural(g.peers.length, "peer"), v2: STATUS_WORD[g.status] || g.status })}</span>
+            <${Badge} s=${g.status}/><span class="name">${Trich("*{v1}* {v2}", { v1: plural(g.peers.length, "device"), v2: STATUS_WORD[g.status] || g.status })}</span>
             <span class="why">${why[g.status] || ""}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("s" + g.status + ":" + g.peers.length, awaySet)}</div>`]),
         ...unGroups.map(g => ["u" + g.node + ":" + g.peers.size, html`<div class="attn-row" key=${"u" + g.node} onClick=${() => revealPeersFiltered({ node: g.node, status: "unassigned" })}>
-            <${Badge} s="unassigned"/><span class="name">${Trich("*{v1}* unassigned on {v2} on {v3}", { v1: plural(g.peers.size, "peer"), v2: ifCountPhrase(g), v3: Store.nodeName(g.node) })}</span>
+            <${Badge} s="unassigned"/><span class="name">${Trich("*{v1}* unassigned on {v2} on {v3}", { v1: plural(g.peers.size, "device"), v2: ifCountPhrase(g), v3: Store.nodeName(g.node) })}</span>
             <span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("u" + g.node + ":" + g.peers.size, awaySet)}</div>`]),
         ...orphGroups.map(g => ["o" + g.node + g.iface + ":" + g.n, html`<div class="attn-row" key=${"o" + g.node + g.iface} onClick=${() => revealOrphans(g.node, g.iface)}>
-            <${Badge} s="orphan"/><span class="name">${Trich("*{v1}* orphan on {v2} ({v3}) on {v4}", { v1: plural(g.n, "peer"), v2: g.iface, v3: ifTypeLabel(g.node, g.iface), v4: Store.nodeName(g.node) })}</span>
+            <${Badge} s="orphan"/><span class="name">${Trich("*{v1}* orphan on {v2} ({v3}) on {v4}", { v1: plural(g.n, "device"), v2: g.iface, v3: ifTypeLabel(g.node, g.iface), v4: Store.nodeName(g.node) })}</span>
             <span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("o" + g.node + g.iface + ":" + g.n, awaySet)}</div>`]),
       ];
       const away = awaySet;
@@ -1693,7 +1719,7 @@ export function Overview() {
       return html`
     ${quiet ? null : html`${secTitle(T("Needs attention"), shown.length ? plural(shown.length, "group") : null, undefined, "attention")}
     ${!shown.length
-      ? html`<div class="allclear"><${Ic} i="check"/><span>${set.length ? T("Nothing else needs attention — what you set aside is at the bottom.") : T("Everything's deployed and reporting. No drift across the fleet.")}</span></div>`
+      ? html`<div class="allclear"><${Ic} i="check"/><span>${set.length ? T("Nothing else needs attention — what you set aside is at the bottom.") : T("Every device is in place and reporting. No drift across the fleet.")}</span></div>`
       : html`<div class="attn">${shown.map(r => r[1])}</div>`}`}
     ${set.length ? html`${secTitle(T("Dismissed"), plural(set.length, "group"), undefined, "dismissed")}<div class="attn attn-away">${set.map(r => r[1])}</div>` : null}`;
     })()}

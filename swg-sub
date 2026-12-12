@@ -414,6 +414,12 @@ class State:
         d = load_json(os.path.join(self.sub_dir, "users.json"), {})
         return d if isinstance(d, dict) else {}
 
+    def sub_usage(self):
+        """usage.json — the panel's volume limits: {"users": {uid: {used, limit, dir, period, until, day, state}}, "cut": [id…],
+        "back": {id: YYYYMMDD access returns, 0 never}}."""
+        d = load_json(os.path.join(self.sub_dir, "usage.json"), {})
+        return d if isinstance(d, dict) else {}
+
     def sub_blobs(self, uid):
         safe = re.sub(r"[^A-Za-z0-9_-]", "_", str(uid))
         d = load_json(os.path.join(self.sub_dir, "blobs", safe + ".json"), {})
@@ -719,10 +725,26 @@ def torrents_allowed(nodes, describe, t):
     return True
 
 
-def _p2p_fwd_of(p, tg, describe):
+def _p2p_yields(p):
+    """The nodes where a device's port is another device's (`p2p_yield` — swg-panel-server's _p2p_yields, twinned)."""
+    v = p.get("p2p_yield") if isinstance(p, dict) else None
+    return {x for x in v if isinstance(x, str)} if isinstance(v, list) else set()
+
+
+def _p2p_lost(peers, pid, port, nid, mine):
+    """Does device `pid` lose `port` on node `nid` (`mine`: does it yield it there)? The panel's holder rule
+    (p2p_fwd_for_node), twinned whole: of the devices on that node with that port, the one that does not yield it wins,
+    else the lowest id — between two that do not yield it too (a hand edit's), as the panel judges (scale-k2 F6)."""
+    return any((nid in _p2p_yields(q), qid) < (mine, pid) for qid, q in (peers or {}).items()
+               if qid != pid and isinstance(q, dict) and type(q.get("p2p_port")) is int and q["p2p_port"] == port
+               and any(isinstance(t, dict) and t.get("node") == nid for t in (q.get("targets") or ())))
+
+
+def _p2p_fwd_of(p, tg, describe, peers=None, pid=None):
     """{p2p_port, p2p_addr} — the device's incoming torrent port on this deployment — only where its node reports
-    forwarding this interface (swg-noded `p2p_fwd`), the port is not taken there, and this is the one target on that node
-    the panel forwards: its primary, else the first by interface name (the panel's p2p_fwd_for_node, twinned). {} else."""
+    forwarding this interface (swg-noded `p2p_fwd`), the port is not taken there, this is the one target on that node
+    the panel forwards: its primary, else the first by interface name, and the port is this device's there — not one it
+    yields to the device that held it first (the panel's p2p_fwd_for_node, twinned). {} else."""
     port, fw = p.get("p2p_port"), (describe.get(tg.get("node")) or {}).get("p2p_fwd") or {}
     e = fw.get(tg.get("iface"))
     if type(port) is not int or not isinstance(e, dict) or port in (e.get("taken") if isinstance(e.get("taken"), list) else ()):
@@ -730,6 +752,8 @@ def _p2p_fwd_of(p, tg, describe):
     mine = min(((_role_of(t) != "primary", str(t.get("iface") or "")) for t in (p.get("targets") or [])
                 if isinstance(t, dict) and t.get("node") == tg.get("node") and str(t.get("iface") or "") in fw), default=None)
     if not mine or mine[1] != tg.get("iface"):
+        return {}
+    if _p2p_lost(peers, pid, port, tg.get("node"), tg.get("node") in _p2p_yields(p)):   # (a roster scan: the cheap tests first)
         return {}
     with contextlib.suppress(ValueError):                 # the address only where the swarm sees it: a node behind 1:1 NAT
         if ipaddress.ip_address(str(e.get("addr") or "")).is_global:   # holds a private one (its forward works all the same)
@@ -807,7 +831,7 @@ def token_lookup_rec(users, token):
 # live per request so a panel toggle takes effect at once.
 _READ_TTL = 3.0
 _read_lock = threading.Lock()
-_READ_CACHE = {"at": -1e9, "roster": None, "describe": None, "users": None, "nodes": None}
+_READ_CACHE = {"at": -1e9, "roster": None, "describe": None, "users": None, "nodes": None, "usage": {}, "cut": frozenset(), "back": {}}
 
 def _shared_read(state):
     now = time.monotonic()
@@ -822,7 +846,12 @@ def _shared_read(state):
         nodes = state.nodes()
         describe = state.describe(nodes)
         users = state.sub_users()
-        c.update({"at": time.monotonic(), "roster": roster, "describe": describe, "users": users, "nodes": nodes})
+        usage = state.sub_usage()                      # volume limits (the panel's usage.json), read beside the roster (R11)
+        cut = usage.get("cut") if isinstance(usage.get("cut"), list) else []
+        c.update({"at": time.monotonic(), "roster": roster, "describe": describe, "users": users, "nodes": nodes,
+                  "usage": usage.get("users") if isinstance(usage.get("users"), dict) else {},
+                  "cut": frozenset(x for x in cut if isinstance(x, str)),
+                  "back": usage.get("back") if isinstance(usage.get("back"), dict) else {}})
         return roster, describe, users, nodes
 
 
@@ -857,9 +886,29 @@ def _rate_ok(ident):
 
 def is_expired(rec, nowv):
     """True if rec (a user or a peer) has an expiry date that has already passed. 0/absent = never expires.
-    Evaluated live on every request — no scheduler; a peer/sub reappears the instant the date is extended."""
+    Evaluated live on every request — no scheduler; a peer/sub reappears the instant the date is extended. A user or device
+    whose volume limit is used up (usage.json "cut", read with the roster) is expired too, as the panel's is_expired says."""
+    if _READ_CACHE["cut"] and isinstance(rec, dict) and rec.get("id") in _READ_CACHE["cut"]:
+        return True
+    return _date_passed(rec, nowv)
+
+
+def _date_passed(rec, nowv):
+    """True if rec's own expiry date has passed — is_expired without a volume cut: a page that would promise access back
+    on the period's reset must not when the date has run out too (it does not come back then)."""
     exp = (rec or {}).get("expiry") or 0
     return bool(exp) and nowv >= int(exp)
+
+
+def _vol_back(rid):
+    """{"vol_back": day} for a device or user cut off by a volume limit — the local day (YYYYMMDD) access returns, 0 never."""
+    b = _READ_CACHE["back"].get(rid) if rid in _READ_CACHE["cut"] else None
+    return {"vol_back": b if isinstance(b, int) and not isinstance(b, bool) else 0} if rid in _READ_CACHE["cut"] else {}
+
+
+def _ip_octet(ip):
+    """The last group of a tunnel address, letters and digits only — js/peer-ui.js ipOctet."""
+    return re.sub(r"[^0-9A-Za-z]", "", re.split(r"[.:]", str(ip or "").split("/")[0])[-1])
 
 
 def read_data(state, token):
@@ -890,8 +939,12 @@ def read_data(state, token):
         return {"disabled": True, "user": {"name": user.get("name") or ""}, **theme}
     # EXPIRED subscription: same treatment as blocked, but the page shows "Subscription expired". Expiry is a live
     # date test (the sub record stays enabled), so it's evaluated here on every request rather than at set-time.
+    vol = _READ_CACHE["usage"].get(uid) if isinstance(_READ_CACHE["usage"].get(uid), dict) else None
+    vol = {"volume": vol} if vol else {}               # used / left of a volume limit, the page shows it (§3.6)
     if is_expired(user, nowv):
-        return {"expired": True, "user": {"name": user.get("name") or ""}, **theme}
+        if vol and _date_passed(user, nowv):           # its date has passed too: plain EXPIRED, never "access returns on"
+            vol = {"volume": dict(vol["volume"], state="")}
+        return {"expired": True, "user": {"name": user.get("name") or "", **vol}, **theme}
     live = {pid: p for pid, p in (roster.get("peers") or {}).items()
             if isinstance(p, dict) and p.get("user_id") == uid}
     blobs = state.sub_blobs(uid)                        # per-user file — small, read fresh so a new peer shows at once
@@ -910,6 +963,11 @@ def read_data(state, token):
         # subscription without touching its deployments — the panel still shows them all, the sub just narrows.
         # A hidden source is dropped here, so its credential is never even served.
         _hide = set(x for x in (p.get("sub_hide") or []) if isinstance(x, str))
+        # A device's two WireGuard / AmneziaWG configs on one node — the octet is the device's on every interface — are
+        # marked `twin`, so the page tags each file with its port as the panel does (js/peer-ui.js wgTwinTag). Counted over
+        # every deployment, the hidden ones too: the panel sees them all (review F4).
+        _wgo = [(x.get("node"), _ip_octet(x.get("ip"))) for x in tgts_in
+                if isinstance(x, dict) and (x.get("type") or "wg") not in ("wdtt", "csqtt")]
         for i, t in enumerate(tgts_in):
             if not isinstance(t, dict):
                 continue
@@ -935,14 +993,16 @@ def read_data(state, token):
                                                or (describe.get(t.get("node")) or {}).get("pub_host") or ""),
                              "dtls_port": dtls, "wg_port": str(inst.get("wg_port") or 56001), "tun_port": "9000",
                              "raw_port": str(inst.get("raw_port") or ""),   # RAW-IP mode, when this server accepts it
+                             # the server's diagnostics key (qwdtt:// `dk=`): panel-owned, only a qWDTT server reads it
+                             "dk": (inst.get("diag_key") or "") if (inst.get("fork") or "") == "qwdtt" else "",
                              "vk_hash": (p.get("vk_hash") or "").strip()},
                     "primary": _role_of(t),
                 })
                 continue
             if (t.get("type") or "") == "csqtt":
                 # csqtt peer: keyless raw-TUN turn server. Its client link (csqtt://connect?v=2) carries only the
-                # panel-owned access password + the node's public host + the instance's UDP/DTLS port; the VK hashes
-                # (peer.vk_hash + the user's VK call links) are the TURN credential. No WG meta / no `sec`.
+                # panel-owned access password + the node's public host + the instance's UDP/DTLS port, and no VK
+                # hashes, nor does an mrtt:// one; only the iPhone import carries peer.vk_hash + the user's VK call links. No WG meta / no `sec`.
                 node_cfg = nodes.get(t.get("node")) or {}
                 inst = ((node_cfg.get("csqtt")) or {}).get(t.get("iface")) or {}
                 port = ((inst.get("listen") or "").rsplit(":", 1)[-1]) or "46000"
@@ -951,6 +1011,7 @@ def read_data(state, token):
                     "node_name": node_cfg.get("name") or t.get("node"),
                     "type": "csqtt",
                     "csqtt": {"password": p.get("csqtt_password") or "",
+                              "fork": inst.get("fork") or "csqtt",   # which csqtt fork (MRTT is ttrroyy's) → its own apps, defaults and name
                               "endpoint_host": (_bind_ip_of(inst.get("listen")) or node_cfg.get("endpoint_host")
                                                 or (describe.get(t.get("node")) or {}).get("pub_host") or ""),
                               "port": port,
@@ -995,6 +1056,7 @@ def read_data(state, token):
                 "awg": awg,
                 "turn": turn,
                 **({} if not _direct_off else {"direct": False}),   # its own kind is hidden: only the proxy variants publish
+                **({"twin": True} if _wgo.count((t.get("node"), _ip_octet(t.get("ip")))) > 1 else {}),
                 "primary": _role_of(t),
             })
         # A blocked/expired peer still appears on the page, but the cell shows a "BLOCKED"/"EXPIRED" placeholder
@@ -1005,9 +1067,10 @@ def read_data(state, token):
             for tg in tgts:   # torrents may leave by it → the page's client-setting line; absent otherwise (old pages ignore it)
                 if torrents_allowed(nodes, describe, tg):
                     tg["p2p"] = True
-                    tg.update(_p2p_fwd_of(p, tg, describe))
+                    tg.update(_p2p_fwd_of(p, tg, describe, roster.get("peers"), pid))
         peers_out.append({"peer_id": pid, "title": p.get("title") or "", "sec": sec, "targets": tgts,
-                          "disabled": bool(p.get("disabled")), "expired": _exp})
+                          "disabled": bool(p.get("disabled")), "expired": _exp,
+                          **(_vol_back(pid) if _exp and not _date_passed(p, nowv) else {})})   # cut by its own volume limit
     # active peers first (A-Z by title, untitled by IP), then blocked/expired at the bottom (also A-Z). The sub page
     # renders live-then-dead within this order, so a single title sort here gives both groups their A-Z ordering.
     def _peer_key(po):
@@ -1017,7 +1080,7 @@ def read_data(state, token):
     peers_out.sort(key=_peer_key)
     subs = state.subscriptions()
     langs = subs.get("languages") if isinstance(subs.get("languages"), dict) else {}
-    return {"user": {"name": user.get("name") or ""}, "peers": peers_out,
+    return {"user": {"name": user.get("name") or "", **vol}, "peers": peers_out,
             "networks": sub_networks(roster, uid, describe, nodes, nowv),   # what their devices reach beyond the internet (§18)
             # PER-USER VK link only — subscriptions NEVER fall back to the panel-wide vk_link (that one is for
             # the admin's own testing + unassigned peers). Empty here → the sub page shows a "create one" warning.

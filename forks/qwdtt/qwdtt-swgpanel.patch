@@ -1,15 +1,15 @@
 diff --git a/connections.go b/connections.go
-index 1053e67..a4a2412 100644
+index 4cfc932..6cfafac 100644
 --- a/connections.go
 +++ b/connections.go
-@@ -1,6 +1,7 @@
- package main
- 
+@@ -3,6 +3,7 @@ package main
  import (
-+	"io"
  	"context"
  	"errors"
++	"io"
  	"log"
+ 	"net"
+ 	"strings"
 @@ -83,7 +84,10 @@ func (c *directConn) Read(b []byte) (int, error) {
  		n, _, err := c.pc.ReadFrom(b)
  		if err != nil {
@@ -22,7 +22,7 @@ index 1053e67..a4a2412 100644
  				return 0, err
  			}
  			continue
-@@ -163,7 +167,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -167,7 +171,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  			log.Printf("[WG] Отказ: пароль %s деактивирован, запрос от %s", maskPassword(password), deviceID)
  			dbMutex.Unlock()
  			return
@@ -31,7 +31,7 @@ index 1053e67..a4a2412 100644
  			// Достигнут лимит устройств или привязано к другому устройству
  			clientConn.Write([]byte("DENIED:device_mismatch"))
  			log.Printf("[WG] Отказ: пароль %s достиг лимита устройств (%d), запрос от %s", maskPassword(password), entry.MaxDevices, deviceID)
-@@ -176,9 +180,12 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -180,9 +184,12 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  			// Сохраняем БД, так как canConnectAndBind мог внести привязку нового устройства
  			saveDB()
  
@@ -46,7 +46,7 @@ index 1053e67..a4a2412 100644
  			}
  			setDeviceOwner(dev, password)
  			// Устройство могло быть создано раньше только Raw-путём
-@@ -196,9 +203,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -200,9 +207,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  				if keyErr == nil && dev.IP != "" {
  					dev.PrivKey = privB64
  					dev.PubKey = pubB64
@@ -58,7 +58,7 @@ index 1053e67..a4a2412 100644
  				} else {
  					dev = nil
  				}
-@@ -251,8 +258,13 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -255,8 +262,13 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  		isMainPass := password != "" && password == db.MainPassword
  		entry, isGenPass := db.Passwords[password]
  		valid := isMainPass || (isGenPass && !isPasswordExpired(entry) && !entry.IsDeactivated)
@@ -74,7 +74,7 @@ index 1053e67..a4a2412 100644
  			bound = passwordEntryHasDevice(entry, deviceID)
  		}
  		if !valid || !bound {
-@@ -260,7 +272,13 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -264,7 +276,13 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  			clientConn.Write([]byte("DENIED:device_mismatch"))
  			return
  		}
@@ -90,49 +90,43 @@ index 1053e67..a4a2412 100644
  
  		connDeviceID = deviceID
 diff --git a/core.go b/core.go
-index b745846..f4ab175 100644
+index 5e8e8ef..fb3dc90 100644
 --- a/core.go
 +++ b/core.go
-@@ -1,18 +1,25 @@
+@@ -1,18 +1,18 @@
  package main
  
-+// swg-panel: interface identity is per-INSTANCE, so these are vars set from
-+// flags (see swgpanel.go). The values below are upstream's defaults, so an
-+// unflagged binary behaves exactly as before.
-+var (
-+	wgIfaceName  = "wdtt0"
-+	wgServerAddr = "10.66.66.1"
-+	wgServerCIDR = wgServerAddr + "/16"
-+	wgMTU        = 1280
-+	// Raw path. Upstream keeps these const, and newRawRouter() starts with
-+	// `ip link del wdttraw0` — so a SECOND instance on the same node deletes the
-+	// first one's raw TUN. Per-instance vars (-raw-iface / -raw-addr) fix that.
-+	rawIfaceName  = "wdttraw0"
-+	rawServerAddr = "10.70.66.1"
-+	rawServerCIDR = rawServerAddr + "/16"
-+)
-+
- const (
+-const (
 -	wgIfaceName           = "wdtt0"
 -	wgServerAddr          = "10.66.66.1"
 -	wgServerCIDR          = wgServerAddr + "/16"
- 	defaultInternalWGPort = 56001
+-	defaultInternalWGPort = 56001
 -	wgMTU                 = 1280
- 	keepalive             = 25
- 
+-	keepalive             = 25
+-
 -	// Raw-IP роутер (без WireGuard) — отдельный TUN/подсеть/NAT, полностью
 -	// параллельно WG-пути. Подсеть намеренно не пересекается с wgServerCIDR.
--	rawIfaceName  = "wdttraw0"
--	rawServerAddr = "10.70.66.1"
--	rawServerCIDR = rawServerAddr + "/16"
- 	// Raw-режим не несёт WG data header (~32 байта) — только RTP-obfs (12 байт
- 	// заголовок + 16 байт AEAD tag + до 60 байт padding в video-режиме) и TURN
- 	// ChannelData/Send Indication framing (4-24 байта). Даже в худшем случае
++var (
++	wgIfaceName   = "wdtt0"
++	wgServerAddr  = "10.66.66.1"
++	wgServerCIDR  = wgServerAddr + "/16"
++	wgMTU         = 1280
+ 	rawIfaceName  = "wdttraw0"
+ 	rawServerAddr = "10.70.66.1"
+ 	rawServerCIDR = rawServerAddr + "/16"
++)
++
++const (
++	defaultInternalWGPort = 56001
++	keepalive             = 25
+ 	// Raw-режим не несёт WG data header (~32 байта) — только RTP-obfs (24 байта
+ 	// заголовок с расширениями + 16 байт AEAD tag, крупные пакеты без padding)
+ 	// и TURN ChannelData (4 байта). С MTU=1280 пакет до TURN занимает не больше
 diff --git a/database_bot.go b/database_bot.go
-index c565267..ebe4fba 100644
+index f8a4d03..846cfa7 100644
 --- a/database_bot.go
 +++ b/database_bot.go
-@@ -125,6 +125,16 @@ func generatedOwnerEntryLocked(dev *ClientDevice, deviceID string) *PasswordEntr
+@@ -78,6 +78,16 @@ func generatedOwnerEntryLocked(dev *ClientDevice, deviceID string) *PasswordEntr
  	if dev == nil {
  		return nil
  	}
@@ -149,7 +143,7 @@ index c565267..ebe4fba 100644
  	if dev.OwnerID != "" {
  		for password, entry := range db.Passwords {
  			if wrapKeyID(password) == dev.OwnerID && passwordEntryHasDevice(entry, deviceID) {
-@@ -298,11 +308,14 @@ var (
+@@ -173,11 +183,14 @@ var (
  var serverWrapKeys = newWrapKeyStore()
  
  const (
@@ -167,7 +161,7 @@ index c565267..ebe4fba 100644
  func generatePassword() (string, error) {
  	b := make([]byte, generatedPasswordLen)
  	randomBytes := make([]byte, len(b))
-@@ -649,6 +662,11 @@ func getNextIP() string {
+@@ -524,6 +537,11 @@ func getNextIP() string {
  	for _, dev := range db.Devices {
  		used[dev.IP] = true
  	}
@@ -179,7 +173,7 @@ index c565267..ebe4fba 100644
  	for b3 := 0; b3 <= 255; b3++ {
  		for b4 := 1; b4 <= 254; b4++ {
  			ip := fmt.Sprintf("10.66.%d.%d", b3, b4)
-@@ -670,6 +688,11 @@ func getNextRawIP() string {
+@@ -545,6 +563,11 @@ func getNextRawIP() string {
  			used[dev.RawIP] = true
  		}
  	}
@@ -192,7 +186,7 @@ index c565267..ebe4fba 100644
  		for b4 := 1; b4 <= 254; b4++ {
  			ip := fmt.Sprintf("10.70.%d.%d", b3, b4)
 diff --git a/main.go b/main.go
-index 7730d46..063c06c 100644
+index 80bc74d..e14c2fd 100644
 --- a/main.go
 +++ b/main.go
 @@ -38,8 +38,10 @@ func main() {
@@ -217,11 +211,17 @@ index 7730d46..063c06c 100644
  
  	ctx, cancel := context.WithCancel(context.Background())
  	defer cancel()
-@@ -63,23 +66,32 @@ func main() {
+@@ -63,23 +66,38 @@ func main() {
  	go func() {
  		for s := range sig {
  			if s == syscall.SIGHUP {
 -				log.Println("[SYS] Получен сигнал SIGHUP. Перезагрузка базы паролей...")
++				// swg-panel: the node writes the panel's diag.key and sends a HUP; read it
++				// before the "WireGuard not up yet" skip below, so a HUP in the start
++				// window is not lost (the key is read only at start otherwise).
++				if desiredFile != "" {
++					swgReloadDiagKey(*configDir)
++				}
  				if wgDev == nil {
  					log.Println("[ERR] WireGuard еще не запущен, пропуск SIGHUP")
  					continue
@@ -253,7 +253,7 @@ index 7730d46..063c06c 100644
  				os.Exit(0)
  			}
  		}
-@@ -99,39 +111,53 @@ func main() {
+@@ -114,39 +132,53 @@ func main() {
  		log.Fatalf("[WG] Запуск: %v", err)
  	}
  	globalWgDev = wgDev
@@ -360,6 +360,22 @@ index cba9938..e4d1a58 100644
  	extIface := getDefaultInterface()
  	log.Printf("[RAW-NAT] Внешний: %s", extIface)
  
+diff --git a/netdiag.go b/netdiag.go
+index 6359a7d..2cf0a1e 100644
+--- a/netdiag.go
++++ b/netdiag.go
+@@ -443,7 +443,10 @@ func diagPasswordStatusLocked(password, deviceID string) string {
+ 	if isPasswordExpired(entry) {
+ 		return diagStatusExpired
+ 	}
+-	if deviceID != "" && !entry.wouldBindDevice(deviceID) {
++	// swg-panel: under -fixed-config the connect paths never bind a device to a
++	// generated password (canConnectAndBind is skipped), so a binding left in the
++	// store by an earlier build or an adopted server must not read as a limit here.
++	if deviceID != "" && !fixedConfig && !entry.wouldBindDevice(deviceID) {
+ 		return diagStatusDeviceLimit
+ 	}
+ 	return diagStatusOK
 diff --git a/optimization.go b/optimization.go
 index 8d4024d..bef48ca 100644
 --- a/optimization.go
@@ -375,7 +391,7 @@ index 8d4024d..bef48ca 100644
  	out, _ := runCmd("bash", "-c", "sysctl net.ipv4.tcp_congestion_control")
  	if strings.Contains(out, "bbr") {
 diff --git a/raw.go b/raw.go
-index 184ec43..34bea73 100644
+index 294ff2d..d425782 100644
 --- a/raw.go
 +++ b/raw.go
 @@ -68,14 +68,16 @@ const downlinkWorkerBuf = 256
@@ -647,7 +663,7 @@ index 184ec43..34bea73 100644
  		}
  		activeDevicesMu.Unlock()
  	}()
-@@ -526,7 +624,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+@@ -527,7 +625,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
  			continue
  		}
  		atomic.AddInt64(&totalBytesFromClient, int64(nn))
@@ -658,10 +674,10 @@ index 184ec43..34bea73 100644
  				log.Printf("[RAW] Ошибка записи в TUN (ip=%s): %v", assignedIP, wErr)
 diff --git a/swgpanel.go b/swgpanel.go
 new file mode 100644
-index 0000000..7034055
+index 0000000..eec82b6
 --- /dev/null
 +++ b/swgpanel.go
-@@ -0,0 +1,434 @@
+@@ -0,0 +1,458 @@
 +package main
 +
 +// swg-panel additions to the qWDTT (SpaceNeuroX) server.
@@ -687,6 +703,7 @@ index 0000000..7034055
 +
 +import (
 +	"context"
++	"encoding/hex"
 +	"encoding/json"
 +	"flag"
 +	"fmt"
@@ -694,6 +711,7 @@ index 0000000..7034055
 +	"net"
 +	"os"
 +	"os/exec"
++	"path/filepath"
 +	"strings"
 +	"time"
 +
@@ -1086,6 +1104,28 @@ index 0000000..7034055
 +}
 +
 +// swgBanner logs the panel-relevant configuration at boot.
++// ── panel-owned diagnostics key ─────────────────────────────────────────────
++//
++// Upstream reads <config-dir>/diag.key only at start, making one if it is absent.
++// Under swg-panel the PANEL owns the key (its links carry it as dk=), the node writes
++// the file and sends a SIGHUP, and this re-reads it, so a running server takes the
++// panel's key with no restart and no dropped session. A file that is missing or is
++// not 32 bytes of hex keeps the key already loaded; nothing is created here.
++func swgReloadDiagKey(dir string) {
++	data, err := os.ReadFile(filepath.Join(dir, diagKeyFile))
++	if err != nil {
++		return
++	}
++	secret, err := hex.DecodeString(strings.TrimSpace(string(data)))
++	if err != nil || len(secret) != 32 {
++		log.Printf("[DIAG] %s is not 32 bytes of hex — keeping the loaded key", diagKeyFile)
++		return
++	}
++	if err := serverDiag.configure(secret); err != nil {
++		log.Printf("[DIAG] %s: %v", diagKeyFile, err)
++	}
++}
++
 +func swgBanner() {
 +	api := swgAPIAddr
 +	if api == "" {
@@ -1095,6 +1135,89 @@ index 0000000..7034055
 +		wgIfaceName, wgServerCIDR, desiredFile, noNat, fixedConfig, api)
 +	log.Printf("   raw: %s | subnet: %s", rawIfaceName, rawServerCIDR)
 +	_ = fmt.Sprintf
++}
+diff --git a/swgpanel_diag_test.go b/swgpanel_diag_test.go
+new file mode 100644
+index 0000000..2a6370e
+--- /dev/null
++++ b/swgpanel_diag_test.go
+@@ -0,0 +1,77 @@
++package main
++
++import (
++	"bytes"
++	"encoding/hex"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++// swg-panel: the panel owns the diagnostics key; the node writes diag.key and sends a SIGHUP. The reload takes a new
++// key, and keeps the loaded one when the file is missing or not 32 bytes of hex.
++func TestDiagKeyReloadTakesThePanelsKey(t *testing.T) {
++	dir := t.TempDir()
++	path := filepath.Join(dir, diagKeyFile)
++	a, b := bytes.Repeat([]byte{0xA1}, 32), bytes.Repeat([]byte{0xB2}, 32)
++	if err := serverDiag.configure(a); err != nil {
++		t.Fatal(err)
++	}
++	swgReloadDiagKey(dir) // no file: the loaded key stays
++	if got := serverDiag.Token(); got != diagTokenFromSecret(a) {
++		t.Fatalf("missing file changed the key: %s", got)
++	}
++	if err := os.WriteFile(path, []byte(hex.EncodeToString(b)+"\n"), 0600); err != nil {
++		t.Fatal(err)
++	}
++	swgReloadDiagKey(dir)
++	if got := serverDiag.Token(); got != diagTokenFromSecret(b) {
++		t.Fatalf("reload did not take the new key: %s", got)
++	}
++	for _, bad := range []string{"zz\n", hex.EncodeToString(a[:31]) + "\n"} {
++		if err := os.WriteFile(path, []byte(bad), 0600); err != nil {
++			t.Fatal(err)
++		}
++		swgReloadDiagKey(dir)
++		if got := serverDiag.Token(); got != diagTokenFromSecret(b) {
++			t.Fatalf("a bad file %q replaced the key: %s", bad, got)
++		}
++	}
++}
++
++// swg-panel: under -fixed-config the connect paths never bind a device to a generated password, so a binding left in
++// the store (an earlier build, an adopted server) must not make diagnostics report a device limit. Without
++// -fixed-config upstream's answer stands.
++func TestDiagStatusUnderFixedConfigIgnoresStaleBindings(t *testing.T) {
++	oldDB, oldFixed := db, fixedConfig
++	defer func() { db, fixedConfig = oldDB, oldFixed }()
++	db = &Database{
++		MainPassword: "main-pass",
++		Passwords: map[string]*PasswordEntry{
++			"stale": {MaxDevices: 1, DeviceID: "old-phone", DeviceIDs: []string{"old-phone"}},
++			"old":   {MaxDevices: 1, ExpiresAt: time.Now().Add(-time.Hour).Unix()},
++			"off":   {MaxDevices: 1, IsDeactivated: true},
++		},
++		Devices: map[string]*ClientDevice{},
++	}
++	cases := []struct {
++		fixed           bool
++		pass, dev, want string
++	}{
++		{true, "stale", "new-phone", diagStatusOK},
++		{false, "stale", "new-phone", diagStatusDeviceLimit},
++		{true, "old", "new-phone", diagStatusExpired},
++		{true, "off", "new-phone", diagStatusDeactivated},
++		{true, "gone", "new-phone", diagStatusUnknown},
++	}
++	for _, c := range cases {
++		fixedConfig = c.fixed
++		dbMutex.Lock()
++		got := diagPasswordStatusLocked(c.pass, c.dev)
++		dbMutex.Unlock()
++		if got != c.want {
++			t.Fatalf("fixed=%v %s: %s, want %s", c.fixed, c.pass, got, c.want)
++		}
++	}
 +}
 diff --git a/swgpanel_raw_test.go b/swgpanel_raw_test.go
 new file mode 100644

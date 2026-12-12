@@ -78,7 +78,7 @@ def rooted(text, t):
 
 PRE = ('set -uo pipefail\nDRYRUN=false; DOMAIN=""\ninfo(){ echo "INFO $*"; }; ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; sub(){ :; }\n'
        'b(){ printf %s "$*"; }\nc(){ :; }\nrun(){ "$@"; }\nrmrf(){ local p; for p in "$@"; do [ -e "$p" ] || [ -L "$p" ] && rm -rf "$p"; done; return 0; }\n'
-       'ask_yn(){ printf -v "$3" no; }\nufw_forget(){ :; }\ndocker_rm_project_networks(){ :; }\napply_full_data_fate(){ :; }\n'
+       'ask_yn(){ printf -v "$3" no; }\nufw_forget(){ :; }\nufw_forget_named(){ :; }\ndocker_rm_project_networks(){ :; }\napply_full_data_fate(){ :; }\n'
        'docker_running(){ command -v docker >/dev/null 2>&1 && docker ps -a --format "{{.Names}}" 2>/dev/null | grep -cx "$1" >/dev/null; }\n')
 
 UPDATER = ("sd/swg-update.service", "sd/swg-update.timer", "usr/local/bin/swg-update", "usr/local/bin/swg-update-check",

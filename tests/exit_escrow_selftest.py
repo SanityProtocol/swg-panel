@@ -128,12 +128,24 @@ N.run = lambda a, **k: _R("")
 N._dev_link_state = lambda dev: "absent"
 N._exit_trace = lambda dev: {}
 N._warp_register = lambda: (_ for _ in ()).throw(AssertionError("registered instead of restoring"))
+# ⚠️ NO CLOUDFLARE FROM A GATE. Since 1.8.12 item 17b a restore enrols the blob's key on its account with a PATCH; the real
+# `_warp_api` would send it to api.cloudflareclient.com (from the laptop: production's egress) and the verdict would hang on
+# the network's answer (review F4). A fake /reg that accepts the key, the only answer this section is about.
+_CF = []
+def _cf(path, data, method, token=""):
+    _CF.append((method, path, (data or {}).get("key")))
+    return 200, {"id": path.rsplit("/", 1)[-1], "config": {"interface": {"addresses": {"v4": "172.16.0.2"}},
+                 "peers": [{"public_key": "PEER", "endpoint": {"host": "engage.cloudflareclient.com:2408"}}]},
+                 "account": {"account_type": "free"}}
+N._warp_api = _cf
 res = {"changed": 0, "errors": []}
 N.reconcile_exits([{"id": "aabbccdd", "device": "wgx-aabbccdd", "provider": "warp", "key_blob": relayed}], res)
 _stored = json.load(open(os.path.join(d2, "aabbccdd.json")))
 check("a relayed escrow key is RESTORED, not replaced by a fresh registration",
       _stored.get("priv") == "PRIVKEY" and _stored.get("account_id") == "acc", _stored)
 check("…and the conf is written from it", "PRIVKEY" in open(os.path.join(d2, "wgx-aabbccdd.conf")).read())
+check("…its own key enrolled on its account (one PATCH, to the fake /reg)",
+      [c[:2] for c in _CF] == [("PATCH", "/reg/acc")] and _CF[0][2] == REC.get("pub"), _CF)
 
 # ⚠️ …EVEN WHEN THE NODE ALREADY HAS A KEY OF ITS OWN, which is the case that matters and the one the
 # guard excluded. A `key_blob` reaches the node only because the panel armed a one-shot relay, and the
@@ -207,8 +219,10 @@ _PROF = ("[Interface]\nPrivateKey = aGVsbG8taGVsbG8taGVsbG8taGVsbG8taGVsbG8taGU=
          "Endpoint = vps.example.com:51820\n")
 ex, err = P._validate_exits([{"id": "aabbccdd", "producer": "imported", "provider": "profile",
                               "profile_text": _PROF}], {"name": "n1"}, prev=_PREV)
-check("…and an exit switched to a pasted profile does not inherit a WARP account's escrow",
-      not err and ex[0].get("provider") == "profile" and not any(k in ex[0] for k in _ESC), (ex, err))
+# 1.8.12 item 17b F12: a WARP account cannot be edited into a pasted profile at all (only WARP ↔ WARP over MASQUE switch in
+# place), so it can never carry the account's escrow into one — a new exit is the way
+check("…and an exit cannot be switched to a pasted profile, so it never inherits a WARP account's escrow (F12)",
+      ex is None and "pasted profile" in str(err), (ex, err))
 P._EXIT_ESCROW_KEYS = _carry
 if "--perturb-escrow-carry" in sys.argv:
     if FAILS:
@@ -245,7 +259,7 @@ check("'keep the new one' has a door — nothing the node reports can say it",
 _ss = open(os.path.join(ROOT, "js", "screen-settings.js"), encoding="utf-8").read()
 check("the screen offers BOTH answers, and only when there is a displaced key",
       "const prev = (stored || {}).key_blob_prev || null;" in _ss
-      and "if (prev && prev.ct && nodeHasKey) {" in _ss)
+      and "if (prev && prev.ct && !prev.landed && nodeHasKey) {" in _ss)
 check("…restoring and keeping are both wired to a door",
       "api.exitEscrowForget(node.id, ex.id)" in _ss and "restore(prev, ASK_BACK())" in _ss)
 # ⚠️ AND THE ORDER OF THE TWO BRANCHES IS THE WHOLE ANSWER. `prev` and "the node has no key" are not
@@ -258,7 +272,7 @@ _fn = _ss[_ss.index("function ExitEscrow("):]
 _dec = _fn[:_fn.index("\n}\n")]
 def _branch(has_key, blob, prev):
     """Which arm does the source take? Mirrors the two conditions verbatim, extracted from the file."""
-    _c1 = "if (prev && prev.ct && nodeHasKey) {" in _dec
+    _c1 = "if (prev && prev.ct && !prev.landed && nodeHasKey) {" in _dec   # (a landed one is no offer — item17b-p3 verify F23)
     _c2 = "if (!_restorable || nodeHasKey) return null;" in _dec
     if not (_c1 and _c2):
         return "SHAPE-CHANGED"
@@ -279,8 +293,8 @@ check("…and a node with no escrow at all is offered nothing", _branch(False, F
 check("⚠️ …and the rebuilt-node arm restores the escrow's own blob, not the generation before it",
       "const _restorable = (blob && blob.ct) ? blob : prev;" in _dec
       and "restore(_restorable, ASK_FRESH())" in _dec)
-check("…and the sentence names what an operator would actually notice — the address changed",
-      "the address websites see has changed" in _ss)
+check("…and the sentence names what an operator would actually notice — the address may have changed (Cloudflare picks it at each bring-up, P4-5)",
+      "the address websites see may have changed" in _ss)
 # ⚠️ AND IT ASKS FOR THE VAULT INSTEAD OF REPORTING THAT IT IS LOCKED. `ivkResealForNodeBlob` throws
 # "Unlock the Encryption Vault first."; catching that into a toast names the requirement and offers no way
 # to meet it, on the one button whose whole job needs it. Measured in the browser on the live panel: click,

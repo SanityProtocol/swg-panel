@@ -31,6 +31,7 @@ import {
   confirmCorrectDeployment, openRecreateRekey, peerBlockBtn,
 } from "./peer-actions.js";
 import { PeerTrafficCell } from "./traffic-ui.js";
+import { limitHeld, heldTitle, heldCls } from "./limits.js";
 import { openPeerConfigs, ReachedByBody } from "./peer-ui.js";
 import { openEditPeer, openPeerView, openPeerNetworks } from "./sheets-crud.js";
 import { h, Fragment } from "preact";
@@ -129,7 +130,7 @@ export function PeerGrid({ rows, agg, node, iface, shownByPeer, q, blocked, hide
             // the user — so it carries its own title, overriding the row's. A cell whose tooltip describes a
             // different action than the one it performs is worse than no tooltip.
             const userCell = hideUser ? null : html`<td data-label=${T("col|User")} class=${"usercell" + (u ? " linked" : "")}
-              title=${u ? T("Click to open this user's details") : (live ? "" : T("Assign this peer to a user"))}
+              title=${u ? T("Click to open this user's details") : (live ? "" : T("Assign this device to a user"))}
               onClick=${u ? (e => { e.stopPropagation(); revealUser(u.id); }) : (e => e.stopPropagation())}>
               ${u ? html`<a class="namecell" href="#/users" onClick=${e => { e.preventDefault(); e.stopPropagation(); revealUser(u.id); }}><span>${u.name}</span><${Ic} i="user"/></a>`
                   : (live ? html`<span class="faint">${T("status|Unassigned")}</span>` : html`<div class="assigncell"><${UserCombo} onPick=${uid => assignPeer(p, uid)}/></div>`)}</td>`;
@@ -143,8 +144,8 @@ export function PeerGrid({ rows, agg, node, iface, shownByPeer, q, blocked, hide
             return html`${userCell}${titleCell}${srvAgg}${addrCell}${live ? epCell : null}`;
           })()}
           <td data-label=${T("col|Online")} class="c-online"><span class="when">${seen(tgtSeenAge(t))}</span></td>
-          ${(() => { const xf = tgtXfer(t); return html`
-          <td data-label=${T("col|Rate")} class="c-rate">${rateCell(xf ? xf.rx_speed : 0, xf ? xf.tx_speed : 0)}</td>
+          ${(() => { const xf = tgtXfer(t), held = live ? limitHeld(p, t) : null; return html`
+          <td data-label=${T("col|Rate")} class=${"c-rate" + heldCls(held)} title=${held ? heldTitle(held) : null}>${rateCell(xf ? xf.rx_speed : 0, xf ? xf.tx_speed : 0)}</td>
           <td data-label=${T("col|Total")} class="c-total">${ranged && !live
             ? html`<${PeerTrafficCell} pid=${p.id} owner=${owner} wire=${xf} iface=${t.iface}
                 ungrouped=${!grouped && !loc && p.targets.length > 1}
@@ -155,16 +156,16 @@ export function PeerGrid({ rows, agg, node, iface, shownByPeer, q, blocked, hide
             ${(() => { const gh = ghostIface(t.node, t.iface); return (gh && gh.ripe)
               ? html`<button class="iconbtn ghost" data-lbl=${T("Recreate")} title=${T("Recreate & rekey — {iface} is gone with no recoverable key; recreate it fresh and reissue every client's config", { iface: t.iface })} onClick=${() => openRecreateRekey(t.node, t.iface)}><${Ic} i="refresh"/></button>`
               : t.restorable
-                ? html`<button class="iconbtn restore" data-lbl=${T("Restore")} title=${T("Restore interface {iface} (recreate the missing interface with its original identity — recovers every peer on it)", { iface: t.iface })} onClick=${() => confirmRestoreDeployment(p, t)}><${Ic} i="refresh"/></button>`
+                ? html`<button class="iconbtn restore" data-lbl=${T("Restore")} title=${T("Restore interface {iface} (recreate the missing interface with its original identity — recovers every device on it)", { iface: t.iface })} onClick=${() => confirmRestoreDeployment(p, t)}><${Ic} i="refresh"/></button>`
                 : t.correctable
                   ? html`<button class="iconbtn correct" data-lbl=${T("Fix")} title=${T("Fix address — {ip} is outside {iface}'s subnet", { ip: t.ip || "?", iface: t.iface })} onClick=${() => confirmCorrectDeployment(p, t)}><${Ic} i="check"/></button>`
                   : html`<button class="iconbtn qr" data-lbl="QR" title=${T("Show QR / configs")} onClick=${() => openPeerConfigs(p)}><${Ic} i="qr"/></button>`; })()}
-            <button class="iconbtn" disabled=${blocked} data-lbl=${T("Edit")} title=${blocked ? T("Unavailable while the node is down / converting") : T("Edit peer")} onClick=${() => openEditPeer(p, { node: t.node, iface: t.iface })}><${Ic} i="pencil"/></button>
+            <button class="iconbtn" disabled=${blocked} data-lbl=${T("Edit")} title=${blocked ? T("Unavailable while the node is down / converting") : T("Edit device")} onClick=${() => openEditPeer(p, { node: t.node, iface: t.iface })}><${Ic} i="pencil"/></button>
             ${p.unassigned
-              ? html`<button class="iconbtn danger" disabled=${blocked} data-lbl=${T("Delete")} title=${blocked ? T("Unavailable while the node is down / converting") : T("Delete peer")} onClick=${() => confirmDeletePeer(p)}><${Ic} i="trash"/></button>`
-              : html`<button class="iconbtn danger" disabled=${blocked} data-lbl=${T("Unassign")} title=${blocked ? T("Unavailable while the node is down / converting") : T("Unassign peer")} onClick=${() => confirmUnassign(p)}><${Ic} i="link"/></button>`}
+              ? html`<button class="iconbtn danger" disabled=${blocked} data-lbl=${T("Delete")} title=${blocked ? T("Unavailable while the node is down / converting") : T("Delete device")} onClick=${() => confirmDeletePeer(p)}><${Ic} i="trash"/></button>`
+              : html`<button class="iconbtn danger" disabled=${blocked} data-lbl=${T("Unassign")} title=${blocked ? T("Unavailable while the node is down / converting") : T("Unassign device")} onClick=${() => confirmUnassign(p)}><${Ic} i="link"/></button>`}
           </td>`}</tr>`;
-      }) : html`<tr><td colspan=${((agg || loc) ? 9 : 8) - (hideUser ? 1 : 0)} class="empty"><b>${q ? T("No matches") : T("No peers here")}</b>${q ? T("Try a different search.") : (!agg ? T("Create one, or copy an existing peer onto this interface.") : T("No peers deployed yet."))}</td></tr>`}
+      }) : html`<tr><td colspan=${((agg || loc) ? 9 : 8) - (hideUser ? 1 : 0)} class="empty"><b>${q ? T("No matches") : T("No devices here")}</b>${q ? T("Try a different search.") : (!agg ? T("Create one, or copy an existing device onto this interface.") : T("No devices yet."))}</td></tr>`}
     </tbody></table></div>`;
 }
 
@@ -175,7 +176,7 @@ export function UsersHeader({ sort, dir, onSort, live }) {
   const th = (c, label, cls) => html`<span class=${"clk" + (cls ? " " + cls : "")} onClick=${() => onSort(c)}>${arrow(c)}${label}</span>`;
   return html`<div class="uhead">
     <span></span>${th("status", T("col|Status"))}${th("name", T("col|User"))}
-    <span class=${"u-right" + (live ? " live" : "")}>${th("peers", T("col|Peers"), "uh-pc")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("last", T("col|Online"))}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${live ? th("total", T("col|Total") + " ↓↑", "uh-r") : th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}${live ? null : html`<span></span>`}</span>
+    <span class=${"u-right" + (live ? " live" : "")}>${th("peers", T("col|Devices"), "uh-pc")}${th("nodes", T("col|Nodes"), "uh-srv")}${th("last", T("col|Online"), "uh-last")}${th("rate", T("col|Rate") + " ↓↑", "uh-r uh-rate")}${live ? th("total", T("col|Total") + " ↓↑", "uh-r") : th("rtotal", trafficRangeLabel() + " ↓↑", "uh-r")}${live ? null : html`<span></span>`}</span>
   </div>`;
 }
 
@@ -210,9 +211,9 @@ export function sortField(view, sk, dk, cols, defdir, reset) {
 }
 export const PEER_SORT = () => [["status", T("col|Status")], ["title", T("col|Title")], ["user", T("col|User")], ["server", T("col|Node")],
   ["address", T("col|Address")], ["online", T("col|Online")], ["rate", T("col|Rate")], ["total", T("col|Total")]];
-export const USER_SORT = live => [["status", T("col|Status")], ["name", T("col|User")], ["peers", T("col|Peers")], ["nodes", T("col|Nodes")],
+export const USER_SORT = live => [["status", T("col|Status")], ["name", T("col|User")], ["peers", T("col|Devices")], ["nodes", T("col|Nodes")],
   ["last", T("col|Online")], ["rate", T("col|Rate")], ...(live ? [["total", T("col|Total")]] : [])];
-export const GROUP_SORT = () => [["name", T("col|Group")], ["members", T("col|Members")], ["peers", T("col|Peers")], ["nodes", T("col|Nodes")],
+export const GROUP_SORT = () => [["name", T("col|Group")], ["members", T("col|Members")], ["peers", T("col|Devices")], ["nodes", T("col|Nodes")],
   ["nets", T("col|Networks")], ["rate", T("col|Rate")]];
 export const filterBtn = (on, controls, key) => {
   const k = key || String(controls);
@@ -286,7 +287,7 @@ export function EmbeddedPeers({ peers, view, onNew, newLabel, hideUser, hideTool
         options=${[{ value: "*", label: T("All interfaces") }, ...ifaceOptGroups(ifaceOpts)]}/>` : null}`;
         // a phone: the search, and the filters (and the order) behind the Filters button, as on every list there
         return isMobile() ? filterBtn(node !== (multiServer ? "*" : (nodes[0] || "*")) || iface !== ifaceDefault(), r => html`${dd(r)}${sortField(view, "sort", "dir", PEER_SORT(), PEER_DEFDIR, () => { view.page = 1; bump(); r(); })}`, view) : dd(); })()}
-      ${onNew ? html`<span class="grow"></span><button class="btn btn-primary btn-mini" onClick=${onNew}><${Ic} i="plus"/> ${newLabel || T("New peer")}</button>` : null}
+      ${onNew ? html`<span class="grow"></span><button class="btn btn-primary btn-mini" onClick=${onNew}><${Ic} i="plus"/> ${newLabel || T("New device")}</button>` : null}
     </div>`}
     <${PeerGrid} rows=${pageRows} agg=${agg} node=${node} iface=${iface} shownByPeer=${shownByPeer} q=${view.q} hideUser=${hideUser} loc=${collapse} live=${live} ranged=${!live && !isMobile()} owner=${owner} sort=${view.sort} dir=${view.dir} onSort=${c => { peerSortBy(view, c); view.page = 1; bump(); }}/>
     ${rows.length > pageSize ? html`<div class="pager">

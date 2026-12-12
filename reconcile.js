@@ -134,10 +134,21 @@ function reconcile(roster, stats, now, cfg) {
       if (t.type === "wdtt" || t.type === "csqtt") {
         const src = t.type === "csqtt" ? "csqtt" : "wdtt";
         const pass = t.type === "csqtt" ? cpass : wpass;
-        const inst = ((stats[t.node] || {})[src] || []).filter(Boolean).find(w => w.iface === t.iface) || null;
+        const instOn = n => ((stats[n] || {})[src] || []).filter(Boolean).find(w => w.iface === t.iface) || null;
+        // A FAILOVER PAIR (docs/FAILOVER-PLAN.md §12.5): as the wg/awg branch below — the member this password is online
+        // on, else a live one that runs the server, else the primary; every read here takes it, and the target says it
+        const smb = cfg.mirrors ? cfg.mirrors[t.node] : null;
+        let ssn = t.node;
+        if (smb) {
+          const pair = [t.node, smb];
+          const onl = n => { const i = nodeStatus[n] === "live" ? instOn(n) : null; return !!(i && ((i.passwords || {})[pass] || {}).online); };
+          const has = n => { const i = nodeStatus[n] === "live" ? instOn(n) : null; return !!(i && (i.active == null || i.active === "active")); };
+          ssn = pair.find(onl) || pair.find(has) || t.node;
+        }
+        const inst = instOn(ssn);
         const dev = inst ? (inst.passwords || {})[pass] : null;   // the password's read-back entry (online + server-minted IP)
         let st;
-        if (nodeStatus[t.node] !== "live") st = "unknown";
+        if (nodeStatus[ssn] !== "live") st = "unknown";
         else if (!inst) st = ((now - createdMs) <= cfg.graceMs) ? "creating" : "dangling";   // the server is gone
         else st = !dev ? (((now - createdMs) <= cfg.graceMs) ? "creating" : "ready")   // password not shipped yet
                        : (dev.online ? "online" : "ready");                            // shipped/provisioned = ready; recent traffic/handshake = online
@@ -146,6 +157,7 @@ function reconcile(roster, stats, now, cfg) {
                  // alternative to `ip` — the peer holds both at once — so it rides alongside rather than
                  // replacing it. "" whenever the instance runs no raw datapath.
                  raw_ip: (dev && dev.raw_ip) || "",
+                 limits: t.limits || null,   // its own speed limit (R7), as the wg/awg branch below carries it
                  status: st, online: st === "online", observed: null, via: null, viaTurn: null,
                  // keyless per-peer speed (byte-delta the node computes per password) — no wg wire counter exists, so
                  // this is a SEPARATE field from `observed` (which carries wg semantics 8+ widgets read). Overview
@@ -158,13 +170,26 @@ function reconcile(roster, stats, now, cfg) {
                  // detection) and a keyless server has none of it.
                  kwXfer: dev ? { rx_speed: dev.rx_speed || 0, tx_speed: dev.tx_speed || 0,
                                  rx_bytes: dev.up_bytes || 0, tx_bytes: dev.down_bytes || 0 } : null,
-                 restorable: false, correctable: false, problemMs: 0, down: null };
+                 restorable: false, correctable: false, problemMs: 0, down: null,
+                 ...(smb ? { served: ssn } : {}) };
       }
-      const key = t.node + "|" + t.iface + "|" + pubkey;
+      // A FAILOVER PAIR (docs/FAILOVER-PLAN.md §4.6): `cfg.mirrors` {primary: failover node}. The target keeps `node` (every
+      // door names the primary) and gains `served`, the member every per-node read below takes: the one this device is
+      // online on, else a live one that reports the interface up, else the primary. Both count as managed: never orphans.
+      const mb = cfg.mirrors ? cfg.mirrors[t.node] : null;
+      let sn = t.node;
+      if (mb) {
+        managed[t.node + "|" + t.iface + "|" + pubkey] = managed[mb + "|" + t.iface + "|" + pubkey] = true;
+        const pair = [t.node, mb];
+        const onl = n => nodeStatus[n] === "live" && !!(observed[n + "|" + t.iface + "|" + pubkey] || {}).online;
+        const has = n => nodeStatus[n] === "live" && !!(((stats[n] || {}).interfaces || {})[t.iface]) && !ifDown[n + "|" + t.iface];
+        sn = pair.find(onl) || pair.find(has) || t.node;
+      }
+      const key = sn + "|" + t.iface + "|" + pubkey;
       managed[key] = true;
       const obs = observed[key] || null;
       let st, faultKind = null;   // which RESTRICTED signature fired: "churn" (session won't hold) | "nohs" (never got in)
-      if (nodeStatus[t.node] !== "live") st = "unknown";
+      if (nodeStatus[sn] !== "live") st = "unknown";
       else if (obs) {
         if (obs.online) {
           st = "online";
@@ -209,7 +234,7 @@ function reconcile(roster, stats, now, cfg) {
         // Not observed on a LIVE node. If the interface is still present but the peer's IP is outside its
         // subnet, the node CAN'T add it — that's a record mismatch ("broken", → Correct), NOT the interface
         // being gone ("dangling", → Restore recreates it).
-        const ifm = ((stats[t.node] || {}).interfaces || {})[t.iface];
+        const ifm = ((stats[sn] || {}).interfaces || {})[t.iface];
         const sub = ifm && ifm.meta && ifm.meta.subnet;
         if (sub && t.ip && !ipInCidr(t.ip, sub)) st = "broken";
         else st = (now - createdMs) <= cfg.graceMs ? "creating" : "dangling";
@@ -226,16 +251,16 @@ function reconcile(roster, stats, now, cfg) {
       const _tms = (cfg.probSince && cfg.probSince[_tk]) ? (now - cfg.probSince[_tk]) : 0;
       const _trip = _tms >= (cfg.restoreGraceMs || 120000);
       const epIp = (obs && obs.endpoint) ? ipOf(obs.endpoint) : "";
-      const via = epIp ? ((turnConnIps[t.node] || {})[epIp] ? "turn" : "direct") : null;
+      const via = epIp ? ((turnConnIps[sn] || {})[epIp] ? "turn" : "direct") : null;
       let viaTurn = null;
       if (via === "turn") {
         // Prefer the EXACT proxy: the wg endpoint's source port maps 1:1 to the proxy that opened it (node-reported).
         const eport = portOf(obs && obs.endpoint);
-        const bySport = (turnSportSvc[t.node] || {})[String(eport)];
+        const bySport = (turnSportSvc[sn] || {})[String(eport)];
         // Fall back (old nodes without wg_sports): attribute to a proxy forwarding to THIS iface (connect port ==
         // iface listen port); if several share it we can only guess the first.
-        const lp = ((((((stats[t.node] || {}).interfaces || {})[t.iface] || {}).meta) || {}).listen_port);
-        const svcs = (turnByPort[t.node] || {})[String(lp)] || [];
+        const lp = ((((((stats[sn] || {}).interfaces || {})[t.iface] || {}).meta) || {}).listen_port);
+        const svcs = (turnByPort[sn] || {})[String(lp)] || [];
         viaTurn = bySport || (svcs.length ? svcs[0] : null);
       }
       return { node: t.node, iface: t.iface, ip: t.ip, type: t.type, primary: t.primary || false,   // "primary" | "backup" | true (pre-backup rosters) | false
@@ -243,15 +268,17 @@ function reconcile(roster, stats, now, cfg) {
                // roster's own). effectiveClientParams needs them to rebuild a config from the encrypted blob,
                // and dropping them here is what made the panel's QR disagree with the peer's subscription page.
                overrides: t.overrides || null,
+               limits: t.limits || null,   // THIS deployment's own speed limit (docs/LIMITS-PLAN.md R7), carried as stored
                status: st, fault: faultKind, online: !!(obs && obs.online), observed: obs, via: via,
                viaTurn: viaTurn,   // the SPECIFIC turn-proxy service the peer came in through (one per connection)
                restorable: (st === "dangling") && _trip,   // this deployment's interface is gone long enough → offer Restore
                correctable: (st === "broken") && _trip,     // this deployment's IP is out-of-subnet long enough → offer Correct
                problemMs: _tprob ? _tms : 0,                // how long THIS deployment has been a problem (confirm-modal copy)
-               down: ifDown[t.node + "|" + t.iface] || null };
+               down: ifDown[sn + "|" + t.iface] || null,
+               ...(mb ? { served: sn } : {}) };
     });
 
-    const live = targets.filter(d => nodeStatus[d.node] === "live");
+    const live = targets.filter(d => nodeStatus[d.served || d.node] === "live");
     // "present" = the peer is realised on that server. A WG target proves it by being observed on the wire; a WDTT
     // target has no WG peer to observe, so its own read-back status (provisioned → online/ready) stands in for it.
     const present = live.filter(d => (d.type === "wdtt" || d.type === "csqtt") ? (d.status === "online" || d.status === "ready") : d.observed);
@@ -284,8 +311,11 @@ function reconcile(roster, stats, now, cfg) {
     const nowSec = now / 1000;
     const peerExp = +p.expiry || 0, userExp = (user && +user.expiry) || 0;
     const effExpiry = (peerExp && userExp) ? Math.min(peerExp, userExp) : (peerExp || userExp);   // the earlier binding date
-    const selfExpired = peerExp > 0 && nowSec >= peerExp;
-    const userExpired = userExp > 0 && nowSec >= userExp;
+    // A volume limit used up (/api/state `vol`, docs/LIMITS-PLAN.md R10) is expiry: the panel drops the device just the same.
+    const vol = cfg.vol || null;
+    const selfDate = peerExp > 0 && nowSec >= peerExp, userDate = userExp > 0 && nowSec >= userExp;
+    const selfExpired = selfDate || (!!vol && vol[pid] === "cut");
+    const userExpired = userDate || (!!vol && !!p.user_id && vol[p.user_id] === "cut");
     const expired = !blocked && (selfExpired || userExpired);
     const warnS = (cfg.expiryWarnDays != null ? cfg.expiryWarnDays : 3) * 86400;
     const expiring = !blocked && !expired && effExpiry > 0 && nowSec >= (effExpiry - warnS);   // inside the warn window, not yet past
@@ -322,8 +352,8 @@ function reconcile(roster, stats, now, cfg) {
         ? T("the tunnel keeps collapsing and being rebuilt — the session won't hold, which is what a filtered or DPI'd connection looks like")
         : T("reaching the server but the handshake never completes — likely DPI / MTU / wrong {v1} params", { v1: proto });
     }
-    else if (status === "broken") reason = T("the interface is up but this peer's IP is outside its subnet — the record needs correcting, not the interface");
-    else if (status === "expired") reason = selfExpired ? T("this peer's access date has passed") : T("the subscription's access date has passed");
+    else if (status === "broken") reason = T("the interface is up but this device's IP is outside its subnet — the record needs correcting, not the interface");
+    else if (status === "expired") reason = selfDate ? T("this device's access date has passed") : userDate ? T("the subscription's access date has passed") : T("its volume limit is used up");   // a date first: raising the volume would not bring it back
 
     // Restore/Correct is a REAL-PROBLEM affordance, not a hiccup: each deployment tracks how long it has been
     // dangling/broken (per-target block above, gated by restoreGraceMs) so a just-created peer, a brief node
@@ -353,6 +383,8 @@ function reconcile(roster, stats, now, cfg) {
       // time, which is what made it look like it worked.
       private: p.private === true,      // the owner keeps this device and its networks to themselves (§18.6)
       router: p.router === true,        // a router: several devices behind this address — the torrent guard never flags it (S11b)
+      limits: p.limits || null,         // the device's own speed limit (docs/LIMITS-PLAN.md §3.4) — read by js/limits.js
+      volume: p.volume || null,         // …and its own volume limit (§3.5)
       overrides: p.overrides || null,   // peer-wide render overrides (the fallback under each target's own) — see the target field
       targets: targets, created_at: p.created_at || null, modified_at: p.modified_at || null,
       status: status, reason: reason, online: onlineAny, lastHandshakeAge: lastAge,
@@ -382,7 +414,7 @@ function reconcile(roster, stats, now, cfg) {
     // The user's own access lifecycle overwrites ONLY a neutral rollup — "ready" (peers configured, none connected)
     // or "empty" (no peers). A meaningful rollup (online / dangling / …) stands, the same rule as per-peer.
     const uExp = +u.expiry || 0, nowSecU = now / 1000, warnSU = (cfg.expiryWarnDays != null ? cfg.expiryWarnDays : 3) * 86400;
-    const uExpired = !u.disabled && uExp > 0 && nowSecU >= uExp;
+    const uExpired = !u.disabled && ((uExp > 0 && nowSecU >= uExp) || (!!cfg.vol && cfg.vol[uid] === "cut"));
     const uExpiring = !u.disabled && !uExpired && uExp > 0 && nowSecU >= (uExp - warnSU);
     if (status === "ready" || status === "empty") {
       if (u.disabled) status = "disabled";
@@ -393,6 +425,8 @@ function reconcile(roster, stats, now, cfg) {
       id: uid, name: u.name || "", tag: u.tag || "", note: u.note || "", vk_link: u.vk_link || "",
       vk_links: Array.isArray(u.vk_links) ? u.vk_links : (u.vk_link ? [u.vk_link] : []),   // full ordered set (primary first) — the VK-links manager reads all of these
       vk_pool: u.vk_pool || {},   // pool-id → URL for the links that came from the shared pool, so Manage can mark them apart from personal ones
+      limits: u.limits || null,   // the user's own speed limit (§3.4) — a group's is read from Store.groups()
+      volume: u.volume || null,   // …and volume limit (§3.5)
 
       created_at: u.created_at || null, modified_at: u.modified_at || null,
       peerIds: mine.map(pr => pr.id),

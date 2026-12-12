@@ -30,22 +30,35 @@
 |---|---|---|---|---|---|
 | WDTT (оригинал) | [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) | **GPL-3.0** | `51057cc` (v1.2.4) | [`forks/wdtt/`](forks/wdtt/) | `wdtt-amurcanov-1.2.4-3` |
 | WDTT — ildarmaga | [ildarmaga/wdtt](https://github.com/ildarmaga/wdtt) | **GPL-3.0** ‡ | `ef697994` (v1.5.0 ‡) | [`forks/wdtt/ildarmaga/`](forks/wdtt/ildarmaga/) | `wdtt-ildarmaga-1.5.0-4` |
-| WDTT-Plus | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d450e132` (v20) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-20-1` |
-| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `a296c57e` (v1.4.4) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.4.4-2` |
+| TARVIS (бывший WDTT-Plus) | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d5b1048b` (v22) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-22-1` |
+| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `81179e54` (v1.5.1) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.5.1-1` |
 | csqtt | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) | **PolyForm Noncommercial 1.0.0** | `446293aa` (v2.1.9) | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.1.9-4` |
 | csqtt 2.5 | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) (csqtt 2.5 от amurcanov) | **PolyForm Noncommercial 1.0.0** | `001caa4` | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.5.3` ¶ |
 | Приложение csqtt 2.5 для Android (наша сборка приложения amurcanov) | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) `app/` | **PolyForm Noncommercial 1.0.0** | `001caa4` | в релизе: `csqtt-app-2.5.3.patch`, `Dockerfile.android`, `build-apk.sh` | `csqtt-app-2.5.3` ¶ |
 | Приложение csqtt 2.1.9 для Android (APK amurcanov без изменений) | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) v2.1.9 | **PolyForm Noncommercial 1.0.0** | v2.1.9 | — (зеркало: его подписанные APK, хэши сверены) | `csqtt-app-2.1.9` ¶ |
 | amneziawg-go (датапас AmneziaWG в пользовательском пространстве — запасной вариант bare-metal-нод) | [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) | MIT | `b5928efb` (v3.1.20260828) § | [`forks/amneziawg-go/`](forks/amneziawg-go/) | `amneziawg-go-3.1.20260828` § |
+| usque (клиент MASQUE для выхода WARP через MASQUE) | [Diniboy1123/usque](https://github.com/Diniboy1123/usque) | MIT | `6aa03fc` (2026-07-20) § | [`forks/usque/`](forks/usque/) | `usque-20260720-6aa03fc` § |
 
-В каждой строке указан самый новый релиз; более старые сборки форка остаются опубликованными для отката. Сервер WDTT
+В каждой строке указан самый новый релиз; более старые сборки форка остаются опубликованными для отката. Сборка на Go,
+опубликованная начиная с 1.8.12 (первая — usque), несёт `<asset>.NOTICES.txt`: лицензии стандартной библиотеки Go и
+всех модулей, которые входят в этот бинарник. Сервер WDTT
 XXcipherX, скрытый в панели с 1.8.9, больше не предлагается: мы публиковали его сборки до 2026-10-14, а их рецепт и патч
 остаются в [`forks/wdtt/xxcipherx/`](forks/wdtt/xxcipherx/).
 
-§ **amneziawg-go — не пропатченный форк.** Он собирается из апстрима без изменений: рецепт лишь фиксирует коммит,
-инструментарий Go (go1.27.1) и флаги сборки, поэтому бинарник воспроизводится байт в байт — с тем же sha256, который
-проверяет каждый установщик (зафиксирован в `lib/common.sh`). Bare-metal-ноды ставят его как путь данных в
-пользовательском пространстве, на который `awg-quick` переключается, когда нет модуля ядра.
+**MRTT** — форк csqtt `mrtt`, Go-сервер ttrroyy на ядре qWDTT ([ttrroyy/MRTT](https://github.com/ttrroyy/MRTT),
+**GPL-3.0**) — в таблицу не входит: с 1.8.12 мы его не собираем и не публикуем. Каждая панель скачивает собственный релиз
+апстрима, `mrtt_server-v<версия>.tar.gz`, сверяет его с опубликованным рядом `.sha256` и достаёт из него программу сервера
+для своих нод; когда переходить на новую версию, решает оператор панели. Исходный код этого бинарника — релиз апстрима.
+Наши прежние сборки MRTT, которые не называл ни один релиз панели, сняты с публикации с выходом 1.8.12:
+`csqtt-mrtt-1.0-1`, наш порт MRTT 1.0 на Rust (`17259c2`, **PolyForm Noncommercial 1.0.0**; его рецепт и патч — в истории этого репозитория в `forks/csqtt/mrtt/`, последний раз в `7a867611`), и
+`csqtt-mrtt-1.8` / `csqtt-mrtt-1.9` (MRTT `273ae67` / `11ff7cb`, **GPL-3.0**, собраны без патча скриптом
+`forks/mrtt/build.sh` — в истории этого репозитория, последний раз в `ff11e610`).
+
+§ **amneziawg-go и usque — не пропатченные форки.** Каждый собирается из апстрима без изменений: рецепт лишь фиксирует
+коммит, инструментарий Go (go1.27.1) и флаги сборки, поэтому бинарник воспроизводится байт в байт — с тем же sha256,
+который проверяют его пользователи (у amneziawg-go — в `lib/common.sh`, у usque — в `swg-noded`). Bare-metal-ноды ставят
+amneziawg-go как путь данных в пользовательском пространстве, на который `awg-quick` переключается, когда нет модуля
+ядра; usque нода скачивает, когда запускает свой первый выход WARP через MASQUE.
 
 ‡ **ildarmaga: две вещи, которые не помещаются в ячейку.** Файл `LICENSE` в репозитории — это полный текст
 **GNU GPL v3**, перед которым добавлена шапка с копирайтом на сервер/панель WDTT и на вложенные бинарники
@@ -120,6 +133,19 @@ csqtt в личных или иных некоммерческих целях л
 действуют между вами и ними. Они указаны в README. Панель показывает, какой форк работает в каждом прокси.
 Форки, скрытые в панели с 1.8.9, — cacggghp, MYSOREZ и Moroka8 — больше не предлагаются; нода, которая ещё запускает
 такой форк, сохраняет его.
+
+## Клиентские приложения
+
+Страница подписки и карточка пира дают ссылки на приложения для подключения — на **собственные GitHub releases их
+авторов**; мы их не собираем и не выкладываем у себя. У двух из них, добавленных в 1.8.12, лицензии стоит знать:
+
+- **MCRF** ([vnenapravo7-source/mcrf](https://github.com/vnenapravo7-source/mcrf), Android, и
+  [vnenapravo7-source/mcrf-desktop](https://github.com/vnenapravo7-source/mcrf-desktop), Windows) не содержит файла лицензии
+  ни в одном из репозиториев, поэтому все права у автора: мы называем приложение и даём ссылку на его релизы, не больше. У
+  его движков свои лицензии (csqtt: PolyForm Noncommercial). Приложение для Android запускает наше клиентское ядро csqtt 2.5;
+  приложение для Windows — csqtt-rebirth от ttrroyy (`fd936ef`) для 2.5 и csqtt от amurcanov для 2.0 / 2.1.5 / 2.1.9.
+- **Rawline** ([ttrroyy/Rawline](https://github.com/ttrroyy/Rawline)) и **RawlineMobile**
+  ([ttrroyy/RawlineMobile](https://github.com/ttrroyy/RawlineMobile)) — под **GPL-3.0**.
 
 ---
 

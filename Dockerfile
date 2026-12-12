@@ -54,6 +54,7 @@ COPY swg-panel-server app.css app.js index.html reconcile.js turn-artifacts.js V
 # turn-artifacts.js is shared by the admin app + the subscription page (already copied above).
 COPY swg-sub sub.html sub.js sub.css ./
 COPY swg-passwd /usr/local/bin/swg-passwd
+COPY swg-app-code /usr/local/bin/swg-app-code
 COPY vendor/ ./vendor/
 # m/ = the phone UI (docs/MOBILE-PLAN.md): m.css, the app manifest and its icons
 COPY m/ ./m/
@@ -89,7 +90,7 @@ if missing:
     sys.exit("INCOMPLETE SPA in the image — unresolved: " + "; ".join(missing[:8]))
 PYJS
 COPY docker/entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh ./swg-panel-server ./swg-sub /usr/local/bin/swg-passwd
+RUN chmod +x /entrypoint.sh ./swg-panel-server ./swg-sub /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code
 
 ENV SWG_PANEL_WEB=/opt/swg-panel \
     SWG_PANEL_FLEET=/etc/swg-panel/fleet.json \

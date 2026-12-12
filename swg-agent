@@ -442,7 +442,7 @@ def op_add_peer(cfg, req):
     iface_line, peers = parse_dump(wg_dump(ic, iface))
 
     if any(p["public_key"] == pub for p in peers):
-        raise AgentError("peer_exists", "a peer with this public key already exists")
+        raise AgentError("peer_exists", "this public key is already on the interface")
 
     # IP is always explicit; validate in-subnet, not the server, not taken — EXCEPT a default-route peer
     # (0.0.0.0/0 or ::/0). That's a mesh/cascade peer carrying arbitrary destinations into the link: it dials
@@ -569,7 +569,7 @@ def op_remove_peer(cfg, req):
     _, peers = parse_dump(wg_dump(ic, iface))
     match = next((p for p in peers if p["public_key"] == pub), None)
     if not match:
-        raise AgentError("peer_not_found", "no peer with this public key")
+        raise AgentError("peer_not_found", "this public key is not on the interface")
     run(ic["cmd"] + ["set", iface, "peer", pub, "remove"])
     remove_peer_from_conf(ic["conf"], pub)
     return {"removed": pub, "freed_ip": match["allowed_ips"]}

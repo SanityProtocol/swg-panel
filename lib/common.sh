@@ -11,6 +11,14 @@
 # they were added. Keep this in sync with STATIC in swg-sub; nothing else needs touching when an asset is added.
 SUB_WEB="sub.html sub.js sub.css turn-artifacts.js"
 
+# swg_mode_first <file> <mode> — the file has <mode> BEFORE its first byte; the caller then writes it with `>`, and a
+# truncation keeps the mode. ⚠️ A SECRET WRITTEN `cat > f` AND CHMOD-ED AFTER WAS 0644 UNTIL ITS CHMOD (1.8.12, item27-result
+# F3): the installers run under umask 022, so a login file, install.conf's Cloudflare tokens or an interface's private key
+# could be opened by any user of the box in that moment, and read through the open file after the chmod. A new file is
+# made under umask 077, so it is never wider than 0600, not even empty; one already there is narrowed before it is emptied.
+# TWINS: the Python writers open theirs with os.open(…, 0o600); docker/entrypoint.sh (it does not source this file).
+swg_mode_first(){ ( umask 077; : >> "$1" ) 2>/dev/null; chmod "$2" "$1" 2>/dev/null || true; }
+
 # ── these installers must REFUSE on a declaratively managed host ────────────────────────────────
 # WHY: on NixOS `bootstrap.sh` APPEARS to work. `/` is writable and `nixos-rebuild` never touches
 # /opt, so `mkdir -p /opt/swg-noded && cp` succeeds; the run then fails somewhere later on PATH or a
@@ -635,11 +643,11 @@ next_free_port(){ local p="${1:-51820}"; while [ "$p" -le 65535 ] && ! port_free
 #   panel_node_name_tok <nodes.json> <raw-token>        (docker: NODE_TOKEN from .env)
 #   panel_node_name     <nodes.json> <agent-config.json> (bare-metal: token read from the agent config)
 panel_node_name_tok(){ [ -f "$1" ] && [ -n "${2:-}" ] || return 0
-  python3 - "$1" "$2" <<'PY' 2>/dev/null || true
-import json,sys,hashlib,base64
+  SWG_TOK="$2" python3 - "$1" <<'PY' 2>/dev/null || true
+import json,os,sys,hashlib,base64
 try: nodes=json.load(open(sys.argv[1]))
 except Exception: sys.exit(0)
-tb=sys.argv[2].encode()
+tb=os.environ["SWG_TOK"].encode()      # the key in the environment, never a word of the command line
 for _id,n in (nodes.items() if isinstance(nodes,dict) else []):
     h=n.get("token_hash") or ""
     try:
@@ -668,7 +676,7 @@ panel_node_name(){ [ -f "$2" ] || return 0
 _SWG_NL=""
 _pnl(){ echo; _SWG_NL=1; }                     # call at the end of a prompt helper (interactive path only)
 _nlguard(){ _SWG_NL=""; }                      # call from real-output helpers so they don't get swallowed
-LC_OP=""; LC_EMIT=""; LC_LOG=""; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_SUCCESS=""; LC_WITHHELD=""
+LC_OP=""; LC_EMIT=""; LC_LOG=""; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_SUCCESS=""; LC_WITHHELD=""; LC_INSTALLED=""
 _lc_inprogress(){ case "$1" in reinstall) echo reinstalling;; convert-bare) echo converting-bare;; convert-docker) echo converting-docker;; update) echo updating;; uninstall) echo uninstalling;; esac; }
 _lc_success(){    case "$1" in reinstall) echo reinstalled;; convert-bare) echo converted-bare;; convert-docker) echo converted-docker;; update) echo updated;; uninstall) echo "";; esac; }
 _lc_prefix(){     case "$1" in convert-*) echo convert;; *) echo "$1";; esac; }   # aborted/failed are op-generic
@@ -780,7 +788,7 @@ _lc_exit(){ local rc=$?                                        # MUST preserve r
     [ -n "${LC_TEE:-}" ] && wait "$LC_TEE" 2>/dev/null || true; fi
   if   [ -n "$LC_HANDOFF" ]; then :
   elif [ -n "$LC_ABORT" ];   then lc_emit "$(_lc_prefix "$LC_OP")-aborted"
-  elif [ "$rc" -ne 0 ];      then lc_emit "$(_lc_prefix "$LC_OP")-failed" "$(tail -n 20 "$LC_LOG" 2>/dev/null)"
+  elif [ "$rc" -ne 0 ] && [ -z "${LC_INSTALLED:-}" ]; then lc_emit "$(_lc_prefix "$LC_OP")-failed" "$(tail -n 20 "$LC_LOG" 2>/dev/null)"
   else local s; s="${LC_SUCCESS:-$(_lc_success "$LC_OP")}"; [ -n "$s" ] && lc_emit "$s"; fi   # LC_SUCCESS lets a script override (e.g. "reinstalled-updated")
   # The capture holds the WHOLE run transcript, and print_summary prints the minted panel login in
   # plaintext — the one place it is ever shown. Leaving that in /tmp until the next reboot is a real
@@ -823,8 +831,9 @@ on_tty(){ if { true >/dev/tty; } 2>/dev/null; then "$@" >/dev/tty 2>/dev/tty; el
 # to keep stay running). Generic for the wg/awg side (scan disk) → no per-iface args needed.
 lc_teardown_baremetal(){
   systemctl disable --now swg-noded 2>/dev/null || true
-  # the SOCKS5 exits' hev — transient units that outlive swg-noded by design, so the container's own would find the TUN taken
-  local u; for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" 2>/dev/null | awk '{print $1}'); do
+  # the SOCKS5 exits' hev and the MASQUE exits' usque — transient units that outlive swg-noded by design, so the container's
+  # own would find the TUN taken
+  local u; for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" "swg-mqx-*.service" 2>/dev/null | awk '{print $1}'); do
     systemctl stop "$u" 2>/dev/null || true; systemctl reset-failed "$u" 2>/dev/null || true; done   # (callers run set -e: verify F47)
   systemctl stop swg-exit.slice 2>/dev/null || true
   local f n s
@@ -1607,9 +1616,11 @@ for i, ln in enumerate(lines):
 if not done:
     sys.exit(1)
 tmp = p + ".tmp"
-with open(tmp, "w") as f:
+try: os.unlink(tmp)
+except OSError: pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte (swg_mode_first)
+with os.fdopen(fd, "w") as f:
     f.write("\n".join(lines))
-os.chmod(tmp, 0o600)
 os.replace(tmp, p)
 PYENV
   info "the panel holds its login now — its password is no longer kept in $d/.env (a re-install and an update keep the login; to change it: the panel's Account screen, or docker exec -it swg-panel swg-passwd)"
@@ -1732,6 +1743,122 @@ guard_second_panel(){
   esac
 }
 
+# acme_email_take [saved] — the ACME account address is OPTIONAL and never asked (1.8.12 item 26; the operator, 2026-11-27:
+# "No email … remove from installers as well if it is not mandatory"). A Let's Encrypt account needs no contact, and Let's
+# Encrypt has sent no expiry mail since 2025-06-04; the question was the one thing that insisted on it, and with no terminal
+# and no value an unattended run with a Let's Encrypt mode died there. An address that is GIVEN (ACME_EMAIL=, the Docker
+# installer's -email) is registered as before, and a re-install keeps the one it had (`saved`). One that is not an address
+# is said and dropped — never a question, never fatal. "An address" is swg-netctl's _ACME_EMAIL_RE, not the looser test the
+# question had: the value goes unquoted into `sh -s email=…` here and is word-split by get.acme.sh, and one the panel's
+# own issuance would later refuse must not be stored.
+acme_email_take(){
+  ACME_EMAIL="${ACME_EMAIL:-${1:-}}"
+  [ -n "$ACME_EMAIL" ] || return 0
+  local re="^[A-Za-z0-9._%+'-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+\$"   # the WHOLE value (a line-wise grep would pass a second line)
+  if [[ "$ACME_EMAIL" =~ $re ]]; then
+    sub "ACME account email: $ACME_EMAIL — optional; registered with the Let's Encrypt account"
+  else
+    warn "ignoring ACME_EMAIL='$ACME_EMAIL' — not an email address (the certificate needs none)"; ACME_EMAIL=""
+  fi
+  return 0; }
+
+# ── A RUN'S RESULT, FOR A CALLER THAT IS A PROGRAM (1.8.12 item 27: the csqtt app installs a master or a node unattended) ──
+# SWG_RESULT_FILE=<absolute path of a file that does not exist yet>: a real install that reaches its end — status 0 or
+# 3 — writes ONE JSON object there as its last act:
+#   {"v": 1, "ok": true, "why": "", "panel": {"up", "user"}, "node": {"synced"}}
+# `panel` only where the run installed a panel, `node` only where it checked a node's first sync; never a password.
+# ⚠️ THE EXIT STATUS DECIDES, AND NOTHING AT THAT PATH IS EVER REMOVED. A path that already exists is refused at the start,
+# so a file found there after the run can only be this run's own; any other status (1: the run died) or a dry run leaves
+# none, and no file means no verdict. (Removing an earlier file at the start was a delete of whatever the caller named —
+# before the path was even checked — and still left an early death's question open.)
+# ⚠️ AN INSTALL'S ONLY: convert.sh, update.sh and uninstall.sh refuse SWG_RESULT_FILE on their first line, before anything
+# changes, so no convert ever runs an installer as its step with it set (bootstrap.sh may route an install into a convert).
+# With the variable unset nothing is written and nothing here runs.
+# ⚠️ ONLY WHAT THE RUN ITSELF KNOWS. The panel's address and certificate are NOT here: they are decided by the serve mode's
+# web server, the panel's settings and its live listener, and the panel answers them itself (its app code). A copy worked
+# out here from the installer's variables was wrong in one serving setup after another, and nothing read it.
+# swg_result_begin: refuse, before anything is installed, a path the result could not honestly be written to — so a real
+# install that reaches its end always leaves its own verdict there, and never finds someone else's. It removes nothing.
+swg_result_begin(){ [ -n "${SWG_RESULT_FILE:-}" ] || return 0
+  local f="$SWG_RESULT_FILE" d="${SWG_RESULT_FILE%/*}/"
+  # absolute: bootstrap.sh runs an installer from a temporary directory it removes — a relative path's file went with it
+  case "$f" in /*) ;; *) echo "✗ SWG_RESULT_FILE must be an absolute path (got: $f)" >&2; exit 1;; esac
+  case "$f" in */) echo "✗ SWG_RESULT_FILE must name a file, not a directory (got: $f)" >&2; exit 1;; esac
+  if [ -e "$f" ] || [ -L "$f" ]; then
+    echo "✗ SWG_RESULT_FILE already exists ($f) — give a new path for each run, so an earlier run's verdict can never read as this one's" >&2; exit 1
+  fi
+  { [ -d "$d" ] && [ -w "$d" ]; } || { echo "✗ SWG_RESULT_FILE's directory ${d} does not exist or cannot be written" >&2; exit 1; }; }
+# swg_result_write <ok yes|no> <why> <panel up yes|no|""> <login file> <node synced yes|no|"">
+swg_result_write(){
+  [ -n "${SWG_RESULT_FILE:-}" ] || return 0
+  R_OK="$1" R_WHY="$2" R_PUP="$3" R_AUTH="$4" R_SYNC="$5" python3 - "$SWG_RESULT_FILE" <<'PYRES' \
+    || warn "couldn't write the result file $SWG_RESULT_FILE"
+import json, os, sys
+e = lambda k: os.environ.get(k) or ""
+d = {"v": 1, "ok": e("R_OK") == "yes", "why": e("R_WHY")}
+if e("R_PUP"):
+    p = {"up": e("R_PUP") == "yes", "user": ""}
+    try:                                              # the login in effect (a re-install keeps the one it had)
+        with open(e("R_AUTH")) as f:
+            p["user"] = f.readline().split(":", 1)[0].strip()
+    except OSError:
+        pass
+    d["panel"] = p
+if e("R_SYNC"):
+    d["node"] = {"synced": e("R_SYNC") == "yes"}
+tmp = sys.argv[1] + ".tmp"
+try:
+    os.unlink(tmp)
+except OSError:
+    pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # a new file of ours, never a link's target
+with os.fdopen(fd, "w") as f:
+    json.dump(d, f)
+    f.write("\n")
+os.replace(tmp, sys.argv[1])
+PYRES
+  return 0; }
+# panel_wait_answer <url> [seconds] — does the panel just started answer at <url>? Every second until it does or the wait
+# ends (the CLOCK's and the count's, as node_first_sync's). ONE wait for both installers: it decides "did not start" and
+# status 3, so a panel that is slow to start — a small box, a large state — must not be read as one that failed.
+SWG_PANEL_WAIT=40
+panel_wait_answer(){ local url="$1" lim="${2:-$SWG_PANEL_WAIT}" t=0 end
+  end=$((SECONDS + lim))
+  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do
+    curl -kfsS -o /dev/null --max-time 2 "$url" 2>/dev/null && return 0
+    sleep 1; t=$((t + 1))
+  done
+  curl -kfsS -o /dev/null --max-time 2 "$url" 2>/dev/null; }
+# Status 3 = INSTALLED, NOT WORKING — the installers' last word, after their summary.
+# ⚠️ NOT A FAILED RUN TO THE LIFECYCLE (LC_INSTALLED → _lc_exit): a re-install's EXIT trap posts the last 20 lines of the
+# run as a failed state's error, and here those are the SUMMARY — with the login's password when this run minted it. The
+# trap's terminal stays what it was before there was a status 3 ("re-installed"); the status and the result file say the rest.
+swg_exit_not_working(){ LC_INSTALLED=1; exit 3; }
+# node_first_sync <panel url> <token> <verify yes|no> <fingerprint> [seconds] — has the node's daemon, started a moment ago,
+# reached its panel? Asked of the PANEL, with the node's own token and the trust this run decided: /api/node/whoami says
+# when the node last synced. Read once now, then every 2 s: a move after the start is a sync of the NEW process, on a
+# first install and on a re-install alike (a baseline read before the restart could be moved by the old one). 0 = synced;
+# 1 = not within the wait, or the panel never answered. "Synced" = the panel took a sync from this node: its token, its
+# signature and its snapshot (that is when last_seen moves) — a panel busy for the whole wait may not have answered it
+# with the node's peers yet. The wait is the CLOCK's as well as the count's: an address that
+# drops packets (a closed port — the very thing this is asked for) costs 8 s a read, and twenty of those are 3 minutes.
+# (A panel whose fleet.json `node_interval` was raised near the wait would read as "not synced": the installers write 5.)
+node_first_sync(){ local url="${1%/}" tok="$2" ver="$3" fp="$4" lim="${5:-40}" base cur t=0 have_base=no end
+  end=$((SECONDS + lim))
+  if base="$(_node_last_seen "$url" "$tok" "$ver" "$fp")"; then have_base=yes; fi
+  while [ "$t" -lt "$lim" ] && [ "$SECONDS" -lt "$end" ]; do
+    sleep 2; t=$((t + 2))
+    cur="$(_node_last_seen "$url" "$tok" "$ver" "$fp")" || continue
+    if [ "$have_base" = no ]; then base="$cur"; have_base=yes; continue; fi   # the first answer is the baseline
+    if [ -n "$cur" ] && [ "$cur" != "$base" ]; then return 0; fi
+  done
+  return 1; }
+_node_last_seen(){ local j
+  j="$(SWG_TOK="$2" panel_req GET "$1/api/node/whoami" "$3" "$4" 8 2>/dev/null)" || return 1
+  printf '%s' "$j" | python3 -c 'import json, sys
+v = (json.load(sys.stdin).get("data") or {}).get("last_seen")
+print("" if v is None else v)' 2>/dev/null; }
+
 # seed_access_settings <panel-settings.json path> — merge this run's Access & TLS answers into the panel's own
 # settings file. panel-settings.json lives in the STATE dir, which an uninstall KEEPS by default, so a fresh
 # install onto a kept state dir would otherwise show the PREVIOUS install's address/TLS in Settings → Access (or
@@ -1770,7 +1897,12 @@ for k, e in (("cf_token", "CF_TOKEN"), ("cf_origin_token", "CF_ORIGIN_TOKEN")):
     v = (os.environ.get(e) or "").strip()
     if v: tls[k] = v                                            # keep an existing token when this run didn't supply one
 tmp = p + ".tmp"
-with open(tmp, "w") as f: json.dump(d, f, indent=2)
+try: os.unlink(tmp)
+except OSError: pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte (swg_mode_first)
+st = os.stat(os.path.dirname(os.path.abspath(p)))   # …and the state directory's owner, the panel's: a root's 0600 file is one
+os.fchown(fd, st.st_uid, st.st_gid)                  # it cannot read, and an unreadable primary is recovered from a backup
+with os.fdopen(fd, "w") as f: json.dump(d, f, indent=2)
 os.replace(tmp, p)
 PYACC
   return 0; }
@@ -2339,6 +2471,29 @@ awg_key_refused_note(){ # say it with the steps, and record it for swg-noded (ke
 awg_mod_built(){ modinfo -k "$(uname -r)" amneziawg >/dev/null 2>&1; }   # a module file exists for THIS kernel (loadable or not)
 awg_blacklisted(){ modprobe -c 2>/dev/null | grep -cE '^blacklist[[:space:]]+amneziawg$' >/dev/null; }   # the operator's own (modprobe.d) — -c reads to the end: -q quit at the match, modprobe died of SIGPIPE, and under pipefail the blacklist read as absent
 _awg_kbuild(){ printf '%s' "${SWG_LIB_MODULES:-/lib/modules}/$(uname -r)/build"; }   # this kernel's headers (the gates point it elsewhere)
+_awg_ko_for(){ # <kernel> — 0 when an AmneziaWG module file is there for it, where DKMS and `make install` put one (swg-noded reads the same four)
+  local L="${SWG_LIB_MODULES:-/lib/modules}/$1" f
+  for f in "$L"/updates/dkms/amneziawg.ko* "$L"/updates/amneziawg.ko* "$L"/extra/amneziawg.ko* "$L"/kernel/drivers/net/amneziawg.ko*; do
+    if [ -e "$f" ]; then return 0; fi
+  done
+  return 1; }
+awg_reboot_kernel(){ # print the kernel a reboot starts, when it has the AmneziaWG module and the running kernel has none, nor a way to build one (no headers, or a compile record) (rc 1 otherwise)
+  # User report 2026-11-13: a box still on its install kernel (6.8.0-35, its headers gone from the archive) with 6.8.0-149 and
+  # its DKMS module installed beside it. No update can build for the running kernel; only a reboot fixes it. The newest kernel
+  # that has its image in /boot is the one GRUB boots by default — a newer one without the module would not help, nor would
+  # an older one that has it. With the running kernel's headers here a build can still give it a module now, without a reboot —
+  # unless the module is recorded as not compiling on it (card review F7–F9: then the reboot is the only fix).
+  local cur k new=""; cur="$(uname -r)"
+  if _awg_ko_for "$cur" || { [ -e "$(_awg_kbuild)" ] && ! awg_build_failed_here; }; then return 1; fi
+  for k in "${SWG_LIB_MODULES:-/lib/modules}"/*; do
+    k="${k##*/}"
+    if [ -e "${SWG_BOOT:-/boot}/vmlinuz-$k" ]; then new="$(printf '%s\n%s\n' "$new" "$k" | sort -V | tail -n1)"; fi
+  done
+  [ -n "$new" ] && [ "$new" != "$cur" ] || return 1
+  [ "$(printf '%s\n%s\n' "$cur" "$new" | sort -V | tail -n1)" = "$new" ] || return 1
+  _awg_ko_for "$new" || return 1
+  printf '%s' "$new"; }
+awg_build_failed_here(){ awg_fail_get src >/dev/null || awg_fail_get pkg >/dev/null; }   # the module is recorded as not compiling on THIS kernel
 awg_dkms_compile_failed(){ # after installing amneziawg-dkms: its own build did not COMPILE for this kernel, with its headers here. 0 = that
   # — not a missing prerequisite (no headers), and not a module that built but will not load (Secure Boot: the package is
   # configured): the package's postinst failed, so dpkg holds it half-configured — whatever module file this kernel has
@@ -2623,6 +2778,27 @@ APPARMOR_LOCAL_BLOCK="$APPARMOR_LOCAL_BEGIN
   /var/run/wireguard/*.sock rw,
 $APPARMOR_LOCAL_END"
 
+# ⚠️ AND THE EXITS' CONFIG FILES (1.8.12 item 14, a user's report 2026-11-14). From apparmor 4.1 (Ubuntu 25.04 on) the
+# distribution also confines `wg-quick`, and its only config rule is `@{etc_rw}/wireguard/** rw`. swg-noded keeps every
+# exit's .conf in <state>/exits on purpose (the state volume survives a Docker recreate; /etc/wireguard does not), so
+# every WARP and plain-WireGuard exit died at the first read:
+#     /usr/bin/wg-quick: line 40: /var/lib/swg-noded/exits/wgx-c6d79c86.conf: Permission denied
+# The grant is read-only and exactly that directory: an exit .conf carries no hooks (`Table = off`, so `wg-quick` runs
+# only `ip` and `wg`, both already in its profile). Same fence, so uninstall.sh's marker reap takes it too.
+# (awg-quick has no distribution profile; an AmneziaWG exit was never refused.)
+apparmor_wgq_block(){   # the local/wg-quick block for this box's node state dir
+  # ⚠️ THE RESOLVED PATH (review F1). AppArmor mediates the real path, and wg-quick `readlink -f`s the .conf before reading it,
+  # so a state dir behind a symlink (moved to another disk) granted by its link name was still refused. -m: the directory
+  # may not exist yet on a fresh install. Every swg-noded unit we write pins SWG_NODED_STATE=/var/lib/swg-noded.
+  local s="${SWG_NODED_STATE:-/var/lib/swg-noded}" d
+  d="$(readlink -m "$s" 2>/dev/null)"; d="${d:-$s}/exits"
+  printf '%s\n' "$APPARMOR_LOCAL_BEGIN" \
+    "  # swg-noded keeps each exit's (WARP / WireGuard) .conf here, not in /etc/wireguard, and brings it up with wg-quick." \
+    "  # Without these the profile refuses the first read. To revert, delete the lines between these two markers and:" \
+    "  # apparmor_parser -r <the profile that includes this file>" \
+    "  $d/ r," "  $d/*.conf r," "$APPARMOR_LOCAL_END"
+}
+
 _aa_profile_file(){   # echo the profile FILE name under $AA_DIR that holds tool $1's policy, or fail.
   # Newer policy names it for the tool (`wg`), older for the path (`usr.bin.wg`). ONE list, because the
   # guard below and the loop must never disagree about what counts as "this box has a profile for it".
@@ -2638,27 +2814,31 @@ ensure_wg_apparmor(){   # HEAL (extend-if-supported) the AppArmor policy confini
   #     we say what to add and stop. Editing a packaged profile would be both wrong and lost on upgrade;
   #   · APPEND-ONLY and marked, so a second run is a no-op and nothing already in that file is disturbed;
   #   · SWG_NO_APPARMOR_FIX=1 declines it entirely.
-  # The grant is the narrowest one that restores the function: read the socket directory, talk to the
-  # sockets in it. Nothing else in the profile is widened.
+  # The grant is the narrowest one that restores the function: for wg / awg, read the socket directory and
+  # talk to the sockets in it; for wg-quick, read the node's exits directory and the .conf files in it.
+  # Nothing else in any profile is widened.
   [ "${SWG_NO_APPARMOR_FIX:-0}" = 1 ] && return 0
   have apparmor_parser || return 0
-  local t prof base loc changed=no
+  local t prof base loc block what changed=no
   # ⚠️ WE LOOKED, AND COULD NOT SEE. Without the loaded-profile list there is no way to tell enforce
   # from complain, and complain needs no fix at all — so say so rather than act on a guess or pass in
   # silence. (securityfs unmounted, or a confined/containerised context.)
-  if [ ! -r "$AA_PROFILES" ] && { _aa_profile_file wg >/dev/null || _aa_profile_file awg >/dev/null; }; then
+  if [ ! -r "$AA_PROFILES" ] && { _aa_profile_file wg >/dev/null || _aa_profile_file awg >/dev/null || _aa_profile_file wg-quick >/dev/null; }; then
     warn "AppArmor policy for the WireGuard tools is present but $AA_PROFILES is unreadable — can't tell enforce from complain, so leaving it alone."
     return 0
   fi
-  # ⚠️ wg AND awg ONLY, and that is measured rather than assumed. On the node that reported this,
+  # ⚠️ FOR THE SOCKETS, wg AND awg ONLY, and that is measured rather than assumed. On the node that reported this,
   # `wg-quick` exec'd ip into a CHILD profile (target="wg-quick//ip") but exec'd wg into the STANDALONE
   # one (target="wg"), and it was `profile="wg"` that then denied /run/wireguard — so local/wg is
   # exactly the file that reaches it. Adding wg-quick here would write rules that no socket access ever
   # consults; and a policy that did route wg through a `wg-quick//wg` child would be out of reach of
   # local/ altogether, which is included at the profile's top level and not inside its children. That
   # case degrades to the agent naming the refusal, which is the honest outcome for something we cannot
-  # repair from here.
-  for t in wg awg; do
+  # repair from here. `wg-quick` is here for a different reason — the file it reads itself, the exit .conf
+  # (apparmor_wgq_block) — and gets that block, never the socket one.
+  for t in wg awg wg-quick; do
+    if [ "$t" = wg-quick ]; then block="$(apparmor_wgq_block)"; what="WARP / WireGuard exits will not come up"
+    else block="$APPARMOR_LOCAL_BLOCK"; what="userspace interfaces (wdtt/csqtt/awg-userspace) will read 0 peers"; fi
     # ⚠️ A PROFILE IS NAMED EITHER WAY, and so is the file that holds it: newer policy uses the tool
     # name (`wg`, /etc/apparmor.d/wg), older uses the path (`/usr/bin/wg`, /etc/apparmor.d/usr.bin.wg).
     # Matching only one spelling reads a confined box as unconfined and silently does nothing.
@@ -2666,42 +2846,59 @@ ensure_wg_apparmor(){   # HEAL (extend-if-supported) the AppArmor policy confini
     base="$(_aa_profile_file "$t")" || base=""
     prof="${base:+$AA_DIR/$base}"
     if [ -z "$prof" ]; then
-      warn "AppArmor enforces a profile for $t but no profile file was found under $AA_DIR — userspace interfaces (wdtt/csqtt/awg-userspace) will read 0 peers."
+      warn "AppArmor enforces a profile for $t but no profile file was found under $AA_DIR — $what."
       continue
     fi
     loc="$AA_DIR/local/$base"
     # the profile must itself pull in local/<name>; that include is the distribution's own invitation
     if ! grep -Eqs "include[[:space:]]+(if[[:space:]]+exists[[:space:]]+)?<local/$base>" "$prof"; then
-      warn "AppArmor confines $t but $prof has no <local/$base> include — userspace interfaces (wdtt/csqtt/awg-userspace) will read 0 peers."
+      warn "AppArmor confines $t but $prof has no <local/$base> include — $what."
       sub "add to $prof, then: apparmor_parser -r $prof"
-      printf '%s\n' "$APPARMOR_LOCAL_BLOCK"
+      printf '%s\n' "$block"
       continue
     fi
+    # ⚠️ OUR SPAN IS READ ONCE AND DECIDES EVERYTHING (review F11/F14/F15). The file may hold the operator's own rules
+    # around it, so nothing is cut unless our markers pair up cleanly — a begin with no end after it (a hand edit, a write
+    # cut short) would make `sed '/begin/,/end/d'` run to the end of the file and take their rules with it.
     if grep -qsF "$APPARMOR_LOCAL_BEGIN" "$loc" 2>/dev/null; then
-      # ⚠️ PRESENT IS NOT LOADED. The block is written first and the profile reloaded second, so a
-      # reload that failed once (a transient parse error, an abstraction missing mid-upgrade, the
-      # module not up yet) left the rules on disk and unread — and every later run would stop HERE,
-      # meaning the heal that exists to fix exactly this could never fire again. Reloading a profile
-      # that already carries them is a cheap no-op, so it is not conditional on anything.
-      ${DRYRUN:-false} && { echo "    [skip] re-assert $loc via apparmor_parser -r $prof"; continue; }
-      apparmor_parser -r "$prof" 2>/dev/null \
-        || warn "$loc carries the swgPanel rules but $prof would not reload — run: apparmor_parser -r $prof"
-      continue
+      if ! awk -v b="$APPARMOR_LOCAL_BEGIN" -v e="$APPARMOR_LOCAL_END" '
+             index($0, b) { if (o) bad = 1; o = 1; next }
+             index($0, e) { if (!o) bad = 1; o = 0 }
+             END { exit (bad || o) ? 1 : 0 }' "$loc"; then
+        warn "$loc has a swgPanel block without its end marker — left alone; mend it by hand, then: apparmor_parser -r $prof"
+        continue
+      fi
+      if [ "$(sed -n "\|$APPARMOR_LOCAL_BEGIN|,\|$APPARMOR_LOCAL_END|p" "$loc")" = "$block" ]; then
+        # ⚠️ PRESENT IS NOT LOADED. The block is written first and the profile reloaded second, so a
+        # reload that failed once (a transient parse error, an abstraction missing mid-upgrade, the
+        # module not up yet) left the rules on disk and unread — and every later run would stop HERE,
+        # meaning the heal that exists to fix exactly this could never fire again. Reloading a profile
+        # that already carries them is a cheap no-op, so it is not conditional on anything.
+        ${DRYRUN:-false} && { echo "    [skip] re-assert $loc via apparmor_parser -r $prof"; continue; }
+        apparmor_parser -r "$prof" 2>/dev/null \
+          || warn "$loc carries the swgPanel rules but $prof would not reload — run: apparmor_parser -r $prof"
+        continue
+      fi
+      # PRESENT WITH OTHER CONTENT IS REWRITTEN (review F3): a block from an older release, or for a state dir that has
+      # since moved, would otherwise stand forever. Only our span goes; the append below puts this release's back.
+      if ${DRYRUN:-false}; then echo "    [skip] refresh the swgPanel rules in $loc (they differ from this release's) + apparmor_parser -r $prof"; continue; fi
+      sed -i "\|$APPARMOR_LOCAL_BEGIN|,\|$APPARMOR_LOCAL_END|d" "$loc" 2>/dev/null \
+        || { warn "couldn't refresh the swgPanel rules in $loc — replace them by hand"; continue; }
     fi
     # NB: no `changed=yes` here. A dry-run that also prints the ✓ line below is claiming a policy
     # change it did not make — the [skip] line is the whole report.
-    if ${DRYRUN:-false}; then echo "    [skip] append swgPanel socket rules to $loc + apparmor_parser -r $prof"; continue; fi
+    if ${DRYRUN:-false}; then echo "    [skip] append the swgPanel rules to $loc + apparmor_parser -r $prof"; continue; fi
     mkdir -p "$AA_DIR/local" 2>/dev/null || true
     # A separator only when the file needs one: `$(tail -c1)` strips a trailing newline, so it is
     # empty exactly when the file already ends in one. Always prepending it instead would leave one
     # more blank line behind on every install/uninstall cycle, since the reap cuts marker-to-marker.
     [ -s "$loc" ] && [ -n "$(tail -c 1 "$loc" 2>/dev/null)" ] && printf '\n' >> "$loc" 2>/dev/null
-    printf '%s\n' "$APPARMOR_LOCAL_BLOCK" >> "$loc" 2>/dev/null \
+    printf '%s\n' "$block" >> "$loc" 2>/dev/null \
       || { warn "couldn't write $loc — add the swgPanel block there by hand"; continue; }
     if apparmor_parser -r "$prof" 2>/dev/null; then changed=yes
     else warn "wrote $loc but couldn't reload $prof — run: apparmor_parser -r $prof"; fi
   done
-  [ "$changed" = yes ] && ok "AppArmor: the wg CLI may read userspace interface sockets again (wdtt / csqtt / awg-userspace)"
+  [ "$changed" = yes ] && ok "AppArmor: the WireGuard tools may reach what the node needs (userspace interface sockets; wg-quick: the exits' configs)"
   return 0
 }
 
@@ -3125,6 +3322,40 @@ net.core.$k = $want"; done
     case "$cur" in ''|*[!0-9]*) cur=0;; esac
     if [ "$cur" -ge "$want" ]; then TURN_SOCK_BUF_CHANGED=1; else TURN_SOCK_BUF_LOW=1; fi
   done
+  return 0
+}
+conntrack_size_host(){   # a Docker node's conntrack table, raised and persisted on the HOST → 0; CT_SIZE_CHANGED=1 when it rose,
+  # CT_SIZE_LOW=1 when a raise did not take (read back — say so, never "raised")
+  # A full table refuses NEW connections for every user on the node. swg-noded raises it itself on bare metal (SCALE-PLAN
+  # N2, conntrack_size); a container cannot — /proc/sys is read-only there and the table is the host's. Sized as noded
+  # does: 65,536 entries a GB of RAM, buckets a quarter, only ever raised (a higher value set now is left alone, and so is
+  # its drop-in). ⚠️ The module goes in modules-load.d too: without it loaded at boot systemd-sysctl drops the
+  # net.netfilter.* keys silently. Never fails: both callers run set -e.
+  local f=/etc/sysctl.d/99-swg-conntrack.conf m=/etc/modules-load.d/swg-conntrack.conf kb want cur bk bw body
+  CT_SIZE_CHANGED=0; CT_SIZE_LOW=0
+  kb="$(awk '/^MemTotal:/{print $2}' /proc/meminfo 2>/dev/null)" || kb=""
+  case "$kb" in ''|*[!0-9]*) return 0;; esac
+  want=$(( 65536 * ((kb + 1048575) / 1048576) )); [ "$want" -ge 65536 ] || want=65536   # as noded: at least 1 GB's
+  modprobe nf_conntrack >/dev/null 2>&1 || true
+  cur="$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null)" || cur=""
+  case "$cur" in ''|*[!0-9]*) return 0;; esac             # no conntrack here: nothing to size, nothing to persist
+  bw=$(( want / 4 )); bk="$(cat /proc/sys/net/netfilter/nf_conntrack_buckets 2>/dev/null)" || bk=""
+  case "$bk" in ''|*[!0-9]*) ;; *) [ "$bk" -gt "$bw" ] && bw="$bk";; esac
+  if [ "$cur" -ge "$want" ]; then                         # never lower, and persist what runs: the drop-in holds the live
+    want="$cur"; case "$bk" in ''|*[!0-9]*) ;; *) bw="$bk";; esac   # values, so a reboot changes nothing
+  fi
+  body="# swg-panel: conntrack table for this Docker node (a container cannot size it). Written by install-docker.sh / update.sh.
+net.netfilter.nf_conntrack_buckets = $bw
+net.netfilter.nf_conntrack_max = $want"
+  if [ "$(cat "$f" 2>/dev/null)" != "$body" ]; then
+    { mkdir -p /etc/sysctl.d && printf '%s\n' "$body" > "$f.tmp" && mv -f "$f.tmp" "$f"; } 2>/dev/null || rm -f "$f.tmp" 2>/dev/null || true
+  fi
+  [ "$(cat "$m" 2>/dev/null)" = nf_conntrack ] || { mkdir -p /etc/modules-load.d && echo nf_conntrack > "$m"; } 2>/dev/null || true
+  if [ "$cur" -lt "$want" ]; then
+    sysctl -q -w "net.netfilter.nf_conntrack_buckets=$bw" >/dev/null 2>&1 || true
+    sysctl -q -w "net.netfilter.nf_conntrack_max=$want" >/dev/null 2>&1 || true
+    if [ "$(cat /proc/sys/net/netfilter/nf_conntrack_max 2>/dev/null || echo 0)" -ge "$want" ]; then CT_SIZE_CHANGED=1; else CT_SIZE_LOW=1; fi
+  fi
   return 0
 }
 

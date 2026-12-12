@@ -129,7 +129,7 @@ def uninstall(delete, domain="192.168.77.1", nginx=None, acme=(), dropins=None):
     script = ('set -uo pipefail\nDRYRUN=false; SD=%s/sd; PANEL_DATA_DEL=%s; REMOVED_PANEL=false\n'
               'info(){ echo "INFO $*"; }; ok(){ echo "OK $*"; }; warn(){ echo "WARN $*"; }; sub(){ echo "SUB $*"; }; b(){ printf %%s "$*"; }\n'
               'run(){ "$@"; }\nrmrf(){ local p; for p in "$@"; do rm -rf "$p"; done; }\nask_yn(){ :; }\n'
-              'ufw_forget(){ echo "UFWFORGET $*"; }\nrm_updater_if_last(){ :; }\ndocker_running(){ return 1; }\n'
+              'ufw_forget(){ echo "UFWFORGET $*"; }\nufw_forget_named(){ :; }\nrm_updater_if_last(){ :; }\ndocker_running(){ return 1; }\n'
               '%sDOMAIN="$(_panel_domain)"\nrm_panel\necho "KOD=[${KEEP_OWN_DROPINS:-}]"\n') % (R, "yes" if delete else "no", body)
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True,
                        env=dict(os.environ, PATH=st + ":" + os.environ["PATH"], HOME=R + "/root"))

@@ -121,7 +121,7 @@ def npass(K, entries, shadows=None, spare=True):
 
 
 def rules(K, chain="prerouting"):
-    return [r["text"] for r in ((K.m.tables.get(T) or {}).get("chains", {}).get(chain) or {}).get("rules", [])]
+    return K.m.flat(T, chain)                                   # through the subnets' dispatch chains (DATAPATH D2)
 
 
 def sets(K):
@@ -140,7 +140,8 @@ r = [npass(K, ENTRIES) for _ in range(3)]
 check("three passes, no error, nothing refused", not any(x["errors"] for x in r) and not K.refused, ([x["errors"] for x in r], K.refused[:2]))
 pre = rules(K)
 check("the union's drop spares `dnsok` (and still counts)",
-      any("@cat_blku_host_4fe45fc4b8fa ip daddr != @dnsok counter drop" in t for t in pre), [t for t in pre if "blku" in t])
+      any("@cat_blku_host_4fe45fc4b8fa ip daddr != @dnsok counter name c_bk drop" in t for t in pre),   # c_bk: DATAPATH D2
+      [t for t in pre if "blku" in t])
 check("the Block with both halves: the static half whole (`cat_` minus `catd_`) …",
       any("@cat_custom_dual ip daddr != @catd_custom_dual drop" in t for t in pre), [t for t in pre if "dual" in t])
 check("…and its names' half spares `dnsok`", any("@catd_custom_dual ip daddr != @dnsok drop" in t for t in pre), [t for t in pre if "dual" in t])
@@ -246,7 +247,7 @@ N._ensure_smart_dnsmasq = lambda domains, smart_e, res, unchanged=False, zones=N
 N._dnsmasq_refill = lambda res: None
 N._smart_geo_refresh = lambda *a, **k: None
 N._smart_load_cidrs = lambda *a, **k: None
-N._smart_domain_refresh = lambda cats, res: ({}, {})
+N._smart_domain_refresh = lambda cats, res, **kw: ({}, {})
 N._panel_list_refresh = lambda *a, **k: None
 N._ensure_doh_block = lambda *a, **k: None
 N._ensure_mech_block = lambda *a, **k: None

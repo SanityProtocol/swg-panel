@@ -7,19 +7,20 @@
  * TargetPicker drives create, add-target and edit, so one peer's several deployments stay one credential.
  */
 
-import { T, Trich, Tsplit, plural, srvText } from "./i18n.js";
-import { esc, tkey, V, BASE, seen, panelNowS, configErrors, orderedTargets, isPrimaryTarget, useStableOrder,
+import { T, Trich, Tsplit, plural, srvText, locale } from "./i18n.js";
+import { esc, tkey, V, BASE, seen, panelNow, panelNowS, clock, configErrors, orderedTargets, isPrimaryTarget, useStableOrder,
          isSelfContainedKind, ipOf, portOf, ipPickerVal, isMobile } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { NODE_COLOR_DEFAULT, NODE_CREATE_DEFAULT, toThemed } from "./theme.js";
 import { go } from "./router.js";
-import { targetType, routerCapable, iTypeOf, kindOf, nodeStale, wdttOn, suggestIface, suggestSubnet, suggestPort,
+import { targetType, routerCapable, iTypeOf, kindOf, turnSeats, nodeStale, wdttOn, suggestIface, suggestSubnet, suggestPort,
          portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr, cidrNet, ghostIface,
-         turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised } from "./model.js";
+         turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkLabel } from "./turn-catalog.js";
+import { exitDefaultTitle, exitOf } from "./routing.js";
 import { Ic, ICON, Tag, tgt3, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, Popover, CapList, capShown, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, ConfirmSheet, subjectBlocked, statusLabel, LogBody, RowError, useAnchoredList, goSettings, ThemedSwatch, modalDepth, rowSingle, rowDouble, rowNoSelect, rateCell, xferCell, gridStatusBadge, uncatPop, badgeWithReason, blockedReason, statusReason, dlul, typeToConfirm, closeModals, ListPager, LIST_PAGE, pageSlice } from "./ui.js";
 import {
-  genKeys, genPSK, buildConf, parseFullConf, downloadConf, getConfig, configOverrides, QR, qrDataURL,
+  genKeys, genPSK, buildConf, parseFullConf, downloadConf, getConfig, configOverrides, clientConf, QR, qrDataURL,
   subFeatureOn, subPublishOrPrompt, ensureVaultUnlocked, subSKCached, VaultPromptSheet, ensurePeerBlob,
   SubAutoNote, anySessionConf, subAutoGenIfEnabled, subReconcileUser,
 } from "./crypto.js";
@@ -31,9 +32,10 @@ import {
 } from "./peer-actions.js";
 import { searchMatch, usersView, revealUser, privateUnenforced, namedFew, privateOffOpens, clearUserFilters } from "./views.js";
 import { turnEnabled, WDTT_COLOR, shownTitle } from "./turn.js";
-import { openPeerConfigs, ReachedByBody, openUserEdit, openGroup } from "./peer-ui.js";
+import { openPeerConfigs, ReachedByBody, openUserEdit, openGroup, VaultUnlockPanel } from "./peer-ui.js";
 import { TrafficBlock, goneDevices } from "./traffic-ui.js";
 import { trafficTotals, trafficModalView } from "./traffic.js";
+import { LimitField, LimitGauge, HeldMark, LimitCell, useLimit, fallbackFor, limitGaps, limSame, limClean, limWords, VolumeField, useVolume } from "./limits.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
 import htm from "htm";
@@ -57,7 +59,7 @@ export function CreateUserSheet() {
   const createOnly = async () => { const u = await createUser(); if (u) stayExpanded(u.id); };
   const createAndAdd = async () => { const u = await createUser(); if (u) openModal(html`<${AddPeersSheet} userId=${u.id} userName=${u.name}/>`); };
   return html`<${Sheet} title=${T("New user")}
-    foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button><button class="btn btn-ghost m-third" disabled=${busy} onClick=${createOnly}>${T("Create only")}</button><button class="btn btn-primary" disabled=${busy} onClick=${createAndAdd}>${T("Add peers ▸")}</button></>`}>
+    foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button><button class="btn btn-ghost m-third" disabled=${busy} onClick=${createOnly}>${T("Create only")}</button><button class="btn btn-primary" disabled=${busy} onClick=${createAndAdd}>${T("Add devices ▸")}</button></>`}>
     <div class="field"><label>${T("Name")}</label><input autofocus value=${name} onInput=${e => setName(e.target.value)} placeholder=${T("Alex")}/></div>
     <div class="field"><label>${T("Tag")}</label><input value=${tag} onInput=${e => setTag(e.target.value)} placeholder=${T("Friend")}/></div>
     <div class="field"><label>${T("Note")}</label><input value=${note} onInput=${e => setNote(e.target.value)} placeholder=${T("Uses iPhone and router")}/></div>
@@ -82,7 +84,7 @@ export function PeerBlockGrid({ peers, mode, act }) {
       const gr = el.getBoundingClientRect(), pr = n.getBoundingClientRect();
       el.scrollTo({ top: Math.max(0, el.scrollTop + (pr.top - gr.top) - (el.clientHeight - pr.height) / 2), behavior: "smooth" }); });
   }, [ids]);
-  if (!peers.length) return html`<div class="pg2-empty">${mode === "mine" ? T("No peers assigned to this user yet.") : T("No unassigned peers to add.")}</div>`;
+  if (!peers.length) return html`<div class="pg2-empty">${mode === "mine" ? T("No devices assigned to this user yet.") : T("No unassigned devices to add.")}</div>`;
   return html`<div class="pg2" ref=${gridRef}>${peers.map(p => {
     const ts = orderedTargets(p.targets || []); const multi = ts.length > 1;
     const fresh = Store.recentlyCreated[p.id] && (Date.now() - Store.recentlyCreated[p.id] < 2500);   // reuse the users/peers-grid glow (recentlyCreated + pcreate)
@@ -102,7 +104,7 @@ export function PeerBlockGrid({ peers, mode, act }) {
           : html`<${TargetFrontBadge} node=${t.node} iface=${t.iface}/><${Tag} kind=${targetType(t)} label=${targetType(t)} gen3=${tgt3(t)}/>`) : null}</span>
         <span class="pg2-c pg2-ifn">${t.node ? t.iface : ""}</span>
         <span class="pg2-c pg2-ip">${t.node ? (String(t.ip || "").split("/")[0] || "—") : ""}</span>
-        <span class="pg2-c pg2-ctl">${i === 0 ? html`<${Fragment}>${mode === "mine" ? html`<button type="button" class="pg2-act add" title=${T("Add or edit interface deployments")} onClick=${() => openAddTarget(p)}><${Ic} i="plus"/></button>` : null}<button type="button" class=${"pg2-act " + mode} title=${mode === "mine" ? T("Unassign from this user") : T("Assign to this user (keeps its key)")} onClick=${() => act(p)}><${Ic} i=${mode === "mine" ? "link" : "plus"}/></button><//>` : null}</span>
+        <span class="pg2-c pg2-ctl">${i === 0 ? html`<${Fragment}>${mode === "mine" ? html`<button type="button" class="pg2-act add" title=${T("Add or edit connections")} onClick=${() => openAddTarget(p)}><${Ic} i="plus"/></button>` : null}<button type="button" class=${"pg2-act " + mode} title=${mode === "mine" ? T("Unassign from this user") : T("Assign to this user (keeps its key)")} onClick=${() => act(p)}><${Ic} i=${mode === "mine" ? "link" : "plus"}/></button><//>` : null}</span>
       </div>`)}</div>`;
   })}</div>`;
 }
@@ -124,24 +126,24 @@ export function AddPeersSheet({ userId, userName }) {
     patch: s => { const pp = s.roster.peers[p.id]; if (pp) pp.user_id = userId; },
     call: () => api.peerUpdate({ peer_id: p.id, user_id: userId }),
     onOk: () => subReconcileUser(userId) }); };
-  const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign peer") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
+  const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign device") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
     body=${userName
-      ? Trich("Revoke *{v1}* from {v2}? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer"), v2: userName })
-      : Trich("Revoke *{v1}* from the user? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this peer") })}
+      ? Trich("Revoke *{v1}* from {v2}? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this device"), v2: userName })
+      : Trich("Revoke *{v1}* from the user? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this device") })}
     onConfirm=${() => { Store.recentlyCreated[p.id] = Date.now(); mutate({ key: "peer:" + p.id,
       patch: s => { const pp = s.roster.peers[p.id]; if (pp) pp.user_id = null; },
       call: () => api.peerUnassign({ peer_id: p.id }),
       onOk: () => { delete Store.sessionConfigs[p.pubkey]; Store.configEpoch++; } }); }}/>`);
   const createFresh = () => openCreatePeer({ user_id: userId, userName, lockUser: true }, true);
 
-  return html`<${Sheet} title=${userName ? T("Add peers · {v1}", { v1: userName }) : T("Add peers")} width=${800}>
+  return html`<${Sheet} title=${userName ? T("Add devices · {v1}", { v1: userName }) : T("Add devices")} width=${800}>
     <div class="pg2-sec">
-      <div class="pg2-hdr"><label>${T("This user’s peers")}</label><span class="grow"></span>
-        <button class="btn btn-mini pg2-fresh" onClick=${createFresh}><${Ic} i="plus"/> ${T("Create fresh peer")}</button></div>
+      <div class="pg2-hdr"><label>${T("This user’s devices")}</label><span class="grow"></span>
+        <button class="btn btn-mini pg2-fresh" onClick=${createFresh}><${Ic} i="plus"/> ${T("Create new device")}</button></div>
       <${PeerBlockGrid} peers=${mine} mode="mine" act=${doUnassign}/>
     </div>
     <div class="pg2-sec">
-      <div class="pg2-hdr"><label>${T("Unassigned peers")}</label></div>
+      <div class="pg2-hdr"><label>${T("Unassigned devices")}</label></div>
       <${PeerBlockGrid} peers=${free} mode="free" act=${doAssign}/>
     </div>
   <//>`;
@@ -150,8 +152,9 @@ export function AddPeersSheet({ userId, userName }) {
 // All deployable (node, iface) targets known from the consolidated state.
 export function allTargets() {
   const out = [];
+  // never a failover node (it serves its primary's peers) and never a mesh link (swg_*): neither is a peer target
   for (const node of Object.keys(Store.describe)) for (const iface of Object.keys(Store.describe[node] || {}))
-    if (!Store.ifaceIsSystem(node, iface)) out.push({ node, iface });   // never offer a mesh link (swg_*) as a peer target
+    if (!Store.isMirror(node) && !Store.ifaceIsSystem(node, iface)) out.push({ node, iface });
   // WDTT/csqtt servers own their interface, which isn't a panel-managed WG iface (so it's absent from
   // `describe`) — add each so it is selectable as a (keyless) peer target.
   //
@@ -219,6 +222,19 @@ export function TargetFrontBadge({ node, iface, peer, dim }) {
   <//>`;
 }
 
+// "n / cap" on a turn server's row (Scale T1): how many users it holds of the addresses it can give. Red when full — the
+// panel then refuses one more there, naming the server; the picker never blocks the tick itself (another tab may free one).
+// `own`: the row is already this peer's deployment — it holds its seat, so no advice to move it.
+function seatChip(t, own) {
+  const st = t.missing ? null : turnSeats(t.node, t.iface);
+  if (!st) return null;
+  const full = st.n >= st.cap;
+  return html`<span class=${"topt-cap" + (full ? " full" : "")} title=${!full
+    ? T("{v1} of {v2} addresses taken", { v1: st.n, v2: st.cap })
+    : own ? T("Full — every address this server can give is taken.")
+    : T("Full — every address this server can give is taken. Put this device on another instance, or add one.")}>${st.n} / ${st.cap}</span>`;
+}
+
 // Reusable (node,iface) picker with per-target IP allocation. `exclude` is a Set of tkeys
 // to hide (interfaces a user is already on); `onChange` receives the chosen target list
 // [{node,iface,ip,ipHint}]. Used by the create-peer, create-user and add-peers flows.
@@ -227,6 +243,10 @@ export function TargetPicker({ prefill, exclude, onChange, initial, pubPeer }) {
   // publish switch. A row you haven't ticked yet is a candidate — there is nothing of it to publish, so it stays
   // a plain tag.
   const pubHave = useMemo(() => new Set(((pubPeer && pubPeer.targets) || []).map(t => tkey(t.node, t.iface))),
+                          [pubPeer && pubPeer.targets]);
+  // A deployment's own speed limit, marked on its row (docs/LIMITS-PLAN.md R7): it lives on the deployment, so unticking the row
+  // drops it. A gauge beside the interface's name, the figures in its title — the badge column has no room for them.
+  const ownLims = useMemo(() => new Map(((pubPeer && pubPeer.targets) || []).map(t => [tkey(t.node, t.iface), limClean(t.limits)]).filter(e => e[1])),
                           [pubPeer && pubPeer.targets]);
   const all = useMemo(allTargets, [Store.describe, Store.stats]);
   // locked: launched from one interface — show only that target, no toggling, just the IP.
@@ -284,12 +304,16 @@ export function TargetPicker({ prefill, exclude, onChange, initial, pubPeer }) {
   return html`<div class="targetpick">${ordered.map(t => {
     const k = tkey(t.node, t.iface); const s = sel[k];
     const ity = t.missing ? (t.type || "wg") : iTypeOf(t.node, t.iface);   // wg | awg | wdtt (a WDTT iface isn't in `describe`, so key off the name via iTypeOf)
+    const chip = isSelfContainedKind(ity) ? seatChip(t, pubPeer && pubHave.has(k)) : null;   // a turn server's "n / cap", ticked or not
+    const ol = ownLims.get(k);
     return html`<div class=${"targetopt " + (s ? "sel " : "") + (locked ? "locked" : "") + (t.missing ? " missing" : "")}>
       <label class="topt-main" onClick=${locked ? null : () => toggle(t.node, t.iface)}>
         <span class="box">${s ? html`<${Ic} i="check"/>` : ""}</span>
         <span class="nm" style=${"color:" + (Store.nodeColor(t.node) || "var(--ink)")} onMouseEnter=${nmTip}>${Store.nodeName(t.node)}</span>
         <span class="tp">${t.iface}</span>
-        ${t.missing ? html`<span class="topt-missing" title=${T("This interface is gone from the node — uncheck to remove this deployment from the peer")}>${T("tag|missing")}</span>` : null}</label>
+        ${ol ? html`<span class=${"tp-lim" + (s ? "" : " gone")} title=${s ? T("This connection's own speed limit: {lim}", { lim: limWords(ol) })
+            : T("Saving removes this connection and its own speed limit ({lim}).", { lim: limWords(ol) })}><${Ic} i="gauge"/></span>` : null}
+        ${t.missing ? html`<span class="topt-missing" title=${T("This interface is gone from the node — uncheck to remove this connection from the device")}>${T("tag|missing")}</span>` : null}</label>
       <div class="topt-right hasprim">
         ${(pubPeer && pubHave.has(k)) ? html`<${PubTag} peer=${pubPeer} src=${ity} label=${ity} gen3=${tgt3(t)}/>` : html`<${Tag} kind=${ity} label=${ity} gen3=${tgt3(t)}/>`}
         ${t.missing ? null : html`<${TargetFrontBadge} node=${t.node} iface=${t.iface} peer=${(pubPeer && pubHave.has(k)) ? pubPeer : null}/>`}
@@ -297,8 +321,9 @@ export function TargetPicker({ prefill, exclude, onChange, initial, pubPeer }) {
           // `ity` (the interface's real type), not just the flag set when a row is TOGGLED: an already-deployed
           // target is seeded straight from the peer, so it never went through toggle and rendered an editable
           // address box for a self-contained server — which mints the client IP itself on connect and can't be told one.
-          ? html`<span class="topt-ip faint" title=${T("The server assigns the address on connect")}>${T("val|auto IP")}</span>`
-          : (s ? html`<input class=${"topt-ip " + (s.ip && !V.ipv4(s.ip) ? "bad" : "")} value=${s.ip} placeholder=${s.ipHint || T("address")} title=${s.ip && !V.ipv4(s.ip) ? T("not a valid IPv4 address") : ""} onInput=${e => setIp(k, e.target.value)}/>` : null)}
+          ? html`<span class="topt-ip faint" title=${T("The server assigns the address on connect")}>${T("val|auto IP")}${chip}</span>`
+          : (s ? html`<input class=${"topt-ip " + (s.ip && !V.ipv4(s.ip) ? "bad" : "")} value=${s.ip} placeholder=${s.ipHint || T("address")} title=${s.ip && !V.ipv4(s.ip) ? T("not a valid IPv4 address") : ""} onInput=${e => setIp(k, e.target.value)}/>`
+            : (chip ? html`<span class="topt-ip faint topt-seat">${chip}</span>` : null))}
         ${/* a phone shows no title: the reason goes under the field (MOBILE-PLAN hook 5) */""}
         ${s && isMobile() && s.ip && !V.ipv4(s.ip) ? html`<span class="hint err topt-err">${T("not a valid IPv4 address")}</span>` : null}
         ${(s && !t.missing) ? html`<${TargetGear} node=${t.node} iface=${t.iface} kind=${ity} opts=${s.opts} onSave=${v => setOpts(k, v)} readOnly=${!!s.existing}/>` : null}
@@ -348,7 +373,7 @@ export function TargetSettingsSheet({ node, iface, opts, meta, onSave, readOnly 
     foot=${readOnly ? footRow({ onCancel: closeModal, cancelLabel: T("Close"), action: null })
       : footRow({ left: html`<button class="btn btn-ghost m-wide" onClick=${() => { setDns(d.dns); setMtu(d.mtu); setKa(d.keepalive); setAllowed(d.allowed); }}>${T("Reset to interface defaults")}</button>`,
                   onCancel: closeModal, onAction: save, action: T("Apply"), disabled: !!Object.keys(errs).length })}>
-    <div class="hint" style="margin-bottom:10px">${T("These apply to this deployment only — {v1} on {v2}. The peer's other deployments keep their own.", { v1: iface, v2: Store.nodeName(node) })}</div>
+    <div class="hint" style="margin-bottom:10px">${T("These apply to this connection only — {v1} on {v2}. The device's other connections keep their own.", { v1: iface, v2: Store.nodeName(node) })}</div>
     <div class="field"><label>${T("Client allowed IPs (routing)")}</label>
       <input class=${errs.allowed ? "bad" : ""} disabled=${readOnly} value=${allowed} onInput=${e => setAllowed(e.target.value)}/>${fld("allowed", T("Full tunnel by default. Narrow for split tunnel."))}</div>
     <div class="field"><label>DNS</label>
@@ -369,7 +394,7 @@ export function TargetGear({ node, iface, kind, opts, onSave, readOnly }) {
   const meta = Store.ifaceMeta(node, iface);
   const on = tgtCustomised(opts, meta);
   return html`<button type="button" class=${"btn btn-mini ico topt-gear" + (on ? " on" : "")}
-    title=${on ? T("Settings for this deployment (customised)") : T("Settings for this deployment (DNS, MTU, routing)")}
+    title=${on ? T("Settings for this connection (customised)") : T("Settings for this connection (DNS, MTU, routing)")}
     onClick=${e => { e.preventDefault(); e.stopPropagation(); openTargetSettings({ node, iface, opts, meta, onSave, readOnly }); }}><${Ic} i="gear"/></button>`;
 }
 
@@ -378,7 +403,7 @@ export function TargetGear({ node, iface, kind, opts, onSave, readOnly }) {
 // the Phase-2 endpoint. Returns { ok, made, fails:[...] }.
 
 // New peer (mint a fresh keypair) deployed to one OR MORE (node,iface) targets as ONE
-// credential (redundancy / failover). For per-interface devices, use a user's "Add peers".
+// credential (redundancy / failover). For per-interface devices, use a user's "Add devices".
 export function openCreatePeer(prefill, child) { (child ? pushModal : openModal)(html`<${CreatePeerSheet} prefill=${prefill || {}}/>`); }
 export function CreatePeerSheet({ prefill }) {
   const [chosen, setChosen] = useState([]);
@@ -396,7 +421,7 @@ export function CreatePeerSheet({ prefill }) {
   const keyed = chosen.filter(t => !isSelfContainedKind(kindFor(t)));
 
   const validate = () => {
-    if (!chosen.length) return T("Pick at least one target.");
+    if (!chosen.length) return T("Pick at least one connection.");
     const badIp = keyed.find(t => !V.ipv4(String(t.ip || "").trim()));
     if (badIp) return T("Invalid address for {v1}.", { v1: Store.nodeName(badIp.node) + "/" + badIp.iface });
     for (const t of keyed) {                      // each deployment's own settings, validated on its own
@@ -409,7 +434,7 @@ export function CreatePeerSheet({ prefill }) {
 
   const create = async () => {
     const err = validate(); if (err) return setMsg({ k: "err", t: err });
-    setBusy(true); setMsg({ k: "work", t: keyed.length ? T("generating key…") : T("creating peer…") });
+    setBusy(true); setMsg({ k: "work", t: keyed.length ? T("generating key…") : T("creating device…") });
     let keys = null, pskV = "", tgts, configs, body;
     try {                                            // browser-side crypto/config build is the only awaited part
       if (keyed.length) {
@@ -454,25 +479,28 @@ export function CreatePeerSheet({ prefill }) {
     });
   };
 
-  return html`<${Sheet} title=${T("New peer")} width=${620}
-    foot=${footRow({ onCancel: closeModal, disabled: busy, onAction: create, action: T("Create peer") })}>
+  return html`<${Sheet} title=${T("New device")} width=${620}
+    foot=${footRow({ onCancel: closeModal, disabled: busy, onAction: create, action: T("Create device") })}>
     ${prefill.lockUser
       ? html`<div class="field"><label>${T("col|User")}</label><div class="lockeduser">${prefill.userName || (Store.recon.users.find(u => u.id === userId) || {}).name || "—"}</div></div>`
       : html`<div class="field"><label>${T("col|User")}</label>
       <${UserPicker} value=${userId} allowUnassigned=${true} onChange=${setUserId}/></div>`}
     <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional, to tell devices apart")}</span></label>
       <input value=${title} onInput=${e => setTitle(e.target.value)} maxlength="64" placeholder=${T("iPhone, Router, Laptop…")}/></div>
-    <div class="field"><label>${T("Targets")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— one, or several for redundancy (same credential)")}</span></label>
+    <div class="field"><label>${T("label|Connections")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— one, or several for redundancy (same credential)")}</span></label>
       <${TargetPicker} prefill=${prefill} onChange=${setChosen}/>
-      ${keyed.length ? html`<div class="hint">${T("Use the gear on a row for that deployment's DNS, MTU and routing.")}</div>` : null}</div>
+      ${keyed.length ? html`<div class="hint">${T("Use the gear on a row for that connection's DNS, MTU and routing.")}</div>` : null}</div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
 }
 
 // Copy peer interface→interface (same key + PSK, new target). Needs the client's
 // private key (session config, or stored) to build the new client config / QR.
-// `back` = where Cancel / Deploy / Esc returns to (e.g. reopen the peer view); default just closes.
+// `back` = where Cancel / Save / Esc returns to (e.g. reopen the device view); default just closes.
 export function openAddTarget(peer, back) {
+  // The live device, not the caller's copy: Edit device's Connections button holds the device as the Edit sheet opened, so after a
+  // Save from it a second Connections would open on the old interfaces — and every Save from it is "changed — reopen it" (F28 review F1).
+  peer = Store.peer(peer.id) || peer;
   const child = modalDepth() > 0;   // opened from another modal (peer view / edit) → child; Cancel pops back to it
   (child ? pushModal : openModal)(html`<${AddTargetSheet} peer=${peer} back=${back || closeModal} child=${child}/>`);
 }
@@ -483,6 +511,7 @@ export function AddTargetSheet({ peer, back, child }) {
   // source config (holds the client's private key) so NEW targets can rebuild a QR: session first,
   // then the panel's stored copy when store_configs is on. Any target's config carries the same key.
   const [srcConf, setSrcConf] = useState(() => anySessionConf(peer.pubkey));
+  const freshKey = useRef(null);   // a first key minted here: a retry after a partial failure sends it again, never a second
   const [confLoaded, setConfLoaded] = useState(() => !!anySessionConf(peer.pubkey) || !Store.storeConfigs);
   useEffect(() => {
     if (srcConf || !Store.storeConfigs) { setConfLoaded(true); return; }
@@ -513,64 +542,94 @@ export function AddTargetSheet({ peer, back, child }) {
   const netDev = peer.title || ((peer.user_id && Store.user(peer.user_id)) || {}).name || T("This device");
   const netsAdded = nets.length > 0 && added.some(needsIp);
   const netsGone = nets.length ? removed.filter(t => !isSelfContainedKind(targetType(t))) : [];
+  const limGone = removed.filter(t => limClean(t.limits));   // R7: a deployment's own limit goes with it; added back, it has none
 
+  // a refusal as the operator reads it: which deployment, which change, and why
+  const failText = f => Store.nodeName(f.node) + "/" + T(f.op === "remove" ? "{v1} (remove)" : f.op === "address" ? "{v1} (address)" : "{v1} (add)", { v1: f.iface })
+    + ((f.refusals || []).length ? " — " + f.refusals.map(x => netWhy(x, Store.nodeName(x.node))).join(" ") : srvText(f) ? " — " + srvText(f) : "");
+  // ⚠️ ONE CALL, APPLIED WHOLE OR NOT AT ALL (1.8.12 Scale F28). Deploy was every add, then every address edit, then every removal,
+  // each its own write, so a refused add (a full turn server) still ran the removals and a move left the peer on neither — and every
+  // partial state after that was one the sheet could not see. /api/peers/targets checks all of it against the stored peer and
+  // writes all or nothing; a Deploy whose answer was lost is answered as done when sent again, and a sheet whose picture of the
+  // peer is stale (another tab, a reopen before the poll) is told to reopen. Nothing here guesses what the panel holds.
   const doSave = async () => {
     setBusy(true); setMsg({ k: "work", t: T("applying…") });
-    const fails = [];
-    for (const t of added) {
+    // A peer with no key yet (every deployment csqtt / WDTT) gets one with its first WireGuard deployment, minted here as a new
+    // peer's is; its csqtt / WDTT links stay as they are. Kept across a retry, so a Deploy sent again never mints a second.
+    // ⚠️ THE SHEET SENDS THE KEY IT BUILDS WITH, ALWAYS (F28 review F42, the operator 2026-11-12): the minted one, else the key the
+    // peer had when the sheet opened — the one srcConf holds. A key rotated (or a first key given) in another tab since is then
+    // the panel's key_changed, "reopen it", not adds applied with no QR and no reason. So this sheet's own copy decides whether
+    // to mint, not the live store: minting against a key that appeared since is refused the same way.
+    const keyedAdd = added.some(needsIp);
+    const fresh = freshKey.current || (!peer.pubkey && keyedAdd ? { keys: await genKeys(), psk: genPSK() } : null);
+    freshKey.current = fresh;
+    const sheetKey = fresh && keyedAdd ? fresh.keys.pub : peer.pubkey;
+    const confs = {};                                  // {pubkey: {target: config}} — filed only once the panel holds that key
+    const file = (key, t, conf) => { (confs[key] = confs[key] || {})[tkey(t.node, t.iface)] = conf; };
+    const add = added.map(t => {
       const kind = kindFor(t);
-      if (isSelfContainedKind(kind)) {
-        // A keyless deployment brings no address and no client config; if this is the peer's first of that
-        // kind, the panel mints its access password server-side (mint_keyless_secrets).
-        const r = await api.peerAddTarget({ peer_id: peer.id, target: { node: t.node, iface: t.iface, ip: "", type: kind } });
-        if (!r.ok) fails.push(Store.nodeName(t.node) + "/" + T("{v1} (add)", { v1: t.iface }));
-        continue;
-      }
+      // A keyless deployment brings no address and no client config; if this is the peer's first of that kind, the panel
+      // mints its access password server-side (mint_keyless_secrets).
+      if (isSelfContainedKind(kind)) return { node: t.node, iface: t.iface, ip: "", type: kind };
       const info = Store.ifaceMeta(t.node, t.iface);
       const ipClean = String(t.ip || "").split("/")[0];
       const o = t.opts || null;                  // settings the operator set behind this row's gear
-      let conf = null;
-      if (srcConf) { const s = parseFullConf(srcConf);
-        conf = buildConf({ privkey: s.privkey, address: ipClean + "/32", dns: o ? String(o.dns).split(",").map(x => x.trim()).filter(Boolean) : s.dns, mtu: o ? (String(o.mtu).trim() || 1280) : s.mtu, awg_params: info.awg_params, server_pubkey: info.public_key, psk: s.psk || peer.psk, endpoint: info.endpoint, allowed: o ? (String(o.allowed).trim() || "0.0.0.0/0, ::/0") : s.allowed, keepalive: o ? String(o.keepalive).trim() : s.keepalive }); }
       const target = { node: t.node, iface: t.iface, ip: ipClean, type: info.awg_params && Object.keys(info.awg_params).length ? "awg" : "wg" };
       const ov = o ? configOverrides(o, info) : {};
       if (Object.keys(ov).length) target.overrides = ov;
-      // Same key as the existing deployments → the peer's blob already covers it; no plaintext to the server.
-      const r = await api.peerAddTarget({ peer_id: peer.id, target });
-      if (r.ok) { if (conf) (Store.sessionConfigs[peer.pubkey] = Store.sessionConfigs[peer.pubkey] || {})[tkey(t.node, t.iface)] = conf; }
-      // a refused deployment says WHY — "(add)" alone left the operator guessing which of this device's networks was in the way
-      else fails.push(Store.nodeName(t.node) + "/" + T("{v1} (add)", { v1: t.iface })
-        + ((r.refusals || []).length ? " — " + r.refusals.map(x => netWhy(x, Store.nodeName(x.node))).join(" ") : ""));
-    }
-    for (const t of ipChanged) {
+      if (srcConf && !fresh) { const s = parseFullConf(srcConf);   // a minted key's configs are built from the panel's answer, below
+        file(peer.pubkey, t, buildConf({ privkey: s.privkey, address: ipClean + "/32", dns: o ? String(o.dns).split(",").map(x => x.trim()).filter(Boolean) : s.dns, mtu: o ? (String(o.mtu).trim() || 1280) : s.mtu, awg_params: info.awg_params, server_pubkey: info.public_key, psk: s.psk || peer.psk, endpoint: info.endpoint, allowed: o ? (String(o.allowed).trim() || "0.0.0.0/0, ::/0") : s.allowed, keepalive: o ? String(o.keepalive).trim() : s.keepalive })); }
+      return target;
+    });
+    const address = ipChanged.map(t => {
       const info = Store.ifaceMeta(t.node, t.iface);
       const ipClean = String(t.ip || "").split("/")[0];
-      const body = { peer_id: peer.id, node: t.node, iface: t.iface, ip: ipClean };
       // address lives in the roster (rendered live); rebuild the session config for the QR, but send no plaintext.
-      if (srcConf) { const s = parseFullConf(srcConf); const conf = buildConf({ privkey: s.privkey, address: ipClean + "/32", dns: s.dns, mtu: s.mtu, awg_params: info.awg_params, server_pubkey: info.public_key, psk: s.psk || peer.psk, endpoint: info.endpoint, allowed: s.allowed, keepalive: s.keepalive }); (Store.sessionConfigs[peer.pubkey] = Store.sessionConfigs[peer.pubkey] || {})[tkey(t.node, t.iface)] = conf; }
-      const r = await api.peerUpdateTarget(body);
-      if (!r.ok) fails.push(Store.nodeName(t.node) + "/" + T("{v1} (address)", { v1: t.iface }));
-    }
-    for (const t of removed) {
-      const r = await api.peerRemoveTarget({ peer_id: peer.id, node: t.node, iface: t.iface });
-      if (!r.ok) fails.push(Store.nodeName(t.node) + "/" + T("{v1} (remove)", { v1: t.iface }));
-    }
+      if (srcConf) { const s = parseFullConf(srcConf); file(peer.pubkey, t, buildConf({ privkey: s.privkey, address: ipClean + "/32", dns: s.dns, mtu: s.mtu, awg_params: info.awg_params, server_pubkey: info.public_key, psk: s.psk || peer.psk, endpoint: info.endpoint, allowed: s.allowed, keepalive: s.keepalive })); }
+      return { node: t.node, iface: t.iface, ip: ipClean };
+    });
+    let r;
+    try {
+      r = await api.peerTargets({ peer_id: peer.id, base: initial.map(t => ({ node: t.node, iface: t.iface })), add, address,
+        remove: removed.map(t => ({ node: t.node, iface: t.iface })), ...(sheetKey ? { pubkey: sheetKey } : {}), ...(fresh && keyedAdd ? { psk: fresh.psk } : {}) });
+    } catch (e) { r = { ok: false, error: (e && e.message) || "" }; }
     setBusy(false);
-    if (fails.length) { setMsg({ k: "err", t: T("Some changes failed: {v1}", { v1: fails.join(", ") })}); return false; }
-    toast(T("Peer targets updated."), "ok"); await Store.poll(); return true;
+    // The key is decided by the answer, the QR by the address: a config is filed, and a minted key kept, exactly when the peer the
+    // panel answered with holds that key (k6c F18 — a lost answer's retry is answered with the peer as it stands). "changed" carries
+    // the peer too: an earlier Deploy whose answer was lost may have taken this sheet's key before the draft changed, and that key is
+    // kept even though this Deploy is refused — the sheet that reopens has no other copy of it. Its QR configs go into the session
+    // (whatever store_configs is, F49), built from the peer the panel answered with, not this draft: the earlier lost Deploy may have
+    // written another one (F56). The key is published to the user the answer names (F50), once it has been (F57: a failed publish is
+    // tried again by the next Deploy; a skipped unlock is queued by subPublishOrPrompt itself).
+    const held = (r.data && r.data.pubkey) || "";
+    const keep = fresh && held === fresh.keys.pub;
+    if (keep) {
+      for (const t of r.data.targets || []) { const m = Store.ifaceMeta(t.node, t.iface);
+        if (m && !isSelfContainedKind(targetType(t))) (Store.sessionConfigs[held] = Store.sessionConfigs[held] || {})[tkey(t.node, t.iface)] = clientConf(r.data, t, m, fresh.keys.priv, fresh.psk); }
+    } else if (r.ok && held && confs[held]) Object.assign(Store.sessionConfigs[held] = Store.sessionConfigs[held] || {}, confs[held]);
+    // kept as a new peer's key is. A locked vault asks first, in a sheet over this one that closes before this one does.
+    if (keep && !fresh.kept) { if (!(await subPublishOrPrompt(r.data.user_id || null, peer.id, fresh.keys.priv, fresh.psk))) fresh.kept = true; }
+    if (!r.ok) {
+      // refused → nothing was written, every reason said; changed / key_changed → the panel's "reopen it"; a lost answer → the
+      // error, and Deploy again is safe (the panel answers a change already made as done).
+      setMsg({ k: "err", t: r.code === "refused" ? T("Nothing was changed: {v1}", { v1: (r.fails || []).map(failText).join(", ") })
+        : T("Error: {v1}", { v1: srvText(r) || r.code || T("Failed") }) });
+      return false;
+    }
+    toast(T("Connections updated."), "ok"); await Store.poll(); return true;
   };
   const save = () => {
     if (nochange) { back(); return; }
-    if (badIp) return setMsg({ k: "err", t: T("A target has an invalid address.") });
+    if (badIp) return setMsg({ k: "err", t: T("A connection has an invalid address.") });
     if (chosen.length === 0) {                       // a peer must live on at least one interface — none left = delete it
-      pushModal(html`<${ConfirmSheet} title=${T("Delete this peer?")} confirmLabel=${T("Yes, delete")} danger=${true}
-        body=${T("You've unchecked every interface, so there's nothing left to deploy this peer to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?")
+      pushModal(html`<${ConfirmSheet} title=${T("Delete this device?")} confirmLabel=${T("Yes, delete")} danger=${true}
+        body=${T("You've unchecked every interface, so there's nothing left to connect this device to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?")
           + (nets.length ? " " + T("{device} carries {nets} — everyone who reaches them through it loses access.", { device: netDev, nets: nets.join(", ") }) : "")}
         onConfirm=${async () => {
           if (peer.user_id != null) { const u = await api.peerUnassign({ peer_id: peer.id }); if (!u.ok) return setMsg({ k: "err", t: T("Delete failed: {v1}", { v1: srvText(u) || u.code || "" }) }); }
           const r = await api.peerDelete({ peer_id: peer.id });
           if (!r.ok) return setMsg({ k: "err", t: T("Delete failed: {v1}", { v1: srvText(r) || r.code || "" }) });
-          closeModal(); back(); toast(T("Peer deleted."), "ok"); await Store.poll();
+          closeModal(); back(); toast(T("Device deleted."), "ok"); await Store.poll();
         }}/>`);
       return;
     }
@@ -579,16 +638,16 @@ export function AddTargetSheet({ peer, back, child }) {
       if (removed.length) {
       const where = removed.map(t => Store.nodeName(t.node) + "/" + t.iface).join(", ");
       parts.push(removed.length > 1
-        ? T("Remove the peer from {v1} — those tunnels drop immediately and the client can no longer connect through them.", { v1: where })
-        : T("Remove the peer from {v1} — that tunnel drops immediately and the client can no longer connect through it.", { v1: where }));
+        ? T("Remove the device from {v1} — those tunnels drop immediately and the client can no longer connect through them.", { v1: where })
+        : T("Remove the device from {v1} — that tunnel drops immediately and the client can no longer connect through it.", { v1: where }));
       if (netsGone.length) parts.push(T("{device} stops carrying {nets} on {where} — everyone who reaches them there loses access.",
         { device: netDev, nets: nets.join(", "), where: [...new Set(netsGone.map(t => Store.nodeName(t.node)))].join(", ") }));
     }
       if (ipChanged.length) {
       const where = ipChanged.map(c => Store.nodeName(c.node) + "/" + c.iface).join(", ");
       parts.push(ipChanged.length > 1
-        ? T("Change the peer's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.", { v1: where })
-        : T("Change the peer's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.", { v1: where }));
+        ? T("Change the device's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.", { v1: where })
+        : T("Change the device's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.", { v1: where }));
     }
       const title = removed.length && ipChanged.length ? T("Apply these changes?")
         : removed.length ? T("Remove from {v1}?", { v1: plural(removed.length, "interface") })
@@ -599,15 +658,22 @@ export function AddTargetSheet({ peer, back, child }) {
     } else doSave().then(ok => { if (ok) back(); });
   };
 
-  return html`<${Sheet} title=${T("Peer targets")} width=${620} onClose=${back} onBack=${child ? back : null} subject=${{ kind: "peer", id: peer.id }}
-    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete peer") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Deploy")) })}>
+  return html`<${Sheet} title=${T("Device connections")} width=${620} onClose=${back} onBack=${child ? back : null} subject=${{ kind: "peer", id: peer.id }}
+    foot=${footRow({ onCancel: back, actionCls: "btn " + (chosen.length === 0 ? "btn-danger" : "btn-primary"), disabled: busy || !confLoaded || nochange, onAction: save, action: chosen.length === 0 ? T("Delete device") : ((removed.length || ipChanged.length) ? T("Save changes") : T("Save")) })}>
     ${!confLoaded ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>`
       : html`<${Fragment}>
-        ${added.length && !srcConf ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Store.storeConfigs
-            ? T("This peer's private key isn't available here, so newly-added targets get the same key + PSK but a fresh QR / config can't be generated. Re-issue (rotate keys) for a downloadable config.")
-            : T("store_configs is off, so the client's private key isn't kept — new targets get the same key + PSK, but a fresh QR can't be shown.")}</span></div>` : null}
-        <div class="field"><label>${T("Targets")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— check to deploy, uncheck to remove")}</span></label>
+        ${/* ⚠️ NO ADVICE TO ROTATE HERE. A locked vault, a failed read, an interface gone and a key really lost all reach this line
+              with no config, and rotating breaks a working client in every one but the last. Saving loses nothing (the peer's
+              blob covers a new target), and the next step is the QR card's: it tells a locked vault, a failed read and a
+              sealed config apart. A keyless target has no key or QR to miss, and a peer with no key yet gets one on Save. */""}
+        ${added.some(c => !isSelfContainedKind(kindFor(c))) && !srcConf && !freshKey.current && peer.pubkey ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Store.storeConfigs
+            ? T("This device's private key isn't available here, so new connections get the same key + PSK but a fresh QR / config can't be generated.")
+            : T("store_configs is off, so the client's private key isn't kept — new connections get the same key + PSK, but a fresh QR can't be shown.")}</span></div>` : null}
+        <div class="field"><label>${T("label|Connections")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— check to connect, uncheck to remove")}</span></label>
           <${TargetPicker} initial=${initial} pubPeer=${peer} onChange=${setChosen}/></div>
+        ${limGone.length ? html`<div class="notice warn"><${Ic} i="gauge"/><span>${limGone.length === 1
+            ? T("Removing {target} removes its own speed limit. Added again, it starts without one.", { target: limGone[0].iface + " · " + Store.nodeName(limGone[0].node) })
+            : T("Removing {targets} removes their own speed limits. Added again, they start without one.", { targets: limGone.map(t => t.iface + " · " + Store.nodeName(t.node)).join(", ") })}</span></div>` : null}
         ${netsAdded ? html`<div class="notice warn"><${Ic} i="network"/><span>${peer.share
             ? T("{device} carries {nets}. On a node you add, they're carried there too — for the same people as now.", { device: netDev, nets: nets.join(", ") })
             : T("{device} carries {nets}. On a node you add, they're carried there too, and every device on that node can reach them. Open Networks to limit who.", { device: netDev, nets: nets.join(", ") })}</span></div>` : null}
@@ -626,7 +692,7 @@ export function PeerViewSheet({ pid, node, iface }) {
   useStore();
   const p = Store.peer(pid);
   const depsOrdered = useStableOrder(p ? p.targets : []);   // frozen at open — toggling ★ won't re-shuffle the cards
-  if (!p) return html`<${Sheet} title=${T("sheet|Peer")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Peer not found")}</b>${T("It may have been removed.")}</div><//>`;
+  if (!p) return html`<${Sheet} title=${T("sheet|Device")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Device not found")}</b>${T("It may have been removed.")}</div><//>`;
   const u = p.user_id ? Store.user(p.user_id) : null;
   // Editing is peer-WIDE (keys, AmneziaWG params, DNS, address apply to every deployment), so it's locked while any
   // deployment is on a missing (dangling) or misconfigured (broken) interface — a change there can't reach that
@@ -635,15 +701,16 @@ export function PeerViewSheet({ pid, node, iface }) {
   // Same status treatment as the peer QR modal: in a subscription → subscription status in the header (right) + the
   // peer's own status on a line under it; not in a subscription → the peer's own status takes the header slot.
   const headExtra = u ? html`<${SubStatusLine} user=${u} pos="hr"/>` : html`<${PeerStatusLine} peer=${p} pos="hr"/>`;
-  // ⚠️ MEASURED in Russian, the tight case: Close · QR · Targets · Edit · Block/Unblock · Unassign/Delete need 658–669px of
-  // footer (Unblock the widest), so at 640 the last button fell to a second row. 700 holds one row; 760 also keeps the traffic block's
-  // tabs and a custom window's two dates on the Traffic line (the peer, user and group windows share that width). A narrower window
-  // still wraps (the sheet caps itself at calc(100vw - 32px)).
-  return html`<${Sheet} title=${p.title || (u ? u.name : T("Unassigned peer"))} width=${760} headExtra=${headExtra} subject=${{ kind: "peer", id: pid }}
+  // ⚠️ MEASURED in Russian, the tight case: Close · QR · Connections · Edit · Block/Unblock · Unassign/Delete need 679px of
+  // footer with the 16px spacer (Unblock the widest; «Подключения» since item 25, re-measured 2026-12-01: 39px to spare at 760), so at
+  // 640 the last button fell to a second row. A 722px sheet is the least that holds one row; 760 also keeps the traffic block's tabs
+  // and a custom window's two dates on the Traffic line (the peer, user and group windows share that width). A narrower window still
+  // wraps (the sheet caps itself at calc(100vw - 32px)).
+  return html`<${Sheet} title=${p.title || (u ? u.name : T("Unassigned device"))} width=${760} headExtra=${headExtra} subject=${{ kind: "peer", id: pid }}
     foot=${html`<${Fragment}>
-      <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
+      <button class="btn btn-ghost btn-dismiss m-pvclose" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
       <button class="btn btn-ghost" onClick=${() => openPeerConfigs(p, { child: true })}><${Ic} i="qr"/>QR</button>
-      <button class="btn btn-ghost" onClick=${() => openAddTarget(p)}><${Ic} i="copy"/> ${T("Targets")}</button>
+      <button class="btn btn-ghost" onClick=${() => openAddTarget(p)}><${Ic} i="copy"/> ${T("label|Connections")}</button>
       ${editLocked
         ? html`<button class="btn btn-ghost" disabled title=${T("Fix or remove the problem interface first — see the note above")}><${Ic} i="pencil"/> ${T("Edit")}</button>`
         : html`<button class="btn btn-ghost" onClick=${() => openEditPeer(p, node && iface ? { node, iface } : null)}><${Ic} i="pencil"/> ${T("Edit")}</button>`}
@@ -658,7 +725,7 @@ export function PeerViewSheet({ pid, node, iface }) {
           : html`<${UserCombo} onPick=${uid => assignPeer(p, uid)} placeholder=${T("Assign to a user…")}/>`}</div></div>
       ${(p.routes || []).length && p.targets.some(t => !isSelfContainedKind(targetType(t))) ? html`<${NetworksBadge} peer=${p}/>` : null}
       ${badgeWithReason(p.unassigned ? "unassigned" : p.status, p.reason)}</div>
-    <div class="lbl" style="margin:16px 2px 4px">${T("Deployments · {n}", { n: p.targets.length })}</div>
+    <div class="lbl" style="margin:16px 2px 4px">${T("Connections · {n}", { n: p.targets.length })}</div>
     <div class="pv-deps">${depsOrdered.map(t => {
       const obs = t.observed;
       const xfer = tgtXfer(t);            // wire counters for wg/awg, per-password byte deltas for a keyless server
@@ -677,8 +744,8 @@ export function PeerViewSheet({ pid, node, iface }) {
           <span class="grow"></span>
           <${RoleToggle} peer=${p} t=${t}/>
           ${(() => { const gh = ghostIface(t.node, t.iface); return (gh && gh.ripe)
-            ? html`<button class="btn btn-ghost gh" title=${T("Recreate this interface with a NEW key and rekey every peer on it — clients re-import")} onClick=${() => openRecreateRekey(t.node, t.iface)}><${Ic} i="refresh"/> ${T("Recreate & rekey interface")}</button>`
-            : t.restorable ? html`<button class="btn btn-ghost restore" title=${T("Recreate this missing interface with its original identity — recovers every peer on it")} onClick=${() => confirmRestoreDeployment(p, t)}><${Ic} i="refresh"/> ${T("Restore interface")}</button>`
+            ? html`<button class="btn btn-ghost gh" title=${T("Recreate this interface with a NEW key and rekey every device on it — clients re-import")} onClick=${() => openRecreateRekey(t.node, t.iface)}><${Ic} i="refresh"/> ${T("Recreate & rekey interface")}</button>`
+            : t.restorable ? html`<button class="btn btn-ghost restore" title=${T("Recreate this missing interface with its original identity — recovers every device on it")} onClick=${() => confirmRestoreDeployment(p, t)}><${Ic} i="refresh"/> ${T("Restore interface")}</button>`
             : t.correctable ? html`<button class="btn btn-ghost correct" title=${T("Assign the next free in-subnet address ({ip} is out of range)", { ip: t.ip || "?" })} onClick=${() => confirmCorrectDeployment(p, t)}><${Ic} i="check"/> ${T("Fix address")}</button>` : null; })()}</div>
         <div class="pv-dep-grid">
           <span><span class="k">${T("col|Node")}</span> <span style=${"color:" + (Store.nodeColor(t.node) || "var(--ink)")}>${Store.nodeName(t.node)}</span></span>
@@ -686,14 +753,16 @@ export function PeerViewSheet({ pid, node, iface }) {
           ${/* A qWDTT instance running RAW gives the peer a SECOND address, on its own TUN — it holds both at
                 once, so this sits BESIDE the wg address rather than replacing it. Absent for every other kind. */""}
           <span class=${t.raw_ip ? "pv-addr-raw" : ""}><span class="k">${T("col|Address")}</span> <span class="addr">${t.ip || "—"}</span>${t.raw_ip
-            ? html` <span class="tg tg-raw" title=${T("This peer's address on the RAW datapath — it holds both at once")}>RAW ${t.raw_ip}</span>`
+            ? html` <span class="tg tg-raw" title=${T("This device's address on the RAW datapath — it holds both at once")}>RAW ${t.raw_ip}</span>`
             : null}</span>
-          <span><span class="k">${T("col|Rate")}</span> ${rateCell(xfer ? xfer.rx_speed : 0, xfer ? xfer.tx_speed : 0)}</span>
+          <span><span class="k">${T("col|Rate")}</span> ${rateCell(xfer ? xfer.rx_speed : 0, xfer ? xfer.tx_speed : 0)}<${HeldMark} peer=${p} t=${t}/></span>
           <span><span class="k">${T("col|Total")}</span> ${xferCell(...dlul(xfer ? xfer.rx_bytes : 0, xfer ? xfer.tx_bytes : 0))}</span>
           <span><span class="k">${T("col|Online")}</span> ${seen(tgtSeenAge(t))}</span>
+          ${/* last, so the phone's nth-child layout of the six above holds; it spans the row, so "which group won" is never cut */""}
+          <${LimitCell} peer=${p} t=${t}/>
         </div></div>`;
     })}</div>
-    ${editLocked ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("Editing is off while a deployment sits on a missing or misconfigured interface. A peer edit (keys, AmneziaWG params, DNS, address) applies to every deployment, so it would leave this peer inconsistent. To edit it, either Restore / Fix the interface above, or open Targets and remove that interface from this peer.")}</span></div>` : null}
+    ${editLocked ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("Editing is off while a connection sits on a missing or misconfigured interface. A device edit (keys, AmneziaWG params, DNS, address) applies to every connection, so it would leave this device inconsistent. To edit it, either Restore / Fix the interface above, or open Connections and remove that interface from this device.")}</span></div>` : null}
     <${TrafficBlock} by="peer" id=${pid}/>
   <//>`;
 }
@@ -729,7 +798,7 @@ export function UserViewSheet({ uid }) {
       ${u ? html`<button class="btn btn-ghost" onClick=${() => { closeModal(); openUserEdit(u); }}><${Ic} i="pencil"/> ${T("Edit user")}</button>` : null}<//>`}>
     <${TrafficBlock} by="user" id=${uid}/>
     <div class="lbl" style="margin:18px 2px 6px">${T("Devices · {n}", { n: all.length })}${gone ? html` <span class="faint">${T("({n} no longer theirs)", { n: gone })}</span>` : null}</div>
-    ${!all.length ? html`<div class="empty"><b>${T("No devices yet")}</b>${T("Add a peer for this user and its traffic appears here.")}</div>`
+    ${!all.length ? html`<div class="empty"><b>${T("No devices yet")}</b>${T("Add a device for this user and its traffic appears here.")}</div>`
       : html`<div class="uv-list">${pageSlice(all, pg).map(r => {
         const p = Store.peer(r.id);
         const open = p ? () => openPeerView(r.id, null, null, true) : null;
@@ -781,19 +850,43 @@ export function openEditPeer(peer, focus, done, flash) {
   const child = modalDepth() > 0;   // opened from another modal (peer view) → child; closing pops back to it
   (child ? pushModal : openModal)(html`<${EditPeerSheet} peer=${peer} focus=${focus} done=${done || closeModal} flash=${flash} child=${child}/>`);
 }
+// Edit device's address fields against the live deployments (see EditPeerSheet): a new one gets a field, an untouched one follows
+// the live address, one typed in (`typed`, a Set of keys) is kept while it differs from the live address — a revert to the
+// opening address after a move elsewhere included (verify F11) — and follows again once they are equal. Equal the way Save reads
+// a field (ipNorm: trimmed, no /32 — verify F18). Exported for the gate (spa_limits_selftest [10]).
+export const ipNorm = v => String(v || "").trim().split("/")[0];
+export function followIps(prev, targets, typed) {
+  const next = { ...prev }; let ch = false;
+  for (const t of targets || []) {
+    const k = tkey(t.node, t.iface), ip = ipNorm(t.ip);
+    if (!(k in next)) { next[k] = ip; ch = true; }
+    else if (typed.has(k)) { if (ipNorm(next[k]) === ip) typed.delete(k); }
+    else if (ipNorm(next[k]) !== ip) { next[k] = ip; ch = true; }   // the same address half-typed ("10.0.0.5/") is left alone (F24)
+  }
+  return ch ? next : prev;
+}
+// A keystroke in a field: typed only while it differs from the live address — a character typed and deleted again leaves it
+// untouched, so a Fix address from the sheet is still followed (verify F19: Save sent the old address back, undoing it).
+export function markIpTyped(typed, k, v, liveIp) { if (ipNorm(v) === ipNorm(liveIp)) typed.delete(k); else typed.add(k); }
 export function EditPeerSheet({ peer, focus, done, flash, child }) {
   done = done || closeModal;
   useStore();                                        // re-render on poll so a target added via the Targets sheet shows up live
   const live = Store.peer(peer.id) || peer;          // LIVE peer (the `peer` prop is a snapshot from open) — used for the target list
   const targetsOrdered = useStableOrder(live.targets);   // frozen at open — the primary ★ won't re-shuffle rows mid-edit
   const [title, setTitle] = useState(peer.title || "");
-  const [ips, setIps] = useState(() => Object.fromEntries(live.targets.map(t => [tkey(t.node, t.iface), (t.ip || "").split("/")[0]])));
-  useEffect(() => {                                  // a newly-added target appears live → give it an IP field
-    setIps(prev => { const next = { ...prev }; let ch = false;
-      live.targets.forEach(t => { const k = tkey(t.node, t.iface); if (!(k in next)) { next[k] = (t.ip || "").split("/")[0]; ch = true; } });
-      return ch ? next : prev; });
-  }, [live.targets.map(t => tkey(t.node, t.iface)).join(",")]);
-  const setIpFor = (k, v) => setIps(m => ({ ...m, [k]: v }));
+  const [ips, setIps] = useState(() => Object.fromEntries(live.targets.map(t => [tkey(t.node, t.iface), ipNorm(t.ip)])));
+  const ipTyped = useRef(new Set());                 // the fields typed in here whose value has not landed live yet
+  // A newly-added target appears live → give it an IP field. ⚠️ AN ADDRESS MOVED ELSEWHERE (Fix address from this sheet, a
+  // Restore, another tab) is followed while its field is untouched: the field kept the old one, so Save sent it back — undoing
+  // the fix — and the close guard (the Save gate since limits-f14raw) asked about an edit nobody made. "Untouched" is a fact,
+  // never guessed from values (verify F8/F11): typed in here and not yet live is kept, a revert to the opening address included;
+  // once the live address equals what was typed, the edit has landed and the field follows again.
+  useEffect(() => { setIps(prev => followIps(prev, live.targets, ipTyped.current)); },
+    [live.targets.map(t => tkey(t.node, t.iface) + "=" + (t.ip || "")).join(",")]);
+  const setIpFor = (k, v) => {
+    const t = (live.targets || []).find(x => tkey(x.node, x.iface) === k);
+    markIpTyped(ipTyped.current, k, v, t ? t.ip : null); setIps(m => ({ ...m, [k]: v }));
+  };
   const [loaded, setLoaded] = useState(false);
   const [confs, setConfs] = useState({});            // "node|iface" -> conf text (those we can rebuild)
   // "node|iface" -> {dns,mtu,keepalive,allowed} for THAT deployment. Was one set for the whole peer, which
@@ -804,6 +897,10 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   const [priv, setPriv] = useState(peer.private === true);
   const [router, setRouter] = useState(peer.router === true);   // several devices behind this address (S11b)
   const [expDate, setExpDate] = useState(expiryInputVal(peer.ownExpiry || 0));   // this peer's OWN expiry (blank = inherit the subscription's)
+  const lim = useLimit(peer.limits);                // the device's own speed limit (docs/LIMITS-PLAN.md §3.4)
+  const vol = useVolume(peer.volume);               // …and its own volume limit (§3.5)
+  const [tlims, setTlims] = useState({});           // "node|iface" -> a deployment's own limit as staged by its gauge (R7); absent = as stored
+  const tlimChanged = t => { const k = tkey(t.node, t.iface); return k in tlims && !limSame(tlims[k], t.limits); };
   const [msg, setMsg] = useState(flash || null); const [busy, setBusy] = useState(false);
   const [orig, setOrig] = useState(null);          // the loaded config values — Save stays off until one differs
   const [rotating, setRotating] = useState(false); // Rotate in flight → the button disables + says so
@@ -834,8 +931,10 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   }, [peer.id, live && live.pubkey, Store.configEpoch]);   // LIVE pubkey / epoch change (e.g. after Rotate) re-reads the now-available config
 
   const editable = Object.keys(confs).length;
-  const ipChangedFor = t => { const v = (ips[tkey(t.node, t.iface)] || "").trim(); return !!v && v !== (t.ip || "").split("/")[0]; };
-  const ipBadFor = t => { const v = (ips[tkey(t.node, t.iface)] || "").trim(); return !!v && !V.ipv4(v.split("/")[0]); };
+  // Never a csqtt / WDTT deployment: its server mints the address and the live one is the read-back, keyed by the access
+  // password — a Rotate blanks it until the next sync, which nobody edited, and the panel refuses an address there.
+  const ipChangedFor = t => { if (isSelfContainedKind(targetType(t))) return false; const v = ipNorm(ips[tkey(t.node, t.iface)]); return !!v && v !== ipNorm(t.ip); };   // read as Save sends it
+  const ipBadFor = t => { const v = ipNorm(ips[tkey(t.node, t.iface)]); return !!v && !V.ipv4(v); };
   const anyIpBad = peer.targets.some(ipBadFor);
   const optsErr = Object.keys(topts).map(k => { const e = configErrors(topts[k]); const f = Object.keys(e)[0];
     return f ? { k, msg: T("{v1}: {v2}", { v1: k.split("|")[1], v2: e[f] }) } : null; }).find(Boolean);
@@ -848,7 +947,8 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     || ((userId || "") !== (peer.user_id || ""))   //    fields, it does not watch input events
     || (expDate !== expiryInputVal(peer.ownExpiry || 0))
     || (live.targets || []).some(ipChangedFor)
-    || Object.keys(topts).some(optsChanged);
+    || Object.keys(topts).some(optsChanged)
+    || lim.changed || vol.changed || (live.targets || []).some(tlimChanged);
   const ownerExp = userId ? +(((Store.recon.users || []).find(u => u.id === userId) || {}).expiry || 0) : 0;
   const save = async () => {
     if (anyIpBad) return setMsg({ k: "err", t: T("Each address must be a valid IPv4.") });
@@ -856,8 +956,11 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     const expSec = expiryFromInput(expDate);
     // A peer can't outlive its subscription (the server enforces it too — check here for a clean message).
     if (expSec && ownerExp && expSec > ownerExp) return setMsg({ k: "err", t: T("Expiry can't be later than the subscription's (") + fmtDate(ownerExp) + ")." });
+    const limits = lim.changed ? lim.take() : undefined;   // the field shows why when it does not parse
+    const volume = vol.changed ? vol.take() : undefined;
+    if (limits === null || volume === null) return;
     setBusy(true); setMsg({ k: "work", t: T("saving…") });
-    let fails = 0;
+    let fails = 0, limErr = "";   // a refused limit keeps the sheet open with the panel's reason (everything else is saved)
     try {
       if (title.trim() !== (peer.title || "")) {
         const r = await api.peerUpdate({ peer_id: peer.id, title: title.trim() }); if (!r.ok) fails++;
@@ -870,6 +973,15 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       }
       if (router !== (peer.router === true)) {
         const r = await api.peerUpdate({ peer_id: peer.id, router }); if (!r.ok) fails++;
+      }
+      if (limits || volume) {                        // the device's own speed and volume limits; {} clears one
+        const r = await api.peerUpdate({ peer_id: peer.id, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) });
+        if (!r.ok) limErr = srvText(r) || T("A limit wasn't saved.");
+      }
+      for (const t of (live.targets || peer.targets)) {   // a deployment's own limit: update-target is its only door (R7)
+        if (!tlimChanged(t)) continue;
+        const r = await api.peerUpdateTarget({ peer_id: peer.id, node: t.node, iface: t.iface, limits: tlims[tkey(t.node, t.iface)] });
+        if (!r.ok) limErr = srvText(r) || T("A limit wasn't saved.");
       }
       // persist the roster copy of the non-secret overrides (custom DNS/MTU/AllowedIPs/keepalive), so a
       // blob-only render (encrypted store / the sub page) reproduces this peer's config faithfully. Written
@@ -890,8 +1002,8 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       for (const t of (live.targets || peer.targets)) {
         const k = tkey(t.node, t.iface); const cur = confs[k];
         const changed = ipChangedFor(t);
-        const newIP = (ips[k] || "").trim().split("/")[0];
-        if (!cur) {                                  // no config to rebuild (or a keyless deployment) — IP can still move
+        const newIP = ipNorm(ips[k]);   // the one reading of a field: the Save gate, the follow and Save agree (F26)
+        if (!cur) {                                  // no config to rebuild — a keyed deployment's IP can still move (a keyless one's is never `changed`)
           if (changed) { const r = await api.peerUpdateTarget({ peer_id: peer.id, node: t.node, iface: t.iface, ip: newIP }); if (!r.ok) fails++; }
           continue;
         }
@@ -906,6 +1018,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       }
     } catch (e) { setBusy(false); return setMsg({ k: "err", t: String(e.message || e) }); }
     setBusy(false); Store.configEpoch++;
+    if (limErr) { await Store.poll(); return setMsg({ k: "err", t: limErr }); }
     // an already-assigned peer changing owner is destructive (keys rotate) — confirm it now, on
     // Save (so cancelling keeps the previous owner). Title/config above are already persisted.
     const oldUid = peer.user_id || "", newUid = userId || "";
@@ -914,7 +1027,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       const fresh = (Store.recon.peers.find(x => x.id === peer.id)) || peer;
       return newUid ? confirmReassign(fresh, newUid) : confirmUnassign(fresh);   // stacks over this sheet; Cancel pops back
     }
-    toast(fails ? T("Saved (some changes couldn't be persisted).") : T("Peer updated."), fails ? "info" : "ok");
+    toast(fails ? T("Saved (some changes couldn't be persisted).") : T("Device updated."), fails ? "info" : "ok");
     done(); await Store.poll();
   };
 
@@ -931,7 +1044,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     // bulk rotate in peer-actions.js uses). The single-kind cases below are what that reduces to.
     if (hasKeyed && (hasWdtt || hasCsqtt)) {
       openConfirm({ title: T("Rotate credentials"), confirmLabel: T("Rotate credentials"), warn: true,
-        body: T("This peer holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this peer already handed out stops working and must be re-imported."),
+        body: T("This device holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this device already handed out stops working and must be re-imported."),
         onConfirm: () => {
           setRotating(true);
           (async () => {
@@ -1017,29 +1130,36 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
             : isKeyless ? (rotating ? T("Rotating link…") : T("Rotate link"))
             : (rotating ? T("Rotating keys…") : T("Rotate keys"))}</button>`;
   // ⚠️ MEASURED, not eyeballed, and measured in RUSSIAN because that is the tight case: the seven footer controls (QR,
-  // Targets, Networks, Rotate keys, Block, Cancel, Save) need ~686px of button plus a QR that is not always there, so 780
-  // fitted six labels and nothing more — the moment a peer had configs to show, they were shoulder to shoulder again.
+  // Connections, Networks · 12, Rotate keys, Unblock, Cancel, Save) hold one row from an 882px sheet, 890 with Rotate credentials
+  // («Подключения» since item 25, re-measured 2026-12-01; «Цели» needed 832 / 840), so 900; English needs at most 882. 780 fitted
+  // six labels and nothing more. A fix button in Rotate's place (Restore interface 942, Recreate & rekey 970) wraps, as at 880.
   // Sheet still caps itself at calc(100vw - 32px), so this is a ceiling and not a floor.
-  return html`<${Sheet} title=${T("Edit peer")} width=${880} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
-    foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("Targets")}</button>${hasKeyed
+  // dirtyRef: `_dirty`, the Save gate — the switches, a limit's pills and a deployment's staged limit are clicks the input listener
+  // never sees, and an edit undone on a data-tracked field asks nothing (limits-l5 F14)
+  return html`<${Sheet} title=${T("Edit device")} width=${900} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
+    dirtyRef=${{ current: _dirty }}
+    foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("label|Connections")}</button>${hasKeyed
         ? html`<button class="btn btn-ghost" onClick=${() => openPeerNetworks(live)}><${Ic} i="network"/> ${(live.routes || []).length ? T("Networks · {n}", { n: live.routes.length }) : T("Networks")}</button>` : isMobile() ? html`<button class="btn btn-danger m-pdel" onClick=${() => confirmDeletePeer(peer, null, true)}>${T("Delete")}</button>` : null}${fixBtn}${peerBlockBtn(peer)}`, onCancel: done, disabled: busy || !_dirty, title: _dirty ? "" : T("No changes to save"), onAction: save, action: T("Save") })}>
     <${PeerStatusLine} peer=${peer} pos="bar"/>
-    <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input autofocus value=${title} maxlength="64" onInput=${e => setTitle(e.target.value)} placeholder=${T("e.g. iPhone, Work laptop")}/></div>
-    <div class="field"><label>${T("col|User")}</label>
+    <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input autofocus data-tracked value=${title} maxlength="64" onInput=${e => setTitle(e.target.value)} placeholder=${T("e.g. iPhone, Work laptop")}/></div>
+    <div class="field" data-tracked><label>${T("col|User")}</label>
       <${UserPicker} value=${userId} allowUnassigned=${!peer.unassigned} onChange=${setUserId}/>
       <div class=${"hint"}>${
-        peer.unassigned ? T("Pick a user to assign this peer to — the existing key and config are kept, applied when you Save.")
+        peer.unassigned ? T("Pick a user to assign this device to — the existing key and config are kept, applied when you Save.")
         : (userId || "") === (peer.user_id || "") ? T("Reassigning rotates the keys; you'll confirm on Save and the new user needs a fresh config.")
         : !userId ? T("On Save you'll confirm unassigning — access is revoked and the keys rotate.")
         : T("On Save you'll confirm reassigning — the current user loses access for good and the new user needs a fresh config.")
       }</div></div>
-    <div class="field"><label>${T("Access expires")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— this peer only; blank = {fallback}", { fallback: ownerExp ? T("follows the subscription") : T("never") })}</span></label>
-      <div class="daterow"><input type="date" class="datein" max=${ownerExp ? expiryInputVal(ownerExp) : ""} value=${expDate} onInput=${e => setExpDate(e.target.value)}/>${expDate ? html`<button class="btn btn-ghost btn-mini" onClick=${() => setExpDate("")}>${T("Clear")}</button>` : null}</div>
-      <div class=${"hint"}>${T("On this date the peer stops working (it reappears if you extend it).")}${ownerExp ? T(" Can't be later than the subscription's expiry ({v1}).", { v1: fmtDate(ownerExp) }) : ""}</div></div>
+    <div class="field"><label>${T("Access expires")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— this device only; blank = {fallback}", { fallback: ownerExp ? T("follows the subscription") : T("never") })}</span></label>
+      <div class="daterow"><input type="date" class="datein" data-tracked max=${ownerExp ? expiryInputVal(ownerExp) : ""} value=${expDate} onInput=${e => setExpDate(e.target.value)}/>${expDate ? html`<button class="btn btn-ghost btn-mini" onClick=${() => setExpDate("")}>${T("Clear")}</button>` : null}</div>
+      <div class=${"hint"}>${T("On this date the device stops working (it reappears if you extend it).")}${ownerExp ? T(" Can't be later than the subscription's expiry ({v1}).", { v1: fmtDate(ownerExp) }) : ""}</div></div>
+    <${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="device"
+      fallback=${fallbackFor("device", { user_id: userId || null })} gaps=${() => limitGaps(live.targets)}/>
+    <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="device" kind="peer" id=${peer.id}/>
     ${/* ⚠️ Reuses `Switch` and the .toggle-row label shape the panel already uses for a boolean with an explanation
           under it, rather than drawing a new control. The hint is the whole promise in one line, because "private"
           on its own would leave an operator guessing whether it hides the device or only its networks. */""}
-    <div class="field"><label class="toggle-row"><${Switch} on=${priv} onChange=${v => setPriv(v)}/><span>${T("Private")}</span></label>
+    <div class="field"><label class="toggle-row" data-tracked><${Switch} on=${priv} onChange=${v => setPriv(v)}/><span>${T("Private")}</span></label>
       <div class="hint">${T("Only this user's own devices reach it and the networks behind it — not the people they share a group with, and not everyone on the node, whatever the interface allows.")}</div>
       ${/* ⚠️ The switch promises "not everyone on the node, whatever the interface allows". On a node too old to enforce,
             or one not reporting now, that promise is not kept and NOTHING said so — and this file's own rule is that
@@ -1049,6 +1169,8 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
           ? T("Not enforced on {node} — it runs an older version, or hasn't reported yet. Devices there still reach this one.", { node: Store.nodeName(u.node) })
           : u.why === "no_user"
           ? T("Not enforced for {iface} on {node} — the device has no user, so every device there still reaches it.", { iface: u.iface, node: Store.nodeName(u.node) })
+          : u.why === "raw"
+          ? T("Not enforced over RAW for {iface} on {node} — this server build can't prove which device connected over RAW, so while this one connects over RAW every device there still reaches it.", { iface: u.iface, node: Store.nodeName(u.node) })
           : T("Not enforced for {iface} on {node} — this server build can't prove which address the device has, so every device there still reaches it.",
               { iface: u.iface, node: Store.nodeName(u.node) })}</span></div>`)}
       ${/* ⚠️ THE DIRECTION THAT OPENS SOMETHING. Turning Private OFF hands the device back to whatever its stored share
@@ -1068,9 +1190,9 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
           (a user's report: a NAT router's OpenVPN). Only where it can mean something: a wg/awg deployment; a keyless one
           is not a router. The hint says the cost in the same breath as the gain. */""}
     ${router || routerCapable(live) ? html`<div class="field">
-      <label class="toggle-row"><${Switch} on=${router} onChange=${v => setRouter(v)}/><span>${T("Router — several devices share this address")}</span></label>
+      <label class="toggle-row" data-tracked><${Switch} on=${router} onChange=${v => setRouter(v)}/><span>${T("Router — several devices share this address")}</span></label>
       <div class="hint">${T("Torrents are still blocked connection by connection, but one device's torrent no longer cuts the other devices' VPNs, calls and games. The cost: an encrypted torrent behind it with DHT off gets through.")}</div></div>` : null}
-    <div class="field"><label>${T("label|Deployments")}</label>
+    <div class="field"><label>${T("label|Connections")}</label>
       <div class="targetpick">${targetsOrdered.map(t => {
         const k = tkey(t.node, t.iface);
         // ONE list for every kind. It used to be two mutually-exclusive lists chosen by whether the peer was
@@ -1088,7 +1210,8 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
             <${TargetFrontBadge} node=${t.node} iface=${t.iface} peer=${live}/>
             ${sc
               ? html`<span class="topt-ip faint" title=${ity === "csqtt" ? T("csqtt assigns the address on connect") : T("WDTT assigns the address on connect")}>${T("val|auto IP")}</span>`
-              : html`<input class=${"topt-ip " + (ipBadFor(t) ? "bad" : "")} value=${ips[k] || ""} onInput=${e => setIpFor(k, e.target.value)}/>`}
+              : html`<input class=${"topt-ip " + (ipBadFor(t) ? "bad" : "")} data-tracked value=${ips[k] || ""} onInput=${e => setIpFor(k, e.target.value)}/>`}
+            <${LimitGauge} peer=${{ ...live, user_id: userId || null, limits: lim.cur }} t=${t} value=${k in tlims ? tlims[k] : t.limits} onApply=${v => setTlims(m => ({ ...m, [k]: v }))}/>
             ${(!sc && confs[k]) ? html`<${TargetGear} node=${t.node} iface=${t.iface} kind=${ity} opts=${topts[k]} onSave=${v => setOptsFor(k, v)}/>` : null}
           </div>
         </div>`;
@@ -1098,12 +1221,12 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
         // config we cannot rebuild used to be told about a control that was never drawn. `editable` is the
         // same signal the warning below uses.
         ? (editable
-            ? T("Changing an address moves the peer on that interface. The gear holds that deployment's DNS, MTU and routing.")
-            : T("Changing an address moves the peer on that interface."))
-        : T("These servers assign each address on connect; the user's link per server is on their subscription. There's no client config (key/DNS/MTU) — the server owns the datapath.")}</div>
+            ? T("Changing an address moves the device on that interface. The gear holds that connection's DNS, MTU and routing.")
+            : T("Changing an address moves the device on that interface."))
+        : T("These servers assign each address on connect; the user's link per server is on their subscription. There's no client config (key/DNS/MTU) — the server owns the datapath.")} ${T("The gauge sets that connection's own speed limit.")}</div>
     </div>
     ${(hasKeyed && !loaded) ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>` : null}
-    ${(hasKeyed && loaded && !editable) ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("The client's private key isn't available, so DNS / MTU / routing can't be rebuilt")}${Store.storeConfigs ? "" : T(" (enable store_configs, or edit right after creating)")}${T(". Title and address can still change.")}</span></div>` : null}
+    ${(hasKeyed && loaded && !editable) ? html`<${VaultUnlockPanel}/><div class="notice warn"><${Ic} i="warn"/><span>${T("The client's private key isn't available, so DNS / MTU / routing can't be rebuilt")}${Store.storeConfigs ? "" : T(" (enable store_configs, or edit right after creating)")}${T(". Title and address can still change.")}</span></div>` : null}
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
 }
@@ -1130,7 +1253,7 @@ const homeClash = list => list.filter(p => { const r = v4Range(p);
   return r && HOME_RANGES.some(h => { const q = v4Range(h); return r[0] <= q[1] && q[0] <= r[1]; }); });
 const netPeerName = id => {
   const q = Store.peer(id);
-  return q ? ([q.name, q.title].filter(Boolean).join(" / ") || T("an unnamed peer")) : T("another peer");
+  return q ? ([q.name, q.title].filter(Boolean).join(" / ") || T("an unnamed device")) : T("another device");
 };
 // Every reason a network is not carried, in words. The tokens come from the panel (network_subnet_refusal,
 // node_networks) and from the node (network_route_refusal, net_route_install); one missing here falls through
@@ -1157,9 +1280,9 @@ function netWhy(r, node) {
     case "node_too_old": return T("{node} runs a version that can't check a route is safe — update it to carry networks.", v);
     case "no_snapshot": return T("{node} hasn't reported yet; the network waits until it does.", v);
     case "panel_unknown": return T("{node} hasn't finished a sync yet; the network waits.", v);
-    case "self_contained": return T("A turn server deployment has no key, so nothing can be routed through it.", v);
+    case "self_contained": return T("A turn server connection has no key, so nothing can be routed through it.", v);
     case "taken": return T("{by} already carries {a} on {node} — a network has one device per node.", v);
-    case "takes": return T("{by} carries {p} on {node}, and deploying this device there would take it over. Remove that network from this device first, or choose another node.", v);
+    case "takes": return T("{by} carries {p} on {node}, and connecting this device there would take it over. Remove that network from this device first, or choose another node.", v);
     case "overlap": return T("{p} overlaps {a}, which this device already lists.", v);
     case "cap": return T("A device can front at most 8 networks.", v);
     case "blocked": return T("This device is blocked or expired, so it carries nothing.", v);
@@ -1426,12 +1549,12 @@ function NetCounts({ t, node }) {
   for (const g of (s && s.grants) || []) { const w = g.keyless_why || {}; soonKl += w.not_connected || 0; noKl += Math.max(0, (g.keyless || 0) - (w.not_connected || 0)); }
   const widen = t.widen_total || 0;
   const ok = Math.max(0, (t.audience.peers || 0) - widen), soon = widen + soonKl, no = (s ? c.peers || 0 : 0) + noKl;
-  const au = { node, peers: plural(t.audience.peers || 0, "peer"), users: plural(t.audience.users || 0, "gen|user") };
+  const au = { node, peers: plural(t.audience.peers || 0, "device"), users: plural(t.audience.users || 0, "gen|user") };
   const lines = [["ok", s ? (t.audience.peers ? T("{peers} of {users} can reach it", au) : T("Nobody on {node} can reach it yet", au))
     : (t.audience.peers ? T("Every client on {node} can reach it: {peers} of {users}", au) : T("No other client is on {node} yet — anyone added there will reach it", au))]];
-  if (widen) lines.push(["soon", T("{peers} route around it — see “Narrowed routing” below", { peers: plural(widen, "peer") })]);
+  if (widen) lines.push(["soon", T("{peers} route around it — see “Narrowed routing” below", { peers: plural(widen, "device") })]);
   if (soonKl) lines.push(["soon", T("{devices} not connected yet — they reach it once connected", { devices: plural(soonKl, "device") })]);
-  if (s && c.peers) lines.push(["no", T("{peers} aren't among the people with access", { peers: plural(c.peers, "peer") })]);
+  if (s && c.peers) lines.push(["no", T("{peers} aren't among the people with access", { peers: plural(c.peers, "device") })]);
   if (noKl) lines.push(["no", T("{devices} on turn servers that can't reach a restricted network", { devices: plural(noKl, "device") })]);
   // Site to site: a device that fronts a network is a source too, so the devices on ITS network reach this one only when its
   // owner has access. Named, with its networks and the reason — the first three; the rest counted.
@@ -1446,7 +1569,7 @@ function NetCounts({ t, node }) {
   if (s && (s.lapsed || []).length) lines.push(["off", T("Access has ended for {users}", { users: plural(s.lapsed.length, "user") })]);
   if (s && (s.lapsed_groups || []).length) lines.push(["off", T("Access has ended for {groups}", { groups: plural(s.lapsed_groups.length, "group") })]);
   if (s && !st) lines.push(["off", T("{node} hasn't confirmed the restriction yet — it does on its next sync.", { node })]);
-  const aria = T("{total} other peers on {node}: {ok} can reach it, {soon} not yet, {no} can't", { total: ok + soon + no, node, ok, soon, no });
+  const aria = T("{total} other devices on {node}: {ok} can reach it, {soon} not yet, {no} can't", { total: ok + soon + no, node, ok, soon, no });
   return html`<${Popover} hoverOnly cls="netcount-pop" popCls="netroute-bub" trigger=${html`<span class="netcount" aria-label=${aria}>
       ${ok ? html`<span class="n ok">${ok}</span>` : null}${soon ? html`<span class="n soon">${soon}</span>` : null}${no ? html`<span class="n no">${no}</span>` : null}${ok + soon + no ? null : html`<span class="n zero">0</span>`}</span>`}>
     <span class="netroute-h">${T("Who can reach it on {node}", { node })}</span>
@@ -1536,7 +1659,7 @@ function NetworksSheet({ pid }) {
   const noShare = ((rep && rep.targets) || []).filter(x => x.can_share === false).map(x => Store.nodeName(x.node));
   const clash = homeClash(want);
   const checking = (want.length > 0 || stored.length > 0) && (!rep || rep._key !== reqKey);
-  const name = peer.title || (owner ? owner.name : T("Unassigned peer"));
+  const name = peer.title || (owner ? owner.name : T("Unassigned device"));
   const save = async () => {
     setBusy(true);
     try {
@@ -1557,7 +1680,7 @@ function NetworksSheet({ pid }) {
       if (r && r.ok) { dirtyRef.current = false; toast(T("Networks removed."), "ok"); closeModals(2); Store.poll(); }
       else toast(srvText(r) || T("Networks weren't saved."), "err");
     }}/>`);
-  if (!found) return html`<${Sheet} title=${T("Networks")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Peer not found")}</b>${T("It may have been removed.")}</div><//>`;
+  if (!found) return html`<${Sheet} title=${T("Networks")} foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="empty"><b>${T("Device not found")}</b>${T("It may have been removed.")}</div><//>`;
   return html`<${Sheet} title=${T("Networks · {name}", { name })} width=${680} dirtyRef=${dirtyRef} closeRef=${closeRef} cleanRef=${cleanRef}
     subject=${{ kind: "peer", id: pid }}
     foot=${html`<${Fragment}>
@@ -1769,7 +1892,7 @@ function NetSetup({ sub }) {
     <div class="dpsw netsw" role="radiogroup" aria-label=${T("Where the tunnel runs")}>${kinds.map(([k, label]) => html`<button type="button" role="radio"
       aria-checked=${kind === k} class=${kind === k ? "on" : ""} onClick=${() => setKind(k)}>${label}</button>`)}</div>
     ${kind === "openwrt" ? html`
-      <div class="hint">${T("On the OpenWrt router itself (22.03 or newer). Put the peer section that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.", { cmd: uciPeers })}</div>
+      <div class="hint">${T("On the OpenWrt router itself (22.03 or newer). Put the section name that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.", { cmd: uciPeers })}</div>
       ${box(S.openwrt)}
       <div class="hint">${T("Saved to the router's memory, so it survives a reboot, and safe to run again. The tunnel must be in no other firewall zone, wan or lan — “{cmd}” should name only swg.", { cmd: uciZones })}</div>` : null}
     ${kind === "mikrotik" ? html`
@@ -1795,7 +1918,7 @@ function NetSetup({ sub }) {
 }
 
 // The device's own routing on this node, as a VALUE on the node's line: the config's AllowedIPs, what it means on hover, and
-// the gear that opens the same per-deployment settings as Edit peer's. ⚠️ A full tunnel was a yellow warning box on every
+// the gear that opens the same per-deployment settings as Edit device's. ⚠️ A full tunnel was a yellow warning box on every
 // gateway, and it is the normal setup for a phone — it read as "something needs your attention". Only a config that leaves
 // the tunnel subnet out (answers never come back) is still a warning, under the line.
 function NetRouting({ t, node, sub, pid, onSaved }) {
@@ -1812,7 +1935,7 @@ function NetRouting({ t, node, sub, pid, onSaved }) {
   const save = async cur => {
     const r = await api.peerUpdateTarget({ peer_id: pid, node: t.node, iface: t.iface, overrides: configOverrides(cur, meta) });
     if (!(r && r.ok)) { toast(srvText(r) || T("Settings weren't saved."), "err"); return; }
-    // The QR this panel shows is rebuilt from the stored config, as Edit peer does, so it carries the new routing.
+    // The QR this panel shows is rebuilt from the stored config, as Edit device does, so it carries the new routing.
     try {
       const c = p && await getConfig(p.pubkey, t.node, t.iface);
       if (c) { const s = parseFullConf(c);
@@ -1836,8 +1959,8 @@ function NetRouting({ t, node, sub, pid, onSaved }) {
     <${Popover} hoverOnly cls="netroute-pop" popCls="netroute-bub"
       trigger=${html`<span class=${"netroute-v mono" + (g.no_return ? " bad" : "")}>${g.allowed}</span>`}>
       <span class="netroute-h">${T("Client allowed IPs (routing)")}</span>${says}<//>
-    <button type="button" class="btn btn-mini ico topt-gear" title=${T("Settings for this deployment (DNS, MTU, routing)")}
-      aria-label=${T("Settings for this deployment (DNS, MTU, routing)")} onClick=${() => openTargetSettings({ node: t.node, iface: t.iface, opts, meta, onSave: save })}><${Ic} i="gear"/></button>
+    <button type="button" class="btn btn-mini ico topt-gear" title=${T("Settings for this connection (DNS, MTU, routing)")}
+      aria-label=${T("Settings for this connection (DNS, MTU, routing)")} onClick=${() => openTargetSettings({ node: t.node, iface: t.iface, opts, meta, onSave: save })}><${Ic} i="gear"/></button>
   </span>`;
 }
 
@@ -1860,7 +1983,7 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
         : T("The device is offline, so nothing reaches these networks until it reconnects.")}</span>
       ${t.gateway.online ? html`${rateCell(t.gateway.rx_speed, t.gateway.tx_speed)}${xferCell(...dlul(t.gateway.rx_bytes, t.gateway.tx_bytes))}` : null}
     </div>` : null}
-    ${kaOff ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that deployment.", { node })}</span></div>` : null}
+    ${kaOff ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that connection.", { node })}</span></div>` : null}
     ${/* Only a config that cannot work stays a warning (network_report gateway.no_return); the routing itself is on the line
           above, with its meaning on hover and the gear to change it. */""}
     ${t.gateway && t.gateway.no_return ? html`<div class="notice warn"><${Ic} i="warn"/><span>${
@@ -1884,8 +2007,8 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
     ${/* NETWORKS §17 F1: the device is blocked or expired, so its networks go nowhere — and the people who used them are
           not told by anything on their side. Said here, where the block is visible, with the list one click away. */""}
     ${t.lost ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Blocked, so {peers} of {users} lose these networks until it is unblocked — their devices keep sending that traffic into the tunnel, where nothing answers.",
-        { peers: plural(t.lost.peers, "peer"), users: plural(t.lost.users, "gen|user") })}</span></div>
-      <${Disclosure} title=${T("Who loses these networks: {peers}", { peers: plural(t.lost.total, "peer") })}
+        { peers: plural(t.lost.peers, "device"), users: plural(t.lost.users, "gen|user") })}</span></div>
+      <${Disclosure} title=${T("Who loses these networks: {peers}", { peers: plural(t.lost.total, "device") })}
         open=${!!open[t.node + "|l"]} onToggle=${() => toggle(t.node + "|l")}>
         <${NetPagedRows} rows=${t.lost.list} total=${t.lost.total}
           render=${w => html`<div class="netwiden" key=${w.peer_id}><span class="grow">${netPeerName(w.peer_id)}</span><span class="tp">${w.iface}</span></div>`}/>
@@ -1894,7 +2017,7 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
           names on it resolve — and a client that uses a resolver there skips Force DNS for everything it looks up. */""}
     ${t.force_dns ? t.force_dns.exempt.map(p => html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Clients of {ifaces} on {node} that use a DNS server on {p} skip Force DNS: those lookups aren't blocked or routed by name.",
         { ifaces: t.force_dns.ifaces.join(", "), node, p })}</span></div>`) : null}
-    ${t.widen_total ? html`<${Disclosure} title=${T("Narrowed routing, can't reach it: {peers}", { peers: plural(t.widen_total, "peer") })}
+    ${t.widen_total ? html`<${Disclosure} title=${T("Narrowed routing, can't reach it: {peers}", { peers: plural(t.widen_total, "device") })}
         open=${!!open[t.node + "|w"]} onToggle=${() => toggle(t.node + "|w")}>
       <${NetPagedRows} rows=${t.widen} total=${t.widen_total}
         render=${w => html`<div class="netwiden" key=${w.peer_id + "|" + w.iface}><span class="grow">${netPeerName(w.peer_id)}</span><span class="tp">${w.iface}</span>
@@ -1936,7 +2059,7 @@ function migrateIntro(name) {
    BOX. Migrate rebuilds the node somewhere else; Transfer leaves it exactly where it is and changes only
    which panel it answers to. */
 function transferIntro(name) {
-  const [a, r1] = Tsplit("This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their peers and their stored configs go with it.", "name");
+  const [a, r1] = Tsplit("This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their devices and their stored configs go with it.", "name");
   const [b, c] = [r1.split("{untouched}")[0], r1.split("{untouched}").slice(1).join("{untouched}")];
   return html`<${Fragment}>${a}<b>${name}</b>${b}<b>${T("not touched at all")}</b>${c}<//>`;
 }
@@ -1948,7 +2071,7 @@ function restoreOrMigrateIntro(name) {
 function oldBoxLive(name, when) {
   // ⚠️ no `vars` here: passing {when} through T would interpolate it, leaving nothing to split on — the
   // whole remainder becomes `b` and the value renders TWICE. A marker is either a variable or a split point.
-  const [a, r1] = Tsplit("{name} was migrated {when}. The old box is still running and still serving the peers it had — it simply stopped syncing with this panel. Nothing on it was changed.", "name");
+  const [a, r1] = Tsplit("{name} was migrated {when}. The old box is still running and still serving the devices it had — it simply stopped syncing with this panel. Nothing on it was changed.", "name");
   const [b, c] = [r1.split("{when}")[0], r1.split("{when}").slice(1).join("{when}")];
   return html`<${Fragment}>${a}<b>${name}</b>${b}<b>${when}</b>${c}<//>`;
 }
@@ -1993,7 +2116,6 @@ export function RebuildOutcome({ d, preview }) {
   /* WHAT DOESN'T — the same three sections, but per ITEM and with the reason, because here the reason is
      the whole message. One name can carry several (unrestorable AND no escrow AND missing its MTU), so
      they are collected by name and joined rather than listed as three separate rows about one interface. */
-  const FIELD = { mtu: T("MTU"), listen_port: T("port"), address: T("address"), awg_params: T("obfuscation") };
   const lostBy = new Map();      // name -> { proxy: bool, why: [reason, ...] }
   const note = (name, why, proxy) => {
     if (!name || !why) return;
@@ -2011,7 +2133,7 @@ export function RebuildOutcome({ d, preview }) {
   const famNames = new Set(fam.map(x => x && x.iface));
   const REASON = {
     unrecorded_turn: x => (x.users
-      ? T("no record here — neither it nor its {v1} come back", { v1: plural(x.users, "user") })
+      ? T("no record here — neither it nor its {v1} come back", { v1: plural(x.users, "device") })
       : T("no record here — it does not come back")),
     unrecorded: () => T("no record here — it comes back only if the box's own configuration recreates it"),
     no_config: () => T("the panel never captured a config for it — it can only be recreated fresh"),
@@ -2029,7 +2151,7 @@ export function RebuildOutcome({ d, preview }) {
   for (const x of orph) note(x && x.iface, T("its escrowed key opens for nobody — re-seal it before the box is wiped"));
   for (const x of incomp) {
     note(x && x.iface, T("comes back without its {v1}", {
-      v1: (x.missing || []).map(f => FIELD[f] || f).join(", ") }));
+      v1: (x.missing || []).map(ifFieldLabel).join(", ") }));
   }
   for (const x of tdead) {
     note(x && x.service, T("forwards to {v1}, which is not coming back", { v1: x && x.iface }), true);
@@ -2113,7 +2235,7 @@ export function RebuildOutcome({ d, preview }) {
         T("The configs your users already have keep working — nothing has to be re-sent.")) : null}
 
     ${preview ? null : d.superseded
-      ? html`<div class="notice"><${Ic} i="info"/><span>${T("The old box keeps running and keeps serving its peers — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.")}</span></div>`
+      ? html`<div class="notice"><${Ic} i="info"/><span>${T("The old box keeps running and keeps serving its devices — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.")}</span></div>`
       : html`<div class="notice warn"><${Ic} i="warn"/><span>${T("No rollback point was kept: this node wasn't reporting, so there was nothing running to roll back to. The command below is the way back.")}</span></div>`}
   <//>`;
 }
@@ -2122,8 +2244,8 @@ export function RebuildOutcome({ d, preview }) {
    table cannot fix "1 peers is dropped"); Russian gets its three forms from plural() inside one of them. */
 function forceRemoveWarn(name, onlyHere) {
   const dropped = onlyHere
-    ? T("{n} that live only here are dropped", { n: plural(onlyHere, "peer") })
-    : T("peers that live only here are dropped");
+    ? T("{n} that live only here are dropped", { n: plural(onlyHere, "device") })
+    : T("devices that live only here are dropped");
   const [a, r1] = Tsplit("This cuts {name} off {now} without waiting for it to confirm — {dropped}. Use this only when the server is unreachable. This can't be undone.", "name", { dropped });
   const [b, c] = [r1.split("{now}")[0], r1.split("{now}").slice(1).join("{now}")];
   return html`<${Fragment}>${a}<b>${name}</b>${b}<b>${T("immediately")}</b>${c}<//>`;
@@ -2151,7 +2273,53 @@ export function NodeCreateSheet() {
       <div class="namerow"><input autofocus class=${nameBad ? "bad" : ""} value=${name} onInput=${e => setName(e.target.value)} placeholder="msk-edge1" autocomplete="off"/>
         <${ThemedSwatch} val=${color} title=${T("Node colour")} onChange=${setColor} sample=${(c) => html`<span class="tg" style=${"background:color-mix(in srgb," + c + " 16%,transparent);color:" + c}>${name.trim() || T("tag|node")}</span>`}/></div>
       <div class=${"hint" + (nameBad ? " err" : "")}>${nameBad ? T("1–40 chars: letters, digits, - or _ only.") : T("A label for this node — you can rename it anytime. The swatches set its colour per theme.")}</div></div>
+    <p class="hint appcode-ask">${T("Setting up from the CSQTT app?")} <button type="button" class="linkbtn" onClick=${() => openModal(html`<${AppCodeSheet}/>`)}>${T("Code for the app")}</button></p>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
+  <//>`;
+}
+/* «Code for the app» — the one-time code that pairs the CSQTT app with this panel (1.8.12 item 27). The PANEL builds the
+   string (it knows its certificate and the address nodes dial; a browser on a tunnel knows neither) and stores nothing.
+   · a fresh code each time the sheet opens, and again by itself when the code's time is up — one timer per code, nothing
+     ticks — so an open sheet never shows a dead code
+   · it says when it worked: an app that appears in the panel's list while the sheet is open is the one that used the
+     code. The admin sees which phone it was; a name they do not know is revoked in Settings → Integrations → Apps.
+   No node record is made by opening it. */
+export function AppCodeSheet() {
+  useStore();
+  const apps = (((Store.panelSettings || {}).api) || {}).apps || [];
+  const idOf = a => a.id + "|" + a.created;                   // a phone that pairs AGAIN keeps its id: `created` is that pairing's
+  const had = useRef(null); if (had.current === null) had.current = new Set(apps.map(idOf));
+  const added = apps.find(a => !had.current.has(idOf(a)));
+  const [st, setSt] = useState({ k: "work" });                // work · code {code, expires} · err {t}
+  const live = useRef(true);
+  const ask = async () => {
+    let r;
+    try { r = await api.appCode(); } catch (e) { r = { ok: false }; }   // a network error, the request's timeout, a proxy's own page
+    if (live.current) setSt(r.ok ? { k: "code", code: r.data.code, expires: r.data.expires } : { k: "err", t: srvText(r) || T("Request failed.") });
+  };
+  useEffect(() => { ask(); return () => { live.current = false; }; }, []);
+  useEffect(() => {                                           // this code's own end → the next one, asked once; a failed ask → again in 10 s
+    if (added || (st.k !== "code" && st.k !== "err")) return;
+    const id = setTimeout(ask, st.k === "err" ? 10000 : Math.max(1000, st.expires * 1000 - panelNow()));
+    return () => clearTimeout(id);
+  }, [st, !!added]);
+  // The code in the box every config and subscription link is shown in (.turncfg-tawrap): whole, full width, and a click
+  // or a tap on it copies it. Where that box has its corner icon, this one has a Copy button (operator, 2026-11-27).
+  const ta = useRef(null);
+  useEffect(() => { autoGrow(ta.current); }, [st.code || ""]);   // as tall as the wrapped code: no scroll, as every link box
+  const copyCode = () => copy(st.code, T("Code copied"));
+  // the code's last minute on THIS screen's clock (`expires` is the panel's)
+  const until = st.k === "code" ? new Date(st.expires * 1000 + clock.skewMs).toLocaleTimeString(locale(), { hour: "2-digit", minute: "2-digit" }) : "";
+  return html`<${Sheet} title=${T("Code for the app")} foot=${footRow({ onCancel: closeModal, cancelLabel: T("Close") })}>
+    ${added ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("App added: {v1}", { v1: added.label })}</span></div>`
+      : st.k === "err" ? html`<div class="formmsg err">${st.t}</div>`
+      : st.k === "work" ? html`<div class="turncfg-qr qr-pending">${T("generating…")}</div>`
+      : html`<div class="turncfg-qr appcode-qr"><${QR} conf=${st.code} label=${esc(T("Code for the app"))}/></div>
+          <div class="turncfg-tawrap appcode-box"><textarea class="turncfg-ta" readonly spellcheck="false" data-noautofocus ref=${ta}
+              onClick=${e => { e.target.select(); copyCode(); }}>${st.code}</textarea>
+            <button class="btn btn-mini" onClick=${copyCode}><${Ic} i="copy"/> ${T("Copy")}</button></div>
+          <p class="hint">${T("Scan it in the CSQTT app, or copy it there.")} ${T("Valid until {v1}, once.", { v1: until })}</p>`}
+    <p class="hint">${T("The app will be able to add nodes and create CSQTT servers on them.")}</p>
   <//>`;
 }
 export const BOOTSTRAP_URL = "https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh";
@@ -2440,11 +2608,22 @@ export function NodeTokenSheet({ name, token, isNew, kind, platform, endpoint, r
 }
 export function openNodeEdit(node) { openModal(html`<${NodeEditSheet} node=${node}/>`); }
 
+// THE FAST LANE'S START (docs/DATAPATH-PLAN.md D3, §11 decisions 10 and 11): Off, or the CPU load at which this node hands its
+// established connections to the kernel's flowtable; it stops 20 points lower. /api/nodes/update takes an exact int from these
+// steps and refuses anything else — "80" included — so the values are numbers, the server's FAST_LANE_STEPS and its default.
+export const FAST_LANE_DEFAULT = 70, FAST_LANE_STEPS = [0, 50, 60, 70, 80, 90];
+export const fastLaneOptions = () => FAST_LANE_STEPS.map(v => ({ value: v, label: v === 0 ? T("Off")
+  : v === FAST_LANE_DEFAULT ? T("Starts at {v1}% CPU (default)", { v1: v }) : T("Starts at {v1}% CPU", { v1: v }) }));
+export function FastLaneField({ value, onChange }) {
+  return html`<div class="field"><label>${T("Fast lane")}</label>
+    <${Dropdown} value=${value} onChange=${onChange} options=${fastLaneOptions()} ariaLabel=${T("Fast lane")}/>
+    <div class="hint">${T("When forwarding keeps this node's CPU at or above this load, its established connections move to the kernel's fast path, which skips the per-packet rules. The node switches back once its CPU stays 20 points lower for about a minute. While the fast lane is on, traffic by category and Top destinations are read from short samples, and a new block can take a few seconds to cut a connection that is already open.")}</div></div>`;
+}
+
 export function NodeEditSheet({ node }) {
   const rsv = (Store.panelSettings || {}).reserved || {};   // panel-wide defaults (used when the node has no override)
   const dSub = rsv.mesh_subnet || "10.255.0.0/16", dPort = String(rsv.mesh_port_base || 9999), dPfx = rsv.iface_prefix || "swg_";
   const [name, setName] = useState(node.name || ""); const [color, setColor] = useState(() => toThemed(node.color, NODE_COLOR_DEFAULT)); const [msg, setMsg] = useState(null);
-  const [ingress, setIngress] = useState(node.endpoint_host || "");
   // mesh fields show the EFFECTIVE value in use (the node's override, else the panel default). Leaving it at
   // the default normalizes to "inherit" on save (no spurious override / re-provision).
   const [meshPort, setMeshPort] = useState(node.mesh_port ? String(node.mesh_port) : dPort);
@@ -2453,6 +2632,16 @@ export function NodeEditSheet({ node }) {
   const [defEgress, setDefEgress] = useState(node.default_egress_ip || "");
   const [panelIp, setPanelIp] = useState(node.panel_ip || "");
   const [meshEgress, setMeshEgress] = useState(node.mesh_egress_ip || "");
+  // /api/state publishes it on every node record (70 when none is stored); it is sent only when changed, so a save of the
+  // other fields never writes it
+  const fl0 = node.fast_lane ?? FAST_LANE_DEFAULT;
+  const [fastLane, setFastLane] = useState(fl0);
+  // The Sheet's own guard hears typed fields only; the colour, the three egress pickers and the fast lane are clicks. So the
+  // sheet hands it what differs from the opened state, as the interface sheet does, and its Cancel goes through the guard.
+  const dirtyRef = useRef(false), closeRef = useRef(null), base = useRef(null);
+  const editKey = JSON.stringify([name, color, defEgress, panelIp, meshEgress, fastLane]);
+  if (base.current === null) base.current = editKey;
+  dirtyRef.current = editKey !== base.current;
   const ips = node.ips || [];
   const ovSub = meshSubnet.trim() === dSub ? "" : meshSubnet.trim();   // normalized overrides (default → inherit)
   const ovPort = meshPort.trim() === dPort ? "" : meshPort.trim();
@@ -2465,8 +2654,9 @@ export function NodeEditSheet({ node }) {
   const doSave = async () => {
     // Sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept — it used to
     // close the sheet (and the re-provision confirm on top) first and lose them all. Accepted, both close.
-    const r = await sheetSend(() => api.nodeUpdate({ id: node.id, name: name.trim(), color, endpoint_host: ingress, mesh_port: ovPort,
-        mesh_egress_ip: meshEgress, mesh_subnet: ovSub, mesh_prefix: ovPfx, default_egress_ip: defEgress, panel_ip: panelIp }),
+    const r = await sheetSend(() => api.nodeUpdate({ id: node.id, name: name.trim(), color, mesh_port: ovPort,   // no ingress address: this sheet does not show it, and an echo would end Auto
+        mesh_egress_ip: meshEgress, mesh_subnet: ovSub, mesh_prefix: ovPfx, default_egress_ip: defEgress, panel_ip: panelIp,
+        ...(fastLane !== fl0 ? { fast_lane: fastLane } : {}) }),
       t => setMsg(t ? { k: "err", t } : null), setBusy);
     if (!r.ok) return;
     closeAllModals(); Store.poll().catch(() => {});
@@ -2475,13 +2665,13 @@ export function NodeEditSheet({ node }) {
     if (!name.trim() || !V.nodeName(name)) return setMsg({ k: "err", t: T("Name: 1–40 chars, letters/digits/-/_ only.") });
     if (reprovChanged) {   // re-provisioning bounces this node's mesh links → confirm first
       return pushModal(html`<${ConfirmSheet} title=${T("Re-provision this node's mesh links?")} confirmLabel=${T("Re-provision")} warn=${true}
-        body=${T("Changing the mesh subnet / port / prefix of {v1} rebuilds all of its node-to-node links with the new settings.", { v1: node.name }) + " " + T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every peer pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name })}
+        body=${T("Changing the mesh subnet / port / prefix of {v1} rebuilds all of its node-to-node links with the new settings.", { v1: node.name }) + " " + T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every node linked to it pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name })}
         onConfirm=${doSave}/>`);
     }
     doSave();
   };
   const [showAwg, setShowAwg] = useState(false);
-  return html`<${Sheet} title=${T("Node settings · {v1}", { v1: node.name })}
+  return html`<${Sheet} title=${T("Node settings · {v1}", { v1: node.name })} dirtyRef=${dirtyRef} closeRef=${closeRef}
     foot=${footRow({ left: html`<${Fragment}>
         <button class="btn btn-ghost" title=${T("Rotate this node's enrollment token (re-enroll / re-install)")} onClick=${() => openNodeRotate(node)}><${Ic} i="key"/> ${T("Rotate key")}</button>
         ${/* §3.1: the door for a node that IS reporting — the old box is alive, so this one supersedes it
@@ -2494,11 +2684,12 @@ export function NodeEditSheet({ node }) {
              opens this door for a node silent past NODE_OFFLINE — the sheet promising a one-click rollback while
              the server arms the plan with supersede=False, so no rollback point is made and the tag never comes
              (caught in review). Two clocks would be a bug; two QUESTIONS, each answered by the side that acts. */
-          node.status === "online" ? html`<${Fragment}>
+          foRoWhy(node.id) ? null   // a failover node: no Migrate / Transfer at all (operator, 2026-11-17: hidden, not disabled)
+          : node.status === "online" ? html`<${Fragment}>
           <button class="btn btn-ghost" title=${T("Move this node to another server — the panel gives you a command that rebuilds it there from what it holds")} onClick=${() => openNodeMigrate(node)}><${Ic} i="server"/> ${T("Migrate")}</button>
-          <button class="btn btn-ghost" title=${T("Hand this node to another panel — the box keeps running exactly as it is and starts syncing there instead")} onClick=${() => (node.transfer ? openNodeTransferWatch(node) : openNodeTransfer(node))}><${Ic} i="link"/> ${T("Transfer")}</button>
+          <button class="btn btn-ghost" disabled=${!!node.failover} title=${(node.failover ? T("Detach its failover node before a transfer") : T("Hand this node to another panel — the box keeps running exactly as it is and starts syncing there instead"))} onClick=${() => (node.transfer ? openNodeTransferWatch(node) : openNodeTransfer(node))}><${Ic} i="link"/> ${T("Transfer")}</button>
           <//>` : null}
-      <//>`, onCancel: closeModal, disabled: busy, onAction: save, action: T("Save") })}>
+      <//>`, onCancel: () => (closeRef.current ? closeRef.current() : closeModal()), disabled: busy, onAction: save, action: T("Save") })}>
     <div class="field"><label>${T("Name")}</label>
       <div class="namerow"><input autofocus class=${nameBad ? "bad" : ""} value=${name} onInput=${e => setName(e.target.value)} autocomplete="off"/>
         <${ThemedSwatch} val=${color} title=${T("Node colour")} onChange=${setColor} sample=${(c) => html`<span class="tg" style=${"background:color-mix(in srgb," + c + " 16%,transparent);color:" + c}>${name.trim() || node.name || T("tag|node")}</span>`}/></div>
@@ -2517,6 +2708,8 @@ export function NodeEditSheet({ node }) {
     <div class="field"><label>${T("Mesh egress IP")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— source to dial other nodes")}</span></label>
       <${NodeIpPick} ips=${ips} value=${meshEgress} onChange=${setMeshEgress} auto=${T("Auto (default route)")}/>
       <div class="hint">${T("Which of this node's addresses it dials the other nodes' mesh links from. A single connection can still override it on its own card.")}</div></div>
+    <div class="seclabel">${T("Datapath")}</div>
+    <${FastLaneField} value=${fastLane} onChange=${setFastLane}/>
     <div class="hint" style="margin-top:14px">${meshElsewhere()}</div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
@@ -2551,17 +2744,16 @@ async function armRebuild(node) {
    The answer comes from `rebuild_plan` on the server, the same call the arming applies, so the preview and
    the act cannot disagree. A pre-flight that FAILS never blocks the rebuild: the box may be broken, which
    is exactly when this is needed most, so it degrades to a note and the button still works. */
-function useRebuildPreflight(node) {
+function usePreflight(ask, key) {                   // asked again whenever `key` changes; the last answer stays shown meanwhile
   const [pf, setPf] = useState(undefined);          // undefined = still asking · null = unavailable
   useEffect(() => {
     let live = true;
-    api.nodeRebuildPreflight(node.id)
-      .then(r => { if (live) setPf(r && r.ok ? r.data : null); })
-      .catch(() => { if (live) setPf(null); });
+    ask().then(r => { if (live) setPf(r && r.ok ? r.data : null); }).catch(() => { if (live) setPf(null); });
     return () => { live = false; };
-  }, [node.id]);
+  }, [key]);
   return pf;
 }
+const useRebuildPreflight = node => usePreflight(() => api.nodeRebuildPreflight(node.id), node.id);
 function PreflightBlock({ pf }) {
   if (pf === undefined) return html`<div class="hint">${T("Checking what this would do…")}</div>`;
   if (!pf) return html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Couldn't check what this would do. The rebuild still works — it reports the same list once it runs.")}</span></div>`;
@@ -2594,9 +2786,209 @@ export function NodeMigrateSheet({ node }) {
   return html`<${Sheet} title=${T("Migrate · {v1}", { v1: node.name })}
     foot=${footRow({ onCancel: closeModal, onAction: go, disabled: busy, action: busy ? T("Preparing…") : T("Prepare the migration") })}>
     <div class="notice"><${Ic} i="info"/><span>${migrateIntro(node.name)}</span></div>
-    <div class="notice warn"><${Ic} i="warn"/><span>${T("This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its peers connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.")}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${T("This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its devices connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.")}</span></div>
     <${PreflightBlock} pf=${pf}/>
     <div class="hint">${T("Nothing is destroyed and nothing is sent to either box — the panel can only hand you a command to run. Prepare it, then run it on the new server.")}</div>
+  <//>`;
+}
+
+/* ── Failover nodes (docs/FAILOVER-PLAN.md §4.1, §4.6, §4.8) ─────────────────────────────────────
+   A failover node is a second server running a read-only copy of one node — the same interfaces, keys, ports and peers —
+   so pointing that node's domain at it is the whole failover. Set up from the primary's page (a preview, a name, the
+   install command), detached from the mirror's. The panel sends codes; the words are here. */
+// A copy's name as its own page says it (§12.5): an interface by name; a WDTT or csqtt server by its title, else its name,
+// behind its kind's tag; a turn proxy by its title, else its fork, and its port. `node` is the box that reports it — the
+// primary for a copy (its report names every proxy the mirror copies), the failover node for one of its own.
+const FO_TAG = { wdtt: ["wdtt", "WDTT"], csqtt: ["csqtt", "CSQTT"], turn: ["turn", ""], exit: ["muted", ""] };   // exit: A's device exit, by its id (§14.3)
+export function foCopyText(node, kind, name) {
+  if (kind === "turn") {
+    const tp = ((Store.stats[node] || {}).turn_proxies || []).find(x => x && x.service === name) || {};
+    return (tp.title || forkLabel(turnFork(name))) + " :" + (portOf(tp.listen || "") || String(name).split("-").pop());
+  }
+  if (kind === "wdtt" || kind === "csqtt")
+    return String(((((Store.nodes || []).find(n => n.id === node) || {})[kind + "_cfg"] || {})[name] || {}).title || "").trim() || name;
+  if (kind === "exit") {                               // `name` is the exit's id (§14.3): named as the exits grid names it
+    const x = exitOf(node, name);
+    return x ? (String(x.label || "").trim() || exitDefaultTitle(x)) : name;
+  }
+  return name;
+}
+export const FoCopy = ({ node, kind, name }) => FO_TAG[kind]
+  ? html`<span class="fo-copy"><span class=${"iftype " + FO_TAG[kind][0] + (kind === "turn" ? " tf-" + turnFork(name) : "")}>${FO_TAG[kind][1] || (kind === "exit" ? T("val|exit") : T("val|turn"))}</span>${foCopyText(node, kind, name)}</span>`   // a proxy's fork colour, as its card
+  : name;
+
+export function openFailoverSetup(node) { openModal(html`<${FailoverSetupSheet} node=${node}/>`); }
+// the preview's ports, one row per family: a proxy's port is in its own name (`… :56000`)
+const FO_PORT_ROWS = [[["iface"], () => T("interfaces")], [["wdtt", "csqtt"], () => T("WDTT and csqtt servers")], [["turn"], () => T("turn proxies")]];
+function FailoverSetupSheet({ node }) {
+  useStore();
+  const [name, setName] = useState(""); const [busy, setBusy] = useState(false); const [msg, setMsg] = useState(null);
+  // asked again on each of the node's syncs while the answer is a refusal or no answer: "its key is not in the vault yet"
+  // clears on the sync that seals it, and Create must not stay off until the sheet is reopened
+  const seen = ((Store.nodes || []).find(n => n.id === node.id) || {}).last_seen;
+  const [pfKey, setPfKey] = useState(node.id + "|0");
+  const pf = usePreflight(() => api.failoverPreflight(node.id), pfKey);
+  const refused = (pf && pf.refused) || [];
+  useEffect(() => { if (pf === null || refused.length) setPfKey(node.id + "|" + seen); }, [seen]);
+  const nameBad = name.trim() && !V.nodeName(name);
+  const w = (pf && pf.warn) || {};
+  const create = async () => {
+    if (busy) return;
+    setBusy(true); setMsg({ k: "work", t: T("creating…") });
+    let r;
+    try { r = await api.failoverCreate({ node: node.id, name: name.trim() }); }
+    catch (_) { r = null; }
+    finally { setBusy(false); }
+    if (!r || !r.ok) {
+      if (r && r.data && r.data.refused) setPfKey(node.id + "|create|" + Date.now());   // the preview shows what refused it
+      return setMsg({ k: "err", t: (r && srvText(r)) || T("couldn't create node") });
+    }
+    // the token is shown once and only its hash is kept: open it before anything else can fail
+    openModal(html`<${NodeTokenSheet} name=${r.data.name} token=${r.data.token} isNew=${true}/>`);
+    Store.poll().catch(() => {});
+  };
+  const nm = w.not_mirrored || [];
+  const exitish = nm.filter(x => x.kind === "exit" || x.kind === "default_exit");
+  const p2p = nm.filter(x => x.kind === "p2p");
+  const row = (label, value) => html`<div class="ifrow ifrow-stack"><span class="l">${label}</span><span class="r">${value}</span></div>`;
+  const nmOf = x => html`<${FoCopy} node=${node.id} kind=${x.kind} name=${x.iface}/>`;   // an entry without a kind is an interface
+  const warns = [
+    ...(w.ip_endpoint || []).map(x => {
+      const nm_ = foCopyText(node.id, x.kind, x.iface), iface = !x.kind || x.kind === "iface";
+      return row(x.host ? (iface ? T("Clients of {v1} dial an IP address, {v2} — a domain change can't move them. Give the interface a domain as its endpoint first.", { v1: x.iface, v2: x.host })
+                                 : T("Clients of {v1} dial an IP address, {v2} — a domain change can't move them. Give it a domain to listen on first.", { v1: nm_, v2: x.host }))
+                        : (iface ? T("Clients of {v1} have no domain to dial — give the interface a domain as its endpoint first.", { v1: x.iface })
+                                 : T("Clients of {v1} have no domain to dial — give it a domain to listen on first.", { v1: nm_ })), nmOf(x));
+    }),
+    ...(w.dns || []).map(x => row(T("{v1} does not point at {v2} — check the record. A proxied record cannot carry WireGuard.", { v1: x.host, v2: node.name }), nmOf(x))),
+    ...((w.pinned || []).length ? [row(T("Pinned to one of {v1}'s own addresses — on the failover node they leave by its default way out", { v1: node.name }), w.pinned.join(", "))] : []),
+    ...(exitish.length ? [row(T("A device of {v1}'s own can't be copied: what leaves through these leaves by the failover node's own address", { v1: node.name }),
+                              exitish.map(x => x.kind === "default_exit" ? T("the node's default exit") : x.name).join(", "))] : []),
+    ...((w.exit_fill || []).length ? [row(T("Until you give the failover node its own config for these — a provider's key works on one server only — they carry nothing there: their traffic leaves another way, and a torrent route set through them is blocked"),
+                                          w.exit_fill.map(id => foCopyText(node.id, "exit", id)).join(", "))] : []),
+    ...(p2p.length ? [row(T("Torrents sent through a device of {v1}'s own are blocked on the failover node", { v1: node.name }), p2p.map(x => x.name || T("the node's torrent route")).join(", "))] : []),
+  ];
+  return html`<${Sheet} title=${T("Add failover node · {v1}", { v1: node.name })}
+    foot=${footRow({ onCancel: closeModal, onAction: create, disabled: busy || !pf || refused.length > 0 || !name.trim() || nameBad,
+                     action: busy ? T("creating…") : T("Create failover node") })}>
+    <div class="notice"><${Ic} i="info"/><span>${T("A failover node is a second server that keeps a live copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If {v1} goes down, point its domain at the failover node and clients reconnect there — nobody re-imports a config.", { v1: node.name })}</span></div>
+    ${pf === undefined ? html`<div class="hint">${T("Checking what this would do…")}</div>`
+      : pf === null ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Couldn't check whether {v1} can have a failover node. Try again in a moment.", { v1: node.name })}</span></div>`
+      : refused.length ? html`<div class="notice danger"><${Ic} i="err"/><div style="flex:1;min-width:0"><b>${T("Not possible yet")}</b>
+          <div class="ifcard-rows" style="margin-top:7px">${refused.map(x => row(T(x.why), x.iface ? nmOf(x) : ""))}</div></div></div>`
+      : null}
+    ${/* the panel cannot see the spare's firewall: these ports must be open there, or "Ready" serves nobody (rig drill
+          2026-11-15). Every pair needs it, so it is its own plain notice — in the amber box it would be there every time */""}
+    ${pf && (w.ports || []).length ? html`<div class="notice"><${Ic} i="info"/><div style="flex:1;min-width:0">${T("Open these UDP ports on the spare server's firewall — clients reach the copies on the same ports")}
+        <div class="ifcard-rows" style="margin-top:7px">${FO_PORT_ROWS.map(([ks, label]) => {
+          const xs = w.ports.filter(x => ks.includes(x.kind || "iface"));
+          return xs.length ? row(label(), xs.map(x => foCopyText(node.id, x.kind, x.iface) + (x.kind === "turn" ? "" : " " + x.port)).join(", ")) : null;
+        })}${(w.mesh_ports || []).length === 2
+          ? row(T("mesh links"), w.mesh_ports[0] + "–" + w.mesh_ports[1]) : null}</div></div></div>` : null}
+    ${pf && warns.length ? html`<div class="notice warn"><${Ic} i="warn"/><div style="flex:1;min-width:0"><b>${T("Worth knowing before you do this")}</b>
+        <div class="ifcard-rows" style="margin-top:7px">${warns}</div></div></div>` : null}
+    <div class="field"><label>${T("Name of the failover node")}</label>
+      <input autofocus class=${nameBad ? "bad" : ""} value=${name} onInput=${e => setName(e.target.value)} placeholder=${node.name + "-b"} autocomplete="off"/>
+      <div class=${"hint" + (nameBad ? " err" : "")}>${nameBad ? T("1–40 chars: letters, digits, - or _ only.") : T("Then run the command the panel gives you on the spare server. It follows {v1} from then on: change settings on {v1}, never on the copy.", { v1: node.name })}</div></div>
+    ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
+  <//>`;
+}
+
+export function openFailoverResync(b) { openModal(html`<${FailoverResyncSheet} id=${b.id}/>`); }
+function FailoverResyncSheet({ id }) {
+  useStore();                                       // the list below is the status as it is now, not as it was at the press
+  const [busy, setBusy] = useState(false);
+  const b = (Store.nodes || []).find(n => n.id === id);
+  const fo = (b && b.failover) || {};
+  useEffect(() => { if (!b || !b.failover) closeModal(); }, [!(b && b.failover)]);
+  if (!b || !b.failover) return null;
+  const aname = Store.nodeName(fo.primary);
+  const ifs = (fo.rows || []).filter(r => r.resync).map(r => foCopyText(fo.primary, r.kind, r.iface));
+  const go = async () => {
+    if (busy) return; setBusy(true);
+    try {
+      const r = await api.failoverResync({ id: b.id });
+      if (!r.ok) return toast(srvText(r) || T("couldn't re-sync"), "err");
+      const d = r.data || {}, done = d.ifaces || [], nv = d.vault_needed || [];
+      closeModal();
+      if (done.length) toast(T("Re-syncing {v1}", { v1: done.join(", ") }), "ok");
+      if (nv.length) toast(T("{v1}'s key for {v2} is not in the vault the panel holds now, so nothing can rebuild it on {v3} — unlock or set up the vault", { v1: aname, v2: nv.join(", "), v3: b.name }), "warn");
+      if (!done.length && !nv.length) toast(T("Nothing to re-sync: {v1} already runs {v2}'s copies", { v1: b.name, v2: aname }), "ok");
+      Store.poll().catch(() => {});
+    } catch (_) { toast(T("couldn't re-sync"), "err"); }
+    finally { setBusy(false); }
+  };
+  return html`<${Sheet} title=${T("Re-sync · {v1}", { v1: b.name })}
+    foot=${footRow({ onCancel: closeModal, onAction: go, danger: true, disabled: busy || !ifs.length, action: T("Re-sync") })}>
+    <div class="notice warn"><${Ic} i="warn"/><span>${T("{v1} runs {v2} with a key or subnet that isn't {v3}'s. Re-sync deletes those copies on {v1} and builds them again from {v3}; any client connected to them there drops until they are back.", { v1: b.name, v2: ifs.join(", ") || "—", v3: aname })}</span></div>
+  <//>`;
+}
+
+function detachSaid(d, aname, take) {
+  const moved = (d.moved || []).join(", ") || "—", left = (d.left || []).join(", "), gone = (d.removed || []).join(", ");
+  if (!take) return T("devices kept on {v1}; copies removed: {v2}", { v1: aname, v2: gone || "—" });
+  if (left && gone) return T("took over {v1}; left on {v2}: {v3}; old copies removed: {v4}", { v1: moved, v2: aname, v3: left, v4: gone });
+  if (left) return T("took over {v1}; left on {v2}: {v3}", { v1: moved, v2: aname, v3: left });
+  if (gone) return T("took over {v1}; old copies removed: {v4}", { v1: moved, v4: gone });
+  return T("took over {v1}", { v1: moved });
+}
+export function openFailoverDetach(b) { openModal(html`<${FailoverDetachSheet} id=${b.id}/>`); }
+function FailoverDetachSheet({ id }) {
+  useStore();
+  const b = (Store.nodes || []).find(n => n.id === id);
+  const fo = (b && b.failover) || {};
+  const [mode, setMode] = useState(fo.primary_live === false ? "move" : "keep");
+  const [txt, setTxt] = useState(""); const [busy, setBusy] = useState(false);
+  const [asked, setAsked] = useState(false);       // the act asked for the typed name the preview did not (a client came online since)
+  // the preview is the door's own dry run — the same checks on the same reading as the act, never a guess from the status:
+  // asked again when the mode or what the take-over reads changes — each interface's code, not the peer counts a syncing pair
+  // changes every poll. {data} what it would do · {err} what it refuses · undefined asking
+  const [pv, setPv] = useState(undefined);
+  const foKey = JSON.stringify([fo.state, fo.primary_live, (fo.rows || []).map(r => [r.iface, r.why, !!r.resync]), fo.problems]);
+  useEffect(() => {
+    if (!b || !b.failover) return;
+    let live = true;
+    api.failoverDetach({ id, take_over: mode === "move", dry_run: true })
+      .then(r => { if (live) setPv(r.ok ? { data: r.data || {} } : { err: srvText(r) || T("couldn't detach") }); })
+      .catch(() => { if (live) setPv({ err: T("Couldn't check what this would do. Try again in a moment.") }); });
+    return () => { live = false; };
+  }, [mode, foKey]);
+  useEffect(() => { if (!b || !b.failover) closeModal(); }, [!(b && b.failover)]);   // the pair is gone: detached elsewhere, removed
+  if (!b || !b.failover) return null;
+  const aname = Store.nodeName(fo.primary);
+  const d = (pv && pv.data) || null;
+  const need = !!(d && d.confirm) || asked;
+  const go = async () => {
+    if (busy || !d || (need && txt !== b.name)) return; setBusy(true);
+    try {
+      const r = await api.failoverDetach({ id, take_over: mode === "move", confirm: txt });
+      if (!r.ok) {
+        if (r.code === "confirm_required" && !need) return setAsked(true);   // the field below says why; nothing failed
+        return toast(srvText(r) || T("couldn't detach"), "err");
+      }
+      closeModal(); toast(T("{v1} is an ordinary node now", { v1: b.name }) + " — " + detachSaid(r.data || {}, aname, mode === "move"), "ok");
+      Store.poll().catch(() => {});
+    } catch (_) { toast(T("couldn't detach"), "err"); }
+    finally { setBusy(false); }
+  };
+  const seg = (v, label) => html`<button type="button" role="radio" aria-checked=${mode === v} class=${"seg" + (mode === v ? " on" : "")}
+    onClick=${() => { setMode(v); setTxt(""); setAsked(false); setPv(undefined); }}>${label}</button>`;
+  const j = xs => (xs || []).join(", ");
+  return html`<${Sheet} title=${T("Detach · {v1}", { v1: b.name })}
+    foot=${footRow({ onCancel: closeModal, onAction: go, danger: true, disabled: busy || !d || (need && txt !== b.name), action: T("Detach") })}>
+    <div class="segrow" role="radiogroup" aria-label=${T("Detach")}>${seg("keep", T("Keep the devices on {v1}", { v1: aname }))}${seg("move", T("Move the devices to {v1}", { v1: b.name }))}</div>
+    <div class="notice"><${Ic} i="info"/><span>${mode === "keep"
+      ? T("The copies on {v1} are removed and the devices stay on {v2}. {v1} becomes an ordinary node.", { v1: b.name, v2: aname })
+      : T("For every interface and WDTT or csqtt server {v1} runs as {v2}'s, the devices move to {v1} and {v2}'s copy is removed. Clients that dial a domain keep their configs: point it at {v1}. Use this when {v2} is gone for good.", { v1: b.name, v2: aname })}
+      ${/* a turn proxy is never removed by the mirror (§12.7 R2): either way the ones on B stay, and are B's to remove */""}
+      ${((Store.stats[id] || {}).turn_proxies || []).length ? " " + T("Turn proxies on {v1} stay either way — remove the ones nothing needs on its page.", { v1: b.name }) : ""}</span></div>
+    ${pv === undefined ? html`<div class="hint">${T("Checking what this would do…")}</div>`
+      : pv.err ? html`<div class="notice danger"><${Ic} i="err"/><span>${pv.err}</span></div>`
+      : mode === "move" ? html`
+        ${(d.ip_dial || []).length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Clients of {v1} dial {v2}'s IP address, not a domain: after the move they still dial {v2}, and need new configs to reach {v3}", { v1: j(d.ip_dial), v2: aname, v3: b.name })}</span></div>` : null}
+        ${(d.left || []).length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("{v1} has no usable copy of these, so they stay on {v2} with their devices: {v3}", { v1: b.name, v2: aname, v3: j(d.left) })}</span></div>` : null}` : null}
+    ${need ? html`<div class="field"><label>${typeToConfirm(b.name)}</label><input autofocus value=${txt} onInput=${e => setTxt(e.target.value)} placeholder=${b.name} autocomplete="off" spellcheck="false"/>
+      <div class="hint">${T("{v1} is serving clients right now: they lose their connection there.", { v1: mode === "move" ? aname : b.name })}</div></div>` : null}
   <//>`;
 }
 
@@ -2633,10 +3025,10 @@ export function TransferOutcome({ d, preview }) {
      node's. None of them stops a client connecting; all of them are things an operator has to know
      BEFORE the roster is on someone else's panel. */
   const lost = [
-    split.length ? [T("These users have peers on other nodes here too — only this node moves, so those peers stay"),
+    split.length ? [T("Some of these users' devices also have connections on other nodes here — only this node moves, so those connections stay"),
                     [...new Set(split.map(x => x.user_name || x.user))].join(", "), "stack"] : null,
 
-    vkfb.length ? [T("Peers on the panel-wide call link — the other panel resolves its own"), names(vkfb)] : null,
+    vkfb.length ? [T("Devices on the panel-wide call link — the other panel resolves its own"), names(vkfb)] : null,
     un.length ? [T("Never set up through this panel — nothing to hand over"), names(un)] : null,
     /* ⚠️ NOT "re-wrapped there the next time you unlock the vault" — nothing does that (NODE-TRANSFER I.18). Each user's
        encryption key arrives wrapped under THIS panel's key, which the other panel does not hold: their links keep opening
@@ -2654,8 +3046,8 @@ export function TransferOutcome({ d, preview }) {
   const kept = [
     ifaces.length ? [T("Interfaces, with their keys and settings"), ifaces.join(", ")] : null,
     fam.length ? [T("WDTT / csqtt servers, with their configuration"), names(fam)] : null,
-    users.length ? [T("Users, and every peer deployed here"),
-                    plural(users.length, "user") + " · " + plural(d.peers || 0, "peer")] : null,
+    users.length ? [T("Users, and every device on this node"),
+                    plural(users.length, "user") + " · " + plural(d.peers || 0, "device")] : null,
     d.blobs ? [T("Stored configs — the links your users already hold keep opening them"),
                plural(d.blobs, "config")] : null,
     d.mesh_links ? [T("Mesh links — the other panel builds its own"), plural(d.mesh_links, "link")] : null,
@@ -2684,7 +3076,7 @@ export function TransferOutcome({ d, preview }) {
           row in it, and a consequence of transferring one node out of several rather than a fault. These
           are things to be aware of before the roster is on someone else's panel, not damage. */ null}
     ${lost.length ? box("warn", "warn", T("Worth knowing before you do this"), lost,
-        T("Nothing here disconnects anybody — every peer keeps working. It is what the other panel will not know about, so you know where to look afterwards.")) : null}
+        T("Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.")) : null}
     ${kept.length ? box("ok", "check", T("What moves to the other panel"), kept,
         T("The node keeps running throughout — it is not reinstalled, its addresses don't change, and nothing your users hold has to be re-sent.")) : null}
   <//>`;
@@ -2829,7 +3221,7 @@ export function NodeRollbackSheet({ node }) {
       onCancel: closeModal, disabled: !!busy, onAction: () => run(false),
       action: busy === "back" ? T("Working…") : T("Roll back to it") })}>
     <div class="notice"><${Ic} i="info"/><span>${oldBoxLive(node.name, at ? T("{ago} ago", { ago: seen(Math.floor(panelNowS() - at)) }) : T("recently"))}</span></div>
-    <div class="notice warn"><${Ic} i="warn"/><span>${T("Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, peers and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.")}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${T("Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, devices and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.")}</span></div>
     <div class="hint">${T("If the migration went fine and the old server is decommissioned, forget it instead — that only drops the panel's copy of its old token.")}</div>
   <//>`;
 }
@@ -2855,7 +3247,8 @@ export function ForceRemoveNodeSheet({ node }) {
   const phrase = T("DELETE {v1}", { v1: node.name });
   const ok = txt === phrase;
   const here = Store.recon.peers.filter(p => p.targets.some(t => t.node === node.id));
-  const onlyHere = here.filter(p => new Set(p.targets.map(t => t.node)).size === 1).length;
+  const foB = node.failover && node.failover.primary === node.id ? node.failover.failover : "";   // its failover node takes them over
+  const onlyHere = foB ? 0 : here.filter(p => new Set(p.targets.map(t => t.node)).size === 1).length;
   const del = () => {
     if (!ok || busy) return;
     setBusy(true); closeAllModals();
@@ -2863,6 +3256,7 @@ export function ForceRemoveNodeSheet({ node }) {
       key: "node:" + node.id,
       patch: s => {                                  // optimistic: drop the node + purge its targets (mirrors the cascade)
         s.nodes = s.nodes.filter(x => x.id !== node.id);
+        if (foB) return;                             // the take-over moves them: the next poll shows where
         for (const id of Object.keys(s.roster.peers)) {
           const p = s.roster.peers[id]; p.targets = p.targets.filter(t => t.node !== node.id);
           if (!p.targets.length) delete s.roster.peers[id];
@@ -2875,6 +3269,7 @@ export function ForceRemoveNodeSheet({ node }) {
   return html`<${Sheet} title=${T("Force remove · {v1}", { v1: node.name })}
     foot=${footRow({ onCancel: closeModal, danger: true, disabled: !ok || busy, onAction: del, action: T("Force remove") })}>
     <div class="notice warn"><${Ic} i="warn"/><span>${forceRemoveWarn(node.name, onlyHere)}</span></div>
+    ${foB ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.", { v1: Store.nodeName(foB) })}</span></div>` : null}
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${txt} onInput=${e => setTxt(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
   <//>`;
 }
@@ -2882,9 +3277,12 @@ export function NodeRemoveSheet({ node }) {
   const [flagged, setFlagged] = useState(!!node.removing);
   const here = Store.recon.peers.filter(p => p.targets.some(t => t.node === node.id));
   const onlyHere = here.filter(p => new Set(p.targets.map(t => t.node)).size === 1).length;
-  const note = !here.length ? T("No peers reference it.")
-    : onlyHere ? T("{v1} reference it; {n} live only here and will be dropped.", { v1: plural(here.length, "peer"), n: onlyHere })
-    : T("{v1} reference it.", { v1: plural(here.length, "peer") });
+  const fo = node.failover || {}, isA = fo.primary === node.id, isB = !!fo.primary && !isA;
+  const note = isB ? T("It is {v1}'s failover node: removing it removes its copies and the devices stay on {v1}. Clients connected here right now lose their connection.", { v1: Store.nodeName(fo.primary) })
+    : isA && here.length ? T("{v1} reference it.", { v1: plural(here.length, "device") })
+    : !here.length ? T("No devices reference it.")
+    : onlyHere ? T("{v1} reference it; {n} live only here and will be dropped.", { v1: plural(here.length, "device"), n: onlyHere })
+    : T("{v1} reference it.", { v1: plural(here.length, "device") });
   // A declaratively-managed node cannot be uninstalled by `bootstrap.sh uninstall` — that command
   // REFUSES on such a host (it would write into /opt the configuration cannot see). And removing the
   // module does NOT tell the panel (nothing calls /api/node/goodbye), so the node does not sign off
@@ -2907,8 +3305,9 @@ export function NodeRemoveSheet({ node }) {
     ${flagged
       ? html`<div class="notice"><${Ic} i="info"/><span>${flaggedForRemoval()}</span></div>`
       : html`<div class="notice"><${Ic} i="info"/><span>${declarative
-          ? T("This node is managed declaratively. Remove it from the configuration that declares it and rebuild — it won't sign off on its own, so Force-remove it here afterwards. It keeps serving its {v1} until then.", { v1: plural(here.length, "peer") })
-          : T("Clean removal: flag the node, then run the uninstall command on the server. The node keeps serving its {v1} until it confirms, then drops itself from the panel.", { v1: plural(here.length, "peer") })} ${note}</span></div>`}
+          ? T("This node is managed declaratively. Remove it from the configuration that declares it and rebuild — it won't sign off on its own, so Force-remove it here afterwards. It keeps serving its {v1} until then.", { v1: plural(here.length, "device") })
+          : T("Clean removal: flag the node, then run the uninstall command on the server. The node keeps serving its {v1} until it confirms, then drops itself from the panel.", { v1: plural(here.length, "device") })} ${note}</span></div>`}
+    ${isA ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.", { v1: Store.nodeName(fo.failover) })}</span></div>` : null}
     ${uninstall ? html`<div class="field" style="margin-top:14px"><label>${declarative ? T("Set in the node's configuration, then rebuild") : T("Run on the node to uninstall + sign off")}</label>
       <div class="cmdrow"><div class=${"tokenbox" + (declarative ? " block" : "")}>${uninstall}</div><button class="copyaction" onClick=${() => copy(uninstall, T("Copied"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>
       <div class="hint">${declarative ? T("Removing the module stops swg-noded / swg-agent but does not tell the panel — Force remove clears it here.") : T("Removes swg-noded / swg-agent and tells the panel it's gone. Force remove is for when the server is unreachable.")}</div></div>` : null}

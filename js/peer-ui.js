@@ -43,6 +43,7 @@ import { searchMatch, userStats, userStatTag, groupShares, shareDeviceName, name
          peerAudience, peerAudCached, peerAudFetch, reachableByGroup } from "./views.js";
 import { AppDropdown, OsDropdown, ForkTag, turnForkPlatforms, WDTT_COLOR, appNameColor, turnEnabled,
          _OS_TABS } from "./turn.js";
+import { LimitField, useLimit, fallbackFor, limitGaps, targetsOfUsers, VolumeField, useVolume, limClean, volClean } from "./limits.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
 import htm from "htm";
@@ -60,9 +61,9 @@ export function openPeerConfigs(peer, opts) {
   const wcols = Math.max(cols, 2);                       // hold 2 QRs wide even for a single deployment (roomier layout)
   const width = wcols * QR_ITEM + (wcols - 1) * QR_GAP + 56;
   const vkUser = peer.user_id ? Store.recon.users.find(u => u.id === peer.user_id) : null;
-  // an unassigned peer always leads with "Unassigned peer", then its title — or, with no title, its internal IP
+  // an unassigned peer always leads with "Unassigned device", then its title — or, with no title, its internal IP
   const ipShort = (((peer.targets || [])[0] || {}).ip || "").split("/")[0];
-  const parts = []; parts.push(vkUser ? vkUser.name : T("Unassigned peer"));
+  const parts = []; parts.push(vkUser ? vkUser.name : T("Unassigned device"));
   if (peer.title) parts.push(peer.title);
   else if (!vkUser && ipShort) parts.push(ipShort);
   const nm = parts.join(" · ");
@@ -74,7 +75,7 @@ export function openPeerConfigs(peer, opts) {
     subject=${{ kind: "peer", id: peer.id }} foot=${html`<${QRPeerFoot} pid=${peer.id}/>`}>
     ${vkUser ? html`<${PeerStatusLine} peer=${peer} pos="bar"/>` : null}
     <${VaultUnlockPanel} need=${(peer.targets || []).some(t => !isSelfContainedKind(targetType(t)))}/>
-    ${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser}/>` : null}
+    ${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser} warn=${targetsWarnVk(peer.targets)}/>` : null}
     <${QRRow} cards=${orderedTargets(peer.targets).map(t => html`<${TargetCard} key=${tkey(t.node, t.iface)} peer=${peer} t=${t} bare=${true} primary=${peer.targets.length > 1 ? targetRole(t) : ""}/>`)}/>
   <//>`);
 }
@@ -163,7 +164,7 @@ export function VaultUnlockPanel({ need } = {}) {
     catch (e) { toast((e && e.message) || T("That password didn’t unlock the Encryption Vault."), "err"); }
     setBusy(false);
   };
-  return html`<div class="unlockpanel">
+  return html`<div class="unlockpanel" data-nodirty>
     <div class="unlockpanel-msg"><${Ic} i="key"/><span>${T("Unlock the Encryption Vault to see configs, QR codes and the subscription link.")}</span></div>
     ${/* ⚠️ A FORM OF ITS OWN, so a password manager looks for this password's username INSIDE it. Loose in a sheet, Chrome took
           the nearest text field before it — the user sheet's group search — and wrote the saved login there (measured: the
@@ -203,13 +204,13 @@ export function SubLinkActions({ user }) {
     finally { await after(); }
   };
   const enable = () => confirm({ title: T("Enable subscription"), confirmLabel: T("Enable"),
-    body: T("Create a shareable link to this user's QR codes. New peers appear on it automatically; the unlock secret rides in the link and never reaches the server."),
+    body: T("Create a shareable link to this user's QR codes. New devices appear on it automatically; the unlock secret rides in the link and never reaches the server."),
     onConfirm: () => { setOptim(true); enableBg(); } });   // returns immediately → the confirm closes; work continues in the background
   const rotate = () => confirm({ title: T("Rotate subscription link"), confirmLabel: T("Rotate"), warn: true,
-    body: T("Issue a fresh link and invalidate the current one. A config already scanned keeps working until you rekey or remove the peer."),
+    body: T("Issue a fresh link and invalidate the current one. A config already scanned keeps working until you rekey or remove the device."),
     onConfirm: act(() => subRotateUser(user.id)) });
   const disable = () => confirm({ title: T("Disable subscription"), confirmLabel: T("Disable"), warn: true,
-    body: T("This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their peers: existing connections keep working, and a config already scanned keeps working until you rekey or remove the peer. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs."),
+    body: T("This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their devices: existing connections keep working, and a config already scanned keeps working until you rekey or remove the device. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs."),
     onConfirm: act(() => api.subUserDisable({ user_id: user.id })) });
   const enabled = !!(rec && rec.enabled) || optim;
   if (!enabled) return html`<div class="sublink sublink-off">
@@ -248,7 +249,7 @@ export function UserPeerCard({ peer, onOpen }) {
   const dnode = Store.nodeName(t.node);
   const ltype = targetType(t);
   const oct = String(t.ip || "").split("/")[0].split(".").pop() || "";
-  const nm = peer.title || (oct ? T("Peer .{v1}", { v1: oct }) : T("Peer"));
+  const nm = peer.title || (oct ? T("Device .{v1}", { v1: oct }) : T("Device"));
   const lt = ((Store.recon.peers.find(p => p.id === peer.id) || {}).targets || []).find(d => d.node === t.node && d.iface === t.iface) || t;
   const head = html`<div class="upc-head">
     <div class="upc-l1"><span class="upc-nm">${nm}</span><span class="grow"></span>${peerUncategorised(lt) && lt.status !== "blocked" && lt.status !== "faulty"
@@ -256,7 +257,7 @@ export function UserPeerCard({ peer, onOpen }) {
       // below did not reach it — that branch only renders when no head is passed, and one always is.
       ? uncatPop(html`<span class="badge b-uncat ic"><${Ic} i="warn"/>${statusLabel(lt.status)}</span>`)
       : html`<${Badge} s=${lt.status}/>`}${/* a phone: how many targets, ×N beside the status (operator, 2026-10-29) */""}${isMobile() && targets.length > 1 ? html`<span class="upc-xn" title=${kinds.join(" · ")}>×${targets.length}</span>` : null}</div>
-    <div class="upc-l2"><span class="upc-srv" style=${"color:" + col}>${dnode}</span><${Tag} kind=${ltype} label=${t.iface} gen3=${tgt3(t)}/><span class="grow"></span>${targets.length > 1 && !isMobile() ? html`<span class="upc-deps" title=${kinds.join(" · ")}>${kinds.length > 1 ? kinds.join(" · ") : plural(targets.length, "deployment")}</span>` : null}</div>
+    <div class="upc-l2"><span class="upc-srv" style=${"color:" + col}>${dnode}</span><${Tag} kind=${ltype} label=${t.iface} gen3=${tgt3(t)}/><span class="grow"></span>${targets.length > 1 && !isMobile() ? html`<span class="upc-deps" title=${kinds.join(" · ")}>${kinds.length > 1 ? kinds.join(" · ") : plural(targets.length, "connection")}</span>` : null}</div>
   </div>`;
   // Only a MULTI-config peer opens its own modal (a single-config peer has nothing extra to show — it's already
   // fully presented here). When it does: the whole card opens it EXCEPT the QR image (enlarges) and the action
@@ -268,7 +269,7 @@ export function UserPeerCard({ peer, onOpen }) {
   const onClick = e => { if (own(e.target)) return; onOpen(peer); };
   const onMove = e => e.currentTarget.classList.toggle("hot", !own(e.target));
   const onLeave = e => e.currentTarget.classList.remove("hot");
-  return html`<div class="upc-wrap" onClick=${onClick} onMouseMove=${onMove} onMouseLeave=${onLeave} title=${T("Open this peer's configs")}>
+  return html`<div class="upc-wrap" onClick=${onClick} onMouseMove=${onMove} onMouseLeave=${onLeave} title=${T("Open this device's configs")}>
     <${TargetCard} peer=${peer} t=${t} bare=${true} head=${head}/>
   </div>`;
 }
@@ -308,16 +309,25 @@ export function targetsWantVk(targets) {
   if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
   return (targets || []).some(isSelfContainedTgt);
 }
-export const _VK_CALL_RE = /^https:\/\/(?:[\w.-]+\.)?vk(?:ontakte)?\.(?:com|ru)\/call\/join\/[\w-]+/i;
+// Does a missing VK link make one of these deployments' configs incomplete — a turn proxy, or a WDTT server? The field shows
+// for csqtt too (targetsWantVk: the iPhone import carries the user's links), but a csqtt:// or mrtt:// link carries none,
+// so a csqtt-only user's empty field is no warning.
+export function targetsWarnVk(targets) {
+  if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
+  return (targets || []).some(t => targetType(t) === "wdtt");
+}
+// The server's _VK_CALL_RE, its end included (tests/cross_language_twins_selftest.py [6]): without the `$` the pool editor and
+// a user's fields took a link with a #fragment or a path after the hash, and the save refused it.
+export const _VK_CALL_RE = /^https:\/\/(?:[\w.-]+\.)?vk(?:ontakte)?\.(?:com|ru)\/call\/join\/[\w-]+\/?(?:\?\S*)?$/i;
 // let the operator paste a VK link with or without the scheme — add https:// when it's missing — or its bare hash.
 // The browser twin of the server's _vk_link_norm (tests/cross_language_twins_selftest.py): same rule, same link.
 export const VK_JOIN_URL = "https://vk.ru/call/join/";
 export function normVkLink(s) { s = (s || "").trim(); if (/^[A-Za-z0-9_-]{16,}$/.test(s)) return VK_JOIN_URL + s;
   return s && !/^https?:\/\//i.test(s) ? "https://" + s : s; }
 // Per-user VK call link, editable inline from the QR modals. Shown only when the user has a peer behind a
-// turn-proxy. Empty → amber border + a hint (the panel falls back to the test link; the subscription page won't).
-// Saves on blur / Enter; re-renders turn configs with the new link.
-export function VkLinkField({ user }) {
+// turn-proxy. Empty with `warn` (targetsWarnVk) → amber border + a hint (the panel falls back to the test link; the
+// subscription page won't). Saves on blur / Enter; re-renders turn configs with the new link.
+export function VkLinkField({ user, warn }) {
   useStore();   // re-render on each poll so the count + field reflect a Manage-modal save (or an inline Add) without reopening the modal
   const lu = (Store.recon.users || []).find(x => x.id === user.id) || user;   // live user — the modal's `user` prop is a stale snapshot
   const primary = (lu.vk_links && lu.vk_links.length) ? lu.vk_links[0] : (lu.vk_link || "");   // the true primary = vk_links[0] (the Manage modal reorders it there); fall back to the single vk_link
@@ -349,7 +359,7 @@ export function VkLinkField({ user }) {
     flashStatus("saved");
     Store.poll(); Store.configEpoch++; bus.emit();   // turn configs re-render with the updated links
   };
-  return html`<div class=${"field vkfield" + (invalid ? " warn" : set ? " set" : " warn")} style="margin-bottom:14px">
+  return html`<div class=${"field vkfield" + (invalid ? " warn" : set ? " set" : warn ? " warn" : "")} style="margin-bottom:14px">
     <label>${T("VK call link")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— for this user's configs that ride a VK call")}</span></label>
     <div class="vkfield-row">
       <div class="vkbox">
@@ -367,7 +377,7 @@ export function VkLinkField({ user }) {
       </span>
     </div>
     ${invalid ? html`<div class="hint err">${T("Expected a VK call link or its hash, like")} <span class="mono">https://vk.ru/call/join/…</span></div>`
-      : empty ? html`<div class="hint vk-warn">${noVkLinks()}${subd ? html` ${noVkSubbed()}` : ""}</div>` : null}
+      : empty && warn ? html`<div class="hint vk-warn">${noVkLinks()}${subd ? html` ${noVkSubbed()}` : ""}</div>` : null}
   </div>`;
 }
 // Manage ALL of a user's VK call links (grid CRUD + which is primary). The primary is the one single-link apps use;
@@ -471,59 +481,115 @@ export function VkLinksSheet({ user }) {
       ? html`<div class="hint">${T("Apps differ: some use every link, some only the first few, some only the primary — the star sets which comes first.")}</div>` : null}
   </div>`;
 }
-// Quick "Set expiry" — a small date picker reachable straight from the QR modal (no trip to the edit screen).
-// A user sets the SUBSCRIPTION expiry; a peer sets its OWN expiry, capped at the user's (can't outlive it).
-export function openSetExpiry(kind, id) { pushModal(html`<${SetExpirySheet} kind=${kind} id=${id}/>`); }
-export function SetExpirySheet({ kind, id }) {
+// ── Limits (docs/LIMITS-PLAN.md "limits-l5 design"): everything that limits a user or a device, from its QR modal — when its
+// access ends, how fast it may go, how much it may use. The same fields as Edit user / Edit peer (the operator keeps both
+// places), one Save that sends only what changed. Replaced the expiry-only sheet.
+export function openLimits(kind, id) {
+  const dirtyRef = { current: false };
+  pushModal(html`<${LimitsSheet} kind=${kind} id=${id} dirtyRef=${dirtyRef}/>`);
+}
+// The footer button's state, from what the poll already holds: how many of expiry / speed / volume the record carries (its
+// own), and whether one acts on it now — cut off (a date passed, or a volume used up) or slowed. A device counts its owner's
+// too: a subscription that lapsed, or a person cut or slowed, stops or slows every device they hold (reconcile, effLimit).
+export function limitsState(kind, rec) {
+  if (!rec) return { n: 0, cls: "" };
+  const now = now_s(), v = Store.vol || {}, exp = +((kind === "user" ? rec.expiry : rec.ownExpiry) || 0);
+  const n = (exp ? 1 : 0) + (limClean(rec.limits) ? 1 : 0) + (volClean(rec.volume) ? 1 : 0);
+  const owner = kind === "peer" && rec.user_id ? Store.user(rec.user_id) : null, oexp = owner ? +(owner.expiry || 0) : 0;
+  const ids = [rec.id, ...(owner ? [owner.id] : [])];
+  const cut = !!(exp && now >= exp) || !!(oexp && now >= oexp) || ids.some(i => v[i] === "cut");
+  const slow = !cut && ids.some(i => v[i] === "slow");
+  // why, for the tooltip — its own first (that is what this sheet changes), then its owner's, named
+  const why = !!(exp && now >= exp) ? "date" : v[rec.id] === "cut" ? "vol" : !!(oexp && now >= oexp) ? "odate"
+    : owner && v[owner.id] === "cut" ? "ovol" : v[rec.id] === "slow" ? "slow" : slow ? "oslow" : "";
+  return { n, cut, slow, why, owner: owner ? owner.name || T("lim|its owner") : "", cls: cut ? " cut" : slow ? " slow" : n ? " on" : "" };
+}
+const LIMS_WHY = {
+  date: () => T("Cut off now: its access date has passed"),
+  vol: () => T("Cut off now: a volume limit is used up"),
+  odate: name => T("Cut off now: {name}'s subscription has ended", { name }),
+  ovol: name => T("Cut off now: {name} has used up a volume limit", { name }),
+  slow: () => T("Slowed to 1 Mbit/s now: a volume limit is used up"),
+  oslow: name => T("Slowed to 1 Mbit/s now: {name} has used up a volume limit", { name }),
+};
+function LimitsButton({ kind, id, rec }) {
+  const st = limitsState(kind, rec);
+  const title = st.why ? LIMS_WHY[st.why](st.owner) : T("Access date, speed limit and volume limit");
+  return html`<button class=${"btn btn-exp btn-lims" + st.cls} title=${title} onClick=${() => openLimits(kind, id)}><${Ic} i="gauge"/> ${T("Limits")}${
+    st.n ? html`<span class="lims-n">${st.n}</span>` : null}</button>`;
+}
+export function LimitsSheet({ kind, id, dirtyRef }) {
+  useStore();                                              // the record, its owner's cap and the gaps follow the poll
   const isUser = kind === "user";
-  const rec = isUser ? Store.user(id) : Store.peer(id);   // Store.peer already returns the RECONCILED peer (carries ownExpiry)
-  const cur = isUser ? ((rec && rec.expiry) || 0) : ((rec && rec.ownExpiry) || 0);
-  const owner = !isUser && rec && rec.user_id ? Store.user(rec.user_id) : null;
-  const ownerExp = owner ? (owner.expiry || 0) : 0;   // a peer can't be set to outlive its user's subscription
-  const [d, setD] = useState(expiryInputVal(cur));
-  const [busy, setBusy] = useState(false);
+  const rec = isUser ? Store.user(id) : Store.peer(id);   // Store.peer is the RECONCILED peer (ownExpiry, limits, volume)
+  const [seed] = useState(() => rec ? expiryInputVal(+((isUser ? rec.expiry : rec.ownExpiry) || 0)) : "");
+  const [d, setD] = useState(seed);
+  const lim = useLimit(rec ? rec.limits : null);
+  const vol = useVolume(rec ? rec.volume : null);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const closeRef = useRef(null);  // Close goes through the sheet's guard: an edit is never dropped unasked (every field is data-tracked: one undone asks nothing)
   if (!rec) { closeModal(); return null; }
+  const owner = !isUser && rec.user_id ? Store.user(rec.user_id) : null;
+  const ownerExp = owner ? +(owner.expiry || 0) : 0;   // a device can't outlive its user's subscription
+  const maxPeer = isUser ? Store.peersOfUser(id).reduce((m, p) => Math.max(m, +(p.ownExpiry || 0)), 0) : 0;
+  const expChanged = d !== seed;
+  dirtyRef.current = expChanged || lim.changed || vol.changed;
   const save = async () => {
-    setBusy(true);
     const sec = expiryFromInput(d);
-    const r = isUser ? await api.userUpdate({ id, expiry: sec }) : await api.peerUpdate({ peer_id: id, expiry: sec });
-    setBusy(false);
-    if (!r || r.ok === false) { toast(srvText(r) || T("Couldn't set the expiry"), "err"); return; }
-    subUsersForget(); await Store.poll(); closeModal();
-    toast(sec ? T("Expiry set to {v1}", { v1: fmtDate(sec) }) : T("Expiry cleared"), "ok");
+    if (expChanged && sec && ownerExp && sec > ownerExp) { setErr(T("Expiry can't be later than the subscription's (") + fmtDate(ownerExp) + ")."); return; }
+    if (expChanged && sec && maxPeer && sec < maxPeer) { setErr(T("Subscription expiry can't be earlier than a device's expiry ({date}).", { date: fmtDate(maxPeer) })); return; }
+    const limits = lim.changed ? lim.take() : undefined;   // each sent only when it changed; {} clears it
+    const volume = vol.changed ? vol.take() : undefined;
+    if (limits === null || volume === null) return;          // the field shows why
+    const body = { ...(expChanged ? { expiry: sec } : {}), ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) };
+    const r = await sheetSend(() => isUser ? api.userUpdate({ id, ...body }) : api.peerUpdate({ peer_id: id, ...body }), setErr, setBusy);
+    if (!r.ok) return;                                       // refused: the sheet stays, in the panel's words, every edit kept
+    dirtyRef.current = false;
+    subUsersForget(); closeModal(); Store.poll().catch(() => {});
+    toast(T("Limits saved."), "ok");
   };
   const nm = rec.name || rec.title || "";
-  return html`<${Sheet} title=${(isUser ? T("Subscription expiry") : T("Peer expiry")) + (nm ? " · " + nm : "")} width=${430} noGuard=${true} onClose=${closeModal} onBack=${closeModal}
-      foot=${footRow({ onCancel: closeModal, disabled: busy, onAction: save, action: T("Save") })}>
-    <p class="hint" style="margin:2px 0 14px">${isUser
-      ? T("After this date the whole subscription counts as expired — its page shows “Expired” and its peers stop being served. Blank = never expires.")
-      : T("After this date just this peer expires (its config stops working); the rest of the user's peers are unaffected. It can't be set later than the user's subscription expiry. Blank = follows the subscription.")}</p>
-    <div class="daterow"><input type="date" class="datein" min=${expiryInputVal(now_s())} max=${ownerExp ? expiryInputVal(ownerExp) : ""} value=${d} onInput=${e => setD(e.target.value)}/>${d ? html`<button class="btn btn-ghost btn-mini" onClick=${() => setD("")}>${T("Clear")}</button>` : null}</div>
+  return html`<${Sheet} title=${T("Limits") + (nm ? " · " + nm : "")} width=${620} dirtyRef=${dirtyRef} closeRef=${closeRef} onClose=${closeModal} onBack=${closeModal}
+      subject=${{ kind: isUser ? "user" : "peer", id }} err=${err}
+      foot=${footRow({ onCancel: () => (closeRef.current ? closeRef.current() : closeModal()), cancelLabel: T("Close"), disabled: busy || !dirtyRef.current, onAction: save, action: T("Save") })}>
+    <div class="field"><label>${T("Access until")}</label>
+      <div class="daterow"><input type="date" class="datein" data-tracked min=${expiryInputVal(now_s())} max=${ownerExp ? expiryInputVal(ownerExp) : ""} value=${d}
+        onInput=${e => { setD(e.target.value); setErr(""); }}/>${d ? html`<button class="btn btn-ghost btn-mini" onClick=${() => { setD(""); setErr(""); }}>${T("Clear")}</button>` : null}</div>
+      <div class="hint">${isUser
+        ? T("After this date the whole subscription counts as expired — its page shows “Expired” and its devices stop being served. Blank = never expires.")
+        : T("After this date just this device expires (its config stops working); the rest of the user's devices are unaffected. It can't be set later than the user's subscription expiry. Blank = follows the subscription.")}</div></div>
+    ${isUser
+      ? html`<${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="user" fallback=${fallbackFor("user", rec)} gaps=${() => limitGaps(targetsOfUsers([id]))}/>
+        <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="user" kind="user" id=${id}/>`
+      : html`<${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="device" fallback=${fallbackFor("device", { user_id: rec.user_id || null })} gaps=${() => limitGaps(rec.targets)}/>
+        <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="device" kind="peer" id=${id}/>`}
   <//>`;
 }
 // Live footer for the QR modals — re-renders on each poll (useStore), so the Block/Unblock label flips right
-// after the action without the modal being reopened. "Set expiry" sits to the LEFT of Block.
+// after the action without the modal being reopened. "Limits" sits to the LEFT of Block.
 export function QRPeerFoot({ pid }) {
   useStore();
   const p = Store.peer(pid);
   if (!p) return null;
-  const hasExp = !!(p.ownExpiry && p.ownExpiry > 0);
-  return html`<${Fragment}><span class="grow"></span><button class=${"btn btn-exp" + (hasExp ? " on" : "")} onClick=${() => openSetExpiry("peer", pid)}><${Ic} i="clock"/> ${hasExp ? T("Reset expiry") : T("Set expiry")}</button>${peerBlockBtn(p)}<//>`;
+  return html`<${Fragment}><span class="grow"></span><${LimitsButton} kind="peer" id=${pid} rec=${p}/>${peerBlockBtn(p)}<//>`;
 }
 export function QRUserFoot({ uid }) {
   useStore();
   const u = Store.user(uid);
   if (!u) return null;
-  const hasExp = !!(u.expiry && u.expiry > 0);
   const peers = Store.peersOfUser(uid);
   const nCfg = peers.reduce((a, p) => a + ((p.targets || []).length || 0), 0);
-  const count = plural(peers.length, "peer") + (nCfg > 1 ? " (" + T("{v1} configs)", { v1: nCfg }) : "");
-  return html`<${Fragment}><span class="qrfoot-count">${count}</span><${UserCounts} user=${u} className="qrfoot-ucounts"/><span class="grow"></span><button class=${"btn btn-exp" + (hasExp ? " on" : "")} onClick=${() => openSetExpiry("user", uid)}><${Ic} i="clock"/> ${hasExp ? T("Reset expiry") : T("Set expiry")}</button><button class="btn btn-warn" onClick=${() => rotateAllUserKeys(u)} title=${T("Rotate the keys of every peer this user holds — all configs/links must be re-imported")}><${Ic} i="key"/> ${T("Rotate all keys")}</button>${userBlockBtn(u)}<//>`;
+  const count = plural(peers.length, "device") + (nCfg > 1 ? " (" + T("{v1} configs)", { v1: nCfg }) : "");
+  return html`<${Fragment}><span class="qrfoot-count">${count}</span><${UserCounts} user=${u} className="qrfoot-ucounts"/><span class="grow"></span><${LimitsButton} kind="user" id=${uid} rec=${u}/><button class="btn btn-warn" onClick=${() => rotateAllUserKeys(u)} title=${T("Rotate the keys of every device this user holds — all configs/links must be re-imported")}><${Ic} i="key"/> ${T("Rotate all keys")}</button>${userBlockBtn(u)}<//>`;
 }
 export function openUserEdit(user) {
   // Wider than the default sheet: this one carries the widest thing in the panel that is not a table — the user's networks, a row
   // per network with its node and device counts — and at 640 those rows wrapped while the fields beside them sat half empty.
-  openModal(html`<${Sheet} title=${T("Edit · {v1}", { v1: user.name })} width=${780} subject=${{ kind: "user", id: user.id }}><${UserEditCard} user=${user} done=${closeModal}/><//>`);
+  // dirtyRef: the card's whole Save gate (name, tag, note, date, limits — clicks included, an edit undone included). Its own fields
+  // are data-tracked, so the Sheet's typed flag guards only the rest (a VK link, a group pill): a field added to the card goes in
+  // `dirty` AND carries data-tracked, or neither.
+  const dirtyRef = { current: false };
+  openModal(html`<${Sheet} title=${T("Edit · {v1}", { v1: user.name })} width=${780} subject=${{ kind: "user", id: user.id }} dirtyRef=${dirtyRef}><${UserEditCard} user=${user} done=${closeModal} dirtyRef=${dirtyRef}/><//>`);
 }
 // Every QR/config the user owns, grouped by peer — one horizontal row of deployment QRs per peer (the peer's
 // PRIMARY deployment first, tagged, when it has more than one). Same TargetCard the peer QR modal uses, so a
@@ -617,9 +683,9 @@ export function openUserConfigs(user, back) {
     subject=${{ kind: "user", id: user.id }} foot=${html`<${QRUserFoot} uid=${user.id}/>`}>
     <${VaultUnlockPanel}/>
     <${SubLinkActions} user=${user}/>
-    ${anyTurn ? html`<${VkLinkField} user=${user}/>` : null}
+    ${anyTurn ? html`<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>` : null}
     ${peers.length ? html`<${QRRow} cards=${peers.map(p => html`<${UserPeerCard} key=${p.id} peer=${p} onOpen=${(p.targets || []).length > 1 ? () => openPeerConfigs(p, { child: true, hideVk: true }) : null}/>`)}/>`
-      : html`<div class="empty" style="padding:24px">${T("This user has no peers yet.")}</div>`}
+      : html`<div class="empty" style="padding:24px">${T("This user has no devices yet.")}</div>`}
   <//>`);
 }
 // Turn-proxy client configs for one deployment — one section per turn-proxy on the interface, generated
@@ -627,7 +693,7 @@ export function openUserConfigs(user, back) {
 // Turn always opens FROM another modal (a peer or user QR view), so it's PUSHED — ✕/Esc/backdrop/"Back" pop
 // straight back to whatever it was launched from, with that view intact.
 export function openTurnConfigs(peer, t, conf) {
-  pushModal(html`<${Sheet} title=${T("Turn configs · {v1}", { v1: peer.title || peer.name || T("val|peer") })} width=${560} noGuard=${true} onClose=${closeModal} onBack=${closeModal} subject=${{ kind: "peer", id: peer.id }}>
+  pushModal(html`<${Sheet} title=${T("Turn configs · {v1}", { v1: peer.title || peer.name || T("val|device") })} width=${560} noGuard=${true} onClose=${closeModal} onBack=${closeModal} subject=${{ kind: "peer", id: peer.id }}>
     <${TurnConfigSheet} peer=${peer} t=${t} conf=${conf}/>
   <//>`);
 }
@@ -646,7 +712,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
   const vkUser = peer.user_id ? Store.recon.users.find(u => u.id === peer.user_id) : null;
   const vk = userVkLink(vkUser);   // this user's own link, falling back to the panel test link (subs never fall back)
   const vkLinks = userVkLinks(vkUser);   // all of the user's links — forks that support several embed them all
-  const base = (peer.title || peer.name || "peer") + "-" + Store.nodeName(t.node);
+  const names = { base: confBase(peer, Store.nodeName(t.node), t.ip), node: Store.nodeName(t.node), ip: t.ip };   // what turnFileName names a download by
   if (!order.length) return html`<div class="hint">${T("No turn-proxy forwards to this interface.")}</div>`;
   const fi = Math.min(selFork, order.length - 1); const fork = order[fi];
   const list = byFork[fork]; const ii = Math.min(inst[fork] || 0, list.length - 1); const cur = list[ii];
@@ -679,7 +745,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
         onChange=${id => setSelClient(m => ({ ...m, [okey]: Math.max(0, clients.findIndex(c => c.id === id)) }))}/></div>` : null}
     </div>` : null}
     ${!vk ? html`<div class="notice warn"><${Ic} i="warn"/><span>${noVkSet(() => closeAllModals())}</span></div>` : null}
-    <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} base=${base} client=${client} os=${curOs}/>
+    <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} names=${names} client=${client} os=${curOs}/>
   </div>`;
 }
 // One turn-proxy's client artifact. Sync forks fill `text`; wingsv:// fills `buildAsync` (needs zlib), so
@@ -687,7 +753,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
 // client scans one, per `a.qr`) mirrors the sub page: in QR view the wg/awg config or link is a scannable
 // QR (tap to enlarge) and Copy grabs the IMAGE; the CLI command (`a.cmd`) always stays text — you can't scan a
 // shell line. Text view is the wrapping, auto-growing textarea.
-export function TurnCfgItem({ conf, tp, vk, vkLinks, base, client, os }) {
+export function TurnCfgItem({ conf, tp, vk, vkLinks, names, client, os }) {
   const a = turnArtifact(conf, tp, vk, vkLinks, client ? client.encoder : undefined, os);
   const [text, setText] = useState(a.text != null ? a.text : null);
   const [err, setErr] = useState(null);
@@ -716,7 +782,7 @@ export function TurnCfgItem({ conf, tp, vk, vkLinks, base, client, os }) {
       ${a.qr ? html`<button class="btn btn-mini" onClick=${() => setView(v => v === "qr" ? "text" : "qr")}><${Ic} i=${qrView ? "doc" : "qr"}/> ${qrView ? T("Show config") : T("Show QR")}</button>` : null}
       <span class="grow"></span>
       <button class="btn btn-mini" disabled=${!ready} onClick=${() => qrView ? copyQrImage(text, T("QR image")) : copy(text, a.uri ? T("Link copied") : T("Config copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
-      <button class="btn btn-mini" disabled=${!ready} onClick=${() => downloadConf(text, base + "-" + forkLabel(a.fork) + (portOf(tp.listen) ? "-" + portOf(tp.listen) : ""), a.ext)}><${Ic} i="download"/> ${T("Download .{v1}", { v1: a.ext || "conf" })}</button>
+      <button class="btn btn-mini" disabled=${!ready} onClick=${() => downloadConf(text, turnFileName(a, tp, names), a.ext)}><${Ic} i="download"/> ${T("Download .{v1}", { v1: a.ext || "conf" })}</button>
     </div>
   </div>`;
 }
@@ -931,6 +997,9 @@ function UserGroupsField({ user }) {
 
 // Who this person's devices can open connections to: each person, then their devices, online ones lit. Group NAMES used to be
 // listed here and said nothing — a group is a means, and what an operator is looking for is who ends up reaching whom.
+// A device reached at "Same user and their groups" on a WDTT instance whose build vouches for WG but not RAW: over RAW nobody
+// reaches it (views.js rawUnvouchedAt). Which path it dials is the client's choice, so the row stays and says which path.
+const rawNote = d => (d.raw ? html`<span class="faint" title=${T("This server build can't prove which user a device connected over RAW belongs to, so no other device can reach those devices.")}>${T("not over RAW")}</span>` : null);
 function ReachBody({ user }) {
   const rows = userReach(user.id);
   const anyOnline = rows.some(r => r.online);
@@ -955,7 +1024,7 @@ function ReachBody({ user }) {
         <span class=${"nb-dot2 " + (d.online ? "on" : "idle")}></span>
         <b>${deviceNameAt(d.peer, d.node)}</b>
         <span class="faint">${T("prep|on")}</span>
-        <span class="nb-node" style=${"color:" + (Store.nodeColor(d.node) || "var(--dim)")}>${Store.nodeName(d.node)}</span>
+        <span class="nb-node" style=${"color:" + (Store.nodeColor(d.node) || "var(--dim)")}>${Store.nodeName(d.node)}</span>${rawNote(d)}
       </div>`}/>
     </div>`}/>` : html`<div class="netbub-row sub">${T("Nobody — no shared group, and no interface here is open to everyone.")}</div>`}
   <//>`;
@@ -1061,6 +1130,49 @@ function NetsBody({ user }) {
   <//>`;
 }
 
+// A downloaded config's file name. A .conf a WireGuard / AmneziaWG app imports becomes the tunnel's name there, and wg-quick
+// and the Android app take only letters, digits and _ = + . -, at most 15 characters (wg-quick refuses the file otherwise): it is
+// named <node>-<last octet of the device's tunnel IP>, the node's part cut to fit (see the checksum below) and the octet always
+// kept — "fra-edge-01-3";
+// `tag` marks a second tunnel file of the same device and node (a turn proxy's sidecar config: its listen port, turnFileName).
+// A node named in other letters reads "swg". A text file (a link, a client command) has no such rule and says whose it is: the user, the device's
+// title, the node and the octet (the operator 2026-12-02: «User + device, all sheets», then «a 15-char name» for a tunnel).
+// downloadConf keeps only Latin letters, digits and _ . -, so a Cyrillic part of a text file's name becomes "_".
+// ⚠️ A CUT node name ends in a 2-character checksum of the whole name: a device has ONE address on every node (users.json
+// `ip`), so its Primary and Backup always share the octet and often the turn port, and a plain cut gave "fra-edge-01" and
+// "fra-edge-02" one name — the second import refused as "already exists" (item25-leftovers verify F15; the operator
+// 2026-12-02: «Cut + checksum»). Two cut names now clash only when their checksums match, 1 in 1296 for a pair.
+const ipOctet = ip => String(ip || "").split("/")[0].split(/[.:]/).pop().replace(/[^0-9A-Za-z]/g, "");
+const nameSum = s => { let h = 0x811c9dc5; for (const c of String(s)) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+  return (h % 1296).toString(36).padStart(2, "0"); };   // FNV-1a, two base-36 characters
+export function wgTunnelName(node, ip, tag) {
+  const oct = ipOctet(ip), tail = (oct ? "-" + oct : "") + (tag ? "-" + tag : ""), room = 15 - tail.length;
+  const clean = String(node || "").replace(/[^A-Za-z0-9_.-]+/g, "");
+  const head = clean.length <= room ? clean.replace(/[-_.]+$/, "")
+    : clean.slice(0, room - 2).replace(/[-_.]+$/, "") + nameSum(node);
+  return (head || "swg") + tail;
+}
+// A device with two WireGuard / AmneziaWG configs on one node would save both under one name — the octet is the device's on
+// every interface ("q-node-2.conf" twice; the browser saves the second as "q-node-2 (1).conf", which no WireGuard app takes,
+// review F1). Only then is each tagged with the port its config dials. sub.js tunTag says the same.
+export const wgTwinTag = (peer, t, port) => ((peer || {}).targets || []).filter(x => x.node === t.node && !isSelfContainedTgt(x)
+  && ipOctet(x.ip) === ipOctet(t.ip)).length > 1 ? String(port || "") : "";
+export const confPort = conf => (/^\s*Endpoint\s*=\s*\S*:(\d+)\s*$/mi.exec(String(conf || "")) || [])[1] || "";
+// the port a twin is tagged with: its interface's endpoint as the panel serves it — what rerenderConf writes into the config
+// and the subscription page reads (swg-sub apply_iface_meta, field for field) — the config's own line only without one (F5)
+export const twinPort = (t, conf) => (/:(\d+)$/.exec(String((Store.ifaceMeta(t.node, t.iface) || {}).endpoint || "")) || [])[1] || confPort(conf);
+// A turn proxy's download (TurnCfgItem). A sidecar's WireGuard file is a tunnel, tagged with the proxy's listen port so one
+// device's sidecar files from two proxies on one node differ ("msk-main-3-3478"; "t" when the proxy has no port); a link or a
+// client command is a text file: confBase, the fork and the port. `names` = { base: confBase(…), node, ip } from TurnConfigSheet.
+export function turnFileName(a, tp, names) {
+  const port = portOf(tp.listen);
+  return a.ext === "conf" ? wgTunnelName(names.node, names.ip, port || "t") : names.base + "-" + forkLabel(a.fork) + (port ? "-" + port : "");
+}
+export function confBase(peer, node, ip) {
+  const oct = ipOctet(ip);
+  return ([peer.name, peer.title].filter(Boolean).join("-") || "device") + "-" + node + (oct ? "-" + oct : "");
+}
+
 // The two things a LIST can say about a person: who their devices reach, and which networks they reach. Same chip and bubble as
 // the Groups screen's counts, so one fact reads the same wherever it appears. A zero count renders nothing — a row of zeroes on
 // every line is noise. ⚠️ The networks count is the roster's own (their devices' networks + what is shared with them) until the
@@ -1139,7 +1251,7 @@ function GroupMemberDevicesBody({ devs, all }) {
       <span class=${"nb-dot2 " + (d.online ? "on" : "idle")}></span>
       <b>${deviceNameAt(d.peer, d.node)}</b>
       <span class="faint">${T("prep|on")}</span>
-      <span class="nb-node" style=${"color:" + (Store.nodeColor(d.node) || "var(--dim)")}>${Store.nodeName(d.node)}</span>
+      <span class="nb-node" style=${"color:" + (Store.nodeColor(d.node) || "var(--dim)")}>${Store.nodeName(d.node)}</span>${rawNote(d)}
     </div>`}/>
     ${all > devs.length ? html`<div class="netbub-row sub foot">${T("{n} not counted: Private, or on an interface that doesn't let others in.", { n: plural(all - devs.length, "device") })}</div>` : null}
   <//>`;
@@ -1155,13 +1267,15 @@ function GroupSheet({ gid, seed }) {
   const [name, setName] = useState(base.current.name);
   const [members, setMembers] = useState(() => (gid ? base.current.users : (seed || [])).slice());
   const [q, setQ] = useState(""), [page, setPage] = useState(1), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
+  const lim = useLimit(g ? g.limits : null);   // an existing group's speed limit (a new group gets one once it exists: create takes none)
+  const vol = useVolume(g ? g.volume : null);  // …and its volume limit, the same way
   const dirtyRef = useRef(false), closeRef = useRef(null), cleanRef = useRef(null);
   const nameOf = new Map(Store.recon.users.map(u => [u.id, u.name]));      // one pass, not a search per member per comparison
   const uname = id => nameOf.get(id) || "";
   const byName = (a, b) => uname(a).localeCompare(uname(b));
   const list = members.filter(id => nameOf.has(id)).sort(byName);
   const add = list.filter(u => !base.current.users.includes(u)), remove = base.current.users.filter(u => !members.includes(u));
-  dirtyRef.current = name.trim() !== base.current.name || add.length > 0 || remove.length > 0;
+  dirtyRef.current = name.trim() !== base.current.name || add.length > 0 || remove.length > 0 || (!!gid && (lim.changed || vol.changed));
   if (gid && !g) return html`<${Sheet} title=${T("Group · {name}", { name: base.current.name })}
     foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><//>`}>
     <div class="empty"><b>${T("This group no longer exists.")}</b></div><//>`;
@@ -1174,16 +1288,17 @@ function GroupSheet({ gid, seed }) {
     setPage(Math.floor([...list, id].sort(byName).indexOf(id) / LIST_PAGE) + 1);   // to the page the new member lands on
   };
   const drop = id => setMembers(m => m.filter(x => x !== id));
-  // Sheet marks itself dirty on ANY input; the filter and the person search change nothing, so they hand the guard back (§18.1).
-  const typedOnly = () => { if (cleanRef.current) cleanRef.current(); };
   const shares = gid ? groupShares(gid) : [];
   const save = async () => {
     const nm = name.trim();
     if (!nm) { setErr(T("Give the group a name.")); return; }
+    const limits = gid && lim.changed ? lim.take() : undefined;   // sent only when it changed; {} clears it
+    const volume = gid && vol.changed ? vol.take() : undefined;
+    if (limits === null || volume === null) return;
     setBusy(true); setErr("");
     let r = null;
     try {
-      r = gid ? await api.groupUpdate({ id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove })
+      r = gid ? await api.groupUpdate({ id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })
               : await api.groupCreate({ name: nm, users: list });
     } catch (e) { r = null; }
     setBusy(false);
@@ -1201,9 +1316,10 @@ function GroupSheet({ gid, seed }) {
       <span class="grow"></span>
       <button class="btn btn-ghost btn-dismiss" onClick=${() => (closeRef.current ? closeRef.current() : closeModal())}>${T("Cancel")}</button>
       <button class="btn btn-primary" disabled=${busy || !name.trim() || (gid && !dirtyRef.current)} onClick=${save}>${gid ? T("Save") : T("Create group")}</button><//>`}>
-    <div class="field"><label>${T("Name")}</label><input value=${name} maxlength="64" placeholder=${T("Ivanov family")} onInput=${e => setName(e.target.value)}/></div>
+    <div class="field"><label>${T("Name")}</label><input data-tracked value=${name} maxlength="64" placeholder=${T("Ivanov family")} onInput=${e => setName(e.target.value)}/></div>
     <div class="field"><label>${T("Members")} <span class="faint gcount">${list.length}</span></label>
-      <div class="sharebar" onInput=${typedOnly} onChange=${typedOnly}>
+      ${/* the person search and the filter change nothing; who was added or removed is in the dirtyRef (§18.1) */""}
+      <div class="sharebar" data-tracked>
         <div class="sharebar-add"><${UserPicker} value=${null} placeholder=${T("Add a person…")} exclude=${list} onChange=${addOne}/></div>
         ${list.length > LIST_PAGE ? html`<input class="sharebar-filter" value=${q} data-enter="self" placeholder=${T("Filter the list…")}
           aria-label=${T("Filter the list…")} onInput=${e => { setQ(e.target.value); setPage(1); }}/>` : null}
@@ -1220,36 +1336,44 @@ function GroupSheet({ gid, seed }) {
         <${ListPager} page=${pg} setPage=${setPage} total=${rows.length}/>`
       : html`<div class="sharegrid-empty gempty">${T("No members yet — add people with the search above.")}</div>`}
     </div>
+    ${gid ? html`<${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="group" gaps=${() => limitGaps(targetsOfUsers(list))}/>
+      <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="group" kind="group" id=${gid}/>` : null}
     ${shares.length ? html`<div class="hint">${T("Networks shared with this group: {devices}. Everyone you add reaches them; anyone you remove loses them, unless they're shared with them another way.",
       { devices: namedFew(shares.map(shareDeviceName)) })}</div>` : null}
     ${err ? html`<div class="formmsg err">${err}</div>` : null}
   <//>`;
 }
 
-export function UserEditCard({ user, done }) {
+export function UserEditCard({ user, done, dirtyRef }) {
   useStore();          // re-render on poll, so the Block/Unblock button flips after the action without reopening
   const [name, setName] = useState(user.name || "");
   const [tag, setTag] = useState(user.tag || "");
   const [note, setNote] = useState(user.note || "");
   const [expDate, setExpDate] = useState(expiryInputVal(user.expiry || 0));   // subscription expiry (blank = never)
   const [busy, setBusy] = useState(false), [saveErr, setSaveErr] = useState("");
+  const lim = useLimit(user.limits);                                         // the user's own speed limit (docs/LIMITS-PLAN.md §3.4)
+  const vol = useVolume(user.volume);                                        // …and volume limit (§3.5)
   const showVk = Store.peersOfUser(user.id).some(p => targetsWantVk(p.targets));   // a peer behind a turn-proxy, or on a WDTT server
-  const dirty = name !== (user.name || "") || tag !== (user.tag || "") || note !== (user.note || "") || expDate !== expiryInputVal(user.expiry || 0);   // VK links save on their own (VkLinkField) → not part of this
+  const dirty = name !== (user.name || "") || tag !== (user.tag || "") || note !== (user.note || "") || expDate !== expiryInputVal(user.expiry || 0) || lim.changed || vol.changed;   // VK links save on their own (VkLinkField) → not part of this
+  if (dirtyRef) dirtyRef.current = dirty;   // the Sheet's guard: exactly this, on the fields marked data-tracked (an edit undone asks nothing)
   const save = async () => {
     if (!name.trim()) { toast(T("Name can't be empty."), "err"); return; }
     const expSec = expiryFromInput(expDate);
     // A subscription can't expire before its longest-lived peer (the server enforces this too — check here for a
     // clean message instead of a rejected save).
     const maxPeer = Store.peersOfUser(user.id).reduce((m, p) => Math.max(m, +(p.ownExpiry || 0)), 0);
-    if (expSec && maxPeer && expSec < maxPeer) { toast(T("Subscription expiry can't be earlier than a peer's expiry ({date}).", { date: fmtDate(maxPeer) }), "err"); return; }
+    if (expSec && maxPeer && expSec < maxPeer) { toast(T("Subscription expiry can't be earlier than a device's expiry ({date}).", { date: fmtDate(maxPeer) }), "err"); return; }
     // Sent before the editor closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept — it used to
     // close first and lose them. (VK links are owned by VkLinkField — saved on their own.)
-    const r = await sheetSend(() => api.userUpdate({ id: user.id, name: name.trim(), tag: tag.trim(), note, expiry: expSec }), setSaveErr, setBusy);
+    const limits = lim.changed ? lim.take() : undefined;                      // sent only when it changed; {} clears it
+    const volume = vol.changed ? vol.take() : undefined;
+    if (limits === null || volume === null) return;
+    const r = await sheetSend(() => api.userUpdate({ id: user.id, name: name.trim(), tag: tag.trim(), note, expiry: expSec, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);
     if (!r.ok) return;
     done(); Store.poll().catch(() => {});
   };
   const del = () => openConfirm({ title: T("Delete user · {name}", { name: user.name }), confirmLabel: T("Delete user"), danger: true, back: done,
-    body: T("Their peers are revoked and become unassigned.") + " " + T("This can't be undone.") + (() => {
+    body: T("Their devices are revoked and become unassigned.") + " " + T("This can't be undone.") + (() => {
       // A gateway among them takes its networks down for everyone who used them (docs/NETWORKS-PLAN.md §18).
       const gws = Store.peersOfUser(user.id).filter(p => (p.routes || []).length);
       return gws.length ? " " + T("Their devices that carry networks ({devices}) take them down too — everyone who reaches them through those devices loses access.",
@@ -1264,21 +1388,23 @@ export function UserEditCard({ user, done }) {
         call: () => api.userDelete({ id: user.id }) }); } });
   return html`<div class="card" style="max-width:740px">
     <${SubStatusLine} user=${user} pos="center"/>
-    <div class="field"><label>${T("Name")}</label><input value=${name} onInput=${e => setName(e.target.value)} maxlength="64"/></div>
+    <div class="field"><label>${T("Name")}</label><input data-tracked value=${name} onInput=${e => setName(e.target.value)} maxlength="64"/></div>
     <div class="fieldrow">
-      <div class="field"><label>${T("Tag")}</label><input value=${tag} onInput=${e => setTag(e.target.value)} placeholder=${T("Friend, Family, Work…")} maxlength="32"/></div>
-      <div class="field"><label>${T("Note")}</label><input value=${note} onInput=${e => setNote(e.target.value)} placeholder=${T("Uses iPhone and router")} maxlength="200"/></div>
+      <div class="field"><label>${T("Tag")}</label><input data-tracked value=${tag} onInput=${e => setTag(e.target.value)} placeholder=${T("Friend, Family, Work…")} maxlength="32"/></div>
+      <div class="field"><label>${T("Note")}</label><input data-tracked value=${note} onInput=${e => setNote(e.target.value)} placeholder=${T("Uses iPhone and router")} maxlength="200"/></div>
     </div>
     <${UserGroupsField} user=${user}/>
     <div class="field"><label>${T("Access expires")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— the whole subscription; blank = never")}</span></label>
-      <div class="daterow"><input type="date" class="datein" value=${expDate} onInput=${e => setExpDate(e.target.value)}/>${expDate ? html`<button class="btn btn-ghost btn-mini" onClick=${() => setExpDate("")}>${T("Clear")}</button>` : null}</div>
-      <div class="hint">${T("On this date the subscription and all its peers stop working (they reappear if you extend it). A peer's own expiry can't be later than this.")}</div></div>
+      <div class="daterow"><input type="date" class="datein" data-tracked value=${expDate} onInput=${e => setExpDate(e.target.value)}/>${expDate ? html`<button class="btn btn-ghost btn-mini" onClick=${() => setExpDate("")}>${T("Clear")}</button>` : null}</div>
+      <div class="hint">${T("On this date the subscription and all its devices stop working (they reappear if you extend it). A device's own expiry can't be later than this.")}</div></div>
+    <${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="user" fallback=${fallbackFor("user", user)} gaps=${() => limitGaps(targetsOfUsers([user.id]))}/>
+    <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="user" kind="user" id=${user.id}/>
     <${VaultUnlockPanel}/>
     <${SubLinkActions} user=${user}/>
-    ${showVk ? html`<${VkLinkField} user=${user}/>` : null}
+    ${showVk ? html`<${VkLinkField} user=${user} warn=${Store.peersOfUser(user.id).some(p => targetsWarnVk(p.targets))}/>` : null}
     <${UserNetworksPanel} user=${user}/>
     ${saveErr ? html`<div class="formmsg err" role="alert">${saveErr}</div>` : null}
-    <div class="editfoot"><button class="btn btn-danger" onClick=${del}><${Ic} i="trash"/> ${T("Delete user")}</button><button class="btn btn-warn" onClick=${() => rotateAllUserKeys(user, done)} title=${T("Rotate the keys of every peer this user holds — all configs/links must be re-imported")}><${Ic} i="key"/> ${T("Rotate all keys")}</button>${userBlockBtn(user, done)}<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${done}>${T("Cancel")}</button><button class="btn btn-primary" disabled=${!dirty || busy} onClick=${save}>${T("Save")}</button></div>
+    <div class="editfoot"><button class="btn btn-danger" onClick=${del}><${Ic} i="trash"/> ${T("Delete user")}</button><button class="btn btn-warn" onClick=${() => rotateAllUserKeys(user, done)} title=${T("Rotate the keys of every device this user holds — all configs/links must be re-imported")}><${Ic} i="key"/> ${T("Rotate all keys")}</button>${userBlockBtn(user, done)}<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${done}>${T("Cancel")}</button><button class="btn btn-primary" disabled=${!dirty || busy} onClick=${save}>${T("Save")}</button></div>
   </div>`;
 }
 
@@ -1342,10 +1468,23 @@ export function wdttArtInput(peer, t) {
     dtls_port: String(rb.listen || "").split(":").pop() || "56000",
     wg_port: rb.wg_port || 56001, tun_port: "9000",
     raw_port: rb.raw_port || "",   // RAW-IP mode, when this server accepts it (the user enters it in the app)
+    dk: wdttDiagKey(nrec, t.iface, rb.fork || "amurcanov"),
+    // the app's release: a RUNNING qWDTT or TARVIS server's build pins its own app (its sub page hands out the app of that release,
+    // so a qWDTT server still on 1.4 the 1.4 app and a TARVIS one on 20-1 the v20 app, which need a VK hash); on another fork's
+    // server the app is another repository's, the latest
+    version: (rb.fork === "qwdtt" || rb.fork === "wdttplus") ? (rb.version || "") : "",
     vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) };
 }
+// A qWDTT server's diagnostics key, as its qwdtt:// link carries it (`dk=`). Panel-owned, on the server's record, and given
+// for the fork that RUNS (`fork`, the snapshot's): the one TargetCardWdtt picks the app and its encoder by, and the one
+// swg-noded writes diag.key for — so while a switch away from qWDTT is pending or has failed, the qWDTT link the card shows
+// still carries the key that server answers. (swg-sub reads the record's fork for both its app and dk: each link is whole.)
+function wdttDiagKey(nrec, iface, fork) {
+  const c = ((nrec || {}).wdtt_cfg || {})[iface] || {};
+  return (fork === "qwdtt" && typeof c.diag_key === "string") ? c.diag_key : "";
+}
 // The csqtt:// client link input for a peer's csqtt deployment — assembled from the node read-back (endpoint /
-// listen port) + the panel-owned per-peer password + the user's VK call hashes. Mirrors wdttArtInput.
+// listen port) + the panel-owned per-peer password + the user's VK call hashes (the iPhone import's and MRTT's). Mirrors wdttArtInput.
 export function csqttArtInput(peer, t) {
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(c => c && c.iface === t.iface) || {};
   const nrec = (Store.nodes || []).find(n => n.id === t.node) || {};
@@ -1354,22 +1493,25 @@ export function csqttArtInput(peer, t) {
   const _pub = (((Store.stats[t.node] || {}).node_ips) || []).find(ip => ip && !/^(0\.|10\.|127\.|169\.254\.|172\.(1[6-9]|2\d|3[01])\.|192\.168\.)/.test(ip)) || "";
   const host = (_lh && _lh !== "0.0.0.0" ? _lh : "") || (nrec.endpoint_host || "").trim() || _pub;   // bind wins (see above); never 0.0.0.0 — a dead link
   const port = String(rb.listen || "").split(":").pop() || "46000";
-  // Raw VK inputs — csqttArtifact strips/dedupes/caps them into the link's `hashes` (one place, shared with the sub page).
+  // Raw VK inputs — csqttArtifact strips/dedupes them into the iPhone import's vkLink, the one csqtt link that carries them (one place, shared with the sub page).
   return { host, port, password: peer.csqtt_password || "", vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) || [],
-           line: rb.line || "" };   // the line the server RUNS: 2.5 takes a sealed link (+ a QR), 2.1 the plain one
+           line: rb.line || "", version: rb.version || "" };   // the line the server RUNS: 2.5 takes a sealed link (+ a QR), 2.1 the plain one; its build names MCRF's generation
 }
 // One client's link, by its catalog id: the encoder decides. csqtt apps take the csqtt:// link; anton48's iOS
 // VK TURN Proxy is handed its own vkturnproxy:// one, because it reads only the first VK hash of a csqtt:// link.
-export function csqttClientCfg(inp, cid) {
+// Does this app scan a QR on this OS? The catalog's `qr` is the app's; its platform may say otherwise (MCRF's Windows app
+// imports a pasted link only) — the subscription page asks the same (sub.js appScans). No OS given = the app's own word.
+const platformScans = (cl, os) => !(os && (((cl || {}).platforms || {})[os] || {}).qr === false);
+export function csqttClientCfg(inp, cid, os) {
   const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
   const art = (typeof SWGTurn !== "undefined" && SWGTurn.csqttArtifact) ? SWGTurn.csqttArtifact(inp, cl.encoder || "csqtt", inp.line) : null;
-  return { cl, art, uri: art && art.text, qr: !!(art && art.qr) };   // the encoder decides; a 2.5 link is a QR, a 2.1 one is not
+  return { cl, art, uri: art && art.text, qr: !!(art && art.qr) && platformScans(cl, os) };   // the encoder decides; a 2.5 link is a QR, a 2.1 one is not
 }
 // csqttClientCfg for a component: a 2.5 link is sealed with Web Crypto, so it arrives a tick later — `uri` is null and
 // `pending` true until then. Keyed by the payload the link seals (`art.src`), so a stale link is never shown for a new one.
 // `inp` null → nothing (lets a component call it unconditionally, as hooks must be).
-export function useCsqttCfg(inp, cid) {
-  const dc = inp ? csqttClientCfg(inp, cid) : { cl: {}, art: null, uri: null, qr: false };
+export function useCsqttCfg(inp, cid, os) {
+  const dc = inp ? csqttClientCfg(inp, cid, os) : { cl: {}, art: null, uri: null, qr: false };
   const src = dc.art && dc.art.text == null && dc.art.buildAsync ? (dc.art.src || "") : null;
   const [sealed, setSealed] = useState({ src: null, uri: null, err: null });
   useEffect(() => {
@@ -1392,18 +1534,7 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
   const clientIds = csqttClientIds(rb);   // same ordering as WDTT: [0] = the fork's own app (CSQTT); only apps of the server's line
   const dc = useCsqttCfg(inp, clientIds[0] || "csqttapp");
-  // the link is complete, but only because the panel-wide fallback filled it in — see vkOwnHash
-  const vkFallbackHere = !vkOwnHash(peer, (peer.user_id != null) ? (Store.roster.users || {})[peer.user_id] : null);
-  // An UNASSIGNED peer has no user, so the half of this note about "their subscription page" and "set a VK link
-  // on the user" names something that does not exist — it reads as an instruction the operator cannot follow.
-  // State the fact that still applies, and stop.
-  const vkUnassigned = peer.user_id == null;
-  const vkNote = (dc.art && dc.art.vkMissing)
-    ? html`<div class="hint vk-note">${T("No VK call link on this user — the link won't authenticate until one is set.")}</div>`
-    : vkFallbackHere
-      ? html`<div class="hint vk-note">${vkUnassigned ? T("Using the panel's fallback VK call link.")
-          : T("Using the panel's fallback VK call link — this user has none of their own. Their subscription page hands out a link without it, so set a VK link on the user before sending them there.")}</div>`
-      : null;
+  // Neither a csqtt:// nor an mrtt:// link carries a VK call link (turn-artifacts.js csqttArtifact), so the card has no VK note.
   const uri = dc.uri;
   const idParts = []; if (peer.name) idParts.push(esc(peer.name)); if (peer.title) idParts.push(esc(peer.title));
   const label = `<span class="qrc-id">${idParts.length ? idParts.join(" · ") : esc(T("val|Unassigned"))}</span>`
@@ -1423,10 +1554,6 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
         <div class="row"><span class="k">${T("row|status")}</span><span class="vv"><${Badge} s=${lt.status}/></span></div>
       </div>`}
     </div>
-    ${/* A FOOTNOTE, below the body — never inside it. .deploy-body is a flex row and .qr is min-width:0, so a
-          sibling of prose collapsed the QR column to 0px and the note appeared to have REPLACED the config.
-          Same trap the RAW note hit (see the .tg-raw comment in app.css); same fix. */""}
-    ${vkNote}
     ${uri ? html`<div class="acts">
       <button class="btn btn-mini" onClick=${() => copy(uri, T("csqtt link copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
       ${clientIds.length > 1 ? html`<button class="btn btn-mini" onClick=${() => pushModal(html`<${WdttConfigSheet} peer=${peer} t=${t} kind="csqtt"/>`)}><${Ic} i="dots"/> ${T("Alternatives")}</button>` : null}
@@ -1442,10 +1569,12 @@ export function wdttClientIds(fork) {
   return turnClientsFor(fork).map(c => c.id).filter(cid => cmap[cid]);
 }
 // The apps a csqtt server can be reached with: its fork's, minus those of another csqtt line — 2.1 and 2.5 do not speak
-// to each other (csqtt_lines in the catalog; absent = 2.1 only). A node that reports no line runs 2.1 and filters nothing.
+// to each other (csqtt_lines in the catalog; absent = 2.1 only). A server with no line — a node that reports none, or no
+// report yet — is a 2.1 one, as the link builder (csqttArtInput) and the sub page read it, so an app without 2.1 (Rawline)
+// is not offered there: listing it would hand out a 2.1 link it cannot use.
 export function csqttClientIds(rb) {
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
-  return wdttClientIds(rb.fork || "csqtt").filter(cid => !rb.line || (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line));
+  return wdttClientIds(rb.fork || "csqtt").filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1"));
 }
 export function wdttClientCfg(w, cid, fork, os) {
   const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
@@ -1455,8 +1584,8 @@ export function wdttClientCfg(w, cid, fork, os) {
   // the branch for it and nothing ever populated it, so the admin's value was saved and silently dropped. The
   // other encoders take no client values at all, so there is nothing to pass them.
   const wIn = (enc === "qwdtt" && fork) ? { ...w, ...pickDefined(turnClientSettingsFor(fork, enc, os), ["workers"]) } : w;
-  const art = (typeof SWGTurn !== "undefined" && SWGTurn.wdttArtifact) ? SWGTurn.wdttArtifact(wIn, enc) : null;
-  return { cl, qr: !!cl.qr, art, uri: art && art.text };   // qr = the app scans a QR; else it imports a pasted link
+  const art = (typeof SWGTurn !== "undefined" && SWGTurn.wdttArtifact) ? SWGTurn.wdttArtifact(wIn, enc, cid) : null;
+  return { cl, qr: !!cl.qr && platformScans(cl, os), art, uri: art && art.text };   // qr = the app scans a QR (on this OS); else it imports a pasted link
 }
 // Only the keys that carry a real value: the encoder omits a blank `workers` entirely (the app then uses its own
 // default), so an empty saved value must not become `workers=` in the link.
@@ -1477,13 +1606,16 @@ export function TargetCardWdtt({ peer: peerProp, t, bare, primary, head }) {
   const fork = rb.fork || "amurcanov";
   const clientIds = wdttClientIds(fork);
   const dc = wdttClientCfg(w, clientIds[0] || "wdttapp", fork);
-  // same as the csqtt card: complete-looking link, filled in from the panel-wide fallback — see vkOwnHash
+  // a complete-looking link, filled in from the panel-wide fallback — see vkOwnHash
   const vkFallbackHere = !vkOwnHash(peer, (peer.user_id != null) ? (Store.roster.users || {})[peer.user_id] : null);
   // An UNASSIGNED peer has no user, so the half of this note about "their subscription page" and "set a VK link
   // on the user" names something that does not exist — it reads as an instruction the operator cannot follow.
   // State the fact that still applies, and stop.
   const vkUnassigned = peer.user_id == null;
-  const vkNote = (dc.art && dc.art.vkMissing)
+  // An app that needs no VK hash (qWDTT, TARVIS: `vkOptional`) gets no note at all: the fallback one would tell the operator to
+  // set a link it does not need — or, with no hash anywhere, claim a fallback link that is not there.
+  const vkNote = (dc.art && dc.art.vkOptional) ? null
+    : (dc.art && dc.art.vkMissing)
     ? html`<div class="hint vk-note">${T("No VK call link on this user — the link won't authenticate until one is set.")}</div>`
     : vkFallbackHere
       ? html`<div class="hint vk-note">${vkUnassigned ? T("Using the panel's fallback VK call link.")
@@ -1505,7 +1637,7 @@ export function TargetCardWdtt({ peer: peerProp, t, bare, primary, head }) {
         <div class="row"><span class="k">${T("row|kind")}</span><span class="vv">${T("WDTT · keyless (server-minted key)")}</span></div>
         <div class="row"><span class="k">${T("row|endpoint")}</span><span class="vv">${w.endpoint_host || "—"}:${w.dtls_port}</span></div>
         <div class="row"><span class="k">${T("row|address")}</span><span class="vv">${lt.ip || "—"}${lt.raw_ip
-          ? html` <span class="tg tg-raw" title=${T("This peer's address on the RAW datapath — it holds both at once")}>RAW ${lt.raw_ip}</span>`
+          ? html` <span class="tg tg-raw" title=${T("This device's address on the RAW datapath — it holds both at once")}>RAW ${lt.raw_ip}</span>`
           : html`<span class="faint" style="text-transform:none;letter-spacing:0"> ${T("— assigned on first connect")}</span>`}</span></div>
         <div class="row"><span class="k">${T("row|status")}</span><span class="vv"><${Badge} s=${lt.status}/></span></div>
       </div>`}
@@ -1540,8 +1672,8 @@ export function WdttConfigSheet({ peer, t, kind }) {
   const client = clients[cidx] || null;
   const authorOf = id => (turnClientAuthor(id) || {}).fork || (cmap[id] || {}).author || fork;
   const clr = id => turnClientColor(id) || turnColor(authorOf(id));
-  const base = (peer.title || peer.name || "peer") + "-" + Store.nodeName(t.node);
-  const who = peer.title || peer.name || T("val|peer");
+  const base = confBase(peer, Store.nodeName(t.node), t.ip);
+  const who = peer.title || peer.name || T("val|device");
   return html`<${Sheet} title=${cs ? T("CSQTT client apps · {v1}", { v1: who }) : T("WDTT client apps · {v1}", { v1: who })} width=${600} noGuard=${true} onClose=${closeModal} onBack=${closeModal}
       headExtra=${html`<${PeerStatusLine} peer=${peer} pos="hr"/>`}>
     <div class="turncfg">
@@ -1560,7 +1692,7 @@ export function WdttConfigSheet({ peer, t, kind }) {
 }
 export function WdttCfgItem({ w, cid, base, fork, os, kind }) {
   const cs = kind === "csqtt";
-  const dcs = useCsqttCfg(cs ? w : null, cid);   // called either way — a hook
+  const dcs = useCsqttCfg(cs ? w : null, cid, os);   // called either way — a hook
   const dc = cs ? dcs : wdttClientCfg(w, cid, fork, os); const uri = dc.uri;
   const copied = cs ? T("csqtt link copied") : T("WDTT link copied");
   const [view, setView] = useState(dc.qr ? "qr" : "text");
@@ -1587,7 +1719,7 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
   const peer = Store.recon.peers.find(p => p.id === peerProp.id) || peerProp;   // LIVE peer → its current pubkey; the modal's prop is frozen at open, so a rotation (new key) would otherwise keep the QR gone
   const [conf, setConf] = useState(null);
   const [loaded, setLoaded] = useState(false);
-  useEffect(() => { let ok = true; getConfig(peer.pubkey, t.node, t.iface).then(c => { if (ok) { setConf(c); setLoaded(true); ensurePeerBlob(peer, c); } }); return () => { ok = false; }; }, [peer.pubkey, t.node, t.iface, Store.configEpoch]);
+  useEffect(() => { let ok = true; getConfig(peer.pubkey, t.node, t.iface).then(c => { if (ok) { setConf(c); setLoaded(true); ensurePeerBlob(peer, c); } }); return () => { ok = false; }; }, [peer.pubkey, t.node, t.iface, Store.configEpoch, !!Store.ifaceMeta(t.node, t.iface)]);   // the interface back → look again
   // live target (status / observed) from the store, falling back to the passed-in snapshot
   const ft = (Store.recon.peers.find(p => p.id === peer.id) || {}).targets;
   const lt = (ft && ft.find(d => d.node === t.node && d.iface === t.iface)) || t;
@@ -1610,6 +1742,8 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
         : primary ? html`<span class="qr-primary">${T("Primary")}</span>` : null}
       ${conf ? html`<${QR} conf=${conf} label=${label}/>`
         : html`<div class="qr-none">${!loaded ? T("loading…")
+            // First, as nothing below can help before the interface is back: not an unlock, not a re-issue (getConfig never asks)
+            : !Store.ifaceMeta(t.node, t.iface) ? T("The node no longer reports interface {iface}, so this config can't be built.", { iface: t.iface })
             // ⚠️ Say which of the two it is. "No stored config — re-issue this peer" is a claim about what
             // is ON DISK, and it was being printed whenever the panel merely could not be reached — telling
             // an operator their config was gone, and recommending the one action that would actually destroy it.
@@ -1617,16 +1751,16 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
               // A THIRD state, and the honest one: the ciphertext is on the panel, but the key that opens it was
               // replaced. No amount of unlocking or waiting brings it back — re-issuing is genuinely the answer
               // here, which is exactly why it must not share wording with the two states where it is destructive.
-              ? T("This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this peer to give it a fresh config and QR.")
+              ? T("This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this device to give it a fresh config and QR.")
             : confWasUnreachable(peer.pubkey, t.node, t.iface)
-              ? T("Couldn't reach the panel just now, so this peer's stored config could not be read. It has not been lost — try again in a moment.")
+              ? T("Couldn't reach the panel just now, so this device's stored config could not be read. It has not been lost — try again in a moment.")
             : (Store.storeMode === "encrypted" && !subSKCached())
               // A FOURTH state, found by testing the other three: the vault is merely LOCKED. blobConfig()
               // returns null before it reads anything, so this fell through to "No stored config — re-issue",
               // which recommends destroying a config that is intact and one unlock away. Same defect as the
               // two above, and the one an operator meets most often — every fresh tab starts here.
-              ? T("The Encryption Vault is locked, so this peer's stored config can't be read. Unlock it to show the QR — the config has not been lost.")
-            : Store.storeConfigs ? T("No stored config — re-issue this peer to enable its QR & download.")
+              ? T("The Encryption Vault is locked, so this device's stored config can't be read. Unlock it to show the QR — the config has not been lost.")
+            : Store.storeConfigs ? T("No stored config — re-issue this device to enable its QR & download.")
             : T("Config shown right after creation, or enable store_configs to keep it.")}</div>`}
       ${bare ? null : html`<div class="dmeta">
         <div class="row"><span class="k">${T("row|address")}</span><span class="vv">${t.ip || "—"}</span></div>
@@ -1638,7 +1772,7 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
       </div>`}
     </div>
     ${conf ? html`<div class="acts">
-      <button class="btn btn-mini" onClick=${() => downloadConf(conf, (peer.name || "peer") + "-" + dnode)}><${Ic} i="download"/> ${T("Config")}</button>
+      <button class="btn btn-mini" onClick=${() => downloadConf(conf, wgTunnelName(dnode, t.ip, wgTwinTag(peer, t, twinPort(t, conf))))}><${Ic} i="download"/> ${T("Config")}</button>
       <button class="btn btn-mini" onClick=${() => copy(conf, T("Config copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
       ${tps.length ? html`<button class="btn btn-mini" title=${T("Generate turn-proxy client configs")} onClick=${() => openTurnConfigs(peer, t, conf)}><${Ic} i="relay"/> ${T("Turn")}</button>` : null}
     </div>` : null}

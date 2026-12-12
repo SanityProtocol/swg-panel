@@ -784,8 +784,12 @@ export function Sheet({ title, children, foot, onClose, width, headExtra, dirtyR
 
   useEffect(() => {
     const root = ref.current; if (!root) return;
-    // [data-nodirty]: a control that only chooses what the sheet SHOWS (a traffic window's dates) — nothing to save, nothing to lose
-    const onEdit = e => { if (!(e.target && e.target.closest && e.target.closest("[data-nodirty]"))) dirty.current = true; };
+    // [data-nodirty]: a control that only chooses what the sheet SHOWS (a traffic window's dates, the vault's unlock) — nothing to
+    // save, nothing to lose, and its Enter is its own (below)
+    // [data-tracked]: a field whose change the caller's `dirtyRef` already tracks EXACTLY (against what the sheet opened on), so
+    // its own input does not arm the guard — an edit undone there asks nothing (limits-l5 F14: the guard OR'd a typed flag that
+    // never cleared). Only on a field the caller's dirtyRef covers: anything left unmarked is guarded as before.
+    const onEdit = e => { if (!(e.target && e.target.closest && e.target.closest("[data-nodirty],[data-tracked]"))) dirty.current = true; };
     root.addEventListener("input", onEdit, true);
     root.addEventListener("change", onEdit, true);
     // fields can opt out of autofocus with [data-noautofocus] (e.g. the VK box); and a view modal (noGuard)
@@ -811,9 +815,11 @@ export function Sheet({ title, children, foot, onClose, width, headExtra, dirtyR
       // A focused button, link or switch IN THIS SHEET owns its Enter — the browser clicks IT. Taken for the sheet's primary,
       // Enter on Cancel or Remove saved or created instead (s9b F10). Its pickers' layers count as the sheet (portalled to
       // <body>, as `.ddpop` above). One behind the overlay (the phone keeps focus on the button that opened the sheet) is
-      // not the sheet's: its Enter stays the primary's, never a click behind the modal.
+      // not the sheet's: its Enter stays the primary's, never a click behind the modal. A [data-nodirty] control owns its Enter
+      // the same way: it is no part of what Save saves, and Enter in the vault's password saved the edit waiting on Edit peer,
+      // wrong password or right.
       if (e.key === "Enter" && e.target.closest && (root.contains(e.target) || e.target.closest(".uc-pop, .deppop, .osdd-menu, .osapp-menu, .catpick-pop"))
-          && e.target.closest("button, a[href], [role=button], [role=switch], [role=radio], [role=checkbox], [role=tab]")) return;
+          && e.target.closest("button, a[href], [role=button], [role=switch], [role=radio], [role=checkbox], [role=tab], [data-nodirty]")) return;
       // A held Enter is one press: its repeats never reach the primary — on a phone the Enter that opened a confirmation
       // would otherwise, held a moment, confirm it unseen (verify F12). A textarea's repeated newlines stay its own.
       if (e.key === "Enter" && e.repeat && e.target.tagName !== "TEXTAREA") { e.preventDefault(); return; }
@@ -967,6 +973,7 @@ export function useReorder(ids, onReorder, axis = "x", sel = {}) {   // axis "x"
   const [drag, setDrag] = useState(null);     // { id, k } — for the highlight (k = insertion index among the OTHER cards)
   const dragId = drag && drag.id;
   const prev = useRef(null);      // our floating translucent preview
+  const box = useRef(null);       // the preview's box: a bare copy of the container (see onDragStart)
   const off = useRef([0, 0]);     // cursor offset within the grabbed card
   const cont = useRef(null);      // container element (dragEnd has no event target for it)
   const liveK = useRef(-1);       // CURRENT insertion index — a ref so dragEnd never reads a stale closure
@@ -993,7 +1000,7 @@ export function useReorder(ids, onReorder, axis = "x", sel = {}) {   // axis "x"
     return i;
   };
   const movePrev = (x, y) => { if (prev.current) prev.current.style.transform = "translate(" + (x - off.current[0]) + "px," + (y - off.current[1]) + "px)"; };
-  const stopPreview = () => { if (prev.current) { prev.current.remove(); prev.current = null; } };
+  const stopPreview = () => { if (box.current) { box.current.remove(); box.current = null; } prev.current = null; };
   // Commit on dragEND (always fires) using the LAST highlighted position, so releasing OUTSIDE the
   // container still drops at the highlighted gap. ESC, or never highlighting a spot, returns to origin.
   const finish = () => {
@@ -1029,8 +1036,18 @@ export function useReorder(ids, onReorder, axis = "x", sel = {}) {   // axis "x"
               const g = card.cloneNode(true);
               g.classList.add("drag-ghost");
               g.style.cssText = "position:fixed;left:0;top:0;margin:0;width:" + r.width + "px;height:" + r.height + "px;pointer-events:none;z-index:9999;transform:translate(" + r.left + "px," + r.top + "px)";
-              document.body.appendChild(g);
-              prev.current = g;
+              // the ghost stands in a bare copy of its container, as wide as the container's inside, so a card laid out by a
+              // container query keeps that layout while dragged (the node grid's narrow card, 16g review F3: straight under
+              // <body> the ghost fell back to the one-line grid and lost its gear and delete). Outside the container, so the
+              // drop index never counts it
+              const c = cont.current, b = c ? c.cloneNode(false) : document.createElement("div");
+              const cs = c && getComputedStyle(c);
+              b.removeAttribute("id");
+              b.style.cssText = "position:fixed;left:0;top:0;margin:0;padding:0;border:0;height:0;overflow:visible;pointer-events:none;z-index:9999"
+                + (c ? ";width:" + (c.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight)) + "px" : "");
+              b.appendChild(g);
+              document.body.appendChild(b);
+              prev.current = g; box.current = b;
             }
           } catch (_) {}
           setDrag({ id, k: -1 });
@@ -1174,7 +1191,7 @@ export function gridIfacesTag(prim, all) {
   // One deployment per line, same as the +N bubble this sits beside.
   return html`<${Popover} hoverOnly cls="tgt-frontpop" popCls="iflistbub"
     trigger=${html`<${Tag} kind=${targetType(prim)} label=${T("{n} interfaces", { n: ds.length })} muted=${!ds.some(d => d.online)} gen3=${tgt3(prim)} notip=${true}/>`}>
-    <span class="tgt-frontlbl">${T("This peer's interfaces")}</span>
+    <span class="tgt-frontlbl">${T("This device's interfaces")}</span>
     ${ds.map(d => html`<div class="deprow" key=${tkey(d.node, d.iface)}>
       <span class="dep-name" style=${"color:" + (Store.nodeColor(d.node) || "var(--ink)")}>${Store.nodeName(d.node)}</span>
       <${Tag} kind=${targetType(d)} label=${d.iface} muted=${!d.online} gen3=${tgt3(d)}/>
@@ -1186,7 +1203,7 @@ export function gridIfacesTag(prim, all) {
 // every grid regardless of which columns are shown. Otherwise the normal Badge.
 const STATUS_REASONS = once(() => ({
   blocked: blockedReason(null),
-  broken: T("the interface is up but this peer's IP is outside its subnet — the record needs correcting, not the interface"),
+  broken: T("the interface is up but this device's IP is outside its subnet — the record needs correcting, not the interface"),
   disabled: T("access is blocked — removed from every server until unblocked"),
   expired: T("the access date has passed — removed from every server until the date is extended"),
   expiring: T("the access date is coming up — will be removed from every server when it passes"),
@@ -1368,7 +1385,7 @@ export function DepBadge({ others }) {
         <${Tag} kind=${targetType(d)} label=${d.iface} muted=${!d.online} gen3=${tgt3(d)}/>
         <span class="dep-ip addr">${d.ip || "—"}</span></div>`);
   if (isMobile()) return html`<span class="depmore" role="button" onClick=${e => { e.stopPropagation(); e.preventDefault();
-      (_stack.length ? pushModal : openModal)(html`<${Sheet} title=${T("Other interfaces of this peer")} noGuard=${true}
+      (_stack.length ? pushModal : openModal)(html`<${Sheet} title=${T("Other interfaces of this device")} noGuard=${true}
         foot=${html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>`}><div class="m-deplist">${rows}</div><//>`); }}>+${others.length}</span>`;
   useEffect(() => {
     if (!show) return; place();
@@ -2255,8 +2272,8 @@ export function StoreOffBanner() {
     ? `docker exec swg-panel ${sed} && docker restart swg-panel`
     : `sudo ${sed} && sudo systemctl restart swg-panel-server`;
   const intro = declarative
-    ? T("This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing peers then need a one-time Rotate-keys to capture a config):")
-    : T("Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a peer is created — existing peers can't be re-shared. Run this on the {host} to enable it (existing peers then need a one-time Rotate-keys to capture a config):",
+    ? T("This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing devices then need a one-time Rotate-keys to capture a config):")
+    : T("Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a device is created — existing devices can't be re-shared. Run this on the {host} to enable it (existing devices then need a one-time Rotate-keys to capture a config):",
         { host: docker ? T("Docker host") : T("panel host") });
   return html`<div class="banner warn"><${Ic} i="warn"/><div class="banner-body">
     <b>${T("Config storage is off.")}</b> ${intro}

@@ -40,7 +40,7 @@ Run: python3 tests/csqtt_side_by_side_selftest.py      (0 = pass)
                        installover / nobackoff / respawnrec / showargs / spaceargs / nlsplit / nogone / keeplater / noflushlook / noflushguard / staleguard / scanloop / flushalways / rmtun /
                        keepfail [7] · keeprec [8]
 """
-import importlib.machinery, importlib.util, json, os, shutil, socket, subprocess, sys, tempfile, time, types
+import importlib.machinery, importlib.util, json, os, re, shutil, socket, subprocess, sys, tempfile, time, types
 import urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -49,6 +49,10 @@ NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
 SERVER = os.environ.get("SWG_PANEL") or os.path.join(ROOT, "swg-panel-server")
 
 PLANTS = {   # name: (sections, file, anchor, replacement)
+    "killwait": ("[3]", "noded", '''"s && kill -KILL %d 2>/dev/null; i=0; while [ $i -lt 10 ] && s; do sleep 0.1; i=$((i+1)); done; :"''',
+                 '''"s && kill -KILL %d 2>/dev/null; :"'''),
+    "killwait-wdtt": ("[3]", "noded", '''"i=0; while [ $i -lt 10 ] && kill -0 %d 2>/dev/null; do sleep 0.1; i=$((i+1)); done; :" % (_p, _p, _p, _p, _p))''',
+                      '''":" % (_p, _p, _p, _p))'''),
     "noline": (("[1]", "[5]"), "noded", '''                    "version": ver or "", "line": _csqtt_line_of_version(ver),''', ""),
     "bareiface": (("[3]", "[4]"), "noded", '''    return (fl.get("iface") or "").strip() or CSQTT_DEFAULT_IFACE''', '''    return (fl.get("iface") or "").strip()'''),
     "nocfg": ("[3]", "noded", '''                and (not cfgdir or os.path.normpath((f.get("config-dir") or "").strip() or "/") == os.path.normpath(cfgdir))\n''', ""),
@@ -59,8 +63,8 @@ PLANTS = {   # name: (sections, file, anchor, replacement)
     "nolabel21": ("[2]", "noded", '''    if not m:\n        return ""\n    mm = ''', '''    if not m:\n        return CSQTT_DEFAULT_LINE\n    mm = '''),
     "strictre": ("[2]", "noded", r"""rb'aria-label="v(\d{1,3}\.\d{1,3}[0-9A-Za-z.+~-]{0,24}) by amurcanov"'""", r"""rb'aria-label="v(\d{1,3}\.\d{1,3}\.\d{1,4}) by amurcanov"'"""),
     "mid21": ("[2]", "noded", '''    return CSQTT_DEFAULT_LINE if mm in ("2.0", "2.1") else mm''', '''    return CSQTT_DEFAULT_LINE if mm < "2.5" else mm'''),
-    "adopt21": ("[5]", "panel", '''                    return 400, {"ok": False, **perr("this node can't run csqtt {v1} yet — update the node first (its page offers \\"update node to …\\")", v1=_ln), "code": "node_too_old"}
-                inst["line"] = _ln''', '''                    return 400, {"ok": False, **perr("this node can't run csqtt {v1} yet — update the node first (its page offers \\"update node to …\\")", v1=_ln), "code": "node_too_old"}
+    "adopt21": ("[5]", "panel", '''                    return 400, {"ok": False, **perr("this node can't run {v1} yet — update the node first (its page offers \\"update node to …\\")", v1=_csqtt_line_name(_ln)), "code": "node_too_old"}
+                inst["line"] = _ln''', '''                    return 400, {"ok": False, **perr("this node can't run {v1} yet — update the node first (its page offers \\"update node to …\\")", v1=_csqtt_line_name(_ln)), "code": "node_too_old"}
                 pass'''),
     "installover": ("[7]", "noded", '''                    if _fp or not _csqtt_scan_ok():''', '''                    if False:'''),
     "nobackoff": ("[7]", "noded", '            if _waiting and (_csqtt_foreign_pid', '            if False and (_csqtt_foreign_pid'),
@@ -282,11 +286,19 @@ try:
         _REAL_SLEEP(0.2)
         check("…a process whose start time is not the one read (the number reused in between) gets no signal at all",
               live.poll() is None, (ok, why, live.poll()))
-        docker_box([(deaf.pid, real_flags(deaf))])
+        _db = docker_box([(deaf.pid, real_flags(deaf))])
         ok, why = N._csqtt_stop_foreign("csqtt26", "/etc/csqtt26")
         _REAL_SLEEP(0.2)
         check("…a server that ignores TERM is KILLed after the wait, still checked as the same process",
               ok and deaf.poll() is not None, (ok, why, deaf.poll()))
+        # …and after its KILL the host shell waits for the teardown before the read that decides "gone" (as the local branch
+        # does): it read at once, saw the dying server and called the take-over "still running after TERM and KILL" — 5 runs
+        # of 12 under load (2026-11-29). The WDTT twin's stop sends the same shell.
+        _kc = [c for c, _ in _db.host if "kill -KILL" in c]
+        check("…and waits up to 1 s after that KILL for the teardown before it reads (csqtt, and the WDTT twin's stop)",
+              len(_kc) == 1 and re.search(r"kill -KILL %d 2>/dev/null; i=0; while \[ \$i -lt 10 \] && s; do sleep 0\.1;" % deaf.pid, _kc[0])
+              and re.search(r'kill -0 %d 2>/dev/null && kill -KILL %d 2>/dev/null; "\s*"i=0; while \[ \$i -lt 10 \] && kill -0 %d 2>/dev/null; '
+                            r'do sleep 0\.1;', open(noded, encoding="utf-8").read()), _kc)
         # a stale walk lists a stock server (no --iface, so csqtt1; no store known to compare) for a number that now
         # belongs to a process that is no csqtt server at all
         other = child("--listen", "0.0.0.0:8080"); kids.append(other)
@@ -581,12 +593,12 @@ try:
     open(os.path.join(state, "users.json"), "w").write("{}\n")
     fleet = os.path.join(TMP, "fleet.json")
     json.dump({"nodes_path": NODES, "roster_path": os.path.join(state, "users.json"), "stats_dir": stats}, open(fleet, "w"))
-    s = socket.socket(); s.bind(("127.0.0.1", 0)); PORT = s.getsockname()[1]; s.close()
-    log = open(os.path.join(TMP, "panel.log"), "w+")
-    proc = subprocess.Popen([sys.executable, server], stdout=log, stderr=subprocess.STDOUT,
-                            env={**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT,
-                                 "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(PORT), "SWG_PANEL_AUTH": "",
-                                 "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "", "SWG_PANEL_STATE_TTL": "0"})
+    # up when ITS OWN log names its port: a neighbour gate's panel can take a port picked free (tests/_panel_up.py)
+    sys.path.insert(0, HERE)
+    from _panel_up import start_panel
+    proc, PORT = start_panel(server, {**os.environ, "SWG_PANEL_FLEET": fleet, "SWG_PANEL_WEB": ROOT, "SWG_PANEL_HOST": "127.0.0.1",
+                                      "SWG_PANEL_AUTH": "", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": "",
+                                      "SWG_PANEL_STATE_TTL": "0"}, os.path.join(TMP, "panel.log"))
     def req(path, data=None, token=None):
         r = urllib.request.Request("http://127.0.0.1:%d%s" % (PORT, path),
                                    data=json.dumps(data).encode() if data is not None else None,
@@ -601,13 +613,6 @@ try:
         except Exception:
             return code, {"raw": raw[:200]}
     try:
-        for _ in range(150):
-            try:
-                urllib.request.urlopen("http://127.0.0.1:%d/healthz" % PORT, timeout=2); break
-            except Exception:
-                if proc.poll() is not None:
-                    sys.exit("panel exited: " + open(log.name).read()[-2000:])
-                time.sleep(0.1)
         TOK = {n: req("/api/nodes/rotate", {"id": n})[1]["data"]["token"] for n in ("nnew", "nold")}
         def cand(iface, tun, port, cfg, **kw):
             return {"iface": iface, "pid": 1, "config_dir": cfg, "container": "", "store_found": True,

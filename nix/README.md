@@ -1040,7 +1040,7 @@ into every component, so splitting it would put version skew a rebuild away.
 | `libexec/swg-noded/` | `swg-noded`, `swg-sni`, `VERSION` |
 | `libexec/swg-agent/` | `swg-agent` |
 | `libexec/swg-node/` | `node-entrypoint.sh` — the node's bootstrap, shared with the container images |
-| `bin/` | `swg-netctl`, `swg-passwd`, `swg-logs` (reads swg's journals by source name), and wrappers for the five programs above |
+| `bin/` | `swg-netctl`, `swg-passwd`, `swg-app-code` (a one-time code that pairs the CSQTT app), `swg-logs` (reads swg's journals by source name), and wrappers for the five programs above |
 
 Two of the programs resolve files **relative to themselves** — `swg-noded` looks for `VERSION` and
 `swg-sni` beside itself, the panel and `swg-sub` fall back to `VERSION` beside themselves — so each

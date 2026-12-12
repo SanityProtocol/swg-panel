@@ -181,6 +181,10 @@ export function portokRead(text) {
   return { list, bad, tooMany: r.bad === "too_many", ports };
 }
 export const portokSame = (a, b) => (a || []).join(",") === (b || []).join(",");
+// A stored list (fleet or node) as its field shows it: [] is No exceptions — the field then keeps the defaults, for a switch
+// back — and absent is the defaults.
+export const portokNone = l => Array.isArray(l) && !l.length;
+export const portokText = l => (Array.isArray(l) && l.length ? l : P2P_PORTOK_DEFAULT).join(", ");
 
 // Can this device be marked a router (S11b)? Only through a wg/awg deployment — a router runs WireGuard / AmneziaWG, and a
 // keyless one (WDTT / csqtt) is an app on one device. A device already marked keeps the switch, so it can be turned off.
@@ -224,6 +228,25 @@ export function turnProxiesFor(node, iface) {
   const snap = Store.stats[node]; if (!snap) return [];
   const lp = String((((snap.interfaces || {})[iface] || {}).meta || {}).listen_port || "");
   return (snap.turn_proxies || []).filter(tp => lp && portOf(tp.connect) === lp);
+}
+// A turn server's seats for the target picker's "n / cap" (1.8.12 Scale T1): `cap` is the address pool the panel knows for
+// it (the node view's `turn_cap`), `n` every peer with a target there — blocked and expired too, as the panel's create door
+// counts them (swg-panel-server turn_full), which is the rule; this only shows it. null when the pool is not known.
+// Counted once per roster object: it stays the same until the next save (K4). Weakly held, so a replaced roster is freed.
+const _seatMemo = new WeakMap();
+export function turnSeats(node, iface) {
+  const cap = (((Store.nodes || []).find(n => n.id === node) || {}).turn_cap || {})[iface];
+  if (typeof cap !== "number") return null;
+  const r = Store.roster;
+  let m = r && typeof r === "object" ? _seatMemo.get(r) : null;
+  if (!m) {
+    m = new Map();
+    for (const p of Object.values((r && r.peers) || {}))
+      for (const k of new Set(((p && p.targets) || []).filter(Boolean).map(t => t.node + "|" + t.iface)))
+        m.set(k, (m.get(k) || 0) + 1);
+    if (r && typeof r === "object") _seatMemo.set(r, m);
+  }
+  return { n: m.get(node + "|" + iface) || 0, cap };
 }
 // a node is "stale" when its last snapshot is older than the staleness window (reconcile.js) — we can't
 // trust any live state then, so cross-reference badges grey out (don't claim "active" on a node gone dark).
@@ -495,7 +518,9 @@ export function fleetSubnets(skipNode, skipIface) {
     for (const ifn in meta) { const m = meta[ifn]; if (!m || m.system || (nid === skipNode && ifn === skipIface)) continue; if (m.subnet) out.push({ node: nid, iface: ifn, subnet: m.subnet }); }
   }
   for (const nid of Object.keys(Store.stats || {})) {
-    for (const w of ((Store.stats[nid] || {}).wdtt || [])) { if (!w || !w.iface || (nid === skipNode && w.iface === skipIface)) continue; if (w.wg_addr) out.push({ node: nid, iface: w.iface, subnet: w.wg_addr }); }
+    // a WDTT server holds two subnets: its wg one and, on a qWDTT RAW listener, its RAW TUN's (`raw_addr`) — the create
+    // refuses both (_tunnel_networks), so both are taken here
+    for (const w of ((Store.stats[nid] || {}).wdtt || [])) { if (!w || !w.iface || (nid === skipNode && w.iface === skipIface)) continue; for (const a of [w.wg_addr, w.raw_addr]) if (a) out.push({ node: nid, iface: w.iface, subnet: a }); }
     // csqtt raw-TUN subnets participate in the same fleet-unique check (mesh routes by subnet). tun_addr is the
     // server address (10.X.0.1/24); subnetsOverlap masks to the prefix, so passing the .1 form is fine.
     for (const c of ((Store.stats[nid] || {}).csqtt || [])) { if (!c || !c.iface || (nid === skipNode && c.iface === skipIface)) continue; if (c.tun_addr) out.push({ node: nid, iface: c.iface, subnet: c.tun_addr }); }
@@ -508,6 +533,14 @@ export function fleetSubnets(skipNode, skipIface) {
     for (const [ifn, c] of Object.entries(nrec.csqtt_cfg || {})) {
       if (!c || reported.has(ifn) || (nid === skipNode && ifn === skipIface)) continue;
       if (c.tun_addr) out.push({ node: nid, iface: ifn, subnet: c.tun_addr });
+    }
+    // …and WDTT servers likewise (wdtt_cfg not in snap). They were read from the node's report alone, so for the seconds
+    // after a WDTT create "New interface" offered that server's subnet and Create refused it (found by the app API's
+    // parity gate, 1.8.12 item 27).
+    const reportedW = new Set(((Store.stats[nid] || {}).wdtt || []).map(w => w && w.iface).filter(Boolean));
+    for (const [ifn, w] of Object.entries(nrec.wdtt_cfg || {})) {
+      if (!w || reportedW.has(ifn) || (nid === skipNode && ifn === skipIface)) continue;
+      for (const a of [w.wg_addr, w.raw_addr]) if (a) out.push({ node: nid, iface: ifn, subnet: a });
     }
   }
   return out;
@@ -612,3 +645,70 @@ export const tgtXfer = t => (t && (t.observed || t.kwXfer)) || null;
 // liveness IS a byte delta over the last poll — the honest age for that is "just now" while it's flowing,
 // and unknown otherwise (nothing remembers when a keyless peer was last seen).
 export const tgtSeenAge = t => (t && t.observed) ? t.observed.handshake_age : ((t && t.kwXfer && t.online) ? 0 : null);
+
+// The primary a failover node copies (docs/FAILOVER-PLAN.md §4.7), or "" for any other node.
+export const foSrcOf = id => Store.isMirror(id) ? (((Store.nodes || []).find(x => x.id === id) || {}).failover_of || "") : "";
+// A failover node is a read-only copy of its primary. Every control that edits a node or its interfaces reads this ONE
+// sentence: "" for any other node, else why the controls are not there — on a failover node they are hidden, not
+// disabled (operator, 2026-11-17), and each screen shows this once as its notice.
+export const foRoWhy = id => {
+  const a = foSrcOf(id);
+  return a ? T("Read-only: this node is a copy of {v1} — change {v1} instead", { v1: Store.nodeName(a) }) : "";
+};
+// How many of the primary's devices are online on its failover node right now — the proof a domain repoint took
+// (operator, 2026-11-17: once the primary goes down, say the failover node is serving). reconcile gives each target on a
+// pair `served`, the member the device is online on (else a live one with the interface, else the primary), so a target
+// of `aid` served by `bid` AND online is a device on the failover node. Callers ask only while the primary is not
+// reporting — nothing on a healthy fleet's poll. ONE pass per poll counts every pair at once (a device once per pair), kept
+// in a WeakMap on that poll's Store.recon (a new object every poll), so the Failover panel and every pair mark share it and
+// a past poll's recon is freed with it (review F3, verify F7/F8).
+const _fsv = new WeakMap();
+export const foServingOn = (aid, bid) => {
+  const r = Store.recon || {};
+  let m = _fsv.get(r);
+  if (!m) {
+    m = new Map();
+    for (const p of (r.peers || [])) {
+      const seen = new Set();
+      for (const t of (p.targets || [])) if (t.served && t.served !== t.node && t.online) seen.add(t.node + "|" + t.served);
+      for (const k of seen) m.set(k, (m.get(k) || 0) + 1);
+    }
+    _fsv.set(r, m);
+  }
+  return m.get(aid + "|" + bid) || 0;
+};
+// How many peers a failover node's copy of `iface` HOLDS — from the failover node's own report, the one fact behind "they
+// are on this server" (operator, 2026-11-16: its interfaces must not read as empty; verify F5/F8: never the primary's count,
+// never the primary's live report — the copy may hold none yet, and the primary may be the node that is down). Peers on a
+// wg/awg interface (less the ones the panel calls unmanaged), passwords on a WDTT or csqtt server. A copy is what the failover
+// node's own RECORD holds (verify F16/F17): a WDTT or csqtt server it has a record of, an interface that is neither a mesh
+// link nor one it runs on its own (`unmanaged_ifaces`) — a read-only node records nothing but its primary's copies. null:
+// not a copy. iface "" → the node's total. Every target names the primary, so the panel lists these peers there.
+// foCountsOf gives the same copies' { held, online } — online from the same report (a peer's handshake, a password's
+// session), so a failover node's cards read online / total like any node's (operator, 2026-11-17: never hide the count).
+// Online only while that node is live: a stale report keeps its last flags, and reconcile counts none there (review F1).
+export const foCountsOf = (id, iface) => {
+  if (!Store.isMirror(id)) return null;
+  const st = Store.stats[id] || {}, nr = (Store.nodes || []).find(x => x.id === id) || {};
+  const live = !nodeStale(id);
+  const own = new Set(nr.unmanaged_ifaces || []);
+  const one = n => {
+    const fam = (nr.wdtt_cfg || {})[n] ? "wdtt" : (nr.csqtt_cfg || {})[n] ? "csqtt" : "";
+    if (fam) {                                    // a recorded server: its passwords, none while it is not reported yet
+      const sc = (st[fam] || []).find(x => x && x.iface === n);
+      const pw = Object.values((sc && sc.passwords) || {});
+      return { held: pw.length, online: live ? pw.filter(p => p && p.online).length : 0 };
+    }
+    if (Store.ifaceIsSystem(id, n) || own.has(n)) return null;
+    const i = (st.interfaces || {})[n];
+    if (!i) return null;
+    const orph = new Set((Store.recon.orphans || []).filter(o => o.node === id && o.iface === n).map(o => o.pubkey));   // unmanaged peers (F18)
+    const mine = (i.peers || []).filter(p => p && !orph.has(p.public_key));
+    return { held: mine.length, online: live ? mine.filter(p => p.online).length : 0 };
+  };
+  if (iface) return one(iface);
+  return Store.userIfacesOf(id).reduce((s, n) => { const c = one(n); return c ? { held: s.held + c.held, online: s.online + c.online } : s; }, { held: 0, online: 0 });
+};
+
+// An interface setting's name as the console says it — a rebuild's preview and a failover node's drift row (one map).
+export const ifFieldLabel = k => ({ mtu: T("MTU"), listen_port: T("port"), address: T("address"), awg_params: T("obfuscation") })[k] || k;

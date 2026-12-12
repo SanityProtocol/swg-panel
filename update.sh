@@ -15,6 +15,8 @@
 #         --no-components  swg only (panel/noded/agent + swg images) — skip ALL third-party: wg/awg datapath,
 #                          docker engine AND turn-proxy servers (this is what the one-click panel update uses)
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
+[ -z "${SWG_RESULT_FILE:-}" ] || { echo "✗ SWG_RESULT_FILE belongs to an install — this command writes no result and changes nothing with it set; run it without SWG_RESULT_FILE" >&2; exit 1; }   # before anything (lib/common.sh)
 
 DRYRUN=false; ASSUME_YES=false; FORCE=false; NO_COMPONENTS=false; NODE_ONLY=false
 for a in "$@"; do case "$a" in
@@ -697,9 +699,12 @@ if mode == "write":
     st = os.stat(np)
     nodes[nid]["endpoint_host"] = cand
     tmp = np + ".swg-seed.tmp"
-    with open(tmp, "w") as f:
+    try: os.unlink(tmp)
+    except OSError: pass
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte,
+    os.fchown(fd, st.st_uid, st.st_gid); os.fchmod(fd, st.st_mode & 0o7777)          # then the store's own, still empty
+    with os.fdopen(fd, "w") as f:
         json.dump(nodes, f, indent=2); f.write("\n")
-    os.chown(tmp, st.st_uid, st.st_gid); os.chmod(tmp, st.st_mode & 0o7777)
     os.replace(tmp, np)
 print(cand)
 PYSEED
@@ -964,6 +969,18 @@ ensure_awg_datapath(){   # HEAL (install-if-missing) a WORKING AmneziaWG on a ba
     else
       DID_FAIL=yes; warn "AmneziaWG tools are installed but Secure Boot refuses its kernel module on $(uname -r), and the userspace datapath could not be installed — awg interfaces cannot come up until the key is enrolled (the steps above)"
     fi
+    return 0
+  fi
+  # A reboot pending: no module for the running kernel, the newest installed kernel has one (user report 2026-11-13). Every
+  # update spent minutes on a build that cannot succeed — the running kernel's headers were gone from the archive — and closed
+  # with "install matching linux-headers". Only while amneziawg-go serves the interfaces meanwhile; without it, the heal below
+  # still tries to give them a datapath now; and while apt can still fetch the running kernel's headers (card review F1) — asked
+  # of lists refreshed in this run (F10) — the heal builds the module for it now, no reboot needed. A module recorded as not
+  # compiling on the running kernel leaves the reboot as the only fix, headers or not (F9).
+  local _rk="" _hc=""
+  if [ "$_tools" = yes ] && have amneziawg-go && _rk="$(awg_reboot_kernel)" \
+     && { awg_build_failed_here || { apt_refresh; _hc="$(pkg_candidate "linux-headers-$(uname -r)")"; [ -z "$_hc" ] || [ "$_hc" = "(none)" ]; }; }; then
+    note "AmneziaWG: the kernel module is ready for kernel $_rk, installed but not running yet — reboot this server to start it; awg interfaces stay on the userspace datapath until then (nothing to build for $(uname -r))"
     return 0
   fi
   # Nothing new to try: the module did not compile on this kernel, and neither the package nor upstream has moved since.
@@ -1472,9 +1489,12 @@ ensure_acme_client(){   # HEAL (install-if-missing) the ACME client on a bare-me
       return 0
     fi
   done
-  local email; email="$(sed -n 's/^ACME_EMAIL=//p' "$conf" 2>/dev/null | sed -n 1p)"
+  # …with the account address only when install.conf holds one that IS an address — judged by the installers' own
+  # acme_email_take (lib/common.sh), which says a value it drops. Since item 26 an install may have none, and this
+  # line made one up in its place (review F1). The value goes unquoted into `sh -c`: the other reason it is judged.
+  local ACME_EMAIL=""; acme_email_take "$(sed -n 's/^ACME_EMAIL=//p' "$conf" 2>/dev/null | sed -n 1p)"
   info "Installing acme.sh (TLS mode $mode needs it; renewals and address changes were failing without it)"
-  sh -c "curl -fsSL https://get.acme.sh | sh -s email=${email:-admin@localhost}" >/dev/null 2>&1 || true
+  sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}" >/dev/null 2>&1 || true
   [ -x /root/.acme.sh/acme.sh ] && { DID_UPDATE=yes; note "acme.sh: installed (TLS mode $mode needs it)"; ok "acme.sh installed"; } \
     || warn "couldn't install acme.sh — renewals and address changes will keep failing until it is"
   return 0; }
@@ -1652,7 +1672,12 @@ if not (tls.get("email") or "").strip() and (os.environ.get("ACME_EMAIL") or "")
 if not changed:
     raise SystemExit(0)
 tmp = p + ".tmp"
-with open(tmp, "w") as f: json.dump(d, f, indent=2)
+try: os.unlink(tmp)
+except OSError: pass
+fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte, as its other writers
+st = os.stat(os.path.dirname(os.path.abspath(p)))   # …and the state directory's owner, the panel's: a root's 0600 file is one
+os.fchown(fd, st.st_uid, st.st_gid)                  # it cannot read (an older seed left this file root's 0644)
+with os.fdopen(fd, "w") as f: json.dump(d, f, indent=2)
 os.replace(tmp, p)
 print(", ".join(changed))
 PYACC
@@ -1967,6 +1992,11 @@ if ! $NODE_ONLY && [ -f "$PANEL_DIR/swg-panel-server" ]; then
     if [ -f /usr/local/bin/swg-passwd ] && [ -f "$SRC/swg-passwd" ]; then
       run cp "$SRC/swg-passwd" /usr/local/bin/swg-passwd; run chmod 755 /usr/local/bin/swg-passwd; ok "swg-passwd refreshed"
     fi
+    # swg-app-code (root's one-time code for the CSQTT app, 1.8.12) ships with the panel too. ⚠️ INSTALLED, not only
+    # refreshed where present: a panel updated from a build that had no such tool would otherwise never get it.
+    if [ -f "$SRC/swg-app-code" ]; then
+      run cp "$SRC/swg-app-code" /usr/local/bin/swg-app-code; run chmod 755 /usr/local/bin/swg-app-code
+    fi
     # swg-netctl (privileged network/TLS helper) — refresh the binary in place when already installed
     # (first-time provisioning of the binary + trigger units is done by install-host.sh).
     if [ -f /usr/local/bin/swg-netctl ] && [ -f "$SRC/swg-netctl" ]; then
@@ -2039,7 +2069,7 @@ if [ -f "$NODED_DIR/swg-noded" ] || [ -f "$AGENT_DIR/swg-agent" ]; then
   if log_ns_build "$NODED_DIR/swg-noded"; then ensure_log_ns swg-node swg-noded.service; fi   # HEAL, as for the panel
   ensure_noded_no_nnp    # MIGRATE: retract NoNewPrivileges — it blocked the AppArmor transition wg-quick/awg-quick need
   ensure_noded_reach_sweep "$NODED_DIR"   # HEAL: the drop-in that sweeps the device-access tables when an OLDER swg-noded starts
-  ensure_wg_apparmor     # HEAL: let the confined wg CLI reach the UAPI sockets (wdtt / csqtt / awg-userspace)
+  ensure_wg_apparmor     # HEAL: the confined wg CLI reaches the UAPI sockets (wdtt / csqtt / awg-userspace); wg-quick reads the exits' .conf (25.04+)
   ensure_awg_datapath    # HEAL: install AmneziaWG if missing, rebuild its module, else userspace
   ensure_awg_pkg_follow  # FOLLOW: the amnezia packages to the PPA's build (module + tools); load it only where nothing uses it
   ensure_awg_quick_unit  # HEAL: the awg-quick@ template + the per-interface enable, so awg survives a reboot
@@ -2066,6 +2096,9 @@ if ! $NODE_ONLY && docker_stack_live; then
       turn_sock_buf_host   # the turn-family listeners' socket-buffer caps: the container cannot raise them either
       [ "$TURN_SOCK_BUF_CHANGED" = 1 ] && note "UDP socket-buffer caps raised on the host for turn-family listeners (99-swg-turn.conf; servers pick them up on their next restart)"
       [ "$TURN_SOCK_BUF_LOW" = 1 ] && note "UDP socket-buffer caps could not be raised on this host (net.core.{r,w}mem_max) — csqtt handshakes may fail under load"
+      conntrack_size_host  # the conntrack table: the container cannot size it (bare metal: swg-noded does)
+      [ "$CT_SIZE_CHANGED" = 1 ] && note "conntrack table raised on the host (99-swg-conntrack.conf)"
+      [ "$CT_SIZE_LOW" = 1 ] && note "the conntrack table could not be raised on this host (net.netfilter.nf_conntrack_max) — a full table refuses new connections"
     fi ;;
   esac
   # migrate existing docker panels: the panel matches a master's co-located node by the HOST hostname, which it
@@ -2447,7 +2480,7 @@ PYDRIFT
     if should_update "docker ($prof, source build)" "$DOCKER_DIR"; then
       info "restaging source + rebuilding ($DOCKER_DIR)"
       for f in Dockerfile Dockerfile.node .dockerignore VERSION \
-               swg-panel-server swg-agent swg-noded swg-sni swg-relay swg-sub swg-passwd \
+               swg-panel-server swg-agent swg-noded swg-sni swg-relay swg-sub swg-passwd swg-app-code \
                index.html app.css app.js reconcile.js $SUB_WEB; do
         [ -e "$SRC/$f" ] && run cp -a "$SRC/$f" "$DOCKER_DIR/"
       done

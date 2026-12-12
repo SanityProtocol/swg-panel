@@ -15,8 +15,10 @@
  *      --perturb        enabledTurnForks lets a hidden fork through again → RED in [1]
  *      --perturb-chart  the Overview reads the pickers' set again (a hidden fork's traffic gone) → RED in [2]
  *      --perturb-cli    pickerEntries ranks a `cli` client as an app again (a turn.js copy) → RED in [4]
+ *      --perturb-rowline the csqtt row's buttons name an app of another line again (a turn.js copy) → RED in [4]
  * [4] (S13a) csq-socks, a command-line csqtt client (`cli`), ranks after the desktop apps of its band: the csqtt fork's
- *     system default on Linux stays FOCSQ — as the sub page ranks it — and csq-socks is listed last, tagged CLI
+ *     system default on Linux is La Lune — as the sub page ranks it for a 2.1 server (FOCSQ speaks 2.5 only since 1.8.12
+ *     item 31a) — and csq-socks is listed last, tagged CLI; a FOCSQ saved as 2.1's default leaves the button on La Lune
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -27,12 +29,15 @@ import { spa, check, done, ROOT } from "./spa_env.mjs";
 const PERTURB = process.argv.includes("--perturb");
 const PERTURB_CHART = process.argv.includes("--perturb-chart");
 const PERTURB_CLI = process.argv.includes("--perturb-cli");
+const PERTURB_ROWLINE = process.argv.includes("--perturb-rowline");
 const { Store } = await spa("store.js");
 let T;
-if (PERTURB_CLI) {   // a turn.js copy OUTSIDE the served tree, its siblings by absolute URL (the shared Store instance)
-  const src = fs.readFileSync(path.join(ROOT, "js", "turn.js"), "utf8"), a = "isCli: !!cl.cli, native, obf,";
+const PLANT = PERTURB_CLI ? ["isCli: !!cl.cli, native, obf,", "isCli: false, native, obf,"]
+  : PERTURB_ROWLINE ? ["const own = es.filter(speaks21), pool = own.length ? own : es;", "const pool = es;"] : null;
+if (PLANT) {   // a turn.js copy OUTSIDE the served tree, its siblings by absolute URL (the shared Store instance)
+  const src = fs.readFileSync(path.join(ROOT, "js", "turn.js"), "utf8"), [a, b] = PLANT;
   if (src.split(a).length !== 2) { console.log("ANCHOR MISSING — would FALSE-PASS"); process.exit(1); }
-  const copy = src.replace(a, "isCli: false, native, obf,").replaceAll('from "./', 'from "' + pathToFileURL(path.join(ROOT, "js")).href + "/");
+  const copy = src.replace(a, b).replaceAll('from "./', 'from "' + pathToFileURL(path.join(ROOT, "js")).href + "/");
   if (/(?:from\s*|import\s*\(\s*)['"]\.{1,2}\/|import\.meta\.url/.test(copy)) { console.log("ANCHOR MISSING — a relative import is left: would FALSE-PASS"); process.exit(1); }
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "spa-hidden-cli-")), file = path.join(dir, "turn.mjs");
   fs.writeFileSync(file, copy);
@@ -47,15 +52,15 @@ Store.turnCatalog = { servers: [
   { id: "WINGS-N", label: "WINGS-N", kind: "turn" },
   { id: "MYSOREZ", label: "MYSOREZ", kind: "turn", hidden: true },
   { id: "Moroka8", label: "Moroka8", kind: "turn", hidden: true },
-  { id: "samosvalishe", label: "hack-diaz", kind: "turn" },
+  { id: "samosvalishe", label: "hackdiaz", kind: "turn" },
   { id: "amurcanov", label: "amurcanov", kind: "wdtt", product: "WDTT",
     compat: { wdttapp: "native", wdttplus: "friendly", qwdtt: "friendly", vkturnproxy: "friendly" } },
   { id: "qwdtt", label: "SpaceNeuroX", kind: "wdtt", product: "qWDTT" },
   { id: "xxcipherx", label: "XXcipherX", kind: "wdtt", product: "WDTT", hidden: true },
   { id: "cacggghp", label: "cacggghp", kind: "turn", hidden: true },
-], clients: {   // as served: amurcanov's own app cannot open one-tap, WDTT-Plus can
+], clients: {   // as served: amurcanov's own app cannot open one-tap, TARVIS can
   wdttapp: { name: "WDTT", author: "amurcanov", platforms: { android: { github: "g" } } },
-  wdttplus: { name: "WDTT-Plus", author: "Ivan4537", platforms: { android: { github: "g", autostart: true } } },
+  wdttplus: { name: "TARVIS", author: "Ivan4537", platforms: { android: { github: "g", autostart: true } } },
   qwdtt: { name: "qWDTT", author: "SpaceNeuroX", platforms: { android: { github: "g" } } },
   vkturnproxy: { name: "VK TURN Proxy", platforms: { ios: { github: "g", autostart: true } } } } };
 
@@ -91,7 +96,7 @@ check("[2] the Overview reads that set, not the pickers' (which drops hidden for
 console.log("\n[3] a WDTT fork's own app is its default");
 Store.panelSettings = {};   // no operator choice
 const amurAndroid = turnForkPlatforms(Store.turnCatalog.servers.find(f => f.id === "amurcanov")).find(p => p.os === "android");
-check("[3] amurcanov on Android, no operator choice: its own WDTT, though WDTT-Plus opens one-tap",
+check("[3] amurcanov on Android, no operator choice: its own WDTT, though TARVIS opens one-tap",
       amurAndroid && amurAndroid.name === "WDTT" && amurAndroid.native === true, amurAndroid);
 const TSRC = fs.readFileSync(path.join(ROOT, "js", "turn.js"), "utf8");
 check("[3] no one-tap substitution, no default_client, no xxcipher left in the SPA's default rule",
@@ -101,15 +106,20 @@ console.log("\n[4] a command-line client ranks after the apps (csq-socks, S13a)"
 Store.turnCatalog.servers.push({ id: "csqtt", label: "amurcanov", kind: "csqtt", product: "CSQTT",
   compat: { csqttapp: "native", focsq: "friendly", lalune: "friendly", csqsocks: "friendly", vkturnproxy: "friendly" } });
 Object.assign(Store.turnCatalog.clients, {   // the served shapes (swg-panel-server TURN_CLIENTS), Linux only where it matters
-  csqttapp: { name: "CSQTT", author: "amurcanov", platforms: { android: { github: "g", autostart: true } } },
-  focsq: { name: "FOCSQ", author: "luminescq", platforms: { linux: { github: "g" }, windows: { github: "g" } } },
-  lalune: { name: "La Lune", author: "Endlad2", platforms: { linux: { github: "g" }, windows: { github: "g" }, android: { github: "g", autostart: true } } },
-  csqsocks: { name: "csq-socks", author: "SanityProtocol", cli: true, platforms: { linux: { github: "g" }, windows: { github: "g" } } } });
+  csqttapp: { name: "CSQTT", author: "amurcanov", csqtt_lines: ["2.1", "2.5"], platforms: { android: { github: "g", autostart: true } } },
+  focsq: { name: "FOCSQ", author: "luminescq", csqtt_lines: ["2.5"], platforms: { linux: { github: "g" }, windows: { github: "g" }, android: { github: "g", autostart: true } } },
+  lalune: { name: "La Lune", author: "Endlad2", csqtt_lines: ["2.1", "2.5"], platforms: { linux: { github: "g" }, windows: { github: "g" }, android: { github: "g", autostart: true } } },
+  csqsocks: { name: "csq-socks", author: "SanityProtocol", cli: true, csqtt_lines: ["2.1", "2.5"], platforms: { linux: { github: "g" }, windows: { github: "g" } } } });
 const csq = Store.turnCatalog.servers.find(f => f.id === "csqtt");
 const lin = T.pickerEntries(csq, "linux");
 check("[4] csqtt on Linux: csq-socks is listed last, tagged CLI", lin.length === 3 && lin[2].cid === "csqsocks" && lin[2].isCli === true,
       lin.map(e => [e.cid, e.isCli]));
 const linDef = turnForkPlatforms(csq).find(p => p.os === "linux");
-check("[4] …and the system default there stays FOCSQ, as the sub page ranks it", linDef && linDef.name === "FOCSQ", linDef);
+check("[4] …and the system default there is La Lune, as the sub page ranks it for a 2.1 server (FOCSQ speaks 2.5 only)", linDef && linDef.name === "La Lune", linDef);
+Store.panelSettings = { turn_client_default: { csqtt: { linux: "focsq", android: "lalune" } } };   // FOCSQ saved as 2.1's, as before item 31a
+const saved = Object.fromEntries(turnForkPlatforms(csq).filter(p => !p.disabled).map(p => [p.os, p.name]));
+check("[4] a FOCSQ saved as 2.1's Linux default leaves that button on La Lune, which 2.1 servers hand out; a saved 2.1 app (Android) still shows",
+      saved.linux === "La Lune" && saved.android === "La Lune" && saved.windows === "La Lune", saved);
+Store.panelSettings = {};
 
-done(PERTURB || PERTURB_CHART || PERTURB_CLI);
+done(PERTURB || PERTURB_CHART || PERTURB_CLI || PERTURB_ROWLINE);

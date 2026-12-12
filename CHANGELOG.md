@@ -3,6 +3,164 @@
 All notable user-facing changes to **swgPanel**. This file starts at `1.3.11-beta`;
 earlier releases predate the changelog — see the git history. · Русский: [CHANGELOG.ru.md](CHANGELOG.ru.md)
 
+## [1.8.12-beta] — 2026-12-12
+
+### Added
+
+- **People pick their own app on the subscription page.** A connection's card names its app ("<app> by <author>",
+  "AmneziaWG · AmneziaVPN"); where several apps on that device can connect, the badge lists them, your default first,
+  and the link, QR, Start and download follow the pick, kept on that device. WireGuard and AmneziaWG cards also offer
+  Rawline / RawlineMobile and WINGS V (Android), and Start opens the app picked.
+- **The subscription page has computer and tablet layouts:** your devices down the side and one connection beside them,
+  its config next to the QR. Phones keep their layout.
+- **Two more client apps, MCRF and Rawline, both one tap.** MCRF (Android 10+, Windows) connects to csqtt 2.1 and 2.5,
+  WDTT and plain WireGuard / AmneziaWG; Rawline (Windows, Linux, macOS) and RawlineMobile (Android) to csqtt 2.5, WDTT and
+  hackdiaz. Where no default app is saved, a one-tap app now leads; a saved default stays.
+- **MRTT, a csqtt fork.** A csqtt server can run ttrroyy's MRTT, chosen at create or switched from amurcanov's csqtt and
+  back with its users kept, for the MRTT app (Android), which connects through VK Teams with no call link or sign-in. The
+  panel takes MRTT from ttrroyy's own releases, checked against their published checksum, and you move your servers to a
+  new one from Server updates, as with a turn proxy; nobody reviews a new MRTT release before it reaches them. A panel
+  with its own saved list of turn proxies offers MRTT once it is ticked in Settings → Turn proxies.
+- **A csqtt update that does not stay up is undone:** a build that exits within seconds of its start is replaced by the
+  one before, and the update row says why.
+- **A WDTT server can change its fork after it is created** (Server fork, in the WDTT-proxy sheet), keeping its users,
+  passwords, links, address and key; the node goes back to the old fork by itself if the new one does not stay up.
+  Devices on ildarmaga or TARVIS need the VPN turned off and on once.
+- **Failover nodes.** A node's page → the shield → *Add failover node* makes a second server a live, read-only copy of
+  the node — interfaces, keys, peers, WDTT and csqtt servers, turn proxies, limits and exits — so pointing the node's
+  domain at it is the whole failover, and nobody re-imports. Both serve at once. The preview says what blocks it (keys
+  not in the Encryption Vault) and what to do (firewall ports, IP endpoints, exits that need the spare's own config); both
+  pages show who is serving and what is not ready. README.technical, "Failover nodes", has the details.
+- **Speed and volume limits for users, groups and devices.** A speed limit (download, upload or combined, in Mbit/s; a
+  connection can have its own) and a volume limit (GB a day, week, month or in total; at the limit the device is cut off
+  or slowed to 1 Mbit/s). The most specific speed limit applies; every volume limit counts, and the first used up acts. A
+  Limits button on the QR page holds them with the access date, and the subscription page shows what is used and left.
+  Volume limits need the traffic history on.
+- **A node short of CPU hands established connections to the kernel's fast path** — from 70 % CPU by default, set per
+  node in Node settings → Datapath → Fast lane. While it is on, a block, a cut or a routing change reaches a running
+  connection within 5 seconds, and its traffic figures are rougher.
+- **The torrent filter can keep no exceptions:** a flagged device's every connection to a port from 1024 up is then
+  treated like its torrents.
+- **Nodes can compress what they send the panel** (Settings → Network → Node uploads, off by default): about a third of
+  the bytes.
+- **A WARP exit can run over MASQUE** — HTTP/3 or HTTP/2 on port 443, which a filter sees as ordinary HTTPS — chosen
+  when you register it, or switched either way later with its Cloudflare account kept (about 20 seconds, during which its
+  users leave by the node's own address, or are held by its kill-switch). It is slower than WireGuard and meant for
+  networks that cut WireGuard to Cloudflare: at Moscow's evening peak on our test node WireGuard WARP stalled after about
+  200 KB, while MASQUE carried 33–43 Mbit/s. From a server in Russia, MASQUE lands at Cloudflare's Moscow site (DME),
+  where sites blocked in Russia stay blocked; the exits grid shows where each MASQUE exit lands. The node runs it through
+  usque, built by us from a pinned commit.
+- **An exit can have backup exits, in order.** While it is down, its traffic leaves by the first backup that works and
+  moves back by itself; only when they are down too does its kill-switch decide. A WireGuard WARP exit and a MASQUE one
+  can back each other up.
+- **The CSQTT app can join the panel with a one-time code** (Nodes → Add node → *Code for the app*, Settings →
+  Integrations → Apps, or `swg-app-code` on the panel's server), then add a node, create a CSQTT server and get its own
+  device there through its own API. Its access can be revoked in Settings.
+- **An install says whether what it installed works:** status 3 when the panel did not start (or, when a result is asked
+  for, when the node's first sync failed), and the verdict as JSON in `SWG_RESULT_FILE`.
+
+### Changed
+
+- **VK has let no guest into a call since 2 December.** csqtt links no longer carry VK call hashes and nothing warns that
+  a csqtt user has no VK link; a new csqtt server starts on 2.5 (the iPhone app connects to 2.1 only). amurcanov's WDTT
+  app (1.2.4) and luminescq's PWDTT (1.6.0), which can no longer connect, are no longer offered; on Android, amurcanov's
+  WDTT servers offer MCRF instead. hackdiaz's command-line client now signs in with your VK account's browser cookies,
+  from `vk-cookies.txt` in the folder it is started from.
+- **FOCSQ is offered for csqtt 2.5 servers, on Android too,** and no longer for 2.1, which FOCSQ 2.0 does not connect to
+  (on Windows and Linux La Lune takes its place there).
+- **qWDTT servers run qWDTT 1.5.1, and WDTT-Plus servers TARVIS 22** — the app is shown as TARVIS now — built by us from
+  upstream with our changes; the older builds stay for a rollback. Both apps connect through VK Teams with no call link,
+  so their "No VK call link" warning is gone. qWDTT links now carry the server's diagnostics key: users who imported
+  theirs before import it once more. A phone that updated from TARVIS v20 switches its «Анонимно» mode to VK Teams once.
+- **One name for each level: users → devices → connections,** on every screen (in Russian «устройство» and
+  «подключение»). Stored names and the API do not change.
+- **samosvalishe's fork is shown as hackdiaz** (no dash). Server names built with `{fork}` change, so importing a link
+  again can add the server a second time.
+- **Big fleets.** At 10,000 users a `users.json` save takes about 55 ms instead of 385, a node's sync about half what it
+  did, and the console's longest pause about 0.4 s instead of 4; an open console downloads the user list only when it
+  has changed. A node taking on thousands of peers at once no longer reads offline, and a Hybrid SNI node keeps a big
+  block list in its file instead of memory (about 580 MB for 1.2 million names). Each server has the 10,000 incoming
+  torrent ports to itself, so every device gets one on a big fleet too.
+- **A busy node no longer runs out of room for connections:** the kernel's connection table is raised to 65,536 places
+  per GB of RAM (a larger value you set stays), and the node page warns from 80 % full.
+- **Busy nodes spend far less CPU per packet.** Routing rules, the free blocking and the counting behind Top
+  destinations, the internet lane and Traffic by exit no longer grow with the number of subnets (up to 1,450 rules a
+  packet before, on a node with 11 subnets). **Above about 10 Mbit those three figures are sampled estimates**, within a
+  few percent over a minute; below it they are exact.
+- **A full WDTT or csqtt server says so.** The panel shows each server's users against its address pool and refuses one
+  more there, or a change that would shrink the pool below its users; a server filled some other way gets a line on its
+  node card.
+- **A WARP exit that stays dead enrols its key again by itself:** after 15 minutes, on the same account, never when its
+  network is to blame; a try that changed nothing waits 6 hours for the next.
+- **The installers no longer ask for an ACME account e-mail;** `ACME_EMAIL` stays optional.
+- **swg's ufw rules are named:** `swg-panel` (the panel's port), `swg-panel-acme` (80/tcp, which bare-metal installs now
+  open for Let's Encrypt's checks) and `swg-panel-web` (443/tcp behind nginx or Caddy), each added only where your rules
+  leave the port closed. Uninstalling removes exactly those.
+
+### Fixed
+
+- **Let's Encrypt certificates again on a server with the newest acme.sh.** acme.sh 3.1.8 refuses the ec-256 key the
+  panel asked for; orders now use ec-384, and an older certificate moves to it at its next renewal.
+- **Moving the panel from its IP address to a domain with Let's Encrypt works:** acme.sh, missing on a server installed
+  without a certificate, is installed when first needed, and the old IP address is left out of the order, which Let's
+  Encrypt refused. A change in Settings → Panel access that does not go through puts the address and TLS type back, and a bare-metal panel
+  reached by IP can save its Access settings again.
+- **A device's config and QR no longer go missing while its key is safe on the panel** — on WireGuard plus csqtt or
+  WDTT, after one failed read, or with the vault locked; nothing needs re-issuing. Edit device can unlock the vault, and
+  adding a connection no longer advises rotating a working key. A device with only csqtt or WDTT can now take a WireGuard
+  or AmneziaWG connection.
+- **WARP and WireGuard exits:** a WARP exit can be created on networks that block Cloudflare's registration address by
+  name; an exit whose server's IPv6 goes nowhere moves to IPv4 by itself; exits come up on Ubuntu 25.04 and later
+  (AppArmor); an exit no longer cuts its clients off the panel and other containers on a Docker node; and an exit whose
+  tunnel is rebuilt no longer lets clients' packets out directly past its kill-switch.
+- **A node's ingress address "Auto (public IP)" stays Auto** and follows a new public IP, with the node's interfaces and
+  turn servers. Configs and links already handed out keep the old address.
+- **csqtt:** a server whose node-made owner password started with "-" now starts, and taking over a server the CSQTT app
+  deployed no longer cuts off the phone that deployed it.
+- **A node waiting for a reboot is told to reboot,** not to run an update that cannot rebuild its AmneziaWG module.
+- **A mistyped `bootstrap.sh` command no longer re-installs a server you meant to remove;** a word it does not know stops
+  the run.
+- **`master` on a server that holds only a node converts the node and stops there,** and the node on a Docker master no
+  longer stays "waiting for connection" after a re-install.
+- **A turn proxy no longer stays down after its node's journal was killed by the watchdog** (a host stall did this on 2
+  December). A stopped proxy offers Restart.
+- **Updating a turn proxy from the update badge no longer holds its fork on that version,** and a new proxy keeps the
+  node's version instead of moving every proxy of the fork.
+- **The VK link pool takes only VK call links:** a malformed one made every later save of its users' links fail. One
+  saved before is no longer handed out.
+- **A downloaded WireGuard config has a name WireGuard takes** — at most 15 characters, "fra-edge-01-3.conf" — on the
+  subscription page too.
+- **A narrowed desktop window or a tablet keeps every screen on it,** and history charts show an outage as a gap.
+- **The PWDTT download by ildarmaga is the client again,** not its 45 MB server panel.
+
+### Security
+
+- **Saving Settings no longer sends the browser the read-only tokens' hashes and the webhooks' signing secrets.**
+- **A node's enrolment key and the panel login's password are no longer on a command line during an install,** where any
+  user of the server could read them.
+- **Files that hold a secret** (install.conf with the Cloudflare tokens, the login file, the Docker `.env`, the panel's
+  settings, the node store, interface keys, a Cloudflare Origin key) **are created with their final mode,** never readable
+  by other users for a moment.
+- **A password reset on NixOS ends the signed-in sessions;** `swg-passwd` looked for the panel's state in the wrong
+  place.
+
+### Upgrading
+
+- **Several features need the 1.8.12 node** — WARP over MASQUE (on a failover node too), exit backups, speed limits, a
+  failover pair's return path. Their screens say so until the node is updated.
+- **Going back to 1.8.11 — WARP over MASQUE.** 1.8.11 has no MASQUE exits: switch each one to WireGuard first (its
+  account is kept).
+- **Going back to an older version — a server a failover pair routes through** keeps the rules that send replies back by
+  link, which the older version cannot see. README, "Going back to an older version?", gives the lines that remove them.
+- **Going back to 1.8.11 — the code for the app.** `swg-app-code` stays in /usr/local/bin and does nothing there:
+  1.8.11 has no app pairing. Remove it by hand if you like.
+- **Going back to 1.8.11 — firewall rules.** The ufw rules 1.8.12 opens are named — `swg-panel`, `swg-panel-acme`,
+  `swg-panel-web` — and keep working on 1.8.11, but 1.8.11's uninstall does not know them. After uninstalling there,
+  remove them by hand: `ufw delete allow swg-panel` (and the others, if `ufw status` shows them), then
+  `rm /etc/ufw/applications.d/swg-panel*`.
+- **Going back to 1.8.11 — the server's journal.** On bare metal, swg's own journal on a server (journald@swg-node)
+  keeps the setting 1.8.12 gave it: restart after a crash. It does no harm there, and uninstalling 1.8.11 removes it.
+
 ## [1.8.11-beta] — 2026-11-01
 
 ### Added
@@ -227,7 +385,7 @@ earlier releases predate the changelog — see the git history. · Русски�
 - **Mesh AWG parameters are set per link.** A server's own mesh AWG parameters moved onto the links they applied to;
   nothing changes on the wire.
 - **MYSOREZ, Moroka8 and XXcipherX are hidden**, with the MYSOREZ and XXcipherX apps — their development has stopped.
-  Servers already running them keep working. samosvalishe's fork is now shown as hack-diaz.
+  Servers already running them keep working. samosvalishe's fork is now shown as hackdiaz.
 
 ### Fixed
 

@@ -12,9 +12,9 @@
 
 import { T, Trich, Tsplit, plural, srvText, locale, fmtNum } from "./i18n.js";
 import { normVkLink, _VK_CALL_RE } from "./peer-ui.js";   // validate pool links by the same rule as the per-user field
-import { awgDict3, nodeStale, P2P_PORTOK_DEFAULT, PORTOK_WIDE, portokRead, portokSame } from "./model.js";
+import { awgDict3, nodeStale, P2P_PORTOK_DEFAULT, PORTOK_WIDE, portokNone, portokRead, portokSame, portokText, foRoWhy, foSrcOf } from "./model.js";
 import {
-  BASE, ago, dur, ipChoices, seen, url, fmtBytes, panelNow, panelNowS, isMobile,
+  BASE, ago, dur, ipChoices, isPrivIp, seen, url, fmtBytes, panelNow, panelNowS, isMobile,
 } from "./util.js";
 import {
   LEAVE_MSG, clearUnsavedGuard, setUnsavedGuard,
@@ -45,18 +45,19 @@ import {
   AsnHint, BlockListPicker, CAT_PROVIDER_DEFAULTS, DescInfo, FleetAssign, HostHealth, ListInfo,
   MODE_META, ModeTabs, NewBlockCatSheet, ProvTag, blockCatDisabled, blockSrcOk, capBadges, catCap, catDescOf,
   blistText, blockCatLabel, catLabelOf, catListUrl, catRawId, catUsableInMode, loadBlockCatalog, newRid,
-  TargetField, candAddr, cardAddrs, cardGateway, isCardName, candOf, exitHealth, exitIsDialin, exitOptionGroups, exitProv, fleetRuleCats, provLabelOf, provName, providerColor, providerUsage, reportDropped,
+  TargetField, candAddr, cardAddrs, cardGateway, isCardName, candOf, exitHealth, exitIsDialin, exitIsWarp, WARP_RU_COLOS, exitDefaultTitle, exitViaName, exitBackupPick, exitOptionGroups, exitProv, fleetRuleCats, provLabelOf, provName, providerColor, providerUsage, reportDropped,
   resetRouting, sizeSummary,
   exitHealthMark, RoutingRules, rulesTitle, rulesSummary, egressSaveBlock,
   p2pVal, p2pRec, p2pTarget, p2pLabel, p2pTargetOpts, p2pTargetHints,
 } from "./routing.js";
 import { awgFieldCheck } from "./mimic.js";   // a template value a dial-in exit can take: one every app reads
+import { AppCodeSheet } from "./sheets-crud.js";   // «Code for the app»: the same sheet «Add node» opens
 import { LogViewer } from "./journal.js";   // Settings → Logs, the live viewer (docs/LOGS-PLAN.md §5)
 import { classifyAll } from "./classify.js";   // the one grammar — CustomListSheet accepts what a rule accepts
 import { customCaps, customTargets, rulesToRows, rowsToRules, adoptRows, PORTS_MAX_TOKENS } from "./rulerows.js";   // what a list record holds — preact-free, so it is gated
 import {
   TURN_FORKS_DEFAULT, TurnCollectedIps, openRosterCheck, openServerClients, openServerDefaults,
-  turnDialFallback, turnForkPlatforms, turnUpdateTarget, turnUpdating,
+  turnDialFallback, turnForkPlatforms, turnUpdateTarget, turnUpdating, csqttForkLine,
 } from "./turn.js";
 import {
   IgnoredIfacesCard, openIfaceEditor, AwgGenField, Awg3Grid, AWG3_EDIT_COLS, MeshGenField,
@@ -85,6 +86,9 @@ const html = htm.bind(h);
 // request follows. A pool edit moves real users, so the panel should never make the operator watch a spinner
 // to find out whether their click landed.
 const VK_PAGE_INLINE = 5, VK_PAGE_SHEET = 15;
+// a failover node's own fields on the per-node save — the server's _FO_NODE_LOCAL; the rest it follows from its primary
+const FO_NODE_OWN = new Set(["endpoint_host", "endpoint_hosts", "log_mb", "mesh_subnet", "mesh_port", "mesh_prefix", "mesh_egress_ip",
+                             "default_egress_ip", "panel_ip"]);
 
 // The pool is NOT in the poll — it carries only vk_pool_rev, a live count and the check's state. The editor fetches
 // the list (GET /api/vk-pool) when that rev moves, and the check's answers when vk_check.seq does. One module-level
@@ -259,6 +263,7 @@ function VkPoolRows({ P, rows, withDate }) {
   const clear = id => setDraft(d => { const n = { ...d }; delete n[id]; return n; });
   return html`<div class="vkpool">
     ${rows.map(e => { const v = urlOf(e), held = P.holders(e.url), edited = normVkLink(v) !== e.url;
+      const notCall = !_VK_CALL_RE.test(normVkLink(e.url));   // an older build's row the panel holds dead: edit or remove it
       const save = () => { if (P.saveUrl(e, v)) clear(e.id); };
       return html`
       <div class=${"vkpool-row" + (e.dead ? " dead" : "") + (e.dead_by === "check" ? " vkgone" : "")} key=${e.id}>
@@ -270,14 +275,15 @@ function VkPoolRows({ P, rows, withDate }) {
                                 if (ev.key === "Escape") clear(e.id); }}/>
           ${edited ? html`<button class="btn btn-mini vkbox-save" onClick=${save}
             title=${T("Save this link (or press Enter)")}><${Ic} i="check"/></button>` : null}
-          ${e.dead_by === "check" && !edited ? html`<span class="vkpool-gone" title=${T("VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.")}>${T("VK: no longer exists")}</span>` : null}
+          ${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone" title=${T("VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.")}>${T("VK: no longer exists")}</span>` : null}
+          ${notCall && !edited ? html`<span class="vkpool-gone" title=${T("Saved by an older version, this is not a VK call link — it is not handed out. Edit it or remove it.")}>${T("Not a VK call link")}</span>` : null}
         </div>
         ${withDate ? html`<span class="vkpool-added" title=${T("When it was added")}>${e.added ? ago(e.added) : "—"}</span>` : null}
         <span class=${"vkpool-held" + (held ? "" : " none")} title=${T("Users holding this link")}>${held || "—"}</span>
-        <${VkCheckBtn} P=${P} e=${e}/>
-        <button class=${"btn btn-ghost btn-mini iconbtn vkpool-dead" + (e.dead ? " on" : "")} onClick=${() => P.toggleDead(e)}
+        ${notCall ? null : html`<${VkCheckBtn} P=${P} e=${e}/>`}
+        ${notCall ? null : html`<button class=${"btn btn-ghost btn-mini iconbtn vkpool-dead" + (e.dead ? " on" : "")} onClick=${() => P.toggleDead(e)}
           title=${e.dead ? T("Mark as alive — hand it out again") : T("Mark as dead — stop handing it out and move its users off")}>
-          <${Ic} i=${e.dead ? "check" : "off"}/></button>
+          <${Ic} i=${e.dead ? "check" : "off"}/></button>`}
         <button class="btn btn-ghost btn-mini iconbtn" onClick=${() => P.remove(e)}
           title=${T("Remove from the pool")}><${Ic} i="trash"/></button>
       </div>`; })}
@@ -587,9 +593,11 @@ export function AccountScreen() {
 // are resolved on RENDER — a module-level T() runs before loadLang() and would freeze in English.
 export const WH_EVENTS = ["peer.added", "peer.removed", "node.online", "node.offline"];   // i18n-keys
 const whEventLabel = ev => ({
-  "peer.added": T("Peer added"), "peer.removed": T("Peer removed"),
+  "peer.added": T("Device added"), "peer.removed": T("Device removed"),
   "node.online": T("Node came online"), "node.offline": T("Node went offline"),
 }[ev] || ev);
+// a webhook's row says "all events" when it gets every one — the panel stores an empty list as all of them (operator, 2026-12-01)
+const whEventsSaid = evs => (evs || []).length && !WH_EVENTS.every(e => evs.includes(e)) ? evs.map(whEventLabel).join(", ") : T("all events");
 export function WebhookSheet({ hook, onSaved, onClose }) {
   const [url, setUrl] = useState((hook && hook.url) || "");
   const [events, setEvents] = useState(new Set((hook && hook.events) || WH_EVENTS));
@@ -647,6 +655,11 @@ export function IntegrationsSettings() {
   const revoke = t => openConfirm({ title: T("Revoke API token"), confirmLabel: T("Revoke"), danger: true,
     body: Trich("Revoke *{label}*? Any integration still using it stops working immediately.", { label: t.label }),
     onConfirm: async () => { await api.apiTokenRevoke(t.id); optimistic({ ...cfg(), tokens: (cfg().tokens || []).filter(x => x.id !== t.id) }); } });
+  // a paired CSQTT app: its access is its own record, not a token of the External API — the switch above does not govern it
+  const revokeApp = a => openConfirm({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,
+    body: Trich("Revoke *{label}*? The app loses access to this panel at once. What it created stays.", { label: a.label }),
+    onConfirm: async () => { const r = await api.appRevoke(a.id); if (r && r.ok === false) return toast(srvText(r) || T("Failed"), "err");
+      optimistic({ ...cfg(), apps: (cfg().apps || []).filter(x => x.id !== a.id) }); } });
   const editHook = h => openModal(html`<${WebhookSheet} hook=${h} onClose=${closeModal}/>`);
   const delHook = h => openConfirm({ title: T("Delete webhook"), confirmLabel: T("Delete"), danger: true,
     body: Trich("Stop sending events to *{v1}*?", { v1: h.url }),
@@ -669,11 +682,20 @@ export function IntegrationsSettings() {
       <button class="btn btn-mini btn-danger" onClick=${() => revoke(t)}><${Ic} i="trash"/> ${T("Revoke")}</button></div>`)}</div>`
       : html`<p class="hint" style="margin:2px 0 0">${T("No tokens yet — create one to let an external system read the fleet.")}</p>`}
 
+    <div class="seclabel">${T("Apps")}</div>
+    <p class="hint" style="margin:0 0 10px">${T("Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.")}</p>
+    ${(c.apps || []).length ? html`<div class="toklist">${c.apps.map(a => html`<div class="tokrow" key=${a.id}>
+      <div class="tokrow-main"><span class="tokrow-label">${a.label}</span>
+        <span class="tokrow-meta">${T("added {v1}", { v1: ago(a.created) })}</span></div>
+      <button class="btn btn-mini btn-danger" onClick=${() => revokeApp(a)}><${Ic} i="trash"/> ${T("Revoke")}</button></div>`)}</div>`
+      : html`<p class="hint" style="margin:2px 0 0">${T("No app has access yet.")}</p>`}
+    <div style="margin-top:10px"><button class="btn btn-ghost" onClick=${() => openModal(html`<${AppCodeSheet}/>`)}><${Ic} i="qr"/> ${T("Code for the app")}</button></div>
+
     <div class="seclabel">${T("Webhooks")}</div>
-    <p class="hint" style="margin:0 0 10px">${T("The panel POSTs a signed JSON body to your endpoint when a peer is added/removed or a node goes online/offline. Use them for alerting or automation.")}</p>
-    ${(c.webhooks || []).length ? html`<div class="toklist">${c.webhooks.map(h => html`<div class=${"tokrow" + (h.enabled === false ? " off" : "")} key=${h.id}>
+    <p class="hint" style="margin:0 0 10px">${T("The panel POSTs a signed JSON body to your endpoint when a device is added/removed or a node goes online/offline. Use them for alerting or automation.")}</p>
+    ${(c.webhooks || []).length ? html`<div class="toklist">${c.webhooks.map(h => html`<div class=${"tokrow wh" + (h.enabled === false ? " off" : "")} key=${h.id}>
       <div class="tokrow-main"><span class="tokrow-label mono">${h.url}</span>
-        <span class="tokrow-meta">${(h.events || []).join(", ") || T("all events")}${h.enabled === false ? " · " + T("val|disabled") : ""}</span></div>
+        <span class="tokrow-meta">${whEventsSaid(h.events)}${h.enabled === false ? " · " + T("val|disabled") : ""}</span></div>
       <button class="btn btn-mini" title=${T("Send a test ping")} onClick=${() => testHook(h)}><${Ic} i="refresh"/> ${T("Test")}</button>
       <button class="btn btn-mini" onClick=${() => editHook(h)}><${Ic} i="pencil"/></button>
       <button class="btn btn-mini btn-danger" onClick=${() => delHook(h)}><${Ic} i="trash"/></button></div>`)}</div>` : null}
@@ -684,8 +706,8 @@ export function IntegrationsSettings() {
       <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/api/v1/health</span><span class="apiep-d">${T("liveness + counts (no auth)")}</span></div>
       <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/metrics</span><span class="apiep-d">${T("Prometheus exposition")}</span></div>
       <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/api/v1/servers</span><span class="apiep-d">${T("nodes with status + counts")}</span></div>
-      <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/api/v1/servers/{id}/peers</span><span class="apiep-d">${T("peers + last-handshake timing")}</span></div>
-      <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/api/v1/peers</span><span class="apiep-d">${T("all peers, per-node presence")}</span></div>
+      <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/api/v1/servers/{id}/peers</span><span class="apiep-d">${T("devices + last-handshake timing")}</span></div>
+      <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/api/v1/peers</span><span class="apiep-d">${T("all devices, per-node presence")}</span></div>
       <div class="apiep"><span class="apiep-m">GET</span><span class="mono">/api/v1/summary</span><span class="apiep-d">${T("fleet totals")}</span></div>
     </div>
     <div class="apisnip"><div class="apisnip-h">${T("Test it")}<button class="btn btn-mini" onClick=${() => copy(`curl -H 'Authorization: Bearer <token>' ${baseUrl}/api/v1/servers`, T("Command"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>
@@ -724,8 +746,14 @@ export const TLS_MODE_OPTS = () => (_tls_mode_opts || (_tls_mode_opts = [
   // names no paths — hence one label that reads true for both.
   { value: "skip", label: T("Existing certificate files (issued and renewed outside the panel)") }]));
 
+// `letsencrypt-ip` — a certificate for the panel's bare IP. Only an installer issues one (the root helper cannot, so it
+// is never an offered choice), but a panel can HAVE one — and then the Type field and the subscription card showed "—",
+// as if the panel did not know its own certificate. Listed while it is the saved type, and only then.
+const TLS_MODE_IP = () => ({ value: "letsencrypt-ip", label: T("Let's Encrypt for this IP (needs port 80 reachable)") });
+export const tlsModeOpts = saved => (saved === "letsencrypt-ip"
+  ? [TLS_MODE_OPTS()[0], TLS_MODE_IP(), ...TLS_MODE_OPTS().slice(1)] : TLS_MODE_OPTS());
 export const tlsModeLabel = (mode) =>
-  ((TLS_MODE_OPTS().find(o => o.value === (mode || "")) || {}).label || "—");
+  ((tlsModeOpts(mode).find(o => o.value === (mode || "")) || {}).label || "—");
 
 // The panel + swg-sub network address (bindable IP + port) and the ONE certificate config both derive from.
 // A change is applied LIVE: the panel dual-listens on the new address and only drops the old once the browser
@@ -1159,9 +1187,10 @@ export function AccessTLSCard({ onChange }) {
     if (subWantsPanelLive() || panelWantsSubLive()) {
       if (subWantsPanelLive() && panelWantsSubLive())
         return setMsg({ ok: false, t: T("The panel and subscription are swapping ports — a single host can't swap two ports at once. First move one of them to a spare free port and Save, then set both to their final ports and Save again.") });
-      const first = subWantsPanelLive() ? T("the panel") : T("the subscription server");
-      const second = subWantsPanelLive() ? T("the subscription server") : T("the panel");
-      return setMsg({ ok: false, t: `The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move ${first} and Save, then set ${second}'s port and Save again.` });
+      // two whole sentences, not names spliced into one: Russian declines them («порт сервера подписок»)
+      return setMsg({ ok: false, t: subWantsPanelLive()
+        ? T("The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the panel and Save, then set the subscription server's port and Save again.")
+        : T("The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the subscription server and Save, then set the panel's port and Save again.") });
     }
     const needSub = subsOn && (subBindChanged() || certChanged() || subUrlChanged());   // sub-URL change → new mount base → swg-sub must re-read it
     const pBindChg = panelBindChanged(), pUrlChg = panelUrlChanged();   // capture BEFORE setOrig resets them → so the post-save proxy guidance knows what changed
@@ -1207,7 +1236,10 @@ export function AccessTLSCard({ onChange }) {
         // and would sit AHEAD of the (unchanged) live panel: a restart would then adopt a url/base/port that never
         // took, the exact mismatch we guard against. And the sub self-healed its bind but its saved url is still new.
         // Roll the SAVED panel+sub config back to the pre-change (== live) values — a partial access block merges,
-        // keeping tls — THEN resync, so nothing is left ahead of what's actually running.
+        // keeping tls — THEN resync, so nothing is left ahead of what's actually running. The panel puts back what the save
+        // replaced first, the TLS type with it (B4: an IP under a domain's type refused this very re-save); the re-save stays
+        // for a change saved before that record existed.
+        try { await api.post("/api/access/abandon", {}); } catch (_) {}
         try {
           await api.panelSettings({ access: {
             panel: { url: orig.pUrl, host: orig.pHost || "0.0.0.0", port: +orig.pPort || 443 },
@@ -1421,7 +1453,7 @@ export function AccessTLSCard({ onChange }) {
   // actually on 127.0.0.1:8443. Safe as an early return because every hook in this component is above it.
   if (declarative) return html`<div class="card acctls">
     <div class="notice" style="margin:0 0 14px;border-color:var(--accent);background:var(--accent-dim, rgba(31,200,214,.08))"><${Ic} i="info"/><div style="min-width:0">
-      ${Trich("*This panel's address is managed declaratively.* Its URL, listen address, mount path and certificate come from the configuration that built this machine, so they are shown here rather than edited here — change them there and rebuild. Everything the panel is *for* is unaffected: peers, interfaces, routing and subscriptions all work exactly as they do anywhere else.")}
+      ${Trich("*This panel's address is managed declaratively.* Its URL, listen address, mount path and certificate come from the configuration that built this machine, so they are shown here rather than edited here — change them there and rebuild. Everything the panel is *for* is unaffected: devices, interfaces, routing and subscriptions all work exactly as they do anywhere else.")}
     </div></div>
     ${nixAccess ? html`<div class="seclabel" style="margin-top:0">${T("Where this panel's address is set")}</div>
     <p class="hint" style="margin:0 0 12px">${T("These options carry what this panel is running right now — where it listens, the hostname it advertises, the path it is mounted at. Edit them in your configuration, rebuild, and this screen follows.")}</p>
@@ -1641,7 +1673,7 @@ export function AccessTLSCard({ onChange }) {
       }
       return (w || other || done || held) ? html`${done}${w}${held}${other}` : null;
     })()}
-    <div class="field"><label>${T("Type")}</label><${Dropdown} value=${mode} onChange=${setModeLinked} options=${TLS_MODE_OPTS()}/></div>
+    <div class="field"><label>${T("Type")}</label><${Dropdown} value=${mode} onChange=${setModeLinked} options=${tlsModeOpts(orig.mode)}/></div>
     ${(mode === "letsencrypt" || mode === "cloudflare") ? html`<div class="field"><label>${T("Account email")}</label><input type="text" placeholder=${T("admin@example.com")} value=${email} onInput=${e => setEmail(e.target.value)}/></div>` : null}
     ${mode === "cloudflare" ? html`<div class="field"><label>${T("Cloudflare API token")}</label><input type="password" placeholder=${hasCfTok ? T("•••••••• (set — leave blank to keep)") : T("Zone:DNS:Edit token")} value=${cfTok} onInput=${e => setCfTok(e.target.value)}/>
       <div class="hint">${T("Used for DNS-01 validation. Stored on the panel only; never sent to the browser. Enter \"-\" to clear.")}</div></div>` : null}
@@ -1808,7 +1840,7 @@ export function SubVaultCard() {
   };
   if (state.loading) return html`<div class="hint">${T("Checking…")}</div>`;
   if (sk) return html`<div class="notice ok"><div style="min-width:0">
-    ${Trich("*Save your encryption key now — it is shown only once.* It protects every stored client config (and your subscriptions) and is independent of your login password; store it somewhere safe (a password manager). Lose it and your login both, and you'd re-key the affected peers.")}
+    ${Trich("*Save your encryption key now — it is shown only once.* It protects every stored client config (and your subscriptions) and is independent of your login password; store it somewhere safe (a password manager). Lose it and your login both, and you'd re-key the affected devices.")}
     <div class="tokenbox" style="margin:8px 0;word-break:break-all">${sk}</div>
     <div class="chiprow">
       <button class="btn btn-mini" onClick=${() => copy(sk, T("Encryption key copied"))}><${Ic} i="copy"/>${T("Copy")}</button>
@@ -1835,7 +1867,7 @@ export function SubVaultCard() {
           <button class="btn btn-ghost btn-mini" onClick=${() => setShown(null)}>${T("Hide")}</button>
         </div></div></div>` : null}
     ${resetMode
-      ? html`<div class="notice warn"><div style="min-width:0">${Trich("*Reset drops all stored encrypted configs and invalidates every subscription URL.* You'll set up a new encryption key afterwards, then re-issue affected peers. Type *RESET* to confirm.")}
+      ? html`<div class="notice warn"><div style="min-width:0">${Trich("*Reset drops all stored encrypted configs and invalidates every subscription URL.* You'll set up a new encryption key afterwards, then re-issue affected devices. Type *RESET* to confirm.")}
           <div class="chiprow" style="margin-top:8px"><input type="text" placeholder=RESET value=${confirm} onInput=${e => setConfirm(e.target.value)} style="max-width:120px"/>
             <button class="btn btn-danger btn-mini" disabled=${busy || confirm !== "RESET"} onClick=${doReset}>${T("Reset encryption")}</button>
             <button class="btn btn-ghost btn-mini" onClick=${() => { setResetMode(false); setConfirm(""); }}>${T("Cancel")}</button></div></div></div>`
@@ -1893,11 +1925,11 @@ export function ConfigMigrationCard() {
            ternary never reaches the catalog: every i18n tool reads the literal that DIRECTLY follows the
            call, so both of these sentences were absent from ru.js and rendered in English forever — with
            the audit green, because it never knew they were keys. Verbose here, correct everywhere else. */
-        const a = { v1: plural(report.flagged.length, "peer"), v2: flaggedNames.slice(0, 8).join(", ") + (flaggedNames.length > 8 ? T(" +{n} more", { n: flaggedNames.length - 8 }) : "") };
+        const a = { v1: plural(report.flagged.length, "device"), v2: flaggedNames.slice(0, 8).join(", ") + (flaggedNames.length > 8 ? T(" +{n} more", { n: flaggedNames.length - 8 }) : "") };
         return report.flagged.length === 1
           ? Trich("*{v1}* couldn't be encrypted (unassigned, or no stored key) — *rekey* or assign it to include: {v2}.", a)
           : Trich("*{v1}* couldn't be encrypted (unassigned, or no stored key) — *rekey* or assign them to include: {v2}.", a);
-      })()}</div>` : html`<div style="margin-top:6px">${T("Every assigned peer with a stored key is encrypted.")}</div>`}</div>` : null}
+      })()}</div>` : html`<div style="margin-top:6px">${T("Every assigned device with a stored key is encrypted.")}</div>`}</div>` : null}
     <div class="chiprow" style="margin-top:8px">
       ${(n > 0 && !subSKCached()) ? pwField : null}
       ${n > 0 ? html`<button class="btn btn-primary btn-mini" disabled=${busy || (!vaultExists && !subSKCached())} onClick=${run}>${busy ? T("Encrypting…") : (report ? T("Encrypt remaining") : T("Encrypt stored configs"))}</button>` : null}
@@ -1939,8 +1971,8 @@ function HistoryUsage() {
   return html`<div class="field"><div class="hint">
     <div>${T("Traffic history uses {v1} in {v2} ({v3} free on that disk).", { v1: fmtBytes(d.bytes_ledger), v2: d.dir, v3: fmtBytes(d.free_bytes) })}</div>
     <div>${d.basis === "estimate"
-      ? T("At {v1} resolution and {v2} active peers it will grow by about {v3} a day ({v4} a year) — an estimate until a full day is recorded.", { v1: histResLabel(d.resolution_next), v2: d.active_slots, v3: fmtBytes(d.per_day_bytes), v4: fmtBytes(d.per_year_bytes) })
-      : T("At {v1} resolution and {v2} active peers it grows by about {v3} a day ({v4} a year).", { v1: histResLabel(d.resolution_next), v2: d.active_slots, v3: fmtBytes(d.per_day_bytes), v4: fmtBytes(d.per_year_bytes) })}</div>
+      ? T("At {v1} resolution and {v2} active devices it will grow by about {v3} a day ({v4} a year) — an estimate until a full day is recorded.", { v1: histResLabel(d.resolution_next), v2: d.active_slots, v3: fmtBytes(d.per_day_bytes), v4: fmtBytes(d.per_year_bytes) })
+      : T("At {v1} resolution and {v2} active devices it grows by about {v3} a day ({v4} a year).", { v1: histResLabel(d.resolution_next), v2: d.active_slots, v3: fmtBytes(d.per_day_bytes), v4: fmtBytes(d.per_year_bytes) })}</div>
     ${!d.infinite ? html`<div>${T("The detail is kept for the last 33 days; totals for any period are always kept.")}</div>` : null}
   </div></div>`;
 }
@@ -2097,6 +2129,7 @@ export function PanelSettingsScreen() {
   const logMbPDirty = () => logMbP !== String(ps.log_mb_panel || 100);
   // On unless an operator has switched it off — which closes these networks rather than merely hiding them.
   const [showLans, setShowLans] = useState(ps.show_node_lans !== false);
+  const [nodeGz, setNodeGz] = useState(ps.node_gzip === true);   // SCALE-PLAN N3: nodes gzip their sync snapshots
   // Scan-guard never-flag list (SCAN-GUARD-PLAN): source IPs/ranges the port-scan guard skips — our own fleet
   // management reaches many servers the way a scanner does. One per line; a bare IP is normalised to /32, matching
   // the server, so an unedited field reads clean against the stored list.
@@ -2105,7 +2138,8 @@ export function PanelSettingsScreen() {
   // The Never-block list (docs/NEVER-BLOCK-AND-PORT-RULES-PLAN.md A.5): read by the rules' own grammar; what it cannot take is
   // named under the box before Save, and the server refuses it again with the same reasons.
   const [blockAllow, setBlockAllow] = useState((ps.block_allow || []).join("\n"));
-  const [pok, setPok] = useState((ps.p2p_portok || P2P_PORTOK_DEFAULT).join(", "));   // ports the torrent filter never cuts (S11c)
+  const [pok, setPok] = useState(portokText(ps.p2p_portok));   // ports the torrent filter never cuts (S11c)
+  const [pokNone, setPokNone] = useState(portokNone(ps.p2p_portok));   // …or No exceptions, stored as []
   const nbRead = s => classifyAll(s).map(c => ({ ...c, ok: c.kind === "site" || (c.kind === "ip" && +String(c.value).split("/")[1] >= 8) }));
   const normBlockAllow = s => [...new Set(nbRead(s).map(c => c.ok ? c.value : c.raw.toLowerCase()))];
   const [meshGen, setMeshGen] = useState(ps.mesh_awg_gen || "2.0");   // the type new mesh links are made as (2.0 | 3.1 | wg)
@@ -2172,7 +2206,7 @@ export function PanelSettingsScreen() {
   // This row is csqtt 2.1's — the version this panel's check compares against. A server on another csqtt version
   // (docs/CSQTT-LINES-PLAN.md) has its own build, latest and hold: it updates from the header badge and the fork's
   // "Version, rollback" panel, and must not read here as a 2.1 server behind 2.1's newest build.
-  const csqttOtherLine = w => !!(w && w.kind === "csqtt" && w.line && w.line !== "2.1");
+  const csqttOtherLine = w => !!(w && w.kind === "csqtt" && w.line && w.line !== (csqttForkLine(w.fork) || "2.1"));   // MRTT's own line is its row's
   // the rows of Settings → Turn proxies: every visible fork, and a hidden one while a node still runs it — so the operator
   // keeps its users' app, client knobs, version and colour (MYSOREZ, Moroka8, xxcipherx, hidden 2026-10-14)
   const settingsForks = () => turnForkList().filter(f => !f.hidden || forkNodeStates(f.id, true).length);
@@ -2260,10 +2294,25 @@ export function PanelSettingsScreen() {
     const fork = turnForkList().find(x => x.id === fid) || {};
     if (fork.kind === "csqtt") {   // csqtt: one binary per NODE — release each node's hold and it takes the current build
       const all = [];
-      for (const [nid, snap] of Object.entries(Store.stats || {})) for (const c of (snap.csqtt || [])) if (c && c.iface && !csqttOtherLine(c)) all.push({ node: nid, iface: c.iface });
+      for (const [nid, snap] of Object.entries(Store.stats || {})) for (const c of (snap.csqtt || [])) if (c && c.iface && (c.fork || "csqtt") === fid && !csqttOtherLine(c)) all.push({ node: nid, iface: c.iface });   // this fork's servers only: MRTT's Update never releases a 2.1 hold
       const ct = all.filter(t => canTurnAct(t.node));
       const cskip = new Set(all.filter(t => !canTurnAct(t.node)).map(t => t.node)).size;
       if (!ct.length) { skipNote(cskip); return; }
+      if (csqttForkLine(fid) === "mrtt") {   // MRTT (1.8.12 item 33): ONE version for the panel — upstream's newest, taken by the
+        // panel first; every MRTT server that is not held follows on its next sync, and a hold keeps its node back (Q1): no
+        // hold is released here, as the Server updates sheet releases none.
+        const r = await api.mrttUpdate();
+        if (!r || !r.ok) { toast(srvText(r) || T("failed"), "err"); return; }
+        const d = r.data || {}, to = d.version || latest;
+        // Said, not followed: a held node never moves, and a download can outlast any wait — an «updating» that waits for every
+        // node would spin and then go blank. The offer clears; the next check offers again what is still behind.
+        toast(d.state === "current" ? T("MRTT is already on {v1}, upstream's newest; a node held on another version stays on it.", { v1: to })
+          : d.note ? srvText(d.note) : T("Update moves every MRTT server on this panel to {v1}; a node held on a version stays on it.", { v1: to }), "ok");
+        setTurnCheck(c => ({ ...c, [fid]: {} }));
+        await Store.poll();
+        skipNote(cskip);
+        return;
+      }
       setTurnCheck(c => ({ ...c, [fid]: { status: "updating", latest } }));   // i18n-keys
       turnUpdateTarget[fid] = { ver: latest, until: Date.now() + 120000 };
       const seen = new Set();
@@ -2407,7 +2456,9 @@ export function PanelSettingsScreen() {
   // per-node pending edits (mode / mesh / egress) — lifted here so switching node or section keeps unsaved
   // changes; the single Save commits the global settings AND one nodeUpdate per changed node.
   const eq = (a, b) => { const c = v => v == null ? "" : Array.isArray(v) ? JSON.stringify([...v].sort()) : typeof v === "object" ? JSON.stringify(Object.keys(v).sort().reduce((o, k) => (o[k] = v[k], o), {})) : String(v); return c(a) === c(b); };
-  const nFields = n => ({ routing_mode: n.routing_mode || "kernel", ip_learning: n.ip_learning !== false, endpoint_host: n.endpoint_host || "",
+  const nFields = n => ({ routing_mode: n.routing_mode || "kernel", ip_learning: n.ip_learning !== false,
+    // an Auto ingress (item 21) drafts as "" — the picker shows Auto, and a move the sync makes never reads as an edit
+    endpoint_host: n.endpoint_host_auto ? "" : (n.endpoint_host || ""),
     log_mb: String(n.log_mb || 100),   // Settings → Logs, the node's disk budget (published by the panel, or a save of anything else posts 100)
     dns_upstream: (n.dns_upstream || []).join(", "),   // Force-DNS resolver's upstream, as typed ("" = the default)
     mesh_subnet: n.mesh_subnet || "", mesh_port: n.mesh_port ? String(n.mesh_port) : "", mesh_prefix: n.mesh_prefix || "",
@@ -2423,7 +2474,7 @@ export function PanelSettingsScreen() {
     // with no target, which the server refuses (measured on swgt, P3 live check)
     p2p: n.p2p && n.p2p.action ? { action: n.p2p.action, ...(n.p2p.node ? { node: n.p2p.node } : {}),
                                    ...(n.p2p.exit_id ? { exit_id: n.p2p.exit_id } : {}) } : null,
-    p2p_portok: Array.isArray(n.p2p_portok) ? n.p2p_portok.join(", ") : null,   // its own never-cut ports, as typed; null = the fleet's
+    p2p_portok: portokNone(n.p2p_portok) ? [] : Array.isArray(n.p2p_portok) ? n.p2p_portok.join(", ") : null,   // its own never-cut ports, as typed; [] = No exceptions; null = the fleet's
     endpoint_hosts: [...(n.endpoint_hosts || [])],
     catalog_cats: [...(n.catalog_cats || [])],   // provider-catalog categories opted into on this node (node-lens; separate from the 26 built-ins)
     // ⚠️ REBUILT FROM A KEY LIST ON PURPOSE. /api/state attaches a derived `why_not` to each stored exit, and
@@ -2443,6 +2494,10 @@ export function PanelSettingsScreen() {
       // profile that is missing its key and re-submit it as a replacement. Empty box = keep what is stored.
       ...(x.producer === "imported" ? { provider: x.provider || "warp", licence: x.licence || "",
                                         dial_src: x.dial_src || "",
+                                        // a MASQUE exit's HTTP/3 or HTTP/2 — carried by every list save, or saving another exit resets it
+                                        ...(x.transport ? { transport: x.transport } : {}),
+                                        // its backups (1.8.12 item 18), in order — the sheet edits them, and every list save carries them
+                                        ...(Array.isArray(x.backup) && x.backup.length ? { backup: x.backup.map(String) } : {}),
                                         profile: x.profile || null, profile_text: "",
                                         // a SOCKS exit's address as the browser has it (no password — T7); the paste box and
                                         // the password field are empty = keep what is stored, as `profile_text` is
@@ -2451,7 +2506,12 @@ export function PanelSettingsScreen() {
   const [nodeEdits, setNodeEdits] = useState(() => Object.fromEntries((Store.nodes || []).map(n => [n.id, nFields(n)])));
   const [orig, setOrig] = useState(() => Object.fromEntries((Store.nodes || []).map(n => [n.id, nFields(n)])));
   const [gridKeep, setGridKeep] = useState([]);   // provider-list rows kept visible after toggling to 0/N nodes (until × removes them)
-  const setNV = (nid, patch) => setNodeEdits(e => ({ ...e, [nid]: { ...nFields((Store.nodes || []).find(n => n.id === nid) || {}), ...(e[nid] || {}), ...patch } }));
+  const setNV = (nid, patch) => {
+    // a failover node's draft takes only its own fields: a followed one stays its primary's value — the notice on the
+    // routing and exits sections says so — and a fleet-wide edit (an unpinned list) leaves it alone
+    if (Store.isMirror(nid)) patch = Object.fromEntries(Object.entries(patch).filter(([k]) => FO_NODE_OWN.has(k) || k === "exits"));   // exits: the fill re-base (§14.3)
+    if (Object.keys(patch).length) setNodeEdits(e => ({ ...e, [nid]: { ...nFields((Store.nodes || []).find(n => n.id === nid) || {}), ...(e[nid] || {}), ...patch } }));
+  };
   const nv = (nid, f) => (nodeEdits[nid] || {})[f];
   // ⚠️ AN EXIT WRITE IS PRUNED ON THE SERVER, AND THE DEFAULT LIST WITH IT. Removing an exit rewrites every rule of the
   // node's list that named it to Direct and re-derives `default_exit` (prune_exit_refs, derive_default_exit) — a draft
@@ -2511,10 +2571,11 @@ export function PanelSettingsScreen() {
         top_destinations: Math.max(1, Math.min(50, parseInt(topDest) || 10)),
         expiry_warn_days: Math.max(0, Math.min(365, parseInt(warnDays) || 3)),
         show_node_lans: showLans,
+        node_gzip: nodeGz,
         scan_allow: normScanAllow(scanAllow),
         block_allow: normBlockAllow(blockAllow),
         // only when changed; the defaults → null (no key). The text as typed, so the panel names what it cannot take
-        ...(pokDirty() ? { p2p_portok: (r => !r.bad.length && portokSame(r.list, P2P_PORTOK_DEFAULT) ? null : pok)(portokRead(pok)) } : {}),
+        ...(pokDirty() ? { p2p_portok: pokNone ? [] : (r => !r.bad.length && portokSame(r.list, P2P_PORTOK_DEFAULT) ? null : pok)(portokRead(pok)) } : {}),
         mesh_mode: meshMode,
         mesh_awg_gen: meshGen,
         reserved: { mesh_subnet: rsvSubnet.trim(), mesh_port_base: +rsvPort || 9999, iface_prefix: rsvPrefix.trim() || "swg_" },
@@ -2556,8 +2617,14 @@ export function PanelSettingsScreen() {
     let nerr = null;
     for (const n of (Store.nodes || [])) {
       const e = nodeEdits[n.id] || {}, o = orig[n.id] || {};
+      // a failover node follows its primary in everything but its own address, mesh and log size (§4.7): its draft holds
+      // only those edits (setNV), and only they are posted — the followed fields would be refused
+      const own = Store.isMirror(n.id) ? FO_NODE_OWN : null;
       if (!Object.keys(nFields(n)).some(k => !eq(e[k], o[k]))) continue;
-      const nr = await api.nodeUpdate({ id: n.id, routing_mode: e.routing_mode, ip_learning: e.ip_learning !== false, endpoint_host: (e.endpoint_host || "").trim(),
+      // the ingress address only when this draft changed it (undefined is left out of the request): the draft is taken when
+      // Settings opens, and "" on a node the sync has filled since is read as picking Auto (item 21)
+      const ehSend = eq(e.endpoint_host, o.endpoint_host) ? undefined : (e.endpoint_host || "").trim();
+      const nr = await api.nodeUpdate({ id: n.id, routing_mode: e.routing_mode, ip_learning: e.ip_learning !== false, endpoint_host: ehSend,
         dns_upstream: String(e.dns_upstream || "").split(/[\s,]+/).filter(Boolean),
         mesh_subnet: (e.mesh_subnet || "").trim() === dSub ? "" : (e.mesh_subnet || "").trim(),
         mesh_port: (e.mesh_port || "").trim() === dPort ? "" : (e.mesh_port || "").trim(),
@@ -2566,10 +2633,10 @@ export function PanelSettingsScreen() {
         default_routing: Array.isArray(e.default_routing) ? e.default_routing : null,
         default_routing_exit_ips: e.default_routing_exit_ips || {},
         p2p: e.p2p || null,
-        p2p_portok: e.p2p_portok ?? null,   // the text as typed, so the panel names what it cannot take; null = the fleet's
+        p2p_portok: e.p2p_portok ?? null,   // the text as typed, so the panel names what it cannot take; [] = No exceptions; null = the fleet's
         mesh_egress_ip: e.mesh_egress_ip || "",
         endpoint_hosts: (e.endpoint_hosts || []).map(h => (h || "").trim()).filter(Boolean),
-        catalog_cats: e.catalog_cats || [], exits: e.exits || [], log_mb: +e.log_mb || 100 });
+        catalog_cats: e.catalog_cats || [], exits: e.exits || [], log_mb: +e.log_mb || 100 }, own);
       if (!nr.ok) nerr = srvText(nr) || (T("Couldn't save {v1}", { v1: n.name }));
       else reportDropped(nr);   // what the default list's save could not keep (§5.4) — never swallowed
     }
@@ -2606,7 +2673,8 @@ export function PanelSettingsScreen() {
     // typed with host bits — 10.0.0.1/24 → 10.0.0.0/24 — does not leave the section showing unsaved changes for ever.
     setScanAllow((((Store.panelSettings) || {}).scan_allow || []).join("\n"));
     setBlockAllow((((Store.panelSettings) || {}).block_allow || []).join("\n"));   // its canonical form (host bits masked)
-    setPok((((Store.panelSettings) || {}).p2p_portok || P2P_PORTOK_DEFAULT).join(", "));   // merged and sorted
+    setPok(portokText(((Store.panelSettings) || {}).p2p_portok));   // merged and sorted
+    setPokNone(portokNone(((Store.panelSettings) || {}).p2p_portok));
     const fresh = Object.fromEntries((Store.nodes || []).map(n => [n.id, nFields(n)]));
     setNodeEdits(fresh); setOrig(fresh);
     } catch (e) {
@@ -2614,7 +2682,7 @@ export function PanelSettingsScreen() {
     }
   };
   // Save click → confirm modal listing the modified values + a reprovisioning warning, then commit.
-  const REPROV_WARN = T("Heads up: changing a node's mesh subnet, interface prefix, or AWG params re-provisions its mesh links — it briefly drops off the mesh while every peer pulls the new config and reconnects.");
+  const REPROV_WARN = T("Heads up: changing a node's mesh subnet, interface prefix, or AWG params re-provisions its mesh links — it briefly drops off the mesh while every node linked to it pulls the new config and reconnects.");
   const diffList = () => {
     const out = [];
     if (listsJSON(lists) !== listsJSON(ps.custom_lists || [])) out.push(T("Routing lists — presets / custom"));
@@ -2634,9 +2702,10 @@ export function PanelSettingsScreen() {
     // Two changes share this section, so the line names the one that actually moved rather than reporting
     // "mesh defaults" for a disclosure toggle that is not one.
     if (showLans !== (ps.show_node_lans !== false)) out.push(showLans ? T("Node local networks — shown in the panel") : T("Node local networks — hidden, and closed on every node"));
+    if (nodeGz !== (ps.node_gzip === true)) out.push(nodeGz ? T("Node uploads — compressed") : T("Node uploads — sent uncompressed"));
     if (normScanAllow(scanAllow).join(",") !== (ps.scan_allow || []).join(",")) out.push(T("Port-scan guard — trusted sources updated"));
     if (nbDirty()) out.push(T("Never-block list updated"));
-    if (pokDirty()) out.push(T("Ports the torrent filter never cuts — updated"));
+    if (pokDirty()) out.push(pokNone ? T("Ports the torrent filter never cuts → no exceptions") : T("Ports the torrent filter never cuts — updated"));
     if (meshMode !== (ps.mesh_mode || "auto")) out.push(T("Mesh links — {v1}", { v1: meshModeLabel(meshMode, ps.mesh_auto_max) }));
     if (meshGen !== (ps.mesh_awg_gen || "2.0")) out.push(T("Mesh link type → {v1}, for new links", { v1: meshGenLabel(meshGen) }));
     if (glDirty("links") && (rsvSubnet !== (rsv.mesh_subnet || "10.255.0.0/16") || rsvPort !== String(rsv.mesh_port_base || 9999) || rsvPrefix !== (rsv.iface_prefix || "swg_") || !eq(meshTpl(awgSet ? awg : {}), meshTpl(ps.mesh_awg)))) out.push(T("System mesh defaults"));
@@ -2659,7 +2728,8 @@ export function PanelSettingsScreen() {
         fl.push(Array.isArray(e.default_routing) ? T("default routing rules") : T("default exit"));   // one line for one change
       if (!eq(e.default_routing_exit_ips, o.default_routing_exit_ips)) fl.push(T("default routing exit addresses"));
       if (!eq(e.p2p, o.p2p)) fl.push(T("torrents → {v1}", { v1: p2pLabel(e.p2p, e.exits || n.exits, n) }));
-      if (!eq(e.p2p_portok, o.p2p_portok)) fl.push(e.p2p_portok == null ? T("never-cut ports → the fleet's list") : T("never-cut ports → {v1}", { v1: e.p2p_portok }));
+      if (!eq(e.p2p_portok, o.p2p_portok)) fl.push({ fleet: T("never-cut ports → the fleet's list"), none: T("never-cut ports → no exceptions"),
+        own: T("never-cut ports → {v1}", { v1: e.p2p_portok }) }[pokMode(e.p2p_portok)]);
       if (!eq(e.panel_ip, o.panel_ip)) fl.push(T("panel IP → {v1}", { v1: e.panel_ip || T("val|auto") }));
       if (!eq(e.mesh_egress_ip, o.mesh_egress_ip)) fl.push(T("mesh egress IP → {v1}", { v1: e.mesh_egress_ip || T("val|auto") }));
       if (!eq((e.endpoint_hosts || []).filter(Boolean), (o.endpoint_hosts || []).filter(Boolean))) fl.push(T("other names"));
@@ -2730,7 +2800,7 @@ const logLevelLabel = v => ({ off: T("log|Off"), error: T("log|Errors"), warning
 const logLevelHint = v => ({
   error: T("Only failures: something that did not apply, start or sync."),
   warning: T("Failures, and anything degraded, retrying or falling back."),
-  info: T("Also every change of state: an interface coming up, a peer added, a route installed. The default."),
+  info: T("Also every change of state: an interface coming up, a device added, a route installed. The default."),
   debug: T("Everything, including each routing pass and every site your users open."),
 }[v] || "");
 const logLeftLabel = s => s >= 3600
@@ -2805,7 +2875,8 @@ const sectionLabel = k => ({
   // Geo data providers, without the Never-block list — which the confirm names on a line of its own (diffList).
   const geoDirty = () => (JSON.stringify(provEnabled) !== JSON.stringify(Object.fromEntries((Store.catalogProviders || []).filter(p => !p.builtin).map(p => [p.id, p.enabled !== false]))) || Object.keys(blockProvEdits).length > 0 || JSON.stringify(provColorOverrides()) !== JSON.stringify(ps.provider_colors || {}) || customEnabled !== (ps.custom_lists_enabled !== false) || String(Math.max(0, parseInt(guEvery) || 0)) !== String(_gu.every_days == null ? 1 : _gu.every_days) || guAt !== (_gu.at || "04:00"));
   const nbDirty = () => normBlockAllow(blockAllow).join(",") !== (ps.block_allow || []).join(",");
-  const pokDirty = () => (r => r.bad.length > 0 || !portokSame(r.list, ps.p2p_portok || P2P_PORTOK_DEFAULT))(portokRead(pok));
+  const pokDirty = () => pokNone !== portokNone(ps.p2p_portok)
+    || (!pokNone && (r => r.bad.length > 0 || !portokSame(r.list, ps.p2p_portok || P2P_PORTOK_DEFAULT))(portokRead(pok)));
   const glDirty = sec =>
     sec === "routing" ? (listsJSON(lists) !== listsJSON(ps.custom_lists || []) || Object.keys(blockEdits).length > 0 || blockRemoved.length > 0) :
     sec === "turn" ? (turnEnabledS !== (ps.turn_enabled !== false) || [...turnForks].sort().join() !== (ps.enabled_turn_forks || TURN_FORKS_DEFAULT).slice().sort().join() || JSON.stringify(forkColorOverrides()) !== JSON.stringify(forkOvFrom(ps.turn_fork_colors)) || vkLinkS.trim() !== (ps.vk_link || "") || String(Math.max(0, parseInt(tuEvery) || 0)) !== String((ps.turn_update || {}).every_days == null ? 0 : (ps.turn_update || {}).every_days) || tuAt !== ((ps.turn_update || {}).at || "04:00")) :
@@ -2816,7 +2887,7 @@ const sectionLabel = k => ({
     sec === "subs" ? (subsOn !== !!subCfg.enabled || autoGen !== !!subCfg.auto_generate || warnDays !== String(ps.expiry_warn_days == null ? 3 : ps.expiry_warn_days) || JSON.stringify([...subLangs].sort()) !== JSON.stringify([...(subLangCfg.enabled || ["en"])].sort()) || subLangDef !== (subLangCfg.default || "en")) :
     sec === "display" ? (dispDirty() || tzDirty() || dataDirty()) :
     sec === "logs" ? (logDirty() || logMbPDirty()) :
-    sec === "mesh" ? (showLans !== (ps.show_node_lans !== false) || normScanAllow(scanAllow).join(",") !== (ps.scan_allow || []).join(",")) :
+    sec === "mesh" ? (showLans !== (ps.show_node_lans !== false) || nodeGz !== (ps.node_gzip === true) || normScanAllow(scanAllow).join(",") !== (ps.scan_allow || []).join(",")) :
     sec === "links" ? (rsvSubnet !== (rsv.mesh_subnet || "10.255.0.0/16") || rsvPort !== String(rsv.mesh_port_base || 9999) || rsvPrefix !== (rsv.iface_prefix || "swg_") || !eq(meshTpl(awgSet ? awg : {}), meshTpl(ps.mesh_awg)) || meshMode !== (ps.mesh_mode || "auto") || meshGen !== (ps.mesh_awg_gen || "2.0")) : false;
   const secDirty = sec => glDirty(sec) || (SECF[sec] ? (Store.nodes || []).some(n => nodeDirty(n.id, sec)) : false);
   const badgeDirty = nid => nid === "" ? glDirty(section) : nodeDirty(nid, section);
@@ -2840,6 +2911,7 @@ const sectionLabel = k => ({
       <div class="setpane">
         ${isMobile() && section ? html`<button class="m-setback" onClick=${() => { setSection(null); window.scrollTo(0, 0); }}><${Ic} i="back"/> ${T("Panel settings")}<span class="m-setcur">${sectionLabel(section)}</span></button>` : null}
         ${perNodeSection && section !== "links" && (Store.nodes || []).length ? html`<div class="setnodes">${(Store.nodes || []).map(n => html`<button class=${"snbadge" + (selNode === n.id ? " on" : "") + (badgeDirty(n.id) ? " dirty" : "")} style=${"--c:" + Store.nodeColor(n.id)} onClick=${() => setSelNode(n.id)}><span class="ndot"></span>${n.name}</button>`)}</div>` : null}
+        ${(section === "routing" || section === "exits") && foRoWhy(selNode) ? html`<div class="notice" style="margin-bottom:12px"><${Ic} i="info"/><span>${foRoWhy(selNode)}</span></div>` : null}
         ${section === "routing" ? html`<div class="card rcard">
           ${(() => { const mm = MODE_META[nodeMode] || MODE_META.kernel;
             const resetBtn = html`<${Popover} hoverOnly cls="rmode-resetwrap" popCls="rmode-reset-pop"
@@ -3137,6 +3209,7 @@ const sectionLabel = k => ({
                   <span class=${"tf-vg-ver" + (n.held ? " held" : "")}>${n.held ? html`<${Ic} i="off"/> ${T("Held on {v1}", { v1: n.held })}` : (n.version || "—")}</span>
                   ${n.installing ? html`<span class="tf-vg-st upd">${T("updating…")}</span>` : (n.updatePending && latest && n.version === latest) ? html`<span class="tf-vg-st ok"><${Ic} i="check"/>${T("updated")}</span>` : null}
                 </span>`)}
+                ${perNode.some(p => p.held) ? html`<span class="tf-vg-why">${T("Held: updates skip this version until the fork's settings (the gear) say Use latest version.")}</span>` : null}
               </span>`;
               if (distinct.length > 1) return html`<span class="tf-verwrap" style=${"--tfc:" + col}><span class="tf-ver">${plural(distinct.length, "version")}</span>${bub}</span>`;
               const ver = distinct[0] || v.join(", ");
@@ -3144,7 +3217,7 @@ const sectionLabel = k => ({
               return html`<span class="tf-verwrap" style=${"--tfc:" + col}><span class="tf-ver">${ver}</span>${bub}</span>`;
             })()}
             <span class="grow"></span>
-            ${(() => { const cs = turnCheck[f.id]; if (!cs || !cs.status) return null;   // update status — right-aligned, just before the repo URL (like Geo data)
+            <span class="cl-tail">${(() => { const cs = turnCheck[f.id]; if (!cs || !cs.status) return null;   // update status — right-aligned, just before the repo URL (like Geo data); .cl-tail: it, the apps and the gear move to a line of their own together when the row does not fit (app.css)
               if (cs.status === "checking") return html`<span class="tf-chk"><span class="tf-arrow"><${Ic} i="refresh"/></span> ${T("checking…")}</span>`;
               if (cs.status === "updating") return html`<span class="tf-chk"><span class="tf-arrow"><${Ic} i="refresh"/></span> ${T("updating…")}</span>`;   // i18n-keys
               if (cs.status === "updated") return html`<span class="tf-chk ok"><${Ic} i="check"/> ${T("updated")}</span>`;
@@ -3165,16 +3238,16 @@ const sectionLabel = k => ({
                     </span>
                     <span class=${"tf-plbub-obf" + (p.obfLabel ? "" : " plain")}>${p.obfLabel || T("tag|plain")}</span><//>`}
               </span></span>`)}</span>
-            <button class="iconbtn tf-gear" title=${T("Server-flag defaults for {v1} (pre-fill new proxies)", { v1: f.label })} onClick=${() => openServerDefaults(f.id)}><${Ic} i="gear"/></button>
+            <button class="iconbtn tf-gear" title=${T("Server-flag defaults for {v1} (pre-fill new proxies)", { v1: f.label })} onClick=${() => openServerDefaults(f.id)}><${Ic} i="gear"/></button></span>
           </div>`; })}</div>
           <//>`}
           <${VkPoolEditor}/>
           <div class="seclabel" style="margin-top:18px">${T("Fallback VK call link")}</div>
-          <p class="hint" style="margin:0 0 8px">${Trich("Used for *unassigned* peers, and as the link the panel bakes in when you generate a config here to *test a connection yourself* before handing it out. Leave blank to emit a *{v1}* placeholder.", { v1: VK_LINK_PLACEHOLDER })}</p>
+          <p class="hint" style="margin:0 0 8px">${Trich("Used for *unassigned* devices, and as the link the panel bakes in when you generate a config here to *test a connection yourself* before handing it out. Leave blank to emit a *{v1}* placeholder.", { v1: VK_LINK_PLACEHOLDER })}</p>
           <input class="vklink-in" value=${vkLinkS} onInput=${e => setVkLinkS(e.target.value)} placeholder=${T("https://vk.com/call/join/…")}/>
           ${turnEnabledS ? html`<${Fragment}>
           <div class="seclabel" style="margin-top:18px">${T("Auto-update schedule")}</div>
-          <p class="hint" style="margin:0 0 10px">${Trich("The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.)")}</p>
+          <p class="hint" style="margin:0 0 10px">${Trich("The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.) A fork held on a version is skipped. WDTT and csqtt servers are not on this schedule: they follow the panel's own build when the panel updates.")}</p>
           <div class="schedrow">
             <div class="field" style="margin:0"><label>${T("How often")}</label>
               <${Dropdown} value=${tuEvery} onChange=${v => setTuEvery(v)} options=${[
@@ -3219,8 +3292,8 @@ const sectionLabel = k => ({
               sample=${(c) => html`<span class="sw-sample" style=${"--pc:" + c}>${provName(p)}</span>`}/>
             <div class="bprov-meta">
               <div class="bprov-top">
-                <span class="prov-name" style=${"color:" + pickThemed(provColors[p.id], _provColDefault(p.id).dark, _provColDefault(p.id).light)}>${provName(p)}</span>
-                <span class="prov-tiers">${capBadges({ host: (p.tiers || []).includes("host"), ip: (p.tiers || []).includes("ip") })}</span>
+                <span class="bprov-id"><span class="prov-name" style=${"color:" + pickThemed(provColors[p.id], _provColDefault(p.id).dark, _provColDefault(p.id).light)}>${provName(p)}</span>
+                <span class="prov-tiers">${capBadges({ host: (p.tiers || []).includes("host"), ip: (p.tiers || []).includes("ip") })}</span></span>
                 ${/* How far this switch reaches, stated before it is thrown (§6.4). Counts every rule that
                       NAMES one of this provider's lists, across wg/awg interfaces and the self-contained kinds.
                       Shown on a DISABLED row too, unlike "updated …" beside it: on a provider that is already
@@ -3262,7 +3335,7 @@ const sectionLabel = k => ({
               <${ThemedSwatch} val=${pcv} title=${T("{v1} tag colour", { v1: p.label })} onChange=${nv => setProvColors(c => ({ ...c, [p.id]: nv }))}
                 sample=${(c) => html`<span class="sw-sample" style=${"--pc:" + c}>${p.label}</span>`}/>
               <div class="bprov-meta">
-                <div class="bprov-top"><span class="prov-name" style=${"color:" + pickThemed(pcv, _provColDefault(p.id).dark, _provColDefault(p.id).light)}>${p.label}</span><span class="prov-tiers">${capBadges({ host: p.tier === "host", ip: p.tier === "ip" })}</span></div>
+                <div class="bprov-top"><span class="bprov-id"><span class="prov-name" style=${"color:" + pickThemed(pcv, _provColDefault(p.id).dark, _provColDefault(p.id).light)}>${p.label}</span><span class="prov-tiers">${capBadges({ host: p.tier === "host", ip: p.tier === "ip" })}</span></span></div>
                 ${p.note ? html`<span class="bprov-note">${T(p.note)}</span>` : null}
               </div>
               <span class="grow"></span>
@@ -3275,10 +3348,14 @@ const sectionLabel = k => ({
           <p class="hint" style="margin:6px 0 0">${T("To stop the port-scan guard flagging one of your own machines, use Trusted sources (Settings → Network).")}</p>
           <div class="seclabel" style="margin-top:20px">${T("Ports the torrent filter never cuts")}</div>
           <p class="hint" style="margin:0 0 8px">${T("A device the torrent filter has flagged keeps its connections to these ports — its VPN, calls, games. Torrents are still blocked by what they send, on every port. A node can keep its own list (Settings → Network → the node → Filters & abuse). Ports and ranges, comma-separated.")}</p>
-          <div class="field" style="margin:0"><input class="mono" value=${pok} spellcheck="false" autocomplete="off" onInput=${e => setPok(e.target.value)}/>
-            <${PortokHints} text=${pok}/>
-            ${pok === P2P_PORTOK_DEFAULT.join(", ") ? null
-              : html`<div style="margin-top:6px"><button class="btn btn-mini" onClick=${() => setPok(P2P_PORTOK_DEFAULT.join(", "))}>${T("Reset to defaults")}</button></div>`}</div>` : null}
+          <div class="field" style="margin:0">
+            <${Dropdown} value=${pokNone ? "none" : "list"} onChange=${a => setPokNone(a === "none")}
+              options=${[{ value: "list", label: T("These ports") }, { value: "none", label: T("No exceptions") }]}/>
+            ${pokNone ? html`<div class="hint warnish"><${Ic} i="warn"/> ${PORTOK_NONE_HINT()}</div>`
+              : html`<input class="mono" style="margin-top:6px" value=${pok} spellcheck="false" autocomplete="off" onInput=${e => setPok(e.target.value)}/>
+              <${PortokHints} text=${pok}/>
+              ${pok === P2P_PORTOK_DEFAULT.join(", ") ? null
+                : html`<div style="margin-top:6px"><button class="btn btn-mini" onClick=${() => setPok(P2P_PORTOK_DEFAULT.join(", "))}>${T("Reset to defaults")}</button></div>`}`}</div>` : null}
 
           <div class="seclabel" style="margin-top:20px">${T("Update schedule")}</div>
           <p class="hint" style="margin:0 0 10px">${Trich("When each node re-fetches its lists. Refreshing briefly reloads the node's match sets, which clients can feel — so schedule it for a *quiet hour*. (A failed fetch retries on the next sync; existing lists keep working meanwhile.)")}</p>
@@ -3341,14 +3418,14 @@ const sectionLabel = k => ({
             <span class="palcell sw1"><${ThemedSwatch} val=${ifaceColors.csqtt} title=CSQTT onChange=${nv => setIfaceColors(c => ({ ...c, csqtt: nv }))}
               sample=${(c) => html`<span class="tg" style=${"background:color-mix(in srgb," + c + " 15%,transparent);color:" + c}>CSQTT</span>`}/><span class="pallbl">CSQTT</span></span>
           </div>
-          <div class="seclabel">${T("Peer health detection")}</div>
-          <p class="hint" style="margin:0 0 10px">${Trich("Two ways a peer can be under a filter, each independently switchable. Both raise the same {v1} badge — one is blocked at the door, the other gets in and can't stay. A peer that simply has nothing to send is never flagged.", { v1: html`<span class="b-blocked" style="padding:1px 6px;border-radius:6px">${T("tag|restricted")}</span>` })}</p>
+          <div class="seclabel">${T("Device health detection")}</div>
+          <p class="hint" style="margin:0 0 10px">${Trich("Two ways a device can be under a filter, each independently switchable. Both raise the same {v1} badge — one is blocked at the door, the other gets in and can't stay. A device that simply has nothing to send is never flagged.", { v1: html`<span class="b-blocked" style="padding:1px 6px;border-radius:6px">${T("tag|restricted")}</span>` })}</p>
           <div class="condrow"><${Switch} on=${statusConds.blocked} onChange=${v => setStatusConds(c => ({ ...c, blocked: v }))}/>
             <span class="cond-b"><span class="badge b-blocked ic"><${Ic} i="warn"/>${T("tag|restricted")}</span></span>
             <span class="cond-t">${T("The client's packets reach the server but no handshake has ever completed — blocked at the door (likely DPI / MTU / wrong WireGuard or AmneziaWG params).")}</span></div>
           <div class="condrow"><${Switch} on=${statusConds.faulty} onChange=${v => setStatusConds(c => ({ ...c, faulty: v }))}/>
             <span class="cond-b"><span class="badge b-blocked ic"><${Ic} i="warn"/>${T("tag|restricted")}</span></span>
-            <span class="cond-t">${T("The tunnel keeps collapsing and being rebuilt: handshakes far more often than the 120s a healthy session renews at, from an endpoint that isn't moving. A peer that simply has nothing to send is not flagged.")}</span></div>
+            <span class="cond-t">${T("The tunnel keeps collapsing and being rebuilt: handshakes far more often than the 120s a healthy session renews at, from an endpoint that isn't moving. A device that simply has nothing to send is not flagged.")}</span></div>
           <div class="seclabel">${T("Defaults")}</div>
           <p class="hint" style="margin:0 0 12px">${T("Applied when creating a new interface — you can still override per interface.")}</p>
           <div class="field"><label>DNS</label><input value=${dns} onInput=${e => setDns(e.target.value)} placeholder=${T("https://8.8.8.8/dns-query, 1.1.1.1")}/><div class="hint">${T("Comma-separated")}</div></div>
@@ -3404,10 +3481,10 @@ const sectionLabel = k => ({
             <${Dropdown} value=${sc} onChange=${v => setSc(v)} options=${[
               { value: "encrypted", label: T("Keep encrypted configs — QRs re-viewable anytime") },
               { value: "off", label: T("Keep nothing — QR shown once") }]}/>
-            <div class=${"hint" + (sc === "off" ? " err" : "")}>${sc === "off" ? T("Live tunnels and creation-time QRs are unaffected, but you won't be able to re-view a peer's QR/config later — you'd rotate its key and re-distribute.") : T("Client configs are stored encrypted at rest (the server can't read the private keys) so a peer's QR stays re-viewable — you unlock it with your encryption key below. Requires the encryption key.")}</div></div>
+            <div class=${"hint" + (sc === "off" ? " err" : "")}>${sc === "off" ? T("Live tunnels and creation-time QRs are unaffected, but you won't be able to re-view a device's QR/config later — you'd rotate its key and re-distribute.") : T("Client configs are stored encrypted at rest (the server can't read the private keys) so a device's QR stays re-viewable — you unlock it with your encryption key below. Requires the encryption key.")}</div></div>
           ${sc === "off" && subsOn ? html`<div class="hint warn" style="margin-top:10px"><${Ic} i="warn"/> ${Trich("Subscriptions are on and need encrypted config storage. Turn {v1} off first, or keep encrypted storage on — saving this as-is will be rejected.", { v1: html`<button class="linkbtn" onClick=${() => setSection("subs")}>${T("Subscriptions")}</button>` })}</div>` : null}
           <div class="seclabel">${T("Encryption")}</div>
-          <p class="hint" style="margin:0 0 8px">${T("An encryption key held only by you (independent of your login password) protects stored client configs so the server can't read the private keys, and unlocks a peer's QR any time you're signed in. The same key powers subscriptions when you turn them on.")}</p>
+          <p class="hint" style="margin:0 0 8px">${T("An encryption key held only by you (independent of your login password) protects stored client configs so the server can't read the private keys, and unlocks a device's QR any time you're signed in. The same key powers subscriptions when you turn them on.")}</p>
           <${SubVaultCard}/>
           <${ConfigMigrationCard}/>
         </div>` : null}
@@ -3425,7 +3502,7 @@ const sectionLabel = k => ({
             <span>${T("Auto-generate subscription links for new users")}</span></label>
             <div class="hint">${T("When you create a user, mint their subscription link automatically, in the background (user creation stays instant). Needs the encryption key unlocked at that moment; otherwise the link is created the next time you open that user with the key unlocked.")}</div></div>
           <div class="seclabel">${T("Access expiry")}</div>
-          <p class="hint" style="margin:0 0 12px">${Trich("A subscription or peer with an expiry date shows an orange *about to expire* warning this many days ahead.")}</p>
+          <p class="hint" style="margin:0 0 12px">${Trich("A subscription or device with an expiry date shows an orange *about to expire* warning this many days ahead.")}</p>
           <div class="field" style="max-width:340px"><label>${T("Warn before expiry (days)")}</label><input type="text" inputmode="numeric" value=${warnDays} onDblClick=${e => e.target.select()} onInput=${e => { let v = e.target.value.replace(/[^0-9]/g, ""); if (+v > 365) v = "365"; setWarnDays(v); }} placeholder=${T("Default: 3 (0 = warn only once expired)")}/></div>
           <div class="seclabel">${T("Address & certificate")}</div>
           <div class=${"subaddr" + (declarative ? " wide" : "")}>
@@ -3462,7 +3539,7 @@ const sectionLabel = k => ({
           <div class="field"><label>${T("Throughput perspective")}</label>
             <${Dropdown} value=${tput} onChange=${v => setTput(v)} options=${[
               { value: "nodes", label: T("Nodes — what the node downloads / uploads") },
-              { value: "peers", label: T("Peers — what the client downloads / uploads") }]}/>
+              { value: "peers", label: T("Devices — what the client downloads / uploads") }]}/>
             <div class="hint">${T("Which way ↓/↑ are labelled across the panel. Same numbers, swapped arrows.")}</div></div>
           <div class="field"><label>${T("Throughput units")}</label>
             <${Dropdown} value=${tunit} onChange=${v => setTunit(v)} options=${[
@@ -3472,10 +3549,10 @@ const sectionLabel = k => ({
           <div class="seclabel">${T("Data")}</div>
           <div class="field"><label class="toggle-row"><${Switch} on=${infHist} onChange=${v => v ? setInfHist(true) : confirmHistOff(() => setInfHist(false))}/>
             <span>${T("Infinite history")}</span></label>
-            <div class="hint">${T("Keep every peer's detailed traffic — at the history resolution below — for ever. Turn this off to keep that detail for the last 33 days only; totals for any period are always kept.")}</div></div>
+            <div class="hint">${T("Keep every device's detailed traffic — at the history resolution below — for ever. Turn this off to keep that detail for the last 33 days only; totals for any period are always kept.")}</div></div>
           <div class="field"><label>${T("History resolution")}</label>
             <${Dropdown} value=${histRes} onChange=${v => setHistRes(v)} options=${HIST_RES.map(n => ({ value: String(n), label: histResLabel(n) }))}/>
-            <div class="hint">${T("How much detail the per-peer traffic graphs can show. Finer costs more disk. A change applies from the next day — today keeps the detail it started with.")}</div></div>
+            <div class="hint">${T("How much detail the per-device traffic graphs can show. Finer costs more disk. A change applies from the next day — today keeps the detail it started with.")}</div></div>
           <${HistoryUsage}/>
           <div class="field"><label>${T("Days are counted in")}</label>
             <${Dropdown} value=${tz} onChange=${v => setTz(v)} options=${tzOptions(tzCat, ps.time_zone_now || {}, tz)}/>
@@ -3484,10 +3561,10 @@ const sectionLabel = k => ({
           <div class="seclabel">${T("Status timing")}</div>
           <p class="hint" style="margin:0 0 12px">${T("How long the panel waits before treating things as stale — in seconds.")}</p>
           <div class="row2"><div class="field"><label>${T("Node stale after (s)")}</label><input value=${staleS} onInput=${e => setStaleS(e.target.value)} placeholder="30"/><div class="hint">${T("No sync for this long → the node shows stale.")}</div></div>
-            <div class="field"><label>${T("Peer grace window (s)")}</label><input value=${graceS} onInput=${e => setGraceS(e.target.value)} placeholder="60"/><div class="hint">${T("A peer stays \"online\" this long after its last handshake.")}</div></div></div>
+            <div class="field"><label>${T("Device grace window (s)")}</label><input value=${graceS} onInput=${e => setGraceS(e.target.value)} placeholder="60"/><div class="hint">${T("A device stays \"online\" this long after its last handshake.")}</div></div></div>
           <div class="seclabel">${T("Overview lists")}</div>
           <p class="hint" style="margin:0 0 12px">${T("How many rows the Overview's ranked lists show (1–50).")}</p>
-          <div class="row2"><div class="field"><label>${T("Top talkers")}</label><input type="text" inputmode="numeric" value=${topTalk} onDblClick=${e => e.target.select()} onInput=${e => { let v = e.target.value.replace(/[^0-9]/g, ""); if (+v > 50) v = "50"; setTopTalk(v); }} placeholder="10"/><div class="hint">${T("Number of peers in the Top talkers list (max 50).")}</div></div>
+          <div class="row2"><div class="field"><label>${T("Top talkers")}</label><input type="text" inputmode="numeric" value=${topTalk} onDblClick=${e => e.target.select()} onInput=${e => { let v = e.target.value.replace(/[^0-9]/g, ""); if (+v > 50) v = "50"; setTopTalk(v); }} placeholder="10"/><div class="hint">${T("Number of rows in the Top talkers list (max 50).")}</div></div>
             <div class="field"><label>${T("Top destinations")}</label><input type="text" inputmode="numeric" value=${topDest} onDblClick=${e => e.target.select()} onInput=${e => { let v = e.target.value.replace(/[^0-9]/g, ""); if (+v > 50) v = "50"; setTopDest(v); }} placeholder="10"/><div class="hint">${T("Number of categories in the Top destinations list (max 50).")}</div></div></div>
         </div>` : null}
         ${/* Mesh and egress are one topic — this node's addressing: how other nodes reach it, and what source
@@ -3641,6 +3718,11 @@ const sectionLabel = k => ({
           <div class="seclabel lanfleet-head"><span>${T("Trusted sources")}</span></div>
           <p class="hint" style="margin:0 0 8px">${T("Addresses the port-scan guard never flags. A management box that reaches many servers looks like a scanner to it — name it here to leave it alone. One IP or range a line; a bare IP means that one host. Everything else is still checked.")}</p>
           <textarea class="ta" rows="3" spellcheck="false" autocomplete="off" placeholder="10.0.0.0/24&#10;198.51.100.7" value=${scanAllow} onInput=${e => setScanAllow(e.target.value)}></textarea>
+          ${/* SCALE-PLAN N3: fleet-wide, off by default — what every node sends this panel each sync */""}
+          <div class="seclabel lanfleet-head"><span>${T("Node uploads")}</span>
+            <span class="lanfleet-sw"><span>${T("Compress")}</span><${Switch} on=${nodeGz} onChange=${v => setNodeGz(v)}
+              title=${T("Nodes gzip the state they send each sync")}/></span></div>
+          <p class="hint" style="margin:0">${T("Each node sends its state to the panel every few seconds. Compressed, that is about a third of the bytes, for a little CPU on the node. Worth it when the panel's inbound traffic is limited or paid for. Nodes older than this panel send it uncompressed.")}</p>
         </div>` : null}
         <div class="setfoot">
           ${section === "access"
@@ -3672,6 +3754,7 @@ export function reachEveryoneRows() {
   const out = [];
   // A PROMOTED interface is listed like any other: everything on it but its private devices is still reached by everyone.
   for (const nd of (Store.nodes || [])) {
+    if (Store.isMirror(nd.id)) continue;                // a failover node's copies are its primary's: listed (and edited) there
     for (const [ifn, mm] of Object.entries(Store.describe[nd.id] || {})) if (mm && !mm.system && mm.reach === "everyone") out.push({ node: nd.id, iface: ifn });
     for (const [ifn, c] of Object.entries(nd.wdtt_cfg || {})) if (c && c.reach === "everyone") out.push({ node: nd.id, iface: ifn });
     for (const [ifn, c] of Object.entries(nd.csqtt_cfg || {})) if (c && c.reach === "everyone") out.push({ node: nd.id, iface: ifn });
@@ -3776,7 +3859,7 @@ function LogBudgetTable({ rows, onMb }) {
     </div>
     <${ListPager} page=${pg} setPage=${setPage} total=${shown.length}/>
     <div class="hint" style="margin-top:12px">${T("Relays, turn proxies and WDTT / csqtt servers join the budget the next time they restart.")}</div>
-    <div class="hint" style="margin-top:6px">${T("Kernel messages (the P2P guard, network devices) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.")}</div>
+    <div class="hint" style="margin-top:6px">${T("Kernel messages (the P2P guard, network interfaces) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.")}</div>
     ${anyDocker ? html`<div class="hint" style="margin-top:6px">${T("In docker the budget holds swg's own log files and the containers a node launches; each container's own docker log (10 MB × 3) is not counted.")}</div>` : null}
   </div>`;
 }
@@ -3869,7 +3952,7 @@ const newExitId = () => Array.from(crypto.getRandomValues(new Uint8Array(4)))
    key — so the panel relays ciphertext and never holds the plaintext it is escrowing. */
 function ExitEscrow({ node, ex, stored, live, goSection, escrowOn }) {
   const [busy, setBusy] = useState(false);
-  if ((ex.producer || "adopted") !== "imported" || exitProv(ex) !== "warp") return null;
+  if ((ex.producer || "adopted") !== "imported" || !exitIsWarp(ex)) return null;   // both WARP kinds are escrowed (§4.11)
   const blob = (stored || {}).key_blob || null;
   const nodeHasKey = !!(live || {}).public_key;
   // ⚠️ NOTHING IS SAID ABOUT ESCROW ITSELF ANY MORE. It is ON by default and its switch lives on the
@@ -3926,20 +4009,20 @@ function ExitEscrow({ node, ex, stored, live, goSection, escrowOn }) {
   const ASK_FRESH = () => ({
     title: T("Unlock to restore this exit's key"),
     reason: T("This node has no key for this exit, and the one it had is escrowed under your encryption key — the panel only ever held the ciphertext. Unlock it to give the node its original account back instead of a new one."),
-    consequence: T("nothing is restored. The node registers a new account on its next pass instead, and websites start seeing a different address."),
+    consequence: T("nothing is restored. The node registers a new account on its next pass instead, and websites may see a different address."),
   });
   // ⚠️ `nodeHasKey` DECIDES WHICH QUESTION THIS IS, AND IT HAS TO BE ASKED FIRST. Without it the
   // displaced-key branch outranked the no-key one, so a node that re-registered once (leaving
   // `key_blob_prev`) and was THEN rebuilt got the wrong sentence — "This exit registered a new account, so
-  // the address websites see has changed", about an exit that has no account at all — and "Put the old one
+  // the address websites see may have changed", about an exit that has no account at all — and "Put the old one
   // back" restored `prev`, the generation BEFORE the key the escrow currently holds. Two wrong answers to
   // a question nobody asked. When the node has no key there is only ever one offer: the escrow's own
   // current blob, which is the key it lost.
-  if (prev && prev.ct && nodeHasKey) {
+  if (prev && prev.ct && !prev.landed && nodeHasKey) {   // (`landed`: restored, its re-seal on the way — verify F23)
     // The node minted its own key and the panel still holds the one before it. Two answers, and neither is
     // a default: going back restores an address something outside this panel may be allow-listed against,
     // and keeping the new one is perfectly reasonable if nothing was.
-    return html`<span>${T("This exit registered a new account, so the address websites see has changed. The panel still holds the key it had before.")}
+    return html`<span>${T("This exit registered a new account, so the address websites see may have changed. The panel still holds the key it had before.")}
       ${" "}<button class="btn btn-mini" disabled=${busy}
         onClick=${() => restore(prev, ASK_BACK())}>${busy ? T("Restoring…") : T("Put the old one back")}</button>
       ${" "}<button class="btn btn-mini btn-ghost" disabled=${busy} onClick=${async () => {
@@ -4206,7 +4289,7 @@ function ExitManageSheet({ node, seed, onSaved, onClose }) {
         // being created" — which is precisely what this grid did while the picker two clicks away had it
         // right. One lookup, used by both the badge and the health.
         const src = (node.exits || []).find(x => String(x.id) === String(r.id)) || null;
-        const [cls, lbl, kind] = (r._added && !r._src) ? TYPE.unsaved
+        const [cls, lbl, kind, sub] = (r._added && !r._src) ? TYPE.unsaved
           : isImp(r)
             ? exitBadge(r, (src || {}).live)
             : (TYPE[r._kind] || TYPE.custom);
@@ -4240,8 +4323,7 @@ function ExitManageSheet({ node, seed, onSaved, onClose }) {
               : html`<span class="mono exg-dev">${r.device}</span>`}
             ${why ? html`<span class="exg-bad" title=${why}>${T("val|unusable")}</span>` : null}
           </div>
-          <div class="exg-c"><span class=${"exg-t " + cls}
-            title=${[kind || "", (c || {}).address || "", (c || {}).up === false ? T("not up") : ""].filter(Boolean).join(" · ")}>${lbl}</span></div>
+          <div class="exg-c">${exitTypeCell([cls, lbl, [kind || "", (c || {}).address || "", (c || {}).up === false ? T("not up") : ""].filter(Boolean).join(" · "), sub])}</div>
           ${/* ⚠️ THE SOURCE THE TRAFFIC LEAVES WITH, and the three categories answer it differently because
                 they are genuinely different questions:
                   IMPORTED   the panel made the device and gave it its address — the tunnel's own inside
@@ -4347,21 +4429,16 @@ function profileText(ex) {
 const exitInsideAddr = (ex, live) => String(((live || (ex || {}).live || {}).address)
   || (((ex || {}).profile || {}).address) || "").split("/")[0].trim();
 
-// A dial-in exit with no title is named by its port, so two untitled ones never read alike in a sheet or a note.
-const exitDefaultTitle = ex => exitProv(ex) === "profile" ? ((ex || {}).dialin || exitIsDialin(ex)
-    ? (exitIsDialin(ex) ? T("Dial-in exit :{v1}", { v1: ex.profile.listen_port }) : T("Dial-in exit")) : T("Custom exit"))
-  : exitProv(ex) === "warp" ? T("WARP exit") : exitProv(ex) === "socks5" ? T("SOCKS5 exit") : exitProv(ex);
-
 /** The badge for an imported exit: [class, label]. A WARP account with a licence on it is WARP+ — the
  *  operator paid for it and the whole point of the row is knowing which ones did. Taken from the LICENCE
  *  (what was asked for) or from the account Cloudflare reports (what was granted), because those arrive at
  *  different times and either alone would make the badge flicker: the key is entered a sync before the
  *  account changes, and a restored exit has the account before the panel has re-read the key. */
-// The trailing "+" is the whole point of the WARP+ badge and it was the least visible glyph in it — same
-// weight, same colour, sitting low. Split on the SYMBOL rather than on a language: every translation of
-// this label ends with it ("WARP+", «ВАРП+»), so the split is safe wherever it is rendered.
-const badgeLabel = lbl => String(lbl).endsWith("+")
-  ? html`${String(lbl).slice(0, -1)}<span class="exg-plus">+</span>`
+// The "+" is the whole point of the WARP+ badge and it was the least visible glyph in it — same weight, same
+// colour, sitting low. Split on the SYMBOL rather than on a language: the first "+" is the one styled, wherever a
+// translation puts it ("WARP+", «ВАРП+»).
+const badgeLabel = lbl => String(lbl).includes("+")
+  ? html`${String(lbl).slice(0, String(lbl).indexOf("+"))}<span class="exg-plus">+</span>${String(lbl).slice(String(lbl).indexOf("+") + 1)}`
   : lbl;
 // ⚠️ A PASTED PROFILE IS COLOURED BY WHAT IT ACTUALLY IS. Both kinds wore the WARP green, so the one
 // visible difference between a WireGuard exit and an AmneziaWG one — which is the difference that decides
@@ -4377,11 +4454,28 @@ const exitBadgeOf = (ex, live) => exitProv(ex) === "profile"
       ? ["exawg exawg3", T("val|Custom"), T("AmneziaWG 3.1")]   // i18n-keys: the first of each pair is a CSS class
       : [(live || {}).awg ? "exawg" : "exwg", T("val|Custom")])
   : exitProv(ex) === "socks5" ? ["exsocks", T("val|SOCKS5")]   // i18n-keys: the first is a CSS class — a userspace path, the relay's violet
-  : exitProv(ex) !== "warp" ? ["exwg", exitProv(ex)]
+  : !exitIsWarp(ex) ? ["exwg", exitProv(ex)]
+  // a MASQUE exit says so under its badge, and which HTTP on hover (WARP-MASQUE-PLAN §4.8): the fourth element, a second line in
+  // the grids (exitTypeCell) — one "WARP · MASQUE" pill ran past the Type column into the exit IP (P4-1)
+  : exitProv(ex) === "warp-masque" ? ((String((ex || {}).licence || "").trim() || /plus/.test(((live || {}).account_type) || ""))
+    ? ["warp plus", badgeLabel(T("val|WARP+")), exitHttpSay(ex), T("val|MASQUE")] : ["warp", T("val|WARP"), exitHttpSay(ex), T("val|MASQUE")])
   : (String((ex || {}).licence || "").trim() || /plus/.test(((live || {}).account_type) || ""))
     ? ["warp plus", badgeLabel(T("val|WARP+"))]   // i18n-keys: the first half of each pair is a CSS class, not display text
     : ["warp", T("val|WARP")];
+/** A MASQUE exit's Cloudflare site (its row's `colo`, WARP-MASQUE-PLAN §4.7). One in Russia is said, never judged: the exit
+ *  is up and carries, but sites blocked in Russia stay blocked there (§6a #8 — WireGuard WARP lands in Frankfurt instead). */
+const exitColoRu = colo => WARP_RU_COLOS.includes(String(colo || "").toUpperCase());
+const exitRuSay = colo => T("This exit lands at Cloudflare's site in Russia ({v1}): sites blocked in Russia stay blocked through it. Over WireGuard, WARP lands outside Russia.", { v1: colo });
+function ExitColo({ colo }) {
+  return html`<span class=${"exg-sub exg-colo" + (exitColoRu(colo) ? " ru" : "")}
+    title=${exitColoRu(colo) ? exitRuSay(colo) : T("Cloudflare's site this exit lands at")}>${colo}</span>`;
+}
+const exitHttpSay = ex => (ex || {}).transport === "h2" ? T("Over MASQUE, on HTTP/2") : T("Over MASQUE, on HTTP/3");
 // …and a dial-in profile reads "Dial-in", in the colours of what it is.
+/** A badge as the exits grids show it in their Type column: the pill, and under it a MASQUE exit's transport (P4-1). */
+const exitTypeCell = ([cls, lbl, tip, sub]) => sub
+  ? html`<span class="exg-two" title=${tip || ""}><span class=${"exg-t " + cls}>${lbl}</span><span class="exg-sub">${sub}</span></span>`
+  : html`<span class=${"exg-t " + cls} title=${tip || ""}>${lbl}</span>`;
 const exitBadge = (ex, live) => {
   const b = exitBadgeOf(ex, live);
   return exitIsDialin(ex) || (ex || {}).dialin ? [b[0], T("val|Dial-in"), ...b.slice(2)] : b;   // `dialin`: a new one, not saved yet
@@ -4609,8 +4703,10 @@ function confIfSet(txt, k, v) {
 
 /** Generate a dial-in exit: a title, the port and the protocol, the parameters under it; the keys are made on Create. The
  *  paste is one click away. */
-function DialinGenSheet({ node, onCreate, onPaste }) {
-  const [label, setLabel] = useState("");
+// `fixedLabel`: a failover node filling its copy of the primary's dial-in (FAILOVER-PLAN §14.3) — the title follows the primary
+// (null when not filling: "" is an untitled primary's — still fixed)
+function DialinGenSheet({ node, onCreate, onPaste, fixedLabel }) {
+  const [label, setLabel] = useState(fixedLabel || "");
   const no31 = node.awg31_no ? srvText(node.awg31_no) : "";
   const [proto, setProto] = useState("wg");
   const [port, setPort] = useState(""), [mtu, setMtu] = useState(""), [awg, setAwg] = useState({});
@@ -4633,7 +4729,7 @@ function DialinGenSheet({ node, onCreate, onPaste }) {
     <p class="hint" style="margin:0 0 12px">${T("For an upstream that can't be reached — a router behind NAT: it connects to this node.")}
       ${" "}${T("The panel makes both sides; you import the router's config on the router.")}</p>
     <div class="row2 dinrow"><div class="field"><label>${T("Title")}</label>
-      <input value=${label} placeholder=${T("Dial-in exit")} maxlength="40" onInput=${e => setLabel(e.target.value)}/></div>
+      <input value=${label} placeholder=${T("Dial-in exit")} maxlength="40" disabled=${fixedLabel != null} onInput=${e => setLabel(e.target.value)}/></div>
       <div class="field dinport"><label>${T("Port")}</label>
         <input inputmode="numeric" value=${port} placeholder=${T("val|Auto")} title=${DIALIN_PORT_HINT()} onInput=${e => setPort(e.target.value)}/></div>
       <div class="field dinmtu"><label>${T("MTU")}</label>
@@ -4773,7 +4869,9 @@ function SocksExitFields({ node, ex, isNew, sTxt, setSTxt, sPass, setSPass, dirt
   </div>`;
 }
 
-function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }) {
+// `fill`: a failover node's copy of its primary's exit (FAILOVER-PLAN §14.3) — only the config is the failover node's; the title
+// and the rest follow the primary, so they are shown, not edited.
+function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose, fill }) {
   const [v, setV] = useState(() => ({ ...ex, profile_text: "" }));
   const [txt, setTxt] = useState(() => profileText(ex));
   // What this sheet OPENED with, so "did anything change" is a comparison rather than a guess. Captured
@@ -4782,7 +4880,8 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState("");
   const dirtyRef = useRef(false);
-  const isProf = exitProv(v) === "profile", isWarp = exitProv(v) === "warp", isSocks = exitProv(v) === "socks5";
+  const isProf = exitProv(v) === "profile", isWarp = exitIsWarp(v), isSocks = exitProv(v) === "socks5";
+  const isMasque = exitProv(v) === "warp-masque";
   const [sTxt, setSTxt] = useState(() => socksText(ex));
   const [sTxt0] = useState(() => socksText(ex));
   const [sPass, setSPass] = useState("");
@@ -4803,12 +4902,24 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
   };
   const dinAwgSet = d => { for (const k of dinKeys) if (String(d[k] ?? "") !== String(dinAwg[k] ?? "")) dinLine(k, d[k]); };
   const stored = (node.exits || []).find(x => String(x.id) === String(ex.id)) || {};
+  // the exits that can back this one up (item 18), and its list as it stands — an id no longer among them (deleted) dropped
+  const bkOpts = (node.exits || []).filter(x => (x.producer || "adopted") === "imported" && String(x.id) !== String(ex.id));
+  const bkVal = (Array.isArray(v.backup) ? v.backup : []).map(String).filter(i => bkOpts.some(x => String(x.id) === i));
   // The three things this sheet can edit, plus the config box. A NEW exit is always dirty: there is nothing
   // to compare against and the operator has to be able to press Save.
   const dirty = isNew || txt !== txt0 || Object.values(dinBlank).some(Boolean)   // a "-" cleared changes no line yet (F12)
     || (isSocks && (sTxt !== sTxt0 || !!sPass))
-    || ["label", "dial_src", "licence"].some(k => String(v[k] ?? "") !== String(ex[k] ?? ""));
-  const save = async () => {
+    || ["label", "dial_src", "licence", "provider", "transport"].some(k => String(v[k] ?? "") !== String(ex[k] ?? ""))
+    || JSON.stringify(v.backup || []) !== JSON.stringify(ex.backup || []);
+  // A SWITCH between the WARP kinds (§4.10) keeps the account and restarts the tunnel: said, and asked, before it is saved (Q11)
+  const switching = !isNew && isWarp && exitIsWarp(ex) && exitProv(v) !== exitProv(ex);
+  const save = () => (!switching ? commit(false) : openConfirm({
+    title: isMasque ? T("Switch this exit to MASQUE?") : T("Switch this exit to WireGuard?"),
+    body: T("The Cloudflare account is kept. The tunnel restarts on the new transport.") + " " + (ex.killswitch
+      ? T("For about 20 seconds the kill-switch holds this exit's users.")
+      : T("For about 20 seconds this exit's users leave by this node's own address.")),   // measured 15–17 s, plus ~3 s held (P4-2)
+    confirmLabel: T("Switch"), onConfirm: () => commit(true) }));
+  const commit = async viaConfirm => {
     setBusy(true); setMsg("");
     // Only send `profile_text` when it actually CHANGED. An untouched box still contains the sentinel, and
     // re-submitting it would make the server do a keep-the-key round trip for nothing.
@@ -4825,6 +4936,8 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
       if (confIfLine(out, "ListenPort") === null && dinPort0) out = confIfSet(out, "ListenPort", dinPort0);
     }
     const body = { ...v, ...(isProf && out !== profileText(ex) ? { profile_text: out } : { profile_text: "" }),
+                   // the server takes a kind switch only when it is asked for here, past the confirm (review F6)
+                   ...(switching ? { kind_switch: true } : {}),
                    ...(isDialin || isSocks ? { dial_src: "" } : {}),
                    // the proxy: the paste only when it changed, the password only when one was typed (else "keep")
                    ...(isSocks ? { socks_text: sTxt !== sTxt0 ? sTxt.trim() : "",
@@ -4832,7 +4945,7 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
     const ok = await onSave(body);
     setBusy(false);
     if (ok !== true) return setMsg(typeof ok === "string" ? ok : T("Couldn't save"));
-    (onClose || closeModal)();
+    viaConfirm ? closeModals(2) : (onClose || closeModal)();    // (the confirm, then this sheet)
   };
   // WHAT this is and WHO relies on it ride in the sheet's own header, beside the name — they are the row's
   // identity, not fields, and repeating them as a strip inside the body pushed the first real input below
@@ -4840,15 +4953,15 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
   // also carries them makes an operator open a modal to flip a switch.
   return html`<${Sheet} title=${v.label || exitDefaultTitle(v)} width=${680} dirtyRef=${dirtyRef} onClose=${onClose}
     headExtra=${html`<span class="exed-hx">
-      ${(() => { const [bc, bl, bk] = exitBadge(v, ((node.exits || []).find(x => String(x.id) === String(ex.id)) || {}).live);
-         return html`<span class=${"exg-t " + bc} title=${bk || ""}>${bl}</span>`; })()}
+      ${(() => { const [bc, bl, bk, bs] = exitBadge(v, ((node.exits || []).find(x => String(x.id) === String(ex.id)) || {}).live);
+         return html`<span class=${"exg-t " + bc} title=${bk || ""}>${bl}${bs ? " · " : ""}${bs || ""}</span>`; })()}
       <span class="mono exed-dev">${v.device || ""}</span>
       <span class="grow"></span>
       <span class="exed-used"><${ExitUsedBy} node=${node} id=${ex.id}/></span>
     </span>`}
     foot=${footRow({ left: msg ? html`<span class="err">${msg}</span>` : null,
                      onCancel: onClose || closeModal,
-                     action: busy ? T("Saving…") : T("Save changes"), onAction: save,
+                     action: busy ? T("Saving…") : isNew && isWarp ? T("Register") : T("Save changes"), onAction: save,
                      /* ⚠️ A SAVE THAT CHANGES NOTHING STILL LOOKS LIKE A SAVE, and here that is worse than it
                         sounds: the config box opens holding a RENDERING of the stored profile, so pressing
                         Save on an untouched sheet sends no `profile_text` (the sentinel is unchanged), the
@@ -4860,9 +4973,10 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
     ${/* DECISION 7 — which of the node's own addresses dials the exit. Imported only: an adopted device
           dials on its own and there is nothing for us to pin. */""}
     ${isDialin ? html`<p class="hint" style="margin:0 0 12px">${T("For an upstream that can't be reached — a router behind NAT: it connects to this node.")}</p>` : null}
+    ${fill ? html`<div class="notice" style="margin:0 0 12px"><${Ic} i="info"/><span>${T("A copy of {v1}'s exit. Paste this server's own config from the provider — the same config can't run on two servers. The title and settings follow {v1}.", { v1: Store.nodeName(foSrcOf(node.id)) })}</span></div>` : null}
     <div class=${isDialin ? (isNew ? "" : "row2 dinrow") : "row2"}>
       <div class="field"><label>${T("Title")}</label>
-        <input value=${v.label || ""} placeholder=${exitDefaultTitle(v)} maxlength="40" ...${NOT_A_LOGIN}
+        <input value=${v.label || ""} placeholder=${exitDefaultTitle(v)} maxlength="40" ...${NOT_A_LOGIN} disabled=${!!fill}
           onInput=${e => set({ label: e.target.value })}/></div>
       ${isDialin && !isNew ? html`<div class="field dinport"><label>${T("Port")}</label>
         <input inputmode="numeric" value=${confIfLine(txt, "ListenPort") ?? ""} placeholder=${dinPort0}
@@ -4870,7 +4984,7 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
         <div class="field dinmtu"><label>${T("MTU")}</label>
           <input inputmode="numeric" value=${confIfLine(txt, "MTU") ?? ""} placeholder="1280"
             onInput=${e => dinLine("MTU", e.target.value)}/></div>` : null}
-      ${isDialin || isSocks ? null : html`<div class="field"><label>${T("Connect from")}</label>
+      ${isDialin || isSocks || isMasque || fill ? null : html`<div class="field"><label>${T("Connect from")}</label>
         <${NodeIpPick} ips=${node.ips || []} value=${v.dial_src || ""} onChange=${ip => set({ dial_src: ip })} auto=${T("val|Auto")}/></div>`}
     </div>
     ${isDialin && !isNew ? html`<${DialinParams} edit proto=${dinProto} onAwg=${dinAwgSet} mtu=${confIfLine(txt, "MTU") || ""}
@@ -4882,7 +4996,7 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
                                    : T("Paste the [Interface] / [Peer] profile here")}
             onInput=${e => { dirtyRef.current = true; setDinBlank({}); setTxt(e.target.value); }}/>
           <div class="hint">${isDialin
-            ? T("This node's end of the tunnel: it listens on the ListenPort and the router dials it. The peer's AllowedIPs is ignored — everything is sent to the router. The PrivateKey line stands for this node's own key, which the panel keeps and never shows: leave it and the key is kept, replace it and the new one is used. The router has its own key — its config opens from the QR button on the exit's row.")
+            ? T("This node's end of the tunnel: it listens on the ListenPort and the router dials it. The AllowedIPs of its [Peer] is ignored — everything is sent to the router. The PrivateKey line stands for this node's own key, which the panel keeps and never shows: leave it and the key is kept, replace it and the new one is used. The router has its own key — its config opens from the QR button on the exit's row.")
             : T("Edit it here or paste a replacement. IPv4 only — the v6 half is dropped, and routing lines are ignored because this node decides its own. The PrivateKey line is a placeholder: leave it and the stored key is kept, replace it and the new one is used.")}</div>
           ${isDialin && node.kind === "docker" && node.net_mode === "bridge"
             ? html`<div class="notice warn" style="margin-top:10px"><${Ic} i="warn"/><span>${Trich("This docker node uses `bridge` networking — publish the exit's UDP port in the node's `docker-compose.yml` ({ports}) and `up -d`, or the router can't reach it.", { ports: ((q => 'ports: "' + q + ":" + q + '/udp"')((/^\s*ListenPort\s*=\s*(\d+)/mi.exec(txt) || [])[1] || (ex.profile || {}).listen_port || "PORT")) })}</span></div>`
@@ -4890,11 +5004,15 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
       : isSocks ? html`<${SocksExitFields} node=${node} ex=${ex} isNew=${isNew} sTxt=${sTxt} setSTxt=${setSTxt}
           sPass=${sPass} setSPass=${setSPass} dirtyRef=${dirtyRef}/>`
       : !isWarp ? html`<p class="hint">${T("This panel does not know this kind of exit. It is kept as it is; you can switch it off or remove it.")}</p>`
-      : html`<div class="field"><label>${T("WARP+ licence key")}</label>
+      : html`<${WarpTransport} node=${node} v=${v} ex=${ex} set=${set} live=${(stored.live || {})}/>
+        <div class="field"><label>${T("WARP+ licence key")}</label>
           <input value=${v.licence || ""} spellcheck="false" autocomplete="off"
             placeholder=${T("WARP+ licence key — optional")}
             onInput=${e => set({ licence: e.target.value })}/>
           <div class="hint">${T("A free account is registered without one. Paste a key from the WARP mobile app to upgrade this exit to WARP+.")}</div></div>`}
+    ${/* its backups (item 18): the node's other exits this panel created — never on a failover node's copy (they follow) */""}
+    ${fill || !bkOpts.length ? null : html`<${ExitBackupPick} node=${node} opts=${bkOpts} value=${bkVal}
+      onChange=${b => set({ backup: b })}/>`}
     ${/* ⚠️ ONLY THE RECOVERY SURVIVES HERE. The escrow STATUS and the "turn it on" button are gone — escrow
           is on by default and lives on the Interfaces screen, so restating it per exit was noise. But
           "this node has no key for this exit, restore the escrowed one" is not status: it is the one
@@ -4906,10 +5024,62 @@ function ExitEditSheet({ node, ex, isNew, escrowOn, goSection, onSave, onClose }
   <//>`;
 }
 
+/* An exit's BACKUPS (1.8.12 item 18): while it is down, the first of these that works carries everything that uses it, and the
+   traffic moves back by itself once it works again; with none working, its kill-switch decides as before. Chained pickers — the
+   order is the position, and the next appears once one is chosen. The list is this exit's own: a backup's own backups are not
+   followed, so two exits may back each other up. Only exits this panel creates take part (the server refuses the rest). */
+function ExitBackupPick({ node, opts, value, onChange }) {
+  const name = x => (x.label || exitDefaultTitle(x)) + (x.enabled === false ? " " + T("(off)") : "");
+  const sr = ((Store.stats || {})[node.id] || {}).smartroute;
+  const rows = [...value, ...(opts.some(x => !value.includes(String(x.id))) ? [""] : [])];
+  const pick = (i, id) => onChange(exitBackupPick(value, i, id));
+  return html`<div class="field exbk">
+    ${rows.map((cur, i) => html`<div class="exbk-r" key=${i + ":" + cur}>
+      <label>${i ? T("If that one fails too") : T("If this exit fails, use")}</label>
+      <${Dropdown} value=${cur} ariaLabel=${i ? T("If that one fails too") : T("If this exit fails, use")}
+        onChange=${id => pick(i, id)}
+        options=${[{ value: "", label: i ? T("Nothing else") : T("No backup") },
+                   ...opts.filter(x => String(x.id) === cur || !value.includes(String(x.id))).map(x => ({ value: String(x.id), label: name(x) }))]}/>
+    </div>`)}
+    <div class="hint">${value.length
+      ? T("While this exit is down, everything that uses it goes out through the first of these that works, and moves back by itself once this exit works again. If none works, the kill-switch decides.")
+      : T("A backup carries everything that uses this exit while it is down. Without one, the kill-switch decides.")}</div>
+    ${sr && !sr.xbk ? html`<div class="notice warn" style="margin-top:10px"><${Ic} i="warn"/><span>${T("This node needs the 1.8.12 update to use a backup — until then a failed exit falls back as before.")}</span></div>` : null}
+  </div>`;
+}
+
+/* A WARP exit's transport (WARP-MASQUE-PLAN Q1, Q2): WireGuard or MASQUE — chosen at create, and an edit is a switch that keeps
+   the account (§4.10) — and, over MASQUE, HTTP/3 or HTTP/2. The MASQUE row's Cloudflare site is said here when it is in Russia. */
+function WarpTransport({ node, v, ex, set, live }) {
+  const mq = exitProv(v) === "warp-masque", tr = v.transport === "h2" ? "h2" : "h3";
+  // there and back is no change: the stored transport comes back with its kind, and the dial source is left alone (the
+  // server blanks it for MASQUE) — or a round trip saved a field the operator never touched (review F3)
+  const back = k => exitProv(ex) === k ? { transport: ex.transport } : {};
+  const seg = (on, label, pick) => html`<button type="button" role="radio" aria-checked=${on} class=${"seg" + (on ? " on" : "")}
+    onClick=${pick}>${label}</button>`;
+  const colo = live.provider === "warp-masque" ? String(live.colo || "") : "";
+  return html`<div class="field"><label>${T("Transport")}</label>
+    <div class="segrow wtr">
+      <span class="wtr-g" role="radiogroup" aria-label=${T("Transport")}>
+        ${seg(!mq, T("val|WireGuard"), () => set({ provider: "warp", transport: undefined, ...back("warp") }))}
+        ${seg(mq, T("val|MASQUE"), () => set({ provider: "warp-masque", transport: tr, ...back("warp-masque") }))}</span>
+      ${mq ? html`<span class="wtr-g" role="radiogroup" aria-label="HTTP">
+        ${seg(tr === "h3", T("val|HTTP/3"), () => set({ transport: "h3" }))}${seg(tr === "h2", T("val|HTTP/2"), () => set({ transport: "h2" }))}</span>` : null}
+    </div>
+    <div class="hint">${mq
+      ? T("MASQUE looks like ordinary HTTPS to a filter. Use it where WireGuard to Cloudflare is cut. It is slower (measured 0.5–0.75×). HTTP/2 is for a network that also cuts HTTP/3, and slower again.")
+      : T("WireGuard is the fastest. If this node's network cuts WireGuard to Cloudflare, switch to MASQUE — the account is kept.")}
+      ${mq && (node || {}).kind === "docker" ? " " + T("On a Docker node its tunnel program runs without a CPU cap of its own.") : ""}</div>
+    ${mq && exitColoRu(colo) ? html`<div class="notice warn" style="margin-top:10px"><${Ic} i="warn"/><span>${exitRuSay(colo)}</span></div>` : null}
+  </div>`;
+}
+
 /* The two switches every exits grid carries, worded once. Both grids render the same pair, and a second
    copy of a sentence is how the two come to say different things about one control. Functions rather than
    constants so the language switch reaches them — `T` resolves at call time. */
-const KS_TITLE = () => T("On: if this exit stops working, traffic using it is refused. Off: it falls back to this node's own address.");
+// (an exit's backups carry first — item 18: the switch decides only once they are down too. One sentence, true on every row of
+// both grids, an exit with no backups included — review F11, F24, F25)
+const KS_TITLE = () => T("On: if this exit stops working (and its backups too, if it has any), traffic using it is refused. Off: it falls back to this node's own address.");
 const ACTIVE_TITLE = () => T("Off pauses this exit — its account and keys are kept, and anything pointing at it stays pointed at it and uses the node's default meanwhile.");
 
 export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, saveExits }) {
@@ -4920,6 +5090,11 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
   // the operator had configured over there.
   const all = (vals || {}).exits || node.exits || [];
   const isW = x => (x.producer || "adopted") === "imported";
+  // A failover node (FAILOVER-PLAN §14.3): its exits are copies of the primary's — no add, edit, remove or switch here; the
+  // one thing that is its own is a profile's config, which a copy cannot carry (one key, one server): "fill in for failover".
+  const ro = !!foRoWhy(node.id);
+  const aEx = id => ((((Store.nodes || []).find(n => n.id === foSrcOf(node.id)) || {}).exits) || []).find(x => String(x.id) === String(id)) || null;
+  const unfilled = ex => ro && exitProv(ex) === "profile" && !ex.profile;
   const exits = all.filter(isW);
   const stored = id => (node.exits || []).find(o => String(o.id) === String(id)) || {};
   const write = xs => (saveExits ? saveExits([...xs, ...all.filter(x => !isW(x))]) : Promise.resolve(false));
@@ -5006,7 +5181,11 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
     openModal(html`<${RouterConfSheet} node=${node} ex=${st} kept=${true} onRegen=${() => regen(st)} changed=${changed}
       conf=${routerConf(nodeDialHost(node), st.profile, r.k, r.n, st.profile.psk)}/>`);
   };
-  const openEdit = (ex, isNew) => openModal(html`<${ExitEditSheet} node=${node} ex=${ex} isNew=${isNew}
+  // on a failover node only a profile copy opens, and only to fill its config: a dial-in by making this server's keys, any
+  // other by pasting a config (its title fixed — the save may move nothing but the config)
+  const fillEx = ex => (exitIsDialin(aEx(ex.id)) && !ex.profile ? openDialin({ ...ex }, true) : openEdit(ex, false));
+  const openRow = ex => (!ro ? openEdit(ex) : exitProv(ex) === "profile" ? fillEx(ex) : null);
+  const openEdit = (ex, isNew) => openModal(html`<${ExitEditSheet} node=${node} ex=${ex} isNew=${isNew} fill=${ro}
     escrowOn=${escrowOn} goSection=${goSection}
     onSave=${async body => {
       const next = isNew ? [...exits, { ...ex, ...body }]
@@ -5026,20 +5205,21 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
       }
       return r === true ? true : T("Couldn't save");
     }}/>`);
-  const openDialin = rec => openModal(html`<${DialinGenSheet} node=${node}
-    onCreate=${async (label, proto, typed) => { const r = await generate({ ...rec, label }, proto, typed);
+  const openDialin = (rec, keepLabel) => openModal(html`<${DialinGenSheet} node=${node} fixedLabel=${keepLabel ? (rec.label || "") : null}
+    onCreate=${async (label, proto, typed) => { const r = await generate(keepLabel ? { ...rec } : { ...rec, label }, proto, typed);
       if (r && r.info) { closeModal(); toast(r.info); return true; }    // created: said as what it is, not as an error (s9c F51)
       return r; }}
-    onPaste=${label => { closeModal(); openEdit({ ...rec, label }, true); }}/>`);
+    onPaste=${label => { closeModal(); keepLabel ? openEdit({ ...rec }, false) : openEdit({ ...rec, label }, true); }}/>`);
   const add = p2 => {
     const rec = { id: newExitId(), label: "", enabled: true, killswitch: false, device: "", ...p2 };
     // ⚠️ A CUSTOM CONFIG IS WRITTEN ONLY ONCE IT EXISTS. Creating the record first and opening the editor
     // afterwards left a broken exit behind whenever the operator changed their mind at the paste box: an
     // imported profile with no profile, which the node cannot bring up and the grid shows as permanently
     // unhealthy. So the sheet opens on an UNSAVED record and the save is what appends it. A WARP account
-    // is the opposite — there is nothing to type, so it is written straight away and starts registering.
+    // too, now: WireGuard or MASQUE is chosen there first (WARP-MASQUE-PLAN Q1) — every kind offered opens a sheet.
     if (p2.dialin) return openDialin(rec);
     if (p2.provider === "profile" || p2.provider === "socks5") return openEdit(rec, true);
+    if (p2.provider === "warp") return openEdit(rec, true);    // WireGuard or MASQUE is chosen at create (WARP-MASQUE-PLAN Q1)
     write([...exits, rec]);
   };
   // the four ways to add one: the desktop's row of buttons, a phone's sheet (ExitKindSheet), the same records
@@ -5051,13 +5231,17 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
   ];
   const del = ex => openConfirm({
     title: T("Remove this exit?"), confirmLabel: T("Remove"), danger: true,
-    body: exitProv(ex) === "profile"
+    body: (exitProv(ex) === "profile"
       ? T("{v1} is removed from this node and its tunnel comes down. The profile and its key are deleted from the panel — you would have to paste it again.", { v1: ex.label || ex.device })
-      : exitProv(ex) === "warp"
-      ? T("{v1} is removed from this node and its tunnel comes down. The Cloudflare account is deleted with it: re-adding one registers a NEW account with a different exit IP.", { v1: ex.label || ex.device })
+      : exitIsWarp(ex)
+      ? T("{v1} is removed from this node and its tunnel comes down. Its Cloudflare account is dropped with it: re-adding one registers a new account, and the address websites see may change.", { v1: ex.label || ex.device })
       : exitProv(ex) === "socks5"
       ? T("{v1} is removed from this node and its tunnel to the proxy comes down. The proxy's address and password are deleted from the panel.", { v1: ex.label || ex.device })
-      : T("{v1} is removed from this node and its tunnel comes down.", { v1: ex.label || ex.device }),
+      : T("{v1} is removed from this node and its tunnel comes down.", { v1: ex.label || ex.device }))
+      // …and the exits it backs up lose it (item 18): the save drops it from their lists
+      + ((b => b.length ? " " + T("It is also removed from the backups of: {v1}.", { v1: b.join(", ") }) : "")(
+        exits.filter(x => String(x.id) !== String(ex.id) && (x.backup || []).map(String).includes(String(ex.id)))
+             .map(x => x.label || exitDefaultTitle(x)))),
     onConfirm: () => write(exits.filter(x => String(x.id) !== String(ex.id))),
   });
   // Health, from what the node reports about the exit it was told to create. Four states, same vocabulary
@@ -5077,7 +5261,7 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
           config. Said here, where the operator decides, rather than nowhere. */""}
     ${/* The node's name is in the section header two lines up, and where devices live is a fact about a
           different screen. What is left is the one thing the screen has to say. */""}
-    ${isMobile() ? html`<button class="btn btn-primary m-addtop" onClick=${() => openModal(html`<${ExitKindSheet} kinds=${exitKinds} onPick=${add}/>`)}><${Ic} i="plus"/> ${T("Add an exit")}</button>` : null}
+    ${isMobile() && !ro ? html`<button class="btn btn-primary m-addtop" onClick=${() => openModal(html`<${ExitKindSheet} kinds=${exitKinds} onPick=${add}/>`)}><${Ic} i="plus"/> ${T("Add an exit")}</button>` : null}
     <p class="hint" style="margin:0 0 14px">${T("Cloudflare WARP accounts, WireGuard profiles from anywhere else, SOCKS5 proxies, and dial-in exits — an upstream such as a router behind NAT that connects to this node. Websites see the exit rather than this node.")}</p>
     ${exits.length ? html`<div class="exgrid g8">
       <div class="exg-r"><div class="exg-h">${T("Title")}</div>
@@ -5095,18 +5279,26 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
         // reaching it — a switch that also opened a modal would be unusable.
         const stop = e => e.stopPropagation();
         return html`<div class="exg-r" key=${ex.id}>
-          <div class=${"exg-c clk" + (off ? " dim" : "")} onClick=${() => openEdit(ex)}>
+          <div class=${"exg-c clk" + (off ? " dim" : "")} onClick=${() => openRow(ex)}>
             ${ex.label || exitDefaultTitle(ex)}</div>
-          <div class=${"exg-c clk" + (off ? " dim" : "")} onClick=${() => openEdit(ex)}>
+          <div class=${"exg-c clk" + (off ? " dim" : "")} onClick=${() => openRow(ex)}>
             ${dot(ex)}<span class="mono exg-dev">${ex.device || "—"}</span></div>
-          <div class="exg-c clk" onClick=${() => openEdit(ex)}>
-            ${(() => { const [bc, bl, bk] = exitBadge(ex, l); return html`<span class=${"exg-t " + bc} title=${bk || ""}>${bl}</span>`; })()}</div>
-          <div class="exg-c clk mono" onClick=${() => openEdit(ex)}
+          <div class="exg-c clk" onClick=${() => openRow(ex)}>
+            ${exitTypeCell(exitBadge(ex, l))}</div>
+          <div class="exg-c clk mono" onClick=${() => openRow(ex)}
             title=${exitProv(ex) === "socks5" ? (l.udp_ok === true ? T("UDP is carried — calls and games work through this exit.")
               : l.udp_ok === false ? T("UDP is not carried — calls and games won't work through this exit. Other traffic is fine: QUIC falls back to TCP at once.")
               : T("UDP: not checked yet")) : ""}>
-            ${(l.trace || {}).ip || html`<span class="faint">—</span>`}${exitProv(ex) === "socks5" && (l.trace || {}).loc
-              ? html` <span class="faint">${l.trace.loc}</span>` : null}</div>
+            ${/* a failover node's copy with no config of its own (§14.3): said where its address would be — the one empty cell */""}
+            ${(() => { const ip = unfilled(ex) ? html`<span class="tg tg-warn" title=${T("This server needs its own config for this exit before it can take over")}><${Ic} i="warn"/>${T("fill in for failover")}</span>`
+              /* down, and a backup carries its traffic (item 18): that is what leaves by here now — said instead of an IP */
+              : exitViaName(stored(ex.id), node) ? html`<span class="tg tg-warn" title=${exitHealth(stored(ex.id), node).why}>${T("via {v1}", { v1: exitViaName(stored(ex.id), node) })}</span>`
+              : (l.trace || {}).ip ? html`<span>${l.trace.ip}</span>` : html`<span class="faint">—</span>`;
+              /* where it lands — a SOCKS5 exit's country, a MASQUE exit's Cloudflare site — on a line under the address: beside
+                 it, it ran over the latency (P4-1) */
+              const at = exitProv(ex) === "socks5" && (l.trace || {}).loc ? html`<span class="exg-sub">${l.trace.loc}</span>`
+                : l.colo ? html`<${ExitColo} colo=${l.colo}/>` : null;
+              return at ? html`<span class="exg-two">${ip}${at}</span>` : ip; })()}</div>
           ${/* ⚠️ THE HOP TO THE EXIT'S OWN SERVER, not a request made through it. This first showed the time
                 of a full HTTPS request to cloudflare.com via the tunnel, which for a Moscow exit one hop
                 away read 179 ms — because ~169 ms of that is what a TLS handshake to Cloudflare costs from
@@ -5114,7 +5306,7 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
                 varies is not a latency column. The through-tunnel figure is still measured and lives in the
                 hover, where it answers the different question it actually answers. An em dash when the node
                 cannot measure it: an invented number is worse than an absent one. */""}
-          <div class="exg-c c clk mono" onClick=${() => openEdit(ex)}>
+          <div class="exg-c c clk mono" onClick=${() => openRow(ex)}>
             ${/* The hover is the panel's own bubble, not a native title (operator, 10-23). An up exit whose ping came back
                      null: no reply reached this node — most often a firewalled VPS that drops ICMP, and the dash alone read as "custom exits have no latency" (operator, 2026-10-17). ⚠️ `=== null` ON PURPOSE: an older node
                      sends no field (undefined) and keeps the plain hover. The through-tunnel time, when measured, still follows.
@@ -5142,15 +5334,16 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
               ? T("~{v1} ms", { v1: Math.round(l.trace.tcp_ms * 10) / 10 })
               : html`<span class="faint">—</span>`;
               return html`<${Popover} hoverOnly cls="exlat-pop" popCls="netroute-bub exlat-bub" trigger=${html`<span class="exlat">${v}</span>`}>${why}<//>`; })()}</div>
-          <div class="exg-c c" data-lbl=${T("Kill-switch")} onClick=${stop}><${Switch} on=${!!ex.killswitch} title=${KS_TITLE()}
+          <div class="exg-c c" data-lbl=${T("Kill-switch")} onClick=${stop}><${Switch} on=${!!ex.killswitch} disabled=${ro} title=${KS_TITLE()}
             onChange=${x => write(exits.map(y => (y.id === ex.id ? { ...y, killswitch: x } : y)))}/></div>
-          <div class="exg-c c" data-lbl=${T("Active")} onClick=${stop}><${Switch} on=${!off} title=${ACTIVE_TITLE()}
+          <div class="exg-c c" data-lbl=${T("Active")} onClick=${stop}><${Switch} on=${!off} disabled=${ro} title=${ACTIVE_TITLE()}
             onChange=${x => write(exits.map(y => (y.id === ex.id ? { ...y, enabled: x } : y)))}/></div>
           <div class="exg-c exg-act" onClick=${stop}>
             ${exitIsDialin(stored(ex.id)) ? html`<button class=${"exg-qr" + (DIALIN_NOTE[ex.id] ? " chg" : "")} onClick=${() => showRouter(ex)}
               title=${DIALIN_NOTE[ex.id] ? T("The router config changed — {v1}. Import it on the router again.", { v1: DIALIN_NOTE[ex.id] }) : T("Router config")}><${Ic} i="qr"/></button>` : null}
-            <button class="exg-ed" title=${T("val|Edit")} onClick=${() => openEdit(ex)}><${Ic} i="pencil"/></button>
-            <button class="exg-rm" title=${T("Remove")} onClick=${() => del(ex)}><${Ic} i="trash"/></button></div>
+            ${ro ? (exitProv(ex) === "profile" ? html`<button class="exg-ed" title=${T("Fill in for failover")} onClick=${() => fillEx(ex)}><${Ic} i="pencil"/></button>` : null)
+              : html`<button class="exg-ed" title=${T("val|Edit")} onClick=${() => openEdit(ex)}><${Ic} i="pencil"/></button>
+            <button class="exg-rm" title=${T("Remove")} onClick=${() => del(ex)}><${Ic} i="trash"/></button>`}</div>
         </div>`;
       })}
     </div>`
@@ -5160,7 +5353,7 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
     ${/* TWO WAYS TO GET ONE, offered as two actions rather than one button and a provider dropdown: the
           choice is what the operator is actually deciding, and "Register" has to be one click for the path
           that needs no input at all. wgcf is never named — it is plumbing. */""}
-    ${isMobile() ? null : html`<div class="exadd" style="margin-top:14px">
+    ${isMobile() || ro ? null : html`<div class="exadd" style="margin-top:14px">
       ${exitKinds.map(([label, rec]) => html`<button class="btn btn-ghost btn-mini" onClick=${() => add(rec)}>
         <${Ic} i="plus"/> ${label}</button>`)}
     </div>`}
@@ -5192,10 +5385,15 @@ function ExitKindSheet({ kinds, onPick }) {
 export function NodeIngressForm({ node, vals, set }) {
   const v = vals || {};
   return html`<div>
-    <p class="hint" style="margin:0 0 12px">${Trich("How peers, clients and turn-proxy links reach *{v1}*.", { v1: node.name })}</p>
-    <div class="field"><label>${T("Ingress address")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— what peers and clients dial to reach this node")}</span></label>
-      <${NodeIpPick} ips=${ipChoices(node)} value=${v.endpoint_host || ""} onChange=${ip => set({ endpoint_host: ip })} auto=${T("Auto (public IP)")} customPlaceholder=${T("Hostname or IP — e.g. node.example.com")}/>
-      <div class="hint">${T("This is the host in every client config and turn-proxy link for this node. Prefer a hostname: moving the box then costs one DNS change, and nothing a client already holds has to be re-issued.")}</div></div>
+    <p class="hint" style="margin:0 0 12px">${Trich("How other nodes, clients and turn-proxy links reach *{v1}*.", { v1: node.name })}</p>
+    <div class="field"><label>${T("Ingress address")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— what other nodes and clients dial to reach this node")}</span></label>
+      <${NodeIpPick} ips=${ipChoices(node)} value=${v.endpoint_host || ""} onChange=${ip => set({ endpoint_host: ip })} customPlaceholder=${T("Hostname or IP — e.g. node.example.com")}
+        auto=${node.endpoint_host_auto && node.endpoint_host ? T("Auto (public IP {v1})", { v1: node.endpoint_host }) : T("Auto (public IP)")}/>
+      <div class="hint">${T("This is the host in every client config and turn-proxy link for this node. Prefer a hostname: moving the box then costs one DNS change, and nothing a client already holds has to be re-issued.")}</div>
+      ${/* Auto FOLLOWS the box's public IP (item 21) — what that does not reach, said where it is chosen */ ""}
+      ${!(v.endpoint_host || "") ? html`<div class="hint">${(node.ips || []).some(ip => !isPrivIp(ip))
+        ? T("Auto moves to this node's new public IP once the old one is gone from it. Configs and links already handed out keep the old address: re-issue them after a change.")
+        : T("This node reports no public address, so Auto has nothing to follow.")}</div>` : null}</div>
     ${/* OTHER NAMES THIS NODE ANSWERS TO. Not a second Endpoint — a peer carries exactly one, so this
           cannot mean "use them all". It is the pool every host picker offers: a second domain, or the new
           name during a DNS move, typed once here instead of retyped from memory into the interface, the
@@ -5213,7 +5411,7 @@ export function NodeMeshForm({ node, vals, set }) {
   const dSub = rsv.mesh_subnet || "10.255.0.0/16", dPort = String(rsv.mesh_port_base || 9999), dPfx = rsv.iface_prefix || "swg_";
   const v = vals || {};
   return html`<div>
-    <p class="hint" style="margin:0 0 12px">${Trich("Overrides for *{v1}* — blank inherits the default. Changing the subnet or prefix re-provisions this node's links on Save (it briefly drops off the mesh while peers reconnect with the new config). A link's type and AWG params are set on its card under Node connections.", { v1: node.name })}</p>
+    <p class="hint" style="margin:0 0 12px">${Trich("Overrides for *{v1}* — blank inherits the default. Changing the subnet or prefix re-provisions this node's links on Save (it briefly drops off the mesh while the nodes linked to it reconnect with the new config). A link's type and AWG params are set on its card under Node connections.", { v1: node.name })}</p>
     <div class="field"><label>${T("Mesh egress IP")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— source to dial other nodes")}</span></label>
       <${NodeIpPick} ips=${node.ips || []} value=${v.mesh_egress_ip || ""} onChange=${ip => set({ mesh_egress_ip: ip })} auto=${T("Auto (default route)")}/>
       <div class="hint">${T("Which of this node's addresses it dials the other nodes' mesh links from. A single connection can still override it on its own card.")}</div></div>
@@ -5233,7 +5431,7 @@ export function NodeMeshForm({ node, vals, set }) {
       <div style="display:flex;gap:8px;align-items:center">
         <button type="button" class="btn btn-ghost" onClick=${() => openConfirm({
             title: T("Re-provision this node's mesh links?"), confirmLabel: T("Re-provision"), warn: true,
-            body: T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every peer pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name }),
+            body: T("{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every node linked to it pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.", { v1: node.name }),
             onConfirm: async () => { const r = await api.nodeRemesh({ id: node.id });
               toast(r && r.ok ? T("Rebuilding this node's mesh links…") : (srvText(r) || T("Couldn't re-provision the mesh links.")), r && r.ok ? "ok" : "err");
               if (r && r.ok) await Store.poll(); } })}><${Ic} i="refresh"/> ${T("Re-provision now")}</button>
@@ -5658,25 +5856,31 @@ export function NodeEgressForm({ node, vals, set, escrowOn, goSection, openManag
             ${p2pTargetHints(curRec, node, exits)}
             ${pn && pn.state === "degraded" && cur !== "iface" ? html`<div class="hint warnish">${T("This server can't read packet contents (its kernel or nft is too old), so torrents are recognised by their connection pattern only.")}</div>` : null}
           </div>
-          ${(() => { const fleet = ((Store.panelSettings || {}).p2p_portok || P2P_PORTOK_DEFAULT).join(", "), own = v.p2p_portok != null;
+          ${(() => { const fl = (Store.panelSettings || {}).p2p_portok, mode = pokMode(v.p2p_portok);
             return html`<div class="field"><label>${T("Ports the torrent filter never cuts")}</label>
-              <${Dropdown} value=${own ? "own" : "fleet"} onChange=${a => set({ p2p_portok: a === "own" ? (v.p2p_portok ?? fleet) : null })}
-                options=${[{ value: "fleet", label: T("The fleet's list") }, { value: "own", label: T("This node's own list") }]}/>
-              ${own ? html`<input class="mono" style="margin-top:6px" value=${v.p2p_portok} spellcheck="false" autocomplete="off" onInput=${e => set({ p2p_portok: e.target.value })}/>
+              <${Dropdown} value=${mode} onChange=${a => set({ p2p_portok: a === "own" ? (typeof v.p2p_portok === "string" ? v.p2p_portok : portokText(fl)) : a === "none" ? [] : null })}
+                options=${[{ value: "fleet", label: T("The fleet's list") }, { value: "own", label: T("This node's own list") }, { value: "none", label: T("No exceptions") }]}/>
+              ${mode === "own" ? html`<input class="mono" style="margin-top:6px" value=${v.p2p_portok} spellcheck="false" autocomplete="off" onInput=${e => set({ p2p_portok: e.target.value })}/>
                       <${PortokHints} text=${v.p2p_portok}/>`
-                : html`<div class="hint">${fleet} — ${T("set in Settings → Geo data providers → Blocking.")}</div>`}</div>`; })()}
+                : mode === "none" ? html`<div class="hint warnish"><${Ic} i="warn"/> ${PORTOK_NONE_HINT()}</div>`
+                : html`<div class="hint">${portokNone(fl) ? T("No exceptions") : portokText(fl)} — ${T("set in Settings → Geo data providers → Blocking.")}</div>`}</div>`; })()}
         <//></div>`; })()}
     <div class="field"><label>${T("Panel egress connection IP")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— source to reach the panel")}</span></label>
       <${NodeIpPick} ips=${ips} value=${v.panel_ip || ""} onChange=${ip => set({ panel_ip: ip })} auto=${T("Auto (default route)")}/></div>
   </div>`;
 }
 
+// A node draft's never-cut choice: null = the fleet's list, [] = No exceptions, text = its own list as typed — the one reading
+// of the draft's shape (the dropdown and the change line both go through it).
+const pokMode = x => x == null ? "fleet" : Array.isArray(x) ? "none" : "own";
+// The cost of No exceptions — under both choices (fleet and node).
+const PORTOK_NONE_HINT = () => T("While a device is flagged, all of its connections to ports from 1024 up are treated like its torrents — its VPN, calls and games too.");
 // What a never-cut ports list cannot take, and the cost of a wide one (S11c) — under both inputs.
 function PortokHints({ text }) {
   const r = portokRead(text);
   return html`${r.bad.length ? html`<div class="hint warnish"><${Ic} i="warn"/> ${T("Not a port or a port range (1-65535): {v1}", { v1: r.bad.slice(0, 5).join(", ") })}</div>` : null}
     ${r.tooMany ? html`<div class="hint warnish"><${Ic} i="warn"/> ${T("Too many entries — at most {v1}.", { v1: PORTS_MAX_TOKENS })}</div>` : null}
-    ${!r.bad.length && !r.tooMany && !r.list.length ? html`<div class="hint warnish"><${Ic} i="warn"/> ${T("Keep at least one port, or reset the list to its defaults.")}</div>` : null}
+    ${!r.bad.length && !r.tooMany && !r.list.length ? html`<div class="hint warnish"><${Ic} i="warn"/> ${T("Keep at least one port, or choose No exceptions.")}</div>` : null}
     ${r.ports > PORTOK_WIDE ? html`<div class="hint warnish"><${Ic} i="warn"/> ${T("Ports on the list: {v1} — encrypted torrents get through on them.", { v1: fmtNum(r.ports) })}</div>` : null}`;
 }
 

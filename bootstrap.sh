@@ -21,13 +21,15 @@
 #   convert|keep|abort  (or -on-conflict <…>, env SWG_ON_CONFLICT) — the answer when the box already holds the
 #                       OTHER method's install: convert it, keep + re-install it as it is, or stop. Unattended runs.
 #
-# Override the source with SWG_REPO / SWG_REF (branch or tag). Anything else is passed through.
+# Override the source with SWG_REPO / SWG_REF (branch or tag). Other flags (-x, with their values) are passed through
+# to the installer; a word this script does not know is refused before anything runs.
 
 # ⚠️ THE WHOLE SCRIPT IS ONE BRACE GROUP, closed on the last line. bash parses a group completely before it runs any of
 # it, so a download cut off mid-way — `bash -c "$(curl …)"` or `curl … | bash`, either way — is a syntax error that runs
 # NOTHING, instead of the first half of an installer.
 {
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 # ⚠️ ONLY THE TERMINAL'S FOREGROUND CAN READ IT. Under `curl … | sudo bash`, sudo-rs (Ubuntu 26.04's sudo) runs the
 # script in the BACKGROUND of its own terminal: /dev/tty still opens, and the first read STOPS the process (SIGTTIN) with
 # nothing on screen — the installer "hung at the TLS question" (client report 2026-10-06; sudo-rs issue #1263). So every
@@ -47,6 +49,19 @@ _swg_tty_fg(){ local s f p e i IFS=' '; { read -r s </proc/$$/stat; } 2>/dev/nul
     { read -r s <"/proc/$p/stat"; } 2>/dev/null || return 0; read -ra f <<< "${s##*) }"; done; return 0; }
 SWG_TTY=/dev/tty; _swg_tty_fg || SWG_TTY=/dev/null
 swg_tty_ok(){ [ "$SWG_TTY" = /dev/tty ] && { : </dev/tty; } 2>/dev/null; }
+# ⚠️ `bash -c "$(curl …)" uninstall` — WITHOUT the `--` — hands bash `uninstall` as the script's NAME ($0), not as an
+# argument, and the run went on with none: a full install on a box the operator was trying to remove (client report
+# 2026-11-07, `--uninstall` the same way). Under `bash -c` a name that is not a placeholder (`--`, `-`, `_`), a shell or
+# a script name is an argument that lost its way, so it is taken as the first one — and checked there like every other
+# word, so a mistyped `uninstal` without the `--` is refused too, not dropped into an install. A script run as a file, or piped in, has no BASH_EXECUTION_STRING; the update launchers all run
+# the file (swg-noded's UPDATE_CMD_TMPL, the swg-update wrapper) or pass `--`.
+_SWG_ARG0=""
+if [ -n "${BASH_EXECUTION_STRING:-}" ]; then
+  case "$0" in
+    ""|--|-|_|bash|sh|-bash|-sh|*/bash|*/sh|*.sh) ;;
+    *) _SWG_ARG0="$0"; set -- "$0" "$@";;
+  esac
+fi
 SWG_ARGS=("$@")   # as given — the command the warning below hands back is built from them
 # Survive being launched from a directory that no longer exists — common right after an uninstall
 # removed it (the shell stays "in" the deleted dir, getcwd() fails, and git/curl refuse to run).
@@ -206,9 +221,51 @@ ask_yn(){ local p="$1" d="$2" var="$3" v pr   # ask_yn <prompt> <y|n default> <v
 ACTION=""; METHOD="${METHOD:-}"; ROLE="${ROLE:-}"; ROLE_EXPLICIT=no; HAVE_KEY=no
 ON_CONFLICT="${SWG_ON_CONFLICT:-}"   # convert|keep|abort — the cross-method question's answer, for an unattended run
 PASS=()
+# ⚠️ A WORD THIS SCRIPT DOES NOT KNOW IS REFUSED, NOT PASSED ON. Every word went to the installer, which ignores what it
+# does not read — so `-- uninstal`, or an `uninstall` that a phone's copy and paste had changed, ran a full install on
+# the box the operator was removing (client report 2026-11-07). A word right after a flag is that flag's value
+# (`-pass x`, `-domain x`): passed on as before. The switches below take none, so a word after one is a word.
+_bs_words="update uninstall docker bare-metal master host node recovery convert keep abort"
+# A ref other than main rides INSIDE the command string a message hands back: sudo resets the environment, so SWG_REF in
+# front of it would be dropped, and the URL does not reach the script either — the dev bootstrap would run main's tree
+# (see _ref_from_url). One copy, for the refusal below and the terminal warning further down.
+_bs_refpre(){ if [ -n "${REF:-}" ] && [ "$REF" != main ]; then printf 'SWG_REF=%q; ' "$REF"; fi; }
+_bs_unknown(){ local w="$1" k mean="" odd="" LC_ALL=C   # C: a byte past ASCII is not a letter
+  local b="${w#-}"; b="${b#-}"; b="${b,,}"                # `--uninstal` and `Update` are near a command too
+  local bs; bs="sudo bash -c \"$(_bs_refpre)\$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-panel/${REF:-main}/bootstrap.sh)\""
+  # Near (case-blind) is offered for the two commands this refusal exists for, update and uninstall, and no other: the
+  # word itself, a start of it, or a word that starts with it — `Update`, `upd`, `uninstal`, `--uninstall-now`. A role
+  # or method word is not guessed (a wrong one installs the wrong thing: host-node is master, host is panel-only), and a
+  # word near both (`u`) names neither — the examples below are shown instead.
+  if [ -n "$b" ]; then
+    local near=""
+    for k in update uninstall; do
+      case "$k" in "$b"|"$b"?*) near="$near $k";; esac; case "$b" in "$k"?*) near="$near $k";; esac
+    done
+    set -- $near; [ $# = 1 ] && mean="$1"
+  fi
+  if [[ "$w" == *[![:alnum:]._-]* ]]; then
+    odd="
+    It holds a character that is not a plain letter: $(printf '%q' "$w"). A copied command can carry one you cannot see
+    (a changed letter, a hidden space or a line break) — type the word by hand."
+  fi
+  # ⚠️ A command is named only when the word is near one. With none it fell back to `uninstall`, and `install` or
+  # `upgrade` was handed the removal command to copy (qualification verify, F17); every line shown runs as printed.
+  if [ -n "$mean" ]; then
+    die "unknown command '$w' — nothing was done. Did you mean '$mean'?$odd
+    $bs -- $mean"
+  fi
+  die "unknown command '$w' — nothing was done.$odd
+    Commands: $_bs_words (and flags that start with -), after the -- . For example:
+    $bs                  # install
+    $bs -- update        # update in place
+    $bs -- uninstall     # remove"; }
+_bs_after_flag=no
 while [ $# -gt 0 ]; do
+  _bs_val="$_bs_after_flag"; _bs_after_flag=no
   case "$1" in
     update|uninstall)            ACTION="$1"; shift;;
+    --update|--uninstall|-update|-uninstall) ACTION="${1##*-}"; shift;;   # the spelling people try first
     recovery)                    ROLE=node; ROLE_EXPLICIT=yes; export SWG_RECOVER_MENU=1; shift;;   # open the leftover-identity menu directly (even on a box that still has a live node)
     docker)                      METHOD=docker; shift;;
     bare-metal|baremetal)        METHOD=baremetal; shift;;
@@ -225,9 +282,17 @@ while [ $# -gt 0 ]; do
     convert|keep|abort)          ON_CONFLICT="$1"; shift;;
     -on-conflict|--on-conflict)  ON_CONFLICT="${2:-}"; shift 2 || shift;;
     --)                          shift;;
-    *)                           PASS+=("$1"); shift;;
+    host-node)                   PASS+=("$1"); shift;;   # the Docker installer's older name for master — it reads it
+    -y|--yes|--dry-run|-f|--force|--no-components|--node-only|--build) PASS+=("$1"); shift;;   # switches: no value
+    -upda*|--upda*|-unin*|--unin*)   # `--uninstal`: no installer flag starts so, and passed on it would re-install
+                                 [ "$_bs_val" = yes ] || _bs_unknown "$1"; PASS+=("$1"); shift;;   # …unless it is a value
+    -*=*)                        PASS+=("$1"); shift;;   # `--x=v` carries its value: the word after it is a word
+    -*)                          PASS+=("$1"); _bs_after_flag=yes; shift;;
+    "")                          PASS+=("$1"); shift;;   # an empty argument (a script's unset variable): passed on, as ever
+    *)                           [ "$_bs_val" = yes ] || _bs_unknown "$1"; PASS+=("$1"); shift;;
   esac
 done
+[ -n "${_SWG_ARG0:-}" ] && info "read '$_SWG_ARG0' as the first argument — bash took it as the script's name (the command has no \`--\` before it)"
 [ "$METHOD" = bare-metal ] && METHOD=baremetal
 
 [ "$(id -u)" = 0 ] || die "run with sudo (it installs users, units and certs)"
@@ -237,9 +302,7 @@ done
 if [ "$SWG_TTY" = /dev/null ] && { : </dev/tty; } 2>/dev/null; then
   _bs_url="<this bootstrap.sh URL>"
   [ "$REPO" = https://github.com/SanityProtocol/swg-panel ] && _bs_url="https://raw.githubusercontent.com/SanityProtocol/swg-panel/${REF:-main}/bootstrap.sh"
-  # A ref other than main rides INSIDE the script string: sudo resets the environment, so SWG_REF in front of it would be
-  # dropped, and the URL does not reach the script either — the dev bootstrap would install main (see _ref_from_url).
-  _bs_pre=""; [ -n "${REF:-}" ] && [ "${REF:-}" != main ] && _bs_pre="SWG_REF=$(printf '%q' "$REF"); "
+  _bs_pre="$(_bs_refpre)"   # a ref other than main rides inside the string (_bs_refpre)
   _bs_cmd="sudo bash -c \"$_bs_pre\$(curl -fsSL $_bs_url)\" --"
   for _a in ${SWG_ARGS[@]+"${SWG_ARGS[@]}"}; do _bs_cmd+=" $(printf '%q' "$_a")"; done
   warn "this terminal cannot be read: the script runs in its background, which \`curl … | sudo bash\` does under sudo-rs (Ubuntu 26.04's sudo). Questions take their defaults, and one that has none stops the run. To answer them, run instead:"
@@ -333,6 +396,7 @@ run_script(){   # run_script <script> [args…] — dispatch as a child, so the 
   for _a in "$@"; do if [ "$_a" = --dry-run ]; then _keep_tmp=1; fi; done
   local _rc=0
   bash "./$_s" "$@" || _rc=$?    # `|| _rc=$?` because set -e would otherwise exit before we do
+  [ "$_rc" = 0 ] && [ -n "${_RS_DONE_NOTE:-}" ] && { echo; info "$_RS_DONE_NOTE"; }   # said only once the child succeeded
   exit $_rc
 }
 TMP="$(mktemp -d)"; trap '_cleanup_tmp' EXIT
@@ -471,6 +535,16 @@ if [ -f /var/lib/swg-recovery ]; then
   if [ ! -e /etc/swg-agent ] && [ ! -e "$DOCKER_DIR" ] && [ ! -e "$SD/swg-noded.service" ] \
      && ! { command -v docker >/dev/null 2>&1 && docker ps -a --format '{{.Names}}' 2>/dev/null | grep -cx swg-node >/dev/null; }; then
     rm -f /var/lib/swg-recovery 2>/dev/null || true
+  # a master/host convert that never got past its staging (no panel on either method, no staged login — the convert's
+  # guard needs both before any teardown): nothing to resume, and the node never stopped. Before 1.8.12 item 12 this was
+  # `-- master` on a node-only box; resuming it as a node would enroll the node to the panel DOMAIN the master path read.
+  elif case "${SWG_RV_ROLE:-}" in master|host) true;; *) false;; esac && [ "$BARE_PANEL" = no ] && [ "$DOCK_PANEL" = no ] \
+       && [ ! -s /etc/swg-panel/auth ] && [ ! -s "$DOCKER_DIR/data/etc/auth" ]; then
+    info "dropped an unfinished $SWG_RV_ROLE conversion's marker — no panel is on this box on either method, so there is nothing to resume (the node was not touched)."
+    rm -f /var/lib/swg-recovery 2>/dev/null || true
+    # …and the panel dirs that attempt created: empty, or holding only its own status file (host_proc)
+    for _d in /var/lib/swg-panel /etc/swg-panel /var/www/wgstats; do
+      [ "$(ls -A "$_d" 2>/dev/null)" = host_proc ] && rm -f "$_d/host_proc"; rmdir "$_d" 2>/dev/null || true; done
   elif [ -n "${SWG_RV_FROM:-}" ] && [ -n "${SWG_RV_TO:-}" ] && [ -n "${SWG_RV_ROLE:-}" ]; then
     echo
     warn "An unfinished $(mlabel "$SWG_RV_FROM") → $(mlabel "$SWG_RV_TO") conversion was found."
@@ -550,6 +624,20 @@ if [ -n "$CONFLICT" ]; then
           _msel=""; ask_choice "Convert the whole master, or just the $ROLE (number, letter or name)" master _msel "master $ROLE" \
             "name the role master to convert the whole box (converting only the $ROLE needs a terminal)"
           [ "$_msel" = master ] && ROLE=master
+        fi
+        # MASTER named on a NODE-ONLY box (no panel on either method): convert the node, and NEVER install a panel
+        # (1.8.12 item 12, operator 2026-11-10). The node's token and URL belong to another panel, so a new one here
+        # would be a blank second panel beside a node that answers to someone else. ROLE=master went on to convert.sh's
+        # panel path, whose pre-flight passed and whose run then died on the panel state that was never there.
+        if [ "$ROLE" = master ] && ! has_comp "$OTHER" panel && ! has_comp "$METHOD" panel; then
+          # the address the node syncs to: on Docker a learned panel-url (a transfer / repoint) first, as node-entrypoint.sh
+          # and convert.sh read it, then the .env; on bare metal config.json, which noded keeps authoritative (verify F5)
+          if [ "$OTHER" = docker ]; then _purl="$(head -n1 "$DOCKER_DIR/data/node/panel-url" 2>/dev/null | tr -d '[:space:]' || true)"
+            [ -n "$_purl" ] || _purl="$(sed -n 's/^PANEL_URL=//p' "$DOCKER_DIR/.env" 2>/dev/null | sed -n 1p | sed 's/[[:space:]]*#.*//; s/^"//; s/"$//' || true)"
+          else _purl="$(python3 -c 'import json;print((json.load(open("/etc/swg-agent/config.json")).get("panel") or {}).get("url","") or "")' 2>/dev/null || true)"; fi
+          echo
+          echo "  This box has only a node${_purl:+ (enrolled to $(b "$_purl"))}. \"master\" would add a new panel beside it, so only the node is converted."
+          ROLE=node; _RS_DONE_NOTE="No panel was installed — this box is a node. To add a panel here later, run the installer with \"host\"."
         fi
         # pre-flight (port/interface check) lives in convert.sh --check: exit 0 = clear, non-0 = printed conflicts
         if bash "./convert.sh" --check "$OTHER" "$METHOD" "$ROLE"; then

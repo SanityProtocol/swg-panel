@@ -81,10 +81,13 @@ PLANTS = {   # name: (section, anchor, replacement)
                "    err = _csqtt_start_one(dict(inst, line=to)) or _csqtt_verify(iface)\n"),
     "rollback": (("[4]", "[11]"), "                if _cut:\n                    # A switch away from", "                if False:\n                    # A switch away from"),
     "memo": (("[7]", "[14]", "[19]", "[20]"), "                inst[\"line_failed\"] = _lf\n", "                pass\n"),
+    "memmemo": ("[7]", "            _lf = _CSQTT_SWITCH_MEMO.get(iface) or prev.get(\"line_failed\") or {}", "            _lf = prev.get(\"line_failed\") or {}"),
+    "memfirst": ("[7]", "            _lf = _CSQTT_SWITCH_MEMO.get(iface) or prev.get(\"line_failed\") or {}", "            _lf = prev.get(\"line_failed\") or _CSQTT_SWITCH_MEMO.get(iface) or {}"),
+    "rmmemo": ("[7]", "    _CSQTT_SWITCH_MEMO.pop(iface, None)      # a server made later under this name", "    pass      # a server made later under this name"),
     "sibling": ("[9]", "        others = [i for i in siblings if i != iface]\n", "        others = []\n"),
     "copyfail": ("[10]", "        _csqtt_start_one(dict(inst, line=frm)) if not inst.get(\"stopped\") else None\n", "        pass\n"),
     "markorder": ("[11]", "        _csqtt_store_copy(cfgdir, frm)\n        _csqtt_cut_mark(iface, frm)\n", "        _csqtt_cut_mark(iface, frm)\n        _csqtt_store_copy(cfgdir, frm)\n"),
-    "fetchswitched": (("[12]", "[17]"), "                    _sw_pass[0] = _switched = (not err) or _memo", "                    _sw_pass[0] = _switched = True"),
+    "fetchswitched": (("[12]", "[17]"), "                    # (line, build) is marked, so ten servers asking for one unfetchable build walk the mirrors once.\n                    _sw_pass[0] = _switched = (not err) or _memo", "                    # (line, build) is marked, so ten servers asking for one unfetchable build walk the mirrors once.\n                    _sw_pass[0] = _switched = True"),
     "unknowncur": ("[18]", "                inst[\"ver\"] = (inst.get(\"cur_ver\") or \"\").strip()   # the panel's build for what runs, or none", "                inst.pop(\"ver\", None)"),
     "budget": (("[12]", "[22]"), "                        _CSQTT_FETCH_LATER[(_line, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S", "                        pass"),
     "buildbackoff": ("[23]", "\n                        and time.monotonic() >= _CSQTT_FETCH_LATER.get((_cur, _run_ver), 0)):   # FN-2(c): as a switch waits", "):"),
@@ -95,7 +98,7 @@ PLANTS = {   # name: (section, anchor, replacement)
     "wdtt-install": ("[26]", '        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _want_ver or "current")', '        if False:\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _want_ver or "current")'),
     "wdtt-reconf": ("[26]", '        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _fk[1] or "current")', '        if False:\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _fk[1] or "current")'),
     "restartretry": ("[22]", "                    _CSQTT_FETCH_LATER.pop((_line, _want_ver), None)", "                    pass"),
-    "starve": ("[12]", "                    _sw_pass[0] = _switched = (not err) or _memo", "                    _switched = (not err) or _memo; _sw_pass[0] = True"),
+    "starve": ("[12]", "                    # (line, build) is marked, so ten servers asking for one unfetchable build walk the mirrors once.\n                    _sw_pass[0] = _switched = (not err) or _memo", "                    # (line, build) is marked, so ten servers asking for one unfetchable build walk the mirrors once.\n                    _switched = (not err) or _memo; _sw_pass[0] = True"),
     "markerkeep": ("[20]", "                if not err and _cut:\n                    _csqtt_cut_clear(iface)", "                if _cut:\n                    _csqtt_cut_clear(iface)"),
     "verfallback": ("[20]", "(inst.get(\"cur_ver\") or \"\").strip() or _csqtt_installed_ver(inst[\"line\"])", "(inst.get(\"cur_ver\") or \"\").strip()"),
     "notpresent-ver": ("[20]", "                if inst[\"line\"] != _line:\n                    # installing what ran", "                if False:\n                    # installing what ran"),
@@ -252,7 +255,14 @@ try:
     inst = lay("lo", "2.1", "A")
     json.dump({"lo": dict(inst), "csqttsib": dict(sib25)}, open(N.CSQTT_RECORD, "w"))
     p_before = pid("csqttsib")
-    err, memo = N._csqtt_switch_line(dict(inst), "2.1", "2.5", "2.5.0-9", ["csqttsib", "lo"])
+    # The sibling is what a build update now judges (1.8.12 item 33 D6: the first server running before the swap): give it the
+    # tunnel the stable verify looks for, which this sandbox has only for `lo`.
+    _isdir = os.path.isdir
+    os.path.isdir = lambda q: q == "/sys/class/net/csqttsib" or _isdir(q)
+    try:
+        err, memo = N._csqtt_switch_line(dict(inst), "2.1", "2.5", "2.5.0-9", ["csqttsib", "lo"])
+    finally:
+        os.path.isdir = _isdir
     check("the switch succeeds", err == "", err)
     check("the slot carries the new build", N._csqtt_installed_ver("2.5") == "2.5.0-9", N._csqtt_installed_ver("2.5"))
     check("the server already on 2.5 was restarted onto it", pid("csqttsib") and pid("csqttsib") != p_before, (p_before, pid("csqttsib")))
@@ -283,7 +293,7 @@ try:
     N._csqtt_switch_line = rec_switch; N._csqtt_update_binary = rec_update
     SWITCH_RESULT = [("", False)]
     def record(**insts):
-        json.dump(insts, open(N.CSQTT_RECORD, "w"))
+        json.dump(insts, open(N.CSQTT_RECORD, "w")); N._CSQTT_SWITCH_MEMO.clear()   # the record laid is the whole truth
     def want(iface, **kw):
         base = {"listen": "0.0.0.0:46000", "tun_addr": "10.66.67.1/24", "passwords": {"pw1": {}}}
         base.update(kw); return base
@@ -323,17 +333,33 @@ try:
     check("…records line_failed and stays committed on 2.1", (r1.get("line_failed") or {}).get("line") == "2.5" and r1.get("line") == "2.1", r1)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-1")})
     check("the next sync does not retry the same build", len(SWITCHES) == 1, SWITCHES)
+    _r = N._csqtt_load(); _r["lo"].pop("line_failed", None); json.dump(_r, open(N.CSQTT_RECORD, "w"))   # its write never landed (a full disk)
+    N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-1")})
+    check("…nor when the record lost its memo: the node remembers it (no stop and start every pass)", len(SWITCHES) == 1, SWITCHES)
     snaprow = next((c for c in N.csqtt_snapshot() if c.get("iface") == "lo"), {})
     check("the snapshot reports what runs (2.1) and why the switch failed", snaprow.get("line") == "2.1" and (snaprow.get("line_failed") or {}).get("line") == "2.5", snaprow)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2")})
     check("a new build is tried", len(SWITCHES) == 2, SWITCHES)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2", restart=12345)})
     check("the operator's Restart retries the same build", len(SWITCHES) == 3, SWITCHES)
+    _r = N._csqtt_load(); _r["lo"]["line_failed"] = {"line": "2.5", "ver": "2.5.0-2", "why": "older", "restart": None}
+    json.dump(_r, open(N.CSQTT_RECORD, "w"))   # the disk filled after the Restart: the record keeps the memo from before it
+    N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2", restart=12345)})
+    check("…and a memo from before the disk filled, left in the record, does not hide the newer one in memory", len(SWITCHES) == 3, SWITCHES)
     N.reconcile_csqtt({"lo": want("lo", line="2.1", ver="2.1.9-4", restart=12345)})
     check("a request back to the running line clears line_failed", not (N._csqtt_load().get("lo") or {}).get("line_failed"), N._csqtt_load().get("lo"))
     SWITCH_RESULT[0] = ("", False)
     N.reconcile_csqtt({"lo": want("lo", line="2.5", ver="2.5.0-2", restart=12345)})
     check("a switch that works commits line 2.5", (N._csqtt_load().get("lo") or {}).get("line") == "2.5", N._csqtt_load().get("lo"))
+    N._CSQTT_SWITCH_MEMO["cqgone"] = {"line": "2.5", "ver": "2.5.0-1", "why": "x", "restart": None}
+    _run0, _sok0 = N.run, N._csqtt_scan_ok
+    N.run, N._csqtt_scan_ok = _guard, (lambda: False)      # nothing of the remove reaches the host
+    try:
+        N._csqtt_remove("cqgone")
+    finally:
+        N.run, N._csqtt_scan_ok = _run0, _sok0
+    check("a removed server takes its failed-switch memo with it (a new one under its name gets the line it asks)",
+          "cqgone" not in N._CSQTT_SWITCH_MEMO, N._CSQTT_SWITCH_MEMO)
 
     section("[8] a build update stays inside its line")
     N._csqtt_relink(N._csqtt_dir("lo") + "/server", N._csqtt_bin_shared("2.5"))

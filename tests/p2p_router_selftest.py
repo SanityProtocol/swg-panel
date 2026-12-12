@@ -32,6 +32,8 @@ Run: python3 tests/p2p_router_selftest.py     (0 = pass)
      --perturb   plant each defect in turn → every one must go RED (exit 0 when all are caught)
 """
 import json, os, socket, subprocess, sys, tempfile, time, types
+for _v in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+    os.environ.pop(_v, None)                     # its real panels answer on 127.0.0.1: a desktop proxy would answer instead
 import urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,7 +46,7 @@ PSRC = open(PANEL, encoding="utf-8").read()
 NSRC = base.SRC
 
 PLANTS = {   # name: (file, old text, planted text) — each re-introduces a defect the checks exist for
-    "unpreserved":  ("panel", '              "routes", "share", "private", "router", "p2p_port"):', '              "routes", "share", "private", "p2p_port"):'),
+    "unpreserved":  ("panel", '"routes", "share", "private", "router", "p2p_port"', '"routes", "share", "private", "p2p_port"'),   # the tuple's head: a field appended keeps the anchor
     "store-false":  ("panel", '            changed["router"] = True if body.get("router") is True else None', '            changed["router"] = bool(body.get("router"))'),
     "store-truthy": ("panel", '            changed["router"] = True if body.get("router") is True else None', '            changed["router"] = True if body.get("router") else None'),
     "no-event":     ("panel", '            ev_append(roster_path, "peer", pid, "Marked as a router" if changed["router"] else "Router mark removed",',
@@ -55,16 +57,16 @@ PLANTS = {   # name: (file, old text, planted text) — each re-introduces a def
     "wire-allnodes": ("panel", 'if a.version == 4 and (t.get("node") == node_id or any(', 'if a.version == 4 and (True or any('),
     "arr-any-origin": ("panel", 'any(o == t.get("node") and a in n for n, o in arr)', 'any(a in n for n, o in arr)'),
     "arr-ignored":  ("panel", 'any(o == t.get("node") and a in n for n, o in arr)', 'False'),
-    "arr-dup":      ("panel", 'for S, vs in vias.items() if len(vs) == 1 and next(iter(vs)) in by_dev)', 'for S, vs in vias.items() if next(iter(vs)) in by_dev)'),
-    "arr-unwired":  ("panel", 'p2p_routers_cached(_rmark, roster, nid, lambda: p2p_arrivals(node, my_plan))', 'p2p_routers_cached(_rmark, roster, nid)'),
+    "arr-dup":      ("panel", '            if len(os_) == 1:\n                out.append((S, next(iter(os_))))', '            if os_:\n                out.append((S, next(iter(os_))))'),
+    "arr-unwired":  ("panel", 'p2p_routers_cached(_rmark, roster, _rid, lambda: p2p_arrivals(node, my_plan, nodes if _fo_pairs else None), slot=nid)', 'p2p_routers_cached(_rmark, roster, _rid, slot=nid)'),
     "arr-always":   ("panel", '        if not anyr[1]:\n            return []\n        arrivals = arrivals()', '        arrivals = arrivals()'),
-    "cache-noarr":  ("panel", '    key = (mark, tuple(arrivals))', '    key = (mark,)'),
+    "cache-noarr":  ("panel", '    key = (mark, node_id, tuple(arrivals))', '    key = (mark, node_id)'),
     "wire-stale":   ("panel", '    if mark is not None and hit and hit[0] == key:', '    if hit:'),
     "wire-keyless": ("panel", '            if not isinstance(t, dict) or _is_self_contained_target(t):\n                continue\n            with contextlib.suppress(ValueError):\n                a = ipaddress.ip_address((t.get("ip") or "").split("/")[0])\n                if a.version == 4 and (',
                      '            if not isinstance(t, dict):\n                continue\n            with contextlib.suppress(ValueError):\n                a = ipaddress.ip_address((t.get("ip") or "").split("/")[0])\n                if a.version == 4 and ('),
-    "wire-always":  ("panel", '**({"p2p_routers": _rtr} if (_rtr := p2p_routers_cached(_rmark, roster, nid, lambda: p2p_arrivals(node, my_plan))) else {}),',
-                     '"p2p_routers": p2p_routers_cached(_rmark, roster, nid, lambda: p2p_arrivals(node, my_plan)),'),
-    "wire-unwired": ("panel", '**({"p2p_routers": _rtr} if (_rtr := p2p_routers_cached(_rmark, roster, nid, lambda: p2p_arrivals(node, my_plan))) else {}),', ''),
+    "wire-always":  ("panel", '**({"p2p_routers": _rtr} if (_rtr := p2p_routers_cached(_rmark, roster, _rid, lambda: p2p_arrivals(node, my_plan, nodes if _fo_pairs else None), slot=nid)) else {}),',
+                     '"p2p_routers": p2p_routers_cached(_rmark, roster, _rid, lambda: p2p_arrivals(node, my_plan, nodes if _fo_pairs else None), slot=nid),'),
+    "wire-unwired": ("panel", '**({"p2p_routers": _rtr} if (_rtr := p2p_routers_cached(_rmark, roster, _rid, lambda: p2p_arrivals(node, my_plan, nodes if _fo_pairs else None), slot=nid)) else {}),', ''),
     "node-unread":  ("node", '                routers=(smart or {}).get("p2p_routers") or [],', '                routers=[],'),
     "node-dropped": ("node", ' and not any(n.subnet_of(h) for h in have):\n                out.add(str(n))', ' and not any(n.subnet_of(h) for h in have):\n                pass'),
     "node-overlap": ("node", ' and not any(n.subnet_of(h) for h in have):', ':'),
@@ -183,10 +185,11 @@ def panel_checks(src, ok):
         ok(got2 == ["10.8.0.40/32"], "[2] n2: only its own — not 10.8.0.2, a different device there (%s)" % got2)
 
         # [4] the SPA's source
-        c, st = req("/api/state")
-        sp = (((st.get("data") or st).get("roster") or {}).get("peers") or {})
+        c, st = req("/api/state")                 # the SPA reads the roster of the revision /api/state names (U1)
+        c, ro = req("/api/roster?rev=" + str(((st.get("data") or {}).get("roster_rev"))))
+        sp = ((ro.get("data") or {}).get("peers") or {})
         ok((sp.get("pa") or {}).get("router") is True and "router" not in (sp.get("pb") or {}),
-           "[4] /api/state carries the mark (%s)" % {k: (v or {}).get("router") for k, v in sp.items()})
+           "[4] /api/roster carries the mark (%s)" % {k: (v or {}).get("router") for k, v in sp.items()})
     finally:
         proc.terminate()
         try:
@@ -319,7 +322,7 @@ def arrival_checks(src, ok):
     plans = m.cascade_plan(nodes, {"n1": F.SN, "n2": F.SP}, {})
     got = m.p2p_arrivals(nodes["n2"], plans.get("n2"))
     ok(("10.8.0.0/24", "n1") in got, "[2b] cascade_plan: n1's forwarded wg0 is an arrival at n2, from n1 (%s)" % got)
-    ok('p2p_routers_cached(_rmark, roster, nid, lambda: p2p_arrivals(node, my_plan))' in src,
+    ok('p2p_routers_cached(_rmark, roster, _rid, lambda: p2p_arrivals(node, my_plan, nodes if _fo_pairs else None), slot=nid)' in src,
        "[2b] the sync hands the node's arrivals to the router list")
     m._P2P_ROUTERS.clear()
     called = []

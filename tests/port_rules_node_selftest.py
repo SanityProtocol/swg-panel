@@ -32,7 +32,7 @@ Hermetic: no nft, no root. Run: python3 tests/port_rules_node_selftest.py   (0 =
      p15 the L4 match before `ct state new`          p16 overlapping spans are not merged
      p17 a port entry covers nothing at render (an equal-ports claimer leaves the broader entry its shadow copy)
 """
-import atexit, hashlib, importlib.machinery, importlib.util, json, os, shutil, subprocess, sys, tempfile
+import atexit, hashlib, importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile
 os.environ["SWG_NFT_CLI_ONLY"] = "1"
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -301,11 +301,31 @@ else:
     H = load(bp, "swgnoded_base")
     PLAIN = [dict({k: v for k, v in e.items() if k != "ports"}) for e in ENT] + [
         {"subnet": S, "category": "custom_y", "action": "block"}]
+    # The destination counters (catcount, catany) are 1.8.12 DP1's own shape — one subnet set and a sampling gate — and
+    # tests/datapath_budget_selftest.py holds them; ports never reach them, so they are set aside here on both sides.
+    # The dispatch (DP2, D2) is 1.8.12's too: each subnet's rules in a chain of its own, reached from `prerouting` by a goto.
+    # Read back to the base node's shape — the chain's rules into `prerouting`, in the order they were written, its own lines
+    # set aside — so the rest still compares line for line, the signature included (the layout is not signed: D2's drift
+    # gate rebuilds a table without it).
+    # `forward` too (DP2b): its one SNI reset with every subnet in a set and its two IPv6 drops with every interface in one
+    # read back to the base node's one rule a subnet and two an interface, in the order it wrote them.
+    def _fwd_base(l):
+        m = re.match(r"(add rule inet swg_smart forward ip saddr )\{ ([^}]*) \}( tcp dport 443 .*)$", l)
+        if m:
+            return [m.group(1) + x + m.group(3) for x in sorted(m.group(2).split(", "))]
+        m = re.match(r"(add rule inet swg_smart forward meta nfproto ipv6 )iifname \{ ([^}]*) \} drop$", l)
+        if m:
+            return [m.group(1) + d + " " + x.strip('"') + " drop" for x in m.group(2).split(", ") for d in ("iifname", "oifname")]
+        return [] if re.match(r"add rule inet swg_smart forward meta nfproto ipv6 oifname \{", l) else [l]
+    _nocnt = lambda s: "\n".join(x for l in str(s).split("\n")
+                                 if not re.match(r"add rule inet swg_smart (catcount|catany) |(add|flush) chain inet swg_smart pa1\d{5}$"
+                                                 r"|add rule inet swg_smart prerouting .*\bgoto pa1\d{5}$", l)
+                                 for x in _fwd_base(re.sub(r"^add rule inet swg_smart pa1\d{5} ", "add rule inet swg_smart prerouting ", l)))
     for label, pin, queue in MODES:
         out = []
         for mod in (N, H):
             K = fresh(mod)
-            sc = [npass(mod, K, PLAIN, pin, queue)["scripts"] for _ in range(2)]
+            sc = [[_nocnt(s) for s in npass(mod, K, PLAIN, pin, queue)["scripts"]] for _ in range(2)]
             sig = open(os.path.join(mod.GEO_DIR, ".smart-sig")).read() if os.path.exists(os.path.join(mod.GEO_DIR, ".smart-sig")) else ""
             out.append((json.dumps(sc), json.dumps([" ".join(c) for c in K.calls]), sig, json.dumps(mod._SNI_BLOCKS["v"], sort_keys=True)))
         check("%s: a plan without ports renders and signs byte-for-byte as the base node" % label, out[0] == out[1],
@@ -402,7 +422,8 @@ check("Force-DNS: a port Block is not a name's verdict for the sparing — only 
 
 # ── [6] the report ──────────────────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[6] the report")
-check("smart_status says `ports` (the panel withholds port rules until it does)", '"ports": 1}' in src and "def smart_status" in src)
+check("smart_status says `ports` (the panel withholds port rules until it does)",
+      "def smart_status" in src and re.search(r'"ports": 1[,}]', src[src.index("def smart_status"):]) is not None)
 
 print("\n%s" % ("ALL PASS" if not FAILS else "FAILED: %d" % len(FAILS)))
 if PLANT:

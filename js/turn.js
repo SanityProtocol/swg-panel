@@ -18,13 +18,13 @@ import { esc, portOf, ipOf, ipChoices, ipPickerVal, seen, ago, dur, fmtBytes, is
 import { Store, api, bus, useStore } from "./store.js";
 import { pickThemed, toThemed } from "./theme.js";
 import {
-  TURN_FORKS_FALLBACK, turnFork, turnOwner, turnForkList, turnForksVisible, forkLabel, forkPickLabel,
+  TURN_FORKS_FALLBACK, turnFork, turnOwner, turnForkList, turnForksVisible, forkLabel, forkPickLabel, forkOpts,
   forkSupportsAwg, forkSupportsAwg3, turnColor, turnClientColor, turnClientAuthor, CSQTT_DEFAULT_LINE,
 } from "./turn-catalog.js";
 import { kindOf, iTypeOf, targetType, nodeStale, ifaceNotUp, turnDown, turnLooping, turnLoopMins, turnProxiesFor, wdttOn, awg3Cls, awg3Tip, awgGen,
          isWdttName, isSelfContainedName, turnIfaceNameError,
          suggestPort, portHolder, portErrMsg, nextWdttName, cidrNet, subnetsOverlap, subnetFleetConflict,
-         subnetServerAddr, suggestSubnet, ghostIface, ghostPeers } from "./model.js";
+         subnetServerAddr, suggestSubnet, ghostIface, ghostPeers, foRoWhy } from "./model.js";
 import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, sheetSend, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, useHostOnNode, Popover, Portal, toast, copy, mutate, rowError, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, useReorder, GRIP_SVG, opTag, procTag, inProc, statusLabel, goSettings, goSettingsTurnIps, takePendingTurnIps, trackIfaceOps, startOrRestartWdtt, startOrRestartCsqtt, ifaceReady, ifaceWasBusy, RowError, LogBody, logRaw, logRendered, rowSingle, rowDouble, rowNoSelect, ConfirmSheet, orderById, procLabel, typeToConfirm } from "./ui.js";
 import { EgressPicker, NatSourcePick, natPinApplies, egressInit, egressSaveBlock, egressBody, ifTrafficBadge, BlockTraffic, blockActiveN, RoutingRules, rulesTitle, reportDropped, rulesSummary,
   WhoPicker, peersOn, whoCount, whoEntries, whoEntryName } from "./routing.js";
@@ -300,15 +300,20 @@ export function TurnCard({ node, tp, nrec, metas, showForwards = true, reorder }
   turnWasBusy[k] = _busy;
   const turnReadyNow = !_bad && !!fronted && !!turnReady[k] && Date.now() < turnReady[k];
   const conn = fronted ? turnConnRows(node, fronted, tp.service) : [];   // online peers via THIS specific proxy → header count
+  // a failover node's proxies (docs/FAILOVER-PLAN.md §12.5): its primary's copies, or its own that the Failover panel
+  // removes — the sheet opens read-only (its diagnostics are B's own), and a request in flight there is the mirror's, not
+  // one to cancel
+  const roWhy = foRoWhy(node);
   const canOpen = nrec.turn_manage && !nblocked && !_busy && pend !== "delete";   // clickable only once it settles — NOT while creating/queued/deleting, and never while the node blocks edits (don't open a half-created proxy)
-  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (dim ? " down" : "") + (nblocked ? " locked" : "") + (it ? it.cls : "")} onClick=${canOpen ? () => openTurnManage(node, tp) : null} data-rid=${it ? it.rid : null}>
+  const xCancel = roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${e => { e.stopPropagation(); cancelTurn(node, { service: tp.service }); }}><${Ic} i="x"/></button>`;
+  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (dim ? " down" : "") + (nblocked || roWhy ? " locked" : "") + (it ? it.cls : "")} onClick=${canOpen ? () => openTurnManage(node, tp) : null} title=${roWhy || null} data-rid=${it ? it.rid : null}>
     <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(tp.service)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}<span class=${"iftype turn tf-" + turnFork(tp.service)}>${T("val|turn")}</span><span class="ifname">${shownTitle("t|" + node + "|" + tp.service, tp.title) || forkLabel(turnFork(tp.service))}</span><span class="grow"></span>${conn.length ? html`<${OnlPop} peer title=${T("Via this turn-proxy")} cls="ifc-conn" rows=${conn} trigger=${c => html`<b class="oncount on">${c}</b>`}/>` : null}${converting
       ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
       : pend === "delete"
-      ? html`<${StatusTag} cls="tg-busy del" label=${T("deleting…")} msg=${err || prog} title=${err ? T("Command failed on the node") : T("Working on the node")}/><button class="xbtn" title=${T("Cancel this request")} onClick=${e => { e.stopPropagation(); cancelTurn(node, { service: tp.service }); }}><${Ic} i="x"/></button>`
+      ? html`<${StatusTag} cls="tg-busy del" label=${T("deleting…")} msg=${err || prog} title=${err ? T("Command failed on the node") : T("Working on the node")}/>${xCancel}`
       : installing ? html`<${StatusTag} cls=${"tg-busy" + (prog ? " warn" : "")} icon="clock" label=${pendLabel} msg=${prog} title=${T("The node is setting it up right now")}/>`
       : turnReadyNow ? html`<span class=${"tg " + ((turnUpdatedFlash[k] && Date.now() < turnUpdatedFlash[k]) ? "tg-ok" : "tg-ready")}><${Ic} i="check"/>${(turnUpdatedFlash[k] && Date.now() < turnUpdatedFlash[k]) ? T("updated") : T("turn|ready")}</span>`
-      : (pend || queued) ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${pend ? pendLabel : "creating"} msg=${err} title=${pend ? T("The node is setting it up") : T("Queued — the node creates these one at a time")}/>${pend ? html`<button class="xbtn" title=${T("Cancel this request")} onClick=${e => { e.stopPropagation(); cancelTurn(node, { service: tp.service }); }}><${Ic} i="x"/></button>` : null}`
+      : (pend || queued) ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${pend ? pendLabel : "creating"} msg=${err} title=${pend ? T("The node is setting it up") : T("Queued — the node creates these one at a time")}/>${pend ? xCancel : null}`
       : failed ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("install failed")} msg=${err || T("the install failed on the node")} title=${T("Command failed on the node")}/>`
       : justRestarted ? html`<span class="tg tg-ok"><${Ic} i="check"/>${T("tag|restarted")}</span>`
       : stopped ? html`<span class="tg-off" title=${T("Stopped from the panel — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
@@ -358,10 +363,14 @@ export function TurnProxiesBlock({ node, nrec, snap, metas, title, iface }) {
   // drag-to-reorder turn-proxies + WDTT + csqtt instances together (node view only; per-interface view is a
   // filtered subset). Self-contained-kind ids are namespaced ('wdtt:'/'csqtt:'<iface>) so they never clash.
   const _turnOrder = orderById([...cards.map(tp => tp.service), ...wdttInsts.map(w => "wdtt:" + w.iface), ...csqttInsts.map(c => "csqtt:" + c.iface)], nrec.turn_order, x => x);
-  const tReorder = useReorder(iface ? [] : _turnOrder, ids => mutate({
+  // a failover node (docs/FAILOVER-PLAN.md §12.5): its proxies and servers are its primary's copies — no new one, no order
+  // of its own (the hook still runs: a hook is never skipped), no request of the mirror's to cancel
+  const roWhy = foRoWhy(node);
+  const tReorder0 = useReorder(iface ? [] : _turnOrder, ids => mutate({
     patch: s => { const nn = (s.nodes || []).find(x => x.id === node); if (nn) nn.turn_order = ids; },
     call: () => api.saveOrder({ kind: "turn", node, order: ids }),
   }));
+  const tReorder = roWhy ? null : tReorder0;
   if (iface && !cards.length && !wdttInsts.length) return null;   // interface view with nothing to show → no block
   const blocked = (Store.recon.nodeStatus[node] !== "live") || inProc(nrec.proc_status);
   // arch gate: grey out "Setup proxy" ONLY when the node explicitly reports no build for its CPU arch (turn_arch_ok===false).
@@ -376,7 +385,7 @@ export function TurnProxiesBlock({ node, nrec, snap, metas, title, iface }) {
   const optSvcs = new Set(optTurns.map(o => o.svc));
   const optCard = (svc, d) => { const lp = portOf(d.connect); const fronted = Object.keys(metas).find(i => String((metas[i] || {}).listen_port) === lp); const ftype = (fronted && metas[fronted].awg_params && Object.keys(metas[fronted].awg_params).length) ? "awg" : "wg";
     return html`<div class="ifcard tp down" key=${"new:" + svc}>
-      <div class="ifcard-top"><span class=${"iftype turn tf-" + turnFork(svc)}>${T("val|turn")}</span><span class="ifname">${d.title || forkLabel(turnFork(svc))}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[svc]}/><${StatusTag} cls="tg-pending" icon="clock" label="pending" title=${T("Assigned — waiting for the node to pick it up and install it")}/><button class="xbtn" title=${T("Cancel this request")} onClick=${() => { delete Store.turnNew[node + "|" + svc]; cancelTurn(node, { service: svc }); }}><${Ic} i="x"/></button></div>
+      <div class="ifcard-top"><span class=${"iftype turn tf-" + turnFork(svc)}>${T("val|turn")}</span><span class="ifname">${d.title || forkLabel(turnFork(svc))}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[svc]}/><${StatusTag} cls="tg-pending" icon="clock" label="pending" title=${T("Assigned — waiting for the node to pick it up and install it")}/>${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => { delete Store.turnNew[node + "|" + svc]; cancelTurn(node, { service: svc }); }}><${Ic} i="x"/></button>`}</div>
       <div class="ifcard-rows">
         <div class="ifrow"><span class="l">${T("Turn-proxy fork")}</span><span class="r">${forkLabel(turnFork(svc))}</span></div>
         <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${d.listen || "—"}</span></div>
@@ -391,15 +400,16 @@ export function TurnProxiesBlock({ node, nrec, snap, metas, title, iface }) {
         // you then see. Facts before verbs — it sits left of the gear and the setup button.
         const _u = iface ? [] : (Store.turnUpdates || []).filter(r => r.node === node);
         return _u.length ? html`<button class="btn btn-mini updbtn" title=${T("Deployed servers on this node are behind their newest build — review and update")} onClick=${() => openTurnUpdates(node)}><${Ic} i="download"/> ${plural(_u.length, "update")}</button>` : null;
-      })()}<button class="btn btn-mini ico" title=${T("These turn proxies' live logs")} onClick=${() => openLogs({ nodes: [node], src: TURN_SOURCES })}><${Ic} i="doc"/></button><button class="btn btn-mini ico" title=${T("Turn-proxy settings in Settings → Turn proxies")} onClick=${() => goSettings("turn")}><${Ic} i="gear"/></button>${_canFrontTurn && !(iface && isSelfContainedName(iface)) ? html`<button class="btn btn-mini" disabled=${blocked || archNo} title=${blocked ? T("Unavailable while the node is down / converting") : archNo ? archTip : ""} onClick=${() => openSetupTurn(node, iface)}><${Ic} i="plus"/> ${isMobile() ? T("rowact|New") : T("Setup new proxy")}</button>` : null}<//>` : null}>
+      })()}<button class="btn btn-mini ico" title=${T("These turn proxies' live logs")} onClick=${() => openLogs({ nodes: [node], src: TURN_SOURCES })}><${Ic} i="doc"/></button><button class="btn btn-mini ico" title=${T("Turn-proxy settings in Settings → Turn proxies")} onClick=${() => goSettings("turn")}><${Ic} i="gear"/></button>${_canFrontTurn && !(iface && isSelfContainedName(iface)) && !roWhy ? html`<button class="btn btn-mini" disabled=${blocked || archNo} title=${blocked ? T("Unavailable while the node is down / converting") : archNo ? archTip : ""} onClick=${() => openSetupTurn(node, iface)}><${Ic} i="plus"/> ${isMobile() ? T("rowact|New") : T("Setup new proxy")}</button>` : null}<//>` : null}>
     ${/* The REASON is not universal, though the symptom is. "No Docker socket was mounted" is the
           bare-metal-installer answer; on a declaratively-managed node it is simply false, and an
           operator sent looking for a socket mount they never made loses an afternoon. Key the reason
           off `platform` — T-P1 shipped it INSTEAD of the `managed_by` field the plan first named. */""}
+    ${/* a failover node's read-only sentence: the node page says it once at its top (fo-hide-serving F2) */""}
     ${(!iface && !nrec.turn_manage) ? html`<div class="notice"><${Ic} i="info"/><span>${nrec.declarative
       ? Trich("Turn-proxy management is *off* on this node — its configuration has it off (*turnManage*), so these are read-only here. Turn it on there and rebuild, or manage them on the box directly.")
       : Trich("Turn-proxy management is *off* on this node — no Docker socket was mounted at install (*TURN_MANAGE=manual*), so these are read-only here. Add, edit or restart them on the box directly.")}</span></div>` : null}
-    <div class="ifgrid" ...${iface ? {} : tReorder.container()}>${iface
+    <div class="ifgrid" ...${iface || !tReorder ? {} : tReorder.container()}>${iface
       ? html`<${Fragment}>
           ${wdttInsts.map(w => html`<${WdttCard} key=${"wdtt:" + w.iface} node=${node} w=${w} reorder=${null}/>`)}
           ${csqttInsts.map(c => html`<${CsqttCard} key=${"csqtt:" + c.iface} node=${node} c=${c} reorder=${null}/>`)}
@@ -414,8 +424,8 @@ export function TurnProxiesBlock({ node, nrec, snap, metas, title, iface }) {
           return tp ? html`<${TurnCard} key=${tp.service} node=${node} tp=${tp} nrec=${nrec} metas=${metas} showForwards=${true} reorder=${tReorder}/>` : null;
         })}
     ${optTurns.map(o => optCard(o.svc, o.d))}
-    ${!iface ? Object.entries(nrec.turn_pending || {}).filter(([s]) => !all.some(t => t.service === s) && !optSvcs.has(s)).map(([s, act]) => html`<div class="ifcard tp pending"><div class="ifcard-top"><span class="iftype turn">${T("val|turn")}</span><span class="ifname">${forkLabel(turnFork(s))}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[s]}/>${act === "delete" ? html`<span class="tg-busy del">${T("deleting…")}</span>` : html`<span class="tg tg-pending"><${Ic} i="clock"/>${T("tag|pending")}</span>`}<button class="xbtn" title=${T("Cancel this request")} onClick=${() => cancelTurn(node, { service: s })}><${Ic} i="x"/></button></div></div>`) : null}
-    ${!iface ? (nrec.turn_onboarding || []).map(p => html`<div class="ifcard tp pending"><div class="ifcard-top"><span class="iftype turn">${T("val|turn")}</span><span class="ifname">${T("adopting…")}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[p]}/><span class="tg-busy">${T("adopting…")}</span><button class="xbtn" title=${T("Cancel this request")} onClick=${() => cancelTurn(node, { path: p })}><${Ic} i="x"/></button></div><div class="ifcard-rows"><div class="ifrow"><span class="l faint" style="word-break:break-all">${p}</span></div></div></div>`) : null}
+    ${!iface ? Object.entries(nrec.turn_pending || {}).filter(([s]) => !all.some(t => t.service === s) && !optSvcs.has(s)).map(([s, act]) => html`<div class="ifcard tp pending"><div class="ifcard-top"><span class="iftype turn">${T("val|turn")}</span><span class="ifname">${forkLabel(turnFork(s))}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[s]}/>${act === "delete" ? html`<span class="tg-busy del">${T("deleting…")}</span>` : html`<span class="tg tg-pending"><${Ic} i="clock"/>${T("tag|pending")}</span>`}${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => cancelTurn(node, { service: s })}><${Ic} i="x"/></button>`}</div></div>`) : null}
+    ${!iface ? (nrec.turn_onboarding || []).map(p => html`<div class="ifcard tp pending"><div class="ifcard-top"><span class="iftype turn">${T("val|turn")}</span><span class="ifname">${T("adopting…")}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[p]}/><span class="tg-busy">${T("adopting…")}</span>${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => cancelTurn(node, { path: p })}><${Ic} i="x"/></button>`}</div><div class="ifcard-rows"><div class="ifrow"><span class="l faint" style="word-break:break-all">${p}</span></div></div></div>`) : null}
     </div>
   <//>`;
 }
@@ -603,6 +613,9 @@ export function TurnManageSheet({ node, tp }) {
   const [busy, setBusy] = useState(false);
   const blocked = (Store.recon.nodeStatus[node] !== "live") || inProc(nrec.proc_status);   // node down / mid re-install / convert / update → disable every action here, same as the node-detail buttons
   const dis = busy || blocked;
+  // a failover node's proxy (§12.5): the sheet shows it (its Turn IPs, drops and throughput are B's own); it edits nothing,
+  // but a down copy keeps Reinstall — the updates door B keeps open (R3)
+  const roWhy = foRoWhy(node);
   const fail = t => { setBusy(false); setMsg({ k: "err", t }); };
   const isCustom = fwd === "__custom__";
   const lhost = ipPickerVal(lsel, lcustom);
@@ -674,24 +687,33 @@ export function TurnManageSheet({ node, tp }) {
   const gear = html`<button class="iconbtn sheet-verset" title=${T("Version, rollback & server defaults for {v1}", { v1: forkLabel(turnFork(svc)) })} onClick=${() => openServerDefaults(turnFork(svc))}><${Ic} i="gear"/></button>`;
   const extras = html`<${ProxyDropsHeader} node=${node} svc=${svc}/><${TurnIpsHeader} node=${node} svc=${svc}/>`;
   const mh = isMobile() ? mTurnHead("TURN", (title || "").trim() || forkLabel(turnFork(svc)), forkLabel(turnFork(svc)), installed, gear, extras) : null;
-  return html`<${Sheet} title=${mh ? mh.title : html`${turnSheetTitle(forkLabel(turnFork(svc)), title)}${installed ? html` <span class="sheet-ver">${installed}</span>` : ""}${gear}`} width=${664} headExtra=${mh ? mh.headExtra : extras}
+  return html`<${Sheet} title=${mh ? mh.title : html`${turnSheetTitle(forkLabel(turnFork(svc)), title)}${installed ? html` <span class="sheet-ver">${installed}</span>` : ""}${gear}`} width=${664} headExtra=${mh ? mh.headExtra : extras} noGuard=${!!roWhy}
     foot=${html`<${Fragment}>
-      <button class="btn btn-ghost danger" disabled=${dis} onClick=${() => openModal(html`<${DeleteTurnSheet} node=${node} service=${svc} label=${forkLabel(turnFork(svc))}/>`)}><${Ic} i="trash"/>${T("Delete")}</button>
+      ${roWhy ? null : html`<button class="btn btn-ghost danger" disabled=${dis} onClick=${() => openModal(html`<${DeleteTurnSheet} node=${node} service=${svc} label=${forkLabel(turnFork(svc))}/>`)}><${Ic} i="trash"/>${T("Delete")}</button>`}
       ${stopped
-        ? html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Start the service on the node")} onClick=${() => { startTurn(node, svc); closeModal(); }}><${Ic} i="play"/> ${(isMobile() ? T("rowact|Start") : T("Start service"))}</button>`
+        ? roWhy ? null : html`<button class="btn btn-ghost" disabled=${dis} title=${T("Start the service on the node")} onClick=${() => { startTurn(node, svc); closeModal(); }}><${Ic} i="play"/> ${(isMobile() ? T("rowact|Start") : T("Start service"))}</button>`
         : installing
-        ? html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${true} title=${T("Installing…")}><${Ic} i="refresh"/> ${T("Reinstall service")}</button>`
+        ? html`<button class="btn btn-ghost" disabled=${true} title=${T("Installing…")}><${Ic} i="download"/> ${T("Reinstall")}</button>`
         // a looping proxy keeps Stop + Restart however its state flickers between crashes — systemd is still
         // retrying it, so those are the controls that act on it, and a footer that swapped to Reinstall on every
         // crash would blink as badly as the verdict once did
         : ((!turnDown(tp) || looping) && !failed)
-        ? html`<${Fragment}>
-            <button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Stop the service on the node (stays down until started)")} onClick=${() => { stopTurn(node, svc); closeModal(); }}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button>
-            <button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Restart the service on the node")} onClick=${() => { restartTurn(node, svc); closeModal(); }}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button>
+        ? roWhy ? null : html`<${Fragment}>
+            <button class="btn btn-ghost" disabled=${dis} title=${T("Stop the service on the node (stays down until started)")} onClick=${() => { stopTurn(node, svc); closeModal(); }}><${Ic} i="stop"/> ${(isMobile() ? T("rowact|Stop") : T("Stop service"))}</button>
+            <button class="btn btn-ghost" disabled=${dis} title=${T("Restart the service on the node")} onClick=${() => { restartTurn(node, svc); closeModal(); }}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button>
           <//>`
-        : html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${dis} title=${T("Re-download the binary and start the service on the node")} onClick=${() => doReinstall("reinstall")}><${Ic} i="refresh"/> ${T("Reinstall service")}</button>`}
-      <span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button>
-      <button class="btn btn-primary" disabled=${dis || !!tperr || !turnDirty} title=${tperr || (!turnDirty ? T("No changes to save") : "")} onClick=${save}>${T("Save")}</button></>`}>
+        // down and not looping: most often a process that died and that systemd will not start again — a Go server
+        // killed by SIGPIPE when its journal stream closed is a CLEAN exit to it (msk-forge 2026-12-02, four proxies
+        // down 32 h). Restart starts it again on the binary it has; Reinstall also fetches the fork's latest release
+        // into the binary every proxy of that fork shares, so it stays the second choice. A failed install keeps
+        // Reinstall alone, and so does a failover copy: the panel takes only a reinstall for one (failover_ro_refusal).
+        : html`<${Fragment}>
+            ${(failed || roWhy) ? null : html`<button class="btn btn-ghost" disabled=${dis} title=${T("Restart the service on the node")} onClick=${() => { restartTurn(node, svc); closeModal(); }}><${Ic} i="refresh"/> ${(isMobile() ? T("rowact|Restart") : T("Restart service"))}</button>`}
+            <button class="btn btn-ghost" disabled=${dis} title=${T("Re-download the binary and start the service on the node")} onClick=${() => doReinstall("reinstall")}><${Ic} i="download"/> ${T("Reinstall")}</button>
+          <//>`}
+      <span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${roWhy ? T("Close") : T("Cancel")}</button>
+      ${roWhy ? null : html`<button class="btn btn-primary" disabled=${dis || !!tperr || !turnDirty} title=${tperr || (!turnDirty ? T("No changes to save") : "")} onClick=${save}>${T("Save")}</button>`}</>`}>
+    ${roWhy ? html`<div class="notice" style="margin-bottom:16px"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}
     ${looping ? html`<div class="notice warn" style="margin-bottom:16px"><${Ic} i="warn"/><span>${turnLoopText(tp)}</span></div>` : null}
     ${blocked ? html`<div class="notice warn" style="margin-bottom:16px"><${Ic} i="warn"/><span>${T("This node is busy or offline")}${nrec.proc_status ? html` (${procLabel(nrec.proc_status)})` : ""}${T(" — turn-proxy actions are disabled until it's reporting again.")}</span></div>` : null}
     <${RangedHistory} node=${node} kind="throughput" h=${60} fetch=${r => api.turnSeries(node, turnFork(svc), r).then(x => x && x.ok ? x.data : {})}/>
@@ -772,7 +794,7 @@ export function turnEnabled() { return !(Store.panelSettings && Store.panelSetti
 // PANEL_SETTINGS_DEFAULTS["enabled_turn_forks"] server-side; it lived as three separate literals and two of them
 // had fallen behind, hiding wdttplus and xxcipherx — two of the four WDTT servers we build and publish.
 export const TURN_FORKS_DEFAULT = ["WINGS-N", "MYSOREZ", "samosvalishe", "anton48", "Moroka8",
-                            "amurcanov", "ildarmaga", "wdttplus", "xxcipherx", "csqtt", "qwdtt"];
+                            "amurcanov", "ildarmaga", "wdttplus", "xxcipherx", "csqtt", "mrtt", "qwdtt"];
 // The enabled fork ids — the stored list (else the default) — and every HIDDEN fork, which has no switch to tick: the
 // Overview's traffic-by-fork row reads this, so a proxy of a hidden fork a node still runs keeps its traffic there
 // whatever the stored list says. The pickers filter hidden forks out again (enabledTurnForks).
@@ -946,12 +968,24 @@ export const _OS_TABS = [["android", "Android"], ["ios", "iOS"], ["linux", "Linu
 const _OS_ICON = { android: "android", ios: "apple", linux: "os_linux", windows: "windows", macos: "finder" };
 // A compact styled OS dropdown (glyph + name), matching the Clients-sheet OS tabs. `value` is an os key, `options`
 // the os keys to offer (in _OS_TABS order), `onChange(os)`. Closes on outside-click or pick.
+// Both pickers close on a press anywhere outside their own box — the other picker's button included, whose wrapper stops the
+// click (two lists stayed open, one over the other) — and on the phone guard's eaten tap (m-outside-tap), like usePopup.
+function useOutsideClose(open, setOpen) {
+  const ref = useRef(null);
+  useEffect(() => { if (!open) return;
+    // a press or the focus leaving (Tab, then Enter on another button) outside the box closes it
+    const out = e => { if (ref.current && !ref.current.contains(e.target)) setOpen(false); }, tap = () => setOpen(false);
+    document.addEventListener("pointerdown", out, true); document.addEventListener("focusin", out, true); document.addEventListener("m-outside-tap", tap);
+    return () => { document.removeEventListener("pointerdown", out, true); document.removeEventListener("focusin", out, true);
+      document.removeEventListener("m-outside-tap", tap); }; }, [open]);
+  return ref;
+}
 export function OsDropdown({ value, options, onChange }) {
   const [open, setOpen] = useState(false);
   const opts = _OS_TABS.filter(([o]) => (options || []).includes(o));
   const cur = _OS_TABS.find(([o]) => o === value) || opts[0] || _OS_TABS[0];
-  useEffect(() => { if (!open) return; const h = () => setOpen(false); document.addEventListener("click", h); return () => document.removeEventListener("click", h); }, [open]);
-  return html`<div class="osdd" onClick=${e => e.stopPropagation()}>
+  const ref = useOutsideClose(open, setOpen);
+  return html`<div class="osdd" ref=${ref} onClick=${e => e.stopPropagation()}>
     <button type="button" class=${"osdd-btn" + (open ? " open" : "")} onClick=${() => setOpen(o => !o)}>
       <span class="osdd-ic"><${Ic} i=${_OS_ICON[cur[0]]}/></span><span class="osdd-lbl">${cur[1]}</span><span class="osdd-car">${open ? "▴" : "▾"}</span></button>
     ${open ? html`<div class="osdd-menu">${opts.map(([o, label]) => html`<button key=${o} type="button"
@@ -969,11 +1003,11 @@ export function AppDropdown({ value, options, onChange }) {
   const [open, setOpen] = useState(false);
   const opts = options || [];
   const cur = opts.find(o => o.id === value) || opts[0];
-  useEffect(() => { if (!open) return; const h = () => setOpen(false); document.addEventListener("click", h); return () => document.removeEventListener("click", h); }, [open]);
+  const ref = useOutsideClose(open, setOpen);
   if (!cur) return null;
   // "by <author>" is one translated phrase (the key ClientEntryLabel already uses): a literal " by " stayed English on a RU panel.
   const lbl = o => html`<span class="osdd-lbl"><b style=${o.nameColor ? "color:" + o.nameColor : ""}>${o.name}</b><span class="app-by">${Trich("by {v1}", { v1: html`<span class="app-by-who" style=${"color:" + o.color}>${o.author ? forkLabel(o.author) : "—"}</span>` })}</span>${o.plain ? html`<span class="app-plain">${T("tag|plain").toUpperCase()}</span>` : null}${autostartIcon(o.autostart)}</span>`;
-  return html`<div class="osdd appdd" onClick=${e => e.stopPropagation()}>
+  return html`<div class="osdd appdd" ref=${ref} onClick=${e => e.stopPropagation()}>
     <button type="button" class=${"osdd-btn" + (open ? " open" : "")} onClick=${() => setOpen(o => !o)}>
       ${lbl(cur)}<span class="osdd-car">${open ? "▴" : "▾"}</span></button>
     ${open ? html`<div class="osdd-menu">${opts.map(o => html`<button key=${o.id} type="button"
@@ -1047,6 +1081,11 @@ const _TURN_OS = [["android", "Android"], ["ios", "iOS"], ["windows", "Windows"]
 // sidecar (CLI). OSes with no connectable client are dropped.
 export function turnForkPlatforms(f) {
   const defs = ((Store.panelSettings || {}).turn_client_default || {})[f.id] || {};   // the admin's saved per-OS default clients
+  const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
+  // csqtt's buttons name 2.1's app, as its key ("csqtt") and the picker they open are 2.1's: an app of another line, saved
+  // there (FOCSQ, 2.5 only since 1.8.12 item 31a) or ranked first (Rawline), is passed over as a 2.1 server passes it
+  // over. An OS with no 2.1 app names its first app (macOS: Rawline, 2.5's).
+  const speaks21 = x => f.id !== "csqtt" || (((cmap[x.cid] || {}).csqtt_lines) || [CSQTT_DEFAULT_LINE]).includes(CSQTT_DEFAULT_LINE);
   return _TURN_OS.map(([os, label]) => {
     const es = pickerEntries(f, os);
     if (!es.length) return { os, label, disabled: true };   // no connectable client for this OS → greyed, unclickable (not hidden)
@@ -1054,7 +1093,8 @@ export function turnForkPlatforms(f) {
     // Deliberately withheld on this OS → ghost the chip like "no app", but keep it CLICKABLE: unlike a platform
     // with nothing to offer, this one has apps and the operator may want to start offering it again.
     if (sd === NONE_KEY) return { os, label, notOffered: true };
-    const e = (sd && es.find(x => x.key === sd)) || es[0];   // SAVED default (matches the settings picker) · else the top-ranked. e.obf = obf label or "" for plain
+    const own = es.filter(speaks21), pool = own.length ? own : es;
+    const e = (sd && pool.find(x => x.key === sd)) || pool[0];   // SAVED default (matches the settings picker) · else the top-ranked. e.obf = obf label or "" for plain
     return { os, label, native: !!e.native, obf: !!e.obf, isCli: !!e.isCli, name: e.name, author: e.author, color: e.color, coreFork: e.coreFork || null, obfLabel: e.obf || "" };
   });
 }
@@ -1090,16 +1130,17 @@ export function useTurnClients(fork, commitRef, initialOs, initialLine) {
   useStore();
   const f = turnForkList().find(x => x.id === fork) || {};
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
-  // csqtt's two lines do not speak to each other, so each has its own default (operator, 2026-10-29): 2.1's is stored under
-  // "csqtt", 2.5's under "csqtt@2.5". The switch exists only while more than one line is on offer, or a server already runs
+  // csqtt's lines do not speak to each other, so each has its own default (operator, 2026-10-29): 2.1's is stored under
+  // "csqtt", another Version's under "csqtt@<line>" (2.5; MRTT is a fork, its own key). The switch exists only while more than one line is on offer, or a server already runs
   // a line other than 2.1 — a one-line panel sees exactly what it saw before.
   const isCsq = fork === "csqtt";
   const linesOn = isCsq && (csqttLinesOn() || (Store.nodes || []).some(n => Object.values(n.csqtt_cfg || {}).some(c => c && c.line && c.line !== CSQTT_DEFAULT_LINE)));
-  const [line, setLineRaw] = useState(linesOn && initialLine === "2.5" ? "2.5" : CSQTT_DEFAULT_LINE);
-  const dkey = isCsq && line === "2.5" ? "csqtt@2.5" : fork;                   // the turn_client_default key this line's choice lives under
+  const pickLines = [...new Set([CSQTT_DEFAULT_LINE, "2.5", ...(Store.csqttLines || [])])];   // a tab per Version line (MRTT is a fork: its own sheet)
+  const [line, setLineRaw] = useState(linesOn && initialLine && initialLine !== CSQTT_DEFAULT_LINE && pickLines.includes(initialLine) ? initialLine : CSQTT_DEFAULT_LINE);
+  const dkey = isCsq && line !== CSQTT_DEFAULT_LINE ? "csqtt@" + line : fork;   // the turn_client_default key this line's choice lives under
   const speaks = cid => (((cmap[cid] || {}).csqtt_lines) || [CSQTT_DEFAULT_LINE]).includes(line);
   const byOs = {};
-  _OS_TABS.forEach(([o]) => { byOs[o] = pickerEntries(f, o).filter(en => !linesOn || speaks(en.cid)); });   // rich entries, native-first; a csqtt line lists only its apps
+  _OS_TABS.forEach(([o]) => { byOs[o] = pickerEntries(f, o).filter(en => !isCsq || speaks(en.cid)); });   // rich entries, native-first; a csqtt line lists only its apps (one line on offer = 2.1's: no Rawline)
   const first = (_OS_TABS.find(([o]) => byOs[o].length) || [])[0] || "android";
   const [os, setOs] = useState((initialOs && (byOs[initialOs] || []).length) ? initialOs : first);   // opened from a specific OS button → land on that tab
   const [sel, setSel] = useState({});                                          // {os: entry key}
@@ -1110,8 +1151,8 @@ export function useTurnClients(fork, commitRef, initialOs, initialLine) {
   const savedOf = (k, o) => (((Store.panelSettings || {}).turn_client_default || {})[k] || {})[o];
   const savedDefault = (o) => savedOf(dkey, o);
   // 2.5 with no choice of its own hands out what the sub page does: 2.1's choice if it speaks 2.5 (or "not offered"), else
-  // the line's top app — shown, so an operator sees that FOCSQ on Windows becomes La Lune there
-  const inherited = (o) => dkey === "csqtt@2.5" && savedDefault(o) === undefined;
+  // the line's top app — shown, so an operator sees what a choice of another line becomes there
+  const inherited = (o) => dkey !== fork && savedDefault(o) === undefined;
   // NONE_KEY = "don't offer this server on this OS": a real, storable choice, not the absence of one — so it is
   // valid wherever a client id is, and it round-trips through settings. It has no `cid`, so anything keyed by
   // client id must skip it (see save()).
@@ -1133,7 +1174,11 @@ export function useTurnClients(fork, commitRef, initialOs, initialLine) {
   const effVals = drafts[draftKey] !== undefined ? drafts[draftKey] : savedVals;                          // staged if edited, else saved
   const stageSetting = (key, value) => setDrafts(m => ({ ...m, [draftKey]: { ...(m[draftKey] !== undefined ? m[draftKey] : savedVals), [key]: value } }));
   const norm = v => JSON.stringify(v || {});
-  const isDefault = e && e.key === validDefault(os);                          // is the shown entry the current end-user default?
+  // A saved choice this tab cannot hand out (FOCSQ under 2.1's key, 2.5 only since 1.8.12 item 31a) shows the tab's top app
+  // in its place. Picking an app there is a change, so Save stores it; nothing is stored unless picked, so a proxy sheet's
+  // Save never rewrites a choice the operator did not touch.
+  const stale = (o) => { const sd = savedDefault(o); return sd !== undefined && sd !== NONE_KEY && !(byOs[o] || []).some(x => x.key === sd); };
+  const isDefault = e && e.key === validDefault(os) && !(sel[os] !== undefined && stale(os));   // is the shown entry the current end-user default?
   const settingsDirty = drafts[draftKey] !== undefined && norm(drafts[draftKey]) !== norm(savedVals);
   const dirty = !!(e && (!isDefault || settingsDirty));                       // changed the default entry, or edited its settings
   const save = async (close) => {
@@ -1159,7 +1204,7 @@ export function useTurnClients(fork, commitRef, initialOs, initialLine) {
   // a switch of line drops the staged picks: each line saves its own key, and a pick shown under the other line was never its
   const setLine = l => { setSel({}); setLineRaw(l); };
   return { f, byOs, os, setOs, setSel, selEntry, entries, e, cSchema, osLabel, cName, appColor, effVals, stageSetting, dirty, isDefault, settingsDirty, save, busy, flash,
-           linesOn, line, setLine, inherited };
+           linesOn, pickLines, line, setLine, inherited };
 }
 // The app picker — OS tabs + the styled client dropdown (the app the fork's sub page hands out). Shown inline, right
 // under "Forwards to", so the choice is visible without opening a section.
@@ -1176,7 +1221,7 @@ export function clientAppLabel(e) {
 // reveals the tags + "offered to <OS> users"; clicking a button makes that OS active (drives the Client-parameters
 // body) and expands its app list to pick from. `offered` → phrase the bubble as an end-user offer (proxy sheets).
 export function TurnAppsPicker({ ctl, offered }) {
-  const { f, byOs, os, setOs, setSel, selEntry, linesOn, line, setLine } = ctl;
+  const { f, byOs, os, setOs, setSel, selEntry, linesOn, pickLines, line, setLine } = ctl;
   const [openOs, setOpenOs] = useState(null);
   useEffect(() => { if (!openOs) return; const h = () => setOpenOs(null); document.addEventListener("click", h); document.addEventListener("m-outside-tap", h);   // a phone eats the outside click (ui.js)
     return () => { document.removeEventListener("click", h); document.removeEventListener("m-outside-tap", h); }; }, [openOs]);
@@ -1186,9 +1231,10 @@ export function TurnAppsPicker({ ctl, offered }) {
   const openCur = openOs ? selEntry(openOs) : null;
   const pick = (o, key) => { setSel(m => ({ ...m, [o]: key })); setOs(o); setOpenOs(null); };
   return html`<${Fragment}>
-    ${linesOn ? html`<div class="dpsw awgsw csq-linesw" role="radiogroup" aria-label=${T("csqtt version")}>${["2.1", "2.5"].map(l =>
-        html`<button type="button" role="radio" aria-checked=${line === l} class=${line === l ? "on" : ""} onClick=${() => { setOpenOs(null); setLine(l); }}>csqtt ${l}</button>`)}</div>
-      <div class="hint csq-linehint">${line === "2.5"
+    ${linesOn ? html`<div class="dpsw awgsw csq-linesw" role="radiogroup" aria-label=${T("csqtt version")}>${pickLines.map(l =>
+        html`<button type="button" role="radio" aria-checked=${line === l} class=${line === l ? "on" : ""} onClick=${() => { setOpenOs(null); setLine(l); }}>${csqttLineName(l)}</button>`)}</div>
+      <div class="hint csq-linehint">${line === "mrtt" ? T("The apps MRTT servers hand out. Where you haven't chosen, the first below that speaks MRTT; csqtt's own choices never apply to it.")
+        : line === "2.5"
         ? T("The apps 2.5 servers hand out. Where you haven't chosen, 2.5 gets 2.1's app if it speaks 2.5, else the first that does — shown below.")
         : T("The apps 2.1 servers hand out — and 2.5 servers too, where you haven't chosen for 2.5 and the app speaks it.")}</div>` : null}
     <div class="osapp-hd">${T("Select an app for each OS")}</div>
@@ -1449,6 +1495,20 @@ export function verCmp(a, b) {
   for (let i = 0; i < Math.max(pa.length, pb.length); i++) { const d = (pa[i] || 0) - (pb[i] || 0); if (d) return d; }
   return 0;
 }
+// A build the node undid because it did not stay up (swg-noded _csqtt_update_binary, 1.8.12 item 33 D6): which one, what runs
+// instead, and the node's own reason (its log line, English as every node error).
+function verFailedText(vf, inst) {
+  return T("{v1} did not stay up on the node — it is back on {v2}: {v3}", { v1: vf.ver || "?", v2: inst || "—", v3: vf.why || "" });
+}
+// MRTT 2.1 keys a device it first sees by the password it came with; an older MRTT does not know that key, so it turns such a
+// device away as a second device on its password (rig mrtt13.sh Y, 2026-12-11). Said where a rollback is picked — a note, not a
+// block (docs/MRTT-UPSTREAM-UPDATES-PLAN.md risk 2). "" when no listed version is older than that.
+const MRTT_DEVICE_KEYS = "mrtt-2.1";
+export function mrttRollbackNote(versions) {
+  return (versions || []).some(v => String(v).startsWith("mrtt-") && verCmp(v, MRTT_DEVICE_KEYS) < 0)
+    ? T("An MRTT version older than 2.1 turns away each device that first connected on 2.1 or newer (it counts as a second device on the password); they connect again once the server is back on 2.1 or newer.")
+    : "";
+}
 export function ForkVersionPanel({ f, commitRef, onDirty }) {
   useStore();
   const fork = f.id, kind = f.kind, owner = f.owner;
@@ -1457,9 +1517,11 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
   // nodes running this fork + the installed version (shared per fork on a node) + the service/iface list to act on
   const running = {};
   for (const [nid, snap] of Object.entries(Store.stats || {})) {
+    if ((csqtt || wdtt) && Store.isMirror(nid)) continue;   // a failover node's servers run its primary's held build (§12.4): its
+    //                                                  version doors refuse them, as the updates list leaves them out
     // csqtt: one binary per (node, VERSION) — a node running 2.1 and 2.5 is two rows, each with its own build and hold
-    if (csqtt) { for (const c of (snap.csqtt || [])) if (c && c.iface) { const ln = c.line || CSQTT_DEFAULT_LINE, k = ln === CSQTT_DEFAULT_LINE ? nid : nid + "@" + ln;
-      const m = running[k] = running[k] || { version: "", ids: [], node: nid, line: ln }; if (c.version) m.version = c.version; m.ids.push(c.iface); } }
+    if (csqtt) { for (const c of (snap.csqtt || [])) if (c && c.iface && (c.fork || "csqtt") === fork) { const ln = c.line || CSQTT_DEFAULT_LINE, k = ln === CSQTT_DEFAULT_LINE ? nid : nid + "@" + ln;
+      const m = running[k] = running[k] || { version: "", ids: [], node: nid, line: ln }; if (c.version) m.version = c.version; if (c.ver_failed) m.failed = c.ver_failed; m.ids.push(c.iface); } }
     else if (wdtt) { for (const w of (snap.wdtt || [])) if (w && w.fork === fork && w.iface) { const m = running[nid] = running[nid] || { version: "", ids: [] }; if (w.version) m.version = w.version; m.ids.push(w.iface); } }
     else { for (const tp of (snap.turn_proxies || [])) if (tp.service && turnFork(tp.service) === fork) { const m = running[nid] = running[nid] || { version: "", ids: [] }; if (tp.version) m.version = tp.version; m.ids.push(tp.service); } }
   }
@@ -1467,7 +1529,8 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
   const nids = Object.keys(running).sort((a, b) => Store.byNode(nodeOf(a), nodeOf(b)) || a.localeCompare(b));
   const [vmap, setVmap] = useState({});   // nid -> versions[] (newest-first). ONLY the version list loads async.
   const [sel, setSel] = useState({});     // nid -> user override; absent = the actual hold (heldOf) — so the dropdown shows the right value on open, no "latest" flash
-  const heldOf = k => { const r = running[k] || {}; return (Store.turnHolds[nodeOf(k)] || {})[r.line && r.line !== CSQTT_DEFAULT_LINE ? fork + "@" + r.line : fork] || ""; };   // sync, from /api/state → correct current selection immediately
+  const holdId = csqtt ? "csqtt" : fork;   // every csqtt fork's hold is keyed by its line (_csqtt_hold_svc: csqtt, csqtt@2.5, csqtt@mrtt)
+  const heldOf = k => { const r = running[k] || {}; return (Store.turnHolds[nodeOf(k)] || {})[r.line && r.line !== CSQTT_DEFAULT_LINE ? holdId + "@" + r.line : holdId] || ""; };   // sync, from /api/state → correct current selection immediately
   const curSel = nid => (nid in sel ? sel[nid] : heldOf(nid));
   const key = nids.join(",");
   useEffect(() => { let live = true; (async () => {
@@ -1506,7 +1569,7 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
     return html`<div class="fvp-node" key=${nid}>
       <div class="fvp-head">
         <span class="fvp-dot" style=${"background:" + (Store.nodeColor(nodeOf(nid)) || "var(--ink)")}></span>
-        <b class="fvp-nm">${Store.nodeName(nodeOf(nid))}</b>${csqtt && (csqttLinesOn() || running[nid].line !== CSQTT_DEFAULT_LINE) ? html` <span class="faint">csqtt ${running[nid].line}</span>` : null}
+        <b class="fvp-nm">${Store.nodeName(nodeOf(nid))}</b>${csqtt && (csqttLinesOn() || running[nid].line !== CSQTT_DEFAULT_LINE) ? html` <span class="faint">${csqttLineName(running[nid].line)}</span>` : null}
         <span class="fvp-ver">${T("Installed")} <span class="mono">${inst}</span>${running[nid].ids.length > 1 ? html` · <span class="faint">${plural(running[nid].ids.length, "server")}</span>` : ""}</span>
         ${held ? html`<span class="tg" style=${"color:var(--" + (mismatch ? "dangling" : "warn") + ");background:color-mix(in srgb,var(--" + (mismatch ? "dangling" : "warn") + ") 16%,transparent)"}>${T("held · {v1}", { v1: held })}</span>` : null}
       </div>
@@ -1517,7 +1580,10 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
         ${curSel(nid) !== heldOf(nid) ? html`<span class="fvp-pend"><${Ic} i="pencil"/> ${T("tag|unsaved")}</span>` : null}
       </div>
       ${mismatch ? html`<div class="notice warn" style="margin:2px 0 0"><${Ic} i="warn"/><span>${Trich("Pinned to *{held}* but the node is still running *{inst}* — the version swap failed on the node (often a checksum mismatch). Check the proxy's status, then re-try or pick a different version.", { held, inst })}</span></div>` : null}
+      ${running[nid].failed ? html`<div class="notice warn" style="margin:2px 0 0"><${Ic} i="warn"/><span>${verFailedText(running[nid].failed, inst)}</span></div>` : null}
     </div>`; })}
+    ${(() => { const note = csqtt && csqttForkLine(fork) === "mrtt" ? mrttRollbackNote(Object.values(vmap).flat()) : "";
+      return note ? html`<div class="notice warn" style="margin:6px 0 0"><${Ic} i="warn"/><span>${note}</span></div>` : null; })()}
   </div>`;
 }
 // Apply one row of Store.turnUpdates. The action differs by kind because the update UNIT differs: a
@@ -1525,12 +1591,23 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
 // there, releasing the hold is the update, and the node swaps the binary and restarts every instance itself.
 // Returns "" on success, else a human-readable error.
 export async function applyTurnUpdate(row) {
-  const { fork, kind, node, ids = [], latest } = row || {};
+  const { fork, kind, node, ids = [] } = row || {};
+  // MRTT (1.8.12 item 33): one version for every MRTT server on the panel — upstream's newest, downloaded and checked by the
+  // panel first; each server that is not held follows on its next sync. The sheet calls it once per run (its rows share it).
+  if (kind === "csqtt" && row.line === "mrtt") {
+    const r = await api.mrttUpdate();
+    if (r && r.ok && r.data && r.data.note) toast(srvText(r.data.note), "ok");   // still downloading: the servers follow when it is in
+    return (r && r.ok) ? "" : (srvText(r) || T("failed"));
+  }
   if (kind === "csqtt") { const r = await api.csqttVersion({ node, iface: ids[0] || "", ver: "" }); return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   if (kind === "wdtt")  { const r = await api.wdttVersion({ node, iface: ids[0] || "", ver: "" });  return (r && r.ok) ? "" : (srvText(r) || T("failed")); }
   const owner = (turnForkList().find(x => x.id === fork) || {}).owner || "";
+  // No tag — as Settings → Turn proxies' update: a tag is a ROLLBACK the server holds («Держим …», gone from this badge for
+  // good). The server installs the newest release (turn_pin re-checks a cached pin that disagrees with this badge's list;
+  // if GitHub does not answer it re-installs the last verified release and the badge keeps offering the new one). A
+  // user's report, 2026-12-02; card 16b
   for (const svc of ids) {   // one binary per service here — each is its own reinstall
-    const r = await api.turnReinstall({ node, service: svc, owner, ...(latest ? { tag: latest } : {}) });
+    const r = await api.turnReinstall({ node, service: svc, owner });
     if (r && !r.ok) return srvText(r) || T("failed");
   }
   return "";
@@ -1556,14 +1633,18 @@ export function TurnUpdateSheet({ node }) {
   // `tok` names the control that owns this run, so a per-fork "Update all" shows its own progress instead of
   // lighting up the sheet-wide one. Serial either way — two binaries swapping at once is two outages at once.
   const run = async (list, tok) => {
+    let mrtt = null;   // ONE MRTT Update per run: it moves every MRTT server, so its rows share the one answer
     for (const r of list) {
       setBusy(tok || (list.length > 1 ? "*" : key(r)));
-      const err = await applyTurnUpdate(r);
+      const err = r.kind === "csqtt" && r.line === "mrtt" ? await (mrtt = mrtt || applyTurnUpdate(r)) : await applyTurnUpdate(r);
       setDone(d => ({ ...d, [key(r)]: err }));
     }
     setBusy(""); await Store.poll();
   };
-  const pending = rows.filter(r => done[key(r)] === undefined);
+  // A version that did not stay up on the node and was undone there (D6): its Update could do nothing, so the row says why
+  // in place of its button, and no «Update all» or fork button sends it.
+  const failedOf = r => r.kind === "csqtt" ? (((Store.stats[r.node] || {}).csqtt || []).find(c => c && (r.ids || []).includes(c.iface) && c.ver_failed && c.ver_failed.ver === r.latest) || {}).ver_failed : null;
+  const pending = rows.filter(r => done[key(r)] === undefined && !failedOf(r));
   const servers = rows.reduce((n, r) => n + (r.ids || []).length, 0);
   const nodes = new Set(rows.map(r => r.node)).size;
   // Grouped by FORK. A fleet of any size repeats the same fork and, almost always, the same version pair on
@@ -1583,7 +1664,7 @@ export function TurnUpdateSheet({ node }) {
   groups.sort((a, b) => forkPickLabel(a.fork).localeCompare(forkPickLabel(b.fork), undefined, { sensitivity: "base" }) || String(a.line || "").localeCompare(String(b.line || "")));
   for (const g of groups) {
     g.same = g.rows.every(r => r.installed === g.rows[0].installed) ? g.rows[0].installed : "";
-    g.pend = g.rows.filter(r => done[key(r)] === undefined);   // the fork button disappears once its last node is done
+    g.pend = g.rows.filter(r => done[key(r)] === undefined && !failedOf(r));   // the fork button disappears once its last node is done
   }
   const pair = (inst, latest) => html`<span class="mono">${inst}</span><span class="verarrow">→</span><span class="mono vernew">${latest}</span>`;
   // The footer button is always there, and it always owns the WIDEST action on screen — so whatever that widest
@@ -1597,7 +1678,9 @@ export function TurnUpdateSheet({ node }) {
   const forkHoisted = groups.length === 1 && groups[0].rows.length > 1;
   // Result still belongs in the row even when the button was hoisted — that is where you look to see which
   // node failed, and the footer has no room to say it.
-  const act = (r, hoisted) => { const st = done[key(r)]; return st === "" ? html`<span class="tf-chk ok"><${Ic} i="check"/> ${T("updated")}</span>`
+  // An undone version outranks a click's result: an update the node then undid reads as what happened there, never «updated».
+  const act = (r, hoisted) => { const st = done[key(r)], vf = failedOf(r); return vf ? html`<span class="tf-chk"><${Ic} i="warn"/> ${verFailedText(vf, r.installed)}</span>`
+    : st === "" ? html`<span class="tf-chk ok"><${Ic} i="check"/> ${T("updated")}</span>`
     : st ? html`<span class="tf-chk"><${Ic} i="warn"/> ${st}</span>`
     : hoisted ? null
       : html`<button class="btn btn-mini" disabled=${!!busy} onClick=${() => run([r])}>${busy === key(r) ? T("Updating…") : T("Update")}</button>`; };
@@ -1617,7 +1700,7 @@ export function TurnUpdateSheet({ node }) {
               two of amurcanov's forks can be behind at once — one WDTT, one CSQTT. The id also mislabels
               wdttplus (Ivan4537), xxcipherx (XXcipherX) and qwdtt (SpaceNeuroX). forkPickLabel is the panel's
               one lookup for exactly this; see the note above forkLabel in turn-catalog.js. */""}
-        <b class="fvp-nm" style="color:var(--tfc)">${forkPickLabel(g.fork)}${g.line ? " " + g.line : ""}</b>
+        <b class="fvp-nm" style="color:var(--tfc)">${forkPickLabel(g.fork)}${g.line && g.line !== csqttForkLine(g.fork) ? " " + g.line : ""}</b>
         ${g.rows.length === 1
           ? html`<span class="fvp-ver">${T("on")} ${Store.nodeName(g.rows[0].node)}<span class="verarrow">·</span>${pair(g.rows[0].installed, g.latest)}</span>`
           : html`<span class="fvp-ver">${g.same ? pair(g.same, g.latest) : html`<span class="verarrow">→</span><span class="mono vernew">${g.latest}</span>`}</span>`}
@@ -1629,6 +1712,7 @@ export function TurnUpdateSheet({ node }) {
             // regrets. This one counts the nodes it will restart.
             : html`<button class="btn btn-mini" disabled=${!!busy} onClick=${() => run(g.pend, "g:" + g.fork + (g.line || ""))}>${busy === "g:" + g.fork + (g.line || "") ? T("Updating…") : T("Update {v1}", { v1: plural(g.pend.length, "node") })}</button>`}
       </div>
+      ${g.line === "mrtt" ? html`<div class="hint" style="margin:2px 0 4px">${T("Update moves every MRTT server on this panel to {v1}; a node held on a version stays on it.", { v1: g.latest })}</div>` : null}
       ${g.rows.length === 1
         ? html`<div class="tus-ids">${(g.rows[0].ids || []).map(id => html`<span class="iftype tus-id" key=${id}>${idLabel(g.rows[0].kind, id)}</span>`)}</div>`
         : html`<div class="tus-nodes">${g.rows.map(r => html`<div class="tus-node" key=${r.node}>
@@ -1704,7 +1788,8 @@ export function ServerDefaultsSheet({ fork }) {
         <label class="swt" title=${rawDef ? T("New servers start with RAW on") : T("New servers start with RAW off")}><input type="checkbox" checked=${rawDef} onChange=${e => setRawDef(e.target.checked)}/><span class="track"></span><span class="knob"></span></label></div>
     <//>` : null}
     <${Disclosure} title=${T("Version & rollback")} sumCls="route" open=${verOpen} onToggle=${() => setVerOpen(o => !o)}>
-      <p class="hint" style="margin:0 0 10px">${Trich("{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Pinning an older version *holds* it (no auto-update); *Use latest* follows new releases.", { fork: f.kind === "csqtt" ? (f.product || fork) : (f.label || fork) })}</p>
+      <p class="hint" style="margin:0 0 10px">${(f.kind === "csqtt" || f.kind === "wdtt" ? Trich("{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* follows the panel's own build: it moves when the panel updates.", { fork: f.kind === "csqtt" ? (f.product || fork) : (f.label || fork) })   // WDTT / csqtt are not on the turn schedule (card 16b, review F6)
+        : Trich("{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* takes each new release when you update — from the update badge at the top, or on the schedule in Settings → Turn proxies when it is on.", { fork: f.kind === "csqtt" ? (f.product || fork) : (f.label || fork) }))}</p>
       <${ForkVersionPanel} f=${f} commitRef=${verCommitRef} onDirty=${setVerDirty}/>
     <//>
   <//>`;
@@ -1958,7 +2043,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
       listen: lhost + ":" + lport, wg_port: parseInt(String(wgPort).trim(), 10), max_passwords: 200, stopped: false, ...(pin ? { bind_ip: pin } : {}) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
-    toast(T("WDTT server requested — the node installs it on its next sync. Add users from Peers."), "ok");
+    toast(T("WDTT server requested — the node installs it on its next sync. Add its devices on the Devices tab."), "ok");
   };
   return html`<${Fragment}>
     <div class="field"><label>${T("Serves")}</label>
@@ -1966,7 +2051,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
         <span>${T("Built-in userspace WireGuard")}</span>
         <span class="mono faint">${iface} · ${subnet}</span>
       </div>
-      <div class="hint">${T("WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Peers.")}</div>
+      <div class="hint">${T("WDTT owns its own WireGuard interface — devices attach to it directly (no forwards-to). WDTT mints each device's key + IP on connect; you add + manage its devices on the Devices tab.")}</div>
     </div>
     <${Disclosure} title=${T("Advanced — built-in interface")} open=${adv} onToggle=${() => setAdv(a => !a)}>
       <div class="row2">
@@ -2000,12 +2085,16 @@ export function WdttCard({ node, w, reorder }) {
   const _wopTag = opTag(node + "|" + w.iface);
   const deleting = !!Store.ifaceGone[node + "|" + w.iface];   // the SAME server is shown twice (interface card + here) — both must say it is going
   const adopting = (nrec.wdtt_adopting || []).includes(w.iface);   // take-over in flight — same reason as the interface card
+  const sw = wdttSwitchState(node, w.iface);   // a fork switch the node has not made yet, or put back (item 23)
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : adopting ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("The node applies the take-over on its next sync")}/>`
     : converting ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
     : _wopTag ? _wopTag
     : restoring ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label="restoring…" title=${T("Restoring the vaulted server identity")}/>`
     : awaiting ? html`<${StatusTag} cls="tg-busy del" icon="shield" label=${T("Restore")} title=${T("A vaulted identity exists — restore it to bring this server back with its original key")}/>`
+    : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: forkLabel(sw.want) })}/>`
+    : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to {v1} failed", { v1: forkLabel(sw.want) })} msg=${sw.failed.why || ""}/>`
+    : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run {v1} — update the node", { v1: forkLabel(sw.want) })}/>`
     : active ? null   // healthy → no persistent tag (matches normal turn/interface cards; reuse the standard status vocabulary)
     // STOPPED BY THE OPERATOR is not a stage of starting. Without this branch the card fell through to
     // "starting" and sat there for good — beside its own Start button, which only appears when it is stopped.
@@ -2020,8 +2109,9 @@ export function WdttCard({ node, w, reorder }) {
   // card above and, until this, a full-brightness proxy card below — the two sections disagreed about whether
   // anything was happening. This is the interface card's `idim`, term for term.
   const wdim = deleting || adopting || converting || awaiting || restoring || !active || _wopBusy;
-  const wCanOpen = !_wopBusy && !nblocked && !deleting && !adopting;   // don't open a sheet whose every action is disabled
-  return html`<div class=${"ifcard tp" + (wCanOpen ? " clickable" : "") + (wdim ? " down" : "") + (nblocked ? " locked" : "") + (it ? it.cls : "")} data-rid=${it ? it.rid : null} onClick=${() => { if (!wCanOpen) return; openModal(html`<${WdttManageSheet} node=${node} w=${w}/>`); }}>
+  const roWhy = foRoWhy(node);   // a failover node's copy: its page shows it, its primary edits it (§12.5)
+  const wCanOpen = !_wopBusy && !nblocked && !deleting && !adopting;   // don't open a sheet whose every action is disabled (on B it opens read-only)
+  return html`<div class=${"ifcard tp" + (wCanOpen ? " clickable" : "") + (wdim ? " down" : "") + (nblocked || roWhy ? " locked" : "") + (it ? it.cls : "")} title=${roWhy || null} data-rid=${it ? it.rid : null} onClick=${() => { if (!wCanOpen) return; openModal(html`<${WdttManageSheet} node=${node} w=${w}/>`); }}>
     <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(rid)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}
       <span class="iftype wdtt">WDTT</span>
       <span class="ifname">${shownTitle("w|" + node + "|" + w.iface, (((nrec.wdtt_cfg || {})[w.iface] || {}).title || "").trim()) || w.iface}</span><span class="grow"></span>
@@ -2102,6 +2192,55 @@ function TurnDnsField({ node, fork, rep, dns, params }) {
     <input class=${dns.err ? "bad" : ""} value=${dns.val} disabled=${unsupported} onInput=${e => dns.set(e.target.value)} placeholder=${dflt || "1.1.1.1"} autocomplete="off"/>
     <div class=${"hint" + (dns.err ? " err" : "")}>${dns.err || hint}</div></div>`;
 }
+// ── WDTT FORK SWITCH (1.8.12 item 23) — a server moves to another author's WDTT and keeps its devices, links and apps: every
+//    WDTT fork speaks one wire. The node checks the target stays up and puts the server back by itself if not; a node
+//    lists the forks it can switch to (snap.wdtt_forks), and the panel asks an older one for none.
+// The switch as the node reports it (csqttSwitchState's shape): `want` = the record's fork, `run` = the one it runs,
+// `failed` = why the node put it back, `blocked` = asked for a fork this node can't run (it never moves until updated).
+export function wdttSwitchState(node, iface) {
+  const cfg = (((Store.nodes || []).find(n => n.id === node) || {}).wdtt_cfg || {})[iface] || {};
+  const w = ((Store.stats[node] || {}).wdtt || []).filter(Boolean).find(x => x.iface === iface) || {};
+  const want = cfg.fork || "amurcanov", run = w.fork || want;
+  const failed = w.fork_failed && w.fork_failed.fork === want ? w.fork_failed : null;
+  const moving = want !== run && !failed && !!w.iface;
+  const blocked = moving && !((Store.stats[node] || {}).wdtt_forks || []).includes(want);
+  return { want, run, failed, blocked, switching: moving && !blocked };
+}
+export function WdttForkField({ node, sw, value, onChange }) {
+  // the fork it runs stays a choice even when hidden or turned off: "pick it to stay there" after a failed switch
+  const shown = enabledTurnForks(sw.want), run = turnForkList().find(f => f.id === sw.run);
+  const forks = (run && !shown.some(f => f.id === sw.run) ? [...shown, run] : shown).filter(f => f.kind === "wdtt");
+  if (forks.length < 2) return null;
+  const can = (Store.stats[node] || {}).wdtt_forks || [];
+  const opts = forkOpts(forks, f => f.id === sw.want || f.id === sw.run ? "" : !(f.wdtt_versions || []).length ? T("no build published yet")
+    : !can.includes(f.id) ? T("Update this node to run {v1}.", { v1: forkLabel(f.id) }) : "");
+  return html`<div class="field"><label>${T("Server fork")}</label>
+    <${Dropdown} value=${value} onChange=${onChange} options=${opts} ariaLabel=${T("Server fork")}/>
+    <div class="hint">${T("Devices keep their passwords, links and apps: every WDTT fork speaks the same protocol.")}</div></div>`;
+}
+// The forks that resume no connection that ran before ANY restart of their own — a switch, an update, a reboot: a device
+// online then reconnects once (VPN off and on) and gets its same address and key back. Measured 2026-11-27 on the published
+// ildarmaga 1.5.0-4 and wdttplus 20-1 with the qWDTT client; amurcanov 1.2.4-3 and qwdtt 1.4.4-2 resume one in about 16 s.
+const WDTT_NO_RESUME = ["ildarmaga", "wdttplus"];
+// Ask before a switch: who is affected and what they must do (works-without-user-action) — the extra flags and RAW it drops.
+export function confirmWdttSwitch(node, iface, from, to, params, rawOn, go, stopped) {
+  const n = ghostPeers(node, iface).length, fl = forkLabel(from), tl = forkLabel(to);
+  const rawGone = rawOn && !(turnForkList().find(f => f.id === to) || {}).raw;
+  pushModal(html`<${ConfirmSheet} title=${T("Switch to {v1}?", { v1: tl })} confirmLabel=${T("Switch to {v1}", { v1: tl })} warn=${true}
+    body=${stopped ? T("The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.", { v1: tl })
+      : !n ? T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: tl, v2: fl })
+      : WDTT_NO_RESUME.includes(to) ? T("The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}, but a device online now must turn the VPN off and on once: {v1} does not resume a connection that was running before it restarted. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: tl, v2: plural(n, "device"), v3: fl })
+      : T("The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}: a device online now loses the connection for up to half a minute and carries on by itself. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: tl, v2: plural(n, "device"), v3: fl })}
+    note=${params || rawGone ? html`${params ? html`<p class="hint">${T("Its extra flags ({v1}) are removed: they are {v2}'s.", { v1: params, v2: fl })}</p>` : null}${rawGone
+      ? html`<p class="hint">${T("RAW turns off: {v1} has none. A device set to RAW connects again once its app is set back to the normal mode.", { v1: tl })}</p>` : null}` : null}
+    onConfirm=${go}/>`);
+}
+export const WdttForkNotices = ({ sw, ro }) => html`
+  ${sw.blocked ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This node can't run {v1}, so the server stays on {v2}. Update the node, or pick {v2}.", { v1: forkLabel(sw.want), v2: forkLabel(sw.run) })}</span></div>` : null}
+  ${sw.failed ? html`<div class="notice warn"><${Ic} i="warn"/><span>${ro
+    // a failover copy has no Restart and no field: it follows its primary, and retries on the next published build
+    ? T("wdtt|Switching to {v1} failed on this copy: {v2}. It stays on {v3} and tries {v1} again when a new build is published.", { v1: forkLabel(sw.want), v2: sw.failed.why || T("it did not start"), v3: forkLabel(sw.run) })
+    : T("wdtt|Switching to {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.", { v1: forkLabel(sw.want), v2: sw.failed.why || T("it did not start"), v3: forkLabel(sw.run) })}</span></div>` : null}`;
 export function WdttManageSheet({ node, w: w0 }) {
   useStore();   // live status / config while open
   const iface = w0.iface;
@@ -2115,6 +2254,9 @@ export function WdttManageSheet({ node, w: w0 }) {
   const cfg = (nrec.wdtt_cfg || {})[iface] || {};
   const fork = w.fork || cfg.fork || "amurcanov";
   const forkLabel = (turnForkList().find(x => x.id === fork) || {}).label || fork;
+  const sw = wdttSwitchState(node, iface);
+  const [forkPick, setForkPick] = useState(null);   // only a pick that differs from the record is held (useCsqttPick's rule)
+  const forkTo = forkPick || sw.want, forkDirty = forkTo !== sw.want;
   const [title, setTitle] = useState(shownTitle("w|" + node + "|" + iface, (cfg.title || "").trim()));   // optional cosmetic label; honour a just-saved optimistic title
   const [params, setParams] = useState((cfg.params || "").trim());   // extra ExecStart flags (advanced)
   const [srvOpen, setSrvOpen] = useState(false);
@@ -2122,6 +2264,7 @@ export function WdttManageSheet({ node, w: w0 }) {
   const restoring = (nrec.wdtt_restoring || []).includes(iface);
   const recreating = (nrec.wdtt_recreating || []).includes(iface);
   const blocked = (Store.recon.nodeStatus[node] !== "live") || inProc(nrec.proc_status);
+  const roWhy = foRoWhy(node);   // a failover node's copy (§12.5): shown, its diagnostics B's own; Restore identity stays
   const notup = w.active !== "active" && !awaiting;   // stopped / starting → Start; else Stop + Restart
   // Endpoint + DTLS listen port, EDITABLE — writes to the same place as the interface edit (api.wdttSet).
   const ips = ipChoices(nrec);
@@ -2148,7 +2291,7 @@ export function WdttManageSheet({ node, w: w0 }) {
   // On/off only: the port is fixed at RAW_PORT because the app dials that one number and nothing else
   // (TunnelService resolves it from a single app-wide preference and REPLACES the link's port with it), so a
   // custom port would only ever reach users who hand-edit app settings. Same reason it is one per node.
-  const rawCapable = !!(turnForkList().find(x => x.id === fork) || {}).raw;
+  const rawCapable = !!(turnForkList().find(x => x.id === forkTo) || {}).raw;   // the fork it will run once saved
   const rawCur = String(cfg.raw_port || w.raw_port || "");
   const [rawOn, setRawOn] = useState(!!rawCur);
   const rawHolder = rawOwnerOn(node, iface);          // instance already offering RAW on THIS listen address
@@ -2170,7 +2313,7 @@ export function WdttManageSheet({ node, w: w0 }) {
   const rawWant = !!(rawOn && rawCapable);
   const rawDirty = rawWant !== !!rawCur;
   const pinDirty = pin !== pinCur;   // a new bind, same links: no re-issue to confirm
-  const anyDirty = endpointDirty || titleDirty || paramsDirty || rawDirty || wgDirty || pinDirty;
+  const anyDirty = forkDirty || endpointDirty || titleDirty || paramsDirty || rawDirty || wgDirty || pinDirty;
   // live DTLS-port check: must differ from this instance's own internal WG port, and not collide with any other
   // port on the node (its own DTLS/WG ports don't count). Blocks Save so a clash never becomes a node "FAILED TO APPLY".
   const wperr = (port.trim() && Number(port) === Number(wgPort)) ? T("The DTLS port and the internal WG port must differ.")
@@ -2184,7 +2327,7 @@ export function WdttManageSheet({ node, w: w0 }) {
     // "Listen on" only when the pick changed, as TurnManageSheet does: the field is seeded from the node's report too, which
     // trails a save — resent with every params save, a stale report re-pinned a saved Auto (q189 SPA-7). Sent before the sheet
     // closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept.
-    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: newListen, wg_port: wgPort, fork, title: title.trim(), params: params.trim(), raw: rawWant, block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...egressBody(egressInit(cfg)) }),
+    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: newListen, wg_port: wgPort, fork: forkTo, ...(forkDirty ? { fork_switch: true } : {}), title: title.trim(), params: params.trim(), raw: rawWant, block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...egressBody(egressInit(cfg)) }),
       errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
@@ -2193,21 +2336,27 @@ export function WdttManageSheet({ node, w: w0 }) {
     if (mv) toast(T("RAW-IP moved from {v1} to {v2} — one raw listener per address.", { v1: mv, v2: iface }), "ok", 5000);
     Store.poll();
   };
-  const save = async () => {
+  // A fork switch asks first (who is affected, what goes); going back to the fork that already runs restarts nothing.
+  // The confirm closes before save2 runs: a second question (the endpoint, RAW) or a refusal then lands on this sheet, not
+  // under a confirm left spinning. Flags typed in this save are for the target and stay, so only untouched ones are named.
+  const save = () => forkDirty && forkTo !== sw.run
+    ? confirmWdttSwitch(node, iface, sw.run, forkTo, paramsDirty ? "" : (cfg.params || "").trim(), !!rawCur, () => { closeModal(); return save2(); }, !!cfg.stopped)
+    : save2();
+  const save2 = async () => {
     if (port.trim() && !/^\d+$/.test(port.trim())) return setMsg({ k: "err", t: T("Listen port must be a number.") });
     if (endpointDirty) {   // endpoint / DTLS port is baked into every user's link → confirm the re-issue
       pushModal(html`<${ConfirmSheet} title=${T("Change the endpoint or port?")} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This rewrites every user's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
+        body=${T("This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
       return;
     }
     if (rawErr) return setMsg({ k: "err", t: rawErr });
     if (wgErr) return setMsg({ k: "err", t: wgErr });
     if (rawWant && rawHolder) {   // one RAW listener per ADDRESS — turning it on here takes it from that one
       pushModal(html`<${ConfirmSheet} title=${T("Move RAW-IP to this server?")} confirmLabel=${T("Move RAW here")} warn=${true}
-        body=${Trich("*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its users keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.", { holder: rawHolder })} onConfirm=${doSave}/>`);
+        body=${Trich("*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its devices keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.", { holder: rawHolder })} onConfirm=${doSave}/>`);
       return;
     }
-    if (paramsDirty || rawDirty || wgDirty || pinDirty) { doSave(); return; }   // extra ExecStart flags / RAW listener / Listen on → the node rewrites the unit + restarts
+    if (forkDirty || paramsDirty || rawDirty || wgDirty || pinDirty) { doSave(); return; }   // fork / extra ExecStart flags / RAW listener / Listen on → the node rewrites the unit + restarts
     // title-only → a cosmetic panel-side label (no node restart, like a turn-proxy title), sent before the sheet closes (SPA-3)
     const r = await sheetSend(() => api.wdttSet({ node, iface, listen: oldListen, wg_port: wgPort, fork, title: title.trim(), params: params.trim(), raw: rawWant, block: cfg.block || [], ...egressBody(egressInit(cfg)) }),
       errMsg(setMsg), setBusy);
@@ -2215,7 +2364,9 @@ export function WdttManageSheet({ node, w: w0 }) {
     pushOptTitle("w|" + node + "|" + iface, title.trim());   // reflect on the card instantly
     closeModal(); Store.poll(); reportDropped(r); toast(T("Title saved."), "ok");   // §5.4: a title-only save re-posts the routing block, so it can drop too
   };
-  const control = (verb, icon, label, title) => html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${blocked || awaiting} title=${title} onClick=${() => { startOrRestartWdtt(node, iface, verb); closeModal(); }}><${Ic} i=${icon}/> ${label}</button>`;
+  // a failover node's copy (§12.5): its controls are not there at all (operator, 2026-11-17: hidden reads cleaner than
+  // disabled); the notice below says why, and the sheet shows the copy read-only with a Close
+  const control = (verb, icon, label, title) => roWhy ? null : html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${blocked || awaiting} title=${title} onClick=${() => { startOrRestartWdtt(node, iface, verb); closeModal(); }}><${Ic} i=${icon}/> ${label}</button>`;
   const gear = html`<button class="iconbtn sheet-verset" title=${T("Version, rollback & server defaults for {v1}", { v1: forkPickLabel(fork) })} onClick=${() => openServerDefaults(fork)}><${Ic} i="gear"/></button>`;
   const extras = w.service ? html`<${ProxyDropsHeader} node=${node} svc=${w.service}/><${TurnIpsHeader} node=${node} svc=${w.service}/>` : null;
   const mh = isMobile() ? mTurnHead("WDTT", title.trim() || iface, forkLabel, w.version, gear, extras) : null;
@@ -2223,27 +2374,31 @@ export function WdttManageSheet({ node, w: w0 }) {
     title=${mh ? mh.title : html`${T("WDTT-proxy")} · ${(title.trim() || iface)} · ${forkLabel}${w.version ? html` <span class="sheet-ver">${w.version}</span>` : ""}${gear}`}
     width=${664}
     headExtra=${mh ? mh.headExtra : extras}
+    noGuard=${!!roWhy}
     foot=${footRow({ left: html`<${Fragment}>
-        <button class="btn btn-ghost danger" onClick=${() => openModal(html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button>
+        ${roWhy ? null : html`<button class="btn btn-ghost danger" onClick=${() => openModal(html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button>`}
         ${notup ? control("start", "play", (isMobile() ? T("rowact|Start") : T("Start service")), T("Bring this WDTT server up on the node"))
           : html`<${Fragment}>${control("stop", "stop", (isMobile() ? T("rowact|Stop") : T("Stop service")), T("Take this WDTT server down (stays down until started)"))}${control("restart", "refresh", (isMobile() ? T("rowact|Restart") : T("Restart service")), T("Bounce this WDTT server on the node"))}<//>`}
-      <//>`, onCancel: closeModal, disabled: busy || !anyDirty || !!wperr, onAction: save, action: T("Save") })}>
+      <//>`, onCancel: closeModal, ...(roWhy ? { cancelLabel: T("Close") } : { disabled: busy || !anyDirty || !!wperr, onAction: save, action: T("Save") }) })}>
+    ${roWhy ? html`<div class="notice" style="margin-bottom:12px"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}
     ${awaiting ? html`<div class="notice warn"><${Ic} i="shield"/><span>${Trich("This server was wiped. Its identity (server keypair + owner password) is *escrowed in your Encryption Vault*. *Restore* to bring it back with its original identity — no user re-imports.")}
       <div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn btn-primary" disabled=${restoring || recreating} onClick=${() => wdttRestoreIdentity(node, iface)}><${Ic} i="shield"/> ${restoring ? T("Restoring…") : T("Restore server identity")}</button>
-        <button class="btn btn-ghost" disabled=${restoring || recreating} onClick=${() => wdttRecreateFresh(node, iface)}>${recreating ? T("Recreating…") : T("Recreate fresh")}</button>
+        ${roWhy ? null : html`<button class="btn btn-ghost" disabled=${restoring || recreating} onClick=${() => wdttRecreateFresh(node, iface)}>${recreating ? T("Recreating…") : T("Recreate fresh")}</button>`}
       </div></span></div>`
     : html`<${Fragment}>
       <${IfaceThroughput} node=${node} iface=${iface}/>
-      <div class="iface-intro" style="margin-top:10px"><div>${T("Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every user's link is re-issued.")}</div></div>
+      <div class="iface-intro" style="margin-top:10px"><div>${T("Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every device's link is re-issued.")}</div></div>
       <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${title} onInput=${e => setTitle(e.target.value)} placeholder=${iface} autocomplete="off"/></div>
+      ${roWhy ? null : html`<${WdttForkField} node=${node} sw=${sw} value=${forkTo} onChange=${v => setForkPick(v === sw.want ? null : v)}/>`}
+      ${forkDirty ? null : html`<${WdttForkNotices} sw=${sw} ro=${!!roWhy}/>`}
       <div class="row2">
         <div class="field"><label>${T("Endpoint host / IP")}</label><${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/><${ListenHint} st=${lst} fallback=${turnDialFallback(node)}/></div>
         <div class="field"><label>${T("Listen port")}</label><input class=${wperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="56000"/>${wperr ? html`<div class="hint err">${wperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
       <${ListenNotice} st=${lst}/>
-      <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · 127.0.0.1:${wgPort}</span> <span class="faint ro-note" title=${T("— self-contained (its own userspace-WireGuard)")}>${T("— self-contained (its own userspace-WireGuard)")}</span><button class="btn btn-mini" disabled=${blocked || awaiting} title=${T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditWdttSheet} node=${node} iface=${iface}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
+      <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · 127.0.0.1:${wgPort}</span> <span class="faint ro-note" title=${T("— self-contained (its own userspace-WireGuard)")}>${T("— self-contained (its own userspace-WireGuard)")}</span><button class="btn btn-mini" disabled=${blocked || awaiting || !!roWhy} title=${roWhy || T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditWdttSheet} node=${node} iface=${iface}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
       ${/* RAW-IP lives INSIDE Server parameters — it is an advanced server capability, not a first-class control.
             When it's on the accordion says so in its header, because the setting is otherwise invisible until opened. */ null}
       <${Disclosure} title=${T("Server parameters")}
@@ -2252,7 +2407,7 @@ export function WdttManageSheet({ node, w: w0 }) {
         open=${srvOpen} onToggle=${() => setSrvOpen(o => !o)}>
         ${rawCapable ? html`<${Fragment}>
           <div class="lbl" style="margin:0 0 6px">${T("RAW-IP mode")}</div>
-          <div class="notice warn" style="margin:0 0 12px"><${Ic} i="warn"/><span>${Trich("RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a peer's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.")}</span></div>
+          <div class="notice warn" style="margin:0 0 12px"><${Ic} i="warn"/><span>${Trich("RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a device's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.")}</span></div>
           <label class="obfctl" style="margin-bottom:10px"><${Switch} on=${rawOn} onChange=${v => setRawOn(v)}/> <span class="obfctl-lbl">${T("Accept RAW connections")}</span> <span class="tg tg-raw" style="margin-left:8px">${T("port {v1}", { v1: RAW_PORT })}</span></label>
           ${rawErr ? html`<div class="hint err" style="margin-bottom:10px">${rawErr}</div>` : null}
           ${rawOn ? html`<div class="notice" style="margin-bottom:10px"><${Ic} i="info"/><span>${Trich("The user switches connection mode to *raw* in the app — nothing else. The port isn't theirs to set: the app dials *{v1}* for every server and no link or subscription can carry another one, which is why the panel fixes it. Their link keeps working for WireGuard mode.", { v1: RAW_PORT })}</span></div>` : null}
@@ -2323,7 +2478,7 @@ export function WdttDeleteSheet({ node, iface }) {
   };
   return html`<${Sheet} title=${T("Delete WDTT server · {v1}", { v1: iface })}
     foot=${footRow({ onCancel: closeModal, disabled: busy || confirm !== phrase, onAction: del, action: T("Delete server"), danger: true })}>
-    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its peers go with it (a peer also deployed elsewhere keeps those deployments). Type *{iface}* to confirm.", { iface })}</span></div>
+    <div class="notice warn"><${Ic} i="warn"/><span>${Trich("This stops and removes the WDTT server *{iface}* on this node and disconnects its devices. Each device's credential is a password on *this* server, so the devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.", { iface })}</span></div>
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${confirm} onInput=${e => setConfirm(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
@@ -2343,8 +2498,10 @@ export function EditWdttSheet({ node, iface }) {
   const emode = nrec.routing_mode || "kernel";   // for smart-rule validation (kernel = IP-only)
   // Take-over in flight: saving here would push a config at a server the node is still replacing.
   const adopting = (nrec.wdtt_adopting || []).includes(iface);
-  const fork = cfg.fork || w.fork || "amurcanov";   // create-time choice — read-only here (no live binary/store swap)
-  const forkLabel = (turnForkList().find(x => x.id === fork) || {}).label || fork;
+  // `fork` = the record's, which the panel saves DNS against (and the save carries); the label names what RUNS — during
+  // a switch that waits or failed the two differ. Switched from the WDTT-proxy sheet.
+  const fork = cfg.fork || w.fork || "amurcanov", runFork = wdttSwitchState(node, iface).run;
+  const forkLabel = (turnForkList().find(x => x.id === runFork) || {}).label || runFork;
   const [wgPort, setWgPort] = useState(String(cfg.wg_port || "56001"));   // endpoint + listen port are edited from the WDTT-proxy modal now
   const _dtls = oldListen.includes(":") ? oldListen.slice(oldListen.lastIndexOf(":") + 1) : "";
   const wgperr = portErrMsg(node, wgPort, [cfg.wg_port, w.wg_port, _dtls]);   // live collision check (this instance's own WG + DTLS ports don't count)
@@ -2374,7 +2531,7 @@ export function EditWdttSheet({ node, iface }) {
     // the internal WG port is baked into each wdtt:// link → a change re-issues it
     if (!!oldListen && (wgPort.trim() || "56001") !== String(cfg.wg_port || "56001")) {
       pushModal(html`<${ConfirmSheet} title=${T("Change the internal WG port?")} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This rewrites every user's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.")}
+        body=${T("This rewrites every device's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")}
         onConfirm=${doSave}/>`);
       return;
     }
@@ -2396,11 +2553,11 @@ export function EditWdttSheet({ node, iface }) {
           : html`<${Fragment}>${control("stop", "stop", (isMobile() ? T("rowact|Stop") : T("Stop service")), T("Take this WDTT server down (stays down until started)"))}${control("restart", "refresh", (isMobile() ? T("rowact|Restart") : T("Restart service")), T("Bounce this WDTT server on the node"))}<//>`}
       <//>`, onCancel: closeModal, disabled: busy || adopting || !!wgperr || !!egressSaveBlock(eg, emode), title: (adopting ? T("This server is being adopted — wait for the node to finish") : wgperr || egressSaveBlock(eg, emode)) || "", onAction: save, action: T("Save") })}>
     ${adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* right now — its settings are read-only until the node reports the result.")}</span></div>` : null}
-    <div class="iface-intro"><div>${Trich("*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each user's key on connect.", { iface, addr: wgAddr || "—" })}</div></div>
+    <div class="iface-intro"><div>${Trich("*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each device's key on connect.", { iface, addr: wgAddr || "—" })}</div></div>
     <div class="row2">
       <div class="field"><label>${T("WDTT server")}</label>
         <div class="ro-field" style="display:flex;align-items:center;gap:10px"><span class="mono">${forkLabel}</span><span class="grow"></span><span class="mono">${oldListen || "—"}</span></div>
-        <div class="hint">${T("Fork is set at create. Endpoint & listen port are edited from the WDTT-proxy modal.")}</div></div>
+        <div class="hint">${T("Fork, endpoint and listen port are edited from the WDTT-proxy modal.")}</div></div>
       <div class="field"><label>${T("Internal WG port")}</label><input class=${wgperr ? "bad" : ""} value=${wgPort} onInput=${e => setWgPort(e.target.value)} placeholder="56001"/>${wgperr ? html`<div class="hint err">${wgperr}</div>` : html`<div class="hint">${T("Loopback userspace-WG port (server-internal)")}</div>`}</div>
     </div>
     <${EgressPicker} node=${node} value=${eg} onChange=${setEg} noRules=${true}/>
@@ -2444,14 +2601,26 @@ export { CSQTT_DEFAULT_LINE };   // defined in turn-catalog.js (ui.js reads it t
 // A server's version as the PANEL reads its record (swg-panel-server _csqtt_line_of): a line no longer on offer is 2.1, which is
 // what the node is sent — so the card never says "switching" to a version nothing moves to (q189 SPA-11: a record left naming
 // a stand-in line read "switching" for ever).
-export const csqttLineOf = cfg => { const l = String((cfg && cfg.line) || "").trim(); return (Store.csqttLines || []).includes(l) ? l : CSQTT_DEFAULT_LINE; };
+export const csqttLineOf = cfg => { const l = String((cfg && cfg.line) || "").trim(); return ((Store.csqttLines || []).includes(l) || csqttFixedLines().includes(l)) ? l : CSQTT_DEFAULT_LINE; };
+// A csqtt-kind fork that is its own product (MRTT — operator 2026-11-25: "MRTT is a fork, not a version of csqtt") runs ONE
+// fixed line of the node's machinery: the catalog's `line`. The Version control lists amurcanov's lines (Store.csqttLines);
+// the Fork field picks the others, and drives the same `line` (a fork switch IS a line switch on the node).
+export const csqttForkLine = fork => (turnForkList().find(f => f.id === fork) || {}).line || "";
+const csqttFixedLines = () => turnForkList().filter(f => f.kind === "csqtt" && f.line).map(f => f.line);
+export const csqttForkOfLine = line => (turnForkList().find(f => f.kind === "csqtt" && f.line && f.line === line) || {}).id || "csqtt";
 export const csqttLinesOn = () => (Store.csqttLines || []).length > 1;
+// A line as the operator reads it, whole: MRTT by its product name, a csqtt version as "csqtt 2.5" — strings take it as
+// one value ("Switch to {v1}?"), so no string reads "csqtt MRTT". csqttLineTag is the short form a badge puts beside the
+// fork's name ("amurcanov 2.5", "ttrroyy MRTT").
+export const csqttLineName = l => l === "mrtt" ? "MRTT" : "csqtt " + (l || CSQTT_DEFAULT_LINE);
+export const csqttLineTag = l => l === "mrtt" ? "MRTT" : (l || CSQTT_DEFAULT_LINE);
 const csqttNodeLines = node => (Store.stats[node] || {}).csqtt_lines || [CSQTT_DEFAULT_LINE];
 // What each version means to the people on it.
 // csqtt 2.1 and 2.5 do not speak to each other, either way (csqtt25 rig, 2026-10-16): an app connects only to a server
 // of its own line. A switch keeps the users and their passwords, but every device needs the app of the new line; the
 // iPhone app (Anton48) and the other third-party apps speak 2.1 only.
 const csqttLineNote = l => l === CSQTT_DEFAULT_LINE ? T("Stable. For the csqtt {v1} apps, iPhone included.", { v1: l })
+  : l === "mrtt" ? T("MRTT: needs the MRTT app (Android) on every device. The iPhone app does not connect to it.")
   : T("Needs the csqtt {v1} app on every device. No {v2} app connects to it, the iPhone app included.", { v1: l, v2: CSQTT_DEFAULT_LINE });
 // The switch as the node reports it: `want` = what the panel asked, `run` = what the server runs, `failed` = why the
 // node put it back (it reverts a version that will not start, and waits for a Restart or a new build to try again).
@@ -2474,12 +2643,28 @@ export const csqttRunLine = (node, iface) => {
   const seen = ((Store.stats[node] || {}).csqtt || []).some(x => x && x.iface === iface);
   return seen ? s.run : s.want;
 };
-export function CsqttVersionField({ node, value, onChange }) {
+// The fork a csqtt server runs: amurcanov's csqtt (its Version picks 2.1 / 2.5) or a fork with a fixed line (MRTT). It sets
+// the same `line` the Version does — users and passwords kept, the switch confirmed first; leaving MRTT lands on 2.5
+// (a new csqtt server's line). Shown while more than one csqtt fork is on offer, or the server runs another than the first.
+export function CsqttForkField({ node, value, onChange }) {
+  const cur = csqttForkOfLine(value);
+  const forks = enabledTurnForks(cur).filter(f => f.kind === "csqtt");
+  if (forks.length < 2) return null;
+  const can = csqttNodeLines(node);
+  const opts = forkOpts(forks, f => f.id !== cur && f.line && !can.includes(f.line) ? T("Update this node to run {v1}.", { v1: csqttLineName(f.line) }) : "");
+  return html`<div class="field"><label>${T("Server fork")}</label>
+    <${Dropdown} value=${cur} onChange=${id => onChange(csqttForkLine(id) || (id === cur ? value : "2.5"))} options=${opts} ariaLabel=${T("Server fork")}/></div>`;
+}
+// `lines`: the versions offered — every one the panel serves (Store.csqttLines) unless the sheet passes its own (the create
+// sheet: no 2.1 for a new server). Whether an existing server's sheet shows the field at all stays csqttLinesOn()'s.
+export function CsqttVersionField({ node, value, onChange, lines }) {
+  if (csqttFixedLines().includes(value)) return null;   // a fork with its own line (MRTT) has no Version to pick
   if (!csqttLinesOn() && value === CSQTT_DEFAULT_LINE) return null;
   const can = csqttNodeLines(node);
-  const ids = (Store.csqttLines || []).includes(value) ? (Store.csqttLines || []) : [...(Store.csqttLines || []), value];
-  const opts = ids.map(id => ({ value: id, label: "csqtt " + id,
-    ...(id !== value && !can.includes(id) ? { refuse: T("Update this node to run csqtt {v1}.", { v1: id }) } : {}) }));
+  const offer = lines || Store.csqttLines || [];
+  const ids = offer.includes(value) ? offer : [...offer, value];
+  const opts = ids.map(id => ({ value: id, label: csqttLineName(id),
+    ...(id !== value && !can.includes(id) ? { refuse: T("Update this node to run {v1}.", { v1: csqttLineName(id) }) } : {}) }));
   const old = !can.some(l => l !== CSQTT_DEFAULT_LINE);
   return html`<div class="field"><label>${T("Version")}</label>
     <${Dropdown} value=${value} onChange=${onChange} options=${opts} ariaLabel=${T("Version")}/>
@@ -2489,15 +2674,23 @@ export function CsqttVersionField({ node, value, onChange }) {
 // onto a line without it, where no switch confirmation runs (that line already runs), asks first: the rule is dropped.
 export const csqttArLine = line => (line || CSQTT_DEFAULT_LINE) !== CSQTT_DEFAULT_LINE;
 export const csqttArDropAsk = (cfg, line) => !csqttArLine(line) && !!(cfg && (cfg.app_routing || (cfg.app_routing_except || []).length));
-// Ask before a switch: the server restarts, its users keep their passwords, and every device needs the new line's app.
+// Ask before a switch: the server restarts, its devices keep their passwords, and each needs the new line's app.
 function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
   const n = ghostPeers(node, iface).length;
   const arOn = csqttArDropAsk(cfg, CSQTT_DEFAULT_LINE);
-  pushModal(html`<${ConfirmSheet} title=${T("Switch to csqtt {v1}?", { v1: to })} confirmLabel=${T("Switch to {v1}", { v1: to })} warn=${true}
-    body=${n ? T("The server restarts on csqtt {v1}. Its {v2} keep their passwords, but every device needs the csqtt {v1} app: a csqtt {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: to, v2: plural(n, "user"), v3: from })
-      : T("The server restarts on csqtt {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: to, v2: from })}
-    note=${!csqttArLine(to) ? (arOn ? html`<p class="hint">${T("Its App routing is removed: csqtt {v1} has none.", { v1: to })}</p>` : null)
-      : !n ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to csqtt {v1}: iPhone users lose access until you switch back.", { v1: to })}</p>`}
+  // A stopped server moves at once and unchecked (the node starts nothing to check): no promise of a way back (WDTT's twin)
+  const stopped = !!(cfg && cfg.stopped);
+  const lineNote = !csqttArLine(to) ? (arOn ? html`<p class="hint">${T("Its App routing is removed: {v1} has none.", { v1: csqttLineName(to) })}</p>` : null)
+    : !n ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.", { v1: csqttLineName(to) })}</p>`;
+  pushModal(html`<${ConfirmSheet} title=${T("Switch to {v1}?", { v1: csqttLineName(to) })} confirmLabel=${T("Switch to {v1}", { v1: csqttLineName(to) })} warn=${true}
+    body=${stopped ? T("The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.", { v1: csqttLineName(to) })
+      : n && to === "mrtt" ? T("The server restarts on MRTT. Passwords stay the same for its {v1}, but each needs the MRTT app (Android). If MRTT won't start, the node puts the server back on {v2} by itself.", { v1: plural(n, "device"), v2: csqttLineName(from) })
+      : n && from === "mrtt" ? T("The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.", { v1: csqttLineName(to), v2: plural(n, "device") })
+      : n ? T("The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: csqttLineName(to), v2: plural(n, "device"), v3: csqttLineName(from) })
+      : T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: csqttLineName(to), v2: csqttLineName(from) })}
+    note=${stopped && n ? html`<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs the MRTT app (Android).", { v1: plural(n, "device") })
+      : from === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link: the MRTT app cannot connect to it.", { v1: plural(n, "device"), v2: csqttLineName(to) })
+      : T("Passwords stay the same for its {v1}, but each needs an app for {v2}.", { v1: plural(n, "device"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
     onConfirm=${onConfirm}/>`);
 }
 // The questions a version change asks before `go` saves it — one place for both sheets that offer the Version (the
@@ -2509,7 +2702,7 @@ export function askCsqttLine(sw, node, iface, cfg, line, go) {
   if (line !== sw.run) { confirmCsqttSwitch(node, iface, cfg, sw.run, line, go); return true; }
   if (csqttArDropAsk(cfg, line)) {
     pushModal(html`<${ConfirmSheet} title=${T("Remove App routing?")} confirmLabel=${T("Remove and save")} warn=${true}
-      body=${T("Its App routing is removed: csqtt {v1} has none.", { v1: line })} onConfirm=${go}/>`);
+      body=${T("Its App routing is removed: {v1} has none.", { v1: csqttLineName(line) })} onConfirm=${go}/>`);
     return true;
   }
   return false;
@@ -2528,8 +2721,8 @@ export function useCsqttPick(cfg, pick) {
 }
 // What the node said about the last switch — shown under the Version while nothing new is picked.
 export const CsqttLineNotices = ({ sw, dirty }) => dirty ? null : html`
-  ${sw.blocked ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This node can't run csqtt {v1}, so the server stays on {v2}. Update the node, or pick {v2}.", { v1: sw.want, v2: sw.run })}</span></div>` : null}
-  ${sw.failed ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Switching to csqtt {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.", { v1: sw.want, v2: sw.failed.why || T("it did not start"), v3: sw.run })}</span></div>` : null}`;
+  ${sw.blocked ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This node can't run {v1}, so the server stays on {v2}. Update the node, or pick {v2}.", { v1: csqttLineName(sw.want), v2: csqttLineName(sw.run) })}</span></div>` : null}
+  ${sw.failed ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Switching to {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.", { v1: csqttLineName(sw.want), v2: sw.failed.why || T("it did not start"), v3: csqttLineName(sw.run) })}</span></div>` : null}`;
 
 export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }) {
   const used = (() => {
@@ -2550,10 +2743,10 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
     const _ne = turnIfaceNameError(node, iface, "csqtt"); if (_ne) return fail(_ne);
     if (!/^\d{1,3}(\.\d{1,3}){3}\/24$/.test(subnet.trim())) return fail(T("Subnet must be an IPv4 /24 CIDR (e.g. 10.66.67.1/24)."));
     setBusy(true); setMsg({ k: "work", t: T("creating csqtt server… (the node installs it on its next sync)") });
-    const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), ...(line !== CSQTT_DEFAULT_LINE ? { line } : {}) });
+    const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), fork: csqttForkOfLine(line), ...(line !== CSQTT_DEFAULT_LINE ? { line } : {}) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
-    toast(T("csqtt server requested — the node installs it on its next sync. Add users from Peers."), "ok");
+    toast(T("csqtt server requested — the node installs it on its next sync. Add its devices on the Devices tab."), "ok");
   };
   return html`<${Fragment}>
     <div class="field"><label>${T("Serves")}</label>
@@ -2561,8 +2754,9 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
         <span>${T("Built-in raw-IP tunnel")}</span>
         <span class="mono faint">${iface} · ${subnet}</span>
       </div>
-      <div class="hint">${T("csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Peers.")}</div>
+      <div class="hint">${T("csqtt owns its own raw-IP TUN interface — devices attach to it directly (no forwards-to). It mints each device's address on connect; add + manage its devices on the Devices tab.")}</div>
     </div>
+    <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
     <${Disclosure} title=${T("Advanced — built-in interface")} open=${adv} onToggle=${() => setAdv(a => !a)}>
       <div class="field"><label>${T("col|Interface")}</label><input value=${iface} onInput=${e => setIface(e.target.value)} placeholder="csqtt1" autocomplete="off"/></div>
@@ -2587,16 +2781,17 @@ export function CsqttCard({ node, c, reorder }) {
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : converting ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
     : _opTag ? _opTag
-    : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to csqtt {v1} on the node's next sync", { v1: sw.want })}/>`
-    : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to csqtt {v1} failed", { v1: sw.want })} msg=${sw.failed.why || ""}/>`
-    : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run csqtt {v1} — update the node", { v1: sw.want })}/>`
+    : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: csqttLineName(sw.want) })}/>`
+    : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to {v1} failed", { v1: csqttLineName(sw.want) })} msg=${sw.failed.why || ""}/>`
+    : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run {v1} — update the node", { v1: csqttLineName(sw.want) })}/>`
     : active ? null
     : cstopped ? html`<span class="tg-off" title=${T("Stopped from the panel — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
     : html`<${StatusTag} cls="tg tg-pending" icon="clock" label="starting" title=${T("Installing / starting on the node")}/>`;
   const _opBusy = _op && _op.phase === "busy";
   const cdim = deleting || converting || !active || _opBusy;
-  const canOpen = !_opBusy && !nblocked && !deleting;
-  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (cdim ? " down" : "") + (nblocked ? " locked" : "") + (it ? it.cls : "")} data-rid=${it ? it.rid : null} onClick=${() => { if (!canOpen) return; openModal(html`<${CsqttManageSheet} node=${node} c=${c}/>`); }}>
+  const roWhy = foRoWhy(node);   // a failover node's copy (§12.5), as the WDTT card
+  const canOpen = !_opBusy && !nblocked && !deleting;   // on B it opens read-only
+  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (cdim ? " down" : "") + (nblocked || roWhy ? " locked" : "") + (it ? it.cls : "")} title=${roWhy || null} data-rid=${it ? it.rid : null} onClick=${() => { if (!canOpen) return; openModal(html`<${CsqttManageSheet} node=${node} c=${c}/>`); }}>
     <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(rid)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}
       <span class="iftype csqtt">CSQTT</span>
       <span class="ifname">${shownTitle("c|" + node + "|" + c.iface, (((nrec.csqtt_cfg || {})[c.iface] || {}).title || "").trim()) || c.iface}</span><span class="grow"></span>
@@ -2604,7 +2799,7 @@ export function CsqttCard({ node, c, reorder }) {
       ${tag}
     </div>
     <div class="ifcard-rows">
-      <div class="ifrow"><span class="l">${T("CSQTT fork")}</span><span class="r">${forkLabel(c.fork || "csqtt")} ${sw.run}</span></div>
+      <div class="ifrow"><span class="l">${T("CSQTT fork")}</span><span class="r">${forkLabel(c.fork || "csqtt")} ${csqttLineTag(sw.run)}</span></div>
       <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${c.listen || "—"}</span></div>
       <div class="ifrow"><span class="l">${T("Forwards to")}</span><span class="r"><a class="tg tg-csqtt" href=${"#/node/" + encodeURIComponent(node) + "/" + encodeURIComponent(c.iface)} onClick=${e => e.stopPropagation()}>${c.iface}</a></span></div>
     </div></div>`;
@@ -2620,6 +2815,7 @@ export function CsqttManageSheet({ node, c: c0 }) {
   const [params, setParams] = useState((cfg.params || "").trim());
   const [srvOpen, setSrvOpen] = useState(false);
   const blocked = (Store.recon.nodeStatus[node] !== "live") || inProc(nrec.proc_status);
+  const roWhy = foRoWhy(node);   // a failover node's copy (§12.5): shown, its diagnostics B's own, edited on its primary
   const notup = c.active !== "active";
   const ips = ipChoices(nrec);
   const oldListen = cfg.listen || c.listen || "";
@@ -2648,7 +2844,7 @@ export function CsqttManageSheet({ node, c: c0 }) {
   const wperr = portErrMsg(node, port, [lport]);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
-    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line } : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
+    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
       errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
@@ -2659,7 +2855,7 @@ export function CsqttManageSheet({ node, c: c0 }) {
     // A version switch asks first, and carries any other change with it. Going back to what already runs (a switch
     // that failed, or one not landed yet) needs no question: nothing restarts that is not already restarting.
     const askEndpoint = () => pushModal(html`<${ConfirmSheet} title=${T("Change the endpoint or port?")} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This rewrites every user's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
+        body=${T("This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
     if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? askEndpoint : doSave)) return;
     if (endpointDirty) { askEndpoint(); return; }
     if (lineDirty) { doSave(); return; }
@@ -2670,21 +2866,24 @@ export function CsqttManageSheet({ node, c: c0 }) {
     pushOptTitle("c|" + node + "|" + iface, title.trim());
     closeModal(); Store.poll(); reportDropped(r); toast(T("Title saved."), "ok");   // §5.4: a title-only save re-posts the routing block, so it can drop too
   };
-  const control = (verb, icon, label, title) => html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${blocked} title=${title} onClick=${() => { startOrRestartCsqtt(node, iface, verb); closeModal(); }}><${Ic} i=${icon}/> ${label}</button>`;
-  const gear = html`<button class="iconbtn sheet-verset" title=${T("Version, rollback & server defaults for {v1}", { v1: "CSQTT" })} onClick=${() => openServerDefaults("csqtt")}><${Ic} i="gear"/></button>`;
+  const control = (verb, icon, label, title) => roWhy ? null : html`<button class="btn btn-ghost" style="margin-left:8px" disabled=${blocked} title=${title} onClick=${() => { startOrRestartCsqtt(node, iface, verb); closeModal(); }}><${Ic} i=${icon}/> ${label}</button>`;
+  const cfork = csqttForkOfLine(csqttRunLine(node, iface));   // the fork it runs (MRTT's panel is its own)
+  const gear = html`<button class="iconbtn sheet-verset" title=${T("Version, rollback & server defaults for {v1}", { v1: forkPickLabel(cfork) })} onClick=${() => openServerDefaults(cfork)}><${Ic} i="gear"/></button>`;
   const extras = c.service ? html`<${ProxyDropsHeader} node=${node} svc=${c.service}/><${TurnIpsHeader} node=${node} svc=${c.service}/>` : null;
   const mh = isMobile() ? mTurnHead("CSQTT", title.trim() || iface, "csqtt", c.version, gear, extras) : null;
   return html`<${Sheet}
     title=${mh ? mh.title : html`${T("csqtt-proxy")} · ${(title.trim() || iface)}${c.version ? html` <span class="sheet-ver">${c.version}</span>` : ""}${gear}`}
     width=${664}
     headExtra=${mh ? mh.headExtra : extras}
+    noGuard=${!!roWhy}
     foot=${footRow({ left: html`<${Fragment}>
-        <button class="btn btn-ghost danger" onClick=${() => openModal(html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button>
+        ${roWhy ? null : html`<button class="btn btn-ghost danger" onClick=${() => openModal(html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/>${T("Delete")}</button>`}
         ${notup ? control("start", "play", (isMobile() ? T("rowact|Start") : T("Start service")), T("Bring this csqtt server up on the node"))
           : html`<${Fragment}>${control("stop", "stop", (isMobile() ? T("rowact|Stop") : T("Stop service")), T("Take this csqtt server down (stays down until started)"))}${control("restart", "refresh", (isMobile() ? T("rowact|Restart") : T("Restart service")), T("Bounce this csqtt server on the node"))}<//>`}
-      <//>`, onCancel: closeModal, disabled: busy || !anyDirty || !!wperr, onAction: save, action: T("Save") })}>
+      <//>`, onCancel: closeModal, ...(roWhy ? { cancelLabel: T("Close") } : { disabled: busy || !anyDirty || !!wperr, onAction: save, action: T("Save") }) })}>
+    ${roWhy ? html`<div class="notice" style="margin-bottom:12px"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}
     <${IfaceThroughput} node=${node} iface=${iface}/>
-    <div class="iface-intro" style="margin-top:10px"><div>${T("Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every user's link is re-issued.")}</div></div>
+    <div class="iface-intro" style="margin-top:10px"><div>${T("Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every device's link is re-issued.")}</div></div>
     <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${title} onInput=${e => setTitle(e.target.value)} placeholder=${iface} autocomplete="off"/></div>
     <div class="row2">
       <div class="field"><label>${T("Endpoint host / IP")}</label><${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/><${ListenHint} st=${lst} fallback=${turnDialFallback(node)}/></div>
@@ -2692,13 +2891,15 @@ export function CsqttManageSheet({ node, c: c0 }) {
     </div>
     <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
     <${ListenNotice} st=${lst}/>
+    <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttLineNotices} sw=${sw} dirty=${lineDirty}/>
-    <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · ${c.tun_addr || "raw TUN"}</span> <span class="faint ro-note" title=${T("— self-contained (its own raw-IP tunnel)")}>${T("— self-contained (its own raw-IP tunnel)")}</span><button class="btn btn-mini" disabled=${blocked} title=${T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditCsqttSheet} node=${node} iface=${iface} pick=${lineDirty ? line : null}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
-    <${Disclosure} title=${T("Server parameters")} summary=${html`<span class="faint">${T("tag|advanced")}</span>`} open=${srvOpen} onToggle=${() => setSrvOpen(o => !o)}>
+    <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · ${c.tun_addr || "raw TUN"}</span> <span class="faint ro-note" title=${T("— self-contained (its own raw-IP tunnel)")}>${T("— self-contained (its own raw-IP tunnel)")}</span><button class="btn btn-mini" disabled=${blocked || !!roWhy} title=${roWhy || T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditCsqttSheet} node=${node} iface=${iface} pick=${lineDirty ? line : null}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
+    ${/* MRTT takes no extra flags (the operator, 2026-12-06): the node never passes them to it; csqtt's stay stored */""}
+    ${line === "mrtt" ? null : html`<${Disclosure} title=${T("Server parameters")} summary=${html`<span class="faint">${T("tag|advanced")}</span>`} open=${srvOpen} onToggle=${() => setSrvOpen(o => !o)}>
       <p class="hint" style="margin:0 0 12px">${T("Extra command-line flags for this csqtt server. It's self-contained — its real config lives per interface — so there's little here beyond advanced flags.")}</p>
       <${TurnServerFields} schema=${[]} vals=${{}} setV=${() => {}} extra=${params} setExtra=${setParams} template=${false} wdtt=${true} noHint=${true}/>
-    <//>
+    <//>`}
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
 }
@@ -2717,7 +2918,7 @@ export function CsqttDeleteSheet({ node, iface }) {
   };
   return html`<${Sheet} title=${T("Delete csqtt server · {v1}", { v1: iface })}
     foot=${footRow({ onCancel: closeModal, danger: true, disabled: busy || confirm !== phrase, onAction: del, action: T("Delete server") })}>
-    <div class="notice warn"><${Ic} i="shield"/><span>${Trich("This removes the *{iface}* csqtt server and *unassigns + deletes* every user on it — their credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.", { iface })}</span></div>
+    <div class="notice warn"><${Ic} i="shield"/><span>${Trich("This removes the *{iface}* csqtt server and *unassigns + deletes* every device on it — its credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.", { iface })}</span></div>
     <div class="field"><label>${typeToConfirm(phrase)}</label><input autofocus value=${confirm} onInput=${e => setConfirm(e.target.value)} placeholder=${phrase} autocomplete="off" spellcheck="false"/></div>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
@@ -2735,15 +2936,17 @@ export const arBody = a => ({ apps_mode: a.apps_mode, packages: AR_LINES(a.packa
   domains_mode: a.domains_mode, domains: AR_LINES(a.domains), template_domains: a.domains_mode === "direct" && !!a.template_domains,
   ips_mode: a.ips_mode, ips: AR_LINES(a.ips) });
 const AR_ANY = s => /[^\s,;.*]/.test(s || "");                     // a list that names something (cheap, every render)
-const arOn = a => { const on = [];                                   // what a rule sets — none = no rule (the panel's reading)
+// `tpl` false: an MRTT server, which takes no built-in list (MRTT 1.3 has none; the node sends it off — the operator, 2026-12-04):
+// the toggle is hidden and the summary does not count it. The stored value stays for a switch back to csqtt 2.5.
+const arOn = (a, tpl = true) => { const on = [];                     // what a rule sets — none = no rule (the panel's reading)
   if (a.apps_mode === "only" || (a.apps_mode === "except" && AR_ANY(a.packages))) on.push(T("Apps"));
   if (AR_ANY(a.domains) || a.domains_mode === "tunnel") on.push(T("Domains"));
-  if (a.domains_mode === "direct" && a.template_domains) on.push(T("built-in list"));
+  if (tpl && a.domains_mode === "direct" && a.template_domains) on.push(T("built-in list"));
   if (AR_ANY(a.ips) || a.ips_mode === "tunnel") on.push(T("Addresses"));
   return on; };
-const arSummary = a => { const on = arOn(a);
+const arSummary = (a, tpl = true) => { const on = arOn(a, tpl);
   return on.length ? on.join(", ") : html`<span class="faint">${T("val|none")}</span>`; };
-function AppRoutingFields({ value: a, onChange }) {
+function AppRoutingFields({ value: a, onChange, tpl = true }) {
   const set = (k, v) => onChange({ ...a, [k]: v });
   const list = (k, ph, hint) => html`<textarea class="ta" rows="3" spellcheck="false" autocomplete="off" placeholder=${ph} style="margin-top:8px"
       value=${a[k]} onInput=${e => set(k, e.target.value)}></textarea><div class="hint">${hint}</div>`;
@@ -2756,7 +2959,7 @@ function AppRoutingFields({ value: a, onChange }) {
     <div class="field"><label>${T("Domains")}</label>
       <${Dropdown} value=${a.domains_mode} onChange=${v => set("domains_mode", v)} ariaLabel=${T("Domains")} options=${where}/>
       ${list("domains", "ya.ru\ngosuslugi.ru", T("One per line. Subdomains are included."))}
-      ${a.domains_mode === "direct" ? html`<div style="display:flex;align-items:center;gap:10px;margin-top:8px">
+      ${tpl && a.domains_mode === "direct" ? html`<div style="display:flex;align-items:center;gap:10px;margin-top:8px">
         <${Switch} on=${a.template_domains} onChange=${v => set("template_domains", v)}/>
         <span>${T("Also the built-in list of Russian sites (about 500 domains)")}</span></div>` : null}</div>
     <div class="field"><label>${T("Addresses")}</label>
@@ -2783,9 +2986,9 @@ const arxWho = who => namedFew(whoEntries(who || {}).map(whoEntryName));
 const arxWhoRow = who => { const es = whoEntries(who || {});
   return html`${es.slice(0, 3).map((e, i) => html`${i ? ", " : ""}${e.k === "g" ? html`<${Ic} i="users"/>` : e.k === "p" ? html`<${Ic} i="device"/>` : null}${whoEntryName(e)}`)}${
     es.length > 3 ? html`<span class="faint"> ${T("and {n} more", { n: es.length - 3 })}</span>` : null}`; };
-function ArExceptions({ node, iface, value, onChange }) {
+function ArExceptions({ node, iface, value, onChange, tpl = true }) {
   const rs = useReorder(value.map(e => e._id), ids => onChange(ids.map(id => value.find(e => e._id === id))), "y", { container: ".arx-list", card: ".arx-row" });
-  const edit = e => pushModal(html`<${ArExceptionSheet} node=${node} iface=${iface} entry=${e}
+  const edit = e => pushModal(html`<${ArExceptionSheet} node=${node} iface=${iface} entry=${e} tpl=${tpl}
     onApply=${ne => onChange(e ? value.map(x => x._id === e._id ? { ...ne, _id: e._id } : x) : [...value, { ...ne, _id: newGid() }])}/>`);
   const snap = Store.stats[node];
   return html`<div class="field arx"><label>${T("Exceptions")}</label>
@@ -2796,7 +2999,7 @@ function ArExceptions({ node, iface, value, onChange }) {
         <span class=${"arx-who" + (nobody ? " none" : "")} title=${nobody ? "" : arxWho(e.who)}><span class="arx-n">${i + 1}.</span>${nobody
           ? T("nobody — they no longer exist") : arxWhoRow(e.who)}</span>
         <span class=${"arx-rule" + (e.app_routing ? "" : " none")}>${e.app_routing
-          ? html`${T("Own rule")}: ${arSummary(arInit({ app_routing: e.app_routing }))}` : T("No App routing")}</span>
+          ? html`${T("Own rule")}: ${arSummary(arInit({ app_routing: e.app_routing }), tpl)}` : T("No App routing")}</span>
         <button type="button" class="btn btn-ghost btn-mini" title=${T("Edit exception")} aria-label=${T("Edit exception")} onClick=${() => edit(e)}><${Ic} i="pencil"/></button>
         <button type="button" class="btn btn-ghost btn-mini" title=${T("Remove exception")} aria-label=${T("Remove exception")}
           onClick=${() => onChange(value.filter(x => x !== e))}><${Ic} i="x"/></button></div>`; })}</div>` : null}
@@ -2807,7 +3010,7 @@ function ArExceptions({ node, iface, value, onChange }) {
   </div>`;
 }
 // One exception: whom it names (the routing rules' picker, devices counted on this server) and what they get instead.
-function ArExceptionSheet({ node, iface, entry, onApply }) {
+function ArExceptionSheet({ node, iface, entry, onApply, tpl = true }) {
   useStore();
   const [sel, setSel] = useState(() => canonWho((entry || {}).who || {}));
   const [own, setOwn] = useState(!!(entry && entry.app_routing));
@@ -2836,7 +3039,7 @@ function ArExceptionSheet({ node, iface, entry, onApply }) {
       <div class="dpsw netsw-share" role="radiogroup" aria-label=${T("App routing")}>${[[false, T("No App routing")], [true, T("Own rule")]].map(([v, l]) => html`<button type="button" role="radio"
         aria-checked=${own === v} class=${own === v ? "on" : ""} onClick=${() => setOwn(v)}>${l}</button>`)}</div>
       <div class="hint">${own ? T("Used instead of the server's rule.") : T("Everything they send uses the tunnel, whatever the server's rule says.")}</div></div>
-    ${own ? html`<${AppRoutingFields} value=${ar} onChange=${setAr}/>` : null}
+    ${own ? html`<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl}/>` : null}
   <//>`;
 }
 
@@ -2874,11 +3077,13 @@ export function EditCsqttSheet({ node, iface, pick }) {
   dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || clickNow !== clickKey.current || !!lineDirty;
   const sw = csqttSwitchState(node, iface);
   const is25 = csqttArLine(lineDirty ? line : cfg.line);              // the line it will run: App routing follows a switch
+  const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";            // MRTT: no built-in list (arOn), no extra flags
+  const arTpl = !onMrtt;
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
     const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, block: blk, reach, ...dns.body, ...egressBody(eg),
-      ...(lineDirty ? { line } : {}), ...(is25 && arNow !== arKey.current ? { app_routing: arBody(ar) } : {}),
+      ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(is25 && arNow !== arKey.current ? { app_routing: arBody(ar) } : {}),
       ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}) }), errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
@@ -2899,13 +3104,14 @@ export function EditCsqttSheet({ node, iface, pick }) {
         ${notup ? control("start", "play", (isMobile() ? T("rowact|Start") : T("Start service")), T("Bring this csqtt server up on the node"))
           : html`<${Fragment}>${control("stop", "stop", (isMobile() ? T("rowact|Stop") : T("Stop service")), T("Take this csqtt server down (stays down until started)"))}${control("restart", "refresh", (isMobile() ? T("rowact|Restart") : T("Restart service")), T("Bounce this csqtt server on the node"))}<//>`}
       <//>`, onCancel: () => (closeRef.current ? closeRef.current() : closeModal()), disabled: busy || !!egressSaveBlock(eg, emode), title: egressSaveBlock(eg, emode) || "", onAction: save, action: T("Save") })}>
-    <div class="iface-intro"><div>${Trich("*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each user's address on connect.", { iface, addr: tunAddr || "—" })}</div></div>
+    <div class="iface-intro"><div>${Trich("*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each device's address on connect.", { iface, addr: tunAddr || "—" })}</div></div>
     ${/* Same read-only identity row WDTT's edit sheet carries. csqtt has no fork choice and no internal WG
           port — it is a raw-IP datapath — so this is the server and where it listens, and nothing else. */""}
     <div class="row2">
       <div class="field"><label>${T("csqtt server")}</label>
         <div class="ro-field" style="display:flex;align-items:center;gap:10px"><span class="mono">${cfg.title || "csqtt"}</span><span class="grow"></span><span class="mono">${oldListen || "—"}</span></div>
         <div class="hint">${T("Endpoint & listen port are edited from the csqtt-proxy modal.")}</div></div>
+      <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
       <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
     </div>
     <${CsqttLineNotices} sw=${sw} dirty=${lineDirty}/>
@@ -2922,9 +3128,9 @@ export function EditCsqttSheet({ node, iface, pick }) {
       <${BlockTraffic} node=${node} value=${blk} onChange=${setBlk} p2p=${eg.p2p} onP2p=${p => setEg(e => ({ ...e, p2p: p }))}/>
     <//>
     ${is25 ? html`<${Disclosure} title=${T("App routing")} open=${disc.approuting} onToggle=${() => tog("approuting")}
-      summary=${ax.length ? html`${arSummary(ar)}<span class="faint"> + ${plural(ax.length, "exception")}</span>` : arSummary(ar)}>
-      <${AppRoutingFields} value=${ar} onChange=${setAr}/>
-      <${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx}/>
+      summary=${ax.length ? html`${arSummary(ar, arTpl)}<span class="faint"> + ${plural(ax.length, "exception")}</span>` : arSummary(ar, arTpl)}>
+      <${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl}/>
+      <${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>
     <//>` : null}
     ${/* ⚠️ THESE SHEETS HAD NO "Advanced settings" AT ALL, and `wan_iface` is a real per-instance field for
           them — the node runs the same `_egress_des` ladder for a WDTT/csqtt subnet as for an interface.
@@ -2933,7 +3139,7 @@ export function EditCsqttSheet({ node, iface, pick }) {
     ${/* Advanced: the server's client DNS (always), and the NAT pin where the mode stores one. */""}
     <${Disclosure} title=${T("Advanced settings")} summary=${advSum(eg)}
       open=${disc.advanced} onToggle=${() => tog("advanced")}>
-      <${TurnDnsField} node=${node} fork=${c.fork || cfg.fork || "csqtt"} rep=${c} dns=${dns} params=${cfg.params || ""}/>
+      <${TurnDnsField} node=${node} fork=${c.fork || cfg.fork || "csqtt"} rep=${c} dns=${dns} params=${onMrtt ? "" : cfg.params || ""}/>
       ${natPinApplies(eg) ? html`<${NatSourcePick} node=${node} value=${eg} onChange=${setEg}/>` : null}
     <//>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}

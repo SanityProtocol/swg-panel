@@ -31,8 +31,12 @@ Run: python3 tests/devexit_killswitch_selftest.py (0 = pass)
      --perturb  builds the naive implementation — `_dev_link_state` always answers "up", i.e. "don't
                 distinguish, install the route and let it fail" — and expects RED on BOTH halves, because
                 decision 1 and decision 2 are one bargain and neither survives alone.
+     --perturb-repair  takes out B1's in-place repair of a purged route, so a device rebuilt under a carrying
+                exit rebuilds the whole band again (a moment with no rule: a packet direct past the kill-switch);
+                expects RED in 2f. --perturb-verify: a repair is never read back, so one that did not take is repeated for
+                ever instead of falling through to the rebuild (RED in 2f). --perturb-rpf: the in-place repair no longer re-asserts rp_filter (RED in 2f).
 """
-import importlib.machinery, importlib.util, os, sys
+import importlib.machinery, importlib.util, os, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -45,6 +49,12 @@ PERTURB = "--perturb" in sys.argv
 # turned OFF, and decision 3 ("disabling degrades, never rewrites") is the thing that becomes unreachable.
 # Applied to the panel's SOURCE, because the branch it removes has no seam to monkey-patch.
 INTENT = "--perturb-intent" in sys.argv
+# B1's plants: the in-place route repair taken out, so a purged route rebuilds the whole band again; a repair never read
+# back, so one that did not take is repeated for ever; rp_filter no longer said on a repair (each expects RED in 2f).
+_B1 = {"--perturb-repair": ("    if _drift and all(_rt(m) or _ct(m) or _um(m) for m in _miss + _xtra):", "    if False:"),
+       "--perturb-verify": ("        _fixed = _cascade_live_sig(_ltables) == want_sig", "        _fixed = True"),
+       "--perturb-rpf": ("    if _drift and (fwd or smart_e or exit_ or arr_exit):", "    if _drift and not all(t.startswith((\"T|\", \"R|upmark|\")) for t in want_sig ^ live_sig) and (fwd or smart_e or exit_ or arr_exit):")}
+REPAIR = next((a for a in sys.argv[1:] if a in _B1), None)
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -70,15 +80,30 @@ if INTENT:
     # ([[refactor-breaks-gate-anchors]]). Matching the code and re-using whatever indentation it is found
     # with means moving the function no longer disarms it.
     import re as _re
-    _m = _re.search(r'^([ \t]*)if not _x or _x\.get\("enabled"\) is False:$', _src, _re.M)
+    # …and on the condition's start only: F1 (ea31bc11) appended `or fo_exit_unfilled(_x)` and a comment to the line, and
+    # the `:$` anchor stopped matching. The plant drops only the `enabled is False` clause; whatever follows it stays.
+    _m = _re.search(r'^([ \t]*)if not _x or _x\.get\("enabled"\) is False(?=[ :])', _src, _re.M)
     assert _m, "perturbation anchor missing — this run would FALSE-PASS"
     _cut = _m.group(0)
     assert _src.count(_cut) == 1, "perturbation anchor is not unique — this run would FALSE-PASS"
     _tmp = os.path.join(os.path.dirname(os.path.abspath(__file__)), ".perturbed-panel.py")
-    open(_tmp, "w", encoding="utf-8").write(_src.replace(_cut, _m.group(1) + "if not _x:", 1))
+    open(_tmp, "w", encoding="utf-8").write(_src.replace(_cut, _m.group(1) + "if not _x", 1))
     PANEL = _tmp
 
+if REPAIR:
+    _nsrc = open(NODED, encoding="utf-8").read()
+    _ncut, _nnew = _B1[REPAIR]
+    assert _nsrc.count(_ncut) == 1, "perturbation anchor (%s) missing or not unique — this run would FALSE-PASS" % REPAIR
+    NODED = os.path.join(tempfile.mkdtemp(prefix="dks-repair-"), "noded-perturbed.py")
+    open(NODED, "w", encoding="utf-8").write(_nsrc.replace(_ncut, _nnew, 1))
 N, P = _load(NODED, "swgnoded"), _load(PANEL, "swgpanel")
+# Hermetic: the host's own /proc/net/route is not this test's subject. A host running Docker hands `_cascade_local_routes` its
+# bridges (1.8.12 item 6), which the fake kernel below cannot install, and the settle checks then read drift that is the host's.
+# The real function still runs — on a route table of its own with nothing in it (review F8: a stub would hide it).
+_ROUTE0 = os.path.join(tempfile.mkdtemp(prefix="dks-route-"), "route")
+open(_ROUTE0, "w").write("Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\tMTU\tWindow\tIRTT\n")
+_CLR = N._cascade_local_routes
+N._cascade_local_routes = lambda cfg, _proc=None: _CLR(cfg, _proc=_ROUTE0)
 if INTENT:
     os.unlink(PANEL)
 
@@ -236,7 +261,10 @@ class _Kernel:
                 dev = a[a.index("dev") + 1]
                 if dev not in k.up:
                     r = _R(""); r.returncode = 2; return r        # ENETDOWN / ENODEV — the route is NOT created
-                k.tables.setdefault(T, []).append("default dev %s scope link" % dev)
+                # `replace` REPLACES the table's default whatever its device — one command moves it (measured, item 18 rig
+                # .campaign/rigs/xbk): the reconciler no longer deletes the old route first, and appending here read two
+                k.tables[T] = [r for r in k.tables.get(T, []) if not r.startswith("default dev")]
+                k.tables[T].append("default dev %s scope link" % dev)
             else:
                 k.tables.setdefault(T, []).append("prohibit default metric %d" % N.DEVEXIT_GUARD_METRIC)
             return _R("")
@@ -253,6 +281,10 @@ class _Kernel:
             if not hit:
                 r = _R(""); r.returncode = 2; return r
             (k.rules if hit[0] in k.rules else k.marks).remove(hit[0]); return _R("")
+        if a[:3] == ["ip", "route", "del"] and "table" in a:      # `ip route del <dst> dev D table T` (B1's repair)
+            T, dev = a[a.index("table") + 1], a[a.index("dev") + 1]
+            k.tables[T] = [r for r in k.tables.get(T, []) if not (r.startswith(a[3] + " ") and " dev %s " % dev in r + " ")]
+            return _R("")
         if a[:3] == ["ip", "route", "flush"]:
             k.tables.pop(a[a.index("table") + 1], None); return _R("")
         return _R("")
@@ -275,6 +307,106 @@ for _st, _ks in (("up", False), ("up", True), ("down", True), ("absent", True), 
     check("device %s + kill-switch %s settles — the second pass rebuilds nothing"
           % (_st, "ON" if _ks else "OFF"), not _churn,
           "the band is flushed and rebuilt EVERY sync: " + str(_churn[:3]))
+
+# 2f) B1 — A DEVICE REBUILT UNDER A CARRYING EXIT (a WireGuard conf bounce, a WARP switch, a usque restart): the kernel
+# purges its routes and nothing else. Repaired IN PLACE — no `ip rule del`, no flush: the teardown left a moment with no
+# band rule at all, and a client packet in it went out direct past the kill-switch (rig .campaign/rigs/mqx `bounce`).
+def _purged(ks, drop_rule=False, mid=None):
+    kern = _Kernel(["wgcf"])
+    N._dev_link_state = lambda d: "up"
+    plan = {"devexit": [{"subnet": "10.17.0.0/24", "dev": "wgcf", "table": 7000, "killswitch": ks}]}
+    N.run = kern
+    N.reconcile_cascade({"interfaces": {}}, plan, None, "")
+    kern.tables["7000"] = [r for r in kern.tables.get("7000", []) if not r.startswith("default dev")]   # the kernel's purge
+    if drop_rule:
+        kern.rules = []                                        # …and a rule gone too: that is not a route repair
+    if mid:
+        mid()
+    seen = []
+    N.run = lambda argv, **kw: (seen.append(" ".join(map(str, argv))), kern(argv, **kw))[1]
+    N.reconcile_cascade({"interfaces": {}}, plan, None, "")
+    return seen, kern
+for _ks in (True, False):
+    _seen, _k = _purged(_ks)
+    _churn = [x for x in _seen if x.startswith("ip rule del") or x.startswith("ip route flush")]
+    check("a purged exit route (kill-switch %s) is put back in place — no rule deleted, no table flushed (B1)"
+          % ("ON" if _ks else "OFF"), not _churn and ROUTE in _seen
+          and any(r.startswith("default dev wgcf") for r in _k.tables.get("7000", [])), (_churn[:3], _k.tables))
+# …and a device GONE for a while (usque starting after a switch from WireGuard), then back: its exit leaves the plan (its
+# upmark rule unwanted) and returns — each step only routes and that upmark rule, in place, the client rules untouched
+_kern = _Kernel(["wgcf"])
+_plan = {"devexit": [{"subnet": "10.17.0.0/24", "dev": "wgcf", "table": 7000, "killswitch": True}]}
+N._dev_link_state = lambda d: "up"
+N.run = _kern
+N.reconcile_cascade({"interfaces": {}}, _plan, None, "")
+_marks0 = list(_kern.marks)
+_kern.up.discard("wgcf"); _kern.tables["7000"] = [r for r in _kern.tables["7000"] if not r.startswith("default dev")]
+_gone, _back = [], []
+N._dev_link_state = lambda d: "absent"
+N.run = lambda argv, **kw: (_gone.append(" ".join(map(str, argv))), _kern(argv, **kw))[1]
+N.reconcile_cascade({"interfaces": {}}, _plan, None, "")
+_kern.up.add("wgcf")
+N._dev_link_state = lambda d: "up"
+N.run = lambda argv, **kw: (_back.append(" ".join(map(str, argv))), _kern(argv, **kw))[1]
+N.reconcile_cascade({"interfaces": {}}, _plan, None, "")
+_cl = lambda xs: [x for x in xs if x.startswith("ip route flush") or (x.startswith("ip rule del") and "pref 7000" in x)]
+check("a device gone a while, then back: its client rule never deleted, no table flushed — upmark and route in place (B1)",
+      _marks0 and not _cl(_gone) and not _cl(_back) and ROUTE in _back and _kern.marks == _marks0
+      and ("10.17.0.0/24", 7000) in _kern.rules, (_cl(_gone), _cl(_back), _kern.marks, _marks0))
+# an exit moved to another device, both up: the old route withdrawn, the new one added — no rule touched (review F3)
+_kern = _Kernel(["wgcf", "wgcf2"])
+N._dev_link_state = lambda d: "up"
+N.run = _kern
+N.reconcile_cascade({"interfaces": {}}, _plan, None, "")
+_mv = []
+N.run = lambda argv, **kw: (_mv.append(" ".join(map(str, argv))), _kern(argv, **kw))[1]
+N.reconcile_cascade({"interfaces": {}}, {"devexit": [dict(_plan["devexit"][0], dev="wgcf2")]}, None, "")
+check("an exit moved to another device: the old route withdrawn and the new one added in place, no rule deleted (B1)",
+      not _cl(_mv) and [r for r in _kern.tables["7000"] if r.startswith("default dev")] == ["default dev wgcf2 scope link"],
+      (_cl(_mv), _kern.tables["7000"]))
+# …the repair re-asserts loose rp_filter as the rebuild did: a rebuilt device is when it needs saying (review F2)
+_sx, _sx0 = [], N._sysctl_ensure
+N._sysctl_ensure = lambda key, *a, **k: (_sx.append(key), 2)[1]
+try:
+    _rp, _ = _purged(True, mid=_sx.clear)                      # only the repair pass's own calls
+finally:
+    N._sysctl_ensure = _sx0
+check("…and says loose rp_filter again on a repair — the repair, not a rebuild (review F2, F7)",
+      "net.ipv4.conf.all.rp_filter" in _sx and not _cl(_rp), (_sx, _cl(_rp)))
+# a repair that does not take is read back and falls back to the rebuild IN THE SAME PASS, which always converges (review F1)
+class _Deaf(_Kernel):
+    def __call__(k, argv, **kw):
+        a = list(map(str, argv))
+        if a[:4] == ["ip", "route", "replace", "default"] and "dev" in a:
+            return _R("")                                      # says yes, installs nothing
+        return _Kernel.__call__(k, argv, **kw)
+_kern = _Deaf(["wgcf"])
+N.run = _kern
+N._dev_link_state = lambda d: "up"
+_kern.tables["7000"] = []
+N.reconcile_cascade({"interfaces": {}}, _plan, None, "")         # first pass: a rebuild (nothing there)
+_r1 = []
+N.run = lambda argv, **kw: (_r1.append(" ".join(map(str, argv))), _kern(argv, **kw))[1]
+N.reconcile_cascade({"interfaces": {}}, _plan, None, "")         # the route is still missing: a repair, which does not take
+_rr = [i for i, x in enumerate(_r1) if x.startswith("ip route replace default")]
+_rd = [i for i, x in enumerate(_r1) if x.startswith("ip rule del")]
+check("a repair that did not take is read back and the band rebuilt in the same pass: the repair first (review F1, F10)",
+      _rr and _rd and _rr[0] < _rd[0], _r1[:6])
+# the same device rebuilt twice in a row, a full pass after each purge: each a repair, never the rebuild (review F5, F11)
+_k5 = _Kernel(["wgcf"])
+N._dev_link_state = lambda d: "up"
+N.run = _k5
+N.reconcile_cascade({"interfaces": {}}, _plan, None, "")
+_t5 = []
+for _ in range(2):
+    _k5.tables["7000"] = [r for r in _k5.tables["7000"] if not r.startswith("default dev")]   # the kernel's purge, again
+    N.run = lambda argv, **kw: (_t5.append(" ".join(map(str, argv))), _k5(argv, **kw))[1]
+    N.reconcile_cascade({"interfaces": {}}, _plan, None, "")
+check("the same device rebuilt twice in a row: repaired in place both times, the band never torn down (review F5)",
+      not _cl(_t5) and _t5.count(ROUTE) == 2, (_cl(_t5), _t5.count(ROUTE)))
+_seen, _k = _purged(True, drop_rule=True)
+check("…but a missing RULE still rebuilds the band, as before (the repair is routes only)",
+      any(x.startswith("ip rule del") for x in _seen) and RULE in _seen, _seen[:6])
 
 # ── 3. decision 2 — the node REPORTS it, and the panel says it out loud ──────────────────────────
 # The two decisions are one bargain: kill-switch OFF is only defensible because the fall-back is announced.
@@ -343,6 +475,13 @@ if INTENT:
               "(%d red) — the kill-switch fired on an exit the operator turned off" % len(FAILS))
         sys.exit(0)
     print("\nperturbed (intent): NOTHING FAILED — this gate does not actually separate intent from failure")
+    sys.exit(1)
+
+if REPAIR:
+    if FAILS:
+        print("\nperturbed (%s): CAUGHT (%d red)" % (REPAIR, len(FAILS)))
+        sys.exit(0)
+    print("\nperturbed (%s): NOTHING FAILED — this gate does not hold the in-place band repair (B1)" % REPAIR)
     sys.exit(1)
 
 if PERTURB:

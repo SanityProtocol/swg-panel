@@ -1,7 +1,8 @@
-# WDTT server — WDTT Plus fork (swg-panel patched build)
+# WDTT server — TARVIS (ex WDTT Plus) fork (swg-panel patched build)
 
-Upstream: https://github.com/Ivan4537/WDTT-Plus — the admin / Telegram-bot / WARP-exit fork of WDTT. The server is
-the Go package at the repo root; same `wdtt://` wire, WRAP / GETCONF / DTLS protocol as the rest of the WDTT family.
+Upstream: https://github.com/Ivan4537/WDTT-Plus — the admin / Telegram-bot / WARP-exit fork of WDTT. Its app is called
+**TARVIS** since v21 (the repository, the Android package `com.wdtt.plus` and our fork id `wdttplus` did not change). The
+server is the Go package at the repo root; same `wdtt://` wire, WRAP / GETCONF / DTLS protocol as the rest of the WDTT family.
 swg-panel is the control plane: the bot, the admin socket and every node-side service reachable from inside the
 tunnel are off under our flags.
 
@@ -9,15 +10,49 @@ tunnel are off under our flags.
 
 | | |
 |---|---|
-| upstream commit | `d450e132d2477a80d7079282c200ac3fb97ad0ae` (tag `v20`, 2026-09-30) |
-| our build label | **20-1**: 20 plus this patch, unchanged in what it does from 18-2. Published as `wdtt-wdttplus-20-1` (2026-10-30; amd64 `29d9b791…`, arm64 `0448de1e…`, Go 1.27.1) and rig-proven on the published amd64 bytes. `wdtt-wdttplus-18-2` (v18 `b3935b94`; amd64 `dffd34f7…`, arm64 `b51ceb51…`) stays as its rollback target; the store format is the same both ways. |
-| note | `wdttServerVersion` is `"20"` at this tag, so `--version` prints `20` (18-2 printed `17`) |
+| upstream commit | `d5b1048bf8adceb173bd6bbd6f4b042714a55055` (tag `v22` «TARVIS v22», 2026-12-06; upstream's head on 2026-12-10) |
+| our build label | **22-1**: v22 plus this patch — the 20-1 patch hand-ported, and two hunks for what v21 changed under the node (below). Local Go 1.27.1 build: amd64 `85c50306…`, arm64 `28d48851…` (a second build from a fresh clone gives the same bytes). `wdtt-wdttplus-20-1` (v20 `d450e132`; amd64 `29d9b791…`, arm64 `0448de1e…`) stays as its rollback target. |
+| note | `wdttServerVersion` is `"22"` at this tag, so `--version` prints `22` |
 
-Tags move; the commit is the pin. Earlier pins: v18 `b3935b94`, v15 `3038b8dd`. The patch was regenerated against v20
-with `git diff`. It applies with no fuzz.
+Tags move; the commit is the pin. Earlier pins: v20 `d450e132`, v18 `b3935b94`, v15 `3038b8dd`. Since v21 upstream also
+tags its Windows app (`windows-v22.0.0`, the same commit); the server is built from the Android/server tag `v22`.
 
-Upstream's head is past v20 (`f706ccd3`, 2026-10-11), but nothing after the tag touches the server: those commits are
-the WARP interface manager (an installer-side script) and the app. So the tag is the pin.
+### The port to v22
+
+Five of the 20-1 patch's ten hunks no longer applied and were ported by hand: the version line, `-no-nat` (v21 moved NAT
+into `server_nat.go`: the guard now sits at the top of `setupFullConeNAT` there), the swg-panel flags (before
+`flag.Parse`, beside v21's own new ones), `enableBBR` (removed upstream — v21 stopped tuning the host, so the hunk that
+skipped it went with it), and the shutdown (v21 removes its own interface and network journal itself; the hunk that ran
+`ip link del` there is gone). The rest applied unchanged. Then two new hunks, both only under `-desired`:
+
+- **The node's flags beat the store.** v21's `initDB` reads `-password` (and `-admin`, `-bot-token`) only on the first
+  install, and a stored `dns` beats `-dns`. The node passes both at every start, so under v22 as released a fork switch
+  onto it died (swg-noded completes a qWDTT store with `"main_password": ""`, which v21 refuses), and an owner password
+  or client DNS set in the panel never reached the server. With `-desired`, a given `-password` and `-dns` win, as up to
+  v20; without it, upstream's rule. (`-max-passwords` too lost to the store, but only the bot and the admin CLI read it —
+  both off under `-no-panel` — so it is left alone.)
+- **Our own leftover interface is deleted before start.** v21 refuses to start when its interface exists (both
+  backends), and a kernel WireGuard link outlives its process: after a crash, an OOM kill or a SIGKILL the server never
+  came back (systemd retries for ever; a Docker node relaunches it into the same refusal). With `-desired` the name is
+  the node's, one per instance, so the server runs `ip link del <-iface>` first, as v20 did.
+
+Go tests: upstream's 147 plus ours (`swgpanel_fixed_test.go`, `swgpanel_flags_test.go`) pass with Go 1.27.1; the flags
+test goes red with either half of the first hunk taken out. The second is proven by the rig below (it needs root).
+
+### What v21–v22 changed on the server, against the node
+
+- **Start-up checks.** At every start, before anything else, v21 locks `<config-dir>/.database.lock`, makes the config
+  dir 0700, and refuses a config dir reached through a symlink, writable by group or others, or **not owned by the user
+  the server runs as** (`readServerNetworkLease`). The node lays every config dir itself, as root, and runs the server as
+  root, so this holds on bare metal, NixOS and Docker; a hand-made dir owned by someone else stops the server.
+- **The store**: every entry gains a `limits` object (quotas, speed limits — the bot's and the admin CLI's, off under
+  `-no-panel`); unknown fields are kept on save; an expired password is kept, not purged, until its `purge_after`. The
+  node never sets `purge_after`, and its reconcile removes every password the panel dropped, as before. 20-1 reads a v22
+  store (its decoder ignores `limits`).
+- **GETCONF** adds `# WDTT_TRAFFIC_STATUS=1` and `# WDTT_SERVER_VERSION=22` — comment lines, like v20's
+  `# WDTT_TRANSPORTS=uplink2`; every client in the rig below reads the config as before.
+- New flags `-network-cleanup`, `-manage-input` (unused by the node), SIGTERM's hard exit 2 s → 30 s (the sessions are
+  closed at once, so a stop is still quick), Go modules updated (x/crypto 0.59, x/net 0.62, x/sys 0.50; pion/dtls unchanged).
 
 ### What v19–v20 changed on the server, and the v20 app against 18-2
 
@@ -47,21 +82,23 @@ the WARP interface manager (an installer-side script) and the app. So the tag is
 GOARCH=arm64 ./build.sh
 ```
 
-Needs Go ≥ 1.25 (upstream `go.mod`: `go 1.25.0`). The published builds use Go 1.27.1 (`golang:1.27.1-bookworm`; `go version` on
-the 18-2 and 20-1 binaries says so). The build is reproducible: one image gives the same binary from a fresh clone as from a
-local tree.
+Needs Go ≥ 1.26 (upstream `go.mod` since v21: `go 1.26.0`, `toolchain go1.26.11`). The published builds use Go 1.27.1
+(`golang:1.27.1-bookworm`; `go version` on the 18-2, 20-1 and 22-1 binaries says so; locally `GOTOOLCHAIN=go1.27.1`). The
+build is reproducible: one image gives the same binary from a fresh clone as from a local tree.
 
-## What the patch adds (`wdtt-wdttplus.patch`, `server.go` only)
+## What the patch adds (`wdtt-wdttplus.patch`: `server.go`, `server_nat.go` and two test files)
 
 | change | effect |
 |---|---|
 | `-iface`, `-wg-addr`, `-mtu` | interface name, subnet and MTU become flags, so several instances can run on one node. Stock defaults are kept. The address pool follows `-wg-addr`. |
-| `-no-nat` | the node owns NAT, forwarding and sysctls, so the server skips `setupFullConeNAT` and `enableBBR` |
+| `-no-nat` | the node owns NAT, forwarding and sysctls, so the server skips `setupFullConeNAT` (and, up to v20, `enableBBR`) |
 | `-fixed-config` | one keypair and one address per password, on any device (the device key is `pw:<password>`) |
 | `-desired <file>` | the panel owns the password set. It is reconciled on boot, on SIGHUP and when the file's mtime changes. A password that is gone or deactivated loses its WireGuard peer and device, and its WRAP key, which cuts the live session. Expiry belongs to the panel, so the expiry janitor is off. |
 | reconcile skips owner devices | devices of the node-owned `-password` (listed in the admin profile) are never reaped. Before this, every unrelated roster change cut the owner's session. |
 | reconcile logs `saveDB()` failures | persistence is strict since v17. A failed save now logs `[DESIRED] … база не сохранена` instead of being ignored. |
 | reconcile clears a stale device binding | under `-fixed-config`, GETCONF presents `pw:<password>` and binds it. A password already bound to a client's own device ID (a store from before `-fixed-config`, or adopted from a stock server) was refused with `device_mismatch` on **every** device, that one included. Reconcile now moves such a binding onto `pw:<password>` (18-2), and the old device row goes with it, keeping its address and keys. The only exception is a row the owner or another password still names: then the binding is cleared, the next GETCONF gets a fresh address, and the old row is reaped. Either way the old device is marked unbound in the binding history, as every other unbind path does, and a moved binding is recorded as active on its key. A binding to a `pw:` row is only cleared: that row is another password's fixed-config device. Who holds a row is counted before anything moves, so two passwords sharing one never depend on map order (`migrateFixedBindingsLocked`, test `TestMigrateFixedBindingsKeepsTheAddressAndNeverTakesASharedRow`). |
+| `-desired`: flags beat the store (22-1) | a given `-password` and `-dns` win over `passwords.json`, as up to v20 (above) |
+| `-desired`: own interface deleted (22-1) | `ip link del <-iface>` before the backend starts, as v20 did (above) |
 | `-no-panel` | no admin socket, no Telegram bot. In-tunnel requests that make the **node** act for a client are answered with an error frame and never run: `WDTT_UPDATE1` (GitHub release metadata), `WDTT_UPDATE_APK1` (APK download of up to 200 MB), `WDTT_HTTPS_POST1` (a POST to any public HTTPS host) and `WDTT_DEPLOY1` / `WDTT_DEPLOY_CHUNK1` (the admin relay). Without the flag, upstream behaviour is unchanged. |
 
 The v17+ backup scheduler is left in place. It does nothing unless a backup policy is enabled, and only the admin socket
@@ -73,6 +110,27 @@ The node runs it as (`swg-noded` `_wdtt_unit_text` / `_wdtt_argv`):
 wdtt-server -iface wdtt0 -wg-addr 10.66.66.1/24 -listen 0.0.0.0:56000 -wg-port 56001 -config-dir <dir> \
   -desired <dir>/desired.json -no-nat -password <owner> -max-passwords <n> -fixed-config -no-panel
 ```
+
+## Validation: 22-1 (rigs, 2026-12-10)
+
+On the local Go 1.27.1 amd64 build (`85c50306…`) whose bytes the published release is compared against, with the published
+20-1 (`29d9b791…`) as the control, and for the two new hunks the port without them (`d2865771…`). Clients: qWDTT 1.5.1 and
+1.4.4 unpatched, and the TARVIS v22 and WDTT-Plus v20 clients with the rig-only static-TURN override. Netns only, local
+TURN, kernel WireGuard backend; host firewall and links unchanged. The config dir is root's, 0700, as the node lays it.
+
+| rig | check | control | 22-1 |
+|---|---|---|---|
+| `keyless-wdttplus.sh`, qWDTT 1.5.1 / 1.4.4, v22 and v20 clients | T1 reach, T2 spoof 0, T5 unrelated change, T7 owner device kept, T4 same address, T3 revoke cut 0/3 + reconnect refused | 20-1: pass | pass with all four clients |
+| `keyless-wdttplus.sh gate`, the v22 client | `UPDATE_METADATA`, `OPAQUE_HTTPS_POST`, `UPDATE_APK`, `DEPLOY_SAFE` | — | all `ERR … (-no-panel)`, 0 DNS, 0 HTTPS |
+| `two-device-wdttplus.sh` | P1 device A / B / A; P2 a store bound to `phone-old` | 20-1: 30/30 each at one address; both at .7 | the same |
+| `tarvis22-ops.sh` O1 | a fork switch's store (`main_password` "", a device at .7) | port: **refused to start** | starts; the device at .7, 3/3 |
+| O2 | restart with a new owner password and DNS | port: **new owner refused, old one still in, DNS unchanged** | new owner in with the new DNS, old one refused |
+| O3 | `kill -9`: the kernel link stays | port: **refused** («интерфейс … уже существует») | comes back, 3/3 |
+| O4 | 20-1 started on 22-1's config dir (rollback) | — | starts; the device keeps its address, the new owner gets in |
+
+The GETCONF reply's two new `#` lines sit before `[Interface]` beside 20-1's `# WDTT_TRANSPORTS=uplink2`, the shape every
+client in the rig already read. Not run: ildarmaga's PWDTT passes the lines through to its WireGuard config unchanged
+(`client/core/wgconfig.go` at 0.3.352, read); VK TURN Proxy (iOS) has read 20-1's line since 2026-10-30.
 
 ## Validation: 20-1 (rigs, 2026-10-30)
 

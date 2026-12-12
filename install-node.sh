@@ -14,6 +14,7 @@
 # Fill CONFIG to run unattended, or be prompted. Run as root. --dry-run renders
 # files under ./dryrun and executes nothing.
 set -euo pipefail
+umask 022   # never under the caller's mask — see install-host.sh's note at this line (1.8.12 item 27)
 
 # ───────────────────────── CONFIG (blank = ask) ─────────────────────────
 PANEL_URL="${PANEL_URL:-}"             # https://host[:port][/subpath] of the panel   (bootstrap: -host)
@@ -65,6 +66,7 @@ PREFIX=""; $DRYRUN && PREFIX="$(pwd)/dryrun"
 _WROTE=wrote; $DRYRUN && _WROTE="would write"   # a dry run writes the preview copy, not the file it names (1.8.8 deferred #13)
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$SRC/lib/common.sh"   # shared helpers: v_iface/v_subnet/v_hostport, next_free_port, dl_turn_bin
+swg_result_begin   # SWG_RESULT_FILE: a new file's absolute path, in a directory this run can write (lib/common.sh)
 # Refuse on a declaratively managed host BEFORE anything is written — a node laid down here would
 # be invisible to the host's own tooling. Defined in lib/common.sh, above; a `--dry-run` still runs.
 refuse_on_declarative_host 'services.swg-node = { enable = true; ... };'
@@ -111,7 +113,7 @@ bringup(){ local tool="$1" ifn="$2" out
   if $DRYRUN; then echo "    [skip] $tool up $ifn"; return 0; fi
   if out="$("$tool" up "$ifn" 2>&1)"; then return 0
   else [ -n "$out" ] && printf '%s\n' "$out" | sed 's/^/      /' >&2; return 1; fi; }
-writef(){ local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; cat > "$full"; chmod "$m" "$full" 2>/dev/null || true; ok "${_WROTE:-wrote} $p ($m)"; }
+writef(){ local p="$1" m="${2:-644}" full="$PREFIX$1"; mkdir -p "$(dirname "$full")"; swg_mode_first "$full" "$m"; cat > "$full"; ok "${_WROTE:-wrote} $p ($m)"; }   # <mode> before its first byte (lib/common.sh)
 menu(){ printf '  %s\n      %s\n\n' "$1" "$2"; }
 key(){  printf '%s[%s]%s%s'   "$C_BLUE"        "$1" "$2" "$RESET"; }   # whole label blue:        key  a 'mneziawg'           → [a]mneziawg
 keyd(){ printf '%s%s[%s]%s%s' "$BOLD" "$C_BLUE" "$1" "$2" "$RESET"; }   # default label bold+blue: keyd a 'mneziawg (default)'  → [a]mneziawg (default)
@@ -490,6 +492,7 @@ reconstruct_live_orphans(){
       # _strip_showconf_only is the twin).
       # Add-only (#swg:onboarded): the device cannot say whether it was adopted, and keeping peers is the side that
       # can be undone — but never a mesh link, whose peers are all the panel's (swg-noded _add_only).
+      swg_mode_first "$dir/$n.conf" 600   # 0600 before its first byte: showconf prints the private key (lib/common.sh)
       { is_sys_iface "$n" || echo '#swg:onboarded'; printf '%s\n' "$sc" | awk -v a="$addr" -v u="$up" -v d="$down" '
         function flush(  i) { if (np == 0) return
           for (i = 1; i <= np; i++) if (ka || peer[i] !~ /^[ \t]*[Ee]ndpoint[ \t]*=/) print peer[i]
@@ -500,7 +503,7 @@ reconstruct_live_orphans(){
         /^[ \t]*\[Peer\]/      { flush(); peer[++np] = $0; next }
         np > 0                  { peer[++np] = $0; if ($0 ~ /^[ \t]*[Pp]ersistentKeepalive[ \t]*=/) ka = 1; next }
                                 { print }
-        END                     { flush() }'; } > "$dir/$n.conf" 2>/dev/null && chmod 600 "$dir/$n.conf" 2>/dev/null || true
+        END                     { flush() }'; } > "$dir/$n.conf" 2>/dev/null || true
       info "  detected running interface $(b "$n") with no config on disk — rebuilt its conf so it's managed (peers kept)"
     done
   done
@@ -1152,4 +1155,16 @@ print_summary "$([ "$EXISTING" = yes ] && echo RE-INSTALL || echo INSTALL)"
 fi
 if $DRYRUN; then echo; ok "DRY RUN done — inspect ./dryrun"; fi   # NB: an `if` (not `$DRYRUN && {…}`) so a non-dry-run doesn't make the script's LAST command exit non-zero (convert.sh read that as "install-node.sh reported an error")
 echo     # one blank line after the summary block (consistency)
+# THE RUN'S RESULT (1.8.12 item 27, lib/common.sh): for a caller that asked for one, the node must also have REACHED its
+# panel — the install above ends the same with a wrong key, a wrong address or a closed port. Status 3 = installed, not
+# working. Asked only when a result file is: on a terminal the node shows up in the panel, and 40 s here has no reader.
+if ! $DRYRUN && [ -n "${SWG_RESULT_FILE:-}" ]; then
+  info "Waiting for the node's first sync…"
+  if node_first_sync "$PANEL_URL" "$NODE_TOKEN" "${TLS_VERIFY:-no}" "${TLS_FINGERPRINT:-}" 40; then
+    ok "the node synced with its panel"; swg_result_write yes "" "" "" yes
+  else
+    warn "the node did not sync with its panel within 40 s — what went wrong: swg-logs node -n 30"
+    swg_result_write no "the node did not sync with its panel within 40 s" "" "" no; swg_exit_not_working
+  fi
+fi
 exit 0   # reaching here = success (every fatal error die'd with exit 1 earlier; a single interface that couldn't come up is a non-fatal warning)

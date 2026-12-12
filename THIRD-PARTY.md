@@ -25,22 +25,35 @@ recipe and the patch are in this repository, so any release can be reproduced an
 |---|---|---|---|---|---|
 | WDTT (original) | [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) | **GPL-3.0** | `51057cc` (v1.2.4) | [`forks/wdtt/`](forks/wdtt/) | `wdtt-amurcanov-1.2.4-3` |
 | WDTT — ildarmaga | [ildarmaga/wdtt](https://github.com/ildarmaga/wdtt) | **GPL-3.0** ‡ | `ef697994` (v1.5.0 ‡) | [`forks/wdtt/ildarmaga/`](forks/wdtt/ildarmaga/) | `wdtt-ildarmaga-1.5.0-4` |
-| WDTT-Plus | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d450e132` (v20) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-20-1` |
-| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `a296c57e` (v1.4.4) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.4.4-2` |
+| TARVIS (ex WDTT-Plus) | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d5b1048b` (v22) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-22-1` |
+| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `81179e54` (v1.5.1) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.5.1-1` |
 | csqtt | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) | **PolyForm Noncommercial 1.0.0** | `446293aa` (v2.1.9) | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.1.9-4` |
 | csqtt 2.5 | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) (amurcanov's csqtt 2.5) | **PolyForm Noncommercial 1.0.0** | `001caa4` | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.5.3` ¶ |
 | csqtt Android app 2.5 (our build of amurcanov's app) | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) `app/` | **PolyForm Noncommercial 1.0.0** | `001caa4` | in the release: `csqtt-app-2.5.3.patch`, `Dockerfile.android`, `build-apk.sh` | `csqtt-app-2.5.3` ¶ |
 | csqtt Android app 2.1.9 (amurcanov's APKs, unmodified) | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) v2.1.9 | **PolyForm Noncommercial 1.0.0** | v2.1.9 | — (a mirror: his signed APKs, digests checked) | `csqtt-app-2.1.9` ¶ |
 | amneziawg-go (userspace AmneziaWG datapath — bare-metal nodes' fallback) | [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) | MIT | `b5928efb` (v3.1.20260828) § | [`forks/amneziawg-go/`](forks/amneziawg-go/) | `amneziawg-go-3.1.20260828` § |
+| usque (the MASQUE client of a WARP exit over MASQUE) | [Diniboy1123/usque](https://github.com/Diniboy1123/usque) | MIT | `6aa03fc` (2026-07-20) § | [`forks/usque/`](forks/usque/) | `usque-20260720-6aa03fc` § |
 
-Each row names the newest release; older builds of a fork stay published as rollback targets. The XXcipherX WDTT
+Each row names the newest release; older builds of a fork stay published as rollback targets. A Go build published
+from 1.8.12 on (usque's first) carries `<asset>.NOTICES.txt`: the licences of the Go standard library and of every
+module that binary contains. The XXcipherX WDTT
 server, hidden in the panel since 1.8.9, is no longer offered: we published its builds until 2026-10-14, and their
 recipe and patch stay in [`forks/wdtt/xxcipherx/`](forks/wdtt/xxcipherx/).
 
-§ **amneziawg-go is not a patched fork.** It is built from upstream unchanged: the recipe only pins the commit, the Go
-toolchain (go1.27.1) and the build flags, so the binary reproduces byte for byte against the sha256 every installer
-verifies (pinned in `lib/common.sh`). Bare-metal nodes install it as the userspace datapath `awg-quick` falls back to
-when the kernel module is missing.
+**MRTT** — the csqtt fork `mrtt`, ttrroyy's Go server on qWDTT's core ([ttrroyy/MRTT](https://github.com/ttrroyy/MRTT),
+**GPL-3.0**) — is not in the table: since 1.8.12 we neither build nor publish it. Each panel downloads upstream's own
+release, `mrtt_server-v<version>.tar.gz`, checks it against the `.sha256` published beside it, and takes the server program
+out of it for its nodes; the panel's operator decides when it moves to a newer version. Upstream's release is that
+binary's source. Our earlier MRTT builds, which no panel release ever named, were withdrawn when 1.8.12 was published:
+`csqtt-mrtt-1.0-1`, our Rust port of MRTT 1.0 (`17259c2`, **PolyForm Noncommercial 1.0.0**; its recipe and patch are in this repository's history at `forks/csqtt/mrtt/`, last at `7a867611`), and
+`csqtt-mrtt-1.8` / `csqtt-mrtt-1.9` (MRTT `273ae67` / `11ff7cb`, **GPL-3.0**, built unpatched by `forks/mrtt/build.sh`,
+in this repository's history, last at `ff11e610`).
+
+§ **amneziawg-go and usque are not patched forks.** Each is built from upstream unchanged: the recipe only pins the
+commit, the Go toolchain (go1.27.1) and the build flags, so the binary reproduces byte for byte against the sha256 its
+users verify (amneziawg-go's in `lib/common.sh`, usque's in `swg-noded`). Bare-metal nodes install amneziawg-go as the
+userspace datapath `awg-quick` falls back to when the kernel module is missing; a node downloads usque when it runs its
+first WARP exit over MASQUE.
 
 ‡ **ildarmaga: two things this table cannot say in a cell.** The repository's `LICENSE` is the full text of
 the **GNU GPL v3**, with a copyright header for the WDTT server/panel and the bundled PWDTT client binaries
@@ -113,6 +126,19 @@ directly from its author's GitHub releases, so those projects distribute their o
 between you and them. They are credited in the READMEs. The panel shows which fork each proxy runs.
 The forks hidden in the panel since 1.8.9 — cacggghp, MYSOREZ and Moroka8 — are no longer offered; a node that still
 runs one keeps it.
+
+## Client apps
+
+The subscription page and the peer sheet link the apps people connect with to **their authors' own GitHub releases**;
+we neither build nor rehost them. Two of them, added in 1.8.12, carry licences worth knowing:
+
+- **MCRF** ([vnenapravo7-source/mcrf](https://github.com/vnenapravo7-source/mcrf), Android, and
+  [vnenapravo7-source/mcrf-desktop](https://github.com/vnenapravo7-source/mcrf-desktop), Windows) has no licence file in
+  either repository, so all rights are its author's: we name it and link its releases, nothing more. Its engines carry
+  their own licences (csqtt: PolyForm Noncommercial). The Android app runs our csqtt 2.5 client core; the Windows app runs
+  ttrroyy's csqtt-rebirth (`fd936ef`) for 2.5 and amurcanov's csqtt for 2.0 / 2.1.5 / 2.1.9.
+- **Rawline** ([ttrroyy/Rawline](https://github.com/ttrroyy/Rawline)) and **RawlineMobile**
+  ([ttrroyy/RawlineMobile](https://github.com/ttrroyy/RawlineMobile)) are **GPL-3.0**.
 
 ---
 

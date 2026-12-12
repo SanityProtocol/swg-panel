@@ -1,13 +1,13 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Technical (EN)</b> · <a href="README.technical.ru.md">Техническое (RU)</a></p>
 
-<p align="center"><code>1.8.11-beta</code></p>
+<p align="center"><code>1.8.12-beta</code></p>
 
 <!-- WHATS-NEW:START -->
-> **What's new in 1.8.11-beta** — [full changelog](CHANGELOG.md)
-> - **A panel built for your phone.** On a phone the panel opens in its own layout — a tab bar at the bottom, lists as cards, windows that close with a swipe down — and it can be added to the home screen as an app.
-> - **New kinds of exits.** A home router behind NAT can dial in to a server and be its exit, a SOCKS5 proxy can be an exit, and exits you run yourself are health-checked like WARP.
-> - **Torrents your way.** Each interface picks Block, Allow, the server's own address or a route; WireGuard and AmneziaWG devices get their own incoming port for seeding; and a router with several devices behind it can be marked so one device's torrent no longer cuts the others.
-> - **Never block, ports on rules, App routing per person.** One list of sites no block list may block, routing rules by protocol and port, and csqtt 2.5 App routing exceptions for a device, a user or a group.
+> **What's new in 1.8.12-beta** — [full changelog](CHANGELOG.md)
+> - **Failover nodes.** A second server can be a live, read-only copy of a node, so pointing the node's domain at it is the whole failover — nobody re-imports a config.
+> - **Speed and volume limits.** Users, groups and devices can have a speed limit and a volume limit per day, week, month or in total; at the limit a device is cut off or slowed.
+> - **People pick their own app.** The subscription page lets each person choose the app for each connection, with layouts for a computer and a tablet; MCRF, Rawline and MRTT join the apps, and apps that VK's closing of guest calls on 2 December left without a way in are no longer offered.
+> - **WARP over MASQUE, backup exits, big fleets.** A WARP exit can run over MASQUE where WireGuard to Cloudflare is cut, an exit can have backup exits, and the panel and its nodes keep up with 10,000 users.
 <!-- WHATS-NEW:END -->
 
 ---
@@ -35,6 +35,7 @@ Multi-hop in mind (edge entry → distant exit), and built to scale — from a c
 - [Quick start](#quick-start)
 - [Installing the panel](#installing-the-panel)
 - [Adding a node](#adding-a-node)
+- [Failover nodes](#failover-nodes)
 - [Managing peers](#managing-peers)
 - [Networks, device access and groups](#networks-device-access-and-groups)
 - [Subscriptions & access control](#subscriptions--access-control)
@@ -160,7 +161,7 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
 | Node · 2 | **Datapath tooling** | *(master)* no prompt. Installs nftables + dnsmasq (smart routing / Force-DNS), the AmneziaWG tools **and** the DKMS kernel module — plus the kernel's headers metapackage, so the module is rebuilt whenever a new kernel is installed — the pinned userspace **`amneziawg-go`** that `awg-quick` falls back to if a boot ever finds no module, and plain WireGuard — so the panel can create either type immediately — then detects the interfaces already on the box and hands them to the panel as adoption candidates. |
 
 **TLS:**
-- **letsencrypt** (default) — real cert via `acme.sh` (HTTP-01 standalone for `internal`/`caddy`, webroot behind `nginx`); needs port 80 reachable.
+- **letsencrypt** (default) — real cert via `acme.sh` (HTTP-01 standalone for `internal`/`caddy`, webroot behind `nginx`); needs port 80 reachable, as `letsencrypt-ip` does. With ufw on a bare-metal server, swg opens the ports it needs as ufw rules of its own: `swg-panel` (the panel's port), `swg-panel-acme` (80/tcp — the installer, and the panel when it orders a certificate later), `swg-panel-web` (443/tcp behind nginx or Caddy). Uninstalling removes exactly those, by name; a rule of yours for the same port stays. swg adds its rule again whenever it opens the port (a re-install, a certificate the panel orders), and a re-install with another serve or TLS mode leaves the earlier mode's rule until uninstall (`ufw delete allow <name>` removes one). To restrict such a port yourself (443 to Cloudflare's addresses, say), put your allows and a deny for the rest above swg's rule (`ufw insert <n> …`; `ufw status numbered` shows the order): ufw applies the first rule that matches, so swg's is never reached. Two ports are not opened in ufw yet; with ufw active, allow them yourself (`ufw allow <port>/tcp`). A panel port changed in Settings → Panel access: before you change it. The subscription page's port (8444 by default): when you turn subscriptions on — and only while the page listens on an address other than 127.0.0.1 (the panel serving itself, or a Listen IP set in Settings → Panel access → Subscription address); behind nginx, Caddy or your own proxy it listens on 127.0.0.1 and needs no rule.
 - **letsencrypt-ip** — real cert for a **public IP**, no domain needed. Short-lived (**~6 days**); `acme.sh` renews it daily, so a renewal outage of about a week expires it. Offered only when the panel URL is a public IP.
 - **Sharing acme.sh with another panel** (e.g. 3x-ui on the same box): acme.sh keeps one install target per address or domain, and the other panel's certificate menu takes it over. The panel does not depend on it — every 6 hours it takes the current certificate straight from acme.sh's entry when it is newer than the one it serves (behind the installer's nginx/caddy too, which it reloads), and says under **Settings → Panel access → Certificate** that another program renews it. Bare metal only; a Docker panel has its own acme.sh.
 - **Renew now** — when the certificate is expired, overdue or its renewal is failing, **Settings → Panel access → Certificate** offers **Renew now**: it runs acme.sh's own renewal (never forced — a certificate that is not due is reported as such) and shows acme.sh's error when it fails, instead of the silence of its cron job. Bare metal only.
@@ -181,6 +182,22 @@ sudo ROLE=master TLS_MODE=cloudflare CF_TOKEN=… PANEL_DOMAIN=panel.example.net
 
 The variables go **after** `sudo`, as above: sudo drops an environment set in front of it, and Ubuntu 26.04's sudo-rs
 ignores `-E`. (The password this way is logged — see [Security](#security).)
+
+**For a script that installs for you.** An install ends with status `0` when what it installed works, and `3` when it
+is installed but not working: the panel did not start; or, when a result is asked for, the panel runs but did not
+answer within the wait (a Docker panel may still be issuing its certificate), or the node's first sync did not reach
+the panel. Set `SWG_RESULT_FILE` to the absolute path of a file that does not exist yet (a new one per run, e.g.
+`/root/run-42/result.json`) to get the verdict as one JSON object, written as the installer's last act:
+`{"v": 1, "ok": true, "why": "", "panel": {"up": true, "user": "…"}, "node": {"synced": true}}` — `panel` where a
+panel was installed (`user` is the login in effect: a re-install keeps the one it had), `node` where a node's first
+sync was checked. `synced` means the panel took a sync from the node (its key and its report); a panel that was busy
+for the whole wait may not have answered it with the node's peers yet. The panel's address is the one you gave the
+installer (it is in `install.conf`). **The exit status decides:** after `0` or `3` the file holds this run's verdict;
+with any other status there is none. A path that already exists, or names a directory, or sits in a directory that
+does not exist or cannot be written, is refused before anything is installed, and nothing at that path is ever removed.
+A dry run writes none, and only an install writes it: a convert, an update and an uninstall refuse `SWG_RESULT_FILE`
+before they change anything. No password is ever written there. The installers set their own `umask 022`, so a stricter one in the calling shell does not close the
+installed files to the services.
 
 **One panel per box.** If a panel of the *other* method is already running here (a Docker panel when you install bare-metal, or the reverse), the installer stops and asks: **abort** (default), **stop the other** (it is disabled / set to `restart=no` and left stopped — nothing is deleted, and `update.sh` leaves it stopped), or **keep both**. Two panels keep separate servers and settings and both answer at the same address, so the browser shows whichever replies. To *move* between methods, use `bootstrap.sh` with the other method — it converts. Unattended runs answer with `SWG_OTHER_PANEL=abort|stop|keep`; with neither a terminal nor that, the installer refuses.
 
@@ -212,12 +229,71 @@ Against a **self-signed** panel the installer **auto-pins the cert on first cont
 
 **Per-node actions:** **Edit** (endpoint/colour — the endpoint goes into client configs), **Rotate token** (the old one stops working immediately; re-enroll), **Remove** (revokes the token and unassigns the node).
 
+## Failover nodes
+
+A **failover node** is a second server that is a live, read-only mirror of one node: the same interfaces with the same
+private keys, ports, subnets and AmneziaWG parameters, its WDTT servers with the same identity, its csqtt servers, its turn
+proxies with the wrap key their clients hold, and every peer. A client config cannot tell the two apart, so the failover
+is a DNS change: point the node's domain at the failover node and each device reconnects there — a WDTT or csqtt client
+too, since the call relay dials the address the client hands it. Nobody re-imports, and the panel does not have to be up.
+
+**Before you add one.** Every interface's key and every WDTT server's identity must be in the **Encryption Vault** (it is
+sealed on the node's next sync once the vault is set up), and what clients dial should be a **domain** with a short TTL
+(60 s): an interface's endpoint, a WDTT or csqtt server's or a turn proxy's Listen address. Anything clients reach by IP
+can only fail over after a re-import, and the preview says which.
+
+1. The node's page → the shield, **Add failover node** → read the preview: what is refused, what is only worth knowing (the
+   UDP ports to open on the spare's firewall, an IP endpoint, a domain that does not point at the node, interfaces pinned to
+   its own addresses, the exits it needs its own config for). The panel cannot see a host firewall: open those ports, and the mesh band, on the
+   spare yourself.
+2. Give it a name and run the install command on the spare server, as for any node.
+3. If the panel asks, **Unlock vault**: this browser re-seals each interface key and WDTT identity to the spare; the panel
+   never sees one.
+   Both members then show **Failover · Ready**.
+4. Do the drill once: point a throwaway hostname at the spare, change only that on one test device, connect. "Ready" cannot
+   prove the provider's firewall lets clients in.
+
+**Both serve at once.** A client gets the primary's routing on either box at any moment, so the hours a DNS change takes
+to settle — both ways — never matter. A server the pair routes through sends each reply back the way its connection came
+(it and both members need this version; otherwise the pair keeps routing through the member that is serving). A connection that starts outside —
+a forwarded torrent port, another node reaching a device — reaches the member that is serving.
+
+**Exits.** The failover node holds every exit the primary's routing uses, with its backups and kill-switch: a WARP exit
+registers its own account there, a SOCKS5 proxy is copied, and a provider's profile or a dial-in exit — one config cannot
+serve two servers — is created empty and reads *needs attention* on both pages until you fill in the failover node's own,
+on its exits list. Until then it carries nothing there: its traffic leaves another way, and a torrent route set through it is blocked. A WARP exit over
+MASQUE needs the failover node on 1.8.12 too; the panel refuses one until then.
+
+**When the node goes down**, its page and the failover node's say *"Point its domain at …"*, with the address. Point it
+back when the node returns; nothing else changes. To automate the repoint, the `node.offline` webhook carries the node id.
+
+**The failover node is read-only.** Change settings on the node it mirrors; they follow, and its speed and volume limits
+are enforced there too. Its own box stays its own: name, address, mesh, datapath, Update, Check, its connection cards.
+The **Failover** panel on both pages shows who is serving and each copy that is not ready — an interface, a WDTT or csqtt
+server, a turn proxy — worded with what to do: *Unlock vault* when keys are waiting, *Re-sync* when the copy runs an old key
+or subnet (it deletes that copy and builds it again; it works while the primary is down, which is when an old copy
+matters). The mirror never removes a turn proxy: one the failover node runs and the primary does not (its own, or one the
+primary dropped) is listed there with a *Remove*. Its WDTT and csqtt servers run the build the primary runs; its turn
+proxies update from the updates list, as the primary's do.
+
+**Detach** (on the failover node's page): **Keep the devices on** the primary removes the copies and leaves an ordinary
+node (refused while the primary is not reporting: it would delete the only running copy); **Move the devices to** the
+failover node makes it an ordinary node holding them, for every interface and WDTT or csqtt server it runs as the
+primary's, and drops them on the primary. Either way its turn proxies stay; remove the ones nothing needs on its page. Client configs stay byte-identical. An interface it has no usable copy of stays on the primary with its
+peers, and the sheet names it first. Removing the primary moves its peers the same way; to remove it with its peers on
+purpose, detach first, keeping them there.
+
+**What it does not do:** clients still reconnect (a connected tunnel keeps dialling the old address until it restarts);
+one failover node per node, no shared spare; a WDTT or csqtt device can get another tunnel address there (the server
+hands it out; nothing on the device changes); a node others cascade *through* is not covered; it is a mirror, not a backup — deleting on the primary deletes on the failover node. Transfer is refused until
+detached.
+
 ## Managing peers
 
-A **peer** is one identity (a keypair + IP + PSK) that can be deployed to several nodes at once for redundancy — the client fails over between them by changing its `Endpoint`.
+A **peer** is one identity (a keypair + IP + PSK) that can be deployed to several nodes at once for redundancy. Each deployment has its own config, dialling its own node and marked **Primary** or **Backup**: a device switches by switching configs. To have a second server take over with no new config at all, see [Failover nodes](#failover-nodes).
 
-- **Add peer** — pick the interface and one or more nodes, optionally a name. The panel allocates a free IP; your browser generates the keypair and PSK and builds the config(s). You are shown the **config + QR once** — the private key is never stored. The QR is large and tap-to-fullscreen for easy phone scanning.
-- **Assign / unassign** — deploying the same identity to more nodes just adds its public key + PSK there; the client config gains another endpoint to fail over to.
+- **New device** — pick the interface and one or more nodes, optionally a name. The panel allocates a free IP; your browser generates the keypair and PSK and builds the config(s). You are shown the **config + QR once** — the private key is never stored. The QR is large and tap-to-fullscreen for easy phone scanning.
+- **Assign / unassign** — deploying the same identity to more nodes just adds its public key + PSK there; the device gets one more config, for that node.
 - **Copy to another server** — from a peer's page, copy it to a server it isn't on yet. It reuses the same key + PSK but gets a **fresh IP** from that server's subnet (a distinct tunnel sharing the identity). Needs the client private key, so it works when `store_configs` is on or right after the peer was created.
 - **Remove** — drops the peer from the roster; every node it lived on removes it on the next sync.
 
@@ -288,7 +364,7 @@ cannot link.
 
 ## Subscriptions & access control
 
-**Subscriptions (`swg-sub`)** — a separate, public-facing, **read-only** surface that serves each user a personal page at `https://sub.<domain>/<token>#<unlock-key>` with their config + QR for **every** node they're on: **WireGuard**, **AmneziaWG**, and each **TURN-PROXY fork** they're assigned (WINGS-N, hack-diaz, anton48, …), plus a FreeTurn VK-call-link field, protocol/relay badges, light/dark, RU/EN, and copy / download / share. **WDTT** peers appear in the same turn group with their import link (or QR, for the apps that scan one) and a per-OS **get the app** row resolved from the client you set as that fork's default. **Off by default** — enable it in **Settings → Subscriptions**.
+**Subscriptions (`swg-sub`)** — a separate, public-facing, **read-only** surface that serves each user a personal page at `https://sub.<domain>/<token>#<unlock-key>` with their config + QR for **every** node they're on: **WireGuard**, **AmneziaWG**, and each **TURN-PROXY fork** they're assigned (WINGS-N, hackdiaz, anton48, …), plus a FreeTurn VK-call-link field, protocol/relay badges, light/dark, RU/EN, and copy / download / share. **WDTT** peers appear in the same turn group with their import link (or QR, for the apps that scan one) and a per-OS **get the app** row resolved from the client you set as that fork's default. **Off by default** — enable it in **Settings → Subscriptions**.
 
 - **Key custody.** The per-user **unlock key rides in the URL `#fragment`** — never sent to the server. The panel stores only **ciphertext** (encrypted config blobs) plus a public token map (`subs/users.json` = `{token_sha}`); the SK-wrapped unlock keys sit in a separate `subs/escrow.json` the sub surface can't read. A compromise of the internet-facing page yields only ciphertext, never a private key (this is why plaintext `store_configs` was dropped).
 - **Isolation.** `swg-sub` is its own process/container running as a dedicated low-privilege user: it mounts panel state `:ro` and **masks** every secret it must never open (`auth`, `panel-settings.json`, `subs/vault.json`, `subs/escrow.json`, the TLS key) with `/dev/null` + `tmpfs`. No login, write, or node code.
@@ -340,7 +416,7 @@ By hand the `master` profile does **not** auto-enroll the local node — add it 
 
 Configure via `.env`:
 
-- **Panel:** `PANEL_PASSWORD` (required), `PANEL_USER`, `PANEL_DOMAIN`, `PANEL_BASE` (optional subpath, e.g. `/swg`), `PANEL_PORT`, `CONSOLE_PORT` / `CONSOLE_BIND` (the operator console's own port when you move it off the public one — published on loopback by default, so you reach it over an SSH tunnel and nothing new is exposed; it stays inert until you switch the console over in the panel), and `TLS` — `letsencrypt` · `letsencrypt-ip` · `cloudflare` · `cf15` · `selfsigned` · `none`, issued in-container by the bundled `acme.sh` exactly like bare-metal (set `ACME_EMAIL` / `CF_TOKEN` / `CF_ORIGIN_TOKEN` as the chosen mode needs; see [TLS](#installing-the-panel)).
+- **Panel:** `PANEL_PASSWORD` (required), `PANEL_USER`, `PANEL_DOMAIN`, `PANEL_BASE` (optional subpath, e.g. `/swg`), `PANEL_PORT`, `CONSOLE_PORT` / `CONSOLE_BIND` (the operator console's own port when you move it off the public one — published on loopback by default, so you reach it over an SSH tunnel and nothing new is exposed; it stays inert until you switch the console over in the panel), and `TLS` — `letsencrypt` · `letsencrypt-ip` · `cloudflare` · `cf15` · `selfsigned` · `none`, issued in-container by the bundled `acme.sh` exactly like bare-metal (set `CF_TOKEN` / `CF_ORIGIN_TOKEN` as the chosen mode needs; `ACME_EMAIL` is optional — Let's Encrypt needs no account address, and no installer asks for one; see [TLS](#installing-the-panel)).
 - **Node:** `PANEL_URL` (for a `master` on bridge use `https://swg-panel:8443`; host networking uses loopback), `NODE_TOKEN` (from the Nodes screen), `NODE_ENDPOINT`, `NODE_IFACE` / `NODE_IFACES`, `NODE_LISTEN_PORT`, `NODE_ADDRESS`, `NODE_MTU`, `NODE_PLAIN_WG`, `NODE_NET` (`host` · `bridge`), `TLS_VERIFY`, `TLS_FINGERPRINT`, `DNS`, and `SWG_NODE_SECCOMP=unconfined` (only on a node that runs **csqtt** — its `io_uring` dataplane is blocked by Docker's default seccomp profile).
 - **Subscriptions:** the `swg-sub` container runs from the same `swg-panel` image under the `host`/`master` profiles — `SUB_PORT` (host port, default `8444`), `SUB_DOMAIN`, `SUB_BIND`, `SUB_TRUST_XFF`. It stays idle until you enable subscriptions in the panel.
 - **Both:** `PULL_POLICY` (`missing` default; `always` re-pulls `:latest`), `PANEL_BIND` (`127.0.0.1` to keep the panel behind your own reverse proxy).
@@ -435,11 +511,13 @@ A node can serve several interfaces — list them all under `interfaces`; each p
 A **read-only** REST + Prometheus surface plus outbound **webhooks**, for wiring the panel into external monitoring and automation — Grafana, Uptime Kuma, Prometheus, Terraform/Ansible, or your own scripts. It exposes state the panel already collects from node syncs; it **never changes the fleet**.
 
 - **Read-only.** No token is accepted on any mutating endpoint — a leaked token can observe, never modify.
-- **It follows the panel, not the fleet.** If you turn on private panel access (**Settings → Panel access**), `/api/v1/*` and `/metrics` move onto the tunnelled address with it — the address your nodes dial then answers node routes only and 404s both. Point your scrapers through the tunnel, not at the fleet address.
+- **It follows the panel, not the fleet.** If you turn on private panel access (**Settings → Panel access**), `/api/v1/*` and `/metrics` move onto the tunnelled address with it — the address your nodes dial then answers node routes (and the CSQTT app's) only and 404s both. Point your scrapers through the tunnel, not at the fleet address.
 - **Panel-only.** Nodes are untouched; they sync exactly as before. The API is served from the same in-memory snapshots + roster the panel already keeps — no extra load on nodes, no change to the sync loop.
 - **Cheap.** Off the SPA's poll path; the whole-fleet view is cached ~3s and shared by every endpoint and scrape, so an aggressive Prometheus/Grafana setup can't degrade the panel.
 
 Enable it in **Settings → Integrations**: mint a token (shown once), optionally add webhooks.
+
+**The CSQTT app** is added there too (**Apps**), with a one-time code: **Nodes → Add node → Code for the app**, or `sudo swg-app-code` on the panel's own server (Docker: `docker exec swg-panel swg-app-code`). It gets an access of its own, not an API token: it can add a node, create a CSQTT server on it and make its own device there, and nothing else; the External API switch does not affect it, and **Revoke** ends it. Its routes: [API.md](API.md#the-csqtt-apps-api).
 
 **Authentication.** Every endpoint except the liveness probes needs a token, sent one of three ways:
 
@@ -535,7 +613,7 @@ Full reference, with a response body for every endpoint: **[API.md](API.md)**.
 ## Security
 
 - **Transport & panel identity:** nodes only ever connect *out* to the panel over TLS. A **real-CA** panel is verified against the system trust store; a **self-signed** one is **auto-pinned (trust-on-first-use)** at enrollment, so a man-in-the-middle can't impersonate it. If the panel later moves (host/port), a node **auto-re-points** to the new address only when it still presents the pinned/trusted cert.
-- **Private access / node door:** each of the panel's listeners carries a **role**. Under **Settings → Panel access** the panel's own pages can be moved onto a loopback listener reached over an SSH tunnel; the public one then drops to `role="node"` and serves *exactly* what a node dials — `GET /api/node/{whoami,list,turn-binary}`, `POST /api/node/{sync,goodbye,proc-status,rename,c}` and `/healthz` — and **404s everything else**, the SPA, `/api/state`, `/metrics` and `/api/v1/*` included. So **your integration API follows the console, not the fleet**: move the console and that is where Prometheus and the REST surface are. The allow-list is derived from the real dispatch table and asserted at startup, so a node route cannot silently fall off it and 404 for the whole fleet. `/healthz` stays on the node door only because `install-node.sh` probes it during enrollment — that door is quieter, not silent. Turning it on is **confirm-or-revert**: both addresses serve until you open the panel **through the tunnel** and confirm there, and the door policy puts itself back if you don't — so a forgotten firewall rule, a wrong port or a tunnel that never came up all leave the panel exactly where it was.
+- **Private access / node door:** each of the panel's listeners carries a **role**. Under **Settings → Panel access** the panel's own pages can be moved onto a loopback listener reached over an SSH tunnel; the public one then drops to `role="node"` and serves *exactly* what a node dials — `GET /api/node/{whoami,list,turn-binary}`, `POST /api/node/{sync,goodbye,proc-status,rename,c}` and `/healthz` — plus the CSQTT app's `/api/app/v1/*` (its pairing code carries the address nodes dial), which tells a caller with no app token or valid code nothing about the panel and never makes the panel's writes wait on it — and **404s everything else**, the SPA, `/api/state`, `/metrics` and `/api/v1/*` included. So **your integration API follows the console, not the fleet**: move the console and that is where Prometheus and the REST surface are. The allow-list is derived from the real dispatch table and asserted at startup, so a node route cannot silently fall off it and 404 for the whole fleet. `/healthz` stays on the node door only because `install-node.sh` probes it during enrollment — that door is quieter, not silent. Turning it on is **confirm-or-revert**: both addresses serve until you open the panel **through the tunnel** and confirm there, and the door policy puts itself back if you don't — so a forgotten firewall rule, a wrong port or a tunnel that never came up all leave the panel exactly where it was.
 - **Request signing (replay-resistant):** every node→panel request carries `X-SWG-TS` + `X-SWG-MAC` = HMAC-SHA256(the node's `token_sha`, `ts`·sha256(body)); the panel verifies it inside a short time window (rejecting replays) and looks the node up by a per-node `token_sha` index — constant-time, so a bogus token can't force pbkdf2 amplification.
 - **Node tokens** authenticate a node to the panel. They are shown once, stored only as a hash, and can be rotated. Treat the node's `config.json` (which holds the live token) as a secret — it is mode `600`.
 - **PSKs** are generated per peer and stored in the roster so every node stays consistent; keep `/var/lib/swg-panel` readable only by the panel user.
@@ -568,7 +646,7 @@ Note that **csqtt is noncommercial-only** — commercial use needs a separate li
 
 - [cacggghp](https://github.com/cacggghp/vk-turn-proxy) — the original
 - [WINGS-N](https://github.com/WINGS-N/vk-turn-proxy) — ❤️
-- [hack-diaz](https://github.com/hackdiaz-dev/free-turn-proxy) (formerly samosvalishe)
+- [hackdiaz](https://github.com/hackdiaz-dev/free-turn-proxy) (formerly samosvalishe)
 - [anton48](https://github.com/anton48/vk-turn-proxy)
 
 **WDTT** — the self-contained, key-owning VPN server the panel runs as an interface, and the apps people connect with:

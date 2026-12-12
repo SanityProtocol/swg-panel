@@ -26,7 +26,9 @@ refuse any path outside the box, and such an escape fails the section that made 
   [9] Ubuntu on the PPA's packages: none of the package's files is called a source build; the purge takes amneziawg-go
   [10] a bare → Docker converted box: the PPA packages its bare past installed are offered (the amnezia PPA is swg's)
   [11]–[15] what else a FULL uninstall left (1.8.8 deferred #3): 22.04's PPA key (+ .gpg~) and /root/.launchpadlib (a, b);
-      the source fallback's PPA list (LC-24 lc7); an empty /var/www after a bare master (c); 26.04's local/wg the grant created,
+      the source fallback's PPA list (LC-24 lc7); the PPA's source itself whenever Launchpad did not answer — `add-apt-repository
+      --remove` asks its API first (an HTTP 504 kept 24.04's .sources: nightly 2026-12-09) — now deleted by name, while an
+      amnezia source the operator named themselves stays; an empty /var/www after a bare master (c); 26.04's local/wg the grant created,
       emptied and left, and a revert line claiming "a kept userspace server" before any keep question (d); route_localnet=1
       LIVE after the files that set it went — hosts on the box's network reach its 127.0.0.1 services until a reboot (e),
       bare and Docker; an operator's own sysctl file asking for it and their own local/wg lines are kept
@@ -58,6 +60,8 @@ refuse any path outside the box, and such an escape fails the section that made 
       journals go all the same
   [25] CONTROL: a panel's own files in /etc/swg-panel (install.conf, its certificate) beside the relay's dir — kept data:
       the journal stays with them, said under Kept
+  [29] Linux Mint and Pop!_OS: the PPA's source as their own add-apt-repository names it (amnezia-ppa-<codename>.list,
+      ppa-amnezia-ppa.sources) goes, with the key file its entry names in /etc/apt/keyrings; another key there stays
 
 Run: python3 tests/uninstall_full_selftest.py        (0 = pass)
      SWG_UNINSTALL=<file>   run it against another uninstall.sh
@@ -69,6 +73,9 @@ Run: python3 tests/uninstall_full_selftest.py        (0 = pass)
      --perturb-go      the package purge leaves amneziawg-go (as shipped) → RED on [9]'s amneziawg-go check only
      --perturb-key     the PPA's key file and /root/.launchpadlib stay (as shipped) → RED on [11] [12]
      --perturb-srcppa  the source build's removal leaves the PPA (as shipped) → RED on [12] only
+     --perturb-aar     the PPA's source and lists left to `add-apt-repository --remove` (as shipped; the stub, like Launchpad's
+                       504, removes nothing) → RED on [11]'s source check, [12] and [29] only
+     --perturb-byname  the PPA's source found by Ubuntu's file name (3f43e95f's form) → RED on [29] only
      --perturb-www     an empty /var/www stays (as shipped) → RED on [13]'s /var/www check only
      --perturb-aa      the emptied local/wg stays (as shipped) → RED on [13]'s local/wg check only
      --perturb-aatext  the revert line claims a kept server (as shipped) → RED on [13]'s revert-line check only
@@ -105,7 +112,8 @@ FLAGS = {f: f in sys.argv[1:] for f in ("--perturb-gone", "--perturb-image", "--
                                          "--perturb-engine", "--perturb-d123", "--perturb-orphan", "--perturb-6880",
                                          "--perturb-turnconf", "--perturb-dial", "--perturb-live", "--perturb-relaydir",
                                          "--perturb-etcdata", "--perturb-runns", "--perturb-runrest", "--perturb-runrelay",
-                                         "--perturb-runupd", "--perturb-stampbare", "--perturb-updguard", "--perturb-leftrelay")}
+                                         "--perturb-runupd", "--perturb-stampbare", "--perturb-updguard", "--perturb-leftrelay",
+                                         "--perturb-aar", "--perturb-byname")}
 PERTURBED = any(FLAGS.values())
 
 FAILS = []
@@ -132,8 +140,18 @@ if FLAGS["--perturb-ppa"]:
 if FLAGS["--perturb-go"]:
     plant('      rmrf /usr/local/bin/amneziawg-go   # the userspace fallback', '      :   # the userspace fallback')
 if FLAGS["--perturb-key"]:
-    plant('  rmrf /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~ /root/.launchpadlib; return 0; }',
-          '  return 0; }')
+    plant(' /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg \\\n    /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~ /root/.launchpadlib; return 0; }',
+          '; return 0; }')
+if FLAGS["--perturb-aar"]:   # the function as 4274f9bb shipped it
+    plant('_awg_ppa_forget(){ local l p; l="$(_awg_ppa_files)"\n'
+          '  while IFS= read -r p; do [ -n "$p" ] && rmrf "$p"; done <<< "$l"\n'
+          '  rmrf /var/lib/apt/lists/ppa.launchpad*.net_amnezia_ppa_ubuntu_* /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg \\\n'
+          '    /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~ /root/.launchpadlib; return 0; }',
+          '_awg_ppa_forget(){ ls /etc/apt/sources.list.d/*amnezia* >/dev/null 2>&1 && run add-apt-repository -y --remove ppa:amnezia/ppa\n'
+          '  rmrf /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~ /root/.launchpadlib; return 0; }')
+if FLAGS["--perturb-byname"]:   # 3f43e95f's form: Ubuntu's file name only
+    plant('_awg_ppa_forget(){ local l p; l="$(_awg_ppa_files)"',
+          '_awg_ppa_forget(){ local l p; l="$(ls -d /etc/apt/sources.list.d/amnezia-ubuntu-ppa-* 2>/dev/null)"')
 if FLAGS["--perturb-srcppa"]:
     plant('  awg_pkg || _awg_ppa_forget   # the PPA, when no package of it is left\n', '')
 if FLAGS["--perturb-www"]:
@@ -157,7 +175,7 @@ if FLAGS["--perturb-d123"]:
 if FLAGS["--perturb-orphan"]:
     plant('_fork_orphans(){ local d k; for d in', '_fork_orphans(){ return 0; local d k; for d in')
 if FLAGS["--perturb-6880"]:
-    plant("awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989)'", "awk '$1==6870 || ($1>=6890 && $1<=6989)'")
+    plant("awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'", "awk '$1==6870 || ($1>=6890 && $1<=6989) || $1==6995'")
 if FLAGS["--perturb-turnconf"]:
     plant(" /etc/sysctl.d/99-swg-turn.conf   # + swg-noded's", "   # + swg-noded's")
 if FLAGS["--perturb-dial"]:
@@ -591,23 +609,48 @@ PKG_L = "ii  amneziawg  1.0  all\nii  amneziawg-tools  1.0  amd64\nii  amneziawg
 def sysctl(box, k="net.ipv4.conf.all.route_localnet"):
     return dict(l.split("=", 1) for l in fx(box, "sysctl")).get(k)
 
+# the PPA's source as Ubuntu's add-apt-repository writes it: 22.04 one-line (its key in trusted.gpg.d), 24.04 deb822, key inline
+PPA_JAMMY = ("deb https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/ jammy main\n"
+             "# deb-src https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/ jammy main\n")
+PPA_NOBLE = ("Types: deb\nURIs: https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu/\nSuites: noble\nComponents: main\nSigned-By:\n"
+             " -----BEGIN PGP PUBLIC KEY BLOCK-----\n .\n mQINBGX\n -----END PGP PUBLIC KEY BLOCK-----\n")
 print("\n[11] Ubuntu 22.04 on the PPA's packages: the PPA's key and add-apt-repository's cache")
-box = mkbox("u2204-ppa", dict(BARE_NODE, **{"etc/apt/sources.list.d/amnezia-ubuntu-ppa-jammy.list": "deb x jammy main\n",
+box = mkbox("u2204-ppa", dict(BARE_NODE, **{"etc/apt/sources.list.d/amnezia-ubuntu-ppa-jammy.list": PPA_JAMMY,
+                                           "etc/apt/sources.list.d/amnezia-mirror.list": "deb http://mirror.example/amnezia jammy main\n",
+                                           "var/lib/apt/lists/ppa.launchpadcontent.net_amnezia_ppa_ubuntu_dists_jammy_InRelease": "L",
+                                           "var/lib/apt/lists/ppa.launchpad.net_amnezia_ppa_ubuntu_dists_jammy_InRelease": "L",
+                                           "etc/apt/sources.list.d/mixed.list": "deb https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu jammy main\n"
+                                                                                "deb https://example.com/x stable main\n",
+                                           "var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_jammy_InRelease": "L",
                                            "etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg": "K", "etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~": "",
                                            "root/.launchpadlib/api.launchpad.net/cache/x": "c", "usr/bin/awg": "x"}),
             dict(BARE_FX, **{"dpkg.l": BARE_FX["dpkg.l"] + PKG_L, "dpkg.owned": "/usr/bin/awg\n"}))
 rc, out, calls, esc = run(box, "--yes", env=FULL)
 check("[11] the run stays inside its box", not esc, esc)
+_left = [p for p in ("etc/apt/sources.list.d/amnezia-ubuntu-ppa-jammy.list",
+                     "var/lib/apt/lists/ppa.launchpadcontent.net_amnezia_ppa_ubuntu_dists_jammy_InRelease",
+                     "var/lib/apt/lists/ppa.launchpad.net_amnezia_ppa_ubuntu_dists_jammy_InRelease")
+         if os.path.lexists(os.path.join(box, p))]
+check("[11] the PPA's source and its lists (either Launchpad host) go with its packages — no Launchpad (a 504 there kept it: "
+      "nightly 2026-12-09)", not _left, _left)
+_left = [p for p in ("etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg", "etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~",
+                     "root/.launchpadlib") if os.path.lexists(os.path.join(box, p))]
 check("[11] the PPA goes with its packages, and its key (+ the .gpg~ beside it) and /root/.launchpadlib with it (#3 a, b)",
-      "add-apt-repository\t-y --remove ppa:amnezia/ppa" in calls and not [p for p in ("etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg",
-      "etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~", "root/.launchpadlib") if os.path.lexists(os.path.join(box, p))], calls[-600:])
+      not _left, _left)
+_gone = [p for p in ("etc/apt/sources.list.d/amnezia-mirror.list", "etc/apt/sources.list.d/mixed.list",
+                     "var/lib/apt/lists/archive.ubuntu.com_ubuntu_dists_jammy_InRelease") if not os.path.lexists(os.path.join(box, p))]
+check("[11] the operator's own sources stay — an amnezia mirror, a file holding the PPA beside another source — and the box's "
+      "own lists", not _gone, _gone)
 
 print("\n[12] Ubuntu's source fallback (LC-24 lc7): the PPA swg added first, no package of it installed")
-box = mkbox("u2404-src", dict(BARE_NODE, **SRC_AWG, **{"etc/apt/sources.list.d/amnezia-ubuntu-ppa-noble.sources": "Types: deb\n",
+box = mkbox("u2404-src", dict(BARE_NODE, **SRC_AWG, **{"etc/apt/sources.list.d/amnezia-ubuntu-ppa-noble.sources": PPA_NOBLE,
+                                                     "var/lib/apt/lists/ppa.launchpadcontent.net_amnezia_ppa_ubuntu_dists_noble_InRelease": "L",
                                                      "root/.launchpadlib/api.launchpad.net/cache/x": "c"}), BARE_FX)
 rc, out, calls, esc = run(box, "--yes", env=FULL)
-check("[12] the PPA list and /root/.launchpadlib go with the source build", "add-apt-repository\t-y --remove ppa:amnezia/ppa" in calls
-      and not os.path.lexists(os.path.join(box, "root/.launchpadlib")), calls[-600:])
+_left = [p for p in ("etc/apt/sources.list.d/amnezia-ubuntu-ppa-noble.sources",
+                     "var/lib/apt/lists/ppa.launchpadcontent.net_amnezia_ppa_ubuntu_dists_noble_InRelease", "root/.launchpadlib")
+         if os.path.lexists(os.path.join(box, p))]
+check("[12] the PPA list (+ its downloaded lists) and /root/.launchpadlib go with the source build", not _left, _left)
 
 print("\n[13] a bare master, FULL: an empty /var/www, 26.04's local/wg, route_localnet")
 MASTER = dict(BARE_NODE, **{"etc/systemd/system/swg-panel-server.service": "[Service]\n", "opt/swg-panel/swg-panel-server": "x",
@@ -886,6 +929,23 @@ check("[28] the run stays inside its box; the bare relay's units gone", not esc 
       (esc, out[-600:]))
 check("[28] …and its status socket with them (the verify review's F9)", not here(box, "run/swg-relay-awg0.sock"), run_left(box))
 
+print("\n[29] Linux Mint and Pop!_OS on the PPA's packages: the PPA's source as their own add-apt-repository names it")
+for _os, _src, _text, _key in (
+        ("mint", "amnezia-ppa-jammy.list", "deb [signed-by=@BOX@/etc/apt/keyrings/amnezia-ppa-jammy.gpg] "
+                                           "https://ppa.launchpadcontent.net/amnezia/ppa/ubuntu jammy main\n", "amnezia-ppa-jammy.gpg"),
+        ("pop", "ppa-amnezia-ppa.sources", "X-Repolib-Name: ppa-amnezia-ppa\nEnabled: yes\nTypes: deb\n"
+                                           "URIs: http://ppa.launchpad.net/amnezia/ppa/ubuntu\nSuites: jammy\nComponents: main\n"
+                                           "Signed-By: @BOX@/etc/apt/keyrings/ppa-amnezia-ppa-archive-keyring.gpg\n",
+         "ppa-amnezia-ppa-archive-keyring.gpg")):
+    box = mkbox("ppa-" + _os, dict(BARE_NODE, **{"etc/apt/sources.list.d/" + _src: _text, "etc/apt/keyrings/" + _key: "K",
+                                               "etc/apt/keyrings/docker.gpg": "K", "usr/bin/awg": "x"}),
+                dict(BARE_FX, **{"dpkg.l": BARE_FX["dpkg.l"] + PKG_L, "dpkg.owned": "/usr/bin/awg\n"}))
+    rc, out, calls, esc = run(box, "--yes", env=FULL)
+    _left = [p for p in ("etc/apt/sources.list.d/" + _src, "etc/apt/keyrings/" + _key) if here(box, p)]
+    check("[29] %s: the run stays inside its box; the PPA's %s and the key its entry names are gone" % (_os, _src),
+          not esc and not _left, (esc, _left))
+    check("[29] %s: another key in /etc/apt/keyrings stays" % _os, here(box, "etc/apt/keyrings/docker.gpg"))
+
 shutil.rmtree(T, ignore_errors=True)
 print("")
 if PERTURBED:
@@ -894,7 +954,9 @@ if PERTURBED:
             "--perturb-image": ("its nft tables went with its OWN nft",), "--perturb-bare": ("[6]",),
             "--perturb-src": ("[7] the source build is offered", "[7] …and taken", "[7] DKMS forgets", "[8]", "[12]"),
             "--perturb-stop": ("[7] each removed interface's unit",), "--perturb-ppa": ("[10]",), "--perturb-go": ("[9] …and the purge",),
-            "--perturb-key": ("[11] the PPA goes", "[12]"), "--perturb-srcppa": ("[12]",), "--perturb-www": ("[13] /var/www",),
+            "--perturb-key": ("[11] the PPA goes", "[12]"), "--perturb-srcppa": ("[12]",),
+            "--perturb-aar": ("[11] the PPA's source and its lists", "[12]", "[29]"), "--perturb-byname": ("[29]",),
+            "--perturb-www": ("[13] /var/www",),
             "--perturb-aa": ("[13] the AppArmor local/wg",), "--perturb-aatext": ("[13] …and the revert line",),
             "--perturb-rl": ("[13] route_localnet", "[15]"), "--perturb-rlown": ("[14] route_localnet",), "--perturb-keepmsg": ("[16]",),
             "--perturb-engine": ("[17] the summary of [1]'s",), "--perturb-d123": ("[18] WDTT_DATA_DEL", "[19] …and with CSQTT_DATA_DEL=y"),

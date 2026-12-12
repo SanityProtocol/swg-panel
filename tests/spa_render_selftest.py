@@ -33,14 +33,24 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         carries a View that opens it too
   [B11] "Add to a group" is as wide as its words in English and in Russian, with the same room either side, and grows with a
         longer query
-  [B12] the users grid's reach and networks chips stand at the end of the name cell, just before the Peers column
+  [B12] a desktop users list's rows carry no reach and networks chips (card 16f: they took the name's room; the user's
+        configs window keeps them in its footer, where [B2] and [N] read them)
   [B13] a footer is one row of equals: in the device view and the user sheet, Block / Unassign / Delete / Rotate all keys are
         as tall as the buttons beside them, and in Russian the device view's six buttons stay on one row
   [B14] the app bar on a phone (q189): at 390 px it wraps — every visible header control on the screen and tappable, the bar
         adding no width (it ran to 1 257 px, so every screen scrolled sideways) — and scrolls away with the page; at 1 280 px it
-        is the one sticky 56 px row it was. English and Russian. And with every header control shown (an update pill, the
-        deployment badge, the vault lock, the logs button) Log out stays on the screen at 1 280 px in Russian — its parts sit closer
-        together there (it ran to 1 308 px) — while English keeps its one 56 px row as it was
+        is the one sticky 56 px row it was. English and Russian. And with every header control shown (an update pill and its
+        check button, the deployment badge, the logs button; the vault lock is hidden for good) Log out stays on the screen at
+        1 280 px in Russian — its parts sit closer together there (it ran to 1 308 px) — while English keeps its one 56 px row as
+        it was. Since the Devices tab (1.8.12 item 25, was Peers) both languages tighten on desktop widths: every control on at
+        1 280 px in English too (it ran to 1 291 px) and at 1 340 px, Russian at 1 400 px. Both update badges and the check
+        button do not fit one row (card 16e): at 1 200 px in both languages and at 1 440 px in Russian the tabs take a second row,
+        every control on the screen, the page not scrolling sideways. The header is drawn by the app from a patched /api/state,
+        and read once its fit is made; a failed host update's tag keeps its one line just past the row (it broke onto two, and
+        the bar stayed one row). At 1 100 px and below the right half has a row of its own; with both badges and the check button
+        that row is wider than a 768 px window in Russian and an 820 px one in English (card 16f): there the bar takes the phone's
+        arrangement, still sticky, every control on the screen — with no badge it keeps card 16a's look. Plants rutight, entight,
+        barwrap, tagnowrap, barstack, stackout (a session ending on the stacked bar leaves only the brand)
   [B15] the grids' traffic rail covers no row action (OE, 1.8.9): at 1 280×900 it sat over the last action of every row in its
         band (a click on Delete peer opened the rail's Custom dates); at 1 366 it never did (the control)
   [B16] the Add-node command names the panel's confirmed address (OE, 1.8.9): opened through a tunnel or another name, it was
@@ -66,6 +76,30 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         Done, not in the edit sheet; with it on and a vault, Create says the config is
         kept, closes like any sheet, and the row's QR button shows the same router key again. English and Russian, 1280 and
         390 px. SPA_SHOTS keeps the shots
+  [B21] a narrow desktop window (card 16g; a tablet held upright, a window narrowed to 700–1000 px), Russian: Overview's
+        doughnut cards keep their legend inside the card at 900 and 768 px (it ran out of both sides, into the next card);
+        Settings → Turn proxies: each fork row inside its box at 768 px, its gear at the row's right edge (the status, the
+        apps and the gear move down as one group), and one line each at 1 440 px; then a Block of Telegram on awg0 (the gate's
+        last change), and Settings → Geo data: each provider row inside its box at 768 px — the built-in one saying it is
+        used — a name and its tags on one line; Nodes: the card's gear and delete inside it and tappable,
+        its name on one line, at 768 px — and the one-line card at 1 280 px; Settings → Logs: the disk budget table's names
+        shown and every row inside the table at 768 px; Settings → Routing: Telegram's list row with its whole name, and on
+        Blocking each category's whole name, their rows inside the card at 768 px, the caption beside the tabs not cut at 700 px; an interface page's buttons inside their
+        panel and tappable at 700 px. The page never scrolls sideways there. At 768 px a node's name keeps the marks above
+        its capitals (Й, Ё, Å, É), and a node card dragged by its grip shows the card's own layout; at 480 px (the desktop UI
+        on a phone) every panel head's title stays at its left edge, the devices panel's search under it. Every B21 tab's
+        console is read. Plants donutwrap, clwrap, cltail, provwrap, provid, ncards, lbcontainer, lgcontainer, capwrap,
+        headwrap, headleft, nnameclip, ghostbox
+  [B22] csqtt after VK closed guest entry (1.8.12 item 28): a csqtt device of a user with no VK link, the panel's fallback link
+        set — its card carries no VK note (neither "no VK call link" nor "the panel's fallback"), in its own configs and in the
+        user's; the user's VK field is there, quiet (no amber, no "No VK links" hint); a turn proxy in front of the user's other
+        interface turns the same field amber with its hint. English and Russian
+  [B23] the screen fixes before 1.8.12 (card 1): Settings → WARP & exits with a MASQUE exit at Cloudflare's DME, a WARP+ one
+        at FRA and a SOCKS5 proxy in NL — every grid cell holds its content (the "WARP · MASQUE" pill ran into the exit IP, the
+        site over the latency: P4-1), the transport under the WARP pill and where each lands under its address, English and
+        Russian at 1 280 px; Settings → Integrations in a phone-wide desktop window (390 px, with two tokens and a long webhook
+        address) — its card inside the window, the page not scrolling sideways (628–834 px of card before), the webhook's
+        address whole. Plants mqpill, coloside, integwide
   [i18n] B1's words in Russian; [console] no error or exception on any view
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
@@ -74,8 +108,11 @@ to fetch dynamically imported module peer-ui.js") is opened again, once, and say
 only a fresh tab can load it. A second failure stands.
 Run: python3 tests/spa_render_selftest.py      (0 = pass)
      --flake-first-load  blocks js/peer-ui.js in the first tab only and expects GREEN, with one retry line
-     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: group-count | cap | cursor | total | flip | grow | netonline | netbubble | icons | lanwidth | phonebar | rutight | railclear | cmdhost | rqr | rkeep | rregen | rmark | rguard | rcancel | rfit | rside | rkind | rwhy | rlocked | rfwd | rlan | rrest | rinput | rstack | dintyped | dinedit | dinphone | tcplat | latbub | lineskey | linehold | lineswall | linefilter | enterbtn | enterroot | enterlayer | enterrepeat
-                       | probebtn | gwclick | pillwidth | chipsend | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
+     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: group-count | cap | cursor | total | flip | grow | netonline | netbubble | icons | lanwidth | phonebar | rutight | entight | railclear | cmdhost | rqr | rkeep | rregen | rmark | rguard | rcancel | rfit | rside | rkind | rwhy | rlocked | rfwd | rlan | rrest | rinput | rstack | dintyped | dinedit | dinphone | tcplat | latbub | lineskey | linehold | lineswall | linefilter | enterbtn | enterroot | enterlayer | enterrepeat
+                       | probebtn | gwclick | pillwidth | rowchips | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
+                       | barwrap | tagnowrap | barstack | stackout | donutwrap | clwrap | cltail | provwrap | provid | ncards
+                       | lbcontainer | lgcontainer | capwrap | headwrap | headleft | nnameclip | ghostbox
+                       | csqnote | vkquiet | vkwarn | mqpill | coloside | integwide
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"   # the kernel is this test's model, read through run(): nftables via the CLI only
@@ -105,7 +142,7 @@ if not CHROME:
 # ── the web root: the repo's SPA, or a copy with one fix undone ─────────────────────────────────────────────────────────────
 PERTURBATIONS = {
     # [B17]: a focused button's Enter fires the sheet's primary again (s9b F10)
-    "enterbtn": ("js/ui.js", '          && e.target.closest("button, a[href], [role=button], [role=switch], [role=radio], [role=checkbox], [role=tab]")) return;\n', '          && false) return;\n'),
+    "enterbtn": ("js/ui.js", '          && e.target.closest("button, a[href], [role=button], [role=switch], [role=radio], [role=checkbox], [role=tab], [data-nodirty]")) return;\n', '          && false) return;\n'),
     # [B17]: a button BEHIND the sheet takes Enter too (review F5)
     "enterroot": ("js/ui.js", '(root.contains(e.target) || e.target.closest(".uc-pop', '(true || e.target.closest(".uc-pop'),
     # [B17]: a button in a picker's layer above the sheet loses its Enter to the primary (verify F11)
@@ -114,8 +151,10 @@ PERTURBATIONS = {
     "enterrepeat": ("js/ui.js", '      if (e.key === "Enter" && e.repeat && e.target.tagName !== "TEXTAREA") { e.preventDefault(); return; }\n', ''),
     # [B20]: the line switch shown on a one-line panel too
     "lineswall": ("js/turn.js", "const linesOn = isCsq && (csqttLinesOn() ||", "const linesOn = isCsq && (true ||"),
-    # [B20]: a line's list not filtered to its apps (FOCSQ listed under 2.5)
-    "linefilter": ("js/turn.js", ".filter(en => !linesOn || speaks(en.cid))", ".filter(en => true)"),
+    # [B20]: a line's list not filtered to its apps (FOCSQ and Rawline, 2.5 only, listed under 2.1)
+    "linefilter": ("js/turn.js", ".filter(en => !isCsq || speaks(en.cid))", ".filter(en => true)"),
+    # [B20]: a pick over a saved app of another line is no change again (FOCSQ under 2.1's key: picking La Lune, Save stays off)
+    "stalesave": ("js/turn.js", " && !(sel[os] !== undefined && stale(os));", ";"),
     # [B19]: one bubble row per node again — a box running csqtt 2.1 and 2.5 shows one of them
     "lineskey": ("js/screen-settings.js", 'const line = all && csqttOtherLine(w) ? w.line : "", k = line ? nid + "@" + line : nid;', 'const line = "", k = nid;'),
     # [B19]: a 2.5 row read under the fork's own hold key — a 2.5 hold never shows
@@ -133,12 +172,54 @@ PERTURBATIONS = {
     "probebtn": ("js/sheets-crud.js", '<button class="btn btn-ghost" disabled=${pending || !addr.trim()}', '<button class="btn" disabled=${pending || !addr.trim()}'),
     "gwclick": ("js/grids.js", 'role="button" tabIndex="0" onClick=${() => openPeerNetworks(p)}', 'role="button" tabIndex="0"'),
     "pillwidth": ("app.css", "min-width:0;width:auto;height:28px;padding:0 10px;border-radius:999px;", "min-width:0;width:170px;height:28px;padding:0 10px;border-radius:999px;"),
-    "chipsend": ("app.css", ".u-name>.ucounts{margin-left:auto;margin-right:10px}", ".u-name>.ucounts{}"),
+    "rowchips": ("js/screen-roster.js", "${isMobile() ? html`<${UserCounts} user=${user}/>` : null}", "<${UserCounts} user=${user}/>"),
     "footsize": ("app.css", ".sheet-foot :is(.btn-danger,.btn-warn,.btn-exp),.editfoot :is(.btn-danger,.btn-warn,.btn-exp){padding:8px 13px;font-size:13px;border-radius:var(--r-sm);gap:7px}", ""),
     "phonebar": ("app.css", "  .appbar{flex-wrap:wrap;height:auto;gap:8px 6px;padding:8px 14px;position:static}.brand{margin-right:auto}\n",
                  "  .appbar{gap:14px;padding:0 14px}\n"),
-    "rutight": ("app.css", '@media (min-width:1280px) and (max-width:1365px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,'
-                           'html[lang="ru"] .updslot{gap:8px}\n  html[lang="ru"] .tabs a{padding:8px 7px}}\n', ""),
+    "rutight": ("app.css", '@media (min-width:901px) and (max-width:1439px){html[lang="ru"] .appbar{gap:14px}html[lang="ru"] .appbar-right,'
+                           'html[lang="ru"] .updslot{gap:8px}\n  html[lang="ru"] .tabs{gap:0}html[lang="ru"] .tabs a{padding:8px 5px}'
+                           'html[lang="ru"] .tabs a.active::after{left:5px;right:5px}}\n', ""),
+    "entight": ("app.css", "@media (min-width:901px) and (max-width:1365px){.appbar{gap:14px}.appbar-right,.updslot{gap:8px}}\n", ""),
+    # [B14] (card 16e): the bar wider than 1 100 px never moves its tabs to a second row, whatever it holds
+    "barwrap": ("app.js", 'bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bw);', 'bar.classList.toggle("wrapped", false);'),
+    # [B14] (card 16e, review F3): the host update's tag may wrap its words again — on a crowded row it shrinks instead
+    "tagnowrap": ("app.css", ".livepill,.onlinetag,.onl-toggle,.tport,.hostproc-tag{white-space:nowrap}", ".livepill,.onlinetag,.onl-toggle,.tport{white-space:nowrap}"),
+    # [B14] (card 16f): 1 100 px and below, a right half wider than its own row never takes the phone's arrangement
+    # [B14] (card 16e, verify F8): a stacked bar's right half outranks the signed-out hide again
+    "stackout": ("app.css", 'html:not([data-ui="m"]) body:not(.loggedout) .appbar.stacked .appbar-right{display:contents}', 'html:not([data-ui="m"]) .appbar.stacked .appbar-right{display:contents}'),
+    "barstack": ("app.js", 'bar.classList.toggle("stacked", narrow.matches && !phone.matches && !isMobile() && half > bw', 'bar.classList.toggle("stacked", false && half > bw'),
+    # [B21] (card 16g): a doughnut card's legend stays beside the doughnut however narrow the card
+    "donutwrap": ("app.css", ".donut-body{display:flex;flex-wrap:wrap;align-items:center;", ".donut-body{display:flex;align-items:center;"),
+    # [B21]: a turn fork row never wraps — its apps and gear run past it
+    "clwrap": ("app.css", ".cl-row{display:flex;flex-wrap:wrap;align-items:center;", ".cl-row{display:flex;align-items:center;"),
+    # [B21]: the status, apps and gear wrap one by one — the gear alone on a line, not at the right
+    "cltail": ("app.css", ".cl-tail{display:flex;align-items:center;gap:10px;margin-left:auto}", ".cl-tail{display:contents}"),
+    # [B21]: a provider's top line never wraps — «used by …» / «always on» run past its row
+    "provwrap": ("app.css", ".bprov-top{display:flex;flex-wrap:wrap;align-items:center;", ".bprov-top{display:flex;align-items:center;"),
+    # [B21]: a provider's name and tags no longer kept together — the tags drop under the name in a row that fitted
+    "provid": ("app.css", ".bprov-id{display:flex;align-items:center;gap:9px;min-width:0}", ".bprov-id{display:contents}"),
+    # [B21]: the node grid is no container — the one-line card at every width
+    "ncards": ("app.css", 'html:not([data-ui="m"]) .nodegrid{container:ncards / inline-size}\n', ""),
+    # [B21]: the disk budget table follows the window again (640 px), not its own width
+    "lbcontainer": ("app.css", "@container lbudget (width < 690px){\n  .lb-head{display:none}", "@media (max-width:640px){\n  .lb-head{display:none}"),
+    # [B21]: the list grids are no container — Blocking's (and Routing's) rows keep their columns at every width
+    "lgcontainer": ("app.css", 'html:not([data-ui="m"]) .lgrid{container:lgrid / inline-size}\n', ""),
+    # [B21]: the caption beside the tabs shrinks (cut) instead of sending the tabs under it
+    "capwrap": ("app.css", ".rltab-cap{flex:1 0 auto;max-width:100%;min-width:0;", ".rltab-cap{flex:1;min-width:0;"),
+    # [B21]: a panel's head never wraps — its last buttons run past the panel
+    "headwrap": ("app.css", 'html:not([data-ui="m"]) .panel-head{flex-wrap:wrap;justify-content:flex-end;row-gap:8px}', ""),
+    # [B21] (review F1): a first line left with the title alone goes to the right with the wrapped buttons' alignment
+    "headleft": ("app.css", 'html:not([data-ui="m"]) .panel-head>:is(h3:not(:has(+ .panel-count)),.panel-count){margin-right:auto}', ""),
+    # [B21] (review F2): the narrow card's name clips at its line box again — the marks above Й, Ё, Å, É are cut
+    "nnameclip": ("app.css", "overflow-x:clip;overflow-y:visible;text-overflow:ellipsis;min-width:0}}", "overflow:hidden;text-overflow:ellipsis;min-width:0}}"),
+    # [B23] (P4-1): a MASQUE exit's badge is one pill again, "WARP · MASQUE" — wider than the Type column
+    "mqpill": ("js/screen-settings.js", '["warp", T("val|WARP"), exitHttpSay(ex), T("val|MASQUE")]', '["warp", T("val|WARP") + " · " + T("val|MASQUE"), exitHttpSay(ex)]'),
+    # [B23] (P4-1): where an exit lands sits beside its address again — past the column, over the latency
+    "coloside": ("js/screen-settings.js", 'return at ? html`<span class="exg-two">${ip}${at}</span>` : ip;', 'return at ? html`<span>${ip} ${at}</span>` : ip;'),
+    # [B23]: a webhook's address and the curl command set the Integrations card's width again in a phone-wide window
+    "integwide": ("app.css", '  html:not([data-ui="m"]) :is(.tokrow-main,.apisnip-c){contain:inline-size}\n', ""),
+    # [B21] (review F3): the drag ghost's box is a plain div, no copy of the node grid — the ghost gets the one-line card
+    "ghostbox": ("js/ui.js", 'b = c ? c.cloneNode(false) : document.createElement("div");', 'b = document.createElement("div");'),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
     "cmdhost": ("js/sheets-crud.js", 'const host = String(Store.panelPublicUrl || "").trim().replace(/\\/+$/, "") || `${location.origin}${BASE}`;',
                 "const host = `${location.origin}${BASE}`;"),
@@ -152,8 +233,8 @@ PERTURBATIONS = {
     "csqclick": ("js/turn.js", " || clickNow !== clickKey.current || !!lineDirty;", ";"),
     "arxnoop": ("js/turn.js", "const key = JSON.stringify(arxEntry(sel, own, ar));", "const key = JSON.stringify([sel, own, own ? arBody(ar) : null]);"),
     # [B18]: the dial-in sheet offers "Connect from" (a source for an exit that dials nothing), as a dial-out one does
-    "dialsrc": ("js/screen-settings.js", '      ${isDialin || isSocks ? null : html`<div class="field"><label>${T("Connect from")}</label>',
-                '      ${false ? null : html`<div class="field"><label>${T("Connect from")}</label>'),
+    "dialsrc": ("js/screen-settings.js", '      ${isDialin || isSocks || isMasque || fill ? null : html`<div class="field"><label>${T("Connect from")}</label>',
+                '      ${fill ? null : html`<div class="field"><label>${T("Connect from")}</label>'),
     # [B18]: the edit box prints a dial-in profile as a dial-out one (`Endpoint = `), as it did before 1.8.11
     "dinbox": ("js/screen-settings.js", '  const din = !!p.listen_port && !p.endpoint;', '  const din = false;'),
     # [B18] (S9c): the dial-in row has no QR button; Generate keeps nothing
@@ -199,6 +280,11 @@ PERTURBATIONS = {
     # [B18] (dial-in batch B, verify F59): a drawn S4 is fitted to the MTU in the browser too — a cleared S4 at MTU 1420
     "dins4fit": ("js/screen-settings.js", 'out.S4 = dialinS4(out.S4, mtu || 1280, proto === "awg3" ? 12 : 0);', '0;'),
     "rkeep": ("js/screen-settings.js", "    const kept = await exitKeepRouter(node.id, rec.id, rk.pub, rk.priv, nk.pub, nk.priv);", "    const kept = false;"),
+    # [B22] (item 28): a csqtt card shows its VK note again; the VK field is amber for a csqtt-only user again; a turn proxy no
+    # longer turns it amber
+    "csqnote": ("js/peer-ui.js", '  return html`<div class="deploy deploy-csqtt">', '  return html`<div class="deploy deploy-csqtt"><div class="hint vk-note">planted</div>'),
+    "vkquiet": ("js/peer-ui.js", 'set ? " set" : warn ? " warn" : "")', 'set ? " set" : " warn")'),
+    "vkwarn": ("js/peer-ui.js", "export function targetsWarnVk(targets) {\n  if (turnEnabled() &&", "export function targetsWarnVk(targets) {\n  if (false &&"),
 }
 WEB = ROOT
 if PERTURB:
@@ -452,16 +538,14 @@ try:
     close_modals(tab)
     tab.close()
 
-    # ── [B2] the users grid reach bubble, [B5] the configs window at a small window ────────────────────────────────────────
-    probe = open_app("en", viewport=(800, 600))
-    NARROW = probe.ev("""(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna');
-      const c = r && r.querySelector('.ucounts .grp-n'); if (!c) return null; const b = c.getBoundingClientRect();
-      const e = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
-      return {chip: [b.left, b.right], under: e ? e.className : null, covered: !(e && c.contains(e))}; })()""")
-    print("       probe — users grid at 800×600:", NARROW)
-    probe.close()
+    # ── [B2] the reach bubble (the user's configs window footer), [B5] that window at a small window ──────────────────────
+    # The chips left the desktop users rows (card 16f); the configs window's footer is where a desktop shows them.
+    def open_configs(tab, who):
+        ev_mod(tab, "peer-ui", "M.openUserConfigs(M.__q4user || (await import(performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/js\\/store\\.js\\?v=/.test(u)))).Store.user(%s)); return true;" % json.dumps(uid[who]))
+        settle(tab, 1000)
     tab = open_app("en", viewport=(1400, 900))
-    ok = hover(tab, "(([...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna')) || document).querySelector('.urow .un') && [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna').querySelector('.ucounts .grp-n')")
+    open_configs(tab, "anna")
+    ok = hover(tab, "document.querySelector('.qrfoot-ucounts .grp-n[data-chip=reach]')")
     def reach_bubble():
         return tab.ev("""(() => { const b = document.querySelector('.deppop.netroute-bub'); if (!b) return null;
           const grps = [...b.querySelectorAll('.rb-grp')].map(g => ({u: (g.querySelector('.rb-u b')||{}).textContent, n: g.querySelectorAll('.rb-d').length,
@@ -470,7 +554,7 @@ try:
           return {grps, top}; })()""")
     rb = reach_bubble()
     check("[B2] anna's reach bubble opened", ok and rb and rb["grps"],
-          {"hovered": ok, "bubble": rb, "row": tab.ev("(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === 'anna'); return r ? r.querySelector('.u-name').innerHTML.slice(0, 400) : [...document.querySelectorAll('.urow .un')].map(x => x.textContent); })()")})
+          {"hovered": ok, "bubble": rb, "foot": tab.ev("(() => { const f = document.querySelector('.qrfoot-ucounts'); return f ? f.outerHTML.slice(0, 400) : null; })()")})
     if rb and rb["grps"]:
         bg = {g["u"]: g for g in rb["grps"]}
         check("[B2] 13 people → 8 shown and '+5 more' (the rule applies to the people list too)", len(rb["grps"]) == 8 and rb["top"] == ["+5 more"], rb)
@@ -483,12 +567,11 @@ try:
             c2 = {g["u"]: g for g in (reach_bubble() or {}).get("grps", [])}.get("carol")
             check("[B2] '+3 more' opens all 9 in place, offering to fold back", c2 and c2["n"] == 9 and c2["more"] == "show fewer", c2)
     unhover(tab)
-    check("[console] users grid: clean", not console_bad(tab), console_bad(tab)[:3])
+    check("[console] configs window reach bubble: clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
 
     tab = open_app("en", viewport=(900, 520))
-    ev_mod(tab, "peer-ui", "M.openUserConfigs(M.__q4user || (await import(performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/js\\/store\\.js\\?v=/.test(u)))).Store.user(%s)); return true;" % json.dumps(uid["anna"]))
-    settle(tab, 1000)
+    open_configs(tab, "anna")
     ok = hover(tab, "document.querySelector('.qrfoot-ucounts .grp-n')")
     geo = tab.ev("(() => { const b = document.querySelector('.deppop.netroute-bub'), t = document.querySelector('.qrfoot-ucounts .grp-n'); if (!b || !t) return null; const r = b.getBoundingClientRect(), q = t.getBoundingClientRect(); return {vh: innerHeight, vw: innerWidth, top: r.top, bottom: r.bottom, left: r.left, right: r.right, trig: q.top}; })()")
     check("[B5] 900×520: the configs window's footer bubble opened", ok and geo, geo)
@@ -549,25 +632,25 @@ try:
     check("[console] node page: clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
 
-    # ── [N] the users grid networks chip: online first, like the reach chip ─────────────────────────────────────────────────
+    # ── [N] the networks chip (the user's configs window footer): online first, like the reach chip ───────────────────────
     # anna reaches gw's 192.168.50.0/24 (gw online), gw2's 192.168.60.0/24 (silent) and the node's LAN (node live): 3 rows, 2 live.
-    def nets_chip(tab, who):
-        return tab.ev("""(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === %s);
-          const c = r && r.querySelector('.ucounts .grp-n[data-chip="networks"]');
+    def nets_chip(tab):
+        return tab.ev("""(() => { const r = document.querySelector('.qrfoot-ucounts');
+          const c = r && r.querySelector('.grp-n[data-chip="networks"]');
           const tone = v => { const probe = document.createElement('span'); probe.style.color = 'var(' + v + ')'; document.body.appendChild(probe);
             const c = getComputedStyle(probe).color; probe.remove(); return c; };
-          const re = r && r.querySelector('.ucounts .grp-n[data-chip=reach]');
+          const re = r && r.querySelector('.grp-n[data-chip=reach]');
           const ico = x => (x && x.querySelector('svg')) ? getComputedStyle(x.querySelector('svg')).color : null;
           return c ? {n: c.textContent.trim(), lit: c.classList.contains('lit-net'), label: c.getAttribute('aria-label'),
                       color: getComputedStyle(c).color, icon: ico(c), brand: tone('--brand'), faint: tone('--faint'),
-                      reachLit: !!(re && re.classList.contains('lit')), reachIcon: ico(re), online: tone('--online')} : null; })()""" % json.dumps(who))
+                      reachLit: !!(re && re.classList.contains('lit')), reachIcon: ico(re), online: tone('--online')} : null; })()""")
     def nets_bubble(tab):
         return tab.ev("""(() => { const b = document.querySelector('.deppop.netroute-bub'); if (!b || !b.querySelector('.nb-row, .netbub-row')) return null;
           const on = b.querySelector('.rb-sw button.on');
           return {rows: [...b.querySelectorAll('.nb-row')].map(x => x.querySelector('b.mono').textContent), live: b.querySelectorAll('.nb-row .nb-dot2.on').length,
                   sw: !!b.querySelector('.rb-sw'), mode: on ? on.textContent : null}; })()""")
-    def open_nets(tab, who):
-        hover(tab, "(() => { const r = [...document.querySelectorAll('.urow')].find(r => (r.querySelector('.un') || {}).textContent === %s); return r && r.querySelector('.ucounts .grp-n[data-chip=networks]'); })()" % json.dumps(who))
+    def open_nets(tab):
+        hover(tab, "document.querySelector('.qrfoot-ucounts .grp-n[data-chip=networks]')")
         got = None
         for _ in range(30):
             got = nets_bubble(tab)
@@ -576,9 +659,10 @@ try:
             settle(tab, 300)
         return got
     tab = open_app("en", viewport=(1400, 900))
+    open_configs(tab, "anna")
     chip = None
     for _ in range(40):
-        chip = nets_chip(tab, "anna")
+        chip = nets_chip(tab)
         if chip and chip["lit"]:
             break
         settle(tab, 300)
@@ -587,7 +671,7 @@ try:
     check("[N1] …and its colour is the connection colour (--brand), as the peers grid's network chip", chip and chip["color"] == chip["brand"], chip)
     check("[N1] …its icon lights with it (--brand)", chip and chip["icon"] == chip["brand"], chip)
     check("[N1] the reach chip beside it, lit: its icon is green (--online) too", chip and chip["reachLit"] and chip["reachIcon"] == chip["online"], chip)
-    bub = open_nets(tab, "anna")
+    bub = open_nets(tab)
     check("[N1] the bubble opens on the live ones — the 2 the chip counts, every dot live", bub and len(bub["rows"]) == 2 and bub["live"] == 2
           and "192.168.60.0/24" not in bub["rows"], bub)
     check("[N1] …with the Online / All switch, on Online", bub and bub["sw"] and bub["mode"] == "Online", bub)
@@ -600,16 +684,17 @@ try:
     check("[console] networks chip (live): clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
     tab = open_app("ru", viewport=(1400, 900))
+    open_configs(tab, "anna")
     chip = None
     for _ in range(40):
-        chip = nets_chip(tab, "anna")
+        chip = nets_chip(tab)
         if chip and chip["lit"]:
             break
         settle(tab, 300)
     check("[i18n] the chip's label in Russian: «Сейчас доступно 2 сети»", chip and chip["label"] == "Сейчас доступно 2 сети", chip)
     tab.close()
 
-    # ── [B9] the connection test row · [B10] the peers grid's networks chip · [B11] the group pill · [B12] users grid chips ───
+    # ── [B9] the connection test row · [B10] the peers grid's networks chip · [B11] the group pill · [B12] no chips in desktop rows
     tab = open_app("en", viewport=(1400, 900))
     ev_mod(tab, "sheets-crud", "const S = (await import(performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/js\\/store\\.js\\?v=/.test(u)))).Store; const p = S.recon.peers.find(x => x.id === %s); M.openPeerNetworks(p); return !!p;" % json.dumps(PID["gw"]))
     row = None
@@ -659,18 +744,15 @@ try:
             close_modals(tab)
         unhover(tab)
     check("[console] Networks window, peers grid chip and View: clean", not console_bad(tab), console_bad(tab)[:3])
-    # [B12] on the users grid, at a width where the name cell has room
+    # [B12] the desktop users list: its rows carry no reach and networks chips (card 16f)
     tab.goto(ORIGIN + "/#/users")
-    ends = None
+    rows = None
     for _ in range(40):
         settle(tab, 300)
-        ends = tab.ev("""(() => { const rows = [...document.querySelectorAll('.urow')].filter(r => r.querySelector('.u-name>.ucounts')); if (!rows.length) return null;
-          return rows.slice(0, 6).map(r => { const n = r.querySelector('.u-name'), c = n.querySelector(':scope>.ucounts'), pc = r.querySelector('.u-counts');
-            return {last: n.lastElementChild === c, gap: Math.round(pc.getBoundingClientRect().left - c.getBoundingClientRect().right), nameEnd: Math.round(n.getBoundingClientRect().right - c.getBoundingClientRect().right)}; }); })()""")
-        if ends:
+        rows = tab.ev("(() => { const r = document.querySelectorAll('.urow'); return r.length ? {rows: r.length, chips: document.querySelectorAll('.urow .ucounts').length, ui: document.documentElement.dataset.ui || ''} : null; })()")
+        if rows:
             break
-    check("[B12] the chips are the last thing in the name cell", ends and all(e["last"] for e in ends), ends)
-    check("[B12] …at its right end, just before Peers, with room between them", ends and all(e["nameEnd"] <= 12 and 12 <= e["gap"] <= 60 for e in ends), ends)
+    check("[B12] the desktop users list's rows carry no reach and networks chips", rows and rows["rows"] >= 10 and rows["chips"] == 0 and rows["ui"] != "m", rows)
     tab.close()
     for lang in ("en", "ru"):
         tab = open_app(lang, viewport=(1400, 900))
@@ -730,33 +812,48 @@ try:
     must(sync(), "sync with gw silent and no LAN")
     time.sleep(4)
     tab = open_app("en", viewport=(1400, 900))
+    open_configs(tab, "anna")
     chip = None
     for _ in range(40):
-        chip = nets_chip(tab, "anna")
+        chip = nets_chip(tab)
         if chip and not chip["lit"] and chip["n"] == "2":
             break
         settle(tab, 300)
     check("[N2] nothing live: the chip says the total (2), unlit", chip and chip["n"] == "2" and not chip["lit"], chip)
     check("[N2] …its label says none online", chip and chip["label"] == "Reaches 2 networks, none online", chip)
     check("[N2] …and an unlit chip keeps its quiet icon (--faint)", chip and chip["icon"] == chip["faint"], chip)
-    bub = open_nets(tab, "anna")
+    bub = open_nets(tab)
     check("[N2] the bubble opens on all of them, with no switch to offer", bub and len(bub["rows"]) == 2 and bub["live"] == 0 and not bub["sw"], bub)
     unhover(tab)
     check("[console] networks chip (nothing live): clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
 
     # ── [B14] the app bar on a phone ─────────────────────────────────────────────────────────────────────────────────────────
-    FULL = """(() => { const u = document.getElementById('updslot');
-      if (u && !u.querySelector('.updpill')) u.insertAdjacentHTML('afterbegin', '<button class="livepill updpill">'
-        + (document.documentElement.lang === 'ru' ? 'обновить до <b>1.8.10-beta</b>' : 'update to <b>1.8.10-beta</b>') + '</button>');
-      for (const id of ['host-tport', 'vaultlock-btn', 'logs-btn']) { const e = document.getElementById(id); if (e) e.hidden = false; } })()"""
-    BAR = """(() => { const bar = document.querySelector('.appbar'), br = bar.getBoundingClientRect();
+    BAR = """(() => { const bar = document.querySelector('.appbar'), br = bar.getBoundingClientRect(), de = document.documentElement;
       const ctl = [...bar.querySelectorAll('a,button,.livepill,.tport')].filter(e => !e.hidden && e.getClientRects().length)
         .map(e => { const r = e.getBoundingClientRect(), hit = document.elementFromPoint(Math.min(innerWidth - 1, r.left + r.width / 2), r.top + r.height / 2);
           return { t: (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 20), l: Math.round(r.left), r: Math.round(r.right),
                    ok: r.left >= 0 && r.right <= innerWidth && !!hit && (hit === e || e.contains(hit)) }; });
       return { vw: innerWidth, right: Math.max(...[...bar.querySelectorAll('*')].map(e => e.getBoundingClientRect().right)), h: Math.round(br.height),
-               pos: getComputedStyle(bar).position, ctl, n: ctl.length }; })()"""
+               pos: getComputedStyle(bar).position, ctl, n: ctl.length, side: de.scrollWidth - de.clientWidth,
+               row2: document.getElementById('tabs').getBoundingClientRect().top >= document.querySelector('.brand').getBoundingClientRect().bottom,
+               phone: (t => document.getElementById('acct-btn').getBoundingClientRect().bottom <= t.top && document.getElementById('livepill').getBoundingClientRect().top >= t.bottom)
+                      (document.getElementById('tabs').getBoundingClientRect()) }; })()"""
+    # The header as the app draws it from a state: /api/state answers with these fields on every poll (the header repaints its slots
+    # on each), and the bar is read once it has settled — the poll applied, the header drawn, the bar's fit (card 16e) made.
+    PATCH = """(p => { window.__statePatch = p; if (window.__fetchPatched) return; window.__fetchPatched = true; const f = window.fetch;
+      window.fetch = async function (u) { const r = await f.apply(this, arguments);
+        if (!/\\/api\\/state(\\?|$)/.test(String((u && u.url) || u))) return r;
+        const j = await r.clone().json().catch(() => null); if (!j || !j.data) return r;
+        Object.assign(j.data, window.__statePatch); return new Response(JSON.stringify(j), { status: r.status, headers: r.headers }); }; })"""
+    UPD = {"panel_outdated": True, "latest_remote": "1.8.10-beta"}   # the update pill, the check button beside it
+    TURN = [{"fork": f, "kind": k, "node": "n1", "installed": "1.0", "latest": "1.1", "ids": ["x"]}
+            for f, k in (("cacggghp", "turn"), ("MYSOREZ", "turn"), ("csqtt", "csqtt"))]   # «3 updates» beside it
+    def bar_as(tab, patch):
+        tab.ev("(%s)(%s)" % (PATCH, json.dumps(patch)))
+        ev_mod(tab, "store", "await M.Store.poll(); return true;")
+        settle(tab, 400)
+        return tab.ev(BAR)
     for lang in ("en", "ru"):
         tab = open_app(lang, viewport=(390, 844))
         m = tab.ev(BAR)
@@ -775,8 +872,9 @@ try:
         else:
             check("[B14] ru 1280 px: the one sticky 56 px row, every header control on the screen and tappable",
                   m["h"] == 56 and m["pos"] == "sticky" and not bad and m["right"] <= m["vw"], bad or {k: m[k] for k in ("vw", "right", "h", "pos")})
-        # every header control on — the widest the bar gets — and measured in the same task: the header repaints its slots on the poll
-        m = tab.ev("(" + FULL + ", " + BAR + ")")
+        # every header control on: the update pill and its check button, the deployment badge, Logs (the vault lock is not: the
+        # header hides it for good, removed by request)
+        m = bar_as(tab, UPD)
         bad = [c for c in m["ctl"] if not c["ok"]]
         if lang == "ru":
             check("[B14] ru 1280 px, every header control on: still one 56 px row, Log out and the rest on the screen and tappable (before: Log out at 1 272–1 308 px)",
@@ -784,6 +882,89 @@ try:
         else:
             check("[B14] en 1280 px, every header control on: still the one 56 px row, everything on the screen", m["n"] >= 12 and not bad and m["h"] == 56,
                   bad or {k: m[k] for k in ("vw", "right", "h")})
+        tab.close()
+
+    # …and the widths the 1.8.12 item-25 tightening was made for (verify F8): every control on, English up to 1 365px and Russian
+    # up to 1 439px. Each control on the screen, the bar one 56 px row.
+    for lang, w in (("en", 1340), ("ru", 1400)):
+        tab = open_app(lang, viewport=(w, 900))
+        m = bar_as(tab, UPD)
+        bad = [c for c in m["ctl"] if not c["ok"]]
+        check("[B14] %s %d px, every header control on: one 56 px row, every header control on the screen" % (lang, w),
+              m["n"] >= 12 and not bad and m["h"] == 56 and m["right"] <= m["vw"], bad or {k: m[k] for k in ("vw", "right", "h")})
+        tab.close()
+
+    # Both update badges and the check button do not fit one row (card 16e): Russian needs ~1 360 px with the bar's parts close,
+    # ~1 510 px at its full spacing, English ~1 335–1 375 / ~1 440. Wider than 1 100 px the tabs then take a second row too.
+    BEFORE = {("ru", 1200): "1 347", ("ru", 1440): "1 493", ("en", 1200): "1 321"}   # where Log out ended (plant barwrap)
+    for lang, widths in (("ru", (1200, 1440)), ("en", (1200,))):
+        tab = open_app(lang, viewport=(widths[0], 900))
+        for w in widths:
+            br.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": 900, "deviceScaleFactor": 1, "mobile": False}, session=tab.s)
+            m = bar_as(tab, dict(UPD, turn_updates=TURN))
+            bad = [c for c in m["ctl"] if not c["ok"]]
+            check("[B14] %s %d px, both update badges and the check button: the tabs on a second row, every header control on the screen"
+                  " and tappable, the page not scrolling sideways (before: Log out ran to %s px)" % (lang, w, BEFORE[lang, w]),
+                  m["n"] >= 16 and m["row2"] and m["pos"] == "sticky" and not bad and m["side"] <= 0,
+                  bad or {k: m[k] for k in ("vw", "right", "h", "n", "row2", "side")})
+        tab.close()
+
+    # A part that shrinks on a crowded row hides the overflow from the fit (review F3): the failed host update's tag broke onto two
+    # lines there instead. Shown where the row fits (1 300 px: the same spacing as below), its need read off the layout — the bar
+    # less the room left between the tabs and the right half — then the window 8 px narrower than that need.
+    tab = open_app("en", viewport=(1300, 900))
+    bar_as(tab, {"host_proc": "update-failed", "host_proc_err": "x"})
+    fit = tab.ev("""(() => { const b = document.querySelector('.appbar'), a = [...document.querySelectorAll('#tabs a')], r = document.querySelector('.appbar-right');
+      const bw = b.getBoundingClientRect().width, spare = r.getBoundingClientRect().left - a[a.length - 1].getBoundingClientRect().right - parseFloat(getComputedStyle(b).columnGap);
+      return { bw, need: bw - spare, gutter: innerWidth - bw, tag: !!document.querySelector('.hostproc-tag'), one: !b.classList.contains('wrapped') }; })()""")
+    w = int(fit["need"] + fit["gutter"] - 8)
+    br.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": 900, "deviceScaleFactor": 1, "mobile": False}, session=tab.s)
+    settle(tab, 400)
+    m = tab.ev(BAR)
+    tagh = tab.ev("(document.querySelector('.hostproc-tag') || {getBoundingClientRect: () => ({height: 0})}).getBoundingClientRect().height")
+    bad = [c for c in m["ctl"] if not c["ok"]]
+    check("[B14] en %d px, a failed host update's tag 8 px past the one row: the tag keeps one line and the tabs take the second row"
+          " (plant tagnowrap: the tag broke onto two lines and the bar stayed one row)" % w,
+          fit["tag"] and fit["one"] and 1101 < w < 1300 and 0 < tagh <= 30 and m["row2"] and not bad and m["side"] <= 0,
+          bad or dict(fit, w=w, tagh=tagh, row2=m["row2"], side=m["side"]))
+    tab.close()
+
+    # 1 100 px and below the right half has a row of its own, and with both badges and the check button that row is wider than a
+    # window of ~681–850 px (card 16f): there the bar takes the phone's arrangement — Log out and the icons beside the brand, the
+    # tabs, then the version and the status pills — and stays sticky. With no badge it keeps card 16a's look.
+    BEFORE = {("ru", 768): "841", ("en", 820): "834"}   # where Log out ended (plant barstack)
+    for lang, w in (("ru", 768), ("en", 820)):
+        tab = open_app(lang, viewport=(w, 900))
+        m = bar_as(tab, dict(UPD, turn_updates=TURN))
+        bad = [c for c in m["ctl"] if not c["ok"]]
+        check("[B14] %s %d px, both update badges and the check button: the phone's arrangement, every header control on the screen and"
+              " tappable, the page not scrolling sideways (before: Log out ran to %s px)" % (lang, w, BEFORE[lang, w]),
+              m["n"] >= 16 and m["phone"] and m["pos"] == "sticky" and not bad and m["side"] <= 0,
+              bad or {k: m[k] for k in ("vw", "right", "h", "n", "phone", "side")})
+        if lang == "ru":
+            # the session ends on that bar (a 401 → the sign-in card, body.loggedout): only the brand stays, as on any signed-out bar
+            tab.ev("document.body.classList.add('loggedout')"); settle(tab, 400)
+            lo = tab.ev("""(() => { const b = document.querySelector('.appbar'); return { h: Math.round(b.getBoundingClientRect().height), stacked: b.classList.contains('stacked'),
+              shown: [...b.querySelectorAll('a,button,.livepill,.tport')].filter(e => e.getClientRects().length).map(e => (e.getAttribute('aria-label') || e.textContent).trim().slice(0, 16)) }; })()""")
+            tab.ev("document.body.classList.remove('loggedout')"); settle(tab, 400)
+            check("[B14] ru 768 px, the session ends on that bar: only the brand stays, one 56 px row (verify F8: the right half's"
+                  " controls stayed over the sign-in card; plant stackout)", len(lo["shown"]) == 1 and lo["h"] == 56 and not lo["stacked"], lo)
+            m = bar_as(tab, {})
+            check("[B14] ru 768 px, no update badge: card 16a's bar — the right half on a row of its own, the tabs under it",
+                  not m["phone"] and m["row2"] and m["side"] <= 0, {k: m[k] for k in ("vw", "h", "phone", "row2", "side")})
+        tab.close()
+
+    # …and a long host-process tag there (verify F5 F6): kept on one line (review F3), «container take-over failed» made the right
+    # half wider than a 681–~740 px window — the phone's arrangement holds it too.
+    for lang, w in (("ru", 720), ("en", 700)):
+        tab = open_app(lang, viewport=(w, 900))
+        m = bar_as(tab, {"host_proc": "adopt-container-failed", "host_proc_err": "x"})
+        tagh = tab.ev("(document.querySelector('.hostproc-tag') || {getBoundingClientRect: () => ({height: 0})}).getBoundingClientRect().height")
+        bad = [c for c in m["ctl"] if not c["ok"]]
+        check("[B14] %s %d px, a long host-process tag: the phone's arrangement, the tag on one line, every header control on the screen and"
+              " tappable, the page not scrolling sideways (plant barstack: the bar ran past the window)" % (lang, w),
+              m["phone"] and m["pos"] == "sticky" and 0 < tagh <= 30 and not bad and m["side"] <= 0,
+              bad or dict({k: m[k] for k in ("vw", "right", "h", "phone", "pos", "side")}, tagh=tagh))
         tab.close()
 
     # ── [B15] the traffic rail and the rows' actions ────────────────────────────────────────────────────────────────────────
@@ -1005,8 +1186,8 @@ try:
         tab = open_app(lang, viewport=vp)
         open_exits(tab)
         ru = lang == "ru"
-        check("[B18] %s: the section reads %s" % (tag, "«ВАРП и выходы»" if ru else "WARP & exits"),
-              ("ВАРП и выходы" if ru else "WARP & exits") in (tab.ev(SEC) or []), tab.ev(SEC))
+        check("[B18] %s: the section reads %s" % (tag, "«WARP и выходы»" if ru else "WARP & exits"),
+              ("WARP и выходы" if ru else "WARP & exits") in (tab.ev(SEC) or []), tab.ev(SEC))
         row = tab.ev("(() => { const r = [...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes('wgx-d1a1d1a1'));"
                      " if (!r) return null; return {text: r.textContent, dot: (r.querySelector('.exg-dot') || {}).title || ''}; })()")
         check("[B18] %s: the row wears %s and waits for the router on UDP 51830" % (tag, "«Обратный»" if ru else "Dial-in"),
@@ -1400,7 +1581,9 @@ try:
 
     # ── [B20] a default app per csqtt LINE (operator, 2026-10-29): the client apps sheet has a 2.1 / 2.5 switch while both are
     # on offer; 2.5 lists only apps of its line and shows the app it would hand out; a save writes "csqtt@2.5" alone ────────
-    must(call("POST", "/api/panel/settings", {"turn_client_default": {"csqtt": {"windows": "focsq"}}}), "2.1's Windows default FOCSQ")
+    # 2.1's Windows default saved as FOCSQ, as before card 31a: FOCSQ speaks 2.5 only since its 2.0.0 (1.8.12 item 31a), so 2.1 passes
+    # over it to its own top app, and 2.5, with no choice of its own, takes it (it speaks 2.5)
+    must(call("POST", "/api/panel/settings", {"turn_client_default": {"csqtt": {"windows": "focsq"}}}), "2.1's Windows default FOCSQ (saved before 31a)")
     SW = "[...document.querySelectorAll('.overlay.show .csq-linesw button')].map(b => b.textContent.trim() + (b.classList.contains('on') ? '*' : ''))"
     CELL = "(() => { const c = [...document.querySelectorAll('.overlay.show .osapp-cell')].find(b => b.querySelector('.osapp-ic svg') && b.classList.contains('on')); return c ? c.querySelector('.osapp-col').textContent.trim() : null; })()"
     MENU = "[...document.querySelectorAll('.overlay.show .osapp-menu .cpick-opt:not(.cpick-none) .ce-name b')].map(b => b.textContent.trim())"
@@ -1409,18 +1592,24 @@ try:
             tab = open_app(lang, viewport=vp) if vp else open_app(lang)
             ev_mod(tab, "turn", "M.openServerClients('csqtt', 'windows'); return true;"); settle(tab, 900)
             sw = tab.ev(SW)
-            check("[B20] %s %s: both lines on offer → the switch, on 2.1" % (lang, "390" if vp else "desktop"),
+            check("[B20] %s %s: both versions on offer → the switch, on 2.1 (MRTT is a fork, not a version: no tab)" % (lang, "390" if vp else "desktop"),
                   sw == ["csqtt 2.1*", "csqtt 2.5"], sw)
             c21 = tab.ev(CELL)
             tab.ev("[...document.querySelectorAll('.overlay.show .csq-linesw button')][1].click()"); settle(tab, 400)
             c25 = tab.ev(CELL)
-            check("[B20] %s %s: Windows shows FOCSQ for 2.1 and, with nothing chosen for 2.5, La Lune (FOCSQ speaks 2.1 only)" % (lang, "390" if vp else "desktop"),
-                  (c21 or "").startswith("FOCSQ") and (c25 or "").startswith("La Lune"), [c21, c25])
+            check("[B20] %s %s: Windows shows 2.1's top app La Lune for 2.1 (its saved FOCSQ speaks 2.5 only) and, with nothing chosen for 2.5, FOCSQ — 2.1's choice, which speaks 2.5" % (lang, "390" if vp else "desktop"),
+                  (c21 or "").startswith("La Lune") and (c25 or "").startswith("FOCSQ"), [c21, c25])
             tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 400)
             menu = tab.ev(MENU)
-            check("[B20] %s %s: 2.5's Windows list holds only apps of the line (La Lune, csq-socks — no FOCSQ)" % (lang, "390" if vp else "desktop"),
-                  "FOCSQ" not in menu and "La Lune" in menu and "csq-socks" in menu, menu)
+            check("[B20] %s %s: 2.5's Windows list holds the line's apps (FOCSQ, Rawline, La Lune, csq-socks)" % (lang, "390" if vp else "desktop"),
+                  all(a in menu for a in ("FOCSQ", "Rawline", "La Lune", "csq-socks")), menu)
             shot(tab, "b20-%s-%s" % (lang, "390" if vp else "desk"))
+            tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
+            tab.ev("[...document.querySelectorAll('.overlay.show .csq-linesw button')][0].click()"); settle(tab, 400)
+            tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 400)
+            menu21 = tab.ev(MENU)
+            check("[B20] %s %s: 2.1's Windows list holds only apps of the line (La Lune, csq-socks — no FOCSQ, no Rawline)" % (lang, "390" if vp else "desktop"),
+                  "FOCSQ" not in menu21 and "Rawline" not in menu21 and "La Lune" in menu21 and "csq-socks" in menu21, menu21)
             tab.close()
     tab = open_app("en")
     ev_mod(tab, "turn", "M.openServerClients('csqtt', 'windows', '2.5'); return true;"); settle(tab, 900)
@@ -1432,15 +1621,300 @@ try:
     check("[B20] saving under 2.5 writes csqtt@2.5 and leaves 2.1's choice alone",
           (tcd.get("csqtt@2.5") or {}).get("windows") == "csqsocks" and (tcd.get("csqtt") or {}).get("windows") == "focsq", tcd)
     tab.close()
+    # MRTT is a fork (operator 2026-11-25): its own sheet — no version switch, Android lists only its apps, and a save
+    # writes its own key ("mrtt") alone
+    tab = open_app("en")
+    ev_mod(tab, "turn", "M.openServerClients('mrtt', 'android'); return true;"); settle(tab, 900)
+    sw = tab.ev(SW)
+    tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
+    menu = tab.ev(MENU)
+    check("[B20] MRTT's own sheet: no version switch, and Android lists only its app (the MRTT app; RawlineMobile left with MRTT 1.3, item 29)",
+          sw == [] and sorted(menu) == ["MRTT"], [sw, menu])
+    tab.ev("document.querySelector('.overlay.show .osapp-menu .cpick-opt.cpick-none').click()"); settle(tab, 300)
+    tab.ev("[...document.querySelectorAll('.overlay.show .btn-primary')].pop().click()"); settle(tab, 1500)
+    tcd = ev_mod(tab, "store", "await M.Store.poll(); return (M.Store.panelSettings || {}).turn_client_default || {};") or {}
+    check("[B20] saving MRTT's choice writes its fork's key and leaves csqtt 2.1's and 2.5's alone",
+          (tcd.get("mrtt") or {}).get("android") == "none" and "csqtt@mrtt" not in tcd and (tcd.get("csqtt@2.5") or {}).get("windows") == "csqsocks"
+          and (tcd.get("csqtt") or {}).get("windows") == "focsq", tcd)
+    tab.close()
+    # 2.1's Windows tab over the saved FOCSQ shows La Lune in its place: the sheet opened stores nothing, and picking La Lune is
+    # a change — Save stores it under 2.1's key alone (review F1: a pick there was no change, and Save stayed off)
+    tab = open_app("en")
+    ev_mod(tab, "turn", "M.openServerClients('csqtt', 'windows'); return true;"); settle(tab, 900)
+    save_off = tab.ev("[...document.querySelectorAll('.overlay.show .btn-primary')].pop().disabled")
+    tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
+    tab.ev("[...document.querySelectorAll('.overlay.show .osapp-menu .cpick-opt')].find(b => /La Lune/.test(b.textContent)).click()"); settle(tab, 300)
+    tab.ev("[...document.querySelectorAll('.overlay.show .btn-primary')].pop().click()"); settle(tab, 1500)
+    tcd = ev_mod(tab, "store", "await M.Store.poll(); return (M.Store.panelSettings || {}).turn_client_default || {};") or {}
+    check("[B20] 2.1's Windows tab over a saved FOCSQ: Save is off until a pick, and picking La Lune stores it under 2.1's key alone",
+          save_off is True and (tcd.get("csqtt") or {}).get("windows") == "lalune" and (tcd.get("csqtt@2.5") or {}).get("windows") == "csqsocks", [save_off, tcd])
+    tab.close()
     # one line on offer and none other running: no switch, and the list is as it always was
     tab = open_app("en")
     ev_mod(tab, "store", "const S = M.Store; S.csqttLines = ['2.1']; (S.nodes || []).forEach(n => Object.values(n.csqtt_cfg || {}).forEach(c => { if (c) c.line = '2.1'; })); S.poll = () => Promise.resolve(); return true;")
     ev_mod(tab, "turn", "M.openServerClients('csqtt', 'windows'); return true;"); settle(tab, 900)
     check("[B20] a panel offering one line shows no switch", tab.ev(SW) == [], tab.ev(SW))
     tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
-    check("[B20] …and its Windows list is unfiltered (FOCSQ still there)", "FOCSQ" in tab.ev(MENU), tab.ev(MENU))
+    check("[B20] …and its Windows list is 2.1's (La Lune there; FOCSQ, 2.5 only since its 2.0.0, not)",
+          "La Lune" in tab.ev(MENU) and "FOCSQ" not in tab.ev(MENU), tab.ev(MENU))
     check("[console] the client apps sheet with its line switch: clean", not console_bad(tab), console_bad(tab)[:3])
     tab.close()
+
+    # ── [B21] a narrow desktop window (card 16g) ─────────────────────────────────────────────────────────────────────────
+    # How far anything in each box reaches past the box's inside (its border): a box's own overflow, the page's or not.
+    INSIDE = """(sel => [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length).map(e => {
+      const r = e.getBoundingClientRect(), cs = getComputedStyle(e), il = r.left + parseFloat(cs.borderLeftWidth), ir = r.right - parseFloat(cs.borderRightWidth);
+      let lo = il, hi = ir;
+      for (const d of e.querySelectorAll('*')) { if (!d.getClientRects().length || d.closest('.turnbub, .tf-verpop, .uc-pop, .fleet-pop')) continue;
+        const q = d.getBoundingClientRect(); if (q.width) { lo = Math.min(lo, q.left); hi = Math.max(hi, q.right); } }
+      return {t: (e.textContent || '').trim().slice(0, 28), out: Math.round(Math.max(hi - ir, il - lo))}; }))"""
+    # A control is tappable when it is inside the window and the point at its centre hits it.
+    TAPS = """(sel => [...document.querySelectorAll(sel)].filter(e => e.getClientRects().length).map(e => { e.scrollIntoView({block: 'center'});
+      const r = e.getBoundingClientRect(), hit = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+      return {t: (e.getAttribute('title') || e.textContent || '').trim().slice(0, 24), ok: r.left >= 0 && r.right <= innerWidth && !!hit && (hit === e || e.contains(hit))}; }))"""
+    SIDE = "document.documentElement.scrollWidth - document.documentElement.clientWidth"
+    MIDY = "(e => { const r = e.getBoundingClientRect(); return r.top + r.height / 2; })"
+    def section(tab, sid):
+        tab.ev("location.hash = '#/'"); settle(tab, 500)
+        ev_mod(tab, "ui", "M.setPendingSection(%s); return true;" % json.dumps(sid))
+        tab.ev("location.hash = '#/panel/settings'"); settle(tab, 1500)
+    def outs(tab, sel):
+        got = tab.ev("(%s)(%s)" % (INSIDE, json.dumps(sel))) or []
+        return got, [g for g in got if g["out"] > 1]
+    b21_console = []
+    def b21_close(tab):   # each B21 tab's console is read before it closes (review F5: only the last tab's was)
+        b21_console.extend(console_bad(tab))
+        tab.close()
+    # Overview: two cards a row in a 721–1000 px window, each narrower than its doughnut + legend (168 + 22 + 240 px)
+    for w in (900, 768):
+        tab = open_app("ru", viewport=(w, 900))
+        tab.ev("location.hash = '#/'"); settle(tab, 1800)
+        got, bad = outs(tab, ".donutcard")
+        check("[B21] ru %d px: every doughnut card holds its legend (under the doughnut when the pair does not fit), the page not"
+              " scrolling sideways (plant donutwrap: the pair ran out of both sides of its card)" % w, len(got) >= 2 and not bad and tab.ev(SIDE) <= 0,
+              {"cards": len(got), "out": bad, "side": tab.ev(SIDE)})
+        b21_close(tab)
+    # Settings → Turn proxies: a fork's row — switch, colours, name, kinds, version … status, apps, gear
+    TAIL = """[...document.querySelectorAll('.cllist > .cl-row')].map(r => { const cs = getComputedStyle(r), g = r.querySelector('.tf-gear'), n = r.querySelector('.tf-name');
+      const inner = r.getBoundingClientRect().right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight);
+      return {t: n ? n.textContent : '', gearAtRight: !!g && Math.abs(g.getBoundingClientRect().right - inner) <= 2,
+              oneLine: !!g && !!n && Math.abs((%s)(g) - (%s)(n)) <= 6}; })""" % (MIDY, MIDY)
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "turn")
+    got, bad = outs(tab, ".cllist > .cl-row")
+    tail = tab.ev(TAIL) or []
+    check("[B21] ru 768 px: every turn fork row inside its box, the page not scrolling sideways (plant clwrap: the apps and the gear ran"
+          " past the row and the window)", len(got) >= 5 and not bad and tab.ev(SIDE) <= 0, {"rows": len(got), "out": bad[:4], "side": tab.ev(SIDE)})
+    check("[B21] ru 768 px: each row's gear at its right edge — the status, the apps and the gear move down together (plant cltail:"
+          " one by one, the gear stopped short of the edge)", len(tail) >= 5 and all(t["gearAtRight"] for t in tail),
+          [t for t in tail if not t["gearAtRight"]][:4] or tail[:2])
+    b21_close(tab)
+    tab = open_app("ru", viewport=(1440, 900))
+    section(tab, "turn")
+    tail = tab.ev(TAIL) or []
+    check("[B21] ru 1 440 px: every turn fork row the one line it was, its gear at the right edge",
+          len(tail) >= 5 and all(t["oneLine"] and t["gearAtRight"] for t in tail), [t for t in tail if not (t["oneLine"] and t["gearAtRight"])][:4])
+    b21_close(tab)
+    # Settings → Geo data: a provider's top line — its name, tags, «used by …», «always on» / «updated …». A rule naming one of
+    # the curated lists (a Block of Telegram on awg0, the gate's last change) gives the built-in row its «used by» — the line
+    # that ran past it — and Routing's provider lists a row
+    must(call("POST", "/api/iface/update", {"node": NID, "iface": "awg0", "egress_mode": "smart", "routing_v": 2, "routing_exit_ips": {},
+                                            "routing": [{"enabled": True, "action": "block", "category": "telegram"}]}), "a Block of Telegram on awg0")
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "geo")
+    use = tab.ev("[...document.querySelectorAll('.prov-use')].map(e => e.textContent.trim())") or []
+    got, bad = outs(tab, ".provlist > .provrow")
+    ids = tab.ev("[...document.querySelectorAll('.bprov-top')].map(t => { const n = t.querySelector('.prov-name'), g = t.querySelector('.prov-tiers .capb');"
+                 " return {t: n ? n.textContent : '', one: !n || !g || Math.abs((%s)(n) - (%s)(g)) <= 4}; })" % (MIDY, MIDY)) or []
+    check("[B21] ru 768 px: every geo provider row inside its box — the built-in one says it is used — the page not scrolling sideways"
+          " (plant provwrap: its «used by …» and «always on» ran past it)", len(got) >= 3 and bool(use) and not bad and tab.ev(SIDE) <= 0,
+          {"rows": len(got), "used": use, "out": bad[:3], "side": tab.ev(SIDE)})
+    check("[B21] ru 768 px: each provider's name and its tags on one line (plant provid: the tags dropped under the name in rows"
+          " that fitted)", len(ids) >= 3 and all(i["one"] for i in ids), [i for i in ids if not i["one"]][:4])
+    b21_close(tab)
+    # Nodes: a node card — the gear and delete at its right, CPU and throughput beside them
+    for w in (768, 1280):
+        tab = open_app("ru", viewport=(w, 900))
+        tab.ev("location.hash = '#/nodes'"); settle(tab, 1500)
+        got, bad = outs(tab, ".ncard")
+        taps = tab.ev("(%s)('.ncard .nc-ctl')" % TAPS) or []
+        nm = tab.ev("(() => { const n = document.querySelector('.ncard .nname'), g = document.querySelector('.ncard .nc-ctl:not(.danger)'), c = document.querySelector('.ncard .nc-cpu');"
+                    " return n && g && c ? {h: Math.round(n.getBoundingClientRect().height), gear: Math.round(Math.abs((%s)(g) - (%s)(n))), cpu: Math.round(Math.abs((%s)(c) - (%s)(n)))} : null; })()"
+                    % (MIDY, MIDY, MIDY, MIDY))
+        if w == 768:
+            check("[B21] ru 768 px: the node card's gear and delete inside it and tappable, its name on one line, the page not scrolling"
+                  " sideways (plant ncards: the one-line card lost them past its edge)",
+                  bool(got) and not bad and len(taps) >= 2 and all(t["ok"] for t in taps) and bool(nm) and nm["h"] <= 24 and tab.ev(SIDE) <= 0,
+                  {"out": bad, "taps": taps, "name": nm, "side": tab.ev(SIDE)})
+            # the name's ellipsis clips sideways only: the same pixels with its overflow shown (review F2: Й's breve was cut)
+            box = tab.ev("(() => { const n = document.querySelector('.ncard .nname'); if (!n) return null; n.scrollIntoView({block: 'center'});"
+                         " n.dataset.was = n.textContent; n.textContent = 'Йошкар-Ёлка ÅÉ'; const r = n.getBoundingClientRect();"
+                         " return {x: r.left + scrollX - 2, y: r.top + scrollY - 6, width: r.width + 4, height: r.height + 12, scale: 2}; })()")   # CDP's clip is in the document's coordinates (16g verify F7)
+            snap = lambda: br.send("Page.captureScreenshot", {"format": "png", "clip": box}, session=tab.s)["data"] if box else None
+            cut = snap()
+            tab.ev("document.querySelector('.ncard .nname').style.overflow = 'visible'")
+            whole = snap()
+            tab.ev("(() => { const n = document.querySelector('.ncard .nname'); n.style.overflow = ''; n.textContent = n.dataset.was; })()")
+            check("[B21] ru 768 px: a node's name keeps the marks above its capitals — Й, Ё, Å, É (plant nnameclip: the ellipsis's"
+                  " overflow cut them at the line box)", bool(box) and cut == whole, {"box": box, "same": cut == whole})
+            # a card dragged by its grip: the ghost is laid out as the card is (review F3: it fell back to the one-line card)
+            gh = tab.ev("""(() => { const c = document.querySelector('.nodegrid .ncard'), grip = c && c.querySelector('[draggable="true"]'); if (!grip) return null;
+              c.scrollIntoView({block: 'center'}); const q = c.getBoundingClientRect();
+              grip.dispatchEvent(new DragEvent('dragstart', {bubbles: true, cancelable: true, dataTransfer: new DataTransfer(), clientX: q.left + 8, clientY: q.top + 8}));
+              const g = document.querySelector('.drag-ghost'), d = g && g.querySelector('.nc-ctl.danger');
+              const r = {card: getComputedStyle(c).gridTemplateColumns, ghost: g ? getComputedStyle(g).gridTemplateColumns : null,
+                del: d ? Math.round(g.getBoundingClientRect().right - d.getBoundingClientRect().right) : null};
+              grip.dispatchEvent(new DragEvent('dragend', {bubbles: true})); return r; })()""")
+            settle(tab, 300)
+            left = tab.ev("document.querySelectorAll('.drag-ghost').length + document.querySelectorAll('body > .nodegrid').length")
+            check("[B21] ru 768 px: a node card dragged by its grip — its ghost laid out as the card (three lines, the delete inside it),"
+                  " gone on release (plant ghostbox: the one-line card, its delete past the ghost's edge)",
+                  bool(gh) and gh["ghost"] == gh["card"] and gh["del"] is not None and gh["del"] >= 0 and left == 0, {"drag": gh, "left": left})
+        else:
+            check("[B21] ru 1 280 px: the one-line node card it was — the gear and the CPU on the name's line, everything inside",
+                  bool(got) and not bad and len(taps) >= 2 and all(t["ok"] for t in taps) and bool(nm) and nm["gear"] <= 8 and nm["cpu"] <= 8,
+                  {"out": bad, "taps": taps, "name": nm})
+        b21_close(tab)
+    # Settings → Logs: the disk budget table (server · budget · used · holds · state)
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "logs")
+    got, bad = outs(tab, ".lb-row:not(.lb-head)")
+    names = tab.ev("[...document.querySelectorAll('.lb-row:not(.lb-head) .lb-name')].map(n => ({t: n.textContent, w: Math.round(n.getBoundingClientRect().width), cut: n.scrollWidth - n.clientWidth}))") or []
+    check("[B21] ru 768 px: the disk budget table shows every server's whole name and keeps each row inside it (plant lbcontainer: at"
+          " the window's 640 px rule the names had no room and the state ran past the table)",
+          len(names) >= 2 and all(n["w"] > 0 and n["cut"] <= 1 for n in names) and not bad and tab.ev(SIDE) <= 0, {"names": names, "out": bad[:3], "side": tab.ev(SIDE)})
+    b21_close(tab)
+    # Settings → Routing: the caption beside the section's tabs (700 px), Blocking's categories (768 px)
+    tab = open_app("ru", viewport=(700, 900))
+    section(tab, "routing")
+    cap = tab.ev("(() => { const c = document.querySelector('.rltab-cap'); return c ? {cut: c.scrollWidth - c.clientWidth, t: c.textContent.trim()} : null; })()")
+    check("[B21] ru 700 px: the caption beside the routing tabs is whole — the tabs go under it (plant capwrap: «Списки маршрутизац…»)",
+          bool(cap) and cap["cut"] <= 1, cap)
+    b21_close(tab)
+    tab = open_app("ru", viewport=(768, 900))
+    section(tab, "routing")
+    got, bad = outs(tab, ".lgrow")
+    lists = tab.ev("[...document.querySelectorAll('.lgrow .lg-title')].map(n => ({t: n.textContent, w: Math.round(n.getBoundingClientRect().width), cut: n.scrollWidth - n.clientWidth}))") or []
+    check("[B21] ru 768 px: a routing provider list shows its whole name, its row inside the card (plant lgcontainer: «Telegram» had"
+          " no room, its id read «t»)", len(lists) >= 1 and all(t["w"] > 0 and t["cut"] <= 1 for t in lists) and not bad,
+          {"lists": lists, "out": bad[:3]})
+    tab.ev("(() => { const b = [...document.querySelectorAll('.rltabs button, .rltabs .rltab')].find(x => /Блокировки/.test(x.textContent)); if (b) b.click(); })()")
+    settle(tab, 1200)
+    got, bad = outs(tab, ".bkrow")
+    titles = tab.ev("[...document.querySelectorAll('.bkrow .lg-title')].map(n => ({t: n.textContent, w: Math.round(n.getBoundingClientRect().width), cut: n.scrollWidth - n.clientWidth}))") or []
+    check("[B21] ru 768 px: every Blocking category shows its whole name and keeps its row inside the card, the page not scrolling"
+          " sideways (plant lgcontainer: the names had no room and «Добавить список» ran past the card)",
+          len(titles) >= 3 and all(t["w"] > 0 and t["cut"] <= 1 for t in titles) and not bad and tab.ev(SIDE) <= 0,
+          {"titles": [t for t in titles if not (t["w"] > 0 and t["cut"] <= 1)][:4] or titles[:3], "out": bad[:3], "side": tab.ev(SIDE)})
+    b21_close(tab)
+    # An interface page: «Об интерфейсе» and its buttons (Stop, Restart, Edit interface, Delete)
+    tab = open_app("ru", viewport=(700, 900))
+    tab.ev("location.hash = '#/node/%s/awg0'" % NID); settle(tab, 1800)
+    taps = tab.ev("(%s)('.panel-head .btn')" % TAPS) or []
+    got, bad = outs(tab, ".panel-head")
+    check("[B21] ru 700 px: an interface page's buttons inside their panel and tappable (plant headwrap: the last ran past it)",
+          len(taps) >= 3 and all(t["ok"] for t in taps) and not bad and tab.ev(SIDE) <= 0, {"taps": taps, "out": bad[:3], "side": tab.ev(SIDE)})
+    b21_close(tab)
+    # The same page in the desktop UI on a phone (480 px): the devices panel's search goes under its title (review F1)
+    tab = open_app("ru", viewport=(480, 900))
+    tab.ev("location.hash = '#/node/%s/awg0'" % NID); settle(tab, 1800)
+    heads = tab.ev("""[...document.querySelectorAll('.panel-head')].filter(h => h.getClientRects().length).map(h => {
+      const cs = getComputedStyle(h), k = [...h.children].filter(e => e.getClientRects().length), t = h.querySelector('h3'), s = h.querySelector('.search.hdr');
+      const left = h.getBoundingClientRect().left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft);
+      return {t: t ? t.textContent.trim().slice(0, 24) : '', push: k.length ? Math.round(k[0].getBoundingClientRect().left - left) : 0,
+        under: s && t ? s.getBoundingClientRect().top >= t.getBoundingClientRect().bottom : null}; })""") or []
+    check("[B21] ru 480 px (the desktop UI on a phone): every panel head's title at its left edge, the devices panel's search under it"
+          " (plant headleft: that title's line went to the right, as the wrapped buttons do)",
+          any(h["under"] for h in heads) and all(h["push"] <= 1 for h in heads), heads)
+    b21_close(tab)
+    check("[console] the narrow-window screens: clean — every B21 tab's, read before it closed", not b21_console, b21_console[:3])
+
+    # ── [B22] csqtt after VK closed guest entry (1.8.12 item 28): no VK note on a csqtt card; the user's VK field quiet unless a
+    # turn proxy or a WDTT server wants a link ──────────────────────────────────────────────────────────────────────────────
+    must(call("POST", "/api/panel/settings", {"vk_link": "https://vk.ru/call/join/PanelFallbackHash0123456"}), "the panel's fallback VK link")
+    VKF = ("(() => { const s = [...document.querySelectorAll('.overlay.show .sheet')].pop(); if (!s) return null; const f = s.querySelector('.vkfield');"
+           " return {field: !!f, warn: !!(f && f.classList.contains('warn')), hint: !!s.querySelector('.vk-warn'),"
+           " note: s.querySelectorAll('.vk-note').length, csq: s.querySelectorAll('.deploy-csqtt').length}; })()")
+    BORIS = "M.Store.recon.peers.find(p => p.title === 'boris csqtt')"
+    for lang in ("en", "ru"):
+        tab = open_app(lang)
+        ev_mod(tab, "store", "window.__b22 = %s; window.__b22u = M.Store.user(%s); return !!window.__b22;" % (BORIS, json.dumps(uid["boris"])))
+        ev_mod(tab, "peer-ui", "M.openPeerConfigs(window.__b22); return true;"); settle(tab, 1200)
+        dev = tab.ev(VKF)
+        check("[B22] %s: boris's csqtt device, no VK link of his own and the panel's fallback set: its card has no VK note, and his VK field is there, quiet" % lang,
+              bool(dev) and dev["csq"] == 1 and dev["note"] == 0 and dev["field"] and not dev["warn"] and not dev["hint"], dev)
+        close_modals(tab)
+        ev_mod(tab, "peer-ui", "M.openUserConfigs(window.__b22u); return true;"); settle(tab, 1200)
+        usr = tab.ev(VKF)
+        check("[B22] %s: …the same in his user configs (no turn proxy, no WDTT)" % lang,
+              bool(usr) and usr["csq"] >= 1 and usr["note"] == 0 and usr["field"] and not usr["warn"] and not usr["hint"], usr)
+        close_modals(tab)
+        # a turn proxy in front of awg0, where his other devices are: the field wants a link (this tab's Store only)
+        ev_mod(tab, "store", "M.Store.poll = () => Promise.resolve(); M.Store.stats[%s].turn_proxies = [{service: 'vk-turn-proxy-cacggghp-57000', "
+                             "listen: '0.0.0.0:57000', connect: '127.0.0.1:51820', bind: '0.0.0.0:57000'}]; return true;" % json.dumps(NID))
+        ev_mod(tab, "peer-ui", "M.openUserConfigs(window.__b22u); return true;"); settle(tab, 1200)
+        amb = tab.ev(VKF)
+        check("[B22] %s: …a turn proxy in front of his awg0 turns the field amber with its hint; the csqtt card still has no VK note" % lang,
+              bool(amb) and amb["field"] and amb["warn"] and amb["hint"] and amb["note"] == 0, amb)
+        shot(tab, "b22-%s" % lang)
+        check("[console] %s: the csqtt configs with the VK field: clean" % lang, not console_bad(tab), console_bad(tab)[:3])
+        tab.close()
+    # ── [B23] the screen fixes before 1.8.12 (card 1) ────────────────────────────────────────────────────────────────────────
+    # A MASQUE exit at DME, a WARP+ one at FRA and a SOCKS5 proxy in NL, put into this tab's Store (its poll stopped): the exits
+    # grid as the node's report would draw it, without a node that runs usque.
+    MQX = json.dumps([
+        {"id": "e3e3e3e3", "producer": "imported", "provider": "warp-masque", "label": "masque dme", "device": "wgx-e3e3e3e3", "enabled": True,
+         "live": {"id": "e3e3e3e3", "provider": "warp-masque", "up": True, "ping_ms": 41.2, "trace": {"ip": "104.28.198.244"}, "colo": "DME"}},
+        {"id": "e4e4e4e4", "producer": "imported", "provider": "warp-masque", "label": "masque plus", "device": "wgx-e4e4e4e4", "enabled": True,
+         "transport": "h2", "live": {"id": "e4e4e4e4", "provider": "warp-masque", "up": True, "ping_ms": 38.4, "trace": {"ip": "104.28.198.246"},
+                                     "colo": "FRA", "account_type": "plus"}},
+        {"id": "e5e5e5e5", "producer": "imported", "provider": "socks5", "label": "office proxy", "device": "s5x-e5e5e5e5", "enabled": True,
+         "socks": {"host": "198.51.100.20", "port": 1080}, "live": {"id": "e5e5e5e5", "provider": "socks5", "up": True, "ping_ms": 20.1,
+                                                                    "trace": {"ip": "198.51.100.20", "loc": "NL"}, "udp_ok": True}}])
+    GRID = """(() => { const g = document.querySelector('.exgrid.g8'); if (!g) return null;
+      const cells = [...g.querySelectorAll('.exg-c')].filter(c => c.scrollWidth > c.clientWidth + 1).map(c => [c.textContent.trim().slice(0, 30), c.clientWidth, c.scrollWidth]);
+      const row = d => [...g.querySelectorAll('.exg-r')].find(r => r.textContent.includes(d));
+      const under = (r, a, b) => { const x = r && r.querySelector(a), y = r && r.querySelector(b); if (!x || !y) return null;
+        const p = x.getBoundingClientRect(), q = y.getBoundingClientRect(); return {first: x.textContent.trim(), second: y.textContent.trim(), under: q.top >= p.bottom - 1}; };
+      const m = row('wgx-e3e3e3e3'), w = row('wgx-e4e4e4e4'), k = row('s5x-e5e5e5e5');
+      return {cells, mq: under(m, '.exg-t', '.exg-sub'), mqplus: under(w, '.exg-t', '.exg-sub'), dme: under(m, '.exg-two > span:first-child', '.exg-colo'),
+              socks: under(k, '.exg-two > span:first-child', '.exg-sub'), ru: !!(m && m.querySelector('.exg-colo.ru'))}; })()"""
+    for lang in ("en", "ru"):
+        tab = open_app(lang, viewport=(1280, 900))
+        ev_mod(tab, "store", "M.Store.poll = () => Promise.resolve(); const n = M.Store.nodes.find(x => x.id === %s);"
+                             " n.exits = [...(n.exits || []), ...%s]; M.bus.emit(); return true;" % (json.dumps(NID), MQX))
+        section(tab, "exits"); settle(tab, 800)
+        gr = tab.ev(GRID) or {}
+        shot(tab, "b23-exits-%s" % lang)
+        check("[B23] %s 1 280 px: every exits grid cell holds its content — a MASQUE exit's type and where it lands included (P4-1: the"
+              " pill ran into the exit IP, the site over the latency; plants mqpill, coloside)" % lang, bool(gr) and gr.get("cells") == [], gr)
+        check("[B23] %s: …a MASQUE exit's pill says WARP / WARP+, its transport on the line under it" % lang,
+              (gr.get("mq") or {}).get("first") == "WARP" and (gr.get("mq") or {}).get("second") == "MASQUE" and gr["mq"]["under"]
+              and (gr.get("mqplus") or {}).get("first") == "WARP+" and gr["mqplus"]["under"], gr)
+        check("[B23] %s: …where it lands under its address — DME in the warning colour, a SOCKS5 proxy's NL" % lang,
+              (gr.get("dme") or {}).get("second") == "DME" and gr["dme"]["under"] and gr.get("ru")
+              and (gr.get("socks") or {}).get("second") == "NL" and gr["socks"]["under"], gr)
+        check("[console] %s: the exits grid with MASQUE exits: clean" % lang, not console_bad(tab), console_bad(tab)[:3])
+        tab.close()
+    # Settings → Integrations in a phone-wide window of the desktop UI: two tokens and a long webhook address
+    must(call("POST", "/api/integrations/token", {"label": "grafana"}), "a token")
+    must(call("POST", "/api/integrations/token", {"label": "prometheus-scraper-eu-west"}), "a second token")
+    HOOK = "https://hooks.example.com/services/T0000000/B0000000/XXXXXXXXXXXXXXXXXXXXXXXX"
+    must(call("POST", "/api/integrations/webhook", {"url": HOOK}), "a webhook")
+    for lang in ("en", "ru"):
+        tab = open_app(lang, viewport=(390, 844))
+        section(tab, "integrations"); settle(tab, 800)
+        card = tab.ev("(() => { const c = [...document.querySelectorAll('.setpane .card')].pop(), h = [...document.querySelectorAll('.tokrow.wh .tokrow-label')].pop();"
+                      " if (!c || !h) return null; const r = c.getBoundingClientRect();"
+                      " return {left: Math.round(r.left), right: Math.round(r.right), vw: document.documentElement.clientWidth, hook: h.textContent,"
+                      " whole: h.scrollWidth <= h.clientWidth + 1}; })()")
+        shot(tab, "b23-integrations-%s" % lang)
+        check("[B23] %s 390 px (the desktop UI): Settings → Integrations' card inside the window, the page not scrolling sideways, the"
+              " webhook's address whole (628–834 px of card before; plant integwide)" % lang,
+              bool(card) and card["left"] >= 0 and card["right"] <= card["vw"] and tab.ev(SIDE) <= 0 and card["hook"] == HOOK and card["whole"],
+              {"card": card, "side": tab.ev(SIDE)})
+        check("[console] %s: Integrations at 390 px: clean" % lang, not console_bad(tab), console_bad(tab)[:3])
+        tab.close()
 finally:
     stop.set()
     if br:

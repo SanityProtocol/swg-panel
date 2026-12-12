@@ -1,13 +1,13 @@
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.technical.md">Technical (EN)</a> · <a href="README.technical.ru.md">Техническое (RU)</a></p>
 
-<p align="center"><code>1.8.11-beta</code></p>
+<p align="center"><code>1.8.12-beta</code></p>
 
 <!-- WHATS-NEW:START -->
-> **What's new in 1.8.11-beta** — [full changelog](CHANGELOG.md)
-> - **A panel built for your phone.** On a phone the panel opens in its own layout — a tab bar at the bottom, lists as cards, windows that close with a swipe down — and it can be added to the home screen as an app.
-> - **New kinds of exits.** A home router behind NAT can dial in to a server and be its exit, a SOCKS5 proxy can be an exit, and exits you run yourself are health-checked like WARP.
-> - **Torrents your way.** Each interface picks Block, Allow, the server's own address or a route; WireGuard and AmneziaWG devices get their own incoming port for seeding; and a router with several devices behind it can be marked so one device's torrent no longer cuts the others.
-> - **Never block, ports on rules, App routing per person.** One list of sites no block list may block, routing rules by protocol and port, and csqtt 2.5 App routing exceptions for a device, a user or a group.
+> **What's new in 1.8.12-beta** — [full changelog](CHANGELOG.md)
+> - **Failover nodes.** A second server can be a live, read-only copy of a node, so pointing the node's domain at it is the whole failover — nobody re-imports a config.
+> - **Speed and volume limits.** Users, groups and devices can have a speed limit and a volume limit per day, week, month or in total; at the limit a device is cut off or slowed.
+> - **People pick their own app.** The subscription page lets each person choose the app for each connection, with layouts for a computer and a tablet; MCRF, Rawline and MRTT join the apps, and apps that VK's closing of guest calls on 2 December left without a way in are no longer offered.
+> - **WARP over MASQUE, backup exits, big fleets.** A WARP exit can run over MASQUE where WireGuard to Cloudflare is cut, an exit can have backup exits, and the panel and its nodes keep up with 10,000 users.
 <!-- WHATS-NEW:END -->
 
 ---
@@ -59,10 +59,18 @@ subscription and no one else sitting in the middle of your traffic.
 
 - **One page to run everything.** Add servers, add users, hand out access — all from the web panel.
 - **Access in a QR code.** Create a person, show them the QR, they scan it in the WireGuard/AmneziaWG app — no fiddly config files to email around.
-- **Subscriptions — one private link per user.** Instead of a one-off QR, each person gets their own **swgSub** page: a phone-friendly link with the config and QR for every server they're on — [WireGuard](screenshots/sub-wireguard.jpg), [AmneziaWG](screenshots/sub-amneziawg.jpg), and TURN-PROXY forks like [WINGS-N](screenshots/sub-wings-n.jpg), [hack-diaz](screenshots/sub-samosvalishe.jpg), [anton48](screenshots/sub-anton48.jpg) and others — plus protocol/relay badges, light/dark mode, and one-tap copy / download / share. The unlock key rides in the link's `#fragment`, so the server stores only ciphertext and never sees anyone's private keys. [How to set them up ↓](#subscriptions--access-control)
+- **Subscriptions — one private link per user.** Instead of a one-off QR, each person gets their own **swgSub** page: a link with the config and QR for every server they're on — laid out for a phone, a tablet and a computer each — [WireGuard](screenshots/sub-wireguard.jpg), [AmneziaWG](screenshots/sub-amneziawg.jpg), and TURN-PROXY forks like [WINGS-N](screenshots/sub-wings-n.jpg), [hackdiaz](screenshots/sub-samosvalishe.jpg), [anton48](screenshots/sub-anton48.jpg) and others — plus protocol/relay badges, light/dark mode, and one-tap copy / download / share. The unlock key rides in the link's `#fragment`, so the server stores only ciphertext and never sees anyone's private keys. [How to set them up ↓](#subscriptions--access-control)
 - **Suspend access in one click.** Block a person — or just one of their devices — instantly, without deleting them. Their tunnels stop and their subscription page goes dark; unblock to restore with the same keys, nothing to re-issue.
+- **Speed limits.** Cap a person, a group, one device or one connection in Mbit/s — download and upload, or one figure for both. A person's or a group's limit is one budget per server, shared by the devices in use. The live view shows who is held at their limit, and the editor warns where a server can't enforce one yet.
+- **Volume limits.** Give a person, a group or a device so many GB a day, week or month (or in total); at the limit the device is cut off or slowed to 1 Mbit/s, and it comes back when the period resets. Their subscription page shows what is used and what is left.
 - **See what’s happening, live.** Who’s online, how much they’re downloading, which servers are busy — updated every few seconds.
 - **Single or multiple servers.** Put servers in different countries; a person can fail over between them.
+- **A spare server that takes over.** Give a server a **failover node** (the shield on its page → *Add failover node*):
+  a second server that keeps a live, read-only copy of it — the same interfaces, keys, ports, subnets and devices, its WDTT
+  and csqtt servers and turn proxies, with its speed and volume limits. If the first one goes down, point its domain at the spare and devices reconnect there; nobody
+  re-imports a config. Set it up once, with the Encryption Vault and a domain as the interfaces' endpoint, and do the
+  drill once on a test device. Not copied: exits. Gone for good? *Detach → Move the devices*
+  makes the spare an ordinary server holding them.
 - **Panel here or apart.** Run the panel on the same server as a VPN node, or on a separate box that only manages your nodes — either works.
 - **Hard to block.** Uses **AmneziaWG** (a stealthier WireGuard) and can route traffic cleverly by
   destination, so it keeps working where plain VPNs get blocked.
@@ -92,8 +100,9 @@ subscription and no one else sitting in the middle of your traffic.
   devices behind one address — can be marked as one in its settings: one device's torrent then no longer cuts the
   others' VPNs, calls and games, while torrent connections are still blocked one by one. A device the torrent filter has
   flagged keeps its connections to the ports you list (Settings → Geo data providers → Blocking; OpenVPN, WireGuard, calls
-  and Steam by default, and a node can keep its own list), while torrents to those ports are still caught. A switch to
-  Block applies to new connections; one already open to a peer on a low or never-cut port runs until it closes.
+  and Steam by default, and a node can keep its own list — or choose no exceptions at all), while torrents to those ports
+  are still caught. A switch to Block applies to new connections; one already open to a host on a low or never-cut port
+  runs until it closes.
 - **Turn-proxies built in.** Integrates with the leading **vk-turn-proxy** relay servers and their client
   apps — wrap traffic through VK TURN relays to slip past even the toughest blocks, all from the panel. A shared pool of
   VK call links hands each user a link, and every 6 hours (a switch, on by default) asks VK whether each link still
@@ -103,7 +112,7 @@ subscription and no one else sitting in the middle of your traffic.
   other interface, pick one of four forks, and hand people a password instead of a key. Its config
   lands on their subscription page next to everything else, app download included.
 - **csqtt servers too.** The same idea on a newer, faster datapath — create it like any other interface
-  and hand out a password. Each server runs csqtt 2.1 or 2.5 (switchable, keeping its users); a 2.5 server can tell
+  and hand out a password. Each server runs csqtt 2.1 or 2.5 (switchable, keeping its users; a new one starts on 2.5); a 2.5 server can tell
   every user's app which apps, domains and addresses skip the tunnel — with exceptions for chosen people, groups or
   devices, who get their own rule or none (a device's beats its user's, a user's beats a group's). Note that **csqtt is free for personal use only**; running one commercially
   needs a licence from its author ([details](THIRD-PARTY.md)).
@@ -127,6 +136,13 @@ subscription and no one else sitting in the middle of your traffic.
   Every exit is watched: one that stays up but carries nothing — WARP, a profile, a SOCKS5 proxy, or a TUN you run yourself
   (your own tun2socks or sing-box) — has its traffic moved to the server's own address, or held when its kill-switch is on,
   until it works again.
+- **WARP over MASQUE, and backup exits.** A WARP exit runs over WireGuard or over MASQUE — HTTP/3 or HTTP/2 on port 443,
+  which a filter sees as ordinary HTTPS — chosen when you register it, or switched either way later with its Cloudflare
+  account kept (the Encryption Vault keeps it too, and a WARP exit that stays dead re-enrols itself). MASQUE is slower: use
+  it where WireGuard to Cloudflare is cut. From a server in Russia it lands at Cloudflare's Moscow site, where sites
+  blocked in Russia stay blocked, which the exits grid says. On a failover pair both nodes need 1.8.12 for it. Any exit
+  the panel creates can also name **backup exits** on its server, in order: while it is down, its traffic leaves by the
+  first backup that works, and comes back by itself.
 - **You’re in control.** It’s self-hosted, stores no passwords or keys it doesn’t need, and never phones home. (It does
   ask VK whether the links in its VK call-link pool still exist, every 6 hours — a switch you can turn off.)
 
@@ -135,7 +151,7 @@ subscription and no one else sitting in the middle of your traffic.
 
 | | |
 |---|---|
-| **Peers** — every device you’ve given access to, at a glance | ![Peers](screenshots/peers.png) |
+| **Devices** — every device you’ve given access to, at a glance | ![Devices](screenshots/peers.png) |
 | **Activity log** — every change, and anything that needs attention | ![Activity log](screenshots/activity-log.png) |
 | **Smart routing** — send chosen sites out through a chosen server | ![Smart routing](screenshots/smart-routing.png) |
 | **Routing lists** — pick a routing mode and manage lists per server | ![Routing lists](screenshots/settings-routing.png) |
@@ -152,7 +168,7 @@ subscription and no one else sitting in the middle of your traffic.
   <a href="screenshots/sub-wireguard.jpg"><img src="screenshots/sub-wireguard.jpg" alt="WireGuard subscription" width="150"></a>
   <a href="screenshots/sub-amneziawg.jpg"><img src="screenshots/sub-amneziawg.jpg" alt="AmneziaWG subscription" width="150"></a>
   <a href="screenshots/sub-wings-n.jpg"><img src="screenshots/sub-wings-n.jpg" alt="WINGS-N subscription" width="150"></a>
-  <a href="screenshots/sub-samosvalishe.jpg"><img src="screenshots/sub-samosvalishe.jpg" alt="hack-diaz subscription" width="150"></a>
+  <a href="screenshots/sub-samosvalishe.jpg"><img src="screenshots/sub-samosvalishe.jpg" alt="hackdiaz subscription" width="150"></a>
   <a href="screenshots/sub-anton48.jpg"><img src="screenshots/sub-anton48.jpg" alt="anton48 subscription" width="150"></a>
   <a href="screenshots/sub-cacggghp.jpg"><img src="screenshots/sub-cacggghp.jpg" alt="cacggghp subscription" width="150"></a>
 </p>
@@ -268,7 +284,7 @@ no inbound ports, no SSH keys shared around. Within a few seconds it shows up in
 
 ## Step 3 — Add users and hand out access
 
-1. Go to **Peers → New peer**, give it a name (e.g. a person or a device), and pick which server(s) it
+1. Go to **Devices → New device**, give it a name (e.g. a person or a device), and pick which server(s) it
    may use.
 2. The panel shows a **QR code and a config file**. The person opens the **WireGuard** or **AmneziaWG**
    app on their phone/computer, scans the QR (or imports the file), and they’re online.
@@ -280,7 +296,7 @@ no inbound ports, no SSH keys shared around. Within a few seconds it shows up in
 
 That’s the whole flow. The secret half of their key is created in your browser and shown **once** — so
 save/hand over the config there and then. Need to give the same person a second device? Just make another
-peer.
+one.
 
 ## Subscriptions & access control
 
@@ -364,7 +380,7 @@ Its limits:
 
 - **Watch the dashboard.** The **Overview** page shows who’s online, the busiest servers, and where
   traffic is going — live, or over the last hour, day, week, month, or any days you pick from the last 33
-  (**Custom** on the side rail). Its top talkers are counted exactly, the same way as the **Peers** and **Users** pages.
+  (**Custom** on the side rail). Its top talkers are counted exactly, the same way as the **Devices** and **Users** pages.
 - **Add or remove users anytime.** Changes reach your servers within seconds. Remove someone and their
   access stops on the next check-in.
 - **Change the panel’s login** under **Settings → Authentication** — it takes effect immediately. While you’re there, switch on **two-factor authentication** (Google Authenticator) for stronger sign-in security.
@@ -372,7 +388,7 @@ Its limits:
   Moscow. Pick your zone under **Settings → Display → Days are counted in**: traffic totals, the charts and the
   turn-proxy update hour follow it. The charts draw what they recorded before the change shifted by the
   difference until it scrolls out of them (up to 33 days).
-- **See how much each person used — for any stretch of days.** The **Peers** and **Users** pages (users and groups) count
+- **See how much each person used — for any stretch of days.** The **Devices** and **Users** pages (users and groups) count
   every device’s traffic through counter restarts and reinstalls, for **All time**, a **Day**, **Week** or **Month**, or any
   dates you pick from the menu on the right edge; a user’s or a group’s graph icon opens their graph with every device
   (or member) behind it, including devices deleted or handed to someone else.
@@ -402,6 +418,11 @@ Its limits:
   Where a server runs both csqtt lines, **Settings → Turn proxies → Default client apps** keeps a default app per line:
   a **2.1 / 2.5** switch above the operating systems picks which line you are choosing for, and each line lists only
   the apps that speak it. Leave 2.5 unset and its servers follow 2.1's choice, as before.
+  The default app is the one a subscription page recommends; where other apps fit the server on that device, the person
+  taps the app's badge on its card to pick one of them, and the device remembers it for every server of that kind.
+  Slow plain-mode apps and, on a phone, command-line clients are offered only when they are your default.
+  WireGuard and AmneziaWG cards work the same way: AmneziaVPN by default, or AmneziaWG, WireGuard, MCRF, Rawline and, on
+  Android, WINGS V — wherever the app exists for that device.
 - **Manage it from your phone.** On a phone the panel opens in its own layout — a tab bar at the bottom, lists as cards,
   windows that slide up and close with a swipe down or the phone's Back. Swipe a row left (or tap its ⋮) for its actions.
   **More → Desktop view** switches to the full desktop layout and back. It can be added to the home screen as an app.
@@ -443,6 +464,15 @@ sudo systemctl stop 'swg-s5x-*'; sudo nft delete table inet swg_s5x 2>/dev/null
 while sudo ip rule del pref 6870 2>/dev/null; do :; done                                # traffic cascaded in: its DNS
 sudo iptables -t nat -S PREROUTING | grep -- '--comment "\?swg-s5x-dns' | sed 's/^-A/-D/' | xargs -rL1 sudo iptables -t nat
 ```
+From 1.8.12, a server that both members of a failover pair route through keeps its return-by-link rules — the older
+version can't see them, and they send replies back by the wrong link. Remove them once the older version runs (a reboot
+clears them too):
+```bash
+sudo nft delete table ip swg_rbl 2>/dev/null; while sudo ip rule del pref 6995 2>/dev/null; do :; done
+for t in $(seq 7101 7355); do sudo ip route flush table $t 2>/dev/null; done
+```
+From 1.8.12, switch every WARP exit on MASQUE to WireGuard **before** going back (its account is kept): an older version
+has no MASQUE exits.
 A **Docker** server keeps the guard too (the same `nft` / `ip rule` line), and one started on an image older than 1.8.7
 keeps two more firewall tables that version can't manage, which go on refusing connections the panel has since allowed.
 Remove them on that server (a reboot clears them too):
@@ -521,7 +551,7 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
 - **Your control panel can be kept off the internet entirely.** By default your servers and your
   browser arrive through the same door. Under **Settings → Panel access** you can switch the panel's
   pages to **your server only**, reached over an SSH tunnel — and the address your servers use then
-  answers **only what a server asks for** and nothing else. Your servers don't notice.
+  answers **only what a server or the CSQTT app asks for** and nothing else. Your servers don't notice.
   Neither can it lock you out: both addresses keep working until you open the new one and confirm it,
   and everything goes back on its own if you don't.
 - **A hiccup won’t lock anyone out.** If the panel is briefly unreachable, your servers keep running with
@@ -539,8 +569,8 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
   encrypted DNS, turn on the interface’s **DoH / DoT / DoQ** block.
 - **AmneziaWG 3.1 needs a 3.1 app.** These connect: Amnezia VPN 5.0.1.5 or newer, AmneziaWG on iPhone
   and Mac (App Store), on Android (the GitHub release — the Google Play build is still 2.0) and on Windows,
-  WG Tunnel 5.6 or newer, FreeTurn 4.3. These cannot: the Google Play AmneziaWG, WINGS V, Keenetic and
-  MikroTik routers — and Amnezia VPN 5.0.0.5 or older imports a 3.1 config without complaint and never
+  WG Tunnel 5.6 or newer, FreeTurn 4.3, WINGS V 6.1, Rawline 1.2.1 and RawlineMobile 1.1.7 or newer. These cannot:
+  the Google Play AmneziaWG, Keenetic and MikroTik routers — and Amnezia VPN 5.0.0.5 or older imports a 3.1 config without complaint and never
   connects. The server needs 3.1 too (its AmneziaWG kernel module, or `amneziawg-go` where there is none,
   and its `awg` tools); on one that isn't, the switch is greyed out and says which part. The cost,
   measured: +1–2 % CPU at the rates a VPS carries; a server that is already CPU-bound loses 7–20 % of its
@@ -594,19 +624,28 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
   sending server's card names both sides; give one of them a different subnet.
 - **Torrents run fastest over TCP.** Through the tunnel a torrent client's default mix of µTP and TCP downloads at a
   fraction of its TCP-only speed — measured on one server: 117 Mbit/s, against 369 with *Prefer TCP* and 540 with TCP
-  only — because peers send µTP in packets too large for the tunnel, which the server has to split, and no server
+  only — because other torrent clients send µTP in packets too large for the tunnel, which the server has to split, and no server
   setting changes that. Where torrents get through, the subscription page shows a magnet beside the config's name; tap or
   hover it for the setting to use: TCP only, or µTP-TCP mixed mode *Prefer TCP* (qBittorrent: *Options → Connection* /
   *Advanced*). Where torrents are blocked there is no magnet.
 - **Each WireGuard / AmneziaWG device has its own incoming torrent port.** Where torrents leave by the server's own
   address — a server on *Direct*, or an interface whose own choice is *Direct* — every such device gets a fixed port
   (20000–29999, the same on every server it is on), and the server forwards it from its address to the device on a
-  WireGuard or AmneziaWG interface (one per server: its primary connection there): other peers can connect in, which
+  WireGuard or AmneziaWG interface (one per server: its primary connection there): other torrent clients can connect in, which
   is what seeding and private trackers need. The magnet's bubble then opens with that port; set it as the client's
-  listening port and turn off the random port at startup. Where nothing is forwarded — a WDTT or csqtt connection, a
-  Docker node in bridge mode, a port another program on the server already uses — the bubble shows no port. Keep
-  20000–29999 free on the servers: the panel refuses it for a new interface, turn-proxy, WDTT or csqtt server, or
-  dial-in exit. A switch to Block also ends the incoming connections already open.
+  listening port and turn off the random port at startup. Each server has the 10,000 ports to itself, and a device keeps
+  its port. In rare cases — once the panel has handed out 10,000 ports, or after a server is transferred in — two
+  devices on one server can hold the same port: the one that held it there first keeps it (after a transfer, the device
+  this panel already had), and the other gets a new port, free on all its servers, or, when none is, keeps its own and
+  is not forwarded on that server. The bubble shows the port only where it is forwarded to this device. Where nothing is
+  forwarded — a WDTT or csqtt connection, a Docker node in bridge mode, a port another program on the server already
+  uses — the bubble shows no port. Keep 20000–29999 free on the servers: the panel refuses it for a new interface,
+  turn-proxy, WDTT or csqtt server, or dial-in exit. A switch to Block also ends the incoming connections already open.
+- **A busy server moves its connections to a fast lane.** When forwarding keeps a server's CPU at 70 % or more, it hands
+  the connections already under way to the Linux kernel's fast path, which skips the per-packet rules, and takes them
+  back once its CPU stays 20 points lower for about a minute. While the fast lane is on, traffic by category and Top
+  destinations are read from short samples, and a new block can take a few seconds to cut a connection that is already
+  open. Each server has its own start, or Off: its settings (the gear on its card) → Datapath → Fast lane.
 - **In Docker, the panel keeps port 80 for its certificate.** With a Let's Encrypt certificate (for a domain or the
   bare IP), the panel's container holds the server's port 80, so it renews on its own with nothing to set up. Another
   certificate tool on the same server (your own acme.sh or certbot) then can't use port 80: give it hooks that stop the
@@ -618,7 +657,7 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
 
 - **[Technical guide](README.technical.md)** — architecture, every install option and flag,
   Docker by hand, converting, smart routing, backups & security, and troubleshooting.
-- **[External API](API.md)** — the read-only REST surface, Prometheus metrics and webhooks.
+- **[External API](API.md)** — the read-only REST surface, Prometheus metrics and webhooks; and the CSQTT app's own API.
 - **[NixOS](nix/README.md)** — the flake, both delivery methods, and moving a server you already run onto it.
 - **[For LLM agents](AGENTS.md)** — the unattended contract: the environment variable for every prompt,
   health probes that need no credentials, and the handful of things an agent must never touch.
@@ -633,7 +672,7 @@ Note that **csqtt is noncommercial-only** — commercial use needs a separate li
 **Turn-proxy forks** — wrap WireGuard/AmneziaWG through VK TURN relays to get past tough blocks:
 
 - [WINGS-N](https://github.com/WINGS-N/vk-turn-proxy) — ❤️
-- [hack-diaz](https://github.com/hackdiaz-dev/free-turn-proxy) (formerly samosvalishe — proxies installed from samosvalishe keep running, and now update from its new repository, hackdiaz-dev/free-turn-proxy)
+- [hackdiaz](https://github.com/hackdiaz-dev/free-turn-proxy) (formerly samosvalishe — proxies installed from samosvalishe keep running, and now update from its new repository, hackdiaz-dev/free-turn-proxy)
 - [anton48](https://github.com/anton48/vk-turn-proxy)
 
 **WDTT** — the self-contained, key-owning VPN server the panel runs as an interface, and the apps people connect with:
@@ -645,6 +684,9 @@ Note that **csqtt is noncommercial-only** — commercial use needs a separate li
 - [Ivan4537](https://github.com/Ivan4537/WDTT-Plus)
 - [SpaceNeuroX](https://github.com/SpaceNeuroX/proxy-turn-vk-android)
 - [lebrit](https://github.com/lebrit/qwdtt-legacy-android)
+- [vnenapravo7-source](https://github.com/vnenapravo7-source/mcrf) — MCRF, a client for csqtt, WDTT and WireGuard on Android and
+  [Windows](https://github.com/vnenapravo7-source/mcrf-desktop)
+- [ttrroyy](https://github.com/ttrroyy/MRTT) — MRTT (a server on qWDTT's core with its own app: VK Teams by default, a VK or MAX account as fallback), [Rawline](https://github.com/ttrroyy/Rawline) (desktop) and [RawlineMobile](https://github.com/ttrroyy/RawlineMobile), clients for csqtt 2.5, WDTT and hackdiaz (their releases speak MRTT 1.0, which the panel no longer runs)
 
 **Routing / geo-data lists** — the domain & IP lists behind smart routing:
 

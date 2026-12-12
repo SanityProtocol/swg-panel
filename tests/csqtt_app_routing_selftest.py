@@ -33,9 +33,9 @@ P_PLANTS = {"--perturb-norm": ("""                ips.append(str(n) if n.prefixl
             "--perturb-empty": ('''    if apps == "only" and not pk:
         return None, perr("App routing: list at least one app to send through the tunnel")''', '''    if False:
         pass''')}
-N_PLANTS = {"--perturb-always": ('''    ar = _csqtt_app_routing(inst.get("app_routing"))
+N_PLANTS = {"--perturb-always": ('''    ar = fit(_csqtt_app_routing(inst.get("app_routing"), tpl))
     if ar:
-        body["app_routing"] = ar''', '''    body["app_routing"] = _csqtt_app_routing(inst.get("app_routing"))''')}
+        body["app_routing"] = ar''', '''    body["app_routing"] = fit(_csqtt_app_routing(inst.get("app_routing"), tpl))''')}
 MODE = next((a for a in sys.argv[1:] if a in P_PLANTS or a in N_PLANTS), None)
 
 FAILS = []

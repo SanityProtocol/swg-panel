@@ -22,10 +22,16 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
   [8] the device editor's role toggle shows its word on a phone (no hover for its title)
   [4b] the device editor's footer lines: a csqtt / WDTT device has Rotate on the first line and Delete beside Block; a blocked
        device's Unblock takes Block's place, keyless or not, and no button leaves the footer
+  [4c] the device view's footer at 360 px in Russian (operator, 2026-12-01, 1.8.12 item 25): its actions two to a row, every
+       label whole inside its button («Подключения», «Заблокировать» / «Разблокировать»), Close under them at the full width
   [9] a tap on a value that only lives in a title= shows it in the bottom bubble
   [11] a tap outside an open list (the peer card's Assign to…) only closes it: nothing under the finger opens
   [10] Users: scrolled to the end, nothing of the list sits under the tab bar; a row's actions sit past its right edge and
        a swipe brings them on screen, labelled; the row shows a ⋮, and a tap on it opens the row's actions (not the row)
+  [10b] a user row's status stands before its name (operator, 2026-11-30, 1.8.12 item 25), so line 2 is the counts' whole width:
+       at 360 px in Russian, beside a live speed, no row's «N устройств · N в сети» is cut (it breaks at its dot if it must);
+       the name comes before its tag (operator, 2026-12-01): a 32-character tag beside a short name gives way, the name whole;
+       a name too long even beside 3.5em of tag ends in «…»; the name cell is one line and nothing runs past it
   [15] review F65–F85: a device's Rotate tries each credential on its own (a refused turn rotate still rotates the keypair, keeps
        the row Rotating, and the toast names what was replaced, once punctuated); a refused rekey is never called replaced; an
        accepted one whose config never reached the subscription says so, for 9 s; with the vault key not cached the outcome shows
@@ -43,7 +49,7 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
 Run: python3 tests/mobile_ui_selftest.py    (0 = pass; needs google-chrome / chromium, or $CHROME)
      --perturb-<name>  serves a copy of the SPA with one hook undone and expects RED:
                        nodetect | desktopsite | noswipe | swipeguard | swipefield | swipesecret | footorder | gate |
-                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock
+                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock | phonecount | phonetag | pvhalves
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -112,6 +118,10 @@ PERTURBS = {
     "dotstap": ("js/ui.js", '  document.addEventListener("click", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);',
                 '  document.addEventListener("click-off", e => {\n    const row = e.target && e.target.closest && e.target.closest(SWIPE_ROW);'),
     "rowswipe": ("m/m.css", "    position: absolute; top: 0; bottom: 0; left: calc(100% + 22px); display: flex; gap: 0; scroll-snap-align: end;", "    display: flex;"),
+    "pvhalves": ("m/m.css", "  & .sheet-foot:has(> .m-pvclose) > :is(.btn, button):not(.btn-dismiss) { grid-column: span 3 !important; }\n", ""),
+    "phonetag": ("m/m.css", "  & .urow-head > .u-name > .tagchip { flex: 1 1 0; min-width: 3.5em; max-width: max-content; }", "  & .urow-head > .u-name > .tagchip { flex: none; }"),
+    "phonecount": ("m/m.css", "  & .urow-head .u-counts { display: block; grid-column: 2 / 4; grid-row: 2; font-size: 12.5px; min-width: 0; white-space: normal; }\n",
+                   "  & .urow-head .u-counts { display: block; grid-column: 3; grid-row: 2; font-size: 12.5px; min-width: 0; overflow: hidden; text-overflow: ellipsis; }\n"),
 }
 assert PERTURB in (None,) + tuple(PERTURBS), "unknown perturbation %r" % PERTURB
 
@@ -418,13 +428,42 @@ try:
                    " M.openEditPeer(p); return true;" % (MOD, json.dumps(PID["boris-phone"]), json.dumps(blocked), json.dumps(keyless)))
             settle(tab, 1200)
             return tab.ev(FOOT)
-        for keyless, blocked, want in [(False, True, [["Targets", "Networks"], ["Unblock", "Rotate keys"], ["Cancel", "Save"]]),
-                                       (True, False, [["Targets", "Rotate link"], ["Block", "Delete"], ["Cancel", "Save"]]),
-                                       (True, True, [["Targets", "Rotate link"], ["Unblock", "Delete"], ["Cancel", "Save"]])]:
+        for keyless, blocked, want in [(False, True, [["Connections", "Networks"], ["Unblock", "Rotate keys"], ["Cancel", "Save"]]),
+                                       (True, False, [["Connections", "Rotate link"], ["Block", "Delete"], ["Cancel", "Save"]]),
+                                       (True, True, [["Connections", "Rotate link"], ["Unblock", "Delete"], ["Cancel", "Save"]])]:
             got = foot_of(keyless, blocked)
             what = ("a csqtt device" if keyless else "a WireGuard device") + (", blocked" if blocked else "")
             check("[4b] %s: %s" % (what, " / ".join(" | ".join(r) for r in want)), got and got["rows"] == want, got)
             check("[4b] %s: every button in the footer, in halves" % what, got and got["inside"] and got["halves"], got)
+        ev_mod(tab, "ui", "const S = (await %s('store')).Store; if (S.__poll) { S.poll = S.__poll; delete S.__poll; } await S.poll(); return true;" % MOD)
+        close_all(tab)
+        tab.close()
+
+    # ── [4c] the device view's footer: two to a row (operator, 2026-12-01, 1.8.12 item 25) ──
+    with guard("[4c]"):
+        print("\n[4c] the device view's footer at 360 px in Russian: two to a row, every label whole")
+        tab = open_app("#/", w=360, lang="ru")
+        # whole = the label's box (icon and text) inside the button's content box: three to a row, «Подключения» ran 4px into
+        # each side's padding and «Разблокировать» 11px past each edge
+        PV = ("(() => { const f = [...document.querySelectorAll('.overlay.show .sheet-foot')].pop(); const fr = f.getBoundingClientRect();"
+              " const bs = [...f.querySelectorAll(':scope > button, :scope > .btn')].filter(b => b.getBoundingClientRect().width > 0);"
+              " const d = f.querySelector('.btn-dismiss'), acts = bs.filter(b => b !== d), R = b => b.getBoundingClientRect();"
+              " const whole = b => { const r = R(b), cs = getComputedStyle(b), g = document.createRange(); g.selectNodeContents(b); const t = g.getBoundingClientRect();"
+              " return t.left >= r.left + parseFloat(cs.borderLeftWidth) + parseFloat(cs.paddingLeft) - 0.5 && t.right <= r.right - parseFloat(cs.borderRightWidth) - parseFloat(cs.paddingRight) + 0.5; };"
+              " return {labels: acts.map(b => b.textContent.trim()), halves: acts.every(b => Math.abs(R(b).width - (fr.width - 32 - 12) / 2) < 12),"
+              " cut: bs.filter(b => !whole(b)).map(b => b.textContent.trim()),"
+              " closeLast: !!d && acts.every(b => R(b).bottom <= R(d).top + 1) && Math.abs(R(d).width - (fr.width - 32)) < 12}; })()")
+        for blocked in (False, True):
+            close_all(tab)
+            ev_mod(tab, "sheets-crud", "const S = (await %s('store')).Store; S.__poll = S.__poll || S.poll; S.poll = async () => {};"
+                   " const p = S.peer(%s); p.selfDisabled = %s; M.openPeerView(p.id); return true;" % (MOD, json.dumps(PID["boris-phone"]), json.dumps(blocked)))
+            settle(tab, 1200)
+            got = tab.ev(PV)
+            word = "Разблокировать" if blocked else "Заблокировать"
+            check("[4c] %s: «Подключения» and «%s» among its actions, two to a row" % ("a blocked device" if blocked else "a device", word),
+                  got and "Подключения" in got["labels"] and word in got["labels"] and got["halves"], got)
+            check("[4c] %s: every label whole inside its button, Close under them at the full width" % ("a blocked device" if blocked else "a device"),
+                  got and got["cut"] == [] and got["closeLast"], got)
         ev_mod(tab, "ui", "const S = (await %s('store')).Store; if (S.__poll) { S.poll = S.__poll; delete S.__poll; } await S.poll(); return true;" % MOD)
         close_all(tab)
         tab.close()
@@ -471,6 +510,45 @@ try:
               dt and dt["sl"] >= dt["max"] - 2 and dt["max"] > 40 and not dt["body"] and not dt["sheet"], dt)
         tab.close()
 
+    # ── [10b] the status before the name; the device count never cut ──
+    with guard("[10b]"):
+        tab = open_app("#/users", w=360, lang="ru")
+        m = tab.ev("""(() => { const out = [];
+          for (const h of document.querySelectorAll('.urow-head')) {
+            const st = h.querySelector('.ustat'), nm = h.querySelector('.u-name'), c = h.querySelector('.u-counts'), th = h.querySelector('.u-thru');
+            if (!st || !nm || !c) continue;
+            if (th && !th.querySelector('.ratecell.live')) th.insertAdjacentHTML('beforeend', '<span class="ratecell live">\u2193 1017 KB/s</span>');
+            const s = st.getBoundingClientRect(), n = nm.getBoundingClientRect();
+            out.push({ name: nm.textContent.trim().slice(0, 20), line: Math.round(s.top - n.top), cut: c.scrollWidth - c.clientWidth, txt: c.textContent.trim() });
+          }
+          return out; })()""")
+        check("[10b] ru 360 px: every user row's status stands on its name's first line", m and all(abs(r["line"]) <= 8 for r in m), m)
+        check("[10b] ru 360 px, a live speed beside it: no row's device count is cut", m and all(r["cut"] <= 0 for r in m), m)
+        # the name comes before its tag (operator, 2026-12-01, verify F17): a 32-character tag beside a short name gives way
+        # with «…» — the name stays whole; a name too long even beside 3.5em of tag ends in «…»; one line, nothing past the cell
+        t = tab.ev("""(() => { const cx = document.createElement('canvas').getContext('2d');
+          const need = el => { cx.font = getComputedStyle(el).font; return cx.measureText(el.textContent).width; };
+          const rows = [...document.querySelectorAll('.urow-head')].filter(h => h.querySelector('.u-name > .un'));
+          const set = (h, name, tag) => { const un = h.querySelector('.u-name > .un'); un.textContent = name;
+            if (!h.querySelector('.u-name > .tagchip')) un.insertAdjacentHTML('afterend', '<span class="tagchip"></span>');
+            h.querySelector('.u-name > .tagchip').textContent = tag; };
+          if (rows.length < 2) return null;
+          set(rows[0], 'Dmitri', 'Branch office routers and modems');
+          set(rows[1], 'Marketing team (shared laptops) and contractors', 'Branch office routers and modems');
+          return rows.map(h => { const nm = h.querySelector('.u-name'), un = nm.querySelector('.un'), tg = nm.querySelector('.tagchip'), b = nm.getBoundingClientRect();
+            const kids = [...nm.children].filter(k => getComputedStyle(k).display !== 'none');
+            return { name: un.textContent.slice(0, 16), w: +un.getBoundingClientRect().width.toFixed(1), need: +need(un).toFixed(1),
+              tag: tg ? +tg.getBoundingClientRect().width.toFixed(1) : null, tcut: tg ? tg.scrollWidth - tg.clientWidth : null, tmin: tg ? 3.5 * parseFloat(getComputedStyle(tg).fontSize) : null,
+              over: +(Math.max(...kids.map(k => k.getBoundingClientRect().right)) - b.right).toFixed(1),
+              h: Math.round(b.height), lh: Math.round(un.getBoundingClientRect().height) }; }); })()""")
+        check("[10b] ru 360 px, a 32-character tag beside a short name: the name is whole, the tag gives way",
+              t and t[0]["w"] >= t[0]["need"] - 1 and t[0]["tcut"] > 0, t and t[0])
+        check("[10b] ru 360 px, a long name beside that tag: the name ends in «…», the tag keeps its 3.5em",
+              t and 0 < t[1]["w"] < t[1]["need"] and t[1]["tag"] >= t[1]["tmin"] - 1, t and t[1])
+        check("[10b] ru 360 px: every row's name cell is one line and nothing in it runs past its edge",
+              t and all(r["h"] <= r["lh"] + 4 and r["over"] <= 0.5 for r in t), t)
+        tab.close()
+
     # ── [6] the Settings drill-down ──
     with guard("[6]"):
         print("\n[6] Settings: a list of sections, then one")
@@ -496,7 +574,7 @@ try:
         check("[7] Check, Settings, Logs and More as labelled cells", cells == ["Check", "Settings", "Logs", "More"], cells)
         tab.ev("[...document.querySelectorAll('.dh-ver > .iconbtn')].find(b => b.dataset.lbl === 'More').click()"); settle(tab)
         rows = tab.ev("[...document.querySelectorAll('.overlay.show .msheet-it')].map(b => b.textContent.trim())")
-        check("[7] More holds Rotate token, Migrate, Transfer and Remove", rows == ["Rotate token", "Migrate", "Transfer", "Remove node"], rows)
+        check("[7] More holds Rotate token, Migrate, Transfer, Add failover node and Remove", rows == ["Rotate token", "Migrate", "Transfer", "Add failover node", "Remove node"], rows)
         close_all(tab)
 
     # ── [9] the title tap ──

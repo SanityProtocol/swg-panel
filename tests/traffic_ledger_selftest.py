@@ -98,6 +98,9 @@ PLANTS = {   # name: ([(anchor, replacement), …], the check it must redden)
             "                self.recs[key] = (rx, tx, now, mono)                # a node transferred in)\n                self.prompt = True\n                self.fine[self.open[pid]] = [rx, tx]\n")],
           "credited to no bucket"),
     "b": ([("        reset = rx < lrx or tx < ltx ", "        reset = rx < lrx ")], "tx dropping alone"),
+    # 1.8.12 item 29: an MRTT server's counters are its own store's — a record per line, kept through a roster change
+    "mrttrec": ([('rk = ifn + LEDGER_MRTT_REC if kind == "csqtt" and inst.get("line") == "mrtt" else ifn', "rk = ifn")], "2.5 ⇄ MRTT switch"),
+    "mrttprune": ([("(k[0], _ledger_rec_iface(k[1]), k[2]) not in deploys", "k not in deploys")], "MRTT record outlives a roster change"),
     "c": ([("        cap = int(LEDGER_MAX_BPS * max(el, LEDGER_FLOOR_S))", "        cap = int(LEDGER_MAX_BPS * el)")], "floors elapsed"),
     "d": ([("            if now < self.newest - LEDGER_CLOCK_SLACK:  ", "            if False:  ")], "holds ingest"),
     "e": ([("        el = (mono - lmono) if lmono is not None else (now - lts)", "        el = now - lts")], "in full"),
@@ -106,7 +109,7 @@ PLANTS = {   # name: ([(anchor, replacement), …], the check it must redden)
            ("        lrx, ltx, lts, lmono = rec\n", "        if rec is None:\n            self.slots[s][\"o\"][0] += rx; self.slots[s][\"o\"][1] += tx\n            self.recs[key] = (rx, tx, now, mono)\n            return\n        lrx, ltx, lts, lmono = rec\n")],
           "second opening"),
     "g": ([("            elif owners[pid] != self.slots[s].get(\"owner\"):", "            elif False:")], "owner change"),
-    "h": ([("        gone = [k for k in self.recs if k not in deploys] ", "        gone = [] ")], "records go"),
+    "h": ([("        gone = [k for k in self.recs if (k[0], _ledger_rec_iface(k[1]), k[2]) not in deploys] ", "        gone = [] ")], "records go"),
     "i": ([("        self.map = {k: next(iter(v)) for k, v in claims.items() if len(v) == 1}",
             "        self.map = {k: sorted(v)[0] for k, v in claims.items()}")], "credits neither"),
     "j": ([("        cred = (p.get(\"wdtt_password\") if _is_wdtt_target(t)", "        cred = (p.get(\"pubkey\") if _is_wdtt_target(t)")],
@@ -128,8 +131,8 @@ PLANTS = {   # name: ([(anchor, replacement), …], the check it must redden)
             "            if False:                                          # a lost base.bin")], "newest closed day"),
     "s": ([("            self.on, self.why_off = False, \"index.json is unreadable and no backup is good (%s)\" % e\n            log(LOG_WARNING, \"ledger: OFF — %s\" % self.why_off)\n            return\n",   # log(): 6a0d507
             "            idx = None\n")], "lone corrupt index.json"),
-    "t": ([("        try:\n            LEDGER.ingest(nid, snap, seq=seq)\n        except Exception as e:\n            LEDGER.ingest_failed(e)\n",
-            "        LEDGER.ingest(nid, snap, seq=seq)\n")], "never fails the sync"),
+    "t": ([("        try:\n            LEDGER.ingest(nid, snap, seq=seq, pairs=tuple(sorted(failover_pairs(nodes).items())))\n        except Exception as e:\n            LEDGER.ingest_failed(e)\n",
+            "        LEDGER.ingest(nid, snap, seq=seq, pairs=tuple(sorted(failover_pairs(nodes).items())))\n")], "never fails the sync"),
     "u": ([("        for n, dr in enumerate(qd):\n            try:\n                self._append_day(dr)\n            except Exception as e:\n                self._err(\"day\", e)\n                return requeue(False, bool(snap), qf, qd[n:])\n        if snap:\n            try:\n                self._write_base(snap)\n            except Exception as e:\n                self._err(\"base.bin\", e)\n                return requeue(False, True, qf, [])\n",
             "        if snap:\n            try:\n                self._write_base(snap)\n            except Exception as e:\n                self._err(\"base.bin\", e)\n                return requeue(False, True, qf, [])\n        for n, dr in enumerate(qd):\n            try:\n                self._append_day(dr)\n            except Exception as e:\n                self._err(\"day\", e)\n                return requeue(False, False, qf, qd[n:])\n")],
           "before base.bin"),
@@ -162,7 +165,7 @@ PLANTS = {   # name: ([(anchor, replacement), …], the check it must redden)
     "J": ([("            if key in self.imports:                            # — unless",
             "            if False:                                          # — unless")], "BOTH counters"),
     "K": ([("                if seq < self.seqs.get(nid, 0):", "                if False:")], "never read as a restart"),
-    "L": ([("            LEDGER.ingest(nid, snap, seq=seq)\n", "            LEDGER.ingest(nid, snap)\n")], "arrival number"),
+    "L": ([("            LEDGER.ingest(nid, snap, seq=seq, pairs=tuple(sorted(failover_pairs(nodes).items())))\n", "            LEDGER.ingest(nid, snap, pairs=tuple(sorted(failover_pairs(nodes).items())))\n")], "arrival number"),
     "M": ([("            if idx is None and any(f.startswith((\"base.bin\", \"day-\", \"fine-\")) for f in os.listdir(self.dir)):",
             "            if False:")], "never a new table"),
     "N": ([("            for b in _state_backups(self._p(\"index.json\")):    # takes a missing primary",
@@ -448,6 +451,20 @@ def section_3():
     check("an empty pubkey never resolves", o("p9") is None)
     check("a mesh link's peer — the far node's own key — is never credited", "FARKEY" not in json.dumps(L.dump()))
     check("csqtt: up is what the server received (rx), down what it sent", o("p10") == [300, 30], o("p10"))
+    # MRTT 1.3 keeps its own store beside csqtt's (1.8.12 item 29): each line's counter stays where it was across a switch
+    L2, rp2 = fresh("mrtt-switch", roster(peer("p11", "u1", "", [("n1", "csqtt2", "csqtt")], csqtt_password="C11")))
+    cs = lambda line, up, dn: {"csqtt": [{"iface": "csqtt2", "line": line, "passwords": {"C11": {"up_bytes": up, "down_bytes": dn}}}]}
+    for t, line, up, dn in ((T0, "2.5", 10_000, 1_000), (T0 + 60, "2.5", 10_500, 1_100), (T0 + 120, "mrtt", 0, 0),
+                            (T0 + 180, "mrtt", 300, 30), (T0 + 240, "2.5", 10_500, 1_100), (T0 + 300, "2.5", 10_600, 1_110)):
+        ing(L2, "n1", cs(line, up, dn), t)
+    s2 = slot_of(L2, "p11")
+    check("a 2.5 ⇄ MRTT switch credits what moved on each line (500+300+100 / 100+30+10), never the other store's count again",
+          C(L2, s2) == (900, 140), C(L2, s2))
+    ing(L2, "n1", cs("mrtt", 300, 30), T0 + 360)
+    P.roster_save(rp2, roster(peer("p11", "u1", "", [("n1", "csqtt2", "csqtt")], csqtt_password="C11"), peer("p12", "u2", "")))
+    ing(L2, "n1", cs("mrtt", 400, 40), T0 + 420)                       # the roster moved between two MRTT readings
+    check("…and the MRTT record outlives a roster change: its next movement is credited (+100/+10), not a new zero baseline",
+          C(L2, s2) == (1000, 150), C(L2, s2))
 
 
 try:
@@ -952,7 +969,7 @@ def section_11():
     class Rec:
         on = True
 
-        def ingest(self, nid, snap, now=None, mono=None, seq=None):
+        def ingest(self, nid, snap, now=None, mono=None, seq=None, pairs=()):   # pairs: failover (docs/FAILOVER-PLAN.md R2)
             got.append(seq)
 
         def ingest_failed(self, e):

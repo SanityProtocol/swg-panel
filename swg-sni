@@ -19,7 +19,9 @@ Python: pure stdlib, single file, like the rest of the fleet. Fails OPEN: swg-no
 `bypass` flag, so if this process dies, new connections simply stop being learned — traffic keeps flowing.
 
 TWO INPUT FILES, both written by swg-noded and both pre-bucketed by the PANEL — this process classifies
-nothing, it only looks strings up. `sni-map.json` is {category: [domain]}, matched by longest suffix.
+nothing, it only looks strings up. `sni-map.json` is {category: [domain]}, matched by longest suffix; under its
+FILES_KEY it may instead name a big list by its file — {category: {path, stamp, cut}} — which is mapped and asked by
+binary search on the same rung (see FILES_KEY).
 `sni-patterns.json` beside it is {kind: {category: [operand]}} — the panel's pattern buckets — of which this
 build lowers all six, in two tiers: label-anchored ones by dict lookup (`any` / `first` / `zone`) and
 character-level ones by a linear scan (`starts` / `ends` / `contains`). This is the only engine holding the
@@ -43,7 +45,10 @@ Env:  SWG_SNI_QUEUE, SWG_SNI_MAP, SWG_SNI_TABLE (flags win).
 import argparse
 import atexit
 import collections
+import contextlib
+import errno
 import json
+import mmap
 import os
 import re
 import socket
@@ -61,6 +66,8 @@ NFQNL_MSG_PACKET  = (NFNL_SUBSYS_QUEUE << 8) | 0    # kernel → us
 NFQNL_MSG_VERDICT = (NFNL_SUBSYS_QUEUE << 8) | 1    # us → kernel
 NFQNL_MSG_CONFIG  = (NFNL_SUBSYS_QUEUE << 8) | 2
 NLM_F_REQUEST = 0x01
+NLM_F_ACK = 0x04
+NLMSG_ERROR = 2                                     # the kernel's answer: struct nlmsgerr {int error; nlmsghdr}
 # config command / attribute ids
 NFQA_CFG_CMD, NFQA_CFG_PARAMS, NFQA_CFG_MASK, NFQA_CFG_FLAGS = 1, 2, 4, 5
 NFQNL_CFG_CMD_BIND = 1
@@ -81,11 +88,11 @@ def _nla(attr_type, payload):
     return struct.pack("=HH", ln, attr_type) + payload + b"\x00" * ((4 - ln % 4) % 4)
 
 
-def _msg(msg_type, res_id, *attrs):
+def _msg(msg_type, res_id, *attrs, flags=NLM_F_REQUEST, seq=0):
     """Wrap a nfnetlink message: nlmsghdr + nfgenmsg(family=AF_UNSPEC, ver=0, res_id BE) + attrs."""
     body = struct.pack("=BB", socket.AF_UNSPEC, 0) + struct.pack(">H", res_id) + b"".join(attrs)
     total = 16 + len(body)
-    hdr = struct.pack("=IHHII", total, msg_type, NLM_F_REQUEST, 0, 0)
+    hdr = struct.pack("=IHHII", total, msg_type, flags, seq, 0)
     return hdr + body
 
 
@@ -253,6 +260,10 @@ def _say_excepthook(et, ev, tb):
 sys.excepthook = _say_excepthook
 threading.excepthook = lambda a: _say_excepthook(a.exc_type, a.exc_value, a.exc_traceback)
 
+class QueueRefused(Exception):
+    """The kernel refused the queue's BIND; args[0] is the errno (EPERM: another socket holds the queue)."""
+
+
 class NFQueue:
     """Minimal NFQUEUE reader over raw netlink. Bind a queue, receive full packets, ACCEPT them."""
 
@@ -261,9 +272,18 @@ class NFQueue:
         self.s = socket.socket(socket.AF_NETLINK, socket.SOCK_RAW, NETLINK_NETFILTER)
         self.s.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 8 << 20)
         self.s.bind((0, 0))
-        # bind the queue to this socket
+        # bind the queue to this socket — and READ THE ANSWER. Sent blind, a queue another process holds (an IPS, a stray
+        # reader) answered EPERM into a stream loop() skips: this logged "bound", saw no packet, and swg-noded reported the
+        # classifier alive (CPU re-qualification 1.8.9, register N1). Refused → the caller exits, so the unit and
+        # `sni_alive` tell the truth.
         cmd = struct.pack("=BB", NFQNL_CFG_CMD_BIND, 0) + struct.pack(">H", socket.AF_UNSPEC)
-        self.s.send(_msg(NFQNL_MSG_CONFIG, qnum, _nla(NFQA_CFG_CMD, cmd)))
+        self.s.send(_msg(NFQNL_MSG_CONFIG, qnum, _nla(NFQA_CFG_CMD, cmd), flags=NLM_F_REQUEST | NLM_F_ACK, seq=1))
+        err = self._answer(1)
+        if err:
+            self.s.close()
+            raise QueueRefused(err)
+        if err is None:
+            say(LOG_WARNING, "swg-sni: no answer to queue %s's bind in 2 s — carrying on", qnum)
         # copy the whole packet up to us
         params = struct.pack(">I", 0xFFFF) + struct.pack("=B", NFQNL_COPY_PACKET)
         # fail-open at the config layer too (belt-and-suspenders with the rule's bypass flag)
@@ -272,6 +292,36 @@ class NFQueue:
                          _nla(NFQA_CFG_PARAMS, params),
                          _nla(NFQA_CFG_MASK, struct.pack(">I", NFQA_CFG_F_FAIL_OPEN)),
                          _nla(NFQA_CFG_FLAGS, flags)))
+
+    def _answer(self, seq, wait=2.0):
+        """The kernel's answer to message `seq`: 0 done, an errno refused, None nothing within `wait` s (the kernel answers
+        while the send runs, so this guards a hang; it is not a path). A packet queued before the answer — the queue exists
+        from the moment the kernel made it, copying metadata until PARAMS — is ACCEPTed at once, unclassified: never held."""
+        end = time.monotonic() + wait
+        try:
+            while True:
+                left = end - time.monotonic()
+                if left <= 0:
+                    return None
+                self.s.settimeout(left)
+                try:
+                    buf = self.s.recv(0x10000)
+                except socket.timeout:
+                    return None
+                off = 0
+                while off + 16 <= len(buf):
+                    mlen, mtype, _fl, mseq = struct.unpack("=IHHI", buf[off:off + 12])
+                    if mlen < 16 or off + mlen > len(buf):
+                        break
+                    if mtype == NLMSG_ERROR and mseq == seq and mlen >= 20:
+                        return -struct.unpack("=i", buf[off + 16:off + 20])[0]
+                    if mtype == NFQNL_MSG_PACKET:
+                        pid = self._parse_packet(buf[off + 16:off + mlen])[0]
+                        if pid is not None:
+                            self._accept(pid)
+                    off += (mlen + 3) & ~3
+        finally:
+            self.s.settimeout(None)
 
     def _accept(self, packet_id, mark=None):
         """ACCEPT the packet; if `mark` is truthy, also stamp the skb mark (NFQA_MARK) so a standing nft rule can
@@ -456,6 +506,51 @@ if set(SNI_TIER1) & set(SNI_TIER2):
                      % ", ".join(sorted(set(SNI_TIER1) & set(SNI_TIER2))))
 
 
+# A BIG PULLED LIST IS READ FROM ITS FILE, NOT HELD (docs/SCALE-PLAN.md K9). swg-noded names it in the map under this key
+# — {category: {"path": …, "stamp": [inode, mtime_ns, size], "cut": [name, …]}} — instead of writing its names: a 1.2 M-name
+# block list cost this process ~330 MB as a dict (peak ~940 at the daily refresh) and costs nothing as a mapped file, clean
+# page cache. The file is the panel's own sorted output, and swg-noded checks the order of the very file it names — `stamp`
+# is that file's, and only a file at that stamp is mapped (_remap) — so rung 1 asks it by binary search. `~` cannot
+# begin a category (swg-noded NEVER_BLOCK_CAT); an older build skips the key's dict value in _index and refuses fewer names.
+FILES_KEY = "~files"                                   # MUST match swg-noded's SNI_FILES_KEY
+# The expression swg-noded keeps a pulled name by (_DOM_RE). A file line answers only a suffix that passes it, so whatever
+# version of the file is mapped, a line swg-noded would have dropped never answers.
+_DOM_RE = re.compile(r"^(?=.{1,253}$)(?!-)[a-z0-9-]{1,63}(?<!-)(\.(?!-)[a-z0-9-]{1,63}(?<!-))+$")
+
+
+def _in_sorted(mm, key):
+    """True when the byte-sorted, newline-separated `mm` holds the line `key` exactly. A binary search over bytes: the line
+    around the midpoint, compared whole. An unsorted file can only make it MISS (a hit is an exact line), never answer
+    wrongly."""
+    lo, hi = 0, len(mm)
+    while lo < hi:
+        mid = (lo + hi) // 2
+        ls = mm.rfind(b"\n", lo, mid) + 1 or lo
+        le = mm.find(b"\n", ls)
+        if le < 0:
+            le = len(mm)
+        line = mm[ls:le]
+        if line == key:
+            return True
+        if line < key:
+            lo = le + 1
+        else:
+            hi = ls
+    return False
+
+
+def _nb_under(d, allow):
+    """True when `d` or one of its parents is in `allow` — swg-noded's _nb_under: a file's `cut` drops exactly the lines the
+    Never-block list cut out of an inline union."""
+    while True:
+        if d in allow:
+            return True
+        i = d.find(".")
+        if i < 0:
+            return False
+        d = d[i + 1:]
+
+
 def _mtime(path):
     """A file's mtime, or None when it is not there. `None` is a VALUE here, not an error: an absent input
     file is the empty set, and it has to compare equal to itself so a missing file is not re-read for ever."""
@@ -591,6 +686,7 @@ class Classifier:
     bsrc, barr, bsel, nolearn, bmark, blocks_path, blocks_mtime = (), (), {}, frozenset(), 0, None, None
     quiet = frozenset()                                # categories learned WITHOUT the first-hit reset (see _reload)
     sets_path, sets_mtime, set_gen = None, None, {}
+    file_want, files, map_failed = (), (), frozenset()   # no list read by file (K9) — the same reason as above
 
     def __init__(self, map_path, table, reset_mark=0, learn_ttl=3600):
         self.map_path = map_path
@@ -601,6 +697,8 @@ class Classifier:
         self.map_mtime = None                          # each file is stat-gated and PARSED on its own — see _reload
         self.pat_mtime = None
         self.dom2cat = {}                              # exact domain → [category, ...] — see _reload
+        self.file_want = []                            # [(category, path, cut, stamp)] named by the map's FILES_KEY
+        self.files = []                                # [(category, path, cut, mmap, stamp mapped)] — see _remap
         self.pats = _empty_pats()                      # kind → Tier-1 {operand: [cat]} / Tier-2 [(operand, [cat])]
         # Derived from --map, like blk_path below: swg-noded writes both into the same directory, so a node
         # whose swg-noded and swg-sni are updated a moment apart never has to agree about a new flag.
@@ -635,6 +733,7 @@ class Classifier:
         mt = _mtime(self.map_path)
         if mt is None:                                 # no map ⇒ this node routes nothing through us at all
             self.dom2cat = {}; self.pats = _empty_pats()
+            self.file_want = []; self._remap()
             self.map_mtime = self.pat_mtime = self.blocks_mtime = None
             self.bsrc, self.barr, self.bsel, self.nolearn, self.bmark = [], [], {}, frozenset(), 0
             self.quiet = frozenset()
@@ -643,10 +742,22 @@ class Classifier:
             self.map_mtime = mt
             try:
                 with open(self.map_path) as f:
-                    self.dom2cat = _index(json.load(f))   # {category: [domain, ...]}
-                say(LOG_INFO, "swg-sni: loaded %d domains", len(self.dom2cat))
+                    data = json.load(f)                # {category: [domain, ...], FILES_KEY: {category: {path, cut}}}
+                fl = data.pop(FILES_KEY, None) if isinstance(data, dict) else None
+                self.dom2cat = _index(data)
+                want = []
+                for c, e in sorted((fl if isinstance(fl, dict) else {}).items()):
+                    try:
+                        want.append((str(c), str(e["path"]), frozenset(str(x) for x in e.get("cut") or ()),
+                                     tuple(int(x) for x in e["stamp"])))
+                    except Exception:
+                        continue                       # a malformed entry: that list refuses nothing (fewer, never more)
+                self.file_want = want
+                say(LOG_INFO, "swg-sni: loaded %d domains%s", len(self.dom2cat),
+                    " + %d list%s by file" % (len(want), "" if len(want) == 1 else "s") if want else "")
             except Exception as e:
                 say(LOG_ERR, "swg-sni: map reload failed: %s", e)
+        self._remap()                                  # the files on their own stamps: a list refresh changes the file, not the map
         pmt = _mtime(self.pat_path)
         if pmt != self.pat_mtime:
             self.pat_mtime = pmt
@@ -699,6 +810,54 @@ class Classifier:
                     self.seen = {k: v for k, v in self.seen.items() if k[1] not in gone}
                 say(LOG_INFO, "swg-sni: learned sets recreated for %s — their addresses are written again", ", ".join(sorted(gone)))
             self.set_gen = gen
+
+    def _remap(self):
+        """Map each list the map names by file, AT THE STAMP the map gives — the (inode, mtime_ns, size) of the file
+        swg-noded checked. Any other file at the path (a pull renamed a new one in, or a stat or a map failed) keeps the
+        mapping already held, which stays valid while mapped, and is tried again next tick; with none held, the list answers
+        nothing until swg-noded names the file there now (fewer refused, never more, and never a file it has not checked).
+        Runs on the packet thread, as _match does, so a re-map never races a lookup. ⚠️ A file truncated IN PLACE under the
+        mapping raises SIGBUS: nothing of swg's writes one so (docs/SCALE-PLAN.md K9 Round 3); a hand edit that does kills
+        this process, the queue's bypass fails open and swg-noded relaunches it."""
+        old = {e[1]: e for e in self.files}
+        out = []
+        if self.map_failed:                            # only the files the map still names (a failure is logged once a file)
+            self.map_failed = self.map_failed & {(w[1], w[3]) for w in self.file_want}
+        for cat, path, cut, want in self.file_want:
+            e = old.get(path)
+            mm = None
+            if not (e and e[4] == want):
+                try:
+                    with open(path, "rb") as f:
+                        st = os.fstat(f.fileno())
+                        if (st.st_ino, st.st_mtime_ns, st.st_size) == want:
+                            mm = mmap.mmap(f.fileno(), 0, access=mmap.ACCESS_READ)
+                except (OSError, ValueError) as ex:
+                    if (path, want) not in self.map_failed:
+                        self.map_failed = self.map_failed | {(path, want)}
+                        say(LOG_ERR, "swg-sni: %s: cannot map %s: %s", cat, path, ex)
+            if mm is not None:
+                say(LOG_INFO, "swg-sni: %s read from %s (%d bytes)", cat, path, want[2])
+                out.append((cat, path, cut, mm, want))
+            elif e:
+                out.append((cat, path, cut, e[3], e[4]))
+        keep = {id(e[3]) for e in out}
+        for e in self.files:
+            if id(e[3]) not in keep:
+                with contextlib.suppress(Exception):
+                    e[3].close()
+        self.files = out
+
+    def _file_cats(self, s):
+        """The categories whose mapped list holds the suffix `s` exactly — not under that list's `cut` — as a set."""
+        got = set()
+        if not _DOM_RE.match(s):
+            return got
+        b = s.encode("ascii")
+        for cat, _p, cut, mm, _st in self.files:
+            if not (cut and _nb_under(s, cut)) and _in_sorted(mm, b):
+                got.add(cat)
+        return got
 
     def _match(self, host):
         """Which categories claim this hostname — EVERY one the winning operand belongs to (usually one), or
@@ -765,7 +924,12 @@ class Classifier:
         name = host.strip(".")                         # `yandex.ru.` is a valid FQDN — a trailing dot is not a label
         labels = name.split(".")
         for k in range(len(labels) - 1):               # need ≥2 labels; try progressively broader suffixes
-            cats = self.dom2cat.get(".".join(labels[k:]))
+            s = ".".join(labels[k:])
+            cats = self.dom2cat.get(s)
+            if self.files:                             # a list read from its file answers the same rung (K9): the union of
+                got = self._file_cats(s)               # every category holding the suffix, sorted as the map's keys are
+                if got:
+                    return tuple(sorted(got.union(cats or ())))
             if cats:
                 return cats
         # ── Tier 1: label-anchored, O(1) whatever the operand count ──
@@ -1117,7 +1281,12 @@ def main():
     ap.add_argument("--learn-ttl", type=int, default=int(os.environ.get("SWG_SNI_LEARN_TTL", "3600")))
     a = ap.parse_args()
     cls = Classifier(a.map, a.table, a.reset_mark, a.learn_ttl)
-    q = NFQueue(a.queue)
+    try:
+        q = NFQueue(a.queue)
+    except QueueRefused as e:
+        say(LOG_ERR, "swg-sni: queue %s refused (%s): another process holds it — not classifying", a.queue,
+            errno.errorcode.get(e.args[0], e.args[0]))
+        sys.exit(3)                                    # swg-noded reads 3 as "refused": it retries in a minute, not every pass
     say(LOG_INFO, "swg-sni: bound queue %s, table %s, map %s, reset-mark %#x, learn-ttl %ss", a.queue, a.table, a.map,
         a.reset_mark, a.learn_ttl)
     q.loop(cls.on_packet)

@@ -381,6 +381,16 @@ class Kernel:
 # packet through `prerouting` — jumps, marks and the connection mark included. Refused, as measured: a prefix member in a
 # hash concat set; a reference to a set / chain / counter that is not there; deleting a chain a jump still names or a set a
 # rule still matches ("Device or resource busy", smart-nft-ttl-swap-ordering). Anything it does not know is a syntax error.
+# nft lists a ONE-element anonymous set as its bare value — `ip saddr != { 10.8.0.0/23 }` reads back `ip saddr !=
+# 10.8.0.0/23`, `iifname { "awg0" }` reads back `iifname "awg0"` (measured: 1.0.2, 1.0.6, 1.0.9, 1.1.3, 1.1.6). The listing
+# does the same here, so a reader of it that wants the braces fails as it would on a node (dp2a-v6 verify F6, F7).
+_ONE_SET = re.compile(r"\b(ip [sd]addr|[io]ifname)( !=)? \{ ([^,{}\s]+) \}")
+
+
+def _listed(text):
+    return _ONE_SET.sub(lambda m: "%s%s %s" % (m.group(1), m.group(2) or "", m.group(3)), text)
+
+
 class SmartModel:
     def __init__(self):
         self.tables, self.handle = {}, 0
@@ -443,10 +453,34 @@ class SmartModel:
             elif tk[i] == "iifname" and i + 1 < len(tk) and (tk[i + 1].startswith("@") or (tk[i + 1] == "!=" and tk[i + 2].startswith("@"))):
                 neg = tk[i + 1] == "!="                                  # the device in an `ifname` set (`iifname @lg`)
                 ops.append(("iifset", (tk[i + 2] if neg else tk[i + 1])[1:], neg)); i += 3 if neg else 2
+            elif tk[i] in ("iifname", "oifname") and "{" in tk[i + 1:i + 3]:   # an anonymous set of devices: `iifname { "a", "b" }`
+                neg = tk[i + 1] == "!="
+                j = tk.index("}", i)
+                els = [x.strip(",") for x in tk[i + (3 if neg else 2):j] if x.strip(",")]
+                if not els:
+                    raise NftError("syntax error, unexpected '}' in %r" % text)            # `{ }`: the whole batch is refused
+                if any(not re.fullmatch(r'"[A-Za-z0-9_.@:+-]{1,15}"', x) for x in els):
+                    raise NftError("syntax error in element of %r" % text)
+                ops.append(("ifs", "iif" if tk[i] == "iifname" else "oif", {x.strip('"') for x in els}, neg)); i = j + 1
             elif tk[i] in ("iifname", "oifname") and i + 1 < len(tk):
                 neg = tk[i + 1] == "!="
                 ops.append(("iif" if tk[i] == "iifname" else "oif", (tk[i + 2] if neg else tk[i + 1]).strip('"'), neg))
                 i += 3 if neg else 2
+            elif (at("ip", "saddr") or at("ip", "daddr")) and "{" in tk[i + 2:i + 4]:   # an anonymous set: `ip saddr { a, b }`
+                fld = tk[i + 1][0]
+                neg = tk[i + 2] == "!="
+                j = tk.index("}", i)
+                els = [x.strip(",") for x in tk[i + (4 if neg else 3):j] if x.strip(",")]
+                if not els:
+                    raise NftError("syntax error, unexpected '}' in %r" % text)            # `{ }`: the whole batch is refused
+                spans = [_span(x) for x in els]
+                if any(a <= d and c <= b for k, (a, b) in enumerate(spans) for (c, d) in spans[k + 1:]):
+                    raise NftError("conflicting intervals specified in %r" % text)        # STRICTER than nft on purpose: an anonymous
+                    #   set merges an overlap on every nft measured (1.0.2, 1.0.6, 1.0.9, 1.1.3 — only a NAMED interval set refuses one,
+                    #   T14). The node collapses each list first; a render that skipped that is what this refusal shows.
+                ops.append(("nets", fld, spans, neg)); i = j + 1
+            elif at("numgen", "random", "mod") and tk[i + 4:i + 6] == ["!=", "0"] and int(tk[i + 3]) >= 1:
+                ops.append(("numgen", int(tk[i + 3]))); i += 6                # the sampling gate: true for all but 1 packet in N
             elif at("ip", "saddr") or at("ip", "daddr"):
                 fld = tk[i + 1][0]
                 neg = tk[i + 2] == "!="
@@ -516,13 +550,15 @@ class SmartModel:
                 ops.append(("verdict", tk[i])); i += 1
             elif at("jump"):
                 ops.append(("jump", tk[i + 1])); i += 2
+            elif at("goto"):                                            # a jump with no way back: the target's return ends the caller
+                ops.append(("goto", tk[i + 1])); i += 2
             elif at("queue", "num") and tk[i + 3:i + 4] == ["bypass"]:
                 ops.append(("verdict", "queue")); i += 4
             elif at("reject", "with", "tcp", "reset"):
                 ops.append(("verdict", "reject")); i += 4
             else:
                 raise NftError("syntax error in rule %r at %r" % (text, " ".join(tk[i:i + 3])))
-        if any(o[0] in ("verdict", "jump") for o in ops[:-1]):
+        if any(o[0] in ("verdict", "jump", "goto") for o in ops[:-1]):
             raise NftError("syntax error: a verdict must end the rule %r" % text)
         # `tcp dport` beside an L4 match that allows another protocol: nft refuses the rule, and with it the whole batch —
         # "conflicting protocols specified: udp vs. tcp" (measured, nft 1.0.9 and 1.1.3; `meta l4proto tcp` beside it is fine)
@@ -542,7 +578,7 @@ class SmartModel:
                         out.add(("sets", o[1]))
                     elif o[0] == "set":
                         out.add(("sets", o[2]))
-                    elif o[0] == "jump":
+                    elif o[0] in ("jump", "goto"):
                         out.add(("chains", o[1]))
                     elif o[0] == "counter" and o[1]:
                         out.add(("counters", o[1]))
@@ -608,6 +644,15 @@ class SmartModel:
             t["chains"][m.group(2)]["rules"].append({"text": m.group(3), "ops": self._rule(m.group(3)), "handle": self.handle})
             self._check_refs(t)
             return
+        m = re.fullmatch(r"replace rule inet (%s) (%s) handle (\d+) (.*)" % (NAME, NAME), line)
+        if m:                                                    # in place, the handle kept (measured, nft 1.0.9); no such handle refuses
+            t = self._t(work, m.group(1))
+            r = [r for r in (t["chains"].get(m.group(2)) or {}).get("rules", []) if r["handle"] == int(m.group(3))]
+            if not r:
+                raise NftError("Could not process rule: No such file or directory (handle %s)" % m.group(3))
+            r[0].update(text=m.group(4), ops=self._rule(m.group(4)))
+            self._check_refs(t)
+            return
         m = re.fullmatch(r"delete (chain|set|counter) inet (%s) (%s)" % (NAME, NAME), line)
         if m:
             t, kind, name = self._t(work, m.group(2)), m.group(1) + "s", m.group(3)
@@ -661,13 +706,22 @@ class SmartModel:
             if c["hook"]:
                 out.append("\t\ttype filter hook %s priority %s; policy accept;" % c["hook"])
             out += ["\t\t%s # handle %d" % (re.sub(r"\bcounter\b(?! name)", "counter packets %d bytes %d" % (r.get("pk", 0), r.get("pk", 0) * 60),
-                                                     r["text"]), r["handle"]) for r in c["rules"]]
+                                                     _listed(r["text"])), r["handle"]) for r in c["rules"]]
             out.append("\t}")
         return "\n".join(out + ["}"]) + "\n"
 
+    def flat(self, table, chain):
+        """A chain's rule texts with each `goto` followed into place. Since the dispatch (docs/DATAPATH-PLAN.md D2) a subnet's
+        rules sit in a chain of their own, `pa100000+i`, reached from `prerouting` by one goto: a reader asking what a rule
+        IS there reads through it. Order within a subnet is the node's; subnets follow their gotos."""
+        out = []
+        for r in ((self.tables.get(table) or {}).get("chains", {}).get(chain) or {}).get("rules", []):
+            out += self.flat(table, r["ops"][-1][1]) if r["ops"] and r["ops"][-1][0] == "goto" else [r["text"]]
+        return out
+
     # ── packets ──────────────────────────────────────────────────────────────────────────────────────────────────────────
     def packet(self, table, iif, saddr, daddr, proto="tcp", dport=443, ct="new", ctmark=0, reply=False, ctpackets=1,
-               ctorig=None, length=517, replybytes=60, replypkts=1):
+               ctorig=None, length=517, replybytes=60, replypkts=1, v6=False):
         """→ {verdict, mark, ctmark, via}: one IPv4 packet through `prerouting`. `via` lists the chains it walked.
         `ctpackets` counts both directions, `ctorig` the client's alone (default: `ctpackets`, an upper bound, so a test
         written for the old gate keeps its meaning — an early packet is early); `length` defaults to a ClientHello's, and
@@ -681,19 +735,29 @@ class SmartModel:
                "dir": "reply" if reply else "original", "ctpk": ctpackets,
                "ctopk": ctpackets if ctorig is None else ctorig, "len": length, "ctrb": replybytes,
                "ctra": replybytes // replypkts if replypkts else 0}
+        if v6:                                      # an IPv6 packet: no `ip saddr`/`ip daddr` match holds (see chain_walk)
+            pkt["v6"] = True
         base = [n for n, c in t["chains"].items() if c["hook"] and c["hook"][0] == "prerouting"]
         v = self._walk(t, base[0], pkt, st, 0) if base else None
         return dict(st, verdict=v or "accept")
 
-    def chain_walk(self, table, chain, iif, saddr, daddr, mark=0, ctmark=0, proto="tcp", dport=443, ct="established", sock=False, local=False):
-        """→ {verdict, mark, ctmark, via}: one packet through a NAMED base chain (the post-queue `svb`, the `forward` chain),
-        entering with `mark` — what swg-sni's verdict put on it."""
+    def chain_walk(self, table, chain, iif, saddr, daddr, mark=0, ctmark=0, proto="tcp", dport=443, ct="established", sock=False, local=False,
+                   rnd=0, oif=None, v6=False):
+        """→ {verdict, mark, ctmark, via, walked}: one packet through a NAMED base chain (the post-queue `svb`, the `forward`
+        chain, `catcount`), entering with `mark` — what swg-sni's verdict put on it. `rnd` is `numgen random`'s draw: 0 passes
+        every sampling gate, anything else is a packet the gate skips where N divides it not. `oif` is the device a forwarded
+        packet leaves by (None: no output device, as in prerouting); `v6` an IPv6 packet — no `ip saddr`/`ip daddr` match
+        holds for it, a negated one neither (nft's implicit `meta nfproto ipv4`), and its addresses are not read."""
         t = self.tables.get(table)
-        st = {"mark": mark, "ctmark": ctmark, "via": []}
+        st = {"mark": mark, "ctmark": ctmark, "via": [], "walked": 0}
         if t is None or chain not in t["chains"]:
             return dict(st, verdict="accept")
         pkt = {"iif": iif, "s": _ip(saddr), "d": _ip(daddr), "proto": proto, "dport": dport, "ct": ct, "dir": "original",
-               "ctpk": 4, "ctopk": 3, "len": 517, "ctrb": 60, "ctra": 60, "sock": sock, "local": local}
+               "ctpk": 4, "ctopk": 3, "len": 517, "ctrb": 60, "ctra": 60, "sock": sock, "local": local, "rnd": rnd}
+        if oif is not None:
+            pkt["oif"] = oif
+        if v6:
+            pkt["v6"] = True
         v = self._walk(t, chain, pkt, st, 0)
         return dict(st, verdict=v or "accept")
 
@@ -709,16 +773,26 @@ class SmartModel:
         st["via"].append(chain)
         for r in t["chains"][chain]["rules"]:
             ok, verdict = True, None
+            st["walked"] = st.get("walked", 0) + 1                   # rules this packet read (the datapath budget)
             for o in r["ops"]:
                 k = o[0]
-                if k == "concat_src":
+                if pkt.get("v6") and k in ("nets", "net", "set", "concat_src"):
+                    ok = False                              # an IPv4 address match never holds for IPv6, negated or not
+                elif k == "nets":
+                    ok = any(a <= pkt[o[1]] <= b for a, b in o[2]) != o[3]
+                elif k == "numgen":
+                    ok = pkt.get("rnd", 0) % o[1] != 0                    # `rnd` stands for the draw: 0 is the sampled packet
+                elif k == "concat_src":
                     ok = self._in(t, o[1], pkt["s"], pkt["iif"]) != (len(o) > 2 and o[2])
                 elif k == "iif":
                     ok = (pkt["iif"] == o[1]) != o[2]
                 elif k == "iifset":
                     ok = any(e[0] == pkt["iif"] for e in t["sets"][o[1]]["els"]) != o[2]
                 elif k == "oif":
-                    ok = False                              # prerouting has no output interface
+                    ok = (pkt["oif"] == o[1]) != o[2] if "oif" in pkt else False   # prerouting has no output interface
+                elif k == "ifs":
+                    dev = pkt["iif"] if o[1] == "iif" else pkt.get("oif")
+                    ok = (dev in o[2]) != o[3] if dev is not None else False
                 elif k == "set":
                     ok = self._in(t, o[2], pkt[o[1]]) != o[3]
                 elif k == "net":
@@ -758,7 +832,7 @@ class SmartModel:
                 elif k == "ctmark_ne":
                     ok = st["ctmark"] != o[1]
                 elif k == "nfproto":
-                    ok = o[1] == "ipv4"
+                    ok = o[1] == ("ipv6" if pkt.get("v6") else "ipv4")
                 elif k == "l4":
                     ok = pkt["proto"] == o[1] and pkt["dport"] == o[2]
                 elif k == "mark_from_ct":
@@ -774,8 +848,8 @@ class SmartModel:
                         r["pk"] = r.get("pk", 0) + 1                  # an anonymous counter, listed as `counter packets N bytes M`
                 elif k == "verdict":
                     verdict = o[1]
-                elif k == "jump":
-                    verdict = ("jump", o[1])
+                elif k in ("jump", "goto"):
+                    verdict = (k, o[1])
                 if not ok:
                     break
             if not ok:
@@ -784,8 +858,8 @@ class SmartModel:
                 return None
             if isinstance(verdict, tuple):
                 sub = self._walk(t, verdict[1], pkt, st, depth + 1)
-                if sub:
-                    return sub
+                if sub or verdict[0] == "goto":            # measured on 5.15–7.0 (DATAPATH §7): a return in, or the end of, a
+                    return sub                              # chain reached by goto returns past the chain that went there
                 continue
             if verdict:
                 return verdict
@@ -814,6 +888,14 @@ class SmartKernel:
                 if args[4] not in self.m.tables:
                     return CP(args, 1, "", "Error: No such file or directory")
                 return CP(args, 0, self.m.render(args[4]), "")
+            if args[1] == "-a" and args[2:4] == ["list", "chain"]:   # the render always carries `# handle N`, as `-a` prints it
+                args = args[:1] + args[2:]
+            if args[1:4] == ["-j", "list", "counters"]:          # `nft -j list counters table inet <t>`: the named counters, as JSON
+                if args[6] not in self.m.tables:
+                    return CP(args, 1, "", "Error: No such file or directory")
+                return CP(args, 0, json.dumps({"nftables": [{"metainfo": {}}] + [
+                    {"counter": {"family": "inet", "name": k, "table": args[6], "packets": v, "bytes": v * 60}}
+                    for k, v in sorted(self.m.tables[args[6]]["counters"].items())]}), "")
             if args[1:3] == ["list", "chain"]:                   # one chain, as `nft list chain inet <t> <c>` prints it
                 if args[4] not in self.m.tables or args[5] not in self.m.tables[args[4]]["chains"]:
                     return CP(args, 1, "", "Error: No such file or directory")

@@ -24,6 +24,7 @@ systemctl, rmrf) — nothing on this machine is touched.
 Run: python3 tests/uninstall_residue_selftest.py      (0 = pass)
      --perturb          re-plants all seven shipped behaviours at once → RED (at least one FAIL per item)
      --perturb-record   ufw_forget keeps its record again → [3] RED
+     --perturb-rbl      the sweep leaves return by link's rule (6995) and table (7101..7355) → [1] RED
 """
 import os, re, subprocess, sys, tempfile
 
@@ -31,6 +32,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PERTURB = "--perturb" in sys.argv
 PERTURB_RECORD = "--perturb-record" in sys.argv
+PERTURB_RBL = "--perturb-rbl" in sys.argv
 U = open(os.path.join(ROOT, "uninstall.sh"), encoding="utf-8").read()
 H = open(os.path.join(ROOT, "install-host.sh"), encoding="utf-8").read()
 
@@ -45,15 +47,18 @@ def plant(src, a, b):
     return src.replace(a, b)
 
 if PERTURB:
-    U = plant(U, "awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989)'", "awk '$1>=1 && $1<=0'")                    # [1]
-    U = plant(U, " /var/www/acme /usr/local/bin/swg-passwd\n", " /var/www/acme\n")    # [2] (3016459 moved its comment up)
-    H = plant(H, '      grep -qsx "${PORT}/tcp" "$ETC_DIR/ufw-added" || echo "${PORT}/tcp" >> "$ETC_DIR/ufw-added"\n',
-              '      :\n')                                                                                # [3]
+    U = plant(U, "awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'", "awk '$1>=1 && $1<=0'")      # [1]
+    U = plant(U, " /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n",
+              " /var/www/acme /usr/local/bin/swg-app-code\n")    # [2] (3016459 moved its comment up; 0ff2b514 added swg-app-code)
+    U = plant(U, '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac', '      case "$r" in *) continue;; esac')   # [3]
     U = plant(U, "if [ ! -d /opt/swg-panel ] && [ ! -f $SD/swg-panel-server.service ] \\\n   && [ ! -d /opt/swg-noded ]",
               "if [ ! -d \"$DOCKER_DIR\" ] && [ ! -d /opt/swg-panel ] && [ ! -f $SD/swg-panel-server.service ] \\\n   && [ ! -d /opt/swg-noded ]")  # [4]
     U = plant(U, "|| { ! $DPANEL && _has_docker_netctl; }", "|| { [ ! -d /opt/swg-panel ] && _has_docker_netctl; }")  # [5]
     U = plant(U, "  for _d in /etc/amnezia/amneziawg /etc/amnezia /etc/wireguard /var/www; do\n", "  for _d in; do\n")  # [6]
     U = plant(U, '  if [ "${KEPT_DATAPATH:-false}" = true ]; then\n', '  if [ "${#DID_KEEP[@]}" -gt 0 ]; then\n')  # [7]
+if PERTURB_RBL:
+    U = plant(U, "awk '$1>=7101 && $1<=7355'", "awk '$1>=1 && $1<=0'")
+    U = plant(U, " || $1==6995'", "'")
 if PERTURB_RECORD:
     U = plant(U, """    if ! $DRYRUN; then
       if [ -n "$left" ]; then printf '%s' "$left" > "$f" 2>/dev/null || true; else rm -f "$f" 2>/dev/null || true; fi
@@ -95,9 +100,12 @@ print("[1] the datapath sweep takes the upstream-mark band too — rules only, n
 rules = ("0:\tfrom all lookup local\n5000:\tfrom all lookup main\n6880:\tfrom all fwmark 0x40000000 lookup main\n"
          "6890:\tfrom all fwmark 0x1aea lookup 7000\n"
          "6891:\tfrom 10.18.0.1 fwmark 0x1aeb lookup 7001\n6990:\tfrom all fwmark 0x9c40 lookup 6990\n"
+         "6995:\tfrom all fwmark 0x60000/0xff0000 lookup 7106\n"
          "7000:\tfrom 10.8.0.0/24 lookup 7000\n32766:\tfrom all lookup main")
 out, calls, _ = bash(PRE + "rmrf(){ :; }\n" + fn(U, "rm_node_netobjects") + "rm_node_netobjects\n",
-                     {"ip": 'case "$1 $2" in "rule show") printf "%s\\n" "' + rules.replace("\t", "\\t") + '";; esac; exit 0',
+                     {"ip": 'case "$1 $2" in "rule show") printf "%s\\n" "' + rules.replace("\t", "\\t") + '";; '
+                            '"-4 route") printf "default dev swg_a table 7106 scope link\\n10.8.0.0/24 dev ac table 7001\\n'
+                            'default via 1.2.3.4 dev eth0 table 100\\n";; esac; exit 0',
                       "iptables": "exit 0", "nft": "exit 0", "ipset": "exit 0"})
 dels = re.findall(r"^ip rule del pref (\d+)$", calls, re.M)
 flush = re.findall(r"^ip route flush table (\d+)$", calls, re.M)
@@ -106,38 +114,31 @@ check("…and 6880, the torrent policy's rule under Direct (1.8.9 qualification 
       "6880" in dels and "main" not in flush and "6880" not in flush, (dels, flush))
 check("…and no `table 6890`/`6891` is flushed — those priorities name no table of ours", "6890" not in flush and "6891" not in flush, flush)
 check("the table band is still swept as before (7000: rule + table)", "7000" in dels and "7000" in flush, calls)
+check("…and return by link's rule at 6995 and its table 7106 (FAILOVER-PLAN §14.7) — never another table (100)",
+      "6995" in dels and "7106" in flush and "100" not in flush and "6995" not in flush, (dels, flush))
 check("nobody else's rule is touched (0, 5000, 32766), nor the relay's 6990 (rm_node owns it)",
       not ({"0", "5000", "32766", "6990"} & set(dels)), dels)
 
 print("\n[2] rm_panel removes the login-reset helper it installed")
 out, calls, _ = bash(PRE + 'SD=/nonexistent; DOMAIN=""; PANEL_DATA_DEL=no; REMOVED_PANEL=false\n'
-                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nid(){ return 1; }\n'
+                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nufw_forget_named(){ echo "UFWNAMED"; }\nid(){ return 1; }\n'
                      + fn(U, "rm_panel") + "rm_panel\n", {"systemctl": "exit 0", "nginx": "exit 1"})
 rmrf = " ".join(l for l in out.splitlines() if l.startswith("RMRF"))
 check("/usr/local/bin/swg-passwd is in rm_panel's removal", "/usr/local/bin/swg-passwd" in rmrf.split(), rmrf)
 check("…and the docker address helper's binary a docker era left (seen on a bare master)", "/usr/local/bin/swg-netctl-docker" in rmrf.split(), rmrf)
 # the ufw record lives in /etc/swg-panel, which goes only with the data (a kept panel keeps it — kept_panel_identity_selftest)
 out, calls, _ = bash(PRE + 'SD=/nonexistent; DOMAIN=""; PANEL_DATA_DEL=yes; REMOVED_PANEL=false\n'
-                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nid(){ return 1; }\n'
+                     'rmrf(){ echo "RMRF $*"; }\nask_yn(){ :; }\nufw_forget(){ echo "UFWFORGET $*"; }\nufw_forget_named(){ echo "UFWNAMED"; }\nid(){ return 1; }\n'
                      + fn(U, "rm_panel") + "rm_panel\n", {"systemctl": "exit 0", "nginx": "exit 1"})
 lines = out.splitlines()
 fi = next((k for k, l in enumerate(lines) if l.startswith("UFWFORGET /etc/swg-panel/ufw-added")), None)
 ri = next((k for k, l in enumerate(lines) if l.startswith("RMRF") and " /etc/swg-panel " in l + " "), None)
 check("the ufw record is read BEFORE /etc/swg-panel (where it lives) is removed", fi is not None and ri is not None and fi < ri, out)
 
-print("\n[3] ufw: the installer records a rule it ADDED; the uninstaller closes exactly that")
-ublock = between(H, '  if command -v ufw >/dev/null 2>&1; then\n    _ufw_out=', '  local sch="https"')
-def inst(ufw_says, dry=False):
-    d = tempfile.mkdtemp(prefix="ufwi-")
-    out, calls, t = bash('DRYRUN=%s\nrun(){ if $DRYRUN; then echo "    [skip] $*"; else "$@"; fi; }\nETC_DIR=%s\nPORT=2087\n%s'
-                         % ("true" if dry else "false", d, ublock), {"ufw": 'printf "%s\\n" "' + ufw_says + '"'})
-    rec = os.path.join(d, "ufw-added")
-    return open(rec).read() if os.path.exists(rec) else None
-check("ufw answers 'Rule added' (v4+v6) → recorded as 2087/tcp", inst("Rule added\\nRule added (v6)") == "2087/tcp\n")
-check("ufw is inactive ('Rules updated') → still ours, recorded", inst("Rules updated\\nRules updated (v6)") == "2087/tcp\n")
-check("ufw already had it ('Skipping adding existing rule') → somebody else's, NOT recorded",
-      inst("Skipping adding existing rule\\nSkipping adding existing rule (v6)") is None)
-check("a dry run records nothing", inst("Rule added", dry=True) is None)
+print("\n[3] ufw: the uninstaller closes exactly what the installer's record names")
+# Since card ufw-named-rules the installer writes no record: swg's ufw rules are NAMED app profiles, deleted by name
+# (tests/ufw_named_rules_selftest.py). The record stays what installs made before wrote — the panel's port since 1.8.8 —
+# and uninstall.sh's ufw_forget still takes back exactly that.
 uf = fn(U, "ufw_forget")
 d = tempfile.mkdtemp(prefix="ufwu-"); open(os.path.join(d, "ufw-added"), "w").write("2087/tcp\n")
 out, calls, _ = bash(PRE + uf + "ufw_forget %s/ufw-added\n" % d, {"ufw": "exit 0"})
@@ -231,5 +232,5 @@ print()
 if FAILS:
     print("FAIL (%d): %s" % (len(FAILS), "; ".join(FAILS)))
     sys.exit(1)
-print("ALL PASS" + (" — but the perturbation was planted and should have gone RED" if (PERTURB or PERTURB_RECORD) else ""))
-sys.exit(2 if (PERTURB or PERTURB_RECORD) else 0)
+print("ALL PASS" + (" — but the perturbation was planted and should have gone RED" if (PERTURB or PERTURB_RECORD or PERTURB_RBL) else ""))
+sys.exit(2 if (PERTURB or PERTURB_RECORD or PERTURB_RBL) else 0)

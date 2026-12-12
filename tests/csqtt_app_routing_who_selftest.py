@@ -76,7 +76,7 @@ P_PLANTS = {
     "--perturb-keep21": (("[6]",), '            inst.pop("app_routing_except", None)     # …nor its exceptions\n', ''),
 }
 N_PLANTS = {
-    "--perturb-nodrop": (("[3]",), '    own_by = [_csqtt_app_routing(b) for b in bodies] if isinstance(bodies, list) else []',
+    "--perturb-nodrop": (("[3]",), '    own_by = [fit(_csqtt_app_routing(b, tpl)) for b in bodies] if isinstance(bodies, list) else []',
                          '    own_by = list(bodies) if isinstance(bodies, list) else []'),
     "--perturb-badix": (("[3]",), '        own = own_by[ix] if type(ix) is int and', '        own = own_by[ix] if isinstance(ix, int) and'),
     "--perturb-nopass": (("[3]", "[4]"), '        if own:\n            rec["app_routing"] = own\n', ''),

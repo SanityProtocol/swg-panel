@@ -33,7 +33,8 @@ for, and the node enforces it with one prerouting table. What this holds:
       csqtt and ildarmaga builds not in the table, ildarmaga RAW, a device never connected, a deactivated password, a stopped
       server and an ungranted user are not — each named with its reason in the report, and "Networks this user can reach"
       follows the same rule.
- [15] ⚠️ the capability table names only PUBLISHED builds (every entry is in WDTT_BUILDS / CSQTT_BUILDS) and never ildarmaga RAW.
+ [15] ⚠️ the capability table names only PUBLISHED builds (every entry is in WDTT_BUILDS / CSQTT_BUILDS; MRTT's is MRTT_BASE,
+      upstream's rigged version — 1.8.12 item 33) and never ildarmaga RAW.
  §16 — THE SHARED TABLE (DEVICE-ACCESS-PLAN §16)
  [16] A2 a fault inside the reconciler carries every provider the reply names for nobody, says so, and the next pass restricts
       again; nested grantee networks on one interface load, the narrower returning in the reload the wider one's lapse causes.
@@ -84,6 +85,8 @@ def load(name, path):
     return m
 P = load("swgpanel", PANEL)
 N = load("swgnoded", NODED)
+P.MRTT_VERSION_PATH = os.path.join(tempfile.gettempdir(), "netshare-no-mrtt-%d.json" % os.getpid())   # absent: MRTT_BASE, never
+P._MRTT_VER.clear()                                                                                     # a panel installed here
 CP = N.subprocess.CompletedProcess
 
 if PERTURB:
@@ -237,10 +240,11 @@ check("deterministic", P.net_share_for_node(R, "n1", nn["carry"]) == ns)
 _psrc = open(PANEL).read()
 check("the sync reply names `net_share` exactly once, behind that result",
       _psrc.count('"net_share":') == 1 and '**({"net_share": _nshare} if _nshare else {})' in _psrc)
-check("…and computes it only when some peer restricts a network",
-      '_share_any = _routes_any and any(q.get("routes") and net_restricted(q) for q in _peers_all)' in _psrc
-      and '_nshare = net_share_for_node(roster, nid, _carry, snap) if _share_any else []' in _psrc
-      and '_routes_any = snap is not None and any(q.get("routes") for q in _peers_all)' in _psrc)
+check("…and computes it only when some peer on the node restricts a network (1.8.12 Scale P3: one elsewhere is not its)",
+      '_share_any = _routes_any and any(q.get("routes") and net_restricted(q) for q in _peers_here)' in _psrc
+      and '_nshare = net_share_for_node(roster, _rid, _carry, snap) if _share_any else []' in _psrc
+      and '_routes_any = snap is not None and any(q.get("routes") for q in _peers_here)' in _psrc
+      and '_peers_here = [q for _k, q in _peers_on(roster, _rid)]' in _psrc)
 
 # ⚠️ "RESTRICTED" IS NOT "HAS A STORED SHARE". That was the question every reader in front of share_grants asked, and it is
 # right only while a share is the sole way to be restricted. Private is the other way — and the common one, because the
@@ -556,14 +560,21 @@ check("\"Networks this user can reach\": the vouched keyless device reaches the 
 
 print("\n[15] the capability table promises only published builds")
 for fork, paths in P.KEYLESS_SHARE_BUILDS.items():
-    if fork != "csqtt" and fork not in P.WDTT_BUILDS:
+    ck = (P.TURN_SERVERS.get(fork) or {}).get("kind") == "csqtt"   # csqtt, and MRTT — a csqtt fork run as its fixed line
+    if not ck and fork not in P.WDTT_BUILDS:
         # a fork whose builds were WITHDRAWN (xxcipherx, 2026-10-14): nothing is published to promise, and the table
         # still vouches the version a node may go on running — keyless_share_capable judges the node's own version
         check("%s: builds withdrawn — the table vouches what nodes may still run, a hidden fork" % fork,
               (P.TURN_SERVERS.get(fork) or {}) and fork in P.TURN_HIDDEN_FORKS, fork)
         continue
     # csqtt: every LINE's builds (docs/CSQTT-LINES-PLAN.md) — CSQTT_BUILDS is 2.1's alone, and judging by it left 2.5.0 out
-    lines = (list(P.CSQTT_LINES.values()) if fork == "csqtt" else [P.WDTT_BUILDS.get(fork) or [("", "")]])
+    # …a fork with its own line (MRTT, operator 2026-11-25) has that line's builds alone; csqtt has its Versions' (2.1, 2.5)
+    lines = ([P.CSQTT_LINES[l] for l in ([P._csqtt_fork_line(fork)] if P._csqtt_fork_line(fork) else P._csqtt_version_lines())]
+             if ck else [P.WDTT_BUILDS.get(fork) or [("", "")]])
+    if ck and P._csqtt_fork_line(fork) == "mrtt":
+        # MRTT (1.8.12 item 33) runs upstream's binary — nothing of ours is published; its entry is the base the build card rigged,
+        # the version a panel that never updated runs (newer ones vouch by rule, keyless_share_capable)
+        lines = [[(P.MRTT_BASE, "")]]
     published = {v for _b in lines for v, _t in _b}
     for path, vers in paths.items():
         check("%s %s: a known path, every version published %s" % (fork, path, list(vers)),

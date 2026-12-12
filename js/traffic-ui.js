@@ -139,8 +139,8 @@ function TrafficBubble({ a, rx, tx, ctx, user }) {
   const notes = user ? [] : [
     !c.owner && a && a.owners > 1 ? T("The whole device — including what it carried for an earlier owner.") : null,
     c.group ? T("Every member's devices added together — someone in two groups counts in both.") : null,
-    c.ungrouped ? T("This peer's total across all its deployments — every row of it repeats it.") : null,
-    c.filtered ? T("The whole peer, not only the deployments this filter shows.") : null,
+    c.ungrouped ? T("This device's total across all its connections — every row of it repeats it.") : null,
+    c.filtered ? T("The whole device, not only the connections this filter shows.") : null,
     c.wire ? T("On {v1} now: {v2} — since the interface came up", { v1: c.iface, v2: pair(c.wire.rx_bytes || 0, c.wire.tx_bytes || 0) }) : null,
   ];
   const d = user ? trafficData() : null;

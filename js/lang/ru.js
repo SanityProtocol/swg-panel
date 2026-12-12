@@ -6,7 +6,8 @@
  * Register: the panel addresses one operator running their own servers — direct, technical, no
  * marketing voice and no formal «Вы» padding. Imperative for buttons ("Удалить", not "Удаление"),
  * infinitive avoided in labels. Established Russian sysadmin loanwords are used where they are what
- * people actually say: интерфейс, пир, нода, прокси, ключ, хендшейк. Product and protocol names
+ * people actually say: интерфейс, нода, прокси, ключ, хендшейк. A person's device is «устройство», its config on one
+ * server «подключение» (1.8.12 item 25: «пир» and «развёртывание» are gone from the screens). Product and protocol names
  * (WireGuard, AmneziaWG, WDTT, turn-proxy) are NOT translated.
  */
 
@@ -234,7 +235,7 @@ export const STR = {
   "No other device can open connections to devices here; their own connections still work. Internet access and networks behind devices are not affected.": "Никакое другое устройство не может открывать соединения к устройствам здесь; их собственные соединения работают. На доступ в интернет и на сети за устройствами это не влияет.",
   "A device here can be reached by its user's other devices on this node and by users who share a group with them. Internet access and networks behind devices are not affected.": "Устройство здесь доступно другим устройствам его пользователя на этой ноде и пользователям, с которыми у него общая группа. На доступ в интернет и на сети за устройствами это не влияет.",
   "This server build can't prove which user a device belongs to, so no other device can reach any device here.": "Эта сборка сервера не может подтвердить, какому пользователю принадлежит устройство, поэтому ни одно другое устройство не достучится до устройств здесь.",
-  "Peers reachable by": "Пиры доступны",
+  "Devices reachable by": "Устройства доступны",
   "Not enforced on {node} — update it": "Не действует на {node} — обновите ноду",
   "reach|not enforced": "не действует",
   "Everyone on this node can open connections to devices here": "Все на этой ноде могут открывать соединения к устройствам здесь",
@@ -256,7 +257,8 @@ export const STR = {
   "unknown group": "неизвестная группа",
   "users must be a list of user ids": "users должен быть списком id пользователей",
   "add and remove must be lists of user ids": "add и remove должны быть списками id пользователей",
-  "{total} other peers on {node}: {ok} can reach it, {soon} not yet, {no} can't": "Других пиров на {node}: {total}; доступ есть: {ok}, пока нет: {soon}, нет: {no}",
+  "{total} other devices on {node}: {ok} can reach it, {soon} not yet, {no} can't":
+    "Других устройств на {node}: {total}; доступ есть: {ok}, пока нет: {soon}, нет: {no}",
   "Who can reach it on {node}": "Кто может попасть сюда на {node}",
   "This device's address on {node}": "Адрес этого устройства на {node}",
   "Everyone on {node}": "Все на {node}",
@@ -317,8 +319,8 @@ export const STR = {
   "Every client arrives from {subnet} — the node gives clients of its other interfaces its own address there — so the device only needs to send {subnet} back.":
     "Все клиенты приходят из {subnet} — клиентам других своих интерфейсов нода даёт здесь свой адрес, — поэтому устройству достаточно отправлять обратно только {subnet}.",
   // budget-ok: disclosure body, wraps
-  "On the OpenWrt router itself (22.03 or newer). Put the peer section that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.":
-    "На самом роутере OpenWrt (22.03 или новее). Вместо <peer-section> подставьте секцию пира, которую выводит «{cmd}», а вместо <wg-interface> — имя интерфейса туннеля. Транслировать ничего не нужно — роутер и так шлюз своей сети.",
+  "On the OpenWrt router itself (22.03 or newer). Put the section name that “{cmd}” prints in place of <peer-section>, and the tunnel's interface name in place of <wg-interface>. Nothing needs translating — the router is already its network's gateway.":
+    "На самом роутере OpenWrt (22.03 или новее). Вместо <peer-section> подставьте имя секции, которое выводит «{cmd}», а вместо <wg-interface> — имя интерфейса туннеля. Транслировать ничего не нужно — роутер и так шлюз своей сети.",
   // budget-ok: disclosure body, wraps
   "Saved to the router's memory, so it survives a reboot, and safe to run again. The tunnel must be in no other firewall zone, wan or lan — “{cmd}” should name only swg.":
     "Настройки сохраняются в память роутера и переживают перезагрузку, а команды можно запускать повторно. Туннель не должен входить ни в какую другую зону файрвола, ни в wan, ни в lan, — «{cmd}» должна называть только swg.",
@@ -351,8 +353,8 @@ export const STR = {
   // budget-ok: disclosure body, wraps
   "Windows and macOS can be set up as the gateway, but not with a few lines that survive a restart — use a router or a Linux computer.":
     "Windows и macOS можно настроить шлюзом, но не несколькими строками, которые переживут перезагрузку, — используйте роутер или компьютер с Linux.",
-  "an unnamed peer": "пир без имени",
-  "another peer": "другой пир",
+  "an unnamed device": "устройство без имени",
+  "another device": "другое устройство",
   "{p} isn't a network address.": "{p} — не адрес сети.",
   "{p} is IPv6 — only IPv4 networks can be carried.": "{p} — это IPv6, а проводить можно только сети IPv4.",
   "{p} would send all of the node's internet traffic into this device.": "{p} отправил бы в это устройство весь интернет-трафик ноды.",
@@ -374,7 +376,8 @@ export const STR = {
   "{node} runs a version that can't check a route is safe — update it to carry networks.": "{node}: версия ноды не умеет проверять безопасность маршрута — обновите её, чтобы проводить сети.",
   "{node} hasn't reported yet; the network waits until it does.": "От {node} ещё нет отчёта — сеть ждёт его.",
   "{node} hasn't finished a sync yet; the network waits.": "{node}: синхронизация ещё не завершилась, сеть ждёт.",
-  "A turn server deployment has no key, so nothing can be routed through it.": "У развёртывания на turn-сервере нет ключа, через него ничего не маршрутизировать.",
+  "A turn server connection has no key, so nothing can be routed through it.":
+    "У подключения через turn-сервер нет ключа, через него ничего не маршрутизировать.",
   "{by} already carries {a} on {node} — a network has one device per node.": "{a} на {node} уже проводит {by}: у сети одно устройство на ноду.",
   "{p} overlaps {a}, which this device already lists.": "{p} пересекается с {a}, которая уже есть у этого устройства.",
   "A device can front at most 8 networks.": "Одно устройство проводит не больше 8 сетей.",
@@ -441,7 +444,8 @@ export const STR = {
   "The panel no longer has that test — run it again.": "Этой проверки в панели уже нет — запустите её снова.",
   "Tested a network": "Проверена доступность сети",
   // budget-ok: notice, wraps
-  "This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that deployment.": "Конфиг этого устройства для {node} не шлёт keepalive: когда устройство затихает, {node} теряет сессию, а с ней и эти сети. Задайте keepalive для этого развёртывания.",
+  "This device's config for {node} sends no keepalive, so {node} loses its session when the device goes quiet — and these networks with it. Set a keepalive on that connection.":
+    "Конфиг этого устройства для {node} не шлёт keepalive: когда устройство затихает, {node} теряет сессию, а с ней и эти сети. Задайте keepalive для этого подключения.",
   // the node's own local network (P2) — a disclosure on the node page, with the switch that closes it
   "Local network": "Локальная сеть",
   "Clients can reach it": "Клиентам доступна",
@@ -731,11 +735,11 @@ export const STR = {
   "No interfaces": "Нет интерфейсов",
   "Mesh": "Меш",
   "This node's mesh status:": "Меш-статус ноды:",
-  "Click to switch users / peers": "Переключить: пользователи / пиры",
-  "Online peers": "Пиры онлайн",
+  "Click to switch users / devices": "Переключить: пользователи / устройства",
+  "Online devices": "Устройства онлайн",
 
   // ── activity feed item labels (js/views.js EV_ITEMS stays canonical; these are its display forms) ──
-  "event|Peer": "Пир",
+  "event|Device": "Устройство",
   "event|User": "Пользователь",
   "event|Node": "Нода",
   "event|Interface": "Интерфейс",
@@ -777,7 +781,7 @@ export const STR = {
   "status|Removing": "Удаление",
   "status|Empty": "Пусто",
   "All statuses": "Все статусы",
-  "No peers": "Нет пиров",
+  "No devices": "Нет устройств",
   "Offline": "Офлайн",
 
   // ── why a peer is in that state (js/ui.js STATUS_REASONS) ──────────────────────────────────────
@@ -785,8 +789,8 @@ export const STR = {
   "reaching the server but the handshake never completes — likely DPI / MTU / wrong {proto} params":
     "доходит до сервера, но хендшейк не завершается — вероятно DPI / MTU / неверные параметры {proto}",
   "WireGuard or AmneziaWG": "WireGuard или AmneziaWG",
-  "the interface is up but this peer's IP is outside its subnet — the record needs correcting, not the interface":
-    "интерфейс поднят, но IP пира вне его подсети — исправить нужно запись, а не интерфейс",
+  "the interface is up but this device's IP is outside its subnet — the record needs correcting, not the interface":
+    "интерфейс поднят, но IP устройства вне его подсети — исправить нужно запись, а не интерфейс",
   "access is blocked — removed from every server until unblocked":
     "доступ закрыт — снят со всех серверов до разблокировки",
   "the access date has passed — removed from every server until the date is extended":
@@ -799,8 +803,8 @@ export const STR = {
   // Lowercase: these ride inside a tag next to the interface name, mid-phrase. "ignore" is the panel's
   // word for hiding an interface it doesn't manage, so it translates as скрыть, not игнорировать.
   "state|Default": "По умолчанию",
-  "A subscription or peer with an expiry date shows an orange *about to expire* warning this many days ahead.":
-    "Подписка или пир со сроком действия предупреждает об истечении за столько дней.",
+  "A subscription or device with an expiry date shows an orange *about to expire* warning this many days ahead.":
+    "Подписка или устройство со сроком действия предупреждает об истечении за столько дней.",
   "theme|dark": "тёмная",
   "theme|light": "светлая",
   "ifop|starting": "запуск",
@@ -854,14 +858,14 @@ export const STR = {
   "*This panel could not fetch the published client fingerprints*, so it fell back to asking GitHub directly and hit the 60-an-hour limit. Check that the panel can reach *raw.githubusercontent.com* — with it, these rows cost no GitHub budget at all. It clears in about {v1} min.":
     "*Панели не удалось получить опубликованные отпечатки клиентов*, поэтому она обратилась к GitHub напрямую и упёрлась в лимит 60 запросов в час. Проверьте, что панель может достучаться до *raw.githubusercontent.com* — с ним эти строки не тратят лимит GitHub вообще. Лимит снимется примерно через {v1} мин.",
   "not watched": "не отслеживается",
-  "Take this interface over: stop that container and run the same server here, keeping its key, port and peers":
-    "Перенять этот интерфейс: остановить тот контейнер и поднять тот же сервер здесь, сохранив его ключ, порт и пиров",
+  "Take this interface over: stop that container and run the same server here, keeping its key, port and devices":
+    "Перенять этот интерфейс: остановить тот контейнер и поднять тот же сервер здесь, сохранив его ключ, порт и устройства",
   "Take over {v1}":
     "Перенять {v1}",
   "Take it over":
     "Перенять",
-  "swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its peers are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.":
-    "swgPanel ОСТАНОВИТ контейнер {v1} и поднимет {v2} здесь — тот же ключ, тот же порт, та же обфускация, поэтому конфигурации, уже стоящие на устройствах ваших пользователей, продолжат работать, а его пиры будут импортированы. Контейнер только останавливается, но не удаляется: если что-то пойдёт не так, нода запустит его снова, и вы сами можете запустить его, чтобы вернуться назад. Сам по себе он больше не поднимется. Дайте до минуты: контейнеру отводится время на корректное завершение, и его среде выполнения нужен момент, чтобы его убрать.",
+  "swgPanel will STOP the container {v1} and run {v2} here instead — same key, same port, same obfuscation, so the configs already on your users' devices keep working, and its devices are imported. That container is only stopped, never deleted: if anything goes wrong the node starts it again, and you can start it yourself to go back. It will not come back on its own afterwards. Give it up to a minute: the container gets a grace period to shut down cleanly, and its runtime takes a moment to clear it away.":
+    "swgPanel ОСТАНОВИТ контейнер {v1} и поднимет {v2} здесь — тот же ключ, тот же порт, та же обфускация, поэтому конфигурации, уже стоящие на устройствах ваших пользователей, продолжат работать, а его устройства будут импортированы. Контейнер только останавливается, но не удаляется: если что-то пойдёт не так, нода запустит его снова, и вы сами можете запустить его, чтобы вернуться назад. Сам по себе он больше не поднимется. Дайте до минуты: контейнеру отводится время на корректное завершение, и его среде выполнения нужен момент, чтобы его убрать.",
   "Taking it over — the node does this on its next sync.":
     "Перенимаем — нода сделает это на следующей синхронизации.",
   "Couldn't start the take-over.":
@@ -935,11 +939,11 @@ export const STR = {
   "interface conf has no Address": "в конфигурации интерфейса нет Address",
   "no free addresses in subnet": "в подсети не осталось свободных адресов",
   "public_key is not a valid WireGuard key": "public_key не является корректным ключом WireGuard",
-  "a peer with this public key already exists": "пир с таким публичным ключом уже есть",
+  "this public key is already on the interface": "этот публичный ключ уже есть на интерфейсе",
   "allowed_ips must be CIDR(s), e.g. 10.0.0.5/32": "allowed_ips должен быть CIDR, например 10.0.0.5/32",
   "allowed_ips must be CIDR(s), e.g. 0.0.0.0/0 or 10.8.0.0/24": "allowed_ips должен быть CIDR, например 0.0.0.0/0 или 10.8.0.0/24",
   "endpoint must be host:port, a.b.c.d:port or [v6]:port": "адрес подключения должен быть в виде host:port, a.b.c.d:port или [v6]:port",
-  "no peer with this public key": "пира с таким публичным ключом нет",
+  "this public key is not on the interface": "этого публичного ключа на интерфейсе нет",
   "listen_port must be a number": "listen_port должен быть числом",
   "listen_port out of range (1-65535)": "listen_port вне диапазона (1–65535)",
   "nothing to set": "нечего задавать",
@@ -962,8 +966,8 @@ export const STR = {
     "{i} в {c} на самом деле не запущен — перенимать нечего",
   "{i} in {c} does not match the config we read (its live key is a different one), so taking it over would not keep existing clients working — refusing":
     "{i} в {c} не совпадает с прочитанной конфигурацией (у работающего интерфейса другой ключ), поэтому перенос не сохранил бы работу существующих клиентов — отказано",
-  "this node already runs an interface called {i}, so the same name cannot be created here — free it first (delete that interface if it is unused, or move its peers elsewhere). Nothing was changed.":
-    "на этой ноде уже работает интерфейс с именем {i}, поэтому создать такое же имя здесь нельзя — сначала освободите его (удалите тот интерфейс, если он не нужен, либо перенесите его пиров). Ничего не изменено.",
+  "this node already runs an interface called {i}, so the same name cannot be created here — free it first (delete that interface if it is unused, or move its devices elsewhere). Nothing was changed.":
+    "на этой ноде уже работает интерфейс с именем {i}, поэтому создать такое же имя здесь нельзя — сначала освободите его (удалите тот интерфейс, если он не нужен, либо перенесите его устройства). Ничего не изменено.",
   "could not clear the restart policy on {c} — nothing was changed":
     "не удалось снять политику перезапуска с {c} — ничего не изменено",
   "could not stop {c} — nothing was changed": "не удалось остановить {c} — ничего не изменено",
@@ -971,8 +975,8 @@ export const STR = {
     "{why} — {c} запущен снова и продолжает обслуживать клиентов, ничего не перенято",
   "name taken": "имя занято",
   "Why this can't be taken over": "Почему его нельзя перенять",
-  "This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its peers to another interface. Nothing has been changed here.":
-    "На этой ноде уже работает интерфейс с именем {v1}, поэтому перенос не сможет поднять этот под тем же именем — они столкнутся. Сначала освободите имя: откройте {v1} и удалите его, если он не нужен, либо перенесите его пиров на другой интерфейс. Здесь ничего не изменено.",
+  "This node already runs an interface called {v1}, so the take-over cannot recreate this one under that name — it would collide. Free the name first: open {v1} and delete it if you don't need it, or move its devices to another interface. Nothing has been changed here.":
+    "На этой ноде уже работает интерфейс с именем {v1}, поэтому перенос не сможет поднять этот под тем же именем — они столкнутся. Сначала освободите имя: откройте {v1} и удалите его, если он не нужен, либо перенесите его устройства на другой интерфейс. Здесь ничего не изменено.",
   "Container": "Контейнер",
   "Take over": "Перенять",
   "The node does this on its next sync": "Нода сделает это на следующей синхронизации",
@@ -986,13 +990,14 @@ export const STR = {
   "tun_addr must be an IPv4 /24 CIDR, e.g. 10.66.67.1/24":
     "tun_addr должен быть IPv4-подсетью /24, например 10.66.67.1/24",
   "unknown csqtt fork": "неизвестная сборка csqtt",
-  "unknown csqtt peer": "неизвестный пир csqtt",
+  "unknown csqtt device": "неизвестное устройство csqtt",
   "Adopting csqtt server": "Принимаем сервер csqtt",
-  "Created csqtt peer": "Создан пир csqtt",
-  "Imported csqtt user from adopted server": "Пользователь csqtt импортирован с принятого сервера",
-  "Imported peer from an adopted container": "Пир импортирован из перенятого контейнера",
+  "Created csqtt peer": "Создано устройство csqtt",
+  "Imported csqtt user from adopted server": "Устройство csqtt импортировано с принятого сервера",
+  "act|Imported csqtt device from adopted server": "Устройство csqtt импортировано с принятого сервера",
+  "Imported peer from an adopted container": "Устройство импортировано из перенятого контейнера",
   "Removed csqtt instance": "Удалён экземпляр csqtt",
-  "Rotated csqtt peer password": "Пароль пира csqtt заменён",
+  "Rotated csqtt peer password": "Пароль устройства csqtt заменён",
   "Set csqtt instance": "Настроен экземпляр csqtt",
   "Moved RAW-IP": "RAW-IP перенесён",
   "tag|ignored": "скрыт",
@@ -1006,10 +1011,10 @@ export const STR = {
   "fm|throughput": "скорость",
   "Another program owns this interface — it runs in its own container":
     "Этим интерфейсом владеет другая программа — он работает в своём контейнере",
-  "col|Peer": "ПИР",
+  "col|Device": "Устройство",
   "unnamed": "без имени",
-  "This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and peers.":
-    "Этот интерфейс работает внутри контейнера *{v1}*, со своей конфигурацией — swgPanel его видит, но управлять им там не может, и изменение, сделанное здесь, откатится при следующем перезапуске того контейнера. *Перенять* остановит тот контейнер и поднимет тот же сервер нативно, сохранив его ключ, порт и пиров.",
+  "This interface runs inside the container *{v1}*, from that container's own config — swgPanel can see it but cannot manage it there, and a change made here would be undone the next time that container restarts. *Take over* stops that container and runs the same server natively, keeping its key, port and devices.":
+    "Этот интерфейс работает внутри контейнера *{v1}*, со своей конфигурацией — swgPanel его видит, но управлять им там не может, и изменение, сделанное здесь, откатится при следующем перезапуске того контейнера. *Перенять* остановит тот контейнер и поднимет тот же сервер нативно, сохранив его ключ, порт и устройства.",
   "the node no longer reports this interface inside that container — it may have been stopped, or the container removed.":
     "нода больше не сообщает об этом интерфейсе внутри того контейнера — возможно, он остановлен или контейнер удалён.",
   "tag|taking over": "перенимаем",
@@ -1038,8 +1043,8 @@ export const STR = {
   "re-install failed": "ошибка переустановки",
   "convert failed": "ошибка конвертации",
   "Not a secure connection": "Соединение не защищено",
-  "Your browser only provides Web Crypto over https:// (or http://localhost), so creating peers, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected.":
-    "Браузер выдаёт Web Crypto только по https:// (или http://localhost), поэтому здесь не будут работать создание пиров, разблокировка Хранилища шифрования и показ конфигов и QR-кодов. На мониторинг это не влияет.",
+  "Your browser only provides Web Crypto over https:// (or http://localhost), so creating devices, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected.":
+    "Браузер выдаёт Web Crypto только по https:// (или http://localhost), поэтому здесь не будут работать создание устройств, разблокировка Хранилища шифрования и показ конфигов и QR-кодов. На мониторинг это не влияет.",
   "This panel needs a secure connection: your browser only provides the Web Crypto it uses to generate keys over https:// (or http://localhost). Reach the panel over https://, or tunnel it to http://127.0.0.1.":
     "Панели нужно защищённое соединение: браузер выдаёт Web Crypto, которым генерируются ключи, только по https:// (или http://localhost). Откройте панель по https:// или пробросьте её на http://127.0.0.1.",
   "update failed": "ошибка обновления",
@@ -1089,11 +1094,11 @@ export const STR = {
   "Theme: Dark — click for Auto": "Тема: тёмная — нажмите для авто",
 
   // ── config-storage banner (js/ui.js StoreOffBanner) ────────────────────────────────────────────
-  "This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing peers then need a one-time Rotate-keys to capture a config):":
-    "Эта панель управляется декларативно, поэтому настройка хранения конфигов задаётся её конфигурацией. Задайте это и пересоберите (существующим пирам затем нужна разовая смена ключей, чтобы конфиг сохранился):",
+  "This panel is managed declaratively, so its config-storage setting comes from its configuration. Set this and rebuild (existing devices then need a one-time Rotate-keys to capture a config):":
+    "Эта панель управляется декларативно, поэтому настройка хранения конфигов задаётся её конфигурацией. Задайте это и пересоберите (существующим устройствам затем нужна разовая смена ключей, чтобы конфиг сохранился):",
   "Config storage is off.": "Хранение конфигов выключено.",
-  "Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a peer is created — existing peers can't be re-shared. Run this on the {host} to enable it (existing peers then need a one-time Rotate-keys to capture a config):":
-    "Конфиги клиентов (с приватными ключами) не хранятся на панели — QR и загрузка работают только сразу после создания пира, переотправить существующие нельзя. Чтобы включить, выполните на {host} (существующим пирам затем понадобится однократная смена ключей, чтобы конфиг сохранился):",
+  "Client configs (with their private keys) aren't kept on the panel, so QR codes and downloads only work right after a device is created — existing devices can't be re-shared. Run this on the {host} to enable it (existing devices then need a one-time Rotate-keys to capture a config):":
+    "Конфиги клиентов (с приватными ключами) не хранятся на панели — QR и загрузка работают только сразу после создания устройства, переотправить существующие нельзя. Чтобы включить, выполните на {host} (существующим устройствам затем понадобится однократная смена ключей, чтобы конфиг сохранился):",
   "Docker host": "хосте Docker",
   "panel host": "хосте панели",
 
@@ -1108,7 +1113,7 @@ export const STR = {
   "col|Address": "Адрес",
   "col|Node": "Нода",
   "col|IF": "IF",
-  "col|Peers": "Пиры",
+  "col|Devices": "Устройства",
   "col|Nodes": "Ноды",
   "col|Online": "Онлайн",
   "col|Rate": "Скорость",
@@ -1118,19 +1123,19 @@ export const STR = {
   // ── peer-grid rows, actions and pager (js/grids.js) ────────────────────────────────────────────
   "Double-click for QR / configs": "Двойной клик — QR и конфиги",
   "Click to open this user's details": "Открыть карточку пользователя",
-  "Assign this peer to a user": "Назначить пира пользователю",
+  "Assign this device to a user": "Назначить устройство пользователю",
   "Show QR / configs": "Показать QR и конфиги",
   "Unavailable while the node is down / converting": "Недоступно, пока нода не в строю или конвертируется",
-  "Edit peer": "Изменить пира",
-  "Delete peer": "Удалить пира",
-  "Unassign peer": "Отвязать пира",
+  "Edit device": "Изменить устройство",
+  "Delete device": "Удалить устройство",
+  "Unassign device": "Отвязать устройство",
   "Recreate & rekey — {iface} is gone with no recoverable key; recreate it fresh and reissue every client's config":
     "Пересоздать с новым ключом — {iface} утерян, ключ восстановить нельзя; создать заново и переиздать конфиги всем клиентам",
-  "Restore interface {iface} (recreate the missing interface with its original identity — recovers every peer on it)":
-    "Восстановить интерфейс {iface} (создать пропавший интерфейс с прежней идентичностью — вернёт всех его пиров)",
+  "Restore interface {iface} (recreate the missing interface with its original identity — recovers every device on it)":
+    "Восстановить интерфейс {iface} (создать пропавший интерфейс с прежней идентичностью — вернёт все его устройства)",
   "Fix address — {ip} is outside {iface}'s subnet": "Исправить адрес — {ip} вне подсети {iface}",
   "Search title, address…": "Поиск по имени, адресу…",
-  "New peer": "Новый пир",
+  "New device": "Новое устройство",
   "Rows per page": "Строк на странице",
   "{from}–{to} of {total}": "{from}–{to} из {total}",
   "Older release": "Предыдущий релиз",
@@ -1145,7 +1150,7 @@ export const STR = {
   // Counted nouns go through plural() (see PLURALS below) — Russian picks between three forms by the last
   // digit, so "3 интерфейса" and "5 интерфейсов" cannot both come from one string with an "s" glued on.
   // budget-ok: toast, wraps
-  "This user has no peers to rotate.": "У этого пользователя нет пиров для смены ключей.",
+  "This user has no devices to rotate.": "У этого пользователя нет устройств для смены ключей.",
   "Rotate all keys · {name}": "Смена всех ключей · {name}",
   "Rotate all keys": "Сменить ключи",
   // The count is INTERPOLATED, so it arrives nominative ("1 пир", "3 пира") and cannot be declined. The first
@@ -1157,7 +1162,7 @@ export const STR = {
     "Смена ключей у пользователя {name}. Затронуто: {what}. Все существующие конфиги, QR и ссылки перестанут работать — каждое устройство придётся импортировать заново. Отменить нельзя.",
   // budget-ok: toast, wraps
   "Rotated keys for {count} — every device must re-import.": "Ключи сменены: {count} — каждое устройство нужно импортировать заново.",
-  "Unassign peer · {name}": "Отвязать пира · {name}",
+  "Unassign device · {name}": "Отвязать устройство · {name}",
   "Unassign": "Отвязать",
   "This revokes access immediately and is irreversible — the keys change, so re-assigning later means sending the user a brand-new QR / config to import.":
     "Доступ отзывается сразу и необратимо — ключи меняются, поэтому при повторной привязке пользователю нужно выдать новый QR или конфиг.",
@@ -1165,23 +1170,23 @@ export const STR = {
   "Delete this entry?": "Удалить эту запись?",
   "Delete webhook": "Удалить вебхук",
   "Delete custom list": "Удалить свой список",
-  "This is irreversible — the peer's key is removed from every interface it's deployed on.":
-    "Действие необратимо — ключ пира удаляется со всех интерфейсов, где он развёрнут.",
+  "This is irreversible — the device's key is removed from every interface it has a connection on.":
+    "Действие необратимо — ключ устройства удаляется со всех интерфейсов, где у него есть подключение.",
 
   // ── restoring a missing interface / fixing an out-of-subnet address ─────────────────────────────
   "more than {count}": "больше {count}",
-  "This isn't a brief hiccup or a peer still being created — the interface has stayed missing for {dur}.":
-    "Это не кратковременный сбой и не пир в процессе создания — интерфейс отсутствует уже {dur}.",
+  "This isn't a brief hiccup or a device still being created — the interface has stayed missing for {dur}.":
+    "Это не кратковременный сбой и не устройство в процессе создания — интерфейс отсутствует уже {dur}.",
   "the operator vault": "хранилища оператора",
   "the node's own backup": "резервной копии на ноде",
   "The panel has no saved configuration for interface {iface} on {node} yet, so it can't be recreated automatically. {gate}":
     "У панели пока нет сохранённой конфигурации интерфейса {iface} на {node}, поэтому пересоздать его автоматически нельзя. {gate}",
-  "Recreate the missing interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. This restores the INTERFACE, not a single peer — every peer that lives on {iface} re-converges over the next few syncs, and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
-    "Пересоздать пропавший интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не один пир — все пиры на {iface} сойдутся за несколько синхронизаций, а существующие клиенты продолжат работать (раздавать новые QR и конфиги не нужно). {unlock}{gate}",
+  "Recreate the missing interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. This restores the INTERFACE, not a single device — every device on {iface} re-converges over the next few syncs, and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
+    "Пересоздать пропавший интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не одно устройство — все устройства на {iface} сойдутся за несколько синхронизаций, а существующие клиенты продолжат работать (раздавать новые QR и конфиги не нужно). {unlock}{gate}",
   "You'll be asked to unlock the vault first to release the escrowed key. ":
     "Сначала попросим разблокировать хранилище, чтобы выдать депонированный ключ. ",
-  "Recreate the missing interface {iface} on {node} with its saved settings. This restores the INTERFACE, not a single peer. The original server key can't be recovered, so the interface gets a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
-    "Пересоздать пропавший интерфейс {iface} на {node} с сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не один пир. Исходный ключ сервера восстановить нельзя, поэтому интерфейс получит НОВЫЙ ключ — каждому клиенту на {iface} придётся импортировать свежий QR или конфиг. {gate}",
+  "Recreate the missing interface {iface} on {node} with its saved settings. This restores the INTERFACE, not a single device. The original server key can't be recovered, so the interface gets a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
+    "Пересоздать пропавший интерфейс {iface} на {node} с сохранёнными настройками. Восстанавливается ИНТЕРФЕЙС, а не одно устройство. Исходный ключ сервера восстановить нельзя, поэтому интерфейс получит НОВЫЙ ключ — каждому клиенту на {iface} придётся импортировать свежий QR или конфиг. {gate}",
   // budget-ok: sheet title, 620px wide
   "Restore interface · {where}": "Восстановление интерфейса · {where}",
   "Restore interface": "Восстановить интерфейс",
@@ -1191,20 +1196,20 @@ export const STR = {
   "Rebuild interface · {where}": "Пересборка интерфейса · {where}",
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Rebuild interface": "Пересобрать интерфейс",
-  "The device is gone from the node — rebuild it from the saved config with its original server key":
-    "Устройство исчезло с ноды — пересоберите интерфейс из сохранённой конфигурации с его исходным ключом сервера",
+  "The node still lists the interface, but the system no longer has it — rebuild it from the saved config with its original server key":
+    "Нода ещё видит интерфейс, но в системе его уже нет — пересоберите его из сохранённой конфигурации с исходным ключом сервера",
   "Confirming it's really down (a couple of minutes) before Rebuild is offered":
     "Убеждаемся, что он действительно лежит (пара минут), прежде чем предлагать пересборку",
   "This isn't a brief bounce — the interface has been down on the node for {dur}.":
     "Это не короткий перезапуск — интерфейс лежит на ноде уже {dur}.",
-  "Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The device is gone from the node, so there is nothing left to restart — this recreates it. Every peer on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
-    "Пересобрать лежащий интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Устройство исчезло с ноды, перезапускать нечего — интерфейс будет создан заново. Все пиры на {iface} сойдутся за несколько синхронизаций, а уже розданные клиентам конфиги продолжат работать (перевыпускать QR не нужно). {unlock}{gate}",
-  "Rebuild the down interface {iface} on {node} with its saved settings. The device is gone from the node, so there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
-    "Пересобрать лежащий интерфейс {iface} на {node} с сохранёнными настройками. Устройство исчезло с ноды, перезапускать нечего. Исходный ключ сервера восстановить неоткуда, поэтому интерфейс вернётся с НОВЫМ ключом — каждому клиенту на {iface} придётся заново импортировать конфиг или QR. {gate}",
+  "Rebuild the down interface {iface} on {node} with its ORIGINAL server key (from {src}) and saved settings. The node still lists it, but the system no longer has it — there is nothing left to restart, so this recreates it. Every device on {iface} re-converges over the next few syncs and existing clients keep working (no new QR / config to distribute). {unlock}{gate}":
+    "Пересобрать лежащий интерфейс {iface} на {node} с ИСХОДНЫМ ключом сервера (из {src}) и сохранёнными настройками. Нода ещё видит его, но в системе его уже нет — перезапускать нечего, он будет создан заново. Все устройства на {iface} сойдутся за несколько синхронизаций, а уже розданные клиентам конфиги продолжат работать (перевыпускать QR не нужно). {unlock}{gate}",
+  "Rebuild the down interface {iface} on {node} with its saved settings. The node still lists it, but the system no longer has it — there is nothing left to restart. Its original server key can't be recovered, so the interface comes back with a NEW key — every client on {iface} must re-import a fresh QR / config. {gate}":
+    "Пересобрать лежащий интерфейс {iface} на {node} с сохранёнными настройками. Нода ещё видит его, но в системе его уже нет — перезапускать нечего. Исходный ключ сервера восстановить неоткуда, поэтому интерфейс вернётся с НОВЫМ ключом — каждому клиенту на {iface} придётся заново импортировать конфиг или QR. {gate}",
   // budget-ok: toast, wraps
   "Vault restore failed: {err}": "Не удалось восстановить из хранилища: {err}",
-  "Restoring interface {iface} on {node} — its peers re-converge over the next syncs.":
-    "Восстанавливаем интерфейс {iface} на {node} — его пиры сойдутся за следующие синхронизации.",
+  "Restoring interface {iface} on {node} — its devices re-converge over the next syncs.":
+    "Восстанавливаем интерфейс {iface} на {node} — его устройства сойдутся за следующие синхронизации.",
   "Interface {iface} is back — rekeying {count}; hand out the fresh configs.":
     "Интерфейс {iface} вернулся — меняем ключи: {count}; раздайте свежие конфиги.",
   "No interfaces to restore yet — a missing interface must persist a couple of minutes first.":
@@ -1218,36 +1223,36 @@ export const STR = {
   "Restore {count} · {node}": "Восстановить {count} · {node}",
   // budget-ok: confirm button, foot has a grow spacer
   "Restore {n}": "Восстановить {n}",
-  "Recreate {count} missing on {node} with their saved settings and, where recoverable, their ORIGINAL server keys — every peer re-converges.{vault}{newkey} This is the node-rebuild recovery: after re-installing the box, one press brings its interfaces back.":
-    "Пересоздать пропавшие ({count}) на {node} с сохранёнными настройками и, где возможно, с ИСХОДНЫМИ ключами сервера — все пиры сойдутся.{vault}{newkey} Это восстановление после пересборки ноды: переустановили сервер — одно нажатие возвращает его интерфейсы.",
+  "Recreate {count} missing on {node} with their saved settings and, where recoverable, their ORIGINAL server keys — every device re-converges.{vault}{newkey} This is the node-rebuild recovery: after re-installing the box, one press brings its interfaces back.":
+    "Пересоздать пропавшие ({count}) на {node} с сохранёнными настройками и, где возможно, с ИСХОДНЫМИ ключами сервера — все устройства сойдутся.{vault}{newkey} Это восстановление после пересборки ноды: переустановили сервер — одно нажатие возвращает его интерфейсы.",
   " You'll unlock the vault once to release the escrowed keys.":   // budget-ok: modal body, wraps
     " Хранилище нужно будет разблокировать один раз, чтобы выдать депонированные ключи.",
   "new key": "новый ключ",
   "(from vault)": "(из хранилища)",
   "{iface}: {err}": "{iface}: {err}",
-  "Restoring {count} on {node}{failed} — peers re-converge over the next syncs.":
-    "Восстанавливаем {count} на {node}{failed} — пиры сойдутся за следующие синхронизации.",
+  "Restoring {count} on {node}{failed} — devices re-converge over the next syncs.":
+    "Восстанавливаем {count} на {node}{failed} — устройства сойдутся за следующие синхронизации.",
   " ({n} failed)": " ({n} с ошибкой)",
-  "kind|peer": "пир",
+  "kind|device": "устройство",
   "kind|user": "пользователь",
   "This isn't a transient state — the address has stayed out of range for {dur}.":
     "Это не временное состояние — адрес вне диапазона уже {dur}.",
   // budget-ok: sheet title, 620px wide
   "Fix {who} · {where}": "Исправить {who} · {where}",
   "Fix address": "Исправить адрес",
-  "This peer's address {ip} is outside {iface}'s subnet on {node}, so the node can't add it. Fix reassigns the peer the LOWEST free address in {iface}'s subnet — the next one not already taken by another peer on that interface — then the node re-converges. If this peer runs on {iface} across several nodes, they all move to the one new address. Keys and PSK stay the same. {gate}":
-    "Адрес пира {ip} вне подсети {iface} на {node}, поэтому нода не может его добавить. Исправление выдаст пиру САМЫЙ МЛАДШИЙ свободный адрес в подсети {iface} — первый не занятый другим пиром на этом интерфейсе — после чего нода сойдётся. Если этот пир живёт на {iface} сразу на нескольких нодах, все перейдут на один новый адрес. Ключи и PSK не меняются. {gate}",
+  "This device's address {ip} is outside {iface}'s subnet on {node}, so the node can't add it. Fix reassigns the device the LOWEST free address in {iface}'s subnet — the next one not already taken by another device on that interface — then the node re-converges. If this device runs on {iface} across several nodes, they all move to the one new address. Keys and PSK stay the same. {gate}":
+    "Адрес устройства {ip} вне подсети {iface} на {node}, поэтому нода не может его добавить. Исправление выдаст устройству САМЫЙ МЛАДШИЙ свободный адрес в подсети {iface} — первый не занятый другим устройством на этом интерфейсе — после чего нода сойдётся. Если это устройство подключено к {iface} сразу на нескольких нодах, все подключения перейдут на один новый адрес. Ключи и PSK не меняются. {gate}",
   "Address fixed{to}.": "Адрес исправлен{to}.",
   "Nothing to restore yet — a missing interface must persist a couple of minutes before it's offered.":
     "Восстанавливать пока нечего — интерфейс должен отсутствовать пару минут, прежде чем это предложат.",
   // budget-ok: sheet title, 620px wide
   "Restore {count} missing": "Восстановить пропавшие ({count})",
-  "Recreate {count} missing with saved settings and, where recoverable, the ORIGINAL server key — every dangling peer on {them} re-converges.{dirty} Only interfaces missing long enough to be a real outage are included.":
-    "Пересоздать пропавшие ({count}) с сохранёнными настройками и, где возможно, с ИСХОДНЫМ ключом сервера — все потерянные пиры на {them} сойдутся.{dirty} Включены только интерфейсы, отсутствующие достаточно долго, чтобы это был настоящий сбой.",
+  "Recreate {count} missing with saved settings and, where recoverable, the ORIGINAL server key — every dangling device on {them} re-converges.{dirty} Only interfaces missing long enough to be a real outage are included.":
+    "Пересоздать пропавшие ({count}) с сохранёнными настройками и, где возможно, с ИСХОДНЫМ ключом сервера — все потерянные устройства на {them} сойдутся.{dirty} Включены только интерфейсы, отсутствующие достаточно долго, чтобы это был настоящий сбой.",
   "ref|it": "нём",
   "ref|them": "них",
-  "Restoring {count} — peers re-converge over the next syncs.":
-    "Восстанавливаем {count} — пиры сойдутся за следующие синхронизации.",
+  "Restoring {count} — devices re-converge over the next syncs.":
+    "Восстанавливаем {count} — устройства сойдутся за следующие синхронизации.",
   "Nothing to fix yet — a broken address must persist a couple of minutes before it's offered.":
     "Исправлять пока нечего — неверный адрес должен продержаться пару минут, прежде чем это предложат.",
   // budget-ok: sheet title, 620px wide
@@ -1255,7 +1260,7 @@ export const STR = {
   // budget-ok: confirm button, foot has a grow spacer
   "Fix {n}": "Исправить {n}",
   "Reassign each of these {count} the LOWEST free address in its interface's subnet (the next one not already taken on that interface), then let the nodes re-converge. Keys and PSK are unchanged. Only records wrong long enough to be a real mismatch are included.":
-    "Выдать каждому из этих пиров ({count}) САМЫЙ МЛАДШИЙ свободный адрес в подсети его интерфейса (первый не занятый на этом интерфейсе), после чего ноды сойдутся. Ключи и PSK не меняются. Включены только записи, неверные достаточно долго, чтобы это было настоящим расхождением.",
+    "Выдать каждому из этих устройств ({count}) САМЫЙ МЛАДШИЙ свободный адрес в подсети его интерфейса (первый не занятый на этом интерфейсе), после чего ноды сойдутся. Ключи и PSK не меняются. Включены только записи, неверные достаточно долго, чтобы это было настоящим расхождением.",
   // budget-ok: toast, wraps
   "Fixed {count}.": "Исправлено: {count}.",
 
@@ -1266,14 +1271,14 @@ export const STR = {
   "Unblock access · {name}": "Открыть доступ · {name}",
   "Block": "Заблокировать",
   "Unblock": "Разблокировать",
-  "This removes the peer from every server it's deployed on, cutting its connection within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.":
-    "Пир снимается со всех серверов, где он развёрнут, и соединение обрывается в течение синхронизации. Ключи не меняются, поэтому при открытии доступа заработает тот же конфиг — новый QR не нужен.",
-  "This restores the peer on every server it's deployed on. It reconnects with its existing keys once the servers converge.":
-    "Пир возвращается на все серверы, где он развёрнут, и переподключается со своими ключами, как только серверы сойдутся.",
-  "This blocks every peer of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.":
-    "Закрываются все пиры пользователя, а если у него есть подписка — отключается её страница: ссылка по-прежнему открывается, но показывает «Подписка отключена». Ничего не удаляется: при открытии доступа возвращаются и связь, и тот же адрес подписки.",
-  "This restores every peer and re-enables the subscription page. Connections come back once the servers converge.":
-    "Возвращаются все пиры и включается страница подписки. Соединения восстановятся, как только серверы сойдутся.",
+  "This removes the device from every server it has a connection on, cutting it off within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.":
+    "Устройство снимается со всех серверов, где у него есть подключение, и отключается в течение синхронизации. Ключи не меняются, поэтому при открытии доступа заработает тот же конфиг — новый QR не нужен.",
+  "This restores the device on every server it has a connection on. It reconnects with its existing keys once the servers converge.":
+    "Устройство возвращается на все серверы, где у него есть подключение, и переподключается со своими ключами, как только серверы сойдутся.",
+  "This blocks every device of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.":
+    "Блокируются все устройства пользователя, а если у него есть подписка — отключается её страница: ссылка по-прежнему открывается, но показывает «Подписка отключена». Ничего не удаляется: при открытии доступа возвращаются и связь, и тот же адрес подписки.",
+  "This restores every device and re-enables the subscription page. Connections come back once the servers converge.":
+    "Возвращаются все устройства и включается страница подписки. Соединения восстановятся, как только серверы сойдутся.",
   "Blocked because the user is blocked — unblock the user": "Закрыт вместе с пользователем — откройте доступ пользователю",
 
   // ── the user picker (js/peer-actions.js UserCombo) ─────────────────────────────────────────────
@@ -1325,6 +1330,23 @@ export const STR = {
   "New token *{label}* — copy it now, it won't be shown again.": "Новый токен *{label}* — скопируйте сейчас, больше он не покажется.",
   "Token": "Токен",
   "No tokens yet — create one to let an external system read the fleet.": "Токенов пока нет — создайте, чтобы внешняя система могла читать состояние флота.",
+  // the CSQTT app's access (1.8.12 item 27): Settings → Integrations → Apps, and the «Code for the app» sheet. No string
+  // here says «подключ…» (a device's VPN connections keep that word) and none calls the app's access a token.
+  "Setting up from the CSQTT app?": "Ставите через приложение CSQTT?",
+  "Code for the app": "Код для приложения",
+  "Scan it in the CSQTT app, or copy it there.": "Отсканируйте его в приложении CSQTT или скопируйте туда.",
+  "Valid until {v1}, once.": "Действует до {v1}, один раз.",
+  "The app will be able to add nodes and create CSQTT servers on them.": "Приложение сможет добавлять ноды и создавать на них серверы CSQTT.",
+  "Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.":
+    "Приложения, которые могут добавлять ноды и создавать на них серверы CSQTT. Выключатель внешнего API на них не влияет.",
+  "No app has access yet.": "Пока ни у одного приложения нет доступа.",
+  "Revoke access": "Отозвать доступ",
+  "Revoke *{label}*? The app loses access to this panel at once. What it created stays.":
+    "Отозвать *{label}*? Приложение сразу потеряет доступ к панели. Всё, что оно создало, останется.",
+  "App added: {v1}": "Приложение добавлено: {v1}",
+  "added {v1}": "добавлено {v1}",
+  "via the app {v1}": "через приложение {v1}",
+  "Code copied": "Код скопирован",
   "Webhooks": "Вебхуки",
   // budget-ok: button tooltip, no box
   "Send a test ping": "Отправить тестовый пинг",
@@ -1335,14 +1357,15 @@ export const STR = {
   "liveness + counts (no auth)": "живость и счётчики (без авторизации)",
   "Prometheus exposition": "экспозиция Prometheus",
   "nodes with status + counts": "ноды со статусом и счётчиками",
-  "peers + last-handshake timing": "пиры и время последнего хендшейка",
-  "all peers, per-node presence": "все пиры, присутствие по нодам",
+  "devices + last-handshake timing": "устройства и время последнего хендшейка",
+  "all devices, per-node presence": "все устройства, присутствие по нодам",
   "fleet totals": "итоги по флоту",
   "Test it": "Проверить",
   "Command": "Команда",
   "Prometheus scrape config": "Конфиг сбора для Prometheus",
   "None — plain HTTP (behind a reverse proxy / Cloudflare)": "Нет — обычный HTTP (за обратным прокси / Cloudflare)",
   "Let's Encrypt (HTTP-01 — needs port 80 reachable)": "Let's Encrypt (HTTP-01 — нужен доступный порт 80)",
+  "Let's Encrypt for this IP (needs port 80 reachable)": "Let's Encrypt для этого IP (нужен доступный порт 80)",
   "Let's Encrypt via Cloudflare DNS (no port 80; needs a token)": "Let's Encrypt через DNS Cloudflare (без порта 80; нужен токен)",
   "Cloudflare Origin certificate (15y — only valid behind Cloudflare)": "Сертификат Cloudflare Origin (15 лет — работает только за Cloudflare)",
   "Self-signed": "Самоподписанный",
@@ -1464,8 +1487,8 @@ export const STR = {
   "The operator console is served here now, and you're signed in. The panel's own address answers only what the nodes ask for — so close the other tab, it can't open the console any more.":
     "Операторская консоль теперь обслуживается здесь, и вы уже вошли. Собственный адрес панели отвечает только на то, что спрашивают ноды, — так что закройте ту вкладку, консоль она больше не откроет.",
   "https://sub.example.com  or  https://example.com/swgsub": "https://sub.example.com  или  https://example.com/swgsub",
-  "*This panel's address is managed declaratively.* Its URL, listen address, mount path and certificate come from the configuration that built this machine, so they are shown here rather than edited here — change them there and rebuild. Everything the panel is *for* is unaffected: peers, interfaces, routing and subscriptions all work exactly as they do anywhere else.":
-    "*Адрес этой панели задан декларативно.* Её URL, адрес прослушивания, путь монтирования и сертификат берутся из конфигурации, которая собрала эту машину, поэтому здесь они показаны, а не редактируются — измените их там и пересоберите. На то, *ради чего* панель существует, это не влияет: пиры, интерфейсы, маршрутизация и подписки работают ровно так же, как везде.",
+  "*This panel's address is managed declaratively.* Its URL, listen address, mount path and certificate come from the configuration that built this machine, so they are shown here rather than edited here — change them there and rebuild. Everything the panel is *for* is unaffected: devices, interfaces, routing and subscriptions all work exactly as they do anywhere else.":
+    "*Адрес этой панели задан декларативно.* Её URL, адрес прослушивания, путь монтирования и сертификат берутся из конфигурации, которая собрала эту машину, поэтому здесь они показаны, а не редактируются — измените их там и пересоберите. На то, *ради чего* панель существует, это не влияет: устройства, интерфейсы, маршрутизация и подписки работают ровно так же, как везде.",
   "Where this panel's address is set": "Где задаётся адрес этой панели",
   "These options carry what this panel is running right now — where it listens, the hostname it advertises, the path it is mounted at. Edit them in your configuration, rebuild, and this screen follows.":
     "В этих опциях — то, с чем панель работает прямо сейчас: где она слушает, какое имя хоста объявляет, по какому пути смонтирована. Измените их в своей конфигурации, пересоберите — и этот экран последует за ними.",
@@ -1588,8 +1611,8 @@ export const STR = {
   "Which forks appear in the *{v1}* picker when you add a proxy to a node, and each fork's colour. Unticking one only *hides it from that list* — it never touches proxies you've already deployed. {v2}":
     "Какие форки показываются в списке *{v1}*, когда вы добавляете прокси на ноду, и какого цвета каждый форк. Снятая галочка только *убирает форк из этого списка* — она никак не трогает уже развёрнутые прокси. {v2}",
   "Auto-update schedule": "Расписание автообновления",
-  "The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.)":
-    "Панель проверяет форк каждого развёрнутого прокси на новый релиз и, если он есть, сама обновляет бинарник и перезапускает прокси. Перезапуск ненадолго отключает клиентов этого прокси, поэтому выберите *тихий час*. (Панель готовит обновление; каждая нода применяет его на своей следующей синхронизации.)",
+  "The panel checks each deployed proxy's fork for a newer release and, if there is one, updates the binary and restarts the proxy automatically. A restart briefly drops that proxy's clients, so pick a *quiet hour*. (The panel stages the update; each node applies it on its next sync.) A fork held on a version is skipped. WDTT and csqtt servers are not on this schedule: they follow the panel's own build when the panel updates.":
+    "Панель проверяет форк каждого развёрнутого прокси на новый релиз и, если он есть, сама обновляет бинарник и перезапускает прокси. Перезапуск ненадолго отключает клиентов этого прокси, поэтому выберите *тихий час*. (Панель готовит обновление; каждая нода применяет его на своей следующей синхронизации.) Форк, удерживаемый на версии, пропускается. Серверы WDTT и csqtt не входят в это расписание: они следуют сборке самой панели, когда обновляется панель.",
   "How often": "Как часто",
   "Every day": "Каждый день",
 
@@ -1618,7 +1641,7 @@ export const STR = {
     "Когда каждая нода заново скачивает свои списки. Обновление ненадолго перезагружает наборы сопоставления на ноде, и клиенты могут это почувствовать — поэтому ставьте его на *тихий час*. (Неудачная загрузка повторится на следующей синхронизации; пока что работают прежние списки.)",
   "Continuous (rolling ": "Непрерывно (скользящее ",
   "Reset": "Сбросить",
-  "Peer health detection": "Определение состояния пиров",
+  "Device health detection": "Определение состояния устройств",
   // budget-ok: section heading, own line
   "Defaults": "Значения по умолчанию",
   "https://8.8.8.8/dns-query, 1.1.1.1": "https://8.8.8.8/dns-query, 1.1.1.1",
@@ -1654,8 +1677,8 @@ export const STR = {
     "Только сбои: то, что не применилось, не запустилось или не синхронизировалось.",
   "Failures, and anything degraded, retrying or falling back.":
     "Сбои, а также всё, что работает с деградацией, повторяет попытку или переключилось на запасной вариант.",
-  "Also every change of state: an interface coming up, a peer added, a route installed. The default.":
-    "Плюс каждое изменение состояния: интерфейс поднялся, пир добавлен, маршрут установлен. По умолчанию.",
+  "Also every change of state: an interface coming up, a device added, a route installed. The default.":
+    "Плюс каждое изменение состояния: интерфейс поднялся, устройство добавлено, маршрут установлен. По умолчанию.",
   "Everything, including each routing pass and every site your users open.":
     "Всё, включая каждый проход маршрутизации и каждый сайт, который открывают ваши пользователи.",
   // what Off deletes and what it cannot, per kind of server (q189 DN-2 / NLH-2)
@@ -1717,8 +1740,8 @@ export const STR = {
   "Applied": "Применён",
   "Relays, turn proxies and WDTT / csqtt servers join the budget the next time they restart.":
     "Ретрансляторы, turn-прокси и серверы WDTT / csqtt войдут в лимит при своём следующем перезапуске.",
-  "Kernel messages (the P2P guard, network devices) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.":
-    "Сообщения ядра (защита от P2P, сетевые устройства) и строки запуска и остановки интерфейсов WireGuard остаются в системном журнале, вне лимита.",
+  "Kernel messages (the P2P guard, network interfaces) and WireGuard interfaces' own start and stop lines stay in the system journal, outside the budget.":
+    "Сообщения ядра (защита от P2P, сетевые интерфейсы) и строки запуска и остановки интерфейсов WireGuard остаются в системном журнале, вне лимита.",
   "In docker the budget holds swg's own log files and the containers a node launches; each container's own docker log (10 MB × 3) is not counted.":
     "В docker лимит распространяется на файлы логов swg и на контейнеры, которые запускает нода; собственный docker-лог каждого контейнера (10 МБ × 3) не учитывается.",
   "log budget → {v1} MB": "лимит логов → {v1} МБ",
@@ -1958,8 +1981,10 @@ export const STR = {
   "Nothing counted yet.": "Пока ничего не посчитано.",
   "Includes devices no longer theirs (deleted or handed on): {n}": "Включает устройства, которые им больше не принадлежат (удалены или переданы): {n}",
   "The whole device — including what it carried for an earlier owner.": "Всё устройство — включая то, что оно передало для прежнего владельца.",
-  "This peer's total across all its deployments — every row of it repeats it.": "Итог пира по всем его размещениям — он повторяется в каждой его строке.",
-  "The whole peer, not only the deployments this filter shows.": "Весь пир, а не только размещения, которые показывает этот фильтр.",
+  "This device's total across all its connections — every row of it repeats it.":
+    "Итог устройства по всем его подключениям — он повторяется в каждой его строке.",
+  "The whole device, not only the connections this filter shows.":
+    "Всё устройство, а не только подключения, которые показывает этот фильтр.",
   "On {v1} now: {v2} — since the interface came up": "Сейчас на {v1}: {v2} — с момента поднятия интерфейса",
   "No traffic in this window.": "За этот период трафика нет.",
   "Traffic": "Трафик",
@@ -1974,23 +1999,23 @@ export const STR = {
   "Devices · {n}": "Устройства · {n}",
   "({n} no longer theirs)": "(больше не принадлежат: {n})",
   "No devices yet": "Устройств пока нет",
-  "Add a peer for this user and its traffic appears here.": "Добавьте пользователю пир — его трафик появится здесь.",
+  "Add a device for this user and its traffic appears here.": "Добавьте пользователю устройство — его трафик появится здесь.",
   "5 minutes": "5 минут",
   "15 minutes": "15 минут",
   "1 hour": "1 час",
   "1 day": "1 день",
   "Infinite history": "Бесконечная история",
   "History resolution": "Детализация истории",
-  "How much detail the per-peer traffic graphs can show. Finer costs more disk. A change applies from the next day — today keeps the detail it started with.":
-    "Насколько подробными могут быть графики трафика пиров. Чем подробнее, тем больше места на диске. Изменение действует со следующих суток — сегодняшние сохраняют прежнюю детализацию.",
+  "How much detail the per-device traffic graphs can show. Finer costs more disk. A change applies from the next day — today keeps the detail it started with.":
+    "Насколько подробными могут быть графики трафика устройств. Чем подробнее, тем больше места на диске. Изменение действует со следующих суток — сегодняшние сохраняют прежнюю детализацию.",
   "Could not read how much disk the traffic history uses.": "Не удалось узнать, сколько места занимает история трафика.",
   "Measuring the traffic history…": "Измеряем историю трафика…",
   "Traffic totals are off, so nothing is being counted: {v1}": "Учёт трафика выключен, поэтому ничего не считается: {v1}",
   "Traffic history uses {v1} in {v2} ({v3} free on that disk).": "История трафика занимает {v1} в {v2} (свободно на этом диске: {v3}).",
-  "At {v1} resolution and {v2} active peers it will grow by about {v3} a day ({v4} a year) — an estimate until a full day is recorded.":
-    "При детализации {v1} и {v2} активных пирах она будет расти примерно на {v3} в сутки ({v4} в год) — это оценка, пока не записаны полные сутки.",
-  "At {v1} resolution and {v2} active peers it grows by about {v3} a day ({v4} a year).":
-    "При детализации {v1} и {v2} активных пирах она растёт примерно на {v3} в сутки ({v4} в год).",
+  "At {v1} resolution and {v2} active devices it will grow by about {v3} a day ({v4} a year) — an estimate until a full day is recorded.":
+    "При детализации {v1} и {v2} активных устройствах она будет расти примерно на {v3} в сутки ({v4} в год) — это оценка, пока не записаны полные сутки.",
+  "At {v1} resolution and {v2} active devices it grows by about {v3} a day ({v4} a year).":
+    "При детализации {v1} и {v2} активных устройствах она растёт примерно на {v3} в сутки ({v4} в год).",
   "Turn off infinite history?": "Выключить бесконечную историю?",
   "Turn off": "Выключить",
   "Infinite history — on": "Бесконечная история — включена",
@@ -1998,8 +2023,8 @@ export const STR = {
     "Бесконечная история — выключена: детализация старше 33 дней удаляется",
   "The detail is kept for the last 33 days; totals for any period are always kept.":
     "Детализация хранится за последние 33 дня; итоги за любой период хранятся всегда.",
-  "Keep every peer's detailed traffic — at the history resolution below — for ever. Turn this off to keep that detail for the last 33 days only; totals for any period are always kept.":
-    "Хранить подробный трафик каждого пира — с детализацией, заданной ниже, — всегда. Выключите, чтобы хранить эту детализацию только за последние 33 дня; итоги за любой период хранятся всегда.",
+  "Keep every device's detailed traffic — at the history resolution below — for ever. Turn this off to keep that detail for the last 33 days only; totals for any period are always kept.":
+    "Хранить подробный трафик каждого устройства — с детализацией, заданной ниже, — всегда. Выключите, чтобы хранить эту детализацию только за последние 33 дня; итоги за любой период хранятся всегда.",
   "The panel will keep the traffic detail — each day's figures at the history resolution — for the last 33 days only. When you save, older detail is deleted and cannot be recovered. Totals for any period are kept — a day further back still shows, as one figure for the whole day.":
     "Панель будет хранить детализацию трафика — цифры каждого дня с заданной детализацией истории — только за последние 33 дня. При сохранении более старая детализация удаляется без возможности восстановления. Итоги за любой период сохраняются — более давний день по-прежнему виден одной цифрой за весь день.",
   "The panel will keep the traffic detail — each day's figures at the history resolution — for the last 33 days only. When you save, the detail of {v1} older days — {v2} — is deleted and cannot be recovered. Totals for any period are kept — a day further back still shows, as one figure for the whole day.":
@@ -2010,7 +2035,7 @@ export const STR = {
   "id is required, by must be peer, user or group": "нужен id, а by должен быть peer, user или group",
   "No such group": "Такой группы нет",
   "Nodes — what the node downloads / uploads": "Ноды — что нода принимает / отдаёт",
-  "Peers — what the client downloads / uploads": "Пиры — что принимает / отдаёт клиент",
+  "Devices — what the client downloads / uploads": "Устройства — что принимает / отдаёт клиент",
   "Which way ↓/↑ are labelled across the panel. Same numbers, swapped arrows.": "Как по всей панели подписаны ↓ и ↑. Числа те же, стрелки меняются местами.",
   "Local networks": "Локальные сети",
   "A full mesh links every pair of nodes: every leg is measured and a new forward target works at once, but each node carries one link per other node. On demand links only the pairs a forward or a smart rule routes over, and removes a link nothing has used for an hour.": "Полный меш связывает каждую пару нод: измеряется каждое плечо, и новая цель пересылки работает сразу, но на каждой ноде держится по линку до каждой другой. «По требованию» связывает только пары, через которые идёт пересылка или умное правило, и удаляет линк, которым никто не пользуется час.",
@@ -2052,14 +2077,19 @@ export const STR = {
     "Любое устройство на этой ноде может открывать соединения с устройствами здесь, кроме помеченных как личные — к ним есть доступ только с устройств того же пользователя.",
   "Not enforced on {node} — it runs an older version, or hasn't reported yet. Devices there still reach this one.":
     "Не действует на {node} — там старая версия или нода ещё не отчиталась. Устройства на ней по-прежнему имеют доступ к этому устройству.",
-  "{by} carries {p} on {node}, and deploying this device there would take it over. Remove that network from this device first, or choose another node.":
-    "{by} обслуживает {p} на {node}, и размещение этого устройства там перехватит эту сеть. Сначала уберите сеть из этого устройства или выберите другую ноду.",
-  "{v1} is already carried on this node by another device — deploying this one there would take it over":
-    "{v1} на этой ноде уже обслуживает другое устройство — размещение этого устройства там перехватит эту сеть",
+  "{by} carries {p} on {node}, and connecting this device there would take it over. Remove that network from this device first, or choose another node.":
+    "{by} обслуживает {p} на {node}, и подключение этого устройства там перехватит эту сеть. Сначала уберите сеть из этого устройства или выберите другую ноду.",
+  "{v1} is already carried on this node by another device — connecting this one there would take it over":
+    "{v1} на этой ноде уже обслуживает другое устройство — подключение этого устройства там перехватит эту сеть",
   "Not enforced for {iface} on {node} — the device has no user, so every device there still reaches it.":
     "Не действует для {iface} на {node} — у устройства нет пользователя, поэтому все устройства там по-прежнему имеют к нему доступ.",
   "Not enforced for {iface} on {node} — this server build can't prove which address the device has, so every device there still reaches it.":
     "Не действует для {iface} на {node} — эта сборка сервера не может подтвердить адрес устройства, поэтому все устройства там по-прежнему имеют к нему доступ.",
+  "Not enforced over RAW for {iface} on {node} — this server build can't prove which device connected over RAW, so while this one connects over RAW every device there still reaches it.":
+    "Через RAW не действует для {iface} на {node} — эта сборка сервера не может подтвердить, какое устройство подключилось через RAW, поэтому, пока это устройство подключено через RAW, все устройства там имеют к нему доступ.",
+  "not over RAW": "не через RAW",
+  "AppArmor's wg-quick profile on this node won't read the exit's config (Ubuntu 25.04+). Update the node, or let that profile read the exits directory.":
+    "Профиль AppArmor для wg-quick на этой ноде не даёт прочитать конфигурацию выхода (Ubuntu 25.04+). Обновите ноду или разрешите этому профилю читать каталог выходов.",
   "Saving this opens it again.":
     "После сохранения доступ снова откроется.",
   "The device opens to everyone on {nodes}.":
@@ -2118,15 +2148,23 @@ export const STR = {
   "Never-block list updated": "Список «Не блокировать» обновлён",
   "Ports the torrent filter never cuts": "Порты, которые фильтр торрентов не отрезает",
   "Ports the torrent filter never cuts — updated": "Порты, которые фильтр торрентов не отрезает, — обновлены",
+  "Ports the torrent filter never cuts → no exceptions": "Порты, которые фильтр торрентов не отрезает → без исключений",
+  "These ports": "Эти порты",
+  "No exceptions": "Без исключений",
+  "While a device is flagged, all of its connections to ports from 1024 up are treated like its torrents — its VPN, calls and games too.":
+    "Пока устройство отмечено, все его соединения на порты от 1024 и выше обрабатываются как его торренты — включая VPN, звонки и игры.",
   "A device the torrent filter has flagged keeps its connections to these ports — its VPN, calls, games. Torrents are still blocked by what they send, on every port. A node can keep its own list (Settings → Network → the node → Filters & abuse). Ports and ranges, comma-separated.": "Устройство, отмеченное фильтром торрентов, сохраняет соединения на эти порты — свой VPN, звонки, игры. Торренты по-прежнему блокируются по содержимому на любом порту. У ноды может быть свой список (Настройки → Сеть → нода → Фильтры и ограничения). Порты и диапазоны через запятую.",
   "Reset to defaults": "Вернуть по умолчанию",
   "The fleet's list": "Общий список",
   "This node's own list": "Свой список ноды",
   "never-cut ports → the fleet's list": "неотрезаемые порты → общий список",
+  "never-cut ports → no exceptions": "неотрезаемые порты → без исключений",
   "never-cut ports → {v1}": "неотрезаемые порты → {v1}",
   "set in Settings → Geo data providers → Blocking.": "задаётся в Настройки → Провайдеры гео-данных → Блокировки.",
   "Not a port or a port range (1-65535): {v1}": "Не порт и не диапазон портов (1-65535): {v1}",
-  "Keep at least one port, or reset the list to its defaults.": "Оставьте хотя бы один порт или верните список по умолчанию.",
+  "Keep at least one port, or choose No exceptions.": "Оставьте хотя бы один порт или выберите «Без исключений».",
+  "No exceptions for the torrent filter needs a node update — until then this node keeps its built-in never-cut ports":
+    "Для «Без исключений» в фильтре торрентов ноду нужно обновить — до тех пор она оставляет встроенный список неотрезаемых портов",
   "Ports on the list: {v1} — encrypted torrents get through on them.": "Портов в списке: {v1} — на них зашифрованные торренты проходят.",
   "Too many entries — at most {v1}.": "Слишком много записей — не больше {v1}.",
   "Sites and addresses on the Never-block list (Settings → Geo data providers → Blocking) are taken out of these lists here.": "Сайты и адреса из списка «Не блокировать» (Настройки → Провайдеры гео-данных → Блокировки) здесь убираются из этих списков.",
@@ -2139,16 +2177,23 @@ export const STR = {
     "для имён сайтов из списка «Не блокировать» нужно обновить ноду — пока списки блокировок здесь их по-прежнему блокируют (адреса уже работают)",
   "Mesh links — {v1}": "Связи в меше — {v1}",
   "Node local networks — hidden, and closed on every node": "Локальные сети нод — скрыты и закрыты на всех нодах",
+  "Node uploads — compressed": "Отправка с нод — со сжатием",
+  "Node uploads — sent uncompressed": "Отправка с нод — без сжатия",
+  "Node uploads": "Отправка с нод",
+  "Compress": "Сжимать",
+  "Nodes gzip the state they send each sync": "Ноды сжимают (gzip) состояние, которое отправляют при каждой синхронизации",
+  "Each node sends its state to the panel every few seconds. Compressed, that is about a third of the bytes, for a little CPU on the node. Worth it when the panel's inbound traffic is limited or paid for. Nodes older than this panel send it uncompressed.": "Каждая нода отправляет панели своё состояние раз в несколько секунд. Со сжатием это примерно треть байтов ценой небольшой нагрузки на процессор ноды. Имеет смысл, если входящий трафик панели ограничен или платный. Ноды старше этой панели отправляют без сжатия.",
   "Status timing": "Тайминги статусов",
   // budget-ok: field <label>, own line
   "Node stale after (s)": "Нода считается молчащей через (с)",
   // budget-ok: field hint, wraps
   "No sync for this long → the node shows stale.": "Нет синхронизации столько времени → нода показывается как молчащая.",
-  "Peer grace window (s)": "Окно ожидания для пира (с)",
-  "A peer stays \"online\" this long after its last handshake.": "Пир считается «онлайн» столько времени после последнего хендшейка.",
+  "Device grace window (s)": "Окно ожидания для устройства (с)",
+  "A device stays \"online\" this long after its last handshake.":
+    "Устройство считается «онлайн» столько времени после последнего хендшейка.",
   "Overview lists": "Списки на обзоре",
   // budget-ok: field hint, wraps
-  "Number of peers in the Top talkers list (max 50).": "Сколько пиров показывать в списке самых активных (не больше 50).",
+  "Number of rows in the Top talkers list (max 50).": "Сколько строк показывать в списке самых активных (не больше 50).",
   "Number of categories in the Top destinations list (max 50).": "Сколько категорий показывать в списке направлений (не больше 50).",
   "Title": "Название",
   "e.g. Streaming": "например, Стриминг",
@@ -2179,28 +2224,29 @@ export const STR = {
     "Этот интерфейс *удаляется* — нода снесёт его на следующей синхронизации. Она всё ещё сообщает об устройстве, только поэтому страница и открывается.",
   "*{v1} on this interface*The node couldn't read their details — they still come across when you adopt.":
     "*{v1} на этом интерфейсе*Нода не смогла прочитать их детали — при приёме они всё равно перейдут.",
-  "*{v1}*Nothing is configured on this interface yet. Adopt it to add peers from the panel.":
-    "*{v1}*На этом интерфейсе пока ничего не настроено. Примите его, чтобы добавлять пиров из панели.",
+  "*{v1}*Nothing is configured on this interface yet. Adopt it to add devices from the panel.":
+    "*{v1}*На этом интерфейсе пока ничего не настроено. Примите его, чтобы добавлять устройства из панели.",
   "Ports recovered from its password store — its clients already dial these. The *subnet* is never written to disk, so set that below.":
     "Порты восстановлены из его хранилища паролей — клиенты уже звонят именно на них. *Подсеть* на диск не пишется, поэтому задайте её ниже.",
   // budget-ok: disclosure summary, own line
   // the collapsed routing summary. TWO sentences, one per engine arbitration — see rulesSummary().
   "Delete interface": "Удалить интерфейс",
-  "Reassigning to {v1} rotates the peer's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.":
-    "Переназначение на {v1} перевыпускает ключи пира. Текущий пользователь теряет доступ немедленно и безвозвратно — даже если вернуть пира ему позже, это будут совершенно новые учётные данные.",
-  "Issue a fresh link and invalidate the current one. A config already scanned keeps working until you rekey or remove the peer.":
-    "Выпустить новую ссылку и аннулировать текущую. Уже отсканированный конфиг продолжит работать, пока вы не смените ключи или не удалите пира.",
-  "This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their peers: existing connections keep working, and a config already scanned keeps working until you rekey or remove the peer. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs.":
-    "Это отключает только ССЫЛКУ подписки этого пользователя — страница перестаёт открываться. Пиры при этом НЕ отключаются: существующие соединения продолжают работать, и уже отсканированный конфиг тоже, пока вы не смените ключи или не удалите пира. Чтобы действительно закрыть доступ, используйте «Закрыть доступ». Повторное включение выпустит новую ссылку поверх тех же конфигов.",
+  "Reassigning to {v1} rotates the device's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.":
+    "Переназначение на {v1} перевыпускает ключи устройства. Текущий пользователь теряет доступ немедленно и безвозвратно — даже если вернуть устройство ему позже, это будут совершенно новые учётные данные.",
+  "Issue a fresh link and invalidate the current one. A config already scanned keeps working until you rekey or remove the device.":
+    "Выпустить новую ссылку и аннулировать текущую. Уже отсканированный конфиг продолжит работать, пока вы не смените ключи или не удалите устройство.",
+  "This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their devices: existing connections keep working, and a config already scanned keeps working until you rekey or remove the device. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs.":
+    "Это отключает только ССЫЛКУ подписки этого пользователя — страница перестаёт открываться. Устройства при этом НЕ отключаются: существующие соединения продолжают работать, и уже отсканированный конфиг тоже, пока вы не смените ключи или не удалите устройство. Чтобы действительно закрыть доступ, используйте «Закрыть доступ». Повторное включение выпустит новую ссылку поверх тех же конфигов.",
   "Rebuilding this node's mesh link — it reconnects in a few seconds": "Пересобираем меш-линк этой ноды — она переподключится через несколько секунд",
   // budget-ok: button tooltip, no box
   "Interface defaults in Settings → Interfaces": "Значения по умолчанию для интерфейсов — в «Настройки → Интерфейсы»",
-  "Open the interface (read-only) — peers, saved config, and Restore": "Открыть интерфейс (только чтение) — пиры, сохранённый конфиг и восстановление",
+  "Open the interface (read-only) — devices, saved config, and Restore":
+    "Открыть интерфейс (только чтение) — устройства, сохранённый конфиг и восстановление",
   // budget-ok: card tooltip, no box
   "Open the interface (read-only) — recreate & rekey": "Открыть интерфейс (только чтение) — пересоздать и сменить ключи",
   "Open the WDTT server (read-only) — details and Restore": "Открыть сервер WDTT (только чтение) — детали и восстановление",
   "Cancel removal — keep this node": "Отменить удаление — оставить ноду",
-  "Deployments": "Подключения",
+  "ring|Connections": "Подключения",
   "Online": "Онлайн",
   "Dots": "Точки",
   "Arrows": "Стрелки",
@@ -2224,9 +2270,10 @@ export const STR = {
   "*All stored configs are encrypted.*": "*Все сохранённые конфиги зашифрованы.*",
   "Delete *{v1}*? It's removed from *every node* it's enabled on, and its interface rules stop matching on the next sync. This can't be undone.":
     "Удалить *{v1}*? Он убирается со *всех нод*, где включён, и его правила на интерфейсах перестанут совпадать на следующей синхронизации. Отменить нельзя.",
-  "Used for *unassigned* peers, and as the link the panel bakes in when you generate a config here to *test a connection yourself* before handing it out. Leave blank to emit a *{v1}* placeholder.": "Используется для *неназначенных* пиров и как ссылка, которую панель подставляет, когда вы генерируете конфиг здесь, чтобы *проверить соединение самому* перед выдачей. Оставьте пустым — подставится заглушка *{v1}*.",
-  "This interface is gone from the node — uncheck to remove this deployment from the peer":
-    "Этот интерфейс пропал с ноды — снимите галочку, чтобы убрать это развёртывание у пира",
+  "Used for *unassigned* devices, and as the link the panel bakes in when you generate a config here to *test a connection yourself* before handing it out. Leave blank to emit a *{v1}* placeholder.":
+    "Используется для *неназначенных* устройств и как ссылка, которую панель подставляет, когда вы генерируете конфиг здесь, чтобы *проверить соединение самому* перед выдачей. Оставьте пустым — подставится заглушка *{v1}*.",
+  "This interface is gone from the node — uncheck to remove this connection from the device":
+    "Этот интерфейс пропал с ноды — снимите галочку, чтобы убрать это подключение у устройства",
   "from server, or e.g. 1.1.1.1": "с сервера или, например, 1.1.1.1",
   // budget-ok: toast, wraps
   "Node force-removed.": "Нода удалена принудительно.",
@@ -2260,8 +2307,8 @@ export const STR = {
     "Если та вкладка *не откроется*, просто закройте её: эта панель останется на текущем адресе и откатится сама. Пока новый адрес не ответит, ничего не фиксируется.",
   "*Behind a reverse proxy.*":
     "*За обратным прокси.*",
-  "*Save your encryption key now — it is shown only once.* It protects every stored client config (and your subscriptions) and is independent of your login password; store it somewhere safe (a password manager). Lose it and your login both, and you'd re-key the affected peers.":
-    "*Сохраните ключ шифрования сейчас — он показывается только один раз.* Он защищает все сохранённые конфиги клиентов (и ваши подписки) и не зависит от пароля входа; держите его в надёжном месте (менеджер паролей). Потеряете и его, и пароль — придётся перевыпускать ключи затронутым пирам.",
+  "*Save your encryption key now — it is shown only once.* It protects every stored client config (and your subscriptions) and is independent of your login password; store it somewhere safe (a password manager). Lose it and your login both, and you'd re-key the affected devices.":
+    "*Сохраните ключ шифрования сейчас — он показывается только один раз.* Он защищает все сохранённые конфиги клиентов (и ваши подписки) и не зависит от пароля входа; держите его в надёжном месте (менеджер паролей). Потеряете и его, и пароль — придётся перевыпускать ключи затронутым устройствам.",
   "*Your encryption key.* Anyone holding this can read every stored config — treat it like a password and store it in a password manager.":
     "*Ваш ключ шифрования.* Любой, у кого он есть, может прочитать все сохранённые конфиги — относитесь к нему как к паролю и храните в менеджере паролей.",
 
@@ -2327,7 +2374,7 @@ export const STR = {
   "Restart the service on the node": "Перезапустить службу на ноде",
   "Re-download the binary and start the service on the node": "Перекачать бинарник и запустить службу на ноде",
   "Installing…": "Устанавливаю…",
-  "Reinstall service": "Переустановить службу",
+  "Reinstall": "Переустановить",
 
   // ExecStart editor
   "Changing any field rewrites the unit's ExecStart on the node and restarts it.":
@@ -2425,11 +2472,14 @@ export const STR = {
   "Installed": "Установлено",
   // budget-ok: <select> option, sizes to content
   "Use latest version": "Использовать последнюю версию",
+  "Held: updates skip this version until the fork's settings (the gear) say Use latest version.": "Держим эту версию: обновления её пропускают, пока в настройках форка (шестерёнка) не выбрано «Использовать последнюю версию».",
   "Version & rollback": "Версия и откат",
   "Pinned to *{held}* but the node is still running *{inst}* — the version swap failed on the node (often a checksum mismatch). Check the proxy's status, then re-try or pick a different version.":
     "Закреплена *{held}*, но нода всё ещё работает на *{inst}* — смена версии на ноде не удалась (часто из-за несовпадения контрольной суммы). Проверьте состояние прокси, затем повторите или выберите другую версию.",
-  "{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Pinning an older version *holds* it (no auto-update); *Use latest* follows new releases.":
-    "Серверы {fork} используют один бинарник на ноду, поэтому версия задаётся на ноду — все экземпляры {fork} на ноде переезжают вместе. Закрепление старой версии *удерживает* её (без автообновления); *Использовать последнюю* следует за новыми релизами.",
+  "{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* takes each new release when you update — from the update badge at the top, or on the schedule in Settings → Turn proxies when it is on.":
+    "Серверы {fork} используют один бинарник на ноду, поэтому версия задаётся на ноду — все экземпляры {fork} на ноде переезжают вместе. Выбранная версия *удерживается*: обновления её пропускают. *Использовать последнюю* берёт каждый новый релиз при обновлении — из значка обновлений вверху или по расписанию в «Настройки → Turn-прокси», если оно включено.",
+  "{fork} servers share one binary per node, so the version is per node — every {fork} instance on a node moves together. Choosing a version *holds* it there: updates skip it. *Use latest* follows the panel's own build: it moves when the panel updates.":
+    "Серверы {fork} используют один бинарник на ноду, поэтому версия задаётся на ноду — все экземпляры {fork} на ноде переезжают вместе. Выбранная версия *удерживается*: обновления её пропускают. *Использовать последнюю* следует за сборкой самой панели: версия меняется, когда обновляется панель.",
 
   // Setup sheet
   "Source": "Источник",
@@ -2447,13 +2497,13 @@ export const STR = {
   "Not an address of this node, so it listens on all addresses (0.0.0.0).": "Это не адрес этой ноды, поэтому сервер слушает на всех адресах (0.0.0.0).",
 
   // WDTT server
-  "WDTT server requested — the node installs it on its next sync. Add users from Peers.":
-    "Сервер WDTT запрошен — нода установит его на следующей синхронизации. Пользователей добавляйте из «Пиров».",
+  "WDTT server requested — the node installs it on its next sync. Add its devices on the Devices tab.":
+    "Сервер WDTT запрошен — нода установит его на следующей синхронизации. Устройства для него добавляйте на вкладке «Устройства».",
   // budget-ok: field <label>, own line
   "Serves": "Обслуживает",
   "Built-in userspace WireGuard": "Встроенный WireGuard в userspace",
-  "WDTT owns its own WireGuard interface — users attach to it directly (no forwards-to). WDTT mints each user's key + IP on connect; you add + manage users from Peers.":
-    "У WDTT собственный интерфейс WireGuard — пользователи подключаются прямо к нему (никуда вести не нужно). WDTT выпускает ключ и IP каждого пользователя при подключении; добавлять и вести пользователей — из «Пиров».",
+  "WDTT owns its own WireGuard interface — devices attach to it directly (no forwards-to). WDTT mints each device's key + IP on connect; you add + manage its devices on the Devices tab.":
+    "У WDTT собственный интерфейс WireGuard — устройства подключаются прямо к нему (никуда вести не нужно). WDTT выпускает ключ и IP каждого устройства при подключении; добавлять и вести устройства — на вкладке «Устройства».",
   // budget-ok: disclosure title, own line
   "Advanced — built-in interface": "Дополнительно — встроенный интерфейс",
   "Internal subnet": "Внутренняя подсеть",
@@ -2465,15 +2515,15 @@ export const STR = {
   "Installing / starting on the node": "Устанавливаем / запускаем на ноде",
   "Connected to this WDTT server": "Подключены к этому серверу WDTT",
   "WDTT fork": "Форк WDTT",
-  "Fork is set at create. Endpoint & listen port are edited from the WDTT-proxy modal.":
-    "Форк задаётся при создании. Эндпоинт и порт прослушивания правятся в окне WDTT-прокси.",
+  "Fork, endpoint and listen port are edited from the WDTT-proxy modal.":
+    "Форк, эндпоинт и порт прослушивания правятся в окне WDTT-прокси.",
   "Change the endpoint or port?": "Изменить эндпоинт или порт?",
   "Change the internal WG port?": "Изменить внутренний порт WG?",
   "Apply change": "Применить",
   "Change {what}?": "Изменить {what}?",
   "saving…": "сохраняю…",
-  "Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every user's link is re-issued.":
-    "Смена эндпоинта или порта перезаписывает ExecStart юнита на ноде и перезапускает его — ссылки всех пользователей перевыпускаются.",
+  "Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every device's link is re-issued.":
+    "Смена эндпоинта или порта перезаписывает ExecStart юнита на ноде и перезапускает его — ссылки всех устройств перевыпускаются.",
   "— self-contained (its own userspace-WireGuard)": "— самодостаточен (свой WireGuard в userspace)",
   "Egress, routing & filters": "Выход, маршрутизация и фильтры",
   "Edit interface": "Изменить интерфейс",
@@ -2485,12 +2535,12 @@ export const STR = {
   "Recreate with a fresh identity?": "Пересоздать с новой идентичностью?",
   "This *abandons the vaulted server identity* and generates a NEW server key for *{iface}*. Every existing user must *re-import* their link. Use this only if the Encryption Vault can't be unlocked. Type *{iface}* to confirm.":
     "Это *отказывается от депонированной идентичности сервера* и выпускает НОВЫЙ ключ сервера для *{iface}*. Всем существующим пользователям придётся *импортировать заново* свою ссылку. Делайте это, только если хранилище шифрования не открывается. Введите *{iface}* для подтверждения.",
-  "This stops and removes the WDTT server *{iface}* on this node and disconnects its users. Each user's credential is a password on *this* server, so its peers go with it (a peer also deployed elsewhere keeps those deployments). Type *{iface}* to confirm.":
-    "Это останавливает и удаляет сервер WDTT *{iface}* на этой ноде и отключает его пользователей. Учётные данные каждого пользователя — это пароль на *этом* сервере, поэтому его пиры уходят вместе с ним (пир, развёрнутый ещё где-то, сохраняет те развёртывания). Введите *{iface}* для подтверждения.",
+  "This stops and removes the WDTT server *{iface}* on this node and disconnects its devices. Each device's credential is a password on *this* server, so the devices go with it (a device that also has connections elsewhere keeps them). Type *{iface}* to confirm.":
+    "Это останавливает и удаляет сервер WDTT *{iface}* на этой ноде и отключает его устройства. Учётные данные каждого устройства — это пароль на *этом* сервере, поэтому устройства уходят вместе с ним (устройство, у которого есть подключения ещё где-то, их сохраняет). Введите *{iface}* для подтверждения.",
   "This server is being *taken over* right now — its settings are read-only until the node reports the result.":
     "Этот сервер *принимается* прямо сейчас — его настройки только для чтения, пока нода не сообщит результат.",
-  "*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each user's key on connect.":
-    "*WDTT* владеет собственным интерфейсом *WireGuard* *({iface} · {addr})* и выпускает ключ каждого пользователя при подключении.",
+  "*WDTT* owns its own *WireGuard* interface *({iface} · {addr})* and mints each device's key on connect.":
+    "*WDTT* владеет собственным интерфейсом *WireGuard* *({iface} · {addr})* и выпускает ключ каждого устройства при подключении.",
 
   // ── interfaces: adopt, details, create/edit, key drift, mesh links (js/iface.js) ────────────────
   // "Adopt" is the panel's word for taking over an interface the node already runs — «принять», kept
@@ -2500,14 +2550,14 @@ export const STR = {
     "Интерфейсы, найденные на ваших нодах, которые вы велели панели не трогать. Они продолжают работать как есть — здесь ничем не управляют и на странице ноды ничего не показывают. *Примите* один, чтобы начать им управлять.",
   "This interface is *ignored* — the panel isn't managing it and it's hidden from the node's page. It's listed in *Settings → Interfaces*. *Un-ignore* to bring it back as a candidate, or *Adopt* to start managing it now.":
     "Этот интерфейс *скрыт* — панель им не управляет и не показывает его на странице ноды. Он перечислен в *Настройки → Интерфейсы*. *Вернуть* — чтобы снова считать его кандидатом, или *Принять* — чтобы начать управлять прямо сейчас.",
-  "A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and users, so existing clients keep working; *Ignore* leaves it alone.":
-    "Здесь *установлен, но не запущен* сервер WDTT. Он владеет собственным туннельным устройством, поэтому пока он остановлен, нет ни интерфейса, ни сокета, ни процесса — этот каталог его единственный след. *Принять* берёт его под управление и запускает, сохраняя ключ сервера и пользователей, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
-  "*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing user unable to connect until you re-issue and re-distribute their links.":
-    "*Порты определить не удалось*, поэтому при приёме предложат значения по умолчанию — замените их портами, которые сервер действительно слушал. Клиенты звонят на порт, записанный в уже выданном им конфиге, поэтому приём на неверном порту оставит всех существующих пользователей без связи, пока вы не перевыпустите и не раздадите их ссылки.",
+  "A WDTT server is *installed here but not running*. It owns its own tunnel device, so while it is stopped there is no interface, no socket and no process — this directory is its only trace. *Adopt* takes it over and starts it, keeping its server key and devices, so existing clients keep working; *Ignore* leaves it alone.":
+    "Здесь *установлен, но не запущен* сервер WDTT. Он владеет собственным туннельным устройством, поэтому пока он остановлен, нет ни интерфейса, ни сокета, ни процесса — этот каталог его единственный след. *Принять* берёт его под управление и запускает, сохраняя ключ сервера и устройства, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
+  "*Its ports couldn't be identified*, so adoption will offer defaults — replace them with the ports this server was actually listening on. Clients dial the port written into the config they already hold, so adopting on the wrong one leaves every existing device unable to connect until you re-issue and re-distribute the links.":
+    "*Порты определить не удалось*, поэтому при приёме предложат значения по умолчанию — замените их портами, которые сервер действительно слушал. Клиенты звонят на порт, записанный в уже выданном им конфиге, поэтому приём на неверном порту оставит все существующие устройства без связи, пока вы не перевыпустите и не раздадите их ссылки.",
   "This is a *WDTT* interface — a userspace tunnel owned by its own server. *Adopt* takes it over keeping its identity and passwords, so existing clients keep working; *Ignore* leaves it alone.":
     "Это интерфейс *WDTT* — туннель в userspace, которым владеет собственный сервер. *Принять* берёт его под управление, сохраняя идентичность и пароли, так что существующие клиенты продолжат работать; *Скрыть* оставит его в покое.",
-  "This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing peers are kept), or *Ignore* to dismiss it.":
-    "Этот интерфейс есть на ноде, но панель им не управляет, поэтому его тип ещё не определён — *вы выбираете его при приёме*. *Принять* — начать управлять (существующие пиры сохранятся), *Скрыть* — убрать из предложений.",
+  "This interface is on the node but the panel doesn't manage it, so its type isn't established yet — *you choose it while adopting*. *Adopt* to start managing it (its existing devices are kept), or *Ignore* to dismiss it.":
+    "Этот интерфейс есть на ноде, но панель им не управляет, поэтому его тип ещё не определён — *вы выбираете его при приёме*. *Принять* — начать управлять (существующие устройства сохранятся), *Скрыть* — убрать из предложений.",
   "Un-ignore": "Вернуть",
   "Ignore": "Скрыть",
   "Interface details": "Об интерфейсе",
@@ -2523,8 +2573,8 @@ export const STR = {
   "Server address": "Адрес сервера",
   "Server name": "Имя сервера",
   // budget-ok: Panel heading, own line
-  "Users on this server": "Пользователи этого сервера",
-  "Peers on this interface": "Пиры на этом интерфейсе",
+  "Devices on this server": "Устройства этого сервера",
+  "Devices on this interface": "Устройства на этом интерфейсе",
   "LAST SEEN": "БЫЛ",
   "EXPIRES": "ИСТЕКАЕТ",
   "TRANSFER": "ТРАФИК",
@@ -2543,12 +2593,12 @@ export const STR = {
     "Его *ключ сервера и пароли сохраняются* — панель ставит нашу сборку поверх этого каталога конфигурации и запускает её, поэтому любой клиент с уже выданным конфигом продолжает работать.",
   "Its *server key and passwords are kept* — a panel-managed instance is built that reuses them, then the old process is stopped. Every client that already has a config keeps working.":
     "Его *ключ сервера и пароли сохраняются* — собирается управляемый панелью экземпляр, который их переиспользует, после чего старый процесс останавливается. Каждый клиент с уже выданным конфигом продолжает работать.",
-  "Its *server key and existing peers are kept* (add-only — the panel never removes peers it didn't create), so nothing needs re-distributing.":
-    "Его *ключ сервера и существующие пиры сохраняются* (только добавление — панель никогда не удаляет пиров, которых не создавала), поэтому ничего раздавать заново не нужно.",
+  "Its *server key and existing devices are kept* (add-only — the panel never removes devices it didn't create), so nothing needs re-distributing.":
+    "Его *ключ сервера и существующие устройства сохраняются* (только добавление — панель никогда не удаляет устройства, которых не создавала), поэтому ничего раздавать заново не нужно.",
   "This interface has {count} existing. Changing the *listen port* or *endpoint* will break their current configs — you'd re-distribute the QR codes.":
     "На этом интерфейсе уже есть {count}. Смена *порта прослушивания* или *эндпоинта* сломает их текущие конфиги — QR придётся раздать заново.",
-  "A *WDTT server owns this interface* and manages its own peers. Adopting it as {type} leaves both the panel and that server writing the same peer list — it appears to work until they disagree. Adopt it as *WDTT* unless you know why you want this.":
-    "Этим интерфейсом *владеет сервер WDTT*, и он сам управляет своими пирами. Приём его как {type} оставит и панель, и этот сервер писать один и тот же список пиров — всё выглядит рабочим, пока они не разойдутся. Принимайте его как *WDTT*, если не знаете точно, зачем вам иначе.",
+  "A *WDTT server owns this interface* and manages its own devices. Adopting it as {type} leaves both the panel and that server writing the same device list — it appears to work until they disagree. Adopt it as *WDTT* unless you know why you want this.":
+    "Этим интерфейсом *владеет сервер WDTT*, и он сам управляет своими устройствами. Приём его как {type} оставит и панель, и этот сервер писать один и тот же список устройств — всё выглядит рабочим, пока они не разойдутся. Принимайте его как *WDTT*, если не знаете точно, зачем вам иначе.",
   "Start managing this interface on {node}. The panel doesn't know its type — {choose}":
     "Начать управлять этим интерфейсом на {node}. Панель не знает его тип — {choose}",
   "choose it below": "выберите его ниже",
@@ -2592,7 +2642,7 @@ export const STR = {
     "В релей уходят только те назначения, которые *{ifaces}* маршрутизирует через эту связь, — остальной трафик не затрагивается. И релей терминирует TCP, поэтому UDP в любом случае остаётся на пересылке.",
   "Nothing sends its whole traffic through this link yet. Set an interface's egress to *Forward to {peer}* and the datapath choice appears here.":
     "Пока ни один интерфейс не отправляет через эту связь весь свой трафик. Задайте в выходе интерфейса *Переслать на {peer}* — и выбор пути данных появится здесь.",
-  "Existing peers": "Существующие пиры",
+  "Existing devices": "Существующие устройства",
   // budget-ok: card row label, own cell
   "Config file": "Файл конфигурации",
   "Config directory": "Каталог конфигурации",
@@ -2610,16 +2660,16 @@ export const STR = {
     "— для установки, которую нода не обнаружила (перенесена, переименована или остановлена).",
   "the node no longer reports a WDTT install at this path — it may have been started (look for it as an interface) or removed.":
     "нода больше не сообщает об установке WDTT по этому пути — возможно, её запустили (ищите как интерфейс) или удалили.",
-  "This node runs in a container, so it can only read paths inside it — a config elsewhere on the host is invisible from here. *The interface must be running*: the node then adopts it from the live device (keys, peers, ports and AmneziaWG parameters, all fresher than any file). A stopped interface whose config the node can't read cannot be adopted.":
-    "Эта нода работает в контейнере, поэтому видит только пути внутри него — конфиг где-то ещё на хосте отсюда не виден. *Интерфейс должен быть запущен*: тогда нода примет его прямо с живого устройства (ключи, пиры, порты и параметры AmneziaWG — всё свежее любого файла). Остановленный интерфейс, чей конфиг нода прочитать не может, принять нельзя.",
+  "This node runs in a container, so it can only read paths inside it — a config elsewhere on the host is invisible from here. *The interface must be running*: the node then adopts it from the live interface (keys, devices, ports and AmneziaWG parameters, all fresher than any file). A stopped interface whose config the node can't read cannot be adopted.":
+    "Эта нода работает в контейнере, поэтому видит только пути внутри него — конфиг где-то ещё на хосте отсюда не виден. *Интерфейс должен быть запущен*: тогда нода примет его прямо с работающего интерфейса (ключи, устройства, порты и параметры AmneziaWG — всё свежее любого файла). Остановленный интерфейс, чей конфиг нода прочитать не может, принять нельзя.",
   // budget-ok: toolbar button, row has a grow spacer
   "Adopt existing": "Принять существующий",
-  "Taking over an interface already on the node — its keys and peers are kept.":
-    "Берём под управление интерфейс, который уже есть на ноде — его ключи и пиры сохраняются.",
+  "Taking over an interface already on the node — its keys and devices are kept.":
+    "Берём под управление интерфейс, который уже есть на ноде — его ключи и устройства сохраняются.",
   "If the node has discovered this server it is quicker to adopt it from its *orphan card* on the node screen — the node has already read its fork, ports and identity. Point at the directory here when it hasn't: an install that was moved, renamed, or is stopped.":
     "Если нода уже обнаружила этот интерфейс, лучше принять его с *карточки* на странице ноды — нода уже прочитала его форк, порты и идентичность. Используйте этот функционал только если нода не смогла обнаружить самостоятельно: установка перенесена, переименована или остановлена.",
   // budget-ok: field hint, wraps
-  "Fixed — must match the peers that reference it.": "Фиксировано — должно совпадать с пирами, которые на него ссылаются.",
+  "Fixed — must match the devices that reference it.": "Фиксировано — должно совпадать с устройствами, которые на него ссылаются.",
   "Subnet already used by {iface} on {node} — interface subnets must be unique across the fleet.":
     "Подсеть уже занята интерфейсом {iface} на {node} — подсети интерфейсов должны быть уникальны по всему флоту.",
   "AmneziaWG parameters": "Параметры AmneziaWG",
@@ -2677,7 +2727,7 @@ export const STR = {
   "0 disables · blank = 25": "0 отключает · пусто = 25",
   "Comma-separated": "Через запятую",
   // budget-ok: field hint, wraps
-  "Default for new peers": "По умолчанию для новых пиров",
+  "Default for new devices": "По умолчанию для новых устройств",
   // budget-ok: field <label>, own line
   "Host tunnel IP": "IP туннеля на хосте",
   // budget-ok: popover row tooltip, wraps
@@ -2710,11 +2760,13 @@ export const STR = {
   // budget-ok: settings description, wraps
   "The client's packets reach the server but no handshake has ever completed — blocked at the door (likely DPI / MTU / wrong WireGuard or AmneziaWG params).": "Пакеты клиента доходят до сервера, но рукопожатие ни разу не завершилось — блокировка на входе (вероятно DPI / MTU / неверные параметры WireGuard или AmneziaWG).",
   // budget-ok: settings description, wraps
-  "The tunnel keeps collapsing and being rebuilt: handshakes far more often than the 120s a healthy session renews at, from an endpoint that isn't moving. A peer that simply has nothing to send is not flagged.": "Туннель постоянно рвётся и пересобирается: рукопожатия намного чаще, чем раз в 120 с, как обновляется здоровая сессия, и при этом адрес не меняется. Пир, которому просто нечего передавать, не помечается.",
+  "The tunnel keeps collapsing and being rebuilt: handshakes far more often than the 120s a healthy session renews at, from an endpoint that isn't moving. A device that simply has nothing to send is not flagged.":
+    "Туннель постоянно рвётся и пересобирается: рукопожатия намного чаще, чем раз в 120 с, как обновляется здоровая сессия, и при этом адрес не меняется. Устройство, которому просто нечего передавать, не помечается.",
   // budget-ok: status reason sentence, wraps
   "the tunnel keeps collapsing and being rebuilt — the session won't hold, which is what a filtered or DPI'd connection looks like": "туннель постоянно рвётся и пересобирается — сессия не держится, так выглядит фильтруемое или DPI-подавленное соединение",
   // budget-ok: settings intro, wraps
-  "Two ways a peer can be under a filter, each independently switchable. Both raise the same {v1} badge — one is blocked at the door, the other gets in and can't stay. A peer that simply has nothing to send is never flagged.": "Два способа обнаружить фильтрацию пира, каждый включается отдельно. Оба поднимают один и тот же значок {v1}: в одном случае пира не пускают на входе, в другом он входит, но не может удержаться. Пир, которому просто нечего передавать, не помечается никогда.",
+  "Two ways a device can be under a filter, each independently switchable. Both raise the same {v1} badge — one is blocked at the door, the other gets in and can't stay. A device that simply has nothing to send is never flagged.":
+    "Два способа обнаружить фильтрацию устройства, каждый включается отдельно. Оба поднимают один и тот же значок {v1}: в одном случае устройство не пускают на входе, в другом оно входит, но не может удержаться. Устройство, которому просто нечего передавать, не помечается никогда.",
   "Drops · {v1}": "Отброшено · {v1}",
   "{v1} of {v2} packets": "{v1} из {v2} пакетов",
   "{v1} of {v2}": "{v1} из {v2}",
@@ -2751,7 +2803,7 @@ export const STR = {
   "Clear this leg's probe window at both ends and start measuring again from now": "Очистить окно замеров на обоих концах и начать измерять заново с этого момента",
   "Couldn't reset the probe window.": "Не удалось очистить окно замеров.",
   "measured over the last {v1}": "замер за последние {v1}",
-  "this node's own queues and datapath, not the path to the client": "собственные очереди и тракт узла, а не путь до клиента",
+  "this node's own queues and datapath, not the path to the client": "собственные очереди и тракт ноды, а не путь до клиента",
   // budget-ok: bubble hint, wraps
   "Packets held for the other server were discarded because the link had no working session — it was down.": "Пакеты, ждавшие отправки другому серверу, отброшены: у канала не было рабочей сессии — он лежал.",
   // budget-ok: bubble hint, wraps
@@ -2760,12 +2812,13 @@ export const STR = {
   "Packets waiting to go out were discarded before they could be sent.": "Пакеты, ждавшие отправки, отброшены, не успев уйти.",
   // budget-ok: bubble hint, wraps
   "Not counted: packets for clients that weren't connected, traffic to addresses no client owns, and traffic one client sent from outside its range. None of it is something a connected client lost.": "Не учтено: пакеты для клиентов, которые не были подключены, трафик на адреса, не принадлежащие ни одному клиенту, и трафик, который клиент отправил не со своего адреса. Подключённые клиенты ничего из этого не потеряли.",
-  "Sends failed outright — no route out, or a peer whose endpoint this node doesn't know yet.": "Отправка не удалась совсем: нет маршрута наружу или пир, чей адрес узлу ещё неизвестен.",
+  "Sends failed outright — no route out, or the other end's endpoint isn't known to this node yet.":
+    "Отправка не удалась совсем: нет маршрута наружу или адрес другой стороны ноде ещё неизвестен.",
   // budget-ok: bubble hint, wraps
-  "Packets arrived faster than this node could take them in — local load, not the path.": "Пакеты приходили быстрее, чем узел успевал их принять, — локальная нагрузка, а не путь.",
+  "Packets arrived faster than this node could take them in — local load, not the path.": "Пакеты приходили быстрее, чем нода успевала их принять, — локальная нагрузка, а не путь.",
   // budget-ok: bubble hint, wraps
   "Packets came from a source outside the sender's allowed range, or were malformed — usually one misconfigured sender.": "Пакеты пришли с адреса вне разрешённого диапазона отправителя или были повреждены — обычно это один неверно настроенный отправитель.",
-  "This node hasn't reported drop counters for this interface yet.": "Узел ещё не прислал счётчики потерь по этому интерфейсу.",
+  "This node hasn't reported drop counters for this interface yet.": "Нода ещё не прислала счётчики потерь по этому интерфейсу.",
   "unit|ms": "мс",
   "(set at creation — delete & recreate to change)": "(задаётся при создании — меняется пересозданием)",
 
@@ -2776,20 +2829,20 @@ export const STR = {
     "Этот интерфейс *не поднят* на ноде. Смените *Внешний порт* на свободный и нажмите *Сохранить* — панель запишет новый порт и перезапустит интерфейс.",
   "Interface *{iface}* is gone from {node} — the panel no longer sees it, so this view is *read-only* and shows the panel's saved config. {verdict} The only action here is *Restore interface*.":
     "Интерфейс *{iface}* пропал с {node} — панель его больше не видит, поэтому это представление *только для чтения* и показывает сохранённый конфиг панели. {verdict} Единственное доступное действие — *Восстановить интерфейс*.",
-  "Its original server key is recoverable, so Restore recreates it cleanly and every peer below reconnects with no changes.":
-    "Исходный ключ сервера восстановим, поэтому восстановление пересоздаст его чисто, и все пиры ниже переподключатся без изменений.",
-  "Its original server key can't be recovered, so Restore recreates it with a NEW key and the peers below must re-import a fresh config.":
-    "Исходный ключ сервера восстановить нельзя, поэтому восстановление пересоздаст его с НОВЫМ ключом, и пирам ниже понадобится импортировать свежий конфиг.",
-  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — this view is *read-only*. Recreating it means a *new server key*, and every peer below must *re-import* a fresh QR / config. The only action here is *Recreate and rekey interface*.":
-    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому восстановить его не выйдет — это представление *только для чтения*. Пересоздание означает *новый ключ сервера*, и каждому пиру ниже придётся *импортировать заново* свежий QR или конфиг. Единственное доступное действие — *Пересоздать и сменить ключи*.",
-  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Nothing is deployed on it, so no client is affected. The settings below are its *last saved config* — review them and recreate.":
-    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. На нём ничего не развёрнуто, так что клиентов это не затронет. Настройки ниже — это *последняя сохранённая конфигурация* интерфейса; проверьте их и пересоздайте.",
+  "Its original server key is recoverable, so Restore recreates it cleanly and every device below reconnects with no changes.":
+    "Исходный ключ сервера восстановим, поэтому восстановление пересоздаст его чисто, и все устройства ниже переподключатся без изменений.",
+  "Its original server key can't be recovered, so Restore recreates it with a NEW key and the devices below must re-import a fresh config.":
+    "Исходный ключ сервера восстановить нельзя, поэтому восстановление пересоздаст его с НОВЫМ ключом, и устройствам ниже понадобится импортировать свежий конфиг.",
+  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — this view is *read-only*. Recreating it means a *new server key*, and every device below must *re-import* a fresh QR / config. The only action here is *Recreate and rekey interface*.":
+    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому восстановить его не выйдет — это представление *только для чтения*. Пересоздание означает *новый ключ сервера*, и каждому устройству ниже придётся *импортировать заново* свежий QR или конфиг. Единственное доступное действие — *Пересоздать и сменить ключи*.",
+  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. No device is on it, so no client is affected. The settings below are its *last saved config* — review them and recreate.":
+    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Устройств на нём нет, так что клиентов это не затронет. Настройки ниже — это *последняя сохранённая конфигурация* интерфейса; проверьте их и пересоздайте.",
   "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. The settings below are its *last saved config* — review them and recreate.":
     "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Как только он вернётся, ключи будут выданы заново — это *{count}*, поэтому *каждому клиенту нужен повторный импорт* свежего QR или конфига. Настройки ниже — это *последняя сохранённая конфигурация* интерфейса; проверьте их и пересоздайте.",
-  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. Review the settings below (inferred from the peers) and recreate.":
-    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Как только он вернётся, ключи будут выданы заново — это *{count}*, поэтому *каждому клиенту нужен повторный импорт* свежего QR или конфига. Проверьте настройки ниже (выведены из пиров) и пересоздайте.",
+  "Interface *{iface}* is gone from {node} with *no recoverable key*, so it can't be restored — only recreated with a *new server key*. Its *{count}* will be rekeyed once it's back, so *every client must re-import* a fresh QR / config. Review the settings below (inferred from the devices) and recreate.":
+    "Интерфейс *{iface}* пропал с {node}, и *ключ восстановить нельзя*, поэтому его можно только пересоздать с *новым ключом сервера*. Как только он вернётся, ключи будут выданы заново — это *{count}*, поэтому *каждому клиенту нужен повторный импорт* свежего QR или конфига. Проверьте настройки ниже (выведены из устройств) и пересоздайте.",
   "Recreate and rekey interface": "Пересоздать и сменить ключи",
-  "Peers affected": "Затронуто пиров",
+  "Devices affected": "Затронуто устройств",
   "This interface hasn't been reported in a snapshot yet.": "Этот интерфейс ещё не появлялся в снапшоте.",
   "Action failed on the node": "Действие не удалось на ноде",
 
@@ -2803,16 +2856,16 @@ export const STR = {
   "Bounce this interface's service on the node (down then up)": "Перезапустить службу этого интерфейса на ноде (вниз, затем вверх)",
   "Take this WDTT server down (stays down until started)": "Остановить этот сервер WDTT (останется остановленным до запуска)",
   "Bounce this WDTT server on the node": "Перезапустить этот сервер WDTT на ноде",
-  "Stop + remove this WDTT server and disconnect its users": "Остановить и удалить этот сервер WDTT, отключив его пользователей",
-  "Stop + remove this csqtt server and disconnect its users": "Остановить и удалить этот сервер csqtt, отключив его пользователей",
+  "Stop + remove this WDTT server and disconnect its devices": "Остановить и удалить этот сервер WDTT, отключив его устройства",
+  "Stop + remove this csqtt server and disconnect its devices": "Остановить и удалить этот сервер csqtt, отключив его устройства",
   "Reachable via turn-proxy": "Доступен через turn-прокси",
   "Reachable via": "Доступен через",
   // budget-ok: Panel heading, own line
   "Unmanaged on this interface": "Не под управлением на этом интерфейсе",
   "Adopt all": "Принять все",
   "The node applies the take-over on its next sync": "Нода применит приём на следующей синхронизации",
-  "This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and users. Its controls stay disabled until that finishes.":
-    "Этот сервер *принимается* — нода останавливает существующий и поднимает его снова под панелью с исходной идентичностью и пользователями. До конца этого его управление остаётся выключенным.",
+  "This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and devices. Its controls stay disabled until that finishes.":
+    "Этот сервер *принимается* — нода останавливает существующий и поднимает его снова под панелью с исходной идентичностью и устройствами. До конца этого его управление остаётся выключенным.",
   "This node isn't reporting this server — it's gone from the box (a rebuild, or a node running a build without WDTT support).":
     "Нода не сообщает об этом сервере — он пропал с сервера (пересборка или нода со сборкой без поддержки WDTT).",
   "The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.":
@@ -2831,8 +2884,8 @@ export const STR = {
   "Key": "Ключ",
 
   // Docker bridge publishing
-  "Creation requested — it applies on the node's next sync. This node runs on `bridge` networking, so this interface's UDP port isn't reachable from outside until you publish it on the host (otherwise peers won't handshake — rx stays 0).":
-    "Создание запрошено — применится на следующей синхронизации ноды. Эта нода работает в режиме сети `bridge`, поэтому UDP-порт этого интерфейса недоступен снаружи, пока вы не опубликуете его на хосте (иначе пиры не сделают хендшейк — rx останется 0).",
+  "Creation requested — it applies on the node's next sync. This node runs on `bridge` networking, so this interface's UDP port isn't reachable from outside until you publish it on the host (otherwise devices won't handshake — rx stays 0).":
+    "Создание запрошено — применится на следующей синхронизации ноды. Эта нода работает в режиме сети `bridge`, поэтому UDP-порт этого интерфейса недоступен снаружи, пока вы не опубликуете его на хосте (иначе устройства не сделают хендшейк — rx останется 0).",
   "1. Add under {key} in the node's docker-compose.yml": "1. Добавьте в {key} в docker-compose.yml ноды",
   "2. Apply (in the node's compose dir)": "2. Примените (в каталоге compose ноды)",
   "Re-installing the node with host networking avoids per-port publishing entirely.":
@@ -2845,8 +2898,8 @@ export const STR = {
   // Delete
   "Interface deletion requested — the node tears it down on its next sync.":
     "Удаление интерфейса запрошено — нода снесёт его на следующей синхронизации.",
-  "This permanently tears down *{iface}* on the node: the interface goes *down*, its *.conf and server key are removed*, and *every peer on this interface is destroyed*. Peers deployed only here are deleted from the panel and their configs/QRs stop working. This can't be undone.":
-    "Это навсегда сносит *{iface}* на ноде: интерфейс *опускается*, его *.conf и ключ сервера удаляются*, и *все пиры на этом интерфейсе уничтожаются*. Пиры, развёрнутые только здесь, удаляются из панели, и их конфиги и QR перестают работать. Отменить нельзя.",
+  "This permanently tears down *{iface}* on the node: the interface goes *down*, its *.conf and server key are removed*, and *every device's connection on this interface is destroyed*. Devices with no other connection are deleted from the panel and their configs/QRs stop working. This can't be undone.":
+    "Это навсегда сносит *{iface}* на ноде: интерфейс *опускается*, его *.conf и ключ сервера удаляются*, и *все подключения устройств на этом интерфейсе уничтожаются*. Устройства без других подключений удаляются из панели, и их конфиги и QR перестают работать. Отменить нельзя.",
 
   // Mesh link details
   // budget-ok: field <label>, own line
@@ -3088,11 +3141,11 @@ export const STR = {
   "This doesn't send traffic out that card. It only changes the source address of traffic that already leaves by it — use it when you route to that card yourself, outside the panel. To leave by a card, pick it under “Leave by a device”.":
     "Это не отправляет трафик через сетевую карту. Оно лишь меняет адрес источника у трафика, который и так через неё уходит — нужно, если вы сами маршрутизируете на эту карту, вне панели. Чтобы выходить через карту, выберите её в «Выход через устройство».",
   "This node's traffic leaves by {v2}, not {v1}, so this rule can never match and clients would leave with no NAT at all. Choose “Off”, or {v2} — unless you route to {v1} yourself.":
-    "Трафик этого узла уходит через {v2}, а не через {v1}, поэтому правило никогда не сработает и клиенты будут выходить вообще без NAT. Выберите «Выключен» или {v2} — если только вы сами не маршрутизируете в {v1}.",
+    "Трафик этой ноды уходит через {v2}, а не через {v1}, поэтому правило никогда не сработает и клиенты будут выходить вообще без NAT. Выберите «Выключен» или {v2} — если только вы сами не маршрутизируете в {v1}.",
   "Leaves as {v1}. That source belongs to the exit, so every interface using it shares one — change it under Settings → Network.":
     "Уходит с адреса {v1}. Этот источник принадлежит exit'у, поэтому он общий для всех интерфейсов, которые им пользуются — изменить можно в Настройках → Сеть.",
   "Leaves as whichever address the node picks on {v1}. Pin one on the exit under Settings → Network.":
-    "Уходит с того адреса, который узел сам выберет на {v1}. Закрепить конкретный можно у exit'а в Настройках → Сеть.",
+    "Уходит с того адреса, который на {v1} выберет сама нода. Закрепить конкретный можно у exit'а в Настройках → Сеть.",
   // the Advanced section is now two named groups: the protocol's own settings, and the extra NAT.
   "WireGuard settings": "Настройки WireGuard",
   "AmneziaWG settings": "Настройки AmneziaWG",
@@ -3100,11 +3153,11 @@ export const STR = {
   // the heading no longer has. "pinned" was our implementation's metaphor anyway, never the operator's.
   "val|Off": "Выключен",
   "Leave by a device on this node, channel everything through another node, or route per-destination (smart).":
-    "Выходить через устройство на этом узле, направить весь трафик через другой узел или маршрутизировать по назначению (smart).",
+    "Выходить через устройство на этой ноде, направить весь трафик через другую ноду или маршрутизировать по назначению (smart).",
   "Leave normally, channel everything through another node, or route per-destination (smart).":
-    "Выходить обычным путём, направить весь трафик через другой узел или маршрутизировать по назначению (smart).",
+    "Выходить обычным путём, направить весь трафик через другую ноду или маршрутизировать по назначению (smart).",
   "Leave by a device on this node, or route per-destination (smart).":
-    "Выходить через устройство на этом узле или маршрутизировать по назначению (smart).",
+    "Выходить через устройство на этой ноде или маршрутизировать по назначению (smart).",
   "Leave normally, or route per-destination (smart).":
     "Выходить обычным путём или маршрутизировать по назначению (smart).",
   "Outbound (egress) IP": "IP выхода (egress)",
@@ -3118,7 +3171,7 @@ export const STR = {
   "Custom interface…": "Свой интерфейс…",
   "Ways out of {v1}": "Выходы ноды {v1}",
   "Every way *{v1}* can leave that isn't its own address. WARP accounts, pasted profiles and dial-in exits are created under Settings → WARP & exits; the devices below the line are this node's own, or names you add here.":
-    "Всё, через что *{v1}* может выходить, кроме собственного адреса. Аккаунты WARP, вставленные профили и обратные выходы создаются в разделе «Настройки → ВАРП и выходы»; устройства ниже — собственные устройства этой ноды или имена, добавленные здесь.",
+    "Всё, через что *{v1}* может выходить, кроме собственного адреса. Аккаунты WARP, вставленные профили и обратные выходы создаются в разделе «Настройки → WARP и выходы»; устройства ниже — собственные устройства этой ноды или имена, добавленные здесь.",
   "val|WARP+": "WARP+",
   "WARP exit": "Выход WARP",
   "WARP+ exit": "Выход WARP+",
@@ -3137,8 +3190,8 @@ export const STR = {
     "Без ключа регистрируется бесплатный аккаунт. Вставьте ключ из мобильного приложения WARP, чтобы поднять этот выход до WARP+.",
   "{v1} is removed from this node and its tunnel comes down. The profile and its key are deleted from the panel — you would have to paste it again.":
     "{v1} будет удалён с этой ноды, туннель опустится. Профиль и его ключ удаляются из панели — вставлять придётся заново.",
-  "{v1} is removed from this node and its tunnel comes down. The Cloudflare account is deleted with it: re-adding one registers a NEW account with a different exit IP.":
-    "{v1} будет удалён с этой ноды, туннель опустится. Вместе с ним удаляется и аккаунт Cloudflare: при повторном добавлении регистрируется НОВЫЙ аккаунт с другим IP выхода.",
+  "{v1} is removed from this node and its tunnel comes down. Its Cloudflare account is dropped with it: re-adding one registers a new account, and the address websites see may change.":
+    "{v1} будет удалён с этой ноды, туннель опустится. Его аккаунт Cloudflare при этом не сохраняется: при повторном добавлении регистрируется новый аккаунт, и адрес, который видят сайты, может смениться.",
   "No exits on this node yet. Register a free Cloudflare account, paste a WireGuard profile from somewhere else, or add a dial-in exit for an upstream that connects to this node.":
     "На этой ноде пока нет выходов. Зарегистрируйте бесплатный аккаунт Cloudflare, вставьте профиль WireGuard откуда-то ещё или добавьте обратный выход — для апстрима, который сам подключается к этой ноде.",
   "val|Unsaved": "Не сохранён",
@@ -3205,11 +3258,11 @@ export const STR = {
     "Устройство этого exit'а использовать нельзя — трафик уходит напрямую, интерфейс сохраняет выбор",
   // The card's three verdicts. `nic` is "we have no data", not a claim about the card.
   "This node hasn't said which of its network cards have a gateway yet. Update the node, and a card that has one can be used as an exit.":
-    "Этот узел ещё не сообщил, у каких из его сетевых карт есть шлюз. Обновите узел — и карту со шлюзом можно будет использовать как exit.",
+    "Эта нода ещё не сообщила, у каких из её сетевых карт есть шлюз. Обновите ноду — и карту со шлюзом можно будет использовать как exit.",
   "This node reports no gateway for {v1}, so there's no way off the box through it. Give it a default route on the node, or set the gateway on the exit under Settings → Network.":
-    "Узел не сообщает шлюз для {v1}, поэтому через неё нет выхода с машины. Задайте на узле маршрут по умолчанию или укажите шлюз у exit'а в Настройках → Сеть.",
+    "Нода не сообщает шлюз для {v1}, поэтому выйти через {v1} с машины нельзя. Задайте на ноде маршрут по умолчанию или укажите шлюз у exit'а в Настройках → Сеть.",
   "That's already where this node's traffic leaves, so choosing it would change nothing — and it would report no traffic of its own. Leave the outbound interface on Auto instead.":
-    "Через неё трафик этого узла и так уходит, так что выбор ничего не изменит — и собственного трафика она показывать не будет. Оставьте интерфейс выхода на «Авто».",
+    "Через эту карту трафик ноды и так уходит, так что выбор ничего не изменит — и собственного трафика карта показывать не будет. Оставьте интерфейс выхода на «Авто».",
   "Leaves this node through {v1}": "Выходит с этой ноды через {v1}",
   "The exit this interface was set to is gone — traffic goes out directly, and the interface keeps the selection":
     "Указанного для этого интерфейса exit'а больше нет — трафик уходит напрямую, выбор сохраняется",
@@ -3244,7 +3297,7 @@ export const STR = {
   "WARP+ licence key": "Ключ WARP+",
   "Paste a custom config": "Вставить свой конфиг",
   // dial-in exits (docs/LISTEN-EXIT-PLAN.md) and exit kinds by name (SOCKS5-EXIT-PLAN T6)
-  "WARP & exits": "ВАРП и выходы",
+  "WARP & exits": "WARP и выходы",
   // SOCKS5 exits (1.8.11 S10 / SOCKS5-EXIT-PLAN §6)
   "Add a SOCKS5 proxy": "Добавить прокси SOCKS5",
   "A DNS server set for an interface that leaves by this exit is not used — the proxy resolves.": "DNS-сервер, заданный для интерфейса, который выходит через этот выход, не используется — имена разрешает прокси.",
@@ -3304,6 +3357,36 @@ export const STR = {
   "the node is not reporting — a test would never be collected": "нода не отвечает — проверку никто не заберёт",
   "the proxy address is incomplete": "адрес прокси неполный",
   "fetching the SOCKS5 tunnel program…": "загружается программа туннеля SOCKS5…",
+  // WARP over MASQUE (1.8.12 item 17b, docs/WARP-MASQUE-PLAN.md §4.8)
+  "fetching the MASQUE tunnel program…": "загружается программа туннеля MASQUE…",
+  "WARP exit (MASQUE)": "Выход WARP (MASQUE)",
+  "WARP+ exit (MASQUE)": "Выход WARP+ (MASQUE)",
+  "Over MASQUE, on HTTP/3": "Через MASQUE, по HTTP/3",
+  "Over MASQUE, on HTTP/2": "Через MASQUE, по HTTP/2",
+  "This node cannot run WARP over MASQUE — it needs the 1.8.12 update, on amd64 or arm64.": "Эта нода не умеет WARP через MASQUE — нужно обновление 1.8.12 и процессор amd64 или arm64.",
+  "{v1}: this node cannot run WARP over MASQUE — it needs the 1.8.12 update, on amd64 or arm64": "{v1}: эта нода не умеет WARP через MASQUE — нужно обновление 1.8.12 и процессор amd64 или arm64",
+  "an exit cannot change between a pasted profile and a WARP account — add a new exit instead": "выход нельзя превратить из вставленного профиля в аккаунт WARP и обратно — добавьте новый выход",
+  "The switch to MASQUE has not happened yet — this exit still runs over WireGuard: {v1}": "Переход на MASQUE ещё не состоялся — выход пока работает через WireGuard: {v1}",
+  "The switch to WireGuard has not happened yet — this exit still runs over MASQUE: {v1}": "Переход на WireGuard ещё не состоялся — выход пока работает через MASQUE: {v1}",
+  "This exit lands at Cloudflare's site in Russia ({v1}): sites blocked in Russia stay blocked through it. Over WireGuard, WARP lands outside Russia.": "Этот выход попадает на площадку Cloudflare в России ({v1}): сайты, заблокированные в России, через него остаются заблокированными. Через WireGuard WARP выходит за пределами России.",
+  "Cloudflare's site this exit lands at": "Площадка Cloudflare, на которую попадает этот выход",
+  "Switch this exit to MASQUE?": "Перевести этот выход на MASQUE?",
+  "Switch this exit to WireGuard?": "Перевести этот выход на WireGuard?",
+  "The Cloudflare account is kept. The tunnel restarts on the new transport.": "Аккаунт Cloudflare сохраняется. Туннель перезапускается на новом транспорте.",
+  "For about 20 seconds the kill-switch holds this exit's users.": "Примерно на 20 секунд kill-switch задержит трафик пользователей этого выхода.",
+  "For about 20 seconds this exit's users leave by this node's own address.": "Примерно на 20 секунд пользователи этого выхода выйдут в интернет с собственного адреса этой ноды.",
+  "Switch": "Перевести",
+  "{v1}, the failover node, has not reported yet — save this exit once it has (its copy must run the same kind)": "{v1}, нода-резерв, ещё не выходила на связь — сохраните этот выход, когда она появится (её копия должна работать на том же типе)",
+  "The switch has not happened yet": "Переход ещё не состоялся",
+  "val|MASQUE": "MASQUE",
+  "val|HTTP/3": "HTTP/3",
+  "val|HTTP/2": "HTTP/2",
+  "Register": "Зарегистрировать",
+  "Transport": "Транспорт",
+  "MASQUE looks like ordinary HTTPS to a filter. Use it where WireGuard to Cloudflare is cut. It is slower (measured 0.5–0.75×). HTTP/2 is for a network that also cuts HTTP/3, and slower again.": "Для фильтра MASQUE выглядит как обычный HTTPS. Используйте его там, где WireGuard до Cloudflare режут. Он медленнее (по замерам 0,5–0,75×). HTTP/2 — для сети, которая режет и HTTP/3; он ещё медленнее.",
+  "WireGuard is the fastest. If this node's network cuts WireGuard to Cloudflare, switch to MASQUE — the account is kept.": "WireGuard — самый быстрый. Если сеть этой ноды режет WireGuard до Cloudflare, переключитесь на MASQUE — аккаунт сохранится.",
+  "On a Docker node its tunnel program runs without a CPU cap of its own.": "На Docker-ноде его программа туннеля работает без собственного ограничения CPU.",
+  "An exit key restore could not be carried out": "Восстановление ключа выхода не удалось выполнить",
   "Add a dial-in exit": "Добавить обратный выход",
   "Dial-in exit": "Обратный выход",
   "Dial-in exit :{v1}": "Обратный выход :{v1}",
@@ -3315,8 +3398,8 @@ export const STR = {
   "This node's end": "Сторона ноды",
   "Paste this node's side: [Interface] with ListenPort, one [Peer] — the router — with no Endpoint":
     "Вставьте сторону этой ноды: [Interface] с ListenPort и один [Peer] — роутер — без Endpoint",
-  "This node's end of the tunnel: it listens on the ListenPort and the router dials it. The peer's AllowedIPs is ignored — everything is sent to the router. The PrivateKey line stands for this node's own key, which the panel keeps and never shows: leave it and the key is kept, replace it and the new one is used. The router has its own key — its config opens from the QR button on the exit's row.":
-    "Сторона ноды в туннеле: она слушает ListenPort, роутер подключается к ней сам. AllowedIPs пира не учитывается — весь трафик уходит на роутер. Строка PrivateKey обозначает собственный ключ ноды — панель хранит его и никогда не показывает: оставьте её, и ключ сохранится; замените — будет использован новый. У роутера свой ключ — его конфиг открывается кнопкой QR в строке выхода.",
+  "This node's end of the tunnel: it listens on the ListenPort and the router dials it. The AllowedIPs of its [Peer] is ignored — everything is sent to the router. The PrivateKey line stands for this node's own key, which the panel keeps and never shows: leave it and the key is kept, replace it and the new one is used. The router has its own key — its config opens from the QR button on the exit's row.":
+    "Сторона ноды в туннеле: она слушает ListenPort, роутер подключается к ней сам. AllowedIPs в [Peer] не учитывается — весь трафик уходит на роутер. Строка PrivateKey обозначает собственный ключ ноды — панель хранит его и никогда не показывает: оставьте её, и ключ сохранится; замените — будет использован новый. У роутера свой ключ — его конфиг открывается кнопкой QR в строке выхода.",
   "This docker node uses `bridge` networking — publish the exit's UDP port in the node's `docker-compose.yml` ({ports}) and `up -d`, or the router can't reach it.":
     "Эта docker-нода работает в сети `bridge` — опубликуйте UDP-порт выхода в `docker-compose.yml` ноды ({ports}) и выполните `up -d`, иначе роутер до неё не достучится.",
   "This panel does not know this kind of exit. It is kept as it is; you can switch it off or remove it.":
@@ -3332,7 +3415,7 @@ export const STR = {
   "Up on the node. The router connects from {v1}.": "Поднят на ноде. Роутер подключается с {v1}.",
   "this panel does not know exits of kind {v1}": "эта панель не знает выходы вида {v1}",
   "this node does not know this kind of exit — update the node": "эта нода не знает такой вид выхода — обновите ноду",
-  "a dial-in exit has exactly one peer — the upstream": "у обратного выхода ровно один пир — апстрим",
+  "a dial-in exit's profile has exactly one [Peer] — the upstream": "в профиле обратного выхода ровно один [Peer] — апстрим",
   "the profile's ListenPort is not a usable port": "ListenPort в профиле — не пригодный порт",
   "a dial-in exit dials nothing, so it has no source address to pin — set Connect from to Auto":
     "обратный выход никуда не подключается сам, закреплять адрес-источник нечего — выберите «Подключаться с»: Авто",
@@ -3343,6 +3426,34 @@ export const STR = {
   "two dial-in exits cannot have one address ({v1})": "у двух обратных выходов не может быть одного адреса ({v1})",
   "Meanwhile the kill-switch is holding everything that uses this exit.": "Пока что kill-switch держит всё, что идёт через этот выход.",
   "Meanwhile everything that uses this exit goes out through this node's own IP.": "Пока что всё, что идёт через этот выход, уходит с собственного IP этой ноды.",
+  // exit backups (1.8.12 item 18): «запасной выход» — never «резерв» (Primary/Backup deployments) nor «нода-зеркало» (failover node)
+  "Meanwhile everything that uses this exit goes out through its backup, {v1}.": "Пока что всё, что идёт через этот выход, уходит через его запасной выход {v1}.",
+  "Its backup exits are not carrying either.": "Его запасные выходы тоже не пропускают трафик.",
+  "This exit has stopped carrying traffic, so everything that uses it goes out through its backup, {v1}. It moves back by itself once the exit works again.":
+    "Этот выход перестал пропускать трафик, поэтому всё, что идёт через него, уходит через его запасной выход {v1}. Трафик сам вернётся обратно, как только выход снова заработает.",
+  "(off)": "(выключен)",
+  "On: if this exit stops working (and its backups too, if it has any), traffic using it is refused. Off: it falls back to this node's own address.":
+    "Включено: если выход перестанет работать (и его запасные тоже, если они есть), трафик через него получит отказ. Выключено — он уйдёт своим адресом этой ноды.",
+  "If this exit fails, use": "Если этот выход упадёт, использовать",
+  "If that one fails too": "Если упадёт и он",
+  "No backup": "Без запасного",
+  "Nothing else": "Больше ничего",
+  "While this exit is down, everything that uses it goes out through the first of these that works, and moves back by itself once this exit works again. If none works, the kill-switch decides.":
+    "Пока этот выход не работает, всё, что идёт через него, уходит через первый из них, который работает, и само возвращается, как только этот выход снова заработает. Если не работает ни один — решает kill-switch.",
+  "A backup carries everything that uses this exit while it is down. Without one, the kill-switch decides.":
+    "Запасной выход берёт на себя всё, что идёт через этот выход, пока тот не работает. Без запасного решает kill-switch.",
+  "This node needs the 1.8.12 update to use a backup — until then a failed exit falls back as before.":
+    "Для запасных выходов этой ноде нужно обновление 1.8.12 — до тех пор упавший выход откатывается как раньше.",
+  "It is also removed from the backups of: {v1}.": "Он также уберётся из запасных выходов у: {v1}.",
+  "{v1}: the tunnel through {v2} has stopped carrying traffic — {v3} is going out through its backup exit {v4} meanwhile, and moves back by itself once it works again.":
+    "{v1}: туннель через {v2} перестал пропускать трафик — {v3} пока уходит через его запасной выход {v4} и сам вернётся обратно, как только выход снова заработает.",
+  "{v1}: the exit device {v2} is not up — {v3} is going out through its backup exit {v4} meanwhile, and moves back by itself once the device is up.":
+    "{v1}: устройство выхода {v2} не поднято — {v3} пока уходит через его запасной выход {v4} и сам вернётся обратно, как только устройство поднимется.",
+  "an exit's backups must be a list of exit ids": "запасные выходы должны быть списком id выходов",
+  "{v1}: an exit cannot be its own backup": "{v1}: выход не может быть запасным сам для себя",
+  "{v1}: the same backup is named twice": "{v1}: один и тот же запасной выход указан дважды",
+  "{v1}: only exits this panel creates can back each other up — not an adopted device":
+    "{v1}: подменять друг друга могут только выходы, созданные этой панелью, — не стороннее устройство",
   "Other exits": "Другие выходы",
   "the dial-in exit {v1}": "обратный выход {v1}",
   "{v1}: this dial-in exit listens on UDP {v2}, outside this node's declared firewall range ({v3}) — the router cannot connect until the range covers that port":
@@ -3485,8 +3596,8 @@ export const STR = {
   "Waiting for the node to set this up…": "Ожидание: нода ещё настраивает…",
   // A WARP exit whose node minted a new account. «Адрес, который видят сайты» is the fact an operator
   // actually notices; «ключ, который был до этого» avoids «предыдущий эскроу», which nobody says.
-  "This exit registered a new account, so the address websites see has changed. The panel still holds the key it had before.":
-    "Этот выход зарегистрировал новый аккаунт, поэтому адрес, который видят сайты, изменился. Ключ, который был до этого, у панели сохранён.",
+  "This exit registered a new account, so the address websites see may have changed. The panel still holds the key it had before.":
+    "Этот выход зарегистрировал новый аккаунт, поэтому адрес, который видят сайты, мог измениться. Ключ, который был до этого, у панели сохранён.",
   "Put the old one back": "Вернуть прежний",
   // The two vault prompts for an exit restore. They share the WDTT prompt's shape (title / why / what
   // skipping costs) because it is the same act: opening ciphertext only the operator can open.
@@ -3498,15 +3609,13 @@ export const STR = {
   "Unlock to restore this exit's key": "Разблокируйте, чтобы восстановить ключ выхода",
   "This node has no key for this exit, and the one it had is escrowed under your encryption key — the panel only ever held the ciphertext. Unlock it to give the node its original account back instead of a new one.":
     "У ноды нет ключа для этого выхода, а прежний лежит в хранилище под вашим ключом шифрования — панель хранила только шифротекст. Разблокируйте, чтобы вернуть ноде исходный аккаунт вместо нового.",
-  "nothing is restored. The node registers a new account on its next pass instead, and websites start seeing a different address.":
-    "ничего не восстановится: нода на следующем проходе зарегистрирует новый аккаунт, и сайты увидят другой адрес.",
+  "nothing is restored. The node registers a new account on its next pass instead, and websites may see a different address.":
+    "ничего не восстановится: нода на следующем проходе зарегистрирует новый аккаунт, и сайты могут увидеть другой адрес.",
   "Keep the new one": "Оставить новый",
   "Keeping the new account.": "Оставляем новый аккаунт.",
   // The two switches on the exits grid. «Отказ» not «блокировка» — the traffic is refused, not filtered;
   // «своим адресом» is the whole point of the off state. For Active, «аккаунт и ключи сохраняются» is the
   // fact that had to be said: this is the switch that once destroyed the account it claimed to pause.
-  "On: if this exit stops working, traffic using it is refused. Off: it falls back to this node's own address.":
-    "Включено: если выход перестанет работать, трафик через него получит отказ. Выключено — он уйдёт своим адресом этой ноды.",
   "Off pauses this exit — its account and keys are kept, and anything pointing at it stays pointed at it and uses the node's default meanwhile.":
     "Выключение ставит выход на паузу: аккаунт и ключи сохраняются, всё, что на него указывает, продолжает на него указывать и пока идёт через выход ноды по умолчанию.",
   // A node whose swg-noded predates the exits feature. «Слишком старая» about the software, not the box —
@@ -3519,13 +3628,26 @@ export const STR = {
   // the panel cannot prove it is the network, only that it looks like one.
   "The tunnel is up, but Cloudflare never answered it. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so try a pasted profile instead, or put this exit on another node.":
     "Туннель поднят, но Cloudflare ни разу не ответил. Здесь нечего исправлять — ключи и endpoint панель выдала сама. Сети, которые блокируют WARP, выглядят ровно так: попробуйте вставить свой профиль или перенести этот выход на другую ноду.",
+  "The tunnel is up, but Cloudflare never answered it. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so switch this exit to MASQUE (its account is kept), try a pasted profile instead, or put it on another node.":
+    "Туннель поднят, но Cloudflare ни разу не ответил. Здесь нечего исправлять — ключи и endpoint панель выдала сама. Сети, которые блокируют WARP, выглядят ровно так: переведите этот выход на MASQUE (аккаунт сохранится), вставьте свой профиль или перенесите выход на другую ноду.",
+  // 1.8.12 item 11: the family the tunnel dials — before the node moves it off a silent IPv6, and after
+  "The tunnel is up, but Cloudflare has not answered it over IPv6. Nothing here is yours to correct — the node tries IPv4 by itself.":
+    "Туннель поднят, но Cloudflare не ответил по IPv6. Здесь нечего исправлять — нода сама пробует IPv4.",
+  "The tunnel is up, but Cloudflare answered it over neither IPv6 nor IPv4. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so try a pasted profile instead, or put this exit on another node.":
+    "Туннель поднят, но Cloudflare не ответил ни по IPv6, ни по IPv4. Здесь нечего исправлять — ключи и endpoint панель выдала сама. Сети, которые блокируют WARP, выглядят ровно так: попробуйте вставить свой профиль или перенести этот выход на другую ноду.",
+  "The tunnel is up, but Cloudflare answered it over neither IPv6 nor IPv4. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so switch this exit to MASQUE (its account is kept), try a pasted profile instead, or put it on another node.":
+    "Туннель поднят, но Cloudflare не ответил ни по IPv6, ни по IPv4. Здесь нечего исправлять — ключи и endpoint панель выдала сама. Сети, которые блокируют WARP, выглядят ровно так: переведите этот выход на MASQUE (аккаунт сохранится), вставьте свой профиль или перенесите выход на другую ноду.",
+  "It dials over IPv6.": "Подключается по IPv6.",
+  "It got no answer over IPv6, nor over IPv4 since.": "По IPv6 ответа не было, и по IPv4 с тех пор тоже.",
+  "It dials over IPv4 now: IPv6 got no answer.": "Теперь подключается по IPv4: по IPv6 ответа не было.",
   "This exit has stopped carrying traffic, so the kill-switch is holding everything that uses it. It resumes by itself once the exit works again.":
     "Этот выход перестал пропускать трафик, поэтому kill-switch удерживает всё, что через него идёт. Трафик возобновится сам, как только выход снова заработает.",
   "This exit has stopped carrying traffic, so everything that uses it is going out through this node's own IP. It moves back by itself once the exit works again.":
     "Этот выход перестал пропускать трафик, поэтому всё, что через него шло, уходит через собственный IP этой ноды. Трафик сам вернётся в выход, как только он снова заработает.",
   "Applying your changes on the node…": "Применяем изменения на ноде…",
   "external exits": "внешние exit'ы",
-  "This node is sending something the panel cannot read, so it has stopped syncing: {v1}. Its peers are left exactly as they were.": "Нода присылает данные, которые панель не может прочитать, поэтому синхронизация остановлена: {v1}. Её пиры остались ровно такими, какими были.",
+  "This node is sending something the panel cannot read, so it has stopped syncing: {v1}. Its devices are left exactly as they were.":
+    "Нода присылает данные, которые панель не может прочитать, поэтому синхронизация остановлена: {v1}. Её устройства остались ровно такими, какими были.",
   "external exit": "внешний exit",
   "Choose a device for the new exit, or remove it.": "Выберите устройство для нового exit'а или удалите его.",
   "Active": "Активен",
@@ -3605,7 +3727,7 @@ export const STR = {
   "The node tears it down on its next sync": "Нода снесёт его на следующей синхронизации",
   "The node takes it over on its next sync": "Нода примет его на следующей синхронизации",
   "Taking it over — the node applies this on its next sync": "Принимаем — нода применит это на следующей синхронизации",
-  "Adopt this interface — choose its type, keys and peers are kept": "Принять интерфейс — выберите тип; ключи и пиры сохранятся",
+  "Adopt this interface — choose its type, keys and devices are kept": "Принять интерфейс — выберите тип; ключи и устройства сохранятся",
   "Adopt this WDTT server — its key and passwords are kept": "Принять этот сервер WDTT — его ключ и пароли сохранятся",
   "On the node, not managed by the panel": "Есть на ноде, но панелью не управляется",
   "Dismissed — the panel isn't managing it": "Скрыт — панель им не управляет",
@@ -3614,11 +3736,11 @@ export const STR = {
   // budget-ok: hover caption
   "Gone with no recoverable key — recreate fresh + rekey": "Пропал, ключ не восстановить — пересоздать заново и сменить ключи",
   // budget-ok: hover caption
-  "Recreate this interface with its original identity — recovers every peer on it":
-    "Пересоздать интерфейс с прежней идентичностью — вернёт всех его пиров",
+  "Recreate this interface with its original identity — recovers every device on it":
+    "Пересоздать интерфейс с прежней идентичностью — вернёт все его устройства",
   // budget-ok: hover caption
-  "Recreate this interface with a NEW key and rekey every peer on it (clients re-import)":
-    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем пирам (клиентам нужен повторный импорт)",
+  "Recreate this interface with a NEW key and rekey every device on it (clients re-import)":
+    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем устройствам (клиентам нужен повторный импорт)",
   // budget-ok: hover caption
   "Confirming it's really gone (a couple of minutes) before Restore is offered":
     "Убеждаемся, что он действительно пропал (пара минут), прежде чем предлагать восстановление",
@@ -3661,6 +3783,12 @@ export const STR = {
   "{v1}: not running": "{v1}: не запущен",
   // «перезапусков: N» — the count after a colon, so it never has to agree with a noun (3 перезапуска / 5 перезапусков)
   "{v1}: crash-looping — {v2} restarts in {v3} min": "{v1}: падает по кругу — перезапусков за {v3} мин: {v2}",
+  "{v1}: all {v3} addresses are in use — users who can't connect: {v2}": "{v1}: заняты все адреса (их {v3}) — не могут подключиться пользователей: {v2}",
+  "{v1} on {v2} is full — devices: {v3} of {v4}. Put this one on another instance, or add one.": "{v1} на {v2} заполнен — устройств: {v3} из {v4}. Поставьте это устройство на другой экземпляр или добавьте новый.",
+  "Full — every address this server can give is taken. Put this device on another instance, or add one.": "Заполнен — все адреса, которые может выдать этот сервер, заняты. Поставьте это устройство на другой экземпляр или добавьте новый.",
+  "{v1} of {v2} addresses taken": "Занято адресов: {v1} из {v2}",
+  "Full — every address this server can give is taken.": "Заполнен — все адреса, которые может выдать этот сервер, заняты.",
+  "With these settings {v1} on {v2} is too small — devices: {v3}, addresses: {v4}. Move {v5} of them to another instance first.": "С этими настройками {v1} ({v2}) слишком мал — устройств: {v3}, адресов: {v4}. Сначала перенесите на другой экземпляр устройств: {v5}.",
   "the address clients dial ({v1}) is no longer on this node — new turn-proxies are created with it and will fail to start": "адрес, на который подключаются клиенты ({v1}), больше не принадлежит этой ноде — новые turn-прокси создаются с ним и не смогут запуститься",
   "the address clients dial ({v1}) is not on this node — fine behind NAT that forwards it here; otherwise clients cannot reach this node": "адрес, на который подключаются клиенты ({v1}), не принадлежит этой ноде — за NAT, который пробрасывает его сюда, это нормально; иначе клиенты не могут подключиться к этой ноде",
   "{v1} {v2} is bound to {v3}, which is no longer on this node": "{v1} {v2} привязан к {v3} — этого адреса больше нет на ноде",
@@ -3683,8 +3811,14 @@ export const STR = {
   "AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces run on the slower fallback datapath. Enrol the key DKMS signed it with once on the node — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der on Ubuntu, /var/lib/dkms/mok.pub on Debian — then reboot and pick “Enroll MOK” at the console": "AmneziaWG: Secure Boot не пускает модуль ядра этой ноды — его ключ подписи не зарегистрирован, поэтому awg-интерфейсы работают на более медленном резервном датапасе. Зарегистрируйте ключ, которым DKMS подписал модуль, один раз на ноде — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der в Ubuntu, /var/lib/dkms/mok.pub в Debian, — затем перезагрузитесь и выберите «Enroll MOK» на консоли",
   "AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces can't come up. Enrol the key DKMS signed it with once on the node — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der on Ubuntu, /var/lib/dkms/mok.pub on Debian — then reboot and pick “Enroll MOK” at the console": "AmneziaWG: Secure Boot не пускает модуль ядра этой ноды — его ключ подписи не зарегистрирован, поэтому awg-интерфейсы не поднимутся. Зарегистрируйте ключ, которым DKMS подписал модуль, один раз на ноде — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der в Ubuntu, /var/lib/dkms/mok.pub в Debian, — затем перезагрузитесь и выберите «Enroll MOK» на консоли",
   "Secure Boot refuses the AmneziaWG kernel module — its signing key is not enrolled ({v1}). Enrol the key DKMS signed it with once — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der on Ubuntu, /var/lib/dkms/mok.pub on Debian — then reboot and pick “Enroll MOK” at the console": "Secure Boot не пускает модуль ядра AmneziaWG — его ключ подписи не зарегистрирован ({v1}). Зарегистрируйте ключ, которым DKMS подписал модуль, один раз — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der в Ubuntu, /var/lib/dkms/mok.pub в Debian, — затем перезагрузитесь и выберите «Enroll MOK» на консоли",
+  "A reboot fixes this — the kernel module is built for the newer kernel, and the reboot starts it. Until then awg interfaces stay on the userspace datapath, if it is installed.": "Это исправит перезагрузка — модуль ядра собран для более нового ядра, и перезагрузка его запустит. До тех пор awg-интерфейсы остаются на датапасе в пользовательском пространстве, если он установлен.",
+  "AmneziaWG runs on the slower fallback datapath — its kernel module is ready for kernel {v1}, installed but not running yet; reboot this server to start it": "AmneziaWG работает на более медленном резервном датапасе — модуль ядра готов для ядра {v1}, которое установлено, но ещё не запущено; перезагрузите этот сервер, чтобы запустить его",
+  "the AmneziaWG kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces can’t come up until this server is rebooted": "модуль ядра AmneziaWG готов для ядра {v1}, которое установлено, но ещё не запущено — awg-интерфейсы не поднимутся, пока этот сервер не будет перезагружен",
+  "AmneziaWG: the kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces run on the slower fallback datapath until the node is rebooted": "AmneziaWG: модуль ядра готов для ядра {v1}, которое установлено, но ещё не запущено — awg-интерфейсы работают на более медленном резервном датапасе, пока нода не будет перезагружена",
+  "AmneziaWG: the kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces can't come up until the node is rebooted": "AmneziaWG: модуль ядра готов для ядра {v1}, которое установлено, но ещё не запущено — awg-интерфейсы не поднимутся, пока нода не будет перезагружена",
   "An update cannot fix this — the key has to be enrolled once at the box's console, after a reboot. Until then awg interfaces stay on the userspace datapath, if it is installed.": "Обновление этого не исправит — ключ нужно один раз зарегистрировать в консоли сервера после перезагрузки. До тех пор awg-интерфейсы остаются на датапасе в пользовательском пространстве, если он установлен.",
-  "IP forwarding is off on this node — peers connect but nothing they send can leave it. Set net.ipv4.ip_forward=1 on the host (a container can't set it for itself).": "На этой ноде выключена IP-маршрутизация — пиры подключаются, но отправленный ими трафик не может уйти с сервера. Установите net.ipv4.ip_forward=1 на хосте (контейнер не может сделать это сам).",
+  "IP forwarding is off on this node — devices connect but nothing they send can leave it. Set net.ipv4.ip_forward=1 on the host (a container can't set it for itself).":
+    "На этой ноде выключена IP-маршрутизация — устройства подключаются, но отправленный ими трафик не может уйти с сервера. Установите net.ipv4.ip_forward=1 на хосте (контейнер не может сделать это сам).",
   "{v1}: this mesh link listens on UDP {v2}, outside this node's declared firewall range ({v3}) — other nodes cannot open the link to this one; it only comes up while this node dials out. Add the mesh port band to the range": "{v1}: меш-линк слушает UDP {v2} вне объявленного диапазона фаервола этой ноды ({v3}) — другие ноды не могут открыть линк к ней, он поднимается, только пока эта нода подключается сама. Добавьте в диапазон порты меш-линков",
   "{v1}: listens on UDP {v2}, outside this node's declared firewall range ({v3}) — clients cannot reach it until the range covers that port, or the interface moves inside it": "{v1}: слушает UDP {v2} вне объявленного диапазона фаервола этой ноды ({v3}) — клиенты не смогут подключиться, пока диапазон не покроет этот порт или интерфейс не переедет внутрь него",
   "A setting was edited directly on the server — open to Adopt or Restore":
@@ -3813,7 +3947,7 @@ export const STR = {
   "Click to review & run the repair.": "Нажмите, чтобы посмотреть и запустить починку.",
 
   // ── create/edit sheets: peers, targets, nodes (js/sheets-crud.js) ──────────────────────────────
-  "Create peer": "Создать пира",
+  "Create device": "Создать устройство",
   "Create node": "Создать ноду",
   "Create only": "Только создать",
   "Rotate": "Сменить",
@@ -3827,16 +3961,16 @@ export const STR = {
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Reassign": "Переназначить",
   // budget-ok: confirm sheet title, 620px wide
-  "Reassign peer": "Переназначить пира",
+  "Reassign device": "Переназначить устройство",
   "Log out": "Выйти",
   "Are you sure you want to logout?": "Точно выйти?",
   // budget-ok: confirm sheet title, 480px wide
   "Unlock to publish this config": "Откройте хранилище, чтобы опубликовать конфиг",
   // budget-ok: confirm sheet title, 480px wide
   "Unlock to update this subscription": "Откройте хранилище, чтобы обновить подписку",
-  "Their peers are revoked and become unassigned.": "Их пиры отзываются и остаются без пользователя.",
-  "Create a shareable link to this user's QR codes. New peers appear on it automatically; the unlock secret rides in the link and never reaches the server.":
-    "Создать ссылку на QR этого пользователя, которой можно поделиться. Новые пиры появляются на ней сами; секрет для расшифровки едет в самой ссылке и никогда не попадает на сервер.",
+  "Their devices are revoked and become unassigned.": "Их устройства отзываются и остаются без пользователя.",
+  "Create a shareable link to this user's QR codes. New devices appear on it automatically; the unlock secret rides in the link and never reaches the server.":
+    "Создать ссылку на QR этого пользователя, которой можно поделиться. Новые устройства появляются на ней сами; секрет для расшифровки едет в самой ссылке и никогда не попадает на сервер.",
   "A fresh access password is generated. The current WDTT link stops working — send the user their new link (from the subscription page) to re-import.":
     "Выпускается новый пароль доступа. Текущая ссылка WDTT перестанет работать — отправьте пользователю новую (со страницы подписки) для повторного импорта.",
   "A fresh keypair and preshared key are generated. The current config stops working — you'll need to send out the fresh QR / config to re-import. Useful if a config may have leaked.":
@@ -3863,14 +3997,14 @@ export const STR = {
     "Устройство не настроено на автозапуск после перезагрузки.",
   "Subscription certificate": "Сертификат подписки",
   // budget-ok: sheet-foot button, foot has a grow spacer
-  "Add peers ▸": "Добавить пиров ▸",
+  "Add devices ▸": "Добавить устройства ▸",
   "Alex": "Алексей",
   "Friend": "Друг",
   // budget-ok: <label> followed by a grow spacer
-  "This user’s peers": "Пиры этого пользователя",
-  "Create fresh peer": "Создать нового пира",
+  "This user’s devices": "Устройства этого пользователя",
+  "Create new device": "Создать новое устройство",
   "Backup": "Резерв",
-  "Add or edit interface deployments": "Добавить или изменить развёртывания",
+  "Add or edit connections": "Добавить или изменить подключения",
   "Turn-proxies on this interface": "Turn-прокси на этом интерфейсе",
   "No interfaces available — is a node online?": "Нет доступных интерфейсов — есть ли онлайн-нода?",
   "WDTT assigns the address on connect": "WDTT выдаёт адрес при подключении",
@@ -3880,30 +4014,28 @@ export const STR = {
   // budget-ok: label suffix, wraps with the label
   "— optional, to tell devices apart": "— необязательно, чтобы различать устройства",
   "iPhone, Router, Laptop…": "iPhone, роутер, ноутбук…",
-  "Targets": "Цели",
-  "— one, or several for redundancy (same credential)": "— одна или несколько для резерва (тот же ключ)",
-  "— check to deploy, uncheck to remove": "— отметить = развернуть, снять = убрать",
+  "— one, or several for redundancy (same credential)": "— одно или несколько для резерва (тот же ключ)",
+  "— check to connect, uncheck to remove": "— отметить = подключить, снять = убрать",
   // A peer holding several kinds holds several independent credentials — rotating it rotates all of them.
   "Rotate credentials": "Сменить данные",
   "Rotating credentials…": "Меняем данные…",
-  "This peer holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this peer already handed out stops working and must be re-imported.":
-    "У этого пира несколько учётных данных — пара ключей WireGuard и по паролю доступа на каждый turn-сервер. Заменяются все: каждый выданный конфиг, QR и ссылка перестанут работать, их нужно переимпортировать.",
+  "This device holds several credentials — a WireGuard keypair and an access password per turn server. All of them are replaced: every config, QR and link this device already handed out stops working and must be re-imported.":
+    "У этого устройства несколько учётных данных — пара ключей WireGuard и по паролю доступа на каждый turn-сервер. Заменяются все: каждый выданный конфиг, QR и ссылка перестанут работать, их нужно переимпортировать.",
   "Credentials rotated — send the user their new QR and links; the old ones no longer work.":
     "Данные сменены — отправьте пользователю новый QR и ссылки; старые больше не работают.",
-  "Peer targets updated.": "Цели пира обновлены.",
-  "Delete this peer?": "Удалить этого пира?",
+  "Connections updated.": "Подключения обновлены.",
+  "Delete this device?": "Удалить это устройство?",
   "Yes, delete": "Да, удалить",
-  "Peer deleted.": "Пир удалён.",
+  "Device deleted.": "Устройство удалено.",
   // budget-ok: sheet-foot button, foot has a grow spacer
   "Save changes": "Сохранить изменения",
-  "Deploy": "Развернуть",
   "Panel address confirmed": "Адрес панели подтверждён",
   "This can't be undone.": "Отменить это нельзя.",
   "Remove this record — *{v1}{v2}*? This can't be undone.": "Удалить запись — *{v1}{v2}*? Отменить это нельзя.",
   "Delete *all {v1}* from the activity log? This can't be undone.": "Удалить из журнала *все {v1}*? Отменить это нельзя.",
   "loading config…": "загружаю конфиг…",
-  "sheet|Peer": "Пир",
-  "Peer not found": "Пир не найден",
+  "sheet|Device": "Устройство",
+  "Device not found": "Устройство не найдено",
   "It may have been removed.": "Возможно, его удалили.",
   "Edit": "Изменить",
   // budget-ok: disabled-button tooltip, no box
@@ -3911,27 +4043,27 @@ export const STR = {
     "Сначала исправьте или уберите проблемный интерфейс — см. заметку выше",
   "Recreate & rekey interface": "Пересоздать и сменить ключи",
   // budget-ok: button tooltip, no box
-  "Recreate this interface with a NEW key and rekey every peer on it — clients re-import":
-    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем его пирам — клиентам нужен повторный импорт",
+  "Recreate this interface with a NEW key and rekey every device on it — clients re-import":
+    "Пересоздать интерфейс с НОВЫМ ключом и сменить ключи всем его устройствам — клиентам нужен повторный импорт",
   // budget-ok: button tooltip, no box
-  "Recreate this missing interface with its original identity — recovers every peer on it":
-    "Пересоздать пропавший интерфейс с прежней идентичностью — вернёт всех его пиров",
+  "Recreate this missing interface with its original identity — recovers every device on it":
+    "Пересоздать пропавший интерфейс с прежней идентичностью — вернёт все его устройства",
   // budget-ok: button tooltip, no box
   "Assign the next free in-subnet address ({ip} is out of range)":
     "Выдать следующий свободный адрес в подсети ({ip} вне диапазона)",
   "col|Interface": "Интерфейс",
-  "Editing is off while a deployment sits on a missing or misconfigured interface. A peer edit (keys, AmneziaWG params, DNS, address) applies to every deployment, so it would leave this peer inconsistent. To edit it, either Restore / Fix the interface above, or open Targets and remove that interface from this peer.":
-    "Редактирование выключено, пока развёртывание сидит на пропавшем или неверно настроенном интерфейсе. Правка пира (ключи, параметры AmneziaWG, DNS, адрес) применяется ко всем развёртываниям и оставила бы пира несогласованным. Чтобы изменить его, восстановите или исправьте интерфейс выше либо откройте «Цели» и уберите этот интерфейс у пира.",
+  "Editing is off while a connection sits on a missing or misconfigured interface. A device edit (keys, AmneziaWG params, DNS, address) applies to every connection, so it would leave this device inconsistent. To edit it, either Restore / Fix the interface above, or open Connections and remove that interface from this device.":
+    "Редактирование выключено, пока подключение сидит на пропавшем или неверно настроенном интерфейсе. Правка устройства (ключи, параметры AmneziaWG, DNS, адрес) применяется ко всем подключениям и оставила бы устройство несогласованным. Чтобы изменить его, восстановите или исправьте интерфейс выше либо откройте «Подключения» и уберите этот интерфейс у устройства.",
   // budget-ok: label suffix, wraps with the label
   "— optional": "— необязательно",
   // budget-ok: input placeholder in a 620px sheet
   "e.g. iPhone, Work laptop": "например iPhone, рабочий ноутбук",
-  "— this peer only; blank = {fallback}": "— только этот пир; пусто = {fallback}",
+  "— this device only; blank = {fallback}": "— только это устройство; пусто = {fallback}",
   "follows the subscription": "как у подписки",
   "never": "никогда",
   // ONE list for every kind — a peer may hold wg/awg + WDTT + csqtt at once, so the old pair of
   // mutually-exclusive "Servers" / "Addresses" lists (and their per-kind hints) is gone.
-  "label|Deployments": "Развёртывания",
+  "label|Connections": "Подключения",
 
   // Naming a NEW self-contained turn instance. Creation used to demand wdtt<N> / csqtt<N>; the operator
   // picks the name now, so these are the checks that pattern was standing in for.
@@ -3941,23 +4073,23 @@ export const STR = {
     "Имена, начинающиеся с swg_, зарезервированы за служебными связями сети.",
   "{v1} is already a {v2} instance on this node.": "{v1} на этой ноде уже занят экземпляром {v2}.",
   "{v1} is already a WireGuard interface on this node.": "{v1} на этой ноде уже занят интерфейсом WireGuard.",
-  "Changing an address moves the peer on that interface.":
-    "Смена адреса переносит пира на этом интерфейсе.",
-  "Changing an address moves the peer on that interface. The gear holds that deployment's DNS, MTU and routing.":
-    "Смена адреса переносит пира на этом интерфейсе. За шестерёнкой — DNS, MTU и маршрутизация этого развёртывания.",
+  "Changing an address moves the device on that interface.":
+    "Смена адреса переносит устройство на этом интерфейсе.",
+  "Changing an address moves the device on that interface. The gear holds that connection's DNS, MTU and routing.":
+    "Смена адреса переносит устройство на этом интерфейсе. За шестерёнкой — DNS, MTU и маршрутизация этого подключения.",
   "These servers assign each address on connect; the user's link per server is on their subscription. There's no client config (key/DNS/MTU) — the server owns the datapath.":
     "Эти серверы выдают адрес при подключении; ссылка на каждый сервер — на подписке пользователя. Клиентского конфига (ключ/DNS/MTU) нет — датапас у сервера.",
 
   // Per-deployment settings (the gear on a wg/awg row) — see TargetSettingsSheet.
   "Settings — {v1}": "Настройки — {v1}",
-  "These apply to this deployment only — {v1} on {v2}. The peer's other deployments keep their own.":
-    "Действуют только на это развёртывание — {v1} на {v2}. У остальных развёртываний пира свои.",
+  "These apply to this connection only — {v1} on {v2}. The device's other connections keep their own.":
+    "Действуют только на это подключение — {v1} на {v2}. У остальных подключений устройства свои.",
   "Reset to interface defaults": "Сбросить к настройкам интерфейса",
   "Apply": "Применить",
-  "Settings for this deployment (customised)": "Настройки этого развёртывания (изменены)",
-  "Settings for this deployment (DNS, MTU, routing)": "Настройки этого развёртывания (DNS, MTU, маршруты)",
-  "Use the gear on a row for that deployment's DNS, MTU and routing.":
-    "Шестерёнка в строке — DNS, MTU и маршрутизация этого развёртывания.",
+  "Settings for this connection (customised)": "Настройки этого подключения (изменены)",
+  "Settings for this connection (DNS, MTU, routing)": "Настройки этого подключения (DNS, MTU, маршруты)",
+  "Use the gear on a row for that connection's DNS, MTU and routing.":
+    "Шестерёнка в строке — DNS, MTU и маршрутизация этого подключения.",
   "AmneziaWG obfuscation parameters come from the interface itself and are the same for every client on it — change them in the interface's settings.":
     "Параметры обфускации AmneziaWG задаются самим интерфейсом и одинаковы для всех его клиентов — меняйте их в настройках интерфейса.",
   "This is a plain WireGuard interface, so it carries no AmneziaWG obfuscation parameters.":
@@ -4036,19 +4168,21 @@ export const STR = {
   "The endpoint's own address when it is on this node, otherwise all addresses.":
     "Адрес эндпоинта, если он есть на этой ноде, иначе все адреса.",
   "Transfer token": "Токен переноса",
-  "— to move an existing node here": "— чтобы перенести сюда узел",
-  "Carries this panel's address and this token together. On the panel that has the node now: its Transfer window, and paste this — nothing is installed.": "Содержит адрес этой панели и этот токен вместе. На панели, где сейчас узел, откройте «Перенос» и вставьте это — ничего не устанавливается.",
+  "— to move an existing node here": "— чтобы перенести сюда ноду",
+  "Carries this panel's address and this token together. On the panel that has the node now: its Transfer window, and paste this — nothing is installed.": "Содержит адрес этой панели и этот токен вместе. На панели, где сейчас нода, нажмите у неё «Передать» и вставьте это — ничего не устанавливается.",
   "The other panel's transfer token": "Токен переноса другой панели",
-  "On the other panel: Nodes → Add node, then copy its Transfer token — it carries that panel's address and the new node's key together. An enrolment command still works if you have one; nothing is ever run.": "На другой панели: «Узлы» → «Добавить узел», затем скопируйте её токен переноса — он содержит адрес той панели и ключ нового узла. Команда установки тоже подойдёт, если она у вас есть; ничего не запускается.",
+  "On the other panel: Nodes → Add node, then copy its Transfer token — it carries that panel's address and the new node's key together. An enrolment command still works if you have one; nothing is ever run.": "На другой панели: «Ноды» → «Добавить ноду», затем скопируйте её токен переноса — он содержит адрес той панели и ключ новой ноды. Команда установки тоже подойдёт, если она у вас есть; ничего не запускается.",
   "Escrowed server keys — re-sealed to the other panel's vault, not carried": "Депонированные ключи серверов — перезапечатываются в хранилище другой панели, а не переносятся",
-  "These users have peers on other nodes here too — only this node moves, so those peers stay": "У этих пользователей есть пиры и на других узлах этой панели — переносится только этот узел, остальные пиры остаются",
+  "Some of these users' devices also have connections on other nodes here — only this node moves, so those connections stay":
+    "У некоторых устройств этих пользователей есть подключения и на других нодах этой панели — переносится только эта нода, те подключения остаются",
   "Worth knowing before you do this": "Что стоит знать перед переносом",
-  "Nothing here disconnects anybody — every peer keeps working. It is what the other panel will not know about, so you know where to look afterwards.": "Ничто из этого никого не отключает — все пиры продолжают работать. Это то, о чём не будет знать другая панель, чтобы вы знали, где искать потом.",
-  "Hostnames for this node": "Имена (hostnames) этого узла",
+  "Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.":
+    "Ничто из этого никого не отключает — все устройства продолжают работать. Это то, о чём не будет знать другая панель, чтобы вы знали, где искать потом.",
+  "Hostnames for this node": "Имена (hostnames) этой ноды",
   "— offered wherever a host is asked for": "— предлагаются везде, где нужен хост",
   "Add a name": "Добавить имя",
   "vpn.example.com": "vpn.example.com",
-  "This doesn't resolve to an address on this node.": "Это имя не разрешается в адрес этого узла.",
+  "This doesn't resolve to an address on this node.": "Это имя не разрешается в адрес этой ноды.",
   "Every picker that asks for a host offers these — interfaces, turn proxies, WDTT and csqtt. They do not change what clients dial; the ingress address above does that.": "Эти имена предлагаются везде, где спрашивают хост — интерфейсы, turn-прокси, WDTT и csqtt. Они не меняют то, что набирают клиенты: за это отвечает адрес входа выше.",
   "other names": "другие имена",
   "Use a different token": "Другой токен",
@@ -4057,39 +4191,49 @@ export const STR = {
   "{date} at {time}": "{date} в {time}",
   "an unrecorded time": "неизвестно когда",
   "It was called «{v1}» there.": "Там он назывался «{v1}».",
-  "Anything from before that — its history, its stored baselines — is still on that panel. Clearing this only removes the note here; the node is not touched.": "Всё, что было до этого — история, сохранённые слепки — осталось на той панели. Очистка убирает только эту заметку; сам узел не затрагивается.",
+  "Anything from before that — its history, its stored baselines — is still on that panel. Clearing this only removes the note here; the node is not touched.": "Всё, что было до этого — история, сохранённые слепки — осталось на той панели. Очистка убирает только эту заметку; сама нода не затрагивается.",
   "Clearing…": "Очищаем…",
   "Couldn't clear it.": "Не удалось очистить.",
-  "The panel changes these for you when the node comes back. An address of the old box cannot be bound on the new one, and its address is not known yet — so a listener becomes 0.0.0.0, which is every address the new box turns out to have, and a source address becomes auto. Clients are unaffected either way: a wildcard listener is what tells the panel to advertise this node's ingress name, exactly as a wg/awg interface already does. Anything not listed keeps what it has.": "Панель меняет это за вас, когда узел вернётся. Адрес старой машины нельзя занять на новой, а её адрес пока неизвестен — поэтому слушатель становится 0.0.0.0, то есть всеми адресами, какие у новой машины окажутся, а исходящий адрес — «авто». Клиентов это никак не задевает: 0.0.0.0 как раз и означает, что панель объявляет имя входа этого узла — ровно так же, как уже делает интерфейс wg/awg. Всё, чего нет в списке, сохраняется как есть.",
+  "The panel changes these for you when the node comes back. An address of the old box cannot be bound on the new one, and its address is not known yet — so a listener becomes 0.0.0.0, which is every address the new box turns out to have, and a source address becomes auto. Clients are unaffected either way: a wildcard listener is what tells the panel to advertise this node's ingress name, exactly as a wg/awg interface already does. Anything not listed keeps what it has.": "Панель меняет это за вас, когда нода вернётся. Адрес старой машины нельзя занять на новой, а её адрес пока неизвестен — поэтому слушатель становится 0.0.0.0, то есть всеми адресами, какие у новой машины окажутся, а исходящий адрес — «авто». Клиентов это никак не задевает: 0.0.0.0 как раз и означает, что панель объявляет имя входа этой ноды — ровно так же, как уже делает интерфейс wg/awg. Всё, чего нет в списке, сохраняется как есть.",
   "word|endpoint": "эндпоинт",
   "word|egress": "egress",
   "word|panel source": "источник к панели",
-  "word|mesh source": "источник к узлам",
+  "word|mesh source": "источник к нодам",
   "What was armed": "Что подготовлено",
-  "The command below carries a token that authenticates the node to this panel — copy the command now. You can rotate the token later if it leaks.": "Команда ниже содержит токен, которым узел подтверждает себя этой панели — скопируйте команду сейчас. Токен потом можно сменить, если он утечёт.",
-  "Either works: the first is what this node runs today, and the panel follows whichever the new box reports.": "Подойдёт любая: первая — то, на чём узел работает сегодня. Но панель следует той модели, о которой сообщит новая машина.",
+  "The command below carries a token that authenticates the node to this panel — copy the command now. You can rotate the token later if it leaks.": "Команда ниже содержит токен, которым нода подтверждает себя этой панели — скопируйте команду сейчас. Токен потом можно сменить, если он утечёт.",
+  "Either works: the first is what this node runs today, and the panel follows whichever the new box reports.": "Подойдёт любая: первая — то, на чём нода работает сегодня. Но панель следует той модели, о которой сообщит новая машина.",
   "Reclaim": "Вернуть",
   "Reclaim {v1}": "Вернуть {v1}",
   "Subnet": "Подсеть",
-  "Users in its store": "Юзеров в хранилище",
-  "This server has no users yet.": "Пользователей пока нет.",
-  "They are imported as peers, so reclaiming does not disconnect them.": "Они импортируются как пиры, поэтому возврат их не отключает.",
+  "Devices in its store": "Устройств в хранилище",
+  "This server has no devices yet.": "Устройств пока нет.",
+  "They are imported as devices, so reclaiming does not disconnect them.":
+    "Они импортируются как устройства, поэтому возврат их не отключает.",
   "Must be free across the fleet. Both kinds hand out client addresses at runtime, so changing it does not invalidate anyone's credentials.": "Должна быть свободна во всём флоте. Оба вида выдают адреса клиентам во время работы, поэтому её смена не делает недействительными ничьи учётные данные.",
-  "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its users. Reclaiming writes the record back from what the node reports.": "Узел всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его пользователями никто не управляет. Возврат восстановит запись из того, что сообщает узел.",
-  "This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its users aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, users and all.": "В панели нет записи об этом сервере {v1}, хотя узел его держит — поэтому его никто не запускает, его пользователей нет в ростере, а пересборка его не вернёт. Откройте его и нажмите «Вернуть», чтобы забрать его вместе с пользователями.",
+  "The node still runs this server, but this panel holds no record of it — so nothing starts it and nothing manages its devices. Reclaiming writes the record back from what the node reports.": "Нода всё ещё держит этот сервер, но в панели нет записи о нём — поэтому его никто не запускает и его устройствами никто не управляет. Возврат восстановит запись из того, что сообщает нода.",
+  "This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.": "В панели нет записи об этом сервере {v1}, хотя нода его держит — поэтому его никто не запускает, его устройств нет в ростере, а пересборка его не вернёт. Откройте его и нажмите «Вернуть», чтобы забрать его вместе с устройствами.",
   "Reclaiming…": "Возврат…",
   "Reclaimed {v1}": "{v1} возвращён",
-  "Reclaimed {v1} — {v2} user(s) kept": "{v1} возвращён, юзеров: {v2}",
+  "Reclaimed {v1} — {v2} device(s) kept": "{v1} возвращён, устройств: {v2}",
   "Couldn't reclaim {v1}": "Не удалось вернуть {v1}",
-  "Take this server back under the panel, keeping the users in its store": "Вернуть этот сервер под управление панели, сохранив пользователей из его хранилища",
+  "Take this server back under the panel, keeping the devices in its store": "Вернуть этот сервер под управление панели, сохранив устройства из его хранилища",
   "Mesh egress IP": "IP для меша",
-  "— source to dial other nodes": "— источник для других узлов",
-  "Which of this node's addresses it dials the other nodes' mesh links from. A single connection can still override it on its own card.": "С какого из адресов этого узла он подключается к меш-связям других узлов. Отдельное соединение может переопределить это на своей карточке.",
+  "— source to dial other nodes": "— источник для других нод",
+  "Which of this node's addresses it dials the other nodes' mesh links from. A single connection can still override it on its own card.": "С какого из адресов этой ноды она подключается к меш-связям других нод. Отдельное соединение может переопределить это на своей карточке.",
   "mesh egress IP → {v1}": "IP для меша → {v1}",
   "Source IP this node uses to reach the panel. Ignored on same-server installs; falls back to auto if it can't connect.":
     "Адрес источника, с которого нода обращается к панели. На установках на одном сервере игнорируется; при неудаче — авто.",
   "Mesh settings (ingress address, subnet, port, prefix, AWG) for this node are configured in {where} — select this node there.":
     "Настройки меша (адрес входа, подсеть, порт, префикс, AWG) для этой ноды задаются в {where} — выберите там эту ноду.",
+  // ── the fast lane's start, Node settings → Datapath (docs/DATAPATH-PLAN.md D3) ──
+  // «Быстрый путь»: fast path is what a network operator calls it, and the hint names the same thing. Top destinations is
+  // named by the Overview panel's own Russian title, «Куда идёт трафик».
+  "Fast lane": "Быстрый путь",
+  "Starts at {v1}% CPU": "Включается при {v1}% CPU",
+  // budget-ok: a full-width dropdown's face and row, measured at 390 px
+  "Starts at {v1}% CPU (default)": "Включается при {v1}% CPU (по умолчанию)",
+  "When forwarding keeps this node's CPU at or above this load, its established connections move to the kernel's fast path, which skips the per-packet rules. The node switches back once its CPU stays 20 points lower for about a minute. While the fast lane is on, traffic by category and Top destinations are read from short samples, and a new block can take a few seconds to cut a connection that is already open.":
+    "Когда пересылка трафика держит CPU этой ноды на этом уровне или выше, её установленные соединения переходят на быстрый путь ядра, в обход правил, которые проверяют каждый пакет. Нода возвращается на обычный путь, когда CPU около минуты держится на 20 пунктов ниже. Пока быстрый путь включён, трафик по категориям и «Куда идёт трафик» считаются по коротким выборкам, а новая блокировка может оборвать уже открытое соединение только через несколько секунд.",
   "The current token stops working immediately. Re-enroll the node with the new token or it will go offline.":
     "Текущий токен перестанет работать сразу. Переподключите ноду с новым токеном, иначе она уйдёт в офлайн.",
   "This cuts {name} off {now} without waiting for it to confirm — {dropped}. Use this only when the server is unreachable. This can't be undone.":
@@ -4097,7 +4241,7 @@ export const STR = {
   "immediately": "немедленно",
   "{n} that live only here are dropped": "{n} только здесь — будут отброшены",
   // budget-ok: inside notice prose, wraps
-  "peers that live only here are dropped": "пиры, которые есть только здесь, будут отброшены",
+  "devices that live only here are dropped": "устройства, которые есть только здесь, будут отброшены",
   "Type {phrase} to confirm": "Подтвердите вводом {phrase}",
   "{flagged} Run the command below on the node — it'll sign off and disappear here automatically. If you've lost access to the server, use {force} to cut it off.":
     "{flagged} Выполните команду ниже на ноде — она отпишется и исчезнет отсюда сама. Если доступа к серверу нет, воспользуйтесь {force}.",
@@ -4129,11 +4273,11 @@ export const STR = {
   "Rotate token": "Сменить токен",
   // budget-ok: subscription row button, row wraps
   "Disable URL": "Отключить ссылку",
-  "Open this peer's configs": "Открыть конфиги этого пира",
+  "Open this device's configs": "Открыть конфиги этого устройства",
   // budget-ok: icon-button tooltip, no box
   "Copy subscription link": "Скопировать ссылку на подписку",
   // budget-ok: empty-state block, wraps
-  "This user has no peers yet.": "У этого пользователя пока нет пиров.",
+  "This user has no devices yet.": "У этого пользователя пока нет устройств.",
 
   // VK call links — the room a turn proxy pulls TURN credentials from. "VK" stays as-is.
   // budget-ok: field <label>, its own line
@@ -4189,14 +4333,12 @@ export const STR = {
   "Uses iPhone and router": "iPhone и роутер",
   "Access expires": "Доступ истекает",
   "— the whole subscription; blank = never": "— вся подписка; пусто = никогда",
-  "On this date the subscription and all its peers stop working (they reappear if you extend it). A peer's own expiry can't be later than this.":
-    "В эту дату подписка и все её пиры перестают работать (и вернутся, если продлить). Срок отдельного пира не может быть позже.",
+  "On this date the subscription and all its devices stop working (they reappear if you extend it). A device's own expiry can't be later than this.":
+    "В эту дату подписка и все её устройства перестают работать (и вернутся, если продлить). Срок отдельного устройства не может быть позже.",
   "Name can't be empty.": "Имя не может быть пустым.",
-  "Subscription expiry can't be earlier than a peer's expiry ({date}).":
-    "Срок действия подписки не может быть раньше срока действия пира ({date}).",
+  "Subscription expiry can't be earlier than a device's expiry ({date}).":
+    "Срок действия подписки не может быть раньше срока действия устройства ({date}).",
   "Clear": "Очистить",
-  "Reset expiry": "Сбросить срок",
-  "Set expiry": "Срок действия",
   // budget-ok: sheet-foot button, foot has a grow spacer
   // Five buttons share one flex row in the user-edit footer. With the literal «Удалить пользователя» the row
   // overflowed by 158px; the card is already the user's, so the noun is redundant. Measured after the change.
@@ -4218,8 +4360,8 @@ export const STR = {
   // budget-ok: confirm sheet title, 620px wide
   "Delete user · {name}": "Удалить пользователя · {name}",
   // budget-ok: button tooltip, no box
-  "Rotate the keys of every peer this user holds — all configs/links must be re-imported":
-    "Сменить ключи у всех пиров этого пользователя — все конфиги и ссылки придётся импортировать заново",
+  "Rotate the keys of every device this user holds — all configs/links must be re-imported":
+    "Сменить ключи у всех устройств этого пользователя — все конфиги и ссылки придётся импортировать заново",
   "No turn-proxy forwards to this interface.": "Ни один turn-прокси не ведёт на этот интерфейс.",
   "Device": "Устройство",
   // .turncfg-os and .turncfg-app are flex rows at opposite ends of ONE line (margin-left:auto), so both
@@ -4263,7 +4405,7 @@ export const STR = {
   "Fleet throughput": "Трафик флота",
   "Distribution": "Распределение",
   "Traffic flow map": "Карта потоков",
-  "Top nodes by peers": "Ноды по числу пиров",
+  "Top nodes by devices": "Ноды по числу устройств",
   "Top nodes by traffic": "Ноды по трафику",
   "Top talkers": "Самые активные",
   "Top destinations": "Куда идёт трафик",
@@ -4280,7 +4422,7 @@ export const STR = {
   "selected nodes": "выбранные ноды",
   "whole fleet": "весь флот",
   "signal flow · by category": "поток трафика · по категориям",
-  "total peers": "всего пиров",
+  "total devices": "всего устройств",
   "online now": "сейчас онлайн",
   "online · {range}": "онлайн · {range}",
   "{range} · by volume": "{range} · по объёму",
@@ -4293,24 +4435,24 @@ export const STR = {
   "Prev": "Назад",
   "Next": "Дальше",
   "Show all history »": "Вся история »",
-  "Everything's deployed and reporting. No drift across the fleet.":
-    "Всё развёрнуто и отчитывается. Расхождений по флоту нет.",
+  "Every device is in place and reporting. No drift across the fleet.":
+    "Все устройства на месте и отчитываются. Расхождений по флоту нет.",
   "gathering — no history yet": "собираем — истории пока нет",
   // budget-ok: empty state inside the chart area, its own block
   "gathering — fills as it polls": "собираем — заполнится по мере опросов",
   "No servers configured in fleet.json.": "В fleet.json не настроено ни одного сервера.",
   "No nodes selected.": "Ноды не выбраны.",
   "No nodes yet": "Нод пока нет",
-  "Add your first entry server to start deploying peers. The panel stays the source of truth — each node syncs to it over outbound HTTPS.":
-    "Добавьте первый входной сервер, чтобы начать разворачивать пиров. Панель остаётся источником истины — каждая нода синхронизируется с ней по исходящему HTTPS.",
+  "Add your first entry server to start adding devices. The panel stays the source of truth — each node syncs to it over outbound HTTPS.":
+    "Добавьте первый входной сервер, чтобы начать добавлять устройства. Панель остаётся источником истины — каждая нода синхронизируется с ней по исходящему HTTPS.",
   // budget-ok: sheet title and a toolbar button, both size to content
   "Add node": "Добавить ноду",
   "Traffic by node": "Трафик по нодам",
-  "Deployments by node": "Подключения по нодам",
+  "Connections by node": "Подключения по нодам",
   "Traffic by interface": "Трафик по интерфейсам",
-  "Deployments by interface": "Подключения по интерфейсам",
+  "Connections by interface": "Подключения по интерфейсам",
   "Traffic by turn-proxy": "Трафик по turn-прокси",
-  "Deployments by turn-proxy": "Подключения по turn-прокси",
+  "Connections by turn-proxy": "Подключения по turn-прокси",
   "↓ ingress": "↓ входящий",
   "↑ egress": "↑ исходящий",
   "Flow animation (saved for everyone)": "Анимация потока (сохраняется для всех)",
@@ -4347,30 +4489,29 @@ export const STR = {
 
   // ── Peers / Users / Live / Activity screens (js/screen-roster.js) ──────────────────────────────
   // Section headings are plain nouns; the panel's nav already says where you are, so they stay terse.
-  "Peers": "Пиры",
-  "Peers on": "Пиры на",
+  "Devices on": "Устройства на",
   // budget-ok: measured — Overview stat cards are a fixed 235px and the label does not clip
   "Users": "Пользователи",
   "Overview": "Обзор",
   "Activity history": "История действий",
   "Unmanaged here": "Не под управлением",
   // budget-ok: section <h2>, its own line
-  "Unassigned peers": "Пиры без пользователя",
+  "Unassigned devices": "Устройства без пользователя",
   // budget-ok: measured — same 553px search box
   "Search title, user, address…": "Поиск по имени, пользователю, адресу…",
   // budget-ok: measured — 368px in a 553px search box
-  "Search users, tags, notes, peers…": "Поиск по пользователям, тегам, заметкам, пирам…",
+  "Search users, tags, notes, devices…": "Поиск по пользователям, тегам, заметкам, устройствам…",
   // budget-ok: measured — same 553px search box
-  "Search users, tags, peers…": "Поиск по пользователям, тегам, пирам…",
+  "Search users, tags, devices…": "Поиск по пользователям, тегам, устройствам…",
   // budget-ok: measured — same 553px search box
-  "Search peer, user, endpoint, IP…": "Поиск по пиру, пользователю, эндпоинту, IP…",
+  "Search device, user, endpoint, IP…": "Поиск по устройству, пользователю, эндпоинту, IP…",
   "Search action, name, detail…": "Поиск по действию, имени, деталям…",
   // budget-ok: measured — 191px button in a 1216px toolbar with a grow spacer, no overflow
   "New user": "Новый пользователь",
   // budget-ok: icon-button tooltip, no box
   "Edit user": "Изменить пользователя",
   // budget-ok: icon-button tooltip, no box
-  "Add peer": "Добавить пира",
+  "Add device": "Добавить устройство",
   "Delete entry": "Удалить запись",
   "Restore all dangling": "Восстановить потерянные",
   "Fix all broken": "Исправить неверные",
@@ -4378,33 +4519,34 @@ export const STR = {
   "Recreate every missing interface shown here with its original identity":
     "Пересоздать каждый показанный здесь пропавший интерфейс с его исходной идентичностью",
   // budget-ok: hover caption on a toolbar button, no box
-  "Assign each broken peer shown here the next free in-subnet address":
-    "Выдать каждому показанному здесь неверному пиру следующий свободный адрес в подсети",
+  "Assign each broken device shown here the next free in-subnet address":
+    "Выдать каждому показанному здесь устройству с неверным адресом следующий свободный адрес в подсети",
   // budget-ok: button tooltip, no box
   "Show only online connections": "Показывать только активные соединения",
   "{n} shown · {online} online": "показано {n} · онлайн {online}",
   "Never": "Никогда",
   // budget-ok: empty-state block, wraps
-  "No peers match.": "Нет подходящих пиров.",
-  "No peers yet — {add}.": "Пиров пока нет — {add}.",
+  "No devices match.": "Нет подходящих устройств.",
+  "No devices yet — {add}.": "Устройств пока нет — {add}.",
   "add one": "добавьте",
   // budget-ok: empty-state block, wraps
   "No users yet": "Пользователей пока нет",
-  "Create a user, then add devices for them — or create a peer on the Peers screen and assign it later.":
-    "Создайте пользователя и добавьте ему устройства — или создайте пир на экране «Пиры» и назначьте его позже.",
+  "Create a user, then add devices for them — or create a device on the Devices screen and assign it later.":
+    "Создайте пользователя и добавьте ему устройства — или создайте устройство на экране «Устройства» и назначьте его позже.",
   "Nothing matches": "Ничего не подходит",
   "Clear the search.": "Очистите поиск.",
   "Clear the filters.": "Сбросьте фильтры.",
   "Clear all activity?": "Очистить всю историю?",
   // budget-ok: empty-state block, wraps
   "No users online": "Нет пользователей онлайн",
-  "No user has an online peer right now.": "Сейчас ни у кого нет активных пиров.",
+  "No devices online": "Нет устройств онлайн",
+  "No user has an online device right now.": "Сейчас ни у кого нет активных устройств.",
   "No connections online": "Нет активных соединений",
-  "No peer is online with these filters.": "С этими фильтрами нет активных пиров.",
+  "No device is online with these filters.": "С этими фильтрами нет активных устройств.",
   // budget-ok: button tooltip, no box
-  "Hide client (peer) traffic": "Скрыть клиентский трафик (пиры)",
+  "Hide device traffic": "Скрыть трафик устройств",
   // budget-ok: button tooltip, no box
-  "Show client (peer) traffic": "Показать клиентский трафик (пиры)",
+  "Show device traffic": "Показать трафик устройств",
   "All actions": "Все действия",
   "Clear history": "Очистить историю",
   "Loading…": "Загрузка…",
@@ -4543,14 +4685,14 @@ export const STR = {
     "действие выполнится, но всё, чему нужен был ключ, не сохранится.",
   // budget-ok: grid empty state, its own block
   "No matches": "Ничего не найдено",
-  "No peers here": "Здесь нет пиров",
+  "No devices here": "Здесь нет устройств",
   "Try a different search.": "Попробуйте другой запрос.",
-  "Create one, or copy an existing peer onto this interface.": "Создайте пира или скопируйте существующего на этот интерфейс.",
-  "No peers deployed yet.": "Пиров пока нет.",
+  "Create one, or copy an existing device onto this interface.": "Создайте устройство или скопируйте существующее на этот интерфейс.",
+  "No devices yet.": "Устройств пока нет.",
 
   // ── Settings: addresses, TLS, encryption, routing lists, turn, subscriptions, 2FA ──
-  "The panel POSTs a signed JSON body to your endpoint when a peer is added/removed or a node goes online/offline. Use them for alerting or automation.":
-    "Панель шлёт на ваш адрес подписанный JSON, когда пира добавили или убрали и когда нода ушла в офлайн. Годится для оповещений и автоматизации.",
+  "The panel POSTs a signed JSON body to your endpoint when a device is added/removed or a node goes online/offline. Use them for alerting or automation.":
+    "Панель шлёт на ваш адрес подписанный JSON, когда устройство добавили или убрали и когда нода ушла в офлайн. Годится для оповещений и автоматизации.",
   "Internal port {old} → {new} — point your proxy's upstream at {addr} (co-located loopback nodes follow automatically).":
     "Внутренний порт {old} → {new} — укажите в proxy_pass {addr} (нода на этой же машине перейдёт сама).",
   "Public address {old} → {new} — {what} (copy the *panel* nginx sample below), keeping the old one live for now.":
@@ -4650,11 +4792,11 @@ export const STR = {
     "Сначала настройте *хранилище ключей* в {v1} — ключ интерфейса каждого сервера запечатан им.",
   "Set up once. Confirm your panel password — an encryption key is generated in your browser and shown once; the server only ever stores it wrapped, so it can't read your clients' private keys.":
     "Настраивается один раз. Подтвердите пароль панели — ключ шифрования создастся в браузере и покажется один раз; сервер хранит только его в обёртке и не может прочитать приватные ключи клиентов.",
-  "*Reset drops all stored encrypted configs and invalidates every subscription URL.* You'll set up a new encryption key afterwards, then re-issue affected peers. Type *RESET* to confirm.":
-    "*Сброс удалит все зашифрованные конфиги и обесценит все ссылки на подписки.* Дальше вы заведёте новый ключ шифрования и перевыпустите затронутых пиров. Для подтверждения введите *RESET*.",
+  "*Reset drops all stored encrypted configs and invalidates every subscription URL.* You'll set up a new encryption key afterwards, then re-issue affected devices. Type *RESET* to confirm.":
+    "*Сброс удалит все зашифрованные конфиги и обесценит все ссылки на подписки.* Дальше вы заведёте новый ключ шифрования и перевыпустите затронутые устройства. Для подтверждения введите *RESET*.",
   "Encrypted {v1} of {v2} · purged {v3} plaintext": "Зашифровано {v1} из {v2} · вычищено {v3} в открытом виде",
   " +{n} more": " и ещё {n}",
-  "Every assigned peer with a stored key is encrypted.": "Все пиры с владельцем и сохранённым ключом зашифрованы.",
+  "Every assigned device with a stored key is encrypted.": "Все устройства с владельцем и сохранённым ключом зашифрованы.",
   "Applying can take up to a minute — the nodes reconfigure and re-pull their lists. This stays open until it finishes.":
     "Применение может занять до минуты — ноды перенастраиваются и заново тянут списки. Окно закроется по завершении.",
   "Reset this node's smart routing — clear just the learned IPs, or wipe + rebuild + re-pull every list. Use it to recover a stuck node.":
@@ -4740,8 +4882,8 @@ export const STR = {
   "This panel has no login configured — changes are disabled.": "У панели не настроен вход — изменения недоступны.",
   "Subscriptions are on and need encrypted config storage. Turn {v1} off first, or keep encrypted storage on — saving this as-is will be rejected.":
     "Подписки включены и требуют шифрованного хранения конфигов. Сначала выключите {v1} или оставьте шифрование включённым — иначе сохранение отклонят.",
-  "An encryption key held only by you (independent of your login password) protects stored client configs so the server can't read the private keys, and unlocks a peer's QR any time you're signed in. The same key powers subscriptions when you turn them on.":
-    "Ключ шифрования есть только у вас (он не связан с паролем входа): он закрывает сохранённые конфиги клиентов (чтобы сервер не читал приватные ключи), и позволяет открывать QR пира не только при создании. На нём же работают подписки, если их включить.",
+  "An encryption key held only by you (independent of your login password) protects stored client configs so the server can't read the private keys, and unlocks a device's QR any time you're signed in. The same key powers subscriptions when you turn them on.":
+    "Ключ шифрования есть только у вас (он не связан с паролем входа): он закрывает сохранённые конфиги клиентов (чтобы сервер не читал приватные ключи), и позволяет открывать QR устройства не только при создании. На нём же работают подписки, если их включить.",
   "Subscriptions serve the encrypted config blobs — turn on *Keep encrypted configs* in {v1} first.":
     "Подписки отдают зашифрованные конфиги — сначала включите *Хранить шифрованные конфиги* в {v1}.",
   "Auto-generate subscription links for new users": "Сразу выдавать ссылку на подписку новым пользователям",
@@ -4756,10 +4898,10 @@ export const STR = {
   "How many rows the Overview's ranked lists show (1–50).":
     "Сколько строк показывать в рейтингах на «Обзоре» (1–50).",
   "All settings saved": "Все настройки сохранены",
-  "Overrides for *{v1}* — blank inherits the default. Changing the subnet or prefix re-provisions this node's links on Save (it briefly drops off the mesh while peers reconnect with the new config). A link's type and AWG params are set on its card under Node connections.":
+  "Overrides for *{v1}* — blank inherits the default. Changing the subnet or prefix re-provisions this node's links on Save (it briefly drops off the mesh while the nodes linked to it reconnect with the new config). A link's type and AWG params are set on its card under Node connections.":
     "Параметры для *{v1}* — пустое поле берёт значение по умолчанию. Смена подсети или префикса пересоберёт подключения этой ноды при сохранении (она ненадолго выпадет из сети, пока соседи переподключаются с новыми настройками). Тип линка и его параметры AWG задаются на его карточке в «Связях ноды».",
   "Ingress address": "Адрес входа",
-  "— what peers and clients dial to reach this node": "— по нему к этой ноде подключаются и пиры, и клиенты",
+  "— what other nodes and clients dial to reach this node": "— по нему к этой ноде подключаются и другие ноды, и клиенты",
   "Hostname or IP — e.g. node.example.com": "Имя хоста или IP — например node.example.com",
   "(auto)": "(авто)",
   "Both ends of this link use these. A blank cell takes the fleet's default in Settings → Mesh, else a fresh value when the link is rebuilt.":
@@ -4775,7 +4917,7 @@ export const STR = {
 
   // ── strings that were interleaved with interpolations (see i18n-extract --mixed) ──
   "peak {v1}": "пик {v1}",
-  "Peer {n}": "Пир {n}",
+  "Device {n}": "Устройство {n}",
   "tag|disabled": "выключен",
   "Showing {n} of {total} — the rest come across on adopt.":
     "Показано {n} из {total} — остальные придут при подключении.",
@@ -4788,8 +4930,8 @@ export const STR = {
   "Architecture": "Архитектура",
   "Rebuild links": "Пересобрать линки",
   "Re-provision now": "Пересобрать сейчас",
-  "Rebuilds this node's links under new interface names, with the settings above. Use it when a link won't come up — a name, address or port clashing with something else on that server. It cannot help two nodes that share one machine: their link is a single interface name that would have to exist twice there.": "Пересобирает линки этого узла под новыми именами интерфейсов, с настройками выше. Пригодится, когда линк не поднимается: имя, адрес или порт конфликтуют с чем-то ещё на этом сервере. Двум узлам на одной машине это не поможет — их линк это одно имя интерфейса, которое должно было бы существовать там дважды.",
-  "Rebuilding this node's mesh links…": "Пересобираем линки этого узла…",
+  "Rebuilds this node's links under new interface names, with the settings above. Use it when a link won't come up — a name, address or port clashing with something else on that server. It cannot help two nodes that share one machine: their link is a single interface name that would have to exist twice there.": "Пересобирает линки этой ноды под новыми именами интерфейсов, с настройками выше. Пригодится, когда линк не поднимается: имя, адрес или порт конфликтуют с чем-то ещё на этом сервере. Двум нодам на одной машине это не поможет — их линк это одно имя интерфейса, которое должно было бы существовать там дважды.",
+  "Rebuilding this node's mesh links…": "Пересобираем линки этой ноды…",
   "Couldn't re-provision the mesh links.": "Не удалось пересобрать линки.",
   "Set a public base URL in {v1} to build the link.": "Задайте публичный адрес в {v1}, чтобы собрать ссылку.",
   "Which {v1} proxy": "Какой прокси {v1}",
@@ -4808,7 +4950,7 @@ export const STR = {
   " · no history yet for this range": " · истории за этот период пока нет",
   "{v1} here": "{v1} здесь",
   "{v1} total": "{v1} всего",
-  "Orphan peers {n}": "Чужих пиров {n}",
+  "Orphan devices {n}": "Чужих устройств {n}",
   "{n} Online": "{n} в сети",
   "created {v1}": "создан {v1}",
   " · last used {v1}": " · использован {v1}",
@@ -4823,9 +4965,9 @@ export const STR = {
   "No {v1} app for {v2} yet": "{v1} для {v2} пока нет",
   "{v1} — mesh": "{v1} — меш",
   "{v1} — outbound addresses": "{v1} — исходящие адреса",
-  "Deployments · {n}": "Развёрнуто · {n}",
-  "On this date the peer stops working (it reappears if you extend it).":
-    "В этот день пир перестанет работать (продлите — и он вернётся).",
+  "Connections · {n}": "Подключения · {n}",
+  "On this date the device stops working (it reappears if you extend it).":
+    "В этот день устройство перестанет работать (продлите — и оно вернётся).",
   " Can't be later than the subscription's expiry ({v1}).": " Не позже окончания подписки ({v1}).",
   "The client's private key isn't available, so DNS / MTU / routing can't be rebuilt":
     "Приватного ключа клиента нет, поэтому DNS, MTU и маршруты пересобрать нельзя",
@@ -4879,14 +5021,14 @@ export const STR = {
   "Unlock the Subscription Key first.": "Сначала откройте ключ подписок.",
   "couldn't rotate the URL": "не удалось сменить ссылку",
   "couldn't store the subscription config": "не удалось сохранить конфиг подписки",
-  "This peer's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this peer now, so its QR appears on the user's subscription page and stays re-viewable in the panel later.":
-    "Конфиг пира хранится зашифрованным — прочитать его можете только вы своим ключом. Откройте ключ, чтобы опубликовать пира сейчас: его QR появится на странице подписки и останется доступен в панели.",
-  "the peer is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the peer to re-issue it.":
-    "пир создастся и сразу заработает, но его конфиг не опубликуется — QR на странице подписки не появится. Ещё можно всё сохранить, открыв ключ в этой вкладке до перезагрузки страницы; после перезагрузки ключа в браузере не останется (на сервере его и не было), и пира придётся перевыпускать со сменой ключей.",
-  "This user is subscribed, and this change left a peer whose config isn't published yet. Unlock your encryption key to publish it now, so the peer's QR appears on their subscription page.":
-    "У пользователя есть подписка, а после этой правки конфиг одного пира остался неопубликованным. Откройте ключ шифрования, чтобы опубликовать его и показать QR на странице подписки.",
-  "the peer works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the peer to re-issue it.":
-    "пир сразу заработает, но на странице подписки будет значиться «Ещё не готов» с пустым QR. Откройте ключ в этой вкладке до перезагрузки — он опубликуется сам; после перезагрузки пира придётся перевыпускать со сменой ключей.",
+  "This device's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this device now, so its QR appears on the user's subscription page and stays re-viewable in the panel later.":
+    "Конфиг устройства хранится зашифрованным — прочитать его можете только вы своим ключом. Откройте ключ, чтобы опубликовать устройство сейчас: его QR появится на странице подписки и останется доступен в панели.",
+  "the device is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the device to re-issue it.":
+    "устройство создастся и сразу заработает, но его конфиг не опубликуется — QR на странице подписки не появится. Ещё можно всё сохранить, открыв ключ в этой вкладке до перезагрузки страницы; после перезагрузки ключа в браузере не останется (на сервере его и не было), и устройство придётся перевыпускать со сменой ключей.",
+  "This user is subscribed, and this change left a device whose config isn't published yet. Unlock your encryption key to publish it now, so the device's QR appears on their subscription page.":
+    "У пользователя есть подписка, а после этой правки конфиг одного устройства остался неопубликованным. Откройте ключ шифрования, чтобы опубликовать его и показать QR на странице подписки.",
+  "the device works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the device to re-issue it.":
+    "устройство сразу заработает, но на странице подписки будет значиться «Ещё не готово» с пустым QR. Откройте ключ в этой вкладке до перезагрузки — он опубликуется сам; после перезагрузки устройство придётся перевыпускать со сменой ключей.",
   "WDTT · not running": "WDTT · не запущен",
   "Interface ignored — listed in Settings → Interfaces.": "Интерфейс скрыт — он в «Настройках → Интерфейсы».",
   "Interface un-ignored — back as an adoption candidate.": "Интерфейс возвращён в кандидаты на подключение.",
@@ -4911,8 +5053,8 @@ export const STR = {
   "Managed as plain WireGuard.": "Ведём как обычный WireGuard.",
   "keeping the interface's own": "оставляем как на интерфейсе",
   "Bounce this interface's service on the node": "Перезапустить службу этого интерфейса на ноде",
-  "the interface is recreated and its peers are rekeyed, but their new configs are NOT captured — they can't be re-viewed or served on subscription pages, and you'd have to hand every client a fresh QR by other means. (Unlock later in this same tab before reloading and they're still saved; after a reload the new keys are gone for good.)":
-    "интерфейс пересоздастся, ключи пиров сменятся, но новые конфиги НЕ сохранятся — их не посмотреть заново и не отдать на страницах подписки, каждому клиенту придётся передавать свежий QR другим путём. (Откроете ключ в этой же вкладке до перезагрузки — конфиги ещё сохранятся; после перезагрузки новые ключи потеряны навсегда.)",
+  "the interface is recreated and its devices are rekeyed, but their new configs are NOT captured — they can't be re-viewed or served on subscription pages, and you'd have to hand every client a fresh QR by other means. (Unlock later in this same tab before reloading and they're still saved; after a reload the new keys are gone for good.)":
+    "интерфейс пересоздастся, ключи устройств сменятся, но новые конфиги НЕ сохранятся — их не посмотреть заново и не отдать на страницах подписки, каждому клиенту придётся передавать свежий QR другим путём. (Откроете ключ в этой же вкладке до перезагрузки — конфиги ещё сохранятся; после перезагрузки новые ключи потеряны навсегда.)",
   "Enter the absolute path to the server's config directory (the one holding wg-keys.dat).":
     "Укажите полный путь к каталогу настроек сервера (тому, где лежит wg-keys.dat).",
   "Enter the absolute path to the interface's .conf.": "Укажите полный путь к файлу .conf интерфейса.",
@@ -4945,29 +5087,28 @@ export const STR = {
   "AWG params": "Параметры AWG",
   "Subscription was blocked": "Подписка заблокирована",
   "Subscription is active": "Подписка активна",
-  "Peer was blocked": "Пир заблокирован",
+  "Device was blocked": "Устройство заблокировано",
   "User was blocked": "Доступ закрыт",
   "Assign to…": "Назначить…",
-  "Unassigned peer": "Пир без владельца",
+  "Unassigned peer": "Устройство отвязано",
+  "Unassigned device": "Устройство без пользователя",
   "Couldn't create the subscription link": "Не удалось создать ссылку на подписку",
   "Couldn't add the VK link": "Не удалось добавить ссылку VK",
   "Couldn't save the VK links": "Не удалось сохранить ссылки VK",
-  "Couldn't set the expiry": "Не удалось задать срок",
-  "Expiry cleared": "Срок снят",
   "Subscription expiry": "Срок действия подписки",
-  // budget-ok: a sheet TITLE, not a label — measured at 293px of a 430px head, no clip, no wrap
-  "Peer expiry": "Срок действия пира",
-  "After this date the whole subscription counts as expired — its page shows “Expired” and its peers stop being served. Blank = never expires.":
-    "После этой даты вся подписка считается истёкшей — на странице будет «Истекла», пиры перестанут отдаваться. Пусто — бессрочно.",
-  "After this date just this peer expires (its config stops working); the rest of the user's peers are unaffected. It can't be set later than the user's subscription expiry. Blank = follows the subscription.":
-    "После этой даты истечёт срок действия только этого пира (его конфиг перестанет работать), остальных это не коснётся. Дата не может быть позже окончания срока действия подписки. Пустая дата = срок действия как у подписки.",
+  "After this date the whole subscription counts as expired — its page shows “Expired” and its devices stop being served. Blank = never expires.":
+    "После этой даты вся подписка считается истёкшей — на странице будет «Истекла», устройства перестанут отдаваться. Пусто — бессрочно.",
+  "After this date just this device expires (its config stops working); the rest of the user's devices are unaffected. It can't be set later than the user's subscription expiry. Blank = follows the subscription.":
+    "После этой даты истечёт срок действия только этого устройства (его конфиг перестанет работать), остальных это не коснётся. Дата не может быть позже окончания срока действия подписки. Пустая дата = срок действия как у подписки.",
   "Show config": "Конфиг",
   "Show QR": "QR",
   "Show link": "Ссылка",
-  "Couldn't reach the panel just now, so this peer's stored config could not be read. It has not been lost — try again in a moment.":
-    "Сейчас не удалось связаться с панелью, поэтому сохранённый конфиг этого пира прочитать не вышло. Он не потерян — попробуйте ещё раз через минуту.",
-  "No stored config — re-issue this peer to enable its QR & download.":
-    "Конфиг не сохранён — перевыпустите пира, чтобы включить QR и загрузку.",
+  "Couldn't reach the panel just now, so this device's stored config could not be read. It has not been lost — try again in a moment.":
+    "Сейчас не удалось связаться с панелью, поэтому сохранённый конфиг этого устройства прочитать не вышло. Он не потерян — попробуйте ещё раз через минуту.",
+  "The node no longer reports interface {iface}, so this config can't be built.":
+    "Нода больше не сообщает об интерфейсе {iface}, поэтому этот конфиг не собрать.",
+  "No stored config — re-issue this device to enable its QR & download.":
+    "Конфиг не сохранён — перевыпустите устройство, чтобы включить QR и загрузку.",
   "Config shown right after creation, or enable store_configs to keep it.":
     "Конфиг показывается сразу после создания; включите store_configs, чтобы он хранился.",
   "You have unsaved changes that will be lost. Leave without saving?":
@@ -5113,8 +5254,8 @@ export const STR = {
     "Торрент-трафик с этого интерфейса может выходить только через собственный адрес сервера — никогда через выход или другую ноду. Остальной трафик идёт своим маршрутом.",
   "Torrent traffic from this interface may leave only through {v1}. If that way is down, it is blocked — never sent out another way.":
     "Торрент-трафик с этого интерфейса может выходить только через {v1}. Если этот путь не работает, он блокируется — другим путём он не уходит.",
-  "This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer peers and download slower.":
-    "Этот выход пропускает только TCP — DHT и µTP через него не проходят, поэтому торренты находят меньше пиров и качают медленнее.",
+  "This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer other clients and download slower.":
+    "Этот выход пропускает только TCP — DHT и µTP через него не проходят, поэтому торренты находят меньше участников и качают медленнее.",
   "the torrent choice must be direct, exit or dev": "выбор для торрентов — direct, exit или dev",
   "per-interface torrent choices need a node update — until then those interfaces' torrents are not checked":
     "для выбора торрентов на интерфейсах нужно обновить ноду — пока торренты на этих интерфейсах не проверяются",
@@ -5199,10 +5340,10 @@ export const STR = {
   "New password must be at least 8 characters.": "В новом пароле должно быть не меньше 8 знаков.",
   "Failed to update.": "Не удалось обновить.",
   "Updated. Reloading — sign in with your new credentials…": "Обновлено. Перезагружаем — войдите с новыми данными…",
-  "Peer added": "Пир добавлен",
-  "Peer removed": "Пир удалён",
+  "Device added": "Устройство добавлено",
+  "Device removed": "Устройство удалено",
   "Node came online": "Нода на связи",
-  "Node went offline": "Нода пропал",
+  "Node went offline": "Нода пропала",
   "Failed to save webhook": "Не удалось сохранить вебхук",
   "Failed to create token": "Не удалось создать токен",
   "API on — tokens are accepted": "API включён — токены принимаются",
@@ -5284,7 +5425,7 @@ export const STR = {
   "Couldn't update credentials.": "Не удалось изменить учётные данные.",
   "Saved. Reloading — sign in with your new credentials…": "Сохранено. Перезагружаем — войдите с новыми данными…",
   "the panel didn't respond. Nothing was lost; try again.": "панель не ответила. Ничего не потеряно, повторите.",
-  "Heads up: changing a node's mesh subnet, interface prefix, or AWG params re-provisions its mesh links — it briefly drops off the mesh while every peer pulls the new config and reconnects.":
+  "Heads up: changing a node's mesh subnet, interface prefix, or AWG params re-provisions its mesh links — it briefly drops off the mesh while every node linked to it pulls the new config and reconnects.":
     "Учтите: смена подсети сети, префикса интерфейсов или параметров AWG пересоберёт подключения ноды — она ненадолго выпадет из сети, пока каждый сосед забирает новые настройки и переподключается.",
   "Routing lists — presets / custom": "Списки маршрутизации — готовые и свои",
   "Content filters — categories / lists": "Фильтры содержимого — категории и списки",
@@ -5299,9 +5440,9 @@ export const STR = {
   "Content filters": "Фильтры содержимого",
   "Routing lists": "Списки маршрутизации",
   "Filtering runs on the entry node — where a client's tunnel lands. Exit and relay hops in a multi-hop path never see the client, so there's nothing there for them to filter.":
-    "Фильтрация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные узлы клиента не видят, фильтровать им нечего.",
+    "Фильтрация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные ноды клиента не видят, фильтровать им нечего.",
   "Routing runs on the entry node — where a client's tunnel lands. Exit and relay hops in a multi-hop path just forward what's already been steered.":
-    "Маршрутизация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные узлы лишь передают то, что уже направлено.",
+    "Маршрутизация работает на входной ноде — там, где заканчивается туннель клиента. Выходные и промежуточные ноды лишь передают то, что уже направлено.",
   "Turn proxies are on": "Turn-прокси включены",
   "Turn proxies are off": "Turn-прокси выключены",
   "Self-contained WDTT server — owns its own WireGuard interface (not a WG/AWG front)":
@@ -5331,10 +5472,10 @@ export const STR = {
   "Nodes update at this local time, on the chosen cadence.":
     "Ноды обновляются в это местное время, с выбранной частотой.",
   "Update all lists now": "Обновить все списки",
-  "Live tunnels and creation-time QRs are unaffected, but you won't be able to re-view a peer's QR/config later — you'd rotate its key and re-distribute.":
-    "На живые туннели и QR при создании это не влияет, но посмотреть конфиг или QR пира позже не выйдет — придётся сменить ключ и раздать заново.",
-  "Client configs are stored encrypted at rest (the server can't read the private keys) so a peer's QR stays re-viewable — you unlock it with your encryption key below. Requires the encryption key.":
-    "Конфиги клиентов хранятся зашифрованными (сервер не читает приватные ключи), поэтому QR пира можно посмотреть снова — открыв его своим ключом ниже. Нужен ключ шифрования.",
+  "Live tunnels and creation-time QRs are unaffected, but you won't be able to re-view a device's QR/config later — you'd rotate its key and re-distribute.":
+    "На живые туннели и QR при создании это не влияет, но посмотреть конфиг или QR устройства позже не выйдет — придётся сменить ключ и раздать заново.",
+  "Client configs are stored encrypted at rest (the server can't read the private keys) so a device's QR stays re-viewable — you unlock it with your encryption key below. Requires the encryption key.":
+    "Конфиги клиентов хранятся зашифрованными (сервер не читает приватные ключи), поэтому QR устройства можно посмотреть снова — открыв его своим ключом ниже. Нужен ключ шифрования.",
   "Set default": "По умолчанию",
   "Edit list": "Правка списка",
   "New list": "Новый список",
@@ -5346,45 +5487,45 @@ export const STR = {
   "Give the user a name.": "Дайте пользователю имя.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "couldn't create user": "не удалось создать пользователя",
-  "No peers assigned to this user yet.": "У этого пользователя пока нет пиров.",
+  "No devices assigned to this user yet.": "У этого пользователя пока нет устройств.",
   // budget-ok: an empty-state block — nothing beside it
-  "No unassigned peers to add.": "Свободных пиров для добавления нет.",
+  "No unassigned devices to add.": "Свободных устройств для добавления нет.",
   "Unassign from this user": "Отвязать от пользователя",
   "Assign to this user (keeps its key)": "Назначить (ключ сохранится)",
-  "Add peers · {v1}": "Добавить пиры · {v1}",
-  "Add peers": "Добавить пиры",
+  "Add devices · {v1}": "Добавить устройства · {v1}",
+  "Add devices": "Добавить устройства",
   "finding a free address…": "ищем свободный адрес…",
   "Full tunnel by default. Narrow for split tunnel.": "По умолчанию весь трафик. Сузьте для раздельного туннеля.",
   "Comma-separated IPs. Blank = no DNS line.": "Адреса через запятую. Пусто — строки DNS не будет.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
-  "Pick at least one target.": "Выберите хотя бы одно назначение.",
+  "Pick at least one connection.": "Выберите хотя бы одно подключение.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "generating key…": "создаём ключ…",
   // an all-keyless peer mints no keypair — its credential is the panel-owned access password
-  "creating peer…": "создаём пира…",
-  "A target has an invalid address.": "У одного из назначений неверный адрес.",
+  "creating device…": "создаём устройство…",
+  "A connection has an invalid address.": "У одного из подключений неверный адрес.",
   "Apply these changes?": "Применить изменения?",
-  "This peer's private key isn't available here, so newly-added targets get the same key + PSK but a fresh QR / config can't be generated. Re-issue (rotate keys) for a downloadable config.":
-    "Приватного ключа пира здесь нет, поэтому новые назначения получат тот же ключ и PSK, но свежий QR или конфиг не собрать. Нужен файл — перевыпустите пира со сменой ключей.",
-  "store_configs is off, so the client's private key isn't kept — new targets get the same key + PSK, but a fresh QR can't be shown.":
-    "store_configs выключен, приватный ключ клиента не хранится — новые назначения получат тот же ключ и PSK, но показать свежий QR не выйдет.",
+  "This device's private key isn't available here, so new connections get the same key + PSK but a fresh QR / config can't be generated.":
+    "Приватного ключа устройства здесь нет, поэтому новые подключения получат тот же ключ и PSK, но свежий QR или конфиг не собрать.",
+  "store_configs is off, so the client's private key isn't kept — new connections get the same key + PSK, but a fresh QR can't be shown.":
+    "store_configs выключен, приватный ключ клиента не хранится — новые подключения получат тот же ключ и PSK, но показать свежий QR не выйдет.",
   "Each address must be a valid IPv4.": "Каждый адрес должен быть верным IPv4.",
   "Expiry can't be later than the subscription's (": "Срок не может быть позже подписки (",
   "Saved (some changes couldn't be persisted).": "Сохранено (часть изменений записать не удалось).",
-  "Peer updated.": "Пир обновлён.",
+  "Device updated.": "Устройство обновлено.",
   "Link rotated — the old one no longer works.": "Ссылка сменена — прежняя больше не работает.",
   // budget-ok: a message bar / notice — full width, wraps, nothing beside it
   "Rotate failed.": "Сменить не удалось.",
   // a phone's Rotate on one device: what it says when there is nothing to rotate, or only some credentials went through (review F67, F68)
-  "This peer has nothing to rotate.": "У этого пира нечего менять.",
+  "This device has nothing to rotate.": "У этого устройства нечего менять.",
   "the csqtt link": "ссылка csqtt",
   "the WDTT link": "ссылка WDTT",
   "the keypair": "ключи",
   "Not everything was rotated: {why}. Already replaced: {done} — send the user the new one.": "Сменено не всё: {why}. Уже заменено: {done} — отправьте пользователю новое.",
   "Keys rotated — send the user the new QR / config; the old one no longer works.":
     "Ключи сменены — отправьте пользователю новый QR или конфиг, прежний не работает.",
-  "Pick a user to assign this peer to — the existing key and config are kept, applied when you Save.":
-    "Выберите, кому назначить пира — ключ и конфиг сохранятся, применится при сохранении.",
+  "Pick a user to assign this device to — the existing key and config are kept, applied when you Save.":
+    "Выберите, кому назначить устройство — ключ и конфиг сохранятся, применится при сохранении.",
   "Reassigning rotates the keys; you'll confirm on Save and the new user needs a fresh config.":
     "Передача другому меняет ключи; подтвердите при сохранении, новому владельцу нужен свежий конфиг.",
   "On Save you'll confirm unassigning — access is revoked and the keys rotate.":
@@ -5400,7 +5541,7 @@ export const STR = {
   "A label for this node — rename anytime, nothing else changes. The swatches set its colour per theme.":
     "Название ноды — переименование ничего больше не меняет. Образцы задают цвет для каждой темы.",
   // budget-ok: a note under the removal steps — its own block
-  "No peers reference it.": "На него не ссылается ни один пир.",
+  "No devices reference it.": "На него не ссылается ни одно устройство.",
   "the panel didn't respond in time": "панель не ответила вовремя",
   "The node is setting it up": "Нода его настраивает",
   "Queued — the node creates these one at a time": "В очереди — нода создаёт их по одному",
@@ -5464,8 +5605,8 @@ export const STR = {
   "Online users": "Кто в сети",
   "Updated user": "Изменён",
   "Created user": "Создан",
-  "Updated peer": "Пир изменён",
-  "Created peer": "Пир создан",
+  "act|Updated device": "Устройство изменено",
+  "Created peer": "Устройство создано",
   "Subscription server": "Сервер подписок",
   "Network & TLS helper": "Помощник сети и TLS",
   "One-click self-update": "Обновление одной кнопкой",
@@ -5495,8 +5636,8 @@ export const STR = {
   "{v1} reference it.": "На него ссылаются {v1}.",
   "Invalid targets: {list}": "Неверные назначения: {list}",
   "Invalid target: {list}": "Неверное назначение: {list}",
-  "This reconfigures the interface on the node. Existing peers will NOT be able to connect using their old configs — you'll need to re-issue and re-distribute the QR codes. The interface's keys and peers are kept.":
-    "Интерфейс на ноде будет перенастроен. Прежние конфиги пиров работать НЕ будут — QR придётся перевыпустить и раздать заново. Ключи интерфейса и сами пиры сохранятся.",
+  "This reconfigures the interface on the node. Existing devices will NOT be able to connect using their old configs — you'll need to re-issue and re-distribute the QR codes. The interface's keys and devices are kept.":
+    "Интерфейс на ноде будет перенастроен. Прежние конфиги устройств работать НЕ будут — QR придётся перевыпустить и раздать заново. Ключи интерфейса и сами устройства сохранятся.",
   "VK links cleared.": "Ссылки VK удалены.",
   "This list has no routable records": "В списке нет записей для маршрутов",
   "ON — the node remembers each learned IP": "ВКЛ — нода запоминает каждый выученный адрес",
@@ -5515,17 +5656,20 @@ export const STR = {
   "Setting up…": "Настраиваем…",
   "Updating…": "Обновляем…",
   "Auto (public IP)": "Авто (внешний IP)",
+  "Auto (public IP {v1})": "Авто (внешний IP {v1})",
+  "Auto moves to this node's new public IP once the old one is gone from it. Configs and links already handed out keep the old address: re-issue them after a change.": "Авто переходит на новый внешний IP ноды, как только старого на ней больше нет. Уже выданные конфиги и ссылки сохраняют старый адрес: после смены выдайте их заново.",
+  "This node reports no public address, so Auto has nothing to follow.": "Нода не сообщает ни одного внешнего адреса, так что Авто следовать не за чем.",
   "WDTT server": "Сервер WDTT",
   "not a valid IPv4 address": "неверный адрес IPv4",
-  "You've unchecked every interface, so there's nothing left to deploy this peer to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?":
-    "Вы сняли отметки со всех интерфейсов, разворачивать пира больше некуда — при сохранении он будет удалён совсем. Доступ пропадёт везде, конфиг и QR перестанут работать. Отменить это нельзя. Продолжаем?",
-  "Peer targets": "Назначения пира",
+  "You've unchecked every interface, so there's nothing left to connect this device to — saving will completely delete it. Its access is revoked everywhere and its config / QR stops working. This action is irreversible. Are you sure you want to continue?":
+    "Вы сняли отметки со всех интерфейсов, подключать устройство больше некуда — при сохранении оно будет удалено совсем. Доступ пропадёт везде, конфиг и QR перестанут работать. Отменить это нельзя. Продолжаем?",
+  "Device connections": "Подключения устройства",
   "Opens the app automatically": "Открывает приложение само",
   "Adopt turn-proxy": "Принять turn-прокси",
-  "This rewrites every user's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.":
-    "Ссылки всех пользователей изменятся — адрес и порт DTLS входят в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и пользователи сохранятся, сервер ненадолго переподключится.",
-  "This rewrites every user's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and users are kept; the server briefly reconnects.":
-    "Ссылки всех пользователей изменятся — внутренний порт WG входит в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и пользователи сохранятся, сервер ненадолго переподключится.",
+  "This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.":
+    "Ссылки всех устройств изменятся — адрес и порт DTLS входят в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и устройства сохранятся, сервер ненадолго переподключится.",
+  "This rewrites every device's link — the internal WG port is part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.":
+    "Ссылки всех устройств изменятся — внутренний порт WG входит в них. Придётся перенести конфиг заново со страницы подписки. Ключ сервера и устройства сохранятся, сервер ненадолго переподключится.",
   "Detected *{v1}*{v2} — change only if wrong": "Это *{v1}*{v2} — меняйте, если неверно",
   "Pick the fork this server runs": "Укажите, какая сборка здесь работает",
   "Scrape config": "конфиг сбора",
@@ -5537,7 +5681,7 @@ export const STR = {
   "created — not seen on a node yet": "создан — на ноде ещё не виден",
   "reaching the server but the handshake never completes — likely DPI / MTU / wrong {v1} params":
     "до сервера доходит, но рукопожатие не завершается — похоже на DPI, MTU или неверные параметры {v1}",
-  "this peer's access date has passed": "срок доступа этого пира истёк",
+  "this device's access date has passed": "срок доступа этого устройства истёк",
   "the subscription's access date has passed": "срок доступа по подписке истёк",
   "Where the panel itself is reached.": "По этому адресу открывается сама панель.",
   " Your proxy fronts this URL and forwards to the internal address below — the two are independent.":
@@ -5562,26 +5706,30 @@ export const STR = {
   "fleet nodes not shown": "ноды флота не показаны",
   "by list size": "по размеру",
   "on a stale server": "на молчащем сервере",
+  // the attention row's word after a count («1 устройство без сервера», «5 устройств со сбоем»): a phrase that reads with any
+  // number, as «на молчащем сервере» (the operator 2026-12-01, «Short phrases»)
+  "attn|dangling": "без сервера",
+  "attn|restricted": "под фильтром",
+  "attn|faulty": "со сбоем",
+  "attn|pending": "в ожидании",
   "the new address": "новый адрес",
-  "the panel": "панель",
-  "the subscription server": "сервер подписок",
   "the old and new address": "старый и новый адрес",
   "the change": "изменение",
   "this mode": "этот режим",
-  "this peer": "этот пир",
+  "this device": "это устройство",
   "no free address": "нет свободных",
   "service is not running on the node": "служба на ноде не запущена",
   "Service keeps crashing on the node": "Служба на ноде постоянно падает",
   "Clients can reach it, but every session through it is cut each time it dies. Its journal on the node says why.":
     "Клиенты до него достучатся, но каждое падение обрывает все сессии через него. Почему он падает — видно в его журнале на ноде.",
-  "no peers online": "пиров в сети нет",
+  "no devices online": "устройств в сети нет",
   "no one online": "никого в сети",
   // budget-ok: the app-bar tabs — measured in the real header, not estimated (see below)
   "nav|Overview": "Обзор",
   "nav|Live": "Онлайн",
   "nav|Users": "Пользователи",
   "nav|Nodes": "Ноды",
-  "nav|Peers": "Пиры",
+  "nav|Devices": "Устройства",
   "How this panel is deployed": "Как развёрнута эта панель",
   "Lock encryption key": "Запереть ключ шифрования",
   "Language": "Язык",
@@ -5618,8 +5766,10 @@ export const STR = {
   "tag|hidden": "скрыт",
   "No longer offered for new proxies — listed while a node still runs it": "Больше не предлагается для новых прокси — показан, пока он работает на какой-нибудь ноде",
   "hdr|Encrypted DNS": "Шифрованный DNS",
-  "The Encryption Vault is locked, so this peer's stored config can't be read. Unlock it to show the QR — the config has not been lost.": "Хранилище ключей заблокировано, поэтому сохранённый конфиг этого пира не прочитать. Разблокируйте его, чтобы показать QR — конфиг не потерян.",
-  "This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this peer to give it a fresh config and QR.": "Этот конфиг зашифрован предыдущим ключом шифрования и больше не открывается. Перевыпустите пир, чтобы получить новый конфиг и QR.",
+  "The Encryption Vault is locked, so this device's stored config can't be read. Unlock it to show the QR — the config has not been lost.":
+    "Хранилище ключей заблокировано, поэтому сохранённый конфиг этого устройства не прочитать. Разблокируйте его, чтобы показать QR — конфиг не потерян.",
+  "This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this device to give it a fresh config and QR.":
+    "Этот конфиг зашифрован предыдущим ключом шифрования и больше не открывается. Перевыпустите устройство, чтобы получить новый конфиг и QR.",
   "its encryption bucket was sealed with a previous encryption key": "его хранилище запечатано предыдущим ключом шифрования",
   "This client resolves names over encrypted DNS, which the node can't see, so its hostname rules don't match and those sites leave by this node — rules by IP still route. Switch the client to plain DNS, move this node to an SNI mode, or turn on the interface's DoH / DoT / DoQ block.":
     "Этот клиент разрешает имена через шифрованный DNS, которого нода не видит, поэтому его правила по имени хоста не срабатывают и эти сайты уходят через эту ноду — правила по IP при этом работают. Переключите клиента на обычный DNS, переведите ноду в режим SNI или включите на интерфейсе блокировку DoH / DoT / DoQ.",
@@ -5645,10 +5795,10 @@ export const STR = {
   "btn|Grouped": "Объединено",
   // the grouped row's IF badge: the row stands for several deployments, so it counts them
   "{n} interfaces": "{n} интерф.",
-  "This peer's interfaces": "Интерфейсы этого пира",
-  "Other interfaces of this peer": "Другие интерфейсы этого пира",
-  "Collapse each peer's deployments into one row": "Свернуть развёртывания каждого пира в одну строку",
-  "One row per peer — its other deployments are behind the +N": "По строке на пира — остальные его развёртывания за +N",
+  "This device's interfaces": "Интерфейсы этого устройства",
+  "Other interfaces of this device": "Другие интерфейсы этого устройства",
+  "Collapse each device's connections into one row": "Свернуть подключения каждого устройства в одну строку",
+  "One row per device — its other connections are behind the +N": "По строке на устройство — остальные его подключения за +N",
   // the address column on a self-contained turn row: its server mints the client IP on connect
   "val|auto IP": "авто IP",
   "tag|unbound": "не привязан",
@@ -5689,7 +5839,7 @@ export const STR = {
   "Saved & applied.": "Сохранено и применено.",
 
   // a peer with no name, and a peer with no user
-  "(peer)": "(пир)",
+  "(device)": "(устройство)",
   "(unnamed)": "(без имени)",
   "val|Unassigned": "Без владельца",   // NOT status|Unassigned («Свободен»), which is width-capped for the peer grid
 
@@ -5729,7 +5879,11 @@ export const STR = {
   "csqtt needs a /24 tunnel subnet, e.g. 10.66.67.0/24.": "csqtt нужна подсеть туннеля /24, например 10.66.67.0/24.",
   "Max passwords must be a number.": "Максимум паролей должен быть числом.",
   "UDP DTLS listen (outside)": "Приём UDP DTLS (снаружи)",
-  "Max users": "Максимум пользователей",
+  "Max devices": "Максимум устройств",
+  "The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the panel and Save, then set the subscription server's port and Save again.":
+    "Панель и сервер подписок меняются портами. Сделайте это в два сохранения, чтобы один освободил порт до того, как его займёт другой: сначала перенесите панель и сохраните, затем задайте порт сервера подписок и сохраните ещё раз.",
+  "The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the subscription server and Save, then set the panel's port and Save again.":
+    "Панель и сервер подписок меняются портами. Сделайте это в два сохранения, чтобы один освободил порт до того, как его займёт другой: сначала перенесите сервер подписок и сохраните, затем задайте порт панели и сохраните ещё раз.",
   "Cap on simultaneous access passwords · blank = 500": "Предел одновременных паролей доступа · пусто = 500",
   "a csqtt proxy": "прокси csqtt",
   " (CSQTT)": " (CSQTT)",
@@ -5752,11 +5906,11 @@ export const STR = {
   "Subnet must be an IPv4 /24 CIDR (e.g. 10.66.67.1/24).": "Подсеть должна быть IPv4 /24 CIDR (например 10.66.67.1/24).",
   "creating csqtt server… (the node installs it on its next sync)":
     "создаём сервер csqtt… (нода установит его на следующей синхронизации)",
-  "csqtt server requested — the node installs it on its next sync. Add users from Peers.":
-    "Сервер csqtt заказан — нода установит его на следующей синхронизации. Пользователей добавляйте на вкладке «Пиры».",
+  "csqtt server requested — the node installs it on its next sync. Add its devices on the Devices tab.":
+    "Сервер csqtt заказан — нода установит его на следующей синхронизации. Устройства для него добавляйте на вкладке «Устройства».",
   "Built-in raw-IP tunnel": "Встроенный raw-IP туннель",
-  "csqtt owns its own raw-IP TUN interface — users attach to it directly (no forwards-to). It mints each user's address on connect; add + manage users from Peers.":
-    "csqtt владеет своим raw-IP TUN интерфейсом — пользователи подключаются прямо к нему (никуда не перенаправляет). Адрес каждому он выдаёт при подключении; добавляйте и ведите пользователей на вкладке «Пиры».",
+  "csqtt owns its own raw-IP TUN interface — devices attach to it directly (no forwards-to). It mints each device's address on connect; add + manage its devices on the Devices tab.":
+    "csqtt владеет своим raw-IP TUN интерфейсом — устройства подключаются прямо к нему (никуда не перенаправляет). Адрес каждому устройству он выдаёт при подключении; добавляйте и ведите устройства на вкладке «Устройства».",
   "Auto-assigned to avoid collisions with this node's other servers, interfaces, and ports. /24 only.":
     "Назначается автоматически, чтобы не столкнуться с другими серверами, интерфейсами и портами этой ноды. Только /24.",
   "Connected to this csqtt server": "Подключены к этому серверу csqtt",
@@ -5771,20 +5925,20 @@ export const STR = {
     "Сервер csqtt удалён — нода снесёт его на следующей синхронизации.",
   "Delete csqtt server · {v1}": "Удалить сервер csqtt · {v1}",
   "Delete server": "Удалить сервер",
-  "This removes the *{iface}* csqtt server and *unassigns + deletes* every user on it — their credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.":
-    "Это удалит сервер csqtt *{iface}* и *отвяжет и удалит* всех его пользователей — их учётные данные это пароль на этом сервере, а без сервера он ничего не значит. Введите *{iface}* для подтверждения.",
+  "This removes the *{iface}* csqtt server and *unassigns + deletes* every device on it — its credential is a password on this server, so it means nothing once the server is gone. Type *{iface}* to confirm.":
+    "Это удалит сервер csqtt *{iface}* и *отвяжет и удалит* все его устройства — их учётные данные это пароль на этом сервере, а без сервера он ничего не значит. Введите *{iface}* для подтверждения.",
   "Edit csqtt interface · {v1}": "Изменить интерфейс csqtt · {v1}",
-  "*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each user's address on connect.":
-    "*csqtt* владеет своим raw-IP туннелем *({iface} · {addr})* и выдаёт адрес каждому пользователю при подключении.",
+  "*csqtt* owns its own raw-IP tunnel *({iface} · {addr})* and mints each device's address on connect.":
+    "*csqtt* владеет своим raw-IP туннелем *({iface} · {addr})* и выдаёт адрес каждому устройству при подключении.",
   "CSQTT fork: {v1}": "Форк CSQTT: {v1}",
 
   // ── what a peer publishes to its subscription (the clickable protocol tags) ──
   "Published to the subscription — click to hide it": "Публикуется в подписке — нажмите, чтобы скрыть",
   "Hidden from the subscription — click to publish it again": "Скрыто из подписки — нажмите, чтобы снова опубликовать",
-  "This is the last kind of config this peer publishes — a subscription can't be empty.":
-    "Это последний вид конфига, который публикует этот пир — подписка не может быть пустой.",
-  "A peer has to publish at least one kind of config — keep one selected.":
-    "Пир должен публиковать хотя бы один вид конфига — оставьте один выбранным.",
+  "This is the last kind of config this device publishes — a subscription can't be empty.":
+    "Это последний вид конфига, который публикует это устройство, — подписка не может быть пустой.",
+  "A device has to publish at least one kind of config — keep one selected.":
+    "Устройство должно публиковать хотя бы один вид конфига — оставьте один выбранным.",
 
   "RAW-IP port — no WireGuard, no forward secrecy": "RAW-IP порт — без WireGuard, без прямой секретности",
   "This server is using port {v1} itself — move its listen or internal WG port before turning RAW on.":
@@ -5793,8 +5947,8 @@ export const STR = {
     "RAW-IP перенесён с {v1} на {v2} — на один адрес приходится один raw-слушатель.",
   "Move RAW-IP to this server?": "Перенести RAW-IP на этот сервер?",
   "Move RAW here": "Перенести RAW сюда",
-  "*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its users keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.":
-    "Сейчас RAW-IP на этом адресе отдаёт *{holder}*. Приложение стучится на один и тот же порт для всех серверов, поэтому на адресе может работать только один raw-слушатель — включив его здесь, вы выключите его на *{holder}*. Ссылки его пользователей останутся рабочими, они вернутся в режим WireGuard. Серверы на других IP этой ноды не затрагиваются.",
+  "*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its devices keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.":
+    "Сейчас RAW-IP на этом адресе отдаёт *{holder}*. Приложение стучится на один и тот же порт для всех серверов, поэтому на адресе может работать только один raw-слушатель — включив его здесь, вы выключите его на *{holder}*. Его устройства сохранят ссылки и вернутся в режим WireGuard. Серверы на других IP этой ноды не затрагиваются.",
   "port {v1}": "порт {v1}",
   "The user switches connection mode to *raw* in the app — nothing else. The port isn't theirs to set: the app dials *{v1}* for every server and no link or subscription can carry another one, which is why the panel fixes it. Their link keeps working for WireGuard mode.":
     "Пользователю остаётся переключить режим соединения на *raw* — и всё. Порт задавать не ему: приложение стучится на *{v1}* для всех серверов, и никакая ссылка или подписка другой порт не передаёт — поэтому панель фиксирует его. Ссылка продолжит работать в режиме WireGuard.",
@@ -5805,22 +5959,22 @@ export const STR = {
   "Where the DTLS half forwards, on loopback. No client dials it and no link carries it, so changing it only restarts the server — but it must not sit on the RAW port.":
     "Куда DTLS-половина переправляет трафик, по локальной петле. Ни один клиент туда не стучится и ни одна ссылка его не передаёт, поэтому смена порта лишь перезапускает сервер — но занимать порт RAW он не должен.",
   "Adopt csqtt server · {v1}": "Принять сервер csqtt · {v1}",
-  "Adopt this csqtt server — its users are kept and imported": "Принять этот сервер csqtt — его пользователи сохранятся и будут импортированы",
-  "Adopting — the node takes it over on the next sync and its users keep connecting.":
-    "Принимаем — нода заберёт его на следующей синхронизации, и его пользователи продолжат подключаться.",
-  "Its *users are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a peer you can see and manage.":
-    "Его *пользователи сохранятся* — панель заберёт сервер на его же адресе и порту, продолжит обслуживать все выданные им пароли и импортирует каждого как пира, которого вы видите и которым управляете.",
+  "Adopt this csqtt server — its devices are kept and imported": "Принять этот сервер csqtt — его устройства сохранятся и будут импортированы",
+  "Adopting — the node takes it over on the next sync and its devices keep connecting.":
+    "Принимаем — нода заберёт его на следующей синхронизации, и его устройства продолжат подключаться.",
+  "Its *devices are kept* — the panel takes the server over on its own address and port, keeps serving every password it already had, and imports each one as a device you can see and manage.":
+    "Его *устройства сохранятся* — панель заберёт сервер на его же адресе и порту, продолжит обслуживать все выданные им пароли и импортирует каждый пароль как устройство, которое вы видите и которым управляете.",
   "The running server is stopped and ours starts in its place, on the same port — clients reconnect within seconds.":
     "Работающий сервер будет остановлен, а наш поднимется на его месте, на том же порту — клиенты переподключатся за секунды.",
-  "The node *can't read this server's password store* at {v1}, so its users cannot come across. Adopting stops it and starts ours in its place with *no users at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.":
-    "Нода *не может прочитать хранилище паролей этого сервера* в {v1}, поэтому его пользователи не перейдут. При приёме он будет остановлен, а наш поднимется на его месте *вообще без пользователей* — все, кого он сейчас обслуживает, отвалятся, и восстановить их доступ будет не из чего.",
-  "This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its users, stop it and re-create the server from the panel instead.":
-    "Обычно это значит, что сервер работает в собственном контейнере, куда нода не достаёт до его файлов. Чтобы сохранить пользователей, остановите его и создайте сервер заново из панели.",
-  "Adopt without its users": "Принять без пользователей",
-  "I understand its current users will be lost": "Я понимаю, что его текущие пользователи будут потеряны",
+  "The node *can't read this server's password store* at {v1}, so its devices cannot come across. Adopting stops it and starts ours in its place with *no devices at all* — everyone it is serving right now is dropped, and you have nothing to re-issue their access from.":
+    "Нода *не может прочитать хранилище паролей этого сервера* в {v1}, поэтому его устройства не перейдут. При приёме он будет остановлен, а наш поднимется на его месте *вообще без устройств* — все, кого он сейчас обслуживает, отвалятся, и восстановить их доступ будет не из чего.",
+  "This usually means the server runs inside a container of its own, where the node can't reach its files. To keep its devices, stop it and re-create the server from the panel instead.":
+    "Обычно это значит, что сервер работает в собственном контейнере, куда нода не достаёт до его файлов. Чтобы сохранить его устройства, остановите его и создайте сервер заново из панели.",
+  "Adopt without its devices": "Принять без устройств",
+  "I understand its current devices will be lost": "Я понимаю, что его текущие устройства будут потеряны",
   "couldn't be read": "не удалось прочитать",
-  "the node can't read this server's password store at {v1}, so adopting would stop it and take over with NO users — its clients would all be dropped. Confirm to adopt anyway.":
-    "нода не может прочитать хранилище паролей этого сервера в {v1}: при приёме он будет остановлен, а мы заберём его БЕЗ пользователей — все его клиенты отвалятся. Подтвердите, чтобы принять всё равно.",
+  "the node can't read this server's password store at {v1}, so adopting would stop it and take over with NO devices — its clients would all be dropped. Confirm to adopt anyway.":
+    "нода не может прочитать хранилище паролей этого сервера в {v1}: при приёме он будет остановлен, а мы заберём его БЕЗ устройств — все его клиенты отвалятся. Подтвердите, чтобы принять всё равно.",
   "A csqtt server is adopted from its card on the node page — the node finds it and offers it there.":
     "Сервер csqtt принимается со своей карточки на странице ноды — нода находит его и предлагает там.",
   "RAW needs port {v1} and {v2} is using it on this node — move that first":
@@ -5840,17 +5994,17 @@ export const STR = {
     "Нода не смогла определить, какая версия csqtt работает на этом сервере, а захват наугад может отключить его клиентов. Обновите страницу через минуту; если версия так и не определится, остановите этот сервер и создайте новый из панели.",
   "this server runs csqtt {v1}, a version this panel doesn't run — taking it over would cut off its clients":
     "этот сервер работает на csqtt {v1} — эту версию панель не запускает, и при захвате его клиенты потеряли бы связь",
-  "a csqtt server this panel doesn't manage already holds {v1} on this node — adopt it from the node's page to take it over with its users, or pick another name":
-    "сервер csqtt, которым эта панель не управляет, уже занимает {v1} на этой ноде — примите его со страницы ноды, чтобы забрать вместе с пользователями, или выберите другое имя",
+  "a csqtt server this panel doesn't manage already holds {v1} on this node — adopt it from the node's page to take it over with its devices, or pick another name":
+    "сервер csqtt, которым эта панель не управляет, уже занимает {v1} на этой ноде — примите его со страницы ноды, чтобы забрать вместе с устройствами, или выберите другое имя",
   "this server's tunnel subnet isn't an IPv4 /24: {v1}": "подсеть туннеля этого сервера не IPv4 /24: {v1}",
   "unknown csqtt fork: {v1}": "неизвестный форк csqtt: {v1}",
   "this node has no endpoint address yet, so clients would have nothing to dial — set the node's endpoint host, or pass one with the adopt":
     "у этой ноды ещё нет адреса подключения, клиентам будет некуда стучаться — задайте адрес ноды или передайте его при приёме",
   "· {v1} connected": "· подключено {v1}",
   "Adopting brings its *{count}* across — open the install from its card to see them.":
-    "При приёме переносятся и его пользователи — это *{count}*; откройте установку с её карточки, чтобы их увидеть.",
-  "Adopting brings its *{count}* across — each becomes an unassigned peer you can hand to a user.":
-    "При приёме переносятся и его пользователи — это *{count}*; каждый станет непривязанным пиром, которого можно выдать пользователю.",
+    "Приём перенесёт его *{count}* — откройте установку с её карточки, чтобы их увидеть.",
+  "Adopting brings its *{count}* across — each becomes an unassigned device you can hand to a user.":
+    "Приём перенесёт его *{count}*: каждое станет свободным, и его можно выдать пользователю.",
   "Turn-proxy": "Turn-прокси",
   "RAW mode on": "RAW включён",
   "Extra flags": "Дополнительные флаги",
@@ -5882,15 +6036,16 @@ export const STR = {
   // ── RAW-IP mode (qWDTT): a second listener that trades WireGuard for throughput ──────────────
   "RAW-IP mode": "Режим RAW-IP",
   "Accept RAW connections": "Принимать RAW-подключения",
-  "RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a peer's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.": "RAW убирает рукопожатие WireGuard: *нет forward secrecy и защиты от повтора*. Тот, кто потом узнает пароль пира, прочитает записанный ранее трафик. Включайте для тех, кому нужна скорость и кого это устраивает.",
-  "The node refused to install WDTT server {iface}: {err}": "Узел отказался устанавливать WDTT-сервер {iface}: {err}",
+  "RAW drops WireGuard's handshake: *no forward secrecy and no replay protection*. Anyone who later learns a device's password can read traffic they recorded earlier. Turn it on for people who need the speed and accept that.":
+    "RAW убирает рукопожатие WireGuard: *нет forward secrecy и защиты от повтора*. Тот, кто потом узнает пароль устройства, прочитает записанный ранее трафик. Включайте для тех, кому нужна скорость и кого это устраивает.",
+  "The node refused to install WDTT server {iface}: {err}": "Нода отказалась устанавливать WDTT-сервер {iface}: {err}",
   "This server was never installed — remove it or fix the cause": "Этот сервер так и не был установлен — удалите его или устраните причину",
   "Remove this WDTT server from the panel": "Удалить этот WDTT-сервер из панели",
   "no build published yet": "сборка ещё не опубликована",
-  "The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.": "Узел отказался устанавливать этот сервер, поэтому он так и не был создан: *{err}*. Устраните причину и создайте заново — либо удалите: восстанавливать нечего, пересоздавать тоже.",
+  "The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.": "Нода отказалась устанавливать этот сервер, поэтому он так и не был создан: *{err}*. Устраните причину и создайте заново — либо удалите: восстанавливать нечего, пересоздавать тоже.",
   "Remove this server": "Удалить сервер",
   "*No identity is escrowed for it*, so it can only come back with a new key — every user re-imports.": "*Личность сервера не депонирована*, поэтому он вернётся только с новым ключом — всем пользователям придётся переимпортировать.",
-  "No published build for {v1} yet, so a node has nothing to install. Pick another fork.": "Для {v1} ещё нет опубликованной сборки — узлу нечего устанавливать. Выберите другой форк.",
+  "No published build for {v1} yet, so a node has nothing to install. Pick another fork.": "Для {v1} ещё нет опубликованной сборки — ноде нечего устанавливать. Выберите другой форк.",
   "Which csqtt server implements this instance": "Какой csqtt-сервер реализует этот инстанс",
   "CSQTT proxy": "CSQTT-прокси",
   "Enable RAW on new servers": "Включать RAW на новых серверах",
@@ -5909,7 +6064,7 @@ export const STR = {
   "val|with": "с",
   "val|turn": "turn",
   "{v1} online": "{v1} в сети",
-  "{v1} peers": "{v1} пиров",
+  "{v1} devices": "Устройств: {v1}",
   "{v1} static": "{v1} статич.",
   "Adopt {v1}": "Принять {v1}",
   "{v1} — start managing it from the panel": "{v1} — начать управлять из панели",
@@ -5919,13 +6074,13 @@ export const STR = {
   "Publish port · {v1}": "Опубликовать порт · {v1}",
   "Recreating {v1} gives its {v2} brand-new keys once it's back. Unlock your encryption key now so each fresh config is captured the moment it's rekeyed — then it stays re-viewable in the panel and is served on the users' subscription pages.":
     "После пересоздания {v1} его {v2} получат совершенно новые ключи. Откройте ключ шифрования сейчас, чтобы каждый свежий конфиг сохранился сразу при смене ключей — тогда его можно будет посмотреть в панели, и он попадёт на страницы подписок.",
-  "Recreating {v1} — keep this tab open and its 1 peer is rekeyed automatically once it's back; otherwise rekey it from its peer view. Then hand out the fresh config.":
-    "Пересоздаём {v1} — не закрывайте вкладку, и единственному пиру ключи сменятся сами, когда интерфейс поднимется; иначе смените их вручную на странице пира. Потом раздайте свежий конфиг.",
-  "Recreating {v1} — keep this tab open and its {v2} are rekeyed automatically once it's back; otherwise rekey each from its peer view. Then hand out the fresh configs.":
-    "Пересоздаём {v1} — не закрывайте вкладку, и его {v2} получат новые ключи сами, когда интерфейс поднимется; иначе смените их вручную на странице каждого пира. Потом раздайте свежие конфиги.",
+  "Recreating {v1} — keep this tab open and its 1 device is rekeyed automatically once it's back; otherwise rekey it from its device view. Then hand out the fresh config.":
+    "Пересоздаём {v1} — не закрывайте вкладку, и единственному устройству ключи сменятся сами, когда интерфейс поднимется; иначе смените их вручную на странице устройства. Потом раздайте свежий конфиг.",
+  "Recreating {v1} — keep this tab open and its {v2} are rekeyed automatically once it's back; otherwise rekey each from its device view. Then hand out the fresh configs.":
+    "Пересоздаём {v1} — не закрывайте вкладку, и его {v2} получат новые ключи сами, когда интерфейс поднимется; иначе смените их вручную на странице каждого устройства. Потом раздайте свежие конфиги.",
   "An interface named {v1} already exists on this node.": "Интерфейс с именем {v1} на этой ноде уже есть.",
-  "{v1} is already on this node but isn't managed by the panel — Adopt it instead (its keys and users are kept).":
-    "{v1} на ноде уже есть, но панель им не управляет — лучше подключите его (ключи и пользователи сохранятся).",
+  "{v1} is already on this node but isn't managed by the panel — Adopt it instead (its keys and devices are kept).":
+    "{v1} на ноде уже есть, но панель им не управляет — лучше подключите его (ключи и устройства сохранятся).",
   "DELETE {v1}": "УДАЛИТЬ {v1}",
   "Delete interface · {v1}": "Удалить интерфейс · {v1}",
   "Connection to {v1}": "Связь с {v1}",
@@ -5938,20 +6093,18 @@ export const STR = {
   "Subscription expired on {v1}": "Подписка истекла {v1}",
   "Subscription is about to expire on {v1}": "Подписка истекает {v1}",
   "Subscription is active until {v1}": "Подписка активна до {v1}",
-  "Peer expired on {v1}": "Пир истёк {v1}",
-  "Peer is about to expire on {v1}": "Пир истекает {v1}",
-  "Peer is active until {v1}": "Пир активен до {v1}",
+  "Device expired on {v1}": "Устройство истекло {v1}",
+  "Device is about to expire on {v1}": "Устройство истекает {v1}",
+  "Device is active until {v1}": "Устройство активно до {v1}",
   "User expired on {v1}": "Пользователь истёк {v1}",
   "User is about to expire on {v1}": "Пользователь истекает {v1}",
   "{v1} gets a fresh QR / config that must be re-distributed.":
     "{v1} получит свежий QR и конфиг — их нужно раздать заново.",
-  "Peer .{v1}": "Пир .{v1}",
-  "Peer": "Пир",
-  "Expiry set to {v1}": "Срок задан: {v1}",
+  "Device .{v1}": "Устройство .{v1}",
   "{v1} configs)": "{v1} конфигов)",
   "Edit · {v1}": "Правка · {v1}",
   "Turn configs · {v1}": "Конфиги turn · {v1}",
-  "val|peer": "пир",
+  "val|device": "устройство",
   "WDTT client apps · {v1}": "Клиенты WDTT · {v1}",
   "CSQTT client apps · {v1}": "Клиенты CSQTT · {v1}",
   "Geolocation: {v1}": "Геолокация: {v1}",
@@ -5979,6 +6132,7 @@ export const STR = {
   "CPU {v1}%": "CPU {v1}%",
   "1 {v1} saturated{v2}": "1 {v1} под нагрузкой{v2}",
   "All {v1} saturated{v2}": "Все {v1} под нагрузкой{v2}",
+  "connection table {v1}%": "таблица соединений {v1}%",
   "{v1} of {v2} {v3} saturated{v4}": "{v1} из {v2} {v3} под нагрузкой{v4}",
   " · load {v1}": " · нагрузка {v1}",
   " · iowait {v1}%": " · ждёт диск {v1}%",
@@ -6068,16 +6222,16 @@ export const STR = {
   "{v1} (add)": "{v1} (доб.)",
   "{v1} (address)": "{v1} (адрес)",
   "{v1} (remove)": "{v1} (удаление)",
-  "Some changes failed: {v1}": "Часть изменений не прошла: {v1}",
+  "Nothing was changed: {v1}": "Ничего не изменено: {v1}",
   "Delete failed: {v1}": "Удалить не удалось: {v1}",
-  "Remove the peer from {v1} — those tunnels drop immediately and the client can no longer connect through them.":
-    "Убрать пира с {v1} — эти туннели сразу разорвутся, и клиент больше через них не подключится.",
-  "Remove the peer from {v1} — that tunnel drops immediately and the client can no longer connect through it.":
-    "Убрать пира с {v1} — туннель сразу разорвётся, и клиент больше через него не подключится.",
-  "Change the peer's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.":
-    "Сменить адрес пира на {v1} — уже розданные конфиги и QR для этих интерфейсов перестанут работать, их придётся перевыпустить и раздать заново.",
-  "Change the peer's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.":
-    "Сменить адрес пира на {v1} — уже розданный конфиг и QR для этого интерфейса перестанут работать, их придётся перевыпустить и раздать заново.",
+  "Remove the device from {v1} — those tunnels drop immediately and the client can no longer connect through them.":
+    "Убрать устройство с {v1} — эти туннели сразу разорвутся, и клиент больше через них не подключится.",
+  "Remove the device from {v1} — that tunnel drops immediately and the client can no longer connect through it.":
+    "Убрать устройство с {v1} — туннель сразу разорвётся, и клиент больше через него не подключится.",
+  "Change the device's address on {v1} — the config / QR already handed out for those interfaces stops connecting, so you'll need to re-issue and re-distribute them.":
+    "Сменить адрес устройства на {v1} — уже розданные конфиги и QR для этих интерфейсов перестанут работать, их придётся перевыпустить и раздать заново.",
+  "Change the device's address on {v1} — the config / QR already handed out for that interface stops connecting, so you'll need to re-issue and re-distribute it.":
+    "Сменить адрес устройства на {v1} — уже розданный конфиг и QR для этого интерфейса перестанут работать, их придётся перевыпустить и раздать заново.",
   "Remove from {v1}?": "Убрать с {v1}?",
   "Change {v1}?": "Сменить {v1}?",
   "Changing the mesh subnet / port / prefix of {v1} rebuilds all of its node-to-node links with the new settings.":
@@ -6113,8 +6267,8 @@ export const STR = {
     "Перенести ноду на другой сервер — панель выдаст команду, которая пересоберёт её там из того, что хранит панель",
   "Forget the old box's token — the badge goes away and this panel keeps the new box":
     "Забыть токен старой машины — плашка исчезнет, панель останется на новой машине",
-  "Migrated {v1}. The old server is still running and still serving its peers — it's locked out of this panel by a rotated token, nothing else. Roll back to it in one click, or tell the panel it's gone.":
-    "Миграция {v1}. Старый сервер продолжает работать и обслуживать свои пиры — от панели его отрезал только смененный токен, больше ничего. Можно вернуться на него одним кликом или сказать панели, что его больше нет.",
+  "Migrated {v1}. The old server is still running and still serving its devices — it's locked out of this panel by a rotated token, nothing else. Roll back to it in one click, or tell the panel it's gone.":
+    "Миграция {v1}. Старый сервер продолжает работать и обслуживать свои устройства — от панели его отрезал только смененный токен, больше ничего. Можно вернуться на него одним кликом или сказать панели, что его больше нет.",
   // Tsplit sentences — the {markers} are split points, so every one of them has to survive translation.
   "This gives you a one-line command to run on the {newbox}. It pulls everything the panel holds for {name} — its interfaces with their original keys and settings, its turn-proxies, its place in the mesh — so the node comes back as itself.":
     "Панель выдаст команду в одну строку для запуска на {newbox}. Она заберёт всё, что панель хранит для {name} — интерфейсы с их исходными ключами и настройками, turn-прокси, место в меше — так что нода вернётся сама собой.",
@@ -6123,19 +6277,19 @@ export const STR = {
   "{name} isn't reporting. This gives you a one-line command that rebuilds it from what the panel holds — run it on the {either}. Either way the node comes back as itself, with its interfaces, keys and turn-proxies.":
     "{name} не отчитывается. Панель выдаст команду в одну строку, которая пересоберёт ноду из того, что хранит панель — выполните её на {either}. В любом случае нода вернётся сама собой: со своими интерфейсами, ключами и turn-прокси.",
   "same box, a damaged one, or a brand-new one": "той же машине, на повреждённой или совсем новой",
-  "{name} was migrated {when}. The old box is still running and still serving the peers it had — it simply stopped syncing with this panel. Nothing on it was changed.":
-    "{name} перенесена {when}. Старая машина продолжает работать и обслуживать доставшиеся ей пиры — она просто перестала синхронизироваться с этой панелью. На ней ничего не менялось.",
+  "{name} was migrated {when}. The old box is still running and still serving the devices it had — it simply stopped syncing with this panel. Nothing on it was changed.":
+    "{name} перенесена {when}. Старая машина продолжает работать и обслуживать доставшиеся ей устройства — она просто перестала синхронизироваться с этой панелью. На ней ничего не менялось.",
   // the outcome of an arming — what comes back, what does not, and what it costs
   // WDTT/csqtt are declarative — the panel ships their config every sync and their users come from the
   // roster — so the honest line is a reassurance, not a warning. "сами" carries that better than a passive.
-  "The old box keeps running and keeps serving its peers — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.":
-    "Старая машина продолжает работать и обслуживать свои пиры — она лишь перестаёт синхронизироваться здесь. Пока она у вас есть, панель возвращается на неё одним кликом — с плашки на ноде.",
+  "The old box keeps running and keeps serving its devices — it just stops syncing here. One click rolls this panel back to it, from the badge on the node, for as long as you keep it.":
+    "Старая машина продолжает работать и обслуживать свои устройства — она лишь перестаёт синхронизироваться здесь. Пока она у вас есть, панель возвращается на неё одним кликом — с плашки на ноде.",
   "No rollback point was kept: this node wasn't reporting, so there was nothing running to roll back to. The command below is the way back.":
     "Точка отката не сохранена: нода не отчитывалась, возвращаться было не на что. Путь назад — команда ниже.",
   "The node's current token stops working immediately — so if the box is only briefly unreachable rather than broken, wait for it instead. The command below is then the only way it gets back in.":
     "Текущий токен ноды перестанет работать сразу же — если машина просто ненадолго недоступна, а не сломана, лучше дождаться её. Иначе вернуться в панель она сможет только по команде ниже.",
-  "This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its peers connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.":
-    "Нода отчитывается, поэтому машину, на которой она работает сейчас, никто не трогает: она продолжит работать, пиры на ней останутся подключёнными, прекратится только синхронизация с этой панелью. Вернуться на неё можно одним кликом — пока вы не скажете панели, что её больше нет.",
+  "This node is reporting, so the box it runs on now is left alone: it keeps running, keeps its devices connected, and only stops syncing with this panel. You can roll back to it in one click until you tell the panel it's gone.":
+    "Нода отчитывается, поэтому машину, на которой она работает сейчас, никто не трогает: она продолжит работать, устройства на ней останутся подключёнными, прекратится только синхронизация с этой панелью. Вернуться на неё можно одним кликом — пока вы не скажете панели, что её больше нет.",
   "Nothing is destroyed and nothing is sent to either box — the panel can only hand you a command to run. Prepare it, then run it on the new server.":
     "Ничего не уничтожается и ни на одну из машин ничего не отправляется — панель может только выдать команду. Подготовьте её и выполните на новом сервере.",
   "Transferred here from {v1} {v2}. Anything from before that — its history, its stored baselines — is still on that panel.":
@@ -6198,8 +6352,8 @@ export const STR = {
     "Настройки панели → Сеть",
   "{v1} — ingress":
     "{v1} — вход",
-  "How peers, clients and turn-proxy links reach *{v1}*.":
-    "Как пиры, клиенты и ссылки turn-прокси попадают на *{v1}*.",
+  "How other nodes, clients and turn-proxy links reach *{v1}*.":
+    "Как другие ноды, клиенты и ссылки turn-прокси попадают на *{v1}*.",
   "This is the host in every client config and turn-proxy link for this node. Prefer a hostname: moving the box then costs one DNS change, and nothing a client already holds has to be re-issued.":
     "Это тот хост, который попадает в каждый клиентский конфиг и в каждую ссылку turn-прокси этой ноды. Лучше указать имя хоста: тогда переезд машины стоит одной записи DNS, и ничего из того, что уже есть у клиентов, переиздавать не придётся.",
   "No nodes yet — enroll a node to configure how it is reached and how it exits.":
@@ -6212,8 +6366,8 @@ export const STR = {
     "вернётся без параметра {v1}",
   "forwards to {v1}, which is not coming back":
     "ведёт на {v1}, а он не вернётся",
-  "The node runs this interface, but this panel holds no record of it: nothing here manages its peers or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the peers already on it.":
-    "Нода поднимает этот интерфейс, но в панели о нём нет записи: ни пиры, ни настройки отсюда не управляются, и пересборка его не вернёт. Принять его можно через «Создать интерфейс», указав ровно это имя — нода добавит его к тому, чем управляет, не трогая уже поднятые на нём пиры.",
+  "The node runs this interface, but this panel holds no record of it: nothing here manages its devices or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the devices already on it.":
+    "Нода поднимает этот интерфейс, но в панели о нём нет записи: ни устройства, ни настройки отсюда не управляются, и пересборка его не вернёт. Принять его можно через «Создать интерфейс», указав ровно это имя — нода добавит его к тому, чем управляет, не трогая уже подключённые к нему устройства.",
   "MTU":
     "MTU",
   "port":
@@ -6232,8 +6386,8 @@ export const STR = {
     "Проверяем, что это сделает…",
   "Couldn't check what this would do. The rebuild still works — it reports the same list once it runs.":
     "Не удалось проверить, что это сделает. Восстановление всё равно работает — оно покажет тот же список после запуска.",
-  "Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, peers and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.":
-    "Откат возвращает панель на старую машину: её собственный токен снова начинает работать, и на следующей синхронизации она подхватывает всё, включая пиры. То, что установлено на новой машине, вместо этого перестаёт синхронизироваться — на ней ничего не трогается, и перенос можно повторить в любой момент.",
+  "Rolling back hands this panel back to the old box: its own token starts working again and it picks up on its next sync, devices and all. Whatever you installed on the new box stops syncing instead — nothing on it is touched, and you can migrate again whenever you like.":
+    "Откат возвращает панель на старую машину: её собственный токен снова начинает работать, и на следующей синхронизации она подхватывает всё, включая устройства. То, что установлено на новой машине, вместо этого перестаёт синхронизироваться — на ней ничего не трогается, и перенос можно повторить в любой момент.",
   "If the migration went fine and the old server is decommissioned, forget it instead — that only drops the panel's copy of its old token.":
     "Если перенос прошёл нормально и старый сервер выведен из эксплуатации, вместо отката забудьте его — это лишь удалит хранящуюся в панели копию его старого токена.",
   "Rotate token · {v1}": "Смена токена · {v1}",
@@ -6256,8 +6410,8 @@ export const STR = {
   "{v1} and {v2}": "{v1} и {v2}",
   "{v1} — subscribers get a TLS error": "{v1} — у подписчиков будет ошибка TLS",
   "mode → {v1}": "режим → {v1}",
-  "{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every peer pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.":
-    "{v1} ненадолго выпадет из сети (и каскадный/умный трафик через неё замрёт), пока каждый пир не заберёт новые настройки и не переподключится — обычно это несколько секунд. Связи других нод между собой не затронуты.",
+  "{v1} will briefly drop off the mesh (and any cascade/smart traffic routed through it pauses) until every node linked to it pulls the new config and reconnects — usually a few seconds. Other nodes' links to each other are unaffected.":
+    "{v1} ненадолго выпадет из сети (и каскадный/умный трафик через неё замрёт), пока каждая связанная с ней нода не заберёт новые настройки и не переподключится — обычно это несколько секунд. Связи других нод между собой не затронуты.",
   "turn-proxy": "turn-прокси",
   "loading…": "загрузка…",
   "with {v1} core": "на ядре {v1}",
@@ -6288,39 +6442,201 @@ export const STR = {
   "Subscriptions need encrypted config storage — turn on 'Keep encrypted configs' first.":
     "Подпискам нужно шифрованное хранение конфигов — сначала включите «Хранить шифрованные конфиги».",
   // ── the panel's own sentences: activity verbs (stored English, translated on display) ──
-  "Added deployment": "Добавлено развёртывание",
+  "Added deployment": "Добавлено подключение",
   "Adopted from the live interface": "Принято с живого интерфейса",
   "Recorded an interface the node reports": "Интерфейс ноды взят в панель",
   "Recorded a server the node runs": "Сервер ноды взят в панель",
-  "Imported peer from an onboarded interface": "Пир импортирован с принятого интерфейса",
-  "Adopted peer": "Пир принят",
+  "Imported peer from an onboarded interface": "Устройство импортировано с принятого интерфейса",
+  "Adopted peer": "Устройство принято",
   "Adopting WDTT server": "Подключаем сервер WDTT",
-  "Assigned peer": "Пир присвоен",
+  "Assigned peer": "Устройство назначено",
   "Auto-updating turn-proxy": "Автообновление turn-прокси",
   "Blocked access": "Доступ закрыт",
   "Cancelled interface request": "Запрос интерфейса отменён",
   "Cancelled node removal": "Удаление ноды отменено",
   "Cancelled turn-proxy request": "Запрос turn-прокси отменён",
   "Changed address": "Адрес изменён",
-  "Corrected peer address": "Адрес пира исправлен",
+  "Corrected peer address": "Адрес устройства исправлен",
   "Created API token": "Создан токен API",
-  "Created WDTT peer": "Создан пир WDTT",
+  "Added app": "Добавлено приложение",
+  "Created WDTT peer": "Создано устройство WDTT",
   "Creating interface": "Создаём интерфейс",
-  "Deleted peer": "Пир удалён",
+  "Deleted peer": "Устройство удалено",
   "Deleted user": "Пользователь удалён",
   "Deleted webhook": "Вебхук удалён",
   "Deleting interface": "Удаляем интерфейс",
   "Disabled two-factor auth": "Двухфакторный вход выключен",
-  "Edited peer config": "Конфиг пира изменён",
+  "Edited peer config": "Конфиг устройства изменён",
   "Enabled subscription": "Подписка включена",
   "Enabled two-factor auth": "Двухфакторный вход включён",
   "Enrolled node": "Нода подключена",
+  "Enrolled failover node": "Подключена нода-зеркало",
+  "Detached failover node": "Нода-зеркало отсоединена",
+  "Re-syncing failover interfaces": "Пересинхронизируем интерфейсы зеркала",
+  "peers kept on {v1}": "пиры остались на {v1}",
+  "peers kept on {v1}; copies removed: {v2}": "устройства остались на {v1}; копии удалены: {v2}",
+  "{v1}'s key for {v2} is not in the vault the panel holds now, so nothing can rebuild it on {v3} — unlock or set up the vault": "Ключа {v1} для {v2} нет в текущем хранилище панели, поэтому восстановить его на {v3} нечем — откройте или настройте хранилище",
+  "took over {v1}": "приняла {v1}",
+  "took over {v1}; left on {v2}: {v3}": "приняла {v1}; на {v2} остались: {v3}",
+  "took over {v1}; old copies removed: {v4}": "приняла {v1}; старые копии удалены: {v4}",
+  "took over {v1}; left on {v2}: {v3}; old copies removed: {v4}": "приняла {v1}; на {v2} остались: {v3}; старые копии удалены: {v4}",
+  "{v1} is a failover node: it mirrors {v2} and is read-only — edit {v2}, or detach it first": "{v1} — нода-зеркало: она повторяет {v2} и доступна только для чтения. Меняйте {v2} или сначала отсоедините зеркало",
+  "{v1} cannot have a failover node yet — the preview says why": "У {v1} пока не может быть зеркала — причины в предпросмотре",
+  "{v1} is not reporting: removing the copies on {v2} would delete the only one running — move the devices to {v2} instead":
+    "{v1} не выходит на связь: удалить копии на {v2} — значит удалить единственную работающую. Перенесите устройства на {v2}",
+  "{v1} is serving clients: type {v2} to go on": "{v1} обслуживает клиентов: введите {v2}, чтобы продолжить",
+  "not a failover node": "это не нода-зеркало",
+  "{v1}'s copy of {v2} is not {v3}'s current key — re-sync it first": "Копия {v2} на {v1} — не с текущим ключом {v3}: сначала пересинхронизируйте",
+  "{v1} is not reporting — move the devices once it is": "{v1} не выходит на связь — переносите устройства, когда выйдет",
+  "Not running on {v1} with {v2}'s key right now: {v3} — move the devices once they are":
+    "Сейчас не работают на {v1} с ключом {v2}: {v3} — переносите устройства, когда заработают",
+  "Running only on {v1} right now: {v2} — removing the copies there would cut its clients off. Move the devices to {v1}, or keep them once {v3} runs these again":
+    "Сейчас работают только на {v1}: {v2} — удаление копий там отключит её клиентов. Перенесите устройства на {v1} или оставьте их, когда {v3} снова их запустит",
+  "take_over must be true or false": "take_over должен быть true или false",
+  "Add a failover node — a second server that keeps a live copy of this one, ready to take its clients": "Добавить ноду-зеркало — второй сервер с живой копией этой ноды, готовый принять её клиентов",
+  "Add failover node": "Добавить зеркало",
+  "Add failover node · {v1}": "Зеркало для {v1}",
+  "A failover node is a second server that keeps a live copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If {v1} goes down, point its domain at the failover node and clients reconnect there — nobody re-imports a config.":
+    "Нода-зеркало — второй сервер с живой копией {v1}: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и устройства. Если {v1} упадёт, направьте её домен на зеркало, и клиенты переподключатся туда — никому не нужно заново импортировать конфиг.",
+  "being created on {v1}": "создаётся на {v1}",
+  "Clients of {v1} dial an IP address, {v2} — a domain change can't move them. Give the interface a domain as its endpoint first.": "Клиенты {v1} подключаются по IP-адресу {v2} — смена домена их не переведёт. Сначала задайте интерфейсу домен в качестве адреса подключения.",
+  "Clients of {v1} have no domain to dial — give the interface a domain as its endpoint first.": "У клиентов {v1} нет домена для подключения — сначала задайте интерфейсу домен в качестве адреса подключения.",
+  "Couldn't check whether {v1} can have a failover node. Try again in a moment.": "Не удалось проверить, может ли у {v1} быть зеркало. Попробуйте ещё раз чуть позже.",
+  "couldn't detach": "не удалось отсоединить",
+  "couldn't re-sync": "не удалось пересинхронизировать",
+  "Create failover node": "Создать зеркало",
+  "Detach": "Отсоединить",
+  "Detach · {v1}": "Отсоединить · {v1}",
+  "interfaces": "интерфейсы",
+  "mesh links": "mesh-связи",
+  "Open these UDP ports on the spare server's firewall — clients reach the copies on the same ports": "Откройте эти UDP-порты в файрволе запасного сервера — клиенты подключаются к копиям по тем же портам",
+  "A failover node runs only {v1}'s interfaces: remove this one on the server": "Зеркало запускает только интерфейсы {v1}: удалите этот на сервере",
+  "Clients of {v1} dial {v2}'s IP address, not a domain: after the move they still dial {v2}, and need new configs to reach {v3}": "Клиенты {v1} подключаются к IP-адресу {v2}, а не к домену: после переноса они по-прежнему подключаются к {v2}, и чтобы попасть на {v3}, им нужны новые конфиги",
+  "Couldn't check what this would do. Try again in a moment.": "Не удалось проверить, что это сделает. Попробуйте ещё раз чуть позже.",
+  "Detach its failover node before a transfer": "Перед передачей отсоедините её зеркало",
+  "For every interface and WDTT or csqtt server {v1} runs as {v2}'s, the devices move to {v1} and {v2}'s copy is removed. Clients that dial a domain keep their configs: point it at {v1}. Use this when {v2} is gone for good.":
+    "Для каждого интерфейса и сервера WDTT или csqtt, который {v1} запускает как копию {v2}, устройства переходят на {v1}, а копия на {v2} удаляется. Клиенты, подключающиеся по домену, сохраняют свои конфиги: направьте домен на {v1}. Выбирайте это, если {v2} больше не вернётся.",
+  "It is {v1}'s failover node: removing it removes its copies and the devices stay on {v1}. Clients connected here right now lose their connection.":
+    "Это зеркало {v1}: при удалении удаляются его копии, а устройства остаются на {v1}. Клиенты, подключённые сюда сейчас, потеряют соединение.",
+  "Neither {v1} nor {v2} is reporting — bring one of them back before you move the domain.": "Ни {v1}, ни {v2} не выходят на связь — верните одну из них, прежде чем переносить домен.",
+  "Nothing to re-sync: {v1} already runs {v2}'s copies": "Пересинхронизировать нечего: {v1} уже запускает копии {v2}",
+  "Put back": "Вернуть",
+  "Until you give the failover node its own config for these — a provider's key works on one server only — they carry nothing there: their traffic leaves another way, and a torrent route set through them is blocked": "Пока у зеркала нет своего конфига для этих выходов — ключ провайдера работает только на одном сервере, — на зеркале они ничего не пропускают: их трафик уходит другим путём, а торрент-маршрут через них блокируется",
+  "Torrents sent through a device of {v1}'s own are blocked on the failover node": "Торренты, идущие через собственное устройство {v1}, на зеркале блокируются",
+  "changed by hand on {v1}'s server: {v2} — put {v3}'s back": "изменено вручную на сервере {v1}: {v2} — верните значение {v3}",
+  "not on {v1} yet — a copy needs its key in the vault; if this stays, set up or unlock the vault": "на {v1} ещё нет — для копии нужен её ключ в хранилище; если так и остаётся, настройте или откройте хранилище",
+  "the node's default exit": "выход ноды по умолчанию",
+  "the node's torrent route": "маршрут торрентов ноды",
+  "{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.":
+    "{v1} держит копию этой ноды: после удаления {v1} примет устройства всех интерфейсов и серверов WDTT и csqtt, копия которых у неё есть, а остальные уйдут вместе с этой нодой. Чтобы удалить ноду вместе с устройствами намеренно, сначала удалите {v1}.",
+  "down on {v1} — it is being brought back": "не работает на {v1} — восстанавливается",
+  "Failover": "Зеркало",
+  "Failover · {v1}": "Зеркало · {v1}",
+  "fo|Needs attention": "Требует внимания",
+  "fo|Not reporting": "Не на связи",
+  "fo|Ready": "Готово",
+  "fo|Syncing": "Синхронизируется",
+  "fo|Waiting for the vault": "Ждёт хранилище",
+  "Handing the keys to {v1}…": "Передаём ключи на {v1}…",
+  "its port is still changing": "его порт ещё меняется",
+  "Keep the devices on {v1}": "Оставить устройства на {v1}",
+  "Move the devices to {v1}": "Перенести устройства на {v1}",
+  "Name of the failover node": "Имя ноды-зеркала",
+  "needs AmneziaWG 3.1 on {v1} — update that node": "нужен AmneziaWG 3.1 на {v1} — обновите эту ноду",
+  "Not possible yet": "Пока невозможно",
+  "{v1} has no usable copy of these, so they stay on {v2} with their devices: {v3}":
+    "На {v1} нет их пригодной копии, поэтому они остаются на {v2} вместе с устройствами: {v3}",
+  "{v1} has a mesh link by this name, so it is not copied there — its clients have only {v2}": "На {v1} уже есть mesh-связь с этим именем, поэтому туда он не копируется — у его клиентов есть только {v2}",
+  "the panel holds no confirmed key of {v1}'s for it yet, so the copy on {v2} can't be checked": "у панели пока нет подтверждённого ключа {v1} для него, поэтому копию на {v2} не с чем сверить",
+  "{v1} runs it with a different key, and the vault the panel holds can't rebuild {v2}'s — unlock or set up the vault": "{v1} запускает его с другим ключом, а восстановить ключ {v2} из текущего хранилища панели нельзя — откройте или настройте хранилище",
+  "Pinned to one of {v1}'s own addresses — on the failover node they leave by its default way out": "Привязаны к собственному адресу {v1} — на зеркале трафик уходит его выходом по умолчанию",
+  "Read-only: this node is a copy of {v1} — change {v1} instead": "Только чтение: эта нода — копия {v1}, меняйте {v1}",
+  "Re-sync": "Пересинхронизировать",
+  "Re-syncing {v1}": "Пересинхронизируем {v1}",
+  "Re-sync · {v1}": "Пересинхронизация · {v1}",
+  "Serving now: {v1}.": "Сейчас обслуживает: {v1}.",
+  "The copies on {v1} are removed and the devices stay on {v2}. {v1} becomes an ordinary node.":
+    "Копии на {v1} удаляются, устройства остаются на {v2}. {v1} становится обычной нодой.",
+  "A device of {v1}'s own can't be copied: what leaves through these leaves by the failover node's own address": "Собственное устройство {v1} не копируется: трафик через эти выходы уходит с собственного адреса зеркала",
+  "Then run the command the panel gives you on the spare server. It follows {v1} from then on: change settings on {v1}, never on the copy.": "Затем выполните на запасном сервере команду, которую выдаст панель. Дальше зеркало повторяет {v1}: меняйте настройки на {v1}, а не на копии.",
+  "This node is a read-only copy of {v1}: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. Change settings on {v1}; they follow here.":
+    "Эта нода — копия {v1} только для чтения: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и устройства. Меняйте настройки на {v1}, сюда они придут сами.",
+  "UDP {v1} is outside {v2}'s declared firewall range — clients can't reach it there": "UDP {v1} вне объявленного диапазона файрвола {v2} — клиенты туда не достучатся",
+  "Unlock to hand over the keys": "Откройте хранилище, чтобы передать ключи",
+  "{v1} does not point at {v2} — check the record. A proxied record cannot carry WireGuard.": "{v1} не указывает на {v2} — проверьте запись. Проксируемая запись не пропускает WireGuard.",
+  "{v1} is an ordinary node now": "{v1} теперь обычная нода",
+  "{v1} is not reporting. Point its domain at {v2} so its clients reconnect there.": "{v1} не выходит на связь. Направьте её домен на {v2}, чтобы клиенты переподключились туда.",
+  "val|exit": "выход",
+  "fill in for failover": "заполнить для зеркала",
+  "Fill in for failover": "Заполнить для зеркала",
+  "This server needs its own config for this exit before it can take over": "Этому серверу нужна своя конфигурация этого выхода, чтобы он мог подменить основной",
+  "A copy of {v1}'s exit. Paste this server's own config from the provider — the same config can't run on two servers. The title and settings follow {v1}.": "Копия выхода {v1}. Вставьте собственную конфигурацию этого сервера от провайдера — одна конфигурация не может работать на двух серверах. Название и настройки следуют за {v1}.",
+  "{v1} needs its own dial-in for this exit — create it in {v1}'s exits, and add the router-side settings it shows to the router":
+    "{v1} нужен свой входящий выход — создайте его в выходах {v1} и добавьте показанные настройки на роутер",
+  "{v1} needs its own config for this exit — a provider's key works on one server only: add a second config from the provider in {v1}'s exits": "{v1} нужна своя конфигурация для этого выхода — ключ провайдера работает только на одном сервере: добавьте вторую конфигурацию от провайдера в выходах {v1}",
+  "down on {v1}: {v2}": "не работает на {v1}: {v2}",
+  "down on {v1}": "не работает на {v1}",
+  "{v1} is not reporting; {v2} is serving its clients — online there now: {v3}.": "{v1} не выходит на связь; её клиентов обслуживает {v2} — сейчас там в сети: {v3}.",
+  "{v1} is serving {v2}'s clients — online there now: {v3}.": "Клиентов {v2} обслуживает {v1} — сейчас там в сети: {v3}.",
+  "{v1} is not reporting. Point its domain at {v2} ({v3}) so its clients reconnect there.": "{v1} не выходит на связь. Направьте её домен на {v2} ({v3}), чтобы клиенты переподключились туда.",
+  "{v1} is serving clients right now: they lose their connection there.": "{v1} сейчас обслуживает клиентов: там они потеряют соединение.",
+  "{v1} is waiting for {v2}'s keys. They are sealed to your vault: unlock it, and this browser re-seals each key to {v1} — the panel never sees one.": "{v1} ждёт ключи {v2}. Они запечатаны в вашем хранилище: откройте его, и этот браузер перепечатает каждый ключ для {v1} — панель их не видит.",
+  "{v1} keeps a live copy of this node: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If this node goes down, point its domain at {v1} and clients reconnect there.":
+    "{v1} держит живую копию этой ноды: те же интерфейсы, серверы WDTT и csqtt, turn-прокси, ключи, порты и устройства. Если эта нода упадёт, направьте её домен на {v1}, и клиенты переподключатся туда.",
+  "{v1} keeps a live copy of {v2}": "{v1} держит живую копию {v2}",
+  "Failover node of {v1}": "Зеркало ноды {v1}",
+  "Has a failover node: {v1}": "Есть зеркало: {v1}",
+  "A read-only copy of {v1}. If {v1} goes down, point its domain here.": "Копия {v1} только для чтения. Если {v1} упадёт, направьте её домен сюда.",
+  "{v1} keeps a live copy of this node. If this node goes down, point its domain at {v1}.": "{v1} держит живую копию этой ноды. Если эта нода упадёт, направьте её домен на {v1}.",
+  "Copy's state: {v1}": "Состояние копии: {v1}",
+  "These devices are on this server: copies of {v1}'s, which the panel lists on {v1}. They connect here once {v1}'s domain points here.":
+    "Эти устройства уже на этом сервере: копии устройств {v1}, которые панель показывает на {v1}. Они подключатся сюда, как только домен {v1} направят сюда.",
+  "This interface is a copy of {v1}'s, listed there: {v2}. Each one is already on this server and connects here once {v1}'s domain points here.": "Этот интерфейс — копия интерфейса {v1}, на {v1} показано: {v2}. Каждое из них уже на этом сервере и подключится сюда, как только домен {v1} направят сюда.",
+  "This interface is a copy of {v1}'s. Its devices are listed on {v1}; this server holds none of them yet.":
+    "Этот интерфейс — копия интерфейса {v1}. Его устройства показаны на {v1}; на этом сервере их пока нет.",
+  "Open it on {v1}": "Открыть на {v1}",
+  "its clients dial {v1}, an IP address — a domain change can't move them to {v2}. Give the interface a domain as its endpoint on {v3}.": "его клиенты подключаются к {v1} — это IP-адрес, и смена домена не переведёт их на {v2}. Задайте интерфейсу домен как эндпоинт на {v3}.",
+  "its clients dial {v1}, an IP address — a domain change can't move them to {v2}. Give it a domain to listen on, on {v3}.": "его клиенты подключаются к {v1} — это IP-адрес, и смена домена не переведёт их на {v2}. Задайте ему домен для прослушивания на {v3}.",
+  "its clients have no domain to dial — a domain change can't move them to {v1}. Give the interface a domain as its endpoint on {v2}.": "у его клиентов нет домена для подключения — смена домена не переведёт их на {v1}. Задайте интерфейсу домен как эндпоинт на {v2}.",
+  "its clients dial {v1}, the endpoint of {v2} — an IP address, so a domain change can't move them to {v3}. Give {v2} a domain as its endpoint on {v4}.": "его клиенты подключаются к {v1}, эндпоинту {v2} — это IP-адрес, и смена домена не переведёт их на {v3}. Задайте {v2} домен как эндпоинт на {v4}.",
+  "its clients have no domain to dial — a domain change can't move them to {v1}. Give it a domain to listen on, on {v2}.": "у его клиентов нет домена для подключения — смена домена не переведёт их на {v1}. Задайте ему домен для прослушивания на {v2}.",
+  "{v1} keeps waiting, and serves nobody on those copies until the vault is unlocked here.": "{v1} продолжит ждать и не будет обслуживать никого на этих копиях, пока здесь не откроют хранилище.",
+  "{v1} reports commands that failed — its page says which": "{v1} сообщает о неудавшихся командах — какие, видно на её странице",
+  "{v1} runs interfaces or servers the panel doesn't manage — remove them on that server": "на {v1} есть интерфейсы или серверы, которыми панель не управляет, — удалите их на том сервере",
+  "{v1} runs it on a different subnet — re-sync it": "{v1} запускает его в другой подсети — пересинхронизируйте",
+  "{v1} runs it with a different key — re-sync it": "{v1} запускает его с другим ключом — пересинхронизируйте",
+  "{v1} runs {v2} with a key or subnet that isn't {v3}'s. Re-sync deletes those copies on {v1} and builds them again from {v3}; any client connected to them there drops until they are back.": "{v1} запускает {v2} с ключом или подсетью не как у {v3}. Пересинхронизация удалит эти копии на {v1} и соберёт их заново по {v3}; подключённые там клиенты отвалятся, пока копии не вернутся.",
+  "Clients of {v1} dial an IP address, {v2} — a domain change can't move them. Give it a domain to listen on first.": "Клиенты {v1} подключаются по IP-адресу {v2} — смена домена их не переведёт. Сначала задайте ему домен для прослушивания.",
+  "Clients of {v1} have no domain to dial — give it a domain to listen on first.": "У клиентов {v1} нет домена для подключения — сначала задайте ему домен для прослушивания.",
+  "WDTT and csqtt servers": "серверы WDTT и csqtt",
+  "turn proxies": "turn-прокси",
+  "Turn proxies on {v1} stay either way — remove the ones nothing needs on its page.": "Turn-прокси на {v1} остаются в любом случае — ненужные удалите на её странице.",
+  "listen address": "адрес прослушивания",
+  "forwards to": "ведёт на",
+  "server parameters": "параметры сервера",
+  "{v1} can't run turn proxies — turn-proxy management is off there, or there is no build for its CPU": "{v1} не может запускать turn-прокси — управление turn-прокси там выключено или для его процессора нет сборки",
+  "not running on {v1} — its logs there say why": "не работает на {v1} — причина в его логах там",
+  "being brought in line with {v1}: {v2}": "приводится в соответствие с {v1}: {v2}",
+  "{v1} runs turn proxies {v2} doesn't — remove the ones nothing on {v1} needs": "на {v1} есть turn-прокси, которых нет на {v2}, — удалите те, что на {v1} не нужны",
+  "{v1} still to copy": "ещё не скопировано: {v1}",
+  "waiting for its key — unlock the vault in this browser to hand it over": "ждёт свой ключ — откройте хранилище в этом браузере, чтобы передать его",
+  "this node is being transferred to another panel": "эта нода переносится на другую панель",
+  "{v1} has a failover node — detach it before a transfer": "У {v1} есть зеркало — отсоедините его перед переносом",
+  "this node is a failover node itself": "эта нода сама является зеркалом",
+  "this node already has a failover node": "у этой ноды уже есть зеркало",
+  "this node has no interfaces to mirror": "у этой ноды нет интерфейсов для зеркала",
+  "the panel never captured its configuration — a mirror would miss it": "панель ни разу не сохранила его настройки — в зеркале его не будет",
+  "its key is not in the Encryption Vault — set the vault up; the key is sealed on the node's next sync": "его ключа нет в хранилище шифрования — настройте хранилище; ключ запечатается при следующей синхронизации ноды",
   "Fitted mesh link padding to its MTU (live)": "Паддинг связи сети подогнан под её MTU (на лету)",
   "Flagged node for removal": "Нода помечена к удалению",
   "Host update started": "Обновление хоста запущено",
-  "Imported WDTT user from adopted server": "Пользователь WDTT перенесён с принятого сервера",
+  "Imported WDTT user from adopted server": "Устройство WDTT перенесено с принятого сервера",
+  "act|Imported WDTT device from adopted server": "Устройство WDTT перенесено с принятого сервера",
   "Installed turn-proxy": "Установлен turn-прокси",
   "Linked node": "Ноды связаны",
+  "Ingress address followed the public IP": "Адрес входа перешёл на новый внешний IP",
+  "Moving turn-proxy to the ingress address": "Turn-прокси переносится на адрес входа",
+  "Could not move turn-proxy to the ingress address": "Не удалось перенести turn-прокси на адрес входа",
   "Removed unused mesh links": "Неиспользуемые меш-линки удалены",
   "{count} · on demand, {nodes}": "{count} · по требованию, {nodes}",
   "Linked more node pairs": "Связаны ещё пары нод",
@@ -6339,13 +6655,13 @@ export const STR = {
   "Superseded box discarded": "Прежняя машина забыта",
   "Recreate WDTT server (fresh identity)": "Сервер WDTT пересоздан (новые ключи)",
   "Removed WDTT instance": "Сервер WDTT убран",
-  "Removed deployment": "Развёртывание убрано",
+  "Removed deployment": "Подключение убрано",
   "Removed node": "Нода удалена",
   "Egress reset to direct — its target node was removed": "Выход переключён на прямой — нода назначения удалена",
   "Egress reset to direct — it forwarded to no node at all": "Выход переключён на прямой — каскад не указывал ни на одну ноду",
   "An exit key restore expired without being applied": "Срок восстановления ключа выхода истёк, восстановление не выполнено",
   "Renamed node": "Нода переименована",
-  "Renamed peer": "Пир переименован",
+  "Renamed peer": "Устройство переименовано",
   "Renamed user": "Пользователь переименован",
   "Renaming turn-proxy": "Переименовываем turn-прокси",
   "Reset subscription encryption": "Шифрование подписок сброшено",
@@ -6354,6 +6670,7 @@ export const STR = {
   "Restored access": "Доступ возвращён",
   "Restoring interface": "Восстанавливаем интерфейс",
   "Revoked API token": "Токен API отозван",
+  "Revoked app access": "Доступ приложения отозван",
   "Rotated WDTT password": "Пароль WDTT сменён",
   "Rotated node token": "Токен ноды сменён",
   "Saved webhook": "Вебхук сохранён",
@@ -6407,7 +6724,7 @@ export const STR = {
   "that doesn't look like a WireGuard profile": "это не похоже на профиль WireGuard",
   "the profile has no usable PrivateKey": "в профиле нет пригодного PrivateKey",
   "the profile's PresharedKey is not a usable key": "PresharedKey в профиле не похож на ключ",
-  "the profile has no usable peer PublicKey": "в профиле нет пригодного PublicKey пира",
+  "the profile's [Peer] has no usable PublicKey": "в [Peer] профиля нет пригодного PublicKey",
   "the profile has no usable Endpoint": "в профиле нет пригодного Endpoint",
   "the profile has no IPv4 Address (this exit is IPv4-only)":
     "в профиле нет Address для IPv4 (этот выход работает только по IPv4)",
@@ -6441,7 +6758,7 @@ export const STR = {
   "name cannot be empty": "имя не может быть пустым",
   "name must be 1–40 chars: letters, digits, - or _": "имя: от 1 до 40 знаков — буквы, цифры, «-» или «_»",
   "no primary listener": "нет основного слушателя",
-  "not a WDTT peer": "это не пир WDTT",
+  "not a WDTT device": "это не устройство WDTT",
   "not resolved yet": "ещё не определено",
   "nothing to update": "обновлять нечего",
   "provider disabled": "поставщик выключен",
@@ -6454,7 +6771,7 @@ export const STR = {
   "unknown client": "неизвестный клиент",
   "unknown connection": "неизвестное соединение",
   "unknown node": "неизвестная нода",
-  "unknown peer": "неизвестный пир",
+  "unknown device": "неизвестное устройство",
   "unknown provider": "неизвестный поставщик",
   "unknown server": "неизвестный сервер",
   "unknown target": "неизвестное назначение",
@@ -6540,21 +6857,21 @@ export const STR = {
     "Для TLS с сертификатом Cloudflare Origin (cf15) нужен токен Origin CA — добавьте его в «Адрес панели» до переключения.",
   "Cloudflare TLS needs a Cloudflare DNS token — add it in Panel URL before switching, otherwise the panel would serve a self-signed certificate Cloudflare rejects (526).":
     "Для TLS через Cloudflare нужен токен DNS — добавьте его в «Адрес панели» до переключения, иначе панель отдаст самоподписанный сертификат, а Cloudflare его отвергнет (526).",
-  "Peer expiry can't be later than the subscription's expiry ({v1})":
-    "Срок действия пира не может быть позже срока действия подписки ({v1})",
-  "Subscription expiry can't be earlier than a peer's expiry ({v1})":
-    "Срок действия подписки не может быть раньше срока действия пира ({v1})",
+  "Device expiry can't be later than the subscription's expiry ({v1})":
+    "Срок действия устройства не может быть позже срока действия подписки ({v1})",
+  "Subscription expiry can't be earlier than a device's expiry ({v1})":
+    "Срок действия подписки не может быть раньше срока действия устройства ({v1})",
   "a change is still waiting to be confirmed — confirm it on the new address, cancel it, or wait for it to revert":
     "изменение ещё ждёт подтверждения — подтвердите его на новом адресе, отмените или дождитесь отката",
-  "a peer with this key already exists (use add-target to deploy it elsewhere)":
-    "пир с таким ключом уже есть (чтобы развернуть его ещё где-то, добавьте назначение)",
+  "a device with this key already exists (use add-target to connect it elsewhere)":
+    "устройство с таким ключом уже есть (чтобы подключить его ещё где-то, добавьте подключение)",
   "a sealed identity is required": "нужны запечатанные ключи",
   "a subscription change is already in progress": "изменение подписки уже идёт",
   "an address change is already pending": "смена адреса уже запланирована",
   "an address change is still waiting to be confirmed — confirm it on the new address, cancel it, or wait for it to revert before changing these settings.":
     "смена адреса ещё ждёт подтверждения — подтвердите её на новом адресе, отмените или дождитесь отката, прежде чем менять эти настройки.",
   "an install for this fork+port is already pending": "установка для этой сборки и порта уже запланирована",
-  "another peer already uses this key": "этот ключ уже занят другим пиром",
+  "another device already uses this key": "этот ключ уже занят другим устройством",
   "at least one WDTT target is required": "нужно хотя бы одно назначение WDTT",
   "at least one target is required": "нужно хотя бы одно назначение",
   "bad request signature ({v1})": "неверная подпись запроса ({v1})",
@@ -6590,7 +6907,7 @@ export const STR = {
     "порт {v1} на этой ноде уже занят: {v2} — выберите другой",
   "need nodes and iface": "нужны ноды и интерфейс",
   "no WDTT instance '{v1}' on node {v2}": "на ноде {v2} нет сервера WDTT «{v1}»",
-  "no encrypted config for this peer": "у этого пира нет зашифрованного конфига",
+  "no encrypted config for this device": "у этого устройства нет зашифрованного конфига",
   "no encryption key for this user — set up config encryption first":
     "у этого пользователя нет ключа шифрования — сначала настройте шифрование конфигов",
   "no free addresses across selected nodes": "на выбранных нодах нет свободных адресов",
@@ -6611,13 +6928,13 @@ export const STR = {
   "node and peer required": "нужны нода и пир",
   "node has not reported yet (is swg-noded running?)": "нода ещё не отчиталась (swg-noded запущен?)",
   "owner or service required": "нужен репозиторий или служба",
-  "peer IP is already inside the interface subnet — nothing to correct":
-    "адрес пира и так внутри подсети интерфейса — исправлять нечего",
-  "peer already has a target on that node/interface": "у пира уже есть назначение на этой ноде и интерфейсе",
-  "peer has no such target": "у пира нет такого назначения",
-  "peer has no target on that node/interface": "у пира нет назначения на этой ноде и интерфейсе",
-  "peer is assigned to a user — unassign it first": "пир привязан к пользователю — сначала отвяжите его",
-  "peer is not assigned to this user": "пир не принадлежит этому пользователю",
+  "the device's IP is already inside the interface subnet — nothing to correct":
+    "адрес устройства и так внутри подсети интерфейса — исправлять нечего",
+  "the device already has a connection on that node/interface": "у устройства уже есть подключение на этой ноде и интерфейсе",
+  "the device has no such connection": "у устройства нет такого подключения",
+  "the device has no connection on that node/interface": "у устройства нет подключения на этой ноде и интерфейсе",
+  "the device is assigned to a user — unassign it first": "устройство привязано к пользователю — сначала отвяжите его",
+  "the device is not assigned to this user": "устройство не принадлежит этому пользователю",
   "port {v1} is already used by {v2} on this node — pick another port":
     "порт {v1} на этой ноде уже занят: {v2} — выберите другой",
   "salt, sk_by_pw and sk_check are required": "нужны salt, sk_by_pw и sk_check",
@@ -6639,8 +6956,8 @@ export const STR = {
     "прежний адрес уже не отвечает — мгновенно отменить нельзя",
   "the previous change is still settling ({v1}s) — you can only cancel until it finishes":
     "предыдущее изменение ещё применяется ({v1} с) — до конца можно только отменить",
-  "this is the peer's only deployment — delete the peer instead (unassign it first)":
-    "это единственное развёртывание пира — удаляйте самого пира (сначала отвязав его)",
+  "this is the device's only connection — delete the device instead (unassign it first)":
+    "это единственное подключение устройства — удаляйте само устройство (сначала отвязав его)",
   "this node already manages a WDTT instance on {v1}": "на {v1} эта нода уже ведёт сервер WDTT",
   "this node doesn't report a WDTT server on {v1} — refresh and try again":
     "нода не сообщает о сервере WDTT на {v1} — обновите и повторите",
@@ -6673,15 +6990,26 @@ export const STR = {
   "target.{v1} is required": "нужно поле target.{v1}",
   "unknown node {v1}": "неизвестная нода {v1}",
   "unknown node(s): {v1}": "неизвестные ноды: {v1}",
-  "{v1} is a system mesh link — not a peer interface": "{v1} — служебная связь сети, а не интерфейс для пиров",
+  "{v1} is a system mesh link — not an interface for devices": "{v1} — служебная связь сети, а не интерфейс для устройств",
   // A peer may hold a mix of kinds; these three replace the flat "that's a WDTT interface" refusal.
-  "{v1} is a self-contained turn server — add its users from the peer sheet, not by adopting a WireGuard key":
-    "{v1} — самодостаточный turn-сервер: его пользователей добавляют из карточки пира, а не принятием ключа WireGuard",
-  "{v1} needs a client key — this peer has none (rotate its keys first)":
-    "{v1} нужен клиентский ключ, а у этого пира его нет (сначала смените ему ключи)",
+  "{v1} is a self-contained turn server — add its devices from the device sheet, not by adopting a WireGuard key":
+    "{v1} — самодостаточный turn-сервер: устройства для него добавляют из карточки устройства, а не принятием ключа WireGuard",
+  "this device has another key now — reopen it":
+    "у этого устройства теперь другой ключ — откройте его заново",
+  "this device changed since you opened it — reopen it":
+    "устройство изменилось, пока окно было открыто, — откройте его заново",
+  "base, add, address and remove are lists of node / interface pairs":
+    "base, add, address и remove — списки пар «нода / интерфейс»",
+  "pubkey and psk are WireGuard keys":
+    "pubkey и psk должны быть ключами WireGuard",
+  "{v1} needs a client key — this device has none":
+    "{v1} нужен клиентский ключ, а у этого устройства его нет",
   "{v1} assigns the client address on connect — it can't be set here":
     "{v1} выдаёт адрес клиенту при подключении — здесь его не задать",
   "nothing to change (send ip and/or overrides)": "нечего менять (передайте ip и/или overrides)",
+  "nothing to change (send ip, overrides and/or limits)": "нечего менять (передайте ip, overrides и/или limits)",
+  "A speed limit is download and/or upload, or one combined figure": "Ограничение скорости — это загрузка и/или отдача либо одно общее значение",
+  "A speed limit must be between 1 and {v1} Mbit/s": "Ограничение скорости должно быть от 1 до {v1} Мбит/с",
   "{v1} is already used on {v2}": "{v1} уже занят на {v2}",
   "kind|bare-metal": "Железо",
   "kind|docker": "Докер",
@@ -6703,7 +7031,7 @@ export const STR = {
   "node offline": "Нода не на связи",
   "sites caught": "сайтов поймано",
   "none flagged": "ничего нет",
-  "partially deployed": "развёрнут частично",
+  "partially connected": "— подключение частичное",
   "all events": "все события",
   "both ports": "оба порта",
   "subscription server": "сервер подписок",
@@ -6715,7 +7043,7 @@ export const STR = {
   "app default": "по умолчанию",
   "check failed": "не проверилось",
   "timed out": "истекло время",
-  "unassigned peer": "пир без владельца",
+  "unassigned device": "устройство без пользователя",
   "panel nginx server block": "блок server для nginx (панель)",
   "subscription nginx server block": "блок server для nginx (подписки)",
 
@@ -6735,8 +7063,8 @@ export const STR = {
   "Captcha mode": "Режим капчи",
   "Comma-separated DNS resolvers the app uses (Turn.user_dns). Blank = the app's default.":
     "DNS-резолверы приложения через запятую (Turn.user_dns). Пусто = умолчание приложения.",
-  "Comma-separated DNS resolvers. Blank = the peer's own config DNS (else 1.1.1.1).":
-    "DNS-резолверы через запятую. Пусто = DNS из конфига самого пира (иначе 1.1.1.1).",
+  "Comma-separated DNS resolvers. Blank = the device's own config DNS (else 1.1.1.1).":
+    "DNS-резолверы через запятую. Пусто = DNS из конфига самого устройства (иначе 1.1.1.1).",
   "Comma-separated DNS servers (-dns-servers). Blank = the app's default.":
     "DNS-серверы через запятую (-dns-servers). Пусто = умолчание приложения.",
   "Connections": "Соединения",
@@ -6803,8 +7131,6 @@ export const STR = {
     "Общий секрет, из которого ядро выводит ключ AEAD через HKDF — должен совпадать с клиентом. Обязателен при включённом WRAP. Генерируется автоматически.",
   "Solve the VK captcha manually in the app (--manual-captcha).":
     "Решать капчу VK вручную в приложении (--manual-captcha).",
-  "Solve the VK captcha manually in the app (-manual-captcha).":
-    "Решать капчу VK вручную в приложении (-manual-captcha).",
   "Stable device id (-device-id) VK ties the session to. Blank = the core generates one.":
     "Постоянный id устройства (-device-id), к которому VK привязывает сессию. Пусто = ядро сгенерирует само.",
   "Stream/worker count (-n). Blank = the app's default (8).":
@@ -6840,9 +7166,9 @@ export const STR = {
   "Which call-link source the app uses: -vk-link = VK Calls · -yandex-link = Yandex.":
     "Какой источник ссылок на звонки использует приложение: -vk-link = Звонки VK · -yandex-link = Яндекс.",
   "Worker threads": "Рабочие потоки",
-  "TURN worker streams the app opens per VK hash (the qwdtt:// link's `workers`). Blank = the app's default.":
-    "Сколько рабочих TURN-потоков приложение открывает на один хеш VK (параметр `workers` в ссылке qwdtt://). Пусто = умолчание приложения.",
-  "Workers per hash": "Воркеров на хеш",
+  "How many TURN streams the qWDTT app opens in all (the qwdtt:// link's `workers`). In its default VK Teams mode: 9–54, rounded down to a multiple of 9. In «Ссылки VK» mode: up to 27 per VK link and 162 at most; signed in to a VK account, the app uses its own per-link setting instead. Blank = the app's default.":
+    "Сколько всего TURN-потоков открывает приложение qWDTT (параметр `workers` в ссылке qwdtt://). В режиме «VK Teams» (по умолчанию) — от 9 до 54, с округлением вниз до кратного 9. В режиме «Ссылки VK» — до 27 на одну ссылку VK и не больше 162; со входом в аккаунт VK приложение берёт свою настройку на ссылку. Пусто = умолчание приложения.",
+  "Workers": "Воркеры",
   "Wrap key": "Ключ WRAP",
   "off": "выкл",
   "on": "вкл",
@@ -6858,6 +7184,9 @@ export const STR = {
      translates what it renders, the way it does for catalog and server sentences. The label is composed
      there from a fork and an author, so it arrives as parts and goes through the placeholder key below. */
   "CSQTT (csqtt://connect)": "CSQTT (csqtt://connect)",
+  "MRTT (mrtt://)": "MRTT (mrtt://)",
+  "Open the mrtt:// link in the MRTT app, or scan the QR.":
+    "Откройте ссылку mrtt:// в приложении MRTT или отсканируйте QR.",
   "Open the csqtt:// link in your csqtt app, or paste it in.":
     "Откройте ссылку csqtt:// в своём csqtt-приложении или вставьте её туда.",
   "Open the link on the iPhone (or VK TURN Proxy → Settings → Import from connection link) to import in WRAP-A mode.":
@@ -6870,12 +7199,14 @@ export const STR = {
     "Вставьте ссылку wdtt:// в PWDTT — «Добавление VK профиля».",
   "Scan the QR or open the qwdtt:// link in the qWDTT app (Android) or PWDTT (desktop).":
     "Отсканируйте QR или откройте ссылку qwdtt:// в приложении qWDTT (Android) или PWDTT (десктоп).",
-  "Scan the QR or open the wdtt:// link in WDTT-Plus.":
-    "Отсканируйте QR или откройте ссылку wdtt:// в WDTT-Plus.",
+  "Scan the QR or open the wdtt:// link in TARVIS.":
+    "Отсканируйте QR или откройте ссылку wdtt:// в TARVIS.",
   "Scan the QR or open the wdtt:// link in the WDTT app (Android) or PWDTT (desktop).":
     "Отсканируйте QR или откройте ссылку wdtt:// в приложении WDTT (Android) или PWDTT (десктоп).",
   "Scan the QR with the FreeTurn app (hackdiaz-dev/turn-proxy-android), or paste the freeturn:// link — it carries the VK call link and the whole config.":
     "Отсканируйте QR приложением FreeTurn (hackdiaz-dev/turn-proxy-android) или вставьте ссылку freeturn:// — она несёт ссылку на звонок VK и всю конфигурацию.",
+  "Paste the freeturn:// link into Rawline (Server → Add profile from clipboard) or RawlineMobile (Add profile → Import from clipboard), or scan the QR in RawlineMobile — it carries the VK call link and the whole config.":
+    "Вставьте ссылку freeturn:// в Rawline (Сервер → Добавить профиль из буфера обмена) или RawlineMobile (Добавить профиль → Импорт из буфера обмена) либо отсканируйте QR в RawlineMobile — она несёт ссылку на звонок VK и всю конфигурацию.",
   "Scan the QR with the WINGS V app, or paste the wingsv:// link (Settings → import from link).":
     "Отсканируйте QR приложением WINGS V или вставьте ссылку wingsv:// (Настройки → импорт из ссылки).",
   "This server needs a separate client binary. Scan the QR or import .conf into WireGuard/AmneziaWG, then run the client alongside it:":
@@ -6885,7 +7216,7 @@ export const STR = {
   "WDTT via VK TURN Proxy (iOS · WRAP-A) by anton48": "WDTT через VK TURN Proxy (iOS · WRAP-A) от anton48",
   "CSQTT via VK TURN Proxy (iOS) by anton48": "CSQTT через VK TURN Proxy (iOS) от anton48",
   "WDTT via WDTT app (Android · WRAP)": "WDTT через приложение WDTT (Android · WRAP)",
-  "WDTT via WDTT-Plus (Android · wdtt://connect)": "WDTT через WDTT-Plus (Android · wdtt://connect)",
+  "WDTT via TARVIS (Android · wdtt://connect)": "WDTT через TARVIS (Android · wdtt://connect)",
   "WDTT via qWDTT (Android · qwdtt://)": "WDTT через qWDTT (Android · qwdtt://)",
   "{v1} via {v2} ({v3}) by {v4}": "{v1} через {v2} ({v3}) от {v4}",
   "{v1} — opens with one tap": "{v1} — открывается в одно касание",
@@ -6902,8 +7233,8 @@ export const STR = {
   "Check the other panel": "Проверить ту панель",
   "Hand this node to another panel — the box keeps running exactly as it is and starts syncing there instead":
     "Передать ноду другой панели — сервер продолжает работать как есть и начинает синхронизироваться с ней",
-  "This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their peers and their stored configs go with it.":
-    "{name} переходит к другой панели. Сам сервер {untouched} — та же машина, те же интерфейсы, те же адреса — он просто начинает синхронизироваться с новой панелью. Его пользователи, их пиры и сохранённые конфиги уезжают вместе с ним.",
+  "This hands {name} to another panel. The server itself is {untouched} — same box, same interfaces, same addresses — it just starts syncing over there. Its users, their devices and their stored configs go with it.":
+    "{name} переходит к другой панели. Сам сервер {untouched} — та же машина, те же интерфейсы, те же адреса — он просто начинает синхронизироваться с новой панелью. Его пользователи, их устройства и сохранённые конфиги уезжают вместе с ним.",
   "not touched at all": "не трогаем вообще",
   "Reached {v1} — over plain HTTP. Everything in this transfer, the other panel's token included, crosses unencrypted, and the node will dial it the same way.":
     "Связь с {v1} есть, но по обычному HTTP. Всё, что уходит при передаче, включая токен той панели, идёт незашифрованным — и нода будет обращаться туда так же.",
@@ -6916,8 +7247,8 @@ export const STR = {
 
   // The two boxes. Order matters: what STAYS is first, because it is the half nobody would think to ask
   // about — nothing here disconnects a user, and all of it is invisible until someone needs it.
-  "Peers on the panel-wide call link — the other panel resolves its own":
-    "Пиры на общей ссылке панели — та панель подставит свою",
+  "Devices on the panel-wide call link — the other panel resolves its own":
+    "Устройства на общей ссылке панели — та панель подставит свою",
   "Never set up through this panel — nothing to hand over":
     "Никогда не создавалось через эту панель — передавать нечего",
   "Subscription links keep this panel's address in them":
@@ -6931,7 +7262,7 @@ export const STR = {
     "Нода всё это время работает — её не переустанавливают, адреса не меняются, и ничего из того, что уже есть у пользователей, пересылать не нужно.",
   "Interfaces, with their keys and settings": "Интерфейсы, с их ключами и настройками",
   "WDTT / csqtt servers, with their configuration": "Серверы WDTT / csqtt, с их конфигурацией",
-  "Users, and every peer deployed here": "Пользователи и все их пиры на этой ноде",
+  "Users, and every device on this node": "Пользователи и все их устройства на этой ноде",
   "Stored configs — the links your users already hold keep opening them":
     "Сохранённые конфиги — ссылки, которые уже есть у пользователей, продолжат их открывать",
   "Mesh links — the other panel builds its own": "Связи меша — та панель поднимет свои",
@@ -6986,8 +7317,8 @@ export const STR = {
   "unsupported transfer format": "неподдерживаемый формат передачи",
   "this panel can't reach {v1}: {v2}": "эта панель не может связаться с {v1}: {v2}",
   "the target panel refused the transfer: {v1}": "та панель отклонила передачу: {v1}",
-  "this node's users, peers and stored configs come to {v1} MB, which is more than a panel will accept in one transfer. Move some of its peers to another node first, or transfer with config storage turned off.":
-    "пользователи, пиры и сохранённые конфиги этой ноды занимают {v1} МБ — больше, чем панель примет за одну передачу. Перенесите часть её пиров на другую ноду или передавайте с выключенным хранением конфигов.",
+  "this node's users, devices and stored configs come to {v1} MB, which is more than a panel will accept in one transfer. Move some of its devices to another node first, or transfer with config storage turned off.":
+    "пользователи, устройства и сохранённые конфиги этой ноды занимают {v1} МБ — больше, чем панель примет за одну передачу. Перенесите часть её устройств на другую ноду или передавайте с выключенным хранением конфигов.",
   "this panel already holds different records under {v1}":
     "на этой панели уже есть другие записи с идентификаторами {v1}",
 
@@ -6996,9 +7327,10 @@ export const STR = {
   "Review & update": "Просмотреть и обновить",
   "Server updates": "Обновления серверов",
   "Update all": "Обновить все",
-  "This peer's address on the RAW datapath — it holds both at once": "Адрес этого пира в RAW-датапате — он держит оба одновременно",
+  "This device's address on the RAW datapath — it holds both at once":
+    "Адрес этого устройства в RAW-датапате — оно держит оба одновременно",
   "Using the panel's fallback VK call link.": "Используется запасная VK-ссылка панели.",
-  "Deployed servers on this node are behind their newest build — review and update": "Развёрнутые на этом узле серверы отстают от новейшей сборки — просмотреть и обновить",
+  "Deployed servers on this node are behind their newest build — review and update": "Развёрнутые на этой ноде серверы отстают от новейшей сборки — просмотреть и обновить",
   "Each update swaps the server's binary and *restarts it*, which briefly drops that server's clients. This one covers {v1} on {v2} — pick a quiet moment, or update them one at a time.": "Каждое обновление подменяет бинарник сервера и *перезапускает его*, из-за чего клиенты этого сервера ненадолго отключаются. Здесь это {v1} на {v2} — выберите спокойное время или обновляйте по одному.",
   "Update {v1}": "Обновить {v1}",   // the per-fork button: {v1} is already declined ("2 ноды")
   "Update": "Обновить",
@@ -7081,7 +7413,10 @@ export const STR = {
     "%s: адрес прослушивания %s — это IPv6, а этот сервер слушает только IPv4. Укажите 0.0.0.0 (все адреса IPv4), 127.0.0.1 или один из IPv4-адресов этой машины.",
   "Added a pool VK link": "Добавлена ссылка VK в пул",
   "Captured node fingerprint": "Снят отпечаток ноды",
-  "Changed deployment settings": "Изменены настройки развёртывания",
+  "Changed deployment settings": "Изменены настройки подключения",
+  "Changed deployment speed limit": "Изменено ограничение скорости подключения",
+  "Changed device speed limit": "Изменено ограничение скорости устройства",
+  "Changed group speed limit": "Изменено ограничение скорости группы",
   "Cloudflare Origin (cf15) TLS needs a Cloudflare Origin CA token (Zone:SSL + Certificates:Edit) — add it before switching.": "Для TLS Cloudflare Origin (cf15) нужен токен Origin CA (Zone:SSL + Certificates:Edit) — добавьте его до переключения.",
   "Cloudflare TLS needs a Cloudflare DNS API token (Zone:DNS:Edit + Zone:Read) — add it before switching, otherwise it issues a self-signed certificate Cloudflare rejects (526).": "Для TLS Cloudflare нужен токен DNS API (Zone:DNS:Edit + Zone:Read) — добавьте его до переключения, иначе будет выпущен самоподписанный сертификат, который Cloudflare отклонит (526).",
   "Debug": "Отладка",
@@ -7092,6 +7427,7 @@ export const STR = {
   "Manual Captcha": "Ручная капча",
   "Panel and subscription are on the same host and port but different paths — two separate servers can't share host:port. Use a different subdomain or a different port.": "Панель и подписка на одном хосте и порту, но с разными путями — два отдельных сервера не могут делить host:port. Возьмите другой поддомен или другой порт.",
   "Panel and subscription can't share the same address and port (%s:%d).": "Панель и подписка не могут делить один адрес и порт (%s:%d).",
+  "Subscription: the panel is moving to a domain, so the subscription address must be a domain too — a Let's Encrypt certificate for a name cannot cover an IP address.": "Подписки: панель переходит на домен, поэтому адрес подписок тоже должен быть доменом — сертификат Let's Encrypt на имя не покрывает IP-адрес.",
   "Panel: with direct TLS (mode “%s”) the panel is reached directly, so it can't listen on %s (loopback) — it wouldn't be reachable from outside (Cloudflare/clients get 521). Use 0.0.0.0 or a public IP. Loopback is only valid behind a reverse proxy (TLS mode “None”).": "Панель: при прямом TLS (режим «%s») к панели обращаются напрямую, поэтому она не может слушать %s (loopback) — снаружи её будет не достать (Cloudflare и клиенты получат 521). Возьмите 0.0.0.0 или публичный IP. Loopback имеет смысл только за обратным прокси (режим TLS «Нет»).",
   "Received transferred node": "Принята перенесённая нода",
   "Reinstalling csqtt": "Переустановка csqtt",
@@ -7102,6 +7438,28 @@ export const STR = {
   "Reset routing": "Маршрутизация сброшена",
   "Transfer cleared": "Отметка о переносе снята",
   "act|Reset learned IPs": "Выученные IP сброшены",
+  // a device's stored activity verbs and details, as js/i18n.js shows them (item 25). The stored English keys keep their entries
+  // (activity_log_keys_selftest), in the same words, though the screen reads these.
+  "act|Created device": "Устройство создано",
+  "act|Created WDTT device": "Создано устройство WDTT",
+  "act|Created csqtt device": "Создано устройство csqtt",
+  "act|Deleted device": "Устройство удалено",
+  "act|Renamed device": "Устройство переименовано",
+  "act|Edited device config": "Конфиг устройства изменён",
+  "act|Assigned device": "Устройство назначено",
+  "act|Unassigned device": "Устройство отвязано",
+  "act|Adopted device": "Устройство принято",
+  "act|Corrected device address": "Адрес устройства исправлен",
+  "act|Rotated csqtt device password": "Пароль устройства csqtt заменён",
+  "act|Imported device from an adopted container": "Устройство импортировано из перенятого контейнера",
+  "act|Imported device from an onboarded interface": "Устройство импортировано с принятого интерфейса",
+  "act|Added connection": "Добавлено подключение",
+  "act|Removed connection": "Подключение убрано",
+  "act|Changed connection settings": "Изменены настройки подключения",
+  "act|Changed connection speed limit": "Изменено ограничение скорости подключения",
+  "devices kept on {v1}; copies removed: {v2}": "устройства остались на {v1}; копии удалены: {v2}",
+  "couldn't read {v1} — adopted from the live interface instead (keys, devices and ports kept; any DNS/Table/PostUp lines in that file are not)":
+    "не удалось прочитать {v1} — взят работающий интерфейс (ключи, устройства и порты сохранены; строки DNS/Table/PostUp из того файла — нет)",
   "with the panel": "вместе с панелью",
   "was {v1}": "был у {v1}",
   "fresh key issued": "выдан новый ключ",
@@ -7111,18 +7469,30 @@ export const STR = {
   "Reclaimed a WDTT server": "Возвращён сервер WDTT",
   "Reclaimed a csqtt server": "Возвращён сервер csqtt",
   "{count} kept": "сохранено: {count}",
-  "no users in its store": "в его хранилище нет пользователей",
+  "no users in its store": "в его хранилище нет устройств",
+  "no devices in its store": "в его хранилище нет устройств",
   "the node never reported the restored key — it may be too old to accept one": "нода так и не сообщила о восстановленном ключе — возможно, она слишком старая, чтобы его принять",
   "automatic, attempt {v1} of {v2}": "автоматически, попытка {v1} из {v2}",
   "act|AmneziaWG parameters": "параметры AmneziaWG",
   "act|listen port": "порт прослушивания",
   "Load the AmneziaWG module": "Запрошена загрузка модуля AmneziaWG",
-  "couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)": "не удалось прочитать {v1} — интерфейс взят с работающего устройства (ключи, пиры и порты сохранены; строки DNS/Table/PostUp из того файла — нет)",
+  "couldn't read {v1} — adopted from the live interface instead (keys, peers and ports kept; any DNS/Table/PostUp lines in that file are not)":
+    "не удалось прочитать {v1} — взят работающий интерфейс (ключи, устройства и порты сохранены; строки DNS/Table/PostUp из того файла — нет)",
   "The local-node port %d clashes with the panel/subscription port — pick a distinct, free loopback port for the co-located node.": "Порт локальной ноды %d конфликтует с портом панели или подписки — выберите для неё отдельный свободный loopback-порт.",
   "Transfer cancelled": "Перенос отменён",
   "Transfer started": "Перенос начат",
   "Transferred": "Перенесено",
   "Updating csqtt to latest": "Обновление csqtt до последней версии",
+  // MRTT from upstream (1.8.12 item 33): one version for every MRTT server on the panel
+  "Updating MRTT": "Обновление MRTT",
+  "MRTT update failed": "Обновить MRTT не удалось",
+  "Update moves every MRTT server on this panel to {v1}; a node held on a version stays on it.": "Обновление переводит все серверы MRTT этой панели на {v1}; нода, закреплённая на версии, остаётся на ней.",
+  "MRTT is already on {v1}, upstream's newest; a node held on another version stays on it.": "MRTT уже на {v1} — это новейший релиз; нода, закреплённая на другой версии, остаётся на ней.",
+  "{v1} did not stay up on the node — it is back on {v2}: {v3}": "{v1} не удержалась на ноде — нода вернулась на {v2}: {v3}",
+  "GitHub did not answer, so the newest MRTT is not known — nothing changed": "GitHub не ответил, поэтому новейшая версия MRTT неизвестна — ничего не изменилось",
+  "Downloading MRTT {v1} — the servers follow when it is in": "Загружаем MRTT {v1} — серверы перейдут на неё, когда загрузка закончится",
+  "MRTT {v1} was not taken: {v2}": "MRTT {v1} не принята: {v2}",
+  "An MRTT version older than 2.1 turns away each device that first connected on 2.1 or newer (it counts as a second device on the password); they connect again once the server is back on 2.1 or newer.": "Версия MRTT ниже 2.1 не пускает устройство, впервые подключившееся на 2.1 или новее (оно считается вторым устройством на пароле); такие устройства подключатся снова, когда сервер вернётся на 2.1 или новее.",
   "VK bypass": "Обход VK",
   "VK pool changed — reassigned %d user(s)": "Пул VK изменён — переназначено пользователей: %d",
   "VK links per new user: %d → %d": "VK-ссылок новому пользователю: %d → %d",
@@ -7173,9 +7543,11 @@ export const STR = {
   "Import the {v1} core (client-android-arm64 from the {v1} releases) into the VK TURN Proxy app, then scan the QR (Profiles → Import) or paste the VKTGZ: text — the VK call link + endpoint ride inside once you add a VK link.": "Импортируйте ядро {v1} (client-android-arm64 из релизов {v1}) в приложение VK TURN Proxy, затем отсканируйте QR (Профили → Импорт) или вставьте текст VKTGZ: — ссылка на звонок VK и эндпоинт едут внутри, как только вы добавите ссылку VK.",
   "Import the {v1} core (client-android-arm64 from the {v1} releases) into the VK TURN Proxy app, then scan the QR (Profiles → Import) or paste the VKTGZ: text — the VK call link + endpoint ride inside.": "Импортируйте ядро {v1} (client-android-arm64 из релизов {v1}) в приложение VK TURN Proxy, затем отсканируйте QR (Профили → Импорт) или вставьте текст VKTGZ: — ссылка на звонок VK и эндпоинт едут внутри.",
 
-  // ── an exit whose device is up but whose peer never answered ──
-  "The device is up, but this peer has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact.": "Устройство поднято, но этот пир ни разу не ответил. Проверьте эндпоинт и ключи — а если сервер AmneziaWG, его профиль нужно вставлять вместе со строками обфускации.",
-  "The device is up, but this peer has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.": "Устройство поднято, но этот пир ни разу не ответил. Проверьте эндпоинт, ключи и то, что сервер действительно AmneziaWG именно с этими параметрами обфускации.",
+  // ── an exit whose tunnel is up but whose server never answered ──
+  "The tunnel is up, but its server has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact.":
+    "Туннель поднят, но его сервер ни разу не ответил. Проверьте эндпоинт и ключи — а если сервер AmneziaWG, его профиль нужно вставлять вместе со строками обфускации.",
+  "The tunnel is up, but its server has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.":
+    "Туннель поднят, но его сервер ни разу не ответил. Проверьте эндпоинт, ключи и то, что сервер действительно AmneziaWG именно с этими параметрами обфускации.",
   "Latency": "Задержка",
   "{v1} ms": "{v1} мс",
   "Show the reason": "Показать причину",
@@ -7339,20 +7711,45 @@ export const STR = {
   "tag|switching": "переход",
   // csqtt versions (docs/CSQTT-LINES-PLAN.md): which csqtt a server runs, switchable both ways while its users stay
   "Version": "Версия",
+  "MRTT: needs the MRTT app (Android) on every device. The iPhone app does not connect to it.":
+    "MRTT: на каждом устройстве нужно приложение MRTT (Android). Приложение для iPhone к нему не подключается.",
+  "The server restarts on MRTT. Passwords stay the same for its {v1}, but each needs the MRTT app (Android). If MRTT won't start, the node puts the server back on {v2} by itself.":
+    "Сервер перезапустится на MRTT. У него {v1}: пароли сохранятся, но на каждом нужно приложение MRTT (Android). Если MRTT не запустится, нода сама вернёт сервер на {v2}.",
   "Stable. For the csqtt {v1} apps, iPhone included.": "Стабильная. Для приложений csqtt {v1}, включая iPhone.",
   "Needs the csqtt {v1} app on every device. No {v2} app connects to it, the iPhone app included.": "Нужно приложение csqtt {v1} на каждом устройстве. Приложения {v2}, включая приложение для iPhone, к ней не подключатся.",
   "Update this node to run another csqtt version.": "Чтобы запускать другую версию csqtt, обновите эту ноду.",
-  "Update this node to run csqtt {v1}.": "Чтобы запустить csqtt {v1}, обновите эту ноду.",
-  "Switch to csqtt {v1}?": "Перейти на csqtt {v1}?",
+  "Update this node to run {v1}.": "Чтобы запустить {v1}, обновите эту ноду.",
+  "Switch to {v1}?": "Перейти на {v1}?",
   "Switch to {v1}": "Перейти на {v1}",
-  "The server restarts on csqtt {v1}. Its {v2} keep their passwords, but every device needs the csqtt {v1} app: a csqtt {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на csqtt {v1}. Его пользователи ({v2}) сохранят пароли, но на каждом устройстве нужно приложение csqtt {v1}: приложение csqtt {v3} к нему не подключится. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
-  "The server restarts on csqtt {v1}. If it won't start, the node puts the server back on {v2} by itself.": "Сервер перезапустится на csqtt {v1}. Если он не запустится, нода сама вернёт сервер на {v2}.",
-  "The iPhone app (Anton48) does not connect to csqtt {v1}: iPhone users lose access until you switch back.": "Приложение для iPhone (Anton48) не подключается к csqtt {v1}: пользователи iPhone потеряют доступ, пока вы не переключите сервер обратно.",
-  "Moving to csqtt {v1} on the node's next sync": "Переход на csqtt {v1} при следующей синхронизации ноды",
+  "The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли сохранятся, но на каждом нужно приложение {v1} — приложение {v3} к нему не подключится. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
+  "The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли сохранятся, но на каждом нужны приложение для {v1} и новая ссылка — приложение MRTT к нему не подключится. Если {v1} не запустится, нода сама вернёт сервер на MRTT.",
+  "The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.": "Сервер перезапустится на {v1}. Если он не запустится, нода сама вернёт сервер на {v2}.",
+  "The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.": "Приложение для iPhone (Anton48) не подключается к {v1}: пользователи iPhone потеряют доступ, пока вы не переключите сервер обратно.",
+  "Moving to {v1} on the node's next sync": "Переход на {v1} при следующей синхронизации ноды",
   "tag|switch failed": "переход не удался",
-  "Switch to csqtt {v1} failed": "Переход на csqtt {v1} не удался",
-  "Switching to csqtt {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.": "Переход на csqtt {v1} не удался: {v2}. Сервер снова на {v3}. Перезапустите службу, чтобы попробовать ещё раз, или выберите {v3}, чтобы остаться на ней.",
+  "Switch to {v1} failed": "Переход на {v1} не удался",
+  "Switching to {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.": "Переход на {v1} не удался: {v2}. Сервер снова на {v3}. Перезапустите службу, чтобы попробовать ещё раз, или выберите {v3}, чтобы остаться на ней.",
   "it did not start": "он не запустился",
+  // WDTT fork switch (1.8.12 item 23): every WDTT fork speaks one wire, so users keep their links and apps
+  "Devices keep their passwords, links and apps: every WDTT fork speaks the same protocol.": "Устройства сохранят пароли, ссылки и приложения: все форки WDTT говорят на одном протоколе.",
+  "The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}: a device online now loses the connection for up to half a minute and carries on by itself. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли, ссылки и приложения сохранятся, а устройство, подключённое сейчас, потеряет связь до полуминуты и продолжит само. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
+  "The server restarts on {v1}. Passwords, links and apps stay the same for its {v2}, but a device online now must turn the VPN off and on once: {v1} does not resume a connection that was running before it restarted. If {v1} won't start, the node puts the server back on {v3} by itself.": "Сервер перезапустится на {v1}. У него {v2}: пароли, ссылки и приложения сохранятся, но на устройстве, подключённом сейчас, нужно один раз выключить и включить VPN: {v1} не возобновляет соединение, начатое до его перезапуска. Если {v1} не запустится, нода сама вернёт сервер на {v3}.",
+  "Its extra flags ({v1}) are removed: they are {v2}'s.": "Его дополнительные флаги ({v1}) удаляются: это флаги {v2}.",
+  "RAW turns off: {v1} has none. A device set to RAW connects again once its app is set back to the normal mode.": "RAW выключится: у {v1} его нет. Устройство в режиме RAW снова подключится, когда в его приложении вернут обычный режим.",
+  "Passwords stay the same for its {v1}, but each needs an app for {v2}.":
+    "У него {v1}: пароли сохранятся, но на каждом нужно приложение для {v2}.",
+  "Passwords stay the same for its {v1}, but each needs the MRTT app (Android).":
+    "У него {v1}: пароли сохранятся, но на каждом нужно приложение MRTT (Android).",
+  "Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link: the MRTT app cannot connect to it.":
+    "У него {v1}: пароли сохранятся, но на каждом нужны приложение для {v2} и новая ссылка — приложение MRTT к нему не подключится.",
+  "The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.":
+    "Сервер остановлен: он переходит на {v1} сейчас и запустится на {v1}, когда вы его включите. До этого {v1} никто не проверяет.",
+  "This node hasn't reported since the panel started. Try again in a few seconds.":
+    "Нода ещё не присылала отчёт с запуска панели. Попробуйте через несколько секунд.",
+  "Switching a WDTT server's fork": "Смена форка сервера WDTT",
+  "wdtt|Switching to {v1} failed on this copy: {v2}. It stays on {v3} and tries {v1} again when a new build is published.":
+    "Переход на {v1} на этой копии не удался: {v2}. Она остаётся на {v3} и попробует {v1} снова, когда выйдет новая сборка.",
+  "wdtt|Switching to {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.": "Переход на {v1} не удался: {v2}. Сервер снова на {v3}. Перезапустите службу, чтобы попробовать ещё раз, или выберите {v3}, чтобы остаться на нём.",
   // csqtt 2.5 App routing (docs/CSQTT-APP-ROUTING-PLAN.md): one rule per server, sent to every user's app on connect
   "App routing": "Маршрутизация приложений",
   "Apps": "Приложения",
@@ -7367,7 +7764,7 @@ export const STR = {
   "One per line. Subdomains are included.": "По одному в строке. Поддомены включаются.",
   "Remove App routing?": "Удалить маршрутизацию приложений?",
   "Remove and save": "Удалить и сохранить",
-  "Its App routing is removed: csqtt {v1} has none.": "Маршрутизация приложений этого сервера удаляется: в csqtt {v1} её нет.",
+  "Its App routing is removed: {v1} has none.": "Маршрутизация приложений этого сервера удаляется: в {v1} её нет.",
   "Also the built-in list of Russian sites (about 500 domains)": "И встроенный список российских сайтов (около 500 доменов)",
   "One IPv4 address, network or range (a-b) per line.": "Один IPv4-адрес, сеть или диапазон (a-b) в строке.",
   "App routing: not a valid setting": "Маршрутизация приложений: недопустимая настройка",
@@ -7403,10 +7800,13 @@ export const STR = {
   "Exception {v1}: {v2}": "Исключение {v1}: {v2}",
   "Switching a csqtt server's version": "Смена версии сервера csqtt",
   "tag|update node": "обновите ноду",
-  "This node can't run csqtt {v1} — update the node": "Эта нода не умеет запускать csqtt {v1} — обновите ноду",
-  "This node can't run csqtt {v1}, so the server stays on {v2}. Update the node, or pick {v2}.": "Эта нода не умеет запускать csqtt {v1}, поэтому сервер остаётся на {v2}. Обновите ноду или выберите {v2}.",
-  "csqtt {v1} isn't a version this panel offers": "csqtt {v1} — не та версия, которую предлагает эта панель",
-  "this node can't run csqtt {v1} yet — update the node first (its page offers \"update node to …\")": "эта нода пока не умеет запускать csqtt {v1} — сначала обновите ноду (на её странице есть «обновить ноду до …»)",
+  "This node can't run {v1} — update the node": "Эта нода не умеет запускать {v1} — обновите ноду",
+  "This node can't run {v1}, so the server stays on {v2}. Update the node, or pick {v2}.": "Эта нода не умеет запускать {v1}, поэтому сервер остаётся на {v2}. Обновите ноду или выберите {v2}.",
+  "{v1} is a fork, not a version — choose it as the server's fork": "{v1} — это форк, а не версия: выберите его как форк сервера",
+  "a {v1} server can't be taken over — create one from the panel": "сервер {v1} нельзя взять под управление — создайте его в панели",
+  "This server runs {v1}, which can't be taken over: create one from the panel instead.": "На этом сервере работает {v1} — такой сервер нельзя взять под управление: создайте его в панели.",
+  "{v1} isn't a version this panel offers": "{v1} — не та версия, которую предлагает эта панель",
+  "this node can't run {v1} yet — update the node first (its page offers \"update node to …\")": "эта нода пока не умеет запускать {v1} — сначала обновите ноду (на её странице есть «обновить ноду до …»)",
   "The panel's QR codes show the new config at once; each device still has to import it.": "QR-коды панели сразу показывают новый конфиг; импортировать его каждому устройству всё равно нужно.",
   // Settings → Interfaces: the AmneziaWG 3.1 defaults (the six values a 3.1 create or switch takes)
   "val|per interface": "свой у каждого",
@@ -7428,7 +7828,7 @@ export const STR = {
   "None of the chosen people has a device on this interface — the rule routes nothing until one does.": "Ни у кого из выбранных нет устройства на этом интерфейсе — правило ничего не направляет, пока оно не появится.",
   "Choose at least one person or device, or pick “Everyone on this interface”.": "Выберите хотя бы одного человека или устройство либо «Все на этом интерфейсе».",
   "Kernel SNI on this node can't match hostnames for chosen people — only this rule's IP addresses and networks apply here. Switch to Hybrid SNI to match them.":
-    "Kernel SNI на этом узле не умеет сопоставлять имена хостов для выбранных людей — здесь действуют только IP-адреса и сети этого правила. Переключите узел на Hybrid SNI, чтобы они работали.",
+    "Kernel SNI на этой ноде не умеет сопоставлять имена хостов для выбранных людей — здесь действуют только IP-адреса и сети этого правила. Переключите ноду на Hybrid SNI, чтобы они работали.",
   "{devices} not covered": "не охвачено: {devices}",
   "{devices} · {v1} not covered": "{devices} · не охвачено: {v1}",
   "{devices} in the rule": "в правиле: {devices}",
@@ -7443,14 +7843,14 @@ export const STR = {
   "{v1} needs an update to route per person — these rules apply to nobody there until it is.": "{v1} нужно обновить для маршрутизации по людям — до обновления эти правила там ни на кого не действуют.",
   // Ports on a routing rule (1.8.11 S6, NEVER-BLOCK-AND-PORT-RULES B)
   "{v1} needs an update to route by port — rules with ports don't apply there until it is.": "{v1} нужно обновить для маршрутизации по портам — до обновления правила с портами там не действуют.",
-  "A node's default rules can't name ports — set them on an interface's rule": "В правилах узла по умолчанию нельзя указать порты — задайте их в правиле интерфейса",
+  "A node's default rules can't name ports — set them on an interface's rule": "В правилах ноды по умолчанию нельзя указать порты — задайте их в правиле интерфейса",
   "“Everything else” applies to every port — use a rule to 0.0.0.0/0 with ports": "«Всё остальное» действует на все порты — используйте правило на 0.0.0.0/0 с портами",
   "Ports: “Any” protocol needs at least one port": "Порты: для протокола «Любой» нужен хотя бы один порт",
   "proto|Any": "Любой",
   "Ports: at most 32 ports or ranges": "Порты: не больше 32 портов или диапазонов",
   "Ports: write ports and ranges from 1 to 65535, like 443, 8000-8100": "Порты: укажите порты и диапазоны от 1 до 65535, например 443, 8000-8100",
-  "This node drops QUIC (UDP 443) before any rule, so web browsers fall back to TCP — this rule never sees UDP 443.": "Этот узел отбрасывает QUIC (UDP 443) до всех правил, и браузеры переходят на TCP — UDP 443 до этого правила не доходит.",
-  "With Force DNS this node answers port 53 itself, whatever this rule says.": "С Force DNS этот узел сам отвечает на порт 53, что бы ни говорило это правило.",
+  "This node drops QUIC (UDP 443) before any rule, so web browsers fall back to TCP — this rule never sees UDP 443.": "Эта нода отбрасывает QUIC (UDP 443) до всех правил, и браузеры переходят на TCP — UDP 443 до этого правила не доходит.",
+  "With Force DNS this node answers port 53 itself, whatever this rule says.": "С Force DNS эта нода сама отвечает на порт 53, что бы ни говорило это правило.",
   "This rule drops your clients' DNS to these addresses before Force DNS can answer it.": "Это правило отбрасывает DNS ваших клиентов к этим адресам раньше, чем Force DNS успевает ответить.",
   "This interface's QUIC filter drops UDP 443 before any rule — this rule never sees it.": "Фильтр QUIC этого интерфейса отбрасывает UDP 443 до всех правил — это правило его не видит.",
   "This interface's SMTP filter drops TCP 25 before any rule — this rule never sees it.": "Фильтр SMTP этого интерфейса отбрасывает TCP 25 до всех правил — это правило его не видит.",
@@ -7479,44 +7879,44 @@ export const STR = {
   "Everything this interface sends straight out of {v1} leaves as this address.": "Всё, что этот интерфейс отправляет напрямую с {v1}, выходит с этого адреса.",
   "{v1} hasn't reported its addresses yet — type one it has, or leave this on Auto.": "{v1} ещё не сообщил свои адреса — введите один из его адресов или оставьте «Авто».",
   "{v1} isn't reporting this address. Traffic on this rule leaves it with a source it can't receive replies on, so it goes nowhere until the address is back or you choose another.":
-    "{v1} не сообщает этот адрес. Трафик этого правила выйдет с адреса, на который узел не сможет получить ответы, и никуда не дойдёт, пока адрес не вернётся или пока вы не выберете другой.",
+    "{v1} не сообщает этот адрес. Трафик этого правила выйдет с адреса, на который ноде не придут ответы, и никуда не дойдёт, пока адрес не вернётся или пока вы не выберете другой.",
   "as {v1}": "с {v1}",
   // …and the panel's refusals for it
   "the exit address must be an IPv4 address": "адрес выхода должен быть адресом IPv4",
-  "the exit address must name another node in this panel": "адрес выхода должен указывать на другой узел этой панели",
-  "the exit addresses must be given per node": "адреса выхода должны задаваться по узлам",
+  "the exit address must name another node in this panel": "адрес выхода должен указывать на другую ноду этой панели",
+  "the exit addresses must be given per node": "адреса выхода должны задаваться по нодам",
   // The node's default made smart (ROUTING-PEERS-MESH-PLAN §7.3, §7.4, D2/D9/D11): one rule list for its own clients and the
   // traffic other nodes cascade out through it
-  "This node's own clients": "Только клиенты этого узла",
-  "Traffic cascaded in from other nodes": "Только трафик с других узлов",
-  "All — this node's clients and traffic cascaded in": "Все — клиенты этого узла и трафик с других узлов",
+  "This node's own clients": "Только клиенты этой ноды",
+  "Traffic cascaded in from other nodes": "Только трафик с других нод",
+  "All — this node's clients and traffic cascaded in": "Все — клиенты этой ноды и трафик с других нод",
   "chip|own clients": "свои клиенты",
-  "chip|cascaded in": "с других узлов",
+  "chip|cascaded in": "с других нод",
   "aud|Everyone": "Все",
   "aud|Own clients": "Свои клиенты",
-  "aud|Cascaded in": "С других узлов",
+  "aud|Cascaded in": "С других нод",
   "Traffic that came from {node} skips this rule — it would go back where it came from.":
     "Трафик, пришедший с {node}, пропускает это правило — иначе он вернулся бы туда, откуда пришёл.",
   "Kernel SNI on this node can't match hostnames for traffic cascaded in — only IP addresses and networks apply to it.":
-    "Kernel SNI на этом узле не умеет сопоставлять имена хостов для трафика с других узлов — к нему применяются только IP-адреса и сети.",
+    "Kernel SNI на этой ноде не умеет сопоставлять имена хостов для трафика с других нод — к нему применяются только IP-адреса и сети.",
   "Every rule that sends {iface} through {node} leaves as {addr}.":
     "Все правила, которые отправляют {iface} через {node}, выходят с адреса {addr}.",
   "Every rule that sends {iface} through {node} leaves as {node}'s default address.":
-    "Все правила, которые отправляют {iface} через {node}, выходят с адреса по умолчанию узла {node}.",
+    "Все правила, которые отправляют {iface} через {node}, выходят с адреса по умолчанию ноды {node}.",
   "Everything {iface} sends straight out of {node} leaves as {addr}.":
     "Всё, что {iface} отправляет напрямую с {node}, выходит с адреса {addr}.",
   "Everything {iface} sends straight out of {node} leaves as {node}'s default address.":
-    "Всё, что {iface} отправляет напрямую с {node}, выходит с адреса по умолчанию узла {node}.",
+    "Всё, что {iface} отправляет напрямую с {node}, выходит с адреса по умолчанию ноды {node}.",
   "Every rule of this node's default that sends traffic through {node} leaves as {addr}.":
-    "Все правила по умолчанию этого узла, которые отправляют трафик через {node}, выходят с адреса {addr}.",
+    "Все правила по умолчанию этой ноды, которые отправляют трафик через {node}, выходят с адреса {addr}.",
   "Every rule of this node's default that sends traffic through {node} leaves as {node}'s default address.":
-    "Все правила по умолчанию этого узла, которые отправляют трафик через {node}, выходят с адреса по умолчанию узла {node}.",
+    "Все правила по умолчанию этой ноды, которые отправляют трафик через {node}, выходят с адреса по умолчанию ноды {node}.",
   "Routes {ifaces} here and the traffic {sources} send out through this node.":
-    "Направляет {ifaces} этого узла и трафик, который {sources} выпускают через этот узел.",
+    "Направляет {ifaces} этой ноды и трафик, который {sources} выпускают через эту ноду.",
   "{v1} arrive from two nodes at once and are left to this node's own route.":
-    "{v1} приходят сразу с двух узлов и выходят по собственному маршруту этого узла.",
+    "{v1} приходят сразу с двух нод и выходят по собственному маршруту этой ноды.",
   "default routing rules": "правила маршрутизации по умолчанию",
-  "a more specific rule in this node's default wins these hosts: {toks}": "в правилах этого узла по умолчанию есть более точное — эти адреса забирает оно: {toks}",
+  "a more specific rule in this node's default wins these hosts: {toks}": "в правилах этой ноды по умолчанию есть более точное — эти адреса забирает оно: {toks}",
   "Node default (Settings ▸ Network ▸ Default exit):": "Как у ноды (Настройки ▸ Сеть ▸ Выход по умолчанию):",
   "everything else": "всё остальное",
   "a more specific rule below wins these hosts for the traffic it names: {toks}": "ниже есть более точное правило — для своего трафика эти адреса забирает оно: {toks}",
@@ -7533,14 +7933,14 @@ export const STR = {
     "Правила в сторону {v1} для {v2} пропускаются, пока одному из них не дадут другую подсеть.",
   "Forwarding is off for {v1}, so its traffic leaves by this server's own address until one of them gets a different subnet.":
     "Пересылка для {v1} выключена, и его трафик выходит с собственного адреса этого сервера, пока одному из них не дадут другую подсеть.",
-  "traffic cascaded in": "трафик с других узлов",
-  "{v1} and traffic cascaded in": "{v1} и трафик с других узлов",
-  "this node's own address": "собственный адрес этого узла",
+  "traffic cascaded in": "трафик с других нод",
+  "{v1} and traffic cascaded in": "{v1} и трафик с других нод",
+  "this node's own address": "собственный адрес этой ноды",
   "A node's default rules apply to its own clients or to traffic cascaded in, not to chosen people":
-    "Правила узла по умолчанию действуют на его клиентов или на трафик с других узлов, а не на выбранных людей",
+    "Правила ноды по умолчанию действуют на её клиентов или на трафик с других нод, а не на выбранных людей",
   "a rule's audience must be local or cascaded": "аудитория правила должна быть local или cascaded",
   "“Everything else” applies to both this node's clients and traffic cascaded in":
-    "«Всё остальное» действует и на клиентов этого узла, и на трафик с других узлов",
+    "«Всё остальное» действует и на клиентов этой ноды, и на трафик с других нод",
 
   // Text that was written straight into a template (1.8.8 qualification): the audits skip a lone lowercase word
   // and never read a template's own text, so these reached the Russian panel in English.
@@ -7673,6 +8073,8 @@ export const STR = {
   "{v1} of these isn't a VK call link or its hash.": "{v1} из них — не ссылка на VK-звонок и не её хеш.",
   "VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.": "Проверка VK показала, что этой ссылки больше нет — она больше не выдаётся. Проверьте её снова: если VK ответит, что она жива, она вернётся в выдачу.",
   "VK: no longer exists": "VK: ссылки больше нет",
+  "Not a VK call link": "Не ссылка на звонок VK",
+  "Saved by an older version, this is not a VK call link — it is not handed out. Edit it or remove it.": "Сохранена старой версией и не является ссылкой на звонок VK — она не выдаётся. Исправьте или удалите её.",
   "Ask VK whether this link still exists": "Спросить VK, жива ли эта ссылка",
   "VK: the link is alive — it is handed out again.": "VK: ссылка жива — она снова выдаётся.",
   "VK: the link is alive. You marked it dead — mark it alive to hand it out again.": "VK: ссылка жива. Вы отметили её мёртвой — отметьте живой, чтобы снова выдавать.",
@@ -7725,7 +8127,7 @@ export const STR = {
   "theme|Dark": "Тёмная",
   "This app opens the old address for good: open the new one in the browser and install the app from there again.": "Это приложение всегда открывает старый адрес: откройте новый в браузере и установите приложение оттуда заново.",
   "Filters": "Фильтры",
-  "rowact|Device": "Девайс",   // the swipe action's word must fit a 62 px cell ("Устройство" was cut — operator, 2026-10-29)
+  "rowact|Device": "Устройство",   // its swipe cell is 80 px (m.css .iconbtn-add): in 62 px the word was cut (operator, 2026-10-29)
   "Check": "Проверить",
   "What this switch does": "Что делает этот переключатель",
   "Fix": "Исправить",
@@ -7738,11 +8140,13 @@ export const STR = {
   "Add an exit": "Добавить выход",
   "rowact|Restart": "Рестарт",
   "rowact|New": "Новый",
-  "Stop + remove this interface and its peers' deployments on it": "Остановить и удалить этот интерфейс вместе с размещениями пиров на нём",
+  "Stop + remove this interface and the devices' connections on it":
+    "Остановить и удалить этот интерфейс вместе с подключениями устройств на нём",
   "rowact|Stop": "Стоп",
   "rowact|Start": "Старт",
   "csqtt version": "Версия csqtt",
   "The apps 2.5 servers hand out. Where you haven't chosen, 2.5 gets 2.1's app if it speaks 2.5, else the first that does — shown below.": "Приложения, которые выдают серверы 2.5. Где выбора нет, 2.5 получает приложение 2.1, если оно умеет 2.5, иначе первое, которое умеет, — оно показано ниже.",
+  "The apps MRTT servers hand out. Where you haven't chosen, the first below that speaks MRTT; csqtt's own choices never apply to it.": "Приложения, которые выдают серверы MRTT. Где выбора нет — первое из списка ниже, которое умеет MRTT; выбор для csqtt к нему не применяется.",
   "The apps 2.1 servers hand out — and 2.5 servers too, where you haven't chosen for 2.5 and the app speaks it.": "Приложения, которые выдают серверы 2.1, — и серверы 2.5 тоже, где для 2.5 ничего не выбрано, а приложение умеет 2.5.",
   "A free Cloudflare account, registered for this node": "Бесплатный аккаунт Cloudflare, зарегистрированный для этой ноды",
   "A WireGuard or AmneziaWG profile from anywhere else": "Профиль WireGuard или AmneziaWG откуда угодно",
@@ -7752,10 +8156,118 @@ export const STR = {
   "New proxy": "Новый прокси",
   "These interfaces' live logs": "Логи этих интерфейсов онлайн",
   "Nothing else needs attention — what you set aside is at the bottom.": "Больше ничего не требует внимания — скрытое внизу страницы.",
-  "Users or peers": "Пользователи или пиры",
+  "Users or devices": "Пользователи или устройства",
   "Sort by": "Сортировка",
   "Ascending": "По возрастанию",
   "Descending": "По убыванию",
+
+  // ── speed limits (docs/LIMITS-PLAN.md, limits-l3) ──
+  // «Загрузка / отдача» from the DEVICE's side, as the limit is set. {node} is a node's own name: «на {node}» only. {src} is the
+  // short source (lim|…) in the genitive, so it reads after a figure: «↓ 20 Мбит/с · группы Семья».
+  "Speed limit": "Ограничение скорости",
+  "col|Speed limit": "Ограничение",
+  "No limit": "Без ограничения",
+  "no limit": "без лимита",   // a placeholder in a ~116 px box: «без ограничения» is cut
+  "Download / upload": "Загрузка / отдача",
+  "Combined": "Общее",
+  "lim|Download": "Загрузка",
+  "lim|Upload": "Отдача",
+  "Both ways together": "Оба направления вместе",
+  "Mbit/s": "Мбит/с",
+  "{v1} Mbit/s both ways": "{v1} Мбит/с на оба направления",
+  "download {v1}": "загрузка {v1}",
+  "upload {v1}": "отдача {v1}",
+  "lim|own": "своё",
+  "lim|device": "устройства",
+  "lim|user {name}": "пользователя {name}",
+  "lim|group {name}": "группы {name}",
+  "This replaces the device's limit ({lim}).": "Заменяет ограничение устройства ({lim}).",
+  "Without one of its own, the device's limit applies: {lim}.": "Без собственного действует ограничение устройства: {lim}.",
+  "This replaces {name}'s limit ({lim}).": "Заменяет ограничение пользователя {name} ({lim}).",
+  "Without one of its own, {name}'s limit applies: {lim}.": "Без собственного действует ограничение пользователя {name}: {lim}.",
+  "This replaces group {name}'s limit ({lim}).": "Заменяет ограничение группы {name} ({lim}).",
+  "Without one of its own, group {name}'s limit applies: {lim}.": "Без собственного действует ограничение группы {name}: {lim}.",
+  "Held at its speed limit: {lim} ({src})": "Упирается в ограничение скорости: {lim} ({src})",
+  "Not enforced on {node}: it runs a version without speed limits. Update it.": "Не действует на {node}: там версия без ограничений скорости. Обновите ноду.",
+  "Not enforced on {nodes}: they run a version without speed limits. Update them.": "Не действует на {nodes}: там версия без ограничений скорости. Обновите эти ноды.",
+  "Not enforced for {targets}: this server build can't prove which address a device has.": "Не действует для {targets}: эта сборка сервера не может подтвердить, какой адрес у устройства.",
+  "speed limit not applied on {v1}: {v2} — nothing is cut, traffic there runs unlimited": "ограничение скорости не применено на {v1}: {v2} — никто не отключён, трафик там идёт без ограничения",
+  "speed limits: sharing a limit between its devices failed ({v1}) — every limit still holds, the shares may be uneven": "ограничения скорости: не удалось поделить ограничение между устройствами ({v1}) — каждое ограничение соблюдается, но доли могут быть неравными",
+  "speed limits: the panel's last list was refused ({v1}) — the limits loaded before stay": "ограничения скорости: последний список от панели отклонён ({v1}) — действуют загруженные раньше",
+  "speed limits: the node's limiter failed ({v1}) — its changes may not all be in force; nothing is cut": "ограничения скорости: сбой ограничителя на ноде ({v1}) — изменения могли примениться не полностью; никто не отключён",
+  "speed limits are not loaded yet ({v1}) — nothing is cut, traffic runs unlimited until they are": "ограничения скорости ещё не загружены ({v1}) — никто не отключён, трафик идёт без ограничения, пока их нет",
+  "Enter a download or an upload limit, or choose No limit.": "Укажите ограничение на загрузку или отдачу либо выберите «Без ограничения».",
+  "One budget for all of this person's devices on a server, shared between the ones in use. On two servers they can reach it on each.":
+    "Один бюджет на все устройства человека на сервере, общий для тех, что сейчас в работе. На двух серверах он может использовать его полностью на каждом.",
+  "One budget for everyone in the group on a server, shared between the devices in use. On two servers the group can reach it on each. A person in two limited groups gets the lower limit, and a person's own limit replaces the group's.":
+    "Один бюджет на всю группу на сервере, общий для устройств, что сейчас в работе. На двух серверах группа может использовать его полностью на каждом. Человек в двух группах с ограничением получает меньшее, а собственное ограничение человека заменяет групповое.",
+  "For this device on each server it is on. Download and upload are the device's own.": "Для этого устройства на каждом его сервере. Загрузка и отдача — со стороны устройства.",
+  "For this connection only. Removing the connection removes its limit too.":
+    "Только для этого подключения. Удалите подключение — уйдёт и его ограничение.",
+  "Speed limit for this connection": "Ограничение скорости этого подключения",
+  "Speed limit for this connection: {lim}": "Ограничение скорости этого подключения: {lim}",
+  "Speed limit — {v1} on {v2}": "Ограничение скорости — {v1} на {v2}",
+  "The gauge sets that connection's own speed limit.": "Значок спидометра задаёт собственное ограничение скорости подключения.",
+  "This connection's own speed limit: {lim}": "Собственное ограничение скорости подключения: {lim}",
+  "Saving removes this connection and its own speed limit ({lim}).":
+    "При сохранении подключение удалится вместе со своим ограничением скорости ({lim}).",
+  "Removing {target} removes its own speed limit. Added again, it starts without one.":
+    "Вместе с {target} удалится и его собственное ограничение скорости. При повторном подключении его не будет.",
+  "Removing {targets} removes their own speed limits. Added again, they start without one.":
+    "Вместе с {targets} удалятся и их собственные ограничения скорости. При повторном подключении их не будет.",
+  "not enforced here": "здесь не действует",
+  "not enforced over RAW": "не действует через RAW",
+  "Write a limit without a thousands separator: 1000, or 1.5 for a fraction.": "Пишите без разделителя тысяч: 1000, а дробное — 1,5.",
+  "A limit wasn't saved.": "Ограничение не сохранено.",
+  // ── volume limits (docs/LIMITS-PLAN.md §3.5, limits-l4) ── «объём» is the limit, «трафик» what is used. GB = ГБ (10^9 bytes).
+  "Volume limit": "Лимит трафика",
+  "GB": "ГБ",
+  "{v1} GB": "{v1} ГБ",
+  "vol|Period": "Период",
+  "At the limit": "При исчерпании",
+  "vol|Day": "День",
+  "vol|Week": "Неделя",
+  "vol|Month": "Месяц",
+  "vol|Total": "Всего",
+  "vol|today": "сегодня",
+  "vol|this week": "за неделю",
+  "vol|this month": "за месяц",
+  "vol|in total": "всего",
+  "Cut off": "Отключить",
+  "Slow to 1 Mbit/s": "Снизить до 1 Мбит/с",
+  "Total never resets.": "«Всего» не сбрасывается.",
+  "A week starts on Monday; days follow the panel's time zone.": "Неделя начинается с понедельника; дни считаются в часовом поясе панели.",
+  "Counts all of this person's devices together, on every server.": "Считаются все устройства человека вместе, на всех серверах.",
+  "One budget for everyone in the group together, on every server. A person's own limit and their devices' count too: whichever runs out first applies.":
+    "Один лимит на всю группу вместе, на всех серверах. Лимиты самого человека и его устройств тоже действуют: срабатывает тот, что исчерпан первым.",
+  "This device on every server together. Its person's and group's limits count too.": "Это устройство на всех серверах вместе. Лимиты его владельца и группы тоже действуют.",
+  "Used {when}: {used}.": "Использовано {when}: {used}.",
+  "Cut off now.": "Сейчас отключено.",
+  "Slowed to 1 Mbit/s now.": "Сейчас скорость снижена до 1 Мбит/с.",
+  "Resets {v1}.": "Сброс {v1}.",
+  "The traffic history is off on this panel, so no volume limit is enforced.": "История трафика на этой панели выключена, поэтому лимиты трафика не действуют.",
+  "volume used up": "лимит трафика исчерпан",
+  "Cut off: the volume limit is used up": "Отключено: лимит трафика исчерпан",
+  "{v1} together": "{v1} вместе",
+  "lim|its owner": "владельца",
+  "Slowed to 1 Mbit/s now: {name} has used up a volume limit": "Сейчас скорость снижена до 1 Мбит/с: у {name} исчерпан лимит трафика",
+  "Slowed to 1 Mbit/s now: a volume limit is used up": "Сейчас скорость снижена до 1 Мбит/с: лимит трафика исчерпан",
+  "Cut off now: {name} has used up a volume limit": "Сейчас отключено: у {name} исчерпан лимит трафика",
+  "Cut off now: {name}'s subscription has ended": "Сейчас отключено: у {name} закончилась подписка",
+  "Cut off now: a volume limit is used up": "Сейчас отключено: лимит трафика исчерпан",
+  "Cut off now: its access date has passed": "Сейчас отключено: срок доступа прошёл",
+  "Access date, speed limit and volume limit": "Срок доступа, ограничение скорости и лимит трафика",
+  "Limits saved.": "Ограничения сохранены.",
+  "Limits": "Ограничения",
+  "its volume limit is used up": "его лимит трафика исчерпан",
+  "A volume limit is download and/or upload, or one combined figure, with a period": "Лимит трафика — это загрузка и/или отдача либо одно общее значение, с периодом",
+  "A volume limit must be between {v1} and {v2} GB": "Лимит трафика должен быть от {v1} до {v2} ГБ",
+  "kind (user, group or peer) and id are required": "Нужны kind (user, group или peer) и id",
+  "Volume limit reached — cut off": "Лимит трафика исчерпан — отключено",
+  "Volume limit reached — slowed": "Лимит трафика исчерпан — скорость снижена",
+  "Volume limit lifted": "Лимит трафика снова доступен",
+  "Changed group volume limit": "Изменён лимит трафика группы",
+  "Changed device volume limit": "Изменён лимит трафика устройства",
 };
 
 /* Counted nouns. Russian selects between three forms by the last digit, with a correction for the
@@ -7787,7 +8299,6 @@ export const PLURALS = {
   "threat-IP": ["опасный IP", "опасных IP", "опасных IP"],
   category: ["категория", "категории", "категорий"],
   "VK link": ["VK-ссылка", "VK-ссылки", "VK-ссылок"],
-  peer: ["пир", "пира", "пиров"],
   link: ["связь", "связи", "связей"],
   node: ["нода", "ноды", "нод"],
   user: ["пользователь", "пользователя", "пользователей"],
@@ -7803,12 +8314,12 @@ export const PLURALS = {
   "new host": ["новый домен", "новых домена", "новых доменов"],
   "prefix": ["префикс", "префикса", "префиксов"],
   "proxy": ["прокси", "прокси", "прокси"],
-  "cap|Peer": ["пир", "пира", "пиров"],
+  "cap|Device": ["устройство", "устройства", "устройств"],
   target: ["назначение", "назначения", "назначений"],
   "cap|Node": ["нода", "ноды", "нод"],
   "WDTT server": ["сервер WDTT", "сервера WDTT", "серверов WDTT"],   // the u-pc / servbub badges: capitalised in English, ordinary in Russian
   version: ["версия", "версии", "версий"],
-  deployment: ["развёртывание", "развёртывания", "развёртываний"],
+  connection: ["подключение", "подключения", "подключений"],
   change: ["изменение", "изменения", "изменений"],
   device: ["устройство", "устройства", "устройств"],
   exception: ["исключение", "исключения", "исключений"],

@@ -65,6 +65,7 @@ except SystemExit:
     pass
 sys.excepthook, threading.excepthook = sys.__excepthook__, threading.__excepthook__
 N.log = lambda *a, **k: None
+N._SD_OFF[0] = True     # this gate holds the owner walk and the /proc/net/udp read; turn_wg_sports_diag_selftest the dump
 
 A, B = "vk-turn-proxy-WINGS-N-56004", "vk-turn-proxy-samosvalishe-56007"
 C, V1, LX = "vk-turn-proxy-own-56010", "vk-turn-proxy-v1-56011", "vk-turn-proxy-lxc-56012"

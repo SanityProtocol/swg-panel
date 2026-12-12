@@ -435,7 +435,7 @@ check("…the peer's AllowedIPs is not stored", pr and "allowed" not in str(pr).
 pr2, e2 = P.parse_wg_profile(conf(endpoint=False))
 check("neither Endpoint nor ListenPort → today's refusal", pr2 is None and e2 == P0.parse_wg_profile(conf(endpoint=False))[1], e2)
 check("two peers on a dial-in config → refused", P.parse_wg_profile(conf("ListenPort = 51820\n", peers=2, endpoint=False))[1]
-      == "a dial-in exit has exactly one peer — the upstream")
+      == "a dial-in exit's profile has exactly one [Peer] — the upstream")
 check("a ListenPort that is not a port → refused", P.parse_wg_profile(conf("ListenPort = 70000\n", endpoint=False))[1]
       == "the profile's ListenPort is not a usable port")
 check("…a non-ASCII digit too, refused rather than raising", P.parse_wg_profile(conf("ListenPort = \u00b2\n", endpoint=False))[1]
@@ -870,7 +870,7 @@ finally:
     _sh.rmtree(_D, ignore_errors=True)
 
 ru = open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read()
-for k in ("a dial-in exit has exactly one peer — the upstream", "the profile's ListenPort is not a usable port",
+for k in ("a dial-in exit's profile has exactly one [Peer] — the upstream", "the profile's ListenPort is not a usable port",
           "UDP port {v1} is already used on this node by {v2}", "this panel does not know exits of kind {v1}",
           "this node does not know this kind of exit — update the node",
           "the address {v1} is inside {v2} ({v3}) on this node — use another one",

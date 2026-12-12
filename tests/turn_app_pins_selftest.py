@@ -6,13 +6,13 @@ subscriber is handed (the page half is sub_page_render_selftest [8]).
 
   [1] _pin_tags: upstream's own tag as reported (a turn proxy's "v4.0.3"), and our "<upstream>-<N>" build of it
       (csqtt 2.1.9-4 → v2.1.9, WDTT-Plus 18-2 → v18), most exact first
-  [2] _pin_wanted, over a fleet's snapshots: a server whose repository also publishes an app (csqtt, amurcanov's WDTT,
-      WDTT-Plus, ildarmaga, a hack-diaz proxy — the free-turn CLI) is wanted with its running version; a server whose app
-      lives elsewhere (WINGS-N, anton48) is not; csqtt's 2.5 line ("csqtt@2.5") resolves to csqtt's repository; a stray
+  [2] _pin_wanted, over a fleet's snapshots: a server whose repository also publishes an app (csqtt, qWDTT,
+      WDTT-Plus, a hackdiaz proxy — the free-turn CLI) is wanted with its running version; a server whose app
+      lives elsewhere (WINGS-N, anton48, ildarmaga since its PWDTT moved to ildarmaga/pwdtt-client) is not, nor one whose
+      own app no fork offers (amurcanov's WDTT, gone 2026-12-09: no VK way left); csqtt's 2.5 line ("csqtt@2.5") resolves to csqtt's repository; a stray
       value in a snapshot (a non-string fork) raises nothing
   [3] _turn_warm_pins, GitHub stubbed by tag: the release a version names is pinned with each OS's installer decided
-      once (amurcanov's WDTT 1.2.4-3 → v1.2.4; csqtt 2.1.9-4 → our csqtt-app-2.1.9, [7]); a build label that does not name its source follows the
-      override (ildarmaga 1.5.40-2 → v1.5.0, never v1.5.40); a version no release names is not, and is not asked again
+      once (qWDTT 1.4.4-2 → v1.4.4; csqtt 2.1.9-4 → our csqtt-app-2.1.9, [7]); a version no release names is not, and is not asked again
       within the hour; a failing lookup (rate limit, a deleted repository) is rested an hour too, never asked every pass;
       no network (a boot before egress, GitHub blocked) rests nothing and stops the pass at its first lookup (one
       timeout per pass, not one per version); the hourly refresh re-reads a pin (a release captured mid-upload gains its
@@ -36,8 +36,9 @@ subscriber is handed (the page half is sub_page_render_selftest [8]).
       csqtt-app-2.5.1-2 shows as v2.5.1-2
 
 Hermetic. Run: python3 tests/turn_app_pins_selftest.py   (0 = pass)
-     --perturb        _pin_tags keeps our build suffix (1.2.4-3 never finds v1.2.4) → RED in [1], [3]
+     --perturb        _pin_tags keeps our build suffix (1.4.4-2 never finds v1.4.4) → RED in [1], [3]
      --perturb-repo   _pin_wanted takes every server, its app's repository or not → RED in [2]
+     --perturb-gonepin _pin_wanted counts a gone app's repository (amurcanov's WDTT servers pinned for no page) → RED in [2]
      --perturb-own    swg-sub hands every subscriber the whole fleet's pins → RED in [6]
      --perturb-offline a network error skips one version, not the pass (a timeout per version) → RED in [3]
      --perturb-seen   a version is retired the first pass it is unseen (a missed row unpublished) → RED in [3], [5]
@@ -83,10 +84,11 @@ PERTURB_SETTLE = "--perturb-settle" in sys.argv
 PERTURB_DOWNGRADE = "--perturb-downgrade" in sys.argv
 PERTURB_STANDIN = "--perturb-standin" in sys.argv
 PERTURB_STALE = "--perturb-stale" in sys.argv
+PERTURB_GONEPIN = "--perturb-gonepin" in sys.argv
 PERTURBED = (PERTURB or PERTURB_REPO or PERTURB_OWN or PERTURB_OFFLINE or PERTURB_SEEN or PERTURB_SRC or PERTURB_CACHE
              or PERTURB_MEMO or PERTURB_FALLBACK or PERTURB_LATEST or PERTURB_FBSRC or PERTURB_PROTO or PERTURB_403
              or PERTURB_FOLLOW or PERTURB_LEXICAL or PERTURB_NOAPK or PERTURB_SETTLE or PERTURB_DOWNGRADE
-             or PERTURB_STANDIN or PERTURB_STALE)
+             or PERTURB_STANDIN or PERTURB_STALE or PERTURB_GONEPIN)
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -116,13 +118,14 @@ def load(name, path):
     return m
 P = load("swgpanel_apppins", planted(SERVER, ([('    for x in (v, re.sub(r"-\\d+$", "", v)):\n', "    for x in (v,):\n", "our build suffix kept")] if PERTURB else [])
                                           + ([("        if ver and orp in app_repos:\n", "        if ver:\n", "every server wanted")] if PERTURB_REPO else [])
+                                          + ([("for cid, c in TURN_CLIENTS.items() if cid not in TURN_GONE_CLIENTS\n", "for cid, c in TURN_CLIENTS.items()\n", "a gone app's repository counted")] if PERTURB_GONEPIN else [])
                                           + ([("            break                                     # no network", "            continue  #", "a lookup per version offline")] if PERTURB_OFFLINE else [])
                                           + ([("if seen - t >= _PIN_KEEP]:", "if t < seen]:", "retired when unseen once")] if PERTURB_SEEN else [])
                                           + ([("        src = _pin_source(owner, repo, v)\n", "        src = None\n", "no hosted line")] if PERTURB_SRC else [])
                                           + ([('and _RELEASE_PIN[key].get("src") == sk:', ":", "a cached pin served whatever its source")] if PERTURB_CACHE else [])
                                           + ([("                if sk not in hosted:\n", "                if True:\n", "a lookup per build")] if PERTURB_MEMO else [])
                                           + ([("            if rec is None:                           # not hosted", "            if rec is None and not src:   # not hosted", "no fallback to his release")] if PERTURB_FALLBACK else [])
-                                          + ([("rel = _hosted_latest(owner, repo) or _gh_latest_release(owner, repo)", "rel = _gh_latest_release(owner, repo)", "latest from his repository")] if PERTURB_LATEST else [])
+                                          + ([("rel = _hosted_latest(owner, repo) or _gh_latest_release(", "rel = _gh_latest_release(", "latest from his repository")] if PERTURB_LATEST else [])
                                           + ([("                    rec[\"src\"] = sk                   #", "                    pass  #", "his stand-in unmarked")] if PERTURB_FBSRC else [])
                                           + ([("if str(version).startswith(line + \".\") and any(", "if any(", "the line's version not required")] if PERTURB_PROTO else [])
                                           + ([("                        hosted[sk] = False\n", "                        pass\n", "a refused release not remembered")] if PERTURB_403 else [])
@@ -149,20 +152,24 @@ print("\n[2] which servers want their release")
 deps = {"node_snaps": {
     "n1": {"csqtt": [{"iface": "csqtt1", "fork": "csqtt", "version": "2.1.9-4"},
                      {"iface": "csqtt2", "fork": "csqtt", "line": "2.5", "version": "2.5.0-1"}],
-           "wdtt": [{"iface": "wdtt1", "fork": "amurcanov", "version": "1.2.4-3"},
-                    {"iface": "wdtt2", "fork": "ildarmaga", "version": "1.5.40-2"},
-                    {"iface": "wdtt3", "fork": "ildarmaga", "version": "1.5.99-1"}],
+           "wdtt": [{"iface": "wdtt1", "fork": "qwdtt", "version": "1.4.4-2"},
+                    {"iface": "wdtt2", "fork": "ildarmaga", "version": "1.5.0-4"},
+                    {"iface": "wdtt3", "fork": "qwdtt", "version": "1.4.9-1"},
+                    {"iface": "wdtt4", "fork": "amurcanov", "version": "1.2.4-3"}],
            "turn_proxies": [{"service": "vk-turn-proxy-samosvalishe-56007", "version": "v4.0.3"},
                             {"service": "vk-turn-proxy-WINGS-N-56010", "version": "v3.0.0"},
                             {"service": "vk-turn-proxy-anton48-56011", "version": "srtp-build440"}]},
     "n2": {"wdtt": [{"iface": "wdtt1", "fork": "wdttplus", "version": "18-2"}]}}}
 W = P._pin_wanted(deps)
-check("[2] csqtt (both lines), amurcanov's WDTT, ildarmaga, WDTT-Plus and the hack-diaz proxy, each with its running version",
-      W == {("amurcanov", "csqtt"): {"2.1.9-4", "2.5.0-1"}, ("amurcanov", "proxy-turn-vk-android"): {"1.2.4-3"},
-            ("ildarmaga", "wdtt"): {"1.5.40-2", "1.5.99-1"}, ("Ivan4537", "WDTT-Plus"): {"18-2"},
+check("[2] csqtt (both lines), qWDTT, WDTT-Plus and the hackdiaz proxy, each with its running version",
+      W == {("amurcanov", "csqtt"): {"2.1.9-4", "2.5.0-1"}, ("SpaceNeuroX", "proxy-turn-vk-android"): {"1.4.4-2", "1.4.9-1"},
+            ("Ivan4537", "WDTT-Plus"): {"18-2"},
             ("hackdiaz-dev", "free-turn-proxy"): {"v4.0.3"}}, {"/".join(k): sorted(v) for k, v in W.items()})
-check("[2] WINGS-N and anton48 (their apps live in other repositories) want nothing",
-      ("WINGS-N", "vk-turn-proxy") not in W and ("anton48", "vk-turn-proxy") not in W, sorted("/".join(k) for k in W))
+check("[2] WINGS-N, anton48 and ildarmaga (their apps live in other repositories — ildarmaga/wdtt publishes only its server panel) want nothing",
+      ("WINGS-N", "vk-turn-proxy") not in W and ("anton48", "vk-turn-proxy") not in W and ("ildarmaga", "wdtt") not in W,
+      sorted("/".join(k) for k in W))
+check("[2] amurcanov's WDTT servers want nothing: no fork offers his WDTT app (no VK way left since 2026-12-02)",
+      ("amurcanov", "proxy-turn-vk-android") not in W, sorted("/".join(k) for k in W))
 try:
     P._pin_wanted({"node_snaps": {"n1": {"wdtt": [{"iface": "w1", "fork": 5, "version": "1"}]}}})
     ok = True
@@ -176,9 +183,7 @@ def A(*names):
 REL = {("amurcanov", "csqtt", "v2.5.0"): A("CSQTT-2.5.0.apk"), ("amurcanov", "csqtt", "v2.1.9"): A("CSQTT-universal.apk"),
        ("SanityProtocol", "swg-panel", "csqtt-app-2.1.9"): A("CSQTT-universal.apk"),   # [7]: csqtt apps are hosted by us
        ("SanityProtocol", "swg-panel", "csqtt-app-2.5.1"): A("CSQTT-2.5.1-universal.apk"),
-       ("amurcanov", "proxy-turn-vk-android", "v1.2.4"): A("WDTT-universal.apk"),
-       ("ildarmaga", "wdtt", "v1.5.0"): A("pwdtt-client-linux-amd64", "pwdtt-client-windows-amd64.exe"),
-       ("ildarmaga", "wdtt", "v1.5.40"): A("pwdtt-client-linux-amd64-NOT-THIS-SERVER"),
+       ("SpaceNeuroX", "proxy-turn-vk-android", "v1.4.4"): A("qWDTT-universal.apk"),
        ("Ivan4537", "WDTT-Plus", "v18"): A("WDTT-Plus-v18-universal-release.apk"),
        ("hackdiaz-dev", "free-turn-proxy", "v4.0.3"): A("client-linux-amd64", "server-linux-amd64")}
 CALLS, DOWN, NET = [], set(), {"up": True}
@@ -206,26 +211,24 @@ def api(path):
 P._gh_api = api
 ch = P._turn_warm_pins(deps)
 pin = lambda o, r, v: P._RELEASE_PIN.get((o, r, v)) or {}
-check("[3] csqtt 2.1.9-4 → our csqtt-app-2.1.9 with its Android installer, though 2.5 is newer; amurcanov 1.2.4-3 → v1.2.4; WDTT-Plus 18-2 → v18; hack-diaz v4.0.3",
+check("[3] csqtt 2.1.9-4 → our csqtt-app-2.1.9 with its Android installer, though 2.5 is newer; qWDTT 1.4.4-2 → v1.4.4; WDTT-Plus 18-2 → v18; hackdiaz v4.0.3",
       pin("amurcanov", "csqtt", "2.1.9-4").get("tag") == "v2.1.9" and pin("amurcanov", "csqtt", "2.1.9-4").get("src") == "SanityProtocol/swg-panel@csqtt-app-2.1.9"
       and pin("amurcanov", "csqtt", "2.1.9-4").get("url", {}).get("android") == "https://dl/CSQTT-universal.apk"
-      and pin("amurcanov", "proxy-turn-vk-android", "1.2.4-3").get("tag") == "v1.2.4" and pin("Ivan4537", "WDTT-Plus", "18-2").get("tag") == "v18"
+      and pin("SpaceNeuroX", "proxy-turn-vk-android", "1.4.4-2").get("tag") == "v1.4.4" and pin("Ivan4537", "WDTT-Plus", "18-2").get("tag") == "v18"
       and pin("hackdiaz-dev", "free-turn-proxy", "v4.0.3").get("tag") == "v4.0.3", {k: v.get("tag") for k, v in key(P._RELEASE_PIN).items()})
 check("[3] each OS's installer decided once, per OS — the CLI's Linux client, never its server; no OS without one",
       pin("hackdiaz-dev", "free-turn-proxy", "v4.0.3").get("url") == {"linux": "https://dl/client-linux-amd64"}, pin("hackdiaz-dev", "free-turn-proxy", "v4.0.3").get("url"))
-check("[3] ildarmaga 1.5.40-2 (source 1.5.0 + our patch) follows its override to v1.5.0, never upstream v1.5.40",
-      pin("ildarmaga", "wdtt", "1.5.40-2").get("tag") == "v1.5.0", pin("ildarmaga", "wdtt", "1.5.40-2"))
-check("[3] a version no release names is not pinned (ildarmaga 1.5.99-1); csqtt 2.5.0-1 (a build the panel does not list) is his v2.5.0",
-      ("ildarmaga", "wdtt", "1.5.99-1") not in P._RELEASE_PIN and pin("amurcanov", "csqtt", "2.5.0-1").get("tag") == "v2.5.0"
+check("[3] a version no release names is not pinned (qWDTT 1.4.9-1); csqtt 2.5.0-1 (a build the panel does not list) is his v2.5.0",
+      ("SpaceNeuroX", "proxy-turn-vk-android", "1.4.9-1") not in P._RELEASE_PIN and pin("amurcanov", "csqtt", "2.5.0-1").get("tag") == "v2.5.0"
       and not pin("amurcanov", "csqtt", "2.5.0-1").get("src"), "")
 check("[3] the pass says serve.json changed", ch is True, ch)
 CALLS.clear()
 ch2 = P._turn_warm_pins(deps)
 check("[3] the next 5-minute pass asks nothing (pins kept, the miss rests an hour) and changes nothing", not CALLS and ch2 is False, (CALLS, ch2))
-P._PIN_TRIED.clear(); CALLS.clear(); DOWN.add(("ildarmaga", "wdtt"))
+P._PIN_TRIED.clear(); CALLS.clear(); DOWN.add(("SpaceNeuroX", "proxy-turn-vk-android"))
 P._turn_warm_pins(deps); n1 = len(CALLS); P._turn_warm_pins(deps); n2 = len(CALLS)
 check("[3] a failing lookup (403) is rested an hour like a miss — asked once, not every pass",
-      n1 >= 1 and n2 == n1 and ("ildarmaga", "wdtt", "1.5.99-1") in P._PIN_TRIED, (n1, n2, sorted(key(P._PIN_TRIED))))
+      n1 >= 1 and n2 == n1 and ("SpaceNeuroX", "proxy-turn-vk-android", "1.4.9-1") in P._PIN_TRIED, (n1, n2, sorted(key(P._PIN_TRIED))))
 DOWN.clear(); P._PIN_TRIED.clear(); CALLS.clear(); NET["up"] = False
 held = {k: P._RELEASE_PIN.pop(k, None) for k in [("amurcanov", "csqtt", "2.1.9-4"), ("Ivan4537", "WDTT-Plus", "18-2")]}
 P._turn_warm_pins(deps)
@@ -250,7 +253,7 @@ P._turn_warm_pins(deps2, refresh=True)
 check("[3] the hourly refresh drops nothing either while a version was seen within the hour (F24)",
       set(P._RELEASE_PIN) == before and P._turn_pins_view() == vbefore, sorted(key(P._RELEASE_PIN)))
 check("[3] …and asks a pin's own tag once (no -N spellings first)",
-      CALLS.count("/repos/amurcanov/proxy-turn-vk-android/releases/tags/v1.2.4") == 1 and not any("1.2.4-3" in c for c in CALLS), CALLS)
+      CALLS.count("/repos/SpaceNeuroX/proxy-turn-vk-android/releases/tags/v1.4.4") == 1 and not any("1.4.4-2" in c for c in CALLS), CALLS)
 CSQ, IMG = ("amurcanov", "csqtt", "2.1.9-4"), ("Ivan4537", "WDTT-Plus", "18-2")
 for k in P._PIN_SEEN:
     if k != CSQ:
@@ -308,7 +311,7 @@ cat = {"servers": [], "pins": {"amurcanov/csqtt": {"2.1.9-4": {"tag": "v2.1.9"},
                                 "hackdiaz-dev/free-turn-proxy": {"v4.0.3": {"tag": "v4.0.3"}},
                                 "Ivan4537/WDTT-Plus": {"18-2": {"tag": "v18"}}}}
 own = S._own_pins(cat, peers).get("pins")
-check("[6] a subscriber is handed only its own servers' versions (csqtt 2.1.9-4, hack-diaz v4.0.3) — not 2.5.0-1 or WDTT-Plus 18-2 run elsewhere",
+check("[6] a subscriber is handed only its own servers' versions (csqtt 2.1.9-4, hackdiaz v4.0.3) — not 2.5.0-1 or WDTT-Plus 18-2 run elsewhere",
       own == {"amurcanov/csqtt": {"2.1.9-4": {"tag": "v2.1.9"}}, "hackdiaz-dev/free-turn-proxy": {"v4.0.3": {"tag": "v4.0.3"}}}, own)
 rv = S._running_versions({"wdtt": {"w1": {"iface": "w1", "version": "18-2"}, "bad": 5},
                           "csqtt": [{"iface": ["x"]}, {"iface": "c1", "version": "2.1.9-4"}, "junk"]})

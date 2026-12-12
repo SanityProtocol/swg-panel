@@ -74,8 +74,8 @@
     Peer:      [{ name: "public_key", num: 1, type: "bytes" }, { name: "preshared_key", num: 2, type: "bytes" },
                 { name: "allowed_ips", num: 3, type: "msg", msg: "Cidr", repeated: true }],
     WireGuard: [{ name: "iface", num: 1, type: "msg", msg: "Interface" }, { name: "peer", num: 2, type: "msg", msg: "Peer" },
-                { name: "endpoint", num: 3, type: "msg", msg: "Endpoint" }],
-    AmneziaWG: [{ name: "awg_quick_config", num: 1, type: "string" }],
+                { name: "endpoint", num: 3, type: "msg", msg: "Endpoint" }, { name: "title", num: 4, type: "string" }],
+    AmneziaWG: [{ name: "awg_quick_config", num: 1, type: "string" }, { name: "title", num: 2, type: "string" }],
     Turn:      [{ name: "endpoint", num: 1, type: "msg", msg: "Endpoint" }, { name: "link", num: 2, type: "string" },
                 { name: "threads", num: 3, type: "uint32", opt: true }, { name: "use_udp", num: 4, type: "bool", opt: true },
                 { name: "no_obfuscation", num: 5, type: "bool", opt: true }, { name: "local_endpoint", num: 6, type: "msg", msg: "Endpoint" },
@@ -150,7 +150,7 @@
   }
 
   // ── a fork's NAME for an end user ({fork} in a server-name template): each page hands its catalog's (q189 HE-8 —
-  // "samosvalishe 56005" was the raw id of a fork renamed hack-diaz). Identity until a page sets it.
+  // "samosvalishe 56005" was the raw id of a fork renamed hackdiaz). Identity until a page sets it.
   var forkName = function (f) { return f; };
   // ── the CLI builds a fork's catalog offers (its cli_authors, native first) — each page hands its own; none = the table ──
   var cliAuthorsOf = function () { return null; };
@@ -208,21 +208,37 @@
     if (isAwg) {
       config.awg = { awg_quick_config: String(rawConf || "").replace(/^([ \t]*Endpoint[ \t]*=).*$/m, "$1 " + LOCAL_HOST + ":" + LOCAL_PORT) };
     } else {
-      var iface = { private_key: b64ToBytes(cf.privkey), addrs: splitList(cf.address), dns: (cf.dns || []).slice() };
-      if (cf.mtu) iface.mtu = +cf.mtu || 1280;
-      var peer = { public_key: b64ToBytes(cf.server_pubkey) };
-      if (cf.psk) peer.preshared_key = b64ToBytes(cf.psk);
-      peer.allowed_ips = splitList(cf.allowed).map(function (c) {
-        var sp = c.split("/"), a = sp[0], pfx = sp[1];
-        return { addr: ipToBytes(a), prefix: pfx != null ? +pfx : (a.indexOf(":") >= 0 ? 128 : 32) };
-      });
-      config.wg = { iface: iface, peer: peer, endpoint: { host: LOCAL_HOST, port: LOCAL_PORT } };   // WG dials the local turn client
+      config.wg = wingsvWg(cf, { host: LOCAL_HOST, port: LOCAL_PORT });   // WG dials the local turn client
     }
     return new Uint8Array(pbEncodeMsg("Config", config));
   }
+  function wingsvWg(cf, endpoint) {   // a wingsv.WireGuard from a parsed .conf
+    var iface = { private_key: b64ToBytes(cf.privkey), addrs: splitList(cf.address), dns: (cf.dns || []).slice() };
+    if (cf.mtu) iface.mtu = +cf.mtu || 1280;
+    var peer = { public_key: b64ToBytes(cf.server_pubkey) };
+    if (cf.psk) peer.preshared_key = b64ToBytes(cf.psk);
+    peer.allowed_ips = splitList(cf.allowed).map(function (c) {
+      var sp = c.split("/"), a = sp[0], pfx = sp[1];
+      return { addr: ipToBytes(a), prefix: pfx != null ? +pfx : (a.indexOf(":") >= 0 ? 128 : 32) };
+    });
+    return { iface: iface, peer: peer, endpoint: endpoint };
+  }
+  // A DIRECT WG / AWG profile for WINGS V (no turn hop; 1.8.12 item 24), as the app's own share links build one
+  // (WingsImportParser buildWireGuardProfileLink / buildAmneziaProfileLink): WireGuard = type VK (1) + backend WIREGUARD (4)
+  // + wg with the server's endpoint (split at the last ':', as the app's parseEndpoint does); AmneziaWG = type AMNEZIAWG (3)
+  // + backend AMNEZIAWG_TL (8) + the whole .conf. `title` names the profile.
+  function wingsvDirect(baseConf, awg, title) {
+    var cf = parseFullConf(baseConf), ep = String(cf.endpoint || ""), i = ep.lastIndexOf(":");
+    var config = awg ? { ver: 1, type: 3, backend: 8, awg: { awg_quick_config: String(baseConf || ""), title: title || "" } }
+      : { ver: 1, type: 1, backend: 4, wg: wingsvWg(cf, { host: i >= 0 ? ep.slice(0, i) : ep, port: i >= 0 ? (+ep.slice(i + 1) || 0) : 0 }) };
+    if (!awg) config.wg.title = title || "";
+    return wingsvPack(new Uint8Array(pbEncodeMsg("Config", config)));
+  }
   function wingsvLink(baseConf, tp, vk, clientSettings) {
+    return wingsvPack(wingsvConfigBytes(parseFullConf(baseConf), tp, vk, baseConf, clientSettings));   // vk = the VK-link list (or string); wingsvConfigBytes normalizes → Turn.links[] / Turn.link (empty → omitted)
+  }
+  function wingsvPack(proto) {   // wingsv:// + base64url(0x12 ‖ zlib(proto))
     if (typeof CompressionStream === "undefined") return Promise.reject(new Error("this browser can't build a wingsv:// link (no CompressionStream) — copy the fields into the WINGS V app manually"));
-    var proto = wingsvConfigBytes(parseFullConf(baseConf), tp, vk, baseConf, clientSettings);   // vk = the VK-link list (or string); wingsvConfigBytes normalizes → Turn.links[] / Turn.link (empty → omitted)
     var stream = new CompressionStream("deflate"); var w = stream.writable.getWriter(); w.write(proto); w.close();
     return new Response(stream.readable).arrayBuffer().then(function (buf) {
       var comp = new Uint8Array(buf);
@@ -299,7 +315,6 @@
     }
     var dnsMode = String((cs || {}).dns || "").trim(); if (dnsMode && dnsMode !== "auto") o.dns = dnsMode;   // plain|doh (auto = default → omit)
     var dnss = String((cs || {}).dnss || "").trim(); if (dnss) o.dnss = dnss;   // custom DNS servers (-dns-servers)
-    if (csBool(cs, "mcap", false)) o.mcap = true;                   // manual VK captcha
     var key = (tp.wrap_key || "").trim();
     if (key) { o.obf = obfProfileOf(cs, tp); o.key = key; }             // omitted → server must also run obf none
     // Stable per-peer Client ID for attribution. We run the server OPEN (no clients.json), so cid never gates auth;
@@ -422,6 +437,7 @@
     wingsv:   { app: "WINGS V",        platform: "Android", author: "WINGS-N" },
     anton48:  { app: "VK TURN Proxy",  platform: "iOS",     author: "anton48" },
     freeturn: { app: "FreeTurn",       platform: "Android", author: "samosvalishe" },   // a fork id, as the others: artLabel names it (forkLabel)
+    rawline:  { app: "Rawline",        platform: "Windows · Linux · macOS · Android", author: "ttrroyy" },   // Rawline + RawlineMobile; OS names need no translation
     vktgz:    { app: "VK TURN Proxy",  platform: "Android", author: "MYSOREZ" }
   };
   // A server name may be a TEMPLATE. The sheet that sets it is per (fork, OS), so one literal string names every
@@ -602,6 +618,18 @@
         hint: "Scan the QR with the FreeTurn app (hackdiaz-dev/turn-proxy-android), or paste the freeturn:// link — it carries the VK call link and the whole config.",
         text: freeturnLink(tp, baseConf, vkList, cs, fork) };
     }
+    if (enc === "rawline") {
+      // Rawline (desktop) / RawlineMobile (ttrroyy) read the same freeturn:// link, every key we write (Rawline
+      // freeturn.cpp:72-90, RawlineMobile Freeturn.kt:80-113) — but a link with no `transport` puts their relay on tcp, where
+      // the FreeTurn app's default is udp. So nothing saved (the sub page hands only saved values) or "auto" → udp
+      // (operator, 2026-11-24); a saved tcp stays tcp. Own label + hint: the peer sheet shows them (peer-ui.js).
+      var csR = {}; for (var ck in cs) if (Object.prototype.hasOwnProperty.call(cs, ck)) csR[ck] = cs[ck];
+      if (!csR.transport || csR.transport === "auto") csR.transport = "udp";
+      return { fork: fork, app: "Rawline", label: clientLabel(fork, "rawline"), ext: "txt", uri: true, qr: true, vkMissing: vkMissing, enc: enc,
+        vk: true, vkLinks: vkList, vkEmbedded: true,
+        hint: "Paste the freeturn:// link into Rawline (Server → Add profile from clipboard) or RawlineMobile (Add profile → Import from clipboard), or scan the QR in RawlineMobile — it carries the VK call link and the whole config.",
+        text: freeturnLink(tp, baseConf, vkList, csR, fork) };
+    }
     // sidecar forks (cacggghp / Moroka8 / unknown): WG dials the local client on :9000
     var sidecar = baseConf.replace(/^([ \t]*Endpoint[ \t]*=).*$/m, "$1 127.0.0.1:9000");
     sidecar = /^[ \t]*MTU[ \t]*=/m.test(sidecar) ? sidecar.replace(/^([ \t]*MTU[ \t]*=).*$/m, "$1 1280")
@@ -625,7 +653,11 @@
       }
       // free-turn's -links and MYSOREZ's -vk take every call comma-joined (a stream pool each); Moroka8's -vk-link takes one.
       var vkArg = (a === "samosvalishe" || a === "MYSOREZ") && vkList.length ? vkList.join(",") : vkText;
-      return "./client -listen 127.0.0.1:9000 -peer " + listen + link + vkArg + obf + (rawExtra ? " " + rawExtra : "");
+      // free-turn (v5) joins a vk.ru call only with a VK web session and will not start without one: the command names
+      // the file it reads it from — the browser's Cookie line for vk.ru; the CLI writes renewed cookies back into it
+      // (cmd/client/main.go resolveVKSession). The flag outranks VK_COOKIES and a saved session; a WorkSpace link ignores it.
+      var cookies = (a === "samosvalishe") ? " -vk-cookies-file ./vk-cookies.txt" : "";
+      return "./client -listen 127.0.0.1:9000 -peer " + listen + link + vkArg + cookies + obf + (rawExtra ? " " + rawExtra : "");
     }
     var authors = authorForks.map(function (a) { return { fork: a, cmd: authorCmd(a), native: (a === fork) }; });
     return { fork: fork, app: fork, label: clientLabel(fork, "sidecar"), ext: "conf", qr: true, vkMissing: vkMissing, enc: enc,
@@ -643,7 +675,7 @@
   //     matches quick_link.py build_link: version/type envelope, sort_keys, compact, url-safe base64 no padding).
   //   • "wdtt" (Android/desktop) → the native WDTT app / qWDTT / PWDTT deep-link, verbatim db.go:
   //     wdtt://<ip>:<dtlsPort>:<wgPort>:<tunPort>:<password>:<vkHash>.
-  // w = { password, endpoint_host, dtls_port, wg_port, tun_port?, vk_links[], vk_hash? }.
+  // w = { password, endpoint_host, dtls_port, wg_port, tun_port?, vk_links[], vk_hash?, dk? }.
   function stripVkUrl(u) {   // full VK call link → bare hash (mirrors the WDTT server's stripVkUrl)
     u = String(u || "").trim();
     if (u.indexOf("/") >= 0) u = u.slice(u.lastIndexOf("/") + 1);
@@ -659,7 +691,10 @@
   // parts.size>=6 with a hash at index 5, and a 5-field link (no hash) silently loses the password on those clients
   // ("Пароль не указан"). When there's no VK hash we still keep the 6th field present (empty) AND, more importantly,
   // route qWDTT to its native qwdtt:// scheme where the password lives in `pass=`, so it's never misread.
-  function wdttArtifact(w, asClient) {
+  // `cid` is the catalog client id: an encoder can serve two apps (qwdtt = qWDTT and qWDTT Legacy, wdttplus = TARVIS and
+  // MCRF) that differ in what they need. `vkMissing` is always the fact (no VK hash at all); `vkOptional` says this app needs none — the caller
+  // then shows no VK warning or note for it.
+  function wdttArtifact(w, asClient, cid) {
     w = w || {};
     var vkList = (Array.isArray(w.vk_links) ? w.vk_links : (w.vk_links ? [w.vk_links] : [])).map(function (s) { return (s || "").trim(); }).filter(Boolean);
     var vkHashes = vkList.map(stripVkUrl).filter(Boolean);
@@ -670,9 +705,9 @@
     var pass = (w.password || "");
     var enc = asClient || "anton48";
     if (enc === "wdttplus") {
-      // WDTT-Plus clickable link: a VALID URI (authority="connect" + query string), NOT the colon form. The colon
+      // TARVIS (ex WDTT-Plus) clickable link: a VALID URI (authority="connect" + query string), NOT the colon form. The colon
       // `wdtt://ip:dtls:wg:tun:pass:hash` has five colons in its authority, which the OS rejects as an "unsupported
-      // link" before it can reach the app — so a click does nothing. WDTT-Plus's parser reads v/host/dtls/wg/local/
+      // link" before it can reach the app — so a click does nothing. TARVIS's parser reads v/host/dtls/wg/local/
       // password/hashes from the query (and still accepts the colon form on paste), so the query form both clicks AND pastes.
       var wp = ["v=1", "host=" + encodeURIComponent(host), "dtls=" + encodeURIComponent(dtls),
                 "wg=" + encodeURIComponent(wg), "local=" + encodeURIComponent(tun),
@@ -680,8 +715,14 @@
       if (vkHashes.length) wp.push("hashes=" + encodeURIComponent(vkHashes.join(",")));
       if (w.name) wp.push("name=" + encodeURIComponent(w.name));
       var uriW = "wdtt://connect?" + wp.join("&");
-      return { fork: "WDTT", app: "WDTT-Plus", label: "WDTT via WDTT-Plus (Android · wdtt://connect)", ext: "txt", uri: true, qr: true, vkMissing: vkMissing, enc: enc,
-        hint: "Scan the QR or open the wdtt:// link in WDTT-Plus.", text: uriW };
+      // No VK warning for the TARVIS app from v22 on (operator, 2026-12-09): a new install takes its TURN from VK Teams, where
+      // the link's hashes are ignored; they stay in the link for its other modes. The same rule as qWDTT's below — `w.version`
+      // is the release of the app handed out (the sub page's pin, the device card's running build; none = the latest) —
+      // but TARVIS versions are whole numbers (v20, 22-1): read the major alone. MCRF shares this encoder and keeps the warning.
+      var tv = /^v?(\d+)/.exec(String(w.version || "").trim());
+      return { fork: "WDTT", app: "TARVIS", label: "WDTT via TARVIS (Android · wdtt://connect)", ext: "txt", uri: true, qr: true, vkMissing: vkMissing,
+        vkOptional: cid === "wdttplus" && (!tv || +tv[1] >= 22), enc: enc,
+        hint: "Scan the QR or open the wdtt:// link in TARVIS.", text: uriW };
     }
     if (enc === "qwdtt") {
       // qWDTT native: query params, password appended LAST and unencoded (so & / @ in a password survive). peer=host:dtls.
@@ -689,13 +730,23 @@
       if (w.name) q.push("name=" + encodeURIComponent(w.name));
       if (vkHashes.length) q.push("hashes=" + encodeURIComponent(vkHashes.join(",")));
       if (w.workers) q.push("workers=" + encodeURIComponent(w.workers));
+      // The server's diagnostics key (qWDTT 1.5.1 SubscriptionImport reads `dk`): a probe under it is answered even for a
+      // password the server refuses, with the reason. Panel-owned (gen_wdtt_diag_key); only a qWDTT server's record sends it.
+      if (w.dk) q.push("dk=" + encodeURIComponent(w.dk));
       // Deliberately NO raw port here. Neither importer reads one (SubscriptionImport and ProfilesTab take
       // name/peer/hashes/workers/port/pass, plus dtls_port|server_port), the connect path resolves it from an
       // app-wide preference whose default IS the port we fix RAW at, and a longer payload only makes the QR
       // denser. There is nothing for the link to say.
       q.push("port=" + encodeURIComponent(tun));
       var uriq = "qwdtt://config?" + q.join("&") + "&pass=" + pass;
-      return { fork: "WDTT", app: "qWDTT", label: "WDTT via qWDTT (Android · qwdtt://)", ext: "txt", uri: true, qr: true, vkMissing: vkMissing, enc: enc,
+      // No VK warning for the qWDTT app (operator, 2026-12-09): since 1.5.0 it takes its TURN from VK Teams by default and
+      // its VK hashes are optional («VK-хеши (не обязательны)»). The hashes stay in the link for its «Ссылки VK» mode.
+      // qWDTT Legacy (1.4.3, the same encoder) has no such mode and keeps the warning. So does a qWDTT app of a 1.4 release:
+      // `w.version` names the release of the app handed out — on the sub page its pin (a qWDTT server still on 1.4, a rollback
+      // hold or before its update, pins the 1.4 app), on the device card a running qWDTT server's build. None → the latest app.
+      var qv = /^v?(\d+)\.(\d+)/.exec(String(w.version || "").trim());
+      var teams = !qv || +qv[1] > 1 || (+qv[1] === 1 && +qv[2] >= 5);
+      return { fork: "WDTT", app: "qWDTT", label: "WDTT via qWDTT (Android · qwdtt://)", ext: "txt", uri: true, qr: true, vkMissing: vkMissing, vkOptional: cid === "qwdtt" && teams, enc: enc,
         hint: "Scan the QR or open the qwdtt:// link in the qWDTT app (Android) or PWDTT (desktop).", text: uriq };
     }
     if (enc === "anton48" || enc === "vkturnproxy") {
@@ -705,11 +756,11 @@
         hint: "Open the link on the iPhone (or VK TURN Proxy → Settings → Import from connection link) to import in WRAP-A mode.", text: uri2 };
     }
     if (enc === "pwdttilg") {
-      // ildarmaga's PWDTT build (shipped in ildarmaga/wdtt releases) DROPPED the colon form — its
-      // pkg/sharelink/codec.go Decode() rejects any wdtt:// payload containing ':' outright, as
+      // ildarmaga's PWDTT build (released from ildarmaga/pwdtt-client; its June build in ildarmaga/wdtt
+      // DROPPED the colon form — pkg/sharelink/codec.go Decode() rejected any wdtt:// payload containing ':' as
       // "устаревший colon-формат", which is why users saw "Ссылка wdtt:// повреждена — нет ip/порта/пароля
-      // внутри" for a link that is perfectly valid for every other WDTT app. Current import is a base64 JSON
-      // payload (pkg/sharelink/payload.go). Note what is NOT in it: no wg port and no tun port — this client
+      // внутри" for a link that is perfectly valid for every other WDTT app). Its import is a base64 JSON
+      // payload (backend/subscription.go parseJSONWdtt; a colon-SHAPED payload is read as colon again since 0.3.352). Note what is NOT in it: no wg port and no tun port — this client
       // derives RAW as dtls+3 unless `raw` overrides, so sending them would be meaningless.
       // Encode() requires ip, pass and dtls>0; base64 is StdEncoding, and its Decode accepts the unpadded form too.
       var pl = { ip: host, dtls: parseInt(dtls, 10) || 56000, pass: pass };
@@ -735,6 +786,8 @@
   // Format is authoritative from the app's own CsqttLinkTest.kt: host = server IP (IPv6 gets bracketed by the app on
   // read, so we just URL-encode it), peer = the DTLS listen port, password URL-encoded, hashes = VK call hashes joined
   // by '+' (a literal '+' inside a hash is %2B-escaped), max 6, omitted when there are none. `c` = {host,port,password,hashes[]}.
+  // The panel writes no `hashes` into a csqtt:// link (the operator, 2026-12-03), nor into an mrtt:// one (MRTT 1.3's app
+  // drops them on import, LegacyMrttLink.kt); only the iPhone import carries the user's links, as its vkLink.
   // ── csqtt 2.5+ link: the same connect payload, SEALED. The 2.5 app accepts only this form (it rejects the plain
   // csqtt://connect?… link 2.1 takes): csqtt:// + base64url(iv ‖ AES-256-GCM(payload) ‖ tag), the key SHA-256 of a fixed
   // seed, the iv the first 12 bytes of HMAC-SHA256(key, payload) — so one payload is one link. Mirrors the 2.5 server's
@@ -742,6 +795,9 @@
   // The payload's escaping is the server's url_encode: everything but A–Z a–z 0–9 - _ . ~ as %XX (encodeURIComponent
   // would leave !'()* bare). Web Crypto is async, so this artifact is a buildAsync one.
   var CSQTT_LINK_SEED = "csqtt-chiper-key";   // sic — the authors' spelling, byte for byte
+  // MRTT (csqtt line `mrtt`): the same seal under its own seed and scheme, read by the MRTT app (LegacyMrttLink.kt; v=2 =
+  // host, peer, password). A csqtt:// link means nothing to it.
+  var MRTT_LINK_SEED = "mrtt-chiper-key";
   function csqttUrlEnc(v) {
     var b = new TextEncoder().encode(String(v == null ? "" : v)), out = "";
     for (var i = 0; i < b.length; i++) {
@@ -751,11 +807,11 @@
     }
     return out;
   }
-  function csqttSeal(payload) {
+  function csqttSeal(payload, mrtt) {
     var sub = typeof crypto !== "undefined" && crypto.subtle;
-    if (!sub) return Promise.reject(new Error("this browser can't build a csqtt 2.5 link (no Web Crypto — open the page over HTTPS)"));
+    if (!sub) return Promise.reject(new Error("this browser can't build " + (mrtt ? "an MRTT" : "a csqtt 2.5") + " link (no Web Crypto — open the page over HTTPS)"));
     var enc = new TextEncoder(), pt = enc.encode(payload);
-    return sub.digest("SHA-256", enc.encode(CSQTT_LINK_SEED)).then(function (kh) {
+    return sub.digest("SHA-256", enc.encode(mrtt ? MRTT_LINK_SEED : CSQTT_LINK_SEED)).then(function (kh) {
       return Promise.all([sub.importKey("raw", kh, { name: "HMAC", hash: "SHA-256" }, false, ["sign"]),
                           sub.importKey("raw", kh, { name: "AES-GCM" }, false, ["encrypt"])]);
     }).then(function (ks) {
@@ -764,17 +820,29 @@
         return sub.encrypt({ name: "AES-GCM", iv: iv }, ks[1], pt).then(function (ct) {
           var all = new Uint8Array(12 + ct.byteLength); all.set(iv); all.set(new Uint8Array(ct), 12);
           var bin = ""; for (var i = 0; i < all.length; i++) bin += String.fromCharCode(all[i]);
-          return "csqtt://" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+          return (mrtt ? "mrtt://" : "csqtt://") + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
         });
       });
     });
   }
   // `line` — the csqtt line the server runs ("" / "2.1" = the plain link every 2.1 app takes; 2.5 = the sealed one).
+  // A 2.1-line build → the MCRF Windows engine that speaks it (mcrf-desktop CsqttGenerations: 2.0, 2.1.5, 2.1.9); no version
+  // known = the 2.1.9 the panel installs; any other build → none (the app asks rather than dial the wrong wire).
+  function mcrfGeneration(ver) {
+    var v = String(ver || "").trim();
+    if (!v || /^2\.1\.9([.-]|$)/.test(v)) return "2.1.9";
+    if (/^2\.1\.5([.-]|$)/.test(v)) return "2.1.5";
+    if (/^2\.0([.-]|$)/.test(v)) return "2.0";
+    return null;
+  }
   function csqttArtifact(c, asClient, line) {
     c = c || {};
-    // TURN-credential hashes: the peer's own vk_hash + every VK call link on the user (each stripped to its bare
-    // hash), deduped, max 6. One place — both the operator app and the sub page pass raw {vk_hash, vk_links} and
-    // get identical hashes. A caller may still pass a pre-built `hashes` array (tests / advanced) to override.
+    // VK call hashes: the peer's own vk_hash + every VK call link on the user (each stripped to its bare hash), deduped.
+    // Only the iPhone import (vkturnproxy://) carries them. A csqtt:// link carries none and warns of none (the operator,
+    // 2026-12-03): VK has let no guest into a call since 2026-12-02. Nor does an mrtt:// one: the MRTT app takes its TURN
+    // itself (VK Teams by default since its 1.6, no call link; a VK or MAX account its fallback). One place — both the operator
+    // app and the sub page pass raw {vk_hash, vk_links} and get identical links. A caller may still pass a pre-built
+    // `hashes` array (tests / advanced) to override.
     var hs = c.hashes;
     if (!hs) {
       hs = [];
@@ -796,25 +864,35 @@
         vkLink: hs.map(function (h) { return "https://vk.ru/call/join/" + h; }).join("\n") };
       var uriA = "vkturnproxy://import?data=" + b64urlUtf8(jsonSortedCompact({ version: 1, type: "connection", settings: s }));
       return { fork: "csqtt", app: "VK TURN Proxy", label: "CSQTT via VK TURN Proxy (iOS) by anton48", ext: "txt", uri: true, qr: false,
-        vkMissing: hs.length === 0, enc: asClient, hint: "Open the link on the iPhone (or VK TURN Proxy → Settings → Import from connection link) to import in csqtt mode. It needs VK TURN Proxy build 364 or newer — an older build imports it as a WireGuard server without keys.", text: uriA };
+        vkMissing: false, enc: asClient, hint: "Open the link on the iPhone (or VK TURN Proxy → Settings → Import from connection link) to import in csqtt mode. It needs VK TURN Proxy build 364 or newer — an older build imports it as a WireGuard server without keys.", text: uriA };
     }
-    hs = hs.slice(0, VK_LINK_CAPS.csqtt);
-    var vkMissing = hs.length === 0;   // VK hashes are the TURN credential; a link without them only works for a self-test
     if (line && line !== "2.1") {
-      // 2.5: the sealed link, and a QR — the 2.5 app scans one. `src` is the payload it seals: what the link IS, for a
-      // caller that must tell two links apart before the async seal resolves.
+      // 2.5 (and mrtt): the sealed link, and a QR — the 2.5 app scans one. `src` is the payload it seals: what the link IS,
+      // for a caller that must tell two links apart before the async seal resolves. mrtt seals the same payload under its
+      // own seed and scheme (MRTT_LINK_SEED) — before 2.5's, since every line but 2.1 lands here.
       var p25 = "connect?v=2&host=" + csqttUrlEnc(c.host) + "&peer=" + (parseInt(c.port, 10) || 46000)
-        + (c.password ? "&password=" + csqttUrlEnc(c.password) : "") + (hs.length ? "&hashes=" + hs.map(csqttUrlEnc).join("+") : "");
+        + (c.password ? "&password=" + csqttUrlEnc(c.password) : "");
+      if (line === "mrtt") {
+        // `src` names the scheme too: a sheet that caches the sealed link by `src` (js/peer-ui.js useCsqttCfg) seals again when
+        // its server moves between 2.5 and MRTT — the payload alone is the same on both.
+        // No VK-link warning: the MRTT app takes its TURN itself — VK Teams by default since its 1.6, no call link, no sign-in.
+        return { fork: "csqtt", app: "MRTT", label: "MRTT (mrtt://)", ext: "txt", uri: true, qr: true,
+          vkMissing: false, hint: "Open the mrtt:// link in the MRTT app, or scan the QR.", src: "mrtt:" + p25,
+          buildAsync: function () { return csqttSeal(p25, true); } };
+      }
       return { fork: "csqtt", app: "CSQTT", label: "CSQTT (csqtt://connect)", ext: "txt", uri: true, qr: true,
-        vkMissing: vkMissing, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", src: p25,
+        vkMissing: false, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", src: p25,
         buildAsync: function () { return csqttSeal(p25); } };
     }
     var qp = ["v=2", "host=" + encodeURIComponent(String(c.host || "")),
               "peer=" + (parseInt(c.port, 10) || ""), "password=" + encodeURIComponent(String(c.password || ""))];
-    if (hs.length) qp.push("hashes=" + hs.map(function (h) { return h.replace(/\+/g, "%2B"); }).join("+"));
+    // MCRF (its encoder is wdttplus — no TARVIS app speaks csqtt): its Windows app asks which csqtt generation a plain link
+    // is unless the link says (mcrf-desktop CsqttGenerations.Hint); its Android app reads a plain link as 2.1.9 and ignores it.
+    // The generation is the build the server runs (mcrfGeneration); a build it has no engine for names none, so the app asks.
+    if (asClient === "wdttplus") { var mg = mcrfGeneration(c.version); if (mg) qp.push("mcrf_generation=" + mg); }
     var uri = "csqtt://connect?" + qp.join("&");
     // qr:false — the CSQTT app has no scanner yet, so a QR is a dead end for the user. Link only until it does.
-    // ⚠️ THE LABEL NAMED A PLATFORM, AND THERE ARE SEVERAL. This link serves the CSQTT app (Android) and FOCSQ /
+    // ⚠️ THE LABEL NAMED A PLATFORM, AND THERE ARE SEVERAL. This link serves the CSQTT app (Android) and
     // La Lune (Android + desktop), and anton48's iOS VK TURN Proxy still reads it when pasted (build 364+,
     // BackupManager.parseCsqttLink) — though the panel hands that app its own vkturnproxy:// link (the branch
     // above), since it keeps only the first hash of this one. So the label must not say "Android". The platform comes out; the app family and
@@ -822,7 +900,7 @@
     // was tried and reverted: `artLabel` runs this through T(), and a URL scheme is not a sentence anyone
     // can translate — it would be catalogue noise for a string that is a literal in every language.)
     return { fork: "csqtt", app: "CSQTT", label: "CSQTT (csqtt://connect)", ext: "txt", uri: true, qr: false,
-      vkMissing: vkMissing, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", text: uri };
+      vkMissing: false, hint: "Open the csqtt:// link in your csqtt app, or paste it in.", text: uri };
   }
 
   // The label is composed here as English prose ("<fork> via <app> (<platform>) by <author>"), which no catalog
@@ -830,5 +908,5 @@
   // placeholder string instead, the way it already does for every other composed sentence.
   function clientMeta(enc) { var m = CLIENT_META[enc]; return m ? { app: m.app, platform: m.platform, author: m.author } : null; }
   root.SWGTurn = { setForkLabel: function (fn) { if (typeof fn === "function") forkName = fn; },
-    setCliAuthors: function (fn) { if (typeof fn === "function") cliAuthorsOf = fn; }, vkLinkCaps: VK_LINK_CAPS, artifact: artifact, clientMeta: clientMeta, fork: label, label: label, nativeEncoder: nativeEncoder, encoderFork: encoderFork, amneziaVpn: amneziaVpnLink, wdttArtifact: wdttArtifact, csqttArtifact: csqttArtifact, stripVkUrl: stripVkUrl };
+    setCliAuthors: function (fn) { if (typeof fn === "function") cliAuthorsOf = fn; }, vkLinkCaps: VK_LINK_CAPS, artifact: artifact, clientMeta: clientMeta, fork: label, label: label, nativeEncoder: nativeEncoder, encoderFork: encoderFork, amneziaVpn: amneziaVpnLink, wingsvDirect: wingsvDirect, wdttArtifact: wdttArtifact, csqttArtifact: csqttArtifact, stripVkUrl: stripVkUrl };
 })(typeof window !== "undefined" ? window : this);

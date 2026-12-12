@@ -554,11 +554,14 @@ export async function subEncryptPeer(uid, pid, privkey, psk, unlockKey) {
 // Is the subscriptions feature switched on for this panel?
 export function subFeatureOn() { return !!(((Store.panelSettings || {}).subscriptions || {}).enabled); }
 // The per-user subscription records (enabled + the SK-wrapped escrow), briefly cached.
+// A read that failed answers this: empty, so every caller reads "no record" as before, and its own object, so blobConfig can tell
+// "couldn't ask" from "no record" — it said "No stored config — re-issue" about an intact key while the panel was unreachable.
+const SUB_USERS_UNREAD = Object.freeze({});
 let _subUsersCache = { at: 0, map: null };
 export async function subUsersMap(force) {
   if (!force && _subUsersCache.map && Date.now() - _subUsersCache.at < 4000) return _subUsersCache.map;
-  try { const r = await api.subUsers(); _subUsersCache = { at: Date.now(), map: (r && r.ok && r.data && r.data.users) || {} }; }
-  catch (_) { _subUsersCache = { at: Date.now(), map: {} }; }
+  try { const r = await api.subUsers(); _subUsersCache = { at: Date.now(), map: r && r.ok && r.data ? (r.data.users || {}) : SUB_USERS_UNREAD }; }
+  catch (_) { _subUsersCache = { at: Date.now(), map: SUB_USERS_UNREAD }; }
   return _subUsersCache.map;
 }
 export function subUsersForget() { _subUsersCache = { at: 0, map: null }; }
@@ -635,13 +638,14 @@ export async function subFlushPending() {
 // them just re-floods the console with 404s on every heal pass / reload. Remember them keyed by PUBKEY, so a
 // rekey / re-issue (which changes the pubkey) transparently re-probes. Persisted so a reload doesn't repeat the
 // whole sweep — the whole point is to stop the recurring flood, not just the in-session repeat.
-// ⚠️ DISCARD MARKERS WRITTEN BEFORE THE UNREACHABLE FIX. Until CONF_UNREACHABLE existed, a panel that was
-// merely unreachable got recorded here as "this peer has no config" — and getConfig() consults this map
-// BEFORE it probes, so a poisoned entry keeps the QR blank for ever. The entry is cleared only by a pubkey
-// change, i.e. by re-issuing the peer: the one destructive act the wrong message recommended. So the fix is
-// incomplete without dropping what the old code already wrote. This is an optimisation cache, never truth —
-// a peer that really has no config is simply re-marked on its next probe, once.
-const _NOCONF_V = "2";
+// ⚠️ THE BACKFILL'S NOTE AND NOTHING ELSE. getConfig() used to read this map BEFORE it probed, so a wrong entry kept
+// the QR blank for ever, cleared only by a pubkey change, i.e. by re-issuing the peer: the one destructive act the
+// wrong message recommended. Wrong entries got in twice — a panel merely unreachable (until CONF_UNREACHABLE existed,
+// v2) and one deployment's miss written against the whole peer (v3) — so getConfig() neither reads it nor adds to it
+// (it only clears a note when it finds the config, since the backfill skips a noted peer), and each bump drops what
+// the old code wrote. This is an optimisation cache, never truth — a peer that really has no config is simply
+// re-marked on its next backfill, once.
+const _NOCONF_V = "3";
 try {
   if (localStorage.getItem("swg-sub-noconf-v") !== _NOCONF_V) {
     localStorage.removeItem("swg-sub-noconf");
@@ -675,8 +679,8 @@ export async function subPublishOrPrompt(userId, peerId, privkey, psk) {
   if (!subSKCached()) {
     const ok = await ensureVaultUnlocked({
       title: T("Unlock to publish this config"),
-      reason: T("This peer's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this peer now, so its QR appears on the user's subscription page and stays re-viewable in the panel later."),
-      consequence: T("the peer is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the peer to re-issue it."),
+      reason: T("This device's config is stored encrypted — only you can read it, with your encryption key. Unlock the key to publish this device now, so its QR appears on the user's subscription page and stays re-viewable in the panel later."),
+      consequence: T("the device is created and works right away, but its config isn't published — its QR won't appear on the subscription page. You can still save it by unlocking the key in this browser tab before you reload; after a reload the key is gone from the browser (it was never on the server) and you'd have to rekey the device to re-issue it."),
     });
     if (!ok) { _pendingPublish.set(peerId, { userId, privkey, psk }); return; }   // skipped → remember, so a later in-session unlock still saves it (incl. overwriting a stale rotate blob)
   }
@@ -697,8 +701,8 @@ export async function subReconcileUser(userId) {
   if (!subSKCached()) {
     const ok = await ensureVaultUnlocked({
       title: T("Unlock to update this subscription"),
-      reason: T("This user is subscribed, and this change left a peer whose config isn't published yet. Unlock your encryption key to publish it now, so the peer's QR appears on their subscription page."),
-      consequence: T("the peer works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the peer to re-issue it."),
+      reason: T("This user is subscribed, and this change left a device whose config isn't published yet. Unlock your encryption key to publish it now, so the device's QR appears on their subscription page."),
+      consequence: T("the device works right away, but it shows “Not ready yet” (an empty QR) on the user's subscription page. Unlock the key in this browser tab before you reload and it publishes automatically; after a reload you'd have to rekey the device to re-issue it."),
     });
     if (!ok || !subSKCached()) return;                           // operator skipped
   }
@@ -846,6 +850,9 @@ export async function escrowAutoVerify() {
   } finally { _evRunning = false; }
 }
 
+// The failover panel's Unlock vault (docs/FAILOVER-PLAN.md §4.7): the auto-restore is one attempt per interface a session,
+// so a door the operator presses forgets that node's attempts first — or a key that failed once would never be tried again.
+export function ifaceKeyRetry(nid) { for (const k of Object.keys(_ikTried)) if (k.startsWith(nid + "|")) delete _ikTried[k]; }
 export async function ifaceKeyAutoRestore() {
   if (_ikRunning || !subSKCached()) return;      // vault locked → the card's button is the door
   _ikRunning = true;
@@ -1270,7 +1277,7 @@ export function effectiveClientParams(peer, target, meta) {
 }
 
 // "We could not ask" — distinct from "we asked and there is none". Returned by blobConfig and consumed by
-// getConfig, which must not record a miss (nor persist a no-config marker) for a peer it never reached.
+// getConfig, which must not record a miss for a peer it never reached.
 export const CONF_UNREACHABLE = Symbol("conf-unreachable");
 // The blob EXISTS and the panel served it — but the bucket key that opens it was sealed under a previous
 // encryption key, so it can never be decrypted. Distinct from UNREACHABLE (a transport failure, retry later)
@@ -1303,7 +1310,9 @@ export async function blobConfig(peer, node, iface) {
     if (!r.data || !r.data.sec) return null;
     sec = r.data.sec;
     const buid = r.data.user_id || peer.user_id || SUB_ORPHAN;   // decrypt with the key of the bucket the blob is IN
-    const rec = (await subUsersMap())[buid];
+    const users = await subUsersMap();
+    if (users === SUB_USERS_UNREAD) return CONF_UNREACHABLE;      // the records couldn't be read either: no answer, as above
+    const rec = users[buid];
     if (!rec || !rec.unlock_by_sk) return null;
     // NOT inside the transport catch. Unwrapping is a CRYPTO step, and folding its failure into
     // CONF_UNREACHABLE told the operator "couldn't reach the panel — try again in a minute" about a blob the
@@ -1320,11 +1329,15 @@ export async function blobConfig(peer, node, iface) {
     // answer as an unwrap that fails above — not "no stored config", which recommends re-issuing as if nothing were there
     try { secret = JSON.parse(new TextDecoder().decode(await subDec(unlockKey, sec))); } catch (_) { return CONF_SEALED_OLD; }
     if (!secret || !secret.k) return null;
-    const eff = effectiveClientParams(peer, t, meta);
-    return buildConf({ privkey: secret.k, address: (t.ip || "").split("/")[0] + "/32",
-      dns: eff.dns, mtu: eff.mtu, awg_params: meta.awg_params, server_pubkey: meta.public_key,
-      psk: secret.p || peer.psk, endpoint: meta.endpoint, allowed: eff.allowed, keepalive: eff.keepalive });
+    return clientConf(peer, t, meta, secret.k, secret.p || peer.psk);
   } catch (_) { return null; }
+}
+// A deployment's client config from the peer's key, built one way: a first key's QR on the Targets sheet is then the QR this key
+// rebuilds later from the store, field for field.
+export function clientConf(peer, t, meta, privkey, psk) {
+  const eff = effectiveClientParams(peer, t, meta);
+  return buildConf({ privkey, address: (t.ip || "").split("/")[0] + "/32", dns: eff.dns, mtu: eff.mtu, awg_params: meta.awg_params,
+    server_pubkey: meta.public_key, psk, endpoint: meta.endpoint, allowed: eff.allowed, keepalive: eff.keepalive });
 }
 
 // A dial-in exit's ROUTER key is kept in the same store (1.8.11 S9c), in its node's bucket (SUB_EXIT_PFX on the server):
@@ -1411,15 +1424,16 @@ export function getConfig(pubkey, node, iface) {
   const s = Store.sessionConfigs[pubkey];
   if (s && s[tkey(node, iface)]) return Promise.resolve(rerenderConf(s[tkey(node, iface)], node, iface));
   const peer = (Store.recon.peers || []).find(p => p.pubkey === pubkey);
-  // A peer PROVEN to have no config server-side (while the vault was unlocked / store isn't encrypted) survives
-  // reloads via _subNoConf — skip the blob + config probes that would just 404 again on every card render. A
-  // rekey / re-issue changes the pubkey, so this self-invalidates. A LOCKED vault is not proof, so below we
-  // neither trust nor write _subNoConf while locked (the short-TTL _configMiss handles that transient case).
-  if (peer && subNoConfHas(peer.id, pubkey)) return Promise.resolve(null);
   const mk = pubkey + "|" + node + "|" + iface;
+  // An interface its node no longer reports leaves nothing to build a config from, which says nothing about the key: no lookup and
+  // no miss. A miss outlived the interface's return by 30 s, and the card said "No stored config — re-issue" right after a Restore.
+  if (!Store.ifaceMeta(node, iface)) return Promise.resolve(null);
   if (_configMissFresh(mk)) return Promise.resolve(null);   // known-empty this epoch → don't re-hammer the server
-  const definitive = Store.storeMode !== "encrypted" || subSKCached();   // a miss now means "no config", not "vault locked"
-  const miss = () => { _configMiss.set(mk, { epoch: Store.configEpoch, at: Date.now() }); if (peer && definitive) subNoConfSet(peer.id, pubkey); };
+  // ⚠️ A MISS IS ONE DEPLOYMENT'S, NOT THE PEER'S, so it stays here and never reaches _subNoConf. A csqtt / WDTT
+  // deployment has no config at all, an interface the node stopped reporting can't be built, a failed read of the
+  // escrow is no answer — and each of those marked the WHOLE peer: its WireGuard config stopped being asked for, blob
+  // and all, and the sheets said "private key isn't available" and "No stored config — re-issue" about a working key.
+  const miss = () => { _configMiss.set(mk, { epoch: Store.configEpoch, at: Date.now() }); };
   const hit = () => { _configMiss.delete(mk); if (peer) subNoConfClear(peer.id); };
   // encrypted-at-rest blob first (assigned peer + vault unlocked); else the transitional plaintext store.
   return blobConfig(peer, node, iface).then(c => {
@@ -1428,9 +1442,8 @@ export function getConfig(pubkey, node, iface) {
       _confSealed.set(mk, Date.now());
       // …but a panel still migrating may hold this peer's config in plaintext too, and that one still opens (backlog C review F2)
       if (!(Store.configsPlaintext > 0)) return null;
-      // no copy either: asked once this epoch, not on every render (verify F8) — the in-memory miss only, never the persisted
-      // "no config" mark: after a reload the peer must still read sealed, not "No stored config — re-issue"
-      const sealedMiss = () => { _configMiss.set(mk, { epoch: Store.configEpoch, at: Date.now() }); return null; };
+      // no copy either: asked once this epoch, not on every render (verify F8)
+      const sealedMiss = () => { miss(); return null; };
       return api.config(pubkey, node, iface).then(r => {
         const conf = rerenderConf(r.ok ? r.data.config : null, node, iface);
         if (!conf) return sealedMiss();

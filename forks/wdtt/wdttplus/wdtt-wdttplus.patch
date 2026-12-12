@@ -1,5 +1,5 @@
 diff --git a/server.go b/server.go
-index de24525..a3e446f 100644
+index b3baa96..95e5e3b 100644
 --- a/server.go
 +++ b/server.go
 @@ -49,14 +49,25 @@ import (
@@ -22,7 +22,7 @@ index de24525..a3e446f 100644
 +)
 +
  const (
- 	wdttServerVersion     = "20"
+ 	wdttServerVersion     = "22"
 -	wgIfaceName           = "wdtt0"
 -	wgServerAddr          = "10.66.66.1"
 -	wgServerCIDR          = wgServerAddr + "/24"
@@ -32,7 +32,22 @@ index de24525..a3e446f 100644
  	keepalive             = 25
  	dtlsKeepaliveByte     = 0xFF
  	dtlsClientIdleTimeout = 90 * time.Second
-@@ -806,7 +817,7 @@ func getNextIP() string {
+@@ -694,7 +705,13 @@ func initDB(dir, mainPass, adminID, botToken, dnsValue string) error {
+ 	if firstInstall {
+ 		db.MainPassword, db.AdminID, db.BotToken = mainPass, adminID, botToken
+ 	}
+-	if db.DNS != "" {
++	// swg-panel: under -desired the node's flags are this server's configuration, as up to v20: a given -password and
++	// -dns beat the store. The node passes both at every start, so an owner password or a client DNS changed in the
++	// panel reaches the server, and a store the node completed for a fork switch (main_password "") starts.
++	if desiredFile != "" && strings.TrimSpace(mainPass) != "" {
++		db.MainPassword = mainPass
++	}
++	if db.DNS != "" && (desiredFile == "" || strings.TrimSpace(dnsValue) == "") {
+ 		dnsValue = db.DNS
+ 	}
+ 	if dnsValue == "" {
+@@ -825,7 +842,7 @@ func getNextIP() string {
  		used[dev.IP] = true
  	}
  	for i := 2; i <= 250; i++ {
@@ -41,20 +56,10 @@ index de24525..a3e446f 100644
  		if !used[ip] {
  			return ip
  		}
-@@ -1402,6 +1413,9 @@ func loadOrGenerateKeys(dir string) (*wgKeys, error) {
- // ==================== NAT ====================
- 
- func setupFullConeNAT(wgIface string) error {
-+	if noNat { // swg-panel: the node owns NAT/forward/sysctls for wdtt subnets
-+		return nil
-+	}
- 	log.Println("[NAT] ══════════════════════════════════════")
- 
- 	os.WriteFile("/proc/sys/net/ipv4/ip_forward", []byte("1"), 0644)
-@@ -1579,7 +1593,25 @@ func main() {
- 	handshakeRateFlag := flag.Float64("handshake-rate", defaultHandshakeRate, "допустимые DTLS-рукопожатия в секунду")
- 	clientMbpsFlag := flag.Float64("max-client-mbps", defaultClientMbps, "общий лимит Мбит/с на один доступ; 0 отключает")
+@@ -1557,7 +1574,25 @@ func main() {
  	wgBackendFlag := flag.String("wg-backend", "auto", "WireGuard backend: auto, kernel или userspace")
+ 	networkCleanupFlag := flag.Bool("network-cleanup", false, "восстановить только подтверждённые сетевые изменения остановленного WDTT")
+ 	manageInputFlag := flag.Bool("manage-input", false, "разрешить только UDP-порты этого WDTT в локальном firewall")
 +	// swg-panel: multi-instance identity + declarative management (defaults preserve stock behavior).
 +	ifaceFlag := flag.String("iface", wgIfaceName, "имя userspace-WG интерфейса")
 +	wgAddrFlag := flag.String("wg-addr", wgServerCIDR, "адрес/подсеть интерфейса, IPv4 CIDR")
@@ -74,21 +79,22 @@ index de24525..a3e446f 100644
 +	noNat = *noNatFlag
 +	fixedConfig = *fixedFlag
 +	noPanel = *noPanelFlag
+ 	if *networkCleanupFlag {
+ 		state, err := readServerNetworkLease(*configDir)
+ 		if err != nil {
+@@ -1657,6 +1692,11 @@ func main() {
+ 	// Host-wide TCP/UDP tuning belongs to the server operator. In particular,
+ 	// do not change another service's congestion control or socket defaults.
  
- 	if *maxPasswordsFlag < 1 {
- 		log.Printf("[DB] -max-passwords=%d некорректен, использую 1", *maxPasswordsFlag)
-@@ -1635,7 +1667,9 @@ func main() {
- 		log.Fatalf("[WG] Ключи: %v", err)
- 	}
- 
--	enableBBR()
-+	if !noNat {
-+		enableBBR()
++	// swg-panel: under -desired the interface name is the node's, one per instance. A kernel WireGuard link outlives its
++	// process (a crash, an OOM kill, SIGKILL), and both backends refuse to start beside it, so delete ours first, as v20 did.
++	if desiredFile != "" {
++		runCmdSilent("ip", "link", "del", wgIfaceName)
 +	}
- 
  	wgDev, err := startWGBackend(*wgBackendFlag, keys, *wgPort, *configDir)
  	if err != nil {
-@@ -1645,10 +1679,25 @@ func main() {
+ 		log.Fatalf("[WG] Запуск: %v", err)
+@@ -1665,10 +1705,25 @@ func main() {
  		log.Printf("[DB] Удалено истёкших паролей при старте: %d", removed)
  	}
  	syncPersistedPeersToWG(wgDev)
@@ -116,8 +122,8 @@ index de24525..a3e446f 100644
 +	startServerBackupScheduler(ctx, *configDir) // inert unless a backup policy is enabled (admin/bot only)
  	defer func() {
  		wgDev.Close()
- 		runCmdSilent("ip", "link", "del", wgIfaceName)
-@@ -1656,9 +1705,13 @@ func main() {
+ 		if state, err := readServerNetworkLease(*configDir); err != nil {
+@@ -1682,9 +1737,13 @@ func main() {
  
  	go statsLoop(ctx, *configDir)
  	go systemMetricsLoop(ctx)
@@ -134,7 +140,7 @@ index de24525..a3e446f 100644
  
  	addr, _ := net.ResolveUDPAddr("udp", *listen)
  	cert, _ := selfsign.GenerateSelfSigned()
-@@ -1863,6 +1916,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -1889,6 +1948,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  		isMainPass := password != "" && password == db.MainPassword
  		entry, isGenPass := db.Passwords[password]
  		valid := isMainPass || (isGenPass && !isPasswordExpired(entry))
@@ -144,7 +150,7 @@ index de24525..a3e446f 100644
  
  		if valid && isGenPass && entry.IsDeactivated {
  			clientConn.Write([]byte("DENIED:deactivated"))
-@@ -2253,6 +2309,14 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -2302,6 +2364,14 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  					framed = true
  				}
  			}
@@ -159,7 +165,7 @@ index de24525..a3e446f 100644
  			if requestID, ok := parseUpdateMetadataRequest((*b)[:nn]); ok {
  				if err := writeClientPacket([]byte(updateMetadataResponsePrefix + requestID + "|ACK|")); err != nil {
  					return
-@@ -4463,3 +4527,236 @@ func fileExists(path string) bool {
+@@ -4503,3 +4573,236 @@ func fileExists(path string) bool {
  	_, err := os.Stat(path)
  	return err == nil
  }
@@ -396,6 +402,21 @@ index de24525..a3e446f 100644
 +	}
 +	return nil, false
 +}
+diff --git a/server_nat.go b/server_nat.go
+index c9ca31d..8ce82ac 100644
+--- a/server_nat.go
++++ b/server_nat.go
+@@ -191,6 +191,10 @@ func (system serverNetwork) setupForExternal(wgIface, extIface, backend string)
+ }
+ 
+ func setupFullConeNAT(wgIface string) error {
++	if noNat { // swg-panel: the node owns NAT/forward/sysctls for wdtt subnets
++		natType = "NAT: узел (-no-nat)"
++		return nil
++	}
+ 	natType = "NAT не настроен"
+ 	system := localServerNetwork()
+ 	external, err := system.defaultInterface()
 diff --git a/swgpanel_fixed_test.go b/swgpanel_fixed_test.go
 new file mode 100644
 index 0000000..f9a3106
@@ -463,5 +484,72 @@ index 0000000..f9a3106
 +		if migrateFixedBindingsLocked(db, 2000) {
 +			t.Fatal("a second pass must change nothing")
 +		}
++	}
++}
+diff --git a/swgpanel_flags_test.go b/swgpanel_flags_test.go
+new file mode 100644
+index 0000000..860edcf
+--- /dev/null
++++ b/swgpanel_flags_test.go
+@@ -0,0 +1,61 @@
++package main
++
++import (
++	"os"
++	"path/filepath"
++	"testing"
++)
++
++// swg-panel: under -desired the node's -password and -dns beat the store (initDB). v21 made the store win once it
++// exists; the node passes both at every start, so without this an owner password or a client DNS changed in the panel
++// never reached the server, and a store the node completed for a fork switch ("main_password": "") refused to start.
++func TestDesiredFlagsBeatTheStore(t *testing.T) {
++	previousDB, previousPath, previousLimit, previousDesired := db, dbFile, maxGeneratedPasswords, desiredFile
++	defer func() { db, dbFile, maxGeneratedPasswords, desiredFile = previousDB, previousPath, previousLimit, previousDesired }()
++
++	start := func(t *testing.T, raw, desired, pass, dns string) error {
++		t.Helper()
++		dir := t.TempDir()
++		if err := os.WriteFile(filepath.Join(dir, "passwords.json"), []byte(raw), 0600); err != nil {
++			t.Fatal(err)
++		}
++		desiredFile = desired
++		return initDB(dir, pass, "stale-admin", "stale-token", dns)
++	}
++	const stored = `{"main_password":"old-owner","dns":"9.9.9.9","admin_id":"","bot_token":"","passwords":{},"devices":{}}`
++
++	// A fork switch's store: the node wrote main_password "" (qWDTT keeps none). Under -desired it starts on -password.
++	if err := start(t, `{"main_password":"","passwords":{},"devices":{}}`, "/x/desired.json", "owner", "8.8.8.8"); err != nil {
++		t.Fatalf("a completed store must start under -desired: %v", err)
++	}
++	if db.MainPassword != "owner" || db.DNS != "8.8.8.8" {
++		t.Fatalf("flags must apply: main %q dns %q", db.MainPassword, db.DNS)
++	}
++	// An owner password and a DNS changed in the panel reach a server that already has a store.
++	if err := start(t, stored, "/x/desired.json", "new-owner", "8.8.8.8"); err != nil {
++		t.Fatal(err)
++	}
++	if db.MainPassword != "new-owner" || db.DNS != "8.8.8.8" {
++		t.Fatalf("under -desired the flags beat the store: main %q dns %q", db.MainPassword, db.DNS)
++	}
++	if db.AdminID != "" || db.BotToken != "" {
++		t.Fatal("-admin / -bot-token stay first-install only")
++	}
++	// No -dns (the panel names none): the stored one stays, as v20 kept it.
++	if err := start(t, stored, "/x/desired.json", "new-owner", " "); err != nil {
++		t.Fatal(err)
++	}
++	if db.DNS != "9.9.9.9" {
++		t.Fatalf("a blank -dns keeps the stored DNS, got %q", db.DNS)
++	}
++	// Without -desired: upstream's precedence, the store wins and an empty main_password is fatal.
++	if err := start(t, stored, "", "new-owner", "8.8.8.8"); err != nil {
++		t.Fatal(err)
++	}
++	if db.MainPassword != "old-owner" || db.DNS != "9.9.9.9" {
++		t.Fatalf("without -desired the store wins: main %q dns %q", db.MainPassword, db.DNS)
++	}
++	if err := start(t, `{"main_password":"","passwords":{},"devices":{}}`, "", "owner", ""); err == nil {
++		t.Fatal("without -desired an empty main_password must still refuse to start")
 +	}
 +}

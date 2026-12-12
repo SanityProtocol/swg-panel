@@ -21,7 +21,9 @@ The entrypoint did too, so the node itself refused every sync after its next res
   [6] …after a CA transfer: TLS_VERIFY=yes and no pin in the rendered .env
   [7] …an explicit -host / -key still wins over what the node learned
   [8] …after a re-point (url only): the .env's pin is carried to the learned address (not a fresh trust-on-first-use)
-  [9] after a real .env write the learned copy is removed (and only it); a dry run removes nothing
+  [9] after a real .env write the learned copy is removed (and only it); a dry run removes nothing — on a node and on a
+      master (whose .env names its own panel's loopback door), never on a host (no node); a master's node TRANSFERRED to
+      another panel (a panel-token) is kept and said; nothing is swept again before `up`
   [10] bootstrap.sh's recovery list (a node whose live install is gone) reads a Docker identity the same way:
        the learned address and key over the .env's, and the trust by the same rule (_salv_learned, _salv_trust)
 
@@ -33,6 +35,9 @@ Run: python3 tests/docker_effective_panel_selftest.py      (0 = pass)
      --perturb-entrypoint  the entrypoint without it → RED on [3]
      --perturb-convert     convert.sh without it → RED on [4]
      --perturb-keep        the learned copy left behind after the .env is written → RED on [9]
+     --perturb-nodeonly    the removal on a node only, as shipped — a master keeps its stale copy → RED on [9]
+     --perturb-latesweep   a second sweep before `up` (rounds 1-4's, a glob this time) → RED on [9]
+     --perturb-takeback    a master takes a transferred node back unasked → RED on [9]
      --perturb-salv        the recovery list back to the .env's address and key → RED on [10]
      --perturb-salvtrust   the recovery's trust without the CA rule → RED on [10]
 """
@@ -61,6 +66,12 @@ PLANTS = {
     "--perturb-convert": ("convert.sh", '  [ "$_lvf" = yes ] && [ -z "$_lfp" ] && NFP=""\n', ""),
     "--perturb-keep": ("install-docker.sh", '    else rm -f "$INSTALL_DIR/data/node/panel-url" "$INSTALL_DIR/data/node/panel-token"',
                        '    else : "$INSTALL_DIR/data/node/panel-url" "$INSTALL_DIR/data/node/panel-token"'),
+    "--perturb-nodeonly": ("install-docker.sh", 'if { [ "$PROFILE" = node ] || [ "$PROFILE" = master ]; } && [ -z "${SWG_CONVERT_DIR:-}" ]; then\n  _lrn=""',
+                           'if [ "$PROFILE" = node ] && [ -z "${SWG_CONVERT_DIR:-}" ]; then\n  _lrn=""'),
+    "--perturb-takeback": ("install-docker.sh", '  if [ "$PROFILE" = master ] && [ -e "$INSTALL_DIR/data/node/panel-token" ]; then\n    sub "this box',
+                           '  if false; then\n    sub "this box'),
+    "--perturb-latesweep": ("install-docker.sh", '  ( cd "$INSTALL_DIR" && on_tty $COMPOSE --profile "$PROFILE" up -d $RECREATE $BUILDFLAG ); fi',
+                            '  rm -f "$INSTALL_DIR"/data/node/panel-*\n  ( cd "$INSTALL_DIR" && on_tty $COMPOSE --profile "$PROFILE" up -d $RECREATE $BUILDFLAG ); fi'),
     "--perturb-salv": ("bootstrap.sh", '    _salv_learned "$(dirname "$_f")"\n', ""),
     "--perturb-salvtrust": ("bootstrap.sh", '    [ "$_lv" = yes ] && [ -z "$_lf" ] && f="";; esac', "    ;; esac"),
 }
@@ -216,19 +227,36 @@ check("[8] re-point: the .env's pin is carried to the learned address — the sa
 
 # ── [9] the removal after a real .env write ──────────────────────────────────────────────────────────────────────
 ids = src_of("install-docker.sh")
-m = re.search(r'(?ms)^if \[ "\$PROFILE" = node \] && \[ -z "\$\{SWG_CONVERT_DIR:-\}" \]; then\n  _lrn="".*?^  fi\nfi\n', ids)
+m = re.search(r'(?ms)^if [^\n]*"\$PROFILE" = node \][^\n]*; then\n  _lrn="".*?^  fi\nfi\n', ids)
 assert m, "the removal block is not where this gate reads it — this run would FALSE-PASS"
 REMOVAL = m.group(0)
-for dryrun in ("false", "true"):
-    d = make_dir("rm-" + dryrun, FIXTURES["pinned-xfer"][0])
-    rc, out, err = run_bash('set -euo pipefail\nsub(){ echo "SUB $*"; }\nPROFILE=node; DRYRUN=%s; INSTALL_DIR="%s"\n%s' % (dryrun, d, REMOVAL))
+for prof, dryrun, fx in (("node", "false", "pinned-xfer"), ("node", "true", "pinned-xfer"), ("master", "false", "re-point"),
+                         ("master", "true", "re-point"), ("host", "false", "pinned-xfer")):
+    d = make_dir("rm-%s-%s" % (prof, dryrun), FIXTURES[fx][0])
+    rc, out, err = run_bash('set -euo pipefail\nsub(){ echo "SUB $*"; }\nb(){ printf %%s "$*"; }\nPROFILE=%s; DRYRUN=%s; INSTALL_DIR="%s"\n%s'
+                            % (prof, dryrun, d, REMOVAL))
     left = sorted(os.listdir(os.path.join(d, "data", "node")))
-    if dryrun == "false":
-        check("[9] after a real .env write the learned copy is gone — and only it", rc == 0 and left == ["transport.json"],
+    want = len(FIXTURES[fx][0]) + 1
+    if prof == "host":
+        check("[9] a host (no node) touches nothing", rc == 0 and len(left) == want and not out, (rc, left, out))
+    elif dryrun == "false":
+        check("[9] %s: after a real .env write the learned copy is gone — and only it" % prof, rc == 0 and left == ["transport.json"],
               (rc, left, out, err[-200:]))
-        check("[9] …said in one line", out.count("SUB ") == 1 and "removed" in out, out)
+        check("[9] %s: …said in one line" % prof, out.count("SUB ") == 1 and "removed" in out, out)
     else:
-        check("[9] a dry run leaves them", rc == 0 and len(left) == 5, (rc, left))
+        check("[9] %s: a dry run leaves them" % prof, rc == 0 and len(left) == want, (rc, left))
+d = make_dir("rm-master-xfer", FIXTURES["pinned-xfer"][0])
+rc, out, err = run_bash('set -euo pipefail\nsub(){ echo "SUB $*"; }\nb(){ printf %%s "$*"; }\nPROFILE=master; DRYRUN=false; INSTALL_DIR="%s"\n%s'
+                        % (d, REMOVAL))
+left = sorted(os.listdir(os.path.join(d, "data", "node")))
+check("[9] master: a node transferred to another panel is kept, said with where it went and the way back",
+      rc == 0 and len(left) == 5 and "transferred to %s" % NEW_URL in out and "delete those files and re-run" in out,
+      (rc, left, out, err[-200:]))
+_a = ids.index(REMOVAL) + len(REMOVAL)
+UP = ids[_a:ids.index("\n", ids.index('on_tty $COMPOSE --profile "$PROFILE" up -d'))]   # the first pass's end through `up` (not `pull`)
+check("[9] the learned copy is touched once — no second sweep before `up` (verify round 5: a late transfer is the "
+      "node's new panel, a late loopback re-point is undone by the new node's heal)",
+      not re.search(r'panel-(url|token|verify|fp|\*)|panel-\{|_lrn|_LRN', UP), re.findall(r'.*panel-.*', UP)[:3])
 
 # ── [10] bootstrap.sh's recovery list ──────────────────────────────────────────────────────────────────────────
 bs = src_of("bootstrap.sh")

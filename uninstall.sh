@@ -7,6 +7,7 @@
 # without a yes. Run as root. --dry-run prints the plan and changes nothing; --yes assumes
 # yes to every component (still asks the destructive sub-questions unless those are preset).
 set -uo pipefail   # not -e: an uninstaller should keep going even if a piece is gone
+[ -z "${SWG_RESULT_FILE:-}" ] || { echo "✗ SWG_RESULT_FILE belongs to an install — this command writes no result and changes nothing with it set; run it without SWG_RESULT_FILE" >&2; exit 1; }   # before anything (lib/common.sh)
 # ⚠️ ONLY THE TERMINAL'S FOREGROUND CAN READ IT. Under `curl … | sudo bash`, sudo-rs (Ubuntu 26.04's sudo) runs the
 # script in the BACKGROUND of its own terminal: /dev/tty still opens, and the first read STOPS the process (SIGTTIN) with
 # nothing on screen — the installer "hung at the TLS question" (client report 2026-10-06; sudo-rs issue #1263). So every
@@ -104,10 +105,30 @@ hand_ids_to_root(){
   fi
   _seal_archives
   return 0; }
-# ufw_forget <record-file> — delete EXACTLY the ufw rules our installer recorded opening (install-host.sh's
-# serve_internal writes one `<port>/tcp` per line, only for a rule it actually ADDED — never for one ufw already had,
-# which is somebody else's). A rule opened by an installer older than that record cannot be told from the operator's
-# own, so it is named, not deleted. No record + no ufw = nothing to do.
+# ufw_forget_named — take back swg's NAMED ufw rules (install-host.sh ufw_open, swg-netctl _ufw_open_http01; card
+# ufw-named-rules): exactly those, by name, then their profile files. A rule the operator wrote for the same port is a
+# different rule and stays — what made a shared port's keep-or-close a guess (acme-port80's four rounds) is gone. Said;
+# for a shared port, with what another program still serving it needs. A dry run deletes nothing.
+# Each profile goes with its rule; it stays only when deleting that rule failed, so the command said still works — and
+# goes without ufw too (removed since the install), though no rule can be deleted then: `apt remove` keeps ufw's rules in
+# /etc/ufw/user.rules (only purge deletes them), swg's among them.
+UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
+ufw_forget_named(){ local p port d="${UFW_APPS_DIR:-/etc/ufw/applications.d}"
+  for p in swg-panel swg-panel-acme swg-panel-web; do
+    port="$(sed -n 's/^ports=//p' "$d/$p" 2>/dev/null | sed -n 1p)"
+    if command -v ufw >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then
+      if run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then
+        info "  removed swg's ufw rule $p${port:+ ($port)}"
+        [ "$p" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
+      else warn "  could not remove swg's ufw rule $p — its profile stays for: ufw delete allow $p"; continue; fi
+    fi
+    [ -e "$d/$p" ] && run rm -f "$d/$p"
+  done
+  return 0; }
+# ufw_forget <record-file> — delete EXACTLY the ufw rules an installer from before the named rules recorded opening (the
+# panel's port, one `<port>/tcp` per line since 1.8.8; 80/tcp from the acme-port80 builds), only for a rule it actually
+# ADDED — never for one ufw already had, which is somebody else's. A rule opened by an installer older than that record
+# cannot be told from the operator's own, so it is named, not deleted. No record + no ufw = nothing to do.
 # ⚠️ THE RECORD GOES WITH THE RULES IT NAMED. It stayed behind — in a kept Docker data dir, in a convert's archive — so
 # a later uninstall deleted the same rule again, by then possibly the operator's own identical one (1.8.8
 # qualification, round 10, N10). Each line leaves the record once its rule is deleted; a rule ufw would not delete
@@ -371,9 +392,10 @@ rm_panel(){
       fi
     done
   fi
-  ufw_forget /etc/swg-panel/ufw-added   # the ports the installer opened close with the panel, kept data or not
+  ufw_forget_named                     # swg's named rules close with the panel, kept data or not — by name, exactly ours
+  ufw_forget /etc/swg-panel/ufw-added   # …and the record an installer from before the named rules wrote
   # /usr/local/bin/swg-passwd is the panel's login-reset helper (install-host.sh) — it outlived every uninstall.
-  rmrf /opt/swg-panel /opt/swg-sub /var/www/wgstats /var/www/acme /usr/local/bin/swg-passwd
+  rmrf /opt/swg-panel /opt/swg-sub /var/www/wgstats /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code
   if [ "$PANEL_DATA_DEL" = yes ]; then rmrf /var/lib/swg-panel /etc/swg-panel /etc/swg-sub   # /etc/swg-sub = swg-sub's OWN tls dir
   else
     # ⚠️ KEEPING THE DATA KEEPS THE PANEL, not only its roster. /etc/swg-panel went with every uninstall — the login,
@@ -388,7 +410,8 @@ rm_panel(){
     [ -f /etc/swg-panel/install.conf ] && run sed -i -E 's/^(CF_TOKEN|CF_ORIGIN_TOKEN)=.*/\1=/' /etc/swg-panel/install.conf
     _kept=""; [ -d /var/lib/swg-panel ] && _kept="/var/lib/swg-panel (users, peers, nodes)"
     [ -d /etc/swg-panel ] && _kept="${_kept:+$_kept and }/etc/swg-panel (its login, certificate and address)"
-    [ -n "$_kept" ] && ok "Kept $_kept — a re-install comes back as this same panel, and its nodes keep syncing"
+    [ -n "$_kept" ] && { ok "Kept $_kept — a re-install comes back as this same panel, and its nodes keep syncing"
+                         KEPT_DATA+=("the panel's data — $_kept"); }   # …and the SUMMARY says so (a log's tail is read alone)
   fi
   # Hand any KEPT state back to root BEFORE the users go. State deliberately outlives an uninstall, and a
   # deleted user leaves its files holding a numeric uid that belongs to nobody — which `useradd -r` then
@@ -652,7 +675,9 @@ rm_log_ns(){   # <namespace> <unit or unit prefix>...
 }
 # …and at the END of the run, once NOTHING of swg's is left on the box (1.8.9 qualification L8-a, L8-c): every swg-ns /
 # swg-log / swg-journal drop-in left anywhere (the Docker removal path never ran rm_log_ns, and a converted box carries the
-# other method's) and swg-noded's swg-restart.conf (its systemd < 254 back-off, D12-1), empty swg drop-in dirs, swg-logs. The
+# other method's) and every swg-restart.conf (swg-noded's systemd < 254 back-off, D12-1; journald@swg-node's restart from
+# swg-noded and journald@swg-panel's from swg-netctl under /run — kept while anything of swg's runs: a kept turn proxy still
+# logs into its journald), empty swg drop-in dirs, swg-logs. The
 # namespaces — swg's whole log history, never rotated again once no
 # journald@swg-* runs — go only on a FULL uninstall: their journald is stopped first, its sockets with it (the next line a
 # straggler wrote would start it again, and with it the directory), then the stored lines and their journald@ config.
@@ -663,7 +688,7 @@ _swg_left(){ local f
   if $DRYRUN; then [ "${#DID_KEEP[@]}" -gt 0 ]; return; fi   # a dry run removed nothing: judged by its answers
   for f in "$SD"/swg-panel-server.service "$SD"/swg-noded.service "$SD"/swg-sub.service "$SD"/swg-netctl*.service \
            "$SD"/swg-update.service "$SD"/swg-relay@.service "$SD"/vk-turn-proxy-*.service "$SD"/swg-wdtt-*.service "$SD"/swg-csqtt-*.service \
-           /run/systemd/transient/swg-s5x-*.service; do
+           /run/systemd/transient/swg-s5x-*.service /run/systemd/transient/swg-mqx-*.service; do
     [ -e "$f" ] && return 0; done
   docker_running swg-panel || docker_running swg-node; }
 # ⚠️ AN /etc/swg-panel HOLDING ONLY THE RELAY'S DIR, OR NOTHING, IS NO DATA. swg-noded makes /etc/swg-panel/relay on a node
@@ -677,7 +702,8 @@ _data_kept(){ [ "${KEEP_OWN_DROPINS:-no}" = yes ] || [ "${DOCKER_DATA_DEL:-}" = 
 rm_log_journals(){ local f d ns u mid had=""
   _swg_left && return 0
   for f in "$SD"/*.d/swg-ns.conf "$SD"/*.d/swg-log.conf "$SD"/*.d/swg-journal.conf "$SD"/*.d/swg-restart.conf \
-           /run/systemd/system/*.d/swg-ns.conf /run/systemd/system/*.d/swg-log.conf /run/systemd/system/*.d/swg-journal.conf; do
+           /run/systemd/system/*.d/swg-ns.conf /run/systemd/system/*.d/swg-log.conf /run/systemd/system/*.d/swg-journal.conf \
+           /run/systemd/system/*.d/swg-restart.conf; do
     [ -e "$f" ] || continue; rmrf "$f"; [ -z "$(ls -A "${f%/*}" 2>/dev/null)" ] && run rmdir "${f%/*}"; done
   for d in "$SD"/swg-*.d "$SD"/vk-turn-proxy-*.d; do [ -d "$d" ] && [ -z "$(ls -A "$d" 2>/dev/null)" ] && run rmdir "$d"; done
   rmrf /usr/local/bin/swg-logs /var/lib/swg-log-ns /var/lib/swg-log-ns.lock   # + the journal-namespace probe answer the installers keep (IN-11)
@@ -725,8 +751,9 @@ rm_node(){
   if [ -e $SD/swg-noded.service ]; then run systemctl disable --now swg-noded; fi
   # The SOCKS5 exits' tunnels (hev-socks5-tunnel, swg-noded's own transient units in swg-exit.slice — SOCKS5-EXIT-PLAN
   # §6.4): after swg-noded, which would make them again. Their binary and configs go with /var/lib/swg-noded below; the
-  # slice's CPU cap was --runtime and dies with it. (A Docker node's hev is a child of its container.)
-  run sh -c 'for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" 2>/dev/null | awk "{print \$1}"); do systemctl stop "$u" >/dev/null 2>&1; systemctl reset-failed "$u" >/dev/null 2>&1; done; true'
+  # slice's CPU cap was --runtime and dies with it. (A Docker node's hev is a child of its container.) The MASQUE exits' usque
+  # (swg-mqx-*, WARP-MASQUE-PLAN §4.9) the same way.
+  run sh -c 'for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" "swg-mqx-*.service" 2>/dev/null | awk "{print \$1}"); do systemctl stop "$u" >/dev/null 2>&1; systemctl reset-failed "$u" >/dev/null 2>&1; done; true'
   run systemctl stop swg-exit.slice 2>/dev/null || true
   docker_running swg-node || rm_smartdns_redirect   # its dnsmasq just went with it — see rm_smartdns_redirect
   run systemctl unmask dnsmasq 2>/dev/null || true   # install masked the distro dnsmasq (node ran its own); restore it
@@ -746,6 +773,11 @@ rm_node(){
   info "  removing the panel's system mesh links"
   remove_ifaces /etc/amnezia/amneziawg awg-quick mesh
   remove_ifaces /etc/wireguard        wg-quick  mesh
+  # Speed limits (docs/LIMITS-PLAN.md §3.7): swg-noded's tc policers sit at pref 4097 on the client tunnels, and an interface
+  # KEPT below would go on throttling its clients with nothing left to lift them. Only where the node loaded limits (its
+  # marker, which goes with /var/lib/swg-noded next, and names every device the node loaded): only those devices, and a box
+  # that never had a limit runs no tc.
+  [ -e /var/lib/swg-noded/limits ] && run sh -c 'while read -r d; do case "$d" in ""|*[!A-Za-z0-9_.@-]*) continue;; esac; for h in egress ingress; do tc filter del dev "$d" $h pref 4097 >/dev/null 2>&1; done; done < /var/lib/swg-noded/limits; true'
   rmrf /opt/swg-agent /opt/swg-noded /srv/swg-queue /var/log/swg-agent /var/lib/swg-noded /var/lib/swg-recovery /etc/sudoers.d/swg-agent /run/swg-agent.lock
   rmrf /etc/swg-agent   # turn-proxy.json here is just a panel-facing record; a kept turn-proxy keeps running
   # The AppArmor grant the installer added so the wg CLI could read userspace interface sockets is a
@@ -761,7 +793,9 @@ rm_node(){
     # userspace awg interface is left with a running datapath whose socket the wg CLI can no longer
     # read. Nothing of ours reads it once the node is gone, so the removal stands; it is said out loud
     # rather than left to be discovered.
-    info "  reverting the swgPanel AppArmor grant in $_aal (should you keep a WDTT / csqtt server or a userspace awg interface below, the wg CLI can no longer read its socket)"
+    # local/wg-quick holds the exits' grant (1.8.12 item 14): the node and its exits go with it, so nothing is left to warn about
+    if [ "${_aal##*/}" = wg-quick ]; then info "  reverting the swgPanel AppArmor grant in $_aal (the node's exit configs)"
+    else info "  reverting the swgPanel AppArmor grant in $_aal (should you keep a WDTT / csqtt server or a userspace awg interface below, the wg CLI can no longer read its socket)"; fi
     run sed -i '/# --- swgPanel: userspace WireGuard datapaths (begin) ---/,/# --- swgPanel: userspace WireGuard datapaths (end) ---/d' "$_aal"
     _aap="/etc/apparmor.d/$(basename "$_aal")"
     # …and a file that held nothing else goes — the grant created it (26.04's wg profile ships none) — when the profile takes it `if exists` (1.8.8 #3d)
@@ -817,7 +851,7 @@ apply_full_data_fate(){   # run AFTER teardown, using the decision captured by a
       { [ -d "$DOCKER_DIR/data/lib" ] || [ -d "$DOCKER_DIR/data/etc" ]; } && _held="${_held:+$_held, }the panel's address and ports"
       _env=" + .env${_held:+ ($_held)}"
     fi
-    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"
+    ok "Kept $DOCKER_DIR/data$_env for a future reinstall"; KEPT_DATA+=("swg's Docker data — $DOCKER_DIR/data$_env")
     return
   fi
   # CASES 2 & 3 — wiping the live data dir: first stash a recovery copy (node token + interface keys) under
@@ -845,6 +879,13 @@ apply_full_data_fate(){   # run AFTER teardown, using the decision captured by a
     # CASE 2 — keep the peers (interface server keys) LIVE so existing client configs keep working
     run sh -c "find '$DOCKER_DIR' -mindepth 1 -maxdepth 1 ! -name data -exec rm -rf {} + 2>/dev/null; find '$DOCKER_DIR/data' -mindepth 1 -maxdepth 1 ! -name node-confs ! -name node -exec rm -rf {} + 2>/dev/null"
     ok "Kept $DOCKER_DIR/data/node-confs (peers) + node (turn-proxies) live$([ "$_saved" = yes ] && printf '; token recoverable from the backup')"
+    # …listed by what is there, as ask_full_data_fate's question names it: WDTT and csqtt credentials live under data/node
+    local _what=""
+    [ -d "$DOCKER_DIR/data/node-confs" ] && _what="peers"
+    [ -d "$DOCKER_DIR/data/node" ] && _what="${_what:+$_what, }turn-proxies"
+    [ -d "$DOCKER_DIR/data/node/wdtt" ] && _what="${_what:+$_what, }WDTT identities + passwords"
+    [ -d "$DOCKER_DIR/data/node/csqtt" ] && _what="${_what:+$_what, }csqtt password stores"
+    [ -n "$_what" ] && KEPT_DATA+=("$DOCKER_DIR/data/node-confs + node ($_what) — live")
   else
     # CASE 3 — wipe everything live; full recovery (token + interface keys) is in the backup
     rmrf "$DOCKER_DIR"
@@ -1083,11 +1124,36 @@ rm_awg_foreign(){
   remove_ifaces /etc/amnezia/amneziawg awg-quick foreign
   rmdir_if_empty /etc/amnezia/amneziawg
 }
-# The amnezia PPA swg added (Ubuntu), with what adding it left beside it: 22.04's key file (+ its .gpg~) — add-apt-repository
-# --remove keeps it — and add-apt-repository's Launchpad cache (1.8.8 deferred #3 a, b); the source fallback's list too, which
-# no package removal ever reached (LC-24 lc7).
-_awg_ppa_forget(){ ls /etc/apt/sources.list.d/*amnezia* >/dev/null 2>&1 && run add-apt-repository -y --remove ppa:amnezia/ppa
-  rmrf /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~ /root/.launchpadlib; return 0; }
+# The amnezia PPA swg added (Ubuntu and its derivatives), with what adding it left beside it: 22.04's key file (+ its .gpg~) and
+# add-apt-repository's Launchpad cache (1.8.8 deferred #3 a, b); the source fallback's list too, which no package removal ever
+# reached (LC-24 lc7); the PPA's downloaded lists, which the apt update add-apt-repository ran after a removal erased.
+# ⚠️ NO NETWORK. `add-apt-repository --remove ppa:amnezia/ppa` asks Launchpad's API about the PPA before it touches a local file:
+# a Launchpad 504 (nightly 2026-12-09) printed a traceback and kept the source, and the FULL uninstall went on to say it was done.
+# ⚠️ FOUND BY WHAT IT POINTS AT, never by a name: each distro's add-apt-repository names it its own way — Ubuntu's
+# amnezia-ubuntu-ppa-<codename>.list (22.04) / .sources (24.04), Linux Mint's amnezia-ppa-<codename>.list with its key in
+# /etc/apt/keyrings, Pop!_OS's ppa-amnezia-ppa.sources (repolib). A file in sources.list.d whose every entry is the amnezia PPA
+# goes, with the key files its entries name; a file holding other sources too, and /etc/apt/sources.list, are the operator's
+# and stay — an entry of theirs for this PPA that relied on 22.04's key file is left unsigned, as it was before whenever
+# sources.list.d held no amnezia file (rare: add-apt-repository adds no second entry for a PPA a box already has).
+_awg_ppa_files(){ local f   # the sources.list.d files whose every entry is the amnezia PPA, then the key files they name
+  for f in /etc/apt/sources.list.d/*.list /etc/apt/sources.list.d/*.sources; do
+    [ -f "$f" ] && awk -v f="$f" '
+      /^[[:space:]]*#/ { next }
+      /^[[:space:]]*deb(-src)?[[:space:]]/ { l = $0; s = index(l, "[")
+        if (s) { e = index(l, "]"); n = split(substr(l, s + 1, e - s - 1), o, " ")
+                 for (i = 1; i <= n; i++) if (tolower(substr(o[i], 1, 10)) == "signed-by=") k[substr(o[i], 11)] = 1
+                 l = substr(l, 1, s - 1) substr(l, e + 1) }
+        split(l, w, " "); u[++nu] = w[2]; next }
+      tolower($1) == "uris:" { for (i = 2; i <= NF; i++) u[++nu] = $i; next }
+      tolower($1) == "signed-by:" && $2 ~ /^\// { k[$2] = 1 }
+      END { if (!nu) exit
+            for (i = 1; i <= nu; i++) if (u[i] !~ /^https?:\/\/ppa\.launchpad(content)?\.net\/amnezia\/ppa(\/|$)/) exit
+            print f; for (p in k) if (p ~ /amnezia/) print p }' "$f"
+  done; return 0; }
+_awg_ppa_forget(){ local l p; l="$(_awg_ppa_files)"
+  while IFS= read -r p; do [ -n "$p" ] && rmrf "$p"; done <<< "$l"
+  rmrf /var/lib/apt/lists/ppa.launchpad*.net_amnezia_ppa_ubuntu_* /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg \
+    /etc/apt/trusted.gpg.d/amnezia-ubuntu-ppa.gpg~ /root/.launchpadlib; return 0; }
 # ⚠️ SAY WHAT ACTUALLY HAPPENED. These printed their ✓ unconditionally, so a purge that failed — and
 # apt fails for an ordinary reason, another apt holding /var/lib/dpkg/lock-frontend — still reported
 # "WireGuard package removed" AND listed it under Removed: in the summary. Measured on hel-flux
@@ -1182,11 +1248,12 @@ rm_leftovers(){
   # the panel's state aside but not these): its stats dir, the login-reset helper, and a ufw rule it opened — whose
   # record the convert carried into the docker data (or into the moved-aside /etc/swg-panel.converted-*).
   rmrf /etc/swg-sub /opt/swg-sub "$SD/swg-sub.service" "$SD/swg-sub.service.d" /usr/local/bin/swg-sub \
-       /var/www/wgstats /usr/local/bin/swg-passwd
+       /var/www/wgstats /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code
   # Left alone while a docker panel runs, which changes nothing: Docker publishes its ports past ufw (its own nat and
   # FORWARD rules, never ufw's INPUT chain), so this rule never governed the port that panel serves.
   if ! docker_running swg-panel; then
     for _uf in "$DOCKER_DIR/data/etc/ufw-added" /etc/swg-panel.converted-*/ufw-added; do [ -f "$_uf" ] && ufw_forget "$_uf"; done
+    ufw_forget_named   # …and swg's named rules: a bare panel converted to Docker leaves them, and offers no rm_panel
   fi
   # ⚠️ AND THE RELAY UNITS, for the box the FIX CANNOT REACH. `rm_node` learned to remove swg-relay.slice,
   # but `rm_node` only runs when a node component is still detected — so a box uninstalled by an older
@@ -1203,7 +1270,7 @@ rm_leftovers(){
   for _sd in $(_fork_orphans); do _g=CSQTT_DATA_DEL; [ "${_sd%/*}" = "$WDTT_DIR" ] && _g=WDTT_DATA_DEL
     _v="${_g}_${_sd##*/}"; _v="${_v//[^A-Za-z0-9_]/_}"; [ -n "${!_g:-}" ] && printf -v "$_v" '%s' "${!_g}"
     ask_yn "  Delete $_sd — a server's state a convert left here, run by nothing now? Without another copy its clients could never be restored." n "$_v"
-    if [ "${!_v}" = yes ]; then rmrf "$_sd"; else ok "Kept $_sd"; fi; done
+    if [ "${!_v}" = yes ]; then rmrf "$_sd"; else ok "Kept $_sd"; KEPT_DATA+=("$_sd — a server's state a convert left"); fi; done
   for _sd in wdtt:"$WDTT_DIR" csqtt:"$CSQTT_DIR"; do ls $SD/swg-${_sd%%:*}-*.service >/dev/null 2>&1 || ls -d "${_sd#*:}"/*/ >/dev/null 2>&1 \
     || { rmrf "${_sd#*:}/.bin"; $DRYRUN || rmdir "${_sd#*:}" 2>/dev/null || true; }; done
   # Service identities the pre-convert BARE install created. rm_panel/rm_node own these, and neither runs on a
@@ -1259,7 +1326,8 @@ unpark_kept_panel(){
 _has_bare_netctl(){ ls $SD/swg-netctl.* >/dev/null 2>&1; }
 _has_docker_netctl(){ ls $SD/swg-netctl-docker.* >/dev/null 2>&1; }
 _has_leftovers(){ [ -d /etc/swg-sub ] || [ -d /opt/swg-sub ] || [ -e "$SD/swg-sub.service" ] || [ -d "$SD/swg-sub.service.d" ] \
-  || [ -d /var/www/wgstats ] || [ -e /usr/local/bin/swg-passwd ] \
+  || [ -d /var/www/wgstats ] || [ -e /usr/local/bin/swg-passwd ] || [ -e /usr/local/bin/swg-app-code ] \
+  || ls "${UFW_APPS_DIR:-/etc/ufw/applications.d}"/swg-panel* >/dev/null 2>&1 \
   || [ -e "$SD/swg-relay.slice" ] || [ -e "$SD/swg-relay@.service" ] || [ -d /etc/swg-panel/relay ] \
   || id swgpanel >/dev/null 2>&1 || id swgsub >/dev/null 2>&1 || id swgpush >/dev/null 2>&1 || id swgagent >/dev/null 2>&1 \
   || getent group swg >/dev/null 2>&1 || [ -n "$(_fork_orphans)" ]; }
@@ -1369,8 +1437,13 @@ rm_node_netobjects(){
     # read swg-noded; derived there as BASE − (MAX − BASE) − 11, so a change to the table band moves it. …And 6880, the torrent
     # policy's rule (P2P_RULE_PRI: `fwmark 0x40000000 lookup main` under Direct) — a rule only, too (1.8.9 qualification NR-6).
     # …And 6870, a SOCKS5 exit's partial arrivals' DNS bypass (S5X_ARR_DNS_PRI: `from S ipproto udp dport 53 lookup main`).
-    for n in $(ip rule show 2>/dev/null | sed -n 's/^\([0-9]\+\):.*/\1/p' | awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989)'); do
+    # …And 6995, return by link's rules (RBL_PRI, FAILOVER-PLAN §14.7, a far node of a failover pair).
+    for n in $(ip rule show 2>/dev/null | sed -n 's/^\([0-9]\+\):.*/\1/p' | awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'); do
       run ip rule del pref "$n"
+    done
+    # Return by link's tables, 7101..7355 (RBL_RT_BASE + label), outside the band flushed above: each one with a route.
+    for t in $(ip -4 route show table all 2>/dev/null | sed -n 's/.* table \([0-9]\+\).*/\1/p' | sort -u | awk '$1>=7101 && $1<=7355'); do
+      run ip route flush table "$t"
     done
   fi
   # Orphaned wg-quick PostUp rules for a node<->node MESH link (swg-agent writes the FORWARD accept pair; `swg_` is
@@ -1388,6 +1461,7 @@ rm_node_netobjects(){
   # 99-swg-forward.conf is the BARE installer's name; install-docker.sh writes 99-swg-node.conf instead, so the
   # docker drop-in was never removed. Both are ours and both are unconditionally rewritten by a re-install.
   rmrf /etc/sysctl.d/99-swg-forward.conf /etc/sysctl.d/99-swg-node.conf /etc/sysctl.d/99-swg-turn.conf   # + swg-noded's turn socket caps (DEB-2)
+  rmrf /etc/sysctl.d/99-swg-conntrack.conf /etc/modules-load.d/swg-conntrack.conf   # a Docker node's conntrack size (SCALE-PLAN N2)
   # …and the value they set stays LIVE until a reboot: route_localnet=1 (Force-DNS's DNAT to the node's own resolver — those
   # files, and swg-noded at run time) lets hosts on this box's network reach its 127.0.0.1 services (1.8.8 deferred #3e).
   # Turned off, unless a sysctl file that is not swg's still asks for it.
@@ -1443,8 +1517,9 @@ rm_wdtt(){ local unit="$1" name iface fork
   ask_yn "  Delete this WDTT interface identity + passwords ($WDTT_DIR/$iface)? Clients on it could never be restored." n "$_delvar"
   if [ "${!_delvar}" = yes ]; then
     rmrf "$WDTT_DIR/$iface"
-  else
+  elif [ -d "$WDTT_DIR/$iface" ]; then   # none there (a failed install, a hand deletion): nothing kept, nothing said
     ok "Kept $WDTT_DIR/$iface (server identity + passwords) for a future re-install"
+    KEPT_DATA+=("$WDTT_DIR/$iface — a WDTT server's identity + passwords")
   fi
   ls $SD/swg-wdtt-*.service >/dev/null 2>&1 || {          # last one out: shared per-fork binaries + the panel-facing record
     rmrf "$WDTT_DIR/.bin" $(rec_paths wdtt.json)
@@ -1470,8 +1545,9 @@ rm_csqtt(){ local unit="$1" name iface
   ask_yn "  Delete this csqtt server's password store ($CSQTT_DIR/$iface)? Clients on it could never be restored." n "$_delvar"
   if [ "${!_delvar}" = yes ]; then
     rmrf "$CSQTT_DIR/$iface"
-  else
+  elif [ -d "$CSQTT_DIR/$iface" ]; then   # none there: nothing kept, nothing said (as rm_wdtt)
     ok "Kept $CSQTT_DIR/$iface (password store) for a future re-install"
+    KEPT_DATA+=("$CSQTT_DIR/$iface — a csqtt server's password store")
   fi
   ls $SD/swg-csqtt-*.service >/dev/null 2>&1 || {          # last one out: shared binary + the panel-facing record
     rmrf "$CSQTT_DIR/.bin" $(rec_paths csqtt.json)
@@ -1650,16 +1726,21 @@ csqtt_detail(){  # <unit> -> "csqtt · 1.2.3.4:56006 · 10.12.0.1/24 · 4 passwo
   # csqtt <=2.0.1 kept passwords.json; 2.1.5 migrated it into SQLite csqtt.db and removed it. Reading only the
   # JSON reported "no password store" for a server holding users — on the screen that says what is about to be
   # destroyed, which is the one place that must not understate it.
+  # MRTT 1.3 (the server's `server` link into the mrtt slot) keeps its own passwords.json in <dir>/mrtt; csqtt.db is opened
+  # only when it is there — connecting created an empty one, even on a --dry-run.
   pw="$(python3 -c 'import json,os,sqlite3,sys
 d = sys.argv[1]
 try:
-    j = os.path.join(d, "passwords.json")
+    m = os.path.basename(os.path.dirname(os.readlink(os.path.join(d, "server")))) == "mrtt" if os.path.islink(os.path.join(d, "server")) else False
+    j = os.path.join(d, "mrtt", "passwords.json") if m else os.path.join(d, "passwords.json")
+    db = os.path.join(d, "csqtt.db")
     if os.path.isfile(j):
         print(len(json.load(open(j)).get("passwords") or {}))
-    else:
-        c = sqlite3.connect(os.path.join(d, "csqtt.db"))
+    elif os.path.isfile(db):   # MRTT not written yet (it saves once a minute): what the directory holds is still shown
+        c = sqlite3.connect(db)
         try: print(len(list(c.execute("SELECT 1 FROM passwords"))))
         finally: c.close()
+    else: print("")
 except Exception: print("")' "$CSQTT_DIR/$iface" 2>/dev/null)"
   if [ -n "$pw" ]; then pw="$pw password(s) on disk"; else pw="no password store"; fi
   printf 'csqtt%s%s · %s' "${lis:+ · $lis}" "${addr:+ · $addr}" "$pw"
@@ -1781,6 +1862,9 @@ echo
 # Per component: ask "Uninstall X?"; if yes, the removal fn asks its own destructive sub-questions
 # (keep peers / delete data dir) so the peers' fate is decided in context, not up front.
 DID_REMOVE=(); DID_KEEP=(); NOT_DONE=()   # NOT_DONE: asked for, attempted, and the box says otherwise
+# KEPT_DATA: the data a run keeps for a re-install, for the SUMMARY alone. Not DID_KEEP — that one is also read as "something
+# of swg's is still here" (_swg_left judges a dry run by it), and a kept data dir is no running piece of swg.
+KEPT_DATA=()
 for i in $(seq 0 $((N-1))); do
   if ask_comp "${CPROMPT[$i]}" "${CHINT[$i]}" "${CVERB[$i]}" "${CNOAUTO[$i]}"; then "${CFN[$i]}" "${CARG[$i]}"
     case " ${NOT_DONE[*]-} " in *" ${CLABEL[$i]} "*) :;; *) DID_REMOVE+=("${CLABEL[$i]}");; esac
@@ -1847,7 +1931,8 @@ if [ -n "$(_archives)" ]; then
   ask_yn "  Delete them too? A future install can no longer offer them for recovery." n ARCHIVES_DEL
   if [ "${ARCHIVES_DEL:-}" = yes ]; then _archives | while IFS= read -r _a; do [ -n "$_a" ] && rmrf "$_a"; done
     ok "removed $_na recovery archive(s)$([ "$_nr" -gt 0 ] && printf ' — including the copy saved above: this node can no longer be recovered from this box')"
-  else info "  Kept — delete by hand once you no longer need them:"; _archives | sed 's/^/      /'; fi   # …naming them
+  else info "  Kept — delete by hand once you no longer need them:"; _archives | sed 's/^/      /'   # …naming them
+    KEPT_DATA+=("$_na recovery archive(s) — node token + interface keys"); fi
 fi
 
 # group cleanup (shared by panel + agent) — only if we removed a bare-metal piece, or swept the bare-metal
@@ -1876,13 +1961,17 @@ fi
 # Docker Engine is not swg's to remove — other containers may use it, and an install may have found it here — but a run that
 # removed a Docker install says it stays, and how it goes (1.8.8 deferred #8)
 case " ${DID_REMOVE[*]-} " in *" Docker "*) command -v docker >/dev/null 2>&1 && DID_KEEP+=("Docker Engine — still installed, other containers may use it (to remove it: apt-get purge docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin)");; esac
+# The SUMMARY's "Kept" names every component the operator kept (DID_KEEP) AND the data a run keeps for a re-install
+# (KEPT_DATA: the panel's, swg's Docker data dir or its live peers, a server's password store, a convert's leftover state,
+# the recovery archives) — each site adds its own line beside its own "Kept": a reader of the summary alone (an app run's
+# log tail) took the box for clean (D7, alb-onyx).
 
 echo; echo "$(b '──────────────── SUMMARY ────────────────')"; echo
 if [ "${#DID_REMOVE[@]}" -gt 0 ]; then echo "  $(b Removed):"
   for x in "${DID_REMOVE[@]}"; do echo "    $(c '0;31')✗$(c 0) $x"; done; fi
-[ "${#DID_REMOVE[@]}" -gt 0 ] && [ "${#DID_KEEP[@]}" -gt 0 ] && echo
-if [ "${#DID_KEEP[@]}" -gt 0 ]; then echo "  $(b Kept):"
-  for x in "${DID_KEEP[@]}"; do echo "    $(c '0;32')•$(c 0) $x"; done; fi
+[ "${#DID_REMOVE[@]}" -gt 0 ] && [ $(( ${#DID_KEEP[@]} + ${#KEPT_DATA[@]} )) -gt 0 ] && echo
+if [ $(( ${#DID_KEEP[@]} + ${#KEPT_DATA[@]} )) -gt 0 ]; then echo "  $(b Kept):"
+  for x in ${DID_KEEP[@]+"${DID_KEEP[@]}"} ${KEPT_DATA[@]+"${KEPT_DATA[@]}"}; do echo "    $(c '0;32')•$(c 0) $x"; done; fi
 # The list that has to exist for the other two to be worth anything: what was asked for, attempted, and
 # did not happen. Without it a failed purge sat under "Removed" and the operator had no reason to look.
 if [ "${#NOT_DONE[@]}" -gt 0 ]; then echo

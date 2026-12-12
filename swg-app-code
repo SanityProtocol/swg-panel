@@ -1,0 +1,60 @@
+#!/usr/bin/env python3
+"""swg-app-code — print a one-time code that pairs the CSQTT app with THIS panel.
+
+Run as root on the panel's own box (in Docker: `docker exec swg-panel swg-app-code`). The code is valid for 15 minutes
+and can be used once: the app exchanges it for its own access (POST /api/app/v1/pair) through the door it already uses
+on this box. Nothing is stored and nobody is asked: no running panel, no login, no restart — the code is signed with a
+key derived from the panel's session secret (session.key), exactly as the panel's own «Code for the app» signs one.
+A signed-in admin gets the same from Add node → Code for the app.
+
+The panel refuses the code while its memory holds another key than the file: a session.key it could not write (its
+screens say so), or a Docker panel after swg-passwd and before the restart that tool asks for. Restart the panel then.
+"""
+import base64, hashlib, hmac, json, os, sys, time
+
+TTL = 900                                   # APP_CODE_TTL in swg-panel-server: a code naming a later expiry is refused
+
+
+def state_dir():
+    """Where the panel keeps session.key: beside its roster — fleet.json's roster_path, the file the panel itself reads it
+    from (load_session_secret) — so a NixOS stateDir or any other place needs nothing set. SWG_PANEL_STATE, when set,
+    wins (as for swg-passwd); /var/lib/swg-panel when the fleet file names none."""
+    if os.environ.get("SWG_PANEL_STATE"):
+        return os.environ["SWG_PANEL_STATE"]
+    try:
+        with open(os.environ.get("SWG_PANEL_FLEET") or "/etc/swg-panel/fleet.json", encoding="utf-8") as f:
+            rp = json.load(f).get("roster_path")
+        if isinstance(rp, str) and rp.strip():
+            return os.path.dirname(rp.strip()) or "."
+    except (OSError, ValueError, AttributeError):
+        pass
+    return "/var/lib/swg-panel"
+
+
+def main():
+    if len(sys.argv) > 1:
+        print(__doc__.strip())
+        return 0 if sys.argv[1] in ("-h", "--help") else 2
+    path = os.path.join(state_dir(), "session.key")
+    try:
+        with open(path, "rb") as f:
+            secret = f.read().strip()       # as the panel reads it (load_session_secret)
+    except OSError as e:
+        print("swg-app-code: cannot read %s (%s) — run it as root, on the panel's own box, after the panel's first start;"
+              " a panel whose fleet.json is not /etc/swg-panel/fleet.json: SWG_PANEL_FLEET=<its path> swg-app-code"
+              % (path, e.strerror or e), file=sys.stderr)
+        return 1
+    if not secret:
+        print("swg-app-code: %s is empty — restart the panel, it writes a new one" % path, file=sys.stderr)
+        return 1
+    b64 = lambda b: base64.urlsafe_b64encode(b).rstrip(b"=").decode()
+    payload = (os.urandom(16).hex() + "|" + str(int(time.time()) + TTL)).encode()
+    key = hmac.new(secret, b"swg-app-code-v1", hashlib.sha256).digest()   # a key of its own: a code is never a cookie
+    t = b64(payload) + "." + b64(hmac.new(key, payload, hashlib.sha256).digest())
+    # `u` (the panel's address) and `k` (its certificate) are empty: the app is on this box and knows both
+    print("swga1_" + b64(json.dumps({"u": "", "k": "", "t": t}, separators=(",", ":")).encode()))
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

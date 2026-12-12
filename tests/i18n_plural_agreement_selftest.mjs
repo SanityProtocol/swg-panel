@@ -48,7 +48,7 @@ const PLURAL_VERBS = ["получат", "перейдут", "будут", "ст�
                       "указывают", "указывает"];
 // ⚠️ `{v1}` AS WELL AS `{count}`, and this gate was blind to half its own subject without it. A count
 // reaches a sentence through whichever slot the call site named, and the two idioms in this tree are
-// `T("…{count}…", { count: plural(n, "peer") })` and `T("…{v1}…", { v1: plural(n, "target") })` — the
+// `T("…{count}…", { count: plural(n, "device") })` and `T("…{v1}…", { v1: plural(n, "target") })` — the
 // second is what every routing summary uses. Measured when this list grew: adding `{v1}` to the pattern
 // matches ZERO existing values, so it costs nothing today and covers the half that was unwatched.
 // [[i18n-bare-gate]] is the same lesson: a slot the audit does not know about is a slot with no audit.
@@ -90,8 +90,9 @@ check("all four shipped sentences match the rule", caught.length === SHIPPED.len
       SHIPPED.filter(s => !BAD.test(s)).join(" | "));
 
 console.log("\n[4] the replacements put the count somewhere Russian never inflects");
-const fixed = values.filter(v => /это \*?\{count\}\*?/.test(v));
-check("the rewritten sentences use the 'это {count}' form", fixed.length >= 4, fixed.length);
+// …or as the OBJECT of a verb, which agrees with its own subject (the adopt hints, 1.8.12 item 25: «Приём перенесёт его {count}»)
+const fixed = values.filter(v => /(?:это|перенесёт его) \*?\{count\}\*?/.test(v));
+check("the rewritten sentences put the count after 'это' or as a verb's object", fixed.length >= 4, fixed.length);
 
 console.log("\n[5] ⚠️ …and the ENGLISH sentence is checked too, because that is where the next one hid");
 // This gate was built for Russian and shipped blind to its own other half. `T("{v1} points nowhere",
@@ -146,7 +147,7 @@ check("call sites binding a count into a sentence were found", counted.length >=
 const EXEMPT = [{
   file: "iface.js",
   starts: "Recreating {v1} — keep this tab open and its {v2} are rekeyed",
-  proof: /\(ghost\.peers \|\| \[\]\)\.length === 1[\s\S]{0,400}its 1 peer is rekeyed automatically/,
+  proof: /\(ghost\.peers \|\| \[\]\)\.length === 1[\s\S]{0,400}its 1 device is rekeyed automatically/,
 }];
 for (const e of EXEMPT) {
   check("the '%s…' exemption still has its singular branch".replace("%s", e.starts.slice(0, 34)),

@@ -192,6 +192,7 @@ _in = re.search(r"^_in\(\)\{.*$", inst, re.M).group(0) + "\n"          # a one-l
 _common = open(os.path.join(ROOT, "lib", "common.sh"), encoding="utf-8").read()
 _a = _common.index("_ipt_reap_sh(){"); _b = _common.index("\n# installed_sum <path…>", _a)
 NAT_HOOKS = _common[_a:_b] + "\n"
+NAT_HOOKS += re.search(r"^swg_mode_first\(\)\{.*$", _common, re.M).group(0) + "\n"   # the file made private first (one line)
 
 def sh_rebuild(showconf):
     for d in (AWGD, WGD):

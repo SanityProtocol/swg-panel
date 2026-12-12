@@ -134,12 +134,12 @@ check("a warm ghost is told the values are its last saved config",
 check("…and a warm ghost with NO peers is not told clients must re-import",
       /ghost\.warm && !ghost\.total[\s\S]{0,300}no client is affected/.test(ifaceSrc));
 check("…while the COLD path still says the values were inferred, because they were",
-      /inferred from the peers/.test(ifaceSrc));
+      /inferred from the devices/.test(ifaceSrc));
 // the empty-state sentence must not carry a count at all — nothing to count, and nothing to pluralise
-const zero = (ifaceSrc.match(/Nothing is deployed on it[^"]*/) || [""])[0];
+const zero = (ifaceSrc.match(/No device is on it[^"]*/) || [""])[0];
 check("the empty-state sentence carries no {count} to decline", zero && !zero.includes("{count}"), zero.slice(0, 60));
 const ru = fs.readFileSync(path.join(ROOT, "js", "lang", "ru.js"), "utf8");
-for (const en of ["Nothing is deployed on it, so no client is affected.",
+for (const en of ["No device is on it, so no client is affected.",
                   "The settings below are its *last saved config* — review them and recreate."])
   check(`"${en.slice(0, 34)}…" is translated`, ru.includes(en), "missing from ru.js");
 

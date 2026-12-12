@@ -21,6 +21,7 @@ Run: python3 tests/cross_language_twins_selftest.py      (0 = pass)
      --perturb           nudges pairs [1] and [2] out of step and expects RED.
      --perturb-kinds     drops `socks5` from the SPA's EXIT_KINDS and expects RED in [4] alone.
      --perturb-vkhash    lets the browser take a 15-character VK hash and expects RED in [5] alone.
+     --perturb-vkcall    takes the end off the browser's VK call-link pattern and expects RED in [6] alone.
      --perturb-awg <n>   drops one key from AmneziaWG key list <n> (0-5, see [3]; 6 = swg-sub's 3.x tail) and expects RED
                          in [3] alone. Without <n>, each of the seven in turn (a bare flag died on an IndexError, which a
                          sweep of every --perturb* reads as a perturbation that never ran).
@@ -32,6 +33,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PERTURB = "--perturb" in sys.argv
 PERTURB_KINDS = "--perturb-kinds" in sys.argv
 PERTURB_VKHASH = "--perturb-vkhash" in sys.argv
+PERTURB_VKCALL = "--perturb-vkcall" in sys.argv
 _AWG_ARG = sys.argv[sys.argv.index("--perturb-awg") + 1:][:1] if "--perturb-awg" in sys.argv else None
 if _AWG_ARG is not None and not (_AWG_ARG and _AWG_ARG[0].isdigit()):
     import subprocess
@@ -147,7 +149,11 @@ _nk = ast.literal_eval(one("swg-noded", r"^EXIT_KINDS = (\(.*\))$", "EXIT_KINDS"
 _sk = ast.literal_eval(one("js/routing.js", r"^export const EXIT_KINDS = (\[.*\]);$", "EXIT_KINDS"))
 if PERTURB_KINDS:
     _sk = [k for k in _sk if k != "socks5"]
-check("panel EXIT_PROVIDERS == noded EXIT_KINDS == SPA EXIT_KINDS", list(_pk) == list(_nk) == list(_sk), (_pk, _nk, _sk))
+# Was STAGED (docs/WARP-MASQUE-PLAN.md §6): the node learned `warp-masque` in P2, the panel and the SPA in P3 — so the three are
+# equal again. A kind the node learns first is named here until its panel half lands (a list: compared with ==).
+NODE_FIRST = []
+check("panel EXIT_PROVIDERS == noded EXIT_KINDS == SPA EXIT_KINDS", list(_pk) == [k for k in _nk if k not in NODE_FIRST] == list(_sk)
+      and [k for k in _nk if k in NODE_FIRST] == NODE_FIRST, (_pk, _nk, _sk))
 
 print("\n[5] a bare VK call hash → its link — the panel's _vk_link_norm and the browser's normVkLink (S12b)")
 # The pool, a user's QR-modal field and their Manage sheet take a hash on its own. The browser turns it into the link
@@ -179,7 +185,36 @@ if isinstance(_jo, list):
         check("…and agree on %r" % (x[:24],), is_link(p) == is_link(j) and (not is_link(p) or p == j)
               and (not x.strip().startswith("https://") or p == j), "panel=%r browser=%r" % (p[:60], j[:60]))
 
+print("\n[6] a VK call link — the panel's _VK_CALL_RE and the browser's (1.8.12: one check for the users door and the pool)")
+# The browser validates the pool editor's rows and a user's fields with its copy, the panel every save with its own. Without
+# its end the browser's took a link with a #fragment or a path after the hash, and the save then refused it. ASCII links:
+# Python's \w also takes a letter outside ASCII, the browser's does not — a VK call hash is ASCII.
+_pycall = one("swg-panel-server", r'^_VK_CALL_RE = re\.compile\(r"([^"]+)", re\.I\)', "_VK_CALL_RE")
+_jscall = one("js/peer-ui.js", r"^export const _VK_CALL_RE = /(.+)/i;$", "_VK_CALL_RE")
+if PERTURB_VKCALL:
+    assert _jscall.count("\\/?(?:\\?\\S*)?$") == 1, "perturbation anchor missing (the pattern's end) — this run would FALSE-PASS"
+    _jscall = _jscall.replace("\\/?(?:\\?\\S*)?$", "")
+_cv = ["https://vk.ru/call/join/AbCdEfGhIjKlMnOp12", "https://vk.com/call/join/AbCdEfGhIjKlMnOp12/",
+       "https://vk.com/call/join/AbCdEfGhIjKlMnOp12?x=1", "https://vk.com/call/join/AbCdEfGhIjKlMnOp12#frag",
+       "https://vk.com/call/join/AbCdEfGhIjKlMnOp12/extra", "http://vk.com/call/join/AbCdEfGhIjKlMnOp12",
+       "https://m.vk.com/call/join/abc", "https://vkontakte.ru/call/join/abc", "https://evil.com/vk.com/call/join/abc",
+       "https://vk.com/call/join/", "https://vk.com/call/join/abc def", "HTTPS://VK.COM/CALL/JOIN/ABC",
+       "https://vk.com/call/join/abc?x=1 y", "https://vk.com/call/join/abc//"]
+_jc = _sp.run(["node", "-e", "const R = new RegExp(%s, 'i'); console.log(JSON.stringify(%s.map(x => R.test(x))))"
+               % (_json.dumps(_jscall), _json.dumps(_cv))], capture_output=True, text=True)
+_jco = _json.loads(_jc.stdout or "null") if _jc.returncode == 0 else None
+check("the browser's pattern ran", isinstance(_jco, list) and len(_jco) == len(_cv), _jc.stderr[-300:])
+_pyc = re.compile(_pycall, re.I)
+if isinstance(_jco, list):
+    for x, j in zip(_cv, _jco):
+        check("…and the two take the same links: %r" % (x[-30:],), bool(_pyc.match(x)) == j, "panel=%s browser=%s" % (bool(_pyc.match(x)), j))
+
 print()
+if PERTURB_VKCALL:
+    _red = [f for f in FAILS if "take the same links" in f]
+    print("PERTURB OK — %s went red" % _red if _red and len(_red) == len(FAILS)
+          else "PERTURB FAILED — the browser's pattern lost its end and [6] stayed green (or something else went red: %s)" % FAILS)
+    sys.exit(0 if _red and len(_red) == len(FAILS) else 1)
 if PERTURB_VKHASH:
     _red = [f for f in FAILS if "agree" in f]
     print("PERTURB OK — %s went red" % _red if _red and len(_red) == len(FAILS)

@@ -81,8 +81,18 @@ export const capFirst = s => (typeof s === "string" && s && !/[A-Z]/.test(s)) ? 
 // A block-list category (the blku_* union or a blk:* source) — rides the smart chain for its drop verdict but is
 // NOT a routing destination, so it's excluded from the destination stats (Top destinations / flow map).
 export const isBlockCat = c => /^blku?[_:]/i.test(String(c));
+// The node keys a destination counter by the SANITISED id (`mc:cloudflare` → `mc_cloudflare`, as nft names it; the rings
+// too), which loses the provider form the label is made from. Mapped back through the in-use catalog cats /api/state already
+// carries (smart_caps' keys), once per that object (K8 D3).
+let _rawOf = { caps: null, map: null };
+const rawCatOf = c => {
+  const caps = Store.smartCaps || {};
+  if (_rawOf.caps !== caps) _rawOf = { caps, map: Object.fromEntries(Object.keys(caps).filter(isProviderCat).map(k => [k.toLowerCase().replace(/[^a-z0-9]/g, "_"), k])) };
+  return _rawOf.map[c] || c;
+};
 export function catLabelOf(c) {   // built-in label · custom-list title (keyed by the list's id AND name, so whichever the node emits resolves to the human title) · inline custom → "Custom" · else the id
   if (c === "uncat") return T("Uncategorised");
+  c = rawCatOf(c);
   const lt = {};
   (Store.panelSettings?.custom_lists || []).forEach(l => { if (l && l.title) { if (l.id) lt[l.id] = l.title; if (l.name) lt[l.name] = l.title; } });
   if (isProviderCat(c)) return capFirst(prettyCatLabel(c, (Store.catLabels || {})[c]));   // provider list → humanised (country names etc.)
@@ -186,7 +196,7 @@ export function fleetRuleCats() {
 export function providerUsage(pid) {
   const out = { rules: 0, ifaces: 0 };
   if (!pid) return out;
-  for (const n of (Store.nodes || []))
+  for (const n of (Store.nodes || [])) if (!Store.isMirror(n.id))   // a failover node's rules are its primary's, counted once
     for (const cats of Object.values(n.rule_cats || {})) {
       const hits = (cats || []).filter(c => providerOf(c) === pid).length;
       if (hits) { out.rules += hits; out.ifaces++; }
@@ -1189,7 +1199,7 @@ export const p2pLabel = (p, exits, node) => !p || !p.action ? "" : (p.action ===
 // (`p2pTargetHints`), never a refusal.
 export function p2pTargetOpts(node, exits) {
   const linked = new Set((node.mesh_peers || []).filter(m => m && m.iface).map(m => m.peer));
-  const viaNode = (Store.nodes || []).filter(n => n.id !== node.id).map(n => ({ value: "exit:" + n.id,
+  const viaNode = (Store.nodes || []).filter(n => n.id !== node.id && !Store.isMirror(n.id)).map(n => ({ value: "exit:" + n.id,
     label: T("Route through node {v1}", { v1: n.name }),
     ...(!linked.has(n.id) ? { refuse: T("There is no mesh link to {v1}.", { v1: n.name }), className: "dim" } : {}) }));
   return [...exitOptionGroups({ ...node, exits }, { prefix: "dev:", stored: node.exits || [] })
@@ -1211,7 +1221,7 @@ export function p2pTargetHints(rec, node, draft = null) {
   const byId = l => (l || []).find(e => e && String(e.id) === String(rec.exit_id));   // stored first (its live udp_ok), else the
   const x = rec && rec.action === "dev" ? (byId((node || {}).exits) || byId(draft)) : null;   // draft's: one added in this edit (F37)
   if (x && exitProv(x) === "socks5" && (x.live || {}).udp_ok !== true)
-    out.push(html`<div class="hint warnish">${T("This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer peers and download slower.")}</div>`);
+    out.push(html`<div class="hint warnish">${T("This exit carries TCP only — DHT and µTP can't pass it, so torrents find fewer other clients and download slower.")}</div>`);
   return out;
 }
 
@@ -2552,7 +2562,7 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
   // its rules narrow themselves to an AUDIENCE rather than to people (D9), it has no "node default" to fall back to (it IS
   // the default), and its "Everything else" left silent means this node's own way out.
   const nodeScope = scope === "node";
-  const others = (Store.nodes || []).filter(n => n.id !== node);
+  const others = (Store.nodes || []).filter(n => n.id !== node && !Store.isMirror(n.id));   // a failover node is nobody's way out
   const _nrec = (Store.nodes || []).find(n => n.id === node);
   // what "the node default" resolves to here, if the node has one — see `catchVal`
   const _dflt = nodeScope ? null : ((_nrec || {}).exits || []).find(x => String(x.id) === String((_nrec || {}).default_exit || "")) || null;
@@ -3185,7 +3195,7 @@ export function EgressPicker({ node, value, onChange, noRules }) {
   // a multi-access link whose exit IP the operator picks, and a tunnel is neither. `ether_ifaces` is the
   // node's ARPHRD_ETHER list, the same one `exit_device_refusal` has always used to refuse a NIC as an exit
   // DEVICE — the two halves of one classification, finally reading from one source.
-  const others = (Store.nodes || []).filter(n => n.id !== node);
+  const others = (Store.nodes || []).filter(n => n.id !== node && !Store.isMirror(n.id));   // a failover node is nobody's way out
   const exits = nrec.exits || [];
   // The node's default exit, if it has a usable one — what "Auto" actually resolves to on this node.
   const _dflt = (nrec.exits || []).find(x => String(x.id) === String(nrec.default_exit || "")) || null;
@@ -3572,20 +3582,52 @@ export const cardGateway = (node, name) => String((((node || {}).ether_gws) || {
 export const exitProv = x => String((x || {}).provider || "warp");
 /** The kinds this panel can make, by name — a TWIN of the panel's EXIT_PROVIDERS and swg-noded's EXIT_KINDS
  *  (tests/cross_language_twins_selftest.py, s9a F28). */
-export const EXIT_KINDS = ["warp", "profile", "socks5"];
+export const EXIT_KINDS = ["warp", "profile", "socks5", "warp-masque"];
+/** A Cloudflare WARP account, over WireGuard or over MASQUE (docs/WARP-MASQUE-PLAN.md): one account each, and an edit between
+ *  the two is a switch that keeps it — so every "is this a WARP account" question asks this, never `=== "warp"`. */
+export const exitIsWarp = x => exitProv(x) === "warp" || exitProv(x) === "warp-masque";
+/** Cloudflare's sites in Russia: a MASQUE exit lands at one from a Russian node (measured: DME), and sites blocked in Russia
+ *  stay blocked there (plan §6a #8) — the exit is up and carries, so this is said, never judged. */
+export const WARP_RU_COLOS = ["DME", "LED"];
+/** A pending switch between the WARP kinds (§4.10): the node keeps the running kind carrying and says why in `error`. */
+const EXIT_SWITCH_RE = /^still on (WireGuard|MASQUE): /;
 /** A DIAL-IN exit (docs/LISTEN-EXIT-PLAN.md §2): a pasted SERVER config — a ListenPort, no Endpoint — which the upstream (a
  *  router behind NAT) dials. Derived from the stored profile, as the panel and the node derive it; nothing else marks it. */
 export const exitIsDialin = x => exitProv(x) === "profile" && !!((x || {}).profile || {}).listen_port
   && !((x || {}).profile || {}).endpoint;
+/** An untitled exit's name, by its kind — the exits grid's and the failover card's one wording. A dial-in exit is named by its
+ *  port, so two untitled ones never read alike in a sheet or a note. */
+export const exitDefaultTitle = ex => exitProv(ex) === "profile" ? ((ex || {}).dialin || exitIsDialin(ex)
+    ? (exitIsDialin(ex) ? T("Dial-in exit :{v1}", { v1: ex.profile.listen_port }) : T("Dial-in exit")) : T("Custom exit"))
+  : exitProv(ex) === "warp" ? T("WARP exit") : exitProv(ex) === "warp-masque" ? T("WARP exit (MASQUE)")
+  : exitProv(ex) === "socks5" ? T("SOCKS5 exit") : exitProv(ex);
 
 /** Where the traffic of an exit the NODE is routing around goes meanwhile, by its kill-switch — and the plain stalled
  *  sentence — shared by the imported and the adopted arm, so both say it in one set of words (and one set of RU keys). */
-const exitFellSay = ex => ex.killswitch
-  ? T("Meanwhile the kill-switch is holding everything that uses this exit.")
-  : T("Meanwhile everything that uses this exit goes out through this node's own IP.");
-const exitStalledSay = ex => ex.killswitch
-  ? T("This exit has stopped carrying traffic, so the kill-switch is holding everything that uses it. It resumes by itself once the exit works again.")
-  : T("This exit has stopped carrying traffic, so everything that uses it is going out through this node's own IP. It moves back by itself once the exit works again.");
+/** The backup exit carrying this one's traffic while it is down (1.8.12 item 18): its title, from the node's `live.via` —
+ *  "" when the node says none, or says nothing (no backups, or a node too old to have them). */
+export const exitViaName = (ex, node) => {
+  const v = String((((ex || {}).live) || {}).via || "");
+  const b = v ? ((node || {}).exits || []).find(x => String(x.id) === v) : null;
+  return v ? (b ? (b.label || exitDefaultTitle(b)) : v) : "";
+};
+/** The backup picker's choice in row `i` (1.8.12 item 18): an exit there, or the row's empty choice — "No backup" in the first
+ *  row, "Nothing else" after it — which ends the list THERE, as its label says (review F8). */
+export const exitBackupPick = (value, i, id) => (id
+  ? (i < value.length ? value.map((x, j) => (j === i ? id : x)) : [...value, id])
+  : value.slice(0, i));
+// …and the node said it has backups and none of them is up: today's sentence stands, and this one beside it
+const exitViaNone = ex => (((ex || {}).live) || {}).via === "" ? " " + T("Its backup exits are not carrying either.") : "";
+const exitFellSay = (ex, node) => exitViaName(ex, node)
+  ? T("Meanwhile everything that uses this exit goes out through its backup, {v1}.", { v1: exitViaName(ex, node) })
+  : (ex.killswitch
+    ? T("Meanwhile the kill-switch is holding everything that uses this exit.")
+    : T("Meanwhile everything that uses this exit goes out through this node's own IP.")) + exitViaNone(ex);
+const exitStalledSay = (ex, node) => exitViaName(ex, node)
+  ? T("This exit has stopped carrying traffic, so everything that uses it goes out through its backup, {v1}. It moves back by itself once the exit works again.", { v1: exitViaName(ex, node) })
+  : (ex.killswitch
+    ? T("This exit has stopped carrying traffic, so the kill-switch is holding everything that uses it. It resumes by itself once the exit works again.")
+    : T("This exit has stopped carrying traffic, so everything that uses it is going out through this node's own IP. It moves back by itself once the exit works again.")) + exitViaNone(ex);
 const exitRecoveringSay = () => T("Traffic crosses it again — the node routes back through it within a minute.");
 
 export function exitHealth(x, node) {
@@ -3598,7 +3640,8 @@ export function exitHealth(x, node) {
   // A SOCKS5 exit on a node older than the kind (s9a F17): the panel does not send it there — an older node would register a
   // WARP account for it — so the row says what to do, as a dial-in exit on an older node does.
   if (why === "kind_unsupported") return { state: "unsupported", tone: "warn", icon: "warn", dot: "unknown",
-    why: T("This node needs the 1.8.11 update for SOCKS5 exits.") };
+    why: exitProv(ex) === "warp-masque" ? T("This node cannot run WARP over MASQUE — it needs the 1.8.12 update, on amd64 or arm64.")
+      : T("This node needs the 1.8.11 update for SOCKS5 exits.") };
   if (why) return { state: "refused", tone: "bad", dot: "bad", why: T("Refused: {v1}", { v1: why }) };
   // ⚠️ A NODE OLDER THAN THE FEATURE ITSELF, which no test below can catch because it has nothing to read.
   // Such a node reports no exits at all, so `l` is empty for ever — and the tests then resolved to PROGRESS:
@@ -3626,8 +3669,8 @@ export function exitHealth(x, node) {
     const nt = l.no_traffic;
     const fresh = !nodeStale((node || {}).id);       // a stale node's last `back_in` is not believed (as for an imported exit)
     if (nt && Number.isFinite(nt.back_in) && fresh)
-      return { state: "recovering", tone: "busy", icon: "refresh", dot: "down", why: exitRecoveringSay() + " " + exitFellSay(ex) };
-    if (nt) return { state: "stalled", tone: "warn", icon: "warn", dot: "down", why: exitStalledSay(ex)
+      return { state: "recovering", tone: "busy", icon: "refresh", dot: "down", why: exitRecoveringSay() + " " + exitFellSay(ex, node) };
+    if (nt) return { state: "stalled", tone: "warn", icon: "warn", dot: "down", why: exitStalledSay(ex, node)
       + (String(nt.why || "").trim() ? " " + T("The node reports: {v1}", { v1: String(nt.why).trim() }) : "") };
     return { state: "ok", tone: "", dot: "up", why: T("Up on the node.") };
   }
@@ -3655,8 +3698,25 @@ export function exitHealth(x, node) {
   // A node older than dial-in exits refuses one as a profile with no endpoint; a 1.8.11 node reports the port on every row.
   if (l.error && exitIsDialin(ex) && !l.listen_port && (!ex.cfg_sig || l.cfg_sig === ex.cfg_sig)) return { state: "unsupported", tone: "warn", icon: "warn", dot: "unknown",
     why: T("This node needs the 1.8.11 update for dial-in exits.") };
-  // A SOCKS exit whose tunnel program is still being fetched: progress, not a fault (review F13)
-  if (l.setup && !l.error) return { state: "creating", tone: "busy", icon: "refresh", dot: "unknown", why: T(l.setup) };
+  // A SWITCH BETWEEN THE WARP KINDS THAT HAS NOT HAPPENED YET (§4.10, T19): the node keeps the running kind carrying on the
+  // same device and says why in `error`, with its retry. Judged as the exit it still is, the switch said beside it: progress
+  // while the tunnel program is fetched, a warning while Cloudflare refuses or cannot be reached — never "failed".
+  const sw = EXIT_SWITCH_RE.exec(String(l.error || ""));
+  if (sw) {
+    const h = exitHealth({ ...ex, live: { ...l, error: "", retry_in: 0 } }, node);
+    const left = String(l.error).slice(sw[0].length), fetching = /^fetching /.test(left);
+    const note = (sw[1] === "WireGuard" ? T("The switch to MASQUE has not happened yet — this exit still runs over WireGuard: {v1}", { v1: T(left) })
+      : T("The switch to WireGuard has not happened yet — this exit still runs over MASQUE: {v1}", { v1: T(left) }))
+      + (l.retry_in ? " " + T("Retrying in {v1}.", { v1: l.retry_in >= 60
+        ? T("{v1} min", { v1: Math.round(l.retry_in / 60) }) : T("{v1} s", { v1: l.retry_in }) }) : "");
+    return h.state !== "ok" ? { ...h, why: h.why + " " + note }
+      : { state: "switching", tone: fetching ? "busy" : "warn", icon: fetching ? "refresh" : "warn", dot: "up", why: note };
+  }
+  // a backup carrying this exit's traffic while it is down (item 18): said after whatever the row says about the exit itself —
+  // and, the node saying none of them is up, that too (review F9, F18)
+  const _bk = exitViaName(ex, node) ? " " + exitFellSay(ex, node) : exitViaNone(ex);
+  // A SOCKS exit whose tunnel program is still being fetched: progress, not a fault (review F13) — its backup carrying meanwhile
+  if (l.setup && !l.error) return { state: "creating", tone: "busy", icon: "refresh", dot: "unknown", why: T(l.setup) + _bk };
   if (l.error) return { state: "failed", tone: "bad", dot: "bad",
     // An error with no "and then what" reads as stuck — the node reports when it will try again, so say it.
     // ⚠️ THROUGH T(), like every other sentence the SPA shows. The node's own words arrived verbatim, so a
@@ -3664,7 +3724,7 @@ export function exitHealth(x, node) {
     // with. Sentence-as-key is the convention here, so T() translates the ones the catalogue knows and
     // returns the rest unchanged — nothing regresses, and the fixed ones stop being English.
     why: T(l.error) + (l.retry_in ? " " + T("Retrying in {v1}.", { v1: l.retry_in >= 60
-      ? T("{v1} min", { v1: Math.round(l.retry_in / 60) }) : T("{v1} s", { v1: l.retry_in }) }) : "") };
+      ? T("{v1} min", { v1: Math.round(l.retry_in / 60) }) : T("{v1} s", { v1: l.retry_in }) }) : "") + _bk };
   // ⚠️ PROGRESS IS NOT A FAULT. A WARP account the node has not finished registering wore the same amber
   // warning triangle as a failed one, so the first thing an operator saw after creating an exit was a
   // panel telling them something was wrong with it. `busy` renders the circling-arrows icon the panel
@@ -3677,9 +3737,18 @@ export function exitHealth(x, node) {
   // one means the exit could not be built, this one means it was built and carried nothing.
   // …and while the node routes around it, the reason it gave for that (a SOCKS exit's is the proxy's own words — review F14)
   const probe = String(((l.no_traffic || {}).why) || (l.trace || {}).err || "").trim();
-  const said = t => probe ? t + " " + T("The node reports: {v1}", { v1: probe }) : t;
+  // The family the tunnel dials (1.8.12 item 11), sent only while its peer has never answered or once the node moved it
+  // off an IPv6 that got no answer — so a healthy row, and every row from an older node, reads exactly as before.
+  const ul = l.underlay && typeof l.underlay === "object" ? l.underlay : null;
+  // `failed` gains "v4" only once IPv4 has had its turn since the move, so "neither answered" is never said too early.
+  const ulOff6 = !!ul && Array.isArray(ul.failed) && ul.failed.includes("v6");
+  const ulBoth = ulOff6 && ul.failed.includes("v4");
+  const ulSay = !ul ? "" : ulBoth ? T("It got no answer over IPv6, nor over IPv4 since.")
+    : ulOff6 ? T("It dials over IPv4 now: IPv6 got no answer.")
+    : ul.via === "v6" && l.handshake === 0 ? T("It dials over IPv6.") : "";
+  const said = (t, fam) => [t, fam ? "" : ulSay, probe ? T("The node reports: {v1}", { v1: probe }) : ""].filter(Boolean).join(" ");
   if (!l.up) return { state: "down", tone: "warn", dot: "down",
-                      why: said(T("The node reports this device is not up.")) };
+                      why: said(T("The node reports this device is not up.")) + _bk };
   // ⚠️ A DIAL-IN EXIT WAITS FOR THE ROUTER, and the sentences below are written for a server we dial — "check the
   // endpoint" names a field this exit does not have. Never a handshake: the router has not connected (its config, its
   // power, or this node's UDP port). A handshake and no traffic: it connected but forwards nothing — NAT on the router is
@@ -3688,7 +3757,7 @@ export function exitHealth(x, node) {
   // Only a handshake KNOWN to be fresh is "connected" (an unreadable one, null, is not); only a pass whose trace crossed
   // nothing blames NAT (a router that just came back carries while the judge waits out its hysteresis); and what the
   // failover did with the traffic is said too, by this exit's kill-switch, as the plain `stalled` row says it.
-  const _fell = l.no_traffic ? " " + exitFellSay(ex) : "";
+  const _fell = l.no_traffic ? " " + exitFellSay(ex, node) : "";
   if (exitIsDialin(ex) && !(l.handshake > 0 && l.handshake <= 180)) return { state: "waiting", tone: "warn", icon: "warn", dot: "down",
     why: T("Waiting for the router to connect. Check the router is on, its config imported, and UDP {v1} open on this node.",
            { v1: (ex.profile || {}).listen_port }) + _fell };
@@ -3707,7 +3776,7 @@ export function exitHealth(x, node) {
   // the traffic, which depends on this exit's own kill-switch. Absent on a node too old to judge: it falls
   // through to the tests below exactly as before.
   if (l.no_traffic) return { state: "stalled", tone: "warn", icon: "warn", dot: "down",
-    why: said(exitStalledSay(ex)) };
+    why: said(exitStalledSay(ex, node)) };
   // ⚠️ UP IS NOT WORKING. This returned "ok" the moment the device existed, whatever was at the other end —
   // so a pasted AmneziaWG profile brought up as plain WireGuard was drawn GREEN while carrying nothing: the
   // interface was up, and up was the whole question. A handshake is the first fact that is only true if the
@@ -3730,12 +3799,23 @@ export function exitHealth(x, node) {
   // and 0 In, while ICMP to the same address answered in 13 ms and the WARP API answered over HTTPS —
   // a network that drops WARP's datapath and nothing else. The same code on msk-main handshakes fine
   // (over IPv6). Nothing on that node was misconfigured and nothing on that screen could have fixed it.
+  // …and blaming the network for blocking WARP fits only once there is no other family to try: a box whose IPv6 goes
+  // nowhere looked exactly like this too (item 11), and the node now moves such a tunnel to IPv4 by itself.
+  // …and the MASQUE advice is not given to an exit already asked to switch to it, still on WireGuard (verify F28)
+  const mqPending = exitProv(ex) === "warp-masque";
+  const warp = exitIsWarp(ex), warpV6 = warp && !!ul && !ulBoth && (ulOff6 || ul.via === "v6");
   if (l.handshake === 0 && !(l.trace || {}).ip) return { state: "nohandshake", tone: "warn", icon: "warn", dot: "down",
-    why: said((ex.provider || "warp") === "warp"
-      ? T("The tunnel is up, but Cloudflare never answered it. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so try a pasted profile instead, or put this exit on another node.")
+    why: said(warpV6
+      ? T("The tunnel is up, but Cloudflare has not answered it over IPv6. Nothing here is yours to correct — the node tries IPv4 by itself.")
+      : warp && ulBoth
+      ? (mqPending ? T("The tunnel is up, but Cloudflare answered it over neither IPv6 nor IPv4. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so try a pasted profile instead, or put this exit on another node.")
+        : T("The tunnel is up, but Cloudflare answered it over neither IPv6 nor IPv4. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so switch this exit to MASQUE (its account is kept), try a pasted profile instead, or put it on another node."))
+      : warp
+      ? (mqPending ? T("The tunnel is up, but Cloudflare never answered it. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so try a pasted profile instead, or put this exit on another node.")
+        : T("The tunnel is up, but Cloudflare never answered it. Nothing here is yours to correct — the keys and the endpoint are the panel's own. Networks that block WARP look exactly like this, so switch this exit to MASQUE (its account is kept), try a pasted profile instead, or put it on another node."))
       : l.awg
-      ? T("The device is up, but this peer has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.")
-      : T("The device is up, but this peer has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact.")) };
+      ? T("The tunnel is up, but its server has never answered. Check the endpoint, the keys, and that the server really is AmneziaWG with these exact obfuscation values.")
+      : T("The tunnel is up, but its server has never answered. Check the endpoint and the keys — and if the server is AmneziaWG, its profile must be pasted with its obfuscation lines intact."), warp && !!ul) };
   // ⚠️ NO `unproven` STATE HERE, and the reason is worth keeping. The first fix for "green with no IP and no
   // latency" warned whenever an imported exit had no trace — but the trace is a request to cloudflare.com,
   // so a node whose egress is firewalled to specific destinations would have a perfectly good tunnel and a
@@ -3744,7 +3824,7 @@ export function exitHealth(x, node) {
   // It now asks by what the device IS and falls back to the other tool, so `handshake` is answerable for any
   // device that exists, and the `=== 0` test above catches the reported case without inventing a second one.
   return { state: "ok", tone: "", dot: "up", why: exitIsDialin(ex) && l.endpoint
-    ? T("Up on the node. The router connects from {v1}.", { v1: l.endpoint }) : T("Up on the node.") };
+    ? T("Up on the node. The router connects from {v1}.", { v1: l.endpoint }) : ulSay ? T("Up on the node.") + " " + ulSay : T("Up on the node.") };
 }
 
 /** The one marker for an exit's health. Three screens rendered this by hand and all three hardcoded the
@@ -3765,7 +3845,8 @@ export const exitHealthMark = (h) => {
   // buttons: in the exits table the row opens the editor, in the dropdown it selects the exit.
   return html`<span class=${"ddwarn ddwarn-clk " + h.tone} title=${T("Show the reason")}
     onClick=${e => { e.preventDefault(); e.stopPropagation();
-                     openConfirm({ title: T("This exit isn't working"), log: h.why, confirmLabel: T("Close") }); }}
+                     openConfirm({ title: h.state === "switching" ? T("The switch has not happened yet") : T("This exit isn't working"),
+                  log: h.why, confirmLabel: T("Close") }); }}
     ><${Ic} i=${h.icon || "warn"}/></span>`;
 };
 
@@ -3850,7 +3931,8 @@ export function exitOptionGroups(node, { prefix = "", onToggle = null, custom = 
     // ADOPTED rows are deliberately exempt — see `exitHealth`: a device the node has not reported yet is the
     // documented way to name one ahead of time, not a fault.
     const h = health(x);
-    const notReady = (x.producer || "adopted") === "imported" && h.state !== "ok";
+    // (a switch between the WARP kinds that has not happened yet still carries on the old kind: a choice — review F4)
+    const notReady = (x.producer || "adopted") === "imported" && h.state !== "ok" && h.state !== "switching";
     const mark = h.tone
       ? exitHealthMark(h)
       : null;
@@ -3895,7 +3977,7 @@ export function exitOptionGroups(node, { prefix = "", onToggle = null, custom = 
   // which list you opened it from, and an untitled one never said what it WAS.
   // …and grouped by what they are: a WireGuard profile the operator pasted is imported too, but it is no WARP account (OE, 1.8.9)
   const imp = exits.filter(x => (x.producer || "adopted") === "imported");
-  const warp = imp.filter(x => exitProv(x) === "warp").map(x => mk(x, exitLabel(x, node)));
+  const warp = imp.filter(exitIsWarp).map(x => mk(x, exitLabel(x, node)));
   const prof = imp.filter(x => exitProv(x) === "profile").map(x => mk(x, exitLabel(x, node)));
   const socks = imp.filter(x => exitProv(x) === "socks5").map(x => mk(x, exitLabel(x, node)));
   const other = imp.filter(x => !EXIT_KINDS.includes(exitProv(x))).map(x => mk(x, exitLabel(x, node)));
@@ -3972,6 +4054,7 @@ export function exitTypeLabel(ex, node) {
   if ((x.producer || "adopted") === "imported")
     return exitProv(x) === "profile" ? (exitIsDialin(x) ? T("Dial-in exit") : T("Custom exit"))
       : exitProv(x) === "warp" ? (exitIsPlus(x) ? T("WARP+ exit") : T("WARP exit"))
+      : exitProv(x) === "warp-masque" ? (exitIsPlus(x) ? T("WARP+ exit (MASQUE)") : T("WARP exit (MASQUE)"))
       : exitProv(x) === "socks5" ? T("SOCKS5 exit") : exitProv(x);
   // ⚠️ A NETWORK CARD SAYS SO, and this is the whole of decision B1 in one line. `Direct — source from
   // eth2` (a NAT pin) and an eth2 EXIT (a route) can now both be on screen at once, and they do completely

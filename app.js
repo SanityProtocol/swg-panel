@@ -415,6 +415,40 @@ function App() {
     // the desktop view), so a mouse desktop's header is unchanged.
     const mv = $("#mview-btn");
     if (mv && !mv._wired) { mv._wired = true; mv.hidden = isMobile() || !matchMedia("(pointer: coarse)").matches; mv.onclick = () => setUiMode("m"); }
+    // The sticky bar's real height — one row, two or three, by its contents and the width — is --appbar-h, which the scroll
+    // offsets clear (a jump link's section title, a revealed user row); 0 where the bar scrolls away (≤680px desktop).
+    // Wider than 1100px the tabs take the second row too when the one row does not fit (.wrapped, app.css): the bar's padding and
+    // gaps and its parts' widths — the tabs' from their links, as wrapped they span the bar — measure the same on one row and on
+    // two, so the answer cannot flip back and forth. Read again a frame after the bar's width or a part's size changes (the poll
+    // rewrites the update badges): outside the observer's callback, whose own resize would otherwise be a loop.
+    // 1100px and below the right half has a row of its own; wider than that row, the bar takes the phone's arrangement
+    // (.stacked): that half's parts and its own gap (a display: contents box keeps its computed gap) also read the same either way.
+    const bar = $(".appbar");
+    if (bar && !bar._hObs && window.ResizeObserver) {
+      const narrow = matchMedia("(max-width:1100px)");   // the 1100px rule's own bound: no gap at a zoomed, fractional width
+      const phone = matchMedia("(max-width:680px)");     // the phone arrangement's own rule
+      let raf = 0;
+      const fit = () => {
+        raf = 0;
+        const cs = getComputedStyle(bar), shown = [...bar.children].filter(e => e.getClientRects().length), a = $$("#tabs a");
+        let need = parseFloat(cs.paddingLeft) + parseFloat(cs.paddingRight) + parseFloat(cs.columnGap) * (shown.length - 1);
+        for (const e of shown) {
+          const s = getComputedStyle(e);
+          need += e.id === "tabs" ? a[a.length - 1].getBoundingClientRect().right - a[0].getBoundingClientRect().left
+            : e.getBoundingClientRect().width + parseFloat(s.marginRight) + (e.classList.contains("appbar-right") ? 0 : parseFloat(s.marginLeft));   // its left margin is the auto spacer
+        }
+        const bw = bar.getBoundingClientRect().width;   // not clientWidth: rounded, it could hide a fraction of a pixel at a zoom
+        bar.classList.toggle("wrapped", !narrow.matches && !isMobile() && need > bw);
+        const right = $(".appbar-right"), parts = [...right.children].filter(e => e.getClientRects().length);
+        const half = parts.reduce((w, e) => w + e.getBoundingClientRect().width, 0) + parseFloat(getComputedStyle(right).columnGap) * Math.max(0, parts.length - 1);
+        bar.classList.toggle("stacked", narrow.matches && !phone.matches && !isMobile() && half > bw - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+      };
+      bar._hObs = new ResizeObserver(() => {
+        document.documentElement.style.setProperty("--appbar-h", (getComputedStyle(bar).position === "sticky" ? bar.getBoundingClientRect().height : 0) + "px");
+        if (!raf) raf = requestAnimationFrame(fit);
+      });
+      for (const e of [bar, ...bar.querySelectorAll(":scope > :not(#tabs), #tabs > a, .appbar-right > *")]) bar._hObs.observe(e);
+    }
     const vl = $("#vaultlock-btn");   // padlock: removed from the header by request — kept (wired to lockVault) but always hidden
     if (vl) { vl.hidden = true; if (!vl._wired) { vl._wired = true; vl.onclick = lockVault; } }
   });
@@ -640,7 +674,7 @@ async function maybeConfirmApply() {
    is also what marks it active, and a text match would quietly stop finding it the moment it's translated. */
 function paintChrome() {
   const tab = { overview: T("nav|Overview"), connections: T("nav|Live"), users: T("nav|Users"),
-                nodes: T("nav|Nodes"), peers: T("nav|Peers") };
+                nodes: T("nav|Nodes"), peers: T("nav|Devices") };
   $$("#tabs a").forEach(a => { const k = a.dataset.tab; if (tab[k]) a.textContent = tab[k]; });
   const brand = $(".brand"); if (brand) brand.setAttribute("aria-label", T("nav|Overview"));
   const hint = [["#host-tport", T("How this panel is deployed")], ["#vaultlock-btn", T("Lock encryption key")],
@@ -666,7 +700,7 @@ function paintChrome() {
   if (!cryptoReady()) {
     const b = document.createElement("div");
     b.className = "insecure-banner";
-    b.innerHTML = `<b>${esc(T("Not a secure connection"))}</b> ${esc(T("Your browser only provides Web Crypto over https:// (or http://localhost), so creating peers, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected."))}`;
+    b.innerHTML = `<b>${esc(T("Not a secure connection"))}</b> ${esc(T("Your browser only provides Web Crypto over https:// (or http://localhost), so creating devices, unlocking the Encryption Vault and showing configs or QR codes will not work here. Monitoring is unaffected."))}`;
     document.body.insertBefore(b, document.body.firstChild);
   }
   await subBootRestore();   // restore the config-encryption convenience cache from sessionStorage (post-login reload)

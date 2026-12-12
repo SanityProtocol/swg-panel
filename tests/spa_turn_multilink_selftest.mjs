@@ -9,11 +9,13 @@
  *   [1] freeturn:// — `vk` is every link comma-joined, and the core's own split gives them all back
  *   [2] VKTGZ (MYSOREZ app) — vkLink carries the list for the MYSOREZ (-vk) and free-turn (-links) cores
  *   [3] CONTROL: VKTGZ for the cacggghp / Moroka8 cores (-vk-link takes ONE link) stays the primary only
- *   [4] CLI commands — free-turn -links and MYSOREZ -vk carry the list; Moroka8 -vk-link carries one
+ *   [4] CLI commands — free-turn -links and MYSOREZ -vk carry the list; Moroka8 -vk-link carries one; free-turn's names
+ *       the VK session file it needs for a vk.ru call (-vk-cookies-file, free-turn v5; 1.8.12 item 31c), the others not
  *   [5] CONTROL: one link / no link behave as before; the removed kiper292 fork/client degrade to the CLI config
  *
  * Run: node tests/spa_turn_multilink_selftest.mjs
- *      --perturb   puts freeturn back to the primary only — expects RED in [1].
+ *      --perturb          puts freeturn back to the primary only — expects RED in [1].
+ *      --perturb-cookies  the free-turn command names no VK session file — expects RED in [4].
  */
 import { readFileSync } from "node:fs";
 import { gunzipSync } from "node:zlib";
@@ -22,6 +24,7 @@ import vm from "node:vm";
 import { check, done, ROOT } from "./spa_env.mjs";
 
 const PERTURB = process.argv.includes("--perturb");
+const PERTURB_COOKIES = process.argv.includes("--perturb-cookies");
 
 let src = readFileSync(path.join(ROOT, "turn-artifacts.js"), "utf8");
 const ANCHOR = '    if (vks.length) o.vk = vks.join(",");\n';
@@ -31,6 +34,12 @@ if (src.split(ANCHOR).length - 1 !== 1) {
   process.exit(1);
 }
 if (PERTURB) src = src.replace(ANCHOR, '    if (vks.length) o.vk = vks[0];\n');
+const C_ANCHOR = '      var cookies = (a === "samosvalishe") ? " -vk-cookies-file ./vk-cookies.txt" : "";\n';
+if (src.split(C_ANCHOR).length - 1 !== 1) {
+  console.log("C_ANCHOR MISSING OR NOT UNIQUE — this run would FALSE-PASS");
+  process.exit(1);
+}
+if (PERTURB_COOKIES) src = src.replace(C_ANCHOR, '      var cookies = "";\n');
 vm.runInThisContext(src, { filename: "turn-artifacts.js" });
 const SWGTurn = globalThis.SWGTurn;
 
@@ -87,6 +96,15 @@ console.log("[4] CLI commands");
   check("MYSOREZ: -vk <all three>", m.cmd.includes(" -vk " + LINKS.join(",") + " "), m.cmd);
   const none = SWGTurn.artifact(CONF, tp("samosvalishe", KEY), "", {}, [], "sidecar");
   check("no link → the visible placeholder, as before", none.cmd.includes(" -links <PASTE VK CALL LINK>"), none.cmd);
+  // free-turn v5 will not start on a vk.ru call without a VK web session (cmd/client/main.go resolveVKSession): its
+  // command names the file, with or without a link, wrap key or not. Moroka8's and MYSOREZ's CLIs take no such flag.
+  const VKS = " -vk-cookies-file ./vk-cookies.txt";
+  const plain = SWGTurn.artifact(CONF, tp("samosvalishe"), LINKS[0], {}, LINKS, "sidecar");
+  const pBy = f => (plain.cliAuthors.find(x => x.fork === f) || {}).cmd || "";
+  check("free-turn: the command names the VK session file, once, after the links (keyed, plain, no link)",
+    [by("samosvalishe"), pBy("samosvalishe"), none.cmd].every(c => c.split(VKS).length === 2) &&
+    by("samosvalishe").includes(" -links " + LINKS.join(",") + VKS + " -obf-profile "), [by("samosvalishe"), pBy("samosvalishe"), none.cmd]);
+  check("…Moroka8's and MYSOREZ's commands name none", !by("Moroka8").includes("-vk-cookies-file") && !m.cmd.includes("-vk-cookies-file"), [by("Moroka8"), m.cmd]);
 }
 
 console.log("[5] CONTROL: single-link clients and edge cases");

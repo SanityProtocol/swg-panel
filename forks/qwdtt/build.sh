@@ -14,7 +14,7 @@
 set -euo pipefail
 
 UPSTREAM_REPO="https://github.com/SpaceNeuroX/proxy-turn-vk-android"
-UPSTREAM_SHA="a296c57eaba69bb9479a24f9157856490890e47d"   # v1.4.4, 2026-09-13; our build label 1.4.4-2. Bump deliberately + re-test the patch
+UPSTREAM_SHA="81179e5476d5a761872479383e82a7404f64beb0"   # v1.5.1, 2026-12-08; our build label 1.5.1-1. Bump deliberately + re-test the patch
 # ⚠️ v1.4.3 MOVED the server out of the repo root into server/ and split it across a dozen files
 # (buffers/connections/core/nat/obfs/optimization/...). Our 9 hunks were untouched by that split and
 # apply unchanged from inside server/ — the only edit this bump needed was this path. The flag surface
@@ -24,6 +24,10 @@ SRC_SUBDIR="server"       # was "." — server.go + admin_api.go moved here in v
 # v1.4.4 dropped the device-owner check (authorizeDeviceOwnerLocked) from the WG and RAW connect paths. Our AUTH hunk
 # no longer needs its owner-stamp save exception; every other hunk re-anchored with no fuzz. 1.4.4-2: GETCONF_RAW
 # writes the store only when something differs (v1.4.4 wrote it twice per RAW session start).
+# v1.5.1 (build 1.5.1-1) changed obfs/connections/raw/core and added netdiag.go + rtp_streams.go with no new flag and no
+# store change; every hunk re-anchored but core.go's const block (rewritten by hand: upstream's comments around it
+# changed; the interface names stay per-instance vars — README «Raw mode was single-instance»). Two new hunks: SIGHUP re-reads the
+# panel-owned diag.key, and diagnostics never report a device limit under -fixed-config.
 
 HERE="$(cd "$(dirname "$0")" && pwd)"
 OUT="${1:-$HERE/qwdtt-server}"

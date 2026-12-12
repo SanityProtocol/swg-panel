@@ -21,7 +21,9 @@ device gets an incoming port: `p2p_port` on the peer (pool 20000-29999, unique, 
         address:port by the WAN even where a whole-interface forward's `from S lookup T` would carry them into a mesh leg,
         and the device's own flow from its port leaves from that port
   THE PANEL
-    [7] p2p_ports_fill — lowest free, sorted peer-id order, a duplicate or out-of-pool port reassigned, `first` claims first
+    [7] p2p_ports_fill — lowest free, sorted peer-id order, a duplicate or out-of-pool port reassigned, `first` claims first;
+        unique per node, one port a device (1.8.12 Scale P8): a full pool on n1 leaves room on n2, the same port on two
+        nodes is kept by both, a two-node device takes one free on both, a save onto a node where its port is held re-takes
     [8] (a REAL panel process) the start-up backfill; a create takes the lowest free; an update keeps it; a delete frees it
     [9] the wire: Block → no key (byte-identical); Direct → every wg/awg device here outside a Torrents-blocked interface,
         one per device (its primary target); per-interface → only a Direct interface's devices; keyless targets never
@@ -39,6 +41,8 @@ import urllib.error, urllib.request
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import p2p_policy_selftest as base   # load, Box: the node's P2P gate harness
+for _v in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy", "ALL_PROXY"):
+    os.environ.pop(_v, None)                     # its real panels answer on 127.0.0.1: a desktop proxy would answer instead
 
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PANEL = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-server")
@@ -56,7 +60,7 @@ PLANTS = {   # name: (file, old text, planted text)
     "take-bridge":   ("node", '    if not scope or NODE_NET == "bridge" or not isinstance(fwd, list):', '    if not scope or not isinstance(fwd, list):'),
     "guard-always":  ("node", '        if fwdin and mode == "direct" and oif:', '        if mode == "direct" and oif:'),
     "guard-never":   ("node", '        if fwdin and mode == "direct" and oif:', '        if False:'),
-    "fwd-unread":    ("node", '                fwd=(smart or {}).get("p2p_fwd"))', '                fwd=None)'),
+    "fwd-unread":    ("node", '                fwd=(smart or {}).get("p2p_fwd"),', '                fwd=None,'),
     "fwd-uncalled":  ("node", '    _ensure_p2pfwd(_P2P["fwd"], node_cfg, res)\n', ''),
     "addr-wan":      ("node", '                    addr_of[ifn] = to.group(1) if to else v4.get(o.group(1) if o else "") or wa', '                    addr_of[ifn] = wa'),
     "addr-oldparse": ("node", '            for d, a in _node_addrs():\n                if not a.startswith("169.254."):',
@@ -87,34 +91,93 @@ PLANTS = {   # name: (file, old text, planted text)
     "drain-pass":    ("node", '        L.append("    ct direction reply ct status dnat meta l4proto { tcp, udp } ip saddr . th sport @gone drop")',
                       '        L.append("    ct direction reply ct status dnat meta l4proto { tcp, udp } ip saddr . th sport @gone counter")'),
     "drain-stays":   ("node", '        gone = {k: t for k, t in _P2PFWD["gone"].items() if t > now and k not in cur}', '        gone = {k: t for k, t in _P2PFWD["gone"].items() if t > now}'),
-    "fill-dup":      ("panel", "        if type(v) is int and P2P_PORT_POOL[0] <= v <= P2P_PORT_POOL[1] and v not in used:",
-                      "        if type(v) is int and P2P_PORT_POOL[0] <= v <= P2P_PORT_POOL[1]:"),
-    "fill-first":    ("panel", "    for pid in sorted(peers, key=lambda k: (k not in first, k)):", "    for pid in sorted(peers):"),
+    "fill-dup":      ("panel", "        clash = {n for n in ns - ys if v in on.get(n, ())} if ok else set()", "        clash = set()"),
+    "fill-fleetwide": ("panel", "        clash = {n for n in ns - ys if v in on.get(n, ())} if ok else set()",
+                       "        clash = {n for n in ns - ys if any(v in s_ for s_ in on.values())} if ok else set()"),
+    "fill-todofleet": ("panel", "next(_p2p_free(roster, lambda x: any(x in on.get(n, ()) for n in ns)), None)",
+                       "next(_p2p_free(roster, lambda x: any(x in s_ for s_ in on.values())), None)"),
+    "take-fleetwide": ("panel", '            if k != pid and isinstance(q, dict) and "p2p_port" in q and any(n in nodes for n in _p2p_on(q))}',
+                       '            if k != pid and isinstance(q, dict) and "p2p_port" in q}'),
+    "take-fastfleet": ("panel", "        return x in here[0]\n", "        return True\n"),
+    "nodes-wgonly":  ("panel", '    return (t["node"] for t in (p.get("targets") or []) if isinstance(t, dict) and isinstance(t.get("node"), str) and t["node"])',
+                      '    return (t["node"] for t in (p.get("targets") or []) if isinstance(t, dict) and isinstance(t.get("node"), str) and t["node"] and not _is_self_contained_target(t))'),
+    "set-noclash":   ("panel", "            clash = _p2p_clash(roster, pid, held, ns - was, book)", "            clash = set()"),
+    "set-newonly":   ("panel", "        if ns & was and p2p_port_wanted(rec) and not p2p_port_wanted(p):\n            clash |= _p2p_clash(",
+                      "        if False:\n            clash |= _p2p_clash("),
+    "set-dropnone":  ("panel", "        if _free:\n            log(LOG_NOTICE, \"p2p: device %s's incoming torrent port %s is another",
+                      "        if True:\n            log(LOG_NOTICE, \"p2p: device %s's incoming torrent port %s is another"),
+    "fill-nofull":   ("panel", "        x = None if any(f <= ns for f in full) else next(", "        x = None if False else next("),
+    "fill-first":    ("panel", "        return (k not in first, not (isinstance(q, dict) and p2p_port_wanted(q)), k)",
+                      "        return (not (isinstance(q, dict) and p2p_port_wanted(q)), k)"),
     "fill-fullrewrite": ("panel", '        if x != q.get("p2p_port"):\n', '        if True:\n'),
-    "fill-keyless":  ("panel", '        elif p2p_port_wanted(q):\n            todo.append(q)', '        else:\n            todo.append(q)'),
-    "fill-noseed":   ("panel", '    if used and roster.get("p2p_next") is None:', '    if False:'),
-    "set-keyless":   ("panel", '    if "p2p_port" not in rec and p2p_port_wanted(rec):       # a WDTT', '    if "p2p_port" not in rec:       # a WDTT'),
-    "set-takeback":  ("panel", '    if "p2p_port" not in rec and p2p_port_wanted(rec):       # a WDTT',
-                      '    if not p2p_port_wanted(rec):\n        rec.pop("p2p_port", None)\n    if "p2p_port" not in rec and p2p_port_wanted(rec):       # a WDTT'),
-    "lowest-first":  ("panel", '        nx = min(max([u for u in used if type(u) is int and lo <= u <= hi], default=lo - 1) + 1, hi)', '        nx = lo'),
+    "fill-keyless":  ("panel", '        elif p2p_port_wanted(q):\n            todo.append((q, ns, v if ok else None))',
+                      '        else:\n            todo.append((q, ns, v if ok else None))'),
+    "fill-noseed":   ("panel", '    if top is not None and roster.get("p2p_next") is None:', '    if False:'),
+    "set-keyless":   ("panel", '    elif "p2p_port" not in rec and p2p_port_wanted(rec):     # a WDTT', '    elif "p2p_port" not in rec:     # a WDTT'),
+    "set-takeback":  ("panel", '    held, ns, was = rec.get("p2p_port"), _p2p_nodes(rec), _p2p_nodes(p)\n',
+                      '    held, ns, was = rec.get("p2p_port"), _p2p_nodes(rec), _p2p_nodes(p)\n    if not p2p_port_wanted(rec):\n        rec.pop("p2p_port", None)\n'),
+    "lowest-first":  ("panel", '        nx = min(max([q.get("p2p_port") for q in', '        nx = lo or min(max([q.get("p2p_port") for q in'),
     "mark-ignored":  ("panel", '    if not (type(nx) is int and lo <= nx <= hi):', '    if True:'),
     "mark-still":    ("panel", '        _p2p_mark(roster, x)\n    return x', '        pass\n    return x'),
     "fill-floatown": ("panel", '            if not isinstance(v, (bool, int)) and float(v) == int(float(v)):', '            if False:'),
     "create-nokeep": ("panel", '                               keep=(_prev.get("desired_port"), _prev.get("listen_port"), (_prev.get("_lastcfg") or {}).get("listen_port")))',
                       '                               keep=())'),
     "fill-nostart":  ("panel", "        p2p_ports_at_start(_rp)", "        pass"),
-    "set-dropped":   ("panel", '"routes", "share", "private", "router", "p2p_port"):', '"routes", "share", "private", "router"):'),
+    "set-dropped":   ("panel", '"routes", "share", "private", "router", "p2p_port"', '"routes", "share", "private", "router"'),   # the tuple's head: a field appended keeps the anchor
+    # K2 (1.8.12 Scale): the holder-wins rule for a kept duplicate, the import-loop port book, transfers
+    "set-yielddropped": ("panel", "    yl, clash = _p2p_yields(p) & ns & was, set()", "    yl, clash = set(), set()"),
+    "set-yieldall":  ("panel", "            clash = _p2p_clash(roster, pid, held, ns - was, book)", "            clash = _p2p_clash(roster, pid, held, ns, book)"),
+    "set-noyield":   ("panel", "            yl |= clash\n", "            pass\n"),
+    "set-yieldleft": ("panel", "    yl, clash = _p2p_yields(p) & ns & was, set()", "    yl, clash = _p2p_yields(p) & was, set()"),
+    "set-yieldrejoin": ("panel", "    yl, clash = _p2p_yields(p) & ns & was, set()", "    yl, clash = _p2p_yields(p) & ns, set()"),
+    "set-noheal":    ("panel", "            _p2p_heal(roster, pid, held, clash)\n", ""),
+    "on-anynode":    ("panel", '    return (t["node"] for t in (p.get("targets") or []) if isinstance(t, dict) and isinstance(t.get("node"), str) and t["node"])',
+                      '    return (t.get("node") for t in (p.get("targets") or []) if isinstance(t, dict) and t.get("node"))'),
+    "walk-whole":    ("panel", '    return [(pid, p) for pid, p in (roster.get("peers") or {}).items() if isinstance(p, dict) and any(\n'
+                      '        isinstance(t, dict) and isinstance(t.get("node"), str) and t["node"] == nid for t in (p.get("targets") or ()))]',
+                      '    return [(pid, p) for pid, p in (roster.get("peers") or {}).items() if isinstance(p, dict)]'),
+    "set-flipany":   ("panel", "            clash |= _p2p_clash(roster, pid, held, ns & was, holders=True)", "            clash |= _p2p_clash(roster, pid, held, ns & was)"),
+    "fwd-pidonly":   ("panel", "        k = (node_id in _p2p_yields(p), pid)", "        k = (False, pid)"),
+    "fwd-all":       ("panel", "    out = [[str(a), q] for a, q, k in sorted(rows) if owner[q] == k]", "    out = [[str(a), q] for a, q, k in sorted(rows)]"),
+    "fwd-inscope":   ("panel", "    out = [[str(a), q] for a, q, k in sorted(rows) if owner[q] == k]",
+                      "    out = [[str(a), q] for a, q, k in sorted(rows) if min(k_ for _a, q_, k_ in rows if q_ == q) == k]"),
+    "fill-onepass":  ("panel", "            for n in ns - ys - clash:                         # where it holds its port",
+                      "            for n in ns - clash:                         # where it holds its port"),
+    "fill-ysignored": ("panel", "        ys = _p2p_yields(q) & ns if ok else set()", "        ys = set()"),
+    "fill-staleclash": ("panel", "                keep(q, v, ns, {n for n in ns if v in on.get(n, ())})   # — by now",
+                        "                keep(q, v, ns, {n for n in ns if v in on.get(n, ()) and n == min(ns)})   # — by now"),
+    "fill-moveyield": ("panel", "        if ok and not (clash and p2p_port_wanted(q)):\n            top = v if top is None else max(top, v)",
+                       "        if ok and not ((clash or ys) and p2p_port_wanted(q)):\n            top = v if top is None else max(top, v)"),
+    "fill-wantedsort": ("panel", "        return (k not in first, not (isinstance(q, dict) and p2p_port_wanted(q)), k)",
+                        "        return (k not in first, k)"),
+    "fill-dropnone": ("panel", "            if v is not None:                                 # none free", "            if False:                                 # none free"),
+    "fill-noyieldmark": ("panel", "        y = sorted(clash)\n", "        y = []\n"),
+    "fill-keepyield": ("panel", '        if "p2p_yield" in q:\n            q.pop("p2p_yield")\n            changed = True\n', ""),
+    "book-stale":    ("panel", "    if book is not None:\n        _p2p_book_move(book, None, rec)\n", ""),
+    "book-nodel":    ("panel", "    if book is not None:\n        _p2p_book_move(book, p, None)", "    if False:\n        _p2p_book_move(book, p, None)"),
+    "book-unwired":  ("panel", "                    }, int(time.time()), book=_bk)", "                    }, int(time.time()))"),
+    "xfer-sent":     ("panel", '        moved.pop("p2p_yield", None)', '        pass'),
+    "xfer-yieldport": ("panel", '            moved.pop("p2p_port", None) # its port here is another device', '            pass # its port here is another device'),
+    "xfer-staleyield": ("panel", '        if type(p.get("p2p_port")) is int and owner.get(p["p2p_port"]) != (nid in _p2p_yields(p), pid):',
+                        '        if nid in _p2p_yields(p):'),
+    "xfer-clash":    ("panel", 'if k not in ("targets", "p2p_port", "p2p_yield")}', 'if k not in ("targets", "p2p_port")}'),
+    "xfer-merge":    ("panel", '**{k: cur_p[k] for k in ("p2p_port", "p2p_yield") if k in cur_p}}', '**{k: cur_p[k] for k in ("p2p_port",) if k in cur_p}}'),
+    "sub-noyield":   ("sub", '    if _p2p_lost(peers, pid, port, tg.get("node"), tg.get("node") in _p2p_yields(p)):', '    if False:'),
+    "sub-pidonly":   ("sub", "    return any((nid in _p2p_yields(q), qid) < (mine, pid) for qid, q in (peers or {}).items()",
+                      "    return any(qid < pid for qid, q in (peers or {}).items()"),
+    "sub-yieldonly": ("sub", '    if _p2p_lost(peers, pid, port, tg.get("node"), tg.get("node") in _p2p_yields(p)):',
+                      '    if tg.get("node") in _p2p_yields(p) and _p2p_lost(peers, pid, port, tg.get("node"), True):'),
     "set-noalloc":   ("panel", "        if _free:                                             # pool full", "        if False:                                             # pool full"),
     "wire-block":    ("panel", '    d = ((plan or {}).get("_p2pi") or {}).get("direct") if pol == "iface" else None',
                       '    d = ((plan or {}).get("_p2pi") or {}).get("direct") if pol == "iface" else ["0.0.0.0/0"]'),
     "wire-strict":   ("panel", '        return ("direct", tuple(sorted(x for x, ids in (mech or {}).items() if "torrents" in (ids or ()))))',
                       '        return ("direct", ())'),
-    "wire-both":     ("panel", "            out.append((min(ts)[2], port))", "            out += [(t_[2], port) for t_ in ts]"),
+    "wire-both":     ("panel", "            rows.append((min(ts)[2], port, k))", "            rows += [(t_[2], port, k) for t_ in ts]"),
     "wire-firstif":  ("panel", '                    ts.append((_fp_role(t) != "primary", str(t.get("iface") or ""), a))',
                       '                    ts.append((False, str(t.get("iface") or ""), a))'),
     "wire-keyless":  ("panel", '            if not isinstance(t, dict) or t.get("node") != node_id or _is_self_contained_target(t):\n                continue                                      # (the node first',
                       '            if not isinstance(t, dict) or t.get("node") != node_id:\n                continue                                      # (the node first'),
-    "wire-unwired":  ("panel", '**({"p2p_fwd": _fwd} if (_fwd := p2p_fwd_for_node(_rmark, roster, nid, p2p_fwd_scope(node, _blk_mech, my_plan))) else {}),', ''),
+    "wire-unwired":  ("panel", '**({"p2p_fwd": _fwd} if (_fwd := p2p_fwd_for_node(_rmark, roster, _rid, p2p_fwd_scope(node, _blk_mech, my_plan), slot=nid)) else {}),', ''),
     "pool-wdtt":     ("panel", '            if _p and (_pr := p2p_pool_refusal(_p, keep=_own + _ran)):\n                return 400, {"ok": False, "error": _pr, "code": "bad_request"}\n', ''),
     "pool-csqtt":    ("panel", '        if _dtls and (_pr := p2p_pool_refusal(_dtls, keep=_own + _running_ports(deps, nid, "csqtt", iface))):   # (as WDTT: the conflict check by identity)\n            return 400, {"ok": False, "error": _pr, "code": "bad_request"}\n', ''),
     "pool-manage":   ("panel", '                        _pr = p2p_pool_refusal(_np, keep=_ownt)', '                        _pr = None'),
@@ -508,7 +571,7 @@ def unit_checks(src, ok):
     ok([v.get("p2p_port") for v in rf["peers"].values()] == [20000, 20001] and [type(v.get("p2p_port")) for v in rf["peers"].values()] == [int, int],
        "[7] a port stored as a float or text keeps its own value, as an int (review F18, s12-backlog F2) (%s)" % rf)
     up = {"peers": {"h%02d" % i: W(p2p_port=20000 + i) for i in range(11) if i != 3}}
-    ok(m.p2p_port_take(up, "new") == 20011, "[7] a roster from before the mark: the next device gets the port past the highest held, "
+    ok(m.p2p_port_take(up, "new", {"n1"}) == 20011, "[7] a roster from before the mark: the next device gets the port past the highest held, "
        "not a deleted device's gap (s12-backlog F1) (%s)" % up.get("p2p_next"))
     ps = {"peers": {"d": W(p2p_port=20003)}}
     m.peer_set(ps, "d", {"targets": [{"node": "n1", "iface": "csqtt1", "type": "csqtt"}]}, 0)
@@ -521,7 +584,7 @@ def unit_checks(src, ok):
     pre = {"peers": {"h%02d" % i: W(p2p_port=20000 + i) for i in range(11)}}
     m.p2p_ports_fill(pre)
     pre["peers"].pop("h10")
-    ok(pre.get("p2p_next") == 20011 and m.p2p_port_take(pre, "new") == 20011,
+    ok(pre.get("p2p_next") == 20011 and m.p2p_port_take(pre, "new", {"n1"}) == 20011,
        "[7] a roster from before the mark gets one at the start-up fill: the deleted highest port is not reused (s12-backlog F10) (%s)" % pre.get("p2p_next"))
     full = {"peers": {"p%05d" % i: W(p2p_port=20000 + i) for i in range(10000)}}
     full["peers"]["zzz"] = W()
@@ -531,14 +594,229 @@ def unit_checks(src, ok):
     # the hand-out: from the high-water mark, wrapping once (review F41)
     hw = {"peers": {"a": W(p2p_port=20000), "b": W(p2p_port=20001)}, "p2p_next": 20002}
     hw["peers"].pop("a")                                      # a deleted device's port …
-    x1 = m.p2p_port_take(hw, "c")
+    x1 = m.p2p_port_take(hw, "c", {"n1"})
     ok(x1 == 20002 and hw["p2p_next"] == 20003, "[7] … is not handed to the next device: it gets the next above the mark (%s %s)" % (x1, hw["p2p_next"]))
     hw["p2p_next"] = 29999
-    x2, x3 = m.p2p_port_take(hw, "d"), m.p2p_port_take(hw, "e")
+    x2, x3 = m.p2p_port_take(hw, "d", {"n1"}), m.p2p_port_take(hw, "e", {"n1"})
     ok((x2, x3) == (29999, 20000), "[7] at the top of the pool it comes round from the bottom (%s %s)" % (x2, x3))
+    # P8 (1.8.12 Scale): a port is unique per node, one port a device, the same on each of its nodes
+    W2 = lambda n, **kw: dict(kw, targets=[{"node": n, "iface": "wg0", "ip": "10.8.0.9", "type": "wg"}])
+    pn = {"peers": {"p%05d" % i: W(p2p_port=20000 + i) for i in range(10000)}, "p2p_next": 20000}
+    pn["peers"]["zz2"] = W2("n2")
+    m.p2p_ports_fill(pn)
+    ok(pn["peers"]["zz2"].get("p2p_port") == 20000, "[7] P8: the pool full on n1, the fill still gives a device on n2 a port — the "
+       "cap is per node (%s)" % pn["peers"]["zz2"].get("p2p_port"))
+    pn["p2p_next"] = 20000
+    x1, x2 = m.p2p_port_take(pn, "new", {"n2"}), m.p2p_port_take(pn, "new2", {"n1"})
+    ok((x1, x2) == (20001, None), "[7] P8: take — n2 has room (past zz2's port), n1 is full (%s %s)" % (x1, x2))
+    dj = {"peers": {"a": W2("n1", p2p_port=20000), "b": W2("n2", p2p_port=20000)}, "p2p_next": 20001}
+    ok(not m.p2p_ports_fill(dj) and [q["p2p_port"] for q in dj["peers"].values()] == [20000, 20000],
+       "[7] P8: the same port on two devices on different nodes is kept by both (%s)" % dj)
+    tn = {"peers": {"a": W2("n1", p2p_port=20000), "b": W2("n2", p2p_port=20001)}, "p2p_next": 20000}   # the pool has come round
+    x1 = m.p2p_port_take(tn, "c", {"n2"}); tn["p2p_next"] = 20000
+    x2 = m.p2p_port_take(tn, "d", {"n1", "n2"})
+    ok((x1, x2) == (20000, 20002), "[7] P8: a device on n2 takes n1's port; one on both takes a port free on both (%s %s)" % (x1, x2))
+    mv = {"peers": {"h": W2("n2", p2p_port=20000), "d": W2("n1", p2p_port=20000)}, "p2p_next": 20001}
+    m.peer_set(mv, "d", {"targets": W2("n1")["targets"] + W2("n2")["targets"]}, 0)
+    got = (mv["peers"]["d"].get("p2p_port"), mv["peers"]["h"].get("p2p_port"))
+    m.peer_set(mv, "d", {"title": "again"}, 0)
+    ok(got == (20001, 20000) and mv["peers"]["d"].get("p2p_port") == 20001,
+       "[7] P8: a save that puts a device on a node where another device holds its port gives it a new one, free on both of its "
+       "nodes; the holder keeps its own; the next save keeps the new one (%s %s)" % (got, mv["peers"]["d"].get("p2p_port")))
+    fz = {"peers": {"q%05d" % i: W2("n2", p2p_port=20000 + i) for i in range(10000)}, "p2p_next": 21001}
+    fz["peers"]["d"] = W2("n1", p2p_port=21000)
+    m.peer_set(fz, "d", {"targets": W2("n1")["targets"] + W2("n2")["targets"]}, 0)
+    ok(fz["peers"]["d"].get("p2p_port") == 21000, "[7] P8: moved onto a full node where its port is held, with no port free on "
+       "both, the device keeps its own — still forwarded where it was (scale-k1 F2) (%s)" % fz["peers"]["d"].get("p2p_port"))
+    cq = {"peers": {"c": {"targets": [{"node": "A", "iface": "csqtt1", "type": "csqtt"}], "p2p_port": 20000},
+                    "m": W2("A", p2p_port=20000)}, "p2p_next": 20001}
+    m.peer_set(cq, "c", {"targets": cq["peers"]["c"]["targets"] + W2("A")["targets"]}, 0)
+    ok(cq["peers"]["c"].get("p2p_port") == 20001 and cq["peers"]["m"]["p2p_port"] == 20000,
+       "[7] P8: a csqtt-only device holding a duplicate on its node, given a wg target there, gets a port of its own "
+       "(scale-k1 F4) (%s)" % cq["peers"])
+    sl = {"peers": {"p%05d" % i: W(p2p_port=20000 + i) for i in range(10000)}, "p2p_next": 20000}
+    for i in range(1000):
+        sl["peers"]["x%04d" % i] = W()
+    t0 = time.monotonic(); m.p2p_ports_fill(sl); dt = time.monotonic() - t0
+    ok(dt < 1.0 and not any("p2p_port" in sl["peers"]["x%04d" % i] for i in range(1000)),
+       "[7] P8: 1,000 devices past a full node's pool: the fill walks the pool once, not once each (scale-k1 F1) (%.2f s)" % dt)
+    kr = {"peers": {"k": {"targets": [{"node": "n1", "iface": "csqtt1", "type": "csqtt"}], "p2p_port": 20005}}, "p2p_next": 20005}
+    x1 = m.p2p_port_take(kr, "new", {"n1"})
+    ok(x1 == 20006, "[7] P8: a csqtt-only device keeps reserving its port on its node (%s)" % x1)
     ok(m.p2p_port_wanted({"targets": [{"type": "csqtt", "iface": "csqtt1"}, {"type": "wdtt", "iface": "wdtt0"}]}) is False
        and m.p2p_port_wanted({"targets": [{"type": "csqtt", "iface": "csqtt1"}, {"type": "awg", "iface": "awg0"}]}) is True
        and m.p2p_port_wanted({"targets": []}) is False, "[7] a port is wanted by a device with a wg/awg target only (review F38)")
+    # K2 (1.8.12 Scale): ONE holder-wins rule for a kept duplicate (`p2p_yield`) — peer_set, the fill, the wire and swg-sub
+    ok(fz["peers"]["d"].get("p2p_yield") == ["n2"], "[7] K2: a device that keeps a port held on a node it is put on yields it "
+       "there (scale-k1 F10) (%s)" % fz["peers"]["d"].get("p2p_yield"))
+    m.peer_set(fz, "d", {"title": "again"}, 0)
+    ok(fz["peers"]["d"].get("p2p_yield") == ["n2"] and fz["peers"]["d"]["p2p_port"] == 21000,
+       "[7] K2: an unrelated save keeps the port and the yield (%s)" % fz["peers"]["d"].get("p2p_yield"))
+    T = lambda n, ip: {"node": n, "iface": "wg0", "ip": ip, "type": "wg"}
+    hr = {"peers": {"ad": {"targets": [T("n1", "10.8.0.6"), T("n2", "10.7.0.2")], "p2p_port": 20005, "p2p_yield": ["n2"]},
+                    "zh": {"targets": [T("n2", "10.7.0.9")], "p2p_port": 20005}}}
+    f2, f1 = m.p2p_fwd_for_node(None, hr, "n2", ("direct", ())), m.p2p_fwd_for_node(None, hr, "n1", ("direct", ()))
+    ok(f2 == [["10.7.0.9", 20005]] and f1 == [["10.8.0.6", 20005]],
+       "[7] K2: on n2 the holder is forwarded, not the device that yields it there — though that one's address and id are "
+       "lower; on n1, where it holds the port, that device is (%s %s)" % (f2, f1))
+    hx = json.loads(json.dumps(hr)); hx["peers"]["zh"]["targets"] = [{"node": "n2", "iface": "csqtt1", "type": "csqtt"}]
+    ok(m.p2p_fwd_for_node(None, hx, "n2", ("direct", ())) == [],
+       "[7] K2: a csqtt-only holder keeps its port there too — the device that yields it is not forwarded over it (%s)"
+       % m.p2p_fwd_for_node(None, hx, "n2", ("direct", ())))
+    hg = json.loads(json.dumps(hr)); hg["peers"].pop("zh")
+    ok(m.p2p_fwd_for_node(None, hg, "n2", ("direct", ())) == [["10.7.0.2", 20005]],
+       "[7] K2: the holder gone, the device that yielded is forwarded there at once — a yield nobody holds against is none")
+    fy = json.loads(json.dumps(hr)); fy["p2p_next"] = 20006
+    ch = m.p2p_ports_fill(fy)
+    ok(not ch and fy == dict(json.loads(json.dumps(hr)), p2p_next=20006),
+       "[7] K2: the fill keeps each device's standing — the holder its port, the device that yields it there its port and its "
+       "yield, though a port is free on all its nodes now: a port changes only on the save that meets the clash (scale-k1 F11, "
+       "scale-k2 F4 F26) (%s)" % fy["peers"])
+    cm = {"peers": {"aa": {"targets": [{"node": "A", "iface": "csqtt1", "type": "csqtt"}], "p2p_port": 20000},
+                    "mm": W2("A", p2p_port=20000)}, "p2p_next": 20001}
+    m.p2p_ports_fill(cm)
+    ok(cm["peers"]["mm"]["p2p_port"] == 20000 and cm["peers"]["aa"]["p2p_port"] == 20000 and cm["peers"]["aa"].get("p2p_yield") == ["A"]
+       and m.p2p_fwd_for_node(None, cm, "A", ("direct", ())) == [["10.8.0.9", 20000]],
+       "[7] K2: a csqtt-only device sharing a port with a forwarded one on its node (a transfer's) — whatever their ids the "
+       "forwarded one keeps it, and the csqtt-only one keeps its port and yields it there (%s)" % cm["peers"])
+    tf = {"peers": {"q%05d" % i: W2("n2", p2p_port=20000 + i) for i in range(10000)}, "p2p_next": 20000}
+    tf["peers"]["arr"] = W2("n2", p2p_port=20003)
+    m.p2p_ports_fill(tf, first={k for k in tf["peers"] if k != "arr"})
+    ok(tf["peers"]["arr"].get("p2p_port") == 20003 and tf["peers"]["arr"].get("p2p_yield") == ["n2"],
+       "[7] K2: a device transferred in onto a held port, none free, keeps its port and yields it there — it no longer loses "
+       "it everywhere (scale-k1 F23) (%s)" % {k: v for k, v in tf["peers"]["arr"].items() if k != "targets"})
+    st = {"peers": {"h": W2("N", p2p_port=20007), "x": {"targets": [T("N", "10.8.0.6"), T("Z", "10.6.0.6")], "p2p_port": 20007,
+                                                         "p2p_yield": ["N"]}}, "p2p_next": 20008}
+    m.peer_set(st, "h", {"targets": st["peers"]["h"]["targets"] + [T("M", "10.5.0.5")]}, 0)
+    ok(st["peers"]["h"]["p2p_port"] == 20007 and "p2p_yield" not in st["peers"]["h"],
+       "[7] K2: the holder put on another node keeps its port — a device yielding to it on a node it was already on is no "
+       "clash (%s)" % st["peers"]["h"])
+    m.peer_set(st, "x", {"targets": [T("Z", "10.6.0.6")]}, 0)
+    ok("p2p_yield" not in st["peers"]["x"] and st["peers"]["x"]["p2p_port"] == 20007,
+       "[7] K2: moved off the node where it yielded, a device keeps its port and the yield goes (%s)" % st["peers"]["x"])
+    cy = {"peers": {"c": {"targets": [{"node": "A", "iface": "csqtt1", "type": "csqtt"}], "p2p_port": 20000},
+                    "y": {"targets": [T("A", "10.8.0.7")], "p2p_port": 20000, "p2p_yield": ["A"]}}, "p2p_next": 20001}
+    m.peer_set(cy, "c", {"targets": cy["peers"]["c"]["targets"] + [T("A", "10.8.0.8")]}, 0)
+    ok(cy["peers"]["c"]["p2p_port"] == 20000 and "p2p_yield" not in cy["peers"]["c"],
+       "[7] K2: a csqtt-only device given its first wg target, on a node where another device yields its port to it, keeps the "
+       "port (%s)" % cy["peers"]["c"])
+    # scale-k2's fix round. A small pool (the module reads it at each call) stands in for 10,000 ports in use.
+    held = lambda r, n, x: sorted(k for k, q in r["peers"].items() if q.get("p2p_port") == x
+                                  and n in {t["node"] for t in q["targets"]} and n not in (q.get("p2p_yield") or []))
+    pool = m.P2P_PORT_POOL
+    try:
+        m.P2P_PORT_POOL = (20000, 20003)                       # F4: holding is per node
+        pf = {"peers": {"f%d" % i: {"targets": [T("n", "10.8.1.%d" % i), T("m", "10.6.1.%d" % i)], "p2p_port": 20000 + i}
+                        for i in range(3)}, "p2p_next": 20000}
+        pf["peers"].update(gg={"targets": [T("m", "10.6.0.1")], "p2p_port": 20003},
+                           hh={"targets": [T("n", "10.8.0.2"), T("m", "10.6.0.2")], "p2p_port": 20003, "p2p_yield": ["m"]},
+                           dd={"targets": [T("n", "10.8.0.3"), T("m", "10.6.0.3")], "p2p_port": 20003, "p2p_yield": ["m", "n"]})
+        p0 = json.loads(json.dumps(pf))
+        ch, w4 = m.p2p_ports_fill(pf), m.p2p_fwd_for_node(None, pf, "n", ("direct", ()))
+        ok(not ch and pf == p0 and ["10.8.0.2", 20003] in w4 and ["10.8.0.3", 20003] not in w4,
+           "[7] K2: holding is per node — a device that yields its port on one node and holds it on another keeps it there "
+           "through the fill, though a lower id on both yields it to it there; none free (scale-k2 F4) (%s %s)"
+           % ({k: pf["peers"][k].get("p2p_yield") for k in ("gg", "hh", "dd")}, w4))
+        f3 = {"peers": {"f%d" % i: {"targets": [T("N1", "10.8.1.%d" % i), T("N2", "10.7.1.%d" % i)], "p2p_port": 20000 + i}
+                        for i in range(3)}, "p2p_next": 20000}
+        f3["peers"].update(A={"targets": [T("N1", "10.8.0.1")], "p2p_port": 20003},
+                           B={"targets": [T("N1", "10.8.0.2"), T("N2", "10.7.0.2")], "p2p_port": 20003},
+                           C={"targets": [T("N2", "10.7.0.3")], "p2p_port": 20003})
+        m.p2p_ports_fill(f3)
+        again = json.loads(json.dumps(f3))
+        ok(held(f3, "N1", 20003) == ["A"] and held(f3, "N2", 20003) == ["C"] and f3["peers"]["B"].get("p2p_yield") == ["N1", "N2"]
+           and not m.p2p_ports_fill(again),
+           "[7] K2: none free, a device keeps its port and yields it on every node where another holds it by then — not only "
+           "where it clashed first: one holder a node, and a second fill changes nothing (scale-k2 F3) (%s)"
+           % {k: (f3["peers"][k]["p2p_port"], f3["peers"][k].get("p2p_yield")) for k in "ABC"})
+        m.P2P_PORT_POOL = (20000, 20002)                       # F5: a yield its holder left behind
+        f5 = {"peers": {"f%d" % i: {"targets": [T("n1", "10.8.1.%d" % i), T("n3", "10.8.3.%d" % i)], "p2p_port": 20000 + i}
+                        for i in range(2)}, "p2p_next": 20000}
+        f5["peers"].update(yy={"targets": [T("n1", "10.8.0.9")], "p2p_port": 20002, "p2p_yield": ["n1"]},   # its holder deleted
+                           aa={"targets": [T("n3", "10.8.3.9")], "p2p_port": 20002})
+        m.peer_set(f5, "aa", {"targets": f5["peers"]["aa"]["targets"] + [T("n1", "10.8.0.8")]}, 0)
+        w5 = m.p2p_fwd_for_node(None, f5, "n1", ("direct", ()))
+        ok(f5["peers"]["aa"].get("p2p_yield") == ["n1"] and "p2p_yield" not in f5["peers"]["yy"] and ["10.8.0.9", 20002] in w5
+           and ["10.8.0.8", 20002] not in w5,
+           "[7] K2: put on a node where the only device with its port yields it to one since deleted — none free — a device "
+           "yields to that one, which holds it from then on: the forward stays where it was, though the newcomer's id is "
+           "lower (scale-k2 F5) (%s %s)" % ({k: f5["peers"][k].get("p2p_yield") for k in ("aa", "yy")}, w5))
+        m.P2P_PORT_POOL = (20000, 20009)                       # a duplicate neither yields (a transfer's), a port free
+        fd = {"peers": {"A": {"targets": [T("n1", "10.8.0.1")], "p2p_port": 20003},
+                        "Q": {"targets": [T("n1", "10.8.0.2"), T("n2", "10.7.0.2")], "p2p_port": 20003, "p2p_yield": ["n2"]},
+                        "H": {"targets": [T("n2", "10.7.0.3")], "p2p_port": 20003}}, "p2p_next": 20004}
+        m.p2p_ports_fill(fd)
+        ok(fd["peers"]["Q"].get("p2p_port") == 20004 and "p2p_yield" not in fd["peers"]["Q"] and fd["peers"]["A"]["p2p_port"]
+           == fd["peers"]["H"]["p2p_port"] == 20003,
+           "[7] K2: a device that holds a port another holds there too, neither yielding it — a transfer's — gets one free on "
+           "all its nodes and leaves its yields (%s)" % fd["peers"]["Q"])
+    finally:
+        m.P2P_PORT_POOL = pool
+    x1 = {"peers": {"a1": {"targets": [T("Y", "10.6.0.2")], "p2p_port": 20005}, "b2": {"targets": [T("X", "10.8.0.2")], "p2p_port": 20005}}}
+    ok(m.p2p_fwd_for_node(None, x1, "X", ("direct", ())) == [["10.8.0.2", 20005]],
+       "[7] K2: a lower id with the same port on ANOTHER node never takes this node's forward — on a writer's own copy of the "
+       "roster too, which a sync that imports reads (scale-k2 F1) (%s)" % m.p2p_fwd_for_node(None, x1, "X", ("direct", ())))
+    f8 = {"peers": {"D": {"targets": [T("n1", "10.8.0.4")], "p2p_port": 20007, "p2p_yield": ["n2"]}}, "p2p_next": 20008}
+    m.peer_set(f8, "D", {"targets": f8["peers"]["D"]["targets"] + [T("n2", "10.7.0.4")]}, 0)   # (n2's removed by a delete)
+    ok("p2p_yield" not in f8["peers"]["D"] and f8["peers"]["D"]["p2p_port"] == 20007,
+       "[7] K2: a node a device re-joins is judged afresh, never by a yield an interface's delete left on its record "
+       "(scale-k2 F8) (%s)" % f8["peers"]["D"])
+    hb = {"peers": {"h": {"targets": [{"node": ["hand", "edit"], "iface": "wg0", "ip": "10.8.0.5"}, T("n1", "10.8.0.6")],
+                          "p2p_port": 20000}}, "p2p_next": 20001}
+    try:
+        bk = m.p2p_book(hb)
+        m.peer_set(hb, "new", {"targets": [T("n1", "10.8.0.7")]}, 0, book=bk)
+        res = (bk, hb["peers"]["new"].get("p2p_port"))
+    except Exception as e:
+        res = "raised %s" % type(e).__name__
+    ok(res == ({"n1": {20000: 1, 20001: 1}}, 20001),
+       "[7] K2: a hand-edited list for a node names no node — an import's port book never fails on it (scale-k2 F2) (%s)" % (res,))
+    NN = {"NN": {"id": "NN", "name": "nn"}, "M": {"id": "M", "name": "m"}}
+    tr = {"users": {}, "peers": {"dev-h": {"targets": [T("NN", "10.8.0.2")], "p2p_port": 20000},
+                                 "dev-a": {"targets": [T("NN", "10.8.0.3"), T("M", "10.6.0.3")], "p2p_port": 20000,
+                                           "p2p_yield": ["NN"]},
+                                 "dev-m": {"targets": [T("NN", "10.8.0.4"), T("M", "10.6.0.4")], "p2p_port": 20001,
+                                           "p2p_yield": ["M"]},
+                                 "dev-s": {"targets": [T("NN", "10.8.0.5")], "p2p_port": 20002, "p2p_yield": ["NN"]}}}   # its
+    fw = m.p2p_fwd_for_node(None, tr, "NN", ("direct", ()))      # holder deleted: the one forwarded 20002 on NN
+    bp = m.transfer_plan({"now": lambda: 0, "sub_dir": os.path.join(tempfile.gettempdir(), "p2p-fwd-no-subs")}, NN, "NN", {}, {},
+                         tr)["peers"]                         # (no subscriptions: the file is absent, read as none)
+    recv = {"peers": json.loads(json.dumps(bp)), "p2p_next": 20000}
+    m.p2p_ports_fill(recv)
+    ok("p2p_port" not in bp["dev-a"] and bp["dev-h"]["p2p_port"] == 20000 and bp["dev-m"]["p2p_port"] == 20001
+       and not any("p2p_yield" in q for q in bp.values()) and recv["peers"]["dev-h"]["p2p_port"] == 20000
+       and recv["peers"]["dev-a"].get("p2p_port") not in (None, 20000),
+       "[7] K2: a device that yields its port on the node moved leaves without it, so the far panel's fill leaves the holder "
+       "its port and gives this one its own; a yield on a node that stays is no reason (scale-k2 F7) (%s | %s)"
+       % ({k: q.get("p2p_port") for k, q in bp.items()}, {k: q.get("p2p_port") for k, q in recv["peers"].items()}))
+    ok(["10.8.0.5", 20002] in fw and bp["dev-s"].get("p2p_port") == 20002 and recv["peers"]["dev-s"]["p2p_port"] == 20002,
+       "[7] K2: a yield whose holder has gone is a hold — the device forwarded the port on the node moved takes it along, "
+       "and the far panel keeps it (scale-k2 F30) (%s %s)" % (fw, bp["dev-s"].get("p2p_port")))
+
+    def imp(book):
+        """an import past the pool's wrap: one device moved off n1, then 300 new devices on n1 — with a book or without"""
+        r = {"peers": {"q%05d" % i: W2("n%d" % (i % 3), p2p_port=20000 + i) for i in range(10000)}, "p2p_next": 25002}
+        r["peers"]["e1"], r["peers"]["e2"] = W2("ne1", p2p_port=20050), W2("ne2", p2p_port=20050)
+        bk = m.p2p_book(r) if book else None
+        m.peer_set(r, "q05002", {"targets": W2("n0")["targets"]}, 0, book=bk)       # 25002, the next candidate, leaves n1
+        t0 = time.monotonic()
+        for i in range(300):
+            m.peer_set(r, "imp%03d" % i, {"targets": [T("n1", "10.4.%d.%d" % (i // 250, i % 250 + 2))]}, 0, book=bk)
+        for e in ("e1", "e2"):                    # one port on two nodes (past the wrap), each put on n1 in turn: the second
+            m.peer_set(r, e, {"targets": [T("n" + e, "10.3.0.2"), T("n1", "10.3.1.%d" % int(e[1]))]}, 0, book=bk)   # clashes
+        return r, time.monotonic() - t0
+    (rb, tb), (rn, _tn) = imp(True), imp(False)
+    ok(rb == rn and rb["peers"]["imp000"].get("p2p_port") == 25002 and rb["peers"]["e1"]["p2p_port"] == 20050
+       and rb["peers"]["e2"]["p2p_port"] != 20050,
+       "[7] K2: an import with a port book leaves the roster an import without one leaves (the first device takes the port "
+       "freed on n1; of two devices sharing a port put on n1, the second clashes with the first) (%s %s)"
+       % (rb["peers"]["imp000"].get("p2p_port"), [rb["peers"][e]["p2p_port"] for e in ("e1", "e2")]))
+    ok(tb < 1.0, "[7] K2: 300 devices imported past the wrap with a book: no pass over 10,000 devices each (%.2f s)" % tb)
+    ok('moved.pop("p2p_yield", None)' in src and 'if k not in ("targets", "p2p_port", "p2p_yield")}' in src
+       and '**{k: cur_p[k] for k in ("p2p_port", "p2p_yield") if k in cur_p}}' in src
+       and src.count("book=_bk)") == 2,
+       "[7] K2: p2p_yield is this panel's own — out of the transfer bundle and of its collision test, ours kept on a merge; "
+       "both import loops pass their book")
 
 
 def panel_checks(src, ok):
@@ -744,6 +1022,24 @@ def sub_checks(src, psrc, ok):
         s_ = [i for i in ("wg0", "wg1") if S._p2p_fwd_of(peer, tg("n1", i), {"n1": {"p2p_fwd": rep}})]
         ip = {"wg0": "10.8.0.5", "wg1": "10.9.0.5"}
         ok(w == [[ip[s_[0]], 20004]] if len(s_) == 1 else False, "[11] the twin: the panel forwards the target the page names (%s | %s)" % (w, s_))
+    # K2: the holder rule, twinned — on the node where a device yields its port it shows none while the holder is there
+    T = lambda n, ip: {"node": n, "iface": "wg0", "ip": ip, "type": "wg"}
+    hr = {"ad": {"targets": [T("n1", "10.8.0.6"), T("n2", "10.7.0.2")], "p2p_port": 20005, "p2p_yield": ["n2"]},
+          "zh": {"targets": [T("n2", "10.7.0.9")], "p2p_port": 20005}}
+    dd = {n: {"p2p_fwd": {"wg0": {"addr": "45.67.89.%d" % k, "taken": []}}} for k, n in ((1, "n1"), (2, "n2"))}
+    got = [S._p2p_fwd_of(hr[pid], {"node": n, "iface": "wg0"}, dd, hr, pid) for pid, n in (("ad", "n2"), ("zh", "n2"), ("ad", "n1"))]
+    ok(got == [{}, {"p2p_port": 20005, "p2p_addr": "45.67.89.2"}, {"p2p_port": 20005, "p2p_addr": "45.67.89.1"}],
+       "[11] K2: where a device yields its port it shows none, the holder shows it, and on its own node it shows it (%s)" % got)
+    hg = {"ad": hr["ad"]}
+    ok(S._p2p_fwd_of(hr["ad"], {"node": "n2", "iface": "wg0"}, dd, hg, "ad") == {"p2p_port": 20005, "p2p_addr": "45.67.89.2"},
+       "[11] K2: the holder gone, it shows the port there again")
+    dup = {"ad": {"targets": [T("n2", "10.7.0.2")], "p2p_port": 20005}, "zh": {"targets": [T("n2", "10.7.0.9")], "p2p_port": 20005}}
+    for peers in (hr, hg, dup):
+        w = P.p2p_fwd_for_node(None, {"peers": peers}, "n2", ("direct", ()))
+        s_ = sorted(pid for pid in peers if S._p2p_fwd_of(peers[pid], {"node": "n2", "iface": "wg0"}, dd, peers, pid))
+        ok(len(w) == 1 and [a for a, _p in w] == [{"ad": "10.7.0.2", "zh": "10.7.0.9"}[x] for x in s_],
+           "[11] K2 twin: the device the panel forwards the port to on n2 is the one whose page shows it — two that do not "
+           "yield it there (a hand edit's) too (scale-k2 F6) (%s | %s)" % (w, s_))
 
 
 def run_checks(psrc, nsrc, ssrc, which=None):

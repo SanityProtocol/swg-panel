@@ -26,6 +26,9 @@ class Browser:
                                   preexec_fn=pre, pass_fds=(3, 4), stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(self._cr); os.close(self._rw)
         self.buf, self.mid, self.events = b"", 0, []
+        # No gate reads a downloaded file, and Chrome's default folder is the user's ~/Downloads: a download link a gate
+        # clicks (an app's APK, a device's .conf) would be saved there on every run and never removed.
+        self.send("Browser.setDownloadBehavior", {"behavior": "deny"})
 
     def _read(self, t):
         while b"\0" not in self.buf:

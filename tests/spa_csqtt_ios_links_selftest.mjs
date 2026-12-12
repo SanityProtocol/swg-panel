@@ -11,20 +11,23 @@
  *   [1] the vkturnproxy:// link carries every call, one per line, in csqtt mode — byte for byte what the app's
  *       own generator (quick_link.py build_link) emits for the same settings
  *   [2] no cap: the 6 is the CSQTT app's limit, not this app's
- *   [3] CONTROL: the csqtt:// link is unchanged — with no client, and with the csqtt encoder
+ *   [3] CONTROL: the csqtt:// link carries no VK hashes (item 28) — with no client, and with the csqtt encoder
  *   [4] the panel card's helper picks the link by the CLIENT's encoder, from the catalog the panel serves
  *   [5] the csqtt server's client list still offers the iOS app (so the card's Alternatives sheet can show it)
  *   [6] …but only apps of the server's csqtt LINE (2.1 and 2.5 do not speak to each other): a 2.5 server offers the CSQTT
- *       app alone, a 2.1 one every app, and a node that reports no line (2.1) the whole list as before
- *   [7] a 2.5 server's link is SEALED, as the 2.5 app requires: byte for byte what the 2.5 server's own make_client_link
- *       gives for the same input (vectors proven against it, 2026-10-16, csqtt-2.5 work repo branch linkcheck), its escaping
- *       the server's url_encode; it is a QR (the 2.5 app scans one); a 2.1 server's link is the plain one, no QR; and the
- *       panel card's helper hands the line through
+ *       app alone, a 2.1 one every app of 2.1 (not FOCSQ: 2.5 only since its 2.0.0, 1.8.12 item 31a), and a node that
+ *       reports no line (or no report yet) the 2.1 apps — no Rawline, no FOCSQ
+ *   [7] a 2.5 server's link is SEALED, as the 2.5 app requires: the seal proven byte for byte against the 2.5 server's own
+ *       make_client_link (vectors with hashes, 2026-10-16, csqtt-2.5 work repo branch linkcheck), its escaping the server's
+ *       url_encode, applied to the same input with the hashes left out (item 28: the seal of the panel of 2026-12-03, which
+ *       reproduced both proven vectors); it is a QR (the 2.5 app scans one); a 2.1 server's link is the plain one, no QR;
+ *       and the panel card's helper hands the line through
  *
  * Run: node tests/spa_csqtt_ios_links_selftest.mjs
  *      --perturb   routes the iOS client back to the csqtt:// link — expects RED in [1] [2] [4].
  *      --perturb-line  serves a catalog whose apps declare no csqtt line — expects RED in [6].
  *      --perturb-seal  seals with encodeURIComponent's escaping (leaves !'()* bare) — expects RED in [7].
+ *      --perturb-qros  serves a catalog whose MCRF Windows platform does not say it scans no QR — expects RED in [8].
  */
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -34,7 +37,8 @@ import { spa, check, done, ROOT } from "./spa_env.mjs";
 
 const PERTURB_LINE = process.argv.includes("--perturb-line");
 const PERTURB_SEAL = process.argv.includes("--perturb-seal");
-const PERTURB = process.argv.includes("--perturb") || PERTURB_LINE || PERTURB_SEAL;
+const PERTURB_QROS = process.argv.includes("--perturb-qros");
+const PERTURB = process.argv.includes("--perturb") || PERTURB_LINE || PERTURB_SEAL || PERTURB_QROS;
 
 let src = readFileSync(path.join(ROOT, "turn-artifacts.js"), "utf8");
 const ANCHOR = '    if (asClient === "anton48" || asClient === "vkturnproxy") {\n      // anton48\'s iOS VK TURN Proxy reads a csqtt:// link too';
@@ -46,7 +50,7 @@ if (src.split(ANCHOR).length - 1 !== 1) {
 const SEAL_ANCHOR = "  function csqttUrlEnc(v) {\n";
 if (src.split(SEAL_ANCHOR).length - 1 !== 1) { console.log("SEAL ANCHOR MISSING OR NOT UNIQUE — this run would FALSE-PASS"); process.exit(1); }
 if (PERTURB_SEAL) src = src.replace(SEAL_ANCHOR, SEAL_ANCHOR + "    return encodeURIComponent(String(v == null ? \"\" : v));\n");
-if (PERTURB && !PERTURB_LINE && !PERTURB_SEAL) src = src.replace(ANCHOR, '    if (false) {\n      //');
+if (PERTURB && !PERTURB_LINE && !PERTURB_SEAL && !PERTURB_QROS) src = src.replace(ANCHOR, '    if (false) {\n      //');
 // turn-artifacts.js is a classic script: evaluate it into the SAME global the SPA modules read SWGTurn from.
 vm.runInThisContext(src, { filename: "turn-artifacts.js" });
 const SWGTurn = globalThis.SWGTurn;
@@ -62,7 +66,8 @@ if (py.status !== 0) { console.log("could not load the catalog from swg-panel-se
 const { Store } = await spa("store.js");
 Store.turnCatalog = JSON.parse(py.stdout);
 if (PERTURB_LINE) Object.values(Store.turnCatalog.clients).forEach(c => { delete c.csqtt_lines; });
-const { csqttClientCfg, wdttClientIds, csqttClientIds } = await spa("peer-ui.js");
+if (PERTURB_QROS) delete Store.turnCatalog.clients.mcrf.platforms.windows.qr;
+const { csqttClientCfg, wdttClientCfg, wdttClientIds, csqttClientIds } = await spa("peer-ui.js");
 
 const J = "https://vk.ru/call/join/";
 const INP = { host: "1.2.3.4", port: 46000, password: "p@ss", vk_hash: "AAA",
@@ -79,17 +84,17 @@ check("every call, deduped, the peer's own hash first", lines.join(" ") === ["AA
 // quick_link.py build_link({csqttPassword, peerAddress, useCsqtt, vkLink}) for these values, captured from the script itself.
 const QL = "vkturnproxy://import?data=eyJzZXR0aW5ncyI6eyJjc3F0dFBhc3N3b3JkIjoicEBzcyIsInBlZXJBZGRyZXNzIjoiMS4yLjMuNDo0NjAwMCIsInVzZUNzcXR0Ijp0cnVlLCJ2a0xpbmsiOiJodHRwczovL3ZrLnJ1L2NhbGwvam9pbi9BQUFcbmh0dHBzOi8vdmsucnUvY2FsbC9qb2luL0JCQlxuaHR0cHM6Ly92ay5ydS9jYWxsL2pvaW4vQ0NDIn0sInR5cGUiOiJjb25uZWN0aW9uIiwidmVyc2lvbiI6MX0";
 check("byte-identical to quick_link.py", SWGTurn.csqttArtifact({ ...INP, vk_links: INP.vk_links.slice(0, 3) }, "vkturnproxy").text === QL);
-check("no call → an empty vkLink the app will not write, and the UI is told", (() => {
+check("no call → an empty vkLink the app will not write, and no VK warning (no csqtt artifact warns)", (() => {
   const a = SWGTurn.csqttArtifact({ host: "h", port: 1, password: "x" }, "anton48");
-  return a.vkMissing === true && a.text.startsWith("vkturnproxy://") && decode(a.text).settings.vkLink === "";
+  return a.vkMissing === false && a.text.startsWith("vkturnproxy://") && decode(a.text).settings.vkLink === "";
 })());
 
 console.log("\n[2] no cap on the iOS link");
 check("7 calls in, 7 carried", lines.length === 7, lines.length);
 
-console.log("\n[3] CONTROL: the csqtt:// link is unchanged");
+console.log("\n[3] CONTROL: the csqtt:// link carries no VK hashes");
 const plain = SWGTurn.csqttArtifact(INP).text;
-check("no client → csqtt://, first 6 hashes", plain === "csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=p%40ss&hashes=AAA+BBB+CCC+D+E+F", plain);
+check("no client → csqtt://, no hashes for the user's seven calls", plain === "csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=p%40ss", plain);
 check("csqtt encoder → the same link", SWGTurn.csqttArtifact(INP, "csqtt").text === plain);
 
 console.log("\n[4] the panel card picks the link by the client's encoder");
@@ -103,23 +108,32 @@ check("VK TURN Proxy is an alternative", ids.includes("vkturnproxy"), ids);
 
 console.log("\n[6] only apps of the server's csqtt line");
 const ids25 = csqttClientIds({ fork: "csqtt", line: "2.5" });
-check("a 2.5 server: its apps only — CSQTT, La Lune and csq-socks (S13a), the iOS one not", JSON.stringify(ids25) === JSON.stringify(["csqttapp", "lalune", "csqsocks"]), ids25);
+check("a 2.5 server: its apps only — CSQTT, FOCSQ (since its 2.0.0, 1.8.12 item 31a), La Lune and csq-socks (S13a), MCRF and Rawline (1.8.12 items 9 + 10), the iOS one not",
+      JSON.stringify(ids25) === JSON.stringify(["csqttapp", "focsq", "lalune", "csqsocks", "mcrf", "rawline"]), ids25);
+check("a node whose row carries no line runs 2.1: Rawline and FOCSQ (2.5 only) not offered, the 2.1 apps are",
+      !csqttClientIds({ fork: "csqtt", iface: "csqtt0" }).includes("rawline") && !csqttClientIds({ fork: "csqtt", iface: "csqtt0" }).includes("focsq")
+      && csqttClientIds({ fork: "csqtt", iface: "csqtt0" }).includes("lalune"),
+      csqttClientIds({ fork: "csqtt", iface: "csqtt0" }));
 const ids21 = csqttClientIds({ fork: "csqtt", line: "2.1" });
-check("a 2.1 server: every app, the iOS one included", ["csqttapp", "focsq", "lalune", "vkturnproxy"].every(i => ids21.includes(i)), ids21);
-check("a node that reports no line: the fork's whole list", JSON.stringify(csqttClientIds({ fork: "csqtt" })) === JSON.stringify(ids), csqttClientIds({ fork: "csqtt" }));
+check("a 2.1 server: every app of the line, the iOS one included — FOCSQ not (2.5 only since its 2.0.0)",
+      ["csqttapp", "lalune", "vkturnproxy"].every(i => ids21.includes(i)) && !ids21.includes("focsq"), ids21);
+check("no report yet (no row): a 2.1 server — the 2.1 apps, Rawline not (its link would be a 2.1 one)",
+      !csqttClientIds({ fork: "csqtt" }).includes("rawline") && JSON.stringify(csqttClientIds({ fork: "csqtt" })) === JSON.stringify(ids.filter(i => i !== "rawline" && i !== "mrttapp" && i !== "focsq")),
+      csqttClientIds({ fork: "csqtt" }));
 
 console.log("\n[7] a 2.5 server's link is sealed, as the 2.5 app requires");
-// Proven against the 2.5 server's make_client_link + decrypt_csqtt_link (a deterministic iv: one payload, one link).
+// The seal proven against the 2.5 server's make_client_link + decrypt_csqtt_link (a deterministic iv: one payload, one link), on
+// these inputs with their hashes; the links below are that seal with the hashes left out, as every csqtt:// link is now.
 const V25 = [
   [{ host: "201.24.126.212", port: 56020, password: "Y8LrRU5ECsKmJpzX", hashes: ["bAzVQ_7VfpGDMiHn3RprNsDm_wAg8bwyPE7DbnchMsE", "MkrZeEH8RkaEPtG2iDBcqS8Piiojx_cOfD-jCbNBWI0"] },
-   "csqtt://wgM4Gob8TpOM29vlQ2Js3XB284EkSx7H5p_mdjcM93rfCL6fj0hLJWxLHkRqJRIjSEm4oyYkABntXK5hKHBkz-S8-_DRrDnvcWARflhJ6s-DfPzuChBg1B4YsBWL7BLJa32RQwfL9d8yG_TinJn5A5eRwa66jxbichBSyXxAWC-c_blcKKaoJdDxQEA0CGqtKC80g2BRm1-e9_ohzu0qwdeFTVORZVfwLuJGJkYTotvMyz0kND5mnSMST7DCiEU"],
+   "csqtt://8tCHo6Fs_PU5z9PSUpCJaRw7xQhSZ7lXseV5XhAYyXYclPKjlpv_TE-xlLpW9CcZ7xVHg2AFh0IRGG5UGje_x6piana_1h85E9G3_MWQBrcj9OpFcDHTGXa0CIZIziTz"],
   [{ host: "vpn.example.org", port: 46000, password: "p@ss w!rd(1)*~", hashes: ["a+b/c=", "x"] },
-   "csqtt://flvgIOKGjo_6ixoQp5eOgdytX7XjRt6K29gzsOd-rICB1Snu7_rympiuXcalM2z9a3FYdoaGwdY3Hb5pM2_KrbrOrNdNg8FM_WVvjE95u14sOYOzDNB-uKnMo6t1xbct4dDSPMUHs9_RCbs-M0r3E2vjOGw-MI7ecKUl804uoG_f"],
+   "csqtt://1UZmLo3FXWs3CilsxF6WULgzKyLlMIp8mz5qOxLKLxYnzBvyrsJ-L2xeqaLYTbBoDRj1e0WFRoVKhaYnBTnWgHseXZC0yOI4zdOxCX-Pi8wV4r5mM7v_GKw87OXzAObrItGZjCSWgbyvCUw"],
 ];
 for (const [inp, want] of V25) {
   const a = SWGTurn.csqttArtifact(inp, "csqtt", "2.5");
   let got = null; try { got = await a.buildAsync(); } catch (e) { got = String(e); }
-  check("2.5 link for " + inp.host + " is the server's, byte for byte", got === want, got);
+  check("2.5 link for " + inp.host + " is the server's seal, byte for byte, with no hashes", got === want, got);
   check("…and a QR, with no plain text", a.qr === true && a.text == null, a);
 }
 const a21 = SWGTurn.csqttArtifact(V25[0][0], "csqtt", "2.1"), a00 = SWGTurn.csqttArtifact(V25[0][0], "csqtt", "");
@@ -128,4 +142,13 @@ check("2.1 (and a node that reports no line): the plain csqtt://connect link, no
 const dc25 = csqttClientCfg({ ...V25[0][0], line: "2.5" }, "csqttapp");
 check("the panel card's helper hands the line through (a sealed artifact, a QR)", dc25.qr === true && !!(dc25.art && dc25.art.buildAsync) && dc25.uri == null, dc25);
 
-done(PERTURB, PERTURB_LINE ? "apps declare no csqtt line" : PERTURB_SEAL ? "sealed with encodeURIComponent" : "iOS client routed back to csqtt://");
+// [8] a platform's word on QR (card mcrf-win round 2, F7): MCRF's Windows app imports a pasted link only, so the panel's sheet
+// opens it on the link and says so — on a csqtt 2.5 server and on a WDTT one; on Android MCRF scans, and no OS = the app's word
+const W8 = { password: "p", endpoint_host: "1.2.3.4", vk_links: [J + "h1"] };
+const q8 = { c25win: csqttClientCfg({ ...V25[0][0], line: "2.5" }, "mcrf", "windows").qr, c25and: csqttClientCfg({ ...V25[0][0], line: "2.5" }, "mcrf", "android").qr,
+  wwin: wdttClientCfg(W8, "mcrf", "amurcanov", "windows").qr, wand: wdttClientCfg(W8, "mcrf", "amurcanov", "android").qr,
+  c25none: csqttClientCfg({ ...V25[0][0], line: "2.5" }, "mcrf").qr };
+check("[8] MCRF on Windows: the panel's sheet opens on the link (csqtt 2.5 and WDTT); on Android a QR; no OS = the app's own word",
+  q8.c25win === false && q8.wwin === false && q8.c25and === true && q8.wand === true && q8.c25none === true, q8);
+
+done(PERTURB, PERTURB_LINE ? "apps declare no csqtt line" : PERTURB_SEAL ? "sealed with encodeURIComponent" : PERTURB_QROS ? "MCRF's Windows platform says nothing of QR" : "iOS client routed back to csqtt://");
