@@ -36,13 +36,6 @@
     "url": "https://github.com/MYSOREZ/vk-turn-proxy-android/commit/50e3c153dab6afd1e39253b0782fdd8e38f1bfdd"
    }
   },
-  "pwdtt": {
-   "luminescq/PWDTT@main:frontend/src/lib/utils/wdttLink.ts": {
-    "date": "2026-09-20T17:16:21Z",
-    "sha": "5e7894dd71a273975882f4074e870100d75e45e9",
-    "url": "https://github.com/luminescq/PWDTT/commit/5e7894dd71a273975882f4074e870100d75e45e9"
-   }
-  },
   "pwdttilg": {
    "ildarmaga/pwdtt-client@main:backend/subscription.go": {
     "date": "2026-10-05T07:18:55Z",
@@ -56,22 +49,27 @@
    }
   },
   "qwdtt": {
-   "SpaceNeuroX/proxy-turn-vk-android@master:app/src/main/java/com/wdtt/client/SettingsStore.kt": {
-    "date": "2026-08-19T10:29:57Z",
-    "sha": "4a97b763bfea4d8fb76af444020fff11d113e202",
-    "url": "https://github.com/SpaceNeuroX/proxy-turn-vk-android/commit/4a97b763bfea4d8fb76af444020fff11d113e202"
+   "SpaceNeuroX/proxy-turn-vk-android@master:app/src/main/java/com/wdtt/client/profiles/SubscriptionImport.kt": {
+    "date": "2026-11-14T14:37:09Z",
+    "sha": "0957a53ecf90634ac788ba5823f91b51f05d7382",
+    "url": "https://github.com/SpaceNeuroX/proxy-turn-vk-android/commit/0957a53ecf90634ac788ba5823f91b51f05d7382"
    },
-   "SpaceNeuroX/proxy-turn-vk-android@master:app/src/main/java/com/wdtt/client/SubscriptionImport.kt": {
-    "date": "2026-08-19T10:29:57Z",
-    "sha": "4a97b763bfea4d8fb76af444020fff11d113e202",
-    "url": "https://github.com/SpaceNeuroX/proxy-turn-vk-android/commit/4a97b763bfea4d8fb76af444020fff11d113e202"
+   "SpaceNeuroX/proxy-turn-vk-android@master:app/src/main/java/com/wdtt/client/settings/SettingsStore.kt": {
+    "date": "2026-12-06T11:31:33Z",
+    "sha": "c2204e8bf6525dcfbf68f151a13c729363ff38eb",
+    "url": "https://github.com/SpaceNeuroX/proxy-turn-vk-android/commit/c2204e8bf6525dcfbf68f151a13c729363ff38eb"
    }
   },
   "qwdttleg": {
-   "lebrit/qwdtt-legacy-android@main:app/src/main/java/com/wdtt/client/SettingsStore.kt": {
+   "lebrit/qwdtt-legacy-android@main:app/src/main/java/com/wdtt/client/profiles/SubscriptionImport.kt": {
     "date": "2026-08-19T10:29:57Z",
     "sha": "4a97b763bfea4d8fb76af444020fff11d113e202",
     "url": "https://github.com/lebrit/qwdtt-legacy-android/commit/4a97b763bfea4d8fb76af444020fff11d113e202"
+   },
+   "lebrit/qwdtt-legacy-android@main:app/src/main/java/com/wdtt/client/settings/SettingsStore.kt": {
+    "date": "2026-08-20T06:27:47Z",
+    "sha": "2bfde645c3a0ad2d3e5b2617c6ad3fda4178626d",
+    "url": "https://github.com/lebrit/qwdtt-legacy-android/commit/2bfde645c3a0ad2d3e5b2617c6ad3fda4178626d"
    }
   },
   "sidecar": {
@@ -93,6 +91,11 @@
     "date": "2026-12-06T21:13:50Z",
     "sha": "d5b1048bf8adceb173bd6bbd6f4b042714a55055",
     "url": "https://github.com/Ivan4537/WDTT-Plus/commit/d5b1048bf8adceb173bd6bbd6f4b042714a55055"
+   },
+   "Ivan4537/WDTT-Plus@main:app/src/main/java/com/wdtt/plus/TransferCodec.kt": {
+    "date": "2026-12-05T19:22:22Z",
+    "sha": "e04d73b0f8bd8f8bc5defee831bf6313cfa6eca2",
+    "url": "https://github.com/Ivan4537/WDTT-Plus/commit/e04d73b0f8bd8f8bc5defee831bf6313cfa6eca2"
    }
   },
   "wingsv": {
@@ -103,6 +106,6 @@
    }
   }
  },
- "generated_at": 1797022045,
+ "generated_at": 1797075078,
  "schema": 1
 }
