@@ -1557,11 +1557,14 @@ WDTT_BUILDS = {                               # fork id -> [(author_version, our
     # on closed channel" — upstream's race, in every earlier qwdtt build, made easy to hit by 1.4.3-3's takeover); two
     # csqtt devices starting one config at once no longer bounce the password. ⚠️ Rolling qwdtt back to 1.4.3-3 or
     # earlier brings the crash back.
-    "amurcanov": [("1.2.4-3",  "wdtt-amurcanov-1.2.4-3"),  ("1.2.4-2",  "wdtt-amurcanov-1.2.4-2")],
+    # 1.8.14 card wdtt-streams-builds — amurcanov "1.2.4-4", ildarmaga "1.5.0-5", wdttplus "22-2", qwdtt "1.5.1-2": each the build before it
+    # plus streams.json (live streams per password, under -desired only — forks/*/README «Live streams»); the build before
+    # stays as its rollback target and simply writes no streams.json.
+    "amurcanov": [("1.2.4-4",  "wdtt-amurcanov-1.2.4-4"),  ("1.2.4-3",  "wdtt-amurcanov-1.2.4-3"),  ("1.2.4-2",  "wdtt-amurcanov-1.2.4-2")],
     # ildarmaga "1.5.0-4": a -dns flag — upstream reads the client DNS only from its own panel.db, which the panel never
     # writes, so every client got 1.1.1.1. swg-noded passes -dns only to a build whose -h lists it, so rolling back to
     # 1.5.0-3 just drops the flag (docs/DNS-SETTINGS-PLAN.md §3.5).
-    "ildarmaga": [("1.5.0-4",  "wdtt-ildarmaga-1.5.0-4"),  ("1.5.0-3",  "wdtt-ildarmaga-1.5.0-3"),  ("1.5.40-2", "wdtt-ildarmaga-1.5.40-2"), ("1.5.40",   "wdtt-ildarmaga-1.5.40")],
+    "ildarmaga": [("1.5.0-5",  "wdtt-ildarmaga-1.5.0-5"),  ("1.5.0-4",  "wdtt-ildarmaga-1.5.0-4"),  ("1.5.0-3",  "wdtt-ildarmaga-1.5.0-3"),  ("1.5.40-2", "wdtt-ildarmaga-1.5.40-2"), ("1.5.40",   "wdtt-ildarmaga-1.5.40")],
     # wdttplus "20-1" / qwdtt "1.4.4-2": upstream's newest server source (WDTT-Plus v20, qWDTT v1.4.4) with the same patch,
     # re-anchored. The v20 app speaks to 18-2 too (it asks for its uplink transport only where the server advertises it),
     # and qWDTT 1.4.4 dropped the device-owner check our AUTH save exception worked around. 18-2 and 1.4.3-4 stay as the
@@ -1579,13 +1582,13 @@ WDTT_BUILDS = {                               # fork id -> [(author_version, our
     # and an owner password or DNS set in the panel never reached it), and our own leftover interface is deleted before
     # start (v21 refuses to start beside one, and a kernel link outlives a SIGKILL). 20-1 stays the rollback target: it
     # reads a v22 store (its decoder ignores v22's `limits`) and deletes the interface itself.
-    "wdttplus":  [("22-1",     "wdtt-wdttplus-22-1"),      ("20-1",     "wdtt-wdttplus-20-1"),      ("18-2",     "wdtt-wdttplus-18-2"),      ("18",       "wdtt-wdttplus-18"),        ("15",       "wdtt-wdttplus-15")],
+    "wdttplus":  [("22-2",     "wdtt-wdttplus-22-2"),      ("22-1",     "wdtt-wdttplus-22-1"),      ("20-1",     "wdtt-wdttplus-20-1"),      ("18-2",     "wdtt-wdttplus-18-2"),      ("18",       "wdtt-wdttplus-18"),        ("15",       "wdtt-wdttplus-15")],
     # xxcipherx: NO builds since 2026-10-14 (the operator: hidden, its releases removed from GitHub, archived locally in
     # ~/swg-archive/wdtt-xxcipherx). Not listed → no `ver` reaches a node (desired_wdtt_for_node), so a server already
     # running keeps the binary it has and is never sent after a download that no longer exists.
     # qWDTT: built from SpaceNeuroX @854a72fe ("Release 1.4.1"), now a published release like the rest — a node
     # on a fresh install has no panel mirror to pull from, so mirror-only meant the fork simply did not work there.
-    "qwdtt":     [("1.5.1-1",  "wdtt-qwdtt-1.5.1-1"),      ("1.4.4-2",  "wdtt-qwdtt-1.4.4-2"),      ("1.4.3-4",  "wdtt-qwdtt-1.4.3-4"),      ("1.4.3-3",  "wdtt-qwdtt-1.4.3-3"),      ("1.4.3-2",  "wdtt-qwdtt-1.4.3-2"),      ("1.4.3",    "wdtt-qwdtt-1.4.3"),        ("1.4.1",    "wdtt-qwdtt-1.4.1")],
+    "qwdtt":     [("1.5.1-2",  "wdtt-qwdtt-1.5.1-2"),      ("1.5.1-1",  "wdtt-qwdtt-1.5.1-1"),      ("1.4.4-2",  "wdtt-qwdtt-1.4.4-2"),      ("1.4.3-4",  "wdtt-qwdtt-1.4.3-4"),      ("1.4.3-3",  "wdtt-qwdtt-1.4.3-3"),      ("1.4.3-2",  "wdtt-qwdtt-1.4.3-2"),      ("1.4.3",    "wdtt-qwdtt-1.4.3"),        ("1.4.1",    "wdtt-qwdtt-1.4.1")],
 }
 _WDTT_OWNER_FORK = {                          # catalog owner -> fork id (for owner-keyed callers like _turn_asset_url)
     "amurcanov/proxy-turn-vk-android": "amurcanov",
@@ -8091,28 +8094,37 @@ NET_SHARE_MAX = 500        # grantees (users + groups) on one provider — bound
 # PROVEN, not read: every entry is backed by a rig run of that build (real client, spoof counted at the server's device,
 # revocation cutting a live session).
 KEYLESS_SHARE_BUILDS = {
-    "amurcanov": {"wg": ("1.2.4-3", "1.2.4-2")},  # rig 2026-09-14: its source as control — reach, spoof dropped, revocation cut, stable address;
-                                                  # 1.2.4-3 on the published bytes (7c73acd9, 2026-09-17), owner device kept too
-    "qwdtt":     {"wg": ("1.5.1-1", "1.4.4-2", "1.4.3-4", "1.4.3-3", "1.4.3-2", "1.4.3"),  # §16.1 K0 + .campaign/rigs/networks-p1-netns.sh --p5k; 1.4.3-2 WG rig on the
+    "amurcanov": {"wg": ("1.2.4-4", "1.2.4-3", "1.2.4-2")},  # rig 2026-09-14: its source as control — reach, spoof dropped, revocation cut, stable address;
+                                                  # 1.2.4-3 on the published bytes (7c73acd9, 2026-09-17), owner device kept too;
+                                                  # 1.2.4-4 (2026-12-16, local Go 1.27.1 build fb49c114 — the publish cmp's the
+                                                  # release's bytes against it): keyless-amurcanov.sh T1–T7 + T5b, the published 1.2.4-3
+                                                  # as the control, with the qWDTT 1.5.1 client — every result as the control's
+    "qwdtt":     {"wg": ("1.5.1-2", "1.5.1-1", "1.4.4-2", "1.4.3-4", "1.4.3-3", "1.4.3-2", "1.4.3"),  # §16.1 K0 + .campaign/rigs/networks-p1-netns.sh --p5k; 1.4.3-2 WG rig on the
                                                             # published bytes (fe01bc1b); 1.4.3-3 (6913a4e8) and 1.4.3-4 (d90c7501) WG + RAW rigs
                                                             # on their published bytes, 2026-09-25; 1.4.4-2 (22d52c3a, 2026-10-30) WG + RAW + T6 with
                                                             # 1.4.3-4 as the control, the WG rig now also proving the owner device kept;
                                                             # 1.5.1-1 (2026-12-09, local Go 1.27.1 build 5e9cb43e — the publish cmp's
                                                             # the release's bytes against it): WG + RAW + T6 + two-device with 1.4.4-2
-                                                            # as the control, with upstream's 1.4.4 AND 1.5.1 clients (forks/qwdtt/README.md)
-                  "raw": ("1.5.1-1", "1.4.4-2", "1.4.3-4", "1.4.3-3", "1.4.3-2")},  # RAW rig + T6 hijack probe on the published bytes, 1.4.3 as the control that fails T6
-    "wdttplus":  {"wg": ("22-1", "20-1", "18-2", "18", "15")},    # rig: 15 as the 2026-09-14 control; 18 on the PUBLISHED asset (4b766a2d, 2026-09-16) — reach, spoof 0 at the
+                                                            # as the control, with upstream's 1.4.4 AND 1.5.1 clients (forks/qwdtt/README.md);
+                                                            # 1.5.1-2 (2026-12-16, local build 09fdfae9): keyless-qwdtt-wg.sh, -raw.sh
+                                                            # and -t6.sh, the published 1.5.1-1 as the control — every result as the control's
+                  "raw": ("1.5.1-2", "1.5.1-1", "1.4.4-2", "1.4.3-4", "1.4.3-3", "1.4.3-2")},  # RAW rig + T6 hijack probe on the published bytes, 1.4.3 as the control that fails T6
+    "wdttplus":  {"wg": ("22-2", "22-1", "20-1", "18-2", "18", "15")},    # rig: 15 as the 2026-09-14 control; 18 on the PUBLISHED asset (4b766a2d, 2026-09-16) — reach, spoof 0 at the
                                                   # server, revocation cut + reconnect refused, stable address, owner device kept (kernel backend);
                                                   # 18-2 the same on its published asset (dffd34f7, 2026-09-25); 20-1 (29d9b791, 2026-10-30) the
                                                   # same with 18-2 as the control, with the qWDTT client and with the v20 client (uplink2);
                                                   # 22-1 (2026-12-10, local Go 1.27.1 build 85c50306 — the publish cmp's the release's bytes against
                                                   # it) the same with 20-1 as the control, with the qWDTT 1.5.1 and 1.4.4 clients and the v22 and v20
-                                                  # apps' clients, plus two-device (forks/wdtt/wdttplus/README.md)
+                                                  # apps' clients, plus two-device (forks/wdtt/wdttplus/README.md); 22-2 (2026-12-16,
+                                                  # local build e437cbea): keyless-wdttplus.sh t with the qWDTT client, the published 22-1
+                                                  # as the control — every result as the control's
     "xxcipherx": {"wg": ("2.0.0.72",)},           # rig on the published asset (714dbd94 — the same bytes the 2026-09-14 rig proved); 2.0.0.70 fails T5
-    "ildarmaga": {"wg": ("1.5.0-4", "1.5.0-3")},  # WG rig on the published bytes (75a51c6f); RAW is never listed (see above).
+    "ildarmaga": {"wg": ("1.5.0-5", "1.5.0-4", "1.5.0-3")},  # WG rig on the published bytes (75a51c6f); RAW is never listed (see above).
                                                   # 1.5.0-4 (28aba26f, 2026-09-25): .campaign/rigs/keyless-ildarmaga-wg-q.sh — the
                                                   # unpatched qWDTT client (same wire), 1.5.0-3 as the control: T1–T7 pass on both,
-                                                  # and the -dns value reaches the client's config at start and after a SIGHUP
+                                                  # and the -dns value reaches the client's config at start and after a SIGHUP;
+                                                  # 1.5.0-5 (2026-12-16, local Go 1.27.1 build d2385f06): the same rig with the qWDTT
+                                                  # 1.5.1 client, the published 1.5.0-4 as the control — T1–T7 + T5b pass on both
     "csqtt":     {"raw": ("2.6.0", "2.5.3", "2.5.1-2", "2.5.1", "2.1.9-4", "2.1.9-3", "2.1.9-2")},  # rig on the published bytes (217623e9): spoof +0 at the TUN, borrow refused;
                                                   # 2.1.9 fails both; 2.1.9-3 (eb86d752) and 2.1.9-4 (e7f76fd2) the same on their published bytes,
                                                   # 2026-09-25 — a moved password keeps its address. 2.5.0 (line 2.5, 8911aa11 = the published

@@ -9,7 +9,10 @@ Upstream: https://github.com/ildarmaga/wdtt — a Go workspace (`.` + `./panel` 
 server (`:2096`), SQLite panel, and Xray routing are NOT built or used — the swg-panel is the control
 plane.
 
-## Build label: `1.5.0-4` — and an honest word on the source
+## Build label: `1.5.0-5` — and an honest word on the source
+
+`1.5.0-5` = `1.5.0-4` + live streams (`streams.json`, below); `wdtt-ildarmaga-1.5.0-4` stays as its rollback target.
+
 
 ⚠️ **ildarmaga publishes no source past `ef69799`.** Its tags `1.5.40`, `1.5.55` and `1.5.61` all point
 at that single docs commit, and the shipped `1.5.x` binaries were built from commits that were never
@@ -41,6 +44,30 @@ the other WDTT forks. swg-noded passes it only to a build whose `-h` lists it (`
 - An invalid value is logged as ignored and the server keeps running on the DB value or default; it does not exit.
 - `go test` in `server/`: `TestGetNextRawIPUnique` and `TestRawSubnetCIDR` fail, exactly as they do on
   `1.5.0-3`'s source. They are upstream tests that assume the stock RAW subnet, which this patch makes a flag.
+
+## Live streams — `streams.json` (`1.5.0-5`)
+
+Under `-desired` the server keeps `<config-dir>/streams.json`: `{"<password>": <live streams>}`, `{}` when nobody is on.
+A stream is one DTLS session in its proxy loop; it is live while its last inbound packet (keepalives included) is under
+30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
+at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
+the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in all four WDTT forks' patches); per packet, the
+read loop's existing `time.Now()` is compared with the stream's last second and an atomic store happens once a second — no
+lock, no syscall, nothing on the downlink. Ages run on the monotonic clock. Test: `TestStreamsJSON` (live, silent > 30 s,
+closed, heartbeat, write-if-changed, not written without `-desired`).
+
+- A stream is named by its **WRAP key's password** (`lookupWrapAuth`, the map set when the key is selected), looked up
+  when the stream starts proxying — not from `wrapAuthPass`, which `handleConn` reads before the handshake selects the
+  key. Not by its device: `onlineUsers` and `relaySessions` take a worker that sent no GETCONF only once its WG endpoint
+  port resolves to the device, a race against the device's other workers. A RAW stream enters in `runRawRelay` under its
+  `password`. Both loops stamp at their top.
+- A revoked password's open WG streams stay open (upstream: the per-second check goes on for a password it no longer
+  knows); they carry nothing — the WG peer is gone — and are counted until the app lets them go.
+- Rig (2026-12-16, local Go 1.27.1 build amd64 `d2385f06…`, arm64 `6242311c…`): `.campaign/rigs/streams-live.sh` — 9 + 9
+  streams with amurcanov's own client, 1 + 1 with the qWDTT client (its extra workers ask for RAW, which this server refuses
+  over DTLS); ildarmaga's own «Сессий» line agrees; a frozen device gone at 30–35 s; no file without `-desired`.
+  `keyless-ildarmaga-wg-q.sh` T1–T7 + T5b as on the published `1.5.0-4`.
 
 ## Build
 

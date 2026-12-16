@@ -19,10 +19,12 @@ GOARCH=arm64 ./build.sh      # cross-build (amd64/arm64 only — same arch gate 
 - Pinned upstream: **`81179e54`** (`v1.5.1`, "Release 1.5.1", 2026-12-08).
   ⚠️ **Pin a commit, never a tag** — `v1.3.8`/`v1.3.9`/`v1.4.0`/`v1.4.0-beta` all still point at the
   July commit `2dd5d37f`.
-- swg-panel build label: **`1.5.1-1`**. That is pin `81179e54` plus this patch, which carries the RAW keyless-gap
+- swg-panel build label: **`1.5.1-2`**. That is pin `81179e54` plus this patch, which carries the RAW keyless-gap
   fixes (build `1.4.3-2`), the two fixes under "One config on several devices" (`1.4.3-3`), the downlink crash fix
-  (`1.4.3-4`), the RAW store-write fix (`1.4.4-2`) and the two `1.5.1-1` hunks (the panel's diagnostics key, no false
-  device limit), all below.
+  (`1.4.3-4`), the RAW store-write fix (`1.4.4-2`), the two `1.5.1-1` hunks (the panel's diagnostics key, no false
+  device limit) and live streams (`1.5.1-2`), all below.
+  - `wdtt-qwdtt-1.5.1-1` (published 2026-12-09, amd64 `5e9cb43e…`) is `1.5.1-2`'s rollback target: the same source
+    without `streams.json`.
   - `wdtt-qwdtt-1.4.4-2` (pin `a296c57e`, v1.4.4; published 2026-10-30, amd64 `22d52c3a…`, arm64 `871f0191…`, Go 1.27.1,
     `golang:1.27.1-bookworm`) is its rollback target; the store format is the same both ways, and the qWDTT 1.5.1 app
     speaks to it (legacy framing). Its diagnostics say the server is too old only for a password that works: a password
@@ -219,6 +221,27 @@ every earlier build; `1.4.3-3`'s takeover made it easy to hit.
   the lock is held for one pick and one non-blocking send.
 - **Result:** no panic in repeated runs.
 - **Test:** `TestRawDownlinkSurvivesTakeoversUnderTraffic`.
+
+### Live streams — `streams.json` (build `1.5.1-2`)
+
+Under `-desired` the server keeps `<config-dir>/streams.json`: `{"<password>": <live streams>}`, `{}` when nobody is on.
+A stream is one DTLS session in its proxy loop; it is live while its last inbound packet (keepalives included) is under
+30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
+at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
+the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in all four WDTT forks' patches); per packet, the
+read loop's existing `time.Now()` is compared with the stream's last second and an atomic store happens once a second — no
+lock, no syscall, nothing on the downlink. Ages run on the monotonic clock. Test: `TestStreamsJSON` (live, silent > 30 s,
+closed, heartbeat, write-if-changed, not written without `-desired`).
+
+- A WG stream enters the count after its WG dial, under the password it authenticated with (`authenticatedPassword`);
+  the client→WG loop stamps at its top. A RAW stream enters after `router.register`, under its `password`, and is stamped
+  after each successful read (`lastActivity`): its loop top re-arms a 20 s read timeout, so a stamp there would keep an idle
+  stream live.
+- Rig (2026-12-16, local Go 1.27.1 build amd64 `09fdfae9…`, arm64 `2ed6b8ef…`): `.campaign/rigs/streams-live.sh` — WG
+  3 + 2 streams, a frozen device gone at 35 s, a revoke closes its streams within 12 s, the file rewritten once a minute
+  when nothing moves, no file without `-desired`; the keyless RAW rig left 4 RAW streams for its second client; keyless
+  WG, RAW and T6 rigs as on the published `1.5.1-1`.
 
 ### Rebased onto v1.5.1 (build `1.5.1-1`, 2026-12-09)
 

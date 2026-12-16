@@ -30,7 +30,7 @@ SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-ser
 
 PLANTS = {   # name: (file, section(s), anchor, replacement)
     "oldname": ("p", "[1]", '"wdttplus":    {"name": "TARVIS",', '"wdttplus":    {"name": "WDTT-Plus",'),
-    "nobuild": ("p", "[1]", '    "wdttplus":  [("22-1",     "wdtt-wdttplus-22-1"),      ', '    "wdttplus":  ['),
+    "nobuild": ("p", "[1]", '("22-2",     "wdtt-wdttplus-22-2"),      ', ''),
     "notagre": ("p", "[2]", '"autostart": True, "tag_re": r"^v\\d+$", "package": "com.wdtt.plus"},', '"autostart": True, "package": "com.wdtt.plus"},'),
     "dotted": ("t", "[3]", 'var tv = /^(?:windows-)?v?(\\d+)/.exec(String(w.version || "").trim());',
                'var tv = /^(?:windows-)?v?(\\d+)\\.(\\d+)/.exec(String(w.version || "").trim());'),   # qWDTT's parse: a TARVIS version has no dot
@@ -93,8 +93,8 @@ try:
           and ((cl.get("platforms") or {}).get("android") or {}).get("github") == "https://github.com/Ivan4537/WDTT-Plus/releases",
           (sv.get("product"), sv.get("label"), sv.get("owner")))
     b = P.WDTT_BUILDS.get("wdttplus") or []
-    check("WDTT_BUILDS: 22-1 first (wdtt-wdttplus-22-1), 20-1 next as its rollback target",
-          b[:2] == [("22-1", "wdtt-wdttplus-22-1"), ("20-1", "wdtt-wdttplus-20-1")], b[:3])
+    check("WDTT_BUILDS: 22-2 first (22-1 + streams.json, card 7b), then 22-1 and 20-1 as the rollback targets",
+          b[:3] == [("22-2", "wdtt-wdttplus-22-2"), ("22-1", "wdtt-wdttplus-22-1"), ("20-1", "wdtt-wdttplus-20-1")], b[:4])
     check("KEYLESS_SHARE_BUILDS lists 22-1 for the WireGuard side", "22-1" in ((P.KEYLESS_SHARE_BUILDS.get("wdttplus") or {}).get("wg") or ()),
           P.KEYLESS_SHARE_BUILDS.get("wdttplus"))
     check("a 22-1 server's app pin names the v22 release", "v22" in P._pin_tags("22-1"), P._pin_tags("22-1"))

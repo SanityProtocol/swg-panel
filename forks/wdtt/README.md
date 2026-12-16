@@ -17,12 +17,12 @@ GOARCH=arm64 ./build.sh      # cross-build (amd64/arm64 only — same arch gate 
 ```
 
 - Pinned upstream: `51057cc552cdb7db4fee8cc04e6feb84569490b5` (upstream v1.2.4; bump deliberately in `build.sh`, then re-test).
-- Build label: **`1.2.4-3`** — our third build of upstream 1.2.4 (same pin; adds the owner-device fix below).
-  Published as `wdtt-amurcanov-1.2.4-3` (2026-09-17), amd64 + arm64, and rig-proven on the published amd64 bytes;
-  `1.2.4-2` stays published as the rollback target.
+- Build label: **`1.2.4-4`** — `1.2.4-3` + live streams (`streams.json`, below); same pin. Released as
+  `wdtt-amurcanov-1.2.4-4` (CI builds it from the commit that lists it in `WDTT_BUILDS`); `1.2.4-3` (owner-device fix
+  below; published 2026-09-17, rig-proven on the published amd64 bytes) stays as its rollback target.
 - Static (`CGO_ENABLED=0`), ~8 MB. Upstream `go.mod` says Go 1.25; the published build used Go 1.27.1.
 
-## What the patch adds (`wdtt-swgpanel.patch`, 4 files)
+## What the patch adds (`wdtt-swgpanel.patch`: 5 upstream files, 3 files of its own)
 
 All additions are gated so absent flags reproduce **stock** upstream behavior (single `wdtt0` on
 `10.66.66.1/24`, bot-driven, self-managed NAT).
@@ -39,6 +39,31 @@ All additions are gated so absent flags reproduce **stock** upstream behavior (s
 Also fixes the stock **stop leak**: upstream's signal handler calls `os.Exit(0)`, skipping the deferred
 `ip link del` (and never removing its firewall rules). The patch runs a single idempotent teardown
 (interface + `WDTT_MANAGED` rules) on SIGTERM/SIGINT before exit.
+
+### Live streams — `streams.json` (`1.2.4-4`)
+
+Under `-desired` the server keeps `<config-dir>/streams.json`: `{"<password>": <live streams>}`, `{}` when nobody is on.
+A stream is one DTLS session in its proxy loop; it is live while its last inbound packet (keepalives included) is under
+30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
+at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
+the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in all four WDTT forks' patches).
+
+- **Which password a stream runs under** is its WRAP key's: a client sends GETCONF on one worker only, so the other workers
+  are named by the key they authenticated with. Each key entry carries its password (`wrapKeyEntry.pw`); the wrapped conn
+  lists itself by remote address when its key is selected and drops itself on `Close` (`wrapSessions`, as TARVIS's
+  `wrappedSessions` and ildarmaga's `wrapAuthByAddr`); `handleConn` looks the address up when the stream starts proxying.
+- **Per packet:** the upload loop's existing `time.Now()` is compared with the stream's last second; an atomic store
+  happens once a second. No lock, no syscall, nothing on the downlink. Ages run on the monotonic clock.
+- A revoke cuts only the stream that sent GETCONF (upstream: `flushStats` runs for that stream alone); the client's other
+  workers keep their key and stay open while it sends keepalives — they carry nothing (the WG peer is reaped) and are
+  counted until the app lets them go. The node shows them only in the list's «other clients» line.
+- Tests: `TestStreamsJSON` (live, silent > 30 s, closed, heartbeat, write-if-changed, not written without `-desired`) and
+  `TestStreamsWrapPassword`.
+- Rig (2026-12-16, local Go 1.27.1 build amd64 `fb49c114…`, arm64 `054baabc…`): `.campaign/rigs/streams-live.sh` — 9 + 9
+  streams with amurcanov's own client (one GETCONF worker per device, so 8 named by their key alone), 3 + 2 with the qWDTT
+  client, a frozen device gone at 30 s, the file rewritten once a minute when nothing moves, no file without `-desired`;
+  `keyless-amurcanov.sh` T1–T7 + T5b as on the published `1.2.4-3`.
 
 ### `desired.json` schema (panel writes; WDTT reads)
 

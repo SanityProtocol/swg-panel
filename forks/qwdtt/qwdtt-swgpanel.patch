@@ -1,5 +1,5 @@
 diff --git a/connections.go b/connections.go
-index 4cfc932..6cfafac 100644
+index 4cfc932..13ce3db 100644
 --- a/connections.go
 +++ b/connections.go
 @@ -3,6 +3,7 @@ package main
@@ -89,6 +89,28 @@ index 4cfc932..6cfafac 100644
  		dbMutex.Unlock()
  
  		connDeviceID = deviceID
+@@ -313,6 +331,10 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 	}
+ 	atomic.AddInt64(&totalBytesFromClient, int64(len(firstPacket)))
+ 
++	// swg-panel: this stream counts under its password while it proxies (streams.json).
++	live := streamEnter(authenticatedPassword)
++	defer streamLeave(live)
++
+ 	// Трекинг онлайн-статуса
+ 	if connDeviceID != "" {
+ 		activeDevicesMu.Lock()
+@@ -351,7 +373,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 				return
+ 			default:
+ 			}
+-			clientConn.SetReadDeadline(time.Now().Add(30 * time.Minute))
++			now := time.Now()
++			live.lastIn.stamp(now)
++			clientConn.SetReadDeadline(now.Add(30 * time.Minute))
+ 			nn, err := clientConn.Read(*b)
+ 			if err != nil {
+ 				return
 diff --git a/core.go b/core.go
 index 5e8e8ef..fb3dc90 100644
 --- a/core.go
@@ -186,7 +208,7 @@ index f8a4d03..846cfa7 100644
  		for b4 := 1; b4 <= 254; b4++ {
  			ip := fmt.Sprintf("10.70.%d.%d", b3, b4)
 diff --git a/main.go b/main.go
-index 80bc74d..e14c2fd 100644
+index 80bc74d..cdb8809 100644
 --- a/main.go
 +++ b/main.go
 @@ -38,8 +38,10 @@ func main() {
@@ -253,7 +275,7 @@ index 80bc74d..e14c2fd 100644
  				os.Exit(0)
  			}
  		}
-@@ -114,39 +132,53 @@ func main() {
+@@ -114,39 +132,54 @@ func main() {
  		log.Fatalf("[WG] Запуск: %v", err)
  	}
  	globalWgDev = wgDev
@@ -278,6 +300,7 @@ index 80bc74d..e14c2fd 100644
  
  	go statsLoop(ctx, *configDir)
 -	go expiredPasswordJanitor(ctx, wgDev)
++	go streamsLoop(ctx, desiredFile, *configDir, streamCounts) // swg-panel: streams.json, under -desired only
 +	if desiredFile == "" {
 +		go expiredPasswordJanitor(ctx, wgDev)
 +	}
@@ -391,7 +414,7 @@ index 8d4024d..bef48ca 100644
  	out, _ := runCmd("bash", "-c", "sysctl net.ipv4.tcp_congestion_control")
  	if strings.Contains(out, "bbr") {
 diff --git a/raw.go b/raw.go
-index 294ff2d..d425782 100644
+index 294ff2d..830e4eb 100644
 --- a/raw.go
 +++ b/raw.go
 @@ -68,14 +68,16 @@ const downlinkWorkerBuf = 256
@@ -632,7 +655,7 @@ index 294ff2d..d425782 100644
  		if exists {
  			setDeviceOwner(dev, password)
  			dev.RawOwnerID = wrapKeyID(password)
-@@ -459,19 +551,25 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+@@ -459,19 +551,27 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
  	untrackCredential := trackCredentialConnection(password, deviceID, clientConn)
  	defer untrackCredential()
  
@@ -645,6 +668,8 @@ index 294ff2d..d425782 100644
 +		return
 +	}
  	defer router.unregister(assignedIP, dlWorker)
++	live := streamEnter(password) // swg-panel: streams.json
++	defer streamLeave(live)
  	log.Printf("[RAW] Сессия %s зарегистрирована (ip=%s, getConf=%v)", deviceID, assignedIP, isGetConf)
  	defer log.Printf("[RAW] Сессия %s (ip=%s) завершена", deviceID, assignedIP)
  
@@ -663,7 +688,15 @@ index 294ff2d..d425782 100644
  		}
  		activeDevicesMu.Unlock()
  	}()
-@@ -527,7 +625,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+@@ -509,6 +609,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
+ 			return
+ 		}
+ 		lastActivity = time.Now()
++		live.lastIn.stamp(lastActivity) // swg-panel: streams.json — only after a packet (the 20 s read timeout loops too)
+ 		// Keepalive: первый байт 0xFF, размер переменный (25-44 байта,
+ 		// имитация OPUS-тишины — см. keepaliveMinSize/MaxSize в go_client/
+ 		// session.go). Раньше был жёстко 1 байт; первый байт настоящего
+@@ -527,7 +628,7 @@ func handleConnRaw(ctx context.Context, clientConn net.Conn, router *rawRouter)
  			continue
  		}
  		atomic.AddInt64(&totalBytesFromClient, int64(nn))
@@ -1359,4 +1392,304 @@ index 0000000..b514ab9
 +	for _, w := range prev {
 +		r.unregister(ip, w)
 +	}
++}
+diff --git a/swgpanel_streams.go b/swgpanel_streams.go
+new file mode 100644
+index 0000000..34e2fc4
+--- /dev/null
++++ b/swgpanel_streams.go
+@@ -0,0 +1,141 @@
++package main
++
++// swg-panel: live streams for the panel (1.8.13). Under -desired the server keeps <config-dir>/streams.json:
++// {"<password>": <live streams>}, `{}` when nobody is on. A stream is one DTLS session in its proxy loop, and it is
++// live while its last inbound packet (keepalives included) is under 30 s old. Counted every 5 s; the file is
++// rewritten when a count moves and at least once a minute, so its mtime says the server is current (the node
++// believes it only while the unit runs and the file is under 90 s old — swg-noded `_streams_by_password`). Mode 0600:
++// it names passwords, as the store beside it does. A stand-alone server (no -desired) writes nothing.
++
++import (
++	"context"
++	"encoding/json"
++	"log"
++	"maps"
++	"os"
++	"path/filepath"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	streamLiveSec    = 30 // s: a stream is live while its last inbound packet is younger than this
++	streamsEvery     = 5 * time.Second
++	streamsHeartbeat = 60 // s: rewritten at least this often
++)
++
++// Seconds here are counted on the monotonic clock from streamsEpoch, so a wall-clock step neither keeps a dead stream
++// live nor pauses the heartbeat. The epoch is an hour back: second 0 (a stream never stamped) is never live.
++var streamsEpoch = time.Now().Add(-time.Hour)
++
++func streamsSec(t time.Time) int64 { return int64(t.Sub(streamsEpoch) / time.Second) }
++
++// lastIn is a stream's last inbound second. Its read loop stamps it with the time the loop already takes, and stores
++// only when the second changes (sec is the loop's own copy), so a packet costs one compare: no lock, no syscall.
++type lastIn struct {
++	at  atomic.Int64
++	sec int64
++}
++
++func (l *lastIn) stamp(now time.Time) {
++	if t := streamsSec(now); t != l.sec {
++		l.sec = t
++		l.at.Store(t)
++	}
++}
++
++func (l *lastIn) live(now int64) bool { return now-l.at.Load() < streamLiveSec }
++
++type streamsWriter struct {
++	path   string
++	count  func(now int64) map[string]int
++	last   map[string]int // what the file holds; nil until the first write
++	at     int64          // when it was written
++	failed bool
++}
++
++func (w *streamsWriter) step(now int64) {
++	m := w.count(now)
++	if w.last != nil && maps.Equal(m, w.last) && now-w.at < streamsHeartbeat {
++		return
++	}
++	if err := writeStreams(w.path, m); err != nil {
++		if !w.failed {
++			log.Printf("[STREAMS] %v", err)
++		}
++		w.failed = true
++		return
++	}
++	w.last, w.at, w.failed = m, now, false
++}
++
++func writeStreams(path string, m map[string]int) error {
++	b, err := json.Marshal(m)
++	if err != nil {
++		return err
++	}
++	tmp := path + ".tmp"
++	_ = os.Remove(tmp) // a fresh file, so 0600 holds whatever an old one had
++	if err := os.WriteFile(tmp, b, 0600); err != nil {
++		return err
++	}
++	return os.Rename(tmp, path)
++}
++
++// streamsLoop writes streams.json until ctx ends — only under -desired (desired is its path).
++func streamsLoop(ctx context.Context, desired, configDir string, count func(now int64) map[string]int) {
++	if desired == "" {
++		return
++	}
++	w := &streamsWriter{path: filepath.Join(configDir, "streams.json"), count: count}
++	t := time.NewTicker(streamsEvery)
++	defer t.Stop()
++	for {
++		w.step(streamsSec(time.Now()))
++		select {
++		case <-ctx.Done():
++			return
++		case <-t.C:
++		}
++	}
++}
++
++// liveStream is one stream in the registry below: this server keeps no per-stream object of its own. A stream enters
++// where its proxy loop starts and leaves when the loop ends.
++type liveStream struct {
++	pw     string
++	lastIn lastIn
++}
++
++var liveStreams = struct {
++	sync.Mutex
++	m map[*liveStream]struct{}
++}{m: make(map[*liveStream]struct{})}
++
++func streamEnter(pw string) *liveStream {
++	s := &liveStream{pw: pw}
++	liveStreams.Lock()
++	liveStreams.m[s] = struct{}{}
++	liveStreams.Unlock()
++	return s
++}
++
++func streamLeave(s *liveStream) {
++	liveStreams.Lock()
++	delete(liveStreams.m, s)
++	liveStreams.Unlock()
++}
++
++// streamCounts is streams.json's body: live streams per password.
++func streamCounts(now int64) map[string]int {
++	out := make(map[string]int)
++	liveStreams.Lock()
++	for s := range liveStreams.m {
++		if s.pw != "" && s.lastIn.live(now) {
++			out[s.pw]++
++		}
++	}
++	liveStreams.Unlock()
++	return out
++}
+diff --git a/swgpanel_streams_test.go b/swgpanel_streams_test.go
+new file mode 100644
+index 0000000..eb0fcfb
+--- /dev/null
++++ b/swgpanel_streams_test.go
+@@ -0,0 +1,147 @@
++package main
++
++import (
++	"context"
++	"encoding/json"
++	"maps"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++// swg-panel: streams.json (1.8.13). The cases the node's reader relies on: a live stream counts under its password,
++// one silent for 30 s does not, a closed one is gone, the file is rewritten when a count moves and once a minute
++// anyway (and only then), and nothing is written without -desired. openTestStream (below) opens a stream the way this
++// server's datapath does and hands back its read loop's stamp and its close.
++func TestStreamsJSON(t *testing.T) {
++	base := time.Now() // stamps carry its monotonic reading, as a read loop's time.Now() does
++	const t0 = int64(0)
++	at := func(s int64) time.Time { return base.Add(time.Duration(s) * time.Second) }
++	want := func(t *testing.T, s int64, exp map[string]int) {
++		t.Helper()
++		if got := streamCounts(streamsSec(at(s))); !maps.Equal(got, exp) {
++			t.Fatalf("streamCounts(t0%+d) = %v, want %v", s-t0, got, exp)
++		}
++	}
++	read := func(t *testing.T, path string) map[string]int {
++		t.Helper()
++		b, err := os.ReadFile(path)
++		if err != nil {
++			t.Fatalf("read %s: %v", path, err)
++		}
++		var m map[string]int
++		if err := json.Unmarshal(b, &m); err != nil || m == nil {
++			t.Fatalf("%s is not a JSON object: %q (%v)", path, b, err)
++		}
++		return m
++	}
++
++	t.Run("live", func(t *testing.T) {
++		a1, close1 := openTestStream(t, "pw-a")
++		defer close1()
++		a2, close2 := openTestStream(t, "pw-a")
++		defer close2()
++		b1, close3 := openTestStream(t, "pw-b")
++		defer close3()
++		_, close4 := openTestStream(t, "pw-c") // its read loop has not stamped it yet: not live
++		defer close4()
++		a1(at(t0))
++		a2(at(t0 + 20))
++		b1(at(t0 + 29))
++		want(t, t0+29, map[string]int{"pw-a": 2, "pw-b": 1})
++	})
++	t.Run("silent > 30 s", func(t *testing.T) {
++		a, done := openTestStream(t, "pw-a")
++		defer done()
++		a(at(t0))
++		want(t, t0+29, map[string]int{"pw-a": 1})
++		want(t, t0+30, map[string]int{})
++		a(at(t0 + 40)) // a keepalive: live again
++		want(t, t0+40, map[string]int{"pw-a": 1})
++	})
++	t.Run("closed", func(t *testing.T) {
++		a, done := openTestStream(t, "pw-a")
++		a(at(t0))
++		want(t, t0, map[string]int{"pw-a": 1})
++		done()
++		want(t, t0, map[string]int{})
++	})
++	t.Run("heartbeat", func(t *testing.T) {
++		path := filepath.Join(t.TempDir(), "streams.json")
++		w := &streamsWriter{path: path, count: func(int64) map[string]int { return map[string]int{"pw-a": 1} }}
++		w.step(t0)
++		if m := read(t, path); !maps.Equal(m, map[string]int{"pw-a": 1}) {
++			t.Fatalf("first write = %v", m)
++		}
++		if err := os.Remove(path); err != nil {
++			t.Fatal(err)
++		}
++		for s := t0 + 5; s < t0+streamsHeartbeat; s += 5 {
++			w.step(s) // unchanged and under a minute: not rewritten
++		}
++		if _, err := os.Stat(path); !os.IsNotExist(err) {
++			t.Fatalf("rewritten within a minute with nothing changed (stat: %v)", err)
++		}
++		w.step(t0 + streamsHeartbeat)
++		if m := read(t, path); !maps.Equal(m, map[string]int{"pw-a": 1}) {
++			t.Fatalf("heartbeat write = %v", m)
++		}
++	})
++	t.Run("write-if-changed", func(t *testing.T) {
++		dir := t.TempDir()
++		path := filepath.Join(dir, "streams.json")
++		cur := map[string]int{}
++		w := &streamsWriter{path: path, count: func(int64) map[string]int { return maps.Clone(cur) }}
++		w.step(t0)
++		if b, _ := os.ReadFile(path); string(b) != "{}" {
++			t.Fatalf("nobody on: %q, want {}", b)
++		}
++		cur["pw-a"] = 2
++		w.step(t0 + 5)
++		if m := read(t, path); !maps.Equal(m, cur) {
++			t.Fatalf("after a count moved: %v, want %v", m, cur)
++		}
++		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0600 {
++			t.Fatalf("mode: %v (%v), want 0600", st.Mode().Perm(), err)
++		}
++		if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
++			t.Fatalf("streams.json.tmp left behind (stat: %v)", err)
++		}
++		delete(cur, "pw-a")
++		w.step(t0 + 10)
++		if b, _ := os.ReadFile(path); string(b) != "{}" {
++			t.Fatalf("after the last stream left: %q, want {}", b)
++		}
++	})
++	t.Run("not written without -desired", func(t *testing.T) {
++		dir := t.TempDir()
++		path := filepath.Join(dir, "streams.json")
++		stopped, stop := context.WithCancel(context.Background())
++		stop()
++		streamsLoop(stopped, "", dir, streamCounts) // a stand-alone server: returns, and wrote nothing on the way
++		ctx, cancel := context.WithCancel(context.Background())
++		defer cancel()
++		if _, err := os.Stat(path); !os.IsNotExist(err) {
++			t.Fatalf("written without -desired (stat: %v)", err)
++		}
++		done := make(chan struct{})
++		go func() { streamsLoop(ctx, filepath.Join(dir, "desired.json"), dir, streamCounts); close(done) }()
++		for i := 0; ; i++ { // under -desired the first write comes at start, not after a tick
++			if _, err := os.Stat(path); err == nil {
++				break
++			}
++			if i == 200 {
++				t.Fatal("no streams.json 2 s after start under -desired")
++			}
++			time.Sleep(10 * time.Millisecond)
++		}
++		cancel()
++		<-done
++	})
++}
++
++func openTestStream(t *testing.T, pw string) (func(time.Time), func()) {
++	s := streamEnter(pw)
++	return s.lastIn.stamp, func() { streamLeave(s) }
 +}

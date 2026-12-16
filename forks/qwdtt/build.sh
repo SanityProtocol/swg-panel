@@ -14,7 +14,7 @@
 set -euo pipefail
 
 UPSTREAM_REPO="https://github.com/SpaceNeuroX/proxy-turn-vk-android"
-UPSTREAM_SHA="81179e5476d5a761872479383e82a7404f64beb0"   # v1.5.1, 2026-12-08; our build label 1.5.1-1. Bump deliberately + re-test the patch
+UPSTREAM_SHA="81179e5476d5a761872479383e82a7404f64beb0"   # v1.5.1, 2026-12-08; our build label 1.5.1-2 (1.5.1-1 + streams.json, README «Live streams»). Bump deliberately + re-test the patch
 # ⚠️ v1.4.3 MOVED the server out of the repo root into server/ and split it across a dozen files
 # (buffers/connections/core/nat/obfs/optimization/...). Our 9 hunks were untouched by that split and
 # apply unchanged from inside server/ — the only edit this bump needed was this path. The flag surface

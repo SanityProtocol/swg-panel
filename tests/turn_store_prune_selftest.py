@@ -158,7 +158,10 @@ check("[2] the newest %d stay; held v1 and in-use v2/v3 stay although older; onl
       present(UP) == sorted(["v1", "v2", "v3", "v5", "v6", "v7", "v8", "v9"]), present(UP))
 
 print("[3] a fork of ours")
-for i, t in enumerate(reversed(ADV)):
+# the advertised builds that fit the count window (one slot is the fresh "12" below): what is proven here is the "no longer
+# advertised" rule, which never takes one of them; an older advertised build may still go by count (TURN_BINS_KEEP, the rule [2] proves)
+ADVK = ADV[:P.TURN_BINS_KEEP - 1]
+for i, t in enumerate(reversed(ADVK)):
     mk(WP, t, age_h=10 - i)
 mk(WP, "14", age_h=30); mk(WP, "13", age_h=40); mk(WP, "wdtt", age_h=50); mk(WP, "12", age_h=0.2)
 P._turn_bins_prune(WP)
@@ -166,7 +169,7 @@ got = present(WP)
 check("[3] a build no longer advertised goes (14); one a node still runs stays (13)", "14" not in got and "13" in got, got)
 check("[3] the pseudo-tag `wdtt` (a node with no version asks under it) stays", "wdtt" in got, got)
 check("[3] one no longer advertised but fetched within the hour stays — it is being served (12)", "12" in got, got)
-check("[3] advertised builds stay", set(ADV) <= set(got), (got, ADV))
+check("[3] advertised builds stay", set(ADVK) <= set(got), (got, ADVK))
 check("[3] each removal is said, with its reason", any("no longer offered" in l and "/14" in l for l in LOG), LOG[-3:])
 mk(CS, "csqtt", age_h=70)
 P._turn_bins_prune(CS)
