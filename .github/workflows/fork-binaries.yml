@@ -25,7 +25,7 @@ on:
         description: which fork to build
         required: true
         type: choice
-        options: [amneziawg-go, usque, wdtt-amurcanov, wdtt-ildarmaga, wdtt-wdttplus, qwdtt, csqtt]
+        options: [amneziawg-go, usque, wdtt-amurcanov, wdtt-ildarmaga, wdtt-wdttplus, qwdtt, csqtt, csqtt-2.6]
       publish:
         description: "publish a release (leave OFF to build + verify only)"
         required: false
@@ -67,6 +67,7 @@ jobs:
             wdtt-wdttplus)  script=forks/wdtt/wdttplus/build.sh;     asset=server-linux       ; kind=go   ;;
             qwdtt)          script=forks/qwdtt/build.sh;             asset=server-linux       ; kind=go   ;;
             csqtt)          script=forks/csqtt/build.sh;             asset=server-linux       ; kind=rust ;;
+            csqtt-2.6)      script=forks/csqtt/2.6/build.sh;         asset=server-linux       ; kind=docker ;;   # its source's own pinned image
             *) echo "unknown fork ${{ inputs.fork }}" >&2; exit 1 ;;
           esac
           [ -f "$script" ] || { echo "$script is missing" >&2; exit 1; }
@@ -96,9 +97,9 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p out
-          if [ "${{ steps.f.outputs.kind }}" = "rust" ]; then
+          if [ "${{ steps.f.outputs.kind }}" != "go" ]; then
             bash "${{ steps.f.outputs.script }}" "$PWD/out" "${{ matrix.arch }}"
-            # the rust script writes into a directory; normalise whatever it produced to the asset name
+            # the csqtt scripts write into a directory; normalise whatever it produced to the asset name
             f="$(find out -maxdepth 1 -type f ! -name '*.sha256' | head -1)"
             [ -n "$f" ] || { echo "csqtt build produced no file" >&2; exit 1; }
             [ "$f" = "out/${{ steps.f.outputs.asset }}" ] || mv "$f" "out/${{ steps.f.outputs.asset }}"
@@ -137,7 +138,7 @@ jobs:
 
       # A Go binary carries the Go standard library and every module it links, and BSD-3 / Apache-2.0 ask for their
       # notices with a binary copy: the licence files of exactly what the binary was linked with (its own build info),
-      # published beside it as <asset>.NOTICES.txt. Rust (csqtt) is not covered. The build above left every linked module in
+      # published beside it as <asset>.NOTICES.txt. Rust (csqtt) is not covered; a 2.6 csqtt server carries its own list inside. The build above left every linked module in
       # the cache, checked against the fork's go.sum, so this reads the cache only: no network, no lookup to time out.
       - name: third-party notices (Go)
         if: steps.f.outputs.kind == 'go'
@@ -207,7 +208,17 @@ jobs:
           run="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
           # an unpatched upstream we redistribute carries its licence notice in the notes (MIT asks for it with every copy)
           lic=""; [ "${{ inputs.fork }}" = usque ] && lic=forks/usque/LICENSE.md
-          licence(){ [ -n "$lic" ] || return 0
+          # csqtt 2.6: PolyForm Noncommercial asks for its terms' address and these Required Notice lines, as written, with every copy
+          csqtt26(){
+            if [ "$1" = en ]; then echo "Source: [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt), which carries amurcanov's csqtt on. **Noncommercial use only**: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)."
+            else echo "Исходники: [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt), продолжение csqtt от amurcanov. **Только для некоммерческого использования**: [PolyForm Noncommercial License 1.0.0](https://polyformproject.org/licenses/noncommercial/1.0.0)."; fi
+            echo; echo '```'
+            echo "Required Notice: Copyright 2026 amurcanov."
+            echo "Required Notice: Commercial use of CSQTT requires a separate written license from the licensor."
+            echo "Required Notice: Redistributions and derivative works must retain attribution to the original CSQTT project and these notices."
+            echo '```'; echo; }
+          licence(){ [ "${{ inputs.fork }}" != csqtt-2.6 ] || { csqtt26 "$1"; return 0; }
+            [ -n "$lic" ] || return 0
             if [ "$1" = en ]; then echo "Upstream: [Diniboy1123/usque](https://github.com/Diniboy1123/usque), unmodified. Its licence:"
             else echo "Upstream: [Diniboy1123/usque](https://github.com/Diniboy1123/usque), без изменений. Его лицензия:"; fi
             echo; echo '```'; cat "$lic"; echo '```'; echo; }

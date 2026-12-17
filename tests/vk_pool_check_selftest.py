@@ -72,30 +72,30 @@ PLANTS = {   # name: (old text, planted text)
                         '                        _ps["vk_pool_rev"] = int(_ps.get("vk_pool_rev") or 0) + 1\n'
                         '                        _vk_check_save(deps, _ps, roster_path, 1)'),
     "empty-runs": ('            due = (ps.get("vk_check_auto") is not False and time.time() >= int(last.get("at") or 0) + VK_CHECK_EVERY\n'
-                   '                   and _vk_pool_live(ps))',
+                   '                   and any(e["kind"] == "vk" for e in _vk_pool_live(ps)))',
                    '            due = (ps.get("vk_check_auto") is not False and time.time() >= int(last.get("at") or 0) + VK_CHECK_EVERY)'),
     "auto-ignored": ('            due = (ps.get("vk_check_auto") is not False and time.time()', '            due = (True and time.time()'),
     "switch-midrun": ('            if not manual and ps.get("vk_check_auto") is False:', '            if False:'),
     "running-guard": ('            if _VK_CHECK["running"] or _VK_CHECK["kick"].is_set():   # a run going, or one asked for and not begun\n'
                       '                return 200, {"ok": True, "data": {"started": False, "checking": True}}\n', ''),
     "default-off": ('            due = (ps.get("vk_check_auto") is not False and time.time()', '            due = (ps.get("vk_check_auto") is True and time.time()'),
-    "nolive-guard": ('            if not _vk_pool_live(deps.get("panel_settings") or {}):\n'
+    "nolive-guard": ('            if not any(e["kind"] == "vk" for e in _vk_pool_live(deps.get("panel_settings") or {})):   # VK links are the ones asked\n'
                      '                return 200, {"ok": True, "data": {"started": False, "checking": False}}\n', ''),
     "res-anyurl": ('if at >= cut and urls.get(k) == u}', 'if at >= cut and k in urls}'),
     "settle-sleep": ('    wait = VK_CHECK_SETTLE ', '    time.sleep(VK_CHECK_SETTLE); wait = VK_CHECK_TICK '),
     "poolv-off": ('        if body.get("pool_v") != 2:', '        if False:'),
-    "pool-door-rule": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h', '            if not h'),
-    "dead-derived": ('            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))',
+    "pool-door-rule": ('            if (prev.get("url") != url and not kind) or (kind in ("vk", "") and (not h', '            if (kind in ("vk", "") and (not h'),
+    "dead-derived": ('            dead = bool(e.get("dead")) or not kind',
                      '            dead = bool(e.get("dead"))'),
-    "dead-unnormed": ('            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))',
-                      '            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(url)'),
+    # card calls: the shape's rule is _call_kind's, which normalises a bare hash first
+    "dead-unnormed": ('    s = _vk_link_norm(s)\n    m = _CALL_HOST_RE.match(s)', '    s = str(s or "").strip()\n    m = _CALL_HOST_RE.match(s)'),
     "stored-flag-off": ('                dead = bool(stored.get("dead"))\n', '                pass\n'),
-    "edit-new-row": ('            if stored and not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):',
-                     '            if not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):'),
+    "edit-new-row": ('            if stored and not _call_kind(str(stored.get("url") or "")):',
+                     '            if not _call_kind(str(stored.get("url") or "")):'),
     "writes-shape": ('                dead = bool(stored.get("dead"))\n', '                dead = bool(stored.get("dead"))\n            dead = dead or not _VK_CALL_RE.match(url)\n'),
     "reply-unread": ('{"pool": _vk_pool_list(ps), "rev": ps["vk_pool_rev"], "reassigned": moved}', '{"pool": pool, "rev": ps["vk_pool_rev"], "reassigned": moved}'),
-    "pool-door-kept": ('            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h',
-                       '            if (not _VK_CALL_RE.match(url)) or not h'),
+    "pool-door-kept": ('            if (prev.get("url") != url and not kind) or (kind in ("vk", "") and (not h',
+                       '            if (not kind) or (kind in ("vk", "") and (not h'),
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
                   '                         if _vk_mark(idx.get(eid), url, True))'),
     "pace-off": ('            if gap <= 0:\n                try:', '            if True:\n                try:'),
@@ -666,12 +666,13 @@ def inproc(server, check):
         js = open(os.path.join(ROOT, "js", "screen-settings.js"), encoding="utf-8").read()
         ru = open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read()
         check("[30] …the editor marks the row from its own URL — one label — and offers neither \"mark alive\" nor a Check for "
-              "it (VK's answer cannot change it), in both languages",
-              "const notCall = !_VK_CALL_RE.test(normVkLink(e.url));" in js and "${notCall && !edited ? html`<span class=\"vkpool-gone\"" in js
+              "it (VK's answer cannot change it), in both languages; since card calls a VK Teams or Dion row is a call link "
+              "with no Check (VK is asked about VK links only)",
+              "const kind = callKind(e.url), notCall = !kind;" in js and "${notCall && !edited ? html`<span class=\"vkpool-gone\"" in js
               and "${notCall ? null : html`<button class=${\"btn btn-ghost btn-mini iconbtn vkpool-dead\"" in js
-              and "${notCall ? null : html`<${VkCheckBtn} P=${P} e=${e}/>`}" in js
+              and '${notCall ? null : kind === "vk" ? html`<${VkCheckBtn} P=${P} e=${e}/>`' in js
               and '${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone"' in js
-              and '"Not a VK call link": "Не ссылка на звонок VK"' in ru)
+              and '"Not a call link": "Не ссылка на звонок"' in ru)
     finally:
         shutil.rmtree(D, ignore_errors=True)
 

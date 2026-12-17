@@ -11,7 +11,7 @@
  */
 
 import { T, Trich, Tsplit, plural, srvText, locale, fmtNum } from "./i18n.js";
-import { normVkLink, _VK_CALL_RE } from "./peer-ui.js";   // validate pool links by the same rule as the per-user field
+import { normVkLink, callKind, KindChip, CALL_KIND_LABEL } from "./peer-ui.js";   // validate pool links by the same rule as the per-user field (card calls: VK, VK Teams, Dion)
 import { awgDict3, nodeStale, P2P_PORTOK_DEFAULT, PORTOK_WIDE, portokNone, portokRead, portokSame, portokText, foRoWhy, foSrcOf } from "./model.js";
 import {
   BASE, ago, dur, ipChoices, isPrivIp, seen, url, fmtBytes, panelNow, panelNowS, isMobile,
@@ -73,7 +73,7 @@ const html = htm.bind(h);
 
 
 // ── Shared VK call-link pool ──────────────────────────────────────────────────
-// A bag of VK call links the panel hands out to users, one at random, instead of the operator pasting the
+// A bag of call links (VK, VK Teams, Dion) the panel hands out to users, least-used first, instead of the operator pasting the
 // same link everywhere. Saves on its own button (its own endpoint), so it is deliberately NOT part of the
 // Turn section's dirty tracking — the save cascades to every holder and that shouldn't ride along with an
 // unrelated settings change.
@@ -174,11 +174,11 @@ function usePool() {
   const holders = url => held.get(url) || 0;
   const problem = (url, skipId) => {
     const v = normVkLink(url);
-    if (!v) return T("Enter a VK call link.");
+    if (!v) return T("Enter a call link.");
     // ONE key, not a translated half plus a glued literal: word order moves between languages, so the
     // example has to be a placeholder the translator can put where it belongs. peer-ui.js keeps the bare
     // key because it renders the example as markup (<span class="mono">), which is not a concatenation.
-    if (!_VK_CALL_RE.test(v)) return T("Expected a VK call link or its hash, like {v1}", { v1: "https://vk.ru/call/join/…" });
+    if (!callKind(v)) return T("Expected a call link: VK, VK Teams or Dion, like {v1}", { v1: "https://vk.ru/call/join/…" });
     if (pool.some(e => e.id !== skipId && e.url === v)) return T("The same link is in the pool twice.");
     return "";
   };
@@ -210,13 +210,13 @@ function usePool() {
       if (v !== e.url) send(pool.map(x => x.id === e.id ? { ...x, url: v, dead_by: undefined } : x), T("Link updated."));
       return true; },
     addMany: (list) => send([...pool, ...list.map(u => ({ url: u, dead: false, added: Math.floor(Date.now() / 1000) }))],
-                            list.length > 1 ? T("Added {v1}.", { v1: plural(list.length, "VK link") }) : T("Link added.")),
+                            list.length > 1 ? T("Added {v1}.", { v1: plural(list.length, "call link") }) : T("Link added.")),
     // dead_by dropped in the overlay as the server drops it (an un-mark or an edit is the operator's own decision)
     toggleDead: e => send(pool.map(x => x.id === e.id ? { ...x, dead: !x.dead, dead_by: undefined } : x), e.dead ? T("Marked alive.") : T("Marked dead.")),
     remove: e => send(pool.filter(x => x.id !== e.id), T("Link removed.")),
     removeDead: () => { const n = pool.filter(x => x.dead).length;
       send(pool.filter(x => !x.dead), T("Removed {v1}.", { v1: plural(n, "dead VK link") })); },
-    removeAll: () => send([], T("Removed {v1}.", { v1: plural(pool.length, "VK link") })),
+    removeAll: () => send([], T("Removed {v1}.", { v1: plural(pool.length, "call link") })),
   };
 }
 
@@ -239,15 +239,15 @@ function VkAddBtn({ onClick }) {
 function VkPasteBox({ onAdd, onClose }) {
   const [text, setText] = useState("");
   const links = vkSplitPaste(text);
-  const bad = links.filter(u => !_VK_CALL_RE.test(u)).length;
+  const bad = links.filter(u => !callKind(u)).length;
   const setOpen = () => onClose();
   return html`<div class="vkpool-add">
-    <textarea class="vkpool-paste" rows="3" autofocus placeholder=${T("Paste links or their hashes — one per line, or separated by commas or spaces")}
+    <textarea class="vkpool-paste" rows="3" autofocus placeholder=${T("Paste VK, VK Teams or Dion links (or VK hashes) — one per line, or separated by commas or spaces")}
       value=${text} onInput=${e => setText(e.target.value)}
       onKeyDown=${e => { if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) { e.preventDefault(); if (links.length && !bad) { onAdd(links); setText(""); onClose(); } } }}></textarea>
     <div class="vkpool-foot">
-      <span class="faint" style="font-size:11px">${bad ? T("{v1} of these isn't a VK call link or its hash.", { v1: String(bad) })
-        : links.length ? T("{v1} ready to add", { v1: plural(links.length, "VK link") }) : T("Paste one or many.")}</span>
+      <span class="faint" style="font-size:11px">${bad ? T("{v1} of these isn't a call link: VK, VK Teams (calls.myteam.mail.ru/join/…) or Dion (dion.vc/event/…).", { v1: String(bad) })
+        : links.length ? T("{v1} ready to add", { v1: plural(links.length, "call link") }) : T("Paste one or many.")}</span>
       <span class="grow"></span>
       <button class="btn btn-ghost btn-mini" onClick=${() => { setText(""); onClose(); }}>${T("Cancel")}</button>
       <button class="btn btn-primary btn-mini" disabled=${!links.length || !!bad}
@@ -263,24 +263,26 @@ function VkPoolRows({ P, rows, withDate }) {
   const clear = id => setDraft(d => { const n = { ...d }; delete n[id]; return n; });
   return html`<div class="vkpool">
     ${rows.map(e => { const v = urlOf(e), held = P.holders(e.url), edited = normVkLink(v) !== e.url;
-      const notCall = !_VK_CALL_RE.test(normVkLink(e.url));   // an older build's row the panel holds dead: edit or remove it
+      const kind = callKind(e.url), notCall = !kind;   // an older build's row the panel holds dead: edit or remove it
       const save = () => { if (P.saveUrl(e, v)) clear(e.id); };
       return html`
       <div class=${"vkpool-row" + (e.dead ? " dead" : "") + (e.dead_by === "check" ? " vkgone" : "")} key=${e.id}>
         <div class=${"vkbox" + (e.dead ? " dead" : "")} style="flex:1">
           <${Ic} i=${e.dead_by === "check" ? "warn" : "users"}/>
-          <input class="vkbox-input" value=${v} placeholder=${T("A hash, or https://vk.ru/call/join/…")}
+          <input class="vkbox-input" value=${v} placeholder=${T("A VK, VK Teams or Dion link")}
             onInput=${ev => setDraft(d => ({ ...d, [e.id]: ev.target.value }))}
             onKeyDown=${ev => { if (ev.key === "Enter") { ev.preventDefault(); save(); }
                                 if (ev.key === "Escape") clear(e.id); }}/>
           ${edited ? html`<button class="btn btn-mini vkbox-save" onClick=${save}
             title=${T("Save this link (or press Enter)")}><${Ic} i="check"/></button>` : null}
           ${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone" title=${T("VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.")}>${T("VK: no longer exists")}</span>` : null}
-          ${notCall && !edited ? html`<span class="vkpool-gone" title=${T("Saved by an older version, this is not a VK call link — it is not handed out. Edit it or remove it.")}>${T("Not a VK call link")}</span>` : null}
+          ${notCall && !edited ? html`<span class="vkpool-gone" title=${T("Saved by an older version, this is not a call link — it is not handed out. Edit it or remove it.")}>${T("Not a call link")}</span>` : null}
+          <${KindChip} k=${kind}/>
         </div>
         ${withDate ? html`<span class="vkpool-added" title=${T("When it was added")}>${e.added ? ago(e.added) : "—"}</span>` : null}
         <span class=${"vkpool-held" + (held ? "" : " none")} title=${T("Users holding this link")}>${held || "—"}</span>
-        ${notCall ? null : html`<${VkCheckBtn} P=${P} e=${e}/>`}
+        ${notCall ? null : kind === "vk" ? html`<${VkCheckBtn} P=${P} e=${e}/>`
+          : html`<span class="vkpool-nochk" title=${T("VK Teams and Dion links are not checked — mark a dead one yourself")}>—</span>`}
         ${notCall ? null : html`<button class=${"btn btn-ghost btn-mini iconbtn vkpool-dead" + (e.dead ? " on" : "")} onClick=${() => P.toggleDead(e)}
           title=${e.dead ? T("Mark as alive — hand it out again") : T("Mark as dead — stop handing it out and move its users off")}>
           <${Ic} i=${e.dead ? "check" : "off"}/></button>`}
@@ -326,7 +328,7 @@ function VkCheckLine({ P }) {
     : ck.state === "limited" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${auto ? T("VK limited the check, next try in {v1}", { v1: next }) : T("VK limited the check")}</span>`
     : ck.state === "suspect" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${T("VK called most links dead — none was marked. Check one on its row to be sure.")}</span>`
     : ck.state === "failed" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${auto ? T("VK didn't answer, next try in {v1}", { v1: next }) : T("VK didn't answer")}</span>`
-    : html`<span class="vkcheck-st"><${Ic} i="check"/>${T("Checked {v1}", { v1: ago(at) })}</span>`;
+    : html`<span class="vkcheck-st"><${Ic} i="check"/>${T("Checked {v1}", { v1: ago(at) })}${P.pool.some(e => { const k = callKind(e.url); return k && k !== "vk"; }) ? " · " + T("VK links only") : ""}</span>`;
   const setAuto = async on => {
     let r = null;
     try { r = await api.vkCheckAuto(on); } catch (_) { r = null; }
@@ -339,7 +341,7 @@ function VkCheckLine({ P }) {
     let r = null;
     try { r = await api.vkCheck(); } catch (_) { r = null; }
     if (!r || !r.ok) { toast(srvText(r) || T("Couldn't ask VK"), "err"); return; }
-    const live = P.pool.filter(e => !e.dead).length;
+    const live = P.pool.filter(e => !e.dead && callKind(e.url) === "vk").length;   // VK links only are asked (card calls)
     toast((r.data || {}).started ? T("Checking {v1} with VK.", { v1: plural(live, "VK link") })
       : (r.data || {}).checking ? T("A check is already running.") : T("No live links to check."), "ok");
     Store.poll().catch(() => {});
@@ -365,8 +367,11 @@ function VkPoolTotals({ P, big }) {
   const used = P.pool.filter(e => P.holders(e.url) > 0).length;
   const people = (Store.recon.users || []).filter(u => (u.vk_links || []).some(x => urls.has(x))).length;
   const dead = P.pool.filter(e => e.dead).length;
+  const byKind = { vk: 0, teams: 0, dion: 0 }; P.pool.forEach(e => { const k = callKind(e.url); if (k) byKind[k]++; });
+  const mixed = byKind.teams || byKind.dion;   // a VK-only pool reads as before
   return html`<div class=${"vkpool-tot" + (big ? " big" : "")}>
-    <span>${plural(total, "VK link")}</span>
+    <span>${plural(total, "call link")}</span>
+    ${mixed ? html`<span class="vkpool-dot">·</span><span>${["vk", "teams", "dion"].filter(k => byKind[k]).map(k => CALL_KIND_LABEL[k] + " " + byKind[k]).join(", ")}</span>` : null}
     <span class="vkpool-dot">·</span>
     <span>${T("{v1} in use", { v1: String(used) })}</span>
     <span class="vkpool-dot">·</span>
@@ -433,12 +438,12 @@ function VkPoolSheet() {
   // links the paste box left it "dirty" and Esc offered to discard changes that had already been saved a
   // moment earlier. Nothing in here is ever pending — every row commits on its own — which is exactly the
   // case noGuard exists for ("view modals save every field inline, so there's nothing to discard").
-  return html`<${Sheet} title=${T("Shared VK call link pool")} width=${860} noGuard=${true} onClose=${closeModal}
+  return html`<${Sheet} title=${T("Shared call link pool")} width=${860} noGuard=${true} onClose=${closeModal}
     foot=${html`<${Fragment}>
       <${VkAddBtn} onClick=${() => setAddOpen(o => !o)}/>
       ${deadN ? html`<button class="btn btn-ghost btn-mini" onClick=${() => openConfirm({
           title: T("Remove every dead link?"), danger: true, confirmLabel: T("Remove them"),
-          body: T("The {v1} in the pool marked dead will be removed, and anyone still holding one moves to a live link.", { v1: plural(deadN, "VK link") }),
+          body: T("The {v1} in the pool marked dead will be removed, and anyone still holding one moves to a live link.", { v1: plural(deadN, "call link") }),
           onConfirm: () => { P.removeDead(); return true; } })}>
         <${Ic} i="trash"/> ${T("Remove dead ({v1})", { v1: String(deadN) })}</button>` : null}
       ${P.pool.length ? html`<button class="btn btn-ghost btn-mini danger" onClick=${() => openConfirm({
@@ -450,7 +455,7 @@ function VkPoolSheet() {
           // is wrong in English and «1 VK-ссылка будут удалены» is wrong in Russian — a count can never be
           // the subject of a verb neither language will inflect for it (091ac8e). The subject is the POOL,
           // which is singular in both, and the number sits where nothing agrees with it.
-          body: T("The whole pool is removed ({v1}). Anyone holding one is left without it, and there is nothing left to hand out — new users get no link until you add one.", { v1: plural(P.pool.length, "VK link") }),
+          body: T("The whole pool is removed ({v1}). Anyone holding one is left without it, and there is nothing left to hand out — new users get no link until you add one.", { v1: plural(P.pool.length, "call link") }),
           onConfirm: () => { P.removeAll(); return true; } })}>
         <${Ic} i="trash"/> ${T("Remove all")}</button>` : null}
       <span class="grow"></span>
@@ -485,7 +490,7 @@ function VkPerUser() {
     Store.panelSettings = { ...(Store.panelSettings || {}), vk_pool_per_user: +v };
     bus.emit();                                    // the pool's hints read it too, and they only re-render on the bus
     setV(null);
-    toast(T("New users will get {v1}.", { v1: plural(+v, "VK link") }), "ok");
+    toast(T("New users will get {v1} of each kind.", { v1: plural(+v, "call link") }), "ok");
     Store.poll().catch(() => {});
   };
   return html`<div class="field" style="max-width:340px;margin:0 0 10px">
@@ -494,7 +499,7 @@ function VkPerUser() {
       onInput=${e => { let x = e.target.value.replace(/[^0-9]/g, ""); if (+x > 16) x = "16"; setV(x); }}
       onBlur=${commit} onKeyDown=${e => { if (e.key === "Enter") { e.preventDefault(); e.target.blur(); } if (e.key === "Escape") setV(null); }}
       placeholder="3"/>
-    <div class="hint">${T("Taken from the pool, least-used first, when a user is created (0 = none). Existing users keep what they have.")}</div>
+    <div class="hint">${T("This many of each kind the pool holds — VK, VK Teams, Dion — least-used first, when a user is created; fewer where the pool has fewer (0 = none). Existing users keep what they have.")}</div>
   </div>`;
 }
 
@@ -509,9 +514,9 @@ function VkPoolEditor() {
   const liveLeft = P.pool.filter(e => !e.dead).length;
   const [addOpen, setAddOpen] = useState(false);
   return html`<${Fragment}>
-    <div class="seclabel" style="margin-top:18px">${T("Shared VK call link pool")}</div>
-    <p class="hint" style="margin:0 0 10px">${vkPerUser() ? Trich("Links handed out to users *at random* — a new user gets them automatically, and you can give anyone more from the pool in their *Manage* view.")
-      : Trich("Links handed out to users *at random* — from the pool in their *Manage* view. New users get none automatically while the setting below is 0.")}</p>
+    <div class="seclabel" style="margin-top:18px">${T("Shared call link pool")}</div>
+    <p class="hint" style="margin:0 0 10px">${vkPerUser() ? Trich("Links handed out to users, *least-used first* — a new user gets them automatically, and you can give anyone more from the pool in their *Manage* view.")
+      : Trich("Links handed out to users, *least-used first* — from the pool in their *Manage* view. New users get none automatically while the setting below is 0.")}</p>
     <${VkPerUser}/>
     <${VkCheckLine} P=${P}/>
     ${P.pool.length > 1
@@ -536,6 +541,44 @@ function VkPoolEditor() {
 }
 
 
+// «Connection title» (card connection-titles, docs/CONNECTION-TITLES-PLAN.md D5): the setting is ONE template string
+// (`conn_title`; absent = "{device}", "" = no title). The choice shown is derived from it — the ready one whose template it
+// is, else «Custom…» — and picking «Custom…» keeps the text and opens the field, so a template that happens to equal a ready
+// one stays in the field while the operator edits it. The example runs the one maker (turn-artifacts.js connTitle) over
+// the first device with a csqtt or WDTT deployment, one line per such deployment: a device on two servers shows both.
+// labels as functions: T() runs after the language loads, and a literal T("…") is what the catalog audit reads
+const CONN_TITLE_READY = [["{device}", () => T("Device name")], ["{iface}", () => T("Interface name")], ["{device} · {iface}", () => T("Device · interface")]];
+const CONN_TITLE_TOKENS = [["{device}", () => T("Device")], ["{user}", () => T("User")], ["{iface}", () => T("Interface")], ["{node}", () => T("Server")]];
+function ConnTitleField({ value, onChange }) {
+  const [custom, setCustom] = useState(() => !CONN_TITLE_READY.some(([v]) => v === value));
+  const inRef = useRef(null);
+  const insert = tok => {   // at the caret (or over the selection), the caret then after the token
+    const el = inRef.current, s = el ? el.selectionStart : value.length, e = el ? el.selectionEnd : value.length;
+    onChange(value.slice(0, s) + tok + value.slice(e));
+    requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(s + tok.length, s + tok.length); } });
+  };
+  const isTurn = d => d && (d.type === "csqtt" || d.type === "wdtt");
+  const ex = ((Store.recon || {}).peers || []).find(p => (p.targets || []).some(isTurn));
+  const make = d => (typeof SWGTurn !== "undefined" && SWGTurn.connTitle)
+    ? SWGTurn.connTitle(value, { device: ex.title || "", user: ex.name || "", iface: d.iface || "", node: Store.nodeName(d.node) || "" }) : "";
+  const who = ex ? (ex.title && ex.name ? ex.title + " (" + ex.name + ")" : ex.title || ex.name || T("val|Unassigned")) : "";
+  return html`
+    <div class="field ct-sel"><${Dropdown} value=${custom ? "custom" : value} ariaLabel=${T("Connection title")}
+        onChange=${v => { if (v === "custom") return setCustom(true); setCustom(false); onChange(v); }}
+        options=${[...CONN_TITLE_READY.map(([v, l]) => ({ value: v, label: l() })), { value: "custom", label: T("Custom…") }]}/>
+      <div class="hint">${T("Apps that can't read a title name the connection themselves.")}</div></div>
+    ${custom ? html`<div class="field ct-field"><label>${T("Custom title")}</label>
+      <input ref=${inRef} value=${value} maxlength="200" placeholder=${T("Empty — no title")} onInput=${e => onChange(e.target.value)}/>
+      <div class="ct-chips">${CONN_TITLE_TOKENS.map(([tok, l]) => html`<button type="button" class="chip ct-chip" key=${tok} onClick=${() => insert(tok)}><${Ic} i="plus"/>${l()}<b>${tok}</b></button>`)}</div>
+      <div class="hint">${T("Tap to insert. “Device” is the device's title, or its user's name when it has none. Longer than 40 characters is cut.")}</div></div>` : null}
+    <div class="ct-prev">${ex ? html`<${Fragment}>
+      ${(ex.targets || []).filter(isTurn).map(d => { const t = make(d); return html`<div class="ct-row" key=${d.node + "|" + d.iface}>
+        <span class="ct-k">${T("Example:")}</span>
+        ${t ? html`<span class="ct-t">${T("“{v1}”", { v1: t })}</span>` : html`<span class="ct-none">${T("no title — the app names the connection as before")}</span>`}
+        <span class="ct-where"><span style=${"color:" + Store.nodeColor(d.node)}>${Store.nodeName(d.node)}</span> · ${d.iface}</span></div>`; })}
+      <div class="ct-dev">${T("{v1} — the first device with csqtt or WDTT", { v1: who })}</div><//>`
+      : html`<div class="ct-dev">${T("No device with csqtt or WDTT yet — the example appears with the first one.")}</div>`}</div>`;
+}
 /** The mesh-mode choice as the operator reads it. `max` is the server's auto line (MESH_AUTO_FULL_MAX). */
 function meshModeLabel(v, max) {
   return v === "full" ? T("Full mesh") : v === "demand" ? T("On demand")
@@ -2148,6 +2191,12 @@ export function PanelSettingsScreen() {
   const [turnEnabledS, setTurnEnabledS] = useState(ps.turn_enabled !== false);   // master turn-proxy switch
   const [turnForks, setTurnForks] = useState(new Set(ps.enabled_turn_forks || TURN_FORKS_DEFAULT));   // forks offered in the install picker
   const [vkLinkS, setVkLinkS] = useState(ps.vk_link || "");   // VK call link baked into generated turn-proxy client configs
+  // «Connection title»: the template as saved (absent = the default) and as edited; sent only when it moved, so a panel that
+  // never touches it keeps no key (docs/CONNECTION-TITLES-PLAN.md D1)
+  const connOf = s => s.conn_title == null ? (typeof SWGTurn !== "undefined" ? SWGTurn.connTitleDefault : "") : s.conn_title;   // the default is the maker's alone (turn-artifacts.js)
+  const connSaved = connOf(ps);
+  const [connTpl, setConnTpl] = useState(connSaved);
+  const connDirty = () => connTpl !== connSaved;
   // ---- themed colour pickers ({dark,light} each) — Interfaces / Display / Turn sections ----
   const asThemed = (v, dd, dl) => (v && typeof v === "object") ? { dark: v.dark || dd, light: v.light || dl } : { dark: v || dd, light: v || dl };
   const sameThemed = (a, dd, dl) => (a.dark || "").toLowerCase() === dd.toLowerCase() && (a.light || "").toLowerCase() === dl.toLowerCase();
@@ -2290,7 +2339,7 @@ export function PanelSettingsScreen() {
   // this loop walks the SNAPSHOTS, which know nothing about either, so it has to ask.
   const canTurnAct = nid => { const n = (Store.nodes || []).find(x => x.id === nid); return !!(n && n.turn_manage && n.turn_arch_ok !== false); };
   const skipNote = skipped => { if (skipped) toast(T("{v1} skipped — turn-proxy management is off there, or their architecture has no published build.", { v1: plural(skipped, "node") }), "err"); };
-  const updateFork = async (fid, latest) => {
+  const updateForkRun = async (fid, latest) => {
     const fork = turnForkList().find(x => x.id === fid) || {};
     if (fork.kind === "csqtt") {   // csqtt: one binary per NODE — release each node's hold and it takes the current build
       const all = [];
@@ -2306,10 +2355,10 @@ export function PanelSettingsScreen() {
         const d = r.data || {}, to = d.version || latest;
         // Said, not followed: a held node never moves, and a download can outlast any wait — an «updating» that waits for every
         // node would spin and then go blank. The offer clears; the next check offers again what is still behind.
-        toast(d.state === "current" ? T("MRTT is already on {v1}, upstream's newest; a node held on another version stays on it.", { v1: to })
+        toast(d.state === "current" ? T("The panel already has MRTT {v1}; there is nothing newer. Every other MRTT server moves to it at its node's next sync — except on a node held on another version, offline, or unable to download MRTT.", { v1: to })
           : d.note ? srvText(d.note) : T("Update moves every MRTT server on this panel to {v1}; a node held on a version stays on it.", { v1: to }), "ok");
         setTurnCheck(c => ({ ...c, [fid]: {} }));
-        await Store.poll();
+        await Store.poll().catch(() => {});
         skipNote(cskip);
         return;
       }
@@ -2318,7 +2367,7 @@ export function PanelSettingsScreen() {
       const seen = new Set();
       for (const t of ct) { if (seen.has(t.node)) continue; seen.add(t.node); await api.csqttVersion({ node: t.node, iface: t.iface, ver: "" }); }
       setTurnCheck(c => ({ ...c, [fid]: { status: "updating", latest, until: Date.now() + 120000 } }));   // i18n-keys
-      await Store.poll();
+      await Store.poll().catch(() => {});
       toast(T("Update requested on {v1} — each node applies it on its next sync.", { v1: plural(seen.size, "node") }), "ok");
       skipNote(cskip);
       return;
@@ -2333,7 +2382,7 @@ export function PanelSettingsScreen() {
       turnUpdateTarget[fid] = { ver: latest, until: Date.now() + 120000 };
       for (const t of wt) await api.wdttVersion({ node: t.node, iface: t.iface, ver: "" });
       setTurnCheck(c => ({ ...c, [fid]: { status: "updating", latest, until: Date.now() + 120000 } }));   // i18n-keys
-      await Store.poll();
+      await Store.poll().catch(() => {});
       toast(T("Update requested on {v1} — each node applies it on its next sync.", { v1: plural(wt.length, "WDTT server") }), "ok");
       skipNote(wskip);
       return;
@@ -2348,9 +2397,19 @@ export function PanelSettingsScreen() {
     turnUpdateTarget[fid] = { ver: latest, until: Date.now() + 120000 };   // persists past the turnCheck reset so the bubble can show per-node updating→updated
     for (const t of targets) { turnUpdating[t.node + "|" + t.service] = Date.now() + 120000; await api.turnReinstall({ node: t.node, service: t.service, owner }); }
     setTurnCheck(c => ({ ...c, [fid]: { status: "updating", latest, until: Date.now() + 120000 } }));   // i18n-keys
-    await Store.poll();
+    await Store.poll().catch(() => {});
     toast(T("Update requested on {v1} — each node applies it on its next sync.", { v1: plural(targets.length, "proxy") }), "ok");
     skipNote(skipped);
+  };
+  // A request that THROWS (a network drop, a front's HTML page where JSON was due) is said, and the row offers the update
+  // again — never «updating…» for good (1.8.13 item 9a). A request sent before the throw stands: its node updates, and a
+  // second press re-sends to every node (a release twice is a no-op; a turn proxy reinstalls again).
+  const updateFork = async (fid, latest) => {
+    try { await updateForkRun(fid, latest); }
+    catch (e) {
+      toast(String((e && e.message) || e) || T("failed"), "err");
+      setTurnCheck(c => ({ ...c, [fid]: { status: "update", latest } }));
+    }
   };
   // Security (panel login) — folded into the unified Save: credentials update on Save (if changed), and a
   // validation error blocks Save. Username is loaded from the server once on mount.
@@ -2583,6 +2642,7 @@ export function PanelSettingsScreen() {
         advanced: { node_stale_ms: (+staleS || 30) * 1000, peer_grace_ms: (+graceS || 60) * 1000, geo_ttl_days: +ttlD || 3 },
         custom_lists: lists.map(({ _rid, domains, cidrs, asns, ...l }) => l),   // send id/title/targets/enabled; the backend re-derives domains+cidrs+asns
         turn_enabled: turnEnabledS,
+        ...(connDirty() ? { conn_title: connTpl } : {}),
         turn_update: { every_days: Math.max(0, Math.min(30, parseInt(tuEvery) || 0)), at: tuAt },
         enabled_turn_forks: [...turnForks],
         turn_fork_colors: forkColorOverrides(),
@@ -2598,6 +2658,9 @@ export function PanelSettingsScreen() {
         ...(logMbPDirty() ? { log_mb_panel: +logMbP } : {}),
       });
       if (!r.ok) return setMsg({ ok: false, t: srvText(r) || T("Failed to save.") });
+      // The title as the panel stored it (a tab a space, control characters dropped), from the save's own reply: a poll
+      // right after a save can still carry the settings from before it, and the field would take the old title back.
+      if (typeof (r.data || {}).conn_title === "string") setConnTpl(r.data.conn_title);
       // The level is saved: drop the draft NOW, so a later step that fails cannot leave it dirty and a retry re-send Debug's
       // duration (restarting its clock) — after a poll, so the card shows the saved level rather than flashing the old one.
       if (logEdit) { await Store.poll(); setLogEdit(null); }
@@ -2689,9 +2752,10 @@ export function PanelSettingsScreen() {
     if (Object.keys(blockEdits).length || blockRemoved.length) out.push(T("Content filters — categories / lists"));
     if (secChanged()) out.push(T("Authentication — panel credentials"));
     if (glDirty("turn")) out.push(T("Turn proxies — forks / colours / VK link"));
+    if (connDirty()) out.push(T("Connection title → {v1}", { v1: connTpl ? T("“{v1}”", { v1: connTpl }) : T("val|none") }));
     if (geoDirty()) out.push(T("Geo data providers"));   // the Never-block list has its own line below
     if (glDirty("defaults")) out.push(T("Interfaces — colours / defaults"));
-    if (glDirty("configs")) out.push(T("Client configs → {v1}", { v1: sc === "off" ? T("val|off") : T("val|encrypted") }));
+    if (sc !== _scMode) out.push(T("Client configs → {v1}", { v1: sc === "off" ? T("val|off") : T("val|encrypted") }));
     if (glDirty("subs")) out.push(T("Subscriptions — enable / languages"));
     if (dispDirty()) out.push(T("Display — theme / status timing"));
     if (logDirty()) out.push(logShown === "off" ? T("Logging — off: swg's stored logs are deleted") : T("Logging — {v1}", { v1: logLevelLabel(logShown) }));
@@ -2883,7 +2947,7 @@ const sectionLabel = k => ({
     sec === "security" ? secChanged() :
     sec === "geo" ? geoDirty() || nbDirty() || pokDirty() :
     sec === "defaults" ? (dns !== (idf.dns || []).join(", ") || mtu !== String(idf.mtu || 1280) || ka !== String(idf.keepalive || 25) || JSON.stringify(ifaceColorOverrides()) !== JSON.stringify(ifaceOvFrom(ps.iface_colors)) || JSON.stringify(statusCondsOut()) !== JSON.stringify({ blocked: (ps.status_conditions || {}).blocked !== false, faulty: (ps.status_conditions || {}).faulty !== false }) || JSON.stringify(awgTrim(awgDef)) !== JSON.stringify(awgTrim(idf.awg_params || {})) || JSON.stringify(awg3Trim(awg3Def)) !== JSON.stringify(awg3Trim(idf.awg3_params)) || reachDef !== (idf.reach || "user") || awgGenDef !== (idf.awg_gen === "3.1" ? "3.1" : "2.0") || (ivkEscrow !== null && ivkEscrow !== ivkEscrowInit)) :
-    sec === "configs" ? (sc !== _scMode) :
+    sec === "configs" ? (sc !== _scMode || connDirty()) :
     sec === "subs" ? (subsOn !== !!subCfg.enabled || autoGen !== !!subCfg.auto_generate || warnDays !== String(ps.expiry_warn_days == null ? 3 : ps.expiry_warn_days) || JSON.stringify([...subLangs].sort()) !== JSON.stringify([...(subLangCfg.enabled || ["en"])].sort()) || subLangDef !== (subLangCfg.default || "en")) :
     sec === "display" ? (dispDirty() || tzDirty() || dataDirty()) :
     sec === "logs" ? (logDirty() || logMbPDirty()) :
@@ -3182,7 +3246,11 @@ const sectionLabel = k => ({
               : html`<${Switch} on=${turnForks.has(f.id)} title=${T("Offer {v1}", { v1: T("{v1} in the install picker", { v1: f.label }) })} onChange=${v => setTurnForks(s => { const n = new Set(s); v ? n.add(f.id) : n.delete(f.id); return n; })}/>`}
             <${ThemedSwatch} val=${forkColors[f.id]} title=${T("Colour for {v1}", { v1: f.label })} onChange=${nv => setForkColors(c => ({ ...c, [f.id]: nv }))}
               sample=${(c) => html`<span class="tg tg-turn" style=${"--tfc:" + c}>${f.label}</span>`}/>
-            <a class=${"tf-name tf-" + f.id} href=${"https://github.com/" + f.owner} target="_blank" rel="noopener" style=${"color:" + fcol} title=${"github.com/" + f.owner}>${f.label}</a>
+            ${f.kind === "csqtt" && !f.line
+              // csqtt's label names OUR build (SanityProtocol) while `owner` stays the mirror key amurcanov/csqtt: the name
+              // alone, as the app's per-line author (review F18)
+              ? html`<span class=${"tf-name tf-" + f.id} style=${"color:" + fcol}>${f.label}</span>`
+              : html`<a class=${"tf-name tf-" + f.id} href=${"https://github.com/" + f.owner} target="_blank" rel="noopener" style=${"color:" + fcol} title=${"github.com/" + f.owner}>${f.label}</a>`}
             <span class="cl-caps" title=${f.kind === "wdtt" ? T("Self-contained WDTT server — owns its own WireGuard interface (not a WG/AWG front)") : f.kind === "csqtt" ? T("Self-contained csqtt server — owns its own raw-TUN interface (not a WG/AWG front)") : forkSupportsAwg(f.id) ? T("Works with WireGuard and AmneziaWG interfaces") : T("{v1} is WireGuard-only — its client can't front an AmneziaWG interface", { v1: f.label })}>
               ${f.kind === "wdtt"
                 ? html`<span class="tg tg-wdtt">WDTT</span>`
@@ -3483,6 +3551,9 @@ const sectionLabel = k => ({
               { value: "off", label: T("Keep nothing — QR shown once") }]}/>
             <div class=${"hint" + (sc === "off" ? " err" : "")}>${sc === "off" ? T("Live tunnels and creation-time QRs are unaffected, but you won't be able to re-view a device's QR/config later — you'd rotate its key and re-distribute.") : T("Client configs are stored encrypted at rest (the server can't read the private keys) so a device's QR stays re-viewable — you unlock it with your encryption key below. Requires the encryption key.")}</div></div>
           ${sc === "off" && subsOn ? html`<div class="hint warn" style="margin-top:10px"><${Ic} i="warn"/> ${Trich("Subscriptions are on and need encrypted config storage. Turn {v1} off first, or keep encrypted storage on — saving this as-is will be rejected.", { v1: html`<button class="linkbtn" onClick=${() => setSection("subs")}>${T("Subscriptions")}</button>` })}</div>` : null}
+          <div class="seclabel">${T("Connection title")}</div>
+          <p class="hint" style="margin:0 0 10px">${T("How an app names a connection added by link or QR code. The title is made from the current names each time a link is shown; connections already added stay as they are.")}</p>
+          <${ConnTitleField} value=${connTpl} onChange=${setConnTpl}/>
           <div class="seclabel">${T("Encryption")}</div>
           <p class="hint" style="margin:0 0 8px">${T("An encryption key held only by you (independent of your login password) protects stored client configs so the server can't read the private keys, and unlocks a device's QR any time you're signed in. The same key powers subscriptions when you turn them on.")}</p>
           <${SubVaultCard}/>

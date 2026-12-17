@@ -90,10 +90,13 @@ Fixture — node q-node, three deployments per device:
       devices beside one card — Start named and above the fold, the QR's text beside it, Download saving that text, a row
       showing its card — and a tablet upright puts the devices as tabs above it; every full-screen pop-up is modal and
       named by its title as it changes; a toast is read out from a status region already in the page
-  [21] 1.8.12 item 28: Ivan has no VK call link and a device on a csqtt 2.1 and a 2.5 server — neither cell warns of a missing
-      VK link, on Android (the csqtt links, no hashes in them) and on an iPhone (the 2.1 server's iPhone import). Since item
-      29 sub.js reads no vkMissing for a csqtt cell (its check went with MRTT's Rawline link, the last csqtt link that could
-      set the flag), so the plant puts a warning back into sub.js's csqtt branch itself
+  [21] Ivan has no call link and a device on a csqtt 2.1 and a 2.5 server. On Android neither cell warns of a missing link and
+      no link carries hashes (the csqtt apps there connect without one; 1.8.12 item 28). On an iPhone each server's import
+      warns (1.8.13 card calls, plan §2.5: the iPhone app cannot connect with neither a VK Teams nor a VK link — sub.js reads
+      csqttArtifact's vkMissing again). One plant warns on every csqtt cell, the other drops the iPhone's warning
+  [22] 1.8.13 card connection-titles: with no «Connection title» set, every link carries the device's title — Dana's 2.5
+      server's sealed payload ends `&name=tablet`, her 2.1 server's iPhone import names its server «tablet»; [19]'s RawlineMobile
+      Start link opens its .conf with «# Name = laptop» and WINGS V's profile is titled «laptop»
   [19] the WG / AWG cards pick their app too (item 24, card B): "<protocol> · <app>" with a chip, the protocol dropped where
       the app repeats it ("WireGuard"); the list is AmneziaVPN (Recommended) then every app this OS has a link for, Linux
       without AmneziaWG, MCRF or WINGS V; a pick names the app's own download row and drives Start — RawlineMobile
@@ -125,6 +128,7 @@ Run: python3 tests/sub_page_render_selftest.py        (0 = pass)
      --perturb-line       serves a sub.js that offers a csqtt server an app of another line → RED on [11]/[14]
      --perturb-ownline    serves a sub.js that offers the CSQTT app of the other line when no release of the server's is out → RED on [11]
      --perturb-chipline   serves a sub.js whose csqtt card no longer names the server's version → RED on [11]
+     --perturb-title      serves a sub.js whose links carry no connection title → RED on [22] and [19]'s Rawline .conf
      --perturb-turtlespan serves a sub.js whose turtle is the old span with a title again → RED on [12]
      --perturb-scrollclose serves a sub.js whose bubble closes on its own scroll → RED on [12]
      --perturb-overscroll serves a sub.css whose bubble passes a fling at its end on to the page → RED on [12]
@@ -139,7 +143,8 @@ Run: python3 tests/sub_page_render_selftest.py        (0 = pass)
      --perturb-linemrtt   serves a sub.js that resolves an MRTT server under csqtt's fork (its apps, defaults, name) → RED on [17]
      --perturb-mrttby     serves a sub.js that credits an MRTT server to csqtt's author (amurcanov) → RED on [17]
      --perturb-runfork    serves a sub.js that takes a csqtt server's fork from its record, not the line it runs → RED on [17]
-     --perturb-csqwarn    serves a sub.js whose csqtt cell warns of a missing VK link again → RED on [21]
+     --perturb-csqwarn    serves a sub.js whose every csqtt cell warns of a missing VK link → RED on [21] (Android)
+     --perturb-csqnowarn  serves a sub.js whose csqtt cell never warns, the iPhone import's either → RED on [21] (iPhone)
      --perturb-ll25       serves a sub.js whose La Lune 2.5 cell shows the generic steps (no CSQTTR) → RED on [11]/[13]
      --perturb-llfire     serves a sub.js that shows the steps instead of firing a one-tap app's link (La Lune on Android) → RED on [11]
      --perturb-ll21       serves a catalog where La Lune speaks 2.1 only again → RED on [11]/[13]
@@ -232,6 +237,7 @@ P_LINEMRTT = "--perturb-linemrtt" in sys.argv
 P_MRTTBY = "--perturb-mrttby" in sys.argv
 P_RUNFORK = "--perturb-runfork" in sys.argv
 P_CSQWARN = "--perturb-csqwarn" in sys.argv
+P_CSQNOWARN = "--perturb-csqnowarn" in sys.argv
 P_LL25 = "--perturb-ll25" in sys.argv
 P_LLFIRE = "--perturb-llfire" in sys.argv
 P_LL21 = "--perturb-ll21" in sys.argv
@@ -278,14 +284,15 @@ P_LIVEPRE = "--perturb-livepre" in sys.argv
 P_LIVECLEAR = "--perturb-liveclear" in sys.argv
 P_WGZOOM = "--perturb-wgzoom" in sys.argv
 P_WGSCAN = "--perturb-wgscan" in sys.argv
+P_TITLE = "--perturb-title" in sys.argv
 PERTURB = (P_VOLLINE or P_VOLDAY or P_VOLDEV or P_P2PALL or P_P2PPORT or P_SUBPORT or P_PICKMARK or P_PICKSHORT or P_SCROLLCLOSE or P_OVERSCROLL or P_TURTLESPAN or P_MACOS or P_WDTTNOAPP or P_BY or P_AUTO or P_TABS or P_COPY or P_NETSW or P_FORKNAME or P_XXSUB or P_PIN or P_AWGAPP or P_HIDDENMAP or P_GUARD
-           or P_LINE or P_OWNLINE or P_CHIPLINE or P_CSQRANK or P_CSQSTEPS or P_LL25 or P_LLFIRE or P_LL21 or P_LINE25 or P_LINEMRTT or P_MRTTBY or P_RUNFORK or P_CSQWARN
+           or P_LINE or P_OWNLINE or P_CHIPLINE or P_CSQRANK or P_CSQSTEPS or P_LL25 or P_LLFIRE or P_LL21 or P_LINE25 or P_LINEMRTT or P_MRTTBY or P_RUNFORK or P_CSQWARN or P_CSQNOWARN
            or P_PICKRANK or P_CLIPHONE or P_PICKCLONE or P_PICKJUMP or P_STALEPICK or P_DUPPORT or P_STALEOFFER
            or P_SAMEPORT or P_ECHOPORT or P_OFFEROPEN or P_OFFERTOP
            or P_WGSTART or P_WGLIST or P_WGCOLLAPSE or P_WSVNOTE or P_WGDL or P_WGNOTE or P_WGZOOM or P_WGSCAN
            or P_LAYWIDE or P_LAYPHONE or P_NAVGO or P_ONECARD or P_PCDL or P_SIDETEXT or P_MODAL or P_STARTORB or P_PCGRID
            or P_NAVNETS or P_LAYNAV or P_DLLABEL or P_DLGNAME or P_ZOOMFOCUS or P_NETSROWS
-           or P_NAVREBUILD or P_DLGLEVEL or P_BACKNAME or P_BACKDIR or P_BACKVIS or P_CONFNAME or P_LIVEPRE or P_LIVECLEAR)
+           or P_NAVREBUILD or P_DLGLEVEL or P_BACKNAME or P_BACKDIR or P_BACKVIS or P_CONFNAME or P_LIVEPRE or P_LIVECLEAR or P_TITLE)
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -332,9 +339,9 @@ PIN25_APK = "https://github.com/SanityProtocol/swg-panel/releases/download/csqtt
 WDTT_APK = "https://github.com/SpaceNeuroX/proxy-turn-vk-android/releases/download/v1.4.4/qWDTT-universal.apk"
 CLI_LIN = "https://github.com/hackdiaz-dev/free-turn-proxy/releases/download/v4.0.3/client-linux-amd64"
 CLI_AND = "https://github.com/hackdiaz-dev/free-turn-proxy/releases/download/v4.0.3/client-android-arm64"
-P._RELEASE_INFO[("amurcanov", "csqtt")] = {"tag": "v2.5.1", "page": "https://github.com/SanityProtocol/swg-panel/releases/tag/csqtt-app-2.5.1",
+P._RELEASE_INFO[("amurcanov", "csqtt", "")] = {"tag": "v2.5.1", "page": "https://github.com/SanityProtocol/swg-panel/releases/tag/csqtt-app-2.5.1",
     "assets": [{"name": "CSQTT-2.5.1-universal.apk", "url": PIN25_APK}]}
-P._PLATFORM_ASSET[("amurcanov", "csqtt", "android")] = P._RELEASE_INFO[("amurcanov", "csqtt")]["assets"][0]["url"]
+P._PLATFORM_ASSET[("amurcanov", "csqtt", "android")] = P._RELEASE_INFO[("amurcanov", "csqtt", "")]["assets"][0]["url"]
 def _pin(tag, page, urls):
     return {"tag": tag, "page": page, "assets": [{"name": u.rsplit("/", 1)[1], "url": u} for u in urls.values()], "url": urls}
 P._RELEASE_PIN[("amurcanov", "csqtt", "2.1.9-4")] = dict(_pin("v2.1.9", "https://github.com/SanityProtocol/swg-panel/releases/tag/csqtt-app-2.1.9", {"android": PIN_APK}),
@@ -538,6 +545,8 @@ if P_CSQWARN:
                   '        if (!((_lastData && _lastData.vk_links) || []).length) { var cvkw = el("div", "scell-vk scell-vkwarn"); '
                   'cvkw.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT"))); srvRow.appendChild(cvkw); }\n',
                   "a csqtt cell that warns of a missing VK link")
+if P_CSQNOWARN:
+    perturbed_web('        if (cart.vkMissing) {', '        if (false) {', "a csqtt cell that never warns of a missing call link")
 if P_MRTTBY:
     perturbed_web('cga ? appAuthor(cga) : forkLabel(cfk), cffork);', 'forkLabel("csqtt"), cffork);', "MRTT's own author on its tag")
 if P_PICKRANK:
@@ -650,7 +659,9 @@ if P_P2PPORT:
 if P_P2PALL:
     perturbed_web("      var srv = it.tgt.p2p && cc.el", "      var srv = true && cc.el", "the torrent marker only where torrents are allowed")
 if P_CHIPLINE:
-    perturbed_web('"CSQTT " + (cd.line || "2.1")', '"CSQTT"', "the csqtt chip's server version")
+    perturbed_web('"CSQTT " + ((cd.line === "2.5" && verXY(cd.version)) || cd.line || "2.1")', '"CSQTT"', "the csqtt chip's server version")
+if P_TITLE:
+    perturbed_web("    var connName = SWGTurn.connTitle(", "    var connName = \"\" && SWGTurn.connTitle(", "the connection's title in every link")
 if P_TABS:
     perturbed_web("groups = groups.filter(function (m) { return firstOf[m]; });", "", "the tabs-only-for-groups-with-a-page filter")
 if P_COPY:
@@ -1114,8 +1125,15 @@ try:
           not steps and unseal_m(ml).startswith("connect?v=2&host=203.0.113.7&peer=56005&password=pw6csqtt"), (res, steps, [u[:30] for u in navs]))
     tab.close()
     tab, rd = render("u5", "linux", "en")
-    check("[17] Linux, an MRTT server: no app speaks MRTT 1.3 there (Rawline's releases speak 1.0), no cell",
-          not turn_cells(rd), [c["tag"] for c in turn_cells(rd)])
+    cells = turn_cells(rd)
+    check("[17] Linux, an MRTT server: one cell, Rawline (MRTT 2.x from its 1.2.3 — 1.8.13)",
+          len(cells) == 1 and "Rawline" in (cells[0]["tag"] or ""), [c["tag"] for c in cells])
+    res, clip, steps, navs = start_on(tab, "turn", "Rawline")
+    prof = next((x for x in clip + navs if x.startswith("rawline://add/")), "")
+    pj = json.loads(base64.urlsafe_b64decode(prof[len("rawline://add/"):] + "==").decode()) if prof else {}
+    check("[17] …its Start hands Rawline its own MRTT profile — VK Teams, no account (else it asks for a VK one) — not the mrtt:// link",
+          pj.get("type") == "mrtt" and pj.get("provider") == "teams" and pj.get("server") == "203.0.113.7" and pj.get("server_port") == 56005
+          and pj.get("password") == "pw6csqtt", (res, [x[:40] for x in clip + navs], pj))
     tab.close()
     tab, rd = render("u5", "ios", "en")
     check("[17] iOS, an MRTT server: no app exists, no cell", not turn_cells(rd), [c["tag"] for c in turn_cells(rd)])
@@ -1130,9 +1148,10 @@ try:
     time.sleep(3.2)                                     # swg-sub's read cache (_READ_TTL, 3 s)
     tab, rd = render("u5", "android", "en")
     cells = turn_cells(rd)
-    check("[17] a switch to MRTT that fell back to 2.5 (record fork mrtt, the node runs 2.5): amurcanov's app and name, never the MRTT app",
+    # csqtt-26 (the operator, 2026-12-15: «2.5 ours, 2.1 his»): 2.5's CSQTT app is OUR build — «by SanityProtocol»
+    check("[17] a switch to MRTT that fell back to 2.5 (record fork mrtt, the node runs 2.5): csqtt's own 2.5 app and name, never the MRTT app",
           len(_hit) == 1 and _hit[0].get("fork") == "mrtt" and len(cells) == 1 and "MRTT" not in (cells[0]["tag"] or "")
-          and (cells[0]["tag"] or "").startswith("CSQTT by amurcanov"), (len(_hit), [(c["tag"], c["role"]) for c in cells]))
+          and (cells[0]["tag"] or "").startswith("CSQTT by SanityProtocol"), (len(_hit), [(c["tag"], c["role"]) for c in cells]))
     tab.close()
     open(_sp, "w").write(_keep)
     time.sleep(3.2)
@@ -1153,8 +1172,8 @@ try:
     serve["turn_client_default"] = {"mrtt": {"android": "rawline"}}   # MRTT's own key (the fork's, operator 2026-11-25), saved before 1.3
     J("subs/serve.json", serve)
     tab, rd = render("u5", "android", "en")
-    check("[17] a saved Rawline default for MRTT (its fork's key) falls back to the MRTT app: RawlineMobile is no longer offered for MRTT",
-          len(turn_cells(rd)) == 1 and turn_cells(rd)[0]["tag"] == "MRTT by ttrroyy", [c["tag"] for c in turn_cells(rd)])
+    check("[17] a saved Rawline default for MRTT (its fork's key) is handed out: RawlineMobile (MRTT 2.x from its 1.2.0 — 1.8.13)",
+          len(turn_cells(rd)) == 1 and "RawlineMobile" in (turn_cells(rd)[0]["tag"] or ""), [c["tag"] for c in turn_cells(rd)])
     tab.close()
     serve["turn_client_default"] = {"mrtt": {"android": "none"}}
     J("subs/serve.json", serve)
@@ -1191,7 +1210,8 @@ try:
     tab, _ = render("u1", "android", "en")
     res, clip, steps, navs = start_on(tab, "turn", "La Lune")
     check("[3] Android · La Lune: Start was clicked", res == "clicked", res)
-    check("[3] Android · La Lune: Start fires the csqtt:// link — one tap, like the CSQTT app", any(u.startswith("csqtt://connect") for u in navs), navs)
+    check("[3] Android · La Lune: Start fires its own lalune:// form of the csqtt:// link (its only scheme, 1.1.6-d339e03 on) — one tap, no chooser",
+          any(u.startswith("lalune://") and base64.urlsafe_b64decode(u[len("lalune://"):] + "==").decode().startswith("csqtt://connect") for u in navs), navs)
     check("[3] Android · La Lune: no import steps are shown", not steps, steps)
     check("[3] Android · La Lune: the link is copied too, so it survives an install detour", any(c.startswith("csqtt://connect") for c in clip), clip)
     tab.close()
@@ -1247,7 +1267,10 @@ try:
     def _unseal(link):   # a csqtt 2.5 link → its payload: the 2.5 app's decoder, in node's Web Crypto ("" = it does not open)
         return subprocess.run(["node", "--input-type=module", "-e", UNSEAL, link], capture_output=True, text=True, timeout=30).stdout.strip()
     def _plain(c):   # the cell's text + link; an iOS vkturnproxy:// link carries the server inside base64, a 2.5 csqtt:// one sealed
-        t = (c["text"] or "") + (c["payload"] or "")
+        # a SPACE between the two: the cell's text ends with the link's base64 and the payload starts with "vkturnproxy" — letters
+        # the base64 pattern takes, so glued together the first match swallowed the second link's scheme and the pair decoded to
+        # nothing whenever the base64's length left a remainder (a titled iPhone import did, card connection-titles)
+        t = (c["text"] or "") + " " + (c["payload"] or "")
         for sl in set(re.findall(r"csqtt://(?!connect)[A-Za-z0-9_-]{40,}", t)):
             t += " " + _unseal(sl)
         for b in re.findall(r"vkturnproxy://import\?data=([A-Za-z0-9_-]+)", t):
@@ -1272,8 +1295,9 @@ try:
     check("[11] …and the 2.1 server beside it", len(c21) == 1 and "La Lune" in (c21[0]["tag"] or ""), [c["tag"] for c in c21])
     res, clip, steps, navs = start_on_role(tab, "CSQTT 2.5")
     sealed = next((x for x in clip if x.startswith("csqtt://") and not x.startswith("csqtt://connect")), "")
-    check("[11] …its Start fires the SEALED link, one tap as before, and copies it — no steps",
-          res == "clicked" and sealed and any(u == sealed for u in navs) and not steps, (res, [x[:40] for x in clip], steps, [u[:40] for u in navs]))
+    check("[11] …its Start fires the SEALED link (in La Lune's lalune:// form), one tap as before, and copies it — no steps",
+          res == "clicked" and sealed and any(u == "lalune://" + base64.urlsafe_b64encode(sealed.encode()).decode().rstrip("=") for u in navs) and not steps,
+          (res, [x[:40] for x in clip], steps, [u[:40] for u in navs]))
     tab.close()
     # the ranked default (no operator choice): amurcanov's CSQTT app, native, first on Android for both lines
     serve["turn_client_default"] = {}
@@ -1297,6 +1321,8 @@ try:
     p25 = _unseal(sealed) if sealed else ""
     check("[11] its Start hands out the SEALED link (the 2.5 app takes no other), which opens to its connect payload",
           p25.startswith("connect?v=2&host=203.0.113.7&peer=56003&password=pw5csqtt"), (res, [x[:40] for x in clip], [x[:40] for x in navs], p25))
+    check("[22] …and that payload carries the device's title as `name` (card connection-titles; no setting = the device's title)",
+          p25.endswith("&name=tablet"), p25)
     rows25 = tab.ev(r"""(() => {   // the visitor's app list of the 2.5 cell (item 24), read as [18]'s sheet() reads it
       const pg = [...document.querySelectorAll('section.ppage')].find(p => p.getAttribute('data-mode') === 'turn');
       const cells = pg ? [...pg.querySelectorAll('.scell')] : [];
@@ -1308,7 +1334,7 @@ try:
       const out = [...document.querySelectorAll('.ap-row')].map(r => r.innerText.replace(/\s+/g, ' ').trim());
       return out; })()""")
     check("[11] …its app list: the CSQTT app first (Recommended), then FOCSQ, one tap (its Android app, 1.8.12 item 31a)",
-          isinstance(rows25, list) and len(rows25) >= 2 and rows25[0].startswith("CSQTT by amurcanov") and "Recommended" in rows25[0]
+          isinstance(rows25, list) and len(rows25) >= 2 and rows25[0].startswith("CSQTT by SanityProtocol") and "Recommended" in rows25[0]
           and rows25[1].startswith("FOCSQ by luminescq") and "one tap" in rows25[1], rows25)
     tab.close()
     tab, rd = render("u4", "android", "en")
@@ -1318,8 +1344,12 @@ try:
     tab.close()
     tab, rd = render("u4", "ios", "en")
     cells = turn_cells(rd)
-    check("[11] iOS: no cell for the 2.5 server (VK TURN Proxy speaks 2.1), while the 2.1 server keeps its iPhone cell",
-          len(cells) == 1 and len(on(rd, "56002")) == 1, [(c["tag"], (c["text"] or "")[:60]) for c in cells])
+    i25, i21 = [c for c in cells if c["role"] == "CSQTT 2.5"], [c for c in cells if c["role"] == "CSQTT 2.1"]
+    check("[11] iOS: both servers have their iPhone cell (VK TURN Proxy speaks 2.5 since its build 486); the 2.5 one's import names the generation, the 2.1 one's none",
+          len(cells) == 2 and len(i25) == len(i21) == 1 and '"csqttGeneration":"2.5"' in _plain(i25[0]) and "56003" in _plain(i25[0])
+          and "csqttGeneration" not in _plain(i21[0]) and "56002" in _plain(i21[0]), [(c["role"], _plain(c)[-300:]) for c in cells])
+    check("[22] the iPhone import names the server it adds by the device's title (card connection-titles: settings.serverName)",
+          len(cells) == 2 and all('"serverName":"tablet"' in _plain(c) for c in cells), [_plain(c)[-300:] for c in cells])
     tab.close()
 
     # [13] the 2.5 clients on the desktop (S13a): La Lune, and csq-socks — ours, a command-line client ranked after the apps
@@ -1396,7 +1426,8 @@ try:
           (res, [x[:30] for x in clip], steps, navs))
     tab.close()
     # an app of another line stored under csqtt@2.5 anyway (the settings refuse one; a catalog change can leave one): VK TURN
-    # Proxy, 2.1 only, on iOS — the 2.5 server passes over it as with no choice (no 2.5 app on iOS: no cell), the 2.1 one keeps its
+    # Proxy on iOS, 2.1 only here as before its build 486 — the 2.5 server passes over it as with no choice (no cell), the 2.1 one keeps its
+    serve["turn_catalog"]["clients"]["vkturnproxy"]["csqtt_lines"] = ["2.1"]
     serve["turn_client_default"] = {"csqtt@2.5": {"ios": "vkturnproxy"}}
     J("subs/serve.json", serve)
     tab, rd = render("u4", "ios", "en")
@@ -1404,6 +1435,7 @@ try:
     check("[14] a 2.1-only app under csqtt@2.5 is passed over: on iOS the 2.5 server gets no cell, as with no choice, and the 2.1 one keeps its",
           len(cells) == 1 and cells[0]["role"] == "CSQTT 2.1" and len(on(rd, "56002")) == 1, [(c["role"], c["tag"]) for c in cells])
     tab.close()
+    serve["turn_catalog"]["clients"]["vkturnproxy"]["csqtt_lines"] = ["2.1", "2.5"]
     serve["turn_client_default"] = {}
     J("subs/serve.json", serve)
 
@@ -1723,8 +1755,9 @@ try:
     check("[19] the enlarged QR of the AWG card reads 'laptop · RawlineMobile', the app picked", cap == "laptop · RawlineMobile", cap)
     _res, _clip, _steps, navs = start_on(tab, "awg", "AmneziaWG")
     conf_r = next((rawline(u) for u in navs if rawline(u)), None)
-    check("[19] Android: Start opens RawlineMobile with rawline://add/ around the plain .conf (AWG keys in it)",
-          bool(conf_r) and conf_r.startswith("[Interface]") and "Jc = 4" in conf_r and "Endpoint = 203.0.113.7:51820" in conf_r, navs)
+    check("[19] Android: Start opens RawlineMobile with rawline://add/ around the .conf (AWG keys in it), named by its first «# Name =» line —"
+          " the device's title (card connection-titles)",
+          bool(conf_r) and conf_r.startswith("# Name = laptop\n[Interface]") and "Jc = 4" in conf_r and "Endpoint = 203.0.113.7:51820" in conf_r, navs)
     tab.close()
     # MCRF on an AWG card: its download bubble says what MCRF needs on Android, not the turn cards' engine download (F4)
     tab, _r = render("u1", "android", "en", phone=True, ls={"swgsub-app:awg:android": "mcrf"})
@@ -1755,7 +1788,7 @@ try:
     awgm = pb(cfg[7]) if cfg and isinstance(cfg.get(7), bytes) else {}
     check("[19] Android: Start opens WINGS V with its AmneziaWG profile link — ver 1, type 3, backend 8, the whole .conf, titled",
           bool(cfg) and (cfg.get(1), cfg.get(2), cfg.get(5), 3 in cfg, 4 in cfg) == (1, 3, 8, False, False)
-          and awgm.get(1, b"").decode().startswith("[Interface]") and b"Jc = 4" in awgm.get(1, b"") and awgm.get(2, b"").decode().startswith("laptop"),
+          and awgm.get(1, b"").decode().startswith("[Interface]") and b"Jc = 4" in awgm.get(1, b"") and awgm.get(2, b"").decode() == "laptop",   # the connection's title (card connection-titles) — no longer «laptop · <server>»
           (navs, cfg and sorted(cfg)))
     tab.close()
     # WireGuard on the WG card: the protocol collapses into the app, and Start, with no link of the app's own, saves the .conf
@@ -1789,8 +1822,8 @@ try:
         lst = json.loads(doc) if doc else None
     except ValueError:
         lst = None
-    check("[19] Windows: Start opens Rawline with rawline://add/ around a JSON list of the .conf",
-          isinstance(lst, list) and len(lst) == 1 and lst[0].startswith("[Interface]") and "Endpoint = 203.0.113.7:51830" in lst[0], (navs, doc and doc[:80]))
+    check("[19] Windows: Start opens Rawline with rawline://add/ around a JSON list of the .conf, named by its «# Name =» line",
+          isinstance(lst, list) and len(lst) == 1 and lst[0].startswith("# Name = laptop\n[Interface]") and "Endpoint = 203.0.113.7:51830" in lst[0], (navs, doc and doc[:80]))
     # the connection list names a WG / AWG connection '<protocol> · <app>' too
     tab.ev("(() => { const b = [...document.querySelectorAll('[data-pick]')].find(x => x.offsetParent); if (b) b.click(); return !!b; })()"); time.sleep(0.6)
     tab.ev("(() => { const r = [...document.querySelectorAll('.cp-row')].find(r => (r.querySelector('.cp-name') || {}).textContent === 'laptop');"
@@ -1963,13 +1996,14 @@ try:
           lh["cls"] == ["lay-wide"] and not lh["nav"] and lh["pages"] == ["wg"] and hn == ["Hana", True], (lh, hn))
     tab.close()
 
-    # [21] item 28: no csqtt cell warns of a missing VK link, and no csqtt link carries VK hashes
-    for os_, want in (("android", ["CSQTT 2.1", "CSQTT 2.5"]), ("ios", ["CSQTT 2.1"])):
+    # [21] no call link: Android's csqtt cells warn of none and carry no hashes; the iPhone import warns (card calls, plan §2.5)
+    for os_, want, nwarn, why in (("android", ["CSQTT 2.1", "CSQTT 2.5"], 0, "no warning: their apps connect without one"),
+                                  ("ios", ["CSQTT 2.1", "CSQTT 2.5"], 2, "a warning each: the iPhone import cannot connect with no VK Teams or VK link")):
         tab, r21 = render("u9", os_, "en")
         cq = [c for pg in r21["pages"] for c in pg["cells"] if (c["role"] or "").startswith("CSQTT")]
         warns = tab.ev("document.querySelectorAll('.scell-vkwarn').length")
-        check("[21] %s: Ivan, with no VK link — his csqtt cells (%s) warn of no missing VK link, and no link carries VK hashes" % (os_, ", ".join(want)),
-              sorted(c["role"] for c in cq) == want and warns == 0 and not any("hashes=" in (c["payload"] or "") for c in cq),
+        check("[21] %s: Ivan, with no call link — his csqtt cells (%s): %s; no link carries VK hashes" % (os_, ", ".join(want), why),
+              sorted(c["role"] for c in cq) == want and warns == nwarn and not any("hashes=" in (c["payload"] or "") for c in cq),
               ([(c["role"], (c["payload"] or "")[:60]) for c in cq], warns))
         tab.close()
 finally:

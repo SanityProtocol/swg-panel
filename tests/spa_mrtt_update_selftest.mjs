@@ -14,9 +14,13 @@
  *      first connected on 2.1 or newer (rig mrtt13.sh Y) — said only then, and only for MRTT
  *  [5] Settings → Turn proxies, Update on MRTT: the panel's MRTT update, stopping on its refusal — and NO hold released
  *      (a hold keeps its node back, Q1; the sheet releases none either); said, not followed: «already on» when the panel
- *      answers current, no «updating» that would wait for a held node (read from the source: Settings has hooks)
+ *      answers current, no «updating» that would wait for a held node (read from the source: Settings has hooks); the
+ *      «already» words name the PANEL's version and every reason a node may lag (1.8.13 item 9c, verify F34 F35)
+ *  [7] a request that THROWS (a network drop, a front's HTML page — 1.8.13 item 9a): in the sheet its row ends as a refusal
+ *      does and the run goes on to the next row, nothing left busy; in Settings it is said and the row offers the update
+ *      again, and a poll failing after the requests went through is no failed update
  *
- * Run: node tests/spa_mrtt_update_selftest.mjs     --perturb <rowcall|rowhold|rowtext|rowlabel|vfbutton|vfany|vfpanel|setcall|setstop|sethold|curmsg|follow|notealways|noteshown|vfpend|vflast|permrow> plants one regression, expects RED.
+ * Run: node tests/spa_mrtt_update_selftest.mjs     --perturb <rowcall|rowhold|rowtext|rowlabel|vfbutton|vfany|vfpanel|setcall|setstop|sethold|curmsg|follow|notealways|noteshown|vfpend|vflast|permrow|throwstop|busyleft|setcatch|setoffer|setpoll> plants one regression, expects RED.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -38,14 +42,21 @@ const PLANTS = {
   setstop: ["screen-settings.js", '        if (!r || !r.ok) { toast(srvText(r) || T("failed"), "err"); return; }\n', ""],
   sethold: ["screen-settings.js", "        setTurnCheck(c => ({ ...c, [fid]: {} }));\n",
             "        setTurnCheck(c => ({ ...c, [fid]: {} }));\n        for (const t of ct) await api.csqttVersion({ node: t.node, iface: t.iface, ver: \"\" });\n"],
-  curmsg: ["screen-settings.js", 'd.state === "current" ? T("MRTT is already on', 'false ? T("MRTT is already on'],
+  curmsg: ["screen-settings.js", 'd.state === "current" ? T("The panel already has MRTT', 'false ? T("The panel already has MRTT'],
   follow: ["screen-settings.js", "        setTurnCheck(c => ({ ...c, [fid]: {} }));\n",
            "        setTurnCheck(c => ({ ...c, [fid]: { status: \"updating\", latest: to, until: Date.now() + 120000 } }));\n        turnUpdateTarget[fid] = { ver: to, until: Date.now() + 120000 };\n"],
   vfpend: ["turn.js", "  const pending = rows.filter(r => done[key(r)] === undefined && !failedOf(r));", "  const pending = rows.filter(r => done[key(r)] === undefined);"],
   vflast: ["turn.js", "return vf ? html`<span class=\"tf-chk\"><${Ic} i=\"warn\"/> ${verFailedText(vf, r.installed)}</span>`\n    : st === \"\" ? html`<span class=\"tf-chk ok\"><${Ic} i=\"check\"/> ${T(\"updated\")}</span>`\n",
            "return st === \"\" ? html`<span class=\"tf-chk ok\"><${Ic} i=\"check\"/> ${T(\"updated\")}</span>`\n    : vf ? html`<span class=\"tf-chk\"><${Ic} i=\"warn\"/> ${verFailedText(vf, r.installed)}</span>`\n"],
-  permrow: ["turn.js", 'const err = r.kind === "csqtt" && r.line === "mrtt" ? await (mrtt = mrtt || applyTurnUpdate(r)) : await applyTurnUpdate(r);',
-            "const err = await applyTurnUpdate(r);"],
+  permrow: ["turn.js", 'try { err = r.kind === "csqtt" && r.line === "mrtt" ? await (mrtt = mrtt || applyTurnUpdate(r)) : await applyTurnUpdate(r); }',
+            "try { err = await applyTurnUpdate(r); }"],
+  throwstop: ["turn.js", '        try { err = r.kind === "csqtt" && r.line === "mrtt" ? await (mrtt = mrtt || applyTurnUpdate(r)) : await applyTurnUpdate(r); }\n        catch (e) { err = String((e && e.message) || e) || T("failed"); }\n',
+              '        err = r.kind === "csqtt" && r.line === "mrtt" ? await (mrtt = mrtt || applyTurnUpdate(r)) : await applyTurnUpdate(r);\n'],
+  busyleft: ["turn.js", '    } finally { setBusy(""); }\n', '    } finally { }\n'],
+  setcatch: ["screen-settings.js", "    try { await updateForkRun(fid, latest); }\n    catch (e) {\n", "    try { await updateForkRun(fid, latest); }\n    finally {\n"],
+  setoffer: ["screen-settings.js", '      setTurnCheck(c => ({ ...c, [fid]: { status: "update", latest } }));\n    }\n  };', '    }\n  };'],
+  setpoll: ["screen-settings.js", "\n    setTurnCheck(c => ({ ...c, [fid]: { status: \"updating\", latest, until: Date.now() + 120000 } }));   // i18n-keys\n    await Store.poll().catch(() => {});",
+            "\n    setTurnCheck(c => ({ ...c, [fid]: { status: \"updating\", latest, until: Date.now() + 120000 } }));   // i18n-keys\n    await Store.poll();"],
 };
 const made = [];
 let TU, ST, SSRC;
@@ -165,13 +176,37 @@ check("[6] the fork's Version panel shows it, for MRTT only, from the versions i
       fvpBody.includes('const note = csqtt && csqttForkLine(fork) === "mrtt" ? mrttRollbackNote(Object.values(vmap).flat()) : "";'));
 
 // [5]
-const i = SSRC.indexOf("  const updateFork = async (fid, latest) => {"), upd = SSRC.slice(i, SSRC.indexOf("    if (fork.kind === \"wdtt\")", i));
+const i = SSRC.indexOf("  const updateForkRun = async (fid, latest) => {"), upd = SSRC.slice(i, SSRC.indexOf("    if (fork.kind === \"wdtt\")", i));
 const bi = upd.indexOf('if (csqttForkLine(fid) === "mrtt") {'), blk = bi < 0 ? "" : upd.slice(bi, upd.indexOf("\n      }\n", bi));
 check("[5] Settings' Update on MRTT: the panel's MRTT update, and then it is done — no hold released (a hold keeps its node back)",
       blk.includes("api.mrttUpdate()") && !blk.includes("csqttVersion") && /\n        return;$/.test(blk), blk.slice(-300));
 check("[5] …said, not followed: an «already on» answer when the panel is current, and no «updating» (a held node never moves)",
-      blk.includes('toast(d.state === "current" ? T("MRTT is already on {v1}, upstream\'s newest; a node held on another version stays on it."')
+      blk.includes('toast(d.state === "current" ? T("The panel already has MRTT {v1}; there is nothing newer. Every other MRTT server moves to it at its node\'s next sync — except on a node held on another version, offline, or unable to download MRTT."')
       && !blk.includes('status: "updating"') && !blk.includes("turnUpdateTarget") && blk.includes("setTurnCheck(c => ({ ...c, [fid]: {} }));"), blk.slice(-500));
+check("[5] …the words call {v1} the panel's own, not «upstream's newest» (F35), and name more than a hold as why a node lags (F34)",
+      !SSRC.includes('T("MRTT is already on') && /a node held on another version, offline, or unable to download MRTT/.test(blk));
 check("[5] …a refusal said and stopped there", /const r = await api\.mrttUpdate\(\);\n        if \(!r \|\| !r\.ok\) \{ toast\(srvText\(r\) \|\| T\("failed"\), "err"\); return; \}/.test(blk));
 
+// [7]
+Store.turnUpdates = [MR, C25];
+Store.stats = { n1: { csqtt: [{ iface: "m1", fork: "mrtt", line: "mrtt", version: "mrtt-2.1" }] },
+                n2: { csqtt: [{ iface: "c1", fork: "csqtt", line: "2.5", version: "2.5.1-2" }] } };
+const mrttUpdate0 = api.mrttUpdate;
+api.mrttUpdate = async () => { CALLS.push(["mrtt"]); throw new SyntaxError("Unexpected token '<', \"<html>\" is not valid JSON"); };
+CALLS.length = 0;
+let threw = null; try { await footAction().onClick(); } catch (x) { threw = x; }
+check("[7] a row whose request throws: the run ends, and the next row is still sent",
+      !threw && JSON.stringify(CALLS) === '[["mrtt"],["csqtt",{"node":"n2","iface":"c1","ver":""}]]', { threw: String(threw), CALLS });
+api.mrttUpdate = mrttUpdate0;
+const runSrc = TP.slice(TP.indexOf("  const run = async (list, tok) => {"), TP.indexOf("  // A version that did not stay up on the node"));
+check("[7] …its words in its row as a refusal's (setDone), and the buttons free again whatever happened (finally)",
+      runSrc.includes('catch (e) { err = String((e && e.message) || e) || T("failed"); }\n        setDone(d => ({ ...d, [key(r)]: err }));')
+      && runSrc.includes('} finally { setBusy(""); }') && runSrc.includes("await Store.poll().catch(() => {});"), runSrc);
+const wrap = SSRC.slice(SSRC.indexOf("  const updateFork = async (fid, latest) => {"), SSRC.indexOf("  // Security (panel login)"));
+check("[7] Settings: a throw is said, and the row offers the update again (never «updating…» for good)",
+      wrap.includes("    try { await updateForkRun(fid, latest); }\n    catch (e) {\n") && wrap.includes('toast(String((e && e.message) || e) || T("failed"), "err");')
+      && wrap.includes('setTurnCheck(c => ({ ...c, [fid]: { status: "update", latest } }));'), wrap);
+const run0 = SSRC.slice(SSRC.indexOf("  const updateForkRun = async (fid, latest) => {"), SSRC.indexOf("  const updateFork = async (fid, latest) => {"));
+check("[7] …and a poll that fails after the requests went through is no failed update (every poll in it is caught)",
+      run0.split("await Store.poll().catch(() => {});").length === 5 && !run0.includes("await Store.poll();"), run0.length);
 done(MODE, MODE || "");

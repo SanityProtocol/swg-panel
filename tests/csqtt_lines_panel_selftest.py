@@ -32,8 +32,8 @@ today csqtt-2.5.1) — until then a stand-in line played 2.5 — and the node's 
   [13] app routing  /api/csqtt/set on a 2.5 server stores the validated rule (normalised), refuses a bad one leaving the
                  stored rule, removes it on an all-defaults one; a switch to 2.1 drops it and a 2.1 server stores none
   S13a (2026-10-28):
-  [14] 2.5.3     the 2.5 line lists 2.5.3 first, 2.5.1-2 and 2.5.1 still offered for a rollback, 2.5.2 not at all; a 2.5
-                 server with no hold is asked for 2.5.3, a hold on 2.5.1-2 takes it back there, and 2.1's reply is as before
+  [14] 2.5.3     the 2.5 line lists 2.6.0 first (1.8.13), then 2.5.3, 2.5.1-2 and 2.5.1 for a rollback, 2.5.2 not at all; a 2.5
+                 server with no hold, on a node that does not write 2.6's protections, is asked for 2.5.3, a hold on 2.5.1-2 takes it back there, and 2.1's reply is as before
   [15] address   2.5.3 does not start on a host number in .2–.250: a 2.5 server stored on one (typed, switched from 2.1,
                  already there) is SENT .1 of its /24 and keeps its record as typed (operator, 2026-10-29); .0 .1 .251 are sent
                  as stored, a 2.1 server keeps .5, and an older node (no 2.5 build) is sent what is stored
@@ -46,9 +46,9 @@ Run: python3 tests/csqtt_lines_panel_selftest.py   (0 = pass)
      --perturb <name>  plants one regression and expects RED on its section:
                        g1 [1] · refuse [3] · publish [4] · holdkey [5] · split [6] · needed [7] · mirror [8] ·
                        override [9] · unoffered [10] · runline / runline-get / curver [11] · refuseoff [12] ·
-                       arstore / arclear / ar21 [13] · list253 / listroll [14] · tunbad / tun21 [15] ·
+                       arstore / arclear / ar21 [13] · list253 / listroll / list260 [14] · tunbad / tun21 [15] ·
                        stage / stayall / curpop / f8 [16] · forkline / forkleave / forkversion / forkver / forkcheck /
-                       forkunknown / forkadopt / forkhold / forkvouch [17] · createline [18]
+                       forkunknown / forkadopt / forkhold / forkvouch [17] · createline / linename [18]
   [17] fork      MRTT is a csqtt FORK, not a version (operator 2026-11-25): created on the fork it records fork + line mrtt and
                  the node is sent MRTT's build; asked for as a Version it is refused; leaving it for amurcanov lands on 2.5 and
                  back; a node that cannot run it refuses it, naming MRTT; the Version control offers 2.1 and 2.5 only; its
@@ -91,7 +91,9 @@ PLANTS = {
                 "            _ar, _are = body.get(\"app_routing\"), None"),
     "arclear": ("[13]", "                else:\n                    inst.pop(\"app_routing\", None)\n", "                else:\n                    pass\n"),
     "ar21": ("[13]", "            inst.pop(\"app_routing\", None)            # 2.1 has no App routing", "            pass                                     # 2.1 has no App routing"),
-    "list253": (("[3]", "[14]", "[16]"), "\"2.5\": [(\"2.5.3\", \"csqtt-2.5.3\"), ", "\"2.5\": ["),
+    "list253": (("[3]", "[14]", "[16]"), "(\"2.6.0\", \"csqtt-2.6.0\"), (\"2.5.3\", \"csqtt-2.5.3\"), ", "(\"2.6.0\", \"csqtt-2.6.0\"), "),
+    "list260": (("[14]", "[18]"), "\"2.5\": [(\"2.6.0\", \"csqtt-2.6.0\"), ", "\"2.5\": ["),
+    "linename": ("[18]", "    return \"MRTT\" if line == \"mrtt\" else \"csqtt \" + _csqtt_line_names().get(line, str(line))", "    return \"MRTT\" if line == \"mrtt\" else \"csqtt \" + str(line)"),
     "listroll": ("[14]", "(\"2.5.3\", \"csqtt-2.5.3\"), (\"2.5.1-2\", \"csqtt-2.5.1-2\"), ", "(\"2.5.3\", \"csqtt-2.5.3\"), "),
     "tunbad": (("[15]", "[16]"), "    if len(octs) == 4 and octs[3].isdigit() and 2 <= int(octs[3]) <= 250:", "    if False:"),
     "tun21": (("[15]", "[16]"), "            if _tun and (_line != CSQTT_DEFAULT_LINE or _run not in (\"\", CSQTT_DEFAULT_LINE)):", "            if _tun:"),
@@ -155,7 +157,9 @@ P = load("swgpanel_lines", "")
 P1 = load("swgpanel_lines_off", "")
 for _m in (P, P1):   # MRTT's version: MRTT_BASE, never a panel installed on this host
     _m.MRTT_VERSION_PATH = os.path.join(TMP, "mrtt-version.json"); _m._MRTT_VER.clear()
-V25, T25 = P.CSQTT_LINES["2.5"][0]   # the released 2.5 build — read, not spelled: a new 2.5.x needs no edit here
+# The line's newest build below 2.6 — read, not spelled: what the nodes here get, which say nothing about 2.6's protections (a
+# 1.8.12 noded); a node that writes them gets 2.6 (tests/csqtt26_selftest.py).
+V25, T25 = next((v, t) for v, t in P.CSQTT_LINES["2.5"] if not v.startswith("2.6"))
 L25 = list(P.CSQTT_LINES["2.5"])      # …and every 2.5 build the panel lists, newest first (2.5.1-2, 2.5.1 kept for a rollback)
 
 
@@ -260,7 +264,8 @@ try:
                   {"iface": "csqtt2", "kind": "csqtt", "fork": "csqtt", "line": "2.1", "version": "2.1.9-4", "max_passwords": 500, "params": ""}])   # the switch landed
     code, v = req("/api/csqtt/versions?node=nnew&iface=csqtt1")
     vd = v.get("data") or {}
-    check("2.5's picker lists 2.5's builds", vd.get("line") == "2.5" and vd.get("versions") == [v for v, _ in L25], vd)
+    check("2.5's picker lists 2.5's builds — those this node may get (no 2.6: it writes no protections)", vd.get("line") == "2.5"
+          and vd.get("versions") == [v for v, _ in L25 if not v.startswith("2.6")], vd)
     code, v = req("/api/csqtt/versions?node=nnew&iface=csqtt2")
     check("2.1's picker lists 2.1's builds", (v.get("data") or {}).get("versions", [None])[0] == "2.1.9-4", v)
     code, r = req("/api/csqtt/version", {"node": "nnew", "iface": "csqtt1", "ver": "2.1.9-4"})
@@ -367,7 +372,8 @@ try:
 
     section("[14] csqtt 2.5.3 on the 2.5 line")
     vs = [v for v, _ in P.CSQTT_LINES["2.5"]]
-    check("2.5.3 first, 2.5.1-2 and 2.5.1 kept for a rollback", vs == ["2.5.3", "2.5.1-2", "2.5.1"], vs)
+    check("2.6.0 first, then 2.5.3; 2.5.1-2 and 2.5.1 kept for a rollback", vs == ["2.6.0", "2.5.3", "2.5.1-2", "2.5.1"], vs)
+    check("2.6.0 resolves to its release", P._csqtt_tag_for("2.6.0") == "csqtt-2.6.0", P._csqtt_tag_for("2.6.0"))
     check("2.5.2 is not listed (2.5.3 is the same server)", "2.5.2" not in vs, vs)
     check("2.5.3 resolves to its release", P._csqtt_tag_for("2.5.3") == "csqtt-2.5.3", P._csqtt_tag_for("2.5.3"))
     put_csqtt("nnew", "csqtt30", dict(C1, tun_addr="10.66.130.1/24", listen="0.0.0.0:46300", line="2.5"))
@@ -375,7 +381,7 @@ try:
            {"iface": "csqtt2", "kind": "csqtt", "fork": "csqtt", "line": "2.1", "version": "2.1.9-4", "max_passwords": 500, "params": ""}]
     json.dump({}, open(os.path.join(state, "turn-holds.json"), "w"))
     rr = sync("nnew", r30)
-    check("a 2.5 server with no hold is asked for 2.5.3", (rr.get("csqtt30") or {}).get("ver") == "2.5.3", rr.get("csqtt30"))
+    check("a 2.5 server with no hold is asked for 2.5.3 (its node writes no protections: never 2.6)", (rr.get("csqtt30") or {}).get("ver") == "2.5.3", rr.get("csqtt30"))
     check("…and a 2.1 server still for 2.1's build, line 2.1", (rr.get("csqtt2") or {}).get("ver") == "2.1.9-4"
           and (rr.get("csqtt2") or {}).get("line") == "2.1", rr.get("csqtt2"))
     code, r = req("/api/csqtt/version", {"node": "nnew", "iface": "csqtt30", "ver": "2.5.1-2"})
@@ -498,7 +504,7 @@ try:
     check("its latest is upstream's newest, chosen by the LINE: an update row mrtt@mrtt, the fork alone, csqtt on MRTT's line; "
           "MRTT on 2.5's line (a switch pending or fallen back) keeps 2.5's build",
           P1._turn_latest_for("mrtt@mrtt") == P1._turn_latest_for("mrtt") == P1._turn_latest_for("csqtt@mrtt") == "mrtt-2.3"
-          and P1._turn_latest_for("mrtt@2.5") == V25,
+          and P1._turn_latest_for("mrtt@2.5") == P1.CSQTT_LINES["2.5"][0][0],
           [P1._turn_latest_for(f) for f in ("mrtt@mrtt", "mrtt", "csqtt@mrtt", "mrtt@2.5")])
     # mrtt-fork review F7: an unknown line is told so — only a fork's own line is "a fork, not a version"
     code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt73", "tun_addr": "10.66.173.1/24", "listen": "0.0.0.0:46730", "line": "3.0", "max_passwords": 500})
@@ -542,6 +548,8 @@ try:
     code, r = mk18("nold", "csqtt81", 181)
     check("…on a node that cannot run 2.5 it is refused, and nothing is written (never a 2.1 server instead)",
           code == 400 and r.get("code") == "node_too_old" and "csqtt81" not in (nodes()["nold"].get("csqtt") or {}), (code, r))
+    check("…by the build's name, as every screen has it: «csqtt 2.6», update the node first (1.8.13: no Version field says it)",
+          "csqtt 2.6" in json.dumps(r) and "update the node first" in json.dumps(r) and "csqtt 2.5" not in json.dumps(r), r)
     code, r = mk18("nnew", "csqtt82", 182, line="2.1")
     check("a create that names 2.1 is 2.1 (no line in the record)", code == 200 and "line" not in (rec18("csqtt82") or {"line": "?"}), (code, r, rec18("csqtt82")))
     code, r = req("/api/csqtt/set", {"node": "nnew", "iface": "csqtt82", "title": "t82"})

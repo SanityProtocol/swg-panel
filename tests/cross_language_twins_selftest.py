@@ -22,6 +22,7 @@ Run: python3 tests/cross_language_twins_selftest.py      (0 = pass)
      --perturb-kinds     drops `socks5` from the SPA's EXIT_KINDS and expects RED in [4] alone.
      --perturb-vkhash    lets the browser take a 15-character VK hash and expects RED in [5] alone.
      --perturb-vkcall    takes the end off the browser's VK call-link pattern and expects RED in [6] alone.
+     --perturb-kind      lets the browser's VK Teams rule take a query after the code and expects RED in [7] alone.
      --perturb-awg <n>   drops one key from AmneziaWG key list <n> (0-5, see [3]; 6 = swg-sub's 3.x tail) and expects RED
                          in [3] alone. Without <n>, each of the seven in turn (a bare flag died on an IndexError, which a
                          sweep of every --perturb* reads as a perturbation that never ran).
@@ -34,6 +35,7 @@ PERTURB = "--perturb" in sys.argv
 PERTURB_KINDS = "--perturb-kinds" in sys.argv
 PERTURB_VKHASH = "--perturb-vkhash" in sys.argv
 PERTURB_VKCALL = "--perturb-vkcall" in sys.argv
+PERTURB_KIND = "--perturb-kind" in sys.argv
 _AWG_ARG = sys.argv[sys.argv.index("--perturb-awg") + 1:][:1] if "--perturb-awg" in sys.argv else None
 if _AWG_ARG is not None and not (_AWG_ARG and _AWG_ARG[0].isdigit()):
     import subprocess
@@ -208,8 +210,44 @@ _pyc = re.compile(_pycall, re.I)
 if isinstance(_jco, list):
     for x, j in zip(_cv, _jco):
         check("…and the two take the same links: %r" % (x[-30:],), bool(_pyc.match(x)) == j, "panel=%s browser=%s" % (bool(_pyc.match(x)), j))
+# card calls: turn-artifacts.js (shared by the panel and the subscription page) carries the browser's copy for its kind rule
+_tacall = one("turn-artifacts.js", r"^  var VK_CALL_RE = /(.+)/i;$", "VK_CALL_RE")
+check("turn-artifacts.js's VK_CALL_RE is js/peer-ui.js's, word for word", _tacall == one("js/peer-ui.js", r"^export const _VK_CALL_RE = /(.+)/i;$", "_VK_CALL_RE"),
+      (_tacall, _jscall))
+
+print("\n[7] a call link's kind — the panel's _call_kind and turn-artifacts.js callKind (card calls: VK, VK Teams, Dion)")
+# The pool, a user's fields and the users door take three kinds; every link builder and every VK-hash reader asks the kind.
+# If the two disagree, a link the browser keeps is refused on save, or a Teams code goes into a VK `hashes` on one side only.
+_pyk = {}
+for _n in ("_TEAMS_CALL_RE", "_DION_CALL_RE", "_CALL_HOST_RE"):
+    exec(one("swg-panel-server", r"^(%s = re\.compile\(.*\))$" % _n, _n), {"re": re}, _pyk)
+_pyk.update({"re": re, "_VK_CALL_RE": re.compile(_pycall, re.I), "_VK_HASH_RE": _ns["_VK_HASH_RE"], "VK_JOIN_URL": _pyjoin,
+             "_vk_link_norm": _ns["_vk_link_norm"]})
+exec(one("swg-panel-server", r"^(def _call_kind\(s\):\n(?:    .*\n)+)", "_call_kind"), _pyk)
+_jsk = one("turn-artifacts.js", r"^(  var VK_CALL_RE = /.+/i;\n(?:  .*\n)+?)  function linksOf", "callKind")
+if PERTURB_KIND:
+    assert _jsk.count("{16,128}$/;") == 1, "perturbation anchor missing (the Teams rule's end) — this run would FALSE-PASS"
+    _jsk = _jsk.replace("{16,128}$/;", "{16,128}(?:\\?\\S*)?$/;")
+_kv = ["https://vk.ru/call/join/AbCdEfGhIjKlMnOp12", "AbCdEfGhIjKlMnOp12", "AbCdEfGhIjKlMnO", "https://vk.com/call/join/abc?x=1",
+       "https://calls.myteam.mail.ru/join/9mA2bC4dE6fG8hJ0kL", "HTTPS://Calls.MyTeam.Mail.Ru/join/9mA2bC4dE6fG8hJ0kL",
+       "https://calls.myteam.mail.ru/JOIN/9mA2bC4dE6fG8hJ0kL", "https://calls.myteam.mail.ru/join/9mA2bC4dE6fG8hJ0kL?x=1",
+       "https://calls.myteam.mail.ru/join/short", "https://calls.myteam.mail.ru/join/" + "a" * 129, "http://calls.myteam.mail.ru/join/9mA2bC4dE6fG8hJ0kL",
+       "https://dion.vc/event/kqz-mtr-wpa", "https://DION.vc/event/kqz-mtr-wpa", "https://dion.vc/event/abc", "https://dion.vc/event/" + "a" * 65,
+       "https://dion.vc/event/kqz#frag", "https://example.com/join/9mA2bC4dE6fG8hJ0kL", "", "  https://dion.vc/event/kqz-mtr-wpa  "]
+_jk = _sp.run(["node", "-e", "%s\nconsole.log(JSON.stringify(%s.map(callKind)))" % (_jsk, _json.dumps(_kv))], capture_output=True, text=True)
+_jko = _json.loads(_jk.stdout or "null") if _jk.returncode == 0 else None
+check("the browser's kind rule ran", isinstance(_jko, list) and len(_jko) == len(_kv), _jk.stderr[-300:])
+if isinstance(_jko, list):
+    for x, j in zip(_kv, _jko):
+        p_ = _pyk["_call_kind"](x)
+        check("…and the two read the same kind: %r → %s" % (x[-34:], p_), p_ == j, "panel=%r browser=%r" % (p_, j))
 
 print()
+if PERTURB_KIND:
+    _red = [f for f in FAILS if "same kind" in f]
+    print("PERTURB OK — %s went red" % _red if _red and len(_red) == len(FAILS)
+          else "PERTURB FAILED — the browser's Teams rule took a query and [7] stayed green (or something else went red: %s)" % FAILS)
+    sys.exit(0 if _red and len(_red) == len(FAILS) else 1)
 if PERTURB_VKCALL:
     _red = [f for f in FAILS if "take the same links" in f]
     print("PERTURB OK — %s went red" % _red if _red and len(_red) == len(FAILS)

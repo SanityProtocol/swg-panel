@@ -7,13 +7,75 @@ has never spoken to — and the two pure functions on the sending side, where th
 ones an operator pastes by mistake.
 
 Hermetic: no network, no panel, no state dir. Run:  python3 tests/transfer_selftest.py   (exit 0 = pass)
+     a plant flag below (PLANTS): that line of the panel taken back out, in a copy beside it, turns its own check red
+     ("1 plants, 1 caught") — all in [5], the users' keys:
+       --perturb-seals --perturb-travel --perturb-owntouch --perturb-orphanbeside --perturb-repushbox
+       --perturb-homecoming --perturb-orphangc --perturb-blobpeers --perturb-settlecas --perturb-tokenrule
+       --perturb-tokenkeep --perturb-quiet --perturb-summary --perturb-mintkeep --perturb-unverified
 """
-import base64, importlib.machinery, importlib.util, json, os, sys, tempfile
+import base64, contextlib, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-server")
 NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
+
+# The users' keys [5]: each plant is (the panel's line, what it becomes, the check that must go red).
+PLANTS = {
+    "seals": ('        if b is not None and uid in (plan.get("escrow") or {}):\n',
+              '        if b is not None:\n', "a sealed copy travels only for a bucket the transfer moves"),
+    "travel": ('    return {k: v for k, v in ent.items() if k != "xfer"} if isinstance(ent, dict) else ent\n',
+               '    return ent\n', "a slot leaves without its own arrivals"),
+    "owntouch": ('        else:\n            continue\n        cur["xfer"] = xs\n',
+                 '        else:\n            xs.append(arr)\n        cur["xfer"] = xs\n',
+                 "⚠️ a user slot of this panel's own is NEVER touched"),
+    "orphanbeside": ('        elif cur.get("unlock_by_sk") == by or uid == SUB_ORPHAN:\n',
+                     '        elif cur.get("unlock_by_sk") == by:\n', "the orphan bucket with a key of its own keeps it"),
+    "repushbox": ("if landing and isinstance(sealed, dict) else None", "if isinstance(sealed, dict) else None",
+                  "⚠️ a re-push (whoever holds the node's token"),
+    "homecoming": ('src.get("url"), landing=fresh or homecoming)', 'src.get("url"), landing=fresh)',
+                   "the push that lands the node keeps its sealed copies"),
+    "orphangc": ("must not drop it.\n        blobs = sub_gc_orphan(deps, roster) if uid == SUB_ORPHAN else sub_gc_user(deps, uid, roster)\n",
+                 "must not drop it.\n        blobs = sub_gc_user(deps, uid, roster)\n", "⚠️ storing an unassigned device's config keeps"),
+    "blobpeers": ('out[uid]["blob_peers"] = sorted(blobs)', 'out[uid]["blob_peers"] = []',
+                  "...and, for the orphan bucket with an arrival"),
+    "settlecas": ('        if unl is not None and rec.get("unlock_by_sk") != arrived:\n', "        if False:\n",
+                  "the take-over replaces ONLY the exact wrap examined"),
+    "tokenrule": (" or not isinstance(tarr, str) or not tarr\n", "\n",
+                  "...and only in place of the wrap the browser examined"),
+    "tokenkeep": ('        if tbs is not None and rec.get("token_by_sk") == tarr:\n', "        if tbs is not None:\n",
+                  "⚠️ a link rotated here while the pass ran keeps its token"),
+    "quiet": ('if unl is not None and not body.get("quiet") else None', "if unl is not None else None",
+              "...and a `quiet` one writes no row"),
+    "summary": ("            if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= 1000000:\n",
+                "            if False:\n", "...a summary that is not a count is refused"),
+    "mintkeep": ('            if not v.get("ivk_pub"):\n                v["ivk_pub"] = pub',
+                 '            if True:\n                v["ivk_pub"] = pub', "⚠️ ...and a pair that exists is never replaced"),
+    "unverified": ('            if not meta["verified"]:\n', "            if False:\n",
+                   "⚠️ ...nor to a self-signed certificate"),
+}
+_plant = next((a[len("--perturb-"):] for a in sys.argv[1:] if a.startswith("--perturb-")), None)
+if _plant is not None:
+    if _plant not in PLANTS:
+        print("unknown plant " + _plant); sys.exit(2)
+    _old, _new, _must = PLANTS[_plant]
+    _src = open(SERVER, encoding="utf-8").read()
+    if _src.count(_old) != 1:
+        print("  %s STALE ANCHOR (%d) — this plant would plant nothing" % (_plant, _src.count(_old))); sys.exit(1)
+    # beside the panel, named for this process: the plant runner runs a gate's plants side by side
+    _cp = os.path.join(os.path.dirname(SERVER), ".perturb-xfer-%d-swg-panel-server" % os.getpid())
+    try:
+        with open(_cp, "w", encoding="utf-8") as f:
+            f.write(_src.replace(_old, _new))
+        _r = subprocess.run([sys.executable, os.path.abspath(__file__)], env=dict(os.environ, SWG_PANEL_SERVER=_cp),
+                            capture_output=True, text=True, timeout=300)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(_cp)
+    _red = ("FAIL " + _must) in _r.stdout and _r.returncode != 0
+    print("  %-13s %s" % (_plant, "caught" if _red else ("CRASHED" if "Traceback" in _r.stderr else "NOT CAUGHT")))
+    print("1 plants, %d caught" % _red)
+    sys.exit(0 if _red else 1)
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -250,7 +312,185 @@ check("⚠️ …and the panel withdrawing it drops it — a cancelled transfer 
 check("a candidate naming the panel we already dial is not a transfer at all",
       _learn({"transfer": {"url": "https://a.example/", "token": "X", "fp": "", "verify": True}}) is None)
 
+print("\n[5] the users' keys — what travels, what lands, and the take-over the far browser asks for (TRANSFER-KEYS-PLAN)")
+BOX = {"eph": "E", "ct": "C", "mac": "M"}
+_plan = {"escrow": {"u1": {}, S.SUB_ORPHAN: {}}}
+_s = S.transfer_seals(_plan, {"u1": BOX, "u2": BOX, S.sub_exit_bucket("n1"): BOX, S.SUB_ORPHAN: {"eph": "E", "ct": "", "mac": "M"}})
+check("a sealed copy travels only for a bucket the transfer moves, and only well-formed (a router-key bucket never)",
+      _s == {"u1": BOX}, _s)
+check("...one over the size bound is dropped", S.transfer_seals(_plan, {"u1": {**BOX, "ct": "x" * 9000}}) == {})
+check("a slot leaves without its own arrivals (wraps from a third panel, boxes sealed to THIS vault)",
+      S._xfer_travel({"unlock_by_sk": "A1", "xfer": [{"by_sk": "Z"}]}) == {"unlock_by_sk": "A1"})
+
+def land(esc, arriving, sealed=None, url="https://a.example"):
+    return S.transfer_receive_escrow(json.loads(json.dumps(esc)), arriving, sealed, url)
+e = land({}, {"u1": {"unlock_by_sk": "A1", "token_by_sk": "TA", "xfer": [{"by_sk": "Z", "from": "C"}]}}, {"u1": BOX})
+check("no slot here: the arriving one is stored, noted as an arrival with its sealed copy, the sender's own notes dropped",
+      e["u1"] == {"unlock_by_sk": "A1", "token_by_sk": "TA",
+                  "xfer": [{"from": "https://a.example", "by_sk": "A1", "sealed": BOX}]}, e)
+e = land({"u1": {"unlock_by_sk": "A1", "xfer": [{"from": "https://a.example", "by_sk": "A1"}]}},
+         {"u1": {"unlock_by_sk": "A1"}}, {"u1": BOX})
+check("a second landing of the same wrap (another node of the same user) refreshes the note's sealed copy — still one note",
+      e["u1"]["xfer"] == [{"from": "https://a.example", "by_sk": "A1", "sealed": BOX}], e)
+BOX2 = {"eph": "E2", "ct": "C2", "mac": "M2"}
+e = S.transfer_receive_escrow({"u1": {"unlock_by_sk": "A1", "xfer": [{"from": "https://a.example", "by_sk": "A1", "sealed": BOX}]}},
+                              {"u1": {"unlock_by_sk": "A1"}}, {"u1": BOX2}, "https://a.example", landing=False)
+check("...a re-push leaves it as the landing push did — its own copy is not kept", e["u1"]["xfer"] == [
+      {"from": "https://a.example", "by_sk": "A1", "sealed": BOX}], e)
+e = land({"u1": {"unlock_by_sk": "A1", "token_by_sk": "TA"}}, {"u1": {"unlock_by_sk": "A1"}}, {"u1": BOX})
+check("a slot that came on an older panel (no note) gets one when the same wrap arrives again",
+      e["u1"]["xfer"] == [{"from": "https://a.example", "by_sk": "A1", "sealed": BOX}] and e["u1"]["token_by_sk"] == "TA", e)
+e = land({"u1": {"unlock_by_sk": "B1"}}, {"u1": {"unlock_by_sk": "A1"}}, {"u1": BOX})
+check("⚠️ a user slot of this panel's own is NEVER touched — a homecoming holds the same key under its own wrap",
+      e["u1"] == {"unlock_by_sk": "B1"}, e)
+_o = S.SUB_ORPHAN
+e = land({_o: {"unlock_by_sk": "B0"}}, {_o: {"unlock_by_sk": "A0"}}, {_o: BOX})
+check("the orphan bucket with a key of its own keeps it, and notes the arriving key beside it",
+      e[_o]["unlock_by_sk"] == "B0" and e[_o].get("xfer") == [{"from": "https://a.example", "by_sk": "A0", "sealed": BOX}], e)
+e = land(e, {_o: {"unlock_by_sk": "A0"}})
+check("...once, however often it arrives", len(e[_o]["xfer"]) == 1, e)
+e = land({}, {"u1": {"unlock_by_sk": "A1"}}, {"u1": {"eph": "E"}})
+check("a malformed sealed copy is not kept — the arrival goes the paste way", "sealed" not in e["u1"]["xfer"][0], e)
+e = S.transfer_receive_escrow({"u1": {"unlock_by_sk": "A1", "xfer": [{"from": "https://a.example", "by_sk": "A1"}]}},
+                              {"u1": {"unlock_by_sk": "A1"}, "u2": {"unlock_by_sk": "X2"}}, {"u1": BOX, "u2": BOX},
+                              "https://a.example", landing=False)
+check("⚠️ a re-push (whoever holds the node's token, the node itself among them) lands its slots but NO sealed "
+      "copy — anyone with the vault's public key can seal one", e["u1"]["xfer"] == [{"from": "https://a.example", "by_sk": "A1"}]
+      and e["u2"]["xfer"] == [{"from": "https://a.example", "by_sk": "X2"}], e)
+# The door decides which push lands; read in its source, as the door needs a whole panel to run.
+_SRC = open(SERVER, encoding="utf-8").read()
+_door = _SRC[_SRC.index("    def _node_transfer(self):"):]
+_door = _door[:_door.index("\n    def ", 10)]
+check("the push that lands the node keeps its sealed copies — onto a new node here, or one of ours coming home (whose users "
+      "made on the other panel would otherwise need its key pasted here)",
+      'b.get("escrow_sealed"), src.get("url"), landing=fresh or homecoming)' in _door)
+
+_D = tempfile.mkdtemp(prefix="swg-xfer-keys-")
+_deps = {"fleet": {}, "roster_path": os.path.join(_D, "users.json"), "nodes_path": os.path.join(_D, "nodes.json"),
+         "sub_dir": os.path.join(_D, "subs"), "node_snaps": {}, "node_seen": {}, "panel_settings": {}, "now": lambda: 1}
+json.dump({"users": {"u1": {"name": "alice"}, "u3": {"name": "carol"}},
+           "peers": {"pu": {"name": "x"}, "pa": {"name": "y", "user_id": "u1"}}},
+          open(_deps["roster_path"], "w"))
+S.save_sub_blobs(_deps, S.SUB_ORPHAN, {"pu": {"sec": "S1", "at": 1}, "pa": {"sec": "S2", "at": 1}})
+S.nodes_save(_deps["nodes_path"], {"n1": {"id": "n1", "name": "edge", "ifaces": {}, "links": {}}})
+S.save_sub_escrow(_deps, {"u1": {"unlock_by_sk": "A1", "token_by_sk": "TA",
+                                 "xfer": [{"from": "https://a.example", "by_sk": "A1", "sealed": BOX}]},
+                          _o: {"unlock_by_sk": "B0", "xfer": [{"from": "https://a.example", "by_sk": "A0"}]},
+                          S.sub_exit_bucket("n1"): {"unlock_by_sk": "X"}})
+def _api(m, path, body=None, qs=None):
+    return S.api(m, path, qs or {}, body or {}, _deps)
+st, r = _api("GET", "/api/sub/users")
+_u = ((r or {}).get("data") or {}).get("users") or {}
+check("the admin's escrow read carries the arrivals (ciphertext only)", (_u.get("u1") or {}).get("xfer") ==
+      [{"from": "https://a.example", "by_sk": "A1", "sealed": BOX}] and "xfer" not in (_u.get(S.sub_exit_bucket("n1")) or {}), _u)
+check("...and, for the orphan bucket with an arrival, which devices' configs it holds — an assigned one's too, until it moves",
+      (_u.get(_o) or {}).get("blob_peers") == ["pa", "pu"] and "blob_peers" not in (_u.get("u1") or {}), _u.get(_o))
+st, r = _api("POST", "/api/sub/blob", {"user_id": _o, "peer_id": "pu", "sec": "S1"})
+_ob = S.load_sub_blobs(_deps, _o)
+check("⚠️ storing an unassigned device's config keeps an ASSIGNED device's config still waiting in the orphan bucket — its "
+      "only copy until it moves (a take-over writes the one and then moves the other)",
+      st == 200 and (_ob.get("pa") or {}).get("sec") == "S2" and (_ob.get("pu") or {}).get("sec") == "S1", (st, _ob))
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u1", "arrived": "OTHER", "unlock_by_sk": "B1"})
+check("the take-over replaces ONLY the exact wrap examined (409 otherwise)", st == 409
+      and S.load_sub_escrow(_deps)["u1"]["unlock_by_sk"] == "A1", (st, r))
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u1", "arrived": "A1", "token_by_sk": "TB"})
+_e = S.load_sub_escrow(_deps)
+check("a link token is replaced only beside its slot, behind the same check (400 alone, nothing written)", st == 400
+      and _e["u1"]["token_by_sk"] == "TA" and _e["u1"]["xfer"], (st, _e.get("u1")))
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u1", "arrived": "A1", "unlock_by_sk": "B1", "token_by_sk": "TB"})
+check("...and only in place of the wrap the browser examined (400 without it, nothing written)", st == 400
+      and S.load_sub_escrow(_deps)["u1"]["unlock_by_sk"] == "A1", (st, r))
+_ev0 = len(S._ev_load(_deps["roster_path"]))
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u1", "arrived": "A1", "unlock_by_sk": "B1", "token_by_sk": "TB",
+                                                "token_arrived": "TA"})
+_e = S.load_sub_escrow(_deps)
+check("...and with it, the slot and the token are re-wrapped and the arrival's note goes", st == 200
+      and _e["u1"] == {"unlock_by_sk": "B1", "token_by_sk": "TB"}, (st, _e.get("u1")))
+_ev = S._ev_load(_deps["roster_path"])
+check("...one row in the activity log, naming the user", len(_ev) == _ev0 + 1 and _ev[-1]["name"] == "alice", _ev[-1:])
+S.save_sub_escrow(_deps, {**S.load_sub_escrow(_deps), "u3": {"unlock_by_sk": "A3", "token_by_sk": "TR", "xfer": [{"by_sk": "A3"}]}})
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u3", "arrived": "A3", "unlock_by_sk": "B3", "token_by_sk": "TOLD",
+                                                "token_arrived": "TA3", "quiet": True})
+_e = S.load_sub_escrow(_deps)
+check("⚠️ a link rotated here while the pass ran keeps its token — the slot is taken over, the older token does not come back",
+      st == 200 and _e["u3"] == {"unlock_by_sk": "B3", "token_by_sk": "TR"}, (st, _e.get("u3")))
+check("...and a `quiet` one writes no row", len(S._ev_load(_deps["roster_path"])) == _ev0 + 1)
+st, r = _api("POST", "/api/sub/escrow/settle", {"summary": 990})
+_ev = S._ev_load(_deps["roster_path"])
+check("the rest of a big pass is ONE row, its count declined by the browser (a thousand users don't push the history out)",
+      st == 200 and len(_ev) == _ev0 + 2 and _ev[-1]["verb"] == "Took over more users' encryption keys"
+      and _ev[-1]["detail_vars"] == {"count": {"n": 990, "noun": "user"}}, _ev[-1:])
+def _status(m, path, body):          # what the panel would answer: an exception is its 500
+    try:
+        return _api(m, path, body)[0]
+    except Exception:
+        return 500
+check("...a summary that is not a count is refused", _status("POST", "/api/sub/escrow/settle", {"summary": "990"}) == 400
+      and _status("POST", "/api/sub/escrow/settle", {"summary": True}) == 400)
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": _o, "arrived": "A0"})
+_e = S.load_sub_escrow(_deps)
+check("an arrival settled without a slot (the orphan configs re-encrypted) only forgets the note — the own key stays",
+      st == 200 and _e[_o] == {"unlock_by_sk": "B0"}, (st, _e.get(_o)))
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": S.sub_exit_bucket("n1"), "arrived": "X", "unlock_by_sk": "Y"})
+check("a node's router-key bucket is never taken over (404)", st == 404
+      and S.load_sub_escrow(_deps)[S.sub_exit_bucket("n1")]["unlock_by_sk"] == "X", (st, r))
+S.save_sub_escrow(_deps, {**S.load_sub_escrow(_deps), "u2": {"unlock_by_sk": "A2"}})
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u2", "arrived": "A2", "unlock_by_sk": "B2", "token_by_sk": "T",
+                                                "token_arrived": "X"})
+check("a token is replaced only on a record that holds one (400, nothing written)", st == 400
+      and S.load_sub_escrow(_deps)["u2"] == {"unlock_by_sk": "A2"}, (st, r))
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u2"})
+check("...and an arrival must be named", st == 400, (st, r))
+
+# a vault with no key pair (made before 1.4.0, escrow never turned on) gets one at its browser's unlock; escrow stays as it is
+S.save_sub_vault(_deps, {"sk_by_pw": "W", "ivk_enabled": False})
+st, r = _api("POST", "/api/sub/ivk", {"mint": True, "ivk_pub": "P1", "ivk_priv_by_sk": "K1"})
+_v = S.load_sub_vault(_deps)
+check("a vault with no key pair is given the browser's — and interface-key escrow stays off", st == 200
+      and _v.get("ivk_pub") == "P1" and _v.get("ivk_priv_by_sk") == "K1" and _v.get("ivk_enabled") is False, (st, _v))
+st, r = _api("POST", "/api/sub/ivk", {"mint": True, "ivk_pub": "P2", "ivk_priv_by_sk": "K2"})
+_v = S.load_sub_vault(_deps)
+check("⚠️ ...and a pair that exists is never replaced — every escrowed interface key is sealed to it", st == 200
+      and _v.get("ivk_pub") == "P1" and _v.get("ivk_priv_by_sk") == "K1", (st, _v))
+check("...a mint without both halves is refused", _api("POST", "/api/sub/ivk", {"mint": True, "ivk_pub": "P3"})[0] == 400)
+
+# the commit's refusals, with the far panel answered in-process
+_orig_call = S.transfer_call
+_WHO = {"vault_pub": "VP"}
+_META = {"verified": True}
+S.transfer_call = lambda url, token, path, obj=None, timeout=25, pin="": (
+    200, {"ok": True, "data": {"name": "b", **_WHO}}, {"fp": "", **_META})
+try:
+    _tok = "T" * 20
+    st, r = _api("POST", "/api/nodes/transfer/preflight", {"node": "n1", "paste": xtok("https://b.example", _tok)})
+    check("the pre-flight names the far vault's public key", st == 200
+          and ((r.get("data") or {}).get("target") or {}).get("vault_pub") == "VP", (st, r))
+    _WHO.clear()
+    st, r = _api("POST", "/api/nodes/transfer/preflight", {"node": "n1", "paste": xtok("https://b.example", _tok)})
+    check("...and an older far panel (it does not say) reads as None, not as 'no vault'", st == 200
+          and ((r.get("data") or {}).get("target") or {}).get("vault_pub") is None, (st, r))
+    _WHO["vault_pub"] = "VP"
+    st, r = _api("POST", "/api/nodes/transfer", {"node": "n1", "paste": xtok("http://b.example", _tok),
+                                                 "sealed": {"u1": BOX}, "seal_to": "VP"})
+    check("⚠️ sealed keys never go over plain HTTP", st == 400 and r.get("code") == "sealed_http", (st, r))
+    st, r = _api("POST", "/api/nodes/transfer", {"node": "n1", "paste": xtok("https://b.example", _tok),
+                                                 "sealed": {"u1": BOX}, "seal_to": "OLD"})
+    check("...nor to a vault that is not the one answering now (409)", st == 409 and r.get("code") == "vault_changed", (st, r))
+    _META["verified"] = False
+    st, r = _api("POST", "/api/nodes/transfer", {"node": "n1", "paste": xtok("https://b.example", _tok),
+                                                 "sealed": {"u1": BOX}, "seal_to": "VP"})
+    check("⚠️ ...nor to a self-signed certificate — whoever answered the check first named the vault key", st == 400
+          and r.get("code") == "sealed_unverified", (st, r))
+    _META["verified"] = True
+    st, r = _api("POST", "/api/nodes/transfer", {"node": "n1", "paste": xtok("https://b.example", _tok),
+                                                 "sealed": {"u1": BOX}, "seal_to": "VP"})
+    check("...and the right vault over HTTPS passes those gates (this node is not reporting, so it stops there)",
+          st == 400 and r.get("code") == "not_reporting", (st, r))
+finally:
+    S.transfer_call = _orig_call
+
 import shutil
+shutil.rmtree(_D, ignore_errors=True)
 shutil.rmtree(_STATE, ignore_errors=True)
 print()
 if FAILS:

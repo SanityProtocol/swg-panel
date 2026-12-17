@@ -1,13 +1,13 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Technical (EN)</b> · <a href="README.technical.ru.md">Техническое (RU)</a></p>
 
-<p align="center"><code>1.8.12-beta</code></p>
+<p align="center"><code>1.8.13-beta</code></p>
 
 <!-- WHATS-NEW:START -->
-> **What's new in 1.8.12-beta** — [full changelog](CHANGELOG.md)
-> - **Failover nodes.** A second server can be a live, read-only copy of a node, so pointing the node's domain at it is the whole failover — nobody re-imports a config.
-> - **Speed and volume limits.** Users, groups and devices can have a speed limit and a volume limit per day, week, month or in total; at the limit a device is cut off or slowed.
-> - **People pick their own app.** The subscription page lets each person choose the app for each connection, with layouts for a computer and a tablet; MCRF, Rawline and MRTT join the apps, and apps that VK's closing of guest calls on 2 December left without a way in are no longer offered.
-> - **WARP over MASQUE, backup exits, big fleets.** A WARP exit can run over MASQUE where WireGuard to Cloudflare is cut, an exit can have backup exits, and the panel and its nodes keep up with 10,000 users.
+> **What's new in 1.8.13-beta** — [full changelog](CHANGELOG.md)
+> - **csqtt 2.6, with scanner protection.** csqtt 2.5 servers move to 2.6 by themselves and subscription pages hand out its app; a new server answers only apps that pass its check, and on servers you already have the protection is off until you turn it on.
+> - **Messages to your users.** Send one once — to everyone, or to chosen servers, groups, users and devices — and the csqtt 2.6 app shows it.
+> - **VK Teams and Dion call links.** The shared pool and each user take them beside VK ones, and a csqtt 2.6 server can have its own VK and Dion accounts.
+> - **Stored configs after a Transfer, names for connections.** The new panel opens the moved users' stored configs and stores new ones, and a connection added from a link or a QR code is named after the device.
 <!-- WHATS-NEW:END -->
 
 ---
@@ -499,7 +499,7 @@ A node can serve several interfaces — list them all under `interfaces`; each p
 - **Rotate a node's token:** Nodes → ⋯ → Rotate token, then re-run the install command (or update the node's `config.json`).
 - **Remove a node:** Nodes → Remove. Stop `swg-noded` on the box itself to take it offline.
 - **Back up:** `users.json` + `nodes.json` (under `/var/lib/swg-panel`) are the whole state — copy the directory somewhere off-box and you can rebuild the panel anywhere.
-- **Automatic backups + self-repair:** every write to a critical state file (`users.json`, `nodes.json`, `panel-settings.json`) also drops a timestamped copy beside it — `users.json.bak.<epoch>` — and prunes to the **last 8**. On startup the loader validates each primary and, if one is corrupt/empty (bad shutdown, full disk), **automatically restores the newest good backup** — no operator action. So a backup exists after *every change*, not on a schedule. (Off-box copies are still recommended for whole-host loss.)
+- **Automatic backups + self-repair:** every write to a critical state file (`users.json`, `nodes.json`, `panel-settings.json`) also drops a timestamped copy beside it — `users.json.bak.<epoch>` — and prunes to the **last 8**. On startup the loader validates each primary and, if one is corrupt/empty (bad shutdown, full disk), **automatically restores the newest good backup** — no operator action. So a backup exists after *every change*, not on a schedule. With **no** good backup the panel does not start over such a file and never writes it: `systemctl status swg-panel-server` (Docker: `docker logs swg-panel`) names the file and the fix, and the panel starts once it is fixed. (Off-box copies are still recommended for whole-host loss.)
 - **Update:** `sudo bash -c "$(curl -fsSL …/bootstrap.sh)" -- update` (or `./update.sh`). Pulls the latest code, auto-detects what's installed (bare-metal panel/node and/or Docker), refreshes the binaries/SPA, and restarts — config + state are preserved. `--dry-run` previews, `-y`/`--yes` takes every available upgrade unprompted, `-f`/`--force` re-applies components already on the latest version. The installed version is stamped in each component's `VERSION` file (repo: [`VERSION`](VERSION)).
 - **Re-install keeps data:** re-running *any* installer on a box detects the existing install and preserves everything (login, cert, roster, nodes, node token, interfaces, turn-proxies), offering current values as defaults — safe after an interrupted run or to change an option. To start clean, uninstall first.
 - **Recover a node's identity:** a re-installed or converted node persists its enrollment identity to `/var/lib/swg-recovery`, so it can rejoin **without re-enrolling**. Open that menu directly with `sudo bash -c "$(curl -fsSL …/bootstrap.sh)" -- recovery` (works even on a box that still has a live node — e.g. to reattach a leftover token after a rebuild).

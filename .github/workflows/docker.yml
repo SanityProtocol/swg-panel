@@ -194,16 +194,22 @@ jobs:
       # Retention: keep only the 3 newest tagged releases of this package (+ their per-arch child
       # blobs) and prune older. Multi-arch-aware — never deletes a child a kept tag still points to,
       # so `latest` can't break. Runs every publish → the package self-maintains. Never fails the push.
-      # ⚠️ TWO GUARDS, DELIBERATELY BELT AND BRACES, because this is the one step that can delete the
+      # ⚠️ THREE GUARDS, DELIBERATELY BELT AND BRACES, because this is the one step that can delete the
       # image real users pull — and it is `continue-on-error`, so if it ever went wrong it would do so
       # SILENTLY, without failing the push.
       #   1. main only. Every `dev` push adds a `sha-<short>` tag; with keep-n-tagged: 3 a few dev
       #      pushes would age `latest` out of the newest three and prune it.
       #   2. exclude-tags: latest, and every RELEASE (its version tag and its commit's sha tag, from the history
       #      above) — a release image is a rollback target, never a prune candidate.
-      # Verified against the action's own action.yml (v1) that `exclude-tags` is a real input — an
-      # unknown key here would be accepted and ignored, which is exactly the silent failure being
-      # guarded against.
+      #   3. older-than: nothing under a day old. A release pushes main and dev together, and the dev run
+      #      publishes the same commit: its build jobs push each arch by digest, UNTAGGED, and only its merge
+      #      job tags them. The prune reads the package list once, at its start: it read it 13 s before the dev
+      #      run's merge tagged its arches `sha-36cad7d`, took them as untagged leftovers and deleted them 2½ min
+      #      later — so the 1.8.12 commit's own tag named a swg-node image with no arch left (2026-12-12). A day
+      #      is the digest artifacts' retention-days above: after that, no merge can tag those arches anyway.
+      # Verified against the action's own action.yml (v1) that `exclude-tags` and `older-than` are real
+      # inputs — an unknown key here would be accepted and ignored, which is exactly the silent failure
+      # being guarded against. tests/ghcr_prune_age_selftest.py holds guard 3 on every prune.
       - name: Prune old GHCR versions (keep newest 3)
         if: github.ref == 'refs/heads/main'
         uses: dataaxiom/ghcr-cleanup-action@v1
@@ -214,5 +220,6 @@ jobs:
           packages: ${{ matrix.image }}
           keep-n-tagged: 3
           exclude-tags: ${{ steps.rel.outputs.keep }}
+          older-than: 1 day
           delete-untagged: true
           delete-partial-images: true

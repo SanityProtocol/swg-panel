@@ -757,6 +757,30 @@ a.ifcard:hover{border-color:var(--brand);box-shadow:0 6px 16px rgba(0,0,0,.28)} 
 /* any error/detail tag that opens a popup on click — on hover just brighten its text/icon colour so it
    reads as clickable (no background box; the popup carries the details, so no native title tooltip) */
 .tg-click{cursor:pointer;transition:filter .12s}
+/* A call link's kind (card calls): VK, VK Teams, Dion — the pool's rows, a user's field and their links sheet */
+.kindchip{flex-shrink:0;margin-left:6px;font-size:10.5px}
+.kindchip.k-vk{color:#3b9eff;background:color-mix(in srgb,#3b9eff 15%,transparent)}
+.kindchip.k-teams{color:#8b6cf0;background:color-mix(in srgb,#8b6cf0 15%,transparent)}
+.kindchip.k-dion{color:#16b39a;background:color-mix(in srgb,#16b39a 15%,transparent)}
+.hint.kindcount{display:flex;align-items:center;gap:4px;flex-wrap:wrap}
+.hint.kindcount .kindchip{margin-left:0}
+.acct-state{padding:7px 8px 7px 12px;gap:8px}
+.acct-state .ro-note{white-space:normal}
+.acct-state > .ic{color:var(--dim)} .acct-state.ok > .ic{color:var(--online)} .acct-state.err > .ic,.acct-state.err .ro-note{color:var(--fault)}
+.acct-state.run > .ic,.acct-state.run .ro-note{color:var(--pending)}
+.acct-state.warn > .ic,.acct-state.warn .ro-note{color:var(--amber)}   /* card vk-url: VK asked the server's account for a captcha */
+.ro-act.acct-state>.ro-note{white-space:normal}   /* card vk-url: the line wraps — .ro-act>.ro-note's nowrap (below, equal weight) cut it with «…» */
+.acct-steps{margin:0 0 8px;padding-left:20px;font-size:12.5px;line-height:1.55;color:var(--ink-2)}   /* card vk-url: the VK sign-in's two steps */
+.acct-link{color:var(--brand);font-weight:600;text-decoration:underline}
+.acct-btns{display:flex;gap:6px;flex-shrink:0}
+.acct-err,.acct-amber{display:flex;gap:6px;align-items:flex-start}
+.acct-paste{margin-top:8px;padding:10px;border:1px solid var(--line-solid);border-radius:var(--r-sm);background:var(--surface-2)}
+.acct-paste .hint{margin-top:6px}
+.acct-paste-btns{display:flex;gap:6px;margin-top:8px}
+.field>label.acct-label{display:flex;align-items:center;gap:2px}   /* the name and its (i); out-specifies .field>label{display:block} */
+.acct-label .acct-q{width:22px;height:22px;margin:-4px 0;display:inline-flex;align-items:center;justify-content:center;color:var(--brand)}   /* as the guard's (i) */
+.acct-how{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px;line-height:1.5}
+.vkpool-nochk{display:inline-flex;justify-content:center;width:30px;color:var(--faint);flex-shrink:0}
 .tg-click:hover{filter:brightness(1.45)}
 /* the name truncates (…) so a long fork name never pushes the status tag + cancel × out of the card */
 /* the NAME never loses the squeeze: a long status tag beside it truncated `awg0` to "a." — tags shrink first */
@@ -1063,6 +1087,21 @@ textarea.ta::-webkit-scrollbar-thumb:hover{background:var(--dim)}
 .chip.c-wdtt.on{color:#C4B0FA;border-color:#A78BFA;background:color-mix(in srgb,#A78BFA 16%,transparent)}   /* WDTT — violet, matches the turn-family */
 .chip .swatch{width:7px;height:7px;border-radius:50%;background:var(--cc,var(--dim))}
 .chip b{font-family:var(--mono);font-weight:600;color:var(--ink-2)}
+/* Settings → Turn proxies → «Connection title» (card connection-titles): the choice, the custom field's token chips (the
+   chip's name, then its token in mono) and the live example — one line per connection of the example device */
+.ct-sel{max-width:420px;margin-bottom:10px}
+.ct-field{max-width:520px;margin-bottom:10px}
+.ct-chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.ct-chip{padding:4px 10px 4px 8px}
+.ct-chip .ic svg{width:11px;height:11px}
+.ct-chip b{font-size:10.5px;color:var(--faint);font-weight:500;margin-left:2px}
+.ct-prev{border-left:2px solid color-mix(in srgb,var(--brand) 55%,transparent);padding:4px 0 4px 12px;margin:2px 0 4px;max-width:560px}
+.ct-row{display:flex;align-items:baseline;gap:8px;font-size:13px;line-height:1.7;min-width:0}
+.ct-k{color:var(--faint);flex:none}
+.ct-t{color:var(--ink);font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.ct-none{color:var(--dim);font-style:italic}
+.ct-where{margin-left:auto;padding-left:10px;font-family:var(--mono);font-size:11.5px;color:var(--faint);flex:none}
+.ct-dev{font-size:11.5px;color:var(--faint);margin-top:2px}
 .meta{background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);padding:13px 14px}
 .meta .k{font-size:10px;letter-spacing:.11em;text-transform:uppercase;color:var(--dim);font-weight:600}
 .meta .v{font-family:var(--mono);font-size:13px;color:var(--ink-2);margin-top:6px;word-break:break-all}
@@ -1732,6 +1771,7 @@ button.nstat.asbtn:hover{text-decoration:underline}
 .cl-tail{display:flex;align-items:center;gap:10px;margin-left:auto}
 .tf-name{font-weight:600;color:var(--ink);font-family:var(--mono);font-size:12.5px;text-decoration:none;cursor:pointer}
 .tf-name:hover{text-decoration:underline dotted;text-underline-offset:3px}
+span.tf-name{cursor:default}span.tf-name:hover{text-decoration:none}   /* a fork named with no repository link (csqtt: SanityProtocol) */
 /* version chip — tinted with the fork's picker colour (--tfc, set on .tf-verwrap) so the picker visibly drives it */
 .tf-verwrap{position:relative;display:inline-flex}
 .tf-ver{font-family:var(--mono);font-size:11px;color:var(--tfc,var(--ready));background:color-mix(in srgb,var(--tfc,var(--ready)) 13%,transparent);padding:1px 7px;border-radius:99px;white-space:nowrap;cursor:default;border:1px solid color-mix(in srgb,var(--tfc,var(--ready)) 22%,transparent)}
@@ -1876,7 +1916,9 @@ button.tf-updbtn:hover{background:color-mix(in srgb,var(--amber) 15%,transparent
 .turncfg-devrow{display:flex;align-items:center;justify-content:space-between;gap:14px 20px;flex-wrap:nowrap;margin:0 0 12px}
 .turncfg-devrow > .turncfg-os,.turncfg-devrow > .turncfg-app{min-width:0}
 .turncfg-app .appdd{min-width:0;max-width:100%}
-.turncfg-app .appdd .osdd-btn{width:210px;min-width:0;max-width:100%}
+/* as wide as its label, 210px at least: a fixed 210px cut the autostart icon after a long author («MCRF от
+   vnenapravo7-source» hid it whole; 1.8.13 card 10, the operator chose a growing button). The phone layout stacks the row. */
+.turncfg-app .appdd .osdd-btn{width:auto;min-width:210px;max-width:100%}
 .turncfg-app .appdd .osdd-btn > *{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .turncfg-devrow .turncfg-os{margin:0}
 .turncfg-os{display:flex;align-items:center;gap:12px;margin:0 0 12px}
@@ -3003,6 +3045,7 @@ button.lg-id{border:0;background:none;padding:0;cursor:pointer}button.lg-id:hove
 .tg-del{background:rgba(242,107,130,.16);color:var(--dangling);border-color:color-mix(in srgb,var(--dangling) 35%,transparent)}   /* interface being deleted */
 .tg-off{background:color-mix(in srgb,var(--unknown) 16%,transparent);color:var(--unknown);border-color:color-mix(in srgb,var(--unknown) 30%,transparent)}   /* stopped / stale — a deliberate, non-error state */
 .tg-busy svg,.tg-ok svg,.tg-warn svg,.tg-del svg,.tg-off svg{width:11px;height:11px}
+.tg.fbmark{gap:3px}.tg.fbmark svg{width:11px;height:11px}   /* a fork badge's switch mark (ServerForkTag): the icon inside it */
 .ifcard-top .tg-busy,.ifcard-top .tg-ok,.ifcard-top .tg-warn,.ifcard-top .tg-del,.ifcard-top .tg-off{flex:none}
 /* inactive items (offline/dangling/disconnected): grey the tags out */
 .tg.muted{background:color-mix(in srgb,var(--unknown) 13%,transparent)!important;color:var(--unknown)!important;box-shadow:none!important}
@@ -3627,6 +3670,8 @@ a.tg:hover{filter:brightness(1.25)}
    which is the same trap: prose inside that flex row is an unshrinkable sibling and the QR (min-width:0)
    collapses to 0px beside it, so the card looks as though the note replaced the config. */
 .deploy > .vk-note{margin:0 15px 12px;color:#e0a545}
+.deploy > .deploy-app{margin:0 15px 12px;color:var(--ink-2);font-size:12px}   /* which app the card's QR / link is for (item 5) */
+.deploy > .deploy-app b{color:var(--ink);font-weight:600}
 .qrrow .deploy .acts{justify-content:center}
 /* equal-height carousel cards: stretch each to the tallest, pin the action row to the bottom so short cards fill */
 .qrrow{align-items:stretch}
@@ -3635,7 +3680,7 @@ a.tg:hover{filter:brightness(1.25)}
 /* app picker (turn/WDTT config): a Device-style dropdown reading "<app> by <author>", pushed to the right */
 .turncfg-app{display:flex;align-items:center;gap:12px}   /* placed by the row's space-between, not a margin */
 .turncfg-app > label{font-size:11px;font-weight:600;text-transform:uppercase;letter-spacing:.06em;color:var(--ink-2)}
-.appdd .osdd-btn{min-width:210px}   /* narrowed inside .turncfg-devrow, which must stay one line */
+.appdd .osdd-btn{min-width:210px}   /* inside .turncfg-devrow it also grows with its label, up to the row */
 .appdd .osdd-menu{left:auto;right:0}   /* right-aligned menu (the picker sits at the row's right edge) */
 .appdd .osdd-lbl{display:inline-flex;align-items:center;gap:2px}
 .appdd .app-by{color:var(--dim);font-weight:400}
@@ -4528,6 +4573,11 @@ table.peergrid{border-collapse:separate;border-spacing:0}
 .onlpop .on-name{font-size:12.5px;color:var(--ink)}
 .onlpop .on-ct{font-size:12px;color:var(--online);font-family:var(--mono)}
 .onlpop .on-user{font-size:11.5px}
+/* a server's live streams (card 7, views.js OnlPop `st`): each device's on its right, after its owner · address, in one column */
+.onlpop.st .onrow .on-user{margin-left:auto}
+.onlpop.st .on-ct{min-width:78px;text-align:right}
+.onlpop .on-ct.none{color:var(--dim)}
+.onlpop .on-note{font-size:11.5px;white-space:normal}
 .uncatpop{width:262px;min-width:0}   /* one wrapping sentence — sized to read, not to fill */
 .onlpop .onpop-orph{display:block;font-size:12.5px;color:var(--amber);text-decoration:none;padding:8px 8px 4px;margin-top:3px;border-top:1px solid var(--line)}
 .onlpop a.onpop-orph:hover{color:#C7741E}
@@ -5143,3 +5193,51 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
 .volused svg{width:13px;height:13px;flex:none;align-self:center;color:var(--brand)}
 .volused.at{color:var(--amber)}
 .volused.at svg{color:var(--amber)}
+/* csqtt 2.6's two protections (js/csqtt-guard.js): a line under each switch with its (i), the (i) lists, the card's row */
+.guard-sw{margin-bottom:16px}
+.guard-line{margin-top:9px;padding:6px 6px 6px 12px;color:var(--ink-2);font-size:12.5px}
+.guard-line .ro-note{white-space:normal}
+.guard-line>.ic{display:inline-flex;color:var(--dim)}
+.guard-line.warn>.ic{color:var(--amber)}
+.guard-line .guard-q{width:26px;height:26px;margin-left:auto;display:inline-flex;align-items:center;justify-content:center;color:var(--brand)}
+.guard-apply{display:flex;align-items:center;gap:6px;margin:-6px 0 14px;font-size:12px;color:var(--pending)}
+.guard-sub{font-size:11.5px;font-weight:600;color:var(--dim);margin:0 0 8px}
+.guard-list{border:1px solid var(--line-solid);border-radius:var(--r-sm);background:var(--surface-2);margin-bottom:12px}
+.guard-list.scroll{max-height:268px;overflow-y:auto}
+.guard-row{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px}
+.guard-row:last-child{border-bottom:0}
+.guard-row>.ic{display:inline-flex;color:var(--dim);margin-top:2px}
+.guard-row-t{flex:1;min-width:0}
+.guard-row-s{display:block;color:var(--dim);font-size:12px;margin-top:1px}
+.guard-when{font-size:11.5px;color:var(--dim);white-space:nowrap;margin-top:2px}
+.guard-since,.guard-after{font-size:12px;color:var(--dim)}
+.ifrow .r.guard-val{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}   /* ONE line always (operator 2026-12-15) */
+.ifrow .r.guard-val.on{color:var(--online)}
+.guard-cut{color:var(--amber);display:inline-flex;align-items:center;gap:3px;vertical-align:bottom}
+.guard-cut .ic svg{width:12px;height:12px}
+
+/* Messages to the users of csqtt servers (1.8.13 card messages, js/messages.js) — the Users tab's third view. The text box is the
+   panel's own themed `textarea.ta` (the operator, 2026-12-16: «should not be white in dark mode»), in the body font for prose. */
+.pm-ico.pm-msgs{color:color-mix(in srgb,var(--amber) 70%,var(--dim))} .pm-ico.pm-msgs:hover{color:var(--amber)}
+.pm-msgs.on{background:color-mix(in srgb,var(--amber) 20%,transparent);color:var(--amber)}   /* selected, as .pm-users.on / .pm-groups.on (review F7) */
+.msg-cols{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:22px;align-items:start}
+@media(max-width:860px){.msg-cols{grid-template-columns:1fr}}
+.msg-card{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:14px 16px}
+.msg-card-h{font-size:13.5px;font-weight:650;margin-bottom:10px}
+textarea.ta.msg-ta{font-family:var(--sans);font-size:13.5px;line-height:1.45;word-break:normal;overflow-wrap:anywhere}
+.msg-under{display:flex;align-items:baseline;gap:8px;margin-top:4px} .msg-under .hint{flex:1;margin:0}
+.msg-cnt{font-family:var(--mono);font-size:11px;color:var(--faint)} .msg-cnt.over{color:var(--dangling)}
+.msg-old{display:flex;gap:6px;align-items:flex-start;margin-top:4px}
+.msg-old .ic,.msg-sum .ic{display:inline-flex;color:var(--dim)} .msg-old .ic svg,.msg-sum .ic svg{width:14px;height:14px}
+.msg-seg{margin-bottom:8px}
+.msg-days{max-width:280px}
+.msg-sum{display:flex;gap:7px;align-items:flex-start;font-size:12.5px;color:var(--ink-2);margin:4px 0 6px;line-height:1.4}
+.msg-sum .ic{margin-top:1px} .msg-sum.amber,.msg-sum.amber .ic{color:var(--amber)}
+.msg-act{display:flex;justify-content:flex-end;margin-top:10px}
+.msg-list .section-title{margin-top:0}
+.msg-item{background:var(--surface);border:1px solid var(--line);border-radius:var(--r);padding:12px 14px;margin-bottom:10px}
+.msg-text{font-size:13.5px;line-height:1.45;white-space:pre-wrap;overflow-wrap:anywhere}
+.msg-meta{font-size:12px;color:var(--dim);margin-top:6px} .msg-meta b{color:var(--ink-2);font-weight:600}
+.msg-item-act{display:flex;gap:6px;margin-top:8px}
+.msg-empty{border:1px dashed var(--line-solid);border-radius:var(--r);padding:16px;font-size:12.5px;color:var(--dim);line-height:1.45}
+.msg-empty b{display:block;color:var(--ink);font-size:13.5px;margin-bottom:4px}

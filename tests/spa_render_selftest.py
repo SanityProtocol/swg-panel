@@ -100,6 +100,9 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
         Russian at 1 280 px; Settings → Integrations in a phone-wide desktop window (390 px, with two tokens and a long webhook
         address) — its card inside the window, the page not scrolling sideways (628–834 px of card before), the webhook's
         address whole. Plants mqpill, coloside, integwide
+  [B24] a csqtt device's client apps sheet (1.8.13 card 10, PRE-RELEASE §Y): every app its closed app picker can show, picked
+        one by one, shows its label whole and the autostart icon inside it — «MCRF от vnenapravo7-source», the sheet's longest,
+        hid the icon whole in the fixed 210 px button. English and Russian at 1 280 px. Plant ygrow
   [i18n] B1's words in Russian; [console] no error or exception on any view
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
@@ -112,7 +115,7 @@ Run: python3 tests/spa_render_selftest.py      (0 = pass)
                        | probebtn | gwclick | pillwidth | rowchips | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
                        | barwrap | tagnowrap | barstack | stackout | donutwrap | clwrap | cltail | provwrap | provid | ncards
                        | lbcontainer | lgcontainer | capwrap | headwrap | headleft | nnameclip | ghostbox
-                       | csqnote | vkquiet | vkwarn | mqpill | coloside | integwide
+                       | csqnote | vkquiet | vkwarn | mqpill | coloside | integwide | ygrow
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"   # the kernel is this test's model, read through run(): nftables via the CLI only
@@ -153,8 +156,6 @@ PERTURBATIONS = {
     "lineswall": ("js/turn.js", "const linesOn = isCsq && (csqttLinesOn() ||", "const linesOn = isCsq && (true ||"),
     # [B20]: a line's list not filtered to its apps (FOCSQ and Rawline, 2.5 only, listed under 2.1)
     "linefilter": ("js/turn.js", ".filter(en => !isCsq || speaks(en.cid))", ".filter(en => true)"),
-    # [B20]: a pick over a saved app of another line is no change again (FOCSQ under 2.1's key: picking La Lune, Save stays off)
-    "stalesave": ("js/turn.js", " && !(sel[os] !== undefined && stale(os));", ";"),
     # [B19]: one bubble row per node again — a box running csqtt 2.1 and 2.5 shows one of them
     "lineskey": ("js/screen-settings.js", 'const line = all && csqttOtherLine(w) ? w.line : "", k = line ? nid + "@" + line : nid;', 'const line = "", k = nid;'),
     # [B19]: a 2.5 row read under the fork's own hold key — a 2.5 hold never shows
@@ -218,6 +219,8 @@ PERTURBATIONS = {
     "coloside": ("js/screen-settings.js", 'return at ? html`<span class="exg-two">${ip}${at}</span>` : ip;', 'return at ? html`<span>${ip} ${at}</span>` : ip;'),
     # [B23]: a webhook's address and the curl command set the Integrations card's width again in a phone-wide window
     "integwide": ("app.css", '  html:not([data-ui="m"]) :is(.tokrow-main,.apisnip-c){contain:inline-size}\n', ""),
+    # [B24] (§Y): the closed app picker is a fixed 210 px again — a long author cuts the autostart icon
+    "ygrow": ("app.css", ".turncfg-app .appdd .osdd-btn{width:auto;min-width:210px;max-width:100%}", ".turncfg-app .appdd .osdd-btn{width:210px;min-width:0}"),
     # [B21] (review F3): the drag ghost's box is a plain div, no copy of the node grid — the ghost gets the one-line card
     "ghostbox": ("js/ui.js", 'b = c ? c.cloneNode(false) : document.createElement("div");', 'b = document.createElement("div");'),
     "railclear": ("app.css", "@media (min-width:901px) and (max-width:1352px){:root:has(.trafficrail) .view{padding-right:70px}}\n", ""),
@@ -230,7 +233,7 @@ PERTURBATIONS = {
     "csqguard": ("js/turn.js", 'width=${720} dirtyRef=${dirtyRef} closeRef=${closeRef}\n', 'width=${720}\n'),
     "arpw": ("js/turn.js", "snap && !snap.csqtt_ar_pw ?", "snap && !snap.csqtt_arpw ?"),
     # [B17] (S13, the S7 backlog): the server sheet's click-only edits judged against the opened state; a no-op Own rule
-    "csqclick": ("js/turn.js", " || clickNow !== clickKey.current || !!lineDirty;", ";"),
+    "csqclick": ("js/turn.js", " || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);", " || (gHere && g.dirty);"),   # csqtt-26 added the guard's draft
     "arxnoop": ("js/turn.js", "const key = JSON.stringify(arxEntry(sel, own, ar));", "const key = JSON.stringify([sel, own, own ? arBody(ar) : null]);"),
     # [B18]: the dial-in sheet offers "Connect from" (a source for an exit that dials nothing), as a dial-out one does
     "dialsrc": ("js/screen-settings.js", '      ${isDialin || isSocks || isMasque || fill ? null : html`<div class="field"><label>${T("Connect from")}</label>',
@@ -283,7 +286,7 @@ PERTURBATIONS = {
     # [B22] (item 28): a csqtt card shows its VK note again; the VK field is amber for a csqtt-only user again; a turn proxy no
     # longer turns it amber
     "csqnote": ("js/peer-ui.js", '  return html`<div class="deploy deploy-csqtt">', '  return html`<div class="deploy deploy-csqtt"><div class="hint vk-note">planted</div>'),
-    "vkquiet": ("js/peer-ui.js", 'set ? " set" : warn ? " warn" : "")', 'set ? " set" : " warn")'),
+    "vkquiet": ("js/peer-ui.js", 'warn && noVk ? " warn" : set ? " set" : "")', 'set ? " set" : " warn")'),   # card calls reordered the line
     "vkwarn": ("js/peer-ui.js", "export function targetsWarnVk(targets) {\n  if (turnEnabled() &&", "export function targetsWarnVk(targets) {\n  if (false &&"),
 }
 WEB = ROOT
@@ -1552,7 +1555,8 @@ try:
     CSQ[0] = 4
     must(sync(), "sync from a node running csqtt 2.1 and 2.5")
     time.sleep(3.5); must(sync(), "sync from a node running csqtt 2.1 and 2.5, again")
-    ROW = ("(() => { const r = [...document.querySelectorAll('.tf-name')].find(a => a.textContent.trim() === 'amurcanov' && a.className.includes('tf-csqtt'));"
+    # csqtt-26 (the operator, 2026-12-15): our csqtt fork is named SanityProtocol
+    ROW = ("(() => { const r = [...document.querySelectorAll('.tf-name')].find(a => a.textContent.trim() === 'SanityProtocol' && a.className.includes('tf-csqtt'));"
            " const row = r && r.parentElement; if (!row) return null; const w = row.querySelector('.tf-verwrap');"
            " return {ver: ((w && w.querySelector('.tf-ver')) || {}).textContent || '',"
            " pop: w ? [...w.querySelectorAll('.tf-vg-node')].map(n => n.textContent.replace(/\\s+/g, ' ').trim()) : []}; })()")
@@ -1581,9 +1585,10 @@ try:
 
     # ── [B20] a default app per csqtt LINE (operator, 2026-10-29): the client apps sheet has a 2.1 / 2.5 switch while both are
     # on offer; 2.5 lists only apps of its line and shows the app it would hand out; a save writes "csqtt@2.5" alone ────────
-    # 2.1's Windows default saved as FOCSQ, as before card 31a: FOCSQ speaks 2.5 only since its 2.0.0 (1.8.12 item 31a), so 2.1 passes
-    # over it to its own top app, and 2.5, with no choice of its own, takes it (it speaks 2.5)
-    must(call("POST", "/api/panel/settings", {"turn_client_default": {"csqtt": {"windows": "focsq"}}}), "2.1's Windows default FOCSQ (saved before 31a)")
+    # 2.1's Windows default La Lune, which speaks 2.5 too: 2.5, with no choice of its own, takes it. (Until 1.8.13 this saved FOCSQ
+    # under 2.1's key; the settings refuse an app of another line there since item 7, and the start step moves an old one —
+    # tests/turn_choices_start_selftest.py, turn_hidden_forks_selftest.py [4].)
+    must(call("POST", "/api/panel/settings", {"turn_client_default": {"csqtt": {"windows": "lalune"}}}), "2.1's Windows default La Lune")
     SW = "[...document.querySelectorAll('.overlay.show .csq-linesw button')].map(b => b.textContent.trim() + (b.classList.contains('on') ? '*' : ''))"
     CELL = "(() => { const c = [...document.querySelectorAll('.overlay.show .osapp-cell')].find(b => b.querySelector('.osapp-ic svg') && b.classList.contains('on')); return c ? c.querySelector('.osapp-col').textContent.trim() : null; })()"
     MENU = "[...document.querySelectorAll('.overlay.show .osapp-menu .cpick-opt:not(.cpick-none) .ce-name b')].map(b => b.textContent.trim())"
@@ -1593,12 +1598,12 @@ try:
             ev_mod(tab, "turn", "M.openServerClients('csqtt', 'windows'); return true;"); settle(tab, 900)
             sw = tab.ev(SW)
             check("[B20] %s %s: both versions on offer → the switch, on 2.1 (MRTT is a fork, not a version: no tab)" % (lang, "390" if vp else "desktop"),
-                  sw == ["csqtt 2.1*", "csqtt 2.5"], sw)
+                  sw == ["csqtt 2.1*", "csqtt 2.6"], sw)
             c21 = tab.ev(CELL)
             tab.ev("[...document.querySelectorAll('.overlay.show .csq-linesw button')][1].click()"); settle(tab, 400)
             c25 = tab.ev(CELL)
-            check("[B20] %s %s: Windows shows 2.1's top app La Lune for 2.1 (its saved FOCSQ speaks 2.5 only) and, with nothing chosen for 2.5, FOCSQ — 2.1's choice, which speaks 2.5" % (lang, "390" if vp else "desktop"),
-                  (c21 or "").startswith("La Lune") and (c25 or "").startswith("FOCSQ"), [c21, c25])
+            check("[B20] %s %s: Windows shows 2.1's saved La Lune for 2.1 and, with nothing chosen for 2.5, La Lune — 2.1's choice, which speaks 2.5" % (lang, "390" if vp else "desktop"),
+                  (c21 or "").startswith("La Lune") and (c25 or "").startswith("La Lune"), [c21, c25])
             tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 400)
             menu = tab.ev(MENU)
             check("[B20] %s %s: 2.5's Windows list holds the line's apps (FOCSQ, Rawline, La Lune, csq-socks)" % (lang, "390" if vp else "desktop"),
@@ -1613,13 +1618,13 @@ try:
             tab.close()
     tab = open_app("en")
     ev_mod(tab, "turn", "M.openServerClients('csqtt', 'windows', '2.5'); return true;"); settle(tab, 900)
-    check("[B20] opened for a 2.5 server, the sheet starts on 2.5", tab.ev(SW) == ["csqtt 2.1", "csqtt 2.5*"], tab.ev(SW))
+    check("[B20] opened for a 2.5 server, the sheet starts on line 2.5, named by its build (csqtt 2.6)", tab.ev(SW) == ["csqtt 2.1", "csqtt 2.6*"], tab.ev(SW))
     tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
     tab.ev("[...document.querySelectorAll('.overlay.show .osapp-menu .cpick-opt')].find(b => /csq-socks/.test(b.textContent)).click()"); settle(tab, 300)
     tab.ev("[...document.querySelectorAll('.overlay.show .btn-primary')].pop().click()"); settle(tab, 1500)
     tcd = ev_mod(tab, "store", "await M.Store.poll(); return (M.Store.panelSettings || {}).turn_client_default || {};") or {}
     check("[B20] saving under 2.5 writes csqtt@2.5 and leaves 2.1's choice alone",
-          (tcd.get("csqtt@2.5") or {}).get("windows") == "csqsocks" and (tcd.get("csqtt") or {}).get("windows") == "focsq", tcd)
+          (tcd.get("csqtt@2.5") or {}).get("windows") == "csqsocks" and (tcd.get("csqtt") or {}).get("windows") == "lalune", tcd)
     tab.close()
     # MRTT is a fork (operator 2026-11-25): its own sheet — no version switch, Android lists only its apps, and a save
     # writes its own key ("mrtt") alone
@@ -1628,26 +1633,15 @@ try:
     sw = tab.ev(SW)
     tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
     menu = tab.ev(MENU)
-    check("[B20] MRTT's own sheet: no version switch, and Android lists only its app (the MRTT app; RawlineMobile left with MRTT 1.3, item 29)",
-          sw == [] and sorted(menu) == ["MRTT"], [sw, menu])
+    check("[B20] MRTT's own sheet: no version switch, and Android lists only its apps (the MRTT app; RawlineMobile, MRTT 2.x from 1.2.0 — 1.8.13)",
+          sw == [] and sorted(menu) == ["MRTT", "RawlineMobile"], [sw, menu])
     tab.ev("document.querySelector('.overlay.show .osapp-menu .cpick-opt.cpick-none').click()"); settle(tab, 300)
     tab.ev("[...document.querySelectorAll('.overlay.show .btn-primary')].pop().click()"); settle(tab, 1500)
     tcd = ev_mod(tab, "store", "await M.Store.poll(); return (M.Store.panelSettings || {}).turn_client_default || {};") or {}
     check("[B20] saving MRTT's choice writes its fork's key and leaves csqtt 2.1's and 2.5's alone",
           (tcd.get("mrtt") or {}).get("android") == "none" and "csqtt@mrtt" not in tcd and (tcd.get("csqtt@2.5") or {}).get("windows") == "csqsocks"
-          and (tcd.get("csqtt") or {}).get("windows") == "focsq", tcd)
+          and (tcd.get("csqtt") or {}).get("windows") == "lalune", tcd)
     tab.close()
-    # 2.1's Windows tab over the saved FOCSQ shows La Lune in its place: the sheet opened stores nothing, and picking La Lune is
-    # a change — Save stores it under 2.1's key alone (review F1: a pick there was no change, and Save stayed off)
-    tab = open_app("en")
-    ev_mod(tab, "turn", "M.openServerClients('csqtt', 'windows'); return true;"); settle(tab, 900)
-    save_off = tab.ev("[...document.querySelectorAll('.overlay.show .btn-primary')].pop().disabled")
-    tab.ev("document.querySelector('.overlay.show .osapp-cell.on').click()"); settle(tab, 300)
-    tab.ev("[...document.querySelectorAll('.overlay.show .osapp-menu .cpick-opt')].find(b => /La Lune/.test(b.textContent)).click()"); settle(tab, 300)
-    tab.ev("[...document.querySelectorAll('.overlay.show .btn-primary')].pop().click()"); settle(tab, 1500)
-    tcd = ev_mod(tab, "store", "await M.Store.poll(); return (M.Store.panelSettings || {}).turn_client_default || {};") or {}
-    check("[B20] 2.1's Windows tab over a saved FOCSQ: Save is off until a pick, and picking La Lune stores it under 2.1's key alone",
-          save_off is True and (tcd.get("csqtt") or {}).get("windows") == "lalune" and (tcd.get("csqtt@2.5") or {}).get("windows") == "csqsocks", [save_off, tcd])
     tab.close()
     # one line on offer and none other running: no switch, and the list is as it always was
     tab = open_app("en")
@@ -1914,6 +1908,41 @@ try:
               bool(card) and card["left"] >= 0 and card["right"] <= card["vw"] and tab.ev(SIDE) <= 0 and card["hook"] == HOOK and card["whole"],
               {"card": card, "side": tab.ev(SIDE)})
         check("[console] %s: Integrations at 390 px: clean" % lang, not console_bad(tab), console_bad(tab)[:3])
+        tab.close()
+
+    # ── [B24] the client apps sheet's closed app picker: the label whole, the autostart icon in it (1.8.13 card 10, §Y) ─────
+    # Each app the picker offers, picked one by one: a fixed 210 px button cut the icon after «CSQTT от SanityProtocol» and hid
+    # it whole after «MCRF от vnenapravo7-source» (the longest); the button grows with its label (the operator, 2026-12-16).
+    OPEN_CFG = ("const S = (await %s('store')).Store, U = await %s('ui'), H = (await import('preact')).h;"
+                " const p = S.recon.peers.find(x => (x.targets || []).some(t => t.node === %s && t.iface === 'csqtt1'));"
+                " if (!p) return 'no csqtt device'; const t = p.targets.find(t => t.node === %s && t.iface === 'csqtt1');"
+                " U.openModal(H(M.WdttConfigSheet, {peer: p, t, kind: 'csqtt'})); return 1;" % (MOD, MOD, json.dumps(NID), json.dumps(NID)))
+    PICK = ("(n => { const b = document.querySelector('.overlay.show .turncfg-app .osdd-btn'); if (!b) return null; b.click();"
+            " return new Promise(r => setTimeout(() => { const o = [...document.querySelectorAll('.overlay.show .osdd-menu .osdd-opt')];"
+            " if (n < o.length) o[n].click(); r(o.length); }, 300)); })(%d)")
+    PICKED = """(() => { const b = document.querySelector('.overlay.show .turncfg-app .osdd-btn'); if (!b) return null;
+      const l = b.querySelector('.osdd-lbl'), i = b.querySelector('.ce-auto'), rb = b.getBoundingClientRect(), rl = l.getBoundingClientRect();
+      const ri = i && getComputedStyle(i).display !== 'none' ? i.getBoundingClientRect() : null;
+      return {app: l.textContent.trim(), icon: !!ri, btn: [Math.round(rb.left), Math.round(rb.right)], lbl: [Math.round(rl.left), Math.round(rl.right), l.scrollWidth, l.clientWidth],
+              at: ri ? [Math.round(ri.left), Math.round(ri.right)] : null,
+              whole: l.scrollWidth <= l.clientWidth + 1 && rl.right <= rb.right + 0.5 && (!ri || ri.right <= rl.right + 0.5)}; })()"""
+    for lang in ("en", "ru"):
+        tab = open_app(lang, viewport=(1280, 900))
+        r = ev_mod(tab, "peer-ui", OPEN_CFG); settle(tab, 1200)
+        n, k, seen = 1, 0, []
+        while k < n:
+            n = tab.ev(PICK % k) or 0; settle(tab, 700)   # opens the picker, counts its apps, picks the k-th
+            if k < n:
+                seen.append(tab.ev(PICKED))
+            k += 1
+        shot(tab, "b24-apps-%s" % lang)
+        cut = [x for x in seen if not (x and x["whole"])]
+        check("[B24] %s 1 280 px: the csqtt device's client apps sheet offers its apps, «MCRF … vnenapravo7-source» (the longest) and"
+              " «CSQTT … SanityProtocol» among them" % lang, r == 1 and any(x and "vnenapravo7-source" in x["app"] for x in seen)
+              and any(x and "SanityProtocol" in x["app"] for x in seen), [r, [x and x["app"] for x in seen]])
+        check("[B24] %s: …each one picked shows its label whole in the closed picker, the autostart icon inside it (plant ygrow)" % lang,
+              bool(seen) and not cut and any(x["icon"] for x in seen), cut or seen)
+        check("[console] %s: the client apps sheet: clean" % lang, not console_bad(tab), console_bad(tab)[:3])
         tab.close()
 finally:
     stop.set()

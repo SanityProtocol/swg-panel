@@ -206,7 +206,7 @@ export function srvVars(vars) {
    ever written are recognised here — each only under the VERB that wrote it, so a user or a node that happens
    to be named like one of these phrases is never "translated". Two details are lists the browser itself can
    name: the settings sections a Save touched (the SPA's own labels) and a user's changed fields. */
-const USER_FIELDS = { tag: "Tag", note: "Note", vk_link: "VK call link", vk_links: "VK call links", expiry: "Subscription expiry" };
+const USER_FIELDS = { tag: "Tag", note: "Note", vk_link: "VK call link", vk_links: "Call links", expiry: "Subscription expiry" };
 const ACT_FIELDS = { awg_params: "act|AmneziaWG parameters", listen_port: "act|listen port", mtu: "MTU" };
 const LEGACY_DETAIL = {
   "Deleted peer": [[/^(\d+) targets?$/, m => plural(+m[1], "connection")]],

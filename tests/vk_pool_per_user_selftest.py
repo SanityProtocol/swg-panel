@@ -119,7 +119,7 @@ try:
     rows = [json.loads(l) for l in evs.splitlines() if l.strip()]
     # a fixed verb the browser can look up, the numbers as the detail (the verb once carried them, and no Russian
     # catalog key could ever match "VK links per new user: 3 → 5" — tests/activity_log_keys_selftest.py)
-    check("the change is in the activity log", any(r.get("verb") == "Changed VK links per new user" and r.get("detail") == "3 → 5"
+    check("the change is in the activity log", any(r.get("verb") == "Changed call links of each kind per new user" and r.get("detail") == "3 → 5"
                                                    for r in rows), [(r.get("verb"), r.get("detail")) for r in rows[-3:]])
     code, r = call("POST", "/api/vk-pool/per-user", {"n": 0})
     u10 = mk("u10")

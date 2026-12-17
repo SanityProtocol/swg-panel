@@ -32,6 +32,7 @@ Hermetic (GitHub reads are stubbed). Run: python3 tests/turn_hidden_forks_selfte
      --perturb-novkgone the two apps with no VK way are only hidden (XXcipherX's servers keep them) → RED in [1], [2] and [3]
      --perturb-line25   a 2.1-only app is stored under csqtt@2.5 → RED in [4]
      --perturb-linemrtt the panel takes MRTT's line as a csqtt Version key (csqtt@mrtt kept beside MRTT's own fork key) → RED in [4]
+     --perturb-line21   the plain "csqtt" key (2.1's) takes an app of another line again (FOCSQ, 1.8.13 item 7) → RED in [4]
 """
 import atexit, importlib.machinery, importlib.util, json, os, shutil, sys, tempfile
 
@@ -45,6 +46,7 @@ PERTURB_GONE = "--perturb-gone" in sys.argv
 PERTURB_NOVKGONE = "--perturb-novkgone" in sys.argv
 PERTURB_LINE25 = "--perturb-line25" in sys.argv
 PERTURB_LINEMRTT = "--perturb-linemrtt" in sys.argv
+PERTURB_LINE21 = "--perturb-line21" in sys.argv
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -73,6 +75,8 @@ if PERTURB_LINE25:
     plant("not line or line in (TURN_CLIENTS[cidv].get(\"csqtt_lines\") or [CSQTT_DEFAULT_LINE])", "True", "the 2.5 key's line check")
 if PERTURB_LINEMRTT:
     plant("line = _l if _l in _csqtt_version_lines() and _l != CSQTT_DEFAULT_LINE else None", "line = _l if _l in CSQTT_LINES and _l != CSQTT_DEFAULT_LINE else None", "a fork's line taken as a Version key")
+if PERTURB_LINE21:
+    plant("                if base == \"csqtt\" and not line:\n                    line = CSQTT_DEFAULT_LINE\n", "", "the plain csqtt key's 2.1 check")
 if PERTURB_GONE:
     plant('TURN_GONE_CLIENTS = {"xxcipher", "wdttapp", "pwdtt"}\n', "TURN_GONE_CLIENTS = set()\n", "a gone app kept by its hidden fork")
 if PERTURB_NOVKGONE:
@@ -150,13 +154,16 @@ body = {"turn_client_default": {"csqtt": {"windows": "focsq"},
     "csqtt@2.5": {"windows": "focsq", "linux": "csqsocks", "android": "csqttapp", "macos": "none", "ios": "vkturnproxy"}, "csqtt@9.9": {"linux": "csqsocks"},
     "csqtt@mrtt": {"android": "rawline"},
     "mrtt": {"android": "mrttapp", "windows": "rawline", "linux": "csqsocks", "macos": "none", "ios": "csqttapp"}}}
+P.TURN_CLIENTS["vkturnproxy"]["csqtt_lines"] = ["2.1"]   # a 2.1-only app: every app of csqtt speaks 2.5 since the iPhone one does (1.8.13)
 code, rsp = P.api("POST", "/api/panel/settings", {}, body, deps)
+P.TURN_CLIENTS["vkturnproxy"]["csqtt_lines"] = ["2.1", "2.5"]
 saved = (deps.get("panel_settings") or {}).get("turn_client_default") or {}
 check("[4] csqtt@2.5 (a default per csqtt line, 2026-10-29) is kept beside csqtt's: apps of 2.5 (FOCSQ since its 2.0.0, 1.8.12 item 31a) and \"none\" stay, a 2.1-only one (VK TURN Proxy) is dropped",
-      saved.get("csqtt@2.5") == {"windows": "focsq", "linux": "csqsocks", "android": "csqttapp", "macos": "none"} and saved.get("csqtt") == {"windows": "focsq"}, saved)
+      saved.get("csqtt@2.5") == {"windows": "focsq", "linux": "csqsocks", "android": "csqttapp", "macos": "none"}, saved)
+check("[4] the plain \"csqtt\" key is 2.1's: FOCSQ (2.5 only) is not stored there (1.8.13 item 7)", saved.get("csqtt") == {}, saved.get("csqtt"))
 check("[4] …and no other line's key is invented (csqtt@9.9 dropped)", "csqtt@9.9" not in saved, sorted(saved))
-check("[4] MRTT is a fork (operator 2026-11-25): its own key \"mrtt\" keeps the MRTT app and \"none\", drops apps it does not offer (Rawline too since MRTT 1.3, item 29); csqtt@mrtt is no key",
-      saved.get("mrtt") == {"android": "mrttapp", "macos": "none"} and "csqtt@mrtt" not in saved, (saved.get("mrtt"), sorted(saved)))
+check("[4] MRTT is a fork (operator 2026-11-25): its own key \"mrtt\" keeps the MRTT app, Rawline (MRTT 2.x from 1.2.3, 1.8.13) and \"none\", drops apps it does not offer; csqtt@mrtt is no key",
+      saved.get("mrtt") == {"android": "mrttapp", "windows": "rawline", "macos": "none"} and "csqtt@mrtt" not in saved, (saved.get("mrtt"), sorted(saved)))
 
 print("\n[3] the Client rosters sheet")
 P.TURN_ROSTER_PATH = os.path.join(TMP, "turn-roster.json")

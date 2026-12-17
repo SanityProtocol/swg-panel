@@ -1,13 +1,13 @@
 <p align="center"><b>English</b> · <a href="README.ru.md">Русский</a> · <a href="README.technical.md">Technical (EN)</a> · <a href="README.technical.ru.md">Техническое (RU)</a></p>
 
-<p align="center"><code>1.8.12-beta</code></p>
+<p align="center"><code>1.8.13-beta</code></p>
 
 <!-- WHATS-NEW:START -->
-> **What's new in 1.8.12-beta** — [full changelog](CHANGELOG.md)
-> - **Failover nodes.** A second server can be a live, read-only copy of a node, so pointing the node's domain at it is the whole failover — nobody re-imports a config.
-> - **Speed and volume limits.** Users, groups and devices can have a speed limit and a volume limit per day, week, month or in total; at the limit a device is cut off or slowed.
-> - **People pick their own app.** The subscription page lets each person choose the app for each connection, with layouts for a computer and a tablet; MCRF, Rawline and MRTT join the apps, and apps that VK's closing of guest calls on 2 December left without a way in are no longer offered.
-> - **WARP over MASQUE, backup exits, big fleets.** A WARP exit can run over MASQUE where WireGuard to Cloudflare is cut, an exit can have backup exits, and the panel and its nodes keep up with 10,000 users.
+> **What's new in 1.8.13-beta** — [full changelog](CHANGELOG.md)
+> - **csqtt 2.6, with scanner protection.** csqtt 2.5 servers move to 2.6 by themselves and subscription pages hand out its app; a new server answers only apps that pass its check, and on servers you already have the protection is off until you turn it on.
+> - **Messages to your users.** Send one once — to everyone, or to chosen servers, groups, users and devices — and the csqtt 2.6 app shows it.
+> - **VK Teams and Dion call links.** The shared pool and each user take them beside VK ones, and a csqtt 2.6 server can have its own VK and Dion accounts.
+> - **Stored configs after a Transfer, names for connections.** The new panel opens the moved users' stored configs and stores new ones, and a connection added from a link or a QR code is named after the device.
 <!-- WHATS-NEW:END -->
 
 ---
@@ -105,14 +105,15 @@ subscription and no one else sitting in the middle of your traffic.
   runs until it closes.
 - **Turn-proxies built in.** Integrates with the leading **vk-turn-proxy** relay servers and their client
   apps — wrap traffic through VK TURN relays to slip past even the toughest blocks, all from the panel. A shared pool of
-  VK call links hands each user a link, and every 6 hours (a switch, on by default) asks VK whether each link still
-  exists, moving the users of one VK says is gone to another.
+  call links — VK, VK Teams and Dion — hands each user links of every kind, each going only to the apps that read it, and
+  every 6 hours (a switch, on by default) asks VK whether each VK link still exists, moving the users of one VK says is
+  gone to another.
 - **WDTT servers.** A whole VPN server that hides inside a VK-video-call-shaped stream. Where a
   turn-proxy fronts a tunnel you already have, a **WDTT** server *is* the tunnel — create it like any
   other interface, pick one of four forks, and hand people a password instead of a key. Its config
   lands on their subscription page next to everything else, app download included.
 - **csqtt servers too.** The same idea on a newer, faster datapath — create it like any other interface
-  and hand out a password. Each server runs csqtt 2.1 or 2.5 (switchable, keeping its users; a new one starts on 2.5); a 2.5 server can tell
+  and hand out a password. Each server runs csqtt 2.1 or 2.6 (switchable, keeping its users; a new one starts on 2.6, which answers only apps that pass its check and takes no WRAP — a server made before keeps both protections off until you turn them on); a 2.6 server can tell
   every user's app which apps, domains and addresses skip the tunnel — with exceptions for chosen people, groups or
   devices, who get their own rule or none (a device's beats its user's, a user's beats a group's). Note that **csqtt is free for personal use only**; running one commercially
   needs a licence from its author ([details](THIRD-PARTY.md)).
@@ -416,13 +417,23 @@ Its limits:
 - **Get past tougher blocks (optional).** If plain VPN traffic is blocked on a network, swgPanel can wrap
   it through a **turn-proxy** — set up under a server’s details and in **Settings → Turn proxies**.
   Where a server runs both csqtt lines, **Settings → Turn proxies → Default client apps** keeps a default app per line:
-  a **2.1 / 2.5** switch above the operating systems picks which line you are choosing for, and each line lists only
-  the apps that speak it. Leave 2.5 unset and its servers follow 2.1's choice, as before.
+  a **2.1 / 2.6** switch above the operating systems picks which line you are choosing for, and each line lists only
+  the apps that speak it. Leave 2.6 unset and its servers follow 2.1's choice, as before.
   The default app is the one a subscription page recommends; where other apps fit the server on that device, the person
   taps the app's badge on its card to pick one of them, and the device remembers it for every server of that kind.
   Slow plain-mode apps and, on a phone, command-line clients are offered only when they are your default.
   WireGuard and AmneziaWG cards work the same way: AmneziaVPN by default, or AmneziaWG, WireGuard, MCRF, Rawline and, on
   Android, WINGS V — wherever the app exists for that device.
+- **See the streams each server holds.** Point at the online count on a csqtt or hackdiaz card in a server's
+  **Turn proxies** (tap it on a phone): the list shows how many streams the server holds open, and how many are each
+  device's; MRTT gives its total only. A server that does not report streams — WDTT, csqtt before 2.6, a hackdiaz
+  proxy on Docker or one whose log lines are not kept — shows the list as before.
+- **Write to your users.** **Users → Messages** (the third icon beside Groups, there once you have a csqtt server):
+  write a message once — to everyone, or to chosen servers, groups, users and devices — and keep it up for 1 to 90 days.
+  The panel sends it to every csqtt server where they have a device, and the csqtt 2.6 app shows it: at once on a
+  connected phone, on the others at their next connection. Plain text, up to 1 000 characters, 20 live at a time; each
+  one says how many devices already have it, and an edit or a delete reaches the phones the same way. Older app
+  versions don't show messages.
 - **Manage it from your phone.** On a phone the panel opens in its own layout — a tab bar at the bottom, lists as cards,
   windows that slide up and close with a swipe down or the phone's Back. Swipe a row left (or tap its ⋮) for its actions.
   **More → Desktop view** switches to the full desktop layout and back. It can be added to the home screen as an app.
@@ -686,7 +697,7 @@ Note that **csqtt is noncommercial-only** — commercial use needs a separate li
 - [lebrit](https://github.com/lebrit/qwdtt-legacy-android)
 - [vnenapravo7-source](https://github.com/vnenapravo7-source/mcrf) — MCRF, a client for csqtt, WDTT and WireGuard on Android and
   [Windows](https://github.com/vnenapravo7-source/mcrf-desktop)
-- [ttrroyy](https://github.com/ttrroyy/MRTT) — MRTT (a server on qWDTT's core with its own app: VK Teams by default, a VK or MAX account as fallback), [Rawline](https://github.com/ttrroyy/Rawline) (desktop) and [RawlineMobile](https://github.com/ttrroyy/RawlineMobile), clients for csqtt 2.5, WDTT and hackdiaz (their releases speak MRTT 1.0, which the panel no longer runs)
+- [ttrroyy](https://github.com/ttrroyy/MRTT) — MRTT (a server on qWDTT's core with its own app: VK Teams by default, a VK or MAX account as fallback), [Rawline](https://github.com/ttrroyy/Rawline) (desktop) and [RawlineMobile](https://github.com/ttrroyy/RawlineMobile), clients for csqtt 2.5, MRTT (from Rawline 1.2.3 and RawlineMobile 1.2.0), WDTT and hackdiaz
 
 **Routing / geo-data lists** — the domain & IP lists behind smart routing:
 

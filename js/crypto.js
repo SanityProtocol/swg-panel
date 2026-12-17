@@ -13,7 +13,7 @@
  */
 
 import { b64, esc, url, tkey } from "./util.js";
-import { T, Tsplit, srvText } from "./i18n.js";
+import { T, Tsplit, srvText, plural } from "./i18n.js";
 import { Store, api, bus } from "./store.js";
 import { Ic, Sheet, Panel, toast, copy, closeModal, pushModal } from "./ui.js";
 import { turnFork, turnForkList, forkLabel } from "./turn-catalog.js";
@@ -153,17 +153,24 @@ export async function ivkUnseal(privRaw, blob) {     // open a {eph, ct, mac} bl
 // Enable / disable interface-key escrow. Enabling mints the vault X25519 keypair once (private half SK-wrapped)
 // so nodes seal their interface keys PROACTIVELY — the key has to be escrowed BEFORE a wipe. Disabling keeps the
 // keypair + blobs (so re-enabling reuses them) and just stops the panel handing nodes the vault key.
+// A new vault X25519 key pair: the public half, and the private half wrapped under the SK — minted in the browser.
+async function _ivkMint(sk) {
+  const kp = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
+  const pubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
+  const pk8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey));
+  return { ivk_pub: b64(pubRaw), ivk_priv_by_sk: await subEnc(sk, pk8.slice(-32)) };
+}
+// …and where a vault has none, one at unlock, escrow left as it is: a vault from before 1.4.0 whose interface-key escrow was never
+// turned on has no key pair, and another panel seals a transfer's keys to it (docs/TRANSFER-KEYS-PLAN.md). Best-effort.
+async function _ivkMintIfMissing(v) {
+  try { if (_subSK && v && v.data && v.data.exists && !v.data.ivk_pub) await api.post("/api/sub/ivk", { mint: true, ...await _ivkMint(_subSK) }); } catch (_) {}
+}
 export async function ivkSetEscrow(enabled) {
   if (!enabled) { const r = await api.post("/api/sub/ivk", { enabled: false }); if (!r || !r.ok) throw new Error(srvText(r) || T("couldn't disable escrow")); return false; }
   const sk = subSKCached(); if (!sk) throw new Error(T("Unlock the Encryption Vault first."));
-  const body = { enabled: true };
+  let body = { enabled: true };
   const v = await api.subVault();
-  if (!(v && v.ok && v.data && v.data.ivk_pub)) {   // first enable → mint the keypair in the browser
-    const kp = await crypto.subtle.generateKey({ name: "X25519" }, true, ["deriveBits"]);
-    const pubRaw = new Uint8Array(await crypto.subtle.exportKey("raw", kp.publicKey));
-    const pk8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", kp.privateKey));
-    body.ivk_pub = b64(pubRaw); body.ivk_priv_by_sk = await subEnc(sk, pk8.slice(-32));
-  }
+  if (!(v && v.ok && v.data && v.data.ivk_pub)) body = { ...body, ...await _ivkMint(sk) };   // first enable → mint the keypair in the browser
   const r = await api.post("/api/sub/ivk", body); if (!r || !r.ok) throw new Error(srvText(r) || T("couldn't enable escrow"));
   return true;
 }
@@ -222,6 +229,7 @@ export function lockVault() {
   subForget();
   try { localStorage.removeItem(_SK_PERSIST); } catch (_) {}
   try { for (const k in _healTried) delete _healTried[k]; } catch (_) {}
+  takeOver.left = []; takeOver.orphan = false; takeOver.from = [];   // nothing to tell with a locked vault
   Store.configEpoch++; bus.emit();
   try { toast(T("Encryption Vault locked on this device."), "ok"); } catch (_) {}
 }
@@ -244,6 +252,7 @@ export async function subBootRestore() {
       if (!ok) { subForget(); return; }                                       // stale SK (a different/reset vault) → discard, never trust
     }
     _subSK = key;
+    _ivkMintIfMissing(v);
   } catch (_) { subForget(); }
 }
 // Unwrap the SK from the vault with the panel password → cache it.
@@ -263,8 +272,10 @@ export async function subUnlock(password) {
     try { await api.subVaultSet({ salt: v.data.salt, sk_by_pw: v.data.sk_by_pw, sk_check: v.data.sk_check,
       sk_verify: await subEnc(_subSK, new TextEncoder().encode(SUB_CHECK)) }); } catch (_) {}   // the wrap is resent verbatim — the server merges, so the escrow keypair survives
   }
+  _ivkMintIfMissing(v);
+  const pass = subTakeOver(); pass.catch(() => {});   // a transfer's keys first: a publish below, or a transfer's sealing, waits for it
   try { subFlushPending(); } catch (_) {}   // save anything the operator skipped earlier this session (incl. overwriting a stale rotate blob)
-  try { subAutoHeal(); } catch (_) {}   // key just became available → silently publish anything left unpublished while locked
+  try { subAutoHeal(pass); } catch (_) {}   // key just became available → silently publish anything left unpublished while locked
   return _subSK;
 }
 // Re-wrap the vault under a NEW panel password so the convenience cache keeps auto-unlocking after a password
@@ -298,8 +309,10 @@ export async function subUnlockWithKey(keyB64) {
   }
   _subSK = key;
   try { sessionStorage.setItem(_SK_CACHE, b64(bytes)); if (subPersistOn()) localStorage.setItem(_SK_CACHE, b64(bytes)); } catch (_) {}
+  _ivkMintIfMissing(v);
+  const pass = subTakeOver(); pass.catch(() => {});   // as subUnlock: a transfer's keys first
   try { subFlushPending(); } catch (_) {}
-  try { subAutoHeal(); } catch (_) {}
+  try { subAutoHeal(pass); } catch (_) {}
   return _subSK;
 }
 // Does this string look like an encryption key (base64 of 32 bytes) rather than a password? Used by the prompts
@@ -591,6 +604,7 @@ export async function subMaybePublish(userId, peerId, privkey, psk) {
   try {
     if (Store.storeMode !== "encrypted" || !peerId || !subSKCached()) return;
     const uid = userId || SUB_ORPHAN;                      // unassigned → the orphan bucket
+    await _takeChain;                                      // a take-over in flight (an unlock starts one) may be re-sealing this key
     const unlockKey = await ensureUserUnlockKey(uid);
     if (!unlockKey) {
       // NOT silent. This returns before anything throws, so it skipped the very reporting the catch below
@@ -599,7 +613,14 @@ export async function subMaybePublish(userId, peerId, privkey, psk) {
       // its recovery branch *because* a key is present, fails to unwrap it, and returns null). Seen for real:
       // every rekey of an unassigned peer reported success while its config reached no store at all, and the
       // QR died with the tab that made it. Say so on the peer's row, like the sibling failure does.
-      throw new Error(T("its encryption bucket was sealed with a previous encryption key"));
+      // A key still sealed by the panel it came from is taken over later in this tab, and the config is stored then: it waits
+      // where a publish skipped while the vault was locked waits (subFlushPending runs after a pass that took something over).
+      if (sealedElsewhere(uid)) _pendingPublish.set(peerId, { userId, privkey, psk });
+      throw new Error(uid === SUB_ORPHAN && sealedElsewhere(uid)
+        ? T("the unassigned devices' encryption key is still sealed by the panel they came from — take it over on the Users screen")
+        : sealedElsewhere(uid)
+        ? T("its user's encryption key is still sealed by the panel it came from — take it over on the Users screen")
+        : T("its encryption bucket was sealed with a previous encryption key"));
     }
     await subEncryptPeer(uid, peerId, privkey, psk, unlockKey);
   } catch (e) {
@@ -627,7 +648,8 @@ export async function subFlushPending() {
   if (Store.storeMode !== "encrypted" || !subSKCached() || !(_pendingPublish.size || _pendingKeep.size)) return;
   let n = 0;
   for (const [peerId, p] of [..._pendingPublish]) {
-    try { await subMaybePublish(p.userId, peerId, p.privkey, p.psk); _pendingPublish.delete(peerId); n++; } catch (_) {}
+    _pendingPublish.delete(peerId);   // one still waiting on a transfer's take-over puts itself back (subMaybePublish)
+    try { await subMaybePublish(p.userId, peerId, p.privkey, p.psk); n++; } catch (_) {}
   }
   const tried = _pendingKeep.size;
   for (const a of [..._pendingKeep.values()]) if ((await exitKeepRouter(...a)) === true) n++;   // a dial-in router's key, the same way
@@ -684,9 +706,8 @@ export async function subPublishOrPrompt(userId, peerId, privkey, psk) {
     });
     if (!ok) { _pendingPublish.set(peerId, { userId, privkey, psk }); return; }   // skipped → remember, so a later in-session unlock still saves it (incl. overwriting a stale rotate blob)
   }
-  const err = await subMaybePublish(userId, peerId, privkey, psk);
-  _pendingPublish.delete(peerId);   // published → no longer pending
-  return err;
+  _pendingPublish.delete(peerId);   // published → no longer pending (one waiting on a transfer's take-over puts itself back)
+  return subMaybePublish(userId, peerId, privkey, psk);
 }
 // A subscription-affecting action that DOESN'T hand us a fresh private key (e.g. assigning an EXISTING peer to a
 // user, which keeps its key) can still leave that user with an unpublished peer → an empty "Not ready yet" QR on
@@ -889,12 +910,232 @@ export async function ifaceKeyAutoRestore() {
   } finally { _ikRunning = false; }
 }
 
-export async function subAutoHeal() {
-  if (Store.storeMode !== "encrypted" || !subSKCached() || _autoHealRunning) return;
+/* ── A TRANSFER'S KEYS (docs/TRANSFER-KEYS-PLAN.md) ──────────────────────────────────────────────
+   A node transferred from another panel brings its users' keys wrapped under THAT panel's vault key, which this one does
+   not hold: their links keep opening, but here their stored configs never open and a new device's is never stored. This
+   panel takes them over — the same unlock key, re-wrapped under this vault's key — from either of two sources:
+     · the sealed copy the other panel's browser made for this vault at the transfer (nothing to paste), or
+     · that panel's encryption key, pasted here once (a transfer made before this existed, or the other panel is gone).
+   ONE RULE guards both: a slot is re-wrapped only when this vault's key does NOT open it — a slot this panel minted is
+   never touched — and the key inside is proved: the pasted key opened the slot itself, or a sealed copy's key opens one of
+   the user's stored configs. The server replaces only the exact wrap examined. The unlock key never changes, so every
+   blob and every link under it stays valid. Nothing here leaves the browser but wraps under this vault's own key. */
+
+// Seal each moved user's unlock key (and link token) to the far panel's vault PUBLIC key — the sending side, in this browser.
+// Only that vault opens the result. A slot this vault cannot open itself (it came here by a transfer and was never taken
+// over) is left out: it goes the paste way there. -> {uid: {eph, ct, mac}}
+export async function sealUsersFor(vaultPub, uids) {
+  const sk = subSKCached(); if (!sk || !vaultPub) return {};
+  await _takeChain;                     // an unlock's take-over first: a slot it is re-sealing here can go sealed on
+  const recs = await subUsersMap(true);
+  // A read that failed is no answer: the caller stops rather than moving the node without the keys its check promised.
+  if (recs === SUB_USERS_UNREAD) throw new Error(T("Couldn't read the users' keys just now — try again in a moment."));
+  const out = {};
+  for (const uid of uids || []) {
+    const rec = recs[uid];
+    if (!rec || !rec.unlock_by_sk) continue;
+    let u;
+    try { u = await subDec(sk, rec.unlock_by_sk); } catch (_) { continue; }
+    if (u.length !== 32) continue;
+    let t = "";
+    if (rec.token_by_sk) { try { t = new TextDecoder().decode(await subDec(sk, rec.token_by_sk)); } catch (_) {} }
+    try { out[uid] = await ivkSeal(vaultPub, new TextEncoder().encode(JSON.stringify({ v: 1, uid, u: b64(u), t }))); } catch (_) {}
+  }
+  return out;
+}
+
+// What the last pass could NOT take over — the screens read it: users whose key is still sealed by another panel, whether the
+// unassigned devices' configs are, and the panels named by those arrivals. Empty while the vault is locked (nothing to tell
+// with). `hidden`: the Users strip was put away for this page load.
+export const takeOver = { left: [], orphan: false, from: [], hidden: false };
+export function sealedElsewhere(uid) { return takeOver.left.includes(uid) || (uid === SUB_ORPHAN && takeOver.orphan); }
+// The panels to name: the arrivals' own, else every panel a node here came from.
+export function takeOverFrom() {
+  if (takeOver.from.length) return takeOver.from;
+  return [...new Set((Store.nodes || []).map(n => (n.transferred_from || {}).url).filter(Boolean))];
+}
+const _opens = async (key, wrap) => { try { return await subDec(key, wrap); } catch (_) { return null; } };
+async function _openArrival(priv, uid, box) {
+  try {
+    const j = JSON.parse(new TextDecoder().decode(await ivkUnseal(priv, box)));
+    const u = j && j.v === 1 && j.uid === uid && typeof j.u === "string" ? _b64ToBytes(j.u) : null;
+    return u && u.length === 32 ? { u, t: typeof j.t === "string" ? j.t : "" } : null;
+  } catch (_) { return null; }
+}
+// The devices whose configs a bucket holds: a user's, or — for the orphan bucket — the ones the panel lists for it (an assigned
+// device's config stays there until it moves to its user's bucket, so the unassigned list is not all of them).
+const _bucketPeers = (uid, rec) => uid === SUB_ORPHAN && Array.isArray(rec && rec.blob_peers) ? rec.blob_peers
+  : uid === SUB_ORPHAN ? Store.unassignedPeers().map(p => p.id) : Store.peersOfUser(uid).map(p => p.id);
+// A sealed copy's key opens one of the bucket's stored configs: true; false = it opens none (never settled); null = a read
+// failed (later); "none" = no stored config to lose. A user's configs share one key, so the first one answers; the orphan
+// bucket's may be under several arrivals' keys, so any one it opens does.
+async function _proveOnBlob(uid, rec, keyBytes) {
+  const k = await _importAes(keyBytes, ["decrypt"]);
+  let seen = false;
+  for (const pid of _bucketPeers(uid, rec)) {
+    let g; try { g = await api.subBlobGet(pid); } catch (_) { return null; }
+    if (!g || g.ok === false) return null;
+    if (!g.data || !g.data.sec || g.data.user_id !== uid) continue;
+    if (await _opens(k, g.data.sec)) return true;
+    seen = true;
+    if (uid !== SUB_ORPHAN) return false;
+  }
+  return seen ? false : "none";
+}
+// The orphan bucket keeps a key of its own here (`own`, a CryptoKey): the configs that came under the arrived key are
+// re-encrypted under it — an unassigned device's in this bucket, an assigned one's into its user's bucket, which is where it
+// moves anyway (no link involved for the first; for the second `userKey(uid)` gives the user's key, null while it is still
+// sealed elsewhere). True only when nothing the arrived key opens was left behind and no read or write failed, so a blip
+// never drops the arrival's key, the only one that opens what is left.
+async function _reencryptOrphan(own, rec, keyBytes, userKey) {
+  const arrived = await _importAes(keyBytes, ["decrypt"]);
+  let failed = 0;
+  for (const pid of _bucketPeers(SUB_ORPHAN, rec)) {
+    try {
+      const g = await api.subBlobGet(pid);
+      if (!g || g.ok === false) { failed++; continue; }
+      const sec = g.data && g.data.sec;
+      if (!sec || g.data.user_id !== SUB_ORPHAN || await _opens(own, sec)) continue;
+      const plain = await _opens(arrived, sec);
+      if (!plain) continue;                                            // another arrival's, or a key this vault replaced
+      const p = Store.peer(pid);
+      if (!p) { failed++; continue; }                                  // not in this tab's roster yet: a later pass
+      if (!p.user_id) {
+        const r = await api.subBlob({ user_id: SUB_ORPHAN, peer_id: pid, sec: await subEnc(own, plain) });
+        if (!r || r.ok === false) failed++;
+        continue;
+      }
+      const uk = await userKey(p.user_id);                             // its user's key still sealed elsewhere: a later pass
+      const s = uk && JSON.parse(new TextDecoder().decode(plain));
+      if (!s || !s.k) { failed++; continue; }
+      await subEncryptPeer(p.user_id, pid, s.k, s.p, uk);
+    } catch (_) { failed++; }
+  }
+  return failed === 0;
+}
+async function _settle(b) { try { const r = await api.subSettle(b); return !!(r && r.ok !== false); } catch (_) { return false; } }
+// A pass logs the users it takes over by name up to this many; the rest are one row (the activity log keeps EVENTS_CAP in all).
+const TAKE_LOG_NAMED = 10;
+// One pass. `pastedB64`: the other panel's encryption key, from the screen; never kept. -> {took, opened, unread?} (opened:
+// arrivals the pasted key opened; unread: the users could not be read, so nothing was tried). Throws only on a paste that is
+// not a key.
+async function _takeOverPass(pastedB64) {
+  const sk = subSKCached(); if (!sk) return { took: 0, opened: 0 };
+  // With config storage off there is nothing to take over for: no stored configs, and no links (the panel refuses
+  // subscriptions without it). Nothing is announced; turning storage on starts the pass that takes the keys over.
+  if (Store.storeMode !== "encrypted") return { took: 0, opened: 0 };
+  let pasted = null;
+  if (pastedB64 != null) {
+    const raw = _b64ToBytes(String(pastedB64).trim());
+    if (raw.length !== 32) throw new Error(T("That doesn't look like an encryption key."));
+    pasted = await _importAes(raw, ["decrypt"]);
+  }
+  const recs = await subUsersMap(true);
+  if (recs === SUB_USERS_UNREAD) return { took: 0, opened: 0, unread: true };   // learned nothing: the last answer stands
+  // A slot this vault cannot open is another panel's only when it came by a transfer: noted so, or on a panel some node came
+  // to by one (a transfer from before the notes). Anywhere else it is this panel's own under a key it replaced — the
+  // «previous encryption key» case, which has its own advice.
+  const arrivedHere = (Store.nodes || []).some(n => n && n.transferred_from);
+  let priv;
+  const vaultPriv = async () => (priv !== undefined ? priv : (priv = await ivkVaultPriv().catch(() => null)));
+  const left = [], from = new Set();
+  let orphan = false, took = 0, opened = 0, named = 0, unnamed = 0;
+  const stays = (uid, x) => { if (uid === SUB_ORPHAN) orphan = true; else if (!left.includes(uid)) left.push(uid); if (x && x.from) from.add(x.from); };
+  const settleSlot = async b => {
+    const quiet = b.user_id !== SUB_ORPHAN && named >= TAKE_LOG_NAMED;
+    const ok = await _settle(quiet ? { ...b, quiet: true } : b);
+    if (ok && b.user_id !== SUB_ORPHAN) { if (quiet) unnamed++; else named++; }
+    return ok;
+  };
+  // The orphan bucket last: an assigned device's config in it moves to its user's bucket, whose key this pass may take over first.
+  const ents = Object.entries(recs).sort(([a], [b]) => (a === SUB_ORPHAN) - (b === SUB_ORPHAN));
+  // A user's key for such a config, from this pass's one read (no read per device): the one it took over, this vault's own,
+  // null while still sealed elsewhere; a user with none yet gets one, as any user's first stored config does.
+  const ukeys = new Map();
+  const userKey = async uid => {
+    if (!ukeys.has(uid)) {
+      const r = recs[uid], u = r && r.unlock_by_sk ? await _opens(sk, r.unlock_by_sk) : null;
+      ukeys.set(uid, u ? await _importAes(u, ["encrypt", "decrypt"]) : r && r.unlock_by_sk ? null : await ensureUserUnlockKey(uid));
+    }
+    return ukeys.get(uid);
+  };
+  for (const [uid, rec] of ents) {
+    if (!rec || !rec.unlock_by_sk || uid.startsWith("_x_")) continue;    // a node's router keys never travel
+    const xs = (rec.xfer || []).filter(x => x && typeof x.by_sk === "string");
+    const ownBytes = await _opens(sk, rec.unlock_by_sk);
+    if (ownBytes && !xs.length) continue;                                // this vault's own key, nothing arrived: the usual case
+    const slotX = xs.find(x => x.by_sk === rec.unlock_by_sk);
+    // the orphan bucket's own key, once this vault holds it: now, or from its slot taken over below
+    let ownKey = ownBytes && uid === SUB_ORPHAN ? await _importAes(ownBytes, ["encrypt", "decrypt"]) : null;
+    const cands = [];
+    if (!ownBytes && (slotX || arrivedHere)) cands.push({ by: rec.unlock_by_sk, slot: true, x: slotX });
+    for (const x of xs) {
+      if (x.by_sk === rec.unlock_by_sk) { if (ownBytes) await _settle({ user_id: uid, arrived: x.by_sk }); }   // this vault's all along (a homecoming): forget the note
+      else if (uid === SUB_ORPHAN) cands.push({ by: x.by_sk, slot: false, x });
+    }
+    for (const c of cands) {
+      let key = null, token = "", sealed = false;
+      if (pasted) { const u = await _opens(pasted, c.by); if (u && u.length === 32) { key = u; opened++; } }
+      if (!key && c.x && c.x.sealed) { const p = await vaultPriv(); const o = p && await _openArrival(p, uid, c.x.sealed); if (o) { key = o.u; token = o.t; sealed = true; } }
+      if (!key) { stays(uid, c.x); continue; }
+      if (!c.slot) {                                                     // the orphan bucket's arrival beside a key of its own
+        if (ownKey && await _reencryptOrphan(ownKey, rec, key, userKey) && await _settle({ user_id: uid, arrived: c.by })) took++;
+        else stays(uid, c.x);
+        continue;
+      }
+      if (sealed) { const pr = await _proveOnBlob(uid, rec, key); if (pr === false || pr === null) { stays(uid, c.x); continue; } }
+      const body = { user_id: uid, arrived: c.by, unlock_by_sk: await subEnc(sk, key) };
+      // the link token by the same rule, on its own: re-wrapped only while this vault cannot open it — a link rotated here
+      // since the transfer is this vault's already, and the older token must not come back over it (nor over one rotated
+      // while this pass runs: the server replaces only the wrap examined here)
+      if (rec.token_by_sk && !(await _opens(sk, rec.token_by_sk))) {
+        const tb = pasted ? await _opens(pasted, rec.token_by_sk) : null;
+        const t = tb ? new TextDecoder().decode(tb) : token;
+        if (t) { body.token_by_sk = await subEnc(sk, new TextEncoder().encode(t)); body.token_arrived = rec.token_by_sk; }
+      }
+      if (await settleSlot(body)) {
+        took++;
+        const k = await _importAes(key, ["encrypt", "decrypt"]);
+        if (uid === SUB_ORPHAN) ownKey = k; else ukeys.set(uid, k);
+      }
+      else stays(uid, c.x);
+    }
+  }
+  if (unnamed) { try { await api.subSettle({ summary: unnamed }); } catch (_) {} }
+  const was = JSON.stringify([takeOver.left, takeOver.orphan, takeOver.from]);
+  takeOver.left = left; takeOver.orphan = orphan; takeOver.from = [...from];
+  if (took) {
+    subUsersForget(); Store.configEpoch++;
+    _blobEnsured.clear();                          // a device whose config could not be stored is tried again on its next open,
+    subFlushPending().catch(() => {});             // and one made in this tab while its key was sealed elsewhere is stored now
+  }
+  if (took || JSON.stringify([left, orphan, takeOver.from]) !== was) bus.emit();   // a heal pass that changed nothing re-renders nothing
+  if (took) { try { toast(T("Took over the encryption keys of {v1}.", { v1: plural(took, "user") }), "ok"); } catch (_) {} }
+  return { took, opened };
+}
+// Passes run one after another: the screen's paste waits for a background pass instead of racing it.
+let _takeChain = Promise.resolve();
+export function subTakeOver(pastedB64) {
+  const run = () => _takeOverPass(pastedB64);
+  const p = _takeChain.then(run, run);
+  _takeChain = p.catch(() => {});
+  return p;
+}
+
+// `pass`: a take-over the caller already started (an unlock starts one before anything else reads the escrow).
+export async function subAutoHeal(pass) {
+  if (Store.storeMode !== "encrypted" || !subSKCached()) return;
+  // A transfer's keys first. Queued even while a heal runs — passes run one after another — so an arrival that lands
+  // mid-heal is not dropped.
+  const p = pass || subTakeOver(); p.catch(() => {});
+  if (_autoHealRunning) return;
   _autoHealRunning = true;
   try {
-    let st; try { st = await api.subUsers(); } catch (_) { return; }
-    const users = (st && st.data && st.data.users) || {};
+    try { await p; } catch (_) {}               // what it takes over, the heal below can publish into
+    // The read the take-over pass just made (one /api/sub/users a pass, not two); one that took something over dropped it,
+    // so this one reads again.
+    const users = await subUsersMap();
+    if (users === SUB_USERS_UNREAD) return;
     let healed = 0;
     for (const uid of Object.keys(users)) {
       const u = users[uid] || {};
@@ -1072,7 +1313,8 @@ function _b64ToBytes(b64) { try { const s = atob(String(b64 || "").trim()); cons
 
 // Client-import artifact for a peer behind a turn-proxy — the per-fork wire formats live in the shared
 // turn-artifacts.js (window.SWGTurn), loaded by both the admin app and the subscription page.
-export function turnArtifact(baseConf, tp, vkLink, vkLinks, asClient, os) {
+// `title` — the connection's title (js/peer-ui.js connTitleOf): the app's own per-(fork, OS) server name wins, else it names the connection.
+export function turnArtifact(baseConf, tp, vkLink, vkLinks, asClient, os, title) {
   const fork = turnFork(tp.service);
   if (SWGTurn.setForkLabel) SWGTurn.setForkLabel(forkLabel);   // {fork} in a server name is the catalog's name (q189 HE-8)
   if (SWGTurn.setCliAuthors) SWGTurn.setCliAuthors(f => ((((Store.turnCatalog || {}).servers) || []).find(x => x.id === f) || {}).cli_authors);   // the served CLI builds
@@ -1081,7 +1323,7 @@ export function turnArtifact(baseConf, tp, vkLink, vkLinks, asClient, os) {
   // no device context yet; the sub page can pass the visitor's OS later).
   const native = (typeof SWGTurn.nativeEncoder === "function") ? SWGTurn.nativeEncoder(fork) : null;
   const cs = turnClientSettingsFor(fork, asClient || native, os);
-  return SWGTurn.artifact(baseConf, tp, vkLink, cs, vkLinks, asClient);
+  return SWGTurn.artifact(baseConf, tp, vkLink, cs, vkLinks, asClient, title);
 }
 // The client apps a server offers → {id, encoder, name, cls, plat, cross}, taken from the COMPAT MATRIX,
 // which is the one authority on whether a (fork, app) pairing connects at all — a client absent from it has
@@ -1434,7 +1676,7 @@ export function getConfig(pubkey, node, iface) {
   // escrow is no answer — and each of those marked the WHOLE peer: its WireGuard config stopped being asked for, blob
   // and all, and the sheets said "private key isn't available" and "No stored config — re-issue" about a working key.
   const miss = () => { _configMiss.set(mk, { epoch: Store.configEpoch, at: Date.now() }); };
-  const hit = () => { _configMiss.delete(mk); if (peer) subNoConfClear(peer.id); };
+  const hit = () => { _configMiss.delete(mk); _confSealed.delete(mk); if (peer) subNoConfClear(peer.id); };   // an older «sealed» verdict too: a take-over since opens it
   // encrypted-at-rest blob first (assigned peer + vault unlocked); else the transitional plaintext store.
   return blobConfig(peer, node, iface).then(c => {
     if (c === CONF_UNREACHABLE) { _confUnreach.set(mk, Date.now()); return null; }   // learned nothing — do NOT miss()
@@ -1501,4 +1743,56 @@ export function VaultPromptSheet({ opts, onDone }) {
       <div class="notice warn vp-skip"><${Ic} i="info"/><span><b>${T("If you skip:")}</b> ${opts.consequence || T("the action completes, but anything that needed the key won’t be saved.")}</span></div>
     </div>
   <//>`;
+}
+
+/* ── Taking over a transfer's keys: the screens (docs/TRANSFER-KEYS-PLAN.md §6, the operator's «A and C», 2026-12-16) ──
+   Normally there is nothing to show: the keys arrive sealed for this vault and the take-over runs by itself at an unlock.
+   These appear only for what it could not do alone — a transfer made before this existed (no sealed copies), the other
+   panel gone, plain HTTP, or an unlock skipped there — and ask for that panel's encryption key once. The strip on Users
+   covers every such user; the node's «Transferred here» sheet offers the same for its own users. */
+export function takeOverCount() { return takeOver.left.length; }
+const _fromText = () => takeOverFrom().join(", ") || T("from|another panel");   // after «from»: ru needs the genitive
+export function TakeOverField({ onDone, from }) {
+  const [k, setK] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
+  const go = async () => {
+    if (busy || !k.trim()) return;
+    setBusy(true); setErr("");
+    try {
+      const r = await subTakeOver(k);
+      if (r.unread) setErr(T("Couldn't read the users' keys just now — try again in a moment."));
+      else if (!r.opened) setErr(T("That key doesn't open these users' keys — it needs the encryption key of the panel they came from ({v1}).", { v1: from || _fromText() }));
+      else if (!r.took) setErr(T("The key fits, but the panel didn't save the keys just now — try again in a moment."));
+      else if (onDone) onDone(r);
+    } catch (e) { setErr(String((e && e.message) || e)); }
+    setK(""); setBusy(false);   // the other panel's key leaves the page with the attempt, whatever it did
+  };
+  return html`<${Fragment}>
+    <div class="field"><label>${from || takeOverFrom().length === 1 ? T("Encryption key of {v1}", { v1: from || takeOverFrom()[0] }) : T("The other panel's encryption key")}</label>
+      <input type="password" value=${k} autocomplete="off" spellcheck="false" onInput=${e => setK(e.target.value)} onKeyDown=${e => { if (e.key === "Enter") go(); }}/>
+      <div class="hint">${T("On that panel: Settings → Client configs → Encryption → «Show encryption key» → «Copy». The key is used only in this browser, only now, and is not kept anywhere.")}</div></div>
+    <button class="btn btn-primary btn-mini" disabled=${busy || !k.trim()} onClick=${go}>${busy ? T("Taking over…") : T("Take over the keys")}</button>
+    ${err ? html`<div class="formmsg err">${err}</div>` : null}
+  <//>`;
+}
+function TakeOverSheet() {
+  const n = takeOverCount();
+  return html`<${Sheet} title=${T("Take over keys from another panel")} width=${560} onClose=${closeModal}
+    foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><//>`}>
+    <p class="hint" style="margin:0 0 12px">${n
+      ? T("Moved here by a transfer from {v2}: {v1}. Paste that panel's encryption key once — this panel re-seals their keys with its own vault.", { v1: plural(n, "user"), v2: _fromText() })
+      : T("Unassigned devices came here by a transfer from {v1}. Paste that panel's encryption key once — this panel re-seals their configs with its own vault.", { v1: _fromText() })}</p>
+    <${TakeOverField} onDone=${() => closeModal()}/>
+    <div class="notice ok" style="margin-top:12px"><${Ic} i="check"/><span>${T("The users' keys don't change — only what they're sealed with. Their links and configs stay as they are.")}</span></div>
+  <//>`;
+}
+export function KeysSealedBanner() {
+  const n = takeOverCount();
+  if (!subSKCached() || takeOver.hidden || !(n || takeOver.orphan)) return null;
+  return html`<div class="banner warn"><${Ic} i="warn"/><div class="banner-body">
+    <b>${n ? T("Encryption keys still sealed by another panel: {v1}.", { v1: plural(n, "user") }) : T("Unassigned devices' configs are still sealed by another panel.")}</b>
+    ${" "}${T("They came here by a transfer from {v1}. Until they are taken over, their stored configs don't open here and new devices' configs aren't stored. Nothing changes for the users themselves.", { v1: _fromText() })}
+    <div class="chiprow" style="margin-top:9px">
+      <button class="btn btn-primary btn-mini" onClick=${() => pushModal(html`<${TakeOverSheet}/>`)}>${T("Take over the keys…")}</button>
+      <button class="btn btn-ghost btn-mini" onClick=${() => { takeOver.hidden = true; bus.emit(); }}>${T("Hide")}</button>
+    </div></div></div>`;
 }

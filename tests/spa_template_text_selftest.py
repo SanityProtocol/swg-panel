@@ -61,7 +61,7 @@ ALLOWED_CHUNKS = {
     },
     "commands, paths and files the operator types or greps": {
         "docker compose up -d", "systemctl status", "dkms status", "modprobe amneziawg", "mokutil --sb-state", "uname -r",
-        "swg-passwd", "swg-noded", "swg-node → ports:", "wg-keys.dat", "https://vk.ru/call/join/…",
+        "swg-passwd", "swg-noded", "swg-node → ports:", "wg-keys.dat",
         "ssh_user", "server_ip", "GET", "/metrics", "/api/v1/health", "/api/v1/servers", "/api/v1/servers/{id}/peers",
         "/api/v1/peers", "/api/v1/summary",
     },
@@ -79,7 +79,6 @@ ALLOWED_VALUES = {
         "user",                                             # a noun for plural() / pluralWord()
         "empty", "unassigned",                              # status ids for lifecycleIcon() / badgeWithReason()
         "baremetal", "docker", "#60a5fa", "#c084e8",        # a run kind and its colour for runLabel() / kindLabel()
-        "amurcanov",                                        # a fork id for forkLabel()
         "auto",                                             # `(ps.mesh_mode || "auto") === "auto"` — compared
     },
     "text of a file, a command or an address": {"conf", "PORT", '/udp"', "http://127.0.0.1:"},

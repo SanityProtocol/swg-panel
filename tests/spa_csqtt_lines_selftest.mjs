@@ -3,7 +3,7 @@
  *  [1] one line on offer (the default, no stand-in): no Version control anywhere — a 2.1-only panel looks exactly
  *      as it did
  *  [2] two lines, a node that can run both: the select lists csqtt 2.1 and csqtt 2.5, and the hint says what the
- *      chosen version means to the people on it (2.5 names the iPhone app)
+ *      chosen version means to the people on it, by its build's name and with no product named
  *  [3] two lines, an older node: 2.5 is offered but REFUSED with the reason (update the node), and the hint says so
  *      — never a silent disabled row the operator cannot explain
  *  [4] the switch as the node reports it: steady, switching (asked ≠ running, no failure), failed (the node's
@@ -14,8 +14,9 @@
  *  [7] q189 SPA-11 — a record naming a line the panel no longer offers (a stand-in line taken away) reads as the panel reads
  *      it (_csqtt_line_of: 2.1, what the node is sent): the card is not "switching" for ever; with the line back on offer
  *      the same record is a switch again
- *  [8] the fork badge names the line the server RUNS (operator, 2026-10-16: "amurcanov 2.5", no line of its own) — during a
- *      switch still the running one, and 2.1 for a node that reports no line
+ *  [8] csqttRunLine: the line the server RUNS (the fork it runs follows from it), and 2.1 for a node that reports no
+ *      line — what MRTT's own panel reads. The fork BADGE shows the saved line at once since 1.8.13 item 14 (forkBadge,
+ *      tests/spa_fork_badge_selftest.mjs)
  *  [9] App routing (2.5): the sheet's form → the record the panel stores — the built-in list is a direct list (dropped in
  *      tunnel mode), lists split on whitespace or commas; a stored rule round-trips the form ("every app" ignoring the
  *      app list is the panel's: csqtt_app_routing [1])
@@ -36,12 +37,12 @@
  *      so it shows the take-over notice instead of "missing" with Recreate, and a failed attempt is not "never created"
  *      (seen live on swgt, 10-24). Read from the source: both are components with hooks, not rendered here
  *
- *  [14] 1.8.12 item 28 — 2.1 is not offered for a NEW server: the create sheet's Version lists every served line but 2.1 and
- *      starts on 2.5 (CSQTT_CREATE_LINE), its note saying no iPhone connects; an existing 2.1 server's field still lists 2.1
+ *  [14] 1.8.12 item 28 — 2.1 is not offered for a NEW server: the create sheets offer every served line but 2.1 and
+ *      start on 2.5 (CSQTT_CREATE_LINE) — one version, so no Version field shows (the operator, 2026-12-16); an existing 2.1 server's field still lists 2.1
  *      and 2.5. The user's VK field shows for a csqtt or MRTT device as before (targetsWantVk) but warns only for a turn proxy
  *      or a WDTT server (targetsWarnVk), and every place that shows it passes that warning
  *
- * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <cqadopt|cqtwice|ifadopt|ifnever|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt|stopped|stoptomrtt|stopfrommrtt|vlines|createline|createlist|warnwdtt|warncsq|warnsite> plants one regression, expects RED.
+ * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <iphone|onever|noteraw|pick25|cqadopt|cqtwice|ifadopt|ifnever|dlnever|dlgone|dlwords|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt|stopped|stoptomrtt|stopfrommrtt|vlines|createline|createlist|warnwdtt|warncsq|warnsite|runfork|runcard> plants one regression, expects RED.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -53,12 +54,16 @@ const PLANTS = {
   vlines: ["turn.js", "  const offer = lines || Store.csqttLines || [];\n", "  const offer = Store.csqttLines || [];\n"],
   createline: ["iface.js", "useState(CSQTT_CREATE_LINE);", "useState(CSQTT_DEFAULT_LINE);"],
   createlist: ["iface.js", " lines=${(Store.csqttLines || []).filter(l => l !== CSQTT_DEFAULT_LINE)}/>", "/>"],
-  warnwdtt: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt");\n', "  return false;\n"],
-  warncsq: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt");\n', "  return (targets || []).some(isSelfContainedTgt);\n"],
+  warnwdtt: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));\n', "  return false;\n"],
+  warncsq: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));\n', "  return (targets || []).some(isSelfContainedTgt);\n"],
   warnsite: ["peer-ui.js", "<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>", "<${VkLinkField} user=${user} warn=${true}/>"],
   stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const lineNote", "  const stopped = false;\n  const lineNote"],
   stoptomrtt: ["turn.js", '<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}', '<p class="hint">${false ? T("Passwords stay the same for its {v1}'],
   stopfrommrtt: ["turn.js", '      : from === "mrtt" ? T("Passwords stay the same for its {v1}', '      : false ? T("Passwords stay the same for its {v1}'],
+  iphone: ["turn.js", "    : !n || to !== \"mrtt\" ? null : html`", "    : !n ? null : html`"],
+  onever: ["turn.js", "  if (ids.length < 2) return null;\n", ""],
+  noteraw: ["turn.js", "{ v1: csqttLineTag(l), v2: csqttLineTag(CSQTT_DEFAULT_LINE) });", "{ v1: l, v2: CSQTT_DEFAULT_LINE });"],
+  pick25: ["turn.js", 'T("The apps {v1} servers hand out.', 'T("The apps 2.5 servers hand out.'],
   hide: ["turn.js", "export const csqttLinesOn = () => (Store.csqttLines || []).length > 1;", "export const csqttLinesOn = () => true;"],
   blocked: ["turn.js", "  const blocked = moving && !csqttNodeLines(node).includes(want);", "  const blocked = false;"],
   unoffered: ["turn.js", "  if (!csqttLinesOn() && value === CSQTT_DEFAULT_LINE) return null;", "  if (!csqttLinesOn()) return null;"],
@@ -80,7 +85,10 @@ const PLANTS = {
   cqadopt: ["screen-nodes.js", "            ${_cAdopting.has(ifn) ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}", "            ${false ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}"],
   cqtwice: ["screen-nodes.js", "\n                             && !(_cAdopting.has(ifn) && (nrec.csqtt_candidates || []).some(c => c && c.iface === ifn)))", ")"],
   adopterr: ["iface.js", "    ${adopting && failErr   /*", "    ${false && failErr   /*"],
-  ifnever: ["iface.js", "  const never = !adopting && !!missing", "  const never = !!missing"],
+  ifnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !dlWait && !!missing"],
+  dlnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !adopting && !!missing"],
+  dlgone: ["iface.js", "  const awaiting = !adopting && !dlWait && (", "  const awaiting = !adopting && ("],
+  dlwords: ["iface.js", "(nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;", "(nrec.cmd_errors || {})[iface] === \"downloading MRTT\";"],
   ifadopt: ["iface.js", "  const adopting = ((isCsq ? nrec.csqtt_adopting : nrec.wdtt_adopting) || []).includes(iface);",
             "  const adopting = !isCsq && (nrec.wdtt_adopting || []).includes(iface);"],
   rswho: ["routing.js", " here=${here} onTyped=${typedOnly} cell=${e => html`<${WhoDevices} rep=${rep} e=${e} node=${node}/>`}", " here=${here}"],
@@ -89,7 +97,7 @@ const PLANTS = {
   ifopen: ["turn.js", "  const { line, setLine, lineDirty } = useCsqttPick(cfg, pick);", "  const { line, setLine, lineDirty } = useCsqttPick(cfg);"],
   picksame: ["turn.js", "export const csqttPickOf = (v, cfg) => (v && v !== csqttLineOf(cfg) ? v : null);", "export const csqttPickOf = (v, cfg) => v || null;"],
   pickdirty: ["turn.js", "line = picked || cur; return { line, lineDirty: line !== cur }; };", "line = picked || cur; return { line, lineDirty: !!picked }; };"],
-  ifpick: ["turn.js", " pick=${lineDirty ? line : null}/>", "/>"],
+  ifpick: ["turn.js", " pick=${lineDirty ? line : null} gpick=", " gpick="],   // csqtt-26: the guard's draft rides beside it
   lineof: ["turn.js", "return ((Store.csqttLines || []).includes(l) || csqttFixedLines().includes(l)) ? l : CSQTT_DEFAULT_LINE; };", "return (Store.csqttLines || []).includes(l) ? l : CSQTT_DEFAULT_LINE; };"],
   forkleave: ["turn.js", 'onChange(csqttForkLine(id) || (id === cur ? value : "2.5"))', "onChange(csqttForkLine(id) || value)"],
   verhide: ["turn.js", "  if (csqttFixedLines().includes(value)) return null;   // a fork with its own line (MRTT) has no Version to pick\n", ""],
@@ -99,6 +107,8 @@ const PLANTS = {
           "      body=${T(\"Its App routing is removed: {v1} has none.\", { v1: csqttLineName(line) })} onConfirm=${() => {}}/>`);"],
   setfork: ["screen-settings.js", ' && (c.fork || "csqtt") === fid && !csqttOtherLine(c)) all.push(', " && !csqttOtherLine(c)) all.push("],
   adoptmrtt: ["iface.js", '${csqttForkOfLine(c.line) !== "csqtt"   //', '${false   //'],
+  runfork: ["peer-ui.js", "  if (byLine) return byLine.id;\n", ""],
+  runcard: ["peer-ui.js", 'const ca = cardApp(csqttRunFork(rb), rb.line || "");   //', 'const ca = cardApp(rb.fork || "csqtt", rb.line || "");   //'],
   stale: ["turn.js", "export const csqttLineOf = cfg => { const l = String((cfg && cfg.line) || \"\").trim(); return ((Store.csqttLines || []).includes(l) || csqttFixedLines().includes(l)) ? l : CSQTT_DEFAULT_LINE; };",
           "export const csqttLineOf = cfg => (cfg && cfg.line) || CSQTT_DEFAULT_LINE;"],
 };
@@ -152,7 +162,17 @@ const d2 = dropdown(f2) || { options: [] };
 check("[2] two lines: the select lists csqtt 2.1 and csqtt 2.5", JSON.stringify(d2.options.map(o => o.label)) === '["csqtt 2.1","csqtt 2.5"]', d2.options);
 check("[2] a capable node: nothing is refused", d2.options.every(o => !o.refuse), d2.options);
 check("[2] the hint for 2.1 says it is stable", /Stable/.test(hint(f2)), hint(f2));
-check("[2] the hint for 2.5 names the iPhone app", /iPhone/.test(hint(TU.CsqttVersionField({ node: "nnew", value: "2.5", onChange: () => {} }))));
+const h25 = () => hint(TU.CsqttVersionField({ node: "nnew", value: "2.5", onChange: () => {} }));
+check("[2] the hint for 2.5 says which app it needs and that 2.1's do not connect, naming no product",
+      h25() === "Needs the csqtt 2.5 app on every device. Apps for 2.1 do not connect to it." && !/iPhone/.test(hint(f2)), [h25(), hint(f2)]);
+Store.csqttLineNames = { "2.5": "2.6" };
+check("[2] …and follows the build as the select does: csqtt 2.6 in both (the operator, 2026-12-16)",
+      h25() === "Needs the csqtt 2.6 app on every device. Apps for 2.1 do not connect to it."
+      && JSON.stringify((dropdown(TU.CsqttVersionField({ node: "nnew", value: "2.5", onChange: () => {} })) || { options: [] }).options.map(o => o.label)) === '["csqtt 2.1","csqtt 2.6"]', h25());
+Store.csqttLineNames = {};
+const says25 = fs.readdirSync(path.join(ROOT, "js")).filter(f => f.endsWith(".js") && !f.startsWith("__")).flatMap(f =>   // not another run's planted copy
+  [...(f === "turn.js" ? TSRC : fs.readFileSync(path.join(ROOT, "js", f), "utf8")).matchAll(/\bT(?:rich|n)?\("((?:[^"\\]|\\.)*)"/g)].filter(m => /\b2\.5\b/.test(m[1])).map(m => f + ": " + m[1]));
+check("[2] no text of the panel names 2.5 itself: a line is named by its build", says25.length === 0, says25);
 
 // [3]
 const f3 = TU.CsqttVersionField({ node: "nold", value: "2.1", onChange: () => {} });
@@ -205,7 +225,7 @@ check("[7] with 2.5 back on offer, the same record is a switch again", s7b.want 
 Store.nodes = [{ id: "nnew", csqtt_cfg: { r: { line: "2.5" }, m: { line: "2.5" } } }];
 Store.stats = { nnew: { csqtt_lines: ["2.1", "2.5"], csqtt: [{ iface: "r", line: "2.5" }, { iface: "m", line: "2.1" }, { iface: "o" }] } };
 check("[8] a server on 2.5: its badge says 2.5", TU.csqttRunLine("nnew", "r") === "2.5", TU.csqttRunLine("nnew", "r"));
-check("[8] mid-switch (asked 2.5, runs 2.1): the badge says what runs, 2.1", TU.csqttRunLine("nnew", "m") === "2.1", TU.csqttRunLine("nnew", "m"));
+check("[8] mid-switch (asked 2.5, runs 2.1): what runs, 2.1", TU.csqttRunLine("nnew", "m") === "2.1", TU.csqttRunLine("nnew", "m"));
 check("[8] a node that reports no line: 2.1", TU.csqttRunLine("nnew", "o") === "2.1", TU.csqttRunLine("nnew", "o"));
 Store.nodes[0].csqtt_cfg.g = { line: "2.5" };   // configured 2.5, not in the node's report (awaiting restore, a stale node)
 check("[8] a 2.5 server the node does not report: its configured 2.5, never 2.1", TU.csqttRunLine("nnew", "g") === "2.5", TU.csqttRunLine("nnew", "g"));
@@ -235,7 +255,7 @@ check("[10] …after the same questions as the csqtt-proxy modal", sheet.include
       && TSRC.includes("if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? askEndpoint : doSave)) return;"));
 check("[10] both sheets hold a pick, not a copy of the record", sheet.includes("const { line, setLine, lineDirty } = useCsqttPick(cfg, pick);")
       && TSRC.includes("  const { line, setLine, lineDirty } = useCsqttPick(cfg);   // the csqtt version"));
-check("[10] the csqtt-proxy sheet hands its unsaved pick to the interface sheet", TSRC.includes("<${EditCsqttSheet} node=${node} iface=${iface} pick=${lineDirty ? line : null}/>"));
+check("[10] the csqtt-proxy sheet hands its unsaved pick to the interface sheet", TSRC.includes("<${EditCsqttSheet} node=${node} iface=${iface} pick=${lineDirty ? line : null} gpick=${gHere && g.dirty ? g.draft : null}/>"));
 // the pick against the record, as the hook reads it on every render (csqttPickState; the hook adds only the state)
 Store.csqttLines = ["2.1", "2.5"];
 const p1 = TU.csqttPickState(null, { line: "2.5" });
@@ -272,9 +292,20 @@ check("[10] a stopped server: it moves now and starts on the new line when start
       a2s.asked && /The server is stopped/.test(a2s.body) && !/puts the server back/.test(a2s.body), a2s.body);
 const recon0 = Store.recon; Store.recon = { ...(recon0 || {}), peers: [1, 2].map(() => ({ targets: [{ node: "nnew", iface: "s" }] })) };
 const a2m = ask("s", Store.nodes[0].csqtt_cfg.s, "mrtt");
-check("[10] …a stopped server with users, switched to MRTT, still names the MRTT app, and no sign-in (its 1.6+ app takes VK Teams with none; Rawline no longer: item 29)",
-      a2m.asked && /The server is stopped/.test(a2m.body) && /needs the MRTT app \(Android\)\./.test(a2m.noteText)
-      && !/sign|VK or MAX|Rawline/.test(a2m.noteText), [a2m.body, a2m.noteText]);
+check("[10] …a stopped server with users, switched to MRTT, still names the apps for MRTT (the MRTT app, RawlineMobile, Rawline: 1.8.13) and a new link (review F7), and no sign-in (its 1.6+ app takes VK Teams with none)",
+      a2m.asked && /The server is stopped/.test(a2m.body) && /needs an MRTT app \(the MRTT app or RawlineMobile on Android, Rawline on a computer\) and a new link\./.test(a2m.noteText)
+      && !/sign|VK or MAX/.test(a2m.noteText), [a2m.body, a2m.noteText]);
+const a2u = ask("s", Store.nodes[0].csqtt_cfg.s, "2.5");
+check("[10] …switched to 2.5 with users, it says each device needs its app and nothing of iPhones losing access (that app speaks 2.5 since its build 486); to MRTT it still does",
+      a2u.asked && /each needs an app for csqtt 2\.5 and a new link\./.test(a2u.noteText) && !/iPhone/.test(a2u.body + a2u.noteText) && /iPhone/.test(a2m.noteText), [a2u.noteText, a2m.noteText]);
+Store.recon = { ...(recon0 || {}), peers: [1, 2].map(() => ({ targets: [{ node: "nnew", iface: "q" }] })) };
+const a2r = ask("q", Store.nodes[0].csqtt_cfg.q, "mrtt");
+check("[10] …a running one with users, switched to MRTT: each device needs an MRTT app and a new link (review F7)",
+      a2r.asked && /needs an MRTT app \(the MRTT app or RawlineMobile on Android, Rawline on a computer\) and a new link\. If MRTT won't start/.test(a2r.body), a2r.body);
+const a2d = ask("q", Store.nodes[0].csqtt_cfg.q, "2.1");
+check("[10] …a running one between 2.5 and 2.1: an app for it and a new link — an old link names the other protocol (D9 review F4)",
+      a2d.asked && /each needs an app for csqtt 2\.1 and a new link: the csqtt 2\.5 link does not connect to it\./.test(a2d.body), a2d.body);
+Store.recon = { ...(recon0 || {}), peers: [1, 2].map(() => ({ targets: [{ node: "nnew", iface: "s" }] })) };
 Store.nodes[0].csqtt_cfg.s = { line: "mrtt", stopped: true }; Store.stats.nnew.csqtt.find(c => c.iface === "s").line = "mrtt";
 const a2f = ask("s", Store.nodes[0].csqtt_cfg.s, "2.5");
 check("[10] …and switched away from MRTT, still says every device needs a new link",
@@ -321,8 +352,14 @@ check("[12] …and is skipped while the foreign server's own card still shows th
 check("[12] …the set it reads is the panel's csqtt_adopting", NSRC.includes("const _cAdopting = new Set(nrec.csqtt_adopting || []);"));
 check("[12] the server's page reads the csqtt take-over list (adopting wins over missing)",
       ISRC.includes("const adopting = ((isCsq ? nrec.csqtt_adopting : nrec.wdtt_adopting) || []).includes(iface);")
-      && ISRC.includes("const awaiting = !adopting && (!!w.await_restore || !!missing);"));
-check("[12] …and a take-over's failed attempt is not \"never created\" with a live Remove", ISRC.includes("  const never = !adopting && !!missing && !!failErr"));
+      && ISRC.includes("const awaiting = !adopting && !dlWait && (!!w.await_restore || !!missing);"));
+check("[12] …and a take-over's failed attempt is not \"never created\" with a live Remove", ISRC.includes("  const never = !adopting && !dlWait && !!missing && !!failErr"));
+check("[12] a new MRTT server whose node downloads MRTT itself (1.8.13 item 9b): «downloading», never «never created» with a live Remove, nor «gone from the box»",
+      ISRC.includes("const dlWait = isCsq && !adopting && !!missing && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;")
+      && ISRC.includes("  const never = !adopting && !dlWait && !!missing") && ISRC.includes("  const awaiting = !adopting && !dlWait && (")
+      && ISRC.includes('${dlWait ? html`<div class="notice"><${Ic} i="clock"/><span>${T("The node is downloading MRTT from GitHub (the panel does not have it). The server starts by itself when the download is done.")}</span></div>`\n    : never ? '));
+check("[12] …the node's words, the same constant (swg-noded MRTT_DL_BUSY = js/turn.js MRTT_DL_BUSY; tests/mrtt_upstream_node_selftest.py [1b] holds the two equal)",
+      typeof TU.MRTT_DL_BUSY === "string" && TU.MRTT_DL_BUSY.startsWith("downloading MRTT from GitHub"));
 check("[12] …it says why it failed and how it ends, in the take-over notice itself (the node's error, the 5-minute give-up)",
       /\$\{adopting && failErr[^\n]*\n\s*\? html`<div class="notice warn">[^\n]*The node couldn't take this server over yet: \*\{err\}\*[^\n]*\{ err: failErr \}\)\}<\/span><\/div>`\n\s*: adopting \? /.test(ISRC));
 
@@ -337,6 +374,14 @@ check("[13] a line reads whole — csqtt 2.5, MRTT (never \"csqtt MRTT\") — an
       TU.csqttLineName("2.5") === "csqtt 2.5" && TU.csqttLineName("mrtt") === "MRTT" && TU.csqttLineTag("2.5") === "2.5" && TU.csqttLineTag("mrtt") === "MRTT");
 check("[13] the fork MRTT runs the line mrtt; amurcanov's csqtt has no fixed line",
       TU.csqttForkLine("mrtt") === "mrtt" && TU.csqttForkLine("csqtt") === "" && TU.csqttForkOfLine("mrtt") === "mrtt" && TU.csqttForkOfLine("2.5") === "csqtt");
+// …and a device's card, its app list and its Alternatives take the apps of the fork whose line RUNS, as the user's page does
+// (sub.js csqttRunFork): mid-switch, or after a switch the node undid, the row names the asked fork beside the running line (review F3)
+const rf = [{ fork: "csqtt", line: "mrtt" }, { fork: "mrtt", line: "2.5" }, { fork: "mrtt" }, {}, { fork: "csqtt", line: "2.5" }].map(r => PU.csqttRunFork(r));
+check("[13] a device card's csqtt fork is the running line's: csqtt asked over a running MRTT → mrtt, MRTT asked over a running 2.5 → csqtt; no line → the row's",
+      JSON.stringify(rf) === '["mrtt","csqtt","mrtt","csqtt","csqtt"]', rf);
+check("[13] …the card, its app list and its Alternatives all read it",
+      PSRC.includes('const ca = cardApp(csqttRunFork(rb), rb.line || "");   // the app the user') && PSRC.includes("return wdttClientIds(csqttRunFork(rb)).filter(")
+      && PSRC.includes('const fork = cs ? csqttRunFork(rb) : (rb.fork || "amurcanov");'));
 check("[13] a server recorded on MRTT's line reads MRTT, not 2.1 (the Version list has no mrtt); an unknown line is still 2.1",
       TU.csqttLineOf({ line: "mrtt" }) === "mrtt" && TU.csqttLineOf({ line: "9.9" }) === "2.1", [TU.csqttLineOf({ line: "mrtt" }), TU.csqttLineOf({ line: "9.9" })]);
 const ddOf = vn => walk(vn, x => x.props && Array.isArray(x.props.options) && typeof x.props.onChange === "function" ? x.props : undefined)[0] || null;
@@ -354,10 +399,10 @@ check("[13] …on a node that cannot run MRTT, it is offered greyed, saying to u
 check("[13] the Version hides on MRTT (a fork's line is no version); it shows on amurcanov's 2.5",
       TU.CsqttVersionField({ node: "nmr", value: "mrtt", onChange: () => {} }) === null && TU.CsqttVersionField({ node: "nmr", value: "2.5", onChange: () => {} }) !== null);
 check("[13] both csqtt sheets and the create body send the fork with the line",
-      TSRC.split("...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {})").length === 3 && TSRC.includes("fork: csqttForkOfLine(line), ...(line !== CSQTT_DEFAULT_LINE ? { line } : {})"));
+      TSRC.split("...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {})").length === 3 && TSRC.includes("fork: csqttForkOfLine(line), line,"));   // csqtt-26: the create sheet names its line (never 2.1: the operator, 2026-12-15)
 check("[13] the node page's badge and the csqtt card name the fork from the catalog (ttrroyy for MRTT), its line beside it",
-      NSRC.includes('<${ForkTag} fork=${c.fork || "csqtt"} suffix=${" " + csqttLineTag(csqttRunLine(name, c.iface))}/>')
-      && TSRC.includes('<span class="r">${forkLabel(c.fork || "csqtt")} ${csqttLineTag(sw.run)}</span>') && !TSRC.includes("csqttLineAuthor"));
+      NSRC.includes('<${ServerForkTag} kind="csqtt" node=${name} iface=${c.iface}/>')
+      && TSRC.includes('<span class="r">${(b => forkLabel(b.fork) + b.suffix)(forkBadge("csqtt", node, c.iface))}</span>') && !TSRC.includes("csqttLineAuthor"));
 // mrtt-fork review F1 / F6 — read from the source (Settings and the adopt sheet have hooks)
 check("[13] Settings' Update on a csqtt fork's row releases only that fork's servers' holds (MRTT's never a 2.1 server's)",
       SSRC.includes('for (const c of (snap.csqtt || [])) if (c && c.iface && (c.fork || "csqtt") === fid && !csqttOtherLine(c)) all.push('));
@@ -372,15 +417,14 @@ const createInit = /const \[cline, setCline\] = useState\(CSQTT_CREATE_LINE\);/.
 // the create sheet's field, rendered with what the sheet passes it (read from its source) and its untouched value
 const f14 = TU.CsqttVersionField({ node: "nnew", value: createInit, onChange: () => {},
   ...(createVer && createVer[1] ? { lines: (Store.csqttLines || []).filter(l => l !== TC.CSQTT_DEFAULT_LINE) } : {}) });
-const d14 = dropdown(f14) || { options: [] };
-check("[14] the create sheet's Version: csqtt 2.5 alone, chosen", !!createVer && JSON.stringify(d14.options.map(o => o.value)) === '["2.5"]' && d14.value === "2.5",
-      [!!createVer, d14.options, d14.value]);
-check("[14] …its note says no 2.1 app connects, the iPhone app included", /No 2\.1 app connects to it, the iPhone app included/.test(hint(f14)), hint(f14));
+check("[14] the create sheet passes its one version, so no Version field shows (the operator, 2026-12-16)", !!createVer && !!createVer[1] && f14 === null,
+      [!!createVer, f14]);
+check("[14] …nor in the turn-proxy create sheet, which passes the same",
+      TSRC.includes("<${CsqttVersionField} node=${node} value=${line} onChange=${setLine} lines=${(Store.csqttLines || []).filter(l => l !== CSQTT_DEFAULT_LINE)}/>"));
 check("[14] …the create line is 2.5, the read default still 2.1", TC.CSQTT_CREATE_LINE === "2.5" && TC.CSQTT_DEFAULT_LINE === "2.1", [TC.CSQTT_CREATE_LINE, TC.CSQTT_DEFAULT_LINE]);
 const f14o = TU.CsqttVersionField({ node: "nold", value: createInit, onChange: () => {},
   ...(createVer && createVer[1] ? { lines: (Store.csqttLines || []).filter(l => l !== TC.CSQTT_DEFAULT_LINE) } : {}) });
-check("[14] …on a node that can't run 2.5 it says to update the node before the save (which /api/csqtt/set refuses, node_too_old)",
-      /Update this node/.test(hint(f14o)) && JSON.stringify((dropdown(f14o) || { options: [] }).options.map(o => o.value)) === '["2.5"]', hint(f14o));
+check("[14] …on a node that can't run 2.5 neither (the save's refusal names it: /api/csqtt/set, node_too_old — csqtt26_selftest [2])", f14o === null, f14o);
 const f14e = dropdown(TU.CsqttVersionField({ node: "nnew", value: "2.1", onChange: () => {} })) || { options: [] };
 check("[14] an existing 2.1 server's sheet still lists 2.1 and 2.5", JSON.stringify(f14e.options.map(o => o.value)) === '["2.1","2.5"]', f14e.options);
 Store.panelSettings = {}; Store.describe = Store.describe || {};

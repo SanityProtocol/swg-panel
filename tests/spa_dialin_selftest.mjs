@@ -80,7 +80,7 @@ const load = async name => {
     const [, a, b] = PLANTS[PLANT];
     const s = fs.readFileSync(file, "utf8");
     if (!s.includes(a)) { console.log("ANCHOR MISSING: " + a); process.exit(1); }
-    file = path.join(ROOT, "js", "__perturb_dialin_" + name);
+    file = path.join(ROOT, "js", "__perturb_dialin_" + process.pid + "_" + name);   // its own per run: the plant runner runs plants side by side
     fs.writeFileSync(file, s.replace(a, b)); made.push(file);
   }
   return import(pathToFileURL(file).href);
@@ -348,11 +348,14 @@ check("a QR's image is memoised per QR (useMemo), and nothing module-wide holds 
       && !/_QRC|_qrMemo/.test(_cj), _qrf.slice(0, 160));
 
 console.log("\n[6] a node transfer's pre-flight says what becomes of users' encryption keys (NODE-TRANSFER I.18)");
+// Since card transfer-keys the keys CAN go (sealed for the other panel's vault, taken over there by itself) — where the row
+// sits for each target is spa_transfer_keys_selftest [5]. What stays here is the old trap: a row that promises a re-wrap at
+// a later unlock, which nothing does when the keys could not go.
 const SC = PLANT === "--perturb-rewrap" ? fs.readFileSync(path.join(ROOT, "js", "sheets-crud.js"), "utf8")
-    .replace("esc.length ? [T(\"These users' encryption keys stay sealed", "esc.length ? [T(\"Users' encryption keys — re-wrapped there the next time you unlock the vault\"), plural(esc.length, \"user\")] : null,\n    false ? [T(\"These users' encryption keys stay sealed")
+    .replace('    keysStay ? [keysStay, escVal, "stack"] : null,', '    esc.length ? [T("Users\' encryption keys — re-wrapped there the next time you unlock the vault"), escVal] : null,')
   : fs.readFileSync(path.join(ROOT, "js", "sheets-crud.js"), "utf8");
 const _l0 = SC.indexOf("const lost = ["), _lost = SC.slice(_l0, SC.indexOf("const kept = [", _l0));   // TransferOutcome's two lists
-check("…among \"Worth knowing before you do this\": they stay sealed to this panel — nothing re-wraps them there",
-      /esc\.length \? \[T\("These users' encryption keys stay sealed to this panel's vault/.test(_lost) && !/T\("[^"]*re-wrapped there the next time/.test(SC), _lost.slice(0, 200));
+check("…among \"Worth knowing before you do this\" when they cannot go, with the reason — never a promise that a later unlock re-wraps them",
+      /keysStay \? \[keysStay, escVal, "stack"\]/.test(_lost) && !/T\("[^"]*re-wrapped there the next time/.test(SC), _lost.slice(0, 200));
 
 done(!!PLANT, PLANT);

@@ -33,10 +33,11 @@ cut, fan-out count and flagged re-route uses; signatures never read it, so a tor
     [9] /api/state carries both, [] included (the SPA reads them there; a node field not published is posted back empty)
     [12] the node card: a node sent "none" whose smart report lacks `portok_none` says it needs an update; with it, or on
          a list, nothing; swg-noded's smart_status reports it
-  THE RELEASED NODE AND PANEL
-    [10] `main`'s swg-noded reads "none" as its built-in list — a node not yet updated cuts less, never more
-    [11] `main`'s swg-panel-server (a rollback) on the node this panel stored as No exceptions: reads it as the fleet's list,
-         and the save its own SPA then makes goes through (a stored [] would come back as "" and be refused)
+  THE RELEASED NODE AND PANEL (RELEASED: 1.8.11-beta, the last release before No exceptions — pinned, not `main`:
+  1.8.12 put No exceptions on main, and a node or panel from it reads "none" and [] as this one does)
+    [10] RELEASED's swg-noded reads "none" as its built-in list — a node not yet updated cuts less, never more
+    [11] RELEASED's swg-panel-server (a rollback) on the node this panel stored as No exceptions: reads it as the fleet's
+         list, and the save its own SPA then makes goes through (a stored [] would come back as "" and be refused)
 
 Run: python3 tests/p2p_portok_selftest.py     (0 = pass)
      --perturb   plant each defect in turn → every one must go RED (exit 0 when all are caught)
@@ -49,6 +50,7 @@ sys.path.insert(0, HERE)
 import p2p_policy_selftest as base   # load, Box, WIRE: the node's P2P gate harness
 
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
+RELEASED = os.environ.get("SWG_PORTOK_RELEASED") or "7fbf2cfc"   # 1.8.11-beta on main: the never-cut list, no "none" yet
 PANEL = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-server")
 PSRC = open(PANEL, encoding="utf-8").read()
 NSRC = base.SRC
@@ -245,10 +247,10 @@ def node_checks(src, psrc, ok):
 
 
 def released_checks(ok):
-    """[10] main's swg-noded — what a node not yet updated runs — reads "none" as its built-in list."""
-    r = subprocess.run(["git", "-C", ROOT, "show", "main:swg-noded"], capture_output=True, text=True)
+    """[10] RELEASED's swg-noded — what a node not yet updated runs — reads "none" as its built-in list."""
+    r = subprocess.run(["git", "-C", ROOT, "show", "%s:swg-noded" % RELEASED], capture_output=True, text=True)
     if r.returncode != 0 or "def _p2p_portok" not in r.stdout:
-        print("  SKIPPED [10] no main:swg-noded with the never-cut list here")
+        print("  SKIPPED [10] no %s:swg-noded with the never-cut list here" % RELEASED)
         return
     mo = base.load(r.stdout)
     ok(mo._p2p_portok("none") == mo._P2P_PORTOK, "[10] the released node reads \"none\" as its built-in list (%s)" % mo._p2p_portok("none"))
@@ -258,11 +260,11 @@ STORED = {}   # what panel_checks left on disk for [11]
 
 
 def released_panel_checks(ok):
-    """[11] main's swg-panel-server — a panel rolled back to the last release — on the node record this panel stored for
+    """[11] RELEASED's swg-panel-server — a panel rolled back to it — on the node record this panel stored for
     No exceptions: the save its own SPA then makes (its nFields: a list joined to text, else null) must go through."""
-    r = subprocess.run(["git", "-C", ROOT, "show", "main:swg-panel-server"], capture_output=True, text=True)
+    r = subprocess.run(["git", "-C", ROOT, "show", "%s:swg-panel-server" % RELEASED], capture_output=True, text=True)
     if r.returncode != 0 or "def p2p_portok_clean" not in r.stdout:
-        print("  SKIPPED [11] no main:swg-panel-server with the never-cut list here")
+        print("  SKIPPED [11] no %s:swg-panel-server with the never-cut list here" % RELEASED)
         return
     if not STORED.get("n2_none"):
         ok(False, "[11] panel_checks stored the node's No exceptions first")

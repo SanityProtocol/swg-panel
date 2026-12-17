@@ -34,6 +34,9 @@ subscriber is handed (the page half is sub_page_render_selftest [8]).
       before the upgrade is asked again on the next pass, not served for an hour; the hourly refresh asks ours again; the
       catalog's "latest" for his repository is our newest app release (his when ours errs or has no APK); a rebuild tag
       csqtt-app-2.5.1-2 shows as v2.5.1-2
+  [8] the 2.5 entry follows our newest csqtt-app-2.5.x (operator, 2026-10-23)
+  [9] a server on a 2.6 build takes the 2.6 app (1.8.13, D9): csqtt's own repository's newest v2.6.x, while one on 2.5.3 keeps
+      csqtt-app-2.5.x; with the listing refused, another project's v2.6.9 is not taken for ours
 
 Hermetic. Run: python3 tests/turn_app_pins_selftest.py   (0 = pass)
      --perturb        _pin_tags keeps our build suffix (1.4.4-2 never finds v1.4.4) → RED in [1], [3]
@@ -57,6 +60,8 @@ Hermetic. Run: python3 tests/turn_app_pins_selftest.py   (0 = pass)
      --perturb-downgrade a failed or empty listing answers the floor (2.5.1), moving sub pages back → RED in [8]
      --perturb-standin the fallback reads a pin's source tag, though his release stood in for it → RED in [8]
      --perturb-stale  a remembered higher tag beats this run's own answer → RED in [8]
+     --perturb-anypage another project's release page is read as ours when the listing fails → RED in [9]
+     --perturb-app26  a 2.6 server has no app source of ours (D9 without item F8) → RED in [7], [9]
 """
 import atexit, importlib.machinery, importlib.util, io, json, os, re, shutil, sys, tempfile, time, urllib.error, urllib.parse
 
@@ -85,10 +90,12 @@ PERTURB_DOWNGRADE = "--perturb-downgrade" in sys.argv
 PERTURB_STANDIN = "--perturb-standin" in sys.argv
 PERTURB_STALE = "--perturb-stale" in sys.argv
 PERTURB_GONEPIN = "--perturb-gonepin" in sys.argv
+PERTURB_ANYPAGE = "--perturb-anypage" in sys.argv
+PERTURB_APP26 = "--perturb-app26" in sys.argv
 PERTURBED = (PERTURB or PERTURB_REPO or PERTURB_OWN or PERTURB_OFFLINE or PERTURB_SEEN or PERTURB_SRC or PERTURB_CACHE
              or PERTURB_MEMO or PERTURB_FALLBACK or PERTURB_LATEST or PERTURB_FBSRC or PERTURB_PROTO or PERTURB_403
              or PERTURB_FOLLOW or PERTURB_LEXICAL or PERTURB_NOAPK or PERTURB_SETTLE or PERTURB_DOWNGRADE
-             or PERTURB_STANDIN or PERTURB_STALE or PERTURB_GONEPIN)
+             or PERTURB_STANDIN or PERTURB_STALE or PERTURB_GONEPIN or PERTURB_ANYPAGE or PERTURB_APP26)
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -134,8 +141,10 @@ P = load("swgpanel_apppins", planted(SERVER, ([('    for x in (v, re.sub(r"-\\d+
                                           + ([('re.search(r"\\.apk$", str(a.get("name") or ""), re.I)', "True", "no APK required")] if PERTURB_NOAPK else [])
                                           + ([("_released_since(x.get(\"published_at\")) >= _HOSTED_TAG_SETTLE", "True", "offered at once")] if PERTURB_SETTLE else [])
                                           + ([("    res = max(known, key=rank) if known else ", "    res = ", "the floor on no answer")] if PERTURB_DOWNGRADE else [])
-                                          + ([('for t in (str(x.get("page") or "").rpartition("/")[2],) if rank(t)]',
+                                          + ([('for t in (str(x.get("page") or "").partition("github.com/%s/releases/tag/" % repo)[2],) if rank(t)]',
                                                'for t in (str(x.get("src") or "").rpartition("@")[2],) if rank(t)]', "the source tag, not the served page")] if PERTURB_STANDIN else [])
+                                          + ([('.partition("github.com/%s/releases/tag/" % repo)[2],) if rank(t)]', '.rpartition("/")[2],) if rank(t)]', "any repository's page read as ours")] if PERTURB_ANYPAGE else [])
+                                          + ([('"2.6": ("SanityProtocol/csqtt", "v2.6.0+")}}', "}}", "no 2.6 app source")] if PERTURB_APP26 else [])
                                           + ([("    if ent:\n        res = ent[\"res\"]\n    else:", "    if False:\n        pass\n    else:", "this run's answer not first")] if PERTURB_STALE else [])))
 S = load("swgsub_apppins", planted(SUB, [("for repo, vs in pins.items() if isinstance(vs, dict) and any(v in mine for v in vs)}}",
                                           "for repo, vs in pins.items() if isinstance(vs, dict)} if False else pins}",
@@ -186,6 +195,8 @@ REL = {("amurcanov", "csqtt", "v2.5.0"): A("CSQTT-2.5.0.apk"), ("amurcanov", "cs
        ("SpaceNeuroX", "proxy-turn-vk-android", "v1.4.4"): A("qWDTT-universal.apk"),
        ("Ivan4537", "WDTT-Plus", "v18"): A("WDTT-Plus-v18-universal-release.apk"),
        ("hackdiaz-dev", "free-turn-proxy", "v4.0.3"): A("client-linux-amd64", "server-linux-amd64")}
+PAGE = lambda o, r, t: "https://github.com/%s/%s/releases/tag/%s" % (o, r, t)     # as GitHub's html_url
+HIS219 = PAGE("amurcanov", "csqtt", "v2.1.9")
 CALLS, DOWN, NET = [], set(), {"up": True}
 PRE, LIST_DOWN, PUB = set(), {"on": False}, {}
 def api(path):
@@ -193,21 +204,22 @@ def api(path):
         CALLS.append(path)
         raise urllib.error.URLError("timed out")      # no network: a URLError, never an HTTPError
     CALLS.append(path)
-    if path == "/repos/SanityProtocol/swg-panel/releases?per_page=100":   # [8]: our releases, newest first as GitHub lists them
-        if ("SanityProtocol", "swg-panel") in DOWN or LIST_DOWN["on"]:
+    lm = re.match(r"/repos/(SanityProtocol)/(swg-panel|csqtt)/releases\?per_page=100$", path)
+    if lm:                                            # [8] [9]: our releases, newest first as GitHub lists them
+        if lm.groups() in DOWN or LIST_DOWN["on"]:
             raise urllib.error.HTTPError(path, 403, "rate limited", {}, io.BytesIO(b""))
         if LIST_DOWN.get("empty"):
             return []
         odd = [{"tag_name": "csqtt-app-2.5.30", "assets": 5}, {"tag_name": 7}, "junk"] if LIST_DOWN.get("odd") else []
         return odd + [{"tag_name": t, "prerelease": t in PRE, "assets": REL[(o, r, t)], "published_at": PUB.get(t, "2026-10-01T00:00:00Z")}
-                      for (o, r, t) in reversed(list(REL)) if (o, r) == ("SanityProtocol", "swg-panel")]
+                      for (o, r, t) in reversed(list(REL)) if (o, r) == lm.groups()]
     m = re.match(r"/repos/([^/]+)/([^/]+)/releases/tags/(.+)$", path)
     o, r, t = m.group(1), m.group(2), urllib.parse.unquote(m.group(3))
     if (o, r) in DOWN:
         raise urllib.error.HTTPError(path, 403, "rate limited", {}, io.BytesIO(b""))
     if (o, r, t) not in REL:
         raise urllib.error.HTTPError(path, 404, "Not Found", {}, io.BytesIO(b""))
-    return {"tag_name": t, "html_url": "page/" + t, "assets": REL[(o, r, t)]}
+    return {"tag_name": t, "html_url": PAGE(o, r, t), "assets": REL[(o, r, t)]}
 P._gh_api = api
 ch = P._turn_warm_pins(deps)
 pin = lambda o, r, v: P._RELEASE_PIN.get((o, r, v)) or {}
@@ -270,7 +282,7 @@ check("[3] the last-seen clock is monotonic, at the pass and at the cache load",
       "    seen = time.monotonic()" in src and "_PIN_SEEN[(o, r, v)] = time.monotonic()" in src and "_PIN_SEEN[(o, r, v)] = time.time()" not in src, "")
 
 print("\n[4] what serve.json publishes")
-P._RELEASE_INFO[("amurcanov", "csqtt")] = {"tag": "v2.5.0", "page": "p250", "assets": [{"name": "CSQTT-2.5.0.apk", "url": "u250"}]}
+P._RELEASE_INFO[("amurcanov", "csqtt", "")] = {"tag": "v2.5.0", "page": "p250", "assets": [{"name": "CSQTT-2.5.0.apk", "url": "u250"}]}
 P._PLATFORM_ASSET[("amurcanov", "csqtt", "android")] = "u250"
 P._PIN_TRIED.clear()
 P._turn_warm_pins(deps)
@@ -323,6 +335,9 @@ P._RELEASE_PIN.clear(); P._PIN_SEEN.clear(); P._PIN_TRIED.clear(); P._PIN_WANTED
 REL[("SanityProtocol", "swg-panel", "csqtt-app-2.5.1")] = A("CSQTT-2.5.1-universal.apk", "CSQTT-2.5.1-arm64-v8a.apk",
                                                             "csqtt-app-2.5.1.patch", "CSQTT-LICENSE.txt", "build-apk.sh")
 REL[("SanityProtocol", "swg-panel", "csqtt-app-2.1.9")] = A("CSQTT-universal.apk", "CSQTT-arm64-v8a.apk", "CSQTT-LICENSE.txt")
+REL[("SanityProtocol", "csqtt", "v2.6.0")] = A("net.sanityprotocol.csqtt-2.6.0-arm64-v8a.apk", "net.sanityprotocol.csqtt-2.6.0-universal.apk",
+                                                "csqtt-linux-amd64", "csqtt-rootfs-amd64.tar.gz", "csqtt-rootfs-sources.tar.gz")
+APK26 = {"android": "https://dl/net.sanityprotocol.csqtt-2.6.0-universal.apk"}
 REL[("amurcanov", "csqtt", "v2.1.5")] = A("CSQTT-2.1.5.apk")
 REL[("amurcanov", "csqtt", "v2.0.1")] = A("CSQTT-2.0.1.apk")
 d7 = {"node_snaps": {"n1": {"csqtt": [{"iface": "c1", "fork": "csqtt", "version": "2.5.1", "line": "2.5"},
@@ -353,39 +368,42 @@ check("[7] the hourly refresh asks our releases again, once each, never his for 
       CALLS.count("/repos/SanityProtocol/swg-panel/releases/tags/csqtt-app-2.1.9") == 1
       and CALLS.count("/repos/SanityProtocol/swg-panel/releases/tags/csqtt-app-2.5.1") == 1
       and not [c for c in CALLS if "/amurcanov/csqtt/" in c and ("v2.1.9" in c or "2.5.1" in c)], CALLS)
-P._RELEASE_PIN[("amurcanov", "csqtt", "2.1.9-4")] = {"tag": "v2.1.9", "page": "page/v2.1.9", "assets": [], "url": {"android": "https://dl/his.apk"}}
+P._RELEASE_PIN[("amurcanov", "csqtt", "2.1.9-4")] = {"tag": "v2.1.9", "page": HIS219, "assets": [], "url": {"android": "https://dl/his.apk"}}
 CALLS.clear(); P._turn_warm_pins(d7)
 check("[7] a pin cached from his repository (before the upgrade) is asked again on the next 5-minute pass, not served",
       own("2.1.9-4")[1] == "SanityProtocol/swg-panel@csqtt-app-2.1.9", own("2.1.9-4"))
 held = REL.pop(("SanityProtocol", "swg-panel", "csqtt-app-2.1.9")); CALLS.clear(); P._turn_warm_pins(d7, refresh=True)
 check("[7] our release missing → his release by tag, as before (2.1.9-4 → his v2.1.9)",
-      own("2.1.9-4")[0] == "v2.1.9" and pin("amurcanov", "csqtt", "2.1.9-4").get("page") == "page/v2.1.9", pin("amurcanov", "csqtt", "2.1.9-4"))
+      own("2.1.9-4")[0] == "v2.1.9" and pin("amurcanov", "csqtt", "2.1.9-4").get("page") == HIS219, pin("amurcanov", "csqtt", "2.1.9-4"))
 CALLS.clear(); P._turn_warm_pins(d7)
 check("[7] …and that stand-in is kept by the 5-minute pass — GitHub is not asked again until the hourly refresh",
       not [c for c in CALLS if "2.1.9" in c], CALLS)
 REL[("SanityProtocol", "swg-panel", "csqtt-app-2.1.9")] = A("CSQTT-LICENSE.txt")   # created, its APKs still uploading
 CALLS.clear(); P._turn_warm_pins(d7, refresh=True)
 check("[7] a release of ours with no APK yet counts as missing: his v2.1.9 stands in",
-      pin("amurcanov", "csqtt", "2.1.9-4").get("page") == "page/v2.1.9", pin("amurcanov", "csqtt", "2.1.9-4"))
+      pin("amurcanov", "csqtt", "2.1.9-4").get("page") == HIS219, pin("amurcanov", "csqtt", "2.1.9-4"))
 REL[("SanityProtocol", "swg-panel", "csqtt-app-2.1.9")] = held
 DOWN.add(("SanityProtocol", "swg-panel")); P._PIN_TRIED.clear(); CALLS.clear(); P._turn_warm_pins(d7, refresh=True)
 check("[7] GitHub refusing our release (403): ONE request for it, and every build sharing it rests the hour",
       CALLS.count("/repos/SanityProtocol/swg-panel/releases/tags/csqtt-app-2.1.9") == 1
       and all(("amurcanov", "csqtt", v) in P._PIN_TRIED for v in ("2.1.9-4", "2.1.9")), (CALLS, sorted(key(P._PIN_TRIED))))
-check("[7] …and the catalog's latest falls back to his on that refusal", P._hosted_latest("amurcanov", "csqtt") is None)
+DOWN.add(("SanityProtocol", "csqtt")); P._GH_COMMIT_CACHE.clear()
+check("[7] …and the catalog's latest falls back to his on a refusal", P._hosted_latest("amurcanov", "csqtt") is None)
+P._GH_COMMIT_CACHE.clear()
 DOWN.clear(); P._PIN_TRIED.clear()
 check("[7] a rebuild tag of ours (csqtt-app-2.5.1-2) shows as v2.5.1-2, the plain one as v2.5.1",
       P._hosted_app_ver("csqtt-app-2.5.1-2") == "v2.5.1-2" and P._hosted_app_ver("csqtt-app-2.5.1") == "v2.5.1")
 P._GH_COMMIT_CACHE.pop("rel:amurcanov/csqtt", None)
 lat = P._hosted_latest("amurcanov", "csqtt")
-check("[7] the catalog's \"latest\" for his repository is our newest app release (v2.5.1, APKs only)",
-      lat and lat["tag"] == "v2.5.1" and sorted(a["name"] for a in lat["assets"]) == ["CSQTT-2.5.1-arm64-v8a.apk", "CSQTT-2.5.1-universal.apk"], lat)
+check("[7] the catalog's \"latest\" for his repository is our newest app release (v2.6.0 of csqtt's own repository, APKs only)",
+      lat and lat["tag"] == "v2.6.0" and lat["html_url"] == PAGE("SanityProtocol", "csqtt", "v2.6.0")
+      and sorted(a["name"] for a in lat["assets"]) == ["net.sanityprotocol.csqtt-2.6.0-arm64-v8a.apk", "net.sanityprotocol.csqtt-2.6.0-universal.apk"], lat)
 P._gh_latest_release = lambda o, r: {"tag": "v2.5.0", "html_url": "page/his", "assets": [{"name": "CSQTT-his.apk", "url": "https://dl/his.apk"}]}
 P._RELEASE_INFO.clear(); P._turn_warm_assets()
 check("[7] …and _turn_warm_assets takes it for the CSQTT app: its Android button is ours",
-      P._RELEASE_INFO.get(("amurcanov", "csqtt"), {}).get("tag") == "v2.5.1"
-      and P._PLATFORM_ASSET.get(("amurcanov", "csqtt", "android")) == "https://dl/CSQTT-2.5.1-universal.apk",
-      (P._RELEASE_INFO.get(("amurcanov", "csqtt")), P._PLATFORM_ASSET.get(("amurcanov", "csqtt", "android"))))
+      P._RELEASE_INFO.get(("amurcanov", "csqtt", ""), {}).get("tag") == "v2.6.0"
+      and P._PLATFORM_ASSET.get(("amurcanov", "csqtt", "android")) == APK26["android"],
+      (P._RELEASE_INFO.get(("amurcanov", "csqtt", "")), P._PLATFORM_ASSET.get(("amurcanov", "csqtt", "android"))))
 
 print("\n[8] the 2.5 line follows our newest 2.5.x release (operator, 2026-10-23)")
 SP = ("SanityProtocol", "swg-panel")
@@ -416,8 +434,6 @@ REL[SP + ("csqtt-2.5.13",)] = A("csqtt-linux-amd64")                            
 P._GH_COMMIT_CACHE.clear()
 check("[8] a prerelease, a release with no APK yet, another line (2.6.0) and a server release are not offered",
       TAG25() == "csqtt-app-2.5.10", TAG25())
-lat = P._hosted_latest("amurcanov", "csqtt")
-check("[8] the catalog's \"latest\" follows too (v2.5.10)", lat and lat["tag"] == "v2.5.10", lat)
 REL[SP + ("csqtt-app-2.5.14",)] = A("CSQTT-2.5.14-universal.apk")
 PUB["csqtt-app-2.5.14"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 120))
 P._GH_COMMIT_CACHE.clear()
@@ -442,8 +458,7 @@ check("[8] after a restart with the listing failing, the restored pin (2.5.14) s
       own("2.5.1")[1] == "SanityProtocol/swg-panel@csqtt-app-2.5.14"
       and "/repos/SanityProtocol/swg-panel/releases/tags/csqtt-app-2.5.1" not in CALLS, (own("2.5.1"), CALLS))
 P._GH_COMMIT_CACHE.clear()
-check("[8] …and the catalog's latest says the same (2.5.14)", (P._hosted_latest("amurcanov", "csqtt") or {}).get("tag") == "v2.5.14",
-      P._hosted_latest("amurcanov", "csqtt"))
+check("[8] …and the entry itself says the same (2.5.14)", TAG25() == "csqtt-app-2.5.14", TAG25())
 P._GH_COMMIT_CACHE.clear(); P._RELEASE_PIN.clear(); P._RELEASE_INFO.clear()
 check("[8] a panel that has never known a newer one, the listing refused → the floor, 2.5.1 (never his app)", TAG25() == "csqtt-app-2.5.1", TAG25())
 LIST_DOWN["on"] = False; P._GH_COMMIT_CACHE["hosted:csqtt-app-2.5.1+"]["at"] -= 301
@@ -457,18 +472,42 @@ check("[8] (F11) odd release objects (non-list assets, a numeric tag, junk) are 
       TAG25() == "csqtt-app-2.5.14", TAG25())
 LIST_DOWN["odd"] = False
 P._GH_COMMIT_CACHE.clear(); P._RELEASE_INFO.clear()
-P._RELEASE_PIN.clear(); P._RELEASE_PIN[("amurcanov", "csqtt", "2.5.1")] = {"tag": "v2.5.0", "page": "page/v2.5.0", "assets": [], "url": {},
+P._RELEASE_PIN.clear(); P._RELEASE_PIN[("amurcanov", "csqtt", "2.5.1")] = {"tag": "v2.5.0", "page": PAGE("amurcanov", "csqtt", "v2.5.0"), "assets": [], "url": {},
                                                                           "src": "SanityProtocol/swg-panel@csqtt-app-2.5.20"}
 LIST_DOWN["on"] = True
 check("[8] (F7) a pin his release stood in for (ours 404, deleted) is not taken as ours: listing refused → the floor, not 2.5.20",
       TAG25() == "csqtt-app-2.5.1", TAG25())
 P._GH_COMMIT_CACHE["hosted:csqtt-app-2.5.1+"] = {"res": "csqtt-app-2.5.2", "at": 0}
-P._RELEASE_PIN[("amurcanov", "csqtt", "2.5.1")] = {"tag": "v2.5.3", "page": "page/csqtt-app-2.5.3", "assets": [], "url": {},
+P._RELEASE_PIN[("amurcanov", "csqtt", "2.5.1")] = {"tag": "v2.5.3", "page": PAGE(*SP, "csqtt-app-2.5.3"), "assets": [], "url": {},
                                                   "src": "SanityProtocol/swg-panel@csqtt-app-2.5.3"}
 check("[8] (F8) this run's answer (2.5.2) beats a stale higher tag a pin still names (2.5.3, withdrawn)", TAG25() == "csqtt-app-2.5.2", TAG25())
 LIST_DOWN["on"] = False; P._RELEASE_PIN.clear()
 CALLS.clear()
 check("[8] a plain tag (the 2.1 line) is itself, with no request", P._hosted_tag("csqtt-app-2.1.9") == "csqtt-app-2.1.9" and not CALLS, CALLS)
+
+print("\n[9] a server on a 2.6 build takes the 2.6 app, from csqtt's own repository (1.8.13, D9)")
+CQ = ("SanityProtocol", "csqtt")
+d9 = {"node_snaps": {"n1": {"csqtt": [{"iface": "c1", "fork": "csqtt", "version": "2.6.0", "line": "2.5"},
+                                      {"iface": "c2", "fork": "csqtt", "version": "2.5.3", "line": "2.5"}]}}}
+def fresh():
+    P._GH_COMMIT_CACHE.clear(); P._RELEASE_PIN.clear(); P._RELEASE_INFO.clear(); P._PIN_SEEN.clear(); P._PIN_TRIED.clear(); P._PIN_WANTED = {}; CALLS.clear()
+fresh(); P._turn_warm_pins(d9)
+check("[9] csqtt 2.6.0 → SanityProtocol/csqtt's v2.6.0, shown as v2.6.0, its universal APK, the APKs alone",
+      own("2.6.0") == ("v2.6.0", "SanityProtocol/csqtt@v2.6.0", APK26) and len(pin("amurcanov", "csqtt", "2.6.0").get("assets") or []) == 2,
+      pin("amurcanov", "csqtt", "2.6.0"))
+check("[9] …while a server still on 2.5.3 keeps the 2.5 app (csqtt-app-2.5.14)", own("2.5.3")[1] == "SanityProtocol/swg-panel@csqtt-app-2.5.14", own("2.5.3"))
+REL[CQ + ("v2.6.1",)] = A("net.sanityprotocol.csqtt-2.6.1-universal.apk"); REL[CQ + ("v2.6.2-beta1",)] = A("b.apk"); REL[CQ + ("v2.7.0",)] = A("c.apk")
+P._GH_COMMIT_CACHE.clear(); P._turn_warm_pins(d9)
+check("[9] a later 2.6.1 reaches the page by itself; a beta tag and 2.7 do not", own("2.6.0")[:2] == ("v2.6.1", "SanityProtocol/csqtt@v2.6.1"), own("2.6.0"))
+check("[9] …and the catalog's latest with it", (P._hosted_latest("amurcanov", "csqtt") or {}).get("tag") == "v2.6.1", P._hosted_latest("amurcanov", "csqtt"))
+fresh(); LIST_DOWN["on"] = True
+P._RELEASE_INFO[("someone", "else", "")] = {"tag": "v2.6.9", "page": PAGE("someone", "else", "v2.6.9"), "assets": []}
+check("[9] the listing refused: another project's v2.6.9 in the catalog is not taken for ours — the floor, v2.6.0",
+      P._hosted_tag("v2.6.0+", "SanityProtocol/csqtt") == "v2.6.0", P._hosted_tag("v2.6.0+", "SanityProtocol/csqtt"))
+LIST_DOWN["on"] = False
+check("[9] the 2.6 app's package is ours by its release tag (v2.6.), his own v2.5.0 his",
+      {k: v for k, v in P.TURN_CLIENTS["csqttapp"]["platforms"]["android"]["package"].items()}
+      == {"csqtt-app-2.5.": "net.sanityprotocol.csqtt", "v2.6.": "net.sanityprotocol.csqtt", "": "csqtt.quic.amurcanov"})
 
 if FAILS:
     print("\n%d FAIL" % len(FAILS))

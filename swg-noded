@@ -2123,6 +2123,218 @@ def load_turn_proxies():
                 t["installing"] = True
     return tp
 
+
+# ── hackdiaz's live streams, from its own log lines (1.8.13 card 7, docs/ONLINE-STREAMS-PLAN.md §3.3) ─────────────────────
+# hackdiaz (hackdiaz-dev/free-turn-proxy; fork id samosvalishe) logs every session it opens and closes, at INFO, on its
+# stdout: «[INFO] Session up: client=<id> from=<addr>» … «[INFO] Session down: client=<id> from=<addr>» (v5.1.0
+# cmd/server/main.go:235, :244). Our links set the id to "swg-" + the device's address (turn-artifacts.js stableCid), so ups
+# minus downs per id is each device's live sessions; an id that is not ours counts as "other". Read per node by ONE thread
+# of its own, every HD_STREAMS_EVERY s: one journalctl for all its hackdiaz units from the last cursor, and a run this
+# reader has not seen from its start (noded's own start, a proxy's restart) read once whole, by its invocation id.
+# ⚠️ NEVER IN THE SYNC LOOP. A whole read is ~30k lines/s (measured: journalctl -o json on a 35k-line run, 1.2 s); a
+# month-old busy run of a million lines takes half a minute, more than the panel's NODE_OFFLINE. The snapshot takes the
+# thread's last answer.
+#
+# ⚠️ THE START-LINE RULE. A proxy is reported only once its CURRENT run's «Listening on» line (main.go:82, INFO) was read.
+# That one rule covers every way its INFO lines go missing: a LogLevelMax drop-in (the Logs feature's, which reaches a unit
+# only at its NEXT start — so the node's current level is the wrong signal), or a run whose start the journal's size cap
+# has already dropped (its early sessions are gone with it). Without the line the proxy's row carries no `streams_by` —
+# "unknown", and the browser shows today's list. Logging Off is the one level that is read now: it empties the swg-node
+# journal and stores nothing more, while a proxy already running still runs — so at Off no proxy is reported, and what was
+# read is dropped (its run is read from its start again, and that start is gone).
+#
+# Which run a unit is on comes from systemd's own link /run/systemd/units/invocation:<unit> (the map journald itself keeps;
+# world-readable, one readlink) and whether it runs from the row's `running` (_attach_turn_running, every 20 s): a proxy
+# that is not running is not reported. A run whose lines are capped logs nothing at all, so only the link can say it
+# restarted — without it the last run's counts would stand.
+#
+# Not on a Docker node: there a proxy's stdout goes to Docker's log, not the journal. A dead stream stays counted until
+# hackdiaz itself drops it (30 min, udpserver.go:15); a session whose handler panicked logs no «down» and stays counted
+# until the proxy's next restart.
+HD_STREAMS_EVERY = 30
+HD_JOURNAL_TIMEOUT = 300                             # one journalctl, killed after this: ~9M lines at the rate above
+HD_RETRY_AFTER = 1800                                # a run whose whole read failed is tried again after this, not every pass
+HD_INV_DIR = "/run/systemd/units"
+# shared by the snapshot and the thread: the units the snapshot wants read, a generation it bumps to drop all that was
+# read, and the thread's last answer with the generation it was read under (an answer of an older one is never shown)
+_HD = {"want": (), "gen": 0, "out": (0, {}), "thread": None}
+_HD_ST = {"gen": 0, "cur": None, "u": {}, "retry": {}}   # the thread's own
+_HD_SESSION = re.compile(r"\[INFO\] Session (up|down): client=(.*) from=\S*$")
+_HD_CID = re.compile(r"swg-(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})")
+
+
+def _hd_key(cid):
+    """A session's client id → the device address it names ("swg-10-8-0-5" → "10.8.0.5"), else "other"."""
+    m = _HD_CID.fullmatch(cid)
+    if m and all(int(x) <= 255 for x in m.groups()):
+        return ".".join(str(int(x)) for x in m.groups())
+    return "other"
+
+
+def _hd_apply(s, msg):
+    """One of a run's log lines into its state: the start line, or a session up / down."""
+    if "[INFO] Listening on " in msg:
+        s["up"] = True
+        return
+    m = _HD_SESSION.search(msg)
+    if not m:
+        return
+    k, n = _hd_key(m.group(2)), s["n"]
+    if m.group(1) == "up":
+        n[k] = n.get(k, 0) + 1
+    elif n.get(k):                                   # a down with no up (its up was before what was read) is ignored
+        n[k] -= 1
+        if not n[k]:
+            del n[k]
+
+
+def _hd_journal(args):
+    """Yield (invocation id, message, monotonic µs, cursor) for each entry journalctl prints; streamed, so a long run's read
+    holds one line at a time. Raises OSError when journalctl could not run, was killed by the timeout, or failed.
+    The MONOTONIC time orders a run's lines (one run, one boot): the realtime one steps back with the wall clock."""
+    p = subprocess.Popen(journal_cmd().split() + ["--no-pager", "-o", "json", "--output-fields=MESSAGE,_SYSTEMD_INVOCATION_ID"]
+                         + args, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, stdin=subprocess.DEVNULL)
+    killer = threading.Timer(HD_JOURNAL_TIMEOUT, p.kill)
+    killer.start()
+    try:
+        for raw in p.stdout:
+            try:
+                e = json.loads(raw)
+                msg = e.get("MESSAGE")
+                if isinstance(msg, list):            # journald prints a message that is not UTF-8 as its bytes
+                    msg = bytes(msg).decode("utf-8", "replace")
+                yield e.get("_SYSTEMD_INVOCATION_ID") or "", msg if isinstance(msg, str) else "", \
+                    int(e.get("__MONOTONIC_TIMESTAMP") or 0), e.get("__CURSOR") or ""
+            except (ValueError, TypeError, AttributeError):
+                continue
+        if p.wait(HD_JOURNAL_TIMEOUT) != 0:
+            raise OSError("journalctl exited %s" % p.returncode)
+    finally:
+        killer.cancel()
+        with contextlib.suppress(Exception):
+            p.kill()
+        with contextlib.suppress(Exception):
+            p.wait(5)
+        with contextlib.suppress(Exception):
+            p.stdout.close()
+
+
+def _hd_inv(unit):
+    """The invocation id of `unit`'s current (or last) run, from systemd's own link; "" when there is none to read."""
+    try:
+        v = os.readlink(HD_INV_DIR + "/invocation:" + unit + ".service")
+    except OSError:
+        return ""
+    return v if re.fullmatch(r"[0-9a-f]{32}", v) else ""
+
+
+def turn_streams(tps):
+    """{service: {device address | "other": live sessions}} for this node's hackdiaz proxies that are running (the row's
+    `running`) and whose current run was read from its start: the reader thread's last answer (started here, once).
+    Never raises, never waits."""
+    try:
+        hd = {t["service"]: t.get("running") is True for t in tps or ()
+              if t.get("service") and _turn_fork(t["service"]) == "samosvalishe"}
+        if TURN_DOCKER or not hd or log_level() == LOG_OFF:
+            _HD["want"] = ()
+            _HD["gen"] += 1                          # whatever the thread read is dropped, and its answer never shown
+            return {}
+        _HD["want"] = tuple(sorted(hd))
+        if _HD["thread"] is None:
+            _HD["thread"] = threading.Thread(target=_hd_loop, daemon=True, name="swg-hd-streams")
+            _HD["thread"].start()
+        g, out = _HD["out"]
+        return {k: dict(m) for k, m in out.items() if hd.get(k)} if g == _HD["gen"] else {}
+    except Exception as e:
+        log(LOG_WARNING, "turn streams: %s" % e)
+        return {}
+
+
+def _hd_loop():
+    while True:
+        try:
+            _hd_pass()
+        except Exception as e:
+            log(LOG_WARNING, "turn streams: %s" % e)
+            _HD["out"] = (None, {})
+            _HD_ST.update(cur=None, u={})
+        time.sleep(HD_STREAMS_EVERY)
+
+
+def _hd_pass():
+    """One read by the thread, its answer published under the generation it was read for."""
+    st, g = _HD_ST, _HD["gen"]
+    want = _HD["want"]
+    if st["gen"] != g or not want:
+        st.update(gen=g, cur=None, u={}, retry={})
+    _HD["out"] = (g, _hd_read(st, {k: _hd_inv(k) for k in want}) if want else {})
+
+
+def _hd_read(st, runs):
+    """One read: `runs` = {unit: its current invocation id, or ""}. Returns {unit: counts} for every unit whose current run
+    was read from its start — {} when the follow failed: the state is kept, and the next read goes on from its last line."""
+    u, now = st["u"], time.monotonic()
+    for k in [k for k in u if u[k]["inv"] != runs.get(k)]:
+        del u[k]                                     # gone, no run, or a new run: that run is read from its start
+    if not st["cur"]:
+        u.clear()                                    # nowhere to follow from: every run is read whole
+    st["retry"] = {i: t for i, t in st["retry"].items() if t > now and i in runs.values()}
+    need = {k: inv for k, inv in runs.items() if inv and k not in u and inv not in st["retry"]}
+    # Follow the runs already read, from the last cursor. A run read whole below is not among them: its own read covers it.
+    # ⚠️ --cursor (the last entry read is printed again and skipped), never --after-cursor: before systemd v255 that one
+    # stepped past one more entry whenever the cursor's own entry is not among the runs matched — a proxy's restart
+    # dropped another proxy's next line, a «down» lost for good.
+    follow = {s["inv"]: k for k, s in u.items()}
+    if st["cur"] and follow:
+        last = ""
+        try:
+            for inv, msg, mono, cur in _hd_journal(["--cursor=" + st["cur"]]
+                                                   + ["_SYSTEMD_INVOCATION_ID=" + i for i in sorted(follow)]):
+                if cur == st["cur"]:
+                    continue
+                last = cur or last
+                s = u.get(follow.get(inv))
+                if not s:
+                    continue
+                wm = s["wm"]
+                if wm:                               # already counted by the whole read that came before this one
+                    if mono < wm[0] or (mono == wm[0] and cur in wm[1]):
+                        continue
+                    s["wm"] = None
+                _hd_apply(s, msg)
+        except OSError:
+            st["cur"] = last or st["cur"]            # every line up to `last` is counted: the next read goes on after it
+            return {}
+        st["cur"] = last or st["cur"]
+    # A run not read yet: whole, by its invocation id. Its tail is the watermark the next follow skips up to.
+    if need:
+        fresh = {inv: {"inv": inv, "up": False, "n": {}, "wm": None} for inv in need.values()}
+        tail = {}
+        last = ""
+        try:
+            for inv, msg, mono, cur in _hd_journal(["_SYSTEMD_INVOCATION_ID=" + i for i in sorted(fresh)]):
+                s = fresh.get(inv)
+                if not s:
+                    continue
+                last = cur or last
+                t = tail.get(inv)
+                if not t or mono > t[0]:
+                    tail[inv] = (mono, {cur})
+                elif mono == t[0]:
+                    t[1].add(cur)
+                _hd_apply(s, msg)
+        except OSError:
+            for inv in need.values():
+                st["retry"][inv] = now + HD_RETRY_AFTER
+        else:
+            for k, inv in need.items():
+                u[k] = fresh[inv]
+                u[k]["wm"] = tail.get(inv)
+            if not st["cur"]:
+                st["cur"] = last or None
+    return {k: dict(s["n"]) for k, s in u.items() if s["up"]}
+
+
 # A unit that panics and is restarted by systemd reads `active` whenever it is caught between crashes, so
 # `is-active` alone can call a crash loop healthy — measured in the field 2026-09-16, where a proxy bound to
 # an address the box no longer had logged 262 panics against 272 starts in 90 minutes while every panel
@@ -21031,6 +21243,7 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
             continue
     _addrs = _node_addrs()                         # one `ip -o addr show`, shared by the three derived views below
     _tps = _pass_cached("turn-proxies", load_turn_proxies)   # …and write_inventory's, later in the pass
+    _tsb = turn_streams(_tps)                      # hackdiaz: whose live sessions it holds, from its own log lines (card 7)
     _tflags = {}                                   # Axis-1: per-fork flag discovery (`<binary> -h`), only where the panel manages turn (that's the only place the settings UI shows). Cached per (fork,version).
     if TURN_MANAGE:
         for _tp in _tps:
@@ -21040,7 +21253,9 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
     _uref = update_ref_shown(node_cfg)            # the Update button's branch or tag when it is not main (snap["update_ref"])
     _ucustom = update_custom_shown(node_cfg)      # …or that it runs an operator's own command (snap["update_custom"])
     snap = {"hostname": socket.gethostname(), "generated_at": now,
-            "interfaces": interfaces, "turn_proxies": _tps, "turn_flags": _tflags,
+            "interfaces": interfaces, "turn_flags": _tflags,
+            # a copy where there is a count: the records themselves are the pass's shared ones, and the node's record file
+            "turn_proxies": [dict(t, streams_by=_tsb[t["service"]]) if t.get("service") in _tsb else t for t in _tps],
             "turn_drops": proxy_drops(_tps + _selfcontained_listeners()),
             "arch": _turn_arch(),   # so the panel mirrors/pins ONLY this node's arch for a turn install (not both → no slow/failed cross-arch fetch)
             "turn_capable": _turn_arch_ok(),   # false ONLY when this box's arch has no server-linux-<arch> build → panel greys out "Setup proxy" (never blocks on uncertainty)
@@ -21138,6 +21353,8 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
     snap["csqtt_lines"] = list(CSQTT_KNOWN_LINES)    # the csqtt lines this noded can run — the panel sends no other line here (docs/CSQTT-LINES-PLAN.md G1)
     snap["wdtt_forks"] = sorted(WDTT_FORK_OWNER)     # the WDTT forks this noded can switch a server to — the panel asks for no other (item 23)
     snap["csqtt_ar_pw"] = 1                          # desired.json carries a password's own App routing (an exception) — the panel's card reads it
+    snap["csqtt_switches"] = 1                       # line 2.5's desired.json carries the protections explicitly — the panel sends 2.6 builds only here (csqtt-26)
+    snap["csqtt_gives"] = 1                          # a reply's vk_account / dion_account goes to desired.json only, never the record — the panel relays one only here (card calls)
     # ⚠️ An instance WE hold that the panel does not claim. Nothing will ever start it: the node only runs
     # what the panel desires, and removals are explicit — so it sits installed, stopped and ownerless, while
     # the card reads "starting" for ever because our own record says it was not deliberately stopped. Seen on
@@ -26676,11 +26893,87 @@ def _pw_speed(cache, pw, up, dn, now):
     cache[pw] = (up, dn, now)
     return rs, ts
 
+# ── live streams: how many each server holds open, and for whom (1.8.13 card 7, docs/ONLINE-STREAMS-PLAN.md §2, §3) ─────
+# A WDTT build of ours and the csqtt 2.6 server write `streams.json` in their config dir: {password: live streams} — a stream
+# whose last inbound packet is under 30 s old, counted every 5 s, rewritten when a count moves and once a minute anyway. MRTT
+# (upstream, unpatched) writes its own `server.log`: a JSON `active` total every 10 s, nobody's share. Both are read with ONE
+# stat a pass and parsed again only when the file changed. A file that is missing, unreadable, stale or from a server that is
+# not running says nothing: the snapshot then carries no `streams` key at all — absent is "unknown", never 0, so an old
+# build, a rollback or a hung server shows exactly today's list in the browser.
+STREAMS_FRESH = 90         # s: a streams.json older than this is not believed (its writer refreshes it every 60 s)
+MRTT_STATS_FRESH = 30      # s: MRTT stamps server.log every 10 s
+_WDTT_STREAMS, _CSQTT_STREAMS = {}, {}   # path → ((mtime_ns, size), parsed) per family, pruned to the pass's instances
+
+
+def _json_if_changed(cache, path, shape):
+    """(mtime, shape(parsed JSON)) of a small file its server rewrites — read, parsed and shaped again only when its mtime
+    or size moved, so an unchanged file costs one stat — or (None, None): no such file. A file that does not parse (caught
+    mid-write: MRTT writes in place) is not cached, so the next pass reads it again."""
+    try:
+        st = os.stat(path)
+    except OSError:
+        cache.pop(path, None)
+        return None, None
+    key = (st.st_mtime_ns, st.st_size)
+    c = cache.get(path)
+    if c and c[0] == key:
+        return st.st_mtime, c[1]
+    try:
+        with open(path) as f:
+            d = shape(json.load(f))
+    except (OSError, ValueError):
+        cache.pop(path, None)
+        return st.st_mtime, None
+    cache[path] = (key, d)
+    return st.st_mtime, d
+
+
+def _streams_shape(d):
+    """streams.json as kept: only positive ints, keyed by password — a value of any other kind is dropped, never guessed;
+    None when it is not an object."""
+    return {k: v for k, v in d.items() if isinstance(k, str) and type(v) is int and v > 0} if isinstance(d, dict) else None
+
+
+def _mrtt_shape(d):
+    """MRTT's server.log as kept: (active, timestamp) when both are ints and the total is not negative, else None."""
+    if not isinstance(d, dict):
+        return None
+    n, at = d.get("active"), d.get("timestamp")
+    return (n, at) if type(n) is int and n >= 0 and type(at) is int else None
+
+
+def _streams_by_password(cache, path, active, now):
+    """{password: live streams} from a server's streams.json, or None when it says nothing (see above). The map is the
+    cache's own: read it, never change it."""
+    if active != "active":
+        return None
+    mt, d = _json_if_changed(cache, path, _streams_shape)
+    if mt is None or d is None or now - mt > STREAMS_FRESH:
+        return None
+    return d
+
+
+def _mrtt_streams(cache, path, active, now):
+    """MRTT's live TOTAL from its server.log (`active`, statistics.go statsLoop), or None while it says nothing current."""
+    if active != "active":
+        return None
+    _mt, d = _json_if_changed(cache, path, _mrtt_shape)
+    if d is None or now - d[1] > MRTT_STATS_FRESH:
+        return None
+    return d[0]
+
+
+def _streams_prune(cache, paths):
+    for p in [p for p in cache if p not in paths]:
+        del cache[p]
+
+
 def wdtt_snapshot():
     """Read each WDTT instance's runtime state back for the panel: service active, server pubkey + endpoint
     (for client links), and per-password observed device binding + traffic. Never returns any private key."""
     out = []
     insts = _wdtt_load()
+    _streams_prune(_WDTT_STREAMS, {_wdtt_dir(i) + "/streams.json" for i in (insts or {})})
     if not insts:
         return out
     for iface, inst in insts.items():
@@ -26753,6 +27046,12 @@ def wdtt_snapshot():
             # _raw_online), and only for instances that actually run raw so a wg-only peer's logic is untouched.
             if _rawon and not _pe["online"]:
                 _pe["online"] = _raw_online("wdtt:" + iface, _pw, _pe["rx_speed"], _pe["tx_speed"], _nowt, pwds)
+        # Live streams (card 7): a password the store lists gets its own count; one it does not — the owner's above all,
+        # which the panel never holds — leaves the node only inside the instance's total.
+        _st = _streams_by_password(_WDTT_STREAMS, _wdtt_dir(iface) + "/streams.json", active, _nowt)
+        for _pw, _n in (_st or {}).items():
+            if _pw in pwds:
+                pwds[_pw]["streams"] = _n
         srvpub = _wdtt_server_pub(iface)
         _rxb, _txb, _rxs, _txs = _wdtt_iface_traffic(iface)   # interface aggregate throughput → panel graphs it like a wg iface
         # RAW traffic crosses a SECOND TUN, so the wg interface's counters can't see it. Read that TUN too and
@@ -26786,6 +27085,7 @@ def wdtt_snapshot():
                     # what the server itself remembers (wdttplus) — the truth when the panel sets none; see _turn_own_dns
                     **({"dns_server": _own} if _own is not OWN_DNS_UNKNOWN else {}),
                     "rx_bytes": _rxb, "tx_bytes": _txb, "rx_speed": _rxs, "tx_speed": _txs,
+                    **({"streams": sum(_st.values())} if _st is not None else {}),   # live streams, all passwords (card 7)
                     # Users recovered from a foreign server at take-over, for the panel to adopt into the roster.
                     # Reported until it has them (reconcile_wdtt drops the record once they appear in `desired`),
                     # NOT every cycle from the live store — that would resurrect a peer the operator deleted.
@@ -26803,6 +27103,7 @@ def _csqtt_dir(iface): return CSQTT_ROOT + "/" + iface
 # `<cfgdir>/server` symlink says which slot it runs — the unit and the docker argv exec the symlink, so a switch
 # is a repoint + one restart. The line is a path component: only a member of CSQTT_KNOWN_LINES ever becomes one.
 CSQTT_DEFAULT_LINE = "2.1"
+CSQTT_GUARD_LINE = "2.5"   # the line whose builds from 2.6 on take the two protections and «Calls» from desired.json (csqtt-26)
 CSQTT_KNOWN_LINES = ("2.1", "2.5", "mrtt")       # what this noded can run — advertised as snap["csqtt_lines"]; mrtt = upstream's MRTT (1.8.12)
 def _csqtt_line_ok(line):   # membership in the fixed tuple IS the path-safety gate: nothing else reaches a path
     return line in CSQTT_KNOWN_LINES
@@ -26879,7 +27180,13 @@ def _csqtt_load():
             if isinstance(d, dict): return d
     return {}
 
+_CSQTT_GIVES = ("vk_account", "dion_account")   # a sign-in the panel relays once (card calls): desired.json only, never the record
+
 def _csqtt_save(insts):
+    # The record is the last reply, saved every pass: a server's VK/Dion sign-in the panel relays rides only into desired.json
+    # (_csqtt_desired_body), never into this file (docs/CALLS-PLAN.md §2.9, review Round 2).
+    insts = {k: ({kk: vv for kk, vv in v.items() if kk not in _CSQTT_GIVES} if isinstance(v, dict) else v)
+             for k, v in (insts or {}).items()}
     with contextlib.suppress(Exception):
         os.makedirs(os.path.dirname(CSQTT_RECORD), exist_ok=True)
         _replace_if_changed(CSQTT_RECORD, json.dumps(insts))
@@ -26939,7 +27246,11 @@ def _mrtt_ar_fits(iface, r):
 def _csqtt_desired_body(inst):
     """A csqtt server record's desired.json: a LIST of panel-owned password records (matches the Rust patch's SwgDesiredFile).
     NOTE the shape differs from WDTT's dict-keyed-by-password body. `app_routing` (2.5's one rule for every password) is
-    written ONLY when set, so a server without it keeps the file it always had — no rewrite, no SIGHUP, on an update."""
+    written ONLY when set, so a server without it keeps the file it always had — no rewrite, no SIGHUP, on an update.
+    Line 2.5 also carries `ice_lock`, `dtls_only` and `vk_calls` ALWAYS, explicitly (docs/CSQTT-26-PANEL-PLAN.md §2.2): a 2.6
+    build reads an absent switch as ON, and a server the panel holds no value for existed before them and stays OFF (the
+    operator, 2026-12-15: «New ON, existing kept OFF»). 2.5.x builds ignore the keys (serde, no deny_unknown_fields) — so
+    every 2.5 server's file changes once, at this noded's start (_csqtt_guard_backfill), with no restart."""
     # Exceptions (docs/CSQTT-APP-ROUTING-WHO-PLAN.md §4): the panel sends each winning body once (`ar_bodies`) and a
     # password names its own by index (`ar`); the server reads an absent key as the server's rule and an all-default
     # body as no rule. A malformed body or index drops from those passwords only (→ the server rule), never the file.
@@ -26962,7 +27273,53 @@ def _csqtt_desired_body(inst):
     ar = fit(_csqtt_app_routing(inst.get("app_routing"), tpl))
     if ar:
         body["app_routing"] = ar
+    if _csqtt_line_of(inst) == CSQTT_GUARD_LINE:
+        body["ice_lock"] = inst.get("ice_lock") is True
+        body["dtls_only"] = inst.get("dtls_only") is True
+        body["vk_calls"] = inst.get("vk_calls") if inst.get("vk_calls") in ("hashes", "server") else "own"
+        # card calls (docs/CALLS-PLAN.md §2.9): the provider only when Dion (absent = VK, as an older panel writes), and the
+        # server's VK / Dion sign-in only while the panel relays one — the server applies each `id` once, then reports it
+        if inst.get("prov") == "dion":
+            body["prov"] = "dion"
+        for k in _CSQTT_GIVES:
+            g = inst.get(k)
+            if isinstance(g, dict) and isinstance(g.get("id"), str) and g["id"]:
+                body[k] = {x: g[x] for x in ("id", "cookies", "token", "remove") if x in g}
+        ntc = _csqtt_notices(inst.get("notices"))
+        if ntc:                                   # absent = none (csqtt 2.6 reads the file as the whole set): no key, no change
+            body["notices"] = ntc
     return json.dumps(body)
+
+_CSQTT_NOTICE_ID = re.compile(r"[A-Za-z0-9_-]{1,32}\Z")
+
+def _utf8_ok(t):
+    """Can `t` be written as UTF-8 — no lone surrogate?"""
+    try:
+        t.encode("utf-8")
+    except UnicodeEncodeError:
+        return False
+    return True
+
+def _csqtt_notices(v):
+    """The panel's messages for desired.json (docs/MESSAGES-PLAN.md §2.3), each rebuilt in one key order — the file stays the
+    same bytes while the reply does — with an entry csqtt 2.6 would skip dropped here: an id outside [A-Za-z0-9_-]{1,32}, a
+    rev below 1, a text that is no string, times that are no whole numbers, a `to` that is neither "all" nor a list of
+    strings — and a text or password with half of an emoji in it (a lone surrogate): csqtt's JSON reader refuses the WHOLE
+    file over one, and every password change on that server with it (review F1; the panel refuses it at its door too). The
+    text's own rules are the panel's (it refuses what the server would skip)."""
+    out = []
+    for n in v if isinstance(v, list) else ():
+        if not isinstance(n, dict):
+            continue
+        to = n.get("to")
+        if not (to == "all" or (isinstance(to, list) and all(isinstance(x, str) for x in to))):
+            continue
+        if (isinstance(n.get("id"), str) and _CSQTT_NOTICE_ID.match(n["id"]) and type(n.get("rev")) is int and n["rev"] >= 1
+                and isinstance(n.get("text"), str) and type(n.get("created_at")) is int and type(n.get("expires_at")) is int
+                and _utf8_ok(n["text"]) and (to == "all" or all(_utf8_ok(x) for x in to))):
+            out.append({"id": n["id"], "rev": n["rev"], "text": n["text"], "created_at": n["created_at"],
+                        "expires_at": n["expires_at"], "to": to})
+    return out
 
 def _csqtt_env_text(inst):
     cfgdir = _csqtt_dir(inst["iface"])
@@ -27067,16 +27424,7 @@ def _csqtt_lay(inst, desired=True):
     unit was rewritten, else ""."""
     iface = inst["iface"]
     if desired:
-        body = _csqtt_desired_body(inst)
-        if _csqtt_desired_changed(iface, body):
-            have = None
-            with contextlib.suppress(OSError, ValueError):
-                with open(_csqtt_dir(iface) + "/desired.json") as f:
-                    have = json.load(f).get("passwords")
-            if inst.get("pw_seen") or have == json.loads(body)["passwords"]:
-                with contextlib.suppress(OSError):
-                    with open(_csqtt_dir(iface) + "/desired.json", "w") as f:
-                        f.write(body + "\n")
+        _csqtt_lay_desired(inst)
     if NODE_KIND == "docker" or not _csqtt_unit_drifted(iface, inst):
         return ""
     try:
@@ -27085,6 +27433,57 @@ def _csqtt_lay(inst, desired=True):
     except OSError:
         return ""
     return "systemctl daemon-reload; "
+
+def _csqtt_write_desired(path, body):
+    """desired.json, owner-only (card calls, docs/CALLS-PLAN.md §2.9): it holds every device's password and, while the panel
+    relays one, the server's VK/Dion sign-in. It was written with the process umask (0644). The server runs as root (its unit
+    names no User=; docker: a child of this process), so nothing else needs to read it."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w") as f:
+        os.fchmod(f.fileno(), 0o600)   # a file that already existed keeps its mode through O_CREAT
+        f.write(body + "\n")
+
+def _csqtt_desired_ok(iface, body, pw_seen):
+    """May `body` go to iface's desired.json? Once the record has seen passwords; before that, only when it leaves the
+    passwords on disk as they are — a server with no user yet still takes its protections, way, provider and a relayed
+    sign-in (card calls, review F2: the pass wrote nothing before the first device, so a give waited for one), while an empty
+    set written over users it holds would reap them. The pass and _csqtt_lay_desired: one rule."""
+    if pw_seen:
+        return True
+    have = None
+    with contextlib.suppress(OSError, ValueError, AttributeError):
+        with open(_csqtt_dir(iface) + "/desired.json") as f:
+            have = json.load(f).get("passwords")
+    return have == json.loads(body)["passwords"]
+
+
+def _csqtt_lay_desired(inst):
+    """desired.json for `inst` where the disk differs (_csqtt_lay's half; the pass's own rule, _csqtt_desired_ok). True when
+    written."""
+    iface = inst["iface"]
+    body = _csqtt_desired_body(inst)
+    if not _csqtt_desired_changed(iface, body):
+        return False
+    if _csqtt_desired_ok(iface, body, inst.get("pw_seen")):
+        with contextlib.suppress(OSError):
+            _csqtt_write_desired(_csqtt_dir(iface) + "/desired.json", body)
+            return True
+    return False
+
+def _csqtt_guard_backfill():
+    """At start, before the first sync (csqtt-26, plan review Round 3): each line-2.5 server's desired.json gets this build's
+    body — the protections explicit — from its saved record (which holds the last reply's passwords). A pass restarts a line's
+    servers onto a new build BEFORE it writes desired.json (reconcile_csqtt: _csqtt_update_binary, then the desired step), and
+    the panel names 2.6 in the very reply that first sees this noded's `csqtt_switches`: a 2.6 server would otherwise start
+    once on the file an older noded wrote — no keys, both ON — and refuse every old app reconnecting after the restart. The
+    2.5.x server running now rereads the file (its mtime watch) and ignores the keys; nothing restarts."""
+    for iface, inst in list(_csqtt_load().items()):
+        with contextlib.suppress(OSError):   # card calls: a file an older noded wrote 0644 becomes owner-only, once, at start
+            os.chmod(_csqtt_dir(iface) + "/desired.json", 0o600)
+        if (isinstance(inst, dict) and _csqtt_line_of(inst) == CSQTT_GUARD_LINE
+                and os.path.isfile(_csqtt_dir(iface) + "/desired.json")):
+            with contextlib.suppress(Exception):
+                _csqtt_lay_desired(dict(inst, iface=iface))
 
 SWG_BUILD_REPO = os.environ.get("SWG_BUILD_REPO") or "SanityProtocol/swg-panel"   # where OUR patched server builds are published
 
@@ -27159,11 +27558,52 @@ def _mrtt_take(arc, prefix, outs):
                 break
     return sorted(left)
 
+# The node's own download of upstream's MRTT runs in the BACKGROUND (1.8.13 item 9b): on a slow link one try takes up to
+# (1 + mirrors) × ~900 s, and inside the sync pass that held every sync — the node read offline. The pass starts it and, on a
+# later pass, takes what it brought into the slot, so _csqtt_update_binary's .prev and stay-up check run as before. One at a time.
+MRTT_DL_BUSY = "downloading MRTT from GitHub (the panel's mirror does not have it) — the server follows by itself when it is in"   # fixed words: the server page knows them
+_MRTT_DL = {"ver": "", "thread": None, "err": ""}
+
 def _mrtt_release_get(ver, arch, dest):
+    """MRTT `ver` → `dest` from upstream, never waiting for GitHub: (True, "") when a download of `ver` this noded made is in
+    (moved into `dest`); (None, MRTT_DL_BUSY) while one runs — started now if none runs; (False, why) when the last one failed,
+    said once (the next call starts another). The thread drops the caller's _CSQTT_FETCH_LATER wait when it ends, so the
+    server waiting on it is tried on the next pass."""
+    job, bg = _MRTT_DL, dest + ".bg"
+    t = job["thread"]
+    if t is not None and t.is_alive():
+        return (None, MRTT_DL_BUSY)           # this version's, or another's: it ends first
+    if t is not None and job["ver"] == ver:
+        job.update(ver="", thread=None)       # taken or said, once: a second caller finds the slot filled, or starts anew
+        if job["err"]:
+            return (False, job["err"])
+        try:
+            os.replace(bg, dest)
+        except OSError as e:
+            return (False, "could not put the downloaded MRTT server in place: " + str(e)[:120])
+        return (True, "")
+    def go():
+        ok, why = False, "the download did not finish"   # a thread that dies is a failure, never a take of a .bg left before
+        try:
+            ok, why = _mrtt_release_dl(ver, arch, bg)
+        except Exception as e:
+            why = "the download stopped: " + str(e)[:120]
+        finally:
+            job["err"] = "" if ok else (why or "the download failed")
+            _CSQTT_FETCH_LATER.pop(("mrtt", ver), None)
+    job.update(ver=ver, err="", thread=threading.Thread(target=go, daemon=True, name="mrtt-fetch"))
+    try:
+        job["thread"].start()
+    except Exception as e:                    # no thread to be had: no job either (a job is a thread that ran) — said, tried again
+        job.update(ver="", thread=None)
+        return (False, "could not start the MRTT download: " + str(e)[:120])
+    return (None, MRTT_DL_BUSY)
+
+def _mrtt_release_dl(ver, arch, dest):
     """MRTT `ver` (mrtt-X.Y) → dest straight from upstream's release, when the panel's mirror did not serve it (D5): the archive
     and its .sha256 through GitHub, then each SWG_TURN_MIRROR prefix (_turn_dl_urls' rule — the checksum comes through the same
     proxy, the operator's trust decision as for every fork), the one member for this arch taken out, the archive deleted.
-    (True, "") or (False, why). It serves a panel that cannot reach GitHub while its nodes can."""
+    (True, "") or (False, why). It serves a panel that cannot reach GitHub while its nodes can. _mrtt_release_get's thread runs it."""
     m = re.match(r"^mrtt-(\d{1,4}\.\d{1,4}(?:\.\d{1,4})?)$", ver or "")
     if not m:
         return (False, "the panel named no MRTT version to fetch")
@@ -27183,10 +27623,9 @@ def _mrtt_release_get(ver, arch, dest):
             err = ("upstream has no checksum for MRTT " + x + " (its release deleted, or published without one)" if r.returncode in (0, 22)
                    else (r.stderr or "").strip().replace("\n", " ")[:120])
             continue
-        # Inside the sync pass (D5, as every csqtt fetch), so it is bounded, not avoided: curl stops a transfer that stays under
-        # 80,000 B/s for 60 s in a row (v2.1's 46,974,854 bytes need ~78,300 B/s in the 600 s), and it is tried once more, not
-        # three times. Any other link too slow for the 600 s — one that bursts above the floor now and then, or a later and
-        # bigger archive — runs its 600 s and once more, until the run's 700-s kill: the pass is held that long.
+        # In the background (_mrtt_release_get): nothing waits on it. curl stops a transfer that stays under 80,000 B/s for 60 s
+        # in a row (v2.1's 46,974,854 bytes need ~78,300 B/s in the 600 s) and tries once more; run() kills a try at 700 s. A
+        # link too slow for the 600 s does not bring it in — the next try comes after the caller's 300-s wait.
         r = run(["curl", "-4", "-fsSL", "--connect-timeout", "20", "--max-time", "600", "--max-filesize", str(MRTT_ARCHIVE_MAX),
                  "--speed-limit", "80000", "--speed-time", "60", "--retry", "1", "--retry-delay", "3", "--retry-all-errors",
                  pre + base, "-o", arc], timeout=700)
@@ -27239,6 +27678,8 @@ def _csqtt_fetch_bin(inst, binshared, line=CSQTT_DEFAULT_LINE):
     if okd:
         _csqtt_write_ver(ver, line)
         return ""
+    if okd is None:                               # MRTT downloading in the background: its own words, not «couldn't fetch»
+        return why
     return ("couldn't fetch the csqtt binary for " + arch + (" " + ver if ver else "")
             + " — the panel's mirror had none, and " + why
             + ". If GitHub is blocked here, set SWG_TURN_MIRROR on the panel to a proxy you trust.")
@@ -27342,7 +27783,7 @@ def _csqtt_write_cfgdir(inst, binshared, binp, cfgdir):
         if os.path.islink(binp) or os.path.exists(binp): os.remove(binp)
         os.symlink(binshared, binp)
     with open(cfgdir + "/csqtt.env", "w") as f: f.write(_csqtt_env_text(inst))
-    with open(cfgdir + "/desired.json", "w") as f: f.write(_csqtt_desired_body(inst) + "\n")
+    _csqtt_write_desired(cfgdir + "/desired.json", _csqtt_desired_body(inst))
 
 # ── Docker run-model (mirror of the WDTT one above) ──────────────────────────────────────────────────────────
 # A container has no systemd, so on a docker node swg-noded runs each csqtt server as a SUPERVISED CHILD PROCESS
@@ -27757,7 +28198,7 @@ def _csqtt_reconcile_desired(iface, body):
     """Write the panel's desired password set (+ App routing) + SIGHUP the server → applied with no restart / no tunnel drop."""
     cfgdir = _csqtt_dir(iface)
     try:
-        with open(cfgdir + "/desired.json", "w") as f: f.write(body + "\n")
+        _csqtt_write_desired(cfgdir + "/desired.json", body)
     except Exception as e:
         return ("desired write failed: " + str(e))[:160]
     if NODE_KIND == "docker":
@@ -27901,7 +28342,7 @@ def _csqtt_read_store(cfgdir, line=""):
     dbp = os.path.join(cfgdir, "csqtt.db")
     if not os.path.isfile(dbp):
         return {}
-    pwds, devs = {}, {}
+    pwds, devs, out_store = {}, {}, None
     with contextlib.suppress(Exception):
         import sqlite3
         c = sqlite3.connect(dbp, timeout=5)
@@ -27919,15 +28360,73 @@ def _csqtt_read_store(cfgdir, line=""):
                 for did, ip, pub in c.execute("SELECT device_id, ip, pub_key FROM devices"):
                     devs[str(did)] = {"ip": ip or "", "pub_key": pub or ""}   # NO priv_key
             else:
-                for pw, ip, exp, up, dn, deact, name, vkh in c.execute(
-                        "SELECT password, ip, expires_at, up_bytes, down_bytes, is_deactivated, name, vk_hash "
-                        "FROM passwords"):
+                # csqtt 2.6 (card 6 + p3-server-panel-fixes): when the server last saw each key without the check, with a
+                # phone clock off, over WRAP — read only where the store has the columns, sent only within the last week
+                ice = all(k in cols for k in _CSQTT_ICE_COLS)
+                now = int(time.time())
+                for row in c.execute(
+                        "SELECT password, ip, expires_at, up_bytes, down_bytes, is_deactivated, name, vk_hash"
+                        + "".join(", " + k for k in (_CSQTT_ICE_COLS if ice else ())) + " FROM passwords"):
+                    pw, ip, exp, up, dn, deact, name, vkh = row[:8]
                     pwds[str(pw)] = {"device_id": "", "ip": ip or "", "expires_at": exp or 0,
                                      "up_bytes": up or 0, "down_bytes": dn or 0,
                                      "is_deactivated": bool(deact), "name": name or "", "vk_hash": vkh or ""}
+                    t = [x if isinstance(x, int) and now - x < _CSQTT_ICE_WEEK else None for x in row[8:]]
+                    if any(t):
+                        pwds[str(pw)]["ice"] = t
+                with contextlib.suppress(Exception):     # its own guard: the meta rows never cost the passwords
+                    out_store = _csqtt_store_meta(c) or None
+                with contextlib.suppress(Exception):     # csqtt 2.6 (card messages): no table on an older store → no key
+                    _held = {str(k): int(v) for k, v in c.execute("SELECT id, rev FROM notices")}
+                    out_store = dict(out_store or {}, notices=_held)   # present (maybe {}) = this server takes messages
+                    if _held:                            # the acks of the text it holds now — an old rev's never count
+                        for _mid, _pw in c.execute("SELECT a.notice_id, a.password FROM notice_acks a JOIN notices n "
+                                                   "ON n.id = a.notice_id AND n.rev = a.rev ORDER BY a.notice_id"):
+                            if str(_pw) in pwds:
+                                pwds[str(_pw)].setdefault("na", []).append(str(_mid))
         finally:
             c.close()
-    return {"passwords": pwds, "devices": devs}
+    return {"passwords": pwds, "devices": devs, **({"store": out_store} if out_store else {})}
+
+
+_CSQTT_ICE_COLS = ("old_app_at", "clock_off_at", "wrap_at")   # passwords' columns (csqtt 2.6), Unix s, NULL = never
+_CSQTT_ICE_WEEK = 7 * 86400                                    # the server panel's own window (web_panel.rs ICE_LIST_SECS)
+_CSQTT_META_KEYS = ("ice_lock", "dtls_only", "ice_count_since", "ice_unknown", "vk_calls", "teams_links",
+                    "dion_room", "prov", "vk_account", "dion_account")   # the last four: card calls (§2.6, §2.9)
+# The server's account state as its store keeps it (no secret: the fork's Status), the keys the panel reads — and the last give
+# the server took (`given`) with its refusal (`given_err`); `captcha`: when VK last asked the account for one (Unix s, card vk-url).
+_CSQTT_ACCOUNT_KEYS = ("state", "user_id", "via", "guests", "refused", "given", "given_err", "email", "checked", "captcha")
+
+def _csqtt_store_meta(c):
+    """The store's rows the panel shows (csqtt-26, plan §2.5), in one SELECT on the open connection: what the server runs
+    (the two switches "1"/"0", its way of calls), its counting (since when; the unknown addresses since its start) and its
+    own VK Teams links (card 2). Only the keys the store has — a 2.5.x store has none of the protections."""
+    rows = dict(c.execute("SELECT key, value FROM meta WHERE key IN (%s)" % ",".join("?" * len(_CSQTT_META_KEYS)),
+                          _CSQTT_META_KEYS).fetchall())
+    out = {}
+    for k in ("ice_lock", "dtls_only"):
+        if k in rows:
+            out[k] = rows[k] != "0"                  # "1" / "0", never deleted (p3-server-panel-fixes); card 6's "1" only = on
+    with contextlib.suppress(TypeError, ValueError):
+        if rows.get("ice_count_since"):
+            out["since"] = int(rows["ice_count_since"])
+    with contextlib.suppress(TypeError, ValueError, IndexError):
+        if rows.get("ice_unknown"):
+            out["unknown"] = int(str(rows["ice_unknown"]).split()[0])   # "<count> <server start>"
+    if "vk_calls" in rows:
+        out["vk_calls"] = str(rows["vk_calls"] or "")
+    if rows.get("teams_links"):
+        out["teams_links"] = [u for u in str(rows["teams_links"]).split(",") if u.strip()]
+    if rows.get("dion_room") and re.fullmatch(r"[A-Za-z0-9_-]{4,64}", str(rows["dion_room"])):
+        out["dion_room"] = "https://dion.vc/event/" + str(rows["dion_room"])   # the room, whole, as a link carries it (fork dion::link_of)
+    if rows.get("prov") in ("vk", "dion"):
+        out["prov"] = rows["prov"]
+    for k in ("vk_account", "dion_account"):
+        with contextlib.suppress(TypeError, ValueError):
+            v = json.loads(rows[k]) if rows.get(k) else None
+            if isinstance(v, dict):
+                out[k] = {x: v[x] for x in _CSQTT_ACCOUNT_KEYS if isinstance(v.get(x), (str, int)) and not isinstance(v.get(x), bool)}
+    return out
 
 
 CSQTT_MAIN_COMMENT = "Owner (from the old server)"
@@ -28197,14 +28696,15 @@ def _csqtt_exe_version(pid):
 
 
 def _csqtt_line_of_version(ver):
-    """The line a labelled csqtt version speaks: 2.0.x and 2.1.x are 2.1's wire, 2.5.x is 2.5. Anything else (none was
-    ever released: upstream has 2.0.0, 2.1.9, 2.5.0) is returned as its own "X.Y" — a line no panel offers, so the
-    adopt is refused rather than guessed; an unlabelled or unread binary is "" (refused too)."""
+    """The line a labelled csqtt version speaks: 2.0.x and 2.1.x are 2.1's wire, 2.5.x and 2.6.x are 2.5 (2.6 = line 2.5's
+    build, D9 — listed in the panel's CSQTT_LINES in the same commit, or a take-over would install 2.5.3 over an app-installed
+    2.6.0). Anything else is returned as its own "X.Y" — a line no panel offers, so the adopt is refused rather than guessed;
+    an unlabelled or unread binary is "" (refused too)."""
     m = re.match(r"(\d+)\.(\d+)", ver or "")
     if not m:
         return ""
     mm = "%d.%d" % (int(m.group(1)), int(m.group(2)))
-    return CSQTT_DEFAULT_LINE if mm in ("2.0", "2.1") else mm
+    return CSQTT_DEFAULT_LINE if mm in ("2.0", "2.1") else "2.5" if mm in ("2.5", "2.6") else mm
 
 
 def _csqtt_procs():
@@ -28729,7 +29229,7 @@ def reconcile_csqtt(want, remove=None):
                         # No `continue`: the server still runs `_cur`, and its users, params and desired set
                         # must keep converging there while the switch waits (a fetch that keeps failing would
                         # otherwise freeze every password change on this server).
-                        res["errors"].append(iface + ": couldn't switch to csqtt " + _line + ": " + err)
+                        res["errors"].append(iface + ": couldn't switch to csqtt " + (_want_ver or _line) + ": " + err)   # the build: line 2.5 runs 2.6
                 # The build the panel names for what RUNS: `ver` when no switch is pending, else `cur_ver` — so a server
                 # whose switch failed (memoed) or waits still gets its own line's updates and rollbacks meanwhile.
                 _run_ver = _want_ver if _line == _cur else (inst.get("cur_ver") or "").strip()
@@ -28767,8 +29267,8 @@ def reconcile_csqtt(want, remove=None):
                     if err:
                         res["errors"].append(iface + ": " + err); have[iface] = inst; continue
                     res["changed"] += 1
-                _body = _csqtt_desired_body(inst) if _pw_seen else ""
-                if _pw_seen and _csqtt_desired_changed(iface, _body):
+                _body = _csqtt_desired_body(inst)
+                if _csqtt_desired_changed(iface, _body) and _csqtt_desired_ok(iface, _body, _pw_seen):
                     err = _csqtt_reconcile_desired(iface, _body)
                     if err:
                         res["errors"].append(iface + ": " + err); have[iface] = inst; continue
@@ -28820,7 +29320,9 @@ def csqtt_snapshot():
     is a byte-delta heuristic (bytes moved since the last snapshot). Never returns any private key."""
     out = []
     insts = _csqtt_load()
+    _seen = set()                          # the streams files this pass reads: the cache keeps only those
     if not insts:
+        _streams_prune(_CSQTT_STREAMS, _seen)
         return out
     _nowt = int(time.time())
     for iface, inst in insts.items():
@@ -28850,7 +29352,21 @@ def csqtt_snapshot():
             online = _raw_online("csqtt:" + iface, pw, _rs, _ts, _nowt, _alive)   # held for the grace — see _raw_online
             pwds[pw] = {"device_id": e.get("device_id", ""), "up_bytes": up, "down_bytes": dn,
                         "is_deactivated": bool(e.get("is_deactivated")), "expires_at": e.get("expires_at", 0),
-                        "ip": e.get("ip") or _dev.get("ip", ""), "online": online, "rx_speed": _rs, "tx_speed": _ts}
+                        "ip": e.get("ip") or _dev.get("ip", ""), "online": online, "rx_speed": _rs, "tx_speed": _ts,
+                        **({"ice": e["ice"]} if e.get("ice") else {}),   # csqtt 2.6: [old_app_at, clock_off_at, wrap_at] this week
+                        **({"na": e["na"]} if e.get("na") else {})}     # csqtt 2.6: the messages it confirmed, at the rev the server holds
+        # Live streams (card 7): csqtt 2.6 writes streams.json as our WDTT builds do (a password the store lists gets its
+        # own count, the rest only the total); MRTT's server.log has the total alone. 2.1 / 2.5 write neither.
+        _stp = _sd + ("/server.log" if _rl == "mrtt" else "/streams.json")
+        _seen.add(_stp)
+        if _rl == "mrtt":
+            _stn = _mrtt_streams(_CSQTT_STREAMS, _stp, active, _nowt)
+        else:
+            _st = _streams_by_password(_CSQTT_STREAMS, _stp, active, _nowt)
+            _stn = sum(_st.values()) if _st is not None else None
+            for _pw, _n in (_st or {}).items():
+                if _pw in pwds:
+                    pwds[_pw]["streams"] = _n
         _rxb, _txb, _rxs, _txs = _wdtt_iface_traffic(iface)   # TUN aggregate throughput (same reader as a wg iface)
         _own = _turn_own_dns(_sd)   # what csqtt itself remembers (its DB; MRTT stores none)
         out.append({"iface": iface, "service": svc, "active": active, "listen": inst.get("listen", ""),
@@ -28881,10 +29397,14 @@ def csqtt_snapshot():
                     # what csqtt itself remembers (its DB) — left out while unreadable, so "unknown" never reads as "none"
                     **({"dns_server": _own} if _own is not OWN_DNS_UNKNOWN else {}),
                     "rx_bytes": _rxb, "tx_bytes": _txb, "rx_speed": _rxs, "tx_speed": _txs,
+                    **({"streams": _stn} if _stn is not None else {}),   # live streams, all passwords (card 7)
                     # Users recovered from a taken-over server, offered UP so the panel can recreate each as a
                     # roster peer. Present only while the hand-off is open; the panel clears it by importing.
                     "adopt_users": inst.get("adopt_users") or {},
+                    # csqtt 2.6: what the server runs and counted (switches, since, unknown, way, its Teams links)
+                    **({"store": pj["store"]} if isinstance(pj.get("store"), dict) else {}),
                     "passwords": pwds, "devices": devs})
+    _streams_prune(_CSQTT_STREAMS, _seen)
     return out
 
 
@@ -29339,6 +29859,8 @@ def main():
         tag_nat_hooks(node_cfg, agent, sudo)   # each interface's OWN MASQUERADE — see tag_nat_hooks
     with contextlib.suppress(Exception):
         reap_orphan_nat(node_cfg)              # …and none for an interface that is gone — see reap_orphan_nat
+    with contextlib.suppress(Exception):
+        _csqtt_guard_backfill()                # line 2.5's desired.json with the protections, before any pass can start a 2.6 build
     if TURN_DOCKER:   # download + start turn-proxy containers in the BACKGROUND so the node appears on the
         threading.Thread(target=_dturn_bg_loop, daemon=True).start()   # panel immediately (cards show installing → up)
     # Per-leg link health. Background because a probe is seconds of wall clock and the sync loop runs every 5s;

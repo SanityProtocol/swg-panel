@@ -19,7 +19,7 @@ Hermetic. Run: python3 tests/csqtt_app_routing_selftest.py   (0 = pass)
      --perturb-norm     addresses stored as typed → RED in [1]
      --perturb-idna2003 the whole-name IDNA 2003 codec instead of punycode label by label → RED in [1]
 """
-import json, os, sys, tempfile, types
+import json, os, re, sys, tempfile, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -126,7 +126,8 @@ check("www. dropped (the app applies the parent), a link's host kept, whitespace
       e is None and r["domains"] == ["google.com", "ya.ru", "vk.com"], (r, e))
 
 print("[2] delivery")
-check("csqtt_cfg publishes app_routing", '"bind_ip", "line",\n' in open(PANEL).read() and '"app_routing", "app_routing_except") if k in ov}' in open(PANEL).read())
+check("csqtt_cfg publishes app_routing", '"bind_ip", "line",\n' in open(PANEL).read()
+      and bool(re.search(r'"csqtt_cfg": \{ifn: [^\n]*\n[^\n]*\n[^\n]*\n\s*"app_routing", "app_routing_except"[^)]*\) if k in ov\}', open(PANEL).read())))
 AR = {"apps_mode": "except", "packages": ["org.telegram.messenger"], "domains_mode": "direct", "domains": ["ya.ru"],
       "template_domains": True, "ips_mode": "direct", "ips": []}
 nodes = {"n1": {"csqtt": {"csqtt1": {"listen": "0.0.0.0:46000", "tun_addr": "10.66.70.1/24", "app_routing": AR}}}}

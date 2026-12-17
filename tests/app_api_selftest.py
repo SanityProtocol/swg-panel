@@ -559,9 +559,10 @@ try:
     st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "Pixel 8", "hashes": ["AbCdEfGhIjKlMnOp12345", "https://vk.ru/call/join/ZyXwVuTsRqPoNmLk98765"]}, TOK)
     dev = o.get("data") or {}
     ros = P.roster()
-    check("[2] the device: host, port, line, password, and no VK hashes (a csqtt link carries none, item 28)",
+    check("[2] the device: host, port, line, password, and its VK hashes — the phone's, as its csqtt:// link carries them (card calls, "
+          "1.8.13: back after item 28; MCRF refuses a link without)",
           st == 200 and sorted(dev) == ["hashes", "host", "line", "password", "port"] and dev["host"] == "203.0.113.9" and dev["port"] == 56002 and dev["line"] == "2.5"
-          and len(dev["password"]) >= 12 and dev["hashes"] == [], (st, o))
+          and len(dev["password"]) >= 12 and dev["hashes"] == ["AbCdEfGhIjKlMnOp12345", "ZyXwVuTsRqPoNmLk98765"], (st, o))
     check("[2] …while the phone's own hashes go to the user made for it (W6)",
           [l.rsplit("/", 1)[-1] for l in (list(ros["users"].values())[0].get("vk_links") or [])][-2:] == ["AbCdEfGhIjKlMnOp12345", "ZyXwVuTsRqPoNmLk98765"],
           list(ros["users"].values())[0].get("vk_links"))
@@ -572,6 +573,29 @@ try:
     ros_before = json.dumps(P.roster(), sort_keys=True)
     st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "another name"}, TOK)
     check("[2] device again: the same device, no write", st == 200 and o.get("data") == dev and json.dumps(P.roster(), sort_keys=True) == ros_before, (st, o))
+    # card calls (1.8.13): on a csqtt 2.6 server the answer also carries what our app's link carries — the server's way, its own VK
+    # Teams links and Dion room first (then the user's), its provider — read from the store the node reports
+    T1, DR = "https://calls.myteam.mail.ru/join/SrvTeamsLink0123456", "https://dion.vc/event/srv-room"
+    P.sync(NTOK, csqtt=[dict(row, version="2.6.0", store={"vk_calls": "hashes", "teams_links": [T1], "dion_room": DR, "prov": "dion"})], csqtt_gives=1)
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"}, TOK)
+    d26 = o.get("data") or {}
+    check("[2] …on a csqtt 2.6 server: + the server's way, its VK Teams link and Dion room, its provider (card calls)",
+          st == 200 and d26.get("calls") == "hashes" and d26.get("teams") == [T1] and d26.get("dion") == [DR] and d26.get("prov") == "dion"
+          and d26.get("hashes") == dev["hashes"], (st, o))
+    P.sync(NTOK, csqtt=[dict(row, version="2.6.0", store={"vk_calls": "server", "teams_links": [T1], "dion_room": DR, "prov": "dion"})], csqtt_gives=1)
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"}, TOK)
+    dS = o.get("data") or {}
+    check("[2] …and once the server runs «С сервера»: its old Teams link and room are left out, and its provider (the fork's "
+          "link_calls — what the link carries)", st == 200 and dS.get("calls") == "server" and "teams" not in dS and "dion" not in dS
+          and "prov" not in dS, (st, o))
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/account" % NID, {"kind": "vk", "cookies": "remixsid=abc; p=def"}, TOK)
+    st2, o2 = P.app("POST", "nodes/%s/csqtt/csqtt1/account" % NID, {"kind": "dion", "cookies": "vc-access-token=a"}, TOK)
+    check("[2] …and the phone hands the SERVER its VK / Dion sign-in (card calls, «Перенести»): taken to relay; a Dion paste "
+          "without its refresh cookie refused", st == 200 and (o.get("data") or {}).get("pending") == "vk"
+          and st2 == 400 and o2.get("code") == "invalid" and o2.get("field") == "cookies", (st, o, st2, o2))
+    P.sync(NTOK, csqtt=[row])
+    st, o = P.app("POST", "nodes/%s/csqtt/csqtt1/account" % NID, {"kind": "vk", "cookies": "remixsid=abc; p=def"}, TOK)
+    check("[2] …a server on a build before 2.6 cannot take one: 409 needs_26", st == 409 and o.get("code") == "needs_26", (st, o))
     # a listen in brackets, as an adopt or a custom host keeps one
     P.sync(NTOK, csqtt=[dict(row, listen="[2001:db8::1]:56002")])
     v6 = P.app("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"}, TOK)

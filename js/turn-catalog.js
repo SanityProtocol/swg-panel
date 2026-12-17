@@ -135,8 +135,12 @@ export function turnClientColor(clientId) {
 }
 // The app's author = its NATIVE fork (who makes it). null for the generic CLI (no native fork). `owner` is that
 // fork's GitHub owner/repo, so callers can link "by <author>" to the source.
-export function turnClientAuthor(clientId) {
+export function turnClientAuthor(clientId, line) {
   const c = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[clientId] || {};
+  // a csqtt line's own builder (author_by_line — the csqtt app: 2.5's is SanityProtocol's build, 2.1's amurcanov's): the
+  // name alone — its download is not the platform's repo, so no owner link (csqtt-26, the operator: «2.5 ours, 2.1 his»)
+  const byLine = line && (c.author_by_line || {})[line];
+  if (byLine) return { fork: byLine, owner: "" };
   // an explicit `author` (real app author — may not be a server fork, e.g. SpaceNeuroX/luminescq) wins over the
   // native_fork (which is only for schema sharing). owner links "by <author>" to the app's own repo.
   if (c.author) {

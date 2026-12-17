@@ -1640,7 +1640,15 @@ CSQTT_DEFAULT_LINE = "2.1"
 # the Version control never lists it (_csqtt_version_lines). Since 1.8.12 item 33 (docs/MRTT-UPSTREAM-UPDATES-PLAN.md) the panel
 # runs UPSTREAM's binary and its operator moves it, as a turn proxy's: no build of ours, so the line keeps its KEY (every
 # `in CSQTT_LINES` gate) with no build list, and its version is _mrtt_version() — the readers of a line's builds ask that.
-CSQTT_LINES = {CSQTT_DEFAULT_LINE: CSQTT_BUILDS, "2.5": [("2.5.3", "csqtt-2.5.3"), ("2.5.1-2", "csqtt-2.5.1-2"), ("2.5.1", "csqtt-2.5.1")],
+# csqtt 2.6 (docs/CSQTT-26-PANEL-PLAN.md): the line whose builds from 2.6 on carry the two protections and «Calls» — a record's
+# keys, written into its desired.json by the node; the values «Calls» takes ("" / "own" = absent).
+CSQTT_GUARD_LINE = "2.5"
+CSQTT_GUARD_KEYS = ("ice_lock", "dtls_only")
+CSQTT_VK_CALLS = ("", "own", "hashes", "server")
+# 2.6.0 (release csqtt-2.6.0; 1.8.13, D9 — docs/CSQTT-26-PANEL-PLAN.md): SanityProtocol's csqtt, the 2.5 wire, line 2.5's build — the two
+# scanner protections (absent = ON: the node writes them explicitly, and a node that cannot is never sent it — _csqtt_allowed),
+# a bound DTLS password (a node on it is never sent a 2.5 build again). 2.5.3 stays listed for the nodes not yet able to take it.
+CSQTT_LINES = {CSQTT_DEFAULT_LINE: CSQTT_BUILDS, "2.5": [("2.6.0", "csqtt-2.6.0"), ("2.5.3", "csqtt-2.5.3"), ("2.5.1-2", "csqtt-2.5.1-2"), ("2.5.1", "csqtt-2.5.1")],
                "mrtt": []}
 def _csqtt_tun_for_line(addr):
     """The --tun-addr a 2.5 server is sent. 2.5.3 does not start on a host number in .2–.250 (the client range): such an
@@ -1743,9 +1751,59 @@ def _csqtt_version_lines():
     machinery (binary slot, store, release, holds) but is chosen as the FORK, never as a version of csqtt."""
     fixed = {m.get("line") for m in TURN_SERVERS.values() if (m or {}).get("kind") == "csqtt" and m.get("line")}
     return [l for l in CSQTT_LINES if l not in fixed]
+def _csqtt_bound(ver):
+    """A build from 2.6 on (docs/CSQTT-26-PANEL-PLAN.md): its desired.json carries the two protections (absent = ON), and
+    its phones remember a password that answered bound — a 2.5 build under them leaves those phones failing until their
+    link is imported by hand."""
+    m = re.match(r"(\d+)\.(\d+)", str(ver or ""))
+    return bool(m) and (int(m.group(1)), int(m.group(2))) >= (2, 6)
+def _csqtt_allowed(snap, line, builds):
+    """`builds` (a line's, newest first) narrowed to what one node's slot for `line` may be sent (plan §2.3), ONE rule for
+    the sync's reply, the update rows, the rollback menu and its hold: none from 2.6 on to a node whose noded does not write
+    the protections into desired.json (`csqtt_switches` — a 2.6 server there reads them absent as ON and cuts every old
+    app); none below 2.6 once the node's slot runs 2.6+ (the operator, 2026-12-15: «Never move back»). MRTT: untouched."""
+    if line == "mrtt":
+        return list(builds)
+    snap = snap if isinstance(snap, dict) else {}
+    new_ok = bool(snap.get("csqtt_switches"))
+    on26 = any(_csqtt_bound(r.get("version")) for r in (snap.get("csqtt") or [])
+               if isinstance(r, dict) and str(r.get("line") or CSQTT_DEFAULT_LINE) == line)
+    return [b for b in builds if (new_ok if _csqtt_bound(b) else not on26)]
+def _csqtt_target(snap, line, held):
+    """The build a node's `line` is named: its hold when allowed, else the newest allowed build, else "" (no `ver`: the node
+    keeps what runs). MRTT: the hold, else the panel's MRTT version, as before."""
+    if line == "mrtt":
+        return held or _csqtt_current_version(line)
+    if held and _csqtt_allowed(snap, line, [held]):
+        return held                                   # a hold as before — unless this rule forbids it
+    ok = _csqtt_allowed(snap, line, [v for v, _ in (CSQTT_LINES.get(line) or [])])
+    return ok[0] if ok else ""
+def _csqtt_rule_snap(nodes, snaps, nid, snap=None):
+    """The snapshot §2.3's rule judges node `nid` by. A failover pair runs ONE build (B is held as A, §12.4), so it is judged
+    as one (review F2): builds from 2.6 only when BOTH nodes say they write the protections — a partner that never reported
+    says nothing — and none below 2.6 once EITHER slot runs 2.6. Judged apart, A moved to 2.6 while B stayed on 2.5.3, and a
+    repoint to B stranded every phone bound on A. Any other node: its own snapshot (`snap`, else the cached one)."""
+    snap = (snaps or {}).get(nid) if snap is None else snap
+    p = failover_partners(nodes).get(nid) if isinstance(nodes, dict) else None
+    if not p:
+        return snap
+    other = (snaps or {}).get(p)
+    other, snap = (other if isinstance(other, dict) else {}), (snap if isinstance(snap, dict) else {})
+    return {"csqtt_switches": bool(snap.get("csqtt_switches")) and bool(other.get("csqtt_switches")),
+            "csqtt": [*(snap.get("csqtt") or []), *(other.get("csqtt") or [])]}
+def _csqtt_line_names():
+    """{line: the "X.Y" of its current build} where that differs from the line — line 2.5 runs 2.6 builds (D9), and the
+    operator reads the build, not the line id (2026-12-15: «Version must read 2.6»). The line id stays the key everywhere."""
+    out = {}
+    for line in _csqtt_version_lines():
+        m = re.match(r"(\d+\.\d+)", _csqtt_current_version(line) or "")
+        if m and m.group(1) != line:
+            out[line] = m.group(1)
+    return out
 def _csqtt_line_name(line):
-    """A csqtt line as the operator reads it, whole — "csqtt 2.5", or MRTT by its own name (the SPA's csqttLineName)."""
-    return "MRTT" if line == "mrtt" else "csqtt " + str(line)
+    """A csqtt line as the operator reads it, whole — by its current build ("csqtt 2.6" for line 2.5), or MRTT by its own name
+    (the SPA's csqttLineName)."""
+    return "MRTT" if line == "mrtt" else "csqtt " + _csqtt_line_names().get(line, str(line))
 
 
 def _csqtt_tag_for(ver):                      # our release tag for an author version ("" / "csqtt" -> current 2.1 build), any line
@@ -2539,9 +2597,13 @@ def turn_updates_view(deps, nodes=None):
         if kind != "turn" and nid in _fob:
             continue        # a failover node's WDTT / csqtt run the build its primary is held on (§12.4): A's row moves both
         lt = latest.get(fork) or ""
+        _fk, _, _ln = fork.partition("@")   # a csqtt line's internal id → the fork and the line, apart (the SPA labels the fork)
+        if kind == "csqtt" and lt and (_ln or _csqtt_fork_line(_fk) or CSQTT_DEFAULT_LINE) != "mrtt":
+            # what THIS node's line may get (§2.3): a node held at 2.5.3 until its noded writes the protections is not behind
+            # (a failover pair judged as one: A's row moves both)
+            lt = _csqtt_target(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), _ln or _csqtt_fork_line(_fk) or CSQTT_DEFAULT_LINE, "")
         if not _turn_behind(inst, lt):
             continue
-        _fk, _, _ln = fork.partition("@")   # a csqtt line's internal id → the fork and the line, apart (the SPA labels the fork)
         if _turn_hold_get(nid, _csqtt_hold_svc(_ln or CSQTT_DEFAULT_LINE) if kind == "csqtt" else _turn_hold_key(kind, fork)):
             continue                         # csqtt holds are per LINE ("fork:csqtt@mrtt" for MRTT's), as every writer keys them
         r = rows.setdefault((fork, nid), {"fork": _fk, "kind": kind, "node": nid,
@@ -3253,20 +3315,35 @@ def load_critical(path, default, valid=None):
         raise RuntimeError("critical state %s is corrupt and no good backup exists — refusing to start empty" % path)
 
 def load_settings_critical(path):
-    """Panel settings loader with the same backup safety net as the roster/node store — but softer: settings can be
-    re-entered, so a corrupt/lost primary recovers the newest good backup and, failing that, falls back to defaults
-    ({}) instead of refusing to start. Crucially it ALSO recovers when the primary parsed but is EMPTY {} while a
-    backup has real content — i.e. it was clobbered/truncated to nothing (how vk_link + other settings kept vanishing;
-    settings had no backup at all before). A genuine {} only arises from a clobber — the settings API always writes a
-    populated dict — so preferring a non-empty backup is safe."""
-    primary, primary_ok = {}, False
+    """Panel settings loader with the same backup safety net as the roster/node store: a corrupt or unreadable primary
+    recovers the newest good backup, and an absent one is a fresh install ({}). Crucially it ALSO recovers when the
+    primary parsed but is EMPTY {} while a backup has real content — i.e. it was clobbered/truncated to nothing (how
+    vk_link + other settings kept vanishing; settings had no backup at all before). A genuine {} only arises from a
+    clobber — the settings API always writes a populated dict — so preferring a non-empty backup is safe.
+
+    A primary that EXISTS but cannot be read as settings (an open or read error, bytes that are not JSON, JSON that is not
+    an object) with no good backup to put in its place STOPS the start here, as load_critical does for the roster (1.8.13
+    card 10; the operator, 2026-12-16: «Stay stopped, say why»). It used to come back as {} — the value "absent" has — and
+    the start steps then saved over it: the access URL, TLS mode, VK link and every other setting gone, the backups holding
+    only the new text. Starting on the defaults instead is no answer either: they reach every node (provider routing and
+    custom lists dropped, the fallback VK link gone) and switch off the subscription pages. Stopped, the nodes and swg-sub
+    keep running as they were, and the panel starts once the file is fixed (systemd and Docker retry it). Empty bytes are
+    {} (Docker's 0-byte mask file, ensure_docker_mask_files), so they get the clobber repair below and are never refused."""
+    primary, primary_ok, why = {}, False, None
     try:
-        with open(path) as f:
-            primary = json.load(f); primary_ok = isinstance(primary, dict)
+        with open(path, "rb") as f:
+            raw = f.read()
     except FileNotFoundError:
         return {}                                                          # legitimately absent → fresh install
-    except (json.JSONDecodeError, OSError):
-        primary_ok = False                                                 # corrupt/unreadable
+    except OSError as e:
+        raw, why = None, e                                                 # exists, unreadable (permission, EIO, …)
+    if raw is not None:
+        try:
+            primary = json.loads(raw) if raw.strip() else {}
+            primary_ok = isinstance(primary, dict)
+            why = None if primary_ok else "not a JSON object"
+        except ValueError as e:                                            # bad JSON — and bytes that are not UTF-8
+            why = e
     if primary_ok and primary:
         return primary                                                     # healthy, non-empty
     for b in _state_backups(path):                                         # corrupt OR clobbered-empty → newest good backup
@@ -3280,7 +3357,20 @@ def load_settings_critical(path):
             with contextlib.suppress(Exception):
                 atomic_write(path, json.dumps(cand, indent=2) + "\n", mode=0o600)   # promote back → stop losing it
             return cand
-    return primary if primary_ok else {}                                   # nothing to recover → defaults
+    if primary_ok:
+        return primary                                                     # {} with nothing to recover → defaults
+    raise RuntimeError(
+        "%s cannot be read as settings (%s) and no backup of it reads back. It is left untouched, and the panel does not "
+        "start on the defaults over it (they would reach every node). %s The panel starts once it is fixed (systemd and "
+        "Docker retry it)." % (path, why, "Fix with: chown %s:%s %s && chmod 600 %s." % (*_state_owner(), path, path)
+                               if isinstance(why, PermissionError) else
+                               "Repair it (one JSON object), or move it away to start from the defaults — its settings are "
+                               "lost then%s." % (
+                                   # NixOS, container arm: the declared address is seeded by a oneshot a container restart
+                                   # does not run again (nix/modules/panel.nix swg-panel-access-seed)
+                                   "; on this NixOS host, after the move run: systemctl restart swg-panel-access-seed "
+                                   "%s-swg-panel (it seeds the declared address first)" % (PANEL_RUNTIME or "docker")
+                                   if PANEL_DECLARATIVE and IN_DOCKER else "")))
 
 
 # Disk-space guard: the snapshot mirror + per-node/peer/cat/turn RRDs are frequent, growth-prone, and NON-essential
@@ -3705,24 +3795,24 @@ _CSQTT_VK_MAX, _CSQTT_VK_MINLEN, _CSQTT_VK_MAXLEN = 6, 16, 1024
 def _csqtt_vk_hashes(p, u, fallback_vk=""):
     """Every VK hash the panel holds for this peer, joined the way csqtt stores them.
 
-    The order csqttArtifact in turn-artifacts.js gathers them in for the iPhone import — the peer's own hash, then each of
-    the user's links, then the panel-wide fallback when the user has none — capped at 6. Neither a csqtt:// nor an mrtt://
-    link carries them (MRTT's app, 1.3+, drops a link's hashes on import), so this is not what a csqtt or MRTT client was
-    issued, and a link csqtt's own web panel regenerates from it differs from ours.
+    The order csqttArtifact in turn-artifacts.js puts them into a csqtt:// link's `hashes` (back since card calls: MCRF
+    refuses a link without) — the peer's own hash, then each of the user's VK links, then the panel-wide fallback when the
+    user has none — capped at 6. VK links only: a VK Teams link or a Dion room is carried whole, never as a hash. An mrtt://
+    link carries none (MRTT's app, 1.3+, drops a link's hashes on import).
 
     A RECORD, not a credential: csqtt authenticates on the password alone (protocol.rs
     CredentialSet::contains_password) and its dataplane never reads these fields. Validated to upstream's rules
     HERE, because the reconcile in our patch stores what it is handed.
     """
-    links = list((u or {}).get("vk_links") or [])
-    if not links and (u or {}).get("vk_link"):
-        links = [(u or {}).get("vk_link")]
+    links = _vk_only(_user_links(u))           # a Teams code or a Dion slug is no VK hash (card calls)
     if not links and fallback_vk:
-        links = [fallback_vk]
+        links = _vk_only([_vk_fallback(fallback_vk)])
     out = []
     for raw in [(p or {}).get("vk_hash") or ""] + links:
         h = _wdtt_vk_hash(raw)
-        if not h or len(h) < _CSQTT_VK_MINLEN or any(c.isspace() for c in h) or "," in h or h in out:
+        # the link's rule (turn-artifacts.js VK_HASH_OK, review F17): A–Z a–z 0–9 _ -, 16 or more — so the record, the app API
+        # and the csqtt:// link carry the same hashes (it once kept any 16+ without a space or comma)
+        if not h or not _VK_HASH_RE.fullmatch(h) or h in out:
             continue
         out.append(h)
         if len(out) >= _CSQTT_VK_MAX:
@@ -3790,11 +3880,9 @@ def _wdtt_vk_hashes(p, u, fallback_vk=""):
     WDTT was left behind only because nobody had checked whether its client could take a set; it can. Same
     order as _csqtt_vk_hashes and as the artifact builder — the peer's own hash, then the user's links, then
     the panel-wide fallback when the user has none — so the record says what the client was actually issued."""
-    links = list((u or {}).get("vk_links") or [])
-    if not links and (u or {}).get("vk_link"):
-        links = [(u or {}).get("vk_link")]
+    links = _vk_only(_user_links(u))           # a Teams code or a Dion slug is no VK hash (card calls)
     if not links and fallback_vk:
-        links = [fallback_vk]
+        links = _vk_only([_vk_fallback(fallback_vk)])
     out = []
     for raw in [(p or {}).get("vk_hash") or ""] + links:
         h = _wdtt_vk_hash(raw)
@@ -3822,8 +3910,8 @@ def _peer_vk_hash(p, u, fallback_vk=""):
     h = (p.get("vk_hash") or "").strip()
     if h:
         return h
-    h = _wdtt_vk_hash((u or {}).get("vk_link") or "")
-    return h or _wdtt_vk_hash(fallback_vk or "")
+    h = _wdtt_vk_hash(_vk_primary(_user_links(u)))   # the user's first VK link: `vk_link` may predate card calls' rule
+    return h or _wdtt_vk_hash(_vk_primary([_vk_fallback(fallback_vk)]))
 
 
 def _wdtt_vk_hash(vk_link):
@@ -4441,6 +4529,77 @@ def _vk_link_norm(s):
     s = str(s or "").strip()
     return VK_JOIN_URL + s if _VK_HASH_RE.fullmatch(s) else s
 
+
+# A call link's KIND (card calls, docs/CALLS-PLAN.md §2.1): a VK call (its hash goes into a link's `hashes`), a VK Teams call
+# or a Dion room (each carried WHOLE, only to the apps that read it). The Teams and Dion rules are our csqtt app's and its
+# core's (CallLinks.kt teamsCode / dionSlug): https, the host in any case, no user, port, query or fragment, a code of 16–128
+# and a slug of 4–64 of A-Za-z0-9_- — so the panel never keeps a link the app would drop. callKind in turn-artifacts.js is
+# the browser twin (tests/cross_language_twins_selftest.py [7]).
+_TEAMS_CALL_RE = re.compile(r"^https://calls\.myteam\.mail\.ru/join/[A-Za-z0-9_-]{16,128}$")
+_DION_CALL_RE = re.compile(r"^https://dion\.vc/event/[A-Za-z0-9_-]{4,64}$")
+_CALL_HOST_RE = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*://[^/?#]*)(.*)$", re.S)
+CALL_KINDS = ("vk", "teams", "dion")
+
+
+def _call_kind(s):
+    """A user's or the pool's link → "vk" | "teams" | "dion" | "" (not a call link). A bare VK hash is its link first."""
+    s = _vk_link_norm(s)
+    m = _CALL_HOST_RE.match(s)
+    low = m.group(1).lower() + m.group(2) if m else s
+    if _TEAMS_CALL_RE.match(low):
+        return "teams"
+    if _DION_CALL_RE.match(low):
+        return "dion"
+    return "vk" if _VK_CALL_RE.match(s) else ""
+
+
+def _call_link_canon(s):
+    """A call link as the doors store it: a bare VK hash → its link, and a VK Teams or Dion link's scheme and host lowercased —
+    as the kind rule reads them, so one call typed in two cases is one link (review F16: two pool rows, the same call handed
+    twice). A VK link (its pattern takes any case) and anything else: as they came, stripped."""
+    s = _vk_link_norm(s)
+    if _call_kind(s) in ("teams", "dion"):
+        m = _CALL_HOST_RE.match(s)
+        return m.group(1).lower() + m.group(2) if m else s
+    return s
+
+
+def _vk_fallback(s):
+    """The panel-wide fallback VK link as the readers take it: Settings stores it as typed, so «vk.com/call/join/…» or http://
+    gets https:// (card calls, review F3: the readers once took any last segment; the kind test wants https). js/peer-ui.js
+    vkFallback is its twin."""
+    s = str(s or "").strip()
+    if s[:7].lower() == "http://":
+        return "https://" + s[7:]
+    return "https://" + s if s and "://" not in s and not _VK_HASH_RE.fullmatch(s) else s
+
+
+def _is_vk_link(s):
+    """`_call_kind(s) == "vk"` at a third of its cost — the hash readers ask it of every link of every csqtt / WDTT device on
+    each sync (10,000 devices: 64 → 39 ms a sync with the full rule's 34 before card calls). Exact: _VK_CALL_RE names VK's
+    own hosts only, so no VK Teams or Dion link can match it (tests/calls_selftest.py [1] holds the two equal)."""
+    return isinstance(s, str) and _VK_CALL_RE.match(_vk_link_norm(s)) is not None
+
+
+def _vk_only(links):
+    """The VK call links of a list, in order — what every reader that makes a VK hash may read (a Teams code or a Dion slug
+    is no VK hash: stripped to its last segment it read as one)."""
+    return [x for x in (links or []) if _is_vk_link(x)]
+
+
+def _vk_primary(links):
+    """The first VK call link of a list, "" when it holds none — the legacy single `vk_link` and every single-link reader."""
+    return next((x for x in (links or []) if _is_vk_link(x)), "")   # stops at the first
+
+
+def _user_links(u):
+    """A user's call links as stored, every kind, in order (the legacy single `vk_link` when there is no list)."""
+    u = u if isinstance(u, dict) else {}
+    links = u.get("vk_links")
+    if isinstance(links, list) and links:
+        return [x for x in links if isinstance(x, str) and x]
+    return [u["vk_link"]] if isinstance(u.get("vk_link"), str) and u.get("vk_link") else []
+
 # How many pool links a NEW user is handed. Every call link is its own pool of TURN streams in the clients that
 # take a list, so one link was a fraction of the throughput a user could have had. Operator-set
 # (panel_settings["vk_pool_per_user"]); 0 = hand out none. The upper bound is only a typo guard — each client
@@ -4454,7 +4613,9 @@ def _vk_pool_list(ps):
     ⚠️ A LINK THE USERS DOOR REFUSES IS DEAD (1.8.12). An older build's pool checked the hash alone, so it took an http://
     link, a #fragment or a path after the hash; handed to a user, it made each later save of their links fail. Decided
     HERE, where the pool is read, so every reader of `dead` follows with nothing of its own: the hand-out, the alive check,
-    the poll's count, the cascade (a holder's copy is replaced), the editor. Its URL normalised first: a bare hash is a link."""
+    the poll's count, the cascade (a holder's copy is replaced), the editor. Its URL normalised first: a bare hash is a link.
+    Since card calls the pool holds VK, VK Teams and Dion links: each entry carries its `kind` (_call_kind), "" = not a call
+    link, which is the dead one."""
     out = []
     for e in ((ps or {}).get("vk_pool") or []):
         if not isinstance(e, dict):
@@ -4462,8 +4623,9 @@ def _vk_pool_list(ps):
         url = str(e.get("url") or "").strip()[:VK_LINK_MAXLEN]
         eid = str(e.get("id") or "").strip()
         if url and eid:
-            dead = bool(e.get("dead")) or not _VK_CALL_RE.match(_vk_link_norm(url))
-            out.append({"id": eid, "url": url, "dead": dead, "added": int(e.get("added") or 0),
+            kind = _call_kind(url)
+            dead = bool(e.get("dead")) or not kind
+            out.append({"id": eid, "url": url, "kind": kind, "dead": dead, "added": int(e.get("added") or 0),
                         **({"dead_by": "check"} if dead and e.get("dead_by") == "check" else {})})
     return out
 
@@ -4514,7 +4676,7 @@ def _vk_pool_counts(roster, snaps, who=None):
     return n
 
 
-def _vk_pool_pick(ps, exclude_urls=(), counts=None, live=None):
+def _vk_pool_pick(ps, exclude_urls=(), counts=None, live=None, kind=None):
     """The LEAST-LOADED live entry the user does not already hold, ties broken at random; None if there is
     none left.
 
@@ -4524,7 +4686,8 @@ def _vk_pool_pick(ps, exclude_urls=(), counts=None, live=None):
     same link. `counts` is threaded in so a cascade counts once and then tracks its own assignments, instead
     of re-scanning the roster per user. `live` is the cascade's one read of the pool, for the same reason."""
     excl = set(exclude_urls or ())
-    avail = [e for e in (_vk_pool_live(ps) if live is None else live) if e["url"] not in excl]
+    avail = [e for e in (_vk_pool_live(ps) if live is None else live)
+             if e["url"] not in excl and (kind is None or e.get("kind") == kind)]   # `kind`: one of its kind only (card calls)
     if not avail:
         return None
     if counts is None:
@@ -4543,17 +4706,41 @@ def _vk_pool_per_user(ps):
 
 
 def _vk_pool_pick_many(ps, n, counts):
-    """Up to `n` DISTINCT live entries, each the least-loaded at the moment it is picked. `counts` is updated as
-    it goes, so the second pick sees the first and a user is spread across the pool instead of stacked on the
-    one link that happened to be emptiest. Fewer than `n` when the pool runs out."""
+    """Up to `n` DISTINCT live entries OF EACH KIND the pool holds (VK, VK Teams, Dion — the operator, 2026-12-16: «If the
+    number is 3 - user should get 3 of each kind. If they don't exist in that amount - user gets what's available»), each the
+    least-loaded of its kind at the moment it is picked. `counts` is updated as it goes, so the second pick sees the first and
+    a user is spread across the pool instead of stacked on the one link that happened to be emptiest. A VK-only pool gives
+    `n` VK links, as before the card."""
     out = []
-    while len(out) < n:
-        e = _vk_pool_pick(ps, exclude_urls=[x["url"] for x in out], counts=counts)
-        if not e:
-            break
-        out.append(e)
-        counts[e["url"]] = counts.get(e["url"], 0) + 1
+    live = _vk_pool_live(ps)
+    for kind in CALL_KINDS:
+        got = 0
+        while got < n:
+            e = _vk_pool_pick(ps, exclude_urls=[x["url"] for x in out], counts=counts, live=live, kind=kind)
+            if not e:
+                break
+            out.append(e)
+            got += 1
+            counts[e["url"]] = counts.get(e["url"], 0) + 1
     return out
+
+
+def _vk_pool_kinds_next(links):
+    """The kinds «Добавить из пула» tries, in order: the one the user holds fewest of first (ties VK → Teams → Dion). The
+    caller takes the first that still has a link for them — a kind the pool has none of left is passed over, not filled from
+    another by load alone (review F8)."""
+    have = [_call_kind(x) for x in links]
+    return sorted(CALL_KINDS, key=lambda k: (have.count(k), CALL_KINDS.index(k)))
+
+
+def _vk_pool_add_pick(ps, links, counts):
+    """«Добавить из пула»: ONE link, of the kind the user holds fewest of that the pool still has one of for them — the least
+    used of it. None when the pool has none left for them."""
+    for k in _vk_pool_kinds_next(links):
+        e = _vk_pool_pick(ps, exclude_urls=links, counts=counts, kind=k)
+        if e:
+            return e
+    return None
 
 
 def _vk_pool_index(ps):
@@ -4597,7 +4784,8 @@ def _vk_user_sync(u, ps, counts=None, pool=None, also=None):
         # dead or gone: drop it, then replace with a live one the user does not already hold
         links = [x for x in links if x != old_url]
         mapped.pop(pid, None); changed = True
-        repl = _vk_pool_pick(ps, exclude_urls=links, counts=counts, live=live)
+        # …by one of ITS kind (card calls): a user keeps a VK link where an app needs one, a Teams one where a guest joins
+        repl = _vk_pool_pick(ps, exclude_urls=links, counts=counts, live=live, kind=(e or {}).get("kind") or _call_kind(old_url) or None)   # an old row that was no call link: any kind, as before
         if repl:
             links.append(repl["url"]); mapped[repl["id"]] = repl["url"]
             for d in (counts, also):                                  # the cascade tracks its own handiwork
@@ -4609,7 +4797,7 @@ def _vk_user_sync(u, ps, counts=None, pool=None, also=None):
     if changed:
         seen = set(); links = [x for x in links if not (x in seen or seen.add(x))]
         u["vk_links"] = links
-        u["vk_link"] = links[0] if links else ""
+        u["vk_link"] = _vk_primary(links)
         u["vk_pool"] = mapped
     return changed
 
@@ -4853,7 +5041,7 @@ def _vk_check_run(deps, manual):
             if now_url.get(eid) != url:
                 continue                              # removed or edited since the run began
             h = _wdtt_vk_hash(url)
-            if not _VK_HASH_RE.fullmatch(h):
+            if not _VK_HASH_RE.fullmatch(h) or _call_kind(url) != "vk":   # VK links only: a Teams code reads as a hash (card calls)
                 continue
             _VK_CHECK["cur"] = eid
             v = _vk_verdict(h)
@@ -4892,7 +5080,8 @@ def _vk_check_one(deps, e):
     alive on a link the CHECK marked dead revives it; one the operator marked dead stays theirs. The rest changes
     nothing. Called WITHOUT _api_lock (see _SELF_LOCKING_POST)."""
     h = _wdtt_vk_hash(e["url"])
-    v = _vk_verdict(h) if _VK_HASH_RE.fullmatch(h) else "unknown"
+    # VK links only (card calls; the operator 2026-12-16: Teams/Dion checks → 1.8.14): VK asked about a Teams code could call it dead
+    v = _vk_verdict(h) if _VK_HASH_RE.fullmatch(h) and _call_kind(e["url"]) == "vk" else "unknown"
     _vk_note(e["id"], e["url"], v)
     out = {"verdict": v, "moved": 0, "marked": False, "revived": False, "operator_dead": False, "was_dead": e["dead"]}
     if v in ("alive", "dead"):
@@ -4922,7 +5111,7 @@ def _vk_check_loop(deps):
             ps = deps.get("panel_settings") or {}
             last = ps.get("vk_check") if isinstance(ps.get("vk_check"), dict) else {}
             due = (ps.get("vk_check_auto") is not False and time.time() >= int(last.get("at") or 0) + VK_CHECK_EVERY
-                   and _vk_pool_live(ps))
+                   and any(e["kind"] == "vk" for e in _vk_pool_live(ps)))
             if manual or due:
                 _vk_check_run(deps, manual)
         except Exception as ex:                       # the thread must outlive any one bad run
@@ -4941,16 +5130,25 @@ def _norm_vk_links(fields, u):
     links = fields.get("vk_links", prev)
     if not isinstance(links, list):
         links = []
-    links = [s for s in (_vk_link_norm(x)[:512] for x in links) if s][:16]   # cleaned (a bare hash → its link), non-empty, capped
-    seen = set(); links = [x for x in links if not (x in seen or seen.add(x))]   # dedupe, keep order
+    links = [s for s in (_call_link_canon(x)[:512] for x in links) if s]       # cleaned (a bare hash → its link; Teams/Dion hosts lowercased)
     if "vk_link" in fields:                                          # legacy single-field save → make it the primary
-        vk = _vk_link_norm(fields.get("vk_link"))[:512]
-        links = ([vk] + [x for x in links if x != vk]) if vk else links
+        vk = _call_link_canon(fields.get("vk_link"))[:512]           # …in the list's own form, or a typed copy stays beside it (verify F28)
+        links = ([vk] + links) if vk else links
+    seen = set(); links = [x for x in links if not (x in seen or seen.add(x))]   # dedupe, keep order
+    # capped at 16 OF EACH KIND (card calls: a new user may get N ≤ 16 of each kind from the pool) — was 16 in all; after the
+    # primary joined, so it never makes 17
+    per, capped = {}, []
+    for x in links:
+        k = _call_kind(x)
+        per[k] = per.get(k, 0) + 1
+        if per[k] <= VK_POOL_PER_USER_MAX:
+            capped.append(x)
+    links = capped
     # ⚠️ PRUNE THE PROVENANCE MAP TOO. Deleting a pool-sourced link by hand in Manage must also forget WHERE
     # it came from, or the next pool edit would helpfully put it back.
     keep = set(links)
     u["vk_pool"] = {pid: url for pid, url in (u.get("vk_pool") or {}).items() if url in keep}
-    return links, (links[0] if links else "")
+    return links, _vk_primary(links)                                   # `vk_link` = the first VK link (card calls), "" with none
 
 def coerce_expiry(v):
     """Parse an API expiry value into epoch seconds (int). Returns None for garbage (caller rejects);
@@ -5071,6 +5269,177 @@ def group_set(roster, gid, fields):
             rec[k] = v
     roster["groups"][gid] = rec
     return rec
+
+
+# ─────────────── messages to the users of csqtt servers (1.8.13 card `messages`, docs/MESSAGES-PLAN.md) ───────────────
+# Written once for the panel, sent to every csqtt server where an addressee has a device (desired.json `notices`, the shape
+# csqtt 2.6 reads — fork card B8). users.json `messages` exists only while one does, so a panel that never writes one keeps
+# the file it had. The limits are the server's own (csqtt rust-server model.rs NOTICE_*): a message the server would skip
+# must be refused here, never sent.
+MESSAGE_TEXT_MAX = 1000
+MESSAGES_LIVE_MAX = 20
+MESSAGE_DAYS_MAX = 90                             # the door takes any whole number of days in 1–90 (the form offers six)
+# ⚠️ TWINS: js/messages.js MSG_TEXT_MAX / MSG_LIVE_MAX / MSG_DAYS_MAX — tests/messages_selftest.py [7] compares them
+# Rust's `char::is_whitespace` (Unicode White_Space): what the server's `trim_end` strips before it checks for controls
+_RUST_WS = frozenset("\t\n\x0b\x0c\r \x85\xa0\u1680\u2000\u2001\u2002\u2003\u2004\u2005\u2006\u2007\u2008\u2009\u200a"
+                     "\u2028\u2029\u202f\u205f\u3000")
+
+
+def roster_messages(roster):
+    """users.json `messages` for READING — `{}` when absent or not a map; a writer goes through `messages_store`."""
+    m = (roster or {}).get("messages")
+    return m if isinstance(m, dict) else {}
+
+
+def message_text_clean(raw):
+    """(text, refusal or None): csqtt's `clean_notice_text` in Python, step for step — line ends made `\\n`, the trailing
+    White_Space trimmed, then refused when empty, over 1 000 characters, or holding a control character (Unicode Cc: U+0000–1F,
+    U+007F–9F) other than `\\n`. The ORDER is the server's: a trailing tab is trimmed and accepted, an inner one refused.
+    Then a lone surrogate, which a Rust string cannot hold at all."""
+    if not isinstance(raw, str):
+        return None, perr("The message has no text")
+    t = raw.replace("\r\n", "\n").replace("\r", "\n")
+    n = len(t)
+    while n and t[n - 1] in _RUST_WS:
+        n -= 1
+    t = t[:n]
+    if all(c in _RUST_WS for c in t):                # the server's `trim().is_empty()` (an empty string too)
+        return None, perr("The message has no text")
+    if len(t) > MESSAGE_TEXT_MAX:
+        return None, perr("The message is longer than 1000 characters")
+    if any(c != "\n" and (ord(c) < 0x20 or 0x7f <= ord(c) <= 0x9f) for c in t):
+        return None, perr("The message holds a control character (a tab, say) — only line breaks are allowed")
+    # Half of an emoji (a lone UTF-16 surrogate, which JSON's \uD83D carries): csqtt's JSON reader refuses the whole
+    # desired.json over it — every password change on that server would stop (review F1)
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in t):
+        return None, perr("The message holds a broken character (half of an emoji, say) — delete it and type it again")
+    return t, None
+
+
+def _msg_servers(nodes):
+    """Every csqtt server the panel has, as "<node id>|<iface>" — what `who.servers` may name."""
+    return {nid + "|" + i for nid, n in (nodes or {}).items() if isinstance(n, dict)
+            for i in ((n.get("csqtt") or {}) if isinstance(n.get("csqtt"), dict) else {})}
+
+
+def message_who_clean(roster, nodes, raw, prev=None):
+    """(who, refusal or None): `"all"`, or {servers, groups, users, peers} — lists of ids, sorted, empty lists left out. The
+    asymmetric door every who-selection has: an id that no longer exists is dropped quietly when `prev` already held it (a
+    deleted user, a deleted server) and refused when it is new. Nobody named → refused."""
+    if raw == "all":
+        return "all", None
+    bad = perr("“Who” must be everyone or a list of servers, groups, users and devices")
+    if not isinstance(raw, dict) or set(raw) - {"servers", "groups", "users", "peers"}:
+        return None, bad
+    lists = {k: raw.get(k) or [] for k in ("servers", "groups", "users", "peers")}
+    if not all(isinstance(v, list) and all(isinstance(x, str) for x in v) for v in lists.values()):
+        return None, bad
+    known = {"servers": _msg_servers(nodes), "groups": roster_groups(roster), "users": roster.get("users") or {},
+             "peers": roster.get("peers") or {}}
+    stored = {k: set(_who_ids(prev.get(k))) if isinstance(prev, dict) else set() for k in lists}
+    out = {}
+    for k, ids in lists.items():
+        if any(x not in known[k] and x not in stored[k] for x in ids):
+            return None, perr("A chosen server, group, user or device no longer exists — reload and choose again")
+        keep = sorted({x for x in ids if x in known[k]})
+        if keep:
+            out[k] = keep
+    if not out:
+        return None, perr("Choose everyone, or at least one server, group, user or device")
+    return out, None
+
+
+def message_days_clean(raw):
+    """(days, refusal or None): a whole number of days, 1–90."""
+    if type(raw) is not int or not 1 <= raw <= MESSAGE_DAYS_MAX:
+        return None, perr("Show it for 1 to 90 days")
+    return raw, None
+
+
+def messages_live(roster, now):
+    """{id: message} of the messages not yet expired, each well-formed (a hand edit that is not is no message)."""
+    out = {}
+    for mid, m in roster_messages(roster).items():
+        if (isinstance(m, dict) and isinstance(m.get("text"), str) and type(m.get("rev")) is int and m["rev"] >= 1
+                and type(m.get("created_at")) is int and type(m.get("expires_at")) is int and m["expires_at"] > now
+                and (m.get("who") == "all" or isinstance(m.get("who"), dict))):
+            out[mid] = m
+    return out
+
+
+def messages_store(roster, msgs, now):
+    """Write `msgs` back as users.json `messages`, the expired ones swept (the sweep runs only on a message write — no write at
+    start, none on a timer); the key goes with the last one."""
+    keep = {mid: m for mid, m in msgs.items() if isinstance(m, dict) and type(m.get("expires_at")) is int and m["expires_at"] > now}
+    if keep:
+        roster["messages"] = keep
+    else:
+        roster.pop("messages", None)
+
+
+def messages_servers_moved(roster, moved, now):
+    """A csqtt server that went or moved, in every message's `who.servers`: `moved(sid)` gives its new id (a failover
+    take-over: "A|csqtt1" → "B|csqtt1"), the same id, or None when it is gone (the server deleted, its node removed). A server's
+    id is its node and its name, and the next server made there takes the lowest free name — a stale id would hand it the
+    message, to everyone (review F3). A message left naming nobody goes. True when users.json changed."""
+    msgs, changed = dict(roster_messages(roster)), False
+    for mid, m in list(msgs.items()):
+        who = m.get("who") if isinstance(m, dict) else None
+        srv = who.get("servers") if isinstance(who, dict) else None
+        if not isinstance(srv, list) or all(moved(x) == x for x in srv):
+            continue
+        changed = True
+        keep = sorted({y for y in (moved(x) for x in srv) if y})
+        who = {k: v for k, v in dict(who, servers=keep).items() if v}
+        if who:
+            msgs[mid] = dict(m, who=who)
+        else:
+            msgs.pop(mid)
+    if changed:
+        messages_store(roster, msgs, now)
+    return changed
+
+
+def message_snip(text):
+    """An activity row's name for a message: its first line, 40 characters at most."""
+    t = (text or "").split("\n", 1)[0]
+    return t if len(t) <= 40 else t[:39] + "…"
+
+
+def csqtt_notices_for(roster, rid, ifaces, now):
+    """desired.json `notices` per csqtt server of node `rid` (the PRIMARY for a failover node — a copy gets its primary's
+    entries, ids and revs) — {iface: [{id, rev, text, created_at, expires_at, to}, …]}, only for a server a live message
+    reaches. `to` is "all" (everyone, or the server named whole) or the sorted passwords of the devices the message's groups,
+    users and devices name that have a target there; a message reaching nobody there is not sent. Newest first, then id, so
+    the file is the same bytes from one sync to the next (a changed file is rewritten and the server SIGHUPed).
+    ⚠️ TWIN of js/messages.js `msgReaches` (the SPA's count): the same rule, written twice."""
+    msgs = messages_live(roster, now)
+    if not msgs or not ifaces:
+        return {}
+    here = {}                                        # iface → {pid: (uid, password)}, the devices with a target there
+    for pid, p in _peers_on(roster, rid):
+        pw = p.get("csqtt_password") if isinstance(p, dict) else None
+        if not pw:
+            continue
+        for t in p.get("targets") or ():
+            if isinstance(t, dict) and t.get("node") == rid and t.get("iface") in ifaces:
+                here.setdefault(t["iface"], {})[pid] = (p.get("user_id") or "", pw)
+    out = {}
+    for mid, m in sorted(msgs.items(), key=lambda kv: (-kv[1]["created_at"], kv[0])):
+        who = m["who"]
+        if who != "all":
+            srv = _who_ids(who.get("servers"))
+            uids, pids = _who_names(roster, who)
+        for iface in ifaces:
+            if who == "all" or (rid + "|" + iface) in srv:
+                to = "all"
+            else:
+                to = sorted({pw for pid, (uid, pw) in (here.get(iface) or {}).items() if pid in pids or (uid and uid in uids)})
+                if not to:
+                    continue
+            out.setdefault(iface, []).append({"id": mid, "rev": m["rev"], "text": m["text"], "created_at": m["created_at"],
+                                              "expires_at": m["expires_at"], "to": to})
+    return out
 
 
 def peer_set(roster, pid, fields, now, book=None):
@@ -5484,6 +5853,9 @@ def write_sub_serve(deps, base_alt=""):
            "turn_client_settings": (ps.get("turn_client_settings") or {}),   # SETTINGS SPLIT: sub page generates client configs with the admin's chosen app values (non-secret)
            "turn_client_default": (ps.get("turn_client_default") or {}),     # per (fork, OS) END-USER default app the sub page hands out {fork: {os: client_id}}
            "turn_server_defaults": (ps.get("turn_server_defaults") or {}),   # per-fork server-flag defaults (pre-fill new proxies)
+           # the «Connection title» template the page makes each link's title from — only when set: absent means the default
+           # ({device}), which lives in turn-artifacts.js connTitle alone
+           **({"conn_title": ps["conn_title"]} if isinstance(ps.get("conn_title"), str) else {}),
            # the turn catalog (server→client/app/scheme/store metadata) so swg-sub can offer download/open-app
            # buttons without a hardcoded fork table. Non-secret (public app links + wire-format identity only).
            "turn_catalog": turn_catalog_view(pins=True),   # + each running server's own app release (the sub page's alone)
@@ -7017,40 +7389,109 @@ def migrate_provider_defaults(nodes_path, panel_settings_path):
     log(LOG_INFO, "provider defaults: kept %d in-use provider(s) enabled; new providers now default off" % len(inuse))
 
 
-def migrate_enabled_turn_forks(nodes_path, panel_settings_path, stats_dir):
-    """One-time: keep a fork the fleet ALREADY runs in enabled_turn_forks (the install picker's list, and the Overview's).
-    Since 2026-10-14 the Overview holds every HIDDEN fork anyway (enabledTurnForkIds), so what this still adds there is a
-    fork no longer in the catalog at all; the rest below is the history of why it was written.
+# The built-in fork list as it stood before the panel recorded what it had shown (turn_forks_seen, 1.8.13): every release
+# from 1.8.9 to 1.8.11 shipped exactly this — 1.8.12's default less MRTT, the one fork that joined it in 1.8.12.
+_TURN_FORKS_BEFORE_SEEN = ("WINGS-N", "MYSOREZ", "samosvalishe", "anton48", "Moroka8", "amurcanov", "ildarmaga", "wdttplus",
+                           "xxcipherx", "csqtt", "qwdtt")
 
-    enabled_turn_forks filters that picker AND the Overview traffic-by-fork chart (which, unlike the picker, shows a
-    hidden fork it lists). The built-in default keeps the forks hidden on 2026-10-14 (MYSOREZ, Moroka8, xxcipherx), so
-    what this can still add is a hidden fork outside it — cacggghp — that a node actually runs: without the seed
-    those proxies would go on serving traffic while disappearing from the chart. (A fork a node runs that is no longer in the catalog at all is
-    seeded too, but only the chart can show it — the picker lists catalog forks only.) Seed enabled_turn_forks with the forks a node
-    ALREADY runs (from the persisted snapshot mirrors), unioned with the defaults, so nothing already deployed goes
-    stale. This is purely a panel-UI setting — it NEVER touches deployed proxies, node desired sets, or any config a
-    client has already imported. Idempotent + conservative: runs only when the key is genuinely unset in the SAVED
-    file (respects an explicit choice), and only writes when a non-default fork is actually deployed (a fresh fleet /
-    default-only fleet is left unset so it tracks the dynamic default)."""
+
+def _csqtt_choice_key(line):
+    """The turn_client_default key a csqtt line's per-OS choice lives under: "csqtt" for 2.1, "csqtt@<line>" otherwise."""
+    return "csqtt" if line == CSQTT_DEFAULT_LINE else "csqtt@" + line
+
+
+def _turn_choices_moved(tcd):
+    """1.8.13 item 7: a stored app choice under a csqtt key whose app does not speak that key's line (FOCSQ and Rawline
+    under 2.1's "csqtt": 2.5 only) moves to the first line it speaks whose key holds no choice for that OS, else goes.
+    "none", "sidecar@…" and an id the catalog does not know are left as they are. What each server hands out is the same
+    after it: a 2.5 server with no choice of its own already took the plain key's app when it speaks 2.5, and a 2.1 server
+    already passed it over (sub.js turnGetApp). Returns the moves as (app, os, from key, to key or None); changes `tcd`."""
+    moves = []
+    lines = _csqtt_version_lines()
+    for key in [k for k in list(tcd) if k == "csqtt" or k.startswith("csqtt@")]:
+        kline = CSQTT_DEFAULT_LINE if key == "csqtt" else key.split("@", 1)[1]
+        osmap = tcd.get(key)
+        if kline not in lines or not isinstance(osmap, dict):
+            continue
+        for osk, cid in list(osmap.items()):
+            app = TURN_CLIENTS.get(cid) if isinstance(cid, str) else None
+            if not app:
+                continue
+            speaks = [l for l in (app.get("csqtt_lines") or [CSQTT_DEFAULT_LINE]) if l in lines]
+            if kline in speaks:
+                continue
+            to = next((_csqtt_choice_key(l) for l in speaks
+                       if osk not in (tcd.get(_csqtt_choice_key(l)) if isinstance(tcd.get(_csqtt_choice_key(l)), dict) else {})), None)
+            del osmap[osk]
+            if to:
+                tcd[to] = dict(tcd.get(to) if isinstance(tcd.get(to), dict) else {}, **{osk: cid})
+            moves.append((cid, osk, key, to))
+    return moves
+
+
+def migrate_turn_choices(nodes_path, panel_settings_path, stats_dir):
+    """At each start, before the settings are loaded for serving: the panel's turn choices meet the catalog this build
+    ships. One load, one write, and the write only when something changed. Three parts:
+
+    1. No stored `enabled_turn_forks` → seed it from the forks a node already runs (below); a fleet with nothing beyond
+       the defaults stays unset and keeps tracking the built-in default.
+    2. A stored list → every fork of today's built-in default that the panel had NOT shown at its last start joins it,
+       once (1.8.13: MRTT, which every list saved before 1.8.12 lacks — each Settings save writes the list whole). What
+       the panel had shown is `turn_forks_seen`, rewritten here to today's default; a panel without it (before 1.8.13)
+       had shown _TURN_FORKS_BEFORE_SEEN. A fork the operator switches off after it joined is in the record: it stays
+       off. Stated trade-off: a 1.8.12 panel whose operator had switched MRTT off gets it back on once. The record is
+       kept on a panel with no stored list too, or a list first saved after the update would read as having no record.
+    3. A stored app choice its csqtt line cannot use moves once (_turn_choices_moved).
+
+    Only panel-UI choices: no deployed proxy, node desired set or imported client config is touched. The NixOS module
+    merges only `access` into this file (nix/modules/panel.nix), so these keys are the panel's own there too.
+
+    Part 1's history: enabled_turn_forks filters the install picker AND the Overview traffic-by-fork chart (which, unlike
+    the picker, shows a hidden fork it lists). The built-in default keeps the forks hidden on 2026-10-14 (MYSOREZ,
+    Moroka8, xxcipherx), so what the seed can still add is a hidden fork outside it — cacggghp — that a node runs: without
+    it those proxies would serve traffic while disappearing from the chart (a fork no longer in the catalog at all is
+    seeded too, but only the chart can show it). Since 2026-10-14 the Overview holds every HIDDEN fork anyway
+    (enabledTurnForkIds), so what it still adds there is a fork no longer in the catalog."""
     raw = load_settings_critical(panel_settings_path)   # RAW saved file (not merged) → "unset" is distinguishable
-    if not isinstance(raw, dict) or "enabled_turn_forks" in raw:
+    if not isinstance(raw, dict):
         return
-    default = set(PANEL_SETTINGS_DEFAULTS.get("enabled_turn_forks") or [])
-    forks = set(default)
-    nodes = load_json(nodes_path, {}) or {}
-    if isinstance(nodes, dict):
-        for nid, cfg in nodes.items():
-            sf = (cfg or {}).get("stats_file") or ("stats-%s.json" % nid)
-            snap = load_json(os.path.join(stats_dir, sf), {})
-            for tp in ((snap or {}).get("turn_proxies") or []):
-                fk = turn_fork((tp or {}).get("service") or "")
-                if fk:
-                    forks.add(fk)
-    if forks == default:
-        return   # nothing deployed beyond the defaults → leave unset so it keeps tracking the built-in default
-    raw["enabled_turn_forks"] = sorted(forks)
+    default = list(PANEL_SETTINGS_DEFAULTS.get("enabled_turn_forks") or [])
+    changed = []
+    stored = raw.get("enabled_turn_forks")
+    if "enabled_turn_forks" not in raw:
+        forks = set(default)
+        nodes = load_json(nodes_path, {}) or {}
+        if isinstance(nodes, dict):
+            for nid, cfg in nodes.items():
+                sf = (cfg or {}).get("stats_file") or ("stats-%s.json" % nid)
+                snap = load_json(os.path.join(stats_dir, sf), {})
+                for tp in ((snap or {}).get("turn_proxies") or []):
+                    fk = turn_fork((tp or {}).get("service") or "")
+                    if fk:
+                        forks.add(fk)
+        if forks != set(default):
+            raw["enabled_turn_forks"] = sorted(forks)
+            changed.append("enabled_turn_forks: seeded from deployed proxies -> %s" % sorted(forks))
+    elif isinstance(stored, list):
+        seen = raw.get("turn_forks_seen")
+        seen = set(seen) if isinstance(seen, list) else set(_TURN_FORKS_BEFORE_SEEN)
+        new = [f for f in default if f not in seen and f not in stored]
+        if new:
+            raw["enabled_turn_forks"] = stored + new
+            changed.append("enabled_turn_forks: new in the catalog, switched on once -> %s" % new)
+    if raw.get("turn_forks_seen") != default:
+        raw["turn_forks_seen"] = default
+        changed.append("")
+    tcd = raw.get("turn_client_default")
+    if isinstance(tcd, dict):
+        for cid, osk, frm, to in _turn_choices_moved(tcd):
+            changed.append("turn_client_default: %s on %s %s %s" % (cid, osk, "moved from %s to" % frm if to else "dropped from", to or frm))
+    if not changed:
+        return
     save_critical(panel_settings_path, json.dumps(raw, indent=2) + "\n")   # rotating backups (recoverable)
-    log(LOG_INFO, "enabled_turn_forks: seeded from deployed proxies -> %s" % sorted(forks))
+    for line in changed:
+        if line:
+            log(LOG_INFO, line)
 
 
 def wdtt_fill_diag_keys(cfg):
@@ -7395,6 +7836,7 @@ def node_remove(deps, nid):
     nodes = nodes_load(deps["nodes_path"])
     if nid not in nodes:
         return None
+    _csqtt_gives_drop(nid)                     # card calls: what the panel held for its servers goes with it
     nm = nodes[nid].get("name", nid)
     sf = nodes[nid].get("stats_file", f"stats-{nid}.json")
     node_entry = copy.deepcopy(nodes[nid])                    # the take-over below edits the nested records
@@ -7420,6 +7862,8 @@ def node_remove(deps, nid):
     _p2p_pruned = prune_p2p_refs(nodes)                       # …and a torrent route to it becomes Block
     nodes_save(deps["nodes_path"], nodes)
     changed = bool(_fo_moved)
+    if messages_servers_moved(roster, lambda x: None if x.startswith(nid + "|") else x, int(time.time())):
+        changed = True                                        # a message to one of its servers (review F3)
     for pid in list(roster["peers"].keys()):
         p = roster["peers"][pid]
         kept = [t for t in p.get("targets", []) if t.get("node") != nid]
@@ -7669,7 +8113,7 @@ KEYLESS_SHARE_BUILDS = {
                                                   # 1.5.0-4 (28aba26f, 2026-09-25): .campaign/rigs/keyless-ildarmaga-wg-q.sh — the
                                                   # unpatched qWDTT client (same wire), 1.5.0-3 as the control: T1–T7 pass on both,
                                                   # and the -dns value reaches the client's config at start and after a SIGHUP
-    "csqtt":     {"raw": ("2.5.3", "2.5.1-2", "2.5.1", "2.1.9-4", "2.1.9-3", "2.1.9-2")},  # rig on the published bytes (217623e9): spoof +0 at the TUN, borrow refused;
+    "csqtt":     {"raw": ("2.6.0", "2.5.3", "2.5.1-2", "2.5.1", "2.1.9-4", "2.1.9-3", "2.1.9-2")},  # rig on the published bytes (217623e9): spoof +0 at the TUN, borrow refused;
                                                   # 2.1.9 fails both; 2.1.9-3 (eb86d752) and 2.1.9-4 (e7f76fd2) the same on their published bytes,
                                                   # 2026-09-25 — a moved password keeps its address. 2.5.0 (line 2.5, 8911aa11 = the published
                                                   # bytes, 2026-10-16, .campaign/rigs/csqtt25.sh): reach, IPv4 spoof +0 and IPv6 uplink +0 at the
@@ -7682,6 +8126,9 @@ KEYLESS_SHARE_BUILDS = {
                                                   # deactivate/revoke cut + refused, stable address, two instances, App routing
                                                   # 2.5.3 (187224d9 = the published amd64 bytes, 2026-10-28): csqtt25.sh A I X S M R
                                                   # with the 2.5.1 test client — every result as 2.5.1-2's
+                                                  # 2.6.0 (753ba7a2 = the published amd64 bytes, 2026-12-16): the same phases with a
+                                                  # 2.6.0 test client, both protections on and both off, beside a 2.5.3 run —
+                                                  # every result as 2.5.3's, the spoofed packet named as dropped in its log
     # mrtt (1.8.12 item 33): UPSTREAM's binary, moved by the panel's operator (docs/MRTT-UPSTREAM-UPDATES-PLAN.md D7, the operator's
     # Q2): the rig-proven MRTT_BASE here, and every MRTT version NEWER than it in keyless_share_capable — trusting upstream to keep
     # the source check the rig proves (raw.go `!bytes.Equal((*b)[12:16], assignedAddr)`, the same line in 1.9 and 2.1), since an
@@ -11095,7 +11542,118 @@ def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None):
     return out
 
 
-def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None):
+# ── A csqtt 2.6 server's own VK / Dion sign-in, given from the panel (card calls, docs/CALLS-PLAN.md §2.9) ─────────────────
+# The panel RELAYS it, never keeps it: one pending give a server and kind, in memory only, until the node reports the server
+# took its id (the store's `given`) — never in nodes.json, a backup, an export, a Transfer, the poll, an event or a log. A panel
+# restart before the node took it drops it (the sheet then shows no account: give it again — the stated trade-off). The give
+# rides this node's sync reply (TLS, the node's pin) into desired.json (0600) and nowhere else on the node (its record drops
+# it, swg-noded _csqtt_save). The server applies an id once, so the cookies it rotates are never written over by a stale copy.
+# Its own: never copied to a failover copy (one Dion sign-in on two servers breaks both; VK cookies rotate apart).
+_CSQTT_GIVES = {}                      # (nid, iface, kind) → {"id", "cookies"? | "token"? | "remove": True}
+_CSQTT_GIVES_LOCK = threading.Lock()
+CSQTT_ACCOUNT_KINDS = ("vk", "dion")
+_CSQTT_COOKIE_MAX = 8192
+
+
+def _csqtt_give_check(kind, body):
+    """The give a body asks for → (give, None) or (None, why). Its shape only: VK and Dion check the account itself, on the
+    server (its refusal comes back as the store's `given_err`)."""
+    if body.get("remove") is True:
+        return {"remove": True}, None
+    if any(body.get(k) is not None and not isinstance(body.get(k), str) for k in ("cookies", "token")):
+        return None, "the sign-in must be text"      # a list's repr would pass the shape checks below (review F18)
+    cookies = str(body.get("cookies") or "").strip()
+    token = str(body.get("token") or "").strip()
+    if cookies[:7].lower() == "cookie:":
+        cookies = cookies[7:].strip()
+    if any(c in cookies + token for c in "\r\n\0") or len(cookies) > _CSQTT_COOKIE_MAX or len(token) > 1024:
+        return None, "the sign-in must be one line"
+    if kind == "vk":
+        if token:
+            return ({"token": token}, None) if token.startswith("vk1.a.") and len(token) > 20 else (None, "a VK token starts with vk1.a.")
+        return ({"cookies": cookies}, None) if "=" in cookies else (None, "paste a VK token (vk1.a.…) or the Cookie header of a VK sign-in")
+    low = cookies.lower()
+    if "vc-refresh-token=" in low and ("vc-access-token=" in low or "vc-authentication-token=" in low):
+        return {"cookies": cookies}, None
+    return None, "paste the two Dion cookies: vc-authentication-token=…; vc-refresh-token=…"
+
+
+def _csqtt_give(deps, nid, iface, kind, body):
+    """Hold one give for a server (the sheet's door and the app API's). → (status, answer)."""
+    nodes = nodes_load(deps["nodes_path"])
+    inst = ((nodes.get(nid) or {}).get("csqtt") or {}).get(iface)
+    if not isinstance(inst, dict):
+        return 404, {"ok": False, "error": "unknown node or csqtt server", "code": "not_found"}
+    if kind not in CSQTT_ACCOUNT_KINDS:
+        return 400, {"ok": False, "error": "kind must be vk or dion", "code": "bad_request", "field": "kind"}
+    row = _csqtt_row((deps.get("node_snaps") or {}).get(nid) or {}, iface) or {}
+    if _csqtt_line_of(inst) == CSQTT_GUARD_LINE and not row:
+        return 409, {"ok": False, **perr("The node has not reported this server yet — try again after its next sync."), "code": "not_reported"}
+    if _csqtt_line_of(inst) != CSQTT_GUARD_LINE or not _csqtt_bound(row.get("version")):
+        return 409, {"ok": False, **perr("This server takes an account from csqtt 2.6 on."), "code": "needs_26"}
+    if not ((deps.get("node_snaps") or {}).get(nid) or {}).get("csqtt_gives"):
+        # an older swg-noded would keep the sign-in in its record (on disk, every pass) and never hand it on (review F9/F23)
+        return 409, {"ok": False, **perr("Update this node first: its swg-noded cannot hand a server its account yet."), "code": "node_update"}
+    give, why = _csqtt_give_check(kind, body)
+    if give is None:
+        return 400, {"ok": False, "error": why, "code": "bad_request",
+                     "field": "token" if kind == "vk" and str(body.get("token") or "").strip() and not body.get("cookies") else "cookies"}
+    give["id"] = secrets.token_hex(8)
+    with _CSQTT_GIVES_LOCK:
+        _CSQTT_GIVES[(nid, iface, kind)] = give
+    name = (inst.get("title") or iface) + " · " + str((nodes.get(nid) or {}).get("name") or nid)
+    # never the secret; each verb a whole literal, as the browser looks it up (tests/activity_log_keys_selftest.py)
+    if kind == "vk":
+        what = "Removed the server's VK account" if give.get("remove") else "Gave the server its VK account"
+    else:
+        what = "Removed the server's Dion account" if give.get("remove") else "Gave the server its Dion account"
+    ev_append(deps["roster_path"], "node", nid, what, name)
+    _invalidate_state_cache()
+    return 200, {"ok": True, "data": {"pending": kind, "remove": bool(give.get("remove"))}}
+
+
+def _csqtt_gives_drop(node_id, iface=None):
+    """Forget what the panel holds for a server (or every server of a node) that is deleted — a server later made under the
+    same name must never be handed it (review F5)."""
+    with _CSQTT_GIVES_LOCK:
+        for k in [k for k in _CSQTT_GIVES if k[0] == node_id and (iface is None or k[1] == iface)]:
+            _CSQTT_GIVES.pop(k, None)
+
+
+def _csqtt_gives_for(node_id, iface, row, inst=None):
+    """This server's pending gives for its reply: each one the store reports taken (`given` == its id) is dropped first, and
+    all of them once its record leaves line 2.5 (no build of another line takes one — review F5)."""
+    st = (row or {}).get("store") if isinstance((row or {}).get("store"), dict) else {}
+    out = {}
+    off = inst is not None and _csqtt_line_of(inst) != CSQTT_GUARD_LINE
+    with _CSQTT_GIVES_LOCK:
+        for kind in CSQTT_ACCOUNT_KINDS:
+            g = _CSQTT_GIVES.get((node_id, iface, kind))
+            if not g:
+                continue
+            if off:
+                _CSQTT_GIVES.pop((node_id, iface, kind), None)
+                _invalidate_state_cache()
+                continue
+            if str(((st.get(kind + "_account") or {}) if isinstance(st.get(kind + "_account"), dict) else {}).get("given") or "") == g["id"]:
+                _CSQTT_GIVES.pop((node_id, iface, kind), None)
+                _invalidate_state_cache()          # the sheet's «Передаётся на сервер…» ends with this sync
+                continue
+            out[kind + "_account"] = dict(g)
+    return out
+
+
+def _csqtt_gives_view(node_id):
+    """{iface: [kind…]} of the gives this node's servers have not taken yet — the sheet's «Передаётся на сервер…». No secret."""
+    out = {}
+    with _CSQTT_GIVES_LOCK:
+        for (n, i, k), g in _CSQTT_GIVES.items():
+            if n == node_id:
+                out.setdefault(i, []).append(k + ("-remove" if g.get("remove") else ""))
+    return out
+
+
+def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, snaps=None):
     """reply["csqtt"] for one node: each instance's config FROM THE NODE STORE + its password set DERIVED FROM
     THE ROSTER (passwords are roster-owned). The owner --password/--web-pass are node-owned → never shipped.
 
@@ -11109,6 +11667,7 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None):
         return {}
     derived = desired_csqtt_for_node(roster, nodes, node_id, fallback_vk, rid)
     _hid = rid or node_id                # builds held as the primary's: B runs what A is held on
+    _rsnap = _csqtt_rule_snap(nodes, snaps, node_id, snap if snap is not None else {})   # …and judged with its partner (§2.3, review F2); `snaps` = the cache
     _lines_ok = isinstance((snap or {}).get("csqtt_lines"), list)
     out, _runs, _stay = {}, {}, set()
     for iface, inst in insts.items():
@@ -11116,6 +11675,8 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None):
         merged.pop("password", None); merged.pop("web_pass", None)   # node-owned secrets
         merged.pop("reach", None)                                    # planned into `dev_reach`, never shipped here (§10.8 Round 9)
         pws = merged["passwords"] = derived.get(iface) or {}         # authoritative: roster-derived
+        if merged.get("app_routing"):
+            merged["app_routing"] = _ar_for_node(merged["app_routing"])  # its Russian apps switch, as apps (§8)
         if merged.pop("app_routing_except", None):                  # resolved per password above — the list is the panel's
             # Each winning body rides ONCE per server (`ar_bodies`), its passwords naming it by index (`ar`): a group's
             # rule over hundreds of passwords would otherwise be copied into each of them, every sync.
@@ -11125,9 +11686,9 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None):
                 if b is not None:
                     rec["ar"] = tab.setdefault(id(b), (len(tab), b))[0]
             if tab:
-                merged["ar_bodies"] = [b for _i, b in tab.values()]
+                merged["ar_bodies"] = [_ar_for_node(b) for _i, b in tab.values()]
         _line = str(merged.pop("line", "") or CSQTT_DEFAULT_LINE)
-        _cver = _turn_hold_get(_hid, _csqtt_hold_svc(_line)) or _csqtt_current_version(_line)   # normalised key — _turn_holds_migrate rewrites a bare "<nid>|csqtt" to "fork:csqtt" at startup, so the bare form never survives a restart
+        _cver = _csqtt_target(_rsnap, _line, _turn_hold_get(_hid, _csqtt_hold_svc(_line)))   # §2.3's rule; normalised key — _turn_holds_migrate rewrites a bare "<nid>|csqtt" to "fork:csqtt" at startup, so the bare form never survives a restart
         if _line not in CSQTT_LINES:
             # A line this panel does not offer (the stand-in unset, a panel rolled back past a release): say NOTHING
             # about it — no line, no build — and the node keeps what runs. Mapping it to 2.1 would restart every such
@@ -11150,25 +11711,31 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None):
                     # old one — the server stays down (verify F7). So the move lands first, on what runs: this sync
                     # keeps the server on its line, and its 2.5 line on its build (no `ver`, below); the next names them.
                     merged["line"] = _line = _run
-                    _cver = _turn_hold_get(_hid, _csqtt_hold_svc(_run)) or _csqtt_current_version(_run)
+                    _cver = _csqtt_target(_rsnap, _run, _turn_hold_get(_hid, _csqtt_hold_svc(_run)))
                     if _run != CSQTT_DEFAULT_LINE:
                         _stay.add(_run)
             # While a switch is pending or failed (memoed), the server still RUNS another line: name that line's build
             # too, or it gets no updates or rollbacks until the operator resolves the switch.
             if _run and _run != _line and _run in CSQTT_LINES:
-                _rv = _turn_hold_get(_hid, _csqtt_hold_svc(_run)) or _csqtt_current_version(_run)
+                _rv = _csqtt_target(_rsnap, _run, _turn_hold_get(_hid, _csqtt_hold_svc(_run)))
                 if _rv:
                     merged["cur_ver"] = _rv
         elif _line != CSQTT_DEFAULT_LINE:
             _cver = ""                                               # G1: never a non-2.1 build to a node that cannot keep it to one server
         if _cver:
             merged["ver"] = _cver
+        if (snap or {}).get("csqtt_gives"):              # card calls: a sign-in the panel relays, until taken — to a noded that
+            merged.update(_csqtt_gives_for(node_id, iface, _csqtt_row(snap, iface), inst))   # keeps it out of its record
         out[iface] = merged
     for iface, merged in out.items():   # one binary per (node, line): a line held on its build is held for every server on it
         if merged.get("line") in _stay:
             merged.pop("ver", None)
         if _runs.get(iface) in _stay:
             merged.pop("cur_ver", None)
+    # Messages (docs/MESSAGES-PLAN.md §2.3): a server a live message reaches gets them as desired.json's `notices`; the rest
+    # get no key, so a panel with none sends the reply it always sent. Which line writes them is the node's call (line 2.5 only).
+    for iface, ntc in csqtt_notices_for(roster, _hid, set(out), int(time.time())).items():
+        out[iface]["notices"] = ntc
     return out
 
 
@@ -14371,7 +14938,8 @@ FO_TURN_FOLLOW = ("fork", "listen", "dns", "max_passwords", "params", "block", "
 #                                                 follows by FO_TP_FOLLOW, its own list)
 FO_WDTT_FOLLOW = FO_TURN_FOLLOW + ("wg_addr", "wg_port", "raw_port", "raw_iface", "raw_addr",
                                    "diag_key")   # B answers the links' dk= after a repoint: A's key, not one of its own
-FO_CSQTT_FOLLOW = FO_TURN_FOLLOW + ("line", "tun_addr", "app_routing", "app_routing_except")
+FO_CSQTT_FOLLOW = FO_TURN_FOLLOW + ("line", "tun_addr", "app_routing", "app_routing_except",
+                                     "ice_lock", "dtls_only", "vk_calls", "prov")   # csqtt-26: B serves A's users with A's protections; card calls: and A's provider (never A's accounts — one sign-in, one server)
 
 
 class _FoServer(_FoKind):
@@ -14856,6 +15424,8 @@ def failover_takeover(nodes, roster, aid, bid, cls, snaps):
             ys = (ys | {bid}) - ({aid} if not any(isinstance(t, dict) and t.get("node") == aid
                                                     for t in p.get("targets") or []) else set())
             p["p2p_yield"] = sorted(ys)
+    # a message to one of A's servers that B now serves names B's (messages, review F2): B's next sync answers for B
+    messages_servers_moved(roster, lambda x: bid + x[len(aid):] if x.startswith(aid + "|") and x[len(aid) + 1:] in hs else x, now_)
     b.pop("failover_of", None)
     _fo_release_exits(nodes, bid)
     return held, left, old
@@ -15495,11 +16065,14 @@ def transfer_plan(deps, nodes, nid, snaps, seen, roster):
                           "nodes": elsewhere})
 
     # ── the encryption half. The escrow keyslots are ciphertext wrapped under THIS panel's SK: they move
-    #    verbatim and are re-wrapped on B later, by a browser holding both keys (§3.2). The blobs are the
-    #    users' actual configs and move with them; the public token map is what keeps an existing
-    #    subscription URL opening at all.
+    #    verbatim, and B can open them only once it takes them over (docs/TRANSFER-KEYS-PLAN.md) — from the
+    #    copies this panel's browser seals to B's vault at the commit, or with this panel's key pasted there.
+    #    The blobs are the users' actual configs and move with them; the public token map is what keeps an
+    #    existing subscription URL opening at all.
+    #    A slot's own `xfer` stays here: wraps that came from a third panel and boxes sealed to THIS vault,
+    #    which mean nothing on B (B writes its own on arrival).
     escrow_all, subs_all = load_sub_escrow(deps), load_sub_users(deps)
-    escrow = {uid: escrow_all[uid] for uid in users if uid in escrow_all}
+    escrow = {uid: _xfer_travel(escrow_all[uid]) for uid in users if uid in escrow_all}
     sub_users = {uid: subs_all[uid] for uid in users if uid in subs_all}
     blobs, nblobs = {}, 0
     for uid in sorted(set(escrow) | set(sub_users) | set(users)):
@@ -15513,7 +16086,7 @@ def transfer_plan(deps, nodes, nid, snaps, seen, roster):
         blobs[SUB_ORPHAN] = _orph
         nblobs += len(_orph)
         if SUB_ORPHAN in escrow_all:
-            escrow[SUB_ORPHAN] = escrow_all[SUB_ORPHAN]
+            escrow[SUB_ORPHAN] = _xfer_travel(escrow_all[SUB_ORPHAN])
     # ⚠️ The node's own bucket — its dial-in exits' ROUTER keys — does NOT travel. A user's config moves because the user's
     # link opens it with the key in its fragment; nothing opens a router key but this panel's vault, so on the far side it
     # is ciphertext nobody can read, and its carried unlock-key (which the far side may never replace) would refuse every
@@ -15590,12 +16163,49 @@ def transfer_plan(deps, nodes, nid, snaps, seen, roster):
             "was_reporting": live}
 
 
-def transfer_bundle(deps, nodes, nid, plan, baseline=None):
+def _xfer_travel(ent):
+    """An escrow record as it leaves this panel: its own `xfer` (arrivals not yet taken over here) stays behind."""
+    return {k: v for k, v in ent.items() if k != "xfer"} if isinstance(ent, dict) else ent
+
+
+_XFER_BOX_MAX = 8192
+
+
+def _xfer_box(box):
+    """A sealed copy as it may be kept: {eph, ct, mac}, three non-empty strings, each at most _XFER_BOX_MAX. None otherwise.
+    Neither panel can open one (it is sealed to the receiving vault's public key); this only keeps junk out of the store."""
+    if not isinstance(box, dict):
+        return None
+    out = {k: box.get(k) for k in ("eph", "ct", "mac")}
+    if not all(isinstance(v, str) and 0 < len(v) <= _XFER_BOX_MAX for v in out.values()):
+        return None
+    return out
+
+
+def transfer_seals(plan, sealed):
+    """The sealed copies a commit may carry: only for buckets the plan moves (users + the orphan bucket — never a node's
+    router-key bucket, which does not travel), each well-formed. Anything else is dropped, not refused: the transfer itself
+    does not depend on them, and a bucket without one goes the paste way on the far side."""
+    if not isinstance(sealed, dict):
+        return {}
+    out = {}
+    for uid, box in sealed.items():
+        b = _xfer_box(box)
+        if b is not None and uid in (plan.get("escrow") or {}):
+            out[uid] = b
+    return out
+
+
+def transfer_bundle(deps, nodes, nid, plan, baseline=None, sealed=None):
     """The payload panel B receives. Ordered as it must be APPLIED, and applied in that order there.
 
     The order is a data dependency, not a preference: a peer names a `user_id`, an escrow keys on a user,
     and a blob is refused unless its peer is assigned to the bucket it lands in. Anything else and the far
-    panel writes half a roster."""
+    panel writes half a roster.
+
+    `escrow_sealed` ({uid: box}) are the moved users' keys sealed in THIS panel's browser to the far panel's vault
+    public key (transfer_seals): its browser takes them over with nothing pasted. Absent keys are fine both ways —
+    an older far panel ignores the field, and a bucket with no box goes the paste way there."""
     return {"v": 1, "at": int(time.time()), "version": VERSIONS.get("panel") or "",
             # ⚠️ `node_name`, not `name`. The first version called it `name` and the receiver stored it as the
             # provenance — so a node that arrived from another panel recorded "transferred from msk-demo",
@@ -15606,7 +16216,58 @@ def transfer_bundle(deps, nodes, nid, plan, baseline=None):
             "order": ["node", "users", "groups", "peers", "escrow", "blobs"],
             "node": plan["record"], "users": plan["users"], "groups": plan.get("groups") or {}, "peers": plan["peers"],
             "escrow": plan["escrow"], "sub_users": plan["sub_users"], "blobs": plan["blobs"],
+            "escrow_sealed": sealed or {},
             "baseline": baseline or None}
+
+
+def transfer_receive_escrow(esc, arriving, sealed, src_url, landing=True):
+    """Land a transfer bundle's escrow slots in this panel's escrow (docs/TRANSFER-KEYS-PLAN.md §4.2). Returns `esc`.
+
+    `landing`: the push that lands the node, on a token this panel minted for the other panel's operator — onto a new node
+    here, or one of this panel's own coming home. Only its sealed copies are kept. A re-push comes from whoever holds the
+    node's token, the node itself among them, and anyone with this vault's public key can seal a box: kept, it would choose
+    a user's key here. Its slots still land, for the paste way.
+
+    A slot arrives wrapped under the SENDING panel's key, so this panel cannot open it until its browser takes it over —
+    from the sealed copy the sender's browser made for this vault, or with the sender's key pasted here. Each arrival is
+    noted in the bucket's `xfer` list ({from, by_sk, sealed?}) until then:
+      - no slot here → the arriving one is stored, with its note (as before: what keeps the configs and links whole);
+      - the slot here IS the arriving wrap (a second node of the same user; one that came on an older panel; a re-push) →
+        its note, its sealed copy refreshed by a landing push that brought one;
+      - the orphan bucket with a key of its own here → the arriving key is noted beside it: the unassigned devices'
+        configs that came with it are under that key, and get re-encrypted under this one at the take-over;
+      - any other slot here → untouched. NEVER overwrite an unlock-key that exists: every blob under it is encrypted
+        with it (a homecoming is this case — the same key, under this panel's own wrap).
+    The sender's own `xfer` never counts: wraps from a third panel, boxes sealed to the sender's vault."""
+    for uid, ent in sorted((arriving or {}).items()):
+        if not isinstance(uid, str) or not isinstance(ent, dict):
+            continue
+        by = ent.get("unlock_by_sk")
+        arr = {"from": str(src_url or ""), "by_sk": by}
+        box = _xfer_box((sealed or {}).get(uid)) if landing and isinstance(sealed, dict) else None
+        if box:
+            arr["sealed"] = box
+        cur = esc.get(uid) if isinstance(esc.get(uid), dict) else {}
+        if not cur.get("unlock_by_sk"):
+            rec = _xfer_travel(ent)
+            if isinstance(by, str) and by:
+                rec["xfer"] = [arr]
+            esc[uid] = rec
+            continue
+        if not isinstance(by, str) or not by:
+            continue
+        xs = [x for x in (cur.get("xfer") or []) if isinstance(x, dict)]
+        same = next((x for x in xs if x.get("by_sk") == by), None)
+        if same is not None:
+            if box:
+                same["sealed"] = box
+        elif cur.get("unlock_by_sk") == by or uid == SUB_ORPHAN:
+            xs.append(arr)
+        else:
+            continue
+        cur["xfer"] = xs
+        esc[uid] = cur
+    return esc
 
 
 def transfer_merge_groups(roster, arriving):
@@ -18719,13 +19380,17 @@ def block_catalog(panel_settings):
 # key). `protocols` supersedes TURN_WG_ONLY (a server missing "awg" is WireGuard-only). `settings` (typed
 # per-knob schema, Axis 1) and client `platforms` store/APK URLs (Axis 3) are stubs now — the SHAPE is fixed,
 # the values fill in later. `encoder` ids correspond to the turn-artifacts.js branches.
+# `package` (Android; 1.8.13 item 8): the app's application id, read from its released APK — on a scheme several apps take
+# (csqtt://, wdtt://) the sub page's Start names it in an intent:// link so Android opens that app, never its chooser
+# (sub.js appOpenUri). Where builds of one app differ, a {release tag prefix: id} map: the id of the APK the page hands out,
+# by the release tag in its download's path (the longest prefix that matches; "" = any other release).
 TURN_CLIENTS = {
     "wingsv":      {"name": "WINGS V",        "encoder": "wingsv",   "scheme": "wingsv://",      "platforms": {"android": {"github": "https://github.com/WINGS-N/WINGSV/releases", "autostart": True},
                                                                                                    "windows": {"name": "WINGS DeX", "github": "https://github.com/WINGS-N/WINGSV_DeX/releases"},
                                                                                                    "linux":   {"name": "WINGS DeX", "github": "https://github.com/WINGS-N/WINGSV_DeX/releases"}}},
     # awg False: its own tunnel is WireGuard only — the app says so itself when a link carries AmneziaWG keys
     # (ConnectionLinkImport.swift), so it is never handed out for an AmneziaWG interface behind a proxy (sub.js turnGetApp)
-    "vkturnproxy": {"name": "VK TURN Proxy",  "encoder": "anton48", "csqtt_lines": ["2.1"],  "scheme": "vkturnproxy://", "qr": False, "awg": False, "platforms": {"ios": {"github": "https://github.com/anton48/vk-turn-proxy-ios/releases", "appstore": "https://testflight.apple.com/join/ANm6cmDv", "autostart": True}}},   # iOS has no App Store listing; the app installs via TestFlight (the .ipa in Releases needs self-signing → advanced only)
+    "vkturnproxy": {"name": "VK TURN Proxy",  "encoder": "anton48", "csqtt_lines": ["2.1", "2.5"],  "scheme": "vkturnproxy://", "qr": False, "awg": False, "platforms": {"ios": {"github": "https://github.com/anton48/vk-turn-proxy-ios/releases", "appstore": "https://testflight.apple.com/join/ANm6cmDv", "autostart": True}}},   # iOS has no App Store listing; the app installs via TestFlight (the .ipa in Releases needs self-signing → advanced only)
     "freeturn":    {"name": "FreeTurn",       "encoder": "freeturn", "scheme": "freeturn://",    "platforms": {"android": {"github": "https://github.com/hackdiaz-dev/turn-proxy-android/releases", "autostart": True}}},
     "mysorez":     {"name": "VK TURN Proxy",  "encoder": "vktgz",    "scheme": None,             "platforms": {"android": {"github": "https://github.com/MYSOREZ/vk-turn-proxy-android/releases"}}},
     "sidecar":     {"name": "Sidecar",         "encoder": "sidecar",  "scheme": None,             "platforms": {   # the Go CLI ("sidecar" = a helper binary run beside WireGuard): hackdiaz-dev/free-turn-proxy ships client-<os>-<arch>; flags match the shared vk-turn-proxy family, so it drives cacggghp/Moroka8 relays too (per-author builds offered)
@@ -18743,7 +19408,10 @@ TURN_CLIENTS = {
     # other either way (csqtt25 rig, 2026-10-16), so a server of a line its app lacks offers that app nowhere (sub page,
     # peer card, Alternatives). Absent = 2.1 only: every app predating 2.5 speaks 2.1. amurcanov's own app follows the
     # server through the release pins, so it has both — and is offered only once a release of the server's line exists.
-    "csqttapp":    {"name": "CSQTT", "author": "amurcanov",  "encoder": "csqtt", "csqtt_lines": ["2.1", "2.5"], "scheme": "csqtt://", "qr": False,  "platforms": {"android": {"github": "https://github.com/amurcanov/csqtt/releases", "autostart": True}}},   # amurcanov's CSQTT Android app (csqtt://connect v2 — see turn-artifacts.js csqttArtifact). autostart: its MainActivity registers a BROWSABLE csqtt:// intent-filter → Start fires the deeplink (one-tap), QR/copy stay as fallback
+    # author_by_line (csqtt-26; the operator, 2026-12-15: «2.5 ours, 2.1 his»): the app a 2.5 server hands out is OUR build
+    # (net.sanityprotocol.csqtt), 2.1's is amurcanov's own — read where the server's line is known, `author` elsewhere
+    "csqttapp":    {"name": "CSQTT", "author": "amurcanov", "author_by_line": {"2.5": "SanityProtocol"}, "encoder": "csqtt", "csqtt_lines": ["2.1", "2.5"], "scheme": "csqtt://", "qr": False,  "platforms": {"android": {"github": "https://github.com/amurcanov/csqtt/releases", "autostart": True,
+                       "package": {"csqtt-app-2.5.": "net.sanityprotocol.csqtt", "v2.6.": "net.sanityprotocol.csqtt", "": "csqtt.quic.amurcanov"}}}},   # `package` by release: our 2.5.x builds and our 2.6.x (its own repository's v2.6.N) carry ours; every amurcanov release (his v2.5.0 too) and our mirror of his 2.1.9 carry his (aapt2: csqtt-app-2.1.9, 2.5.1–2.5.3, his v2.5.0) · amurcanov's CSQTT Android app (csqtt://connect v2 — see turn-artifacts.js csqttArtifact). autostart: its MainActivity registers a BROWSABLE csqtt:// intent-filter → Start fires the deeplink (one-tap), QR/copy stay as fallback
     # csqtt on the DESKTOP. amurcanov ships Android only, so until these there was no desktop csqtt client at all and a
     # desktop user of a csqtt server was offered nothing. Both are forks of amurcanov's own core — verified by git blob
     # hash, not by their README: `shared/wire_protocol.rs`, `protocol.rs` and `turn_core.rs` are byte-identical to the
@@ -18753,11 +19421,10 @@ TURN_CLIENTS = {
     # ⚠️ Neither DESKTOP build declares `autostart`: a desktop browser cannot hand a custom scheme to an app that has not
     # registered it, so Start there copies the link and shows the import steps (sub.js does that for every desktop OS).
     # ⚙️ DECIDED 2026-09-17 by the operator (1.8.7 qualification PART 4): La Lune on ANDROID is one-tap, exactly like
-    # amurcanov's CSQTT app — `autostart`, the unchanged csqtt:// link. Its developer is adding a BROWSABLE csqtt://
-    # intent-filter; today's manifest registers only MAIN/LAUNCHER (measured), so until that ships Start fires a link
-    # nothing opens and falls back to the download. Deliberately ahead of the app: do not remove it for that reason. A
-    # phone with both apps installed gets Android's chooser for csqtt://. The Android asset is still LaLune-Android.zip
-    # around app-debug.apk, which the download bubble labels as the ZIP it is.
+    # amurcanov's CSQTT app. It never registered csqtt://: since 1.1.6-d339e03 (2026-12-12) its BROWSABLE filter takes
+    # lalune://<base64url of the link> (Frontend/android/app/src/main/AndroidManifest.xml; config_input.dart reads the
+    # line from the link itself), so Start hands it that form (sub.js appOpenUri) — a scheme only La Lune takes, no
+    # chooser. An older La Lune opens from no link at all: Start falls back to the download, as it always did there.
     # FOCSQ speaks csqtt 2.5 ONLY since its v2.0.0 (1.8.12 item 31a, rig .campaign/rigs/focsq31a.sh, 2026-12-10): both of its
     # cores — the desktop one (backend/: 2.5.0's DTLS/obfs under 2.1.9's GETCONF grammar, which a 2.5 server still takes) and
     # the Android one (mobile/rust-client: amurcanov's 2.5.0 client) — connect to our 2.5.3 and are refused by 2.1.9-4 at the
@@ -18768,7 +19435,7 @@ TURN_CLIENTS = {
     "focsq":       {"name": "FOCSQ", "author": "luminescq", "color": {"dark": "#7C5CFF", "light": "#5B3FD9"}, "encoder": "csqtt", "csqtt_lines": ["2.5"], "scheme": "csqtt://", "qr": False, "platforms": {   # Rust + Flutter desktop + the Android app; NO macOS exists, not even in CI
                        "windows": {"github": "https://github.com/luminescq/focsq/releases"},
                        "linux":   {"github": "https://github.com/luminescq/focsq/releases"},
-                       "android": {"github": "https://github.com/luminescq/focsq/releases", "autostart": True}}},   # one-tap; the release's app-universal-release.apk
+                       "android": {"github": "https://github.com/luminescq/focsq/releases", "autostart": True, "package": "com.focsq"}}},   # one-tap; the release's app-universal-release.apk
     # La Lune speaks 2.5 since 0.9.1 (its "CSQTT 2.5.1" and, from 0.9.2, "CSQTTR" cores) — but only when the user picks that
     # protocol in its Add dialog (default "CSQTT 2.1.9"); it reads the sealed 2.5 link itself. The sub page says so (sub.js laluneSteps25).
     "lalune":      {"name": "La Lune", "author": "Endlad2", "color": {"dark": "#E3C567", "light": "#9A7B12"}, "encoder": "csqtt", "csqtt_lines": ["2.1", "2.5"], "scheme": "csqtt://", "qr": False, "platforms": {   # Go + Wails; the README's iOS row is unbuilt (every iOS CI run has failed, and it only ever uploaded an unsigned artifact)
@@ -18794,7 +19461,11 @@ TURN_CLIENTS = {
     # Ivan4537's app, shown as «TARVIS» since its v21 (the repository is still Ivan4537/WDTT-Plus, the package com.wdtt.plus).
     # Its Windows app is released from the same repository under windows-vNN.0.0 tags, created at the same commit date as the
     # Android vNN: the latest-release lookup reads one release without a tag_re, so it is told the Android tag's shape.
-    "wdttplus":    {"name": "TARVIS",        "author": "Ivan4537", "encoder": "wdttplus", "scheme": "wdtt://", "qr": False, "platforms": {"android": {"github": "https://github.com/Ivan4537/WDTT-Plus/releases", "autostart": True, "tag_re": r"^v\d+$"}}},   # Ivan4537 fork: in-app admin + WARP alternate-exit. CLICKABLE via wdtt://connect?… (valid URI); the colon form the OS rejects as "unsupported link" — the app still reads both
+    # Windows (1.8.13 item 6): windows-vNN.0.0 releases (TARVIS-NN.0.0-x64-setup.exe). It reads the same wdtt://connect link
+    # (windows/src/Tarvis.Protocol/ConnectionLink.cs; every import path takes a link with no VK hash, and a new profile
+    # takes VK Teams, «Без аккаунта»), and its installer registers wdtt:// (installer/Tarvis.wxs), so Start opens it.
+    "wdttplus":    {"name": "TARVIS",        "author": "Ivan4537", "encoder": "wdttplus", "scheme": "wdtt://", "qr": False, "platforms": {"android": {"github": "https://github.com/Ivan4537/WDTT-Plus/releases", "autostart": True, "tag_re": r"^v\d+$", "package": "com.wdtt.plus"},
+                       "windows": {"github": "https://github.com/Ivan4537/WDTT-Plus/releases", "autostart": True, "tag_re": r"^windows-v\d+\.\d+\.\d+$"}}},   # Ivan4537 fork: in-app admin + WARP alternate-exit. CLICKABLE via wdtt://connect?… (valid URI); the colon form the OS rejects as "unsupported link" — the app still reads both
     "xxcipher":    {"name": "WDTT",          "author": "XXcipherX", "encoder": "vkturnproxy", "scheme": "vkturnproxy://", "qr": False, "platforms": {"android": {"github": "https://github.com/XXcipherX/proxy-turn-vk-android/releases", "autostart": True}}},   # XXcipherX fork: video-masquerade + no-captcha. CLICKABLE via vkturnproxy://import?data= (valid URI it also registers) — its colon wdtt:// the OS rejects as "unsupported link"
     # ── Multi-protocol clients (1.8.12 items 9 + 10, docs/RELEASE-1.8.12-PLAN.md). Each speaks several of our server kinds
     # through ONE `encoder`: the id is a key the kind's artifact function reads, not a format. Both are friendly apps of
@@ -18811,19 +19482,21 @@ TURN_CLIENTS = {
     # registers no URL scheme, so Start copies the link there. Its csqtt 2.5 core is ttrroyy's csqtt-rebirth fd936ef = the
     # published 2.5.0, whose wire our 2.5 servers take (the csqtt25 / mrtt rigs); a plain 2.1 link carries its generation.
     "mcrf":        {"name": "MCRF", "author": "vnenapravo7-source", "encoder": "wdttplus", "csqtt_lines": ["2.1", "2.5"], "qr": True, "platforms": {
-                       "android": {"github": "https://github.com/vnenapravo7-source/mcrf/releases", "autostart": True, "tag_re": r"^android-v\d+\.\d+\.\d+$"},
+                       "android": {"github": "https://github.com/vnenapravo7-source/mcrf/releases", "autostart": True, "tag_re": r"^android-v\d+\.\d+\.\d+$", "package": "org.mcrf.client"},
                        "windows": {"github": "https://github.com/vnenapravo7-source/mcrf-desktop/releases", "tag_re": r"^v\d+\.\d+(\.\d+)?$",
                                    "qr": False}}},   # mcrf-desktop imports a pasted link only: no QR view on Windows
     # Rawline (desktop) / RawlineMobile (Android) — ttrroyy's Throne forks that run the ORIGINAL protocol clients at pinned
     # commits: csqtt 2.5 (amurcanov's 2.5.0 `shared/`, the tree ours keeps), qWDTT, WDTT Plus, FreeTurn v4.2.1 (their
     # transport-sources.lock.json / native-transports.lock.json). One entry, a product name per OS (as WINGS V / DeX).
-    # NOT csqtt 2.1: every csqtt link imports as "2.5.0" (Rawline csqtt.cpp:77). `autostart` on every OS: both register
+    # NOT csqtt 2.1: every csqtt link imports as "2.5.0" (Rawline csqtt.cpp:77). MRTT 2.x from Rawline 1.2.3 / RawlineMobile
+    # 1.2.0 (1.8.13): an MRTT server is handed to them as a native profile with provider "teams" (turn-artifacts.js
+    # csqttArtifact), since they take an mrtt:// link's TURN from a VK account by default. `autostart` on every OS: both register
     # rawline:// (Rawline on first run — its installer on Windows, the package on Linux, the bundle on macOS), and
     # rawline://add/<base64url> imports any link they read, so the sub page wraps ours in it (sub.js rawlineAddUri) —
     # one tap for csqtt 2.5, WDTT and FreeTurn alike (operator, 2026-11-24: deep links where the app takes them). Its
     # own encoder id serves the turn-proxy branch only (turn-artifacts.js), so the peer sheet names Rawline, not the
     # FreeTurn app; on csqtt the line decides the link, on WDTT the colon form (both apps read it).
-    "rawline":     {"name": "Rawline", "author": "ttrroyy", "encoder": "rawline", "csqtt_lines": ["2.5"], "qr": True, "platforms": {
+    "rawline":     {"name": "Rawline", "author": "ttrroyy", "encoder": "rawline", "csqtt_lines": ["2.5", "mrtt"], "qr": True, "platforms": {
                        "windows": {"github": "https://github.com/ttrroyy/Rawline/releases", "autostart": True},
                        "linux":   {"github": "https://github.com/ttrroyy/Rawline/releases", "autostart": True},
                        "macos":   {"github": "https://github.com/ttrroyy/Rawline/releases", "autostart": True},
@@ -18857,7 +19530,7 @@ WG_APPS = {
                                  "windows": {"url": "https://download.wireguard.com/windows-client/wireguard-installer.exe"},   # stable direct installer
                                  "linux":   {"page": "https://www.wireguard.com/install/"}}},   # per-distro instructions (no single file)
     # MCRF imports a plain WireGuard / AmneziaWG config too (AWG 3.1 fields included). Its `tag_re` is TURN_CLIENTS["mcrf"]'s:
-    # the release cache is keyed by repository, so every platform of one repository must pick its release the same way.
+    # the release cache is keyed by repository and tag pattern, so the two share one entry and one lookup.
     "mcrf":       {"name": "MCRF", "platforms": {"android": {"github": "https://github.com/vnenapravo7-source/mcrf/releases", "tag_re": r"^android-v\d+\.\d+\.\d+$"},
                                                  "windows": {"github": "https://github.com/vnenapravo7-source/mcrf-desktop/releases", "tag_re": r"^v\d+\.\d+(\.\d+)?$"}}},
     # 1.8.12 item 24: Rawline (desktop) and RawlineMobile (Android) read a WG / AWG .conf, AWG 3.1 included (operator
@@ -18964,7 +19637,7 @@ TURN_SERVERS = {
                                          {"key": "transport", "type": "enum", "values": ["auto", "udp", "tcp"], "default": "auto", "label": "Relay transport", "help": "Transport to the TURN relay (-transport, free-turn-proxy v2.1). auto = the app default (udp); tcp helps where UDP is throttled or blocked."},
                                          {"key": "dns", "type": "enum", "values": ["auto", "plain", "doh"], "default": "auto", "label": "DNS mode", "help": "Resolver mode (-dns-mode). auto = the app decides."},
                                          {"key": "dnss", "type": "text", "default": "", "label": "Custom DNS", "help": "Comma-separated DNS servers (-dns-servers). Blank = the app's default."},
-                                         {"key": "serverName", "type": "text", "default": "", "label": "Server name", "help": "Name this connection takes in the FreeTurn app's list (the link's `name`). This setting covers every proxy of this fork, so use {fork}, {host} or {port} to vary it per server — «Frankfurt {port}» becomes «Frankfurt 56009». Blank = the app names it itself."}]},
+                                         {"key": "serverName", "type": "text", "default": "", "label": "Server name", "help": "Name this connection takes in the FreeTurn app's list (the link's `name`). This setting covers every proxy of this fork, so use {fork}, {host} or {port} to vary it per server — «Frankfurt {port}» becomes «Frankfurt 56009». Blank = the connection title (Settings → Client configs); with none, the app names it itself."}]},
     "Moroka8":      {"label": "Moroka8",      "owner": "Moroka8/vk-turn-proxy",          "wrap": "-wrap",                "keyflag": "-wrap-key", "protocols": ["wg", "awg"], "color": {"dark": "#E07A9A", "light": "#C24468"}, "clients": ["sidecar", "mysorez", "vkturnproxy", "freeturn"],    "reload": "restart",
                      "settings": [{"key": "wrap", "flag": "-wrap", "type": "bool", "default": True, "label": "WRAP"}, _TS_WRAPKEY]},
     "anton48":      {"label": "anton48",      "owner": "anton48/vk-turn-proxy",          "wrap": "-wrap-srtp",           "keyflag": "-wrap-key", "protocols": ["wg"],        "color": {"dark": "#D9CF5F", "light": "#8E8420"}, "clients": ["vkturnproxy", "sidecar", "freeturn"], "reload": "restart",
@@ -18976,7 +19649,7 @@ TURN_SERVERS = {
                                          {"key": "useUDP", "type": "bool", "default": False, "label": "UDP control transport", "help": "Off = TCP-control (bypasses VK's per-cred allocation-rate throttle — recommended). On only if your network throttles TCP to the relay."},
                                          {"key": "dnsServers", "type": "text", "default": "", "label": "Custom DNS", "help": "Comma-separated DNS resolvers. Blank = the device's own config DNS (else 1.1.1.1)."},
                                          {"key": "turnServerOverride", "type": "text", "default": "", "label": "TURN relay override", "help": "Pin fresh connections to a specific TURN relay (ip:port). Blank = the VK-returned relay."},
-                                         {"key": "serverName", "type": "text", "default": "", "label": "Server name", "help": "Name this connection takes in the app's server list (build 179+, which keeps several named servers; older ones ignore it). Importing adds a server under this name and keeps the ones already there. This setting covers every proxy of this fork, so use {fork}, {host} or {port} to vary it per server — «Frankfurt {port}» becomes «Frankfurt 56005». Blank = the app names it ServerN."},
+                                         {"key": "serverName", "type": "text", "default": "", "label": "Server name", "help": "Name this connection takes in the app's server list (build 179+, which keeps several named servers; older ones ignore it). Importing adds a server under this name and keeps the ones already there. This setting covers every proxy of this fork, so use {fork}, {host} or {port} to vary it per server — «Frankfurt {port}» becomes «Frankfurt 56005». Blank = the connection title (Settings → Client configs); with none, the app names it ServerN."},
                                          {"key": "vkAuth", "type": "bool", "default": False, "label": "VK cookie auth", "help": "Use the VK cookie-auth path instead of anonymous proof-of-work."},
                                          {"key": "obfProfile", "type": "enum", "values": ["auto", "rtpopus", "rtpopus2", "rtpopus3"], "default": "auto", "label": "Obfuscation profile", "help": "For rtpopus (WRAP-S) servers: which RTP/Opus profile the app mimics (Turn.obfProfile) — must match the server. auto = the app's default (rtpopus)."}]},
     # ── WDTT family (kind:"wdtt") — SELF-CONTAINED, key-owning VK-TURN servers. Each owns its OWN userspace-WireGuard
@@ -19014,7 +19687,7 @@ TURN_SERVERS = {
     # io_uring, Rust. kind:"csqtt" makes the SPA branch (A6); HIDDEN until that lands so it stays out of the fork
     # picker meanwhile (the reply channel + endpoints work regardless of catalog visibility). We build+host the
     # binary ourselves (CSQTT_BUILDS). PolyForm-Noncommercial-1.0.0 — non-commercial use only.
-    "csqtt":        {"label": "amurcanov",      "product": "CSQTT", "owner": "amurcanov/csqtt",                 "kind": "csqtt", "client_dns": "77.88.8.8,77.88.8.1", "wrap": "", "keyflag": "--password", "protocols": ["raw"], "color": {"dark": "#38BDF8", "light": "#0284C7"}, "clients": ["csqttapp", "focsq", "lalune", "csqsocks", "vkturnproxy"], "reload": "sighup",
+    "csqtt":        {"label": "SanityProtocol", "product": "CSQTT", "owner": "amurcanov/csqtt",                 "kind": "csqtt", "client_dns": "77.88.8.8,77.88.8.1", "wrap": "", "keyflag": "--password", "protocols": ["raw"], "color": {"dark": "#38BDF8", "light": "#0284C7"}, "clients": ["csqttapp", "focsq", "lalune", "csqsocks", "vkturnproxy"], "reload": "sighup",
                      # NO client settings. This carried the shared WDTT-family placeholder (workers/dns), which the panel saved and
                      # NOTHING ever delivered: csqttArtifact builds `csqtt://connect?v=2&host=&peer=&password=`
                      # and takes no client values at all. Verified against the app itself (amurcanov/csqtt,
@@ -19105,6 +19778,11 @@ _TURN_CLIENT_COMPAT = {
     # read from its source and written down as our own description". A different author implementing the same wire
     # is exactly what `friendly` means in this table (the WDTT rows use it the same way).
     #
+    # Since build 486 (2026-11-12) it speaks 2.5 too, so line 2.5 offers it (1.8.13; the operator, 2026-12-16): its import link
+    # names the generation (turn-artifacts.js csqttArtifact). It sends no ICE check: a 2.6 server with BOTH protections on
+    # refuses it, with one of them off it connects — the page offers it either way (the operator: «don't remove if server
+    # protection is ON»).
+    #
     # VERIFIED AGAINST THE APP'S OWN PARSER, not its release notes (BackupManager.parseCsqttLink): it takes
     # `csqtt://connect?v=2&host=&peer=&password=&hashes=` — the form of the link `csqttArtifact` emits for the Android app,
     # which carries no `hashes` — plus an optional `&device=`. So nothing about the link changes; only who is offered it.
@@ -19132,7 +19810,7 @@ _TURN_CLIENT_COMPAT = {
     # csqttapp wins on the native band; on desktop (where csqttapp does not exist) the friendlies of the server's line
     # rank one-tap first, then alphabetically — La Lune on 2.1 (FOCSQ speaks 2.5 only since 1.8.12 item 31a), Rawline on 2.5.
     "csqtt":        {"csqttapp": "native", "focsq": "friendly", "lalune": "friendly", "csqsocks": "friendly", "vkturnproxy": "friendly", "mcrf": "friendly", "rawline": "friendly"},
-    "mrtt":         {"mrttapp": "native"},   # MRTT's own app; Rawline's releases (1.2.2 / RawlineMobile 1.1.8) speak MRTT 1.0 only
+    "mrtt":         {"mrttapp": "native", "rawline": "friendly"},   # MRTT's own app (Android); Rawline ≥ 1.2.3 / RawlineMobile ≥ 1.2.0 (MRTT 2.x)
 }
 # The sidecar CLI has no native GUI app, so its schema lives here: just a raw-flags text area (mirrors a server
 # ExecStart's extra-flags box) appended to the client command.
@@ -19445,7 +20123,9 @@ _OS_ARCH_PREF = {
     "macos":   [r"arm64|aarch64|apple", r"x86[_-]?64|amd64|x64|intel", r"universal"],
 }
 _PLATFORM_ASSET = {}     # (owner, repo, os) -> best single download URL (the button's direct installer)
-_RELEASE_INFO = {}       # (owner, repo)     -> {tag, page, assets:[{name,url}]} for the LATEST release (bubble source)
+_RELEASE_INFO = {}       # (owner, repo, tag_re or "") -> {tag, page, assets:[{name,url}]} for the LATEST release (bubble source).
+                         # tag_re is in the key: one repository can publish two apps under two tag shapes (TARVIS: Android vNN,
+                         # Windows windows-vNN.0.0), and each platform reads the release its own tag_re picks.
 
 def _match_os_asset(assets, oskind):
     """The single best installer for an OS from a release's assets: highest-ranked FORMAT, then preferred ARCH within
@@ -19498,7 +20178,7 @@ def _turn_warm_assets():
             if not rel:
                 continue
             assets = [{"name": a.get("name"), "url": a.get("url")} for a in (rel.get("assets") or []) if a.get("url")]
-            _RELEASE_INFO[(owner, repo)] = {"tag": rel.get("tag"), "page": rel.get("html_url"), "assets": assets}
+            _RELEASE_INFO[(owner, repo, links.get("tag_re") or "")] = {"tag": rel.get("tag"), "page": rel.get("html_url"), "assets": assets}
             resolved += 1
             u = _match_os_asset(assets, oskind)       # None for ios (no format prefs) → button falls back to store/page
             if u:
@@ -19524,14 +20204,18 @@ _PIN_KEEP = 3600         # a version unseen this long is retired: its pin leaves
 # APK yet, still asks his repository; the catalog's "latest" is ours too.
 # A tag ending in "+" follows our newest release on its line (operator, 2026-10-23: the 2.5 app gets 2.5.2, 2.5.3, …
 # without a panel update): "csqtt-app-2.5.1+" = csqtt-app-2.5.<n>[-<k>], highest number, 2.5.1 the floor (_hosted_tag).
-_PIN_SOURCE_LINES = {"csqtt": {"2.1": "csqtt-app-2.1.9", "2.5": "csqtt-app-2.5.1+"}}   # fork id → line → OUR app release
+# 2.6 (1.8.13, D9): a server on a 2.6 build (line 2.5's) hands out the 2.6 app — a 2.5 one sends no ICE check, and a protected
+# server does not answer it. It comes from csqtt's own repository, where the app's update check looks too (v2.6.0+), so each
+# 2.6.x is published once. Keyed by the build's own "X.Y", not by the line.
+_PIN_SOURCE_LINES = {"csqtt": {"2.1": (WDTT_BUILD_REPO, "csqtt-app-2.1.9"), "2.5": (WDTT_BUILD_REPO, "csqtt-app-2.5.1+"),
+                               "2.6": ("SanityProtocol/csqtt", "v2.6.0+")}}   # fork id → the build's X.Y → (repository, OUR app release)
 _HOSTED_TAG_TTL = 3600
 _HOSTED_TAG_SETTLE = 600   # a new release is offered 10 minutes after it is published: its APKs all uploaded
-def _hosted_tag(spec):
+def _hosted_tag(spec, repo=WDTT_BUILD_REPO):
     """The release tag a _PIN_SOURCE_LINES entry names now. A plain tag is itself. "<prefix>.<n>+" is our newest
     "<prefix>.<m>[-<k>]" with m >= n, by number (2.5.10 above 2.5.9, a rebuild 2.5.2-2 above 2.5.2), that is not a
     prerelease, holds an APK and was published at least _HOSTED_TAG_SETTLE ago (its files all uploaded). One listing of
-    our releases an hour, from the background passes only. A listing that fails, or names no such release, never moves
+    `repo`'s releases an hour per entry, from the background passes only. A listing that fails, or names no such release, never moves
     a sub page back: the last answer stands — this run's, else the newest release of ours a restored pin or the catalog
     was served from — else the floor. A failed listing is asked again in five minutes (once, not once per server build);
     one that answered without a qualifying release stands for the hour."""
@@ -19549,7 +20233,7 @@ def _hosted_tag(spec):
         return tm and int(tm.group(1)) >= floor and (int(tm.group(1)), int(tm.group(2) or 0))
     rels, best = None, None
     with contextlib.suppress(Exception):              # GitHub refused or unreachable: no listing (below)
-        rels = _gh_api("/repos/%s/releases?per_page=100" % WDTT_BUILD_REPO)
+        rels = _gh_api("/repos/%s/releases?per_page=100" % repo)
     for x in rels if isinstance(rels, list) else ():  # every release is weighed on its own: an odd one is skipped, never a
         t = isinstance(x, dict) and not x.get("prerelease") and not x.get("draft") and str(x.get("tag_name") or "")
         rk = t and rank(t)                            # half-read listing taken for a whole one
@@ -19563,9 +20247,9 @@ def _hosted_tag(spec):
         return best[1]
     if ent:
         res = ent["res"]
-    else:                                             # a page is the release a pin or the catalog was served from: a stand-in
-        known = [t for x in list(_RELEASE_PIN.values()) + list(_RELEASE_INFO.values())   # of his names his tag, never ours
-                 for t in (str(x.get("page") or "").rpartition("/")[2],) if rank(t)]
+    else:                                             # a page is the release a pin or the catalog was served from: a stand-in of
+        known = [t for x in list(_RELEASE_PIN.values()) + list(_RELEASE_INFO.values())   # his, or another app's v2.6.3, is not `repo`'s
+                 for t in (str(x.get("page") or "").partition("github.com/%s/releases/tag/" % repo)[2],) if rank(t)]
         res = max(known, key=rank) if known else "%s.%d" % (prefix, floor)
     _GH_COMMIT_CACHE[ck] = {"res": res, "at": time.time() - (0 if isinstance(rels, list) else _HOSTED_TAG_TTL - 300)}
     return res
@@ -19575,30 +20259,31 @@ def _released_since(published_at):
         return time.time() - _live_cal.timegm(time.strptime(published_at, "%Y-%m-%dT%H:%M:%SZ"))
     return float("inf")
 def _pin_source(owner, repo, version):
-    """(owner, repo, tag) of OUR app release for a build the panel itself lists on a hosted line (CSQTT_LINES) AND of that
-    line's own version, else None: a build it does not list (a hand-placed 2.1.5), or an older protocol kept on the line
-    only as a rollback row (2.0.1, whose app 2.1.9 is not proven to speak), keeps its own upstream app, as before."""
+    """(owner, repo, tag) of OUR app release for a build the panel itself lists (CSQTT_LINES) AND of a hosted "X.Y", else
+    None: a build it does not list (a hand-placed 2.1.5), or an older protocol kept on a line only as a rollback row
+    (2.0.1, whose app 2.1.9 is not proven to speak), keeps its own upstream app, as before."""
     for fork, lines in _PIN_SOURCE_LINES.items():
         if turn_fork_owner(fork) == owner + "/" + repo:
-            for line, tag in lines.items():
-                if str(version).startswith(line + ".") and any(b == version for b, _ in CSQTT_LINES.get(line) or ()):
-                    return tuple(WDTT_BUILD_REPO.split("/", 1)) + (_hosted_tag(tag),)
+            for line, (src, tag) in lines.items():
+                if str(version).startswith(line + ".") and any(b == version for bs in CSQTT_LINES.values() for b, _ in bs):
+                    return tuple(src.split("/", 1)) + (_hosted_tag(tag, src),)
     return None
 def _hosted_latest(owner, repo):
     """The newest hosted line's app release, shaped as _gh_latest_release shapes one: the catalog's "latest" (a server
     with no pin yet) leans on our repository too, not on his. None = not hosted, or our release is not there."""
     for fork, lines in _PIN_SOURCE_LINES.items():
         if turn_fork_owner(fork) == owner + "/" + repo and lines:
-            tag = _hosted_tag(lines[max(lines, key=lambda l: tuple(int(x) for x in l.split(".")))])
-            o, r = WDTT_BUILD_REPO.split("/", 1)
+            src, tag = lines[max(lines, key=lambda l: tuple(int(x) for x in l.split(".")))]
+            tag = _hosted_tag(tag, src)
+            o, r = src.split("/", 1)
             try:      # a GitHub error, or a release whose APKs are still uploading → None: his latest stands in, as before
                 rec = _pin_lookup(o, r, [tag], asset_re=r"\.apk$")
             except Exception:
                 rec = None
             return {"tag": _hosted_app_ver(tag), "html_url": rec["page"], "assets": rec["assets"]} if rec and rec["assets"] else None
     return None
-def _hosted_app_ver(tag):   # csqtt-app-2.5.1 → v2.5.1 (a rebuild csqtt-app-2.5.1-2 → v2.5.1-2): the app's version, not our release's name
-    return "v" + re.sub(r"^.*?-app-", "", tag)
+def _hosted_app_ver(tag):   # csqtt-app-2.5.1 → v2.5.1 (a rebuild csqtt-app-2.5.1-2 → v2.5.1-2), v2.6.0 itself: the app's version, not our release's name
+    return "v" + re.sub(r"^(?:.*?-app-|v)", "", tag)
 
 def _pin_tags(version):
     """Release tags a server version may name, most exact first: upstream's tag as reported ("v4.0.3"), or our build
@@ -19733,7 +20418,7 @@ def _client_platforms_resolved(c):
             u = _PLATFORM_ASSET.get((owner, repo, oskind))
             if u:
                 links["url"] = u
-            info = _RELEASE_INFO.get((owner, repo))
+            info = _RELEASE_INFO.get((owner, repo, links.get("tag_re") or ""))
             if info:
                 links["page"] = info.get("page") or links.get("github")
                 links["tag"] = info.get("tag")
@@ -19748,9 +20433,9 @@ def _release_cache_save(deps):
     """Persist the resolved release/asset caches so a panel RESTART serves the last-known download assets IMMEDIATELY
     (before the background warm re-resolves). Without this, every restart starts cold → serve.json gets written with
     empty assets → the sub's download bubbles show only the GitHub page until the next successful warm. Tuple keys
-    (owner,repo[,os]) → 'owner/repo[/os]' strings for JSON."""
+    (owner,repo[,os]) → 'owner/repo[/os]' strings for JSON; release_info's tag_re rides after a '#' ('owner/repo#tag_re')."""
     with contextlib.suppress(Exception):
-        data = {"release_info": {o + "/" + r: v for (o, r), v in _RELEASE_INFO.items()},
+        data = {"release_info": {o + "/" + r + ("#" + t if t else ""): v for (o, r, t), v in _RELEASE_INFO.items()},
                 "platform_asset": {o + "/" + r + "/" + osk: u for (o, r, osk), u in _PLATFORM_ASSET.items()},
                 "release_pin": {o + "/" + r + "/" + v: x for (o, r, v), x in _RELEASE_PIN.items()}}
         p = _release_cache_path(deps); tmp = p + ".tmp"
@@ -19764,8 +20449,9 @@ def _release_cache_load(deps):
     with contextlib.suppress(Exception):
         data = json.load(open(_release_cache_path(deps)))
         for k, v in (data.get("release_info") or {}).items():
-            o, r = k.split("/", 1)
-            _RELEASE_INFO[(o, r)] = v
+            k, _, t = k.partition("#")                # a cache from before 1.8.13 has no tag_re: its entries for a repository
+            o, r = k.split("/", 1)                    # with one are not found, and the first warm resolves them again
+            _RELEASE_INFO[(o, r, t)] = v
         for k, u in (data.get("platform_asset") or {}).items():
             o, r, osk = k.rsplit("/", 2)
             _PLATFORM_ASSET[(o, r, osk)] = u
@@ -24384,6 +25070,26 @@ _AR_PKG_RE = re.compile(r"[A-Za-z][A-Za-z0-9_]*(\.[A-Za-z][A-Za-z0-9_]*)+")   # 
 _AR_ADDR_RE = re.compile(r"[0-9./-]+")                                         # IPv4-shaped: belongs under Addresses
 _AR_MAX = 500
 _AR_ALL4 = [ipaddress.IPv4Network("0.0.0.0/0")]
+# The Russian apps an «Every app except these» rule may add with its switch (`template_apps`; docs/CSQTT-26-PANEL-PLAN.md §8 —
+# the operator, 2026-12-15: «Add the Russian apps list to the panel csqtt interface by default. Keep the option off by default,
+# but if a user enables - have the list ready», then «A: a switch», as the domains' built-in list). A copy of the CSQTT app's own
+# preset, app/src/main/res/raw/app_presets_direct.txt (fork dev 1037d52): «apps that usually work better directly». Neither the
+# csqtt server nor MRTT keeps an apps list, so the panel adds this one when it sends the rule (_ar_for_node): the record keeps the
+# switch and the rule's own apps, and a newer copy here reaches every server at its next sync.
+_AR_RU_APPS = (
+    "ru.rostel", "ru.gosuslugi.goskey", "ru.gosuslugi.dom", "com.avito.android", "ru.yandex.searchplugin",
+    "ru.yandex.yandexmaps", "ru.yandex.yandexnavi", "ru.yandex.taxi", "ru.yandex.music", "com.zvooq.openplay",
+    "ru.kinopoisk", "ru.beru.android", "ru.foodfox.client", "com.yandex.lavka", "ru.yandex.mail", "ru.yandex.disk",
+    "ru.yandex.metro", "com.yandex.iot", "ru.yandex.key", "com.idamob.tinkoff.android", "ru.sberbankmobile",
+    "ru.alfabank.mobile.android", "ru.vtb24.mobilebanking.android", "ru.gazprombank.android.mobilebank.home",
+    "ru.psbank.mobile", "com.rshb.dbo", "ru.sovcomcard.halva.v1", "ru.mkb.mobile", "ru.letobank.Prometheus",
+    "ru.bankuralsib.mb.android", "ru.akbars.mobile", "ru.ozon.app.android", "ru.ozon.fintech.finance",
+    "com.wildberries.ru", "ru.wildberries.bank", "ru.mail.mailapp", "ru.mail.cloud", "ru.dublgis.dgismobile",
+    "ru.rutube.app", "ru.vk.store", "ru.oneme.app", "com.bitrix24.android", "ru.mts.mymts", "ru.megafon.mlk",
+    "ru.beeline.services", "ru.tele2.mytele2", "ru.rt.lk", "com.octopod.russianpost", "com.logistic.sdek", "ru.rzd.pass",
+    "com.tutu.ru", "ru.cian.main", "com.domclick.mortgage", "ru.drom", "ru.auto.ara", "ru.litres.android", "ru.instamart",
+    "ru.sbcs.store", "ru.pyaterochka.app", "ru.tander.magnit", "com.icemobile.lenta.prod",
+)
 
 def _ar_wire_name(h):
     """A lower-cased name → its wire form, LABEL BY LABEL, or "" if a label is no name: an ASCII label as it is (an xn--
@@ -24413,8 +25119,9 @@ def _validate_app_routing(v):
     dmode = v.get("domains_mode") or "direct"
     imode = v.get("ips_mode") or "direct"
     if (apps not in ("all", "except", "only") or dmode not in ("direct", "tunnel") or imode not in ("direct", "tunnel")
-            or not isinstance(v.get("template_domains", False), bool)):
+            or not isinstance(v.get("template_domains", False), bool) or not isinstance(v.get("template_apps", False), bool)):
         return None, perr("App routing: not a valid setting")
+    tapps = v.get("template_apps") is True                # the Russian apps: an «except» list, so only there (below)
     lists = {}
     for k, what in (("packages", "apps"), ("domains", "domains"), ("ips", "addresses")):
         x = v.get(k)
@@ -24424,7 +25131,7 @@ def _validate_app_routing(v):
         if len(x) > _AR_MAX:                         # before any per-entry work
             return None, perr("App routing: at most {v1} %s" % what, v1=_AR_MAX)
         lists[k] = x
-    if apps == "except" and not lists["packages"]:
+    if apps == "except" and not lists["packages"] and not tapps:
         apps = "all"                                 # "every app except none" is every app
     pk = lists["packages"] if apps != "all" else []
     for x in pk:
@@ -24477,10 +25184,40 @@ def _validate_app_routing(v):
     if imode == "tunnel" and not ips:
         return None, perr("App routing: list at least one address to send through the tunnel")
     tpl = v.get("template_domains") is True and dmode == "direct"   # the built-in list is a direct list
-    if not (pk or dm or tpl or ips):
+    tapps = tapps and apps == "except"               # …and so is the apps'
+    if not (pk or dm or tpl or ips or tapps):
         return None, None                            # everything at its default: no rule
-    return {"apps_mode": apps, "packages": pk, "domains_mode": dmode, "domains": dm, "template_domains": tpl,
-            "ips_mode": imode, "ips": ips}, None
+    out = {"apps_mode": apps, "packages": pk, "domains_mode": dmode, "domains": dm, "template_domains": tpl,
+           "ips_mode": imode, "ips": ips}
+    if tapps:
+        out["template_apps"] = True                  # stored only when on: a rule without it is as it always was
+    return out, None
+
+
+def _ar_for_node(r):
+    """A stored App routing body as the node gets it: `template_apps` becomes the Russian apps (_AR_RU_APPS) in `packages`,
+    after the rule's own, none twice. The node and the server know no such key. A NEW dict — the store is never touched."""
+    if not isinstance(r, dict) or "template_apps" not in r:
+        return r
+    r = dict(r)
+    if r.pop("template_apps") is True and r.get("apps_mode") == "except":
+        own = list(r.get("packages") or [])
+        have = set(own)
+        r["packages"] = own + [x for x in _AR_RU_APPS if x not in have]
+    return r
+
+
+# MRTT refuses the WHOLE desired.json when one App routing rule's wire form is over 32 KiB − 1 KiB, so swg-noded drops such
+# a rule (twin: swg-noded _MRTT_AR_WIRE_MAX / _mrtt_ar_fits) and the server then sends every app through the tunnel. The
+# panel measures the same bytes at the save, so the rule is refused with its size instead (1.8.13 card 10).
+_MRTT_AR_WIRE_MAX = 32 * 1024 - 1024
+
+def _mrtt_ar_wire_len(body):
+    """The bytes MRTT receives for one stored App routing body: the node's _csqtt_app_routing(…, template=False) of what
+    the panel sends (_ar_for_node), as _mrtt_ar_fits counts it."""
+    r = _ar_for_node(body)
+    r = dict({k: r.get(k) for k in ("apps_mode", "domains_mode", "ips_mode", "packages", "domains", "ips")}, template_domains=False)
+    return len("\n# MRTT-APP-ROUTING ") + len(base64.b64encode(json.dumps(r, separators=(",", ":")).encode()))
 
 
 _AR_EXCEPT_MAX = 20
@@ -29721,8 +30458,9 @@ def api(method, path, qs, body, deps):
                         "csqtt_cfg": {ifn: {k: (reach_level(ov.get(k)) if k == "reach" else ov.get(k)) for k in ("listen", "tun_addr", "max_passwords", "stopped", "fork",
                                                                     "block", "p2p", "egress_mode", "egress_node", "egress_ip",
                                                                     "wan_iface", "routing", "routing_exit_ips", "title", "params", "exit_id", "reach", "dns", "dns_orig", "bind_ip", "line",
-                                                                    "app_routing", "app_routing_except") if k in ov}
+                                                                    "app_routing", "app_routing_except", "ice_lock", "dtls_only", "vk_calls", "prov") if k in ov}
                                       for ifn, ov in _c.items()},
+                        "csqtt_gives": _csqtt_gives_view(nid),   # card calls: a sign-in not yet taken by its server (no secret)
                         "wdtt_restoring": sorted((c.get("wdtt_restore") or {}).keys()),  # identity restores in flight (cleared when the node reports the blessed pubkey)
                         "wdtt_recreating": sorted((c.get("wdtt_recreate") or {}).keys()),  # fresh-identity recreates in flight (vault abandoned)
                         "wdtt_adopting": sorted(k for k, v in _w.items() if (v or {}).get("adopt_foreign")),   # foreign-server take-overs in flight (cleared once the node reports the instance)
@@ -29870,7 +30608,8 @@ def api(method, path, qs, body, deps):
             "turn_holds": _turn_holds_view(),            # {node: {fork: held_version}} → fork-row "held" flag (per node+fork rollback holds)
             # csqtt LINES this panel offers, display order (docs/CSQTT-LINES-PLAN.md). One entry = no Version control
             # anywhere in the SPA; a non-2.1 line's holds sit under "csqtt@<line>" in turn_holds above.
-            "csqtt_lines": _csqtt_version_lines(),   # the Version control's: amurcanov's lines (a fork's fixed line is chosen as the fork)
+            "csqtt_lines": _csqtt_version_lines(),   # the Version control's: our csqtt's lines (a fork's fixed line is chosen as the fork)
+            "csqtt_line_names": _csqtt_line_names(),   # a line named by its current build where they differ: {"2.5": "2.6"} (csqtt-26)
             "turn_updates": turn_updates_view(deps, nodes),      # deployed turn-family servers behind their newest build, one row per (fork, node) — the header badge reads this as a READY FACT, the way panel_outdated is, instead of the SPA fanning out a network check per fork on every click
             "catalog_gen": catalog_gen(),                 # moves whenever the held catalog index changes → the SPA refetches it exactly then
             "catalog_providers": catalog_providers_view((panel_settings.get("providers") or {}), nodes),   # Geo-data provider registry + enabled state (source tags + toggles)
@@ -30310,11 +31049,15 @@ def api(method, path, qs, body, deps):
             for fk, osmap_in in list(tcd.items())[:32]:
                 fk = str(fk)
                 # "csqtt@<line>": csqtt's default for another line on offer — 2.5, MRTT (operator, 2026-10-29) — the plain "csqtt"
-                # key stays 2.1's. Only an app that speaks the line (catalog csqtt_lines) can be stored under it; validated
-                # against csqtt's own compat. Any other "@" key names no fork and is dropped below.
+                # key stays 2.1's. Only an app that speaks the key's line (catalog csqtt_lines) can be stored under it — the
+                # plain key included since 1.8.13 (item 7: FOCSQ, 2.5 only, stored there stayed and steered 2.5 servers;
+                # migrate_turn_choices moved the old ones); validated against csqtt's own compat. Any other "@" key names no
+                # fork and is dropped below.
                 _l = fk.split("@", 1)[1] if fk.startswith("csqtt@") else ""
                 line = _l if _l in _csqtt_version_lines() and _l != CSQTT_DEFAULT_LINE else None   # MRTT's own key is "mrtt" (a fork)
                 base = "csqtt" if line else fk
+                if base == "csqtt" and not line:
+                    line = CSQTT_DEFAULT_LINE
                 if base not in TURN_SERVERS or not isinstance(osmap_in, dict):
                     continue
                 compat = _turn_compat(base)              # a hidden app (TURN_HIDDEN_CLIENTS) is no default a visible fork can save
@@ -30409,6 +31152,12 @@ def api(method, path, qs, body, deps):
             cur["theme_color_light"] = tlv if re.match(r"^#[0-9a-fA-F]{6}$", tlv) else ""
         if "vk_link" in incoming:                       # VK call link baked into generated turn-proxy client configs
             cur["vk_link"] = str(incoming.get("vk_link") or "").strip()[:512]
+        if isinstance(incoming.get("conn_title"), str):   # «Connection title»: the template every link's title is made from in the
+            # browser (turn-artifacts.js connTitle — absent = "{device}", "" = no title). Kept as sent, a tab or line break a
+            # space (connTitle's order: dropped, it would join the two names beside it), other control characters dropped, at
+            # most 200 characters; never in the defaults, so a panel that never sets it stores nothing. Only a string: an SPA
+            # cached from before this setting sends no key, and anything else is not a template — either keeps the stored one.
+            cur["conn_title"] = re.sub(r"[\x00-\x1f\x7f-\x9f]", "", re.sub(r"[\t\n\v\f\r]", " ", incoming["conn_title"]))[:200]
         if "flow_anim" in incoming:                     # Overview flow-map line animation style (host-wide, shared by all operators)
             fa = str(incoming.get("flow_anim") or "")
             cur["flow_anim"] = fa if fa in ("chevrons", "pulse", "dots", "gradient", "off") else "dots"
@@ -31815,6 +32564,17 @@ def api(method, path, qs, body, deps):
         v = load_sub_vault(deps)
         if not v.get("sk_by_pw"):
             return 400, {"ok": False, "error": "set up the encryption key first", "code": "no_vault"}
+        if body.get("mint"):
+            # The key pair alone, once (docs/TRANSFER-KEYS-PLAN.md): a vault from before 1.4.0 whose escrow was never turned on
+            # has none, and another panel seals a transfer's keys to it (whoami's vault_pub). Escrow stays as it is, and a
+            # pair that exists is never replaced — every escrowed interface key is sealed to it.
+            pub, priv = body.get("ivk_pub"), body.get("ivk_priv_by_sk")
+            if not (isinstance(pub, str) and isinstance(priv, str) and pub and priv):
+                return 400, {"ok": False, "error": "ivk_pub and ivk_priv_by_sk are required", "code": "bad_request"}
+            if not v.get("ivk_pub"):
+                v["ivk_pub"] = pub; v["ivk_priv_by_sk"] = priv
+                save_sub_vault(deps, v)
+            return 200, {"ok": True, "data": {"enabled": bool(v.get("ivk_enabled")), "ivk_pub": v.get("ivk_pub")}}
         enabled = bool(body.get("enabled"))
         if enabled and not v.get("ivk_pub"):
             pub, priv = body.get("ivk_pub"), body.get("ivk_priv_by_sk")
@@ -31899,7 +32659,60 @@ def api(method, path, qs, body, deps):
                         # the escrow is ciphertext (SK-wrapped) — safe to hand the AUTHENTICATED admin browser,
                         # which unwraps it locally with the encryption key to rebuild the URL / encrypt peers.
                         "unlock_by_sk": esc.get("unlock_by_sk"), "token_by_sk": esc.get("token_by_sk")}
+            if esc.get("xfer"):            # wraps that came by a transfer and are not taken over yet (transfer_receive_escrow)
+                out[uid]["xfer"] = esc["xfer"]
+                if uid == SUB_ORPHAN:      # …and which devices' configs that bucket holds: an assigned one's too, until it moves
+                    out[uid]["blob_peers"] = sorted(blobs)
         return 200, {"ok": True, "data": {"vault": bool(load_sub_vault(deps).get("sk_by_pw")), "users": out}}
+
+    if method == "POST" and path == "/api/sub/escrow/settle":        # take over ONE arrived wrap (docs/TRANSFER-KEYS-PLAN.md §4.2)
+        # The browser has opened the arrived wrap — from its sealed copy or with the sending panel's key pasted — and sends
+        # the SAME unlock key wrapped under this vault's key. The unlock key does not change, so every blob and every link
+        # under it stays valid; only its wrapping does. Only the browser can prove that, so this replaces exactly the wrap it
+        # examined (compare-and-swap on `arrived`) and nothing else. No power an admin session lacks: /api/sub/user/rotate
+        # replaces unlock_by_sk outright. Without `unlock_by_sk` it only forgets the arrival (its configs were re-encrypted
+        # under this panel's own key, or it was this panel's key all along).
+        # A pass that takes over many users logs the first ones by name (`quiet` after that) and the rest as ONE row: a node
+        # of a thousand users would otherwise push the operator's whole history out of the log (EVENTS_CAP).
+        if "summary" in body:
+            n = body.get("summary")
+            if not isinstance(n, int) or isinstance(n, bool) or not 0 < n <= 1000000:
+                return 400, {"ok": False, "error": "summary must be a count", "code": "bad_request"}
+            ev_append(roster_path, "user", "", "Took over more users' encryption keys", "", "%d user(s)" % n,
+                      detail_key="{count}", detail_vars={"count": {"n": n, "noun": "user"}})
+            return 200, {"ok": True, "data": {"logged": True}}
+        uid, arrived = body.get("user_id") or "", body.get("arrived")
+        if not isinstance(arrived, str) or not arrived:
+            return 400, {"ok": False, "error": "arrived is required", "code": "bad_request"}
+        escrow = load_sub_escrow(deps)
+        rec = escrow.get(uid)
+        if not isinstance(rec, dict) or sub_exit_node(uid):      # a node's router keys never travel — nothing to take over
+            return 404, {"ok": False, "error": "no such encryption key", "code": "not_found"}
+        unl, tbs, tarr = body.get("unlock_by_sk"), body.get("token_by_sk"), body.get("token_arrived")
+        if unl is not None and (not isinstance(unl, str) or not unl):
+            return 400, {"ok": False, "error": "unlock_by_sk must be a wrapped key", "code": "bad_request"}
+        # The link token only beside its slot, and in place of the exact wrap the browser examined (`token_arrived`).
+        if tbs is not None and (unl is None or not isinstance(tbs, str) or not tbs or not isinstance(tarr, str) or not tarr
+                                or not rec.get("token_by_sk")):
+            return 400, {"ok": False, "error": "token_by_sk replaces a held one only", "code": "bad_request"}
+        if unl is not None and rec.get("unlock_by_sk") != arrived:
+            return 409, {"ok": False, "error": "this user's encryption key changed meanwhile", "code": "changed"}
+        if unl is not None:
+            rec["unlock_by_sk"] = unl
+        # A link rotated here while the pass ran is this vault's own already: it stays, and the older token does not come back.
+        if tbs is not None and rec.get("token_by_sk") == tarr:
+            rec["token_by_sk"] = tbs
+        xs = [x for x in (rec.get("xfer") or []) if isinstance(x, dict) and x.get("by_sk") != arrived]
+        if xs:
+            rec["xfer"] = xs
+        else:
+            rec.pop("xfer", None)
+        escrow[uid] = rec
+        save_sub_escrow(deps, escrow)
+        _u = (roster_load(roster_path).get("users") or {}).get(uid) if unl is not None and not body.get("quiet") else None
+        if isinstance(_u, dict):              # a user's row in the log; the orphan bucket has no user to name
+            ev_append(roster_path, "user", uid, "Took over a user's encryption key", _u.get("name", ""))
+        return 200, {"ok": True, "data": {"settled": True}}
 
     if method == "POST" and path == "/api/sub/escrow":               # ensure a user holds an encryption unlock-key (for encrypted config storage), no subscription
         uid = body.get("user_id") or ""
@@ -32009,7 +32822,9 @@ def api(method, path, qs, body, deps):
             return 409, {"ok": False, "error": "the device is not assigned to this user", "code": "not_assigned"}
         if uid not in load_sub_escrow(deps):     # the blob is encrypted under this bucket's escrow unlock-key
             return 404, {"ok": False, "error": "no encryption key for this user — set up config encryption first", "code": "not_found"}
-        blobs = sub_gc_user(deps, uid, roster)
+        # The orphan bucket prunes by its own rule, as its read does: an ASSIGNED device's config still waiting there is its
+        # only copy until the browser moves it into its user's bucket — writing an unassigned device's config must not drop it.
+        blobs = sub_gc_orphan(deps, roster) if uid == SUB_ORPHAN else sub_gc_user(deps, uid, roster)
         blobs[pid] = {"sec": sec, "at": now()}
         save_sub_blobs(deps, uid, blobs)
         return 200, {"ok": True, "data": {"stored": True}}
@@ -32818,7 +33633,7 @@ def api(method, path, qs, body, deps):
         picks = _vk_pool_pick_many(ps, _npick, _vk_pool_counts(roster, deps.get("node_snaps"))) if _npick and _vk_pool_live(ps) else []
         if picks:
             u["vk_links"] = [e["url"] for e in picks]
-            u["vk_link"] = picks[0]["url"]
+            u["vk_link"] = _vk_primary(u["vk_links"])          # the first VK link (card calls: picks are VK, then Teams, then Dion)
             u["vk_pool"] = {e["id"]: e["url"] for e in picks}
         roster_save(roster_path, roster)
         ev_append(roster_path, "user", uid, "Created user", name)
@@ -32837,9 +33652,9 @@ def api(method, path, qs, body, deps):
         if "name" in fields and not fields["name"]:
             return 400, {"ok": False, "error": "name cannot be empty", "code": "bad_request"}
         if "vk_link" in fields:                              # per-user VK call link baked into their turn-proxy configs
-            vk = _vk_link_norm(fields.get("vk_link"))[:512]   # a bare hash → its link
-            if vk and not _VK_CALL_RE.match(vk):
-                return 400, {"ok": False, **perr("Not a VK call link or its hash — expected https://vk.ru/call/join/…"), "code": "bad_request"}
+            vk = _call_link_canon(fields.get("vk_link"))[:512]   # a bare hash → its link; a Teams/Dion host lowercased (verify F28)
+            if vk and not _call_kind(vk):                    # a VK, VK Teams or Dion call link (card calls)
+                return 400, {"ok": False, **perr("Not a call link — expected a VK call (https://vk.ru/call/join/…), a VK Teams call (https://calls.myteam.mail.ru/join/…) or a Dion room (https://dion.vc/event/…)"), "code": "bad_request"}
             fields["vk_link"] = vk
         if "vk_links" in body:                               # the FULL ordered set of a user's VK call links (index 0 = primary)
             raw = body.get("vk_links")
@@ -32850,8 +33665,8 @@ def api(method, path, qs, body, deps):
                 s = _vk_link_norm(item)[:512]                # a bare hash → its link
                 if not s:
                     continue
-                if not _VK_CALL_RE.match(s):
-                    return 400, {"ok": False, **perr("Not a VK call link or its hash — expected https://vk.ru/call/join/…"), "code": "bad_request"}
+                if not _call_kind(s):
+                    return 400, {"ok": False, **perr("Not a call link — expected a VK call (https://vk.ru/call/join/…), a VK Teams call (https://calls.myteam.mail.ru/join/…) or a Dion room (https://dion.vc/event/…)"), "code": "bad_request"}
                 links.append(s)
             fields["vk_links"] = links
         if "expiry" in body:                                 # subscription-wide expiry date (epoch secs; 0/"" clears it)
@@ -33015,6 +33830,71 @@ def api(method, path, qs, body, deps):
         roster_save(roster_path, roster)
         ev_append(roster_path, "group", gid, "Deleted group", name)
         return 200, {"ok": True, "data": {"id": gid}}
+
+    # ─────────────── messages to the users of csqtt servers (docs/MESSAGES-PLAN.md §2.2) ───────────────
+    # No read route: they come with the roster. An update changes only the keys it sends — the sheet sends only what was
+    # edited in it, so a stale tab that changed the addressees never puts its old text back. rev rises when the text
+    # changes and only then (the server drops the acks of the old text with it).
+
+    if method == "POST" and path == "/api/messages/create":
+        roster = roster_load(roster_path)
+        now = int(time.time())
+        live = messages_live(roster, now)
+        if len(live) >= MESSAGES_LIVE_MAX:
+            return 400, {"ok": False, **perr("Already 20 live messages — delete one to send a new one"), "code": "bad_request"}
+        text, why = message_text_clean(body.get("text"))
+        who, why = (None, why) if why else message_who_clean(roster, nodes, body.get("who"))
+        days, why = (None, why) if why else message_days_clean(body.get("days"))
+        if why:
+            return 400, {"ok": False, **why, "code": "bad_request"}
+        mid = secrets.token_hex(4)
+        while mid in roster_messages(roster):
+            mid = secrets.token_hex(4)
+        m = {"text": text, "rev": 1, "created_at": now, "expires_at": now + days * 86400, "who": who}
+        messages_store(roster, dict(roster_messages(roster), **{mid: m}), now)
+        roster_save(roster_path, roster)
+        ev_append(roster_path, "message", mid, "Created message", message_snip(text))
+        return 200, {"ok": True, "data": dict(m, id=mid)}
+
+    if method == "POST" and path == "/api/messages/update":
+        roster = roster_load(roster_path)
+        now = int(time.time())
+        mid = body.get("id") if isinstance(body.get("id"), str) else ""
+        cur = messages_live(roster, now).get(mid)
+        if cur is None:
+            return 404, {"ok": False, **perr("This message is gone — it was deleted or has expired"), "code": "not_found"}
+        m, why = dict(cur), None
+        if "text" in body:
+            text, why = message_text_clean(body.get("text"))
+            if not why and text != cur["text"]:
+                m["text"], m["rev"] = text, cur["rev"] + 1
+        if not why and "who" in body:
+            m["who"], why = message_who_clean(roster, nodes, body.get("who"), cur["who"])
+        if not why and "days" in body:
+            days, why = message_days_clean(body.get("days"))
+            if not why:                              # the server skips a message shown past created_at + 90 days
+                m["expires_at"] = min(now + days * 86400, cur["created_at"] + MESSAGE_DAYS_MAX * 86400)
+        if why:
+            return 400, {"ok": False, **why, "code": "bad_request"}
+        if m == cur:
+            return 200, {"ok": True, "data": dict(cur, id=mid)}
+        messages_store(roster, dict(roster_messages(roster), **{mid: m}), now)
+        roster_save(roster_path, roster)
+        ev_append(roster_path, "message", mid, "Edited message", message_snip(m["text"]))
+        return 200, {"ok": True, "data": dict(m, id=mid)}
+
+    if method == "POST" and path == "/api/messages/delete":
+        roster = roster_load(roster_path)
+        now = int(time.time())
+        mid = body.get("id") if isinstance(body.get("id"), str) else ""
+        msgs = dict(roster_messages(roster))
+        gone = msgs.pop(mid, None)
+        if not isinstance(gone, dict):
+            return 404, {"ok": False, **perr("This message is gone — it was deleted or has expired"), "code": "not_found"}
+        messages_store(roster, msgs, now)
+        roster_save(roster_path, roster)
+        ev_append(roster_path, "message", mid, "Deleted message", message_snip(gone.get("text")))
+        return 200, {"ok": True, "data": {"id": mid}}
 
     # ─────────────── peers (credential + targets) ───────────────
 
@@ -34310,7 +35190,7 @@ def api(method, path, qs, body, deps):
         for e in raw:
             if not isinstance(e, dict):
                 continue
-            url = _vk_link_norm(e.get("url"))[:VK_LINK_MAXLEN]
+            url = _call_link_canon(e.get("url"))[:VK_LINK_MAXLEN]   # card calls: one Teams call / Dion room in any case is one row
             if not url:
                 continue
             # Validated by shape here; whether VK still knows the call is the alive check's job (_vk_check_run).
@@ -34319,18 +35199,23 @@ def api(method, path, qs, body, deps):
             # links (the Manage sheet, the app's device call) was refused as "Not a VK call link". The hash rule stays on top.
             # …but only for a link NEW to the pool or edited: the editor sends the whole pool, so a row an older build stored
             # (same id, same URL) refused here would refuse every later save — a mark-dead of another link included.
-            h = _wdtt_vk_hash(url)
+            # Since card calls the pool also takes VK Teams links and Dion rooms (the operator, 2026-12-15: N1) — each carried
+            # whole; the hash rules below are a VK link's. A row an older build stored keeps passing on its own (below).
+            kind = _call_kind(url)
+            h = _wdtt_vk_hash(url) if kind in ("vk", "") else ""
             eid = str(e.get("id") or "").strip() or gen_id()
             prev = was.get(eid) or {}
-            if (prev.get("url") != url and not _VK_CALL_RE.match(url)) or not h or len(h) < _CSQTT_VK_MINLEN \
-                    or any(c.isspace() for c in h) or "," in h:
-                return 400, {"ok": False, **perr("{v1} isn't a VK call link or its hash.", v1=url[:80]), "code": "bad_request"}
-            if url in seen_url or h in seen_hash:
+            if (prev.get("url") != url and not kind) or (kind in ("vk", "") and (not h or len(h) < _CSQTT_VK_MINLEN
+                    or any(c.isspace() for c in h) or "," in h)):
+                return 400, {"ok": False, **perr("{v1} isn't a call link: a VK call, a VK Teams call or a Dion room.", v1=url[:80]), "code": "bad_request"}
+            if url in seen_url or (h and h in seen_hash):
                 return 400, {"ok": False, **perr("{v1} is already in the pool.", v1=url[:80]), "code": "bad_request"}
-            seen_url.add(url); seen_hash.add(h)
+            seen_url.add(url)
+            if h:
+                seen_hash.add(h)
             dead = bool(e.get("dead"))
             stored = raw_was.get(eid) or {}
-            if stored and not _VK_CALL_RE.match(_vk_link_norm(str(stored.get("url") or ""))):
+            if stored and not _call_kind(str(stored.get("url") or "")):
                 # an older build's row, kept or fixed by an edit: the dead the editor sends back is its SHAPE's — read in
                 # _vk_pool_list, never written — so its own stored flag stays (one the operator marked dead stays dead)
                 dead = bool(stored.get("dead"))
@@ -34359,7 +35244,7 @@ def api(method, path, qs, body, deps):
         moved = _vk_pool_cascade(roster, ps, deps.get("node_snaps"))
         if moved:
             roster_save(roster_path, roster)
-            ev_append(roster_path, "settings", "", "VK pool changed", "", "reassigned %d user(s)" % moved,
+            ev_append(roster_path, "settings", "", "Call link pool changed", "", "reassigned %d user(s)" % moved,
                       detail_key="reassigned {count}", detail_vars={"count": {"n": moved, "noun": "user"}})
         return 200, {"ok": True, "data": {"pool": _vk_pool_list(ps), "rev": ps["vk_pool_rev"], "reassigned": moved}}   # as read: an old row dead
 
@@ -34370,7 +35255,7 @@ def api(method, path, qs, body, deps):
         if not eid:                                  # "Check all": hand it to the checker thread and return
             if _VK_CHECK["running"] or _VK_CHECK["kick"].is_set():   # a run going, or one asked for and not begun
                 return 200, {"ok": True, "data": {"started": False, "checking": True}}
-            if not _vk_pool_live(deps.get("panel_settings") or {}):
+            if not any(e["kind"] == "vk" for e in _vk_pool_live(deps.get("panel_settings") or {})):   # VK links are the ones asked
                 return 200, {"ok": True, "data": {"started": False, "checking": False}}
             _VK_CHECK["kick"].set()
             return 200, {"ok": True, "data": {"started": True}}
@@ -34408,7 +35293,7 @@ def api(method, path, qs, body, deps):
         deps["panel_settings"] = ps
         save_critical(deps.get("panel_settings_path") or "", json.dumps(ps, indent=2) + "\n")
         if n != was:
-            ev_append(roster_path, "settings", "", "Changed VK links per new user", "", "%d → %d" % (was, n))
+            ev_append(roster_path, "settings", "", "Changed call links of each kind per new user", "", "%d → %d" % (was, n))
         return 200, {"ok": True, "data": {"vk_pool_per_user": n}}
 
     if method == "POST" and path == "/api/user/vk-pool-add":
@@ -34419,15 +35304,17 @@ def api(method, path, qs, body, deps):
             return 404, {"ok": False, "error": "unknown user", "code": "not_found"}
         u = roster["users"][uid]
         links = list(u.get("vk_links") or ([u["vk_link"]] if u.get("vk_link") else []))
-        pick = _vk_pool_pick(deps.get("panel_settings") or {}, exclude_urls=links, counts=_vk_pool_counts(roster, deps.get("node_snaps")))
+        ps_ = deps.get("panel_settings") or {}
+        cnt = _vk_pool_counts(roster, deps.get("node_snaps"))
+        pick = _vk_pool_add_pick(ps_, links, cnt)   # one link, by kind (card calls)
         if not pick:
             return 400, {"ok": False, **perr("No unused link left in the pool."), "code": "bad_request"}
         links.append(pick["url"])
         u["vk_links"] = links
-        u["vk_link"] = links[0]
+        u["vk_link"] = _vk_primary(links)
         u.setdefault("vk_pool", {})[pick["id"]] = pick["url"]
         roster_save(roster_path, roster)
-        ev_append(roster_path, "user", uid, "Added a pool VK link", u.get("name", uid))
+        ev_append(roster_path, "user", uid, "Gave a call link from the pool", u.get("name", uid))
         return 200, {"ok": True, "data": {"vk_links": links, "vk_pool": u.get("vk_pool") or {}}}
 
     if method == "POST" and path == "/api/connection/update":
@@ -35852,6 +36739,11 @@ def api(method, path, qs, body, deps):
         return 200, {"ok": True, "data": {"node": nid, "iface": iface}}
 
     # ── csqtt endpoints (parallel to the WDTT ones) ──────────────────────────────────────────────────────────
+    if method == "POST" and path == "/api/csqtt/account":
+        # card calls (docs/CALLS-PLAN.md §2.9): {node, iface, kind: vk|dion, cookies? | token? | remove: true} — the server's own
+        # sign-in, relayed once to a csqtt 2.6 server and kept nowhere on the panel
+        return _csqtt_give(deps, str(body.get("node") or ""), str(body.get("iface") or ""), str(body.get("kind") or ""), body)
+
     if method == "POST" and path == "/api/csqtt/set":
         # Declarative: create/update a csqtt instance's DESIRED config on a node → node["csqtt"][iface], shipped
         # every sync; the node reconciles (install / desired.json+SIGHUP / reconfigure). No ack — it IS the state.
@@ -35882,6 +36774,7 @@ def api(method, path, qs, body, deps):
             # Only on create: a record with no line is 2.1 (CSQTT_DEFAULT_LINE), and an edit's "line": "" still means 2.1.
             if "line" not in body:
                 body = dict(body, line=APP_LINE)
+        _csq_new = iface not in (nodes[nid].get("csqtt") or {})
         inst = dict((nodes[nid].get("csqtt") or {}).get(iface) or {}); inst["iface"] = iface
         _fork_from = str(inst.get("fork") or "")
         # csqtt is one implementation today (amurcanov), but the catalog is fork-shaped and others are being
@@ -35930,6 +36823,38 @@ def api(method, path, qs, body, deps):
                 inst.pop("line", None)                   # 2.1 is the absent value — a 2.1-only record stays byte-identical
             else:
                 inst["line"] = _ln
+        # csqtt 2.6's two protections (docs/CSQTT-26-PANEL-PLAN.md §2.2): absent = OFF — every server that existed before
+        # them, a taken-over or transferred one, an MRTT or 2.1 one switched later; a csqtt server CREATED to start on a build
+        # that has them gets both ON unless the body says otherwise (the operator, 2026-12-15: «New ON, existing kept OFF»).
+        # Only then (review F1): one created while its node's line gets 2.5.3 (2.6 not listed yet, a noded that writes no
+        # protections, a hold, a failover partner that can't) takes its users with whatever apps they have — it is an existing
+        # server when it moves to 2.6, off, and its switch asks before it cuts anyone.
+        _guard_new = (_csq_new and str(inst.get("line") or CSQTT_DEFAULT_LINE) == CSQTT_GUARD_LINE and _csqtt_bound(
+            _csqtt_target(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), CSQTT_GUARD_LINE,
+                          _turn_hold_get(nid, _csqtt_hold_svc(CSQTT_GUARD_LINE)))))
+        for _k in CSQTT_GUARD_KEYS:
+            if _k in body:
+                if not isinstance(body.get(_k), bool):
+                    return 400, {"ok": False, **perr("{v1} must be true or false", v1=_k), "code": "bad_request"}
+                inst[_k] = body[_k]
+            elif _guard_new:
+                inst[_k] = True
+        if "vk_calls" in body:                   # «Calls» (§2.4): absent = «Own call», what every swg csqtt server does today
+            _vc = str(body.get("vk_calls") or "").strip()
+            if _vc not in CSQTT_VK_CALLS:
+                return 400, {"ok": False, "error": "vk_calls must be own, hashes or server", "code": "bad_request"}
+            if _vc in ("", "own"):
+                inst.pop("vk_calls", None)
+            else:
+                inst["vk_calls"] = _vc
+        if "prov" in body:                       # «Провайдер» (card calls, §2.10): absent = VK, the server's own default
+            _pv = str(body.get("prov") or "").strip()
+            if _pv not in ("", "vk", "dion"):
+                return 400, {"ok": False, "error": "prov must be vk or dion", "code": "bad_request"}
+            if _pv == "dion":
+                inst["prov"] = "dion"
+            else:
+                inst.pop("prov", None)
         if inst.get("tun_addr") and not (_WDTT_CIDR_RE.match(inst["tun_addr"]) and inst["tun_addr"].endswith("/24")):
             return 400, {"ok": False, "error": "tun_addr must be an IPv4 /24 CIDR, e.g. 10.66.67.1/24", "code": "bad_request"}
         if "max_passwords" in body:
@@ -35984,6 +36909,16 @@ def api(method, path, qs, body, deps):
                     inst["app_routing_except"] = _ax
                 else:
                     inst.pop("app_routing_except", None)
+            # MRTT's size cap (_mrtt_ar_wire_len), on a save that sets a rule or moves the server onto MRTT. Never on Stop,
+            # Start or Restart, which post neither: a rule stored over the cap before this check must not block them.
+            if inst.get("line") == "mrtt" and ("app_routing" in body or "app_routing_except" in body or _line_from != "mrtt"):
+                for _n, _b in [(0, inst.get("app_routing"))] + list(enumerate(
+                        ((o or {}).get("app_routing") for o in inst.get("app_routing_except") or []), 1)):
+                    _wl = _mrtt_ar_wire_len(_b) if _b else 0
+                    if _wl > _MRTT_AR_WIRE_MAX:
+                        _e = perr("App routing: this rule is {v1} bytes as MRTT receives it — over MRTT's limit of {v2}; shorten its lists",
+                                  v1=_wl, v2=_MRTT_AR_WIRE_MAX)
+                        return 400, {"ok": False, **(perr("Exception {v1}: {v2}", v1=_n, v2=_e) if _n else _e), "code": "bad_request"}
         _rv = reach_level_set(inst, body)            # device access (§10.4) — `inst` is a copy, so a refusal changes nothing
         if _rv:
             return 400, {"ok": False, **_rv, "code": "bad_request"}
@@ -36454,7 +37389,10 @@ def api(method, path, qs, body, deps):
             else: nodes[nid].pop("csqtt", None)
             nodes[nid].setdefault("csqtt_delete", {})[iface] = {"at": int(time.time())}   # EXPLICIT removal (absence is not an instruction)
             nodes_save(deps["nodes_path"], nodes)
-            roster = roster_load(roster_path); changed = False
+            _csqtt_gives_drop(nid, iface)          # card calls: a sign-in held for it never reaches a later csqttN
+            roster = roster_load(roster_path)
+            # …nor a message to it (messages, review F3): the next server made here takes the lowest free name
+            changed = messages_servers_moved(roster, lambda x: None if x == nid + "|" + iface else x, int(time.time()))
             for pid in list(roster["peers"].keys()):
                 p = roster["peers"][pid]
                 kept = [t for t in p.get("targets", []) if not (t.get("node") == nid and t.get("iface") == iface)]
@@ -36487,7 +37425,10 @@ def api(method, path, qs, body, deps):
         if not tgts:
             return 400, {"ok": False, "error": "at least one csqtt target is required", "code": "bad_request"}
         title = strip_ctrl(body.get("title", ""))
-        vk_hash = _wdtt_vk_hash(body.get("vk_hash") or body.get("vk_link") or "")
+        _vkin = body.get("vk_hash") or body.get("vk_link") or ""
+        if _vkin and isinstance(_vkin, str) and _call_kind(_vkin) in ("teams", "dion"):   # its own hash is a VK one (card calls)
+            return 400, {"ok": False, "error": "vk_hash must be a VK call link or its hash — a VK Teams or Dion link goes on the user", "code": "bad_request"}
+        vk_hash = _wdtt_vk_hash(_vkin)
         if not no_ctrl(vk_hash) or not no_ctrl(title):
             return 400, {"ok": False, "error": "control characters are not allowed", "code": "bad_request"}
         roster = roster_load(roster_path)
@@ -36607,8 +37548,11 @@ def api(method, path, qs, body, deps):
         _vl = (_csqtt_run_line(((deps.get("node_snaps") or {}).get(nid)), _qi, _vi) if _vi
                else ((qs.get("line") or [""])[0] if (qs.get("line") or [""])[0] in CSQTT_LINES else CSQTT_DEFAULT_LINE))
         held = _turn_hold_get(nid, _csqtt_hold_svc(_vl)) if nid else ""
+        _vs = _csqtt_line_versions(_vl, held)
+        if nid:                                              # this node's line may get these only (§2.3)
+            _vs = _csqtt_allowed(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), _vl, _vs)
         return 200, {"ok": True, "data": {"fork": "csqtt", "line": _vl, "current": _csqtt_current_version(_vl),
-                                          "versions": _csqtt_line_versions(_vl, held), "held": held}}
+                                          "versions": _vs, "held": held}}
 
     if method == "POST" and path == "/api/csqtt/version":
         # Roll a node's csqtt to a specific published build (holds it — the auto-updater won't move it), or release
@@ -36630,12 +37574,20 @@ def api(method, path, qs, body, deps):
         if ver:
             if ver not in _csqtt_line_versions(_vl, _turn_hold_get(nid, _csqtt_hold_svc(_vl))):
                 return 400, {"ok": False, "error": "that version isn't a published csqtt build", "code": "bad_request"}
+            if ver not in _csqtt_allowed(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), _vl, [ver]):
+                return 400, {"ok": False, **(perr("Phones that connected to csqtt 2.6 can't use 2.5 again until their link is imported by hand — this server stays on 2.6")
+                                             if not _csqtt_bound(ver) else
+                                             perr("this node can't run {v1} yet — update the node first (its page offers \"update node to …\")", v1=ver)),
+                             "code": "bad_request"}
+        # the newest THIS node's line may get (§2.3; review F13): pinning a node that can't take 2.6 yet to 2.5.3 is no rollback
+        _newest = _csqtt_target(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), _vl, "") or _csqtt_current_version(_vl)
+        if ver:
             _turn_hold_set(nid, _csqtt_hold_svc(_vl), ver)
-            verb = "Rolling back csqtt" if ver != _csqtt_current_version(_vl) else "Reinstalling csqtt"
+            verb = "Rolling back csqtt" if ver != _newest else "Reinstalling csqtt"
         else:
             _turn_hold_clear(nid, _csqtt_hold_svc(_vl)); verb = "Updating csqtt to latest"
         ev_append(roster_path, "node", nid, verb, iface)
-        return 200, {"ok": True, "data": {"node": nid, "iface": iface, "line": _vl, "ver": ver or _csqtt_current_version(_vl)}}
+        return 200, {"ok": True, "data": {"node": nid, "iface": iface, "line": _vl, "ver": ver or _newest}}
 
     if method == "POST" and path == "/api/mrtt/update":
         # MRTT's Update (1.8.12 item 33 D3): upstream's newest AT THE CLICK (as a turn proxy's, card 16b) — mirrored FIRST, then
@@ -36682,7 +37634,10 @@ def api(method, path, qs, body, deps):
         if not tgts:
             return 400, {"ok": False, "error": "at least one WDTT target is required", "code": "bad_request"}
         title = strip_ctrl(body.get("title", ""))
-        vk_hash = _wdtt_vk_hash(body.get("vk_hash") or body.get("vk_link") or "")
+        _vkin = body.get("vk_hash") or body.get("vk_link") or ""
+        if _vkin and isinstance(_vkin, str) and _call_kind(_vkin) in ("teams", "dion"):   # its own hash is a VK one (card calls)
+            return 400, {"ok": False, "error": "vk_hash must be a VK call link or its hash — a VK Teams or Dion link goes on the user", "code": "bad_request"}
+        vk_hash = _wdtt_vk_hash(_vkin)
         if not no_ctrl(vk_hash) or not no_ctrl(title):
             return 400, {"ok": False, "error": "control characters are not allowed", "code": "bad_request"}
         roster = roster_load(roster_path)
@@ -37275,13 +38230,40 @@ def api(method, path, qs, body, deps):
             return 400, {"ok": False, "code": "target_unreachable",
                          **perr("this panel can't reach {v1}: {v2}", v1=tgt["url"],
                                 v2=(d or {}).get("error") or ("HTTP %s" % st))}
+        # The far vault's PUBLIC key, which this panel's browser seals the moved users' keys to (docs/TRANSFER-KEYS-PLAN.md):
+        # None = a panel older than that (it does not say), "" = one with no vault keypair. Asked in this same call, so on
+        # the commit it comes from the handshake the bundle is then pinned to.
+        _vp = (d.get("data") or {}).get("vault_pub")
+        _vp = _vp if isinstance(_vp, str) else None
+        sealed_in = body.get("sealed") if isinstance(body.get("sealed"), dict) else {}
+        if commit and sealed_in:
+            # ⚠️ NEVER OVER PLAIN HTTP. Whoever sits on that path could have answered `whoami` with a key of their own, and
+            # every moved user's key sealed to it is then theirs — where today they read only ciphertext nobody opens.
+            if not tgt["url"].startswith("https"):
+                return 400, {"ok": False, "code": "sealed_http",
+                             "error": "users' keys travel to another panel only over HTTPS — transfer without them, "
+                                      "and take them over on that panel with this panel's encryption key"}
+            # ⚠️ …AND ONLY TO A CERTIFICATE THAT IS PUBLICLY TRUSTED. A self-signed one is identified, not trusted
+            # (transfer_call): whoever answers this `whoami` first is the panel the push is pinned to, and the vault key it
+            # names is the one every moved user's key would be sealed to.
+            if not meta["verified"]:
+                return 400, {"ok": False, "code": "sealed_unverified",
+                             "error": "users' keys travel to another panel only when its certificate is publicly trusted — "
+                                      "transfer without them, and take them over on that panel with this panel's encryption key"}
+            # The vault the browser sealed to must be the one answering NOW: a far vault reset since the pre-flight would
+            # receive boxes nobody can open, and say nothing.
+            if not _vp or str(body.get("seal_to") or "") != _vp:
+                return 409, {"ok": False, "code": "vault_changed",
+                             "error": "the other panel's encryption vault changed since the check — check the other "
+                                      "panel again"}
         roster = roster_load(roster_path)
         plan = transfer_plan(deps, nodes, nid, snaps, seen, roster)
         out = {"id": nid, "name": nodes[nid].get("name") or nid,
                "target": {"url": tgt["url"], "kind": tgt["kind"],
                           "name": (d.get("data") or {}).get("name") or "",
                           "verified": bool(meta["verified"]), "fp": meta["fp"],
-                          "reported": bool((d.get("data") or {}).get("last_seen"))},
+                          "reported": bool((d.get("data") or {}).get("last_seen")),
+                          "vault_pub": _vp},
                "strip": plan["strip"], "split": plan["split"], "unrecorded": plan["unrecorded"],
                "ifaces": plan["ifaces"], "turn_family": plan["turn_family"],
                "vk_fallback": plan["vk_fallback"],
@@ -37313,7 +38295,8 @@ def api(method, path, qs, body, deps):
         #    is assigned to the bucket it lands in), so it belongs where the writes happen.
         #    Pinned to the certificate the `whoami` above saw, so the bundle and the identity check cannot
         #    be two different servers.
-        bundle = transfer_bundle(deps, nodes, nid, plan, baseline=cap)
+        seals = transfer_seals(plan, sealed_in)
+        bundle = transfer_bundle(deps, nodes, nid, plan, baseline=cap, sealed=seals)
         # ⚠️ ONE request, so it lands whole or not at all — which is what makes the forced order (§3.2)
         # mean anything. That puts a ceiling on it: the far panel reads at most MAX_BODY, and a roster of
         # thousands of peers with a stored config each will reach it. Say so HERE, in terms of what this
@@ -37345,7 +38328,7 @@ def api(method, path, qs, body, deps):
                                                            "blobs": plan["blob_count"]}}
         nodes_save(deps["nodes_path"], nodes)
         ev_append(roster_path, "node", nid, "Transfer started", c.get("name", nid), tgt["url"])
-        return 200, {"ok": True, "data": {**out, "started": True, "baseline": base,
+        return 200, {"ok": True, "data": {**out, "started": True, "baseline": base, "sealed": len(seals),
                                           "received": (d.get("data") or {})}}
 
     if method == "GET" and path == "/api/nodes/transfer/status":
@@ -37523,10 +38506,10 @@ def _api_public_view(deps):
 
 
 # ───────────────────────── the CSQTT app's API (1.8.12 item 27) ─────────────────────────
-# The phone app installs a master or a node over SSH and then needs four things of its panel: to find the node it
-# installed, to add a node's record, to create a csqtt server there, and a device for the phone itself. Seven routes
-# under /api/app/v1 and nothing else.
-#   · ONE check of the token, before any of the six is routed (app_api); `pair` alone has none — it takes a one-time code
+# The phone app installs a master or a node over SSH and then needs five things of its panel: to find the node it
+# installed, to add a node's record, to create a csqtt server there, a device for the phone itself, and (card calls) that
+# server's own VK / Dion sign-in from the phone. Eight routes under /api/app/v1 and nothing else.
+#   · ONE check of the token, before any of the seven is routed (app_api); `pair` alone has none — it takes a one-time code
 #   · the app's access is a record of ITS OWN, panel_settings.api.apps[], beside tokens[] and webhooks[]. Not a scope on
 #     tokens[]: each reader of that list (api_token_lookup, the Settings list, the webhook door's `enabled` default) would
 #     have to learn the scope, and each miss is a defect — an app token reading the fleet through /api/v1, or a panel
@@ -38078,8 +39061,9 @@ def _app_csqtt_create(deps, nid, body):
 
 def _app_device(deps, rec, nid, iface, body, nowv):
     """POST nodes/<id>/csqtt/<iface>/device {label, hashes?} → this phone's device on that server: {host, port, line,
-    password, hashes, disabled?}. `hashes` is always [] — a csqtt:// link carries no VK call hashes (turn-artifacts.js
-    csqttArtifact); the phone's own `hashes` still go to a user made for it. One per server and phone (made.peers):
+    password, hashes, teams?, dion?, calls?, prov?, disabled?}. `hashes` = the device's VK hashes, as its csqtt:// link carries
+    them (card calls); for a csqtt 2.6 server also what our app's link carries. The phone's own `hashes` (VK, VK Teams and
+    Dion links) still go to a user made for it. One per server and phone (made.peers):
     again is the same device with no write, and one removed in the panel meanwhile is made again. Made through
     /api/peers/create — the door the screens use: it mints the password and fires the `peer.added` webhook
     (/api/csqtt-peer/create is API-only and fires none)."""
@@ -38098,9 +39082,11 @@ def _app_device(deps, rec, nid, iface, body, nowv):
         if not label:
             return _app_no(deps, 400, "invalid", "label is required", field="label")
         hashes = body.get("hashes") if body.get("hashes") is not None else []
-        links = [_vk_link_norm(h)[:512] for h in hashes] if isinstance(hashes, list) and len(hashes) <= 6 and all(isinstance(h, str) for h in hashes) else None
-        if links is None or not all(l and _VK_CALL_RE.match(l) for l in links):
-            return _app_no(deps, 400, "invalid", "hashes must be up to 6 VK call links or their hashes", field="hashes")
+        # the phone's own call links (card calls): VK, VK Teams and Dion, at most 6 of each kind (the core's cap a kind)
+        links = [_vk_link_norm(h)[:512] for h in hashes] if isinstance(hashes, list) and len(hashes) <= 6 * len(CALL_KINDS) and all(isinstance(h, str) for h in hashes) else None
+        if links is None or not all(l and _call_kind(l) for l in links) \
+                or any(sum(1 for l in links if _call_kind(l) == k) > 6 for k in CALL_KINDS):
+            return _app_no(deps, 400, "invalid", "hashes must be call links (VK, VK Teams or Dion) or VK hashes, at most 6 of each kind", field="hashes")
         # a full server is asked FIRST, so it leaves no user behind
         full = turn_full(nodes, snaps, roster, {"type": "csqtt", "node": nid, "iface": iface})
         if full:
@@ -38154,14 +39140,35 @@ def _app_device(deps, rec, nid, iface, body, nowv):
     lh = lst[1:lst.find("]")] if lst[:1] == "[" and "]" in lst else lst.split(":")[0]     # js/util.js ipOf: a bracketed IPv6 whole
     host = (lh if lh not in ("", "0.0.0.0", "::", "*") else "") or str(nodes[nid].get("endpoint_host") or "").strip() \
         or next((ip for ip in (snap.get("node_ips") or []) if isinstance(ip, str) and ip and not _APP_PUBLIC_IP_NOT.match(ip)), "")
+    # card calls: `hashes` back (the device's VK hashes, as its csqtt:// link carries them — MCRF refuses a link without), and on
+    # line 2.5 what our app's link carries besides (turn-artifacts.js csqttArtifact for `csqttapp` on 2.5) — so a profile made
+    # from this is the link's: the user's VK Teams links and Dion rooms always; a 2.6 server's store adds its way, its own Teams
+    # links and room FIRST only under «По ссылкам», its provider except under «С сервера» (the fork's teams_links::link_calls)
+    vkh = _csqtt_vk_hashes(p, u, str((deps.get("panel_settings") or {}).get("vk_link") or ""))
+    st = (_csqtt_row(snap, iface) or {}).get("store") or {}
+    def _both(srv, kind):
+        out = []
+        for x in (srv if isinstance(srv, list) else [srv] if srv else []) + [l for l in _user_links(u) if _call_kind(l) == kind]:
+            x = str(x or "").strip()
+            if x and x not in out and _call_kind(x) == kind:
+                out.append(x)
+        return out[:6]
+    more = {}
+    if _csqtt_line_of(srv) == CSQTT_GUARD_LINE:
+        st = st if isinstance(st, dict) else {}
+        calls = st.get("vk_calls") if st.get("vk_calls") in ("hashes", "server") else ""
+        on = calls == "hashes"           # a room or Teams links left from an earlier «По ссылкам» are no longer the server's way
+        more = {"teams": _both(st.get("teams_links") if on else None, "teams"), "dion": _both(st.get("dion_room") if on else None, "dion"),
+                "calls": calls, "prov": "dion" if st.get("prov") == "dion" and calls != "server" else ""}
+        more = {k: v for k, v in more.items() if v}   # absent = none: a user with neither kind on a 2.5 server answers as before
     return _app_ok(deps, {"host": host, "port": _app_num(_port_of(lst)) or 46000, "line": _csqtt_line_of(srv),
-                          "password": p.get("csqtt_password") or "", "hashes": [],
+                          "password": p.get("csqtt_password") or "", "hashes": vkh.split(",") if vkh else [], **more,
                           **({"disabled": True} if access_cut(p, u, nowv) else {})})
 
 
 def app_api(method, sub, qs, body, deps, tok):
     """/api/app/v1/<sub> → (status, answer). Every answer is {ok, panel: {version, url}, data}; a refusal is {ok: false,
-    panel, code, field?, error}. ⚠️ ONE PLACE CHECKS THE TOKEN, before any of the six is routed; `pair` is the one route
+    panel, code, field?, error}. ⚠️ ONE PLACE CHECKS THE TOKEN, before any of the seven is routed; `pair` is the one route
     without it. A POST arrives here under _api_lock (the dispatcher's); a GET reads and never writes."""
     nowv = int(deps.get("now", lambda: int(time.time()))())
     if method == "POST" and sub == "pair":
@@ -38192,7 +39199,9 @@ def app_api(method, sub, qs, body, deps, tok):
         if bad:                                     # nothing left the create would take (every 10.X.0.0/24 of the fleet held…)
             return _app_no(deps, 409, "no_proposal", bad[1], field=bad[0])
         return _app_ok(deps, {"iface": iface, "host": host, "port": port, "subnet": subnet,
-                              "line": APP_LINE, "build": _csqtt_current_version(APP_LINE)})
+                              "line": APP_LINE,   # the build THIS node's new server starts on (§2.3; review F13), not the panel's newest
+                              "build": _csqtt_target(_csqtt_rule_snap(nodes, deps.get("node_snaps"), parts[1]), APP_LINE,
+                                                     _turn_hold_get(parts[1], _csqtt_hold_svc(APP_LINE))) or _csqtt_current_version(APP_LINE)})
     if method == "POST" and len(parts) == 1:
         return _app_node_add(deps, rec, body)
     if method == "POST" and len(parts) == 3 and parts[2] == "delete":
@@ -38201,6 +39210,17 @@ def app_api(method, sub, qs, body, deps, tok):
         return _app_csqtt_create(deps, parts[1], body)
     if method == "POST" and len(parts) == 5 and parts[2] == "csqtt" and parts[4] == "device":
         return _app_device(deps, rec, parts[1], parts[3], body, nowv)
+    if method == "POST" and len(parts) == 5 and parts[2] == "csqtt" and parts[4] == "account":
+        # card calls (the operator, 2026-12-16: «Both»): the owner's phone hands the SERVER its VK / Dion sign-in («Перенести»),
+        # the same give as the server's window in the panel — relayed once, kept nowhere (_csqtt_give)
+        ro = failover_ro_refusal("/api/csqtt/account", {"node": parts[1]}, nodes_load(deps["nodes_path"]))   # the door's own refusal (review F6)
+        if ro:
+            return _app_no(deps, ro[0], str((ro[1] or {}).get("code") or "failover_read_only"), str((ro[1] or {}).get("error") or "read-only"))
+        st, ans = _csqtt_give(deps, parts[1], parts[3], str(body.get("kind") or ""), body)
+        if st == 200:
+            return _app_ok(deps, ans.get("data") or {})
+        return _app_no(deps, st, "invalid" if st == 400 else str(ans.get("code") or "refused"), str(ans.get("error") or "refused"),
+                       **({"field": ans["field"]} if ans.get("field") else {}))
     return _app_no(deps, 404, "not_found", "no such route")
 
 
@@ -40131,6 +41151,15 @@ class Handler(BaseHTTPRequestHandler):
                 # node to switch a server nobody asked to switch. 2.1 is the absent value.
                 if _fam == "csqtt" and _CSQTT_LINE_RE.match(str(_rep.get("line") or "")) and _rep.get("line") != CSQTT_DEFAULT_LINE:
                     _inst["line"] = _rep["line"]
+                # csqtt 2.6's protections and «Calls», the same way: the store says what the server runs, and a record without
+                # them (absent = off, «Own call») would switch them off on the next sync with nobody asking (review F3)
+                _st = _rep.get("store") if _fam == "csqtt" else None
+                if isinstance(_st, dict):
+                    _inst.update({_k: True for _k in CSQTT_GUARD_KEYS if _st.get(_k) is True})
+                    if _st.get("vk_calls") in CSQTT_VK_CALLS[2:]:
+                        _inst["vk_calls"] = _st["vk_calls"]
+                    if _st.get("prov") == "dion":       # card calls: absent = VK — a Dion server taken over would turn VK at its first sync
+                        _inst["prov"] = "dion"
                 # ⚠️⚠️ ITS USERS COME ACROSS IN THE SAME PASS, BEFORE THE RECORD EXISTS. This was learned by
                 # losing two of them. The entry above reasoned that recording was safe because the node's
                 # `pw_seen` fail-safe refuses to reap on an empty desired set — true, but ONLY while the node
@@ -40924,7 +41953,7 @@ class Handler(BaseHTTPRequestHandler):
         # captured at boot, so changing the fallback takes effect on the next sync rather than the next restart.
         _fb_vk = str(((Handler.deps.get("panel_settings") or {}) if Handler.deps else {}).get("vk_link") or "")
         _wdtt_des = _wdtt_reply(roster, nodes, nid, _fb_vk, _rid, snap)
-        _csqtt_des = _csqtt_reply(roster, nodes, nid, _fb_vk, snap, _rid)
+        _csqtt_des = _csqtt_reply(roster, nodes, nid, _fb_vk, snap, _rid, Handler.deps.get("node_snaps"))
         # Take over a wg/awg server running in ANOTHER container (Amnezia). One-shot, like the adoption
         # markers above: the node stops that container and stands the same server up natively, then reports
         # what it found so the peers can be imported. Sent only while the request is live.
@@ -41340,7 +42369,11 @@ class Handler(BaseHTTPRequestHandler):
             "name": node.get("name", nid),
             "kind": node.get("kind") or snap.get("kind") or "",
             "created": node.get("created"),
-            "last_seen": (Handler.deps.get("node_seen") or {}).get(nid)}})
+            "last_seen": (Handler.deps.get("node_seen") or {}).get(nid),
+            # This panel's vault PUBLIC key — what a panel transferring a node here seals the moved users' keys to, so they
+            # arrive openable by this vault and by nothing else (docs/TRANSFER-KEYS-PLAN.md §4.1). Every node gets it in
+            # its sync reply already. Always present: "" = no vault keypair here; absent = a panel older than this.
+            "vault_pub": load_sub_vault(Handler.deps).get("ivk_pub") or ""}})
 
     def _node_list(self, u):
         # Serve a resolved provider list (raw text: one CIDR/domain per line) for a routed category+tier.
@@ -41617,15 +42650,13 @@ class Handler(BaseHTTPRequestHandler):
             roster_save(deps["roster_path"], roster)
 
             # ── 4. the escrow, then 5. the blobs. The keyslots are ciphertext wrapped under the SENDING
-            #      panel's SK: they arrive unreadable here and are re-wrapped later, by a browser holding
-            #      both keys (§3.2). What makes an existing subscription URL keep opening is the PUBLIC
-            #      token map plus the blobs — neither of which needs a key this panel does not have.
-            #      NEVER overwrite an unlock-key that already exists: every blob under it is encrypted
-            #      with it, the same rule /api/sub/escrow enforces.
-            esc = load_sub_escrow(deps)
-            for uid, ent in sorted((b.get("escrow") or {}).items()):
-                if not esc.get(uid, {}).get("unlock_by_sk"):
-                    esc[uid] = ent
+            #      panel's SK: they arrive unreadable here, noted as arrivals, and this panel's browser takes them
+            #      over (transfer_receive_escrow; docs/TRANSFER-KEYS-PLAN.md). What makes an existing subscription
+            #      URL keep opening is the PUBLIC token map plus the blobs — neither of which needs a key this
+            #      panel does not have. NEVER overwrite an unlock-key that already exists: every blob under it is
+            #      encrypted with it, the same rule /api/sub/escrow enforces.
+            esc = transfer_receive_escrow(load_sub_escrow(deps), b.get("escrow") if isinstance(b.get("escrow"), dict) else {},
+                                          b.get("escrow_sealed"), src.get("url"), landing=fresh or homecoming)
             save_sub_escrow(deps, esc)
             smap = load_sub_users(deps)
             for uid, ent in sorted((b.get("sub_users") or {}).items()):
@@ -43497,7 +44528,7 @@ def main():
     migrate_ru_split(nodes_path)   # 'ru' -> 'ru_net' (ru_blocked split out; one-time)
     migrate_tld_rules(nodes_path, _psp)   # legacy `tld` rules -> disabled zone patterns, BEFORE zones ship (§5.1)
     migrate_provider_defaults(nodes_path, _psp)   # providers default OFF, but keep already-routed ones enabled (one-time)
-    migrate_enabled_turn_forks(nodes_path, _psp, fleet.get("stats_dir", "/var/www/wgstats"))   # keep already-deployed turn forks in the picker + dashboard after the default flip (one-time, UI-only)
+    migrate_turn_choices(nodes_path, _psp, fleet.get("stats_dir", "/var/www/wgstats"))   # the turn choices meet this build's catalog: deployed forks seeded, a new fork on once, a stale app choice moved (UI-only)
     normalize_stats_files(nodes_path, fleet.get("stats_dir", "/var/www/wgstats"))   # stats_file -> stats-<id>.json (id-keyed health files survive convert)
     migrate_wdtt_diag_keys(nodes_path)                 # each WDTT record's panel-owned diagnostics key (qWDTT dk=)
     _hpp = os.path.join(os.path.dirname(nodes_path) or ".", "host_proc")   # this host's re-install/convert flag

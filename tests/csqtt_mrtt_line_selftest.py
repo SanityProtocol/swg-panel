@@ -20,12 +20,13 @@ fork, not a version of csqtt") that the node runs as its fixed line `mrtt`: upst
   [5] App routing: an mrtt server's desired.json sends the template domains off (server rule and a password's own) —
       1.3 has no list and refuses the whole file — while a 2.5 one keeps them; a rule over 1.3's 31 KiB wire limit is not
       sent to an mrtt server (it would stop every password change)
-  [6] the catalog: the MRTT app speaks mrtt only (its stable v* releases); Rawline speaks 2.5 only now; no other app speaks mrtt
+  [6] the catalog: the MRTT app speaks mrtt only (its stable v* releases); Rawline speaks 2.5 and mrtt (MRTT 2.x from its
+      1.2.3 / RawlineMobile 1.2.0, 1.8.13); no other app speaks mrtt
   [7] the link (node): mrtt:// sealed under MRTT's seed, host + peer + password and no VK hashes (1.3's app drops them),
       no VK warning; a 2.5 link stays csqtt://, and the two links' cache keys differ
   [8] the SPA: the template toggle and its summary word are off for an MRTT server, and so are its extra flags (the fold
       and the Client DNS hint that reads them); the MRTT texts ask for no VK or MAX sign-in (the 1.6+ app takes its TURN
-      through VK Teams with none) and name no Rawline, in English and Russian; the csqtt device card carries no VK note
+      through VK Teams with none) and name Rawline beside it (1.8.13), in English and Russian; the csqtt device card's VK note follows the artifact (none on MRTT)
   [9] shared speed limits: a pool member on an MRTT server stays counted 70 s after it last moved (1.3 saves its store,
       the bytes' source, once a minute); on csqtt 2.5 the 35 s it always had
   [10] the uninstall screen counts an MRTT server's passwords in its own store, a 2.5 server's in csqtt.db, and an MRTT
@@ -57,6 +58,7 @@ Hermetic (node for [7]). Run: python3 tests/csqtt_mrtt_line_selftest.py   (0 = p
      --perturb-laypw    a start writes desired.json only after pw_seen → RED in [4]
      --perturb-upddesired a build update writes desired.json from the last pass's record → RED in [4]
      --perturb-arsize   an oversized rule goes to MRTT → RED in [5]
+     --perturb-arsave   the panel saves an MRTT rule over the cap again (1.8.13 card 10) → RED in [5]
      --perturb-hold     an MRTT pool member is held the 35 s of a 30 s store → RED in [9]
      --perturb-uninstmrtt the uninstall screen reads the config dir's store only → RED in [10]
      --perturb-uninstdb the uninstall screen skips csqtt.db whenever the server runs MRTT → RED in [10]
@@ -79,22 +81,23 @@ PLANTS = {
     "--perturb-mrttparams": ("swg-noded", 'params = (inst.get("params") or "").strip() if line != "mrtt" else ""', 'params = (inst.get("params") or "").strip()'),
     "--perturb-spaflags": ("js/turn.js", '${line === "mrtt" ? null : html`<${Disclosure} title=${T("Server parameters")}',
                            '${false ? null : html`<${Disclosure} title=${T("Server parameters")}'),
-    "--perturb-signin": ("js/turn.js", 'T("MRTT: needs the MRTT app (Android) on every device. The iPhone',
-                         'T("MRTT: needs the MRTT app (Android) on every device, signed in to VK or MAX. The iPhone'),
+    "--perturb-signin": ("js/turn.js", 'T("MRTT: needs an MRTT app on every device — the MRTT app',
+                         'T("MRTT: needs an MRTT app on every device, signed in to VK or MAX — the MRTT app'),
     "--perturb-lay": ("swg-noded", '    pre = _csqtt_lay(inst)                         # the line it starts on', '    pre = ""                         # the line it starts on'),
     "--perturb-tpl": ("swg-noded", '    tpl = _csqtt_line_of(inst) != "mrtt"\n', '    tpl = True\n'),
     "--perturb-forkline": ("swg-panel-server", '"owner": "ttrroyy/MRTT", "line": "mrtt",', '"owner": "ttrroyy/MRTT",'),
     "--perturb-tag":   ("swg-panel-server", '"autostart": True, "tag_re": r"^v\\d+\\.\\d+(\\.\\d+)?$"}}},', '"autostart": True, "tag_re": r"^v\\d+\\.\\d+$"}}},'),
     "--perturb-seed":  ("turn-artifacts.js", 'var MRTT_LINK_SEED = "mrtt-chiper-key";', 'var MRTT_LINK_SEED = "csqtt-chiper-key";'),
-    "--perturb-hashm": ("turn-artifacts.js", 'src: "mrtt:" + p25,\n          buildAsync: function () { return csqttSeal(p25, true); } };',
-                        'src: "mrtt:" + p25 + "&hashes=" + hs.join("+"),\n          buildAsync: function () { return csqttSeal(p25 + "&hashes=" + hs.join("+"), true); } };'),
-    "--perturb-src":   ("turn-artifacts.js", 'src: "mrtt:" + p25,', 'src: p25,'),
+    "--perturb-hashm": ("turn-artifacts.js", 'src: "mrtt:" + pm,\n          buildAsync: function () { return csqttSeal(pm, true); } };',
+                        'src: "mrtt:" + pm + "&hashes=" + hs.join("+"),\n          buildAsync: function () { return csqttSeal(pm + "&hashes=" + hs.join("+"), true); } };'),
+    "--perturb-src":   ("turn-artifacts.js", 'src: "mrtt:" + pm,', 'src: pm,'),
     "--perturb-spatpl": ("js/turn.js", '      ${tpl && a.domains_mode === "direct" ? html`', '      ${a.domains_mode === "direct" ? html`'),
     "--perturb-stopped": ("swg-noded", '    if inst.get("stopped"):\n        host_sh("systemctl daemon-reload >/dev/null 2>&1")\n        return ""\n', ''),
-    "--perturb-laypw": ("swg-noded", 'if inst.get("pw_seen") or have == json.loads(body)["passwords"]:', 'if inst.get("pw_seen"):'),
+    "--perturb-laypw": ("swg-noded", '    return have == json.loads(body)["passwords"]', '    return False'),   # _csqtt_desired_ok (card calls): pw_seen alone
     "--perturb-upddesired": ("swg-noded", 'pre = _csqtt_lay(dict(insts[i], iface=i, line=line), desired=False) if i in insts else ""',
                              'pre = _csqtt_lay(dict(insts[i], iface=i, line=line), desired=True) if i in insts else ""'),
     "--perturb-arsize": ("swg-noded", '    if n <= _MRTT_AR_WIRE_MAX:\n        return r\n', '    if True:\n        return r\n'),
+    "--perturb-arsave": ("swg-panel-server", 'if inst.get("line") == "mrtt" and ("app_routing" in body or', 'if False and ("app_routing" in body or'),
     "--perturb-hold":  ("swg-noded", '(LIMITS_HOLD_SLOW_S if dev in slow else LIMITS_HOLD_S)', 'LIMITS_HOLD_S'),
     "--perturb-uninstmrtt": ("uninstall.sh", 'j = os.path.join(d, "mrtt", "passwords.json") if m else os.path.join(d, "passwords.json")',
                              'j = os.path.join(d, "passwords.json")'),
@@ -274,6 +277,72 @@ bb, b25b = (json.loads(N._csqtt_desired_body(dict(rec, line=l, app_routing=BIG))
 check("a rule over MRTT 1.3's 31 KiB wire limit is not sent to an mrtt server — its passwords still are; a 2.5 server gets it",
       "app_routing" not in bb and bb["passwords"][0]["password"] == "pwA" and b25b.get("app_routing", {}).get("domains") == BIG["domains"],
       (sorted(bb), sorted(b25b)))
+# The panel half (1.8.13 card 10): the save refuses such a rule with its size instead, counted as the node counts it.
+try:
+    check("the panel's cap is the node's", P._MRTT_AR_WIRE_MAX == N._MRTT_AR_WIRE_MAX, (P._MRTT_AR_WIRE_MAX, N._MRTT_AR_WIRE_MAX))
+    def edge(over, tapps=False):
+        """A rule (stored shape) whose wire length is the largest the cap takes (over=False) or the next one up (True)."""
+        base = dict(AR, template_domains=False, domains=[], apps_mode="except" if tapps else "all", packages=[])
+        if tapps:
+            base["template_apps"] = True
+        ds = []
+        while P._mrtt_ar_wire_len(dict(base, domains=ds + ["x" * 63 + ".example.org"])) <= P._MRTT_AR_WIRE_MAX:
+            ds.append("d%04d.a-rather-long-example-domain-name-for-tests.org" % len(ds))   # < 500 a list, the panel's own limit
+        for n in range(1, 64):                               # the last name's first label: one byte of JSON at a time
+            w = P._mrtt_ar_wire_len(dict(base, domains=ds + ["x" * n + ".example.org"]))
+            if w > P._MRTT_AR_WIRE_MAX:
+                return dict(base, domains=ds + ["x" * (n if over else n - 1) + ".example.org"])
+        raise AssertionError("no edge")
+    AT, OVER = edge(False), edge(True)
+    wa, wo = P._mrtt_ar_wire_len(AT), P._mrtt_ar_wire_len(OVER)
+    check("…and its count is the node's, at the edge: the largest rule the cap takes is sent, the next one up is dropped",
+          wa <= P._MRTT_AR_WIRE_MAX < wo and N._mrtt_ar_fits("m", N._csqtt_app_routing(P._ar_for_node(AT), False))
+          and N._mrtt_ar_fits("m", N._csqtt_app_routing(P._ar_for_node(OVER), False)) is None, (wa, wo))
+    RUFIT = dict(AT, apps_mode="except", template_apps=True, domains=AT["domains"][:-40])   # 40 names give room for the 61 apps
+    RUOVER = dict(AT, apps_mode="except", template_apps=True)                               # the cap's rule + the 61 apps
+    check("…the Russian apps switch counted as the node gets it (the 61 apps in its packages)",
+          P._mrtt_ar_wire_len(RUOVER) > P._mrtt_ar_wire_len(AT) + 1500
+          and P._mrtt_ar_wire_len(RUFIT) <= P._MRTT_AR_WIRE_MAX < P._mrtt_ar_wire_len(RUOVER)
+          and N._mrtt_ar_fits("m", N._csqtt_app_routing(P._ar_for_node(RUFIT), False))
+          and N._mrtt_ar_fits("m", N._csqtt_app_routing(P._ar_for_node(RUOVER), False)) is None,
+          (P._mrtt_ar_wire_len(RUFIT), P._mrtt_ar_wire_len(RUOVER)))
+    ST = tempfile.mkdtemp(dir=TMP)
+    np_, rp_ = os.path.join(ST, "nodes.json"), os.path.join(ST, "users.json")
+    REC = {"listen": "0.0.0.0:46000", "tun_addr": "10.66.80.1/24", "max_passwords": 500}
+    json.dump({"n1": {"name": "n1", "csqtt": {
+        "m1": dict(REC, line="mrtt", fork="mrtt"),
+        "m2": dict(REC, listen="0.0.0.0:46002", tun_addr="10.66.82.1/24", line="mrtt", fork="mrtt", app_routing=OVER),   # stored before the check
+        "c25": dict(REC, listen="0.0.0.0:46001", tun_addr="10.66.81.1/24", line="2.5")}}}, open(np_, "w"))
+    json.dump({"users": {"u1": {"name": "alice"}}, "groups": {}, "peers": {}}, open(rp_, "w"))
+    D = {"fleet": {}, "nodes_path": np_, "roster_path": rp_, "node_snaps": {"n1": {"csqtt_lines": ["2.1", "2.5", "mrtt"]}},
+         "node_seen": {}, "panel_settings": {}, "stats_dir": ST}
+    P.Handler.deps = D
+    SET = lambda iface, **b: P.api("POST", "/api/csqtt/set", {}, dict({"node": "n1", "iface": iface}, **b), D)
+    def stored(iface):
+        return json.load(open(np_))["n1"]["csqtt"][iface]
+    c1, _ = SET("m1", app_routing=AT)
+    c2, r2_ = SET("m1", app_routing=OVER)
+    check("an MRTT server's rule at the cap is saved; one byte of JSON more is refused, saying its size and MRTT's limit",
+          c1 == 200 and c2 == 400 and r2_.get("error_vars") == {"v1": str(wo), "v2": str(P._MRTT_AR_WIRE_MAX)}
+          and stored("m1").get("app_routing", {}).get("domains") == AT["domains"], (c1, c2, r2_))
+    c3, r3 = SET("m1", app_routing=RUOVER)
+    c3b, _ = SET("m1", app_routing=RUFIT)
+    check("…the Russian apps switch that takes it over the cap is refused; with room for them it is saved",
+          c3 == 400 and "bytes as MRTT receives it" in r3.get("error", "") and c3b == 200 and stored("m1").get("template_apps") is None
+          and stored("m1")["app_routing"].get("template_apps") is True, (c3, r3, c3b))
+    c4, r4 = SET("m1", app_routing_except=[{"who": {"users": ["u1"]}, "app_routing": OVER}])
+    check("…and an exception's rule over it, named by its number", c4 == 400 and r4.get("error_key") == "Exception {v1}: {v2}"
+          and r4["error_vars"]["v1"] == "1" and r4["error_vars"]["v2"].get("error_vars", {}).get("v1") == str(wo), (c4, r4))
+    c5, _ = SET("c25", app_routing=OVER)
+    c6, r6 = SET("c25", fork="mrtt")
+    check("a 2.5 server keeps the same rule (no cap there); moving it to MRTT with it is refused",
+          c5 == 200 and c6 == 400 and "bytes as MRTT receives it" in r6.get("error", "") and stored("c25").get("line") == "2.5", (c5, c6, r6))
+    c7, _ = SET("m2", stopped=True)
+    c8, _ = SET("m2", restart=1)
+    check("Stop and Restart of an MRTT server whose rule was stored over the cap before this check still pass",
+          c7 == 200 and c8 == 200 and stored("m2").get("stopped") is True, (c7, c8))
+except Exception as e:
+    check("[5] the panel half ran", False, repr(e))
 
 print("\n[6] the catalog")
 TC = P.TURN_CLIENTS
@@ -282,12 +351,13 @@ check("the MRTT app speaks mrtt only, one-tap on Android", m.get("csqtt_lines") 
 tre = m["platforms"]["android"].get("tag_re", "")
 check("…its stable releases, a fix release too, not -legacy or a beta",
       [t for t in ("v1.3", "v1.1", "v1.3.1", "v1.3-beta1", "v2.5.0-legacy", "v2.1.9-legacy") if re.search(tre, t)] == ["v1.3", "v1.1", "v1.3.1"], tre)
-check("Rawline speaks 2.5 only (its releases speak MRTT 1.0, which no server runs now)", TC["rawline"].get("csqtt_lines") == ["2.5"])
+check("Rawline speaks 2.5 and mrtt (MRTT 2.x from Rawline 1.2.3 / RawlineMobile 1.2.0)", TC["rawline"].get("csqtt_lines") == ["2.5", "mrtt"])
 speakers = sorted(cid for cid, c in TC.items() if "mrtt" in (c.get("csqtt_lines") or []))
-check("no other app speaks mrtt", speakers == ["mrttapp"], speakers)
+check("no other app speaks mrtt", speakers == ["mrttapp", "rawline"], speakers)
 cm, cc = P._turn_compat("mrtt"), P._turn_compat("csqtt")
-check("the fork mrtt offers the MRTT app only, with no client settings; csqtt's offers no MRTT app",
-      cm == {"mrttapp": "native"} and P._client_schema_for("mrtt", "mrttapp") == [] and "mrttapp" not in cc and mf.get("clients") == ["mrttapp"], (cm, sorted(cc)))
+check("the fork mrtt offers the MRTT app (native) and Rawline (friendly), with no client settings; csqtt's offers no MRTT app",
+      cm == {"mrttapp": "native", "rawline": "friendly"} and P._client_schema_for("mrtt", "mrttapp") == [] and P._client_schema_for("mrtt", "rawline") == []
+      and "mrttapp" not in cc and mf.get("clients") == ["mrttapp"], (cm, sorted(cc)))
 
 print("\n[7] the link")
 JS = r"""
@@ -333,8 +403,9 @@ check("…the server sheet gives `tpl` from the line it will run (MRTT: off), to
       and '<${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>' in tj
       and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl}/>' in tj and "arSummary(ar, arTpl)" in tj)
 mr = re.findall(r'T\("((?:[^"\\]|\\.)*MRTT app[^"]*)"', tj)
-check("the MRTT texts ask for no VK or MAX sign-in (the 1.6+ app takes its TURN through VK Teams with none) and name no Rawline",
-      len(mr) >= 3 and all("Rawline" not in s and "VK or MAX" not in s and "sign" not in s for s in mr), mr)
+need = [s for s in mr if "needs an MRTT app" in s]
+check("the MRTT texts ask for no VK or MAX sign-in (the 1.6+ app takes its TURN through VK Teams with none); those that say what a device needs name Rawline beside it",
+      len(need) >= 3 and all("Rawline" in s for s in need) and all("VK or MAX" not in s and "sign" not in s for s in mr), mr)
 check("…each in Russian too, none with a sign-in", all(('"%s":' % s) in ru for s in mr) and "со входом в VK или MAX" not in ru
       and "войдите в приложении в VK или MAX" not in ru
       and '"Open the mrtt:// link in the MRTT app, or scan the QR.":\n    "Откройте ссылку mrtt:// в приложении MRTT или отсканируйте QR.",' in ru)
@@ -342,7 +413,10 @@ check("an MRTT server shows no extra-flags fold, and its Client DNS hint reads n
       '${line === "mrtt" ? null : html`<${Disclosure} title=${T("Server parameters")}' in tj
       and 'params=${onMrtt ? "" : cfg.params || ""}/>' in tj)
 card = pu[pu.index("export function TargetCardCsqtt("):pu.index("// The clients a WDTT fork can drive")]
-check("the csqtt device card carries no VK note (no csqtt or MRTT link carries a VK link)", "vk-note" not in card and "vkNote" not in card)
+# card calls (1.8.13): the note is back, and only where the link's app reports one missing — an MRTT link never does (its app
+# takes its TURN itself), MCRF's csqtt link does when the user has no VK link (turn-artifacts.js csqttArtifact's vkMissing)
+check("the csqtt device card's VK note follows the artifact alone (an MRTT link never reports one)",
+      "const vkNote = dc.art && dc.art.vkMissing ?" in card and "${uri ? vkNote : null}" in card)
 
 print("\n[9] shared speed limits")
 N._limits_speeds = lambda snap, devs: {}                                  # nobody moving this pass

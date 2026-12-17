@@ -16,6 +16,16 @@ swg-panel the same way the `wdtt/` forks are, plus a reproducible build.
 - **`build.sh <out> [amd64|arm64]`** — clone→checkout pin→apply patch→`cargo zigbuild` static musl binary.
   Needs rustup 1.97.1 + zig + cargo-zigbuild.
 
+## csqtt 2.6.0 (line 2.5, published 2026-12-16)
+
+`csqtt-2.6.0` is built from our own repository, [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt), with no patch:
+the swg-panel integration is in the source. **`2.6/build.sh`** fetches its pinned commit and runs that source's own recipe
+(`ci/Dockerfile.server`, `ci/build-server.sh`), then refuses a result that is not the server the 2.6.0 app carries, by sha256.
+It speaks the 2.5 wire, so it is a build of line 2.5: the panel sends it to a node whose `swg-noded` writes the two scanner
+protections into `desired.json` (they are ON when absent), and never sends a server on it a 2.5 build again.
+Published bytes: amd64 `753ba7a2…`, arm64 `d1632f22…`. Rig (`.campaign/rigs/csqtt25.sh` A I X S M R, a 2.6.0 client) on the
+published amd64 bytes, with both protections on and with both off: every result as 2.5.3's. arm64: built, not run.
+
 ## csqtt 2.5.3 (line 2.5, published 2026-10-27)
 
 `csqtt-2.5.3` is amurcanov's 2.5 server as the community repository [Afteroid/csqttr](https://github.com/Afteroid/csqttr)

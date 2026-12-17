@@ -1000,7 +1000,7 @@ export function turnConnRows(nodeId, iface, service) {
   const onT = (t) => t.node === nodeId && t.iface === iface && t.online && t.viaTurn === service;
   return (Store.recon.peers || []).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge, pid: p.id }; })
     .sort(_byHandshake);
 }
 
@@ -1010,27 +1010,118 @@ export function wdttConnRows(nodeId, iface) {
   const onT = (t) => t.node === nodeId && t.iface === iface && t.online;
   return (Store.recon.peers || []).filter(p => p.targets.some(onT))
     .map(p => { const t = p.targets.find(onT) || {};
-      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge }; })
+      return { title: p.title || p.name || T("(device)"), user: p.unassigned ? T("val|Unassigned") : (p.name || T("(unnamed)")), ip: t.ip || "", unassigned: !!p.unassigned, lastAge: p.lastHandshakeAge, pid: p.id }; })
     .sort(_byHandshake);
 }
 
-export function OnlPop({ title, rows, peer, orphans, orphHref, trigger, cls, count, hoverOnly }) {
+// ── live streams in the list a server's online count opens (1.8.13 card 7, docs/ONLINE-STREAMS-PLAN.md §4) ────────────────
+// The cards keep today's count; only the list changes: its header gets the server's total streams, each device row its own,
+// then a row for any other device with live streams here, then «other clients» for the streams no row holds. Each list reads
+// its card's OWN report: on a failover pair a peer's target takes the member that serves it, so a sum taken from the targets
+// would count the mirror's streams under the primary's card. A server that reports nothing (an old build, a Docker hackdiaz,
+// a proxy whose log lines are not kept), or whose node is not live (its last report is not now — while a failover mirror
+// serves its devices, its card still counts them): null — the list exactly as today.
+const _isCount = v => typeof v === "number" && isFinite(v) && v >= 0;
+// The recon's peers by id, by WDTT / csqtt password and by (node, interface, address) — built once per peers array (K7b's rule)
+const _streamIdx = new WeakMap();
+function streamIdx() {
+  const peers = Store.recon.peers || [];
+  let m = _streamIdx.get(peers);
+  if (!m) {
+    m = { id: new Map(), wdtt: new Map(), csqtt: new Map(), at: new Map() };
+    for (const p of peers) {
+      m.id.set(p.id, p);
+      if (p.wdtt_password) m.wdtt.set(p.wdtt_password, p);
+      if (p.csqtt_password) m.csqtt.set(p.csqtt_password, p);
+      for (const t of p.targets || []) if (t.ip) m.at.set(t.node + "|" + t.iface + "|" + String(t.ip).split("/")[0], p);
+    }
+    _streamIdx.set(peers, m);
+  }
+  return m;
+}
+// Today's rows, each with its own `streams` (null: none here), then a row for each other device holding streams here; what
+// the rows do not hold of `total` is «other clients». keyOf(row) names a row's key in `by` ({key: streams}); peerOf(key) the
+// device a key belongs to that today's rows do not name ({p, ip}), or null — its streams then stay «other clients».
+function joinStreams(conn, total, by, keyOf, peerOf, note) {
+  const seen = new Set();
+  const rows = conn.map(r => {
+    const k = keyOf(r), n = k != null ? by.get(k) || 0 : 0;
+    if (n) seen.add(k);
+    return { ...r, streams: n || null };
+  });
+  for (const [k, n] of by) {
+    const add = seen.has(k) ? null : peerOf(k);
+    if (!add) continue;
+    seen.add(k);
+    rows.push({ title: add.p.title || add.p.name || T("(device)"), user: add.p.unassigned ? T("val|Unassigned") : (add.p.name || T("(unnamed)")),
+                ip: add.ip || "", unassigned: !!add.p.unassigned, lastAge: null, pid: add.p.id, streams: n, added: true });
+  }
+  const listed = rows.reduce((a, r) => a + (r.streams || 0), 0);
+  return { rows, st: { total, other: Math.max(0, total - listed), perDev: true, note: !!note } };
+}
+// A WDTT or csqtt server (`kind`), from its own snapshot row: `streams` its total, `passwords[pw].streams` a device's. MRTT's
+// server says its total only: the header gets it, the rows stay as today.
+export function selfStreams(kind, node, row, conn) {
+  const total = row && row.streams;
+  if (nodeStale(node)) return null;
+  if (!_isCount(total)) return null;
+  if (kind === "csqtt" && row.line === "mrtt") return { rows: conn, st: { total, other: 0, perDev: false, note: false } };
+  const idx = streamIdx(), key = kind === "csqtt" ? "csqtt_password" : "wdtt_password", pws = row.passwords || {};
+  const by = new Map();
+  for (const pw of Object.keys(pws)) {
+    const n = (pws[pw] || {}).streams;
+    if (_isCount(n) && n > 0) by.set(pw, n);
+  }
+  return joinStreams(conn, total, by, r => { const p = idx.id.get(r.pid); return (p && p[key]) || null; },
+    pw => { const p = idx[kind].get(pw); return p ? { p, ip: (pws[pw] || {}).ip } : null; }, false);
+}
+// A hackdiaz proxy, from its own row: `streams_by` {device address | "other": live sessions}, read by the node from the proxy's
+// log lines. A device is found by its address on the interface the proxy forwards to (`iface`) — the address its link's client
+// id carries (turn-artifacts.js stableCid). Its list ends with one line: hackdiaz holds a dead stream for 30 minutes.
+export function turnStreams(node, iface, tp, conn) {
+  const sb = tp && tp.streams_by;
+  if (!sb || typeof sb !== "object" || Array.isArray(sb) || nodeStale(node)) return null;
+  const idx = streamIdx(), by = new Map();
+  let total = 0;
+  for (const k of Object.keys(sb)) {
+    const n = sb[k];
+    if (!_isCount(n) || !n) continue;
+    total += n;
+    if (k !== "other") by.set(k, n);
+  }
+  return joinStreams(conn, total, by, r => String(r.ip || "").split("/")[0] || null,
+    ip => { const p = idx.at.get(node + "|" + iface + "|" + ip); return p ? { p, ip } : null; }, true);
+}
+// A list's drawn rows: today's first `cap` as today, then the added devices (also up to `cap`) — never cut off behind a busy
+// server's own rows. Without added rows: rows.slice(0, cap), as today.
+const _capRows = (rows, cap) => { const add = rows.filter(r => r.added);
+  return add.length ? rows.filter(r => !r.added).slice(0, cap).concat(add.slice(0, cap)) : rows.slice(0, cap); };
+const _streamsCt = (st, r) => !st || !st.perDev ? null
+  : html`<span class=${"on-ct" + (r.streams ? "" : " none")}>${r.streams ? plural(r.streams, "stream") : "—"}</span>`;
+
+// `st`: the server's live streams (selfStreams / turnStreams), or nothing — then the list is today's, untouched
+export function OnlPop({ title, rows, peer, orphans, orphHref, trigger, cls, count, hoverOnly, st }) {
   const tab = peer ? "peers" : "users";                  // this bubble lists peers, or users
   const n = count != null ? count : rows.length;         // the headline number (users tag overrides it: users + loose peers, not row count)
+  const today = st ? rows.filter(r => !r.added) : rows;   // the footer counts today's rows: the devices streams added are drawn
+  const addCut = Math.max(0, rows.length - today.length - 10);   // …up to 10 of them; the rest are named as a number, as on a phone
   const src = useRef(null);
   if (isMobile()) {
     if (!src.current) src.current = {};
-    _onlSrc.set(src.current, { title, rows, peer, n, orphans });
+    _onlSrc.set(src.current, { title, rows, peer, n, orphans, st });
     return onlTap(cls, () => openChildOrRoot(html`<${OnlineListSheet} src=${src.current}/>`), trigger(n));
   }
   const renderRow = peer
-    ? r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.title}</span><span class="on-user faint">${r.user}${r.iface ? " · " + r.iface : ""}${r.ip ? " · " + r.ip : ""}</span></div>`
+    ? r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.title}</span><span class="on-user faint">${r.user}${r.iface ? " · " + r.iface : ""}${r.ip ? " · " + r.ip : ""}</span>${_streamsCt(st, r)}</div>`
     : r => html`<div class=${"onrow" + (r.unassigned ? " un" : "")}><span class="on-name">${r.name}</span><span class="on-ct">${r.count} <span class="faint">${pluralWord(r.count, "device")}</span></span></div>`;
-  return html`<${Popover} cls=${"onlinetag " + (cls || "")} hoverOnly=${hoverOnly} trigger=${trigger(n)}>
-    <a class="onpop-h onpop-link" href="#/connections" onClick=${openLiveTab(tab)}>${title} · ${n} →</a>
-    ${rows.length ? rows.slice(0, 10).map(renderRow) : html`<div class="onrow faint">${peer ? T("no devices online") : T("no one online")}</div>`}
+  return html`<${Popover} cls=${"onlinetag " + (cls || "")} popCls=${st ? "st" : undefined} hoverOnly=${hoverOnly} trigger=${trigger(n)}>
+    <a class="onpop-h onpop-link" href="#/connections" onClick=${openLiveTab(tab)}>${title} · ${n}${st ? " · " + plural(st.total, "stream") : null} →</a>
+    ${rows.length ? _capRows(rows, 10).map(renderRow) : html`<div class="onrow faint">${peer ? T("no devices online") : T("no one online")}</div>`}
+    ${addCut ? html`<div class="onrow faint">${T("and {n} more", { n: addCut })}</div>` : null}
+    ${st && st.other ? html`<div class="onrow un"><span class="on-name">${T("other clients")}</span><span class="on-user faint"></span><span class="on-ct">${plural(st.other, "stream")}</span></div>` : null}
+    ${st && st.note ? html`<div class="onrow"><span class="faint on-note">${T("hackdiaz holds a dropped stream for up to 30 min")}</span></div>` : null}
     ${orphans ? html`<a class="onpop-orph" href=${orphHref || "#/connections"} onClick=${openLiveTab("peers")}>${T("{v1} unmanaged orphan", { v1: plural(orphans, "device") })}</a>` : null}
-    ${rows.length > 10 ? html`<a class="onpop-viewall" href="#/connections" onClick=${openLiveTab(tab)}>${T("view all {n} connections →", { n: rows.length })}</a>` : null}
+    ${today.length > 10 ? html`<a class="onpop-viewall" href="#/connections" onClick=${openLiveTab(tab)}>${T("view all {n} connections →", { n: today.length })}</a>` : null}
   </${Popover}>`;
 }
 
@@ -1411,15 +1502,23 @@ export function OnlineUsersTag({ nodeId, cls, trigger, presence, rangeLabel }) {
 // opening its user, and Close + Open Live on the bottom line.
 const ONLINE_SHEET_CAP = 20;
 // The rows, as the sheets draw them: a device (title; owner · interface · address; how long ago) or a person (name; devices)
-function onsheetRows(rows, peers) {
-  return html`<div class="onsheet-list">${rows.slice(0, ONLINE_SHEET_CAP).map((r, i) => {
+// `st`: a server's live streams (OnlPop's) — each device's on its right in place of how long ago, «other clients» last
+function onsheetRows(rows, peers, st) {
+  const side = r => !peers ? plural(r.count, "device")
+    : st && st.perDev ? (r.streams ? plural(r.streams, "stream") : "—")
+    : (r.lastAge != null ? seen(r.lastAge) : "");
+  const drawn = _capRows(rows, ONLINE_SHEET_CAP);
+  return html`<div class="onsheet-list">${drawn.map((r, i) => {
     const open = !peers && r.uid ? () => { closeModal(); revealUser(r.uid); } : null;
     return html`<div class=${"onsheet-row" + (open ? " clk" : "")} key=${i} onClick=${open}>
       <span class="dot"></span>
       <span class="onsheet-main"><b>${peers ? r.title : r.name}</b>${peers ? html`<span class="onsheet-sub">${[r.user, r.iface, r.ip].filter(Boolean).join(" · ")}</span>` : null}</span>
-      <span class="onsheet-side">${peers ? (r.lastAge != null ? seen(r.lastAge) : "") : plural(r.count, "device")}</span>
-    </div>`; })}</div>
-    ${rows.length > ONLINE_SHEET_CAP ? html`<div class="hint">${T("and {n} more", { n: rows.length - ONLINE_SHEET_CAP })}</div>` : null}`;
+      <span class="onsheet-side">${side(r)}</span>
+    </div>`; })}${st && st.other ? html`<div class="onsheet-row onsheet-other" key="other">
+      <span class="dot"></span><span class="onsheet-main"><b>${T("other clients")}</b></span><span class="onsheet-side">${plural(st.other, "stream")}</span>
+    </div>` : null}</div>
+    ${rows.length > drawn.length ? html`<div class="hint">${T("and {n} more", { n: rows.length - drawn.length })}</div>` : null}
+    ${st && st.note ? html`<div class="hint">${T("hackdiaz holds a dropped stream for up to 30 min")}</div>` : null}`;
 }
 const onsheetFoot = tab => html`<button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button>
   <button class="btn btn-primary" onClick=${() => { closeModal(); openLiveTab(tab)({ stopPropagation() {} }); go("#/connections"); }}>${T("Open Live")}</button>`;
@@ -1443,8 +1542,8 @@ const _onlSrc = new WeakMap();   // keyed by each count's own ref object: a coun
 function OnlineListSheet({ src }) {
   useStore();
   const d = _onlSrc.get(src) || { title: T("Online devices"), rows: [], peer: true, n: 0 };
-  return html`<${Sheet} title=${d.title + " · " + d.n} noGuard=${true} foot=${onsheetFoot(d.peer ? "peers" : "users")}>
-    ${!d.rows.length ? html`<div class="empty"><b>${d.peer ? T("no devices online") : T("no one online")}</b></div>` : onsheetRows(d.rows, d.peer)}
+  return html`<${Sheet} title=${d.title + " · " + d.n + (d.st ? " · " + plural(d.st.total, "stream") : "")} noGuard=${true} foot=${onsheetFoot(d.peer ? "peers" : "users")}>
+    ${!d.rows.length ? html`<div class="empty"><b>${d.peer ? T("no devices online") : T("no one online")}</b></div>` : onsheetRows(d.rows, d.peer, d.st)}
     ${d.orphans ? html`<div class="hint">${T("{v1} unmanaged orphan", { v1: plural(d.orphans, "device") })}</div>` : null}
   <//>`;
 }
@@ -1577,6 +1676,7 @@ export function evItem(e) {
   if (e.kind === "peer") return "Peer";   // i18n-keys: canonical EV_ITEMS value
   if (e.kind === "user") return "User";
   if (e.kind === "group") return "User";   // a group lives on the Users screen (docs/GROUPS-PLAN.md G11)
+  if (e.kind === "message") return "User";   // …and so do messages (card messages)
   if (e.kind === "panel") return v === "Panel updated" ? "Update" : "Settings";   // i18n-keys: e.verb is the SERVER's English — never compare it to a translation
   if (e.kind === "settings") return "Settings";   // the VK pool rows (the panel writes kind "settings") — they read as a Node before
   if (/interface/i.test(v)) return "Interface";       // kind === node from here
@@ -1598,7 +1698,9 @@ export function evClick(e) {
   if (item === "Peer") return gone ? { href: "#/peers" } : { href: "#/peers", on: () => revealPeerInPeersById(e.id) };   // i18n-keys: canonical EV_ITEMS value
   // a group's id is not a user's: it opens Users → Groups, never revealUser
   if (e.kind === "group") return { href: "#/users", on: () => { usersView.mode = "groups"; usersView.gq = ""; usersView.gpage = 1; clearUserFilters(); go("#/users"); Store.apply(); } };
-  if (item === "User") return gone ? { href: "#/users" } : { href: "#/users", on: () => revealUser(e.id) };
+  if (e.kind === "message") return { href: "#/users", on: () => { usersView.mode = "messages"; go("#/users"); Store.apply(); } };
+  // a row about many users at once names none (a big take-over's summary): it opens Users, with no one to reveal
+  if (item === "User") return gone || !e.id ? { href: "#/users" } : { href: "#/users", on: () => revealUser(e.id) };
   if (item === "Settings") return { href: "#/panel/settings", on: () => { setPendingSection((e.id && e.id !== "settings") ? e.id : null); go("#/panel/settings"); } };
   if (item === "Update") return null;                 // panel version bump / update lifecycle — nothing to open
   if (/\b(removed node|uninstalled)\b/i.test(v)) return { href: "#/nodes" };   // the node is gone

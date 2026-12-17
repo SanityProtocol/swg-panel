@@ -124,6 +124,7 @@ Run: python3 tests/failover_selftest.py   (0 = pass)
      upd-manage   the reinstall is let through on a B that cannot manage proxies
      sc-has       a WDTT device online nowhere is read on the primary, not the live member running the server
      srv-title    B's WDTT / csqtt copy does not follow A's title
+     fo-msg       a take-over leaves a message to A's csqtt server naming A's (B's sync then sends it nowhere; messages F2)
      pf-dns-kind  the preview's dns warning carries no kind
      rbl-clash    the partner's subnet is still a clash at a far node that returns by link (B withheld, §4.4)
      rbl-to       both records keep `to S` (two routes for one subnet — the first installed wins)
@@ -290,6 +291,8 @@ PLANTS = {   # (file, anchor, replacement)
     "upd-manage": ("panel", '''_FoTurn().b(None, (snaps or {}).get(b)))):''', '''_FoTurn._rows((snaps or {}).get(b)))):'''),
     "sc-has": ("recon", '''          ssn = pair.find(onl) || pair.find(has) || t.node;''', '''          ssn = pair.find(onl) || t.node;'''),
     "srv-title": ("panel", '''"web_port",\n                  "title")''', '''"web_port")'''),
+    "fo-msg": ("panel", '''    messages_servers_moved(roster, lambda x: bid + x[len(aid):] if x.startswith(aid + "|") and x[len(aid) + 1:] in hs else x, now_)''',
+               '''    pass'''),
     "pf-dns-kind": ("panel", '''warn["dns"].append({"iface": n, "kind": k.kind, "host": host})''', '''warn["dns"].append({"iface": n, "host": host})'''),
     "keep-confirm": ("panel", '''        cut = bid if not take else aid                 # the member whose clients this cuts off''',
                      '''        cut = aid'''),
@@ -1543,7 +1546,15 @@ def sec14():
     nt = t_fleet(); P.failover_mirror(DEPS, nt, "nb", snaps, seen, now=NOW)
     sn = dict(snaps, nb={"interfaces": {"awg0": snap_iface()}, "wdtt": [w_row()], "csqtt": [w_row("csqtt1", pub="")]})
     rt = json.loads(json.dumps(r))
+    _t = int(time.time())
+    rt["messages"] = {"m1": {"text": "x", "rev": 1, "created_at": _t, "expires_at": _t + 86400, "who": {"servers": ["na|csqtt1"]}},
+                      "m2": {"text": "y", "rev": 1, "created_at": _t, "expires_at": _t + 86400,
+                             "who": {"servers": ["na|csqtt9"], "users": ["u2"]}}}
     moved, left, removed = P.failover_takeover(nt, rt, "na", "nb", P._fo_holds(nt, sn, "na", "nb", True), sn)
+    check("[14] a message to a server B took over names B's server (messages, review F2); one B did not take keeps A's",
+          ((rt.get("messages") or {}).get("m1") or {}).get("who") == {"servers": ["nb|csqtt1"]}
+          and ((rt.get("messages") or {}).get("m2") or {}).get("who") == {"servers": ["na|csqtt9"], "users": ["u2"]},
+          rt.get("messages"))
     check("[14] take-over moves the servers and their users to B",
           {"wdtt1", "csqtt1"} <= set(moved) and rt["peers"]["pw"]["targets"][0]["node"] == "nb"
           and rt["peers"]["pc"]["targets"][0]["node"] == "nb", (moved, left, rt["peers"]["pw"]))

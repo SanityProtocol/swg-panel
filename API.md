@@ -165,10 +165,10 @@ no webhooks configured.
 
 ## The CSQTT app's API
 
-A second, separate surface: seven routes under `/api/app/v1` for the **CSQTT phone app**. The app installs a node (or a
-master) on a server over SSH and then asks its panel for four things: which node a box is, a node's record, a csqtt
-server on that node, and a device for the phone itself. Unlike the read-only API above, it **can change the fleet**,
-within those four things.
+A second, separate surface: eight routes under `/api/app/v1` for the **CSQTT phone app**. The app installs a node (or a
+master) on a server over SSH and then asks its panel for five things: which node a box is, a node's record, a csqtt
+server on that node, a device for the phone itself, and that server's own VK or Dion sign-in handed over from the phone.
+Unlike the read-only API above, it **can change the fleet**, within those five things.
 
 - **Its own access, not an API token.** An app is paired with a one-time code and gets a token of its own (`swgat_…`).
   A read-only token (`swgp_…`) opens none of these routes, and an app's token opens nothing else in the panel.
@@ -216,17 +216,26 @@ panel answers 404 there).
 | `POST nodes` `{name, vps, endpoint_host?}` | a node's record: `{id, name, token, ref}` |
 | `POST nodes/{id}/delete` | removes a record this app made, while no node has ever synced with it |
 | `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: what the panel's own create sheet would propose, moved past anything the create refuses. The host is the first of these the create takes: the node's endpoint, its other names, its reported addresses (public ones first); with none, `0.0.0.0` (every address) |
-| `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | a csqtt server at line 2.5, made as the panel's own create sheet makes one |
-| `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | this phone's device there: `{host, port, line, password, hashes, disabled?}` |
+| `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | a csqtt server at line 2.5, made as the panel's own create sheet makes one — with both scanner protections on (a server from csqtt 2.6 answers only apps with the check, and takes no WRAP start) |
+| `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | this phone's device there: `{host, port, line, password, hashes, teams?, dion?, calls?, prov?, disabled?}` |
+| `POST nodes/{id}/csqtt/{iface}/account` `{kind, cookies? \| token? \| remove?}` | hands the server its own VK or Dion sign-in (`kind`: `vk`, `dion`): `{pending, remove}` |
 
 - `key` is `sha256("swg-app-node\0" + sha256hex(node token))`, computed on the box. It is never the token's own hash.
 - `POST nodes` again with the same `vps`, while no node has synced with the record: the same record with a fresh
   token, and the retry's `name` and (when given) `endpoint_host`. Once a node has synced: `409 node_synced`.
 - `POST …/csqtt` creates and never edits: the same request again answers as the first did, other values answer
   `409 exists`.
-- `POST …/device` again answers the same device. `hashes` go to a user made for this phone, after the links the VK pool
-  gives it; a user the phone already has a device under keeps its own. The answer's `hashes` is always empty: a csqtt://
-  link carries no VK call hashes.
+- `POST …/device` again answers the same device. `hashes` (VK call links or their hashes, VK Teams links and Dion rooms,
+  at most 6 of each kind) go to a user made for this phone, after the links the pool gives it; a user the phone already
+  has a device under keeps its own. The answer's `hashes` are the device's VK call hashes, as its csqtt:// link carries
+  them. On a 2.5-line server the answer also carries what the CSQTT app's link carries, each only when it has a value:
+  `teams` and `dion` (whole links: the user's VK Teams links and Dion rooms; a csqtt 2.6 server running «По ссылкам» puts
+  its own first), `calls` (`hashes` or `server`, as the 2.6 server runs; absent for the app's own call), `prov` (`dion`;
+  absent for VK, and under `server`).
+- `POST …/account` gives a server from csqtt 2.6 its own VK account (`cookies` of a sign-in, or a `token` `vk1.a.…`) or
+  Dion account (its two cookies `vc-authentication-token=…; vc-refresh-token=…`, or `vc-access-token` for the first, Dion's older name), or takes one away (`remove: true`). The panel
+  relays it to the server with the node's next sync and keeps none of it; the server checks it with VK or Dion, and the
+  panel's window of that server shows what it reports. A server on an older build: `409 needs_26`.
 - `csqtt.why`, when no 2.5 server can be made on the node: `off`, `not_managed`, `arch` or `old`.
 - A server's `state`: `stopped`, `failed` (with `reason`), `running` or `starting`.
 
@@ -238,6 +247,9 @@ panel answers 404 there).
 | `not_yours` | 403 | deleting a node this app did not add |
 | `node_synced` | 409 | the record has a node behind it |
 | `node_offline` (with `synced`) | 409 | the panel holds no report of the node yet: wait and ask again |
+| `needs_26` | 409 | the server runs a csqtt build before 2.6, which takes no account |
+| `not_reported` | 409 | the node has not reported that server yet: wait for its next sync and ask again |
+| `node_update` | 409 | the node's swg-noded is too old to hand a server its account: update the node |
 | `csqtt_unavailable` (with `why`) | 409 | as `csqtt.why` |
 | `exists` | 409 | a server of that name with other settings |
 | `server_full` | 409 | no address left on that server |

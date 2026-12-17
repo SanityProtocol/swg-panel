@@ -33,14 +33,14 @@ import { orphCount, OnlinePeersTag, OnlineUsersTag, MeshStat, meshHealth, DropsP
          serviceIssues, recentActivity, evItem, evAction, evClick, evDecorate, dashState, DASH_RANGES, reachSkipText, reachStaleText,
          promotedAt, promotedBy, foCountTag } from "./views.js";
 import { TurnProxiesBlock, turnEnabled, WdttCard, WDTT_COLOR, ForkTag, ifaceTurnBadges, openEditWdtt, openEditCsqtt,
-         openSetupTurn, wdttRecreateFresh, wdttRestoreIdentity, WdttDeleteSheet, csqttRunLine, csqttLineTag, DeleteTurnSheet } from "./turn.js";
+         openSetupTurn, wdttRecreateFresh, wdttRestoreIdentity, WdttDeleteSheet, ServerForkTag, DeleteTurnSheet } from "./turn.js";
 import { PeerGrid, NodeRail, NodesRailPanel } from "./grids.js";
 import { IgnoredIfacesCard, openOnboardIface, openEditIface, openConnectionEdit, OrphanRow,
          AdoptIfaceSheet, AdoptDormantWdttSheet, AdoptCsqttSheet } from "./iface.js";
 import { openNodeCreate, openNodeEdit, openNodeRemove, openNodeRecover, openNodeRotate, openNodeRollback, openNodeTransferWatch,
          openNodeMigrate, openNodeTransfer, unflagNode, bootCmd, openFailoverSetup, openFailoverResync, openFailoverDetach,
          FoCopy, foCopyText } from "./sheets-crud.js";
-import { ensureVaultUnlocked, ifaceKeyAutoRestore, ifaceKeyRetry } from "./crypto.js";
+import { ensureVaultUnlocked, ifaceKeyAutoRestore, ifaceKeyRetry, subSKCached, takeOver, TakeOverField } from "./crypto.js";
 import { confirmRestoreInterface, confirmRestoreAllInterfaces, openRecreateRekey } from "./peer-actions.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
@@ -178,8 +178,14 @@ function transferTitle(n) {
    interesting is the operator's judgement and not a constant. So it is DISMISSABLE: the tag opens this,
    which says exactly where and exactly when, and offers to clear it. */
 function ArrivedSheet({ n }) {
+  useStore();                                   // a take-over below re-renders it without its section
   const x = n.transferred_from || {};
   const [busy, setBusy] = useState(false);
+  // The users of THIS node whose keys the take-over could not do alone (docs/TRANSFER-KEYS-PLAN.md §6, option C) — the same
+  // count the Users strip shows for the whole panel, narrowed to who has a device here.
+  const onNode = p => (p.targets || []).some(t => t.node === n.id);
+  const sealedHere = subSKCached() ? takeOver.left.filter(uid => Store.peersOfUser(uid).some(onNode)).length : 0;
+  const orphanHere = subSKCached() && takeOver.orphan && Store.unassignedPeers().some(onNode);
   const when = (() => {
     if (!x.at) return T("an unrecorded time");
     const d = new Date(x.at * 1000);
@@ -206,6 +212,10 @@ function ArrivedSheet({ n }) {
     ${x.node_name && x.node_name !== n.name
       ? html`<p class="hint" style="margin:8px 0 0">${T("It was called «{v1}» there.", { v1: x.node_name })}</p>` : null}
     <p class="hint" style="margin:10px 0 0">${T("Anything from before that — its history, its stored baselines — is still on that panel. Clearing this only removes the note here; the node is not touched.")}</p>
+    ${sealedHere || orphanHere ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><div style="flex:1;min-width:0">
+      <b>${sealedHere ? T("Encryption keys of this node's users still sealed by that panel: {v1}.", { v1: plural(sealedHere, "user") })
+                      : T("This node's unassigned devices' configs are still sealed by that panel.")}</b>${" "}${T("Paste its encryption key to take them over.")}
+      <div style="margin-top:10px"><${TakeOverField} from=${x.url || ""}/></div></div></div>` : null}
   <//>`;
 }
 
@@ -844,7 +854,6 @@ export function NodeDetail({ node: rawName }) {
         const wcard = w => {
           const active = w.active === "active"; const awaiting = !!w.await_restore;
           const restoring = (nrec.wdtt_restoring || []).includes(w.iface);
-          const fork = w.fork || "amurcanov";
           const wcfg = (nrec.wdtt_cfg || {})[w.iface] || {};   // desired egress/routing/filters (for the Traffic badge)
           const dtls = String(w.listen || "").split(":").pop() || "";
           const ifn0 = w.iface;   // T-23: name the server, not the fork's product
@@ -859,7 +868,7 @@ export function NodeDetail({ node: rawName }) {
           const badge = html`<span class="iftype wdtt">WDTT</span><span class="ifname">${w.iface}</span>`;
           return html`<a key=${"wdtt-if:" + w.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(w.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_wop && _wop.phase === "busy")) ? badge
-              : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ForkTag} fork=${fork}/>${wconverting
+              : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="wdtt" node=${name} iface=${w.iface}/>${wconverting
                 ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
                 : _wopTag
                 ? _wopTag
@@ -929,7 +938,7 @@ export function NodeDetail({ node: rawName }) {
           const badge = html`<span class="iftype csqtt">CSQTT</span><span class="ifname">${c.iface}</span>`;
           return html`<a key=${"csqtt-if:" + c.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(c.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_cop && _cop.phase === "busy")) ? badge
-              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ForkTag} fork=${c.fork || "csqtt"} suffix=${" " + csqttLineTag(csqttRunLine(name, c.iface))}/>${cconverting
+              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="csqtt" node=${name} iface=${c.iface}/>${cconverting
                 ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
                 : _copTag ? _copTag
                 : !(nrec.csqtt_cfg || {})[c.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "csqtt" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
@@ -1930,6 +1939,7 @@ export function turnUpdBubbleHtml() {
     if (!g) groups.push(g = { fork: r.fork, latest: r.latest, nodes: [], same: r.installed });
     if (!g.nodes.includes(r.node)) g.nodes.push(r.node);
     if (g.same !== r.installed) g.same = "";
+    if (g.latest !== r.latest) g.latest = g.same = "";   // csqtt's differs per node and per line (§2.3; review F12): the sheet says which
   }
   // Ordered by what is READ, not by the key. The server sorts rows by fork id, which was the same string
   // until labels arrived; now "qwdtt" prints as SpaceNeuroX and "wdttplus" as Ivan4537, so an id-ordered list
@@ -1943,10 +1953,10 @@ export function turnUpdBubbleHtml() {
     // Where it is, then what changes. One node is worth naming; several are worth counting, because a list of
     // names in a hover bubble is unreadable and the sheet is one click away.
     const where = g.nodes.length === 1 ? esc(Store.nodeName(g.nodes[0])) : esc(plural(g.nodes.length, "node"));
-    const ver = g.same
-      ? `<span class="mono">${esc(g.same)}</span><span class="verarrow">\u2192</span><span class="mono vernew">${esc(g.latest)}</span>`
-      : `<span class="verarrow">\u2192</span><span class="mono vernew">${esc(g.latest)}</span>`;
-    return `<div class="hub-row"><span class="hub-dot" style="background:${esc(turnColor(g.fork))}"></span><span><b style="color:${esc(turnColor(g.fork))}">${esc(forkPickLabel(g.fork))}</b> <span class="dim">${where}</span><span class="verarrow">\u00b7</span>${ver}</span></div>`;
+    const ver = !g.latest ? "" : g.same
+      ? `<span class="verarrow">\u00b7</span><span class="mono">${esc(g.same)}</span><span class="verarrow">\u2192</span><span class="mono vernew">${esc(g.latest)}</span>`
+      : `<span class="verarrow">\u00b7</span><span class="verarrow">\u2192</span><span class="mono vernew">${esc(g.latest)}</span>`;
+    return `<div class="hub-row"><span class="hub-dot" style="background:${esc(turnColor(g.fork))}"></span><span><b style="color:${esc(turnColor(g.fork))}">${esc(forkPickLabel(g.fork))}</b> <span class="dim">${where}</span>${ver}</span></div>`;
   }).join("");
   // The foot IS the action, not an instruction about one — hostHoverBubble wires any .hub-act inside the
   // bubble and drops the bubble on the way. It matters on touch especially, where the anchor sits underneath.

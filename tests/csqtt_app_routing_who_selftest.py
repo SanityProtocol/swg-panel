@@ -72,7 +72,7 @@ P_PLANTS = {
     "--perturb-nobody": (("[1]",), '        out.append({"who": {k: x for k, x in keep.items() if x}, "app_routing": body})',
                          '        if any(keep.values()):\n            out.append({"who": {k: x for k, x in keep.items() if x}, "app_routing": body})'),
     "--perturb-www": (("[1]",), '        if h.startswith("www."):\n            # www.www', '        if False:\n            # www.www'),
-    "--perturb-cfg": (("[6]",), '"app_routing", "app_routing_except") if k in ov}', '"app_routing") if k in ov}'),
+    "--perturb-cfg": (("[6]",), '"app_routing", "app_routing_except", "ice_lock"', '"app_routing", "ice_lock"'),   # csqtt-26 added keys after it
     "--perturb-keep21": (("[6]",), '            inst.pop("app_routing_except", None)     # …nor its exceptions\n', ''),
 }
 N_PLANTS = {
@@ -116,8 +116,9 @@ def git_show(f):
     return r.stdout
 P0, N0 = load(git_show("swg-panel-server"), "p0", PANEL), load(git_show("swg-noded"), "n0", NODED)
 # [5] judges exceptions, not the build list: the base names the 2.5 build of its day (2.5.1-2), today's panel the newest
-# (2.5.3, S13a) — the base gets today's list, so a newer published build is not read as a change exceptions made
-P0.CSQTT_LINES = P.CSQTT_LINES
+# (2.5.3, S13a) — the base gets today's list, so a newer published build is not read as a change exceptions made. Without 2.6's
+# builds: SNAP's node writes no protections, so today's panel names it none (csqtt26_selftest [3]), a rule the base has not got
+P0.CSQTT_LINES = {l: [(v, t) for v, t in bs if not v.startswith("2.6")] for l, bs in P.CSQTT_LINES.items()}
 for m in (P, P0):
     m._turn_hold_get = lambda *a: None
 SNAP = {"csqtt_lines": ["2.1", "2.5"]}
@@ -332,7 +333,10 @@ try:
         b = json.dumps(P0._csqtt_reply(copy.deepcopy(ROSTER), copy.deepcopy(f), "n1", snap=SNAP), sort_keys=False)
         check("the sync reply: %s" % label, a == b, (a[:200], b[:200]))
         for iface, inst in json.loads(a).items():
-            check("desired.json %s: %s" % (iface, label), N._csqtt_desired_body(inst) == N0._csqtt_desired_body(inst))
+            # csqtt-26 adds line 2.5's protections and «Calls» to every 2.5 body on purpose (held by tests/csqtt26_selftest.py
+            # [7]); set aside, the body is still the base's
+            _b = {k: v for k, v in json.loads(N._csqtt_desired_body(inst)).items() if k not in ("ice_lock", "dtls_only", "vk_calls")}
+            check("desired.json %s: %s" % (iface, label), json.dumps(_b) == N0._csqtt_desired_body(inst))
     a = P._csqtt_reply(ROSTER, fleet(), "n1", snap=SNAP)
     b = P0._csqtt_reply(ROSTER, fleet(exc=None), "n1", snap=SNAP)
     check("exceptions on one server leave the others' replies as they were", a["csqtt2"] == b["csqtt2"] and a["csqtt3"] == b["csqtt3"])

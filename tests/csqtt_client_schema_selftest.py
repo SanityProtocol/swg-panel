@@ -11,8 +11,9 @@ from build 364) handed a csqtt server SEVEN knobs from anton48's VK-turn transpo
 
     numConnections · useUDP · dnsServers · turnServerOverride · serverName · vkAuth · obfProfile
 
-none of which csqtt has — it uses no VK relay, has no rtpopus profile to pick, and its link carries no name
-field. `_CLIENT_SCHEMA_BY_FORK` is where a (fork, client) pairing says what it really takes, and the picker,
+none of which csqtt has — it uses no VK relay, has no rtpopus profile to pick, and the one name its links carry is the
+panel-wide «Connection title» (card connection-titles: the iPhone import's `serverName` is written from it), never a knob
+of this pairing. `_CLIENT_SCHEMA_BY_FORK` is where a (fork, client) pairing says what it really takes, and the picker,
 the sub encoder AND the settings-save validator all read it: these would have been shown, saved, stored, and
 then ignored by the artifact builder. [[two-readers-one-grammar]]
 
@@ -76,6 +77,11 @@ print("\n[5] …and the link really is the whole configuration")
 art = open(os.path.join(ROOT, "turn-artifacts.js"), encoding="utf-8").read()
 blk = art[art.index("function csqttArtifact("):]
 blk = blk[:blk.index("\n  }")]
+# The iPhone import's `serverName` is the connection's title (`c.name`, made from the panel-wide «Connection title» by
+# connTitle), not a client setting: that one line, exactly, is not a leak. Anything else naming a knob still is.
+_TITLE = "      if (c.name) s.serverName = String(c.name);\n"
+check("the iPhone import's serverName is written from the connection's title", blk.count(_TITLE) == 1)
+blk = blk.replace(_TITLE, "")
 for f in ("host", "port", "password"):
     check("the csqtt link carries %s" % f, f in blk)
 check("⚠️ …and reads no client settings at all",

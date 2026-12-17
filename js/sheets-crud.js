@@ -21,7 +21,7 @@ import { exitDefaultTitle, exitOf } from "./routing.js";
 import { Ic, ICON, Tag, tgt3, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, Popover, CapList, capShown, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, ConfirmSheet, subjectBlocked, statusLabel, LogBody, RowError, useAnchoredList, goSettings, ThemedSwatch, modalDepth, rowSingle, rowDouble, rowNoSelect, rateCell, xferCell, gridStatusBadge, uncatPop, badgeWithReason, blockedReason, statusReason, dlul, typeToConfirm, closeModals, ListPager, LIST_PAGE, pageSlice } from "./ui.js";
 import {
   genKeys, genPSK, buildConf, parseFullConf, downloadConf, getConfig, configOverrides, clientConf, QR, qrDataURL,
-  subFeatureOn, subPublishOrPrompt, ensureVaultUnlocked, subSKCached, VaultPromptSheet, ensurePeerBlob,
+  subFeatureOn, subPublishOrPrompt, ensureVaultUnlocked, subSKCached, VaultPromptSheet, ensurePeerBlob, sealUsersFor, SUB_ORPHAN,
   SubAutoNote, anySessionConf, subAutoGenIfEnabled, subReconcileUser,
 } from "./crypto.js";
 import {
@@ -3013,6 +3013,21 @@ export function TransferOutcome({ d, preview }) {
   const strip = d.strip || [], split = d.split || [], un = d.unrestorable || d.unrecorded || [];
   const vkfb = d.vk_fallback || [], fam = d.turn_family || [], ifaces = d.ifaces || [];
   const users = d.users || [], subs = d.sub_links || [], esc = d.escrow || [], rk = d.router_keys || [];
+  /* THE USERS' KEYS (docs/TRANSFER-KEYS-PLAN.md). They go when the other panel has a vault to seal them for and the way there
+     is HTTPS with a publicly trusted certificate: this browser seals them at «Transfer», and that panel takes them over by
+     itself. A self-signed certificate is identified, not trusted — whoever answered the check named the vault key — so they
+     don't go to one. Otherwise they stay sealed by this panel's vault, and the row says what to do — the other panel can
+     still take them over later with this panel's encryption key pasted there. */
+  const vp = (d.target || {}).vault_pub, https = /^https:\/\//i.test((d.target || {}).url || "");
+  const trusted = https && !!(d.target || {}).verified;
+  const keysGo = esc.length && vp && trusted;
+  const nEsc = esc.filter(u => u !== SUB_ORPHAN).length;
+  const escVal = nEsc ? plural(nEsc, "user") : T("unassigned devices");
+  const keysStay = !esc.length || keysGo ? ""
+    : !https ? T("Over plain HTTP these users' encryption keys don't go — their stored configs open on the other panel only once you paste this panel's encryption key there")
+    : !trusted ? T("The other panel's certificate is self-signed, so these users' encryption keys don't go — their stored configs open there only once you paste this panel's encryption key there")
+    : vp === "" ? T("These users' encryption keys can't go yet: the other panel's Encryption Vault isn't set up, or hasn't been unlocked there since its update. Unlock it there and check again — otherwise their stored configs open there only once you paste this panel's encryption key there")
+    : T("These users' encryption keys can't go yet: the other panel is older. Update it and check again — otherwise their stored configs open there only once you paste this panel's encryption key there");
   const names = xs => xs.map(x => (typeof x === "string" ? x : (x.iface || x.title || x.peer))).join(", ");
   /* A row is label-left / value-right, which is right for "5 configs" and wrong for a sentence: the
      sentence wraps to two lines while one name sits alone in the right-hand column. Such a row STACKS —
@@ -3030,15 +3045,14 @@ export function TransferOutcome({ d, preview }) {
 
     vkfb.length ? [T("Devices on the panel-wide call link — the other panel resolves its own"), names(vkfb)] : null,
     un.length ? [T("Never set up through this panel — nothing to hand over"), names(un)] : null,
-    /* ⚠️ NOT "re-wrapped there the next time you unlock the vault" — nothing does that (NODE-TRANSFER I.18). Each user's
-       encryption key arrives wrapped under THIS panel's key, which the other panel does not hold: their links keep opening
-       (the blobs and the public token map travel), but that panel can neither open these users' stored configs nor store
-       a new one for them — it never overwrites a key that exists. */
-    esc.length ? [T("These users' encryption keys stay sealed to this panel's vault — their links keep working, but the other panel can't show their stored configs or store new ones"),
-                  plural(esc.length, "user"), "stack"] : null,
+    keysStay ? [keysStay, escVal, "stack"] : null,
     rk.length ? [T("Dial-in exits' router configs are sealed to this panel's vault, so they stay here — open them here first, or regenerate one there"),
                  rk.map(x => x.title || T("Dial-in exit :{v1}", { v1: x.port })).join(", "), "stack"] : null,
-    subs.length ? [T("Subscription links keep this panel's address in them"), plural(subs.length, "sub link")] : null,
+    /* Nothing is lost here (operator, 2026-12-16): the links already handed out name THIS panel's subscription address
+       (docs/NODE-TRANSFER-PLAN.md D24) — they need re-sending only if the other panel's address is different, and not at
+       all when this address is pointed at that panel. */
+    subs.length ? [T("The links your users already hold carry this panel's subscription address. If the other panel's is different, send them their links from there — or point this address at that panel, and the old links keep working"),
+                   plural(subs.length, "sub link"), "stack"] : null,
     d.declarative ? [T("Managed by its own configuration — it will point itself back"),
                      T("update panelUrl and the token file there too")] : null,
   ].filter(Boolean);
@@ -3061,6 +3075,8 @@ export function TransferOutcome({ d, preview }) {
        healthy transfer read as damage. */
     strip.length ? [T("Escrowed server keys — re-sealed to the other panel's vault, not carried"),
                     names(strip)] : null,
+    keysGo ? [T("Users' encryption keys — sealed for the other panel's vault; it takes them over by itself once its vault is open"),
+              escVal, "stack"] : null,
   ].filter(Boolean);
 
   const box = (cls, icon, heading, rows, tail) => html`<div class=${"notice " + cls}>
@@ -3077,8 +3093,10 @@ export function TransferOutcome({ d, preview }) {
           are things to be aware of before the roster is on someone else's panel, not damage. */ null}
     ${lost.length ? box("warn", "warn", T("Worth knowing before you do this"), lost,
         T("Nothing here disconnects anybody — every device keeps working. It is what the other panel will not know about, so you know where to look afterwards.")) : null}
-    ${kept.length ? box("ok", "check", T("What moves to the other panel"), kept,
-        T("The node keeps running throughout — it is not reinstalled, its addresses don't change, and nothing your users hold has to be re-sent.")) : null}
+    ${/* With subscription links the row above may ask for them to be re-sent, so this line promises only the configs then. */ null}
+    ${kept.length ? box("ok", "check", T("What moves to the other panel"), kept, subs.length
+        ? T("The node keeps running throughout — it is not reinstalled, its addresses don't change, and the configs your users hold don't have to be re-sent.")
+        : T("The node keeps running throughout — it is not reinstalled, its addresses don't change, and nothing your users hold has to be re-sent.")) : null}
   <//>`;
 }
 
@@ -3104,8 +3122,24 @@ export function NodeTransferSheet({ node }) {
   const go = async () => {
     if (busy || !pf) return;
     setBusy("go"); setMsg(null);
-    const r = await api.nodeTransfer({ node: node.id, paste });
+    /* The users' keys go sealed for the other panel's vault, sealed HERE — this panel's vault key never leaves this browser
+       (docs/TRANSFER-KEYS-PLAN.md). That needs the vault open; skipped, the node still moves and the other panel takes the
+       keys over later with this panel's key pasted there. Only when the row said they can go: a vault there, and HTTPS with a
+       publicly trusted certificate. */
+    const esc = pf.escrow || [], vp = (pf.target || {}).vault_pub;
+    let sealed = null;
+    if (esc.length && vp && /^https:\/\//i.test((pf.target || {}).url || "") && (pf.target || {}).verified) {
+      const n = esc.filter(u => u !== SUB_ORPHAN).length;
+      const ok = await ensureVaultUnlocked({ always: true, title: T("Unlock to send the users' keys"),
+        reason: T("The encryption keys of {v1} on this node are sealed for the other panel right here, in this browser — this panel's vault key goes nowhere. The vault has to be open for that.", { v1: n ? plural(n, "user") : T("unassigned devices") }),
+        consequence: T("the node moves and nothing changes for its users, but the other panel won't open their stored configs until you paste this panel's encryption key there.") });
+      // a read that failed stops here: the check promised the keys, and moving the node without them would say nothing
+      if (ok && subSKCached()) { try { sealed = await sealUsersFor(vp, esc); } catch (e) { setBusy(""); return setMsg({ k: "err", t: String((e && e.message) || e) }); } }
+    }
+    const r = await api.nodeTransfer({ node: node.id, paste,
+      ...(sealed && Object.keys(sealed).length ? { sealed, seal_to: vp } : {}) });
     setBusy("");
+    if (!r.ok && r.code === "vault_changed") { setPf(null); return setMsg({ k: "err", t: srvText(r) }); }   // check again: the field comes back
     if (!r.ok) return setMsg({ k: "err", t: srvText(r) || T("the transfer didn't start") });
     await Store.poll();
     openModal(html`<${NodeTransferWatch} node=${node}/>`);

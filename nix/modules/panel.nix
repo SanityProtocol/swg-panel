@@ -175,13 +175,21 @@ let
     settings, blessed = sys.argv[1], sys.argv[2]
     url, sub_url, mode, host, port, base, sub_host, sub_port = sys.argv[3:11]
 
+    # A file the panel cannot read as settings either is left as it is: the panel's start puts its newest
+    # good backup in place, or says why and stops, rather than this merge saving the access block alone
+    # over it (1.8.13 card 10).
     try:
-        with open(settings) as f:
-            d = json.load(f)
-    except Exception:
+        with open(settings, "rb") as f:
+            raw = f.read()
+        d = json.loads(raw) if raw.strip() else {}
+    except FileNotFoundError:
         d = {}
+    except (OSError, ValueError):
+        d = None
     if not isinstance(d, dict):
-        d = {}
+        sys.stderr.write("%s cannot be read as settings: left as it is, the declared access NOT applied this time;"
+                         " the panel restores its newest good backup at start, or stops and says why\n" % settings)
+        sys.exit(0)
 
     acc = d.setdefault("access", {})
     pan = acc.setdefault("panel", {})

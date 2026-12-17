@@ -2877,12 +2877,18 @@ const whoTally = (rep, only) => { const c = { ok: 0, soon: 0, no: 0 };
   return c; };
 // Which of a report's devices one entry of the selection accounts for — a user's own, a group's members', or the one device.
 export const whoEntryHas = (e, pid) => { const p = Store.peer(pid), uid = p && p.user_id;
-  return e.k === "p" ? pid === e.id : e.k === "u" ? uid === e.id : !!uid && ((Store.group(e.id) || {}).users || []).includes(uid); };
-export const whoEntryName = e => e.k === "g" ? ((Store.group(e.id) || {}).name || T("a group that no longer exists"))
+  return e.k === "s" ? !!p && (p.targets || []).some(t => t && t.node + "|" + t.iface === e.id)
+    : e.k === "p" ? pid === e.id : e.k === "u" ? uid === e.id : !!uid && ((Store.group(e.id) || {}).users || []).includes(uid); };
+// A csqtt server as an addressee (card messages): "<node id>|<iface>" → its console name and its node's
+export const csqttServerOf = id => { const i = String(id).indexOf("|"), node = String(id).slice(0, i), iface = String(id).slice(i + 1);
+  const n = (Store.nodes || []).find(x => x.id === node), cfg = n && (n.csqtt_cfg || {})[iface];
+  return cfg ? { node, iface, name: cfg.title || iface, sub: Store.nodeName(node) } : null; };
+export const whoEntryName = e => e.k === "s" ? ((csqttServerOf(e.id) || {}).name || T("a server that no longer exists"))
+  : e.k === "g" ? ((Store.group(e.id) || {}).name || T("a group that no longer exists"))
   : e.k === "u" ? ((Store.user(e.id) || {}).name || T("a user who no longer exists"))
   : (Store.peer(e.id) ? deviceLabel(Store.peer(e.id)) : T("a device that no longer exists"));
-export const whoEntries = w => [...(w.groups || []).map(id => ({ k: "g", id })), ...(w.users || []).map(id => ({ k: "u", id })),
-                         ...(w.peers || []).map(id => ({ k: "p", id }))];
+export const whoEntries = w => [...(w.servers || []).map(id => ({ k: "s", id })), ...(w.groups || []).map(id => ({ k: "g", id })),
+                         ...(w.users || []).map(id => ({ k: "u", id })), ...(w.peers || []).map(id => ({ k: "p", id }))];
 
 // Why a device reads red: its build can't prove its source — or the node runs no per-person rule yet (D4), and then none do.
 const whoNoWhy = (rep, node) => rep && rep.node_old
@@ -2945,23 +2951,25 @@ function AsChip({ ip, node, direct }) {
 
 // The devices on one interface (or csqtt / WDTT server) — what the picker offers as single devices.
 export const peersOn = (node, iface) => Store.recon.peers.filter(p => (p.targets || []).some(t => t && t.node === node && t.iface === iface));
-export const whoCount = w => (w.groups || []).length + (w.users || []).length + (w.peers || []).length;
+export const whoCount = w => (w.servers || []).length + (w.groups || []).length + (w.users || []).length + (w.peers || []).length;
 const whoSorted = (sel, k, key) => sel[key].slice().sort((a, b) => whoEntryName({ k, id: a }).localeCompare(whoEntryName({ k, id: b }))).map(id => ({ k, id }));
 
 /* "FOR WHOM" — people, groups and single devices as a list: search-to-add (`UserPicker`), a filter above a page, the shared
    pager, a × per row. Rule settings and a csqtt server's App routing exceptions choose people with it; `cell` says what a
-   row's devices are to its caller (the rule's coverage there, the devices on the server here). */
-export function WhoPicker({ sel, setSel, here, cell, onTyped, empty }) {
+   row's devices are to its caller (the rule's coverage there, the devices on the server here). `servers` (card messages
+   only): the csqtt servers it may add whole, as `sel.servers` — a caller that passes none sees the picker as before. */
+export function WhoPicker({ sel, setSel, here, cell, onTyped, empty, servers, placeholder }) {
   const [q, setQ] = useState(""), [page, setPage] = useState(1);
-  const list = [...whoSorted(sel, "g", "groups"), ...whoSorted(sel, "u", "users"), ...whoSorted(sel, "p", "peers")];
+  const list = [...(servers ? whoSorted(sel, "s", "servers") : []), ...whoSorted(sel, "g", "groups"), ...whoSorted(sel, "u", "users"), ...whoSorted(sel, "p", "peers")];
   const ql = q.trim().toLowerCase();
   const rows = ql ? list.filter(e => whoEntryName(e).toLowerCase().includes(ql)) : list;
   const pages = Math.max(1, Math.ceil(rows.length / LIST_PAGE)), pg = Math.min(page, pages);
   const addTo = (k, id) => { if (!id || sel[k].includes(id)) return; setSel(s => ({ ...s, [k]: [...s[k], id].sort() })); setQ(""); };
-  const drop = e => { const k = { g: "groups", u: "users", p: "peers" }[e.k]; setSel(s => ({ ...s, [k]: s[k].filter(x => x !== e.id) })); };
+  const drop = e => { const k = { s: "servers", g: "groups", u: "users", p: "peers" }[e.k]; setSel(s => ({ ...s, [k]: s[k].filter(x => x !== e.id) })); };
   return html`<${Fragment}>
       <div class="sharebar" onInput=${onTyped} onChange=${onTyped}>
-        <div class="sharebar-add"><${UserPicker} value=${null} placeholder=${T("Add a person, group or device…")} exclude=${sel.users}
+        <div class="sharebar-add"><${UserPicker} value=${null} placeholder=${placeholder || T("Add a person, group or device…")} exclude=${sel.users}
+          servers=${servers ? servers.filter(x => !sel.servers.includes(x.id)) : null} onServer=${id => addTo("servers", id)}
           groups=${Store.groups().filter(g => !sel.groups.includes(g.id))} onGroup=${id => addTo("groups", id)} onChange=${id => addTo("users", id)}
           devices=${here.filter(p => !sel.peers.includes(p.id)).map(p => ({ id: p.id, name: deviceLabel(p), sub: (Store.user(p.user_id) || {}).name || "" }))}
           onDevice=${id => addTo("peers", id)}/></div>
@@ -2969,10 +2977,11 @@ export function WhoPicker({ sel, setSel, here, cell, onTyped, empty }) {
             aria-label=${T("Filter the list…")} onInput=${e => { setQ(e.target.value); setPage(1); }}/>` : null}
       </div>
       ${list.length ? html`<div class="sharegrid gmembers" role="table">
-          <div class="sharegrid-h" role="row"><span>${T("col|User, group or device")}</span><span>${T("Devices here")}</span><span></span></div>
-          ${pageSlice(rows, pg).map(e => { const gone = e.k === "g" ? !Store.group(e.id) : e.k === "u" ? !Store.user(e.id) : !Store.peer(e.id);
+          <div class="sharegrid-h" role="row"><span>${servers ? T("col|Server, group, user or device") : T("col|User, group or device")}</span><span>${servers ? T("col|Devices") : T("Devices here")}</span><span></span></div>
+          ${pageSlice(rows, pg).map(e => { const gone = e.k === "s" ? !csqttServerOf(e.id) : e.k === "g" ? !Store.group(e.id) : e.k === "u" ? !Store.user(e.id) : !Store.peer(e.id);
             return html`<div class=${"sharegrid-r" + (e.k === "u" ? "" : " grp") + (gone ? " gone" : "")} role="row" key=${e.k + ":" + e.id}>
-            <span class="nm">${e.k === "g" ? html`<${Ic} i="users"/>` : e.k === "p" ? html`<${Ic} i="device"/>` : null}${whoEntryName(e)}${e.k === "g" && !gone
+            <span class="nm">${e.k === "s" ? html`<${Ic} i="server"/>` : e.k === "g" ? html`<${Ic} i="users"/>` : e.k === "p" ? html`<${Ic} i="device"/>` : null}${whoEntryName(e)}${e.k === "s" && !gone
+              ? html`<span class="faint sharegrid-sub">${csqttServerOf(e.id).sub}</span>` : e.k === "g" && !gone
               ? html`<span class="faint sharegrid-sub">${plural(Store.group(e.id).users.length, "member")}</span>` : e.k === "p" && !gone && Store.user(Store.peer(e.id).user_id)
               ? html`<span class="faint sharegrid-sub">${Store.user(Store.peer(e.id).user_id).name}</span>` : null}</span>
             <span>${cell(e)}</span>

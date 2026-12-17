@@ -631,7 +631,7 @@ export function ucKeyStep(key, { open, q, act, opts, n }) {
   return { prevent: !!q };
 }
 
-export function UserPicker({ value, onChange, allowUnassigned, placeholder, exclude, groups, onGroup, devices, onDevice }) {
+export function UserPicker({ value, onChange, allowUnassigned, placeholder, exclude, groups, onGroup, devices, onDevice, servers, onServer }) {
   const [q, setQ] = useState(""); const [open, setOpen] = useState(false);
   const [act, setAct] = useState(-1);
   const users = Store.recon.users.slice().sort((a, b) => String(a.name).localeCompare(String(b.name)));
@@ -647,21 +647,23 @@ export function UserPicker({ value, onChange, allowUnassigned, placeholder, excl
   const shown = pool.filter(u => searchMatch(u.name + " " + (u.tag || ""), ql)).slice(0, 8);
   const gshown = groups ? groups.filter(g => searchMatch(g.name, ql)).slice(0, 4) : [];
   const dshown = devices ? devices.filter(d => searchMatch(d.name + " " + (d.sub || ""), ql)).slice(0, 6) : [];
+  const sshown = servers ? servers.filter(x => searchMatch(x.name + " " + (x.sub || ""), ql)).slice(0, 4) : [];   // csqtt servers (card messages)
   const { wrapRef, listRef, pos, popStyle } = useAnchoredList(open, setOpen, [q]);
   const pick = uid => { setOpen(false); setQ(""); setAct(-1); onChange(uid); };
   const pickGroup = gid => { setOpen(false); setQ(""); setAct(-1); onGroup(gid); };
   const pickDevice = pid => { setOpen(false); setQ(""); setAct(-1); onDevice(pid); };
+  const pickServer = sid => { setOpen(false); setQ(""); setAct(-1); onServer(sid); };
   // the rows in the order they are drawn — what the arrow keys walk
-  const opts = [...(allowUnassigned ? [["u", ""]] : []), ...gshown.map(g => ["g", g.id]), ...shown.map(u => ["u", u.id]), ...dshown.map(d => ["d", d.id])];
+  const opts = [...(allowUnassigned ? [["u", ""]] : []), ...sshown.map(x => ["s", x.id]), ...gshown.map(g => ["g", g.id]), ...shown.map(u => ["u", u.id]), ...dshown.map(d => ["d", d.id])];
   const at = act < opts.length ? act : -1;
   const isAct = (kind, id) => at >= 0 && opts[at][0] === kind && opts[at][1] === id;
   const onKey = e => {
-    const r = ucKeyStep(e.key, { open, q, act: at, opts, n: gshown.length + shown.length + dshown.length });
+    const r = ucKeyStep(e.key, { open, q, act: at, opts, n: sshown.length + gshown.length + shown.length + dshown.length });
     if (r.prevent) e.preventDefault();
     if (r.close) { setOpen(false); setAct(-1); return; }
     if (r.open && !open) { setOpen(true); setQ(""); }
     if (r.act !== undefined) setAct(r.act);
-    if (r.pick) { const [k, id] = r.pick; if (k === "g") pickGroup(id); else if (k === "d") pickDevice(id); else pick(id); }
+    if (r.pick) { const [k, id] = r.pick; if (k === "s") pickServer(id); else if (k === "g") pickGroup(id); else if (k === "d") pickDevice(id); else pick(id); }
   };
   useEffect(() => {                                       // keep the highlighted row in view as the keys walk a long list
     const el = at >= 0 && listRef.current && listRef.current.querySelector(".uc-opt.act");
@@ -674,12 +676,13 @@ export function UserPicker({ value, onChange, allowUnassigned, placeholder, excl
       onKeyDown=${onKey}/>
     ${open && pos ? html`<${Portal}><div class="uc-list uc-pop" ref=${listRef} style=${popStyle}>
       ${allowUnassigned ? html`<button class=${"uc-opt" + (isAct("u", "") ? " act" : "")} onClick=${() => pick("")}><span class="faint">${T("— unassigned —")}</span></button>` : null}
+      ${sshown.map(x => html`<button class=${"uc-opt uc-group" + (isAct("s", x.id) ? " act" : "")} key=${"s:" + x.id} onClick=${() => pickServer(x.id)}><${Ic} i="server"/><span>${x.name}</span><span class="faint">${x.sub}</span></button>`)}
       ${gshown.map(g => html`<button class=${"uc-opt uc-group" + (isAct("g", g.id) ? " act" : "")} key=${"g:" + g.id} onClick=${() => pickGroup(g.id)}><${Ic} i="users"/><span>${g.name}</span><span class="faint">${plural(g.users.length, "member")}</span></button>`)}
-      ${shown.length || gshown.length || dshown.length ? shown.map(u => html`<button class=${"uc-opt" + (isAct("u", u.id) ? " act" : "")} key=${u.id} onClick=${() => pick(u.id)}><span>${u.name}</span>${u.tag ? html`<span class="tagchip">${u.tag}</span>`
+      ${shown.length || gshown.length || dshown.length || sshown.length ? shown.map(u => html`<button class=${"uc-opt" + (isAct("u", u.id) ? " act" : "")} key=${u.id} onClick=${() => pick(u.id)}><span>${u.name}</span>${u.tag ? html`<span class="tagchip">${u.tag}</span>`
           : named[u.name] > 1 ? html`<span class="faint">${u.created_at
             ? T("{devices}, added {date}", { devices: plural(Store.peersOfUser(u.id).length, "device"), date: fmtDate(u.created_at) })
             : plural(Store.peersOfUser(u.id).length, "device")}</span>` : null}</button>`)
-        : html`<div class="uc-empty">${pool.length || (groups || []).length || (devices || []).length ? T("no match") : users.length ? T("everyone is already added") : T("no users yet")}</div>`}
+        : html`<div class="uc-empty">${pool.length || (groups || []).length || (devices || []).length || (servers || []).length ? T("no match") : users.length ? T("everyone is already added") : T("no users yet")}</div>`}
       ${dshown.map(d => html`<button class=${"uc-opt uc-group" + (isAct("d", d.id) ? " act" : "")} key=${"d:" + d.id} onClick=${() => pickDevice(d.id)}><${Ic} i="device"/><span>${d.name}</span>${d.sub ? html`<span class="faint">${d.sub}</span>` : null}</button>`)}
     </div><//>` : null}
   </div>`;

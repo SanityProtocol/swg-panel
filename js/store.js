@@ -149,6 +149,7 @@ export const api = {
   subBlobGet(pid) { return this.get("/api/sub/blob?peer_id=" + encodeURIComponent(pid)); },   // read one peer's ciphertext for in-browser Show-QR decrypt
   subExitBlob(b) { return this.post("/api/sub/exitblob", b); },   // keep a dial-in exit's router key (ciphertext)
   subExitBlobGet(node, exit) { return this.get("/api/sub/exitblob?node=" + encodeURIComponent(node) + "&exit=" + encodeURIComponent(exit)); },
+  subSettle(b) { return this.post("/api/sub/escrow/settle", b); },   // take over one arrived key (docs/TRANSFER-KEYS-PLAN.md)
   subEscrow(b) { return this.post("/api/sub/escrow", b); },   // ensure a user holds an encryption unlock-key (encrypted config storage, no subscription)
   purgePlaintext(b) { return this.post("/api/config/purge-plaintext", b || {}); },   // migration: delete legacy plaintext where a blob exists
   plaintextPeers() { return this.get("/api/config/plaintext-peers"); },   // migration: exactly which peers still hold plaintext (+ orphan count)
@@ -199,6 +200,10 @@ export const api = {
   groupCreate(b) { return this.post("/api/groups/create", b); },
   groupUpdate(b) { return this.post("/api/groups/update", b); },
   groupDelete(b) { return this.post("/api/groups/delete", b); },
+  // messages to the users of csqtt servers (docs/MESSAGES-PLAN.md §2.2) — an update sends only what changed
+  messageCreate(b) { return this.post("/api/messages/create", b); },   // {text, who: "all" | {servers, groups, users, peers}, days}
+  messageUpdate(b) { return this.post("/api/messages/update", b); },   // {id, text?, who?, days?}
+  messageDelete(b) { return this.post("/api/messages/delete", b); },
   userBlock(b) { return this.post("/api/user/block", b); },       // revoke WG + suspend the subscription URL
   userUnblock(b) { return this.post("/api/user/unblock", b); },   // restore both
   // peers
@@ -257,6 +262,7 @@ export const api = {
   csqttVersion(b) { return this.post("/api/csqtt/version", b); },            // roll a node's csqtt to a build (ver) or release the hold (ver="")
   mrttUpdate() { return this.post("/api/mrtt/update", {}); },               // MRTT: upstream's newest becomes the panel's version — every MRTT server not held follows (1.8.12 item 33)
   csqttSet(b) { return this.post("/api/csqtt/set", b); },                    // create/update a csqtt instance on a node (declarative)
+  csqttAccount(b) { return this.post("/api/csqtt/account", b); },            // card calls: give a csqtt 2.6 server its VK / Dion sign-in (relayed once, kept nowhere)
   containerAdopt(b) { return this.post("/api/container/adopt", b); },   // take a wg/awg server over from another container (Amnezia)
   csqttAdopt(b) { return this.post("/api/csqtt/adopt", b); },                // adopt a FOREIGN csqtt server (its users come across)
   csqttDelete(b) { return this.post("/api/csqtt/delete", b); },              // remove a csqtt instance
@@ -376,6 +382,7 @@ export const Store = {
     this.datapath = d.datapath || {};              // THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue
     this.turnCatalog = d.turn_catalog || this.turnCatalog || null;   // single-source turn fork/client catalog (server-owned); turnForks() falls back to TURN_FORKS_FALLBACK when absent (mixed-version safe)
     this.turnHolds = d.turn_holds || this.turnHolds || {};   // {node: {fork: held_version}} → fork-row "held" flag
+    this.csqttLineNames = d.csqtt_line_names || this.csqttLineNames || {};   // {"2.5": "2.6"}: a line named by its current build (csqtt-26)
     this.csqttLines = d.csqtt_lines || this.csqttLines || [];   // ["2.1", "2.5"] csqtt versions on offer (docs/CSQTT-LINES-PLAN.md) — one entry = no Version control (unless a server runs another)
     this.panelPublicUrl = d.panel_public_url || this.panelPublicUrl || "";   // CONFIRMED canonical address → flag a tab on an old panel address
     this.panelMigrateRevertable = !!d.panel_migrate_revertable;   // a still-gracing panel-controlled move → the ribbon offers an instant "cancel the move" (server auto-clears at grace end)
@@ -404,9 +411,13 @@ export const Store = {
     // Silent auto-heal net: catch peers that ended up unpublished (created/assigned while locked, or in another
     // session) and publish them once the key is available. Gated on a cheap signature — the peer/user counts plus
     // lock state — so the extra /api/sub/users round-trip fires on a roster change or an unlock, not every idle poll.
+    // …and a node that arrived by a transfer: its users' keys come with it, to take over, and a second node of the same users
+    // adds no user or device to count (docs/TRANSFER-KEYS-PLAN.md). With config storage off there is nothing to take over for
+    // — no stored configs, and no links (the panel refuses subscriptions without it); turning it on changes this signature.
     try {
+      const arrived = (this.nodes || []).filter(n => n && n.transferred_from).map(n => n.id + "@" + (n.transferred_from.at || "")).join(",");
       const hk = ((hooks.vaultKeyCached && hooks.vaultKeyCached()) && this.storeMode === "encrypted")
-        ? (Object.keys(this.roster.peers || {}).length + ":" + Object.keys(this.roster.users || {}).length)
+        ? Object.keys(this.roster.peers || {}).length + ":" + Object.keys(this.roster.users || {}).length + "|" + arrived
         : "off";
       if (hk !== this._healKey) { this._healKey = hk; if (hk !== "off") hooks.vaultAutoHeal && hooks.vaultAutoHeal(); }
     } catch (_) {}

@@ -3,6 +3,63 @@
 All notable user-facing changes to **swgPanel**. This file starts at `1.3.11-beta`;
 earlier releases predate the changelog — see the git history. · Русский: [CHANGELOG.ru.md](CHANGELOG.ru.md)
 
+## [1.8.13-beta] — 2026-12-17
+
+### Added
+
+- **csqtt 2.6, with scanner protection.** csqtt 2.5 servers move to csqtt 2.6, our continuation of amurcanov's csqtt
+  (shown as SanityProtocol), and subscription pages hand out its Android app. A new server answers only apps that pass
+  its check and takes no WRAP connections ("DTLS check" and "DTLS only" in its window). The csqtt 2.6 app and csq-socks
+  1.2 pass it; MCRF, Rawline, La Lune, FOCSQ and VK TURN Proxy on the iPhone do not yet, so turn both off on a new
+  server for people who use those. On servers you already have both are off, and before you turn one on the panel lists
+  the devices it would cut. New servers are no longer offered csqtt 2.1.
+- **Messages to your users.** Users → Messages sends a message once — to everyone, or to chosen servers, groups, users
+  and devices — for 1 to 90 days. The csqtt 2.6 app shows it, at once on a connected phone and on the others at their
+  next connection, and each message says how many devices already have it.
+- **VK Teams and Dion call links,** beside VK ones, in the shared pool and for each user. A new user gets the set number
+  of each kind, least-used first, and a link goes only to the apps that read it. VK call hashes are back in csqtt links.
+- **A csqtt 2.6 server can have its own VK and Dion accounts.** "Calls" in its window sets how its devices join a call
+  and which provider goes first, and takes the accounts: for VK, paste the address its sign-in ends on.
+- **App routing can add a built-in list of about 60 Russian apps** — banks, maps, shops, government services — to "Every
+  app except these".
+- **A connection added from a link or a QR code is named after the device,** in the apps that read a name. Settings →
+  Client configs → "Connection title" picks the interface's name, both, your own template, or none.
+- **The list behind a server card's online count shows streams:** how many a csqtt 2.6 or hackdiaz server holds, and how
+  many are each device's. MRTT gives its total only.
+- **More apps on the subscription page.** Rawline (1.2.3 and newer) and RawlineMobile (1.2.0 and newer) for MRTT
+  servers, TARVIS for Windows, and VK TURN Proxy (build 486 and newer) on the iPhone for csqtt 2.5 and 2.6. On Android,
+  Start in Chrome, Yandex Browser or Samsung Internet opens exactly the app the card names.
+
+### Changed
+
+- **MRTT turns on once on a panel that saved its list of turn proxies before MRTT existed.** If you don't want it,
+  switch it off in Settings → Turn proxies; it stays off.
+
+### Fixed
+
+- **After a Transfer, the new panel opens the moved users' stored configs and stores new ones.** When its certificate is
+  publicly trusted it takes their keys over by itself once its Encryption Vault is open; otherwise, and for a server
+  transferred before this release, paste the old panel's encryption key once on the Users screen. Users' configs do not
+  change; their subscription links need sending again only if the new panel's address is different and the old one does
+  not point at it.
+- **A settings file the panel cannot read is no longer overwritten** with almost nothing at start (a wrong owner after a
+  hand restore, a disk error, broken JSON). With no good backup, the panel stays stopped and says which file it is and
+  how to fix it.
+- **A node that has to download MRTT from GitHub itself no longer reads offline meanwhile,** and an update whose request
+  fails no longer stays on "Updating…".
+
+### Upgrading
+
+- **csqtt 2.5 servers move to 2.6 by themselves** once their node is on 1.8.13 (both nodes of a failover pair),
+  restarting once, except where you hold the version. Users keep their apps and links. The panel does not move a server
+  back from 2.6 to 2.5.
+- **After you adopt a csqtt 2.6 server that the panel did not create,** set it up again in its window: both scanner
+  protections are off after it, and its "Calls", its provider and its VK and Dion accounts are not carried over yet.
+- **Going back to 1.8.12 — csqtt.** 1.8.12 puts csqtt 2.5.3 back on the servers that run 2.6. A phone whose csqtt 2.6
+  app has connected to such a server does not connect to it again until its link is imported by hand.
+- **Going back to 1.8.12 — call links.** Take the VK Teams and Dion links out of the pool and out of your users first:
+  1.8.12 knows only VK links, and saves no change to the links of a user who has another kind.
+
 ## [1.8.12-beta] — 2026-12-12
 
 ### Added

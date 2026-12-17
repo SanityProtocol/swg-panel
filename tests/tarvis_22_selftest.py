@@ -14,12 +14,13 @@ a server still on 20-1 hands out the v20 app (its sub page pins the server's own
   [3] encoder  (node) the TARVIS link: app, label and hint; vkOptional for the TARVIS client by the release of the app
                handed out (v18/v20/18-2/20-1 → none; v22/22-1/v23 or no version = the latest → yes), the fact
                vkMissing kept; MCRF on the same encoder never; with a hash, the hashes stay in the link
-  [4] screens  the device card passes a running TARVIS server's build (its sub page pins that release); ru.js carries
-               the renamed strings and not the old ones
+  [4] screens  the device card passes a running TARVIS server's build (its sub page pins that release), and only to the
+               fork's own app — TARVIS handed out on a qWDTT server reads no version, as on its sub page (review F5);
+               ru.js carries the renamed strings and not the old ones
 
 Run: python3 tests/tarvis_22_selftest.py   (0 = pass)
      --perturb <name>  plants one regression and expects RED in its section(s):
-                       oldname / nobuild [1] · notagre [2] · dotted / mcrfopt [3] · cardfork [4]
+                       oldname / nobuild [1] · notagre [2] · dotted / mcrfopt [3] · cardfork / ownbuild [4]
 """
 import importlib.machinery, importlib.util, json, os, re, shutil, subprocess, sys, tempfile
 
@@ -30,12 +31,13 @@ SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-ser
 PLANTS = {   # name: (file, section(s), anchor, replacement)
     "oldname": ("p", "[1]", '"wdttplus":    {"name": "TARVIS",', '"wdttplus":    {"name": "WDTT-Plus",'),
     "nobuild": ("p", "[1]", '    "wdttplus":  [("22-1",     "wdtt-wdttplus-22-1"),      ', '    "wdttplus":  ['),
-    "notagre": ("p", "[2]", '"autostart": True, "tag_re": r"^v\\d+$"}}},   # Ivan4537 fork', '"autostart": True}}},   # Ivan4537 fork'),
-    "dotted": ("t", "[3]", 'var tv = /^v?(\\d+)/.exec(String(w.version || "").trim());',
-               'var tv = /^v?(\\d+)\\.(\\d+)/.exec(String(w.version || "").trim());'),   # qWDTT's parse: a TARVIS version has no dot
+    "notagre": ("p", "[2]", '"autostart": True, "tag_re": r"^v\\d+$", "package": "com.wdtt.plus"},', '"autostart": True, "package": "com.wdtt.plus"},'),
+    "dotted": ("t", "[3]", 'var tv = /^(?:windows-)?v?(\\d+)/.exec(String(w.version || "").trim());',
+               'var tv = /^(?:windows-)?v?(\\d+)\\.(\\d+)/.exec(String(w.version || "").trim());'),   # qWDTT's parse: a TARVIS version has no dot
     "mcrfopt": ("t", "[3]", 'vkOptional: cid === "wdttplus" && (!tv || +tv[1] >= 22), enc: enc,', 'vkOptional: (!tv || +tv[1] >= 22), enc: enc,'),
     "cardfork": ("u", "[4]", '    version: (rb.fork === "qwdtt" || rb.fork === "wdttplus") ? (rb.version || "") : "",',
                  '    version: rb.fork === "qwdtt" ? (rb.version || "") : "",'),
+    "ownbuild": ("u", "[4]", 'const wv = appOwnsBuild(cl, fork, os || "android") ? w : { ...w, version: "" };', 'const wv = w;'),
 }
 MODE = ""
 if "--perturb" in sys.argv:
@@ -146,7 +148,7 @@ console.log(JSON.stringify({ app: a.app, label: a.label, hint: a.hint,
     check("node ran the encoder", bool(o), pr.stderr[-300:])
     if o:
         check("the TARVIS link names TARVIS (app, label, hint)", (o["app"], o["label"], o["hint"]) == ("TARVIS",
-              "WDTT via TARVIS (Android · wdtt://connect)", "Scan the QR or open the wdtt:// link in TARVIS."), (o["app"], o["label"], o["hint"]))
+              "WDTT via TARVIS (wdtt://connect)", "Scan the QR or open the wdtt:// link in TARVIS."), (o["app"], o["label"], o["hint"]))
         check("no hash, the latest app (no version): TARVIS is told it needs none (vkOptional), the fact itself kept (vkMissing)",
               o["latest"] == [True, True], o["latest"])
         check("…by the release handed out: v18 / v20 / 18-2 / 20-1 / 15 need a hash; v22 / 22-1 / v23 / 23-2 / none do not",
@@ -171,8 +173,22 @@ console.log(JSON.stringify({ app: a.app, label: a.label, hint: a.hint,
     got = (pr2.stdout.strip().splitlines() or [""])[-1]
     check("the device card passes a running TARVIS (or qWDTT) server's build — the release its sub page pins — and nothing"
           " for another fork's server", got == json.dumps(["20-1", "22-1", "1.4.4-2", "", ""]).replace(" ", ""), (got, expr, pr2.stderr[-200:]))
+    ob = PEERUI[PEERUI.index("export function appOwnsBuild("):]
+    ob = ob[:ob.index("\n}\n") + 3].replace("export function", "function", 1)
+    JS3 = ("const turnForkList = () => [{id: 'qwdtt', owner: 'SpaceNeuroX/proxy-turn-vk-android'}, {id: 'wdttplus', owner: 'Ivan4537/WDTT-Plus'}];\n"
+           + ob + "\nconst C = JSON.parse(process.argv[1]);\nconsole.log(JSON.stringify([appOwnsBuild(C.wdttplus, 'qwdtt', 'android'),"
+           " appOwnsBuild(C.wdttplus, 'wdttplus', 'android'), appOwnsBuild(C.wdttplus, 'wdttplus', 'windows'), appOwnsBuild(C.qwdtt, 'qwdtt', 'android'),"
+           " appOwnsBuild(C.qwdtt, 'wdttplus', 'android'), appOwnsBuild(C.wdttplus, 'wdttplus', 'ios')]));")
+    pr3 = subprocess.run(["node", "-e", JS3, json.dumps({c: P.TURN_CLIENTS[c] for c in ("wdttplus", "qwdtt")})], capture_output=True, text=True, timeout=60)
+    got3 = (pr3.stdout.strip().splitlines() or [""])[-1]
+    check("…to its fork's own app only: TARVIS on a TARVIS server (Android, Windows) and qWDTT on a qWDTT server read the build;"
+          " TARVIS on a qWDTT server, qWDTT on a TARVIS one, and an OS the app has no release for do not",
+          got3 == json.dumps([False, True, True, True, False, False]).replace(" ", ""), (got3, pr3.stderr[-200:]))
+    check("…and the card's link is built with that rule (wdttClientCfg, which the card and its Alternatives share)",
+          'const wv = appOwnsBuild(cl, fork, os || "android") ? w : { ...w, version: "" };' in PEERUI
+          and '["workers"]) } : wv;' in PEERUI and "SWGTurn.wdttArtifact(wIn, enc, cid)" in PEERUI)
     check("ru.js translates the renamed label and hint, and no longer the old ones",
-          '"WDTT via TARVIS (Android · wdtt://connect)": "WDTT через TARVIS (Android · wdtt://connect)",' in RU
+          '"WDTT via TARVIS (wdtt://connect)": "WDTT через TARVIS (wdtt://connect)",' in RU
           and '"Scan the QR or open the wdtt:// link in TARVIS.":\n    "Отсканируйте QR или откройте ссылку wdtt:// в TARVIS.",' in RU
           and "WDTT-Plus" not in RU, "WDTT-Plus" in RU)
 finally:

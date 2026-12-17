@@ -242,10 +242,12 @@ def mask(o, port=None):
     `smart.p2p`, the node's torrent policy: its default changed ON PURPOSE on 2026-10-08 (block when nothing is saved —
     the base sent None for a node with an interface record lacking torrents), which is not this plan's subject; the
     policy's own gate is tests/p2p_policy_panel_selftest.py. And the default `enabled_turn_forks`, which gains a fork when the
-    catalog does (mrtt, 2026-11-25) — a turn-catalog default, not this plan's subject."""
+    catalog does (mrtt, 2026-11-25) — a turn-catalog default, not this plan's subject; and `turn_forks_seen`, the record of that
+    default the panel writes at its start since 1.8.13 (migrate_turn_choices), dropped: the base never wrote it."""
     if isinstance(o, dict):
         return {k: ("T" if k in ("created", "at", "generated_at", "seen", "last_seen", "ts", "panel_now", "token", "token_hash",
-                                 "token_sha", "_seen", "enabled_turn_forks") or (k == "p2p" and "entries" in o) else mask(v, port)) for k, v in o.items()}
+                                 "token_sha", "_seen", "enabled_turn_forks") or (k == "p2p" and "entries" in o) else mask(v, port))
+                for k, v in o.items() if k != "turn_forks_seen"}
     if isinstance(o, (list, tuple)):
         return [mask(v, port) for v in o]
     if isinstance(o, (int, float)) and not isinstance(o, bool) and (o > 1.7e9 or (port and o == port)):

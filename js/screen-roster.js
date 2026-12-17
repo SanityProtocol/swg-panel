@@ -37,6 +37,8 @@ import {
   openAddPeers, openCreatePeer, openCreateUser, openUserView, openGroupView,
 } from "./sheets-crud.js";
 import { TrafficRail, TrafficCell, UserTrafficCell } from "./traffic-ui.js";
+import { KeysSealedBanner } from "./crypto.js";
+import { MessagesView, msgShown } from "./messages.js";
 import { trafficTotals } from "./traffic.js";
 import {
   EmbeddedPeers, PeerGrid, UsersHeader, filterBtn, sortField, PEER_SORT, USER_SORT, GROUP_SORT,
@@ -475,19 +477,21 @@ export function UserRow({ user, live, onlineOnly, q, nested }) {
 }
 
 // ═════════════════════════ USERS → GROUPS (docs/GROUPS-PLAN.md G11) ═════════════════════════
-// The Users screen's two views sit behind a pair of icons (Users · Groups). On the users list the Users icon gives way to a
-// Groups filter — the list narrowed to one group's members — so the pair reads [filter][Groups] there and [Users][Groups] on
-// the groups grid.
+// The Users screen's views sit behind icons (Users · Groups · Messages — the last only while the panel has a csqtt server, card
+// messages). On the users list the Users icon gives way to a Groups filter — the list narrowed to one group's members — so the
+// icons read [filter][Groups][Messages] there and [Users][Groups][Messages] on the other two views.
 function ModeIcons({ users, force }) {
   const set = m => { usersView.mode = m; force(x => x + 1); };
-  const groupsMode = usersView.mode === "groups";
-  // Two icons are a pair of tabs; the lone Groups icon beside the filter is a plain button that opens the groups grid.
-  const tab = users ? { role: "tab", "aria-selected": groupsMode } : {};
-  return html`<div class="pmode pm-icons" role=${users ? "tablist" : null} aria-label=${users ? T("Users or groups") : null}>
-    ${users ? html`<button type="button" role="tab" aria-selected=${!groupsMode} class=${"pm-opt pm-ico pm-users" + (groupsMode ? "" : " on")}
+  const mode = usersView.mode === "groups" || (usersView.mode === "messages" && msgShown()) ? usersView.mode : "users";
+  // The icons are tabs; beside the filter the Groups and Messages icons are plain buttons that open their views.
+  const tab = k => (users ? { role: "tab", "aria-selected": mode === k } : {});
+  return html`<div class="pmode pm-icons" role=${users ? "tablist" : null} aria-label=${users ? (msgShown() ? T("Users, groups or messages") : T("Users or groups")) : null}>
+    ${users ? html`<button type="button" role="tab" aria-selected=${mode === "users"} class=${"pm-opt pm-ico pm-users" + (mode === "users" ? " on" : "")}
       title=${T("Users")} aria-label=${T("Users")} onClick=${() => set("users")}><${Ic} i="user"/></button>` : null}
-    <button type="button" ...${tab} class=${"pm-opt pm-ico pm-groups" + (groupsMode ? " on" : "")}
+    <button type="button" ...${tab("groups")} class=${"pm-opt pm-ico pm-groups" + (mode === "groups" ? " on" : "")}
       title=${T("Groups")} aria-label=${T("Groups")} onClick=${() => set("groups")}><${Ic} i="users"/></button>
+    ${msgShown() ? html`<button type="button" ...${tab("messages")} class=${"pm-opt pm-ico pm-msgs" + (mode === "messages" ? " on" : "")}
+      title=${T("Messages")} aria-label=${T("Messages")} onClick=${() => set("messages")}><${Ic} i="msg"/></button>` : null}
   </div>`;
 }
 
@@ -627,6 +631,7 @@ export function UsersScreen() {
   useStore();
   const [, force] = useState(0);
   if (usersView.mode === "groups") return html`<${GroupsView} force=${force}/>`;
+  if (usersView.mode === "messages" && msgShown()) return html`<${MessagesView} modes=${html`<${ModeIcons} users=${true} force=${force}/>`}/>`;
   const groups = Store.groups();
   if (usersView.group && !Store.group(usersView.group)) usersView.group = "";   // the group was deleted (here or elsewhere)
   const inGroup = usersView.group ? new Set(Store.group(usersView.group).users) : null;
@@ -649,6 +654,7 @@ export function UsersScreen() {
 
   return html`<div class="screen">
     <${StoreOffBanner}/>
+    <${KeysSealedBanner}/>
     ${isMobile() ? null : html`<${TrafficRail}/>`}
     ${isMobile() ? html`<div class="toolbar mtoolbar">
       <${ModeIcons} users=${true} force=${force}/>

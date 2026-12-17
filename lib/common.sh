@@ -1873,10 +1873,15 @@ seed_access_settings(){
 import json, os, sys
 p = sys.argv[1]
 try:
-    with open(p) as f: d = json.load(f)
-except Exception:
+    with open(p, "rb") as f: raw = f.read()
+    d = json.loads(raw) if raw.strip() else {}
+except FileNotFoundError:
     d = {}
-if not isinstance(d, dict): d = {}
+except (OSError, ValueError):
+    d = None
+if not isinstance(d, dict):   # one the panel cannot read either: left as it is; its start restores a backup or says why (1.8.13 card 10)
+    sys.stderr.write("  ! %s cannot be read as settings: left as it is, and these Access & TLS answers are NOT applied;"
+                     " the panel restores its newest good backup at start, or stops and says why - run this again once it is up\n" % p); sys.exit(0)
 dom  = (os.environ.get("PANEL_DOMAIN") or "").strip()
 base = (os.environ.get("PANEL_BASE") or "").strip().rstrip("/")
 port = (os.environ.get("PORT") or "").strip()

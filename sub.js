@@ -65,8 +65,10 @@
       csqSocksSteps: { linux:   ["1. Download *csq-socks* and open a *terminal* where it was saved", "2. Install it: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Run csq-socks set, paste the copied link and press Enter", "4. Run csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or csq-socks tun to send all traffic through the tunnel"],
                        windows: ["1. Download *csq-socks* and unpack the zip", "2. Open *PowerShell* in that folder", "3. Run .\\csq-socks set, paste the copied link and press Enter", "4. Run .\\csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or .\\csq-socks tun from an administrator PowerShell to send all traffic through the tunnel"] },
       laluneSteps25: ["1. Open *{app}*", "2. Add a profile and choose the *CSQTTR* protocol", "3. *Paste* the copied link", "4. Save, then connect"],
-      // Rawline / RawlineMobile on a csqtt 2.5 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes)
-      rawlineNote25: "On a CSQTT 2.5 server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app.",
+      // Rawline / RawlineMobile on a csqtt 2.5 / 2.6 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes)
+      rawlineNote25: "On a {srv} server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app.",
+      // VK TURN Proxy (iPhone) on a csqtt 2.5 / 2.6 server: an older build adds it as a 2.1 one, which does not connect
+      iosNote25: "A {srv} server needs {app} build 486 or newer. If yours is older, update it in TestFlight before you open the link.",
       // a note in an app's download bubble, by catalog id
       dlNotes: { "mcrf@android": "Needs Android 10 or newer. On first start MCRF downloads its engines (the CSQTT / WDTT one is about 11 MB) — allow it." },
       dlNotesWg: { "mcrf@android": "Needs Android 10 or newer." },
@@ -80,6 +82,7 @@
       vkAddApp: "Add this VK call link to {app}", vkAddFork: "Add this VK call link to {fork} app",
       backup: "Backup",
       vkMissingT: "No VK call link provided in the subscription", vkMissing: "Create a VK call and add its vk.ru/call/join/… link in {app}", theApp: "the app",
+      vkMissingAsk: "This app takes the link only with a VK call link in it — ask whoever gave you this subscription to add one",
       p2pMark: "Torrents work here — the setting for full speed",
       p2pPortL: "Incoming port",
       p2pPortD: "Set exactly this port for incoming connections in the torrent client, and turn off the random port at startup (qBittorrent: Options → Connection).",
@@ -153,7 +156,8 @@
       csqSocksSteps: { linux:   ["1. Скачайте *csq-socks* и откройте *терминал* в папке, куда он сохранился", "2. Установите его: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Выполните csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или csq-socks tun, чтобы весь трафик шёл через туннель"],
                        windows: ["1. Скачайте *csq-socks* и распакуйте архив", "2. Откройте *PowerShell* в этой папке", "3. Выполните .\\csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните .\\csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или .\\csq-socks tun в PowerShell от имени администратора, чтобы весь трафик шёл через туннель"] },
       laluneSteps25: ["1. Откройте *{app}*", "2. Добавьте профиль и выберите протокол *CSQTTR*", "3. *Вставьте* скопированную ссылку", "4. Сохраните и подключитесь"],
-      rawlineNote25: "На сервере CSQTT 2.5 отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT.",
+      rawlineNote25: "На сервере {srv} отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT.",
+      iosNote25: "Серверу {srv} нужна сборка {app} 486 или новее. Если ваша старее, обновите её в TestFlight и только потом открывайте ссылку.",
       dlNotes: { "mcrf@android": "Нужен Android 10 или новее. При первом запуске MCRF скачивает свои движки (для CSQTT / WDTT — около 11 МБ) — разрешите это." },
       dlNotesWg: { "mcrf@android": "Нужен Android 10 или новее." },
       mzBtn1: "Скачать приложение (GUI)", mzBtn2: "Установить ядро TURN Proxy", mzBtn3: "Собрать и подключиться", mzBtn3Sub: "Следуйте инструкциям",
@@ -165,7 +169,8 @@
       cantGen: "не удалось сгенерировать ссылку", tapCopy: "Нажмите, чтобы скопировать",
       vkAddApp: "Добавьте эту ссылку на звонок VK в {app}", vkAddFork: "Добавьте эту ссылку на звонок VK в приложении",
       backup: "Резерв",
-      vkMissingT: "Ссылка на звонок VK не указана в подписке", vkMissing: "Добавьте ссылку vk.ru/call/join/… в {app}", theApp: "приложение",   /* accusative — every {app} slot that falls back to it takes one — «в приложение», «Открыть приложение», «Установить приложение» */
+      vkMissingT: "Ссылка на звонок VK не указана в подписке", vkMissing: "Добавьте ссылку vk.ru/call/join/… в {app}", theApp: "приложение",
+      vkMissingAsk: "Это приложение примет ссылку, только если в ней есть ссылка на звонок VK, — попросите того, кто дал вам подписку, добавить её",   /* accusative — every {app} slot that falls back to it takes one — «в приложение», «Открыть приложение», «Установить приложение» */
       p2pMark: "Торренты здесь работают — настройка для полной скорости",
       p2pPortL: "Входящий порт",
       p2pPortD: "Укажите в торрент-клиенте именно этот порт для входящих соединений и выключите случайный порт при запуске (qBittorrent: Настройки → Соединение).",
@@ -318,7 +323,7 @@
       return out;
     }
     // Build the resolved-app record for one client id on the visitor's OS (null if it doesn't ship for this OS).
-    function verLine(v) { var m = /(\d+)\.(\d+)/.exec(String(v || "")); return m ? m[1] + "." + m[2] : ""; }
+    function verLine(v) { var xy = verXY(v); return xy === "2.6" ? "2.5" : xy; }   // a release's line: our 2.6 app speaks line 2.5
     function build(cid) {
       var cl = clients[cid], links = cl && cl.platforms && cl.platforms[os];   // this OS only — no cross-OS fallback
       if (!has(links) || (awg && cl.awg === false)) return null;
@@ -338,7 +343,9 @@
       var store = links.play || links.appstore;                      // store / TestFlight install link
       var page = links.page || links.github || store || links.url;   // downloads PAGE (bubble header / "manually")
       var file = links.url || store || page;                         // DIRECT installer (button); store when no file
-      return { app: links.name || cl.name || cid, cid: cid, enc: cl.encoder || cid, author: cl.author || cl.native_fork || "", platform: os, store: store || "",
+      // a csqtt line's own builder first (author_by_line — csqtt-26: 2.5's CSQTT app is SanityProtocol's build, 2.1's amurcanov's)
+      var byLine = forkId === "csqtt" && (cl.author_by_line || {})[line || "2.1"];
+      return { app: links.name || cl.name || cid, cid: cid, enc: cl.encoder || cid, author: byLine || cl.author || cl.native_fork || "", platform: os, store: store || "",
                productName: links.name || "",   // OS-specific product name (desktop "WINGS DeX") — differs from the encoder's app name
                autostart: !!links.autostart,    // per-app-per-OS: Start opens the app via its URL scheme (else copy-link + import steps)
                instructions: links.instructions || "",   // optional per-app-per-OS import text (overrides the generic hint)
@@ -1449,11 +1456,52 @@
   // any link they read: the desktop takes a JSON document there (an array of link strings — Rawline SubscriptionParser.cpp
   // Parser::json), RawlineMobile any text (ProfileImport.kt document(), which rejects a string inside an array). So their
   // csqtt 2.5, WDTT and FreeTurn links all open the app in one tap; the QR and the shown link stay the plain one.
-  function appOpenUri(cid, link) {
-    if (cid !== "rawline") return link;
-    var bytes = new TextEncoder().encode(subOs() === "android" ? link : JSON.stringify([link])), bin = "";
+  // An MRTT server's link for Rawline already IS its rawline://add/ profile (turn-artifacts.js): it goes as it is.
+  // La Lune's Android app takes only lalune://<base64url of the link> (since 1.1.6-d339e03; it reads the line from the link
+  // itself) — a scheme no other app takes, so it opens La Lune with no chooser.
+  // 1.8.13 item 8: csqtt:// and wdtt:// are each taken by several Android apps (the CSQTT app, FOCSQ, MCRF, RawlineMobile;
+  // TARVIS, MCRF), so Android shows its chooser — and a remembered choice opens every server of that scheme in one app, the
+  // wrong one for a server of the other csqtt line. In a Chromium browser (Chrome, Yandex Browser, Samsung Internet; not an
+  // in-app WebView, not Firefox, which asks first and, with the app missing, offers an empty Play Store page) Start names
+  // the card's app instead: intent://…;package=<the id of the APK it hands out>, with that download as the browser's
+  // fallback — so Start arms no "not installed" timer of its own for it (both would download). Anything else gets the
+  // plain link.
+  function appOpenUri(cid, link, ga) {
+    if (/^rawline:\/\//i.test(link)) return link;
+    if (cid === "rawline") return "rawline://add/" + b64urlText(subOs() === "android" ? link : JSON.stringify([link]));
+    if (cid === "lalune" && subOs() === "android") return "lalune://" + b64urlText(link);
+    var pkg = appPackage(cid, ga && ga.file), m = /^([a-z][a-z0-9+.-]*):\/\/([^#]*)$/i.exec(link);
+    if (pkg && m && ga && ga.autostart && /^https:\/\//i.test(ga.file || "") && subOs() === "android" && intentBrowser())
+      return "intent://" + m[2] + "#Intent;scheme=" + m[1] + ";package=" + pkg + ";S.browser_fallback_url=" + encodeURIComponent(ga.file) + ";end";
+    return link;
+  }
+  function b64urlText(s) {
+    var bytes = new TextEncoder().encode(s), bin = "";
     for (var i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
-    return "rawline://add/" + btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+  }
+  // "2.6.0" → "2.6"; "" for a version nobody reported.
+  function verXY(v) { var m = /(\d+)\.(\d+)/.exec(String(v || "")); return m ? m[1] + "." + m[2] : ""; }
+  // A csqtt server by name: MRTT by its own, line 2.5 by the build it runs (2.5 or 2.6), no line = a node too old to say = 2.1
+  // (swg-sub _running_lines).
+  function csqttSrvName(cd) { return cd.line === "mrtt" ? "MRTT" : "CSQTT " + ((cd.line === "2.5" && verXY(cd.version)) || cd.line || "2.1"); }
+  // The app's Android package (catalog platforms.android.package) — of the APK `file` is, where builds differ: a
+  // {release tag prefix: id} map, read by the tag in the file's GitHub download path, the longest prefix that matches ("" =
+  // any other). The intent's fallback downloads that file, so the package it names is what installing it gives: our CSQTT
+  // 2.5 builds carry ours, amurcanov's own releases (his 2.5.0 too) his — whatever line the server runs.
+  function appPackage(cid, file) {
+    var p = (((((((_lastData && _lastData.turn_catalog) || {}).clients || {})[cid] || {}).platforms || {}).android) || {}).package;
+    if (p && typeof p === "object") {
+      var m = /\/releases\/download\/([^\/?#]+)\//.exec(file || ""), tag = m ? m[1] : "", k = "";
+      for (var x in p) if (x.length > k.length && tag.indexOf(x) === 0) k = x;
+      p = p[k];
+    }
+    return typeof p === "string" ? p : "";
+  }
+  // A Chromium browser on Android, not an app's WebView (its UA says "; wv)"): Firefox's has no Chrome/.
+  function intentBrowser() {
+    var ua = navigator.userAgent || "";
+    return /Android/.test(ua) && /Chrome\/\d/.test(ua) && !/; wv\)/.test(ua);
   }
   function showLinkImportHint(c) {
     closeLinkImportHint(); closePasteHint();
@@ -2209,6 +2257,10 @@
   //    (wingsv:// needs zlib) — the cell shows "Generating…" then fills. ──
   function makeCell(userName, peer, it, mode, secret, vkLink, reason, multi) {
     var tgt = it.tgt, cell = el("div", "scell");
+    // The connection's title for this deployment's link (csqtt / MRTT / WDTT): the panel's template (`conn_title`, absent =
+    // the device's name) over the current names — the same maker and the same names the panel's device screen uses.
+    var connName = SWGTurn.connTitle((_lastData || {}).conn_title,
+      { device: (peer && peer.title) || "", user: userName || "", iface: tgt.iface || "", node: tgt.node_name || "" });
     var node = el("div", "scell-node");
     var srvRow = el("div", "scell-srv");   // holds the protocol/app badge + the Primary/Backup role — the server name rides the peer-title line
     node.appendChild(srvRow);
@@ -2348,17 +2400,21 @@
       if (it.csqtt) {
         // A csqtt peer, rendered as a cell IN the Turn group (csqtt is a raw-TUN VK-turn-family server). Keyless:
         // the panel mints the access password, csqtt mints the client address on connect, so the csqtt://connect
-        // link carries only the password + node host + UDP port, and no VK hashes, nor does an MRTT one (its app takes its TURN
-        // itself: VK Teams by default, no call link) — so the cell never warns of a missing VK link; the iPhone import carries
-        // peer.vk_hash + the user's VK call links. One app (CSQTT), which scans the QR.
+        // link carries the password + node host + UDP port + the user's VK hashes (back since card calls: MCRF refuses a link
+        // without), and our own app's link also the server's way, VK Teams links, Dion room and provider; an MRTT one carries
+        // none (its app takes its TURN itself). The cell warns only where the chosen app needs a VK link (MCRF; the iPhone
+        // import with no call link at all) — csqttArtifact's vkMissing.
         var cd = it.csqtt, cfc = ifaceColor("csqtt");
         // raw VK inputs → csqttArtifact combines/strips/dedupes them for the links that carry them (same one place the operator app uses)
         var cfk = csqttRunFork(cd);   // the server's csqtt fork — amurcanov's, or MRTT (ttrroyy's): its own apps, defaults and name
         var cga = turnGetApp(cfk, cd.version, false, cd.line);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
         // …and its encoder: on iOS that is anton48's VK TURN Proxy, which is handed its own vkturnproxy:// link —
         // it reads a csqtt:// one too, but keeps only the first VK call link of it.
+        var cst = cd.store || {};   // a csqtt 2.6 server's own (card calls): its way, VK Teams links, Dion room, provider — swg-sub from the snapshot
         var cart = SWGTurn.csqttArtifact({ host: cd.endpoint_host, port: cd.port, password: cd.password,
-          vk_hash: cd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [], version: cd.version }, cga && cga.enc, cd.line);   // 2.5 → the sealed link + a QR
+          vk_hash: cd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [], version: cd.version, name: connName,
+          calls: cst.vk_calls || "", srv_teams: cst.teams_links || [], srv_dion: cst.dion_room || "", prov: cst.prov || "" },
+          cga && cga.enc, cd.line, cga && cga.cid);   // 2.5 → the sealed link + a QR; our app's link (cid) also the server's own
         // Badge: the app and its author (item 24) in the csqtt FORK colour; the role chip below keeps the iface colour. Behind it,
         // the apps of this server's fork and line for the visitor to choose from.
         var cffork = forkColor(cfk);   // the csqtt FORK colour (catalog key), distinct from the iface colour cfc
@@ -2370,20 +2426,28 @@
         var crole = el("span", "scell-role" + (cBackup ? " scell-backup" : "") + (multi && crl ? " scell-role-on" : ""));
         if (multi && crl) crole.appendChild(document.createTextNode(t(crl) + " "));
         // 2.1 and 2.5 cannot reach each other's servers, and their cards were alike until the app was downloaded: the chip
-        // names the server's version (operator, 2026-10-20). No line = a node too old to say = 2.1 (swg-sub _running_lines).
-        crole.appendChild(el("span", "scell-role-if", cd.line === "mrtt" ? "MRTT" : "CSQTT " + (cd.line || "2.1")));   // MRTT: its own name
+        // names the server's version (operator, 2026-10-20).
+        crole.appendChild(el("span", "scell-role-if", csqttSrvName(cd)));
         if (!cBackup) crole.style.color = cfc;
         srvRow.appendChild(crole);
-        // the app list names the server the way this chip does ("CSQTT 2.5", "MRTT")
+        // the app list names the server the way this chip does ("CSQTT 2.6", "MRTT")
         wireAppChip(ctag, appListInfo(appScope(cfk, cd.line), crole.lastChild.textContent, turnAppList(cfk, cd.version, false, cd.line), cga));
         ctrl.forkId = cfk; ctrl.app = (cga && (cga.productName || cga.app)) || "CSQTT"; ctrl.zoomTail = ctrl.app;
+        if (cart.vkMissing) {                                                  // card calls: an app that will not take the link without a VK one (MCRF)
+          var cvkw = el("div", "scell-vk scell-vkwarn");
+          cvkw.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT")));
+          // the iPhone import takes a call link added in its app later; MCRF refuses the whole link without one (review F20)
+          cvkw.appendChild(el("div", "scell-vkwarn-d", cart.app === "VK TURN Proxy" ? t("vkMissing").replace("{app}", t("theApp")) : t("vkMissingAsk")));
+          cell.appendChild(cvkw);
+        }
         if (cga) {
           ctrl.dlAppUrl = cga.file; ctrl.dlAppFile = cga.fileName; ctrl.dlAppName = cga.app; ctrl.dlAppPage = cga.page;
           // "Get CSQTT 2.5.1 …": the version of the release it fetches (a rebuild's -N kept), so which app it is shows before the tap
           var cver = /(\d+\.\d+\.\d+(?:-\d+)?)/.exec(cga.pinned ? cga.tag : "");
           var cshown = {}; for (var ck in cga) cshown[ck] = cga[ck];
           if (cver) cshown.app = cga.app + " " + cver[1];
-          if (cga.cid === "rawline" && cd.line === "2.5") cshown.note = t("rawlineNote25").replace("{app}", cga.app);
+          var note25 = cd.line !== "2.5" ? "" : cga.cid === "rawline" ? "rawlineNote25" : cga.cid === "vkturnproxy" ? "iosNote25" : "";
+          if (note25) cshown.note = t(note25).replace("{srv}", csqttSrvName(cd)).replace("{app}", cga.app);
           node.appendChild(getAppRow(cshown));
         }
         ctrl.cliApp = false; ctrl.vktgz = false;         // csqtt client is an app, never a CLI/VKTGZ flow
@@ -2396,7 +2460,7 @@
             : (cga.cid === "lalune" && cd.line === "2.5") ? t("laluneSteps25") : null;   // La Lune's Add dialog defaults to 2.1
           // the steps show where Start copies the link (the desktop); a one-tap app (La Lune on Android) is handed the link as
           // before (operator, 2026-10-29)
-          ctrl.openUri = appOpenUri(cga && cga.cid, text); ctrl.noAutoFire = !(cga && cga.autostart); ctrl.instructions = (cga && cga.instructions) || "";
+          ctrl.openUri = appOpenUri(cga && cga.cid, text, cga); ctrl.noAutoFire = !(cga && cga.autostart); ctrl.instructions = (cga && cga.instructions) || "";
           // A one-tap csqtt app (the CSQTT app, La Lune on Android) is handed the link by the scheme — AND it is copied, so a
           // visitor sent to install the app first still has the link when they come back to it.
           ctrl.copyOnOpen = true;
@@ -2422,7 +2486,7 @@
         var wart = SWGTurn.wdttArtifact({ password: wd.password, endpoint_host: wd.endpoint_host, dtls_port: wd.dtls_port,
           wg_port: wd.wg_port, tun_port: wd.tun_port, raw_port: wd.raw_port, workers: wWorkers, dk: wd.dk,
           version: (wga && wga.pinned) ? wga.tag : "",   // the release of the app handed out (its pin; "" = the latest): the VK warning follows the APP
-          vk_hash: wd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [] }, wasClient, wga && wga.cid);
+          vk_hash: wd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [], name: connName }, wasClient, wga && wga.cid);
         var wAppName = (wga && (wga.productName || wga.app)) || wart.app;
         // Badge: the app and its author (item 24), just the fork when the app name echoes it — same rule the turn cells use.
         var wHasApp = wAppName && wAppName !== wfork;
@@ -2473,7 +2537,7 @@
         // Start opens the app ONLY when this app+OS declares `autostart` in the catalog (registers a BROWSABLE URL
         // scheme: wdttplus / xxcipher / VK TURN Proxy iOS). No autostart (amurcanov / qWDTT / PWDTT) → noAutoFire: Start
         // COPIES the link + shows the import steps (like the other turn cells), never a dead-scheme fire or a bare download.
-        if (wart.uri) { ctrl.openUri = appOpenUri(wga && wga.cid, wart.text); ctrl.noAutoFire = !(wga && wga.autostart); ctrl.instructions = (wga && wga.instructions) || ""; }
+        if (wart.uri) { ctrl.openUri = appOpenUri(wga && wga.cid, wart.text, wga); ctrl.noAutoFire = !(wga && wga.autostart); ctrl.instructions = (wga && wga.instructions) || ""; }
         ctrl.view = (wart.qr && wclientQR) ? "qr" : "text";
         draw();
       } else {
@@ -2485,7 +2549,7 @@
       // vkturnproxy:// deeplink, NOT a sidecar CLI command that GUI can't run; on desktop the same fork resolves to the
       // CLI and gets the ./client command. A cross-fork pairing (enc's home fork ≠ relay fork) is coloured by app, below.
       var asClient = (ga && ga.enc) ? ga.enc : null;
-      var art = conf ? SWGTurn.artifact(conf, tp, vkLink, turnClientCS(forkId, asClient), (_lastData && _lastData.vk_links), asClient) : null;   // SETTINGS SPLIT: the RESOLVED client's saved values (asClient) + all VK links. _lastData (NOT `data` — makeCell isn't nested in render()) is the current payload, set at render() entry.
+      var art = conf ? SWGTurn.artifact(conf, tp, vkLink, turnClientCS(forkId, asClient), (_lastData && _lastData.vk_links), asClient, connName) : null;   // SETTINGS SPLIT: the RESOLVED client's saved values (asClient) + all VK links. _lastData (NOT `data` — makeCell isn't nested in render()) is the current payload, set at render() entry.
       // App name shown = the OS-resolved client's name (the OS-specific product name — desktop "WINGS DeX" vs Android
       // "WINGS V" — else that client's name, e.g. the CLI on desktop); only when NO client ships for this OS does it
       // fall back to the encoder's app name. Keeps the badge in step with the OS-correct download (never a wrong-OS app).
@@ -2541,7 +2605,9 @@
       if (!conf) { draw(); return { el: cell, ctrl: ctrl }; }
       // VK-link notice (freeturn/samosvalishe forks): lives in the cell, positioned by syncVHints BETWEEN the
       // up-arrow and the box (the up-arrow moves up to make room). Same slot for the "no VK link" warning.
-      if (art.vkMissing) {
+      // the admin's one CLI build for this OS (apply() below shows only it) warns as that build does (card calls, review F15)
+      var cliPick = (art.cliAuthors && ga && ga.cliAuthor) ? art.cliAuthors.filter(function (a) { return a.fork === ga.cliAuthor; })[0] : null;
+      if (cliPick && typeof cliPick.vkMissing === "boolean" ? cliPick.vkMissing : art.vkMissing) {
         var vkw2 = el("div", "scell-vk scell-vkwarn");
         vkw2.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT")));
         vkw2.appendChild(el("div", "scell-vkwarn-d", t("vkMissing").replace("{app}", t("theApp"))));
@@ -2592,10 +2658,13 @@
       // the vpn:// link (base64url(qCompress(.conf))), one tap on Android, pasted elsewhere; WINGS V: its own wingsv://
       // link — both built async, then the bar refreshes, and the third view shows the link they paste. An app with no link
       // of its own (AmneziaWG, WireGuard, MCRF): Start saves the .conf and shows how to import it.
-      if (conf && wcid === "rawline") { ctrl.openUri = appOpenUri("rawline", conf); ctrl.noAutoFire = false; }
+      // Rawline names a .conf by its first «# Name = …» comment (SubscriptionParser.cpp, ProfileImport.kt): the connection's title
+      // rides there, in Start's link only — the QR and the download stay the plain .conf (MCRF refuses one that does not open
+      // with [Interface]). connTitle has squeezed every line break, so the title cannot leave its line.
+      if (conf && wcid === "rawline") { ctrl.openUri = appOpenUri("rawline", (connName ? "# Name = " + connName + "\n" : "") + conf); ctrl.noAutoFire = false; }
       else if (conf && (wcid === "amneziavpn" || wcid === "wingsv")) {
         ctrl.linkView = true;
-        Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", [peer.title, ctrl.srvName].filter(Boolean).join(" · ")) : SWGTurn.amneziaVpn(conf); })
+        Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", connName) : SWGTurn.amneziaVpn(conf); })
           .then(function (link) { ctrl.openUri = link; if (ctrl.notify) ctrl.notify(); })
           .catch(function () {});   // no deep link (no CompressionStream) → QR + download + "Get the app" remain
       } else if (conf && wga) {
@@ -3104,6 +3173,7 @@
       // un-suppressable "address is invalid" modal, so ASK — Open (deliberate) fires the scheme with NO fallback,
       // Get goes to the store. Every OTHER browser fails silently → keep the clean auto-fire + fallback.
       if (isIOSSafari() && c.dlAppUrl) { askThenOpen(c); return; }
+      if (/^intent:/i.test(c.openUri)) { fireScheme(c); return; }   // the browser opens the named app, or its fallback: the download (appOpenUri)
       fireDeepLink(c);
     };
     function askThenOpen(c) {

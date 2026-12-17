@@ -19,7 +19,7 @@ import { Store, api, bus, useStore } from "./store.js";
 import { pickThemed, toThemed } from "./theme.js";
 import {
   TURN_FORKS_FALLBACK, turnFork, turnOwner, turnForkList, turnForksVisible, forkLabel, forkPickLabel, forkOpts,
-  forkSupportsAwg, forkSupportsAwg3, turnColor, turnClientColor, turnClientAuthor, CSQTT_DEFAULT_LINE,
+  forkSupportsAwg, forkSupportsAwg3, turnColor, turnClientColor, turnClientAuthor, CSQTT_DEFAULT_LINE, CSQTT_CREATE_LINE,
 } from "./turn-catalog.js";
 import { kindOf, iTypeOf, targetType, nodeStale, ifaceNotUp, turnDown, turnLooping, turnLoopMins, turnProxiesFor, wdttOn, awg3Cls, awg3Tip, awgGen,
          isWdttName, isSelfContainedName, turnIfaceNameError,
@@ -29,11 +29,12 @@ import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, sheetSend, footR
 import { EgressPicker, NatSourcePick, natPinApplies, egressInit, egressSaveBlock, egressBody, ifTrafficBadge, BlockTraffic, blockActiveN, RoutingRules, rulesTitle, reportDropped, rulesSummary,
   WhoPicker, peersOn, whoCount, whoEntries, whoEntryName } from "./routing.js";
 import { canonWho, newGid } from "./rulerows.js";
-import { turnConnRows, wdttConnRows, OnlPop, OnlinePeersTag, orphCount, ProxyDropsPop, dropRate, ReachField, namedFew } from "./views.js";
+import { turnConnRows, wdttConnRows, OnlPop, OnlinePeersTag, orphCount, ProxyDropsPop, dropRate, ReachField, namedFew, selfStreams, turnStreams } from "./views.js";
 import { IfaceThroughput, RangedHistory, lossColor } from "./charts.js";
 import { buildConf, downloadConf, QR, qrDataURL, turnArtifact, subFeatureOn,
          ensureVaultUnlocked, wdttResealForNode } from "./crypto.js";
 import { idnHost } from "./idn.js";
+import { CsqttGuardFields, CsqttCallsField, CsqttProvField, CsqttAccounts, csqttGuardRow, csqttGuardShown, askCsqttGuard, csqttCreates26, csqttGuardState } from "./csqtt-guard.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
 import htm from "htm";
@@ -307,7 +308,7 @@ export function TurnCard({ node, tp, nrec, metas, showForwards = true, reorder }
   const canOpen = nrec.turn_manage && !nblocked && !_busy && pend !== "delete";   // clickable only once it settles — NOT while creating/queued/deleting, and never while the node blocks edits (don't open a half-created proxy)
   const xCancel = roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${e => { e.stopPropagation(); cancelTurn(node, { service: tp.service }); }}><${Ic} i="x"/></button>`;
   return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (dim ? " down" : "") + (nblocked || roWhy ? " locked" : "") + (it ? it.cls : "")} onClick=${canOpen ? () => openTurnManage(node, tp) : null} title=${roWhy || null} data-rid=${it ? it.rid : null}>
-    <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(tp.service)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}<span class=${"iftype turn tf-" + turnFork(tp.service)}>${T("val|turn")}</span><span class="ifname">${shownTitle("t|" + node + "|" + tp.service, tp.title) || forkLabel(turnFork(tp.service))}</span><span class="grow"></span>${conn.length ? html`<${OnlPop} peer title=${T("Via this turn-proxy")} cls="ifc-conn" rows=${conn} trigger=${c => html`<b class="oncount on">${c}</b>`}/>` : null}${converting
+    <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(tp.service)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}<span class=${"iftype turn tf-" + turnFork(tp.service)}>${T("val|turn")}</span><span class="ifname">${shownTitle("t|" + node + "|" + tp.service, tp.title) || forkLabel(turnFork(tp.service))}</span><span class="grow"></span>${conn.length ? (s => html`<${OnlPop} peer title=${T("Via this turn-proxy")} cls="ifc-conn" rows=${s ? s.rows : conn} count=${conn.length} st=${s ? s.st : undefined} trigger=${c => html`<b class="oncount on">${c}</b>`}/>`)(turnStreams(node, fronted, tp, conn)) : null}${converting
       ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
       : pend === "delete"
       ? html`<${StatusTag} cls="tg-busy del" label=${T("deleting…")} msg=${err || prog} title=${err ? T("Command failed on the node") : T("Working on the node")}/>${xCancel}`
@@ -1038,7 +1039,7 @@ const _FORK_CLI_OBF = { "Moroka8": 1, "samosvalishe": 1, "anton48": 1, "MYSOREZ"
 // deployment with no app, so the card simply isn't rendered. NOT a pickerEntries member: it isn't an app, and
 // letting it into that list would put it into ranking, system-default and "has any app" logic.
 export const NONE_KEY = "none";
-export function pickerEntries(f, os) {
+export function pickerEntries(f, os, line) {   // `line`: a csqtt line's tab — its apps' own authors (author_by_line)
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
   const fork = f.id, compat = f.compat || {}, obfLabel = TURN_OBF_LABEL[fork] || "";
   const out = [];
@@ -1052,7 +1053,7 @@ export function pickerEntries(f, os) {
     out.push({ key: cid, cid, isCli: !!cl.cli, native, obf,   // `cli`: a command-line client run with the link (csq-socks) — ranks after the apps
       autostart: !!(((cl.platforms || {})[os] || {}).autostart),   // per-app-per-OS: Start opens the app via its URL scheme
       coreFork: cid === "mysorez" ? fork : null,          // the VK TURN Proxy app is a core-launcher — always name the core it loads (this fork's)
-      author: (turnClientAuthor(cid) || {}).fork || fork,
+      author: (turnClientAuthor(cid, line) || {}).fork || fork,
       name: ((cl.platforms || {})[os] || {}).name || cl.name || cid,
       color: turnClientColor(cid) || turnColor(fork) });
   });
@@ -1069,6 +1070,42 @@ export function pickerEntries(f, os) {
   // within a compat band, prefer the apps that OPEN one-tap (register a URL scheme = autostart) over paste/QR-only
   // ones — so the sub hands out a clickable app by default wherever the band offers one. No per-app hardcoding.
   return out.sort((a, b) => rank(a) - rank(b) || ((b.autostart ? 1 : 0) - (a.autostart ? 1 : 0)) || ((b.native ? 1 : 0) - (a.native ? 1 : 0)) || String(a.name).localeCompare(String(b.name)));
+}
+// pickerEntries for a server: a csqtt-kind fork's apps narrowed to those that speak the line it runs ("" = 2.1), as the
+// sub page, the device card and its Alternatives list them.
+export function appEntries(fork, line, os) {
+  const f = turnForkList().find(x => x.id === fork) || { id: fork };
+  const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
+  const ln = line || CSQTT_DEFAULT_LINE;
+  return pickerEntries(f, os).filter(en => f.kind !== "csqtt" || ((cmap[en.cid] || {}).csqtt_lines || [CSQTT_DEFAULT_LINE]).includes(ln));
+}
+// The app a server hands out on an OS — the sub page's turnGetApp(…, "default") (sub.js), so Settings' picker, a device's card
+// and the user's page name the same one: for a csqtt line other than 2.1 its own stored choice ("csqtt@<line>") when the list
+// holds it; then the fork's ("csqtt" = 2.1's, inherited); NONE_KEY where the operator chose not to offer the server on this
+// OS; else the list's first. `entries` = appEntries for that OS.
+export function defaultAppKey(fork, line, os, entries) {
+  const tcd = (Store.panelSettings || {}).turn_client_default || {};
+  const listed = k => entries.some(en => en.key === k);
+  if (fork === "csqtt" && line && line !== CSQTT_DEFAULT_LINE) {
+    const own = (tcd["csqtt@" + line] || {})[os];
+    if (own === NONE_KEY) return NONE_KEY;
+    if (own && listed(own)) return own;
+  }
+  const sd = (tcd[fork] || {})[os];
+  if (sd === NONE_KEY) return NONE_KEY;
+  return sd && listed(sd) ? sd : ((entries[0] || {}).key || null);
+}
+// The app a device's WDTT / csqtt card shows (1.8.13 item 5): what the user's page hands out on Android — the first OS of
+// every app list and the phone its QR is for — else on the first OS with an app for this server. "Not offered on Android"
+// shows the list's first app all the same: the card is the operator's view of a working link. {os, entry} or null.
+export function cardApp(fork, line) {
+  for (const [os] of _OS_TABS) {
+    const es = appEntries(fork, line, os);
+    if (!es.length) continue;
+    const k = defaultAppKey(fork, line, os, es);
+    return { os, entry: es.find(en => en.key === k) || es[0] };
+  }
+  return null;
 }
 // The system default (before any operator choice) for a fork/OS is the top-ranked entry — a WDTT fork's own app, as
 // on the sub page. (Until 2026-10-14 a WDTT fork whose own app cannot open one-tap handed out XXcipherX's instead; its
@@ -1140,7 +1177,7 @@ export function useTurnClients(fork, commitRef, initialOs, initialLine) {
   const dkey = isCsq && line !== CSQTT_DEFAULT_LINE ? "csqtt@" + line : fork;   // the turn_client_default key this line's choice lives under
   const speaks = cid => (((cmap[cid] || {}).csqtt_lines) || [CSQTT_DEFAULT_LINE]).includes(line);
   const byOs = {};
-  _OS_TABS.forEach(([o]) => { byOs[o] = pickerEntries(f, o).filter(en => !isCsq || speaks(en.cid)); });   // rich entries, native-first; a csqtt line lists only its apps (one line on offer = 2.1's: no Rawline)
+  _OS_TABS.forEach(([o]) => { byOs[o] = pickerEntries(f, o, isCsq ? line : undefined).filter(en => !isCsq || speaks(en.cid)); });   // rich entries, native-first; a csqtt line lists only its apps (one line on offer = 2.1's: no Rawline)
   const first = (_OS_TABS.find(([o]) => byOs[o].length) || [])[0] || "android";
   const [os, setOs] = useState((initialOs && (byOs[initialOs] || []).length) ? initialOs : first);   // opened from a specific OS button → land on that tab
   const [sel, setSel] = useState({});                                          // {os: entry key}
@@ -1159,7 +1196,7 @@ export function useTurnClients(fork, commitRef, initialOs, initialLine) {
   const noneEntry = (o) => ({ key: NONE_KEY, cid: null, none: true, isCli: false, native: false, obf: "",
                               autostart: false, coreFork: null, author: "", color: "",
                               name: T("Not offered on {v1}", { v1: (_OS_TABS.find(([x]) => x === o) || [])[1] || o }) });
-  const validDefault = (o) => { const sd = inherited(o) ? savedOf(fork, o) : savedDefault(o), es = byOs[o] || []; if (sd === NONE_KEY) return NONE_KEY; if (sd && es.some(e => e.key === sd)) return sd; return (es[0] || {}).key || null; };
+  const validDefault = (o) => defaultAppKey(fork, line, o, byOs[o] || []);   // the sub page's rule, shared with the device card
   const selEntry = (o) => { const es = byOs[o] || []; if (!es.length) return null; const k = sel[o] !== undefined ? sel[o] : validDefault(o); if (k === NONE_KEY) return noneEntry(o); return es.find(x => x.key === k) || es[0]; };   // the chosen entry for ANY os (each OS button shows its own)
   const selKey = sel[os] !== undefined ? sel[os] : validDefault(os);
   const e = selKey === NONE_KEY ? noneEntry(os) : (entries.find(x => x.key === selKey) || entries[0] || null);
@@ -1174,11 +1211,10 @@ export function useTurnClients(fork, commitRef, initialOs, initialLine) {
   const effVals = drafts[draftKey] !== undefined ? drafts[draftKey] : savedVals;                          // staged if edited, else saved
   const stageSetting = (key, value) => setDrafts(m => ({ ...m, [draftKey]: { ...(m[draftKey] !== undefined ? m[draftKey] : savedVals), [key]: value } }));
   const norm = v => JSON.stringify(v || {});
-  // A saved choice this tab cannot hand out (FOCSQ under 2.1's key, 2.5 only since 1.8.12 item 31a) shows the tab's top app
-  // in its place. Picking an app there is a change, so Save stores it; nothing is stored unless picked, so a proxy sheet's
-  // Save never rewrites a choice the operator did not touch.
-  const stale = (o) => { const sd = savedDefault(o); return sd !== undefined && sd !== NONE_KEY && !(byOs[o] || []).some(x => x.key === sd); };
-  const isDefault = e && e.key === validDefault(os) && !(sel[os] !== undefined && stale(os));   // is the shown entry the current end-user default?
+  // A stored choice this tab cannot hand out shows the tab's top app in its place, as the sub page hands that one out. Since
+  // 1.8.13 the start-up step moves a choice of another csqtt line to its own line's key and the settings refuse one there
+  // (migrate_turn_choices, item 7), so what is left is an app since hidden — whose place the shown app already takes.
+  const isDefault = e && e.key === validDefault(os);   // is the shown entry the current end-user default?
   const settingsDirty = drafts[draftKey] !== undefined && norm(drafts[draftKey]) !== norm(savedVals);
   const dirty = !!(e && (!isDefault || settingsDirty));                       // changed the default entry, or edited its settings
   const save = async (close) => {
@@ -1235,8 +1271,8 @@ export function TurnAppsPicker({ ctl, offered }) {
         html`<button type="button" role="radio" aria-checked=${line === l} class=${line === l ? "on" : ""} onClick=${() => { setOpenOs(null); setLine(l); }}>${csqttLineName(l)}</button>`)}</div>
       <div class="hint csq-linehint">${line === "mrtt" ? T("The apps MRTT servers hand out. Where you haven't chosen, the first below that speaks MRTT; csqtt's own choices never apply to it.")
         : line === "2.5"
-        ? T("The apps 2.5 servers hand out. Where you haven't chosen, 2.5 gets 2.1's app if it speaks 2.5, else the first that does — shown below.")
-        : T("The apps 2.1 servers hand out — and 2.5 servers too, where you haven't chosen for 2.5 and the app speaks it.")}</div>` : null}
+        ? T("The apps {v1} servers hand out. Where you haven't chosen, {v1} gets 2.1's app if it speaks {v1}, else the first that does — shown below.", { v1: csqttLineTag("2.5") })
+        : T("The apps 2.1 servers hand out — and {v1} servers too, where you haven't chosen for {v1} and the app speaks it.", { v1: csqttLineTag("2.5") })}</div>` : null}
     <div class="osapp-hd">${T("Select an app for each OS")}</div>
     <div class=${"osapp" + (openOs ? " menuopen" : "")} onClick=${ev => ev.stopPropagation()}>
       ${_OS_TABS.map(([o, label]) => {
@@ -1504,6 +1540,9 @@ function verFailedText(vf, inst) {
 // device away as a second device on its password (rig mrtt13.sh Y, 2026-12-11). Said where a rollback is picked — a note, not a
 // block (docs/MRTT-UPSTREAM-UPDATES-PLAN.md risk 2). "" when no listed version is older than that.
 const MRTT_DEVICE_KEYS = "mrtt-2.1";
+// swg-noded's MRTT_DL_BUSY, word for word: a new MRTT server's error while its node downloads MRTT itself (1.8.13 item 9b) —
+// the server page reads it as «downloading», not «never created» (js/iface.js)
+export const MRTT_DL_BUSY = "downloading MRTT from GitHub (the panel's mirror does not have it) — the server follows by itself when it is in";
 export function mrttRollbackNote(versions) {
   return (versions || []).some(v => String(v).startsWith("mrtt-") && verCmp(v, MRTT_DEVICE_KEYS) < 0)
     ? T("An MRTT version older than 2.1 turns away each device that first connected on 2.1 or newer (it counts as a second device on the password); they connect again once the server is back on 2.1 or newer.")
@@ -1632,14 +1671,20 @@ export function TurnUpdateSheet({ node }) {
   };
   // `tok` names the control that owns this run, so a per-fork "Update all" shows its own progress instead of
   // lighting up the sheet-wide one. Serial either way — two binaries swapping at once is two outages at once.
+  // A request that THROWS (a network drop, a front's HTML page where JSON was due) ends its row as a refusal does: its words
+  // in the row, and the run goes on — never «Updating…» with every button off until the sheet is closed (1.8.13 item 9a).
   const run = async (list, tok) => {
     let mrtt = null;   // ONE MRTT Update per run: it moves every MRTT server, so its rows share the one answer
-    for (const r of list) {
-      setBusy(tok || (list.length > 1 ? "*" : key(r)));
-      const err = r.kind === "csqtt" && r.line === "mrtt" ? await (mrtt = mrtt || applyTurnUpdate(r)) : await applyTurnUpdate(r);
-      setDone(d => ({ ...d, [key(r)]: err }));
-    }
-    setBusy(""); await Store.poll();
+    try {
+      for (const r of list) {
+        setBusy(tok || (list.length > 1 ? "*" : key(r)));
+        let err;
+        try { err = r.kind === "csqtt" && r.line === "mrtt" ? await (mrtt = mrtt || applyTurnUpdate(r)) : await applyTurnUpdate(r); }
+        catch (e) { err = String((e && e.message) || e) || T("failed"); }
+        setDone(d => ({ ...d, [key(r)]: err }));
+      }
+    } finally { setBusy(""); }
+    await Store.poll().catch(() => {});
   };
   // A version that did not stay up on the node and was undone there (D6): its Update could do nothing, so the row says why
   // in place of its button, and no «Update all» or fork button sends it.
@@ -1663,7 +1708,10 @@ export function TurnUpdateSheet({ node }) {
   // the column back in reading order and keeps one author's servers adjacent (amurcanov · WDTT, · CSQTT).
   groups.sort((a, b) => forkPickLabel(a.fork).localeCompare(forkPickLabel(b.fork), undefined, { sensitivity: "base" }) || String(a.line || "").localeCompare(String(b.line || "")));
   for (const g of groups) {
-    g.same = g.rows.every(r => r.installed === g.rows[0].installed) ? g.rows[0].installed : "";
+    // csqtt's `latest` is per node (§2.3: a node that can't take 2.6 yet gets 2.5.3) — the pair moves up only when every
+    // node agrees on both halves, else each node line prints its own (review F12)
+    g.latest = g.rows.every(r => r.latest === g.rows[0].latest) ? g.rows[0].latest : "";
+    g.same = g.latest && g.rows.every(r => r.installed === g.rows[0].installed) ? g.rows[0].installed : "";
     g.pend = g.rows.filter(r => done[key(r)] === undefined && !failedOf(r));   // the fork button disappears once its last node is done
   }
   const pair = (inst, latest) => html`<span class="mono">${inst}</span><span class="verarrow">→</span><span class="mono vernew">${latest}</span>`;
@@ -1700,10 +1748,10 @@ export function TurnUpdateSheet({ node }) {
               two of amurcanov's forks can be behind at once — one WDTT, one CSQTT. The id also mislabels
               wdttplus (Ivan4537), xxcipherx (XXcipherX) and qwdtt (SpaceNeuroX). forkPickLabel is the panel's
               one lookup for exactly this; see the note above forkLabel in turn-catalog.js. */""}
-        <b class="fvp-nm" style="color:var(--tfc)">${forkPickLabel(g.fork)}${g.line && g.line !== csqttForkLine(g.fork) ? " " + g.line : ""}</b>
+        <b class="fvp-nm" style="color:var(--tfc)">${forkPickLabel(g.fork)}${g.line && g.line !== csqttForkLine(g.fork) ? " " + csqttLineTag(g.line) : ""}</b>
         ${g.rows.length === 1
-          ? html`<span class="fvp-ver">${T("on")} ${Store.nodeName(g.rows[0].node)}<span class="verarrow">·</span>${pair(g.rows[0].installed, g.latest)}</span>`
-          : html`<span class="fvp-ver">${g.same ? pair(g.same, g.latest) : html`<span class="verarrow">→</span><span class="mono vernew">${g.latest}</span>`}</span>`}
+          ? html`<span class="fvp-ver">${T("on")} ${Store.nodeName(g.rows[0].node)}<span class="verarrow">·</span>${pair(g.rows[0].installed, g.rows[0].latest)}</span>`
+          : html`<span class="fvp-ver">${g.same ? pair(g.same, g.latest) : g.latest ? html`<span class="verarrow">→</span><span class="mono vernew">${g.latest}</span>` : null}</span>`}
         <span class="grow"></span>
         ${g.rows.length === 1 ? act(g.rows[0], !!solo)
           : forkHoisted || !g.pend.length ? null
@@ -1717,7 +1765,7 @@ export function TurnUpdateSheet({ node }) {
         ? html`<div class="tus-ids">${(g.rows[0].ids || []).map(id => html`<span class="iftype tus-id" key=${id}>${idLabel(g.rows[0].kind, id)}</span>`)}</div>`
         : html`<div class="tus-nodes">${g.rows.map(r => html`<div class="tus-node" key=${r.node}>
             <span class="tus-nn"><span class="tus-ndot" style=${"background:" + (Store.nodeColor(r.node) || "var(--muted)")}></span>${Store.nodeName(r.node)}</span>
-            ${g.same ? null : html`<span class="fvp-ver">${pair(r.installed, g.latest)}</span>`}
+            ${g.same ? null : html`<span class="fvp-ver">${pair(r.installed, r.latest)}</span>`}
             <span class="tus-ids">${(r.ids || []).map(id => html`<span class="iftype tus-id" key=${id}>${idLabel(r.kind, id)}</span>`)}</span>
             <span class="grow"></span>${act(r)}
           </div>`)}</div>`}
@@ -2115,11 +2163,13 @@ export function WdttCard({ node, w, reorder }) {
     <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(rid)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}
       <span class="iftype wdtt">WDTT</span>
       <span class="ifname">${shownTitle("w|" + node + "|" + w.iface, (((nrec.wdtt_cfg || {})[w.iface] || {}).title || "").trim()) || w.iface}</span><span class="grow"></span>
-      ${(() => { const conn = wdttConnRows(node, w.iface); return conn.length ? html`<${OnlPop} peer title=${T("Connected to this WDTT server")} cls="ifc-conn" rows=${conn} trigger=${c => html`<b class="oncount on">${c}</b>`}/>` : null; })()}
+      ${(() => { const conn = wdttConnRows(node, w.iface); if (!conn.length) return null;
+        const s = selfStreams("wdtt", node, w, conn);   // live streams, from this server's own report (card 7)
+        return html`<${OnlPop} peer title=${T("Connected to this WDTT server")} cls="ifc-conn" rows=${s ? s.rows : conn} count=${conn.length} st=${s ? s.st : undefined} trigger=${c => html`<b class="oncount on">${c}</b>`}/>`; })()}
       ${tag}
     </div>
     <div class="ifcard-rows">
-      <div class="ifrow"><span class="l">${T("WDTT fork")}</span><span class="r">${forkLabel(w.fork || "amurcanov")}</span></div>
+      <div class="ifrow"><span class="l">${T("WDTT fork")}</span><span class="r">${forkLabel(forkBadge("wdtt", node, w.iface).fork)}</span></div>
       ${/* One address, one row: the RAW listener shares the host and differs only in port, so it reads as
             "…:56012 (56032)" with the raw port in the RAW colour — a second full row said the same thing twice. */ null}
       <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${w.listen || "—"}${w.raw_port
@@ -2610,18 +2660,22 @@ const csqttFixedLines = () => turnForkList().filter(f => f.kind === "csqtt" && f
 export const csqttForkOfLine = line => (turnForkList().find(f => f.kind === "csqtt" && f.line && f.line === line) || {}).id || "csqtt";
 export const csqttLinesOn = () => (Store.csqttLines || []).length > 1;
 // A line as the operator reads it, whole: MRTT by its product name, a csqtt version as "csqtt 2.5" — strings take it as
-// one value ("Switch to {v1}?"), so no string reads "csqtt MRTT". csqttLineTag is the short form a badge puts beside the
-// fork's name ("amurcanov 2.5", "ttrroyy MRTT").
-export const csqttLineName = l => l === "mrtt" ? "MRTT" : "csqtt " + (l || CSQTT_DEFAULT_LINE);
-export const csqttLineTag = l => l === "mrtt" ? "MRTT" : (l || CSQTT_DEFAULT_LINE);
+// one value ("Switch to {v1}?"), so no string reads "csqtt MRTT". csqttLineTag is the short form: beside a fork whose line
+// is its product («ttrroyy MRTT») and on the version board — never beside the csqtt fork's own name (forkBadge).
+// A line reads as its build (the operator, 2026-12-15: «Version must read 2.6»): the panel's current build names an offered
+// line («csqtt 2.6» for line 2.5 once 2.6.0 is its build, Store.csqttLineNames). The line id stays the value everywhere
+// (records, holds, the wire).
+const csqttLineNum = l => { const line = l || CSQTT_DEFAULT_LINE; return (Store.csqttLineNames || {})[line] || line; };
+export const csqttLineName = l => l === "mrtt" ? "MRTT" : "csqtt " + csqttLineNum(l);
+export const csqttLineTag = l => l === "mrtt" ? "MRTT" : csqttLineNum(l);
 const csqttNodeLines = node => (Store.stats[node] || {}).csqtt_lines || [CSQTT_DEFAULT_LINE];
 // What each version means to the people on it.
 // csqtt 2.1 and 2.5 do not speak to each other, either way (csqtt25 rig, 2026-10-16): an app connects only to a server
-// of its own line. A switch keeps the users and their passwords, but every device needs the app of the new line; the
-// iPhone app (Anton48) and the other third-party apps speak 2.1 only.
-const csqttLineNote = l => l === CSQTT_DEFAULT_LINE ? T("Stable. For the csqtt {v1} apps, iPhone included.", { v1: l })
-  : l === "mrtt" ? T("MRTT: needs the MRTT app (Android) on every device. The iPhone app does not connect to it.")
-  : T("Needs the csqtt {v1} app on every device. No {v2} app connects to it, the iPhone app included.", { v1: l, v2: CSQTT_DEFAULT_LINE });
+// of its own line. A switch keeps the users and their passwords, but every device needs the app of the new line. The notes
+// name a line by its build (csqttLineTag) and no product: who has what changes, and nobody keeps such a list (the operator, 2026-12-15).
+const csqttLineNote = l => l === CSQTT_DEFAULT_LINE ? T("Stable. For the csqtt {v1} apps.", { v1: csqttLineTag(l) })
+  : l === "mrtt" ? T("MRTT: needs an MRTT app on every device — the MRTT app or RawlineMobile (Android), Rawline (Windows, Linux, macOS). The iPhone app does not connect to it.")
+  : T("Needs the csqtt {v1} app on every device. Apps for {v2} do not connect to it.", { v1: csqttLineTag(l), v2: csqttLineTag(CSQTT_DEFAULT_LINE) });
 // The switch as the node reports it: `want` = what the panel asked, `run` = what the server runs, `failed` = why the
 // node put it back (it reverts a version that will not start, and waits for a Restart or a new build to try again).
 // `blocked` = asked for a version this node cannot run (a record carried to an older node): it never moves until the
@@ -2635,14 +2689,57 @@ export function csqttSwitchState(node, iface) {
   const blocked = moving && !csqttNodeLines(node).includes(want);
   return { want, run, failed, blocked, switching: moving && !blocked };
 }
-// The line a csqtt server RUNS, for its fork badge ("amurcanov 2.5"): the two lines speak different protocols, so the
-// version is part of what the server is — shown in the badge rather than on a line of its own (operator, 2026-10-16).
+// The line a csqtt server RUNS (the fork it runs follows from it). The badge showed it as «amurcanov 2.5» from 2026-10-16
+// until the operator's «just SanityProtocol» (2026-12-15): the version is the Version field's now (forkBadge).
 // A server the node does not report (awaiting restore, adopting, a stale node) runs nothing to read: its configured line.
 export const csqttRunLine = (node, iface) => {
   const s = csqttSwitchState(node, iface);
   const seen = ((Store.stats[node] || {}).csqtt || []).some(x => x && x.iface === iface);
   return seen ? s.run : s.want;
 };
+// The fork a WDTT / csqtt server's badge names (1.8.13 item 14 — the operator, 2026-12-12: «make it optimistic»): what the
+// panel SAVED, at once, not after the node's next report. `st` marks it: "switching" (the node has not moved yet), "failed"
+// (the node put it back: the badge names what runs again), "blocked" (this node can't run the saved one: what runs). Never a
+// mark for a server with no record — its switch state compares the report with a default. csqtt's fork is the shown LINE's
+// (never the node record's fork beside the running line: «ttrroyy 2.1» half-way). One reader for both cards, the server page
+// and the Turn-proxies rows, so no two places disagree.
+export function forkBadge(kind, node, iface) {
+  const csq = kind === "csqtt";
+  const nrec = (Store.nodes || []).find(n => n.id === node) || {};
+  const has = !!((csq ? nrec.csqtt_cfg : nrec.wdtt_cfg) || {})[iface];
+  const seen = ((Store.stats[node] || {})[csq ? "csqtt" : "wdtt"] || []).some(x => x && x.iface === iface);
+  const sw = csq ? csqttSwitchState(node, iface) : wdttSwitchState(node, iface);
+  const st = !has ? "" : sw.switching ? "switching" : sw.failed ? "failed" : sw.blocked ? "blocked" : "";
+  const id = st === "switching" || !seen ? sw.want : sw.run;
+  // The csqtt fork's name stands ALONE (the operator, 2026-12-15 12:19 UTC: «fork name is SanityProtocol 2.6 - I want it to be
+  // just SanityProtocol»; ⚠️ it read «amurcanov 2.5», the running line, since 2026-10-16): the version is the Version field's
+  // («csqtt 2.6») and the Updates screen's. A fork with a fixed line keeps that as its product's name («ttrroyy MRTT»).
+  return csq ? { fork: csqttForkOfLine(id), suffix: csqttFixedLines().includes(id) ? " " + csqttLineTag(id) : "", st, sw } : { fork: id, suffix: "", st, sw };
+}
+// A mark's words: [its line — the tooltip and the sheet's title, its sentence — the sheet's body], the sentences the edit
+// sheet's notices say (CsqttLineNotices / WdttForkNotices).
+export function forkMarkWords(kind, node, b) {
+  const csq = kind === "csqtt", nm = csq ? csqttLineName : forkLabel, want = nm(b.sw.want), run = nm(b.sw.run);
+  const why = b.st === "failed" ? (b.sw.failed.why || T("it did not start")) : "";
+  return b.st === "switching"
+    ? [T("Moving to {v1} on the node's next sync", { v1: want }), T("The server runs {v1} until the node moves it.", { v1: run })]
+    : b.st === "blocked"
+    ? [T("This node can't run {v1} — update the node", { v1: want }), T("This node can't run {v1}, so the server stays on {v2}. Update the node, or pick {v2}.", { v1: want, v2: run })]
+    : [T("Switch to {v1} failed", { v1: want }), csq
+      ? T("Switching to {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.", { v1: want, v2: why, v3: run })
+      : foRoWhy(node)
+      ? T("wdtt|Switching to {v1} failed on this copy: {v2}. It stays on {v3} and tries {v1} again when a new build is published.", { v1: want, v2: why, v3: run })
+      : T("wdtt|Switching to {v1} failed: {v2}. The server is back on {v3}. Restart the service to try again, or pick {v3} to stay there.", { v1: want, v2: why, v3: run })];
+}
+// The badge itself. A mark is an icon inside it (the operator's pick, 2026-12-15: variant 3): a clock while switching, a warning
+// when it failed or the node must be updated. Its words are the tooltip and — a phone has no hover — a tap's sheet.
+export function ServerForkTag({ kind, node, iface }) {
+  const b = forkBadge(kind, node, iface);
+  if (!b.st) return html`<${ForkTag} fork=${b.fork} suffix=${b.suffix}/>`;
+  const [head, body] = forkMarkWords(kind, node, b);
+  return html`<${ForkTag} fork=${b.fork} suffix=${b.suffix} mark=${b.st === "switching" ? "clock" : "warn"} title=${head}
+    onOpen=${() => openConfirm({ title: head, body, warn: b.st !== "switching", confirmLabel: T("Close") })}/>`;
+}
 // The fork a csqtt server runs: amurcanov's csqtt (its Version picks 2.1 / 2.5) or a fork with a fixed line (MRTT). It sets
 // the same `line` the Version does — users and passwords kept, the switch confirmed first; leaving MRTT lands on 2.5
 // (a new csqtt server's line). Shown while more than one csqtt fork is on offer, or the server runs another than the first.
@@ -2656,13 +2753,15 @@ export function CsqttForkField({ node, value, onChange }) {
     <${Dropdown} value=${cur} onChange=${id => onChange(csqttForkLine(id) || (id === cur ? value : "2.5"))} options=${opts} ariaLabel=${T("Server fork")}/></div>`;
 }
 // `lines`: the versions offered — every one the panel serves (Store.csqttLines) unless the sheet passes its own (the create
-// sheet: no 2.1 for a new server). Whether an existing server's sheet shows the field at all stays csqttLinesOn()'s.
+// sheet: no 2.1 for a new server). One version to pick = no field (the operator, 2026-12-16: «if it's just 1 — remove it»): a
+// create sheet shows none, and a node too old for that version is named by the save's refusal (node_too_old).
 export function CsqttVersionField({ node, value, onChange, lines }) {
   if (csqttFixedLines().includes(value)) return null;   // a fork with its own line (MRTT) has no Version to pick
   if (!csqttLinesOn() && value === CSQTT_DEFAULT_LINE) return null;
   const can = csqttNodeLines(node);
   const offer = lines || Store.csqttLines || [];
   const ids = offer.includes(value) ? offer : [...offer, value];
+  if (ids.length < 2) return null;
   const opts = ids.map(id => ({ value: id, label: csqttLineName(id),
     ...(id !== value && !can.includes(id) ? { refuse: T("Update this node to run {v1}.", { v1: csqttLineName(id) }) } : {}) }));
   const old = !can.some(l => l !== CSQTT_DEFAULT_LINE);
@@ -2681,16 +2780,16 @@ function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
   // A stopped server moves at once and unchecked (the node starts nothing to check): no promise of a way back (WDTT's twin)
   const stopped = !!(cfg && cfg.stopped);
   const lineNote = !csqttArLine(to) ? (arOn ? html`<p class="hint">${T("Its App routing is removed: {v1} has none.", { v1: csqttLineName(to) })}</p>` : null)
-    : !n ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.", { v1: csqttLineName(to) })}</p>`;
+    : !n || to !== "mrtt" ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.", { v1: csqttLineName(to) })}</p>`;
   pushModal(html`<${ConfirmSheet} title=${T("Switch to {v1}?", { v1: csqttLineName(to) })} confirmLabel=${T("Switch to {v1}", { v1: csqttLineName(to) })} warn=${true}
     body=${stopped ? T("The server is stopped: it moves to {v1} now and starts on {v1} when you start it. Nothing checks {v1} before then.", { v1: csqttLineName(to) })
-      : n && to === "mrtt" ? T("The server restarts on MRTT. Passwords stay the same for its {v1}, but each needs the MRTT app (Android). If MRTT won't start, the node puts the server back on {v2} by itself.", { v1: plural(n, "device"), v2: csqttLineName(from) })
+      : n && to === "mrtt" ? T("The server restarts on MRTT. Passwords stay the same for its {v1}, but each needs an MRTT app (the MRTT app or RawlineMobile on Android, Rawline on a computer) and a new link. If MRTT won't start, the node puts the server back on {v2} by itself.", { v1: plural(n, "device"), v2: csqttLineName(from) })
       : n && from === "mrtt" ? T("The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs an app for {v1} and a new link: the MRTT app cannot connect to it. If {v1} won't start, the node puts the server back on MRTT by itself.", { v1: csqttLineName(to), v2: plural(n, "device") })
-      : n ? T("The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs the {v1} app: a {v3} app cannot connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: csqttLineName(to), v2: plural(n, "device"), v3: csqttLineName(from) })
+      : n ? T("The server restarts on {v1}. Passwords stay the same for its {v2}, but each needs an app for {v1} and a new link: the {v3} link does not connect to it. If {v1} won't start, the node puts the server back on {v3} by itself.", { v1: csqttLineName(to), v2: plural(n, "device"), v3: csqttLineName(from) })
       : T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: csqttLineName(to), v2: csqttLineName(from) })}
-    note=${stopped && n ? html`<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs the MRTT app (Android).", { v1: plural(n, "device") })
+    note=${stopped && n ? html`<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs an MRTT app (the MRTT app or RawlineMobile on Android, Rawline on a computer) and a new link.", { v1: plural(n, "device") })
       : from === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link: the MRTT app cannot connect to it.", { v1: plural(n, "device"), v2: csqttLineName(to) })
-      : T("Passwords stay the same for its {v1}, but each needs an app for {v2}.", { v1: plural(n, "device"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
+      : T("Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link.", { v1: plural(n, "device"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
     onConfirm=${onConfirm}/>`);
 }
 // The questions a version change asks before `go` saves it — one place for both sheets that offer the Version (the
@@ -2738,12 +2837,14 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
   const [iface, setIface] = useState(nextIface);
   const [subnet, setSubnet] = useState(nextSubnet);
   const [adv, setAdv] = useState(false);
-  const [line, setLine] = useState(CSQTT_DEFAULT_LINE);   // new servers start on 2.1 (plan §8 Q1)
+  const [guardNew, setGuardNew] = useState({ lock: true, dtls: true });   // a new server: both protections on (operator, 2026-12-15)
+  const [line, setLine] = useState(CSQTT_CREATE_LINE);   // a new server is never 2.1 (item 28; the operator, 2026-12-15: «stop offering 2.1 for creation»)
   saveRef.current = async (lhost, lport, pin) => {
     const _ne = turnIfaceNameError(node, iface, "csqtt"); if (_ne) return fail(_ne);
     if (!/^\d{1,3}(\.\d{1,3}){3}\/24$/.test(subnet.trim())) return fail(T("Subnet must be an IPv4 /24 CIDR (e.g. 10.66.67.1/24)."));
     setBusy(true); setMsg({ k: "work", t: T("creating csqtt server… (the node installs it on its next sync)") });
-    const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), fork: csqttForkOfLine(line), ...(line !== CSQTT_DEFAULT_LINE ? { line } : {}) });
+    const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), fork: csqttForkOfLine(line), line,
+      ...(csqttForkLine(csqttForkOfLine(line)) || (guardNew.lock && guardNew.dtls) ? {} : { ice_lock: guardNew.lock, dtls_only: guardNew.dtls }) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
     toast(T("csqtt server requested — the node installs it on its next sync. Add its devices on the Devices tab."), "ok");
@@ -2757,7 +2858,9 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
       <div class="hint">${T("csqtt owns its own raw-IP TUN interface — devices attach to it directly (no forwards-to). It mints each device's address on connect; add + manage its devices on the Devices tab.")}</div>
     </div>
     <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
-    <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
+    <${CsqttVersionField} node=${node} value=${line} onChange=${setLine} lines=${(Store.csqttLines || []).filter(l => l !== CSQTT_DEFAULT_LINE)}/>
+    ${line === "mrtt" || !csqttCreates26(node) ? null : html`<div class="seclabel">${T("Scanner protection")}</div>
+      <${CsqttGuardFields} create=${true} lock=${guardNew.lock} dtls=${guardNew.dtls} setLock=${v => setGuardNew(g => ({ ...g, lock: v }))} setDtls=${v => setGuardNew(g => ({ ...g, dtls: v }))}/>`}
     <${Disclosure} title=${T("Advanced — built-in interface")} open=${adv} onToggle=${() => setAdv(a => !a)}>
       <div class="field"><label>${T("col|Interface")}</label><input value=${iface} onInput=${e => setIface(e.target.value)} placeholder="csqtt1" autocomplete="off"/></div>
       <div class="field"><label>${T("Tunnel subnet")}</label><input value=${subnet} onInput=${e => setSubnet(e.target.value)} placeholder="10.66.67.1/24" autocomplete="off"/>
@@ -2795,12 +2898,15 @@ export function CsqttCard({ node, c, reorder }) {
     <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(rid)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}
       <span class="iftype csqtt">CSQTT</span>
       <span class="ifname">${shownTitle("c|" + node + "|" + c.iface, (((nrec.csqtt_cfg || {})[c.iface] || {}).title || "").trim()) || c.iface}</span><span class="grow"></span>
-      ${(() => { const conn = wdttConnRows(node, c.iface); return conn.length ? html`<${OnlPop} peer title=${T("Connected to this csqtt server")} cls="ifc-conn" rows=${conn} trigger=${cnt => html`<b class="oncount on">${cnt}</b>`}/>` : null; })()}
+      ${(() => { const conn = wdttConnRows(node, c.iface); if (!conn.length) return null;
+        const s = selfStreams("csqtt", node, c, conn);  // live streams, from this server's own report (card 7)
+        return html`<${OnlPop} peer title=${T("Connected to this csqtt server")} cls="ifc-conn" rows=${s ? s.rows : conn} count=${conn.length} st=${s ? s.st : undefined} trigger=${cnt => html`<b class="oncount on">${cnt}</b>`}/>`; })()}
       ${tag}
     </div>
     <div class="ifcard-rows">
-      <div class="ifrow"><span class="l">${T("CSQTT fork")}</span><span class="r">${forkLabel(c.fork || "csqtt")} ${csqttLineTag(sw.run)}</span></div>
+      <div class="ifrow"><span class="l">${T("CSQTT fork")}</span><span class="r">${(b => forkLabel(b.fork) + b.suffix)(forkBadge("csqtt", node, c.iface))}</span></div>
       <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${c.listen || "—"}</span></div>
+      ${csqttGuardRow(c)}
       <div class="ifrow"><span class="l">${T("Forwards to")}</span><span class="r"><a class="tg tg-csqtt" href=${"#/node/" + encodeURIComponent(node) + "/" + encodeURIComponent(c.iface)} onClick=${e => e.stopPropagation()}>${c.iface}</a></span></div>
     </div></div>`;
 }
@@ -2840,17 +2946,21 @@ export function CsqttManageSheet({ node, c: c0 }) {
   const pinDirty = pin !== pinCur;
   const { line, setLine, lineDirty } = useCsqttPick(cfg);   // the csqtt version — a switch, confirmed before it goes
   const sw = csqttSwitchState(node, iface);
-  const anyDirty = endpointDirty || titleDirty || paramsDirty || pinDirty || lineDirty;   // csqtt IS a raw-IP tunnel — no RAW toggle here
+  const g = useCsqttGuard(cfg);                              // the two protections and «Calls» (csqtt-guard.js)
+  const gHere = csqttGuardShown(c);                         // a server that runs csqtt 2.6+
+  const anyDirty = endpointDirty || titleDirty || paramsDirty || pinDirty || lineDirty || (gHere && g.dirty);   // csqtt IS a raw-IP tunnel — no RAW toggle here
   const wperr = portErrMsg(node, port, [lport]);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
-    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
+    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(gHere ? g.body : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
       errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
     reportDropped(r); Store.poll();   // §5.4
   };
-  const save = async () => {
+  // The protections' question comes first (csqtt-guard.js; nothing to ask = straight on), then the sheet's own questions.
+  const save = () => askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, saveRest);
+  const saveRest = async () => {
     if (port.trim() && !/^\d+$/.test(port.trim())) return setMsg({ k: "err", t: T("Listen port must be a number.") });
     // A version switch asks first, and carries any other change with it. Going back to what already runs (a switch
     // that failed, or one not landed yet) needs no question: nothing restarts that is not already restarting.
@@ -2859,7 +2969,7 @@ export function CsqttManageSheet({ node, c: c0 }) {
     if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? askEndpoint : doSave)) return;
     if (endpointDirty) { askEndpoint(); return; }
     if (lineDirty) { doSave(); return; }
-    if (paramsDirty || pinDirty) { doSave(); return; }
+    if (paramsDirty || pinDirty || (gHere && g.dirty)) { doSave(); return; }
     const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...egressBody(egressInit(cfg)) }),
       errMsg(setMsg), setBusy);   // title-only, sent before the sheet closes (SPA-3)
     if (!r.ok) return;
@@ -2894,7 +3004,10 @@ export function CsqttManageSheet({ node, c: c0 }) {
     <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttLineNotices} sw=${sw} dirty=${lineDirty}/>
-    <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · ${c.tun_addr || "raw TUN"}</span> <span class="faint ro-note" title=${T("— self-contained (its own raw-IP tunnel)")}>${T("— self-contained (its own raw-IP tunnel)")}</span><button class="btn btn-mini" disabled=${blocked || !!roWhy} title=${roWhy || T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditCsqttSheet} node=${node} iface=${iface} pick=${lineDirty ? line : null}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
+    ${/* here folded, and whole in the interface sheet's Advanced (the operator, 2026-12-15: «B and C both») */""}
+    ${gHere ? html`<${Disclosure} title=${T("Scanner protection and calls")} summary=${guardSummary(g)} open=${g.open} onToggle=${() => g.setOpen(o => !o)}>
+      ${guardFields(node, iface, g)}<${CsqttCallsField} value=${g.calls} onChange=${g.setCalls}/>${callsMore(node, iface, g, c)}<//>` : null}
+    <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · ${c.tun_addr || "raw TUN"}</span> <span class="faint ro-note" title=${T("— self-contained (its own raw-IP tunnel)")}>${T("— self-contained (its own raw-IP tunnel)")}</span><button class="btn btn-mini" disabled=${blocked || !!roWhy} title=${roWhy || T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditCsqttSheet} node=${node} iface=${iface} pick=${lineDirty ? line : null} gpick=${gHere && g.dirty ? g.draft : null}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
     ${/* MRTT takes no extra flags (the operator, 2026-12-06): the node never passes them to it; csqtt's stay stored */""}
     ${line === "mrtt" ? null : html`<${Disclosure} title=${T("Server parameters")} summary=${html`<span class="faint">${T("tag|advanced")}</span>`} open=${srvOpen} onToggle=${() => setSrvOpen(o => !o)}>
       <p class="hint" style="margin:0 0 12px">${T("Extra command-line flags for this csqtt server. It's self-contained — its real config lives per interface — so there's little here beyond advanced flags.")}</p>
@@ -2930,16 +3043,17 @@ export function CsqttDeleteSheet({ node, iface }) {
 const AR_LINES = s => String(s || "").split(/[\s,;]+/).filter(Boolean);   // the app's list separators (the panel's too)
 export const arInit = cfg => { const a = (cfg && cfg.app_routing) || {};
   return { apps_mode: a.apps_mode || "all", domains_mode: a.domains_mode || "direct", ips_mode: a.ips_mode || "direct",
-           template_domains: !!a.template_domains,
+           template_domains: !!a.template_domains, template_apps: !!a.template_apps,
            packages: (a.packages || []).join("\n"), domains: (a.domains || []).map(idnHost).join("\n"), ips: (a.ips || []).join("\n") }; };
 export const arBody = a => ({ apps_mode: a.apps_mode, packages: AR_LINES(a.packages),   // "every app" ignores the list (panel)
   domains_mode: a.domains_mode, domains: AR_LINES(a.domains), template_domains: a.domains_mode === "direct" && !!a.template_domains,
-  ips_mode: a.ips_mode, ips: AR_LINES(a.ips) });
+  ips_mode: a.ips_mode, ips: AR_LINES(a.ips), ...(a.apps_mode === "except" && a.template_apps ? { template_apps: true } : {}) });   // as the panel stores it
 const AR_ANY = s => /[^\s,;.*]/.test(s || "");                     // a list that names something (cheap, every render)
 // `tpl` false: an MRTT server, which takes no built-in list (MRTT 1.3 has none; the node sends it off — the operator, 2026-12-04):
 // the toggle is hidden and the summary does not count it. The stored value stays for a switch back to csqtt 2.5.
 const arOn = (a, tpl = true) => { const on = [];                     // what a rule sets — none = no rule (the panel's reading)
   if (a.apps_mode === "only" || (a.apps_mode === "except" && AR_ANY(a.packages))) on.push(T("Apps"));
+  if (a.apps_mode === "except" && a.template_apps) on.push(T("Russian apps"));   // the panel adds them on send: csqtt and MRTT
   if (AR_ANY(a.domains) || a.domains_mode === "tunnel") on.push(T("Domains"));
   if (tpl && a.domains_mode === "direct" && a.template_domains) on.push(T("built-in list"));
   if (AR_ANY(a.ips) || a.ips_mode === "tunnel") on.push(T("Addresses"));
@@ -2955,7 +3069,10 @@ function AppRoutingFields({ value: a, onChange, tpl = true }) {
       <${Dropdown} value=${a.apps_mode} onChange=${v => set("apps_mode", v)} ariaLabel=${T("Apps")} options=${[
         { value: "all", label: T("Every app uses the tunnel") }, { value: "except", label: T("Every app except these") },
         { value: "only", label: T("Only these apps") }]}/>
-      ${a.apps_mode === "all" ? null : list("packages", "org.telegram.messenger", T("Android app IDs, one per line — the part after id= in the app's Google Play link."))}</div>
+      ${a.apps_mode === "all" ? null : list("packages", "org.telegram.messenger", T("Android app IDs, one per line — the part after id= in the app's Google Play link."))}
+      ${a.apps_mode === "except" ? html`<div style="display:flex;align-items:center;gap:10px;margin-top:8px">
+        <${Switch} on=${!!a.template_apps} onChange=${v => set("template_apps", v)}/>
+        <span title=${T("Apps that usually work better directly: Russian banks, maps, shops, government services.")}>${T("Also the built-in list of Russian apps (about 60 apps)")}</span></div>` : null}</div>
     <div class="field"><label>${T("Domains")}</label>
       <${Dropdown} value=${a.domains_mode} onChange=${v => set("domains_mode", v)} ariaLabel=${T("Domains")} options=${where}/>
       ${list("domains", "ya.ru\ngosuslugi.ru", T("One per line. Subdomains are included."))}
@@ -3043,10 +3160,27 @@ function ArExceptionSheet({ node, iface, entry, onApply, tpl = true }) {
   <//>`;
 }
 
+// A sheet's draft of the two protections and «Calls» (absent in the record = off / «Own call»), judged against the record as
+// the poll moves it. `from` = a draft handed over by the csqtt-proxy sheet that opened this one (its `pick` twin).
+// Only what the operator changed here is held — useCsqttPick's rule (review F4): an untouched switch follows the record, so a
+// change saved in another tab never reads as this sheet's, a save sends only the keys changed here, and a value set back to
+// the record's is no change at all.
+function useCsqttGuard(cfg, from) {
+  const [held, setHeld] = useState(() => ({ ...(from || {}) }));   // {lock?, dtls?, calls?}
+  const s = csqttGuardState(cfg, held);
+  const set = k => v => setHeld(h => { const n = { ...h }; if (v === s.was[k]) delete n[k]; else n[k] = v; return n; });
+  const [open, setOpen] = useState(false);
+  return { ...s, now: { lock: s.lock, dtls: s.dtls }, setLock: set("lock"), setDtls: set("dtls"), setCalls: set("calls"), setProv: set("prov"), open, setOpen };
+}
+const guardFields = (node, iface, g) => html`<${CsqttGuardFields} node=${node} iface=${iface} lock=${g.lock} dtls=${g.dtls} was=${g.was} setLock=${g.setLock} setDtls=${g.setDtls}/>`;
+// card calls: «Провайдер» (the sheet's draft, as «Calls») and the server's own VK / Dion accounts (given at once), after «Calls»
+const callsMore = (node, iface, g, row) => html`<${CsqttProvField} value=${g.prov} onChange=${g.setProv} calls=${g.calls} row=${row}/><${CsqttAccounts} node=${node} iface=${iface} row=${row}/>`;
+const guardSummary = g => (g.lock && g.dtls ? T("guard|on") : g.lock || g.dtls ? T("guard|partly") : T("guard|off"));
+
 export function openEditCsqtt(node, iface) { openModal(html`<${EditCsqttSheet} node=${node} iface=${iface}/>`); }
 // `pick` = a version picked and not yet saved in the csqtt-proxy sheet this one was opened from: it starts there, so a save
 // here (which closes both sheets) carries it instead of dropping it.
-export function EditCsqttSheet({ node, iface, pick }) {
+export function EditCsqttSheet({ node, iface, pick, gpick }) {
   useStore();
   const nrec = (Store.nodes || []).find(n => n.id === node) || {};
   const cfg = (nrec.csqtt_cfg || {})[iface] || {};
@@ -3057,7 +3191,7 @@ export function EditCsqttSheet({ node, iface, pick }) {
   const emode = nrec.routing_mode || "kernel";
   const [eg, setEg] = useState(() => egressInit(cfg));
   const [blk, setBlk] = useState(() => [...(cfg.block || [])]);
-  const [disc, setDisc] = useState({ routing: true, filters: false });
+  const [disc, setDisc] = useState({ routing: true, filters: false, advanced: !!gpick });   // a handed-over draft shows where it is
   const tog = k => setDisc(d => ({ ...d, [k]: !d[k] }));
   const dns = useTurnDns(cfg, c.fork || cfg.fork || "csqtt", c);   // Client DNS — see EditWdttSheet
   const [ar, setAr] = useState(() => arInit(cfg));                   // App routing — a 2.5 server's
@@ -3069,12 +3203,14 @@ export function EditCsqttSheet({ node, iface, pick }) {
   const arNow = JSON.stringify(arBody(ar)), axNow = JSON.stringify(arxSend(ax));
   if (arKey.current === null) { arKey.current = arNow; axKey.current = axNow; }
   const { line, setLine, lineDirty } = useCsqttPick(cfg, pick);   // the csqtt version, here too (operator, 2026-10-17)
+  const g = useCsqttGuard(cfg, gpick);                     // starts from the csqtt-proxy sheet's unsaved draft, as `pick`
+  const gHere = csqttGuardShown(c);
   // The sheet's other click-only edits — the egress mode, the Block traffic toggles, Device access, the version — are
   // judged the same way: against what the sheet opened with, so a flip and a flip back asks nothing.
   // `blk` as a SET: the Block toggles re-append an id, so a flip and a flip back reordered it and Cancel asked (F19)
   const clickKey = useRef(null), clickNow = JSON.stringify([reach, egressBody(eg), [...(blk || [])].sort()]);
   if (clickKey.current === null) clickKey.current = clickNow;
-  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || clickNow !== clickKey.current || !!lineDirty;
+  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);
   const sw = csqttSwitchState(node, iface);
   const is25 = csqttArLine(lineDirty ? line : cfg.line);              // the line it will run: App routing follows a switch
   const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";            // MRTT: no built-in list (arOn), no extra flags
@@ -3084,12 +3220,13 @@ export function EditCsqttSheet({ node, iface, pick }) {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
     const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, block: blk, reach, ...dns.body, ...egressBody(eg),
       ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(is25 && arNow !== arKey.current ? { app_routing: arBody(ar) } : {}),
-      ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}) }), errMsg(setMsg), setBusy);
+      ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}), ...(gHere ? g.body : {}) }), errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
     reportDropped(r); Store.poll();   // §5.4
   };
-  const save = () => { const ee = egressSaveBlock(eg, emode); if (ee) return setMsg({ k: "err", t: ee });
+  const save = () => askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, saveRest);   // the protections' question first
+  const saveRest = () => { const ee = egressSaveBlock(eg, emode); if (ee) return setMsg({ k: "err", t: ee });
     if (dns.err) return setMsg({ k: "err", t: dns.err });
     if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, doSave)) return;
     doSave(); };
@@ -3141,6 +3278,7 @@ export function EditCsqttSheet({ node, iface, pick }) {
       open=${disc.advanced} onToggle=${() => tog("advanced")}>
       <${TurnDnsField} node=${node} fork=${c.fork || cfg.fork || "csqtt"} rep=${c} dns=${dns} params=${onMrtt ? "" : cfg.params || ""}/>
       ${natPinApplies(eg) ? html`<${NatSourcePick} node=${node} value=${eg} onChange=${setEg}/>` : null}
+      ${gHere ? html`<div class="seclabel">${T("Scanner protection")}</div>${guardFields(node, iface, g)}<div class="seclabel">${T("Calls")}</div><${CsqttCallsField} value=${g.calls} onChange=${g.setCalls}/>${callsMore(node, iface, g, c)}` : null}
     <//>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
@@ -3149,13 +3287,17 @@ export function EditCsqttSheet({ node, iface, pick }) {
 // A WDTT fork chip: the fork's own colour, with the WDTT colour as the fallback until applyThemeColors has
 // injected the tunable one. The style string, the `turnColor(fork) || WDTT_COLOR` fallback and the label lookup
 // were written out at four separate sites, which is how they drifted (some showed the raw id, some the label).
-export function ForkTag({ fork, suffix, title }) {
+export function ForkTag({ fork, suffix, title, mark, onOpen }) {
   if (!fork) return null;
   const col = turnColor(fork) || WDTT_COLOR;
   const fk = turnForkList().find(x => x.id === fork) || {};
   const label = forkLabel(fork);
   // Both amurcanov forks now read "amurcanov"; the kind-specific title (and the fork colour) tell them apart.
   const defTitle = fk.kind === "csqtt" ? T("CSQTT fork: {v1}", { v1: label }) : T("WDTT fork: {v1}", { v1: label });
-  return html`<span class="tg" style=${"color:" + col + ";background:color-mix(in srgb," + col + " 16%,transparent)"}
-    title=${title || defTitle}>${label}${suffix || ""}</span>`;
+  const style = "color:" + col + ";background:color-mix(in srgb," + col + " 16%,transparent)";
+  // `mark` (ServerForkTag): an icon inside, and the whole badge opens its words — it sits inside a card's link, so the tap
+  // stays the badge's
+  if (mark) return html`<span class="tg tg-click fbmark" style=${style} title=${title || defTitle}
+    onClick=${e => { e.preventDefault(); e.stopPropagation(); if (onOpen) onOpen(); }}><${Ic} i=${mark}/>${label}${suffix || ""}</span>`;
+  return html`<span class="tg" style=${style} title=${title || defTitle}>${label}${suffix || ""}</span>`;
 }

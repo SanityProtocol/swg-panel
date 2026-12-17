@@ -455,6 +455,8 @@ class State:
                         "tver": _running_versions(snap),
                         # each csqtt server's running LINE (2.1 / 2.5), by interface → the page offers only apps of that line
                         "tline": _running_lines(snap),
+                        # each csqtt 2.6 server's way, own VK Teams links, Dion room and provider (card calls) → our app's link
+                        "tstore": _running_store(snap),
                         # the networks this node ROUTES right now (swg-noded net_carried) — what the page may promise a user
                         "net_carried": snap.get("net_carried") if isinstance(snap.get("net_carried"), list) else [],
                         # the torrent policy the node RUNS ({state, mode, route}) — a Route it could not lower runs as block
@@ -506,6 +508,23 @@ def _running_lines(snap):
     return {x["iface"]: str(x.get("line") or "").strip()
             for x in (xs.values() if isinstance(xs, dict) else xs if isinstance(xs, list) else ())
             if isinstance(x, dict) and isinstance(x.get("iface"), str)}
+
+
+_CSQTT_LINK_STORE = ("vk_calls", "teams_links", "dion_room", "prov")
+
+
+def _running_store(snap):
+    """{iface: {vk_calls, teams_links, dion_room, prov}} of a node's csqtt 2.6 servers: what the server RUNS that our own app's
+    link carries (card calls, docs/CALLS-PLAN.md §2.6) — its way, its own VK Teams links and Dion room (guests join them, no
+    secret), its provider. Only the keys the store has; a server without them, none."""
+    xs = snap.get("csqtt")
+    out = {}
+    for x in (xs.values() if isinstance(xs, dict) else xs if isinstance(xs, list) else ()):
+        if isinstance(x, dict) and isinstance(x.get("iface"), str) and isinstance(x.get("store"), dict):
+            st = {k: x["store"][k] for k in _CSQTT_LINK_STORE if k in x["store"]}
+            if st:
+                out[x["iface"]] = st
+    return out
 
 
 # ── networks this user can reach (docs/NETWORKS-PLAN.md §18) ──
@@ -1000,9 +1019,10 @@ def read_data(state, token):
                 })
                 continue
             if (t.get("type") or "") == "csqtt":
-                # csqtt peer: keyless raw-TUN turn server. Its client link (csqtt://connect?v=2) carries only the
-                # panel-owned access password + the node's public host + the instance's UDP/DTLS port, and no VK
-                # hashes, nor does an mrtt:// one; only the iPhone import carries peer.vk_hash + the user's VK call links. No WG meta / no `sec`.
+                # csqtt peer: keyless raw-TUN turn server. Its client link (csqtt://connect?v=2) carries the panel-owned
+                # access password + the node's public host + the instance's UDP/DTLS port + the user's VK hashes (card calls);
+                # our own app's link also the server's `store` (way, VK Teams links, Dion room, provider). An mrtt:// one
+                # carries none. No WG meta / no `sec`.
                 node_cfg = nodes.get(t.get("node")) or {}
                 inst = ((node_cfg.get("csqtt")) or {}).get(t.get("iface")) or {}
                 port = ((inst.get("listen") or "").rsplit(":", 1)[-1]) or "46000"
@@ -1017,6 +1037,7 @@ def read_data(state, token):
                               "port": port,
                               "version": (nd.get("tver") or {}).get(t.get("iface")) or "",
                               "line": (nd.get("tline") or {}).get(t.get("iface")) or "",
+                              "store": (nd.get("tstore") or {}).get(t.get("iface")) or {},
                               "vk_hash": (p.get("vk_hash") or "").strip()},
                     "primary": _role_of(t),
                 })
@@ -1090,6 +1111,9 @@ def read_data(state, token):
             "theme_color": subs.get("theme_color") or "", "theme_color_light": subs.get("theme_color_light") or "",
             "turn_fork_colors": subs.get("turn_fork_colors") or {}, "iface_colors": subs.get("iface_colors") or {},
             "turn_client_default": subs.get("turn_client_default") or {},   # admin's END-USER default app per (fork, OS) → the page hands out THIS app instead of the compat-ranked top one
+            # the «Connection title» template (panel settings → serve.json), only when set: absent = the default, made by
+            # turn-artifacts.js connTitle on the page like every other link field
+            **({"conn_title": subs["conn_title"]} if isinstance(subs.get("conn_title"), str) else {}),
             "turn_client_settings": subs.get("turn_client_settings") or {},   # SETTINGS SPLIT: admin's per-fork client (app) values → the sub page generates configs with them (encoder fills any unset with defaults)
             "turn_catalog": _own_pins(subs.get("turn_catalog") or {}, peers_out),   # AXIS-3: server→client/app/scheme/store metadata so the page can offer "Get the app" install links (public app links only, no secrets)
             "wg_catalog": subs.get("wg_catalog") or {},   # WG/AWG client apps + per-OS resolved installer (download bubble): body → downloads page, icon → direct file

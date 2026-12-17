@@ -2,7 +2,7 @@ name: ghcr-cleanup
 
 # Trim old GHCR image versions: keep the 3 most-recent TAGGED releases of each package
 # (multi-arch — their per-platform child manifests are kept with them) and drop everything
-# older, plus untagged / orphaned manifests. Run it on demand from the Actions tab:
+# older, plus untagged / orphaned manifests — none under a day old. Run it on demand from the Actions tab:
 #   Actions → ghcr-cleanup → Run workflow  (leave "Preview only" checked the first time to
 #   see what WOULD be deleted, then run again with it unchecked to actually delete).
 
@@ -28,6 +28,8 @@ jobs:
     steps:
       # Never a release: `latest`, the version tags, and every commit on main (one per release — the images an
       # operator rolls back to). The same list docker.yml's own prune keeps; see the note there.
+      # Never anything under a day old either: a docker run in flight has pushed its arches untagged and not yet
+      # tagged them, and a prune that reads the list then deletes them (docker.yml's guard 3, 2026-12-12).
       - uses: actions/checkout@v7
         with:
           ref: main
@@ -47,6 +49,7 @@ jobs:
           packages: swg-panel,swg-node
           keep-n-tagged: 3
           exclude-tags: ${{ steps.rel.outputs.keep }}
+          older-than: 1 day
           delete-untagged: true
           delete-partial-images: true
           dry-run: ${{ inputs.dry_run }}

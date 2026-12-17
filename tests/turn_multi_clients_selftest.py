@@ -10,14 +10,19 @@ docs/RELEASE-1.8.12-PLAN.md), and the release lookup's `tag_re`.
       whose "auto" relay transport its link writes as udp (operator, 2026-11-24: udp by default); no "Manual captcha"
       (`mcap`): free-turn v5 and FreeTurn 6.1+ have no such field (1.8.12 item 31d)
   [4] tag_re: the newest of a page of 10 whose tag matches (mcrf's betas and android-engines-v* skipped); no match →
-      None, so the button keeps /releases; a client without it asks one release, as before; a repository's platforms
-      share one tag_re (the release cache is keyed by repository)
+      None, so the button keeps /releases; a client without it asks one release, as before; a repository whose platforms
+      pick releases two ways (TARVIS: Android vNN, Windows windows-vNN.0.0, 1.8.13) gets each platform its own release —
+      the release cache is keyed by repository and tag_re — and the cache file keeps them apart across a restart
   [5] the download button: Rawline's bundled-Qt .deb, not the -system-qt one; its installer .exe; the arm64 macOS zip
   [6] the links (node): Rawline's freeturn:// carries transport=udp when nothing is saved or "auto", tcp when saved;
       FreeTurn's link unchanged; a stale saved `mcap` reaches neither link; on WDTT Rawline gets the colon form, MCRF
       wdtt://connect; csqtt 2.5 seals for both
   [7] the sub page: Start hands Rawline rawline://add/ with each app's form — the desktop a JSON list of the link, RawlineMobile
-      the plain link (run from sub.js, decoded back) — other apps their link unchanged; its 2.5 note and MCRF's download
+      the plain link (run from sub.js, decoded back) — and an MRTT profile already in that form as it is; La Lune on Android
+      lalune://<base64url> (1.8.13), elsewhere its link unchanged; in a Chromium browser on Android an app with a catalog
+      `package` gets intent://…;package=…;S.browser_fallback_url=<its download>;end (the CSQTT app's that of the APK handed
+      out: ours for our 2.5 builds, his for his releases, his 2.5.0 included), never in
+      Firefox, an app's WebView, without a download or on another OS (1.8.13 item 8); its 2.5 note and MCRF's download
       note in English and Russian; the WG row
   [8] the WG / AWG apps (1.8.12 item 24): Rawline and WINGS V in WG_APPS, each repository as its turn entry has it;
       WINGS V's direct link (run from turn-artifacts.js, inflated and read back): WireGuard = type 1, backend 4, the
@@ -37,8 +42,13 @@ Hermetic (node for [6]). Run: python3 tests/turn_multi_clients_selftest.py   (0 
      --perturb-wsvawg WINGS V's AmneziaWG link names the WireGuard backend → RED in [8]
      --perturb-mcapknob FreeTurn's knobs offer "Manual captcha" again → RED in [3]
      --perturb-mcap   a saved `mcap` is written into the freeturn:// link again → RED in [6]
+     --perturb-relkey the release cache is keyed by repository alone again (TARVIS's two releases collide) → RED in [4]
+     --perturb-intent the intent link is handed out in Firefox too → RED in [7]
+     --perturb-pkgfile the CSQTT app's package no longer follows the APK handed out (ours named for his v2.5.0) → RED in [7]
+     --perturb-srvname the page's chip names a 2.6 server by its line again (CSQTT 2.5) → RED in [7]
+     --perturb-app26line our 2.6 release counts as another line's app, so a 2.6 server with no pin is offered none → RED in [7]
 """
-import json, os, re, subprocess, sys, tempfile, types
+import json, os, re, shutil, subprocess, sys, tempfile, types, urllib.parse
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -47,8 +57,13 @@ PLANTS = {
     "--perturb-tagre": ("swg-panel-server", "10 if tag_re else 1", "1"),
     "--perturb-udp":   ("turn-artifacts.js", 'if (!csR.transport || csR.transport === "auto") csR.transport = "udp";', ""),
     "--perturb-qt":    ("swg-panel-server", 'cands.sort(key=lambda nu: bool(re.search(r"system-qt", nu[0], re.I)))', "pass"),
-    "--perturb-lines": ("swg-panel-server", '"encoder": "rawline", "csqtt_lines": ["2.5"]', '"encoder": "rawline", "csqtt_lines": ["2.1", "2.5"]'),
+    "--perturb-lines": ("swg-panel-server", '"encoder": "rawline", "csqtt_lines": ["2.5", "mrtt"]', '"encoder": "rawline", "csqtt_lines": ["2.1", "2.5", "mrtt"]'),
+    "--perturb-relkey": ("swg-panel-server", '_RELEASE_INFO[(owner, repo, links.get("tag_re") or "")] = {', '_RELEASE_INFO[(owner, repo, "")] = {'),
+    "--perturb-intent": ("sub.js", 'return /Android/.test(ua) && /Chrome\\/\\d/.test(ua) && !/; wv\\)/.test(ua);', 'return /Android/.test(ua);'),
     "--perturb-wrap":  ("sub.js", 'subOs() === "android" ? link : JSON.stringify([link])', "JSON.stringify([link])"),
+    "--perturb-pkgfile": ("sub.js", 'tag = m ? m[1] : "", k = "";', 'tag = "csqtt-app-2.5.", k = "";'),
+    "--perturb-srvname": ("sub.js", '((cd.line === "2.5" && verXY(cd.version)) || cd.line || "2.1")', '(cd.line || "2.1")'),
+    "--perturb-app26line": ("sub.js", 'return xy === "2.6" ? "2.5" : xy; }', "return xy; }"),
     "--perturb-gen":   ("turn-artifacts.js", 'if (asClient === "wdttplus") { var mg = mcrfGeneration(c.version); if (mg) qp.push("mcrf_generation=" + mg); }', ""),
     "--perturb-genver": ("turn-artifacts.js", "var mg = mcrfGeneration(c.version);", 'var mg = "2.1.9";'),
     "--perturb-blobs": ("sub.js", "      if (/^runtime-[0-9a-f]{64}\\.bin$|[-_]app[-_]update\\.zip$/i.test(n)) return false;", ""),
@@ -91,8 +106,8 @@ check("…Android one-tap with its app releases only, Windows (mcrf-desktop, no 
       sorted(m.get("platforms") or {}) == ["android", "windows"] and m["platforms"]["android"].get("autostart") is True
       and m["platforms"]["android"].get("tag_re") == MCRF_RE and not m["platforms"]["windows"].get("autostart")
       and "mcrf-desktop" in m["platforms"]["windows"].get("github", "") and m["platforms"]["windows"].get("tag_re") == MCRFD_RE, m.get("platforms"))
-check("Rawline: its own encoder, csqtt 2.5 only (never 2.1; not MRTT 1.3 until a Rawline release speaks it — item 29)",
-      r.get("encoder") == "rawline" and r.get("csqtt_lines") == ["2.5"], r)
+check("Rawline: its own encoder, csqtt 2.5 and MRTT (never 2.1; MRTT 2.x from Rawline 1.2.3 / RawlineMobile 1.2.0, 1.8.13)",
+      r.get("encoder") == "rawline" and r.get("csqtt_lines") == ["2.5", "mrtt"], r)
 check("…desktop + RawlineMobile on Android", sorted(r.get("platforms") or {}) == ["android", "linux", "macos", "windows"]
       and r["platforms"]["android"].get("name") == "RawlineMobile" and "RawlineMobile" in r["platforms"]["android"].get("github", ""), r.get("platforms"))
 check("…one-tap on every OS (rawline:// registered there)", all(p.get("autostart") is True for p in (r.get("platforms") or {}).values()), r.get("platforms"))
@@ -146,8 +161,34 @@ for cat in (TC, WG):
             orp = P._gh_owner_repo((pl or {}).get("github"))
             if orp[0]:
                 repos.setdefault(orp, set()).add((pl or {}).get("tag_re"))
-check("every repository's platforms pick releases one way", all(len(v) == 1 for v in repos.values()),
+check("only TARVIS's repository picks releases two ways (its Android vNN, its Windows windows-vNN.0.0)",
+      {k: v for k, v in repos.items() if len(v) > 1} == {("Ivan4537", "WDTT-Plus"): {r"^v\d+$", r"^windows-v\d+\.\d+\.\d+$"}},
       {k: v for k, v in repos.items() if len(v) > 1})
+tw = TC["wdttplus"]["platforms"]
+check("…TARVIS's tag_re: Android takes v22 (not windows-v22.0.0), Windows windows-v22.0.0 (not v22)",
+      [t for t in ("v22", "windows-v22.0.0") if re.search(tw["android"]["tag_re"], t)] == ["v22"]
+      and [t for t in ("v22", "windows-v22.0.0") if re.search(tw["windows"]["tag_re"], t)] == ["windows-v22.0.0"], tw)
+_hl, _gl = P._hosted_latest, P._gh_latest_release
+P._hosted_latest = lambda o, r: None
+P._gh_latest_release = lambda o, r, tre=None: {"tag": ("windows-v22.0.0" if "windows" in (tre or "") else "v22") if r == "WDTT-Plus" else "x1",
+    "html_url": "https://github.com/%s/%s/releases/tag/t" % (o, r), "assets": [{"name": "TARVIS-22.0.0-x64-setup.exe", "url": "uw"}, {"name": "TARVIS-v22-universal-release.apk", "url": "ua"}]}
+P._RELEASE_INFO.clear(); P._PLATFORM_ASSET.clear()
+P._turn_warm_assets()
+rt = P._client_platforms_resolved(TC["wdttplus"])
+check("…and each platform reads its own release: the bubble's version on Android v22, on Windows windows-v22.0.0",
+      rt["android"].get("tag") == "v22" and rt["windows"].get("tag") == "windows-v22.0.0", {o: rt[o].get("tag") for o in rt})
+check("…the Windows button is the setup .exe", rt["windows"].get("url") == "uw", rt["windows"].get("url"))
+_tmp = tempfile.mkdtemp(prefix="relkey-"); _deps = {"nodes_path": os.path.join(_tmp, "nodes.json")}
+try:   # removed whatever happens (review F11: each run left one behind)
+    P._release_cache_save(_deps); _before = dict(P._RELEASE_INFO); P._RELEASE_INFO.clear(); P._release_cache_load(_deps)
+    check("…the cache file keeps the two apart across a restart", P._RELEASE_INFO == _before and len(_before) > 1, sorted(map(str, P._RELEASE_INFO)))
+    json.dump({"release_info": {"Ivan4537/WDTT-Plus": {"tag": "v21"}}}, open(os.path.join(_tmp, "release-cache.json"), "w"))
+    P._RELEASE_INFO.clear(); P._release_cache_load(_deps)
+    check("…a cache written before 1.8.13 loads (its entry is no platform's: the first warm resolves them again)",
+          P._RELEASE_INFO == {("Ivan4537", "WDTT-Plus", ""): {"tag": "v21"}}, P._RELEASE_INFO)
+finally:
+    shutil.rmtree(_tmp, ignore_errors=True)
+P._hosted_latest, P._gh_latest_release = _hl, _gl
 
 print("\n[5] the download button")
 RAW = [{"name": n, "url": n} for n in ("Rawline-1.2-arch-x86_64.pkg.tar.zst", "Rawline-1.2-debian-amd64-system-qt.deb", "Rawline-1.2-debian-amd64.deb",
@@ -187,7 +228,7 @@ out.mcap = ["freeturn", "rawline"].map(c => "mcap" in dec(T.artifact(conf, tp, "
 out.mcapDnss = dec(T.artifact(conf, tp, "", { mcap: true, dnss: "9.9.9.9" }, vk, "freeturn").text).dnss || null;
 const w = { password: "p", endpoint_host: "1.2.3.4", vk_links: ["https://vk.ru/call/join/h1"] };
 out.wdttRawline = T.wdttArtifact(w, "rawline").text; out.wdttMcrf = T.wdttArtifact(w, "wdttplus").text;
-const c = { host: "1.2.3.4", port: 46000, password: "p", vk_links: ["https://vk.ru/call/join/h1"] };
+const c = { host: "1.2.3.4", port: 46000, password: "p", vk_links: ["https://vk.ru/call/join/AbCdEfGhIjKlMnOp12"] };   // a hash our app takes (≥ 16)
 out.c25 = [T.csqttArtifact(c, "rawline", "2.5"), T.csqttArtifact(c, "wdttplus", "2.5")].map(a => !!(a.src && a.buildAsync));
 out.c21 = T.csqttArtifact(c, "wdttplus", "2.1").text; out.c21other = T.csqttArtifact(c, "lalune", "2.1").text;
 out.c25src = [T.csqttArtifact(c, "rawline", "2.5").src, T.csqttArtifact(c, "wdttplus", "2.5").src];
@@ -217,9 +258,12 @@ if o:
     check("WDTT: Rawline the colon form, MCRF wdtt://connect", o["wdttRawline"].startswith("wdtt://1.2.3.4:") and o["wdttMcrf"].startswith("wdtt://connect?"),
           (o["wdttRawline"], o["wdttMcrf"]))
     check("csqtt 2.5: both sealed; 2.1: MCRF the plain link", o["c25"] == [True, True] and o["c21"].startswith("csqtt://connect?v=2"), (o["c25"], o["c21"]))
-    check("…Rawline and MCRF get the csqtt link with no VK hashes (2.5 sealed, 2.1 plain), the user's link set; no VK warning, with or without one",
-          all("hashes=" not in x for x in o["c25src"] + [o["c21"], o["c21other"]]) and o["c25src"][0] == o["c25src"][1] == "connect?v=2&host=1.2.3.4&peer=46000&password=p"
-          and o["cvk"] == [False] * 5, (o["c25src"], o["c21"], o["cvk"]))
+    check("…Rawline and MCRF get the csqtt link WITH the user's VK hashes again (card calls, 1.8.13: MCRF refuses a link without; "
+          "2.5 sealed, 2.1 plain) and none of our own app's keys; only MCRF warns, and only with no VK link",
+          o["c25src"][0] == o["c25src"][1] == "connect?v=2&host=1.2.3.4&peer=46000&password=p&hashes=AbCdEfGhIjKlMnOp12"
+          and o["c21"].startswith("csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=p&hashes=AbCdEfGhIjKlMnOp12&")
+          and "hashes=AbCdEfGhIjKlMnOp12" in o["c21other"]
+          and o["cvk"] == [False, False, False, False, True], (o["c25src"], o["c21"], o["cvk"]))
     check("…MCRF's 2.1 link names its generation (its Windows app would ask), no other app's does",
           o["c21"].endswith("&mcrf_generation=2.1.9") and "mcrf_generation" not in o["c21other"], (o["c21"][-30:], o["c21other"][-30:]))
     check("…the generation the server runs: 2.1.9-4 → 2.1.9, a 2.0.1 rollback → 2.0, an adopted 2.1.5 → 2.1.5, a build MCRF has no engine for → none (it asks)",
@@ -228,19 +272,37 @@ if o:
 print("\n[7] the sub page")
 sub = source("sub.js")
 fn = sub[sub.index("  function appOpenUri("):]
-fn = fn[:fn.index("\n  }\n") + 4]
+fn = fn[:fn.index("  function intentBrowser("):]
+fn = fn + sub[sub.index("  function intentBrowser("):][:sub[sub.index("  function intentBrowser("):].index("\n  }\n") + 4]
+check("sub.js: a release's line — our 2.6 app is line 2.5's, so a 2.6 server with no pin yet is still offered it",
+      'function verLine(v) { var xy = verXY(v); return xy === "2.6" ? "2.5" : xy; }' in sub and "links.pinned && relLine !== line) return null;" in sub)
 JS7 = r"""
 const os_ = process.argv[1]; function subOs() { return os_; }
+var navigator = { userAgent: process.argv[2] || "" };
+var _lastData = { turn_catalog: { clients: JSON.parse(process.argv[3] || "{}") } };
 """ + fn + r"""
 const links = ["freeturn://eyJ2IjoxfQ", "wdtt://1.2.3.4:56000:56001:9000:p:h1", "csqtt://AbC-_x"];
-console.log(JSON.stringify({ r: links.map(l => appOpenUri("rawline", l)), o: links.map(l => appOpenUri("lalune", l)) }));
+const ga = { autostart: true, file: "https://github.com/x/y/releases/download/t/a.apk" }, CQ = "https://github.com/";
+console.log(JSON.stringify({ r: links.map(l => appOpenUri("rawline", l)), o: links.map(l => appOpenUri("lalune", l)),
+  keep: appOpenUri("rawline", "rawline://add/eyJ0eXBlIjoibXJ0dCJ9"),
+  c21: appOpenUri("csqttapp", "csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=p%26w", { autostart: true, file: CQ + "SanityProtocol/swg-panel/releases/download/csqtt-app-2.1.9/CSQTT-universal.apk" }),
+  c25: appOpenUri("csqttapp", "csqtt://AbC-_x", { autostart: true, file: CQ + "SanityProtocol/swg-panel/releases/download/csqtt-app-2.5.3/CSQTT-2.5.3-universal.apk" }),
+  c26: appOpenUri("csqttapp", "csqtt://AbC-_x", { autostart: true, file: CQ + "SanityProtocol/csqtt/releases/download/v2.6.0/net.sanityprotocol.csqtt-2.6.0-universal.apk" }),
+  srv: [["2.5", "2.6.0"], ["2.5", "2.5.3"], ["2.5", ""], ["2.1", "2.1.9-4"], ["2.1", "2.0.1"], ["", ""], ["mrtt", "mrtt-2.1"]].map(x => csqttSrvName({ line: x[0], version: x[1] })),
+  c25his: appOpenUri("csqttapp", "csqtt://AbC-_x", { autostart: true, file: CQ + "amurcanov/csqtt/releases/download/v2.5.0/CSQTT-universal.apk" }),
+  f: appOpenUri("focsq", "csqtt://AbC-_x", ga),
+  t: appOpenUri("wdttplus", "wdtt://connect?v=1&host=1.2.3.4", ga),
+  nofile: appOpenUri("focsq", "csqtt://AbC-_x", { autostart: true, file: "" }),
+  mrtt: appOpenUri("mrttapp", "mrtt://AbC", ga) }));
 """
 import base64
 def unwrap(u):
     return base64.urlsafe_b64decode(u[len("rawline://add/"):] + "==").decode() if u.startswith("rawline://add/") else None
 LINKS = ["freeturn://eyJ2IjoxfQ", "wdtt://1.2.3.4:56000:56001:9000:p:h1", "csqtt://AbC-_x"]
+CHROME = "Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36"
+PKGCAT = json.dumps({cid: {"platforms": P.TURN_CLIENTS[cid]["platforms"]} for cid in ("csqttapp", "focsq", "mcrf", "wdttplus", "mrttapp", "lalune")})
 for os_ in ("android", "windows"):
-    pr = subprocess.run(["node", "-e", JS7, os_], capture_output=True, text=True, timeout=60)
+    pr = subprocess.run(["node", "-e", JS7, os_, CHROME, PKGCAT], capture_output=True, text=True, timeout=60)
     try:
         o7 = json.loads(pr.stdout.strip().splitlines()[-1])
     except Exception:
@@ -251,11 +313,47 @@ for os_ in ("android", "windows"):
     want = LINKS if os_ == "android" else [json.dumps([l], separators=(",", ":")) for l in LINKS]
     check("%s: Rawline gets rawline://add/ with %s" % (os_, "the plain link" if os_ == "android" else "a JSON list of the link"),
           [unwrap(u) for u in o7["r"]] == want and not any(c in u[len("rawline://add/"):] for u in o7["r"] for c in "+/="), o7["r"])
-    check("%s: another app's link is handed over unchanged" % os_, o7["o"] == LINKS, o7["o"])
-for key in ("rawlineNote25:", 'dlNotes: { "mcrf@android":'):
+    check("%s: La Lune %s" % (os_, "takes lalune://<base64url of the link> (its only scheme)" if os_ == "android" else "is handed its link unchanged"),
+          o7["o"] == (["lalune://" + base64.urlsafe_b64encode(l.encode()).decode().rstrip("=") for l in LINKS] if os_ == "android" else LINKS), o7["o"])
+    check("%s: an MRTT profile already in rawline://add/ form goes as it is" % os_, o7["keep"] == "rawline://add/eyJ0eXBlIjoibXJ0dCJ9", o7["keep"])
+    if os_ == "android":
+        FB = ";S.browser_fallback_url=https%3A%2F%2Fgithub.com%2Fx%2Fy%2Freleases%2Fdownload%2Ft%2Fa.apk;end"
+        fb = lambda f: ";S.browser_fallback_url=" + urllib.parse.quote("https://github.com/" + f, safe="") + ";end"
+        check("android, Chrome: the CSQTT app is named by the package of the APK handed out, its download the fallback — our 2.1.9 mirror"
+              " his, our 2.5 and 2.6 builds ours, amurcanov's own v2.5.0 (a 2.5 server's page when ours is not there) his, whatever the line",
+              o7["c21"] == "intent://connect?v=2&host=1.2.3.4&peer=46000&password=p%26w#Intent;scheme=csqtt;package=csqtt.quic.amurcanov"
+              + fb("SanityProtocol/swg-panel/releases/download/csqtt-app-2.1.9/CSQTT-universal.apk")
+              and o7["c25"] == "intent://AbC-_x#Intent;scheme=csqtt;package=net.sanityprotocol.csqtt"
+              + fb("SanityProtocol/swg-panel/releases/download/csqtt-app-2.5.3/CSQTT-2.5.3-universal.apk")
+              and o7["c26"] == "intent://AbC-_x#Intent;scheme=csqtt;package=net.sanityprotocol.csqtt"
+              + fb("SanityProtocol/csqtt/releases/download/v2.6.0/net.sanityprotocol.csqtt-2.6.0-universal.apk")
+              and o7["c25his"] == "intent://AbC-_x#Intent;scheme=csqtt;package=csqtt.quic.amurcanov"
+              + fb("amurcanov/csqtt/releases/download/v2.5.0/CSQTT-universal.apk"), [o7["c21"], o7["c25"], o7["c26"], o7["c25his"]])
+        check("the page names a csqtt server by the build it runs: 2.6.0 → CSQTT 2.6, 2.5.3 → CSQTT 2.5; 2.1's line whatever its build, none = 2.1, MRTT",
+              o7["srv"] == ["CSQTT 2.6", "CSQTT 2.5", "CSQTT 2.5", "CSQTT 2.1", "CSQTT 2.1", "CSQTT 2.1", "MRTT"], o7["srv"])
+        check("android, Chrome: FOCSQ and TARVIS by theirs; the MRTT app (mrtt://, its own scheme) and an app with no download keep their link",
+              o7["f"] == "intent://AbC-_x#Intent;scheme=csqtt;package=com.focsq" + FB and o7["t"] == "intent://connect?v=1&host=1.2.3.4#Intent;scheme=wdtt;package=com.wdtt.plus" + FB
+              and o7["mrtt"] == "mrtt://AbC" and o7["nofile"] == "csqtt://AbC-_x", o7)
+        for ua, what in (("Mozilla/5.0 (Android 14; Mobile; rv:133.0) Gecko/133.0 Firefox/133.0", "Firefox"),
+                         ("Mozilla/5.0 (Linux; Android 14; K; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/131.0.0.0 Mobile Safari/537.36", "an app's WebView")):
+            pu = subprocess.run(["node", "-e", JS7, os_, ua, PKGCAT], capture_output=True, text=True, timeout=60)
+            ou = json.loads((pu.stdout.strip().splitlines() or ["{}"])[-1])
+            check("android, %s: no intent link — the plain one, as before" % what, ou.get("f") == "csqtt://AbC-_x" and ou.get("t") == "wdtt://connect?v=1&host=1.2.3.4", ou)
+        for ua, what in (("Mozilla/5.0 (Linux; Android 14; SAMSUNG SM-S918B) AppleWebKit/537.36 (KHTML, like Gecko) SamsungBrowser/26.0 Chrome/122.0.0.0 Mobile Safari/537.36", "Samsung Internet"),
+                         ("Mozilla/5.0 (Linux; Android 14; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/130.0.0.0 YaBrowser/24.12.0.0 Mobile Safari/537.36", "Yandex Browser")):
+            pu = subprocess.run(["node", "-e", JS7, os_, ua, PKGCAT], capture_output=True, text=True, timeout=60)
+            ou = json.loads((pu.stdout.strip().splitlines() or ["{}"])[-1])
+            check("android, %s: the intent link" % what, str(ou.get("f", "")).startswith("intent://AbC-_x#Intent;scheme=csqtt;package=com.focsq;"), ou.get("f"))
+    else:
+        check("windows (a desktop UA would not matter): no intent link off Android", o7["f"] == "csqtt://AbC-_x" and o7["t"] == "wdtt://connect?v=1&host=1.2.3.4", o7)
+for key in ("rawlineNote25:", "iosNote25:", 'dlNotes: { "mcrf@android":'):
     check("%s in English and Russian" % key.split(":")[0], sub.count(key) == 2, sub.count(key))
 check("Start hands every cell's app its own form (csqtt, WDTT, turn, WG / AWG)", sub.count("appOpenUri(") == 5, sub.count("appOpenUri("))
-check("the 2.5 note rides Rawline's download bubble on a 2.5 server", 'cga.cid === "rawline" && cd.line === "2.5") cshown.note' in sub)
+check("…and an intent link arms no download timer of its own (the browser's fallback is the download)",
+      'if (/^intent:/i.test(c.openUri)) { fireScheme(c); return; }' in sub and sub.index('if (/^intent:/i.test(c.openUri))') < sub.index("      fireDeepLink(c);\n    };"))
+check("the 2.5 notes ride the download bubble on a 2.5 / 2.6 server only: Rawline's caveat, the iPhone app's build 486",
+      'var note25 = cd.line !== "2.5" ? "" : cga.cid === "rawline" ? "rawlineNote25" : cga.cid === "vkturnproxy" ? "iosNote25" : "";' in sub
+      and "if (note25) cshown.note = t(note25)" in sub and all("486" in l for l in sub.splitlines() if l.strip().startswith("iosNote25:")))
 check("MCRF in both WG/AWG lists", '"amneziawg", "mcrf", ' in sub and '"wireguard", "mcrf", ' in sub)
 check("a download note can be per OS (MCRF's Android one is not shown on Windows)", 'dnotes[ga.cid + "@" + ga.platform]' in sub)
 fq = sub[sub.index("  function appScans("):]

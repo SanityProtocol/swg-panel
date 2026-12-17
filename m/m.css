@@ -221,6 +221,9 @@ html[data-ui="m"] {
   & .onsheet-main b { font-size: 15.5px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   & .onsheet-sub { font-size: 12.5px; color: var(--dim); font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   & .onsheet-side { flex: none; font-family: var(--mono); font-size: 13px; color: var(--online); }
+  /* a server's live streams (card 7): «other clients» — the streams no device row holds — faint, under the devices */
+  & .onsheet-other .dot { background: var(--dim); }
+  & .onsheet-other b { font-style: italic; color: var(--dim); }
   /* the mesh sheet (views.js MeshSheet): the bubble's rows, drawn as the Online sheet's */
   & .m-meshsheet .mh-rows { display: flex; flex-direction: column; margin: 0 calc(-1 * var(--m-gutter)); }
   & .m-meshsheet .mh-row {

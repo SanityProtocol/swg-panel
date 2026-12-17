@@ -30,7 +30,8 @@ import {
   anySessionConf, rerenderConf, effectiveClientParams, turnArtifact, turnClientsFor, turnClientSettingsFor,
   subFeatureOn, subSKCached, subBaseUrl, subUsersMap, useSubRec, ensureVaultUnlocked, subUrlFor,
   subEnableUser, subRotateUser, subBackfillUser, subKeyB64, VaultPromptSheet, ensurePeerBlob,
-  subPersistOn, subSetPersist, subUnlock, subRecover, subUsersForget, confWasUnreachable, confWasSealedOld} from "./crypto.js";
+  subPersistOn, subSetPersist, subUnlock, subRecover, subUsersForget, confWasUnreachable, confWasSealedOld,
+  sealedElsewhere, SUB_ORPHAN} from "./crypto.js";
 import {
   confirmDeletePeer, confirmUnassign, confirmBlockPeer, confirmUnblockPeer, confirmBlockUser,
   confirmUnblockUser, peerBlockBtn, userBlockBtn, rotateAllUserKeys, PeerStatusLine, SubStatusLine,
@@ -42,7 +43,7 @@ import { searchMatch, userStats, userStatTag, groupShares, shareDeviceName, name
          deviceLabel, deviceNameAt, ownerNameAt, userReach, reachTally, netsCached, netsFetch, netTally, netRowOnline, wantNetsCount,
          peerAudience, peerAudCached, peerAudFetch, reachableByGroup } from "./views.js";
 import { AppDropdown, OsDropdown, ForkTag, turnForkPlatforms, WDTT_COLOR, appNameColor, turnEnabled,
-         _OS_TABS } from "./turn.js";
+         _OS_TABS, appEntries, defaultAppKey, cardApp } from "./turn.js";
 import { LimitField, useLimit, fallbackFor, limitGaps, targetsOfUsers, VolumeField, useVolume, limClean, volClean } from "./limits.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
@@ -188,8 +189,10 @@ export function SubLinkActions({ user }) {
   const [optim, setOptim] = useState(false);   // optimistic "link building" state — enable runs in the background
   const base = subBaseUrl();
   useEffect(() => { let ok = true;
-    (async () => { if (rec && rec.enabled && subSKCached()) { try { const u = await subUrlFor(rec); if (ok) setUrl(u); } catch (_) { if (ok) setUrl(null); } } else if (ok) setUrl(null); })();
-    return () => { ok = false; }; }, [rec && rec.enabled, Store.configEpoch]);
+    (async () => { if (rec && rec.enabled && subSKCached()) { try { const u = await subUrlFor(rec); if (ok) setUrl(u); } catch (_) { if (ok) setUrl(sealedElsewhere(user.id) ? false : null); } } else if (ok) setUrl(null); })();
+    return () => { ok = false; }; },
+    // the key and token too: a take-over re-wraps them after its epoch bump re-ran this with the record from before it
+    [rec && rec.enabled, rec && rec.unlock_by_sk, rec && rec.token_by_sk, sealedElsewhere(user.id), Store.configEpoch]);
   if (!subFeatureOn() || !subSKCached() || rec === undefined) return null;   // locked → the unlock panel owns it
   const after = async () => { setOptim(false); subUsersForget(); Store.configEpoch++; bus.emit(); };   // clear the optimistic flag once the real record is (re)fetched — else a later disable stays stuck "building"
   const settingsLink = html`<a href="#/panel/settings" onClick=${() => closeAllModals()}>${T("Settings → Subscriptions")}</a>`;
@@ -220,7 +223,9 @@ export function SubLinkActions({ user }) {
   return html`<div class="field sublink-field">
     <label>${T("Subscription link")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— this user's shareable QR page")}</span></label>
     <div class="sublink sublink-row">
-      ${url ? html`<${SubUrlBar} url=${url}/>` : !base
+      ${url ? html`<${SubUrlBar} url=${url}/>` : url === false   /* its key came by a transfer and is not taken over yet: no link until then */
+        ? html`<div class="hint warn">${T("This user's key is still sealed by the panel they came from — take over its keys on the Users screen, and the link is built.")}</div>`
+        : !base
         ? html`<div class="hint warn">${Trich("Set a public base URL in {v1} to build the link.", { v1: settingsLink })}</div>`
         : html`<div class="hint">${T("Building link…")}</div>`}
       <span class="fieldbtns">
@@ -276,16 +281,26 @@ export function UserPeerCard({ peer, onOpen }) {
 // The VK link baked into a peer's turn configs IN THE PANEL: the owning user's own link, falling back to the
 // panel-wide test link (Settings → Turn proxies) for the admin's own testing + for unassigned peers. The
 // subscription page never falls back — it uses only the per-user link (see swg-sub).
-export function userVkLink(user) {
-  return (((user && user.vk_link) || "").trim()) || (((Store.panelSettings || {}).vk_link || "").trim());
+// The panel-wide fallback VK link as the readers take it: Settings stores it as typed, so «vk.com/call/join/…» or http://
+// gets https:// (card calls, review F3 — the kind rule wants https; the readers once took any last segment). The panel's
+// own readers do the same (swg-panel-server _vk_fallback).
+function vkFallback() {
+  const t = normVkLink(((Store.panelSettings || {}).vk_link || "").trim());
+  return t.replace(/^http:\/\//i, "https://");
 }
-// ALL of a user's VK call links (primary first) for the forks that embed several; falls back to the single link,
-// then the panel test link (panel-side only — subscriptions never fall back).
+export function userVkLink(user) {
+  const fb = vkFallback();
+  return (((user && user.vk_link) || "").trim()) || (callKind(fb) === "vk" ? fb : "");   // a Teams/Dion link saved there is no VK one (verify F32)
+}
+// ALL of a user's call links (VK primary first) for the forks that embed several; falls back to the single link, and the
+// panel test link joins when there is no VK link among them — Teams and Dion links are no VK hash, as the panel's records
+// read it (_csqtt_vk_hashes: the user's VK links, else the fallback; review F4). Panel-side only — subscriptions never fall back.
 export function userVkLinks(user) {
   let arr = (user && Array.isArray(user.vk_links) && user.vk_links.length) ? user.vk_links.slice()
           : (user && (user.vk_link || "").trim() ? [user.vk_link] : []);
-  if (!arr.length) { const t = ((Store.panelSettings || {}).vk_link || "").trim(); if (t) arr = [t]; }
-  return arr.map(s => (s || "").trim()).filter(Boolean);
+  arr = arr.map(s => (s || "").trim()).filter(Boolean);
+  if (!arr.some(s => callKind(s) === "vk")) { const t = vkFallback(); if (callKind(t) === "vk") arr = arr.concat([t]); }   // as the records read it (verify F32)
+  return arr;
 }
 // Does this peer have a VK hash OF ITS OWN — its own vk_hash, or its user's link(s)? When it doesn't, the
 // generator above still produces a complete-looking link by baking in the panel-wide fallback, and the operator
@@ -297,7 +312,7 @@ export function vkOwnHash(peer, user) {
   if (((peer || {}).vk_hash || "").trim()) return true;
   const own = (user && Array.isArray(user.vk_links) && user.vk_links.length) ? user.vk_links
             : (user && (user.vk_link || "").trim() ? [user.vk_link] : []);
-  return own.some(s => (s || "").trim());
+  return own.some(s => callKind((s || "").trim()) === "vk");   // a Teams link or a Dion room is no VK hash (review F4)
 }
 // Is any of these deployments behind a turn-proxy? (turn feature on AND a proxy forwards to the interface.) Gates
 // the per-user VK field + the sub's VK warning — no turn-proxy on a user's interfaces ⇒ they never use a VK link.
@@ -309,12 +324,32 @@ export function targetsWantVk(targets) {
   if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
   return (targets || []).some(isSelfContainedTgt);
 }
-// Does a missing VK link make one of these deployments' configs incomplete — a turn proxy, or a WDTT server? The field shows
-// for csqtt too (targetsWantVk: the iPhone import carries the user's links), but a csqtt:// or mrtt:// link carries none,
-// so a csqtt-only user's empty field is no warning.
+// Does a missing VK link make one of these deployments' configs incomplete — a turn proxy, a WDTT server, or a csqtt server
+// whose card app (what the user's page hands out) will not take a link without one (card calls: MCRF refuses the import) —
+// asked of the artifact itself, the one place that knows (turn-artifacts.js csqttArtifact's vkMissing).
 export function targetsWarnVk(targets) {
   if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
-  return (targets || []).some(t => targetType(t) === "wdtt");
+  return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));
+}
+function csqttCardNeedsVk(t) {
+  const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
+  const ca = cardApp(csqttRunFork(rb), rb.line || "");
+  const cid = (ca && ca.entry.cid) || "";
+  const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
+  if (!cid || typeof SWGTurn === "undefined") return false;
+  const a = SWGTurn.csqttArtifact({ host: "x", port: 1, password: "x" }, cl.encoder || "csqtt", rb.line || "", cid);   // no links at all
+  return !!(a && a.vkMissing);
+}
+// A call link's kind — "vk" | "teams" | "dion" | "" (not a call link): turn-artifacts.js callKind (the panel's _call_kind,
+// tests/cross_language_twins_selftest.py [7]) after the field's own clean-up (normVkLink).
+export function callKind(s) {
+  const v = normVkLink(s);
+  return typeof SWGTurn !== "undefined" && SWGTurn.callKind ? SWGTurn.callKind(v) : (_VK_CALL_RE.test(v) ? "vk" : "");
+}
+// The kind's chip (card calls): VK, VK Teams, Dion — the same colours in the pool, a user's field and their sheet.
+export const CALL_KIND_LABEL = { vk: "VK", teams: "VK Teams", dion: "Dion" };
+export function KindChip({ k }) {
+  return k ? html`<span class=${"tg kindchip k-" + k}>${CALL_KIND_LABEL[k]}</span>` : null;
 }
 // The server's _VK_CALL_RE, its end included (tests/cross_language_twins_selftest.py [6]): without the `$` the pool editor and
 // a user's fields took a link with a #fragment or a path after the hash, and the save refused it.
@@ -343,7 +378,10 @@ export function VkLinkField({ user, warn }) {
   useEffect(() => { let ok = true; if (subFeatureOn()) subUsersMap().then(m => { if (ok) setSubd(!!(m[user.id] && m[user.id].enabled)); }).catch(() => {}); return () => { ok = false; }; }, [user.id]);
   useEffect(() => () => { if (savedTimer.current) clearTimeout(savedTimer.current); }, []);
   const v = normVkLink(val);                    // accept the link with or without https:// — add it when missing
-  const invalid = !!v && !_VK_CALL_RE.test(v);
+  const invalid = !!v && !callKind(v);           // a VK, VK Teams or Dion call link (card calls)
+  const all = (lu.vk_links && lu.vk_links.length) ? lu.vk_links : (lu.vk_link ? [lu.vk_link] : []);
+  const kinds = { vk: 0, teams: 0, dion: 0 }; all.forEach(x => { const k = callKind(x); if (k) kinds[k]++; });
+  const noVk = !kinds.vk;
   const empty = !v;
   const set = !empty && !invalid;               // a valid link is present → blue highlight
   const dirty = v !== saved;
@@ -354,17 +392,17 @@ export function VkLinkField({ user, warn }) {
     const ordered = [v, ...existing.filter(u => u !== v)];   // the typed link becomes primary; existing links are kept (dedup) → the count grows
     const r = await api.userUpdate({ id: user.id, vk_links: ordered, vk_link: v });
     setBusy(false);
-    if (!r || !r.ok) { flashStatus("failed"); toast(srvText(r) || T("Couldn't add the VK link"), "err"); return; }
+    if (!r || !r.ok) { flashStatus("failed"); toast(srvText(r) || T("Couldn't add the link"), "err"); return; }
     setSaved(v);                                  // dirty=false → button disables; the live count reflects the new list on the next poll
     flashStatus("saved");
     Store.poll(); Store.configEpoch++; bus.emit();   // turn configs re-render with the updated links
   };
-  return html`<div class=${"field vkfield" + (invalid ? " warn" : set ? " set" : warn ? " warn" : "")} style="margin-bottom:14px">
-    <label>${T("VK call link")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— for this user's configs that ride a VK call")}</span></label>
+  return html`<div class=${"field vkfield" + (invalid ? " warn" : warn && noVk ? " warn" : set ? " set" : "")} style="margin-bottom:14px">
+    <label>${T("Call links")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— VK, VK Teams or Dion; for this user's connections that ride a call")}</span></label>
     <div class="vkfield-row">
       <div class="vkbox">
         <${Ic} i="link"/>
-        <input class="vkbox-input" data-noautofocus value=${val} placeholder=${T("A hash, or vk.ru/call/join/…")} disabled=${busy}
+        <input class="vkbox-input" data-noautofocus value=${val} placeholder=${T("A VK, VK Teams or Dion link")} disabled=${busy}
           onInput=${e => setVal(e.target.value)} onKeyDown=${e => { if (e.key === "Enter") { e.preventDefault(); add(); } }}/>
       </div>
       <span class="fieldbtns">
@@ -373,11 +411,12 @@ export function VkLinkField({ user, warn }) {
         ${isMobile() ? html`<button class="btn btn-ghost btn-mini fbtn m-icob" disabled=${busy || !dirty || invalid || empty} onClick=${add} title=${T("Add link")} aria-label=${T("Add link")}><${Ic} i="plus"/></button>
           <button class="btn btn-ghost btn-mini fbtn m-icob" onClick=${() => pushModal(html`<${VkLinksSheet} user=${user}/>`)} title=${T("Manage")} aria-label=${T("Manage")}><${Ic} i="pencil"/>${(lu.vk_links && lu.vk_links.length > 1) ? html`<span class="m-icob-n">${lu.vk_links.length}</span>` : null}</button>`
         : html`<button class="btn btn-ghost btn-mini fbtn" disabled=${busy || !dirty || invalid || empty} onClick=${add}>${busy ? T("Adding…") : T("Add link")}</button>
-        <button class="btn btn-ghost btn-mini fbtn" onClick=${() => pushModal(html`<${VkLinksSheet} user=${user}/>`)} title=${T("Manage all of this user's VK call links (add more, set primary)")}>${T("Manage")}${(lu.vk_links && lu.vk_links.length > 1) ? ` (${lu.vk_links.length})` : ""}</button>`}
+        <button class="btn btn-ghost btn-mini fbtn" onClick=${() => pushModal(html`<${VkLinksSheet} user=${user}/>`)} title=${T("Manage all of this user's call links (add more, set the first)")}>${T("Manage")}${(lu.vk_links && lu.vk_links.length > 1) ? ` (${lu.vk_links.length})` : ""}</button>`}
       </span>
     </div>
-    ${invalid ? html`<div class="hint err">${T("Expected a VK call link or its hash, like")} <span class="mono">https://vk.ru/call/join/…</span></div>`
-      : empty && warn ? html`<div class="hint vk-warn">${noVkLinks()}${subd ? html` ${noVkSubbed()}` : ""}</div>` : null}
+    ${invalid ? html`<div class="hint err">${T("Expected a call link: VK (https://vk.ru/call/join/…), VK Teams (https://calls.myteam.mail.ru/join/…) or Dion (https://dion.vc/event/…)")}</div>`
+      : noVk && warn ? html`<div class="hint vk-warn">${noVkLinks()}${subd ? html` ${noVkSubbed()}` : ""}</div>`
+      : all.length ? html`<div class="hint kindcount">${["vk", "teams", "dion"].filter(k => kinds[k]).map(k => html`<${KindChip} k=${k}/> ${kinds[k]} `)}<span class="faint">— ${T("VK goes to every app; VK Teams and Dion to the apps that read them.")}</span></div>` : null}
   </div>`;
 }
 // Manage ALL of a user's VK call links (grid CRUD + which is primary). The primary is the one single-link apps use;
@@ -403,7 +442,7 @@ export function VkLinksSheet({ user }) {
   const delRow = (i) => { setRows(rs => { const n = rs.filter((_, j) => j !== i); return n.length ? n : [{ url: "" }]; });
     setPrimary(p => (i === p ? 0 : i < p ? p - 1 : p)); };
   const norm = rows.map(r => normVkLink(r.url));                       // add https:// where missing
-  const bad = norm.some(u => u && !_VK_CALL_RE.test(u));
+  const bad = norm.some(u => u && !callKind(u));
   // Links this user could still be given: the live count the poll carries, less the pool links still in this sheet.
   // Exact, because the cascade never leaves anyone holding a dead pool link. (The pool itself is not in the poll.)
   const poolLeft = Math.max(0, ((Store.panelSettings || {}).vk_pool_live || 0) - norm.filter(u => u && poolUrls.has(u)).length);
@@ -431,7 +470,7 @@ export function VkLinksSheet({ user }) {
       return false;
     }
     const clean = norm.filter(Boolean);
-    if (clean.some(u => !_VK_CALL_RE.test(u))) { toast(T("One of the links isn't a VK call link or its hash."), "err"); return false; }
+    if (clean.some(u => !callKind(u))) { toast(T("One of the links isn't a call link."), "err"); return false; }
     const uniq = [...new Set(clean)];
     const primUrl = norm[primary];                                    // move the chosen primary to the front
     const ordered = primUrl && uniq.includes(primUrl) ? [primUrl, ...uniq.filter(u => u !== primUrl)] : uniq;
@@ -439,14 +478,14 @@ export function VkLinksSheet({ user }) {
     const r = await api.userUpdate({ id: user.id, vk_links: ordered });
     setBusy(false);
     if (!r || !r.ok) { toast(srvText(r) || T("Couldn't save the VK links"), "err"); return false; }
-    seeded.current = ordered;
+    seeded.current = (r.data && Array.isArray(r.data.vk_links)) ? r.data.vk_links : ordered;   // as stored (a Teams/Dion host lowercased — verify F33)
     if (close) closeModal();
     Store.poll(); Store.configEpoch++; bus.emit();                    // turn configs re-render with the updated links
-    if (close) toast(ordered.length ? T("Saved {v1}.", { v1: plural(ordered.length, "VK link") }) : T("VK links cleared."), "ok");
+    if (close) toast(ordered.length ? T("Saved {v1}.", { v1: plural(ordered.length, "call link") }) : T("Call links cleared."), "ok");
     return true;
   };
   const save = () => persist(true);
-  return html`<${Sheet} title=${html`${T("VK call links")} <span class="faint" style="text-transform:none;letter-spacing:0">— ${user.name}</span>`} width=${560} onClose=${closeModal}
+  return html`<${Sheet} title=${html`${T("Call links")} <span class="faint" style="text-transform:none;letter-spacing:0">— ${user.name}</span>`} width=${600} onClose=${closeModal}
     foot=${html`<${Fragment}><button class="btn btn-ghost" onClick=${addRow}><${Ic} i="plus"/> ${T("Add link")}</button>
       <button class="btn btn-ghost" disabled=${adding || busy || !poolLeft} onClick=${addFromPool}
         title=${poolLeft ? T("Give this user one more link from the shared pool") : T("No unused link left in the shared pool")}>
@@ -455,7 +494,7 @@ export function VkLinksSheet({ user }) {
       <button class="btn btn-primary" disabled=${busy || bad} onClick=${save}>${busy ? T("Saving…") : T("Save")}</button></>`}>
     <div class="iface-intro" style="margin-top:2px"><div>${vkLinksIntro()}</div></div>
     <div class="vklinks-grid">
-      ${rows.map((r, i) => { const nv = norm[i]; const rbad = nv && !_VK_CALL_RE.test(nv); return html`
+      ${rows.map((r, i) => { const nv = norm[i]; const rk = nv ? callKind(nv) : ""; const rbad = nv && !rk; return html`
         <div class=${"vklinks-row" + (rbad ? " warn" : "")}>
           <button type="button" class=${"primtog vklinks-star" + (primary === i ? " on" : "")}
             title=${primary === i ? T("The primary link — single-link apps use this one") : T("Set as the primary link")}
@@ -465,19 +504,20 @@ export function VkLinksSheet({ user }) {
             ${/* A pool link is the POOL's to edit: retyping it here would silently detach this user from the
                   pool entry, and the next edit or mark-dead would no longer reach them. Read-only, and the
                   tooltip says where to change it. Personal links stay fully editable. */ ""}
-            <input class="vkbox-input" value=${r.url} placeholder=${T("A hash, or vk.ru/call/join/…")}
+            <input class="vkbox-input" value=${r.url} placeholder=${T("A VK, VK Teams or Dion link")}
               readOnly=${fromPool(r.url)}
               title=${fromPool(r.url) ? T("From the shared pool — change it in Settings → Turn proxies, or remove it here") : ""}
               onInput=${e => setUrl(i, e.target.value)}/>
+            <${KindChip} k=${rk}/>
           </div>
           <button class="iconbtn" title=${T("Remove this link")} onClick=${() => delRow(i)}><${Ic} i="trash"/></button>
         </div>`; })}
     </div>
-    ${bad ? html`<div class="hint err">${T("Every link must be a VK call link or its hash, like")} <span class="mono">https://vk.ru/call/join/…</span></div>` : null}
+    ${bad ? html`<div class="hint err">${T("Every link must be a call link: VK (https://vk.ru/call/join/…), VK Teams (https://calls.myteam.mail.ru/join/…) or Dion (https://dion.vc/event/…)")}</div>` : null}
     ${/* Apps genuinely differ — the vkturnproxy link carries every link, the wdtt:// one takes 4 and csqtt 6,
           and single-link apps take only the primary. So this says the ORDER matters rather than naming a cap
           that would be wrong for half the fleet. Only shown once a user holds more than the tightest cap. */ ""}
-    ${norm.filter(Boolean).length > (((typeof SWGTurn !== "undefined" && SWGTurn.vkLinkCaps) || {}).wdtt || 4)
+    ${norm.filter(u => u && callKind(u) === "vk").length > (((typeof SWGTurn !== "undefined" && SWGTurn.vkLinkCaps) || {}).wdtt || 4)
       ? html`<div class="hint">${T("Apps differ: some use every link, some only the first few, some only the primary — the star sets which comes first.")}</div>` : null}
   </div>`;
 }
@@ -628,8 +668,7 @@ function noVkSubbed() {
   return html`<${Fragment}>${a}<b>${T("without")}</b>${b}<//>`;
 }
 function vkLinksIntro() {
-  const [a, b] = Tsplit("Each link is a VK call room the user's turn proxy pulls TURN credentials from. Mark one {primary} — apps that take a single link use it; some proxies use all of them (more links = more capacity).", "primary");
-  return html`<${Fragment}>${a}<b>${T("primary")}</b>${b}<//>`;
+  return html`${T("Each link is a call the user's connections go through. VK links go to every app; VK Teams and Dion links to the apps that read them. An app that takes one link takes the first of its kind — the star puts a link first.")}`;
 }
 
 export function VaultKeySheet() {
@@ -713,6 +752,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
   const vk = userVkLink(vkUser);   // this user's own link, falling back to the panel test link (subs never fall back)
   const vkLinks = userVkLinks(vkUser);   // all of the user's links — forks that support several embed them all
   const names = { base: confBase(peer, Store.nodeName(t.node), t.ip), node: Store.nodeName(t.node), ip: t.ip };   // what turnFileName names a download by
+  const ctitle = connTitleOf(peer, vkUser, t);   // the connection's title, for the apps whose own server name is blank
   if (!order.length) return html`<div class="hint">${T("No turn-proxy forwards to this interface.")}</div>`;
   const fi = Math.min(selFork, order.length - 1); const fork = order[fi];
   const list = byFork[fork]; const ii = Math.min(inst[fork] || 0, list.length - 1); const cur = list[ii];
@@ -745,7 +785,7 @@ export function TurnConfigSheet({ peer, t, conf }) {
         onChange=${id => setSelClient(m => ({ ...m, [okey]: Math.max(0, clients.findIndex(c => c.id === id)) }))}/></div>` : null}
     </div>` : null}
     ${!vk ? html`<div class="notice warn"><${Ic} i="warn"/><span>${noVkSet(() => closeAllModals())}</span></div>` : null}
-    <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} names=${names} client=${client} os=${curOs}/>
+    <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs + "|" + ctitle} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} names=${names} client=${client} os=${curOs} title=${ctitle}/>
   </div>`;
 }
 // One turn-proxy's client artifact. Sync forks fill `text`; wingsv:// fills `buildAsync` (needs zlib), so
@@ -753,8 +793,8 @@ export function TurnConfigSheet({ peer, t, conf }) {
 // client scans one, per `a.qr`) mirrors the sub page: in QR view the wg/awg config or link is a scannable
 // QR (tap to enlarge) and Copy grabs the IMAGE; the CLI command (`a.cmd`) always stays text — you can't scan a
 // shell line. Text view is the wrapping, auto-growing textarea.
-export function TurnCfgItem({ conf, tp, vk, vkLinks, names, client, os }) {
-  const a = turnArtifact(conf, tp, vk, vkLinks, client ? client.encoder : undefined, os);
+export function TurnCfgItem({ conf, tp, vk, vkLinks, names, client, os, title }) {
+  const a = turnArtifact(conf, tp, vk, vkLinks, client ? client.encoder : undefined, os, title);
   const [text, setText] = useState(a.text != null ? a.text : null);
   const [err, setErr] = useState(null);
   const [view, setView] = useState(a.qr ? "qr" : "text");   // default QR where the app scans one
@@ -1446,11 +1486,28 @@ export function clientHandoff(cl, cid, qr, os) {
   if (qr) return T("{v1} — scans a QR code", { v1: name });
   return T("{v1} — imports a pasted link", { v1: name });
 }
+// The line under a device card's QR (1.8.13 item 5): which app the card shows, on which OS, and how it takes the link —
+// «MCRF · Android — opens with one tap». `ca` = cardApp's {os, entry}.
+function CardAppLine({ ca, cl, qr }) {
+  if (!ca) return null;
+  const name = html`<b>${ca.entry.name} · ${(_OS_TABS.find(([o]) => o === ca.os) || [])[1] || ca.os}</b>`;
+  const deeplink = !!((((cl || {}).platforms || {})[ca.os] || {}).autostart);
+  return html`<div class="hint deploy-app">${deeplink ? Trich("{v1} — opens with one tap", { v1: name })
+    : qr ? Trich("{v1} — scans a QR code", { v1: name }) : Trich("{v1} — imports a pasted link", { v1: name })}</div>`;
+}
 export function artLabel(a) {
   const m = (typeof SWGTurn !== "undefined" && SWGTurn.clientMeta) ? SWGTurn.clientMeta(a.enc) : null;
   // no app (the desktop CLI): turn-artifacts composed "<fork id> · CLI client (desktop)" — the id is not a name (forkLabel), and the words are ours to translate
   if (!m) return a.fork ? T("{v1} · CLI client (desktop)", { v1: forkLabel(a.fork) }) : T(a.label || "");
   return T("{v1} via {v2} ({v3}) by {v4}", { v1: forkLabel(a.fork), v2: m.app, v3: m.platform + (a.labelMode || ""), v4: forkLabel(m.author) });
+}
+// The connection's title for one deployment, from the panel's «Connection title» template and the current names — made each
+// time a link is, so a rename reaches the next link at once. turn-artifacts.js connTitle is the one maker; the subscription
+// page calls it with the same names from swg-sub's data (the device's title, its user's name, the interface, the node's name).
+export function connTitleOf(peer, user, t) {
+  if (typeof SWGTurn === "undefined" || !SWGTurn.connTitle) return "";
+  return SWGTurn.connTitle((Store.panelSettings || {}).conn_title,
+    { device: peer.title || "", user: (user && user.name) || "", iface: t.iface || "", node: Store.nodeName(t.node) || "" });
 }
 export function wdttArtInput(peer, t) {
   const rb = ((Store.stats[t.node] || {}).wdtt || []).find(w => w && w.iface === t.iface) || {};
@@ -1473,7 +1530,7 @@ export function wdttArtInput(peer, t) {
     // so a qWDTT server still on 1.4 the 1.4 app and a TARVIS one on 20-1 the v20 app, which need a VK hash); on another fork's
     // server the app is another repository's, the latest
     version: (rb.fork === "qwdtt" || rb.fork === "wdttplus") ? (rb.version || "") : "",
-    vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) };
+    vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user), name: connTitleOf(peer, user, t) };
 }
 // A qWDTT server's diagnostics key, as its qwdtt:// link carries it (`dk=`). Panel-owned, on the server's record, and given
 // for the fork that RUNS (`fork`, the snapshot's): the one TargetCardWdtt picks the app and its encoder by, and the one
@@ -1494,8 +1551,10 @@ export function csqttArtInput(peer, t) {
   const host = (_lh && _lh !== "0.0.0.0" ? _lh : "") || (nrec.endpoint_host || "").trim() || _pub;   // bind wins (see above); never 0.0.0.0 — a dead link
   const port = String(rb.listen || "").split(":").pop() || "46000";
   // Raw VK inputs — csqttArtifact strips/dedupes them into the iPhone import's vkLink, the one csqtt link that carries them (one place, shared with the sub page).
+  const st = rb.store || {};   // a csqtt 2.6 server's own (card calls): its way, its kept VK Teams links, its Dion room, its provider
   return { host, port, password: peer.csqtt_password || "", vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) || [],
-           line: rb.line || "", version: rb.version || "" };   // the line the server RUNS: 2.5 takes a sealed link (+ a QR), 2.1 the plain one; its build names MCRF's generation
+           line: rb.line || "", version: rb.version || "", name: connTitleOf(peer, user, t),
+           calls: st.vk_calls || "", srv_teams: st.teams_links || [], srv_dion: st.dion_room || "", prov: st.prov || "" };   // the line the server RUNS: 2.5 takes a sealed link (+ a QR), 2.1 the plain one; its build names MCRF's generation
 }
 // One client's link, by its catalog id: the encoder decides. csqtt apps take the csqtt:// link; anton48's iOS
 // VK TURN Proxy is handed its own vkturnproxy:// one, because it reads only the first VK hash of a csqtt:// link.
@@ -1504,7 +1563,7 @@ export function csqttArtInput(peer, t) {
 const platformScans = (cl, os) => !(os && (((cl || {}).platforms || {})[os] || {}).qr === false);
 export function csqttClientCfg(inp, cid, os) {
   const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
-  const art = (typeof SWGTurn !== "undefined" && SWGTurn.csqttArtifact) ? SWGTurn.csqttArtifact(inp, cl.encoder || "csqtt", inp.line) : null;
+  const art = (typeof SWGTurn !== "undefined" && SWGTurn.csqttArtifact) ? SWGTurn.csqttArtifact(inp, cl.encoder || "csqtt", inp.line, cid) : null;
   return { cl, art, uri: art && art.text, qr: !!(art && art.qr) && platformScans(cl, os) };   // the encoder decides; a 2.5 link is a QR, a 2.1 one is not
 }
 // csqttClientCfg for a component: a 2.5 link is sealed with Web Crypto, so it arrives a tick later — `uri` is null and
@@ -1532,9 +1591,13 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
   const col = Store.nodeColor(t.node); const dnode = Store.nodeName(t.node);
   const inp = csqttArtInput(peer, t);
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
-  const clientIds = csqttClientIds(rb);   // same ordering as WDTT: [0] = the fork's own app (CSQTT); only apps of the server's line
-  const dc = useCsqttCfg(inp, clientIds[0] || "csqttapp");
-  // Neither a csqtt:// nor an mrtt:// link carries a VK call link (turn-artifacts.js csqttArtifact), so the card has no VK note.
+  const clientIds = csqttClientIds(rb);   // the apps of the server's fork and line (Alternatives shows them when there are several)
+  const ca = cardApp(csqttRunFork(rb), rb.line || "");   // the app the user's page hands out on Android (item 5)
+  const dc = useCsqttCfg(inp, (ca && ca.entry.cid) || clientIds[0] || "csqttapp", ca && ca.os);
+  // A csqtt:// link carries the user's VK hashes again (card calls); the app that cannot take a link without one (MCRF) says so.
+  const vkNote = dc.art && dc.art.vkMissing ? html`<div class="hint vk-note">${peer.user_id == null
+    ? T("No VK call link here — this app won't take the connection without one. Pick another app, or set the panel's fallback link.")
+    : T("No VK call link on this user — this app won't take the connection without one. Add a VK link, or pick another app.")}</div>` : null;
   const uri = dc.uri;
   const idParts = []; if (peer.name) idParts.push(esc(peer.name)); if (peer.title) idParts.push(esc(peer.title));
   const label = `<span class="qrc-id">${idParts.length ? idParts.join(" · ") : esc(T("val|Unassigned"))}</span>`
@@ -1554,6 +1617,8 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
         <div class="row"><span class="k">${T("row|status")}</span><span class="vv"><${Badge} s=${lt.status}/></span></div>
       </div>`}
     </div>
+    ${uri ? html`<${CardAppLine} ca=${ca} cl=${dc.cl} qr=${dc.qr}/>` : null}
+    ${uri ? vkNote : null}
     ${uri ? html`<div class="acts">
       <button class="btn btn-mini" onClick=${() => copy(uri, T("csqtt link copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
       ${clientIds.length > 1 ? html`<button class="btn btn-mini" onClick=${() => pushModal(html`<${WdttConfigSheet} peer=${peer} t=${t} kind="csqtt"/>`)}><${Ic} i="dots"/> ${T("Alternatives")}</button>` : null}
@@ -1574,7 +1639,17 @@ export function wdttClientIds(fork) {
 // is not offered there: listing it would hand out a 2.1 link it cannot use.
 export function csqttClientIds(rb) {
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
-  return wdttClientIds(rb.fork || "csqtt").filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1"));
+  return wdttClientIds(csqttRunFork(rb)).filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1"));
+}
+// The csqtt fork whose apps a server's devices use: the one of the line it RUNS, as the user's page reads it (sub.js
+// csqttRunFork, line for line). During a switch, or after one the node undid, the snapshot row names the fork the record
+// asks for beside the line that still runs — MRTT's apps cannot use a 2.5 server, nor csqtt's an MRTT one (review F3).
+export function csqttRunFork(rb) {
+  const fk = (rb && rb.fork) || "csqtt", line = rb && rb.line, forks = turnForkList();
+  if (!line) return fk;
+  const byLine = forks.find(f => f.kind === "csqtt" && f.line && f.line === line);
+  if (byLine) return byLine.id;
+  return (forks.find(f => f.id === fk) || {}).line ? "csqtt" : fk;
 }
 export function wdttClientCfg(w, cid, fork, os) {
   const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
@@ -1583,9 +1658,19 @@ export function wdttClientCfg(w, cid, fork, os) {
   // layer knows. qWDTT is the one family app whose link carries a knob (`workers`); the encoder has always had
   // the branch for it and nothing ever populated it, so the admin's value was saved and silently dropped. The
   // other encoders take no client values at all, so there is nothing to pass them.
-  const wIn = (enc === "qwdtt" && fork) ? { ...w, ...pickDefined(turnClientSettingsFor(fork, enc, os), ["workers"]) } : w;
+  // The server's build names the release of its fork's OWN app only (wdttArtInput's `version`): another app handed out
+  // there — TARVIS on a qWDTT server — is that app's latest, as the user's page hands it out (sub.js pinned()), so its link
+  // reads no version (review F5: TARVIS took the qWDTT build 1.5 for its own v1, which needs a VK link).
+  const wv = appOwnsBuild(cl, fork, os || "android") ? w : { ...w, version: "" };
+  const wIn = (enc === "qwdtt" && fork) ? { ...wv, ...pickDefined(turnClientSettingsFor(fork, enc, os), ["workers"]) } : wv;
   const art = (typeof SWGTurn !== "undefined" && SWGTurn.wdttArtifact) ? SWGTurn.wdttArtifact(wIn, enc, cid) : null;
   return { cl, qr: !!cl.qr && platformScans(cl, os), art, uri: art && art.text };   // qr = the app scans a QR (on this OS); else it imports a pasted link
+}
+// Is this app the one the fork's own repository publishes on this OS (its release follows the server's build)? sub.js
+// pinned()'s rule: the app's GitHub repository is the fork's owner.
+export function appOwnsBuild(cl, fork, os) {
+  const m = /^https?:\/\/github\.com\/([^\/]+\/[^\/#?]+)/.exec((((cl || {}).platforms || {})[os] || {}).github || "");
+  return !!m && m[1] === ((turnForkList().find(f => f.id === fork) || {}).owner || "");
 }
 // Only the keys that carry a real value: the encoder omits a blank `workers` entirely (the app then uses its own
 // default), so an empty saved value must not become `workers=` in the link.
@@ -1600,12 +1685,14 @@ export function TargetCardWdtt({ peer: peerProp, t, bare, primary, head }) {
   const lt = (((Store.recon.peers.find(p => p.id === peer.id) || {}).targets) || []).find(d => d.node === t.node && d.iface === t.iface) || t;
   const col = Store.nodeColor(t.node); const dnode = Store.nodeName(t.node);
   const w = wdttArtInput(peer, t);
-  // Show the DEFAULT client's config (the fork's first/native app) — a QR where the app scans one, else the plain
-  // link. Every other app + per-OS build lives behind "Alternatives" (a child modal, like the turn-proxy config view).
+  // Show the config of the app the user's page hands out on Android (cardApp, 1.8.13 item 5: the operator's choice, else
+  // the page's ranking) — a QR where the app scans one, else the plain link — and name it under the QR. Every other app +
+  // per-OS build lives behind "Alternatives" (a child modal, like the turn-proxy config view).
   const rb = ((Store.stats[t.node] || {}).wdtt || []).find(x => x && x.iface === t.iface) || {};
   const fork = rb.fork || "amurcanov";
   const clientIds = wdttClientIds(fork);
-  const dc = wdttClientCfg(w, clientIds[0] || "wdttapp", fork);
+  const ca = cardApp(fork, "");
+  const dc = wdttClientCfg(w, (ca && ca.entry.cid) || clientIds[0] || "wdttapp", fork, ca && ca.os);
   // a complete-looking link, filled in from the panel-wide fallback — see vkOwnHash
   const vkFallbackHere = !vkOwnHash(peer, (peer.user_id != null) ? (Store.roster.users || {})[peer.user_id] : null);
   // An UNASSIGNED peer has no user, so the half of this note about "their subscription page" and "set a VK link
@@ -1645,6 +1732,7 @@ export function TargetCardWdtt({ peer: peerProp, t, bare, primary, head }) {
     ${/* A FOOTNOTE, below the body — never inside it. .deploy-body is a flex row and .qr is min-width:0, so a
           sibling of prose collapsed the QR column to 0px and the note appeared to have REPLACED the config.
           Same trap the RAW note hit (see the .tg-raw comment in app.css); same fix. */""}
+    ${uri ? html`<${CardAppLine} ca=${ca} cl=${dc.cl} qr=${dc.qr}/>` : null}
     ${vkNote}
     ${uri ? html`<div class="acts">
       <button class="btn btn-mini" onClick=${() => copy(uri, T("WDTT link copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
@@ -1659,19 +1747,26 @@ export function WdttConfigSheet({ peer, t, kind }) {
   const cs = kind === "csqtt";
   const w = cs ? csqttArtInput(peer, t) : wdttArtInput(peer, t);
   const rb = ((Store.stats[t.node] || {})[cs ? "csqtt" : "wdtt"] || []).find(x => x && x.iface === t.iface) || {};
-  const fork = rb.fork || (cs ? "csqtt" : "amurcanov");
+  const fork = cs ? csqttRunFork(rb) : (rb.fork || "amurcanov");
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
-  const all = (cs ? csqttClientIds(rb) : wdttClientIds(fork)).map(id => ({ id, ...(cmap[id] || {}) }));
-  const osOf = c => Object.keys((cmap[c.id] || {}).platforms || {});
-  const osList = _OS_TABS.map(([o]) => o).filter(o => all.some(c => osOf(c).includes(o)));
+  // Per OS, the apps in the user's page's order with its default first (1.8.13 item 5) — so the sheet opens on the card's
+  // OS and app (cardApp takes the first OS with an app, as this list does).
+  const line = cs ? (rb.line || "") : "";
+  const ordered = o => {
+    const es = appEntries(fork, line, o), k = defaultAppKey(fork, line, o, es), d = es.find(en => en.key === k);
+    return [...new Set((d ? [d] : []).concat(es).map(en => en.cid))].filter(id => cmap[id]).map(id => ({ id, ...cmap[id] }));
+  };
+  const osList = _OS_TABS.map(([o]) => o).filter(o => ordered(o).length);
   const [os, setOs] = useState(osList[0] || "android");
   const curOs = osList.includes(os) ? os : (osList[0] || "");
-  const clients = all.filter(c => osOf(c).includes(curOs));
+  const clients = ordered(curOs);
   const [ci, setCi] = useState(0);
   const cidx = Math.min(ci, Math.max(0, clients.length - 1));
   const client = clients[cidx] || null;
-  const authorOf = id => (turnClientAuthor(id) || {}).fork || (cmap[id] || {}).author || fork;
-  const clr = id => turnClientColor(id) || turnColor(authorOf(id));
+  const authorOf = id => (turnClientAuthor(id, cs ? (rb.line || "2.1") : undefined) || {}).fork || (cmap[id] || {}).author || fork;   // csqtt: the line's own builder
+  // a line's own builder that is no fork id (csqtt 2.5's app, «SanityProtocol» — the csqtt fork's own label) takes the server
+  // fork's colour; 2.1's (amurcanov) keeps its own (review F19)
+  const clr = id => turnClientColor(id) || turnColor(authorOf(id) !== ((cmap[id] || {}).author || authorOf(id)) ? fork : authorOf(id));
   const base = confBase(peer, Store.nodeName(t.node), t.ip);
   const who = peer.title || peer.name || T("val|device");
   return html`<${Sheet} title=${cs ? T("CSQTT client apps · {v1}", { v1: who }) : T("WDTT client apps · {v1}", { v1: who })} width=${600} noGuard=${true} onClose=${closeModal} onBack=${closeModal}
@@ -1702,6 +1797,7 @@ export function WdttCfgItem({ w, cid, base, fork, os, kind }) {
   const qrView = dc.qr && view === "qr";
   return html`<div class="turncfg-item">
     <div class="turncfg-head"><span class="tcf-label">${clientHandoff(dc.cl, cid, dc.qr, os)}</span></div>
+    ${cs && uri && (dc.cl || {}).encoder === "anton48" && dc.art ? html`<div class="hint" style="margin:2px 0 6px">${T(dc.art.hint)}</div>` : null}
     ${!uri ? html`<div class="qr-none">${dc.pending ? T("generating…") : dc.err ? dc.err : cs ? T("csqtt link unavailable — the server isn't reporting yet.") : T("WDTT link unavailable — the server isn't reporting yet.")}</div>`
       : qrView ? html`<div class="turncfg-qr"><${QR} conf=${uri} label=${dc.cl.name || cid}/></div>`
       : html`<div class="turncfg-tawrap"><textarea class="turncfg-ta" readonly spellcheck="false" data-noautofocus ref=${taRef} onClick=${e => { e.target.select(); copy(uri, copied); }}>${uri}</textarea>
@@ -1751,7 +1847,11 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
               // A THIRD state, and the honest one: the ciphertext is on the panel, but the key that opens it was
               // replaced. No amount of unlocking or waiting brings it back — re-issuing is genuinely the answer
               // here, which is exactly why it must not share wording with the two states where it is destructive.
-              ? T("This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this device to give it a fresh config and QR.")
+              // …UNLESS it came by a transfer: then the key is the other panel's, and re-issuing would be sealed with
+              // that same key — taking it over is the answer (docs/TRANSFER-KEYS-PLAN.md).
+              ? (sealedElsewhere(peer.user_id || SUB_ORPHAN)
+                ? T("This config is sealed with another panel's encryption key — the panel this device came from. Take over its keys on the Users screen, and it opens.")
+                : T("This config was encrypted with a previous encryption key and can no longer be opened. Re-issue this device to give it a fresh config and QR."))
             : confWasUnreachable(peer.pubkey, t.node, t.iface)
               ? T("Couldn't reach the panel just now, so this device's stored config could not be read. It has not been lost — try again in a moment.")
             : (Store.storeMode === "encrypted" && !subSKCached())

@@ -11,8 +11,8 @@ csqtt1 read it as already gone and the guard pulled its live TUN.
   node (swg-noded imported; hermetic but for [2], which reads a real running process's binary):
   [1] candidates  a stock 2.1.9 (no --iface, /etc/csqtt) and our 2.5 beside it (--iface csqtt25) are two candidates with
                   their own iface, subnet and line; our own supervised instance is not one
-  [2] version     the version is read from the binary of a REAL running process (/proc/<pid>/exe): 2.5.0, 2.5.0-rc1 and
-                  2.5 are line 2.5; 2.1.9 and 2.0.0 are 2.1; 2.3.0 and 2.6.0 their own (refused); no label is "" (every
+  [2] version     the version is read from the binary of a REAL running process (/proc/<pid>/exe): 2.5.0, 2.5.0-rc1,
+                  2.5 and 2.6.0 are line 2.5; 2.1.9 and 2.0.0 are 2.1; 2.3.0 and 2.7.0 their own (refused); no label is "" (every
                   csqtt build carries one — a wrapper's binary does not); an unreadable binary is None, kept a minute
   [3] stop        the take-over of csqtt1 stops the stock server and never the 2.5 one, and the reverse; the config
                   dir compares normalised (a trailing slash); a server that comes straight back names what restarts it;
@@ -36,7 +36,7 @@ Run: python3 tests/csqtt_side_by_side_selftest.py      (0 = pass)
      --perturb <name>  plants one regression and expects RED:  noline [1] [5] · bareiface [3] [4] · nocfg [3] ·
                        rawcfg / noback / forcefirst / csfloor / pidreuse /
                        stcheck / nodisc / unread [3] ·
-                       nocache / failttl / nolabel21 / strictre / mid21 [2] · adopt21 [5] · nocheck [6] ·
+                       nocache / failttl / nolabel21 / strictre / mid21 / line26 [2] · adopt21 [5] · nocheck [6] ·
                        installover / nobackoff / respawnrec / showargs / spaceargs / nlsplit / nogone / keeplater / noflushlook / noflushguard / staleguard / scanloop / flushalways / rmtun /
                        keepfail [7] · keeprec [8]
 """
@@ -62,7 +62,8 @@ PLANTS = {   # name: (sections, file, anchor, replacement)
     "failttl": ("[2]", "noded", '''(_CSQTT_EXEVER_TTL if hit[1] is not None else _CSQTT_EXEVER_FAIL_TTL)''', '''_CSQTT_EXEVER_TTL'''),
     "nolabel21": ("[2]", "noded", '''    if not m:\n        return ""\n    mm = ''', '''    if not m:\n        return CSQTT_DEFAULT_LINE\n    mm = '''),
     "strictre": ("[2]", "noded", r"""rb'aria-label="v(\d{1,3}\.\d{1,3}[0-9A-Za-z.+~-]{0,24}) by amurcanov"'""", r"""rb'aria-label="v(\d{1,3}\.\d{1,3}\.\d{1,4}) by amurcanov"'"""),
-    "mid21": ("[2]", "noded", '''    return CSQTT_DEFAULT_LINE if mm in ("2.0", "2.1") else mm''', '''    return CSQTT_DEFAULT_LINE if mm < "2.5" else mm'''),
+    "mid21": ("[2]", "noded", '''    return CSQTT_DEFAULT_LINE if mm in ("2.0", "2.1") else "2.5"''', '''    return CSQTT_DEFAULT_LINE if mm < "2.5" else "2.5"'''),
+    "line26": ("[2]", "noded", '''"2.5" if mm in ("2.5", "2.6") else mm''', '''"2.5" if mm == "2.5" else mm'''),
     "adopt21": ("[5]", "panel", '''                    return 400, {"ok": False, **perr("this node can't run {v1} yet — update the node first (its page offers \\"update node to …\\")", v1=_csqtt_line_name(_ln)), "code": "node_too_old"}
                 inst["line"] = _ln''', '''                    return 400, {"ok": False, **perr("this node can't run {v1} yet — update the node first (its page offers \\"update node to …\\")", v1=_csqtt_line_name(_ln)), "code": "node_too_old"}
                 pass'''),
@@ -180,7 +181,7 @@ try:
         pr = subprocess.Popen([p, "30"]); procs.append(pr)
         return pr.pid
     want = {"2.5.0": ("2.5.0", "2.5"), "2.1.9": ("2.1.9", "2.1"), "2.0.0": ("2.0.0", "2.1"), "": ("", ""),
-            "2.6.0": ("2.6.0", "2.6"), "2.5.0-rc1": ("2.5.0-rc1", "2.5"), "2.5": ("2.5", "2.5"), "2.3.0": ("2.3.0", "2.3")}
+            "2.6.0": ("2.6.0", "2.5"), "2.7.0": ("2.7.0", "2.7"), "2.5.0-rc1": ("2.5.0-rc1", "2.5"), "2.5": ("2.5", "2.5"), "2.3.0": ("2.3.0", "2.3")}
     pids = {lab: spawn(lab) for lab in want}
     time.sleep(0.2)
     for lab, (ver, line) in want.items():
@@ -585,7 +586,7 @@ try:
         ldp.exec_module(P)
     except SystemExit:
         pass
-    V25 = P.CSQTT_LINES["2.5"][0][0]
+    V25 = next(v for v, _ in P.CSQTT_LINES["2.5"] if not v.startswith("2.6"))   # what a node that writes no protections gets
     state = os.path.join(TMP, "state"); os.makedirs(state); stats = os.path.join(TMP, "stats"); os.makedirs(stats)
     NODES = os.path.join(state, "nodes.json")
     json.dump({n: {"id": n, "name": n, "links": {}, "ifaces": {}, "endpoint_host": "203.0.113.%d" % (i + 1)}
@@ -648,12 +649,12 @@ try:
 
         section("[6] refuse — never a guessed line")
         sync("nnew", [cand("csqtt40", "10.66.71.1/24", 46300, "/etc/csqtt40", version="", line=""),
-                      cand("csqtt41", "10.66.72.1/24", 46400, "/etc/csqtt41", version="2.6.0", line="2.6")])
+                      cand("csqtt41", "10.66.72.1/24", 46400, "/etc/csqtt41", version="2.7.0", line="2.7")])
         code, r = req("/api/csqtt/adopt", {"node": "nnew", "iface": "csqtt40"})
         check("a binary the node could not read: refused", code == 400 and "csqtt40" not in (nodes()["nnew"].get("csqtt") or {}), (code, r))
         code, r = req("/api/csqtt/adopt", {"node": "nnew", "iface": "csqtt41"})
         check("a line the panel does not offer: refused, naming the version",
-              code == 400 and "2.6.0" in json.dumps(r) and "csqtt41" not in (nodes()["nnew"].get("csqtt") or {}), (code, r))
+              code == 400 and "2.7.0" in json.dumps(r) and "csqtt41" not in (nodes()["nnew"].get("csqtt") or {}), (code, r))
         sync("nold", [cand("csqtt25", "10.66.68.1/24", 46100, "/etc/csqtt25", version="2.5.0", line="2.5")], lines=("2.1",))
         code, r = req("/api/csqtt/adopt", {"node": "nold", "iface": "csqtt25"})
         check("2.5 on a node that cannot run it: node_too_old", code == 400 and r.get("code") == "node_too_old", (code, r))
