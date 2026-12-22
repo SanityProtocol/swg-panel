@@ -2966,7 +2966,8 @@ export function CsqttManageSheet({ node, c: c0 }) {
     // that failed, or one not landed yet) needs no question: nothing restarts that is not already restarting.
     const askEndpoint = () => pushModal(html`<${ConfirmSheet} title=${T("Change the endpoint or port?")} confirmLabel=${T("Apply change")} warn=${true}
         body=${T("This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
-    if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? askEndpoint : doSave)) return;
+    // the version's question closes before the endpoint's opens (as save2 of WdttManageSheet): Cancel or a refusal lands on this sheet
+    if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? () => { closeModal(); askEndpoint(); } : doSave)) return;
     if (endpointDirty) { askEndpoint(); return; }
     if (lineDirty) { doSave(); return; }
     if (paramsDirty || pinDirty || (gHere && g.dirty)) { doSave(); return; }

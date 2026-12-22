@@ -724,6 +724,9 @@
     if (u.indexOf("?") >= 0) u = u.slice(0, u.indexOf("?"));
     return u.trim();
   }
+  // A device's own VK hash as a WDTT link carries it, "" when it does not: shorter than 16, or with a space or a comma in it (a
+  // re-adopted server's comma-joined record) — the panel's _wdtt_vk_hashes rule.
+  function wdttOwnHash(v) { var h = stripVkUrl(String(v || "").trim()); return h.length < 16 || /[\s,]/.test(h) ? "" : h; }
   // Per-CLIENT link encoders for the WDTT family. The servers are wire-identical; the CLIENTS diverge in link
   // format, so `asClient` (the chosen client's `encoder`, from the catalog) selects the scheme:
   //   "qwdtt"                        → qwdtt://config?…&pass=<pw last>   (qWDTT / PWDTT — password can't be misread)
@@ -743,10 +746,8 @@
     var vkList = linksOf(w.vk_links, "vk"), teamsList = linksOf(w.vk_links, "teams");
     // the device's own hash first, then the user's VK links (with none, the fallback the panel added) — the panel's record
     // (_wdtt_vk_hashes) in the same order, so a fallback never displaces the device's own (verify F30); an own hash the
-    // record leaves out — shorter than 16, or with a space or a comma in it (a re-adopted server's comma-joined record) —
-    // the link leaves out too (verify F39)
-    var vkHashes = [], seenH = {}, own = stripVkUrl(String(w.vk_hash || "").trim());
-    if (own.length < 16 || /[\s,]/.test(own)) own = "";
+    // record leaves out the link leaves out too (verify F39)
+    var vkHashes = [], seenH = {}, own = wdttOwnHash(w.vk_hash);
     [own].concat(vkList.map(stripVkUrl)).forEach(function (h) {
       if (h && !seenH[h]) { seenH[h] = 1; vkHashes.push(h); } });
     var vkMissing = vkHashes.length === 0;
@@ -1039,5 +1040,5 @@
   function clientMeta(enc) { var m = CLIENT_META[enc]; return m ? { app: m.app, platform: m.platform, author: m.author } : null; }
   root.SWGTurn = { setForkLabel: function (fn) { if (typeof fn === "function") forkName = fn; },
     setCliAuthors: function (fn) { if (typeof fn === "function") cliAuthorsOf = fn; }, vkLinkCaps: VK_LINK_CAPS, artifact: artifact, clientMeta: clientMeta, fork: label, label: label, nativeEncoder: nativeEncoder, encoderFork: encoderFork, amneziaVpn: amneziaVpnLink, wingsvDirect: wingsvDirect, wdttArtifact: wdttArtifact, csqttArtifact: csqttArtifact, connTitle: connTitle, connTitleDefault: CONN_TITLE_DEFAULT, stripVkUrl: stripVkUrl,
-    callKind: callKind, linksOf: linksOf, csqttOwnApp: CSQTT_OWN_APP };
+    callKind: callKind, linksOf: linksOf, wdttOwnHash: wdttOwnHash, csqttOwnApp: CSQTT_OWN_APP };
 })(typeof window !== "undefined" ? window : this);

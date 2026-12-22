@@ -632,6 +632,7 @@ export function UsersScreen() {
   const [, force] = useState(0);
   if (usersView.mode === "groups") return html`<${GroupsView} force=${force}/>`;
   if (usersView.mode === "messages" && msgShown()) return html`<${MessagesView} modes=${html`<${ModeIcons} users=${true} force=${force}/>`}/>`;
+  if (usersView.mode === "messages") usersView.mode = "users";   // the last csqtt server is gone: a new one must not open this screen on Messages by itself
   const groups = Store.groups();
   if (usersView.group && !Store.group(usersView.group)) usersView.group = "";   // the group was deleted (here or elsewhere)
   const inGroup = usersView.group ? new Set(Store.group(usersView.group).users) : null;

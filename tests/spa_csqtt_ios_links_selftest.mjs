@@ -28,6 +28,7 @@
  *      --perturb-line  serves a catalog whose apps declare no csqtt line — expects RED in [6].
  *      --perturb-seal  seals with encodeURIComponent's escaping (leaves !'()* bare) — expects RED in [7].
  *      --perturb-qros  serves a catalog whose MCRF Windows platform does not say it scans no QR — expects RED in [8].
+ *      --perturb-own   every non-empty hash counts as the device's own — expects RED in [9].
  */
 import { readFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
@@ -38,7 +39,8 @@ import { spa, check, done, ROOT } from "./spa_env.mjs";
 const PERTURB_LINE = process.argv.includes("--perturb-line");
 const PERTURB_SEAL = process.argv.includes("--perturb-seal");
 const PERTURB_QROS = process.argv.includes("--perturb-qros");
-const PERTURB = process.argv.includes("--perturb") || PERTURB_LINE || PERTURB_SEAL || PERTURB_QROS;
+const PERTURB_OWN = process.argv.includes("--perturb-own");
+const PERTURB = process.argv.includes("--perturb") || PERTURB_LINE || PERTURB_SEAL || PERTURB_QROS || PERTURB_OWN;
 
 let src = readFileSync(path.join(ROOT, "turn-artifacts.js"), "utf8");
 const ANCHOR = '    if (asClient === "anton48" || asClient === "vkturnproxy") {\n      // anton48\'s iOS VK TURN Proxy reads a csqtt:// link too';
@@ -50,7 +52,10 @@ if (src.split(ANCHOR).length - 1 !== 1) {
 const SEAL_ANCHOR = "  function csqttUrlEnc(v) {\n";
 if (src.split(SEAL_ANCHOR).length - 1 !== 1) { console.log("SEAL ANCHOR MISSING OR NOT UNIQUE — this run would FALSE-PASS"); process.exit(1); }
 if (PERTURB_SEAL) src = src.replace(SEAL_ANCHOR, SEAL_ANCHOR + "    return encodeURIComponent(String(v == null ? \"\" : v));\n");
-if (PERTURB && !PERTURB_LINE && !PERTURB_SEAL && !PERTURB_QROS) src = src.replace(ANCHOR, '    if (false) {\n      //');
+const OWN_ANCHOR = 'return h.length < 16 || /[\\s,]/.test(h) ? "" : h; }';
+if (src.split(OWN_ANCHOR).length - 1 !== 1) { console.log("OWN ANCHOR MISSING OR NOT UNIQUE — this run would FALSE-PASS"); process.exit(1); }
+if (PERTURB_OWN) src = src.replace(OWN_ANCHOR, "return h; }");
+if (PERTURB && !PERTURB_LINE && !PERTURB_SEAL && !PERTURB_QROS && !PERTURB_OWN) src = src.replace(ANCHOR, '    if (false) {\n      //');
 // turn-artifacts.js is a classic script: evaluate it into the SAME global the SPA modules read SWGTurn from.
 vm.runInThisContext(src, { filename: "turn-artifacts.js" });
 const SWGTurn = globalThis.SWGTurn;
@@ -67,7 +72,7 @@ const { Store } = await spa("store.js");
 Store.turnCatalog = JSON.parse(py.stdout);
 if (PERTURB_LINE) Object.values(Store.turnCatalog.clients).forEach(c => { delete c.csqtt_lines; });
 if (PERTURB_QROS) delete Store.turnCatalog.clients.mcrf.platforms.windows.qr;
-const { csqttClientCfg, wdttClientCfg, wdttClientIds, csqttClientIds } = await spa("peer-ui.js");
+const { csqttClientCfg, wdttClientCfg, wdttClientIds, csqttClientIds, vkOwnHash } = await spa("peer-ui.js");
 
 const J = "https://vk.ru/call/join/";
 const INP = { host: "1.2.3.4", port: 46000, password: "p@ss", vk_hash: "AAA",
@@ -89,7 +94,7 @@ check("no call → an empty vkLink the app will not write, and the UI is told (c
   return a.vkMissing === true && a.text.startsWith("vkturnproxy://") && decode(a.text).settings.vkLink === "";
 })());
 
-const g = line => decode(SWGTurn.csqttArtifact(INP, "anton48", line).text).settings, h = line => SWGTurn.csqttArtifact(INP, "anton48", line).hint;
+const g = line => { const t = SWGTurn.csqttArtifact(INP, "anton48", line).text || ""; return /data=/.test(t) ? decode(t).settings : {}; }, h = line => SWGTurn.csqttArtifact(INP, "anton48", line).hint;
 check("a 2.5 server's import names its generation (build 486+ reads it; without it the app takes the server for 2.1.9), all else the same",
       g("2.5").csqttGeneration === "2.5" && JSON.stringify({ ...g("2.5"), csqttGeneration: undefined }) === JSON.stringify({ ...g("2.1"), csqttGeneration: undefined }), g("2.5"));
 check("…a 2.1 server's, and one whose node reports no line, name none", !("csqttGeneration" in g("2.1")) && !("csqttGeneration" in g("")), [g("2.1"), g("")]);
@@ -159,4 +164,12 @@ const q8 = { c25win: csqttClientCfg({ ...V25[0][0], line: "2.5" }, "mcrf", "wind
 check("[8] MCRF on Windows: the panel's sheet opens on the link (csqtt 2.5 and WDTT); on Android a QR; no OS = the app's own word",
   q8.c25win === false && q8.wwin === false && q8.c25and === true && q8.wand === true && q8.c25none === true, q8);
 
-done(PERTURB, PERTURB_LINE ? "apps declare no csqtt line" : PERTURB_SEAL ? "sealed with encodeURIComponent" : PERTURB_QROS ? "MCRF's Windows platform says nothing of QR" : "iOS client routed back to csqtt://");
+// [9] the card's «Using the panel's fallback VK call link» shows when the link carries only the fallback — also for a device whose own
+// record the link leaves out: a re-adopted server's comma-joined hashes, or a short one
+const H16 = "OwnHash_00000001", FB = J + "FallbackHash0001", linkOf = own => decodeURIComponent(wdttClientCfg({ ...W8, vk_hash: own, vk_links: [FB] }, "wdttapp", "wdttplus").uri || "");
+const own9 = [H16, J + H16, H16 + ",OwnHash_00000002", "short", ""].map(o => [vkOwnHash({ vk_hash: o }, null), linkOf(o).includes("OwnHash_0")]);
+check("[9] a device's own VK hash counts as its own exactly when its WDTT link carries it",
+  JSON.stringify(own9) === JSON.stringify([[true, true], [true, true], [false, false], [false, false], [false, false]]), own9);
+check("[9] …and a user's own VK link still counts, whatever the device's record holds", vkOwnHash({ vk_hash: "a,b" }, { vk_links: [J + H16] }) === true);
+
+done(PERTURB, PERTURB_OWN ? "every non-empty hash counts as the device's own" : PERTURB_LINE ? "apps declare no csqtt line" : PERTURB_SEAL ? "sealed with encodeURIComponent" : PERTURB_QROS ? "MCRF's Windows platform says nothing of QR" : "iOS client routed back to csqtt://");

@@ -309,7 +309,7 @@ export function userVkLinks(user) {
 // a link without it. Says so at the moment a config is generated, which is the only moment anyone would act.
 // Note `user` is also null when peer.user_id does not resolve, which is the same situation from here.
 export function vkOwnHash(peer, user) {
-  if (((peer || {}).vk_hash || "").trim()) return true;
+  if (SWGTurn.wdttOwnHash((peer || {}).vk_hash)) return true;   // only one the link carries: a hash it leaves out leaves the fallback there
   const own = (user && Array.isArray(user.vk_links) && user.vk_links.length) ? user.vk_links
             : (user && (user.vk_link || "").trim() ? [user.vk_link] : []);
   return own.some(s => callKind((s || "").trim()) === "vk");   // a Teams link or a Dion room is no VK hash (review F4)

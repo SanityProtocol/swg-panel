@@ -52,7 +52,10 @@ async function _fetch(u, opts, ms) {
   const t = setTimeout(() => ac.abort(), ms || REQ_TIMEOUT);   // `ms`: the one call that legitimately outlasts it (docker-confirm)
   const o = { ...(opts || {}), signal: ac.signal, headers: { ...((opts || {}).headers || {}), "X-SWG-Lang": lang() } };
   try { return await fetch(u, o); }
-  catch (e) { if (e && e.name === "AbortError") throw new Error(T("the panel didn't respond in time")); throw e; }
+  catch (e) { if (e && e.name === "AbortError") throw new Error(T("the panel didn't respond in time"));
+    // no HTTP answer at all: fetch throws a TypeError with the browser's own words («NetworkError when attempting to fetch resource.»)
+    if (e && e.name === "TypeError") throw new Error(T("No connection to the panel. Check the network and try again."));
+    throw e; }
   finally { clearTimeout(t); }
 }
 // A range key as a query: a named range, or a custom window's key "custom:YYYYMMDD-YYYYMMDD" (views.js dashKey) → its

@@ -14,6 +14,7 @@ import { panelNowS, isMobile } from "./util.js";
 import { Ic, Sheet, Dropdown, footRow, secTitle, openModal, closeModal, closeModals, openConfirm, toast, StoreOffBanner } from "./ui.js";
 import { WhoPicker, csqttServerOf, whoEntries, whoEntryName, whoEntryHas } from "./routing.js";
 import { fmtDate } from "./peer-actions.js";
+import { csqttAtLeast26 } from "./csqtt-guard.js";
 import { h, Fragment } from "preact";
 import { useState, useRef } from "preact/hooks";
 import htm from "htm";
@@ -58,6 +59,7 @@ export function msgIndex(stats, nodes) {
     for (const r of ((st || {}).csqtt || [])) {
       const held = r && r.store && r.store.notices;
       if (!held || typeof held !== "object") continue;
+      if (r.version && !csqttAtLeast26(r.version)) continue;   // a 2.6 build that did not stay up was undone to 2.5: its table stays in the store
       takes.add((primaryOf[nid] || nid) + "|" + r.iface);
       for (const [pw, e] of Object.entries(r.passwords || {})) {
         for (const id of (e && Array.isArray(e.na) ? e.na : [])) {

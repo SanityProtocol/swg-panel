@@ -5709,6 +5709,7 @@ export const STR = {
   // budget-ok: a note under the removal steps — its own block
   "No devices reference it.": "На него не ссылается ни одно устройство.",
   "the panel didn't respond in time": "панель не ответила вовремя",
+  "No connection to the panel. Check the network and try again.": "Нет связи с панелью. Проверьте сеть и попробуйте ещё раз.",
   "The node is setting it up": "Нода его настраивает",
   "Queued — the node creates these one at a time": "В очереди — нода создаёт их по одному",
   "Listen IP is required.": "Нужен адрес прослушивания.",
