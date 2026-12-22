@@ -2,12 +2,12 @@
 """Self-test — TARVIS 22 on the panel (1.8.12 item 30, card tarvis-22).
 
 Ivan4537's WDTT-Plus app is shown as «TARVIS» since its v21 (the repository, the package and the fork id `wdttplus` are
-unchanged). Its servers run our build 22-1 of the v22 server; from v22 the app starts in VK Teams mode, where a link's VK
+unchanged). Its servers run our builds of the v22 server (22-1, 22-2); from v22 the app starts in VK Teams mode, where a link's VK
 hashes are ignored, so its links no longer warn about a missing VK call link — but only for the app release handed out:
 a server still on 20-1 hands out the v20 app (its sub page pins the server's own release).
 
   [1] catalog  the client's and the server's shown name is TARVIS; the id, owner and repository are kept; WDTT_BUILDS
-               names 22-1 first and keeps 20-1 as the rollback target; KEYLESS_SHARE_BUILDS lists 22-1; a 22-1
+               names 22-2 first and keeps 22-1 and 20-1 as the rollback targets; KEYLESS_SHARE_BUILDS lists 22-1; a 22-1
                server's app pin is the v22 release
   [2] release  upstream publishes windows-vNN.0.0 beside vNN at the same commit date; the Android lookup, with the
                catalog's tag_re, takes vNN and its universal APK even when the Windows release is listed first

@@ -396,6 +396,7 @@ def run_checks(src, old_src, which="all", rounds=200):
 
         print("[6] the differential: on the view == the pre-K2 walk == this panel's walk")
         O = load(old_src, "swgpanel_prek2")
+        O.WDTT_BUILDS = P.WDTT_BUILDS                        # a WDTT build published since is not K2's difference: one catalog
         time.time = lambda: float(NOW)
         rnd, bad, n = random.Random(1812), [], 0
         try:

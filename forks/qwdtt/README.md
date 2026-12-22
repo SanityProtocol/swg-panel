@@ -26,7 +26,7 @@ GOARCH=arm64 ./build.sh      # cross-build (amd64/arm64 only — same arch gate 
   - `wdtt-qwdtt-1.5.1-1` (published 2026-12-09, amd64 `5e9cb43e…`) is `1.5.1-2`'s rollback target: the same source
     without `streams.json`.
   - `wdtt-qwdtt-1.4.4-2` (pin `a296c57e`, v1.4.4; published 2026-10-30, amd64 `22d52c3a…`, arm64 `871f0191…`, Go 1.27.1,
-    `golang:1.27.1-bookworm`) is its rollback target; the store format is the same both ways, and the qWDTT 1.5.1 app
+    `golang:1.27.1-bookworm`) is `1.5.1-1`'s rollback target; the store format is the same both ways, and the qWDTT 1.5.1 app
     speaks to it (legacy framing). Its diagnostics say the server is too old only for a password that works: a password
     the server refuses gets no answer to a `dk=` probe, which the 1.5.1 app reports as «server unreachable — the password
     has nothing to do with it» (rig row D below). A link without `dk=` gets `no_reply` there instead.
@@ -50,8 +50,8 @@ GOARCH=arm64 ./build.sh      # cross-build (amd64/arm64 only — same arch gate 
     refuses and says why;
   - RAW MTU 1300 → 1280 (sent to the client in RAWCONF; the node's MSS clamp follows the path MTU, no change).
 - Static (`CGO_ENABLED=0`). Upstream `go.mod` says Go 1.25; the published builds use Go 1.27.1.
-- Tests: upstream ships Go tests since v1.5 (`obfs_test.go`, `netdiag_test.go`); ours are `swgpanel_raw_test.go` and
-  `swgpanel_diag_test.go`. On `1.5.1-1` all pass (Go 1.27.1), the downlink race test 20 times in a row, and ours pass
+- Tests: upstream ships Go tests since v1.5 (`obfs_test.go`, `netdiag_test.go`); ours are `swgpanel_raw_test.go`,
+  `swgpanel_diag_test.go` and `swgpanel_streams_test.go`. On `1.5.1-1` all pass (Go 1.27.1), the downlink race test 20 times in a row, and ours pass
   under `-race`. Upstream's `TestDiag*` alone fail `-race` now and then (1 run in 4 with `-count=3` on pristine v1.5.1):
   its test fixture swaps the `db` and `serverDiag` globals while the previous test's server goroutine still reads them —
   a test-only race, not in the server. Before v1.5 upstream shipped no Go tests; Upstream's `go_client` does not build its tests at v1.4.3 or v1.4.4 (`go.sum` lacks
@@ -68,9 +68,9 @@ GOARCH=arm64 ./build.sh      # cross-build (amd64/arm64 only — same arch gate 
   where the target file no longer exists it prints `Skipped patch` and exits **0**. Verify by running
   `build.sh`, which uses `patch -p1` and fails loudly.
 
-## What the patch adds (`qwdtt-swgpanel.patch` — one new file + hooks)
+## What the patch adds (`qwdtt-swgpanel.patch` — two new files + hooks, three Go test files)
 
-Almost everything lives in a new **`swgpanel.go`**; `server.go` carries only small hooks, so upstream
+Almost everything lives in a new **`swgpanel.go`** (live streams in `swgpanel_streams.go`); upstream's files carry only small hooks, so upstream
 drift is cheap to re-port. Every flag defaults to **stock** behaviour, so an unflagged binary is
 upstream (single `wdtt0` on `10.66.66.1/16`, bot-driven, self-managed NAT).
 
@@ -225,18 +225,19 @@ every earlier build; `1.4.3-3`'s takeover made it easy to hit.
 ### Live streams — `streams.json` (build `1.5.1-2`)
 
 Under `-desired` the server keeps `<config-dir>/streams.json`: `{"<password>": <live streams>}`, `{}` when nobody is on.
-A stream is one DTLS session in its proxy loop; it is live while its last inbound packet (keepalives included) is under
+A stream is one client connection in its proxy loop (a DTLS session, or a RAW one); it is live while its last inbound packet (keepalives included) is under
 30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
 at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
 the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
-(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in all four WDTT forks' patches); per packet, the
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in the amurcanov, ildarmaga and qWDTT patches; TARVIS's has the same writer
+and counts its own worker leases); per packet, the
 read loop's existing `time.Now()` is compared with the stream's last second and an atomic store happens once a second — no
 lock, no syscall, nothing on the downlink. Ages run on the monotonic clock. Test: `TestStreamsJSON` (live, silent > 30 s,
 closed, heartbeat, write-if-changed, not written without `-desired`).
 
 - A WG stream enters the count after its WG dial, under the password it authenticated with (`authenticatedPassword`);
   the client→WG loop stamps at its top. A RAW stream enters after `router.register`, under its `password`, and is stamped
-  after each successful read (`lastActivity`): its loop top re-arms a 20 s read timeout, so a stamp there would keep an idle
+  after each successful read (`lastActivity`), so it counts from its first packet after AUTH: its loop top re-arms a 20 s read timeout, so a stamp there would keep an idle
   stream live.
 - Rig (2026-12-16, local Go 1.27.1 build amd64 `09fdfae9…`, arm64 `2ed6b8ef…`): `.campaign/rigs/streams-live.sh` — WG
   3 + 2 streams, a frozen device gone at 35 s, a revoke closes its streams within 12 s, the file rewritten once a minute

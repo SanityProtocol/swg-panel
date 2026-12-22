@@ -424,10 +424,10 @@ Its limits:
   Slow plain-mode apps and, on a phone, command-line clients are offered only when they are your default.
   WireGuard and AmneziaWG cards work the same way: AmneziaVPN by default, or AmneziaWG, WireGuard, MCRF, Rawline and, on
   Android, WINGS V — wherever the app exists for that device.
-- **See the streams each server holds.** Point at the online count on a csqtt or hackdiaz card in a server's
+- **See the streams each server holds.** Point at the online count on a csqtt, WDTT or hackdiaz card in a server's
   **Turn proxies** (tap it on a phone): the list shows how many streams the server holds open, and how many are each
-  device's; MRTT gives its total only. A server that does not report streams — WDTT, csqtt before 2.6, a hackdiaz
-  proxy on Docker or one whose log lines are not kept — shows the list as before.
+  device's; MRTT gives its total only. A server that does not report streams — a WDTT build older than 1.8.14's, csqtt before
+  2.6, a hackdiaz proxy on Docker or one whose log lines are not kept — shows the list as before.
 - **Write to your users.** **Users → Messages** (the third icon beside Groups, there once you have a csqtt server):
   write a message once — to everyone, or to chosen servers, groups, users and devices — and keep it up for 1 to 90 days.
   The panel sends it to every csqtt server where they have a device, and the csqtt 2.6 app shows it: at once on a

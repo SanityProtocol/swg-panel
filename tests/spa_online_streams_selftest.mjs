@@ -5,7 +5,7 @@
  *
  *  [1] WDTT / csqtt (selfStreams): a device's streams by its password, from the card's OWN row; a device online through the
  *      failover mirror reads «—» on the primary's card (its streams are the mirror's); an idle device with streams here is
- *      added; a password the roster does not hold, and the owner's, stay «other clients»; bad values never count; a node
+ *      added, one that is cut off (blocked, or expired) is not: its streams stay «other clients»; a password the roster does not hold, and the owner's, stay «other clients»; bad values never count; a node
  *      that is not live: null (its last report is not now)
  *  [2] MRTT: the total alone — the rows are today's, no device number, no «other clients»
  *  [3] a server that says nothing (no key, a wrong type): null — the list as today
@@ -21,7 +21,7 @@
  *      every row not drawn
  *
  * Run: node tests/spa_online_streams_selftest.mjs
- *        --perturb <ownrow|union|mrtt|other|header|sheet|count|absent|stale|cap|footer|addcut> → RED
+ *        --perturb <ownrow|union|cutoff|mrtt|other|header|sheet|count|absent|stale|cap|footer|addcut> → RED
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -38,6 +38,8 @@ const PLANTS = {
   ownrow: ["views.js", '  const idx = streamIdx(), key = kind === "csqtt" ? "csqtt_password" : "wdtt_password", pws = row.passwords || {};',
            '  const idx = streamIdx(), key = kind === "csqtt" ? "csqtt_password" : "wdtt_password", pws = Object.assign({}, ...Object.values(Store.stats).flatMap(x => (x[kind] || []).filter(e => e.iface === row.iface).map(e => e.passwords || {})));'],
   union: ["views.js", "    if (!add) continue;\n    seen.add(k);\n    rows.push(", "    if (!add || true) continue;\n    seen.add(k);\n    rows.push("],
+  // a blocked device's streams, still open on the server, get a row with its name
+  cutoff: ["views.js", "return p && !p.disabled && !p.expired ? { p, ip:", "return p ? { p, ip:"],
   mrtt: ["views.js", '  if (kind === "csqtt" && row.line === "mrtt") return', '  if (false) return'],
   other: ["views.js", "other: Math.max(0, total - listed), perDev: true", "other: 0, perDev: true"],
   header: ["views.js", '${title} · ${n}${st ? " · " + plural(st.total, "stream") : null} →', "${title} · ${n} →"],
@@ -96,6 +98,8 @@ Store.recon = { peers: [
   P("p2", "Dmitry's laptop", "Dmitry", { age: 10, x: { wdtt_password: "pwB" }, targets: [wt("10.66.66.5", true)] }),
   P("p3", "Olga's phone", "Olga", { x: { wdtt_password: "pwC" }, targets: [wt("10.66.66.9", false)] }),             // idle: not online, streams here
   P("p4", "Gleb's phone", "Gleb", { age: 20, x: { wdtt_password: "pwD" }, targets: [wt("10.66.66.4", true)] }),     // online, no stream reported
+  P("p5", "Boris's phone", "Boris", { x: { wdtt_password: "pwE", disabled: true }, targets: [wt("10.66.66.10", false)] }),   // blocked: its app still holds streams
+  P("p6", "Zoya's phone", "Zoya", { x: { wdtt_password: "pwG", expired: true }, targets: [wt("10.66.66.11", false)] }),     // its access date passed: the same
   P("pf", "Vera's phone", "Vera", { age: 3, x: { wdtt_password: "pwF" }, targets: [wt("10.66.66.7", true, { served: "n2" })] }),   // online on the mirror
   P("q1", "Maria's phone", "Maria", { age: 4, x: { csqtt_password: "cA" }, targets: [{ node: "n1", iface: "csqtt1", ip: "10.66.67.3", online: true, type: "csqtt" }] }),
   P("m1", "Lena's phone", "Lena", { age: 4, x: { csqtt_password: "mA" }, targets: [{ node: "n1", iface: "mrtt1", ip: "10.66.68.2", online: true, type: "csqtt" }] }),
@@ -104,7 +108,7 @@ Store.recon = { peers: [
   P("h3", "Artem's phone", "Artem", { targets: [{ node: "n1", iface: "awg0", ip: "10.8.0.11/32", online: false }] }),   // not seen via the proxy, streams there
 ] };
 const W1 = { iface: "wdtt1", active: "active", streams: 25, passwords: { pwA: { streams: 12 }, pwB: { streams: 5 }, pwC: { streams: 3, ip: "10.66.66.9" },
-  pwD: {}, pwX: { streams: 1 }, pwBad: { streams: "9" } } };   // pwX: listed, in no roster device · owner's 4: only in the total
+  pwD: {}, pwX: { streams: 1 }, pwE: { streams: 2 }, pwG: { streams: 1 }, pwBad: { streams: "9" } } };   // pwX: listed, in no roster device · owner's 1: only in the total
 const W2 = { iface: "wdtt1", active: "active", streams: 4, passwords: { pwF: { streams: 4 } } };   // the mirror's own report
 const C1 = { iface: "csqtt1", line: "2.5", streams: 7, passwords: { cA: { streams: 7 } } };
 const M1 = { iface: "mrtt1", line: "mrtt", streams: 14, passwords: { mA: {} } };
@@ -123,7 +127,8 @@ ck("[1] online, no stream reported here: null («—»)", sW && by(sW)["Gleb's p
 ck("[1] online through the mirror: «—» on the primary's card (its streams are the mirror's)", sW && by(sW)["Vera's phone"] === null, by(sW));
 ck("[1] an idle device with streams here is added, last", sW && sW.rows.length === connW.length + 1 && sW.rows[sW.rows.length - 1].title === "Olga's phone"
   && sW.rows[sW.rows.length - 1].streams === 3 && sW.rows[sW.rows.length - 1].ip === "10.66.66.9", sW && sW.rows.map(r => [r.title, r.streams]));
-ck("[1] the rest of the total is «other clients» (a password no device holds, the owner's, never a bad value)",
+ck("[1] a blocked or expired device whose streams are still open gets no row", sW && !sW.rows.some(r => /Boris|Zoya/.test(r.title)), sW && sW.rows.map(r => r.title));
+ck("[1] the rest of the total is «other clients» (a password no device holds, a cut-off device's, the owner's, never a bad value)",
   sW && sW.st.total === 25 && sW.st.other === 5 && sW.st.perDev && !sW.st.note, sW && sW.st);
 const sC = V.selfStreams("csqtt", "n1", C1, V.wdttConnRows("n1", "csqtt1"));
 ck("[1] csqtt 2.6: by its csqtt password", sC && by(sC)["Maria's phone"] === 7 && sC.st.other === 0, sC);

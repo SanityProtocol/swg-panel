@@ -119,7 +119,8 @@ A stream is one DTLS session in its proxy loop; it is live while its last inboun
 30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
 at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
 the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
-(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in all four WDTT forks' patches); per packet, the
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the other three WDTT forks' patches carry the same writer with a registry
+of its own; do not copy theirs over this one: here the worker leases are the registry); per packet, the
 read loop's existing `time.Now()` is compared with the stream's last second and an atomic store happens once a second — no
 lock, no syscall, nothing on the downlink. Ages run on the monotonic clock. Test: `TestStreamsJSON` (live, silent > 30 s,
 closed, heartbeat, write-if-changed, not written without `-desired`).
@@ -129,7 +130,8 @@ closed, heartbeat, write-if-changed, not written without `-desired`).
   password names the stream. A **retired** lease (a replaced transport generation, its connection being closed) is not
   counted. The client→WG loop stamps the lease at its top. Extra test: `TestStreamsRetiredLease`.
 - Rig (2026-12-16, local Go 1.27.1 build amd64 `e437cbea…`, arm64 `9ee568d7…`): `.campaign/rigs/streams-live.sh` with the
-  qWDTT client — 3 + 2 streams, a frozen device gone at 31 s, a revoke closes its streams within 12 s, the file rewritten
+  qWDTT client — 3 + 2 streams, a frozen device gone at 31 s, a revoke closes its streams within 12 s (that client: the server answers
+  the TARVIS app's one-byte keepalive before it checks access, so an idle worker of it closes only at its next other packet), the file rewritten
   once a minute when nothing moves, no file without `-desired`; `keyless-wdttplus.sh t` as on the published 22-1.
 
 ## Validation: 22-1 (rigs, 2026-12-10)

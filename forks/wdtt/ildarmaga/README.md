@@ -48,11 +48,12 @@ the other WDTT forks. swg-noded passes it only to a build whose `-h` lists it (`
 ## Live streams — `streams.json` (`1.5.0-5`)
 
 Under `-desired` the server keeps `<config-dir>/streams.json`: `{"<password>": <live streams>}`, `{}` when nobody is on.
-A stream is one DTLS session in its proxy loop; it is live while its last inbound packet (keepalives included) is under
+A stream is one client connection in its proxy loop (a DTLS session, or a RAW one); it is live while its last inbound packet (keepalives included) is under
 30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
 at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
 the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
-(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in all four WDTT forks' patches); per packet, the
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in the amurcanov, ildarmaga and qWDTT patches; TARVIS's has the same writer
+and counts its own worker leases); per packet, the
 read loop's existing `time.Now()` is compared with the stream's last second and an atomic store happens once a second — no
 lock, no syscall, nothing on the downlink. Ages run on the monotonic clock. Test: `TestStreamsJSON` (live, silent > 30 s,
 closed, heartbeat, write-if-changed, not written without `-desired`).
@@ -81,7 +82,7 @@ Requires Go 1.25 or newer (the published build used 1.27.1). `CGO_ENABLED=0` sta
 ## Patch (`wdtt-ildarmaga.patch`, pinned to upstream `ef69799` — `v1.5.0`)
 
 Across `server/{config,server,server_conn,server_raw,server_util,server_wg}.go`, `cmd/wdtt/main.go`, and
-new files `server/desired_ingest.go` (+ tests). Adds these flags (defaults keep stock behavior when
+new files `server/desired_ingest.go` and `server/swgpanel_streams.go` (+ tests). Adds these flags (defaults keep stock behavior when
 absent):
 
 | flag | effect |

@@ -47,7 +47,8 @@ A stream is one DTLS session in its proxy loop; it is live while its last inboun
 30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
 at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
 the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
-(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in all four WDTT forks' patches).
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the same file in the amurcanov, ildarmaga and qWDTT patches; TARVIS's has the same writer
+and counts its own worker leases).
 
 - **Which password a stream runs under** is its WRAP key's: a client sends GETCONF on one worker only, so the other workers
   are named by the key they authenticated with. Each key entry carries its password (`wrapKeyEntry.pw`); the wrapped conn
@@ -57,7 +58,7 @@ the file is under 90 s old, and shows a password's count only if its store lists
   happens once a second. No lock, no syscall, nothing on the downlink. Ages run on the monotonic clock.
 - A revoke cuts only the stream that sent GETCONF (upstream: `flushStats` runs for that stream alone); the client's other
   workers keep their key and stay open while it sends keepalives — they carry nothing (the WG peer is reaped) and are
-  counted until the app lets them go. The node shows them only in the list's «other clients» line.
+  counted until the app lets them go. The panel shows them only in the list's «other clients» line, a blocked device's too.
 - Tests: `TestStreamsJSON` (live, silent > 30 s, closed, heartbeat, write-if-changed, not written without `-desired`) and
   `TestStreamsWrapPassword`.
 - Rig (2026-12-16, local Go 1.27.1 build amd64 `fb49c114…`, arm64 `054baabc…`): `.campaign/rigs/streams-live.sh` — 9 + 9

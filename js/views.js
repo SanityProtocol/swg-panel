@@ -1073,7 +1073,9 @@ export function selfStreams(kind, node, row, conn) {
     if (_isCount(n) && n > 0) by.set(pw, n);
   }
   return joinStreams(conn, total, by, r => { const p = idx.id.get(r.pid); return (p && p[key]) || null; },
-    pw => { const p = idx[kind].get(pw); return p ? { p, ip: (pws[pw] || {}).ip } : null; }, false);
+    // a device cut off (blocked, its date passed, its volume used up) is not named: amurcanov's and ildarmaga's servers hold
+    // its streams, which carry nothing, until its app stops — a row with its name would read as a block that did not work
+    pw => { const p = idx[kind].get(pw); return p && !p.disabled && !p.expired ? { p, ip: (pws[pw] || {}).ip } : null; }, false);
 }
 // A hackdiaz proxy, from its own row: `streams_by` {device address | "other": live sessions}, read by the node from the proxy's
 // log lines. A device is found by its address on the interface the proxy forwards to (`iface`) — the address its link's client
