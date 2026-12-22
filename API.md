@@ -165,10 +165,11 @@ no webhooks configured.
 
 ## The CSQTT app's API
 
-A second, separate surface: eight routes under `/api/app/v1` for the **CSQTT phone app**. The app installs a node (or a
+A second, separate surface: ten routes under `/api/app/v1` for the **CSQTT phone app**. The app installs a node (or a
 master) on a server over SSH and then asks its panel for five things: which node a box is, a node's record, a csqtt
 server on that node, a device for the phone itself, and that server's own VK or Dion sign-in handed over from the phone.
-Unlike the read-only API above, it **can change the fleet**, within those five things.
+Since 1.8.14 it also restarts and deletes a csqtt server there. Unlike the read-only API above, it **can change the
+fleet**, within those things.
 
 - **Its own access, not an API token.** An app is paired with a one-time code and gets a token of its own (`swgat_…`).
   A read-only token (`swgp_…`) opens none of these routes, and an app's token opens nothing else in the panel.
@@ -212,13 +213,15 @@ panel answers 404 there).
 | route (under `/api/app/v1/`) | does |
 |---|---|
 | `POST pair` | above |
-| `GET nodes/{id}` · `GET nodes?key={hex}` | one node: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?}]` |
+| `GET nodes/{id}` · `GET nodes?key={hex}` | one node: `id, name, kind, online, synced, endpoint_host, failover_of?, csqtt: {lines, why?}, servers: [{iface, port, line, build, state, reason?, devices?}]` |
 | `POST nodes` `{name, vps, endpoint_host?}` | a node's record: `{id, name, token, ref}` |
 | `POST nodes/{id}/delete` | removes a record this app made, while no node has ever synced with it |
 | `GET nodes/{id}/csqtt/defaults` | `{iface, host, port, subnet, line, build}`: what the panel's own create sheet would propose, moved past anything the create refuses. The host is the first of these the create takes: the node's endpoint, its other names, its reported addresses (public ones first); with none, `0.0.0.0` (every address) |
 | `POST nodes/{id}/csqtt` `{iface, host, port, subnet}` | a csqtt server at line 2.5, made as the panel's own create sheet makes one — with both scanner protections on (a server from csqtt 2.6 answers only apps with the check, and takes no WRAP start) |
 | `POST nodes/{id}/csqtt/{iface}/device` `{label, hashes?}` | this phone's device there: `{host, port, line, password, hashes, teams?, dion?, calls?, prov?, disabled?}` |
 | `POST nodes/{id}/csqtt/{iface}/account` `{kind, cookies? \| token? \| remove?}` | hands the server its own VK or Dion sign-in (`kind`: `vk`, `dion`): `{pending, remove}` |
+| `POST nodes/{id}/csqtt/{iface}/restart` | restarts that server: `{iface, online}` (1.8.14) |
+| `POST nodes/{id}/csqtt/{iface}/delete` | deletes that server, and the devices that are on no other server: `{iface, online}` (1.8.14) |
 
 - `key` is `sha256("swg-app-node\0" + sha256hex(node token))`, computed on the box. It is never the token's own hash.
 - `POST nodes` again with the same `vps`, while no node has synced with the record: the same record with a fresh
@@ -236,6 +239,10 @@ panel answers 404 there).
   Dion account (its two cookies `vc-authentication-token=…; vc-refresh-token=…`, or `vc-access-token` for the first, Dion's older name), or takes one away (`remove: true`). The panel
   relays it to the server with the node's next sync and keeps none of it; the server checks it with VK or Dion, and the
   panel's window of that server shows what it reports. A server on an older build: `409 needs_26`.
+- `POST …/restart` and `…/delete` work on any csqtt server of the node, whoever made it. `online: false`: the node is not
+  reachable now and does it at its next sync. A restart changes no setting. A delete is not asked twice: the app shows the
+  server's `devices` first (how many devices lose it; one that is on another server too keeps that one). The same delete
+  again answers `404 not_found`. A panel before 1.8.14 has neither route, and its servers carry no `devices`.
 - `csqtt.why`, when no 2.5 server can be made on the node: `off`, `not_managed`, `arch` or `old`.
 - A server's `state`: `stopped`, `failed` (with `reason`), `running` or `starting`.
 
@@ -253,6 +260,7 @@ panel answers 404 there).
 | `csqtt_unavailable` (with `why`) | 409 | as `csqtt.why` |
 | `exists` | 409 | a server of that name with other settings |
 | `server_full` | 409 | no address left on that server |
+| `stopped` | 409 | a restart of a server that is stopped: start it in the panel |
 | `no_proposal` (with `field`) | 409 | `defaults`: nothing is left that the create would take (every subnet held) |
 | `bad_request` | 400 | a body that is not a JSON object |
 | `too_large` | 413 | a body over 16 KiB |

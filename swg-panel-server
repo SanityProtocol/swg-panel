@@ -38508,8 +38508,9 @@ def _api_public_view(deps):
 # ───────────────────────── the CSQTT app's API (1.8.12 item 27) ─────────────────────────
 # The phone app installs a master or a node over SSH and then needs five things of its panel: to find the node it
 # installed, to add a node's record, to create a csqtt server there, a device for the phone itself, and (card calls) that
-# server's own VK / Dion sign-in from the phone. Eight routes under /api/app/v1 and nothing else.
-#   · ONE check of the token, before any of the seven is routed (app_api); `pair` alone has none — it takes a one-time code
+# server's own VK / Dion sign-in from the phone; since 1.8.14 it also restarts and deletes a csqtt server. Ten routes under
+# /api/app/v1 and nothing else.
+#   · ONE check of the token, before any of the nine is routed (app_api); `pair` alone has none — it takes a one-time code
 #   · the app's access is a record of ITS OWN, panel_settings.api.apps[], beside tokens[] and webhooks[]. Not a scope on
 #     tokens[]: each reader of that list (api_token_lookup, the Settings list, the webhook door's `enabled` default) would
 #     have to learn the scope, and each miss is a defect — an app token reading the fleet through /api/v1, or a panel
@@ -38804,13 +38805,15 @@ def _app_node_view(deps, nodes, snaps, seen, nid, nowv):
     snap = snaps.get(nid) if isinstance(snaps.get(nid), dict) else {}
     ls = seen.get(nid)
     lines, why = _app_csqtt_gate(deps, snaps, nid)
+    # `devices`: what a delete of that server takes with it — and how the app tells a panel that has restart and delete (1.8.14)
+    roster = roster_view(deps["roster_path"])[0]
     return {"id": nid, "name": n.get("name") or nid, "kind": n.get("kind") or snap.get("kind") or "",
             "online": ls is not None and (nowv - ls) <= NODE_OFFLINE,
             "synced": bool(n.get("kind")),          # kept on the record, so a node that is DOWN still reads "synced"
             "endpoint_host": n.get("endpoint_host") or "",
             **({"failover_of": n["failover_of"]} if n.get("failover_of") else {}),
             "csqtt": {"lines": lines, **({"why": why} if why else {})},
-            "servers": [_app_server_view(r, snap, i) for i, r in sorted((n.get("csqtt") or {}).items()) if isinstance(r, dict)]}
+            "servers": [{**_app_server_view(r, snap, i), "devices": turn_users(roster, nid, i)} for i, r in sorted((n.get("csqtt") or {}).items()) if isinstance(r, dict)]}
 
 
 def _app_num(v):
@@ -39059,6 +39062,24 @@ def _app_csqtt_create(deps, nid, body):
     return _app_ok(deps, _app_server_view(rec, snaps.get(nid) or {}, iface))
 
 
+def _app_server_act(deps, nid, iface, act, nowv):
+    """POST nodes/<id>/csqtt/<iface>/restart · …/delete → {iface, online}. ANY csqtt server of the node, whoever made it (the
+    operator, 2026-12-22: «Any server the app shows»: the app shows those of a box it signs in to over SSH). What the
+    panel's own buttons send, and the server is asked for first: /api/csqtt/set MAKES a server of a name it does not
+    know. A delete takes the server's devices with it; the node's view counts them (`devices`). `online` false = the
+    node does it at its next sync."""
+    srv = ((nodes_load(deps["nodes_path"]).get(nid) or {}).get("csqtt") or {}).get(iface)
+    if not isinstance(srv, dict):
+        return _app_no(deps, 404, "not_found", "unknown node or csqtt server")
+    if act == "restart" and srv.get("stopped"):      # the node restarts no stopped server: a mark left here would do nothing
+        return _app_no(deps, 409, "stopped", "this server is stopped — start it in the panel")
+    _d, no = _app_door(deps, "/api/csqtt/set", {"node": nid, "iface": iface, "restart": True}) if act == "restart" else \
+        _app_door(deps, "/api/csqtt/delete", {"node": nid, "iface": iface})
+    if no:
+        return no
+    return _app_ok(deps, {"iface": iface, "online": _fo_live(deps.get("node_seen"), nid, nowv)})
+
+
 def _app_device(deps, rec, nid, iface, body, nowv):
     """POST nodes/<id>/csqtt/<iface>/device {label, hashes?} → this phone's device on that server: {host, port, line,
     password, hashes, teams?, dion?, calls?, prov?, disabled?}. `hashes` = the device's VK hashes, as its csqtt:// link carries
@@ -39168,7 +39189,7 @@ def _app_device(deps, rec, nid, iface, body, nowv):
 
 def app_api(method, sub, qs, body, deps, tok):
     """/api/app/v1/<sub> → (status, answer). Every answer is {ok, panel: {version, url}, data}; a refusal is {ok: false,
-    panel, code, field?, error}. ⚠️ ONE PLACE CHECKS THE TOKEN, before any of the seven is routed; `pair` is the one route
+    panel, code, field?, error}. ⚠️ ONE PLACE CHECKS THE TOKEN, before any of the nine is routed; `pair` is the one route
     without it. A POST arrives here under _api_lock (the dispatcher's); a GET reads and never writes."""
     nowv = int(deps.get("now", lambda: int(time.time()))())
     if method == "POST" and sub == "pair":
@@ -39210,6 +39231,8 @@ def app_api(method, sub, qs, body, deps, tok):
         return _app_csqtt_create(deps, parts[1], body)
     if method == "POST" and len(parts) == 5 and parts[2] == "csqtt" and parts[4] == "device":
         return _app_device(deps, rec, parts[1], parts[3], body, nowv)
+    if method == "POST" and len(parts) == 5 and parts[2] == "csqtt" and parts[4] in ("restart", "delete"):
+        return _app_server_act(deps, parts[1], parts[3], parts[4], nowv)
     if method == "POST" and len(parts) == 5 and parts[2] == "csqtt" and parts[4] == "account":
         # card calls (the operator, 2026-12-16: «Both»): the owner's phone hands the SERVER its VK / Dion sign-in («Перенести»),
         # the same give as the server's window in the panel — relayed once, kept nowhere (_csqtt_give)
