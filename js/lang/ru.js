@@ -1391,9 +1391,9 @@ export const STR = {
   "Code for the app": "Код для приложения",
   "Scan it in the CSQTT app, or copy it there.": "Отсканируйте его в приложении CSQTT или скопируйте туда.",
   "Valid until {v1}, once.": "Действует до {v1}, один раз.",
-  "The app will be able to add nodes and create CSQTT servers on them.": "Приложение сможет добавлять ноды и создавать на них серверы CSQTT.",
-  "Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.":
-    "Приложения, которые могут добавлять ноды и создавать на них серверы CSQTT. Выключатель внешнего API на них не влияет.",
+  "The app will be able to add nodes, and create, restart and delete CSQTT servers.": "Приложение сможет добавлять ноды, а также создавать, перезапускать и удалять серверы CSQTT.",
+  "Apps that can add nodes, and create, restart and delete CSQTT servers. The External API switch does not affect them.":
+    "Приложения, которые могут добавлять ноды, а также создавать, перезапускать и удалять серверы CSQTT. Выключатель внешнего API на них не влияет.",
   "No app has access yet.": "Пока ни у одного приложения нет доступа.",
   "Revoke access": "Отозвать доступ",
   "Revoke *{label}*? The app loses access to this panel at once. What it created stays.":

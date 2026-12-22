@@ -726,7 +726,7 @@ export function IntegrationsSettings() {
       : html`<p class="hint" style="margin:2px 0 0">${T("No tokens yet — create one to let an external system read the fleet.")}</p>`}
 
     <div class="seclabel">${T("Apps")}</div>
-    <p class="hint" style="margin:0 0 10px">${T("Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.")}</p>
+    <p class="hint" style="margin:0 0 10px">${T("Apps that can add nodes, and create, restart and delete CSQTT servers. The External API switch does not affect them.")}</p>
     ${(c.apps || []).length ? html`<div class="toklist">${c.apps.map(a => html`<div class="tokrow" key=${a.id}>
       <div class="tokrow-main"><span class="tokrow-label">${a.label}</span>
         <span class="tokrow-meta">${T("added {v1}", { v1: ago(a.created) })}</span></div>

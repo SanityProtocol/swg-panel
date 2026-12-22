@@ -2319,7 +2319,7 @@ export function AppCodeSheet() {
               onClick=${e => { e.target.select(); copyCode(); }}>${st.code}</textarea>
             <button class="btn btn-mini" onClick=${copyCode}><${Ic} i="copy"/> ${T("Copy")}</button></div>
           <p class="hint">${T("Scan it in the CSQTT app, or copy it there.")} ${T("Valid until {v1}, once.", { v1: until })}</p>`}
-    <p class="hint">${T("The app will be able to add nodes and create CSQTT servers on them.")}</p>
+    <p class="hint">${T("The app will be able to add nodes, and create, restart and delete CSQTT servers.")}</p>
   <//>`;
 }
 export const BOOTSTRAP_URL = "https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh";
