@@ -421,6 +421,11 @@
   function appIsCli(cid) { var cl = (((_lastData && _lastData.turn_catalog) || {}).clients || {})[cid] || {}; return cid === "sidecar" || cl.encoder === "sidecar" || !!cl.cli; }
   // The list: the operator's default first, then every other app this OS can use for the server. A slow (plain) app is left
   // out unless it IS the default, and so is a command-line client on a phone (Termux only in practice; operator, 2026-11-25).
+  // Does the catalog have an app for this OS that a csqtt server of `line` with both protections on answers?
+  function turnGuardApp(line) {
+    var cs = ((_lastData && _lastData.turn_catalog) || {}).clients || {}, os = subOs();
+    return Object.keys(cs).some(function (id) { return cs[id].csqtt_guarded && (cs[id].platforms || {})[os] && (cs[id].csqtt_lines || ["2.1"]).indexOf(line || "2.1") >= 0; });
+  }
   function turnAppList(forkId, ver, awg, line, guard) {
     var def = turnGetApp(forkId, ver, awg, line, "default", guard); if (!def) return [];
     var out = [def], phone = subOs() === "android" || subOs() === "ios";
@@ -2420,7 +2425,7 @@
         var cart = SWGTurn.csqttArtifact({ host: cd.endpoint_host, port: cd.port, password: cd.password,
           vk_hash: cd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [], version: cd.version, name: connName,
           calls: cst.vk_calls || "", srv_teams: cst.teams_links || [], srv_dion: cst.dion_room || "", prov: cst.prov || "" },
-          cga && cga.enc, cd.line, cga && cga.cid);   // 2.5 → the sealed link + a QR; our app's link (cid) also the server's own
+          cga && cga.enc, cd.line, cga ? cga.cid : cguard ? "csqttapp" : null);   // (none resolved on a protected server: ours, turnGuardApp) 2.5 → the sealed link + a QR; our app's link (cid) also the server's own
         // Badge: the app and its author (item 24) in the csqtt FORK colour; the role chip below keeps the iface colour. Behind it,
         // the apps of this server's fork and line for the visitor to choose from.
         var cffork = forkColor(cfk);   // the csqtt FORK colour (catalog key), distinct from the iface colour cfc
@@ -2781,7 +2786,8 @@
           var cq = tt.csqtt || {}, cqf = csqttRunFork(cq), cqg = !!(cq.store || {}).guard;
           var noApp = !turnGetApp(cqf, cq.version, false, cq.line, "", cqg);
           if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;
-          items.push({ tgt: tt, csqtt: cq, noApp: noApp }); return;
+          // (our CSQTT app whose release the panel hasn't resolved is no such case: the card keeps its link, without a download)
+          items.push({ tgt: tt, csqtt: cq, noApp: noApp && !turnGuardApp(cq.line) }); return;
         }
         var seen = {}, tps = [], isAwg = (tt.type === "awg");
         // Keyed on the PROXY, not its fork. Two samosvalishe relays fronting one interface are two servers the

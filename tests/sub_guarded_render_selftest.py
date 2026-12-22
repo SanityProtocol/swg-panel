@@ -8,7 +8,8 @@ Anna's phone is on csqtt1, Boris's on csqtt2, Cara's on csqtt3. An app without t
 
   [1] csqtt1: Android hands out our CSQTT app alone, Windows and Linux csq-socks alone, iPhone VK TURN Proxy (the operator's word)
   [2] csqtt1 on macOS: no app gets in — the card stays, with the server's name and a sentence naming macOS where the QR would be,
-      no download row and no Start; the operator's «Not offered» on macOS still hides it
+      no download row and no Start; the operator's «Not offered» on macOS still hides it. Android with our app's release unknown
+      to the panel is not that: the card keeps its link
   [3] csqtt1 on an iPhone: the card is an ordinary one, with no word of the protection (the operator, 2026-12-22: «No note»)
   [4] csqtt2 and csqtt3 (one protection): every app of the line, as before — Rawline on macOS, FOCSQ in Android's list
   [5] an operator default (Rawline on Windows) and a visitor's own pick that the server doesn't answer give way to one it does
@@ -29,6 +30,7 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "iphone": ("[1]", "swg-panel-server", '"csqtt_lines": ["2.1", "2.5"],  "csqtt_guarded": True, "scheme": "vkturnproxy://"', '"csqtt_lines": ["2.1", "2.5"],  "scheme": "vkturnproxy://"'),
     "noapp": ("[2]", "sub.js", "if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;", "if (noApp) return;"),
     "none": ("[2]", "sub.js", "if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;", "if (noApp && !cqg) return;"),
+    "unresolved": ("[2]", "sub.js", "noApp: noApp && !turnGuardApp(cq.line)", "noApp: noApp"),
     "either": ("[4]", "swg-sub", 'x["store"].get("ice_lock") is True and x["store"].get("dtls_only") is True', 'x["store"].get("ice_lock") is True or x["store"].get("dtls_only") is True'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
@@ -69,6 +71,7 @@ try:
 except SystemExit:
     pass
 APK = "https://github.com/SanityProtocol/csqtt/releases/download/v2.6.0/CSQTT-2.6.0-universal.apk"
+UNRESOLVED = json.loads(json.dumps(P.turn_catalog_view(pins=True)))   # a panel that can't reach GitHub: no release of our app known
 P._RELEASE_INFO[("amurcanov", "csqtt", "")] = {"tag": "v2.6.0", "page": "https://github.com/SanityProtocol/csqtt/releases/tag/v2.6.0",
                                                "assets": [{"name": "CSQTT-2.6.0-universal.apk", "url": APK}]}
 P._PLATFORM_ASSET[("amurcanov", "csqtt", "android")] = APK
@@ -83,8 +86,8 @@ def J(rel, obj):
         json.dump(obj, f)
 
 
-def serve(defaults):
-    J("subs/serve.json", {"enabled": True, "turn_enabled": True, "turn_catalog": catalog, "wg_catalog": P.wg_catalog_view(),
+def serve(defaults, cat=None):
+    J("subs/serve.json", {"enabled": True, "turn_enabled": True, "turn_catalog": cat or catalog, "wg_catalog": P.wg_catalog_view(),
                           "turn_client_default": defaults, "languages": {"enabled": ["en", "ru"], "default": "en"}})
 
 
@@ -190,6 +193,14 @@ try:
     serve({"csqtt@2.5": {"macos": "none"}})
     cs, _l = page("u1", "macos")
     check("[2] «Not offered» on macOS still hides the card", not cs, cs)
+    serve({})
+
+    serve({}, UNRESOLVED)
+    cs, _l = page("u1", "android")
+    check("[2] Android, the app's release unknown to the panel: the card keeps its link and does not say there is no app", len(cs) == 1 and cs[0]["qr"]
+          and not cs[0]["fail"] and "CSQTT" in cs[0]["tag"], cs)
+    cs, _l = page("u1", "macos")
+    check("[2] …and macOS still says it", len(cs) == 1 and "no app for macOS" in cs[0]["fail"], cs)
     serve({})
 
     print("[3] the iPhone card")
