@@ -899,9 +899,10 @@ export function ConfirmSheet({ title, body, note, log, confirmLabel, busyLabel, 
   const canToggle = isLog && logRaw(log) !== logRendered(log);   // only offer raw/rendered when they differ (ANSI present)
   const typeOk = !requireType || typed.trim() === requireType;   // type-to-confirm gate for destructive actions
   const go = async () => { if (busy || !typeOk) return; if (!onConfirm) return back(); setBusy(true); const seq = _modalSeq;
-    try { await onConfirm(); } finally { if (_modalSeq === seq) closeModal(); else setBusy(false); } };
+    try { await onConfirm(); } finally { if (_modalSeq === seq) closeModal(); else setTimeout(() => setBusy(false), 500); } };
   // onConfirm opened another modal: nothing to close (no flicker) — but this sheet may BE that modal (closed and pushed again in one
-  // step, Preact keeps the instance) or wait under it, so its button works again
+  // step, Preact keeps the instance) or wait under it, so its button works again. Half a second later: the second click of a double
+  // click lands on the same place, and must not answer a question nobody has read
   const tone = danger || warn;
   return html`<${Sheet} title=${title} onClose=${back}
     foot=${html`<${Fragment}>

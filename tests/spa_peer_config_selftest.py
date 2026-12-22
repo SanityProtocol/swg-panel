@@ -728,7 +728,7 @@ try:
         m = formmsg_done()
         tab.ev("window.fetch = window.__fetch; 1")
         k1 = roster()[pid].get("pubkey")
-        check("[13] the answer lost: an error shown, while the panel took it", bool(k1) and "Failed to fetch" in m, [m, roster()[pid]])
+        check("[13] the answer lost: an error shown, while the panel took it", bool(k1) and "No connection to the panel" in m, [m, roster()[pid]])
         watch_toasts()
         tab.ev(ACT + ".click()")
         until("window.__toasts.some(t => t.startsWith('Connections updated'))", 10, "the second Deploy")

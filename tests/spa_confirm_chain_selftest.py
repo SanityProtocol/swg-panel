@@ -8,7 +8,7 @@ next question in the same step hands its place in the modal stack to that questi
 and all; a confirm left UNDER the question it asked stayed busy the same way. Each scenario presses the real buttons:
 
   [1] csqtt, both protections turned on (counting for under 7 days): two questions, each pressable, then ONE save that carries
-      both switches; the panel stored them and the sheet is closed
+      both switches; the panel stored them and the sheet is closed. A double click on the first answers only the first
   [2] csqtt, a protection and the listen port: the protection's question, then the endpoint's, then the save
   [3] csqtt, another version and the listen port: Cancel on the second question goes back to the sheet with both edits, a save
       with no connection says so on the sheet (not under a question left open), and confirming through saves
@@ -21,7 +21,7 @@ Two more of the same card, on the same panel:
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
 Run: python3 tests/spa_confirm_chain_selftest.py      (0 = pass)
-     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: busy | linestack | msgmode | neterr
+     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: busy | dblclick | linestack | msgmode | neterr
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -47,7 +47,8 @@ if not CHROME:
     bail("no Chrome/Chromium (set $CHROME) — this gate cannot run, which is not a pass")
 
 PERTURBATIONS = {
-    "busy": ("js/ui.js", "if (_modalSeq === seq) closeModal(); else setBusy(false); }", "if (_modalSeq === seq) closeModal(); }"),
+    "busy": ("js/ui.js", "if (_modalSeq === seq) closeModal(); else setTimeout(() => setBusy(false), 500); }", "if (_modalSeq === seq) closeModal(); }"),
+    "dblclick": ("js/ui.js", "else setTimeout(() => setBusy(false), 500); }", "else setBusy(false); }"),
     "linestack": ("js/turn.js", "endpointDirty ? () => { closeModal(); askEndpoint(); } : doSave", "endpointDirty ? askEndpoint : doSave"),
     "msgmode": ("js/screen-roster.js", '  if (usersView.mode === "messages") usersView.mode = "users";', ""),
     "neterr": ("js/store.js", 'if (e && e.name === "TypeError") throw', 'if (false) throw'),
@@ -205,9 +206,11 @@ try:
 
     def s1():
         o = run("""await open('csqtt:csqtt1'); await guard(/DTLS check|DTLS only/); go();
-          const a = await asked(/DTLS check/); go(); const b = await asked(/WRAP off/); go(); await gone(); await sleep(500);
-          return { a, b, left: title(top()), posts: posts() };""")
+          const a = await asked(/DTLS check/); go(); await sleep(150); go(); await sleep(150); const dbl = { title: title(top()), posts: window.__posts.length };
+          const b = await asked(/WRAP off/); go(); await gone(); await sleep(500);
+          return { a, dbl, b, left: title(top()), posts: posts() };""")
         check("[1] the first question can be answered", o["a"]["press"], o)
+        check("[1] a double click (150 ms apart) leaves the second question open, nothing sent", o["dbl"] == {"title": "Turn WRAP off?", "posts": 0}, o)
         check("[1] the second question can be answered too — never left on «Working…»", o["b"]["press"], o)
         check("[1] one save, with both switches", [(p["status"], p["body"].get("ice_lock"), p["body"].get("dtls_only")) for p in o["posts"]] == [(200, True, True)], o)
         rec = nodes()[A["id"]]["csqtt"]["csqtt1"]
