@@ -28463,7 +28463,7 @@ def _csqtt_users_from_text(raw):
 
 
 def _csqtt_users_from_db(dbpath):
-    """(users, ok) from a csqtt.db (2.1.5+) — the SQLite half of _csqtt_users_from_text.
+    """(users, ok, meta) from a csqtt.db (2.1.5+) — the SQLite half of _csqtt_users_from_text.
 
     csqtt.db is WAL mode, so it is NOT one file: the base alone can be an arbitrarily stale checkpoint. This is
     the same trap that emptied ildarmaga's wdtt_users table on adoption (see _wdtt_adopt_seed) — take the
@@ -28478,14 +28478,14 @@ def _csqtt_users_from_db(dbpath):
                 shutil.copy2(_src, os.path.join(stage, _f))
         return _csqtt_db_users(stage)
     except Exception:
-        return {}, False
+        return {}, False, {}
     finally:
         if stage:
             shutil.rmtree(stage, ignore_errors=True)
 
 
 def _csqtt_users_from_db_tar(blob):
-    """(users, ok) from a tar of the csqtt.db trio — the docker arm, where the store lives in another mount
+    """(users, ok, meta) from a tar of the csqtt.db trio — the docker arm, where the store lives in another mount
     namespace and comes back over host_sh as one archive rather than a readable path."""
     stage = None
     try:
@@ -28498,18 +28498,18 @@ def _csqtt_users_from_db_tar(blob):
                     tf.extract(m, stage)
         return _csqtt_db_users(stage)
     except Exception:
-        return {}, False
+        return {}, False, {}
     finally:
         if stage:
             shutil.rmtree(stage, ignore_errors=True)
 
 
 def _csqtt_db_users(stage):
-    """(users, ok) from an already-staged csqtt.db trio. Opening the STAGED copy writably is what replays the
-    WAL; the original is never touched."""
+    """(users, ok, meta) from an already-staged csqtt.db trio. Opening the STAGED copy writably is what replays the
+    WAL; the original is never touched. `meta` = the server's own settings (_csqtt_store_meta), {} where the store has none."""
     dbp = os.path.join(stage, "csqtt.db")
     if not os.path.isfile(dbp):
-        return {}, False
+        return {}, False, {}
     try:
         import sqlite3
         c = sqlite3.connect(dbp, timeout=10)
@@ -28525,15 +28525,18 @@ def _csqtt_db_users(stage):
                 _m = c.execute("SELECT value FROM meta WHERE key = 'main_password'").fetchone()
                 if _m and str(_m[0] or "").strip() not in out:
                     out.update(_csqtt_main_user(_m[0]))
-            return out, True
+            meta = {}
+            with contextlib.suppress(Exception):      # never at the users' cost: a store with no `meta` still has its users
+                meta = _csqtt_store_meta(c)
+            return out, True, meta
         finally:
             c.close()
     except Exception:
-        return {}, False
+        return {}, False, {}
 
 
 def _csqtt_store_probe(cfgdir, fresh=False, pid=None):
-    """(users, store_found) for a csqtt config-dir — one of ours or a foreign one.
+    """(users, store_found, meta) for a csqtt config-dir — one of ours or a foreign one. `meta`: see _csqtt_db_users.
 
     store_found means we LOCATED AND READ the store. That is deliberately NOT the same question as "does it have
     users": an empty store is a legitimate state for a freshly started server, while "we could not look" must never
@@ -28543,7 +28546,7 @@ def _csqtt_store_probe(cfgdir, fresh=False, pid=None):
 
     `fresh` skips the cache for the take-over itself: that read happens once and is destructive if it is wrong."""
     if not cfgdir:
-        return {}, False
+        return {}, False, {}
     now = time.time()
     # csqtt ships a Docker install too, and it has NO identity file — the password store IS the whole credential.
     # Reading a containerised server's -config-dir on the host therefore does not merely mislabel it: adopting on
@@ -28554,14 +28557,14 @@ def _csqtt_store_probe(cfgdir, fresh=False, pid=None):
     hit = _CSQTT_STOREPROBE.get(_ck)
     if hit and not fresh and now - hit[0] < _WDTT_HOST_TTL:
         return hit[1]
-    res = ({}, False)
+    res = ({}, False, {})
     _cfgr = _root + cfgdir
     pj = os.path.join(_cfgr, "passwords.json")
     _dbp = os.path.join(_cfgr, "csqtt.db")
     if os.path.isfile(pj):                      # bare metal, or a store mounted into THIS container
         with contextlib.suppress(Exception):
             with open(pj) as f:
-                res = (_csqtt_users_from_text(f.read()), True)
+                res = (_csqtt_users_from_text(f.read()), True, {})
     elif os.path.isfile(_dbp):                  # csqtt >=2.1.5: the migration consumed passwords.json
         res = _csqtt_users_from_db(_dbp)
     elif NODE_KIND == "docker":
@@ -28587,10 +28590,10 @@ def _csqtt_store_probe(cfgdir, fresh=False, pid=None):
             raw = (host_sh(_cmd, timeout=40).stdout or "").strip()
             if raw.startswith("F:"):
                 b64 = raw[2:].strip()
-                res = ((_csqtt_users_from_text(base64.b64decode(b64).decode("utf-8", "replace")) if b64 else {}), True)
+                res = ((_csqtt_users_from_text(base64.b64decode(b64).decode("utf-8", "replace")) if b64 else {}), True, {})
             elif raw.startswith("D:"):
                 b64 = raw[2:].strip()
-                res = (_csqtt_users_from_db_tar(base64.b64decode(b64)) if b64 else ({}, True))
+                res = (_csqtt_users_from_db_tar(base64.b64decode(b64)) if b64 else ({}, True, {}))
     _CSQTT_STOREPROBE[_ck] = (now, res)
     return res
 
@@ -28743,6 +28746,13 @@ def _csqtt_is_server(fl):
     return bool((fl.get("tun-addr") or "").strip() or "csqtt" in (fl.get("_exe") or "").lower())
 
 
+def _csqtt_kept_settings(meta):
+    """What a take-over carries of a csqtt 2.6 server's own settings: the two protections, its way of calls, its provider —
+    and which accounts it is signed in to (`accounts`, the kinds alone: a sign-in stays on the server that took it)."""
+    return {**{k: meta[k] for k in ("ice_lock", "dtls_only", "vk_calls", "prov") if k in meta},
+            "accounts": [k for k in ("vk", "dion") if str((meta.get(k + "_account") or {}).get("state") or "none") != "none"]}
+
+
 def csqtt_candidates():
     """FOREIGN csqtt servers on this box — ones this node does not manage — as adoption candidates.
 
@@ -28763,7 +28773,7 @@ def csqtt_candidates():
         # our own supervised instances live under CSQTT_ROOT — anything there is managed, not foreign
         if cfg.startswith(CSQTT_ROOT + "/"):
             continue
-        users, store_found = _csqtt_store_probe(cfg, pid=pid)
+        users, store_found, meta = _csqtt_store_probe(cfg, pid=pid)
         ver = _csqtt_exe_version(pid)
         out.append({"iface": iface, "pid": pid, "config_dir": cfg,
                     # Which csqtt it runs: 2.1 and 2.5 do not speak to each other, so the take-over must install the
@@ -28776,6 +28786,9 @@ def csqtt_candidates():
                     # Could we read its store at all? The panel refuses a silent take-over when we could not:
                     # "no users found" and "we could not look" must not reach the operator as the same sentence.
                     "store_found": store_found,
+                    # The settings a take-over keeps (docs/CSQTT-LEFTOVERS-1814-PLAN.md §1), as the store says them. Sent for
+                    # every store that was read: the panel tells a node too old to say from a server with nothing set.
+                    **({"store": _csqtt_kept_settings(meta)} if store_found else {}),
                     "listen": (f.get("listen") or "").strip(),
                     "tun_addr": (f.get("tun-addr") or "").strip() or CSQTT_DEFAULT_TUNADDR,
                     "max_passwords": (f.get("max-passwords") or "").strip(),

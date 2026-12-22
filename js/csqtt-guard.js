@@ -48,6 +48,10 @@ export const csqttRow = (node, iface) => (((Store.stats[node] || {}).csqtt || []
 /** Does this server run a build with the protections (the section, the card row, the (i) lists)? */
 export const csqttGuardShown = row => !!row && csqttAtLeast26(row.version);
 
+/** Both protections on: such a server answers only apps with the check (catalog csqtt_guarded). With one of them off every app
+ *  still gets in over the transport left (run on 2.6.0, docs/CSQTT-LEFTOVERS-1814-PLAN.md §0). */
+export const csqttGuarded = row => { const st = (row && row.store) || {}; return st.ice_lock === true && st.dtls_only === true; };
+
 /** What the server reported: the switches it runs, its counts, and its devices by reason, named from the roster. */
 export function csqttGuardView(row) {
   const st = (row && row.store) || {};
@@ -210,6 +214,7 @@ export function csqttGuardState(cfg, held) {
 // «Calls»: how the server's devices get into a VK call (CALL-PROVIDERS §6.2). absent = «Own call», today's behaviour.
 const CALLS = ["own", "hashes", "server"];
 const callsLabel = w => w === "hashes" ? T("By links") : w === "server" ? T("From the server") : T("Own call");
+const provLabel = x => (x === "dion" ? "Dion" : "VK");   // absent = VK
 const callsHint = w => w === "hashes" ? T("The server keeps two VK Teams links and devices join them. The users' call links go into the connections too.")
   : w === "server" ? T("The server itself hands devices their way into the call. If VK Teams lets no guests in, a device makes its own call.")
   : T("Each device starts its own call, as a VK Teams guest, with no account. This is how it works today.");
@@ -219,6 +224,27 @@ export function CsqttCallsField({ value, onChange }) {
   return html`<div class="field"><label>${T("How devices join the call")}</label>
     <${Dropdown} value=${w} onChange=${onChange} options=${CALLS.map(x => ({ value: x, label: callsLabel(x) }))} ariaLabel=${T("How devices join the call")}/>
     <div class="hint">${callsHint(w)}</div></div>`;
+}
+
+/** The take-over sheet's rows (AdoptCsqttSheet) for the settings that come across with a csqtt 2.6 server — `store` = the node
+ *  candidate's — and what does not: its sign-ins. Nothing for a node or a server that has none to say. */
+export function CsqttKeptRows({ store }) {
+  if (!store || !("ice_lock" in store)) return null;
+  const on = [store.ice_lock, store.dtls_only].filter(x => x === true).length;
+  const row = (l, v) => html`<div class="ig-item"><span class="ig-l">${l}</span><span class="ig-v">${v}</span></div>`;
+  return html`<${Fragment}>
+    ${row(T("Scanner protection"), on === 2 ? T("guard|on") : on ? T("guard|partly") : T("guard|off"))}
+    ${row(T("How devices join the call"), callsLabel(store.vk_calls))}
+    ${row(T("Provider"), provLabel(store.prov))}
+  </>`;
+}
+export function CsqttAccountsLeft({ store }) {
+  const a = (store && store.accounts) || [];
+  if (!a.length) return null;
+  return html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${a.length > 1
+    ? T("The server's VK and Dion accounts don't come across. After the take-over, give both again in the server's settings.")
+    : a[0] === "dion" ? T("The server's Dion account doesn't come across. After the take-over, give it again in the server's settings.")
+    : T("The server's VK account doesn't come across. After the take-over, give it again in the server's settings.")}</span></div>`;
 }
 
 // ── «Провайдер» and the server's own accounts (card calls, docs/CALLS-PLAN.md §2.9–§2.10; the operator's layout A) ──────────
@@ -234,7 +260,7 @@ export function CsqttProvField({ value, onChange, calls, row }) {
   // phone's own Dion account decides, so nothing here can be said
   const noDion = v === "dion" && (calls === "hashes" || calls === "server") && !(dion && dion.state === "ok");
   return html`<div class="field"><label>${T("Provider")}</label>
-    <${Dropdown} value=${v} onChange=${onChange} options=${PROVS.map(x => ({ value: x, label: x === "vk" ? "VK" : "Dion" }))} ariaLabel=${T("Provider")}/>
+    <${Dropdown} value=${v} onChange=${onChange} options=${PROVS.map(x => ({ value: x, label: provLabel(x) }))} ariaLabel=${T("Provider")}/>
     <div class="hint">${v === "dion" ? T("Dion first. VK is the reserve.") : T("VK first. Dion is the reserve when the server has a Dion room.")}</div>
     ${noDion ? html`<div class="hint vk-warn acct-amber"><${Ic} i="warn"/> ${dion && dion.state === "broken"
       ? T("The server's Dion sign-in has ended — calls go through VK.") : T("The server has no Dion account — calls go through VK.")}</div>` : null}

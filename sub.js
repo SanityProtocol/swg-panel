@@ -68,6 +68,8 @@
       // Rawline / RawlineMobile on a csqtt 2.5 / 2.6 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes)
       rawlineNote25: "On a {srv} server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app.",
       // VK TURN Proxy (iPhone) on a csqtt 2.5 / 2.6 server: an older build adds it as a 2.1 one, which does not connect
+      // a csqtt 2.6 server with both protections on: no app of this OS gets in
+      guardNoApp: "There is no app for {os} that connects to this server yet. Open this page on another device.",
       iosNote25: "A {srv} server needs {app} build 486 or newer. If yours is older, update it in TestFlight before you open the link.",
       // a note in an app's download bubble, by catalog id
       dlNotes: { "mcrf@android": "Needs Android 10 or newer. On first start MCRF downloads its engines (the CSQTT / WDTT one is about 11 MB) — allow it." },
@@ -157,6 +159,7 @@
                        windows: ["1. Скачайте *csq-socks* и распакуйте архив", "2. Откройте *PowerShell* в этой папке", "3. Выполните .\\csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните .\\csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или .\\csq-socks tun в PowerShell от имени администратора, чтобы весь трафик шёл через туннель"] },
       laluneSteps25: ["1. Откройте *{app}*", "2. Добавьте профиль и выберите протокол *CSQTTR*", "3. *Вставьте* скопированную ссылку", "4. Сохраните и подключитесь"],
       rawlineNote25: "На сервере {srv} отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT.",
+      guardNoApp: "Приложения для {os}, которое подключается к этому серверу, пока нет. Откройте эту страницу на другом устройстве.",
       iosNote25: "Серверу {srv} нужна сборка {app} 486 или новее. Если ваша старее, обновите её в TestFlight и только потом открывайте ссылку.",
       dlNotes: { "mcrf@android": "Нужен Android 10 или новее. При первом запуске MCRF скачивает свои движки (для CSQTT / WDTT — около 11 МБ) — разрешите это." },
       dlNotesWg: { "mcrf@android": "Нужен Android 10 или новее." },
@@ -302,9 +305,10 @@
   // `mode` (item 24): none = what the card hands out — the visitor's own pick (appPick) while it is still in the list, else
   // the operator's default; "default" = the operator's default alone (card ranking: a pick never moves a card); "all" = every
   // app this OS can use for the server, in the picker's order, each with its compat class (`cls`).
-  function turnGetApp(forkId, ver, awg, line, mode) {
+  // `guard` — a csqtt 2.6 server with both protections on (swg-sub, store.guard): only the apps it is offered with.
+  function turnGetApp(forkId, ver, awg, line, mode, guard) {
     if (!mode) {
-      var lst = turnAppList(forkId, ver, awg, line), pk = appPick(appScope(forkId, line));
+      var lst = turnAppList(forkId, ver, awg, line, guard), pk = appPick(appScope(forkId, line));
       for (var pi = 0; pk && pi < lst.length; pi++) if (lst[pi].cid === pk) return lst[pi];
       return lst[0] || null;   // a stale pick (line switched, app retired) falls back silently; the key stays
     }
@@ -330,6 +334,7 @@
       var lineGate = !!line && forkId === "csqtt";
       // a node that reports no line runs 2.1, so an app without 2.1 (Rawline) is not offered there either
       if (forkId === "csqtt" && (cl.csqtt_lines || ["2.1"]).indexOf(line || "2.1") < 0) return null;   // this app speaks another csqtt line
+      if (forkId === "csqtt" && guard && !cl.csqtt_guarded) return null;   // …or the server doesn't answer it
       links = pinned(links);
       // The server's own app follows the server through its release pin. With no release of this server's line yet, the
       // fallback is the latest release — the OTHER line's app, which cannot connect: offer nothing rather than it.
@@ -416,10 +421,10 @@
   function appIsCli(cid) { var cl = (((_lastData && _lastData.turn_catalog) || {}).clients || {})[cid] || {}; return cid === "sidecar" || cl.encoder === "sidecar" || !!cl.cli; }
   // The list: the operator's default first, then every other app this OS can use for the server. A slow (plain) app is left
   // out unless it IS the default, and so is a command-line client on a phone (Termux only in practice; operator, 2026-11-25).
-  function turnAppList(forkId, ver, awg, line) {
-    var def = turnGetApp(forkId, ver, awg, line, "default"); if (!def) return [];
+  function turnAppList(forkId, ver, awg, line, guard) {
+    var def = turnGetApp(forkId, ver, awg, line, "default", guard); if (!def) return [];
     var out = [def], phone = subOs() === "android" || subOs() === "ios";
-    turnGetApp(forkId, ver, awg, line, "all").forEach(function (r) {
+    turnGetApp(forkId, ver, awg, line, "all", guard).forEach(function (r) {
       if (r.cid !== def.cid && r.cls !== "plain" && !(phone && appIsCli(r.cid))) out.push(r);
     });
     return out;
@@ -2407,7 +2412,8 @@
         var cd = it.csqtt, cfc = ifaceColor("csqtt");
         // raw VK inputs → csqttArtifact combines/strips/dedupes them for the links that carry them (same one place the operator app uses)
         var cfk = csqttRunFork(cd);   // the server's csqtt fork — amurcanov's, or MRTT (ttrroyy's): its own apps, defaults and name
-        var cga = turnGetApp(cfk, cd.version, false, cd.line);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
+        var cguard = !!(cd.store || {}).guard;
+        var cga = turnGetApp(cfk, cd.version, false, cd.line, "", cguard);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
         // …and its encoder: on iOS that is anton48's VK TURN Proxy, which is handed its own vkturnproxy:// link —
         // it reads a csqtt:// one too, but keeps only the first VK call link of it.
         var cst = cd.store || {};   // a csqtt 2.6 server's own (card calls): its way, VK Teams links, Dion room, provider — swg-sub from the snapshot
@@ -2431,8 +2437,10 @@
         if (!cBackup) crole.style.color = cfc;
         srvRow.appendChild(crole);
         // the app list names the server the way this chip does ("CSQTT 2.6", "MRTT")
-        wireAppChip(ctag, appListInfo(appScope(cfk, cd.line), crole.lastChild.textContent, turnAppList(cfk, cd.version, false, cd.line), cga));
+        wireAppChip(ctag, appListInfo(appScope(cfk, cd.line), crole.lastChild.textContent, turnAppList(cfk, cd.version, false, cd.line, cguard), cga));
         ctrl.forkId = cfk; ctrl.app = (cga && (cga.productName || cga.app)) || "CSQTT"; ctrl.zoomTail = ctrl.app;
+        // no app of this OS gets into a protected server: the card says so where its QR would be, and has no link to hand out
+        if (it.noApp) { ctrl.noApp = true; reason = t("guardNoApp").replace("{os}", platLbl(subOs())); draw(); return { el: cell, ctrl: ctrl }; }
         if (cart.vkMissing) {                                                  // card calls: an app that will not take the link without a VK one (MCRF)
           var cvkw = el("div", "scell-vk scell-vkwarn");
           cvkw.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT")));
@@ -2769,8 +2777,11 @@
           // A csqtt link on macOS named an app that does not exist there — "amurcanov · CSQTT", a link and nothing to
           // open it with. turnGetApp also answers "none" (the operator's "don't offer on this OS") with nothing, so that
           // choice keeps hiding it too.
-          if (!turnGetApp(csqttRunFork(tt.csqtt), (tt.csqtt || {}).version, false, (tt.csqtt || {}).line)) return;
-          items.push({ tgt: tt, csqtt: tt.csqtt || {} }); return;
+          // Only where the server's protections shut out every app of this OS does the card stay, to say so (macOS).
+          var cq = tt.csqtt || {}, cqf = csqttRunFork(cq), cqg = !!(cq.store || {}).guard;
+          var noApp = !turnGetApp(cqf, cq.version, false, cq.line, "", cqg);
+          if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;
+          items.push({ tgt: tt, csqtt: cq, noApp: noApp }); return;
         }
         var seen = {}, tps = [], isAwg = (tt.type === "awg");
         // Keyed on the PROXY, not its fork. Two samosvalishe relays fronting one interface are two servers the
@@ -3054,7 +3065,7 @@
       var appNm = c.app || c.dlAppName || t("turnApp");
       var st = t(c.openUri ? "startOpen" : c.confStart ? "startConf" : "startGet").replace("{app}", appNm);
       startB.title = st; startB.setAttribute("aria-label", t("start") + " · " + st);
-      startLbl.textContent = st;
+      startLbl.textContent = st; startLbl.style.visibility = c.noApp ? "hidden" : "";
       for (var i = 0; i < dotEls.length; i++) dotEls[i].className = "pdot" + (i === curIdx ? " on" : "");
       if (sL) { sL.style.opacity = (curIdx <= 0) ? "0" : ""; sR.style.opacity = (curIdx >= items.length - 1) ? "0" : ""; }
       scheduleVH();

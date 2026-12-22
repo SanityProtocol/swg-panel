@@ -108,7 +108,7 @@ const PLANTS = {
   setfork: ["screen-settings.js", ' && (c.fork || "csqtt") === fid && !csqttOtherLine(c)) all.push(', " && !csqttOtherLine(c)) all.push("],
   adoptmrtt: ["iface.js", '${csqttForkOfLine(c.line) !== "csqtt"   //', '${false   //'],
   runfork: ["peer-ui.js", "  if (byLine) return byLine.id;\n", ""],
-  runcard: ["peer-ui.js", 'const ca = cardApp(csqttRunFork(rb), rb.line || "");   //', 'const ca = cardApp(rb.fork || "csqtt", rb.line || "");   //'],
+  runcard: ["peer-ui.js", 'const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));   //', 'const ca = cardApp(rb.fork || "csqtt", rb.line || "", csqttGuarded(rb));   //'],
   stale: ["turn.js", "export const csqttLineOf = cfg => { const l = String((cfg && cfg.line) || \"\").trim(); return ((Store.csqttLines || []).includes(l) || csqttFixedLines().includes(l)) ? l : CSQTT_DEFAULT_LINE; };",
           "export const csqttLineOf = cfg => (cfg && cfg.line) || CSQTT_DEFAULT_LINE;"],
 };
@@ -380,7 +380,7 @@ const rf = [{ fork: "csqtt", line: "mrtt" }, { fork: "mrtt", line: "2.5" }, { fo
 check("[13] a device card's csqtt fork is the running line's: csqtt asked over a running MRTT → mrtt, MRTT asked over a running 2.5 → csqtt; no line → the row's",
       JSON.stringify(rf) === '["mrtt","csqtt","mrtt","csqtt","csqtt"]', rf);
 check("[13] …the card, its app list and its Alternatives all read it",
-      PSRC.includes('const ca = cardApp(csqttRunFork(rb), rb.line || "");   // the app the user') && PSRC.includes("return wdttClientIds(csqttRunFork(rb)).filter(")
+      PSRC.includes('const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));   // the app the user') && PSRC.includes("return wdttClientIds(csqttRunFork(rb)).filter(")
       && PSRC.includes('const fork = cs ? csqttRunFork(rb) : (rb.fork || "amurcanov");'));
 check("[13] a server recorded on MRTT's line reads MRTT, not 2.1 (the Version list has no mrtt); an unknown line is still 2.1",
       TU.csqttLineOf({ line: "mrtt" }) === "mrtt" && TU.csqttLineOf({ line: "9.9" }) === "2.1", [TU.csqttLineOf({ line: "mrtt" }), TU.csqttLineOf({ line: "9.9" })]);

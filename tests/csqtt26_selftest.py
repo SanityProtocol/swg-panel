@@ -8,7 +8,7 @@ in a sandbox. A second copy with 2.6.0 taken off the list plays a panel that doe
                  edit that names none keeps the record's; a non-bool is a 400 and nothing is written; «Calls» (`vk_calls`)
                  stores hashes / server, and own / "" removes it; anything else is a 400. ON only for a server that STARTS on a
                  2.6 build (review F1): one created on a node whose line gets 2.5.3 (no 2.6 listed yet, a noded that writes no
-                 protections) gets neither — an existing server when it moves to 2.6
+                 protections) gets neither, even one the body names (verify F24) — an existing server when it moves to 2.6
   [2] publish    /api/state's csqtt_cfg carries the three keys (the SPA's sheets read them), and `csqtt_line_names` names
                  line 2.5 by its current build ("2.6")
   [3] builds     ONE rule for what a node's line may get (_csqtt_allowed): a node whose noded writes the protections
@@ -20,8 +20,8 @@ in a sandbox. A second copy with 2.6.0 taken off the list plays a panel that doe
   [4] updates    a flag-less node on 2.5.3 is not «behind» (its line's newest for IT is 2.5.3); a flagged one is, behind 2.6.0
   [5] revert     D9 taken back (no 2.6 listed): a node whose slot runs 2.6 gets no `ver` — never moved back to 2.5.3
   [6] failover   B's copy follows A's three keys (FO_CSQTT_FOLLOW); a pair is judged as one (review F2): 2.6 only when BOTH
-                 nodes write the protections (a partner that never reported does not), never 2.5 once either slot runs 2.6 —
-                 the rule, and the sync's reply to A and to B
+                 nodes write the protections (a partner that never reported does not), never 2.5 once either slot runs 2.6 — a node
+                 that runs it keeps its builds whatever the partner says (verify F25) — the rule, and the sync's reply to A and to B
   [7] desired    the node writes line 2.5's desired.json with the three keys ALWAYS, explicit (absent → false / "own"); 2.1's
                  and MRTT's bodies carry none
   [8] start      at start, before any pass, a line-2.5 desired.json an older noded wrote (no keys) is rewritten from the saved
@@ -37,6 +37,11 @@ in a sandbox. A second copy with 2.6.0 taken off the list plays a panel that doe
                  store; switched off, the reply has the own apps only; the panel's own validator takes every one of the 61
   [11] mirror    a server the panel re-records from the node's report (T-18) keeps the protections and «Calls» its store runs
                  (review F3): on ones as true, «By links» / «From the server» as the way; off ones and «Own call» absent
+  [12] take-over (1.8.14, csqtt-leftovers) a foreign 2.6 server's record keeps the protections, «Calls» and the provider its
+                 store runs; a node whose noded says nothing of them is refused («update the node»), and so is one that would
+                 start a build older than 2.6 there (a hold); a 2.5 / 2.1 server is taken over as before
+  [13] candidate the node's candidate carries them as `store`, with the accounts' kinds alone (`accounts`) — for every store it
+                 read, so the panel tells a node too old to say from a server with nothing set
 
 Run: python3 tests/csqtt26_selftest.py   (0 = pass)
      --perturb <name>  plants one regression and expects RED on its section (names in PLANTS below)
@@ -75,7 +80,18 @@ PLANTS = {
     "newest": ("[3]", "panel", "        _newest = _csqtt_target(_csqtt_rule_snap(nodes, deps.get(\"node_snaps\"), nid), _vl, \"\") or _csqtt_current_version(_vl)",
                "        _newest = _csqtt_current_version(_vl)"),
     "pair": ("[6]", "panel", "    if not p:\n        return snap\n    other = (snaps or {}).get(p)", "    if True:\n        return snap\n    other = (snaps or {}).get(p)"),
-    "mirror": ("[11]", "panel", "                    _inst.update({_k: True for _k in CSQTT_GUARD_KEYS if _st.get(_k) is True})", "                    pass"),
+    "mirror": ("[11]", "panel", "                    _csqtt_keep_store(_inst, _rep.get(\"store\"))", "                    pass"),
+    "named-old": ("[1]", "panel", "                if _csq_new and not _guard_new:", "                if False:"),
+    "partner": ("[6]", "panel", "and (on26 or bool(other.get(\"csqtt_switches\")))", "and bool(other.get(\"csqtt_switches\"))"),
+    "keep": ("[12]", "panel", "            _csqtt_keep_store(inst, _cd.get(\"store\"))", "            pass"),
+    "keep-prov": ("[12]", "panel", "    if store.get(\"prov\") == \"dion\":\n        inst[\"prov\"]", "    if False:\n        inst[\"prov\"]"),
+    "silent-node": ("[12]", "panel", "            if _cd.get(\"store_found\", True) and \"store\" not in _cd:", "            if False:"),
+    "older": ("[12]", "panel", "            if not _csqtt_bound(_csqtt_target(_csqtt_rule_snap(nodes, deps.get(\"node_snaps\"), nid), inst.get(\"line\"),",
+              "            if False and not _csqtt_bound(_csqtt_target(_csqtt_rule_snap(nodes, deps.get(\"node_snaps\"), nid), inst.get(\"line\"),"),
+    "candidate": ("[13]", "noded", "**({\"store\": _csqtt_kept_settings(meta)} if store_found else {}),", ""),
+    "accounts": ("[13]", "noded", "str((meta.get(k + \"_account\") or {}).get(\"state\") or \"none\") != \"none\"]", "k + \"_account\" in meta]"),
+    "users-first": ("[13]", "noded", "            with contextlib.suppress(Exception):      # never at the users' cost: a store with no `meta` still has its users\n                meta = _csqtt_store_meta(c)",
+                    "            meta = _csqtt_store_meta(c)"),
     "updates": ("[4]", "panel", "        if kind == \"csqtt\" and lt and (_ln or _csqtt_fork_line(_fk) or CSQTT_DEFAULT_LINE) != \"mrtt\":",
                 "        if False:"),
     "follow": ("[6]", "panel", '                                     "ice_lock", "dtls_only", "vk_calls", "prov")', '                                     )'),
@@ -152,7 +168,7 @@ N.CSQTT_ROOT = os.path.join(TMP, "csqtt"); N.CSQTT_RECORD = os.path.join(TMP, "c
 
 state = os.path.join(TMP, "state"); os.makedirs(state); stats = os.path.join(TMP, "stats"); os.makedirs(stats)
 NODES = os.path.join(state, "nodes.json")
-json.dump({n: {"id": n, "name": n, "links": {}, "ifaces": {}} for n in ("nflag", "nold", "n26")}, open(NODES, "w"))
+json.dump({n: {"id": n, "name": n, "endpoint_host": "203.0.113.9", "links": {}, "ifaces": {}} for n in ("nflag", "nold", "n26")}, open(NODES, "w"))
 open(os.path.join(state, "users.json"), "w").write("{}\n")
 fleet = os.path.join(TMP, "fleet.json")
 json.dump({"nodes_path": NODES, "roster_path": os.path.join(state, "users.json"), "stats_dir": stats}, open(fleet, "w"))
@@ -224,6 +240,12 @@ try:
     rec = nodes()["nold"]["csqtt"].get("csqtt7") or {}
     check("a create that starts on 2.5.3 (its node's noded writes no protections): neither key — an existing server at 2.6",
           code == 200 and rec.get("line") == "2.5" and "ice_lock" not in rec and "dtls_only" not in rec, (code, r, rec))
+    code, r = req("/api/csqtt/set", dict(base, node="nold", iface="csqtt8", tun_addr="10.66.74.1/24", listen="0.0.0.0:46104", ice_lock=False, dtls_only=True))
+    rec = nodes()["nold"]["csqtt"].get("csqtt8") or {}
+    check("…whatever the body names (verify F24: the sheet sends both once one is turned off): still neither",
+          code == 200 and "ice_lock" not in rec and "dtls_only" not in rec, (code, r, rec))
+    code, r = req("/api/csqtt/set", dict(base, node="nold", iface="csqtt9", tun_addr="10.66.75.1/24", listen="0.0.0.0:46105", ice_lock="no"))
+    check("…and a non-bool there is still a 400", code == 400 and "csqtt9" not in nodes()["nold"]["csqtt"], (code, r))
     check("…the same rule before 2.6 is listed: a flagged node's new server starts on 2.5.3 (no protections), on 2.6.0 once listed",
           P0._csqtt_target({"csqtt_switches": 1}, "2.5", "") == "2.5.3" and P._csqtt_target({"csqtt_switches": 1}, "2.5", "") == "2.6.0")
     code, r = req("/api/csqtt/set", {"node": "nflag", "iface": "csqtt1", "listen": "0.0.0.0:46100", "title": "x"})
@@ -302,8 +324,10 @@ try:
            T6({"a": sw("2.5.3"), "b": sw("2.5.3")}, "a"), T6({"a": sw("2.5.3"), "b": sw("2.5.3")}, "b")) == ("2.5.3", "2.5.3", "2.6.0", "2.6.0"))
     check("…a partner that never reported holds the pair on 2.5.3; a node in no pair is judged alone",
           T6({"a": sw("2.5.3")}, "a") == "2.5.3" and T6({"c": sw("2.5.3")}, "c") == "2.6.0")
-    check("…once either slot runs 2.6, neither is sent 2.5", T6({"a": sw("2.6.0"), "b": no("2.5.3")}, "b") == ""
-          and T6({"a": sw("2.6.0"), "b": no("2.5.3")}, "a") == "")
+    check("…once either slot runs 2.6, neither is sent 2.5: the one on it keeps getting its line's build (verify F25), the other none",
+          T6({"a": sw("2.6.0"), "b": no("2.5.3")}, "b") == "" and T6({"a": sw("2.6.0"), "b": no("2.5.3")}, "a") == "2.6.0")
+    check("…so a failover node just enrolled, never reported, takes nothing from a node on 2.6; one that lost the flag gets none",
+          T6({"a": sw("2.6.0")}, "a") == "2.6.0" and T6({"a": no("2.6.0")}, "a") == "")
     RN = {"a": {"csqtt": {"c1": {"line": "2.5", "tun_addr": "10.66.90.1/24", "listen": "0.0.0.0:46200"}}},
           "b": {"failover_of": "a", "csqtt": {"c1": {"line": "2.5", "tun_addr": "10.66.90.1/24", "listen": "0.0.0.0:46200"}}}}
     sa, sb = dict(sw("2.5.3"), csqtt_lines=["2.1", "2.5", "mrtt"]), dict(no("2.5.3"), csqtt_lines=["2.1", "2.5", "mrtt"])
@@ -435,6 +459,68 @@ try:
           code == 200 and r9.get("line") == "2.5" and r9.get("ice_lock") is True and "dtls_only" not in r9 and r9.get("vk_calls") == "hashes", (code, r9))
     check("…one that runs both off and «Own call»: none of the keys", code == 200 and r8.get("line") == "2.5"
           and not ({"ice_lock", "dtls_only", "vk_calls"} & set(r8)), r8)
+
+    section("[12] take-over")
+    STORE = {"ice_lock": True, "dtls_only": False, "vk_calls": "hashes", "prov": "dion", "accounts": ["vk", "dion"]}
+
+    def adopt(i, ver, line="2.5", body=None, **kw):
+        c = dict({"iface": "for%d" % i, "pid": 1, "config_dir": "/etc/for%d" % i, "store_found": True, "listen": "0.0.0.0:47%03d" % i,
+                  "tun_addr": "10.67.%d.1/24" % i, "users": [], "adoptable": True, "version": ver, "line": line}, **kw)
+        code, r = req("/api/node/sync", {"snapshot": dict(snap("nflag"), csqtt_candidates=[c])}, TOK["nflag"])
+        assert code == 200, (code, r)
+        code, r = req("/api/csqtt/adopt", dict({"node": "nflag", "iface": c["iface"]}, **(body or {})))
+        return code, r, nodes()["nflag"]["csqtt"].get(c["iface"])
+    KEYS = {"ice_lock", "dtls_only", "vk_calls", "prov"}
+    code, r, rec = adopt(1, "2.6.0", store=STORE)
+    check("a 2.6 server keeps the protection it runs, «Calls» and the provider; what is off stays absent, its accounts are not recorded",
+          code == 200 and {k: rec.get(k) for k in KEYS & set(rec)} == {"ice_lock": True, "vk_calls": "hashes", "prov": "dion"} and "accounts" not in rec, (code, r, rec))
+    code, r, rec = adopt(2, "2.6.0", store={"ice_lock": False, "dtls_only": False, "vk_calls": "own", "accounts": []})
+    check("…one with nothing set: none of the keys", code == 200 and not KEYS & set(rec), (code, r, rec))
+    code, r, rec = adopt(3, "2.6.0")
+    check("a node that can't say what is set there: refused, nothing recorded", code == 400 and r.get("code") == "node_too_old" and rec is None, (code, r, rec))
+    code, r, rec = adopt(4, "2.6.0", store_found=False, body={"accept_no_store": True})
+    check("…a store it couldn't read, accepted as lost: taken over as before", code == 200 and rec and not KEYS & set(rec), (code, r, rec))
+    code, r, rec = adopt(5, "2.5.3")
+    c21, r21, rec21 = adopt(6, "2.1.9-4", line="2.1")
+    check("a 2.5 or 2.1 server on such a node: taken over as before", (code, c21) == (200, 200) and rec and rec21 and not KEYS & (set(rec) | set(rec21)), (r, r21))
+    code, r = req("/api/csqtt/version", {"node": "nflag", "iface": "csqtt1", "ver": "2.5.3"})
+    c7, r7, rec7 = adopt(7, "2.6.0", store=STORE)
+    check("a node held on 2.5.3 would start 2.5.3 over it: refused, naming both versions' cause, nothing recorded",
+          code == 200 and c7 == 400 and r7.get("code") == "version_older" and "2.6.0" in json.dumps(r7) and rec7 is None, (code, r, c7, r7, rec7))
+    c8, r8, rec8 = adopt(8, "2.5.3")
+    check("…a 2.5.3 server there: taken over", c8 == 200 and rec8, (c8, r8))
+    req("/api/csqtt/version", {"node": "nflag", "iface": "csqtt1", "ver": ""})
+    c7, r7, rec7 = adopt(7, "2.6.0", store=STORE)
+    check("…released: taken over with its settings", c7 == 200 and (rec7 or {}).get("ice_lock") is True, (c7, r7, rec7))
+
+    section("[13] candidate")
+    def foreign(name, meta, table=True):
+        d = os.path.join(TMP, name); os.makedirs(d)
+        c = sqlite3.connect(d + "/csqtt.db")
+        c.execute("CREATE TABLE passwords (password TEXT, ip TEXT, expires_at INT, up_bytes INT, down_bytes INT, is_deactivated INT, name TEXT, vk_hash TEXT)")
+        c.execute("INSERT INTO passwords VALUES ('pwF','10.0.0.2',0,1,2,0,'F','')")
+        if table:
+            c.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); c.executemany("INSERT INTO meta VALUES (?,?)", meta)
+        c.commit(); c.close()
+        return d
+    dirs = {"f26": foreign("f26", [("ice_lock", "1"), ("dtls_only", "0"), ("vk_calls", "server"), ("prov", "dion"), ("teams_links", "https://t/a"),
+                                   ("vk_account", '{"state": "ok", "name": "Private Name"}'), ("dion_account", '{"state": "none"}')]),
+            "f253": foreign("f253", [("main_password", "x")]), "fbare": foreign("fbare", [], table=False), "fgone": os.path.join(TMP, "nowhere")}
+    N.NODE_KIND = "baremetal"
+    N._proc_container = lambda pid: ""
+    N._csqtt_exe_version = lambda pid: "2.6.0"
+    N._csqtt_load = lambda: {}
+    N._csqtt_procs = lambda *a, **k: [(100 + n, N._wdtt_flags_from_argv(["/usr/local/bin/csqtt", "--listen", "0.0.0.0:4700%d" % n, "--config-dir", d,
+                                       "--iface", i, "--tun-addr", "10.68.%d.1/24" % n])) for n, (i, d) in enumerate(dirs.items())]
+    cs = {c["iface"]: c for c in N.csqtt_candidates()}
+    f26 = cs.get("f26") or {}
+    check("a 2.6 server's candidate names what it runs, and its accounts by kind alone",
+          f26.get("store") == {"ice_lock": True, "dtls_only": False, "vk_calls": "server", "prov": "dion", "accounts": ["vk"]}
+          and "Private Name" not in json.dumps(f26), f26)
+    check("…a 2.5.3 server's: nothing set; a store with no such rows keeps its users",
+          (cs.get("f253") or {}).get("store") == {"accounts": []} and len((cs.get("fbare") or {}).get("users") or []) == 1
+          and (cs.get("fbare") or {}).get("store") == {"accounts": []}, (cs.get("f253"), cs.get("fbare")))
+    check("…a store it could not read: no word of settings", (cs.get("fgone") or {}).get("store_found") is False and "store" not in cs["fgone"], cs.get("fgone"))
 finally:
     proc.terminate()
     try:

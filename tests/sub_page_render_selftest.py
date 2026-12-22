@@ -506,7 +506,7 @@ if P_VOLDAY:
 if P_VOLDEV:
     perturbed_web('var volCut = expired && peer.vol_back != null;', 'var volCut = false;', "a device's own volume cut")
 if P_MACOS:
-    perturbed_web('if (!turnGetApp(csqttRunFork(tt.csqtt), (tt.csqtt || {}).version, false, (tt.csqtt || {}).line)) return;', "", "the csqtt client-for-this-OS guard")
+    perturbed_web('if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;', "", "the csqtt client-for-this-OS guard")
 if P_WDTTNOAPP:
     perturbed_web('if (!turnGetApp(((tt.wdtt || {}).fork) || "amurcanov", (tt.wdtt || {}).version)) return;',
                   'if ((((_lastData && _lastData.turn_client_default) || {})[((tt.wdtt || {}).fork) || "amurcanov"] || {})[subOs()] === "none") return;',
@@ -536,7 +536,7 @@ if P_LINE25:
     perturbed_web('    if (mode === "default" && forkId === "csqtt" && line && line !== "2.1") {',
                   '    if (mode === "default" && forkId === "csqtt" && line === "mrtt") {', "the 2.5 line's own default")
 if P_LINEMRTT:
-    perturbed_web('        var cga = turnGetApp(cfk, cd.version, false, cd.line);', '        var cga = turnGetApp("csqtt", cd.version, false, cd.line);', "the MRTT fork's own apps and defaults")
+    perturbed_web('        var cga = turnGetApp(cfk, cd.version, false, cd.line, "", cguard);', '        var cga = turnGetApp("csqtt", cd.version, false, cd.line, "", cguard);', "the MRTT fork's own apps and defaults")
 if P_RUNFORK:
     perturbed_web('        var cfk = csqttRunFork(cd);', '        var cfk = cd.fork || "csqtt";', "the fork the server runs, not its record's")
 if P_CSQWARN:

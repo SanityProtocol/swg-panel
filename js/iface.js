@@ -21,7 +21,7 @@ import {
   cidrNet, nextWdttName, nextCsqttName, ifaceIsAwg, candDialPort, turnIfaceNameError, awgDict3, awgGen, awg3Cls, awg3Tip, tip3, awg31No, foRoWhy, foSrcOf, foCountsOf,
 } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkSupportsAwg, forkOpts, forkLabel, CSQTT_CREATE_LINE } from "./turn-catalog.js";
-import { CsqttGuardFields, csqttCreates26 } from "./csqtt-guard.js";
+import { CsqttGuardFields, csqttCreates26, CsqttKeptRows, CsqttAccountsLeft } from "./csqtt-guard.js";
 import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, useHostOnNode, Popover, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, ConfirmSheet, opTag, procTag, inProc, statusLabel, LogBody, useReorder, GRIP_SVG, orderById, trackIfaceOps, startOrRestartWdtt, startOrRestartCsqtt, ifaceReady, ifaceWasBusy, RowError, goSettings, rowSingle, rowDouble, rowNoSelect, ifopBusy, ifopDone, ifopFail, STATUS_RANK, adoptOrphanPatch, dlul, rateCell, xferCell, typeToConfirm, LIST_PAGE, pageSlice, ListPager, awgSwitchTag, meshGenLabel, meshGenColor } from "./ui.js";
 import { RangedHistory, IfaceThroughput, lossColorMesh } from "./charts.js";
 import { AWG_ORDER, SubAutoNote, ensureVaultUnlocked, ivkResealForNode, subSKCached, subFeatureOn } from "./crypto.js";
@@ -364,9 +364,11 @@ export function AdoptCsqttSheet({ node, c }) {
       <div class="ig-item"><span class="ig-l">${T("Found at")}</span><span class="ig-v">${c.config_dir}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Listen")}</span><span class="ig-v">${c.listen || "—"}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${c.tun_addr || "—"}</span></div>
-      ${c.line != null ? html`<div class="ig-item"><span class="ig-l">${T("Version")}</span><span class="ig-v">${c.line || html`<span class="faint">${T("value|unknown")}</span>`}</span></div>` : null}
+      ${c.line != null ? html`<div class="ig-item"><span class="ig-l">${T("Version")}</span><span class="ig-v">${(/^\d/.test(c.line) && (/^\d+\.\d+/.exec(c.version || "") || [])[0]) || c.line || html`<span class="faint">${T("value|unknown")}</span>`}</span></div>` : null}
       <div class="ig-item"><span class="ig-l">${T("Devices")}</span><span class="ig-v">${storeGone ? html`<span class="faint">${T("couldn't be read")}</span>` : (n || html`<span class="faint">${T("none found")}</span>`)}</span></div>
+      ${lineBlocked ? null : html`<${CsqttKeptRows} store=${c.store}/>`}
     </div>
+    ${lineBlocked ? null : html`<${CsqttAccountsLeft} store=${c.store}/>`}
     ${lineUnoffered ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${csqttForkOfLine(c.line) !== "csqtt"   // a fork's own line (MRTT): the panel runs it, but only a server it created
       ? T("This server runs {v1}, which can't be taken over: create one from the panel instead.", { v1: csqttLineName(c.line) })
       : T("This server runs csqtt {v1}, which this panel doesn't run: taking it over would cut off its clients.", { v1: (c.version || c.line).slice(0, 16) })}</span></div>` : null}
@@ -1223,6 +1225,11 @@ export function MimicPick({ eff, was, port, peers, restart, bad, onPick }) {
           ? " " + T("The interface restarts; connected devices reconnect in about 15 seconds.") /* measured 15.2–15.4 s, WireGuard's rekey after silence (q189 V-FEAT-A F6) */ : ""}`, "mimic-save") : null}`}
   </div>`;
 }
+// «WDTT is switched off in Settings → Turn proxies» — the place is a link there.
+function offLine(kind) {
+  const [before, after] = Tsplit("{v1} is switched off in {link}. Switch on one of its servers there to create it here.", "link", { v1: kind === "wdtt" ? "WDTT" : "CSQTT" });
+  return html`${before}<button type="button" class="linkbtn" onClick=${() => goSettings("turn")}>${T("Settings") + " → " + T("Turn proxies")}</button>${after}`;
+}
 export function LoadIfaceSheet({ node, pre, ghost, back }) {
   const nrec = (Store.nodes || []).find(n => n.id === node) || {};
   const isBridge = nrec.kind === "docker" && (nrec.net_mode || "host") === "bridge";   // only bridge needs port publishing
@@ -1254,7 +1261,12 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   const [wgPort, setWgPort] = useState(String(sugWdttWg)); const [fork, setFork] = useState(((_wdttForks.find(f => (f.wdtt_versions || []).length) || _wdttForks[0] || {}).id) || "amurcanov");   // WDTT: internal userspace-WG port + which server fork (default = first enabled one that has a build)
   // WDTT is a turn-family fork → needs turn management on this node AND at least one WDTT fork enabled (else there's
   // nothing to create) — if every WDTT fork is disabled in Settings, don't offer the WDTT protocol at all.
-  const wdttOk = turnEnabled() && nrec.turn_manage && nrec.turn_arch_ok !== false && enabledTurnForks().some(f => f.kind === "wdtt");
+  const turnHere = turnEnabled() && nrec.turn_manage && nrec.turn_arch_ok !== false;
+  const wdttOk = turnHere && enabledTurnForks().some(f => f.kind === "wdtt");
+  // A kind missing here only because every fork of it is off in Settings: its chip stays, dimmed, and a tap says where it is
+  // switched on — no word unasked, for an owner who switched it off on purpose (docs/CSQTT-LEFTOVERS-1814-PLAN.md §4).
+  const forksOff = kind => turnHere && turnForkList().some(f => f.kind === kind && !f.hidden) && !enabledTurnForks().some(f => f.kind === kind);
+  const [offKind, setOffKind] = useState("");
   const isWdtt = proto === "wdtt";
   // csqtt — a SELF-CONTAINED raw-IP TUN server, created as its own interface exactly like WDTT (peers target it).
   // Same gate (turn-managed node + csqtt enabled). It takes a subnet like wg/awg (server .1 derived), a UDP DTLS
@@ -1266,7 +1278,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   // csqtt fork picker. One fork ships today (amurcanov), but people are building others and the catalog is
   // already fork-shaped — so the instance carries its fork from the start rather than being retrofitted later.
   const _csqttForks = enabledTurnForks().filter(f => f.kind === "csqtt");
-  const csqttOk = turnEnabled() && nrec.turn_manage && nrec.turn_arch_ok !== false && _csqttForks.length > 0;
+  const csqttOk = turnHere && _csqttForks.length > 0;
   const [cfork, setCfork] = useState((_csqttForks[0] || {}).id || "csqtt");
   const [cguard, setCguard] = useState({ lock: true, dtls: true });   // a new csqtt server: both protections on (csqtt-26); sent only when one is off — the panel's create turns both on for a server that starts on 2.6
   const [cline, setCline] = useState(CSQTT_CREATE_LINE);   // csqtt version — a new server is never 2.1 (the Version list below leaves it out). Untouched, the
@@ -1301,7 +1313,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   // or on the one address picked under Listen on.
   const [pin, setPin] = useState("");
   const lst = useListenState(node, (isWdtt || isCsqtt) ? ipPickerVal(hostSel, hostCustom) : "", "", "", pin);
-  const pickProto = p => {   // switching base re-suggests the name only if the field is still an untouched suggestion
+  const pickProto = p => { setOffKind("");   // switching base re-suggests the name only if the field is still an untouched suggestion
     const untouched = iface === sugAwg || iface === sugWg || iface === sugWdtt || iface === sugCsqtt || !iface.trim();
     if (p !== "existing" && untouched) setIface(p === "wg" ? sugWg : p === "wdtt" ? sugWdtt : p === "csqtt" ? sugCsqtt : sugAwg);
     if (p === "wdtt") {   // WDTT: seed the subnet + collision-free DTLS listen + internal-WG ports
@@ -1464,10 +1476,13 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
         <button class=${"chip c-awg" + (proto === "awg" ? " on" : "")} onClick=${() => pickProto("awg")}>AmneziaWG</button>
         ${ghost || !wdttOk ? null : html`<button class=${"chip c-wdtt" + (proto === "wdtt" ? " on" : "")} onClick=${() => pickProto("wdtt")}>WDTT</button>`}
         ${ghost || !csqttOk ? null : html`<button class=${"chip c-csqtt" + (proto === "csqtt" ? " on" : "")} onClick=${() => pickProto("csqtt")}>CSQTT</button>`}
+        ${ghost ? null : [["wdtt", "WDTT"], ["csqtt", "CSQTT"]].filter(([k]) => forksOff(k)).map(([k, l]) => html`<button type="button" key=${"off:" + k}
+          class="chip off" aria-expanded=${offKind === k} onClick=${() => setOffKind(o => o === k ? "" : k)}>${l}</button>`)}
         ${ghost ? null : html`<button type="button" class=${"adoptsw" + (adoptMode ? " on" : "")} aria-pressed=${adoptMode}
           title=${adoptMode ? T("Taking over an interface already on the node") : T("Create a new interface — switch on to take over one already on the node")}
           onClick=${() => setAdoptMode(v => !v)}>${T("Adopt existing")}</button>`}
       </div>
+      ${offKind ? html`<div class="hint" style="margin-top:8px">${offLine(offKind)}</div>` : null}
       ${adoptMode ? html`<div class="hint" style="margin-top:8px">${T("Taking over an interface already on the node — its keys and devices are kept.")}</div>` : null}
     </div>
     ${proto === "awg" && !existing ? html`<${AwgGenField} value=${gen} onChange=${setGen} no3=${no31} no2="" node=${node} nrec=${nrec}/>` : null}

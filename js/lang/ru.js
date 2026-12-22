@@ -7991,6 +7991,10 @@ export const STR = {
   "a {v1} server can't be taken over — create one from the panel": "сервер {v1} нельзя взять под управление — создайте его в панели",
   "This server runs {v1}, which can't be taken over: create one from the panel instead.": "На этом сервере работает {v1} — такой сервер нельзя взять под управление: создайте его в панели.",
   "{v1} isn't a version this panel offers": "{v1} — не та версия, которую предлагает эта панель",
+  "this node can't read a {v1} server's settings yet, and taking it over would switch its protection off — update the node first (its page offers \"update node to …\")":
+    "эта нода пока не умеет читать настройки сервера {v1}, и при захвате его защита выключилась бы — сначала обновите ноду (на её странице есть «обновить ноду до …»)",
+  "this server runs csqtt {v1}, and this node would start an older version in its place, cutting off its devices: csqtt is held at an older version here, or the node's failover server hasn't been set up yet. Let csqtt update on this node, or finish setting up the failover server, then try again":
+    "на этом сервере csqtt {v1}, а нода запустила бы вместо него версию старее, и его устройства перестали бы подключаться: csqtt здесь закреплён на старой версии или нода-резерв этой ноды ещё не настроена. Дайте csqtt обновиться на этой ноде или закончите настройку ноды-резерва и попробуйте снова",
   "this node can't run {v1} yet — update the node first (its page offers \"update node to …\")": "эта нода пока не умеет запускать {v1} — сначала обновите ноду (на её странице есть «обновить ноду до …»)",
   "The panel's QR codes show the new config at once; each device still has to import it.": "QR-коды панели сразу показывают новый конфиг; импортировать его каждому устройству всё равно нужно.",
   // Settings → Interfaces: the AmneziaWG 3.1 defaults (the six values a 3.1 create or switch takes)
@@ -8445,6 +8449,17 @@ export const STR = {
   "Changed device volume limit": "Изменён лимит трафика устройства",
   // csqtt 2.6: the two protections and «Calls» (js/csqtt-guard.js; card csqtt-26). `one|` = the singular verb (1, 21 …).
   "Scanner protection": "Защита от сканеров",
+  // csqtt-leftovers-1814: the take-over of a 2.6 server, the apps of a protected one, a server type switched off in Settings
+  "The server's VK account doesn't come across. After the take-over, give it again in the server's settings.":
+    "Аккаунт VK сервера не переносится. После приёма передайте его заново в настройках сервера.",
+  "The server's Dion account doesn't come across. After the take-over, give it again in the server's settings.":
+    "Аккаунт Dion сервера не переносится. После приёма передайте его заново в настройках сервера.",
+  "The server's VK and Dion accounts don't come across. After the take-over, give both again in the server's settings.":
+    "Аккаунты VK и Dion сервера не переносятся. После приёма передайте оба заново в настройках сервера.",
+  "A server with both protections on skips a chosen app it doesn't answer.":
+    "Сервер, где включены обе защиты, пропускает выбранное приложение, если не отвечает ему.",
+  "{v1} is switched off in {link}. Switch on one of its servers there to create it here.":
+    "{v1} выключен в разделе {link}. Включите там один из его серверов, чтобы создавать его здесь.",
   "Scanner protection and calls": "Защита от сканеров и звонки",
   "DTLS check": "Проверка по DTLS",
   "DTLS only": "Только DTLS",

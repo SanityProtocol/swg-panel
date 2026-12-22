@@ -1792,8 +1792,24 @@ def _csqtt_rule_snap(nodes, snaps, nid, snap=None):
         return snap
     other = (snaps or {}).get(p)
     other, snap = (other if isinstance(other, dict) else {}), (snap if isinstance(snap, dict) else {})
-    return {"csqtt_switches": bool(snap.get("csqtt_switches")) and bool(other.get("csqtt_switches")),
+    # …but the partner's word gates only the FIRST move (verify F25): a failover node is always enrolled new, so every set-up
+    # passes through «never reported», and a node already on 2.6 was named no build then — its next server's protections were
+    # stored off and its updates gone. One that runs 2.6 keeps 2.6; the partner that can't write them still gets none.
+    on26 = any(isinstance(r, dict) and str(r.get("line") or CSQTT_DEFAULT_LINE) == CSQTT_GUARD_LINE and _csqtt_bound(r.get("version"))
+               for r in (snap.get("csqtt") or []))
+    return {"csqtt_switches": bool(snap.get("csqtt_switches")) and (on26 or bool(other.get("csqtt_switches"))),
             "csqtt": [*(snap.get("csqtt") or []), *(other.get("csqtt") or [])]}
+def _csqtt_keep_store(inst, store):
+    """Write into a record what a csqtt 2.6 server's store says it runs — the protections, «Calls», the provider: a record without
+    them (absent = off, «Own call», VK) would switch them off on the next sync with nobody asking. For a server the panel records
+    from what the node reports (T-18) or takes over."""
+    if not isinstance(store, dict):
+        return
+    inst.update({_k: True for _k in CSQTT_GUARD_KEYS if store.get(_k) is True})
+    if store.get("vk_calls") in CSQTT_VK_CALLS[2:]:
+        inst["vk_calls"] = store["vk_calls"]
+    if store.get("prov") == "dion":
+        inst["prov"] = "dion"
 def _csqtt_line_names():
     """{line: the "X.Y" of its current build} where that differs from the line — line 2.5 runs 2.6 builds (D9), and the
     operator reads the build, not the line id (2026-12-15: «Version must read 2.6»). The line id stays the key everywhere."""
@@ -19402,7 +19418,7 @@ TURN_CLIENTS = {
                                                                                                    "linux":   {"name": "WINGS DeX", "github": "https://github.com/WINGS-N/WINGSV_DeX/releases"}}},
     # awg False: its own tunnel is WireGuard only — the app says so itself when a link carries AmneziaWG keys
     # (ConnectionLinkImport.swift), so it is never handed out for an AmneziaWG interface behind a proxy (sub.js turnGetApp)
-    "vkturnproxy": {"name": "VK TURN Proxy",  "encoder": "anton48", "csqtt_lines": ["2.1", "2.5"],  "scheme": "vkturnproxy://", "qr": False, "awg": False, "platforms": {"ios": {"github": "https://github.com/anton48/vk-turn-proxy-ios/releases", "appstore": "https://testflight.apple.com/join/ANm6cmDv", "autostart": True}}},   # iOS has no App Store listing; the app installs via TestFlight (the .ipa in Releases needs self-signing → advanced only)
+    "vkturnproxy": {"name": "VK TURN Proxy",  "encoder": "anton48", "csqtt_lines": ["2.1", "2.5"],  "csqtt_guarded": True, "scheme": "vkturnproxy://", "qr": False, "awg": False, "platforms": {"ios": {"github": "https://github.com/anton48/vk-turn-proxy-ios/releases", "appstore": "https://testflight.apple.com/join/ANm6cmDv", "autostart": True}}},   # iOS has no App Store listing; the app installs via TestFlight (the .ipa in Releases needs self-signing → advanced only)
     "freeturn":    {"name": "FreeTurn",       "encoder": "freeturn", "scheme": "freeturn://",    "platforms": {"android": {"github": "https://github.com/hackdiaz-dev/turn-proxy-android/releases", "autostart": True}}},
     "mysorez":     {"name": "VK TURN Proxy",  "encoder": "vktgz",    "scheme": None,             "platforms": {"android": {"github": "https://github.com/MYSOREZ/vk-turn-proxy-android/releases"}}},
     "sidecar":     {"name": "Sidecar",         "encoder": "sidecar",  "scheme": None,             "platforms": {   # the Go CLI ("sidecar" = a helper binary run beside WireGuard): hackdiaz-dev/free-turn-proxy ships client-<os>-<arch>; flags match the shared vk-turn-proxy family, so it drives cacggghp/Moroka8 relays too (per-author builds offered)
@@ -19420,9 +19436,12 @@ TURN_CLIENTS = {
     # other either way (csqtt25 rig, 2026-10-16), so a server of a line its app lacks offers that app nowhere (sub page,
     # peer card, Alternatives). Absent = 2.1 only: every app predating 2.5 speaks 2.1. amurcanov's own app follows the
     # server through the release pins, so it has both — and is offered only once a release of the server's line exists.
+    # csqtt_guarded: offered on a csqtt 2.6 server with BOTH protections on (docs/CSQTT-LEFTOVERS-1814-PLAN.md §0, run on 2.6.0:
+    # an app without the check connects while either is off, over the transport left). Ours pass; the iPhone app does not and
+    # stays by the operator's word (2026-12-16). Absent = such a server's page and card offer the app nowhere.
     # author_by_line (csqtt-26; the operator, 2026-12-15: «2.5 ours, 2.1 his»): the app a 2.5 server hands out is OUR build
     # (net.sanityprotocol.csqtt), 2.1's is amurcanov's own — read where the server's line is known, `author` elsewhere
-    "csqttapp":    {"name": "CSQTT", "author": "amurcanov", "author_by_line": {"2.5": "SanityProtocol"}, "encoder": "csqtt", "csqtt_lines": ["2.1", "2.5"], "scheme": "csqtt://", "qr": False,  "platforms": {"android": {"github": "https://github.com/amurcanov/csqtt/releases", "autostart": True,
+    "csqttapp":    {"name": "CSQTT", "author": "amurcanov", "author_by_line": {"2.5": "SanityProtocol"}, "encoder": "csqtt", "csqtt_lines": ["2.1", "2.5"], "csqtt_guarded": True, "scheme": "csqtt://", "qr": False,  "platforms": {"android": {"github": "https://github.com/amurcanov/csqtt/releases", "autostart": True,
                        "package": {"csqtt-app-2.5.": "net.sanityprotocol.csqtt", "v2.6.": "net.sanityprotocol.csqtt", "": "csqtt.quic.amurcanov"}}}},   # `package` by release: our 2.5.x builds and our 2.6.x (its own repository's v2.6.N) carry ours; every amurcanov release (his v2.5.0 too) and our mirror of his 2.1.9 carry his (aapt2: csqtt-app-2.1.9, 2.5.1–2.5.3, his v2.5.0) · amurcanov's CSQTT Android app (csqtt://connect v2 — see turn-artifacts.js csqttArtifact). autostart: its MainActivity registers a BROWSABLE csqtt:// intent-filter → Start fires the deeplink (one-tap), QR/copy stay as fallback
     # csqtt on the DESKTOP. amurcanov ships Android only, so until these there was no desktop csqtt client at all and a
     # desktop user of a csqtt server was offered nothing. Both are forks of amurcanov's own core — verified by git blob
@@ -19458,7 +19477,7 @@ TURN_CLIENTS = {
     # our 2.5.3 client for a sealed one, behind a SOCKS5 proxy (`up`) or a whole-system tunnel (`tun`). `cli`: a terminal
     # program run with the copied link, so it ranks after the apps of its band on the sub page and in the picker (operator,
     # 2026-10-28: "2.1 and 2.5, ranked last"), and the sub page shows its own steps (sub.js csqSocksSteps).
-    "csqsocks":    {"name": "csq-socks", "author": "SanityProtocol", "encoder": "csqtt", "cli": True, "csqtt_lines": ["2.1", "2.5"], "scheme": "csqtt://", "qr": False, "platforms": {
+    "csqsocks":    {"name": "csq-socks", "author": "SanityProtocol", "encoder": "csqtt", "cli": True, "csqtt_lines": ["2.1", "2.5"], "csqtt_guarded": True, "scheme": "csqtt://", "qr": False, "platforms": {
                        "linux":   {"github": "https://github.com/SanityProtocol/csq-socks/releases"},
                        "windows": {"github": "https://github.com/SanityProtocol/csq-socks/releases"}}},
     "qwdtt":       {"name": "qWDTT", "author": "SpaceNeuroX", "color": {"dark": "#22C3E6", "light": "#0E8FB0"}, "encoder": "qwdtt", "scheme": "qwdtt://", "qr": True, "platforms": {"android": {"github": "https://github.com/SpaceNeuroX/proxy-turn-vk-android/releases"}}},
@@ -36848,6 +36867,8 @@ def api(method, path, qs, body, deps):
             if _k in body:
                 if not isinstance(body.get(_k), bool):
                     return 400, {"ok": False, **perr("{v1} must be true or false", v1=_k), "code": "bad_request"}
+                if _csq_new and not _guard_new:
+                    continue                             # …whatever the body says (verify F24): the sheet sends both when one is turned off
                 inst[_k] = body[_k]
             elif _guard_new:
                 inst[_k] = True
@@ -37346,6 +37367,14 @@ def api(method, path, qs, body, deps):
                 if _ln not in (_snap.get("csqtt_lines") or []):
                     return 400, {"ok": False, **perr("this node can't run {v1} yet — update the node first (its page offers \"update node to …\")", v1=_csqtt_line_name(_ln)), "code": "node_too_old"}
                 inst["line"] = _ln
+        # A csqtt 2.6 server has settings of its own, and phones a build below 2.6 strands (docs/CSQTT-LEFTOVERS-1814-PLAN.md §1).
+        if _csqtt_bound(_cd.get("version")):
+            if _cd.get("store_found", True) and "store" not in _cd:     # a noded that can't say what is set there: it would go unsaid
+                return 400, {"ok": False, **perr("this node can't read a {v1} server's settings yet, and taking it over would switch its protection off — update the node first (its page offers \"update node to …\")", v1=_csqtt_line_name(inst.get("line"))), "code": "node_too_old"}
+            if not _csqtt_bound(_csqtt_target(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), inst.get("line"),
+                                              _turn_hold_get(nid, _csqtt_hold_svc(inst.get("line"))))):
+                return 400, {"ok": False, **perr("this server runs csqtt {v1}, and this node would start an older version in its place, cutting off its devices: csqtt is held at an older version here, or the node's failover server hasn't been set up yet. Let csqtt update on this node, or finish setting up the failover server, then try again", v1=str(_cd.get("version"))[:16]), "code": "version_older"}
+            _csqtt_keep_store(inst, _cd.get("store"))
         fork = (body.get("fork") or "").strip() or _csqtt_default_fork()
         if (TURN_SERVERS.get(fork) or {}).get("kind") != "csqtt":
             return 400, {"ok": False, **perr("unknown csqtt fork: {v1}", v1=fork), "code": "bad_request"}
@@ -41186,15 +41215,9 @@ class Handler(BaseHTTPRequestHandler):
                 # node to switch a server nobody asked to switch. 2.1 is the absent value.
                 if _fam == "csqtt" and _CSQTT_LINE_RE.match(str(_rep.get("line") or "")) and _rep.get("line") != CSQTT_DEFAULT_LINE:
                     _inst["line"] = _rep["line"]
-                # csqtt 2.6's protections and «Calls», the same way: the store says what the server runs, and a record without
-                # them (absent = off, «Own call») would switch them off on the next sync with nobody asking (review F3)
-                _st = _rep.get("store") if _fam == "csqtt" else None
-                if isinstance(_st, dict):
-                    _inst.update({_k: True for _k in CSQTT_GUARD_KEYS if _st.get(_k) is True})
-                    if _st.get("vk_calls") in CSQTT_VK_CALLS[2:]:
-                        _inst["vk_calls"] = _st["vk_calls"]
-                    if _st.get("prov") == "dion":       # card calls: absent = VK — a Dion server taken over would turn VK at its first sync
-                        _inst["prov"] = "dion"
+                # csqtt 2.6's protections and «Calls», the same way (review F3)
+                if _fam == "csqtt":
+                    _csqtt_keep_store(_inst, _rep.get("store"))
                 # ⚠️⚠️ ITS USERS COME ACROSS IN THE SAME PASS, BEFORE THE RECORD EXISTS. This was learned by
                 # losing two of them. The entry above reasoned that recording was safe because the node's
                 # `pw_seen` fail-safe refuses to reap on an empty desired set — true, but ONLY while the node

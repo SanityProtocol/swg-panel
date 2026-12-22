@@ -514,14 +514,17 @@ _CSQTT_LINK_STORE = ("vk_calls", "teams_links", "dion_room", "prov")
 
 
 def _running_store(snap):
-    """{iface: {vk_calls, teams_links, dion_room, prov}} of a node's csqtt 2.6 servers: what the server RUNS that our own app's
+    """{iface: {vk_calls, teams_links, dion_room, prov, guard}} of a node's csqtt 2.6 servers: what the server RUNS that our own app's
     link carries (card calls, docs/CALLS-PLAN.md §2.6) — its way, its own VK Teams links and Dion room (guests join them, no
-    secret), its provider. Only the keys the store has; a server without them, none."""
+    secret), its provider. Only the keys the store has; a server without them, none. `guard`: both its protections
+    are on, so the page offers only the apps such a server answers (catalog csqtt_guarded)."""
     xs = snap.get("csqtt")
     out = {}
     for x in (xs.values() if isinstance(xs, dict) else xs if isinstance(xs, list) else ()):
         if isinstance(x, dict) and isinstance(x.get("iface"), str) and isinstance(x.get("store"), dict):
             st = {k: x["store"][k] for k in _CSQTT_LINK_STORE if k in x["store"]}
+            if x["store"].get("ice_lock") is True and x["store"].get("dtls_only") is True:
+                st["guard"] = True
             if st:
                 out[x["iface"]] = st
     return out

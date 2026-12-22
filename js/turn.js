@@ -1072,12 +1072,14 @@ export function pickerEntries(f, os, line) {   // `line`: a csqtt line's tab —
   return out.sort((a, b) => rank(a) - rank(b) || ((b.autostart ? 1 : 0) - (a.autostart ? 1 : 0)) || ((b.native ? 1 : 0) - (a.native ? 1 : 0)) || String(a.name).localeCompare(String(b.name)));
 }
 // pickerEntries for a server: a csqtt-kind fork's apps narrowed to those that speak the line it runs ("" = 2.1), as the
-// sub page, the device card and its Alternatives list them.
-export function appEntries(fork, line, os) {
+// sub page, the device card and its Alternatives list them. `guard`: a server with both protections on (csqttGuarded) — only
+// the apps such a server is offered with (catalog csqtt_guarded).
+export function appEntries(fork, line, os, guard) {
   const f = turnForkList().find(x => x.id === fork) || { id: fork };
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
   const ln = line || CSQTT_DEFAULT_LINE;
-  return pickerEntries(f, os).filter(en => f.kind !== "csqtt" || ((cmap[en.cid] || {}).csqtt_lines || [CSQTT_DEFAULT_LINE]).includes(ln));
+  return pickerEntries(f, os).filter(en => f.kind !== "csqtt" || (((cmap[en.cid] || {}).csqtt_lines || [CSQTT_DEFAULT_LINE]).includes(ln)
+    && (!guard || (cmap[en.cid] || {}).csqtt_guarded)));
 }
 // The app a server hands out on an OS — the sub page's turnGetApp(…, "default") (sub.js), so Settings' picker, a device's card
 // and the user's page name the same one: for a csqtt line other than 2.1 its own stored choice ("csqtt@<line>") when the list
@@ -1098,9 +1100,9 @@ export function defaultAppKey(fork, line, os, entries) {
 // The app a device's WDTT / csqtt card shows (1.8.13 item 5): what the user's page hands out on Android — the first OS of
 // every app list and the phone its QR is for — else on the first OS with an app for this server. "Not offered on Android"
 // shows the list's first app all the same: the card is the operator's view of a working link. {os, entry} or null.
-export function cardApp(fork, line) {
+export function cardApp(fork, line, guard) {
   for (const [os] of _OS_TABS) {
-    const es = appEntries(fork, line, os);
+    const es = appEntries(fork, line, os, guard);
     if (!es.length) continue;
     const k = defaultAppKey(fork, line, os, es);
     return { os, entry: es.find(en => en.key === k) || es[0] };
@@ -1272,6 +1274,7 @@ export function TurnAppsPicker({ ctl, offered }) {
       <div class="hint csq-linehint">${line === "mrtt" ? T("The apps MRTT servers hand out. Where you haven't chosen, the first below that speaks MRTT; csqtt's own choices never apply to it.")
         : line === "2.5"
         ? T("The apps {v1} servers hand out. Where you haven't chosen, {v1} gets 2.1's app if it speaks {v1}, else the first that does — shown below.", { v1: csqttLineTag("2.5") })
+          + " " + T("A server with both protections on skips a chosen app it doesn't answer.")
         : T("The apps 2.1 servers hand out — and {v1} servers too, where you haven't chosen for {v1} and the app speaks it.", { v1: csqttLineTag("2.5") })}</div>` : null}
     <div class="osapp-hd">${T("Select an app for each OS")}</div>
     <div class=${"osapp" + (openOs ? " menuopen" : "")} onClick=${ev => ev.stopPropagation()}>

@@ -1078,6 +1078,8 @@ textarea.ta::-webkit-scrollbar-thumb:hover{background:var(--dim)}
   border:1px solid var(--line);color:var(--dim);display:flex;align-items:center;gap:6px;transition:all .15s}
 .chip:hover{color:var(--ink)}
 .chip.on{color:var(--ink);border-color:var(--brand);background:color-mix(in srgb,var(--brand) 10%,transparent)}
+.chip.off{color:var(--faint);border-style:dashed;background:none}   /* a type whose server forks are all off in Settings: a tap says so */
+.chip.off:hover{color:var(--dim)}
 /* protocol picker (Load new interface): AmneziaWG=purple, WireGuard=green, Existing=orange when selected */
 .proto3{flex-wrap:wrap}
 .chip.c-awg.on{color:#C9B6FF;border-color:#B49BF7;background:color-mix(in srgb,#B49BF7 16%,transparent)}

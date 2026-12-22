@@ -19,6 +19,7 @@ import { Store, api, bus, useStore } from "./store.js";
 import { targetType, iTypeOf, kindOf, nodeStale, ghostIface, turnProxiesFor, tgtXfer, isSelfContainedTgt, peerUncategorised } from "./model.js";
 import { go } from "./router.js";
 import { turnFork, turnColor, turnClientColor, turnClientAuthor, turnForkList, forkLabel } from "./turn-catalog.js";
+import { csqttGuarded } from "./csqtt-guard.js";
 import {
   Ic, ICON, Tag, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow,
   Popover, CapList, useCapped, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, closeModals, openConfirm,
@@ -333,7 +334,7 @@ export function targetsWarnVk(targets) {
 }
 function csqttCardNeedsVk(t) {
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
-  const ca = cardApp(csqttRunFork(rb), rb.line || "");
+  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));
   const cid = (ca && ca.entry.cid) || "";
   const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
   if (!cid || typeof SWGTurn === "undefined") return false;
@@ -1592,7 +1593,7 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
   const inp = csqttArtInput(peer, t);
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
   const clientIds = csqttClientIds(rb);   // the apps of the server's fork and line (Alternatives shows them when there are several)
-  const ca = cardApp(csqttRunFork(rb), rb.line || "");   // the app the user's page hands out on Android (item 5)
+  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));   // the app the user's page hands out on Android (item 5)
   const dc = useCsqttCfg(inp, (ca && ca.entry.cid) || clientIds[0] || "csqttapp", ca && ca.os);
   // A csqtt:// link carries the user's VK hashes again (card calls); the app that cannot take a link without one (MCRF) says so.
   const vkNote = dc.art && dc.art.vkMissing ? html`<div class="hint vk-note">${peer.user_id == null
@@ -1636,10 +1637,12 @@ export function wdttClientIds(fork) {
 // The apps a csqtt server can be reached with: its fork's, minus those of another csqtt line — 2.1 and 2.5 do not speak
 // to each other (csqtt_lines in the catalog; absent = 2.1 only). A server with no line — a node that reports none, or no
 // report yet — is a 2.1 one, as the link builder (csqttArtInput) and the sub page read it, so an app without 2.1 (Rawline)
-// is not offered there: listing it would hand out a 2.1 link it cannot use.
+// is not offered there: listing it would hand out a 2.1 link it cannot use. One with both protections on: the apps it is
+// offered with (csqtt_guarded).
 export function csqttClientIds(rb) {
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
-  return wdttClientIds(csqttRunFork(rb)).filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1"));
+  return wdttClientIds(csqttRunFork(rb)).filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1")
+    && (!csqttGuarded(rb) || cmap[cid].csqtt_guarded));
 }
 // The csqtt fork whose apps a server's devices use: the one of the line it RUNS, as the user's page reads it (sub.js
 // csqttRunFork, line for line). During a switch, or after one the node undid, the snapshot row names the fork the record
@@ -1753,7 +1756,7 @@ export function WdttConfigSheet({ peer, t, kind }) {
   // OS and app (cardApp takes the first OS with an app, as this list does).
   const line = cs ? (rb.line || "") : "";
   const ordered = o => {
-    const es = appEntries(fork, line, o), k = defaultAppKey(fork, line, o, es), d = es.find(en => en.key === k);
+    const es = appEntries(fork, line, o, cs && csqttGuarded(rb)), k = defaultAppKey(fork, line, o, es), d = es.find(en => en.key === k);
     return [...new Set((d ? [d] : []).concat(es).map(en => en.cid))].filter(id => cmap[id]).map(id => ({ id, ...cmap[id] }));
   };
   const osList = _OS_TABS.map(([o]) => o).filter(o => ordered(o).length);

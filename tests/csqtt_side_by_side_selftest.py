@@ -142,7 +142,7 @@ try:
     N._csqtt_procs = lambda: [STOCK, SIDE, OURS]
     N._csqtt_load = lambda: {"csqtt2": {}}
     N._csqtt_store_probe = lambda cfg, fresh=False, pid=None: ({"pw" + cfg[-2:]: {"comment": "", "vk_hash": "",
-                                                                                 "expires_at": 0, "is_deactivated": False}}, True)
+                                                                                 "expires_at": 0, "is_deactivated": False}}, True, {})
     N._proc_container = lambda pid: ""
     N._csqtt_exe_version = lambda pid: VERS.get(pid)
     cands = {c["iface"]: c for c in N.csqtt_candidates()}
