@@ -360,7 +360,7 @@ MECH = """table inet swg_mech {
 
 \tchain pre {
 \t\ttype filter hook prerouting priority mangle - 10; policy accept;
-\t\tip saddr 10.50.0.0/24 fib daddr type != local meta l4proto . th dport @mps_10_50_0_0_24 counter packets 5 bytes 300 drop
+\t\tip saddr 10.50.0.0/24 fib daddr type != local ip protocol . th dport @mps_10_50_0_0_24 counter packets 5 bytes 300 drop
 \t\tip saddr 10.50.0.0/24 fib daddr type != local ct state new add @psc_10_50_0_0_24 { ip saddr limit rate over 200/second burst 5 packets } add @pscf_10_50_0_0_24 { ip saddr timeout 10m } counter packets 594 bytes 35640 drop
 \t}
 }

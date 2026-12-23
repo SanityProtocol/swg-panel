@@ -161,7 +161,7 @@ def run_checks(N, label=""):
 
 \tchain pre {
 \t\ttype filter hook prerouting priority mangle - 10; policy accept;
-\t\tip saddr 10.8.0.0/24 fib daddr type != local meta l4proto . th dport @mps_10_8_0_0_24 counter packets 3 bytes 180 drop
+\t\tip saddr 10.8.0.0/24 fib daddr type != local ip protocol . th dport @mps_10_8_0_0_24 counter packets 3 bytes 180 drop
 \t\tip saddr 10.8.0.0/24 fib daddr type != local ct state new meter psc_10_8_0_0_24 size 65535 { ip saddr limit rate over 200/second burst 200 packets } add @pscf_10_8_0_0_24 { ip saddr timeout 10m } counter packets 41 bytes 2460 drop
 \t\tip saddr 10.9.0.0/24 fib daddr type != local ct state new meter psc_10_9_0_0_24 size 65535 { ip saddr limit rate over 200/second burst 200 packets } add @pscf_10_9_0_0_24 { ip saddr timeout 10m } counter packets 0 bytes 0 drop
 \t}

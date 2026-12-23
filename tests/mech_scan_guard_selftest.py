@@ -37,18 +37,24 @@ existing `portscan` mechanism (same subnets); its only new wire input is `scan_a
       BOTH @scf and @pscf (the panel's attribution); with both flags cut to 30 s by hand, its next try to a new server is
       dropped by (a) and both flags are back near 600 s; the reader names it
 
-[1]–[7] and [9] are hermetic: swg-noded imported, `run` stubbed (mirrors tests/mech_portscan_burst_selftest.py). [8], [10] and
+ [12] every rule that looks a protocol and a port up in an interval set says `ip protocol . th dport`, never `meta l4proto . th
+      dport`: an nft before 1.1.0 writes a byte swap for `meta l4proto` that newer kernels refuse, and the whole table with it.
+      Read from the text, since this machine's own nft and kernel may take both
+ [13] a refused load records nothing: the next passes try again by themselves, and the table loads once the box takes it; a
+      table that stands is not loaded again
+
+[1]–[7], [9], [12] and [13] are hermetic: swg-noded imported, `run` stubbed (mirrors tests/mech_portscan_burst_selftest.py). [8], [10] and
 [11] run the real nft / kernel, as root or through `sudo -n`, inside `unshare --net` (the namespaces die with the command; the
 host's ruleset is never read or written; the router has only connected routes, the far end is TEST-NET-2 and answers nothing);
 without either they are SKIPPED, and say so — never passed. The full cell set is the rig's job (root, netns):
 .campaign/rigs/portscan-burst-rig.sh.
 Run: python3 tests/mech_scan_guard_selftest.py
-     --perturb   eleven plants, each on its own: the flag's renew turned into a plain add, the allowlist guard dropped,
+     --perturb   fifteen plants, each on its own: the flag's renew turned into a plain add, the allowlist guard dropped,
                  scanallow built with no allowlist, the private-destination guard removed, the scanallow set without
                  auto-merge, `ct state new` back behind @scanports in (a) and in (b) and behind fib in the 200/s rule,
-                 (a) cutting by @pscf again, (b) not adding to @pscf, (a) not renewing @pscf — each must turn its own check
-                 red. Prints "PERTURB OK", exit 0 (exit 1 if a plant stayed green); a plant whose check was SKIPPED is
-                 named as such.
+                 (a) cutting by @pscf again, (b) not adding to @pscf, (a) not renewing @pscf, `meta l4proto` back in each
+                 of the three rules, a refused load recorded as loaded — each must turn its own check red.
+                 Prints "PERTURB OK", exit 0 (exit 1 if a plant stayed green); a plant whose check was SKIPPED is named as such.
 """
 import importlib.machinery, importlib.util, os, re, subprocess, sys, tempfile, types
 
@@ -331,8 +337,8 @@ def run_checks(N, label=""):
 
 \tchain pre {
 \t\ttype filter hook prerouting priority mangle - 10; policy accept;
-\t\tip saddr 10.8.0.0/24 ct state new meta l4proto . th dport @scanports ip saddr != @scanallow ip saddr @scf_10_8_0_0_24 ip daddr != @priv fib daddr type != local update @scf_10_8_0_0_24 { ip saddr timeout 10m } update @pscf_10_8_0_0_24 { ip saddr timeout 10m } counter packets 7 bytes 420 drop
-\t\tip saddr 10.8.0.0/24 ct state new meta l4proto . th dport @scanports ip saddr != @scanallow ip daddr != @priv fib daddr type != local ip saddr . ip daddr != @scs_10_8_0_0_24 add @scs_10_8_0_0_24 { ip saddr . ip daddr timeout 1h } meter scm_10_8_0_0_24 size 65535 { ip saddr limit rate over 15/hour burst 15 packets } add @scf_10_8_0_0_24 { ip saddr timeout 10m } add @pscf_10_8_0_0_24 { ip saddr timeout 10m } counter packets 1 bytes 60 drop
+\t\tip saddr 10.8.0.0/24 ct state new ip protocol . th dport @scanports ip saddr != @scanallow ip saddr @scf_10_8_0_0_24 ip daddr != @priv fib daddr type != local update @scf_10_8_0_0_24 { ip saddr timeout 10m } update @pscf_10_8_0_0_24 { ip saddr timeout 10m } counter packets 7 bytes 420 drop
+\t\tip saddr 10.8.0.0/24 ct state new ip protocol . th dport @scanports ip saddr != @scanallow ip daddr != @priv fib daddr type != local ip saddr . ip daddr != @scs_10_8_0_0_24 add @scs_10_8_0_0_24 { ip saddr . ip daddr timeout 1h } meter scm_10_8_0_0_24 size 65535 { ip saddr limit rate over 15/hour burst 15 packets } add @scf_10_8_0_0_24 { ip saddr timeout 10m } add @pscf_10_8_0_0_24 { ip saddr timeout 10m } counter packets 1 bytes 60 drop
 \t\tip saddr 10.8.0.0/24 ct state new ip saddr != @scanallow fib daddr type != local meter psc_10_8_0_0_24 size 65535 { ip saddr limit rate over 200/second burst 200 packets } add @pscf_10_8_0_0_24 { ip saddr timeout 10m } counter packets 0 bytes 0 drop
 \t}
 }
@@ -391,6 +397,33 @@ def run_checks(N, label=""):
     check("[9] `ct state new` comes right after `ip saddr <subnet>` in every rule that has it, with an allowlist and without",
           n9 == 12 and not bad9, {"rules": n9, "out of order": bad9[:3]})
 
+    # [12] no rule puts `meta l4proto` into a concatenation: an nft before 1.1.0 writes a byte swap for it that newer kernels refuse,
+    # the whole table with it. By its text: this machine's own nft and kernel may well take it.
+    t12 = render(N, mech=dict(MECH, **{"10.9.0.0/24": ["smtp", "quic", "portscan"]}))
+    n12 = [l for l in lines_of(t12) if "@mps_" in l or "@scanports" in l]
+    check("[12] every rule that looks a protocol and port up in an interval set says `ip protocol . th dport`, never `meta l4proto . …`",
+          len(n12) >= 5 and any("@mps_" in l for l in n12) and all("ip protocol . th dport @" in l for l in n12) and "meta l4proto ." not in t12,
+          {"rules": len(n12), "wrong": [l[:110] for l in n12 if "ip protocol . th dport @" not in l][:3]})
+
+    # [13] a refused load records nothing, so the next pass tries again by itself; a table that stands is left alone.
+    nft13, loads, rc13 = FakeNft(), [], [1]
+    def run13(args, *a, **k):
+        if args[:2] == ["nft", "-f"] and rc13[0]:
+            loads.append("refused")
+            return types.SimpleNamespace(returncode=1, stdout="", stderr="Error: Could not process rule: Operation not supported")
+        if args[:2] == ["nft", "-f"]:
+            loads.append("loaded")
+        return nft13.run(args, *a, **k)
+    N.GEO_DIR = tempfile.mkdtemp(prefix="scangeo-")
+    N.run = run13
+    r1, r2, r3, r4 = ({"changed": 0, "errors": []} for _ in range(4))
+    N._ensure_mech_block(MECH, r1); N._ensure_mech_block(MECH, r2)
+    rc13[0] = 0
+    N._ensure_mech_block(MECH, r3); N._ensure_mech_block(MECH, r4)
+    check("[13] a refused table is tried again on every pass and loads once the box takes it; one that stands is not loaded again",
+          loads == ["refused", "refused", "loaded"] and r1["errors"] and r2["errors"] and not r3["errors"] and r4["changed"] == 0,
+          {"loads": loads, "errors": [r1["errors"], r2["errors"], r3["errors"]], "changed": r4["changed"]})
+
     # [10] [11] the two flags on the real kernel (SG-BEH F1, its cell c2a): one RIG run, two sources on 10.8.0.0/24, and the
     # reader (_block_activity) on the table as the kernel lists it after both — what the panel attributes.
     sec, why = live_rig(text)
@@ -439,11 +472,28 @@ if "--perturb" in sys.argv:
             ('set scanallow { typeof ip saddr; flags interval; auto-merge; elements = { " + ", ".join(_sa)',
              'set scanallow { typeof ip saddr; flags interval; elements = { " + ", ".join(_sa)', "[8]"),
         "(a) checks @scanports before ct state new":
-            (' ct state new meta l4proto . th dport @scanports " + _na +         # the flag',
-             ' meta l4proto . th dport @scanports ct state new " + _na +         # the flag', "[9]"),
+            (' ct state new ip protocol . th dport @scanports " + _na +         # the flag',
+             ' ip protocol . th dport @scanports ct state new " + _na +         # the flag', "[9]"),
         "(b) checks @scanports before ct state new":
-            (' ct state new meta l4proto . th dport @scanports " + _na +         # source',
-             ' meta l4proto . th dport @scanports ct state new " + _na +         # source', "[9]"),
+            (' ct state new ip protocol . th dport @scanports " + _na +         # source',
+             ' ip protocol . th dport @scanports ct state new " + _na +         # source', "[9]"),
+        "the port-drop rule says meta l4proto again":
+            ('fib daddr type != local ip protocol . th dport @" + _mech_ports(S)',
+             'fib daddr type != local meta l4proto . th dport @" + _mech_ports(S)', "[12]"),
+        "(a) says meta l4proto again":
+            (' ct state new ip protocol . th dport @scanports " + _na +         # the flag',
+             ' ct state new meta l4proto . th dport @scanports " + _na +         # the flag', "[12]"),
+        "(b) says meta l4proto again":
+            (' ct state new ip protocol . th dport @scanports " + _na +         # source',
+             ' ct state new meta l4proto . th dport @scanports " + _na +         # source', "[12]"),
+        "a refused load is recorded as loaded":
+            ('''        if rc == 0:
+            with contextlib.suppress(OSError):
+                open(sigf, "w").write(sig)
+            res["changed"] += 1
+        else:
+            res["errors"].append("mech block nft load failed")''',
+             '''        res["changed"] += 1''', "[13]"),
         "the 200/s rule checks fib (and the allowlist) before ct state new":
             (' ct state new " + _na + "fib daddr type != local meter "',
              ' " + _na + "fib daddr type != local ct state new meter "', "[9]"),

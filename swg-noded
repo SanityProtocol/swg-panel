@@ -9150,8 +9150,12 @@ def _ensure_mech_block(mech, res, scan_allow=()):
         # with no xt_string the torrent PORT-HINT dropped silently while the signature counter (the only
         # torrent number harvested) stayed at 0 — indistinguishable from "nobody is torrenting". The CPU-free
         # mandate is about per-packet SCANNING; a counter on a terminal drop rule is not that.
+        # ⚠️ `ip protocol`, NEVER `meta l4proto`, BESIDE A PORT IN AN INTERVAL SET. An nft before 1.1.0 (Debian 12's 1.0.6, Ubuntu
+        # 24.04's 1.0.9 before 1ubuntu0.2) writes a byte swap for that one-byte field, and kernels from late 2026 refuse it — the
+        # WHOLE table with it, so no SMTP / QUIC / port-scan drop at all. Every rule here is IPv4 (`ip saddr S`): the same field.
+        # Not in the signature: a table that loaded with the old words is right and stays; a node that had none tries every pass.
         for S in sorted(portsets):                                # ONE port-drop rule per subnet (all its port mechanisms)
-            lines.append("    ip saddr " + S + " fib daddr type != local meta l4proto . th dport @" + _mech_ports(S) + " counter drop")
+            lines.append("    ip saddr " + S + " fib daddr type != local ip protocol . th dport @" + _mech_ports(S) + " counter drop")
         # ⚠️ SCAN GUARD (docs/SCAN-GUARD-PLAN.md) — a SWEEP is one source reaching many DIFFERENT servers on a management
         # port; a real user re-hits a known handful. Measured on prod 2026-10-10: malware swept 27–35 distinct :22 hosts
         # an hour (46–60 /24s, never revisiting); no legit USER touched these ports, and the only legit high-fan-out
@@ -9176,11 +9180,11 @@ def _ensure_mech_block(mech, res, scan_allow=()):
         _na = "ip saddr != @scanallow " if _sa else ""
         if meters:
             for S in sorted(meters):                              # (a) a source the SWEEP meter flagged → drop its new PUBLIC scan-port connections and RENEW
-                lines.append("    ip saddr " + S + " ct state new meta l4proto . th dport @scanports " + _na +         # the flag (update, not add: a persistent sweeper stays
+                lines.append("    ip saddr " + S + " ct state new ip protocol . th dport @scanports " + _na +         # the flag (update, not add: a persistent sweeper stays
                              "ip saddr @" + _mech_scanflag(S) + " ip daddr != @priv fib daddr type != local update @" + _mech_scanflag(S) +   # cut; one that stops is released ~600 s
                              " { ip saddr timeout 600s } update @" + _mech_flagged(S) + " { ip saddr timeout 600s } counter drop")   # after its last attempt; @pscf with it). priv/fib only for a flagged source; its INTERNAL access is untouched.
             for S in sorted(meters):                              # (b) count DISTINCT PUBLIC destinations; past SCAN_B in the window flag the
-                lines.append("    ip saddr " + S + " ct state new meta l4proto . th dport @scanports " + _na +         # source (→ @scf, which (a) cuts by, and the @pscf the panel attributes) and drop this packet.
+                lines.append("    ip saddr " + S + " ct state new ip protocol . th dport @scanports " + _na +         # source (→ @scf, which (a) cuts by, and the @pscf the panel attributes) and drop this packet.
                              "ip daddr != @priv fib daddr type != local ip saddr . ip daddr != @" + _mech_scanseen(S) + # priv + fib BEFORE the count: a private / internal / node-local destination is not a public sweep.
                              " add @" + _mech_scanseen(S) + " { ip saddr . ip daddr timeout " + str(SCAN_WIN_S) + "s } "
                              "meter " + _mech_scanmeter(S) + " { ip saddr limit rate over " + str(SCAN_B) + "/" + SCAN_WIN_UNIT +
