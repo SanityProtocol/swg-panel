@@ -29893,6 +29893,10 @@ def _mcalls_check_vk(st):
         return None                                 # four leases at once: phones are being served — nothing learned
     if r.status in (401, 403, 404):
         return {"s": "bad", "k": "refused"}         # this MRTT no longer takes such a grant
+    try:                                            # MRTT says "session" for any failure there, no way to VK included
+        socket.create_connection(("vk.ru", 443), 5).close()
+    except OSError:
+        return {"s": "bad", "k": "net"}
     return {"s": "bad", "k": "vk", "v": re.sub(r"[^a-z-]", "", r.headers.get("MRTT-VK-Stage") or "")[:24]}
 
 def _mcalls_check_once():

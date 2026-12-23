@@ -37,6 +37,7 @@ PLANTS = {
     "account-argv": ("[4]", NODED, "_mcalls_path(\"account.key\"), \"--provider-import\", MCALLS_ACCOUNT], input_text=json.dumps(rec), timeout=30)",
                      "_mcalls_path(\"account.key\"), \"--provider-import\", MCALLS_ACCOUNT, json.dumps(rec)], input_text=json.dumps(rec), timeout=30)"),
     "nat": ("[5]", NODED, "| {v for _s, _o, t, v in (own[1] if own else ()) if t == 1})", ")"),
+    "vk-net": ("[5]", NODED, "        return {\"s\": \"bad\", \"k\": \"net\"}\n", "        pass\n"),
     "alias": ("[5]", NODED, "        if a and any(t == 5 for _s, _o, t, _v in a[1]):", "        if False:"),
     "one-miss": ("[5]", NODED, "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 3:", "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 1:"),
     "mirror-name": ("[6]", PANEL, "    if not _MRTT_VER_RE.match(x):\n        return \"\", \"\"\n    p = _mdtt", "    p = _mdtt"),
@@ -212,6 +213,21 @@ try:
         return 0, HOSTS.get(name, [])
     N._dns_ask = ask
     N._mcalls_alive = lambda w: True
+    class Conn:                                       # the helper's answer: MRTT's word for any failure to get a token
+        def __init__(self, *a, **k): pass
+        request = close = lambda self, *a, **k: None
+        getresponse = lambda self: type("R", (), {"status": 502, "headers": {"MRTT-VK-Stage": "session"}, "read": lambda s, n=0: b""})()
+    _conn, _dial, REACH = N.http.client.HTTPSConnection, N.socket.create_connection, [True]
+
+    def dial(addr, *a, **k):
+        if not REACH[0]:
+            raise OSError("no way")
+        return type("S", (), {"close": lambda s: None})()
+    N.http.client.HTTPSConnection, N.socket.create_connection = Conn, dial
+    os.makedirs(path("accounts"), exist_ok=True); open(path("accounts", N.MCALLS_ACCOUNT + ".enc"), "w").close()
+    a1 = N._mcalls_check_vk(N._mcalls_state()); REACH[0] = False; a2 = N._mcalls_check_vk(N._mcalls_state())
+    N.http.client.HTTPSConnection, N.socket.create_connection = _conn, _dial; os.unlink(path("accounts", N.MCALLS_ACCOUNT + ".enc"))
+    check("a sign-in VK refuses is told from a VK that does not answer", (a1, a2) == ({"s": "bad", "k": "vk", "v": "session"}, {"s": "bad", "k": "net"}), (a1, a2))
     N._mcalls_check_vk = lambda st: {"s": "ok"}
     sync(want())
     HOSTS["vpn.example.org"] = [(1, "vpn.example.org", 1, "10.0.0.5")]

@@ -57,6 +57,7 @@ PLANTS = {
                    '    host = node_public_ip(snap)\n    port = listen.rsplit'),
     "count-cut": ("[4]", "panel", 'if by[pick][0] == "server" and not _mcalls_cut(', 'if by[pick][0] == "server" and bool('),
     "one-reason": ("[4]", "panel", '    if failover or arr.get("s") == "ok" or "port" in out or "node" in out:', '    if failover or out or arr.get("s") == "ok":'),
+    "vk-net-as-signin": ("[4]", "panel", '    if k == "net":\n        return perr("this node cannot reach VK")\n', ""),
     "cname-record": ("[4]", "panel", "    if host and not _ip_literal(host) and not own_name:", "    if host and not _ip_literal(host):"),
     "give-kept": ("[7]", "panel", '        if g and st.get("given") == g["id"]:', "        if False:"),
     "js-sa": ("[8]", "js", '(sa ? "&sa=" + csqttUrlEnc(sa) : "")', '""'),
@@ -304,7 +305,9 @@ try:
     REP["a"] = green(D, vk={"s": "bad", "k": "vk", "v": "session"}); sync("a")
     n_ = view("a")
     check("a later red check: the link stays, the Overview names the reason and how many devices", sub_sa("p1") == panel_sa("p1") == was
-          and any("VK signed this account out" in str(i) and "cannot connect: 1" in str(i) for i in n_.get("issues") or []), n_.get("issues"))
+          and any("VK does not take this sign-in any more" in str(i) and "cannot connect: 1" in str(i) for i in n_.get("issues") or []), n_.get("issues"))
+    REP["a"] = green(D, vk={"s": "bad", "k": "net"}); sync("a")
+    check("…a node that cannot reach VK is not told to sign in again", any("cannot reach VK" in str(i) and "sign in" not in str(i) for i in view("a").get("issues") or []), view("a").get("issues"))
     REP["a"] = green(D); sync("a")
     check("…and green again: no issue", not any("MRTT" in str(i) for i in view("a").get("issues") or []))
     a1 = req("/api/mrtt/calls", {"node": "a", "domain": "n.calls.example"})

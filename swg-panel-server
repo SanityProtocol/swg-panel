@@ -12120,8 +12120,10 @@ def _mcalls_vk_why(v):
         return perr("the program that makes the calls does not answer")
     if k == "refused":
         return perr("this version of MRTT refuses the request")
+    if k == "net":
+        return perr("this node cannot reach VK")
     if stage == "session":
-        return perr("VK signed this account out — sign in again")
+        return perr("VK does not take this sign-in any more — sign in again")
     if stage == "token-ip":
         return perr("VK takes this sign-in only from the place it was made — sign in with cookies")
     return perr("VK did not give a call ({v1})", v1=stage or k or "?")
