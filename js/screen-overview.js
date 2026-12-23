@@ -1746,7 +1746,11 @@ export function Overview() {
     ${(() => {
       // Each group a row, keyed so a phone can set one aside (operator, 2026-10-29: "dismiss … move it to bottom, and keep there")
       const awaySet = m ? attnRead() : new Set();
+      const mcRow = x => [x.key, html`<div class=${"attn-row svc " + x.sev} key=${x.key} onClick=${() => openModal(html`<${McSetupSheet} node=${x.id}/>`)}>
+            <span class=${"svc-badge " + x.sev}><${Ic} i="warn"/>${x.sev === "critical" ? T("sev|Critical") : T("sev|Warning")}</span>
+            <span class="name">${x.name}</span><span class="why">${x.msg}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct(x.key, awaySet)}</div>`];
       const rows = [
+        ...mcRows.filter(x => x.sev === "critical").map(mcRow),
         ...svcIssues.map(is => ["svc" + svcKey(is), html`<div class=${"attn-row svc " + is.sev} key=${"svc" + svcKey(is)} onClick=${() => openModal(html`<${ServiceIssueSheet} issues=${[is]}/>`)}>
             <span class=${"svc-badge " + is.sev}><${Ic} i="warn"/>${is.sev === "critical" ? T("sev|Critical") : T("sev|Warning")}</span>
             <span class="name">${is.label} — ${SVC_KINDWORD[is.kind] || is.kind}</span>
@@ -1757,9 +1761,7 @@ export function Overview() {
               : Trich("*{v1}*: the last change to blocking did not load ({v2})", { v1: e.name, v2: blockNames(e.kept) })}</span>
             <span class="why">${e.off.length ? T("the server did not load the rules") : T("the earlier rules still work")}</span>
             <span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("b" + e.id + ":" + e.off + ":" + e.kept, awaySet)}</div>`]),
-        ...mcRows.map(x => [x.key, html`<div class=${"attn-row svc " + x.sev} key=${x.key} onClick=${() => openModal(html`<${McSetupSheet} node=${x.id}/>`)}>
-            <span class=${"svc-badge " + x.sev}><${Ic} i="warn"/>${x.sev === "critical" ? T("sev|Critical") : T("sev|Warning")}</span>
-            <span class="name">${x.name}</span><span class="why">${x.msg}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct(x.key, awaySet)}</div>`]),
+        ...mcRows.filter(x => x.sev !== "critical").map(mcRow),
         ...statusGroups.map(g => ["s" + g.status + ":" + g.peers.length, html`<div class="attn-row" key=${"s" + g.status} onClick=${() => revealPeersFiltered({ status: g.status })}>
             <${Badge} s=${g.status}/><span class="name">${Trich("*{v1}* {v2}", { v1: plural(g.peers.length, "device"), v2: STATUS_WORD[g.status] || g.status })}</span>
             <span class="why">${why[g.status] || ""}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("s" + g.status + ":" + g.peers.length, awaySet)}</div>`]),

@@ -51,9 +51,12 @@ PLANTS = {
     "ask-nobody": ("[5]", "panel", "    if not to and not off:\n        return None\n", ""),
     "grant-chosen-only": ("[6]", "panel", "    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):\n",
                           "    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):\n        if _by[pick][0] != \"server\":\n            continue\n"),
-    "grant-expired": ("[6]", "panel", " or (exp and exp <= now_):\n            continue\n        if pick not in at", ":\n            continue\n        if pick not in at"),
+    "grant-expired": ("[6]", "panel", " or (exp and exp <= now_))\n", ")\n"),
     "grant-host": ("[6]", "panel", '    host = _fp_bind_host(listen) or (node or {}).get("endpoint_host") or node_public_ip(snap)\n    port = listen.rsplit',
                    '    host = node_public_ip(snap)\n    port = listen.rsplit'),
+    "count-cut": ("[4]", "panel", 'if by[pick][0] == "server" and not _mcalls_cut(', 'if by[pick][0] == "server" and bool('),
+    "one-reason": ("[4]", "panel", '    if failover or arr.get("s") == "ok" or "port" in out or "node" in out:', '    if failover or out or arr.get("s") == "ok":'),
+    "cname-record": ("[4]", "panel", "    if host and not _ip_literal(host) and not own_name:", "    if host and not _ip_literal(host):"),
     "give-kept": ("[7]", "panel", '        if g and st.get("given") == g["id"]:', "        if False:"),
     "js-sa": ("[8]", "js", '(sa ? "&sa=" + csqttUrlEnc(sa) : "")', '""'),
     "js-rawline": ("[8]", "js", "        if (sa) { prof.server_access = sa; prof.use_server = true; }", ""),
@@ -273,6 +276,15 @@ try:
     check("not while one check is red, a program is down, or the report is of another name", store()["a"]["mrtt_srv"]["live"] == "", store()["a"]["mrtt_srv"]["live"])
     REP["a"] = green(D, err={"k": "port", "v": "named"}); sync("a")
     check("the reason in plain words: port 53, and who holds it", "port 53 is taken by named" in ((view("a")["mrtt_srv"].get("why") or {}).get("port") or {}).get("error", ""), view("a")["mrtt_srv"].get("why"))
+    REP["a"] = green(D, acct=False, vk={"s": "bad", "k": "noacct"}, rec={"s": "bad", "k": "none"}, arr={"s": "bad", "k": "silent"}); sync("a")
+    v = view("a")["mrtt_srv"]
+    check("a new setup names every missing thing at once: the record and the account", sorted(v.get("why") or {}) == ["dns", "vk"] and v["ok"] == {"port": True, "arr": False, "vk": False}, v)
+    check("…and the record to add: one, to the node's own name", v["records"] == [[D, "NS", "a.example.com"]], v["records"])
+    REP["a"] = green(D, rec={"s": "bad", "k": "cname", "v": "a.example.com"}, arr={"s": "bad", "k": "silent"}); sync("a")
+    r_ = view("a")["mrtt_srv"]["records"]
+    check("…a node whose name is an alias gets a name of its own for it too", [x[1] for x in r_] == ["A", "NS"] and r_[0][0] == r_[1][2] and r_[0][2] == "", r_)
+    check("…with its public address when the panel knows it", P._mcalls_records({"endpoint_host": "a.example.com"}, D, {"node_ips": ["10.0.0.5", "8.8.4.4"]}, True)[0][2] == "8.8.4.4"
+          and P._mcalls_records({"endpoint_host": "8.8.4.4"}, D, {})[0] == ["ns-" + D, "A", "8.8.4.4"])
     REP["a"] = green(D); sync("a")
     v = view("a")["mrtt_srv"]
     pin = "sha256/" + base64.b64encode(hashlib.sha256(ssl.PEM_cert_to_DER_cert(rec["cert"])).digest()).decode()
@@ -283,10 +295,13 @@ try:
     check("given to a group: its member's device has it in both link makers, nobody else", q[0] == 200 and panel_sa("p1") == sub_sa("p1") == v["sa"]
           and panel_sa("p2") == sub_sa("p2") == "", (q, panel_sa("p1"), sub_sa("p1")))
     was = sub_sa("p1")
+    q = req("/api/csqtt/set", {"node": "a", "iface": "csqtt1", "mrtt_calls": {"def": "own", "except": [{"who": {"groups": ["g1"], "peers": ["p3", "p4"]}, "calls": "server"}]}, "confirm_calls": True})
+    check("a blocked user's and an expired device are not counted as cut", q[0] == 200 and view("a")["mrtt_srv"]["n"] == 1, (q, view("a")["mrtt_srv"]["n"]))
+    req("/api/csqtt/set", {"node": "a", "iface": "csqtt1", "mrtt_calls": {"def": "own", "except": [{"who": {"groups": ["g1"]}, "calls": "server"}]}, "confirm_calls": True})
     REP["a"] = green(D, vk={"s": "bad", "k": "vk", "v": "session"}); sync("a")
     n_ = view("a")
     check("a later red check: the link stays, the Overview names the reason and how many devices", sub_sa("p1") == panel_sa("p1") == was
-          and any("VK signed this account out" in str(i) and "1 devices" in str(i) for i in n_.get("issues") or []), n_.get("issues"))
+          and any("VK signed this account out" in str(i) and "cannot connect: 1" in str(i) for i in n_.get("issues") or []), n_.get("issues"))
     REP["a"] = green(D); sync("a")
     check("…and green again: no issue", not any("MRTT" in str(i) for i in view("a").get("issues") or []))
     a1 = req("/api/mrtt/calls", {"node": "a", "domain": "n.calls.example"})

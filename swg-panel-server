@@ -12065,6 +12065,16 @@ def _mcalls_moved(roster, before, after):
             "data": {"to": len(to), "off": len(off), "names": [name(x) for x in (to + off)[:6]]}}
 
 
+def _mcalls_exp(p, u):
+    return int(p.get("expiry") or 0) or int(u.get("expiry") or 0)
+
+
+def _mcalls_cut(p, u, now_):
+    """Blocked, expired or out of traffic: such a device has no grant, and no alarm counts it."""
+    exp = _mcalls_exp(p, u)
+    return bool(p.get("disabled") or u.get("disabled") or _vol_cut(p, u) or (exp and exp <= now_))
+
+
 def _mcalls_reply(roster, nodes, nid, rid, snap):
     """reply["mrtt_calls"] for one node, or None (no key at all): a noded that cannot, or nothing set up here and there. Every working
     MRTT password has its grant whatever its device was given, so putting a device back cuts nobody before their link is changed."""
@@ -12079,9 +12089,9 @@ def _mcalls_reply(roster, nodes, nid, rid, snap):
     grants, at = {}, {}
     for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):
         u = users.get(p.get("user_id")) or {}
-        exp = int(p.get("expiry") or 0) or int(u.get("expiry") or 0)
-        if p.get("disabled") or u.get("disabled") or _vol_cut(p, u) or (exp and exp <= now_):
+        if _mcalls_cut(p, u, now_):
             continue
+        exp = _mcalls_exp(p, u)
         if pick not in at:
             at[pick] = _mcalls_peer(src, pick, rsnap)
         if at[pick]:
@@ -12160,13 +12170,13 @@ def _mcalls_whys(rec, st, failover=False):
 
 def _mcalls_records(node, dom, snap, own_name=False):
     """The DNS records to add for `dom`, ready to copy: one NS record to the node's own name, which already leads to it — or, for a node
-    known by an address or whose name is an alias, a name for it as well."""
+    known by an address or whose name is an alias, a name for it as well ("" = this panel does not know its public address: behind NAT)."""
     host = str((node or {}).get("endpoint_host") or "").rstrip(".")
     if host and not _ip_literal(host) and not own_name:
         return [[dom, "NS", host]]
     first, _dot, zone = dom.partition(".")
     ns = "ns-%s.%s" % (first, zone)
-    return [[ns, "A", host if _ip_literal(host) else node_public_ip(snap) or "?"], [dom, "NS", ns]]
+    return [[ns, "A", host if _ip_literal(host) else node_public_ip(snap)], [dom, "NS", ns]]
 
 
 def _mcalls_view(roster, nodes, nid, rid, snap):
@@ -12179,12 +12189,12 @@ def _mcalls_view(roster, nodes, nid, rid, snap):
         return {"can": st is not None} if mrtt else None
     fo = rid != nid
     whys = _mcalls_whys(rec, st, fo)
-    dev = _mcalls_devices(roster, nodes, rid)
+    dev, users, now_ = _mcalls_devices(roster, nodes, rid), roster.get("users") or {}, time.time()
     rsnap = snap if not fo else ((Handler.deps or {}).get("node_snaps") or {}).get(rid) or {}
     return {"can": st is not None, "domain": (rec.get("domains") or [""])[0], "live": rec.get("live") or "", "old": (rec.get("domains") or [])[1:],
             "sa": mcalls_sa(node), "peers": {i: _mcalls_peer(src, i, rsnap) for i in mrtt},
             "out": {pid: dict(by, **{"": pick}) for pid, _p, by, pick in dev},
-            "n": sum(1 for _pid, _p, by, pick in dev if by[pick][0] == "server"), "acct": bool((st or {}).get("acct")),
+            "n": sum(1 for _pid, p, by, pick in dev if by[pick][0] == "server" and not _mcalls_cut(p, users.get(p.get("user_id")) or {}, now_)), "acct": bool((st or {}).get("acct")),
             "at": (st or {}).get("at") or 0, "checking": bool(_MCALLS_CHECK.get(nid)), **({"why": whys} if whys else {}),
             "records": _mcalls_records(src, (rec.get("domains") or [""])[0], rsnap, ((st or {}).get("rec") or {}).get("k") == "cname"),
             "ok": {"port": bool(((st or {}).get("up") or {}).get("dns")) and "port" not in whys,
@@ -12197,8 +12207,8 @@ def _mcalls_issue(view, failover=False):
         return None
     why = next(iter(view["why"].values()))
     if failover:
-        return perr("MRTT calls from the server: {v1} — after a switch to this node {v2} of its devices cannot connect", v1=why, v2=view["n"])
-    return perr("MRTT calls from the server: {v1} — {v2} devices cannot connect", v1=why, v2=view["n"])
+        return perr("MRTT calls from the server: {v1} — after a switch to this node, devices that cannot connect: {v2}", v1=why, v2=view["n"])
+    return perr("MRTT calls from the server: {v1} — devices that cannot connect: {v2}", v1=why, v2=view["n"])
 
 
 def _validate_mrtt_calls(v, prev, roster, ready):

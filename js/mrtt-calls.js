@@ -22,6 +22,7 @@ const html = htm.bind(h);
 
 const nodeOf = id => (Store.nodes || []).find(n => n.id === id) || {};
 export const mcView = node => nodeOf(node).mrtt_srv || null;
+const cap = s => s.charAt(0).toUpperCase() + s.slice(1);     // a reason standing alone starts a sentence; the panel's follow «calls from the server: »
 const word = c => (c === "server" ? T("From the server") : T("Own calls"));
 
 // ── the question before a save that moves devices ──
@@ -85,7 +86,7 @@ export function McFields({ node, iface, value, onChange }) {
   const v = mcView(node) || {}, live = !!v.live, why = Object.values(v.why || {})[0];
   const state = !v.can ? { tone: "", icon: "info", text: T("Update this node first: its version cannot give calls yet.") }
     : !v.domain ? { tone: "", icon: "info", text: T("Not set up on this node") }
-    : why ? { tone: live ? "err" : "run", icon: live ? "warn" : "clock", text: srvText(why) }
+    : why ? { tone: live ? "err" : "run", icon: live ? "warn" : "clock", text: cap(srvText(why)) }
     : live ? { tone: "ok", icon: "check", text: T("Ready on this node") } : { tone: "run", icon: "clock", text: T("Being checked…") };
   const rule = e => word(e.calls);
   return html`<div class="field"><label>${T("Calls from the server")}</label>
@@ -101,15 +102,15 @@ export function McFields({ node, iface, value, onChange }) {
 
 // ── the node's setup ──
 const Row = ({ ok, why, wait, text }) => { const tone = ok ? "ok" : why ? "err" : "run";
-  return html`<div class=${"ro-field ro-act acct-state " + tone}><${Ic} i=${ok ? "check" : why ? "warn" : "clock"}/><span class="ro-note">${ok ? text : why ? srvText(why) : wait}</span></div>`; };
+  return html`<div class=${"ro-field ro-act acct-state " + tone}><${Ic} i=${ok ? "check" : why ? "warn" : "clock"}/><span class="ro-note">${ok ? text : why ? cap(srvText(why)) : wait}</span></div>`; };
 const acctLine = (v, pend) => pend === "give" ? { tone: "run", icon: "clock", text: T("Being handed to the server…") }
   : pend === "remove" ? { tone: "run", icon: "clock", text: T("Being removed on the server…") }
-  : (v.why || {}).vk ? { tone: v.acct ? "err" : "", icon: v.acct ? "warn" : "info", text: srvText(v.why.vk) }
+  : (v.why || {}).vk ? { tone: v.acct ? "err" : "", icon: v.acct ? "warn" : "info", text: cap(srvText(v.why.vk)) }
   : v.acct ? { tone: v.ok.vk ? "ok" : "run", icon: v.ok.vk ? "check" : "clock", text: v.ok.vk ? T("Signed in, VK gives calls") : T("Signed in, being checked…") }
   : { tone: "", icon: "info", text: T("None yet") };
-const Account = ({ node, v, label }) => html`<${CsqttAccounts} node=${node} iface=".calls" only="vk" how="mrtt" label=${label} acct=${{ state: v.acct ? "ok" : "none" }}
+const Account = ({ node, v, label, hint }) => html`<${CsqttAccounts} node=${node} iface=".calls" only="vk" how="mrtt" label=${label} acct=${{ state: v.acct ? "ok" : "none" }}
   line=${(a, p) => acctLine(v, p)} post=${b => api.mrttCallsAccount(b)}
-  hint=${T("A separate account, not your own: VK may close it. Kept on the node, encrypted; the panel keeps none of it.")}/>`;
+  hint=${hint || T("A separate account, not your own: VK may close it. Kept on the node, encrypted; the panel keeps none of it.")}/>`;
 
 export function McSetupSheet({ node }) {
   useStore();
@@ -138,12 +139,12 @@ export function McSetupSheet({ node }) {
       <input value=${dom} disabled=${!!ro} placeholder="t.example.com" autocomplete="off" spellcheck="false" autocapitalize="off" onInput=${e => { setDom(e.target.value); setErr(""); }}
         onKeyDown=${e => { if (e.key === "Enter" && changed && !busy && !ro) { e.preventDefault(); save(); } }}/>
       <div class="hint">${v.domain && !changed ? T("Add this where the domain is managed:") : T("A name inside a domain you own, used for nothing else. After you save it, the panel shows the record to add.")}</div>
-      ${v.domain && !changed ? (v.records || []).map(([n, t, x]) => html`<div class="ro-field ro-act mc-rec"><span class="ro-note mono"><b>${n}</b> <span class="faint">${t}</span> ${x}</span>
-        <button type="button" class="btn btn-ghost btn-mini" onClick=${() => copy(x, T("Copied"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>`) : null}
+      ${v.domain && !changed ? (v.records || []).map(([n, t, x]) => html`<div class="ro-field ro-act mc-rec"><span class="ro-note mono"><b>${n}</b> <span class="faint">${t}</span> ${x || T("the server's public address")}</span>
+        ${x ? html`<button type="button" class="btn btn-ghost btn-mini" onClick=${() => copy(x, T("Copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>` : null}</div>`) : null}
       ${(v.old || []).length ? html`<div class="hint">${T("Still served, for links given before: {v1}. Keep their records.", { v1: v.old.join(", ") })}</div>` : null}</div>
     ${v.domain ? html`<${Account} node=${node} v=${v} label=${T("VK account")}/>
-    ${fo ? html`<${Account} node=${fo.id} v=${fo.mrtt_srv} label=${T("VK account of the failover node {v1}", { v1: Store.nodeName(fo.id) })}/>
-      <div class="hint">${T("Its own account, another one: one sign-in works on one server. Without it these devices cannot connect after a switch to that node.")}</div>` : null}
+    ${fo ? html`<${Account} node=${fo.id} v=${fo.mrtt_srv} label=${T("VK account of the failover node {v1}", { v1: Store.nodeName(fo.id) })}
+      hint=${T("Its own account, another one: one sign-in works on one server. Without it these devices cannot connect after a switch to that node.")}/>` : null}
     <div class="field"><label>${T("Checks")}</label><div class="mc-rows">
       ${why.node ? html`<${Row} why=${why.node}/>` : null}
       <${Row} ok=${v.ok.port} why=${why.port} wait=${T("Port 53: not checked yet")} text=${T("The node answers on port 53")}/>
@@ -156,7 +157,7 @@ export function McSetupSheet({ node }) {
 
 // ── the Overview's line: devices that cannot connect, or that could not after a switch ──
 export const mcIssues = () => (Store.nodes || []).filter(n => { const v = n.mrtt_srv; return v && v.live && v.n && Object.keys(v.why || {}).length; })
-  .map(n => { const v = n.mrtt_srv, w = srvText(Object.values(v.why)[0]);
+  .map(n => { const v = n.mrtt_srv, w = cap(srvText(Object.values(v.why)[0]));
     return { id: n.failover_of || n.id, key: "mc" + n.id + ":" + Object.keys(v.why)[0], sev: n.failover_of ? "warn" : "critical", name: T("{v1}: calls from the server", { v1: Store.nodeName(n.id) }),
       msg: n.failover_of ? T("{v1}. After a switch to this node these cannot connect: {devices}", { v1: w, devices: plural(v.n, "device") })
         : T("{v1}. Cannot connect: {devices}", { v1: w, devices: plural(v.n, "device") }) }; });
@@ -167,7 +168,7 @@ export function McDeviceField({ peer, t }) {
   const [busy, setBusy] = useState(false);
   if (!v.live || !a) return null;
   const [calls, from, gid] = a, own = from === "device";
-  const by = from === "user" ? T("set for the user") : from === "group" ? T("set for the group {v1}", { v1: (Store.group(gid) || {}).name || "?" }) : "";
+  const by = from === "user" ? T("Set for the user, in the server's exceptions.") : from === "group" ? T("Set for the group {v1}, in the server's exceptions.", { v1: (Store.group(gid) || {}).name || "?" }) : "";
   const change = async x => { if (busy || x === (own ? calls : "")) return;
     const r = await sheetSend(() => mcSend(b => api.mrttCallsDevice(b), { node: t.node, iface: t.iface, peer: peer.id, calls: x }), null, setBusy);
     if (r.ok) toast(T("Saved. The link of this device follows."), "ok"); else if (!r.cancelled) toast(srvText(r) || T("save failed"), "err");
@@ -175,7 +176,8 @@ export function McDeviceField({ peer, t }) {
   const ro = foRoWhy(t.node), other = calls === "server" && o[""] !== t.iface;
   return html`<div class="field mc-dev"><label>${T("Calls")}</label>
     <${Dropdown} value=${own ? calls : ""} disabled=${busy || !!ro} onChange=${change} ariaLabel=${T("Calls")} options=${[
-      { value: "", label: own ? T("As the server says") : T("As the server says (now: {v1})", { v1: word(calls).toLowerCase() + (by ? ", " + by : "") }) },
+      { value: "", label: own ? T("As the server says") : T("As the server says (now: {v1})", { v1: word(calls).toLowerCase() }) },
       { value: "own", label: T("Own calls") }, { value: "server", label: T("From the server") }]}/>
+    ${by ? html`<div class="hint">${by}</div>` : null}
     ${other ? html`<div class="hint">${T("This device gets them on {v1}: one MRTT server of a node can give a device its calls.", { v1: o[""] })}</div>` : null}</div>`;
 }
