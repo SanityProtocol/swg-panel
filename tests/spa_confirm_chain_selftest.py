@@ -18,10 +18,13 @@ Two more of the same card, on the same panel:
       server is made — it used to open on Messages by itself
   [6] with no connection to the panel a sheet's Save says so in the panel's words (English, Russian), with the edit kept —
       it used to print the browser's own («Failed to fetch», «NetworkError when attempting to fetch resource.»)
+And of the page's first moment (the scenarios above open a sheet right after a load, and one was lost now and then):
+  [7] a sheet opened between the first paint and App registering its renderer is drawn when it registers — it used to be
+      kept and never shown, so the click did nothing
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
 Run: python3 tests/spa_confirm_chain_selftest.py      (0 = pass)
-     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: busy | dblclick | linestack | msgmode | neterr
+     --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: busy | dblclick | linestack | msgmode | neterr | early
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -51,6 +54,7 @@ PERTURBATIONS = {
     "dblclick": ("js/ui.js", "else setTimeout(() => setBusy(false), 500); }", "else setBusy(false); }"),
     "linestack": ("js/turn.js", "endpointDirty ? () => { closeModal(); askEndpoint(); } : doSave", "endpointDirty ? askEndpoint : doSave"),
     "msgmode": ("js/screen-roster.js", '  if (usersView.mode === "messages") usersView.mode = "users";', ""),
+    "early": ("js/ui.js", "_setStack = fn; if (_stack.length) fn(_stack); };", "_setStack = fn; };"),
     "neterr": ("js/store.js", 'if (e && e.name === "TypeError") throw', 'if (false) throw'),
 }
 WEB = ROOT
@@ -287,6 +291,14 @@ try:
             check("[6] %s: the sheet says «%s», the edit kept" % (lang, want), o == {"msg": want, "title": "Office"}, o)
             close_all()
     scenario("[6] no connection to the panel", s6)
+
+    def s7():       # ui.js loaded once more beside the page's own: a module nobody has registered a renderer with yet
+        o = tab.ev("""(async () => { const u = performance.getEntriesByType('resource').map(r => r.name).find(x => /\\/js\\/ui\\.js\\?v=/.test(x)); const U = await import(u + '&early=1');
+          const none = [], got = []; U.setModalRenderer(s => none.push(s.length)); const quiet = none.length; U.setModalRenderer(() => {});
+          U.pushModal('a sheet'); U.setModalRenderer(s => got.push([...s])); U.pushModal('its question'); U.closeModal(); return { quiet, got }; })()""", timeout=30)
+        check("[7] a sheet opened before the renderer is registered is drawn at the registration, and what follows as ever",
+              o == {"quiet": 0, "got": [["a sheet"], ["a sheet", "its question"], ["a sheet"]]}, o)
+    scenario("[7] a sheet opened in the page's first moment", s7)
 finally:
     stop.set()
     if br:

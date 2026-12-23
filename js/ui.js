@@ -929,7 +929,8 @@ let _qrZoomOpen = () => false;
 export const setQrZoomProbe = fn => { _qrZoomOpen = fn; };
 
 // App registers how a modal stack actually renders (see the header note).
-export const setModalRenderer = fn => { _setStack = fn; };
+// It registers in an effect, after the first paint: a sheet somebody opened in between is drawn now, not lost.
+export const setModalRenderer = fn => { _setStack = fn; if (_stack.length) fn(_stack); };
 // How deep the modal stack is. Openers ask this to decide "replace the top" vs "stack a child", and the
 // service-issue alert uses it to avoid popping over a modal the operator already has open.
 export const modalDepth = () => _stack.length;
