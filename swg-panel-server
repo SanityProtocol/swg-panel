@@ -11999,6 +11999,32 @@ def _awg_datapath(snap):
     return awg
 
 
+# The blocking a node reports as not loaded (`block_err`, docs/PROTECTION-STATUS-1814-DESIGN.md): family → its mechanisms.
+_BLOCK_ERR_IDS = {"ports": ("smtp", "quic", "portscan"), "doh": ("doh",), "torrents": ("torrents",), "lists": ("lists",)}
+
+
+def _block_err_name(mid):
+    """A mechanism's name inside a sentence — the words of the Overview's chips, a phrase the browser translates."""
+    return {"smtp": perr("Spam / SMTP"), "quic": "QUIC", "portscan": perr("Port scans"), "doh": "DoH",
+            "torrents": perr("Torrents"), "lists": perr("Content filters")}[mid]
+
+
+def block_err_of(snap):
+    """{family: {ids, why, kept?}} of what a node could not load of its blocking; {} when it reports none. The one reader:
+    known families and mechanisms only, texts cut — a node's snapshot is its own word, and one malformed report must never
+    fail /api/state for every node. A node older than the field sends none and is told nothing about."""
+    be = snap.get("block_err") if isinstance(snap, dict) else None
+    out = {}
+    for fam, known in _BLOCK_ERR_IDS.items():
+        e = be.get(fam) if isinstance(be, dict) else None
+        ids = e.get("ids") if isinstance(e, dict) else None
+        ids = [i for i in known if i in ids] if isinstance(ids, list) else []
+        if ids:
+            out[fam] = {"ids": ids, "why": e["why"].strip()[:160] if isinstance(e.get("why"), str) else "",
+                        **({"kept": 1} if e.get("kept") else {})}
+    return out
+
+
 def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clash=None, exits_offline=(), never_block=False,
                  p2p_iface=None, portok_none=False, idle=False):
     """Health-check roll-up for one node: settings edited on the server (drift), an egress IP / WAN
@@ -12559,6 +12585,17 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     for _xn in exits_offline or ():
         issues.append(perr("Routing on this node sends traffic out through {v1}, which is offline — that traffic is refused "
                            "until {v1} is back", v1=_xn))
+    # Blocking the node could not load. Not the torrents: their line is above, from the node's own `p2p` state.
+    for _fam, _be in block_err_of(snap).items():
+        if _fam == "torrents":
+            continue
+        _bn = [_block_err_name(i) for i in _be["ids"]]
+        _bn = _bn[0] if len(_bn) == 1 else (perr("{v1}, {v2}", v1=_bn[0], v2=_bn[1]) if len(_bn) == 2 else
+                                            perr("{v1}, {v2}, {v3}", v1=_bn[0], v2=_bn[1], v3=_bn[2]))
+        issues.append(perr("{v1}: the last change did not load on this node ({v2}) — the earlier rules stay",
+                           v1=_bn, v2=_be["why"] or "nft") if _be.get("kept") else
+                      perr("{v1}: this blocking is not working on this node — its rules did not load ({v2})",
+                           v1=_bn, v2=_be["why"] or "nft"))
     # SPEED LIMITS (docs/LIMITS-PLAN.md §3.7): what the node's limiter could not do, in its own words (`limit_err`). It fails
     # open — a limiter it could not load cuts nobody — so each line says what still holds: a device's entry not loaded runs
     # unlimited, a failed sweep loads nothing yet, a refused list keeps what was loaded, a failed cap keeps every limit, and a
@@ -30616,6 +30653,9 @@ def api(method, path, qs, body, deps):
                         # its values so the browser can translate one. Built once, never two lists to drift.
                         "issues": [_i["error"] for _i in _iss],
                         "issues_i18n": _iss,                            # health-check roll-up: drift / missing egress / turn down
+                        # blocking it could not load, for the Overview — only while there is some, and only from a node that
+                        # is heard: a silent node's last word is not a present state
+                        **(lambda b: {"block_err": b} if b else {})(block_err_of(snap) if online else {}),
                         # {peer_ip: attempts} on encrypted DNS right now (self-expiring on the node) → the peer's
                         # own card badges itself, so the operator sees WHICH client is bypassing the DNS-based
                         # classification rather than only that someone on the interface is.

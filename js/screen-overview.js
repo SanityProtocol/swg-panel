@@ -19,7 +19,7 @@ import {
   turnColor, turnFork, turnForkList, forkNames, forkLabel,
 } from "./turn-catalog.js";
 import {
-  targetType, awgDict3, tip3, lastHeard,
+  targetType, awgDict3, tip3, lastHeard, nodeStatusOf,
 } from "./model.js";
 import {
   Badge, Popover, STATUS_RANK, Sheet, StoreOffBanner, closeModal, dlul, ifaceColor, modalDepth, openModal,
@@ -1168,6 +1168,48 @@ export function ServiceIssueSheet({ issues }) {
   <//>`;
 }
 
+// Blocking a node could not load (docs/PROTECTION-STATUS-1814-DESIGN.md): the node record's `block_err`, there only while
+// something is refused. off = not working · kept = only the last change is missing, the earlier rules still cut. A node that
+// is not heard says nothing about now.
+const BLOCK_MID = id => ({ torrents: T("mid|Torrents"), smtp: T("mid|Spam / SMTP"), portscan: T("mid|Port scans"), quic: "QUIC", doh: "DoH",
+                           lists: T("mid|Content filters") })[id] || id;
+const blockNames = ids => ids.map(BLOCK_MID).join(", ");
+export function blockFails(ids) {
+  const out = [];
+  for (const n of Store.nodes || []) {
+    if (!n.block_err || (ids && !ids.has(n.id)) || nodeStatusOf(n) !== "online") continue;
+    const fams = Object.values(n.block_err), pick = kept => fams.filter(f => !!f.kept === kept).flatMap(f => f.ids);
+    out.push({ id: n.id, name: n.name, docker: n.kind === "docker", off: pick(false), kept: pick(true),
+               why: [...new Set(fams.map(f => f.why).filter(Boolean))] });
+  }
+  return out;
+}
+const openBlockFail = e => openModal(html`<${BlockFailSheet} e=${e}/>`);
+export function BlockFailSheet({ e }) {
+  const item = (head, msg) => html`<div class="svc-item warn"><div class="svc-head"><span class="svc-dot warn"></span><b>${head}</b></div>
+    <div class="svc-msg">${msg}</div></div>`;
+  return html`<${Sheet} noGuard=${true} onClose=${closeModal} title=${T("Blocking on {v1}", { v1: e.name })}
+      foot=${html`<${Fragment}>
+        <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><span class="grow"></span>
+        <a class="btn btn-primary" href=${"#/node/" + encodeURIComponent(e.id)} onClick=${closeModal}>${T("Open server")}</a><//>`}>
+    <div class="svc-modal">
+      ${e.off.length ? item(T("Not working: {v1}", { v1: blockNames(e.off) }),
+        T("This server could not load these rules, so this traffic is not blocked right now.")) : null}
+      ${e.kept.length ? item(T("The last change did not load: {v1}", { v1: blockNames(e.kept) }),
+        T("The earlier rules keep working. The new settings are not in force on this server yet.")) : null}
+      <div class="blockfail-do"><b>${T("What to do")}</b>
+        ${e.docker
+          ? html`<p>${T("This server runs in Docker and takes nftables from its image, so updating the machine itself does not help. If the server's page offers an update, install it.")}</p>`
+          : html`<p>${T("Install the system updates on this server. One known cause is an outdated nftables. On Ubuntu and Debian:")}</p>
+              <pre>sudo apt update && sudo apt upgrade</pre>`}
+        <p>${T("Nothing else to press: the server tries again every minute, and this warning goes away by itself once the rules load.")}</p>
+        ${e.why.length ? html`<p>${e.docker ? T("If there is no update, or it did not help, the server's own answer says why:")
+          : T("If it is still here after the updates, the server's own answer says why:")}</p><pre>${e.why.join("\n")}</pre>` : null}
+      </div>
+    </div>
+  <//>`;
+}
+
 // Overview "Protection" card feed. One light fetch keyed on the shared dashboard range (block-stats supports
 // live too, unlike useRangeHistory). Node stays a dumb reporter; the panel owns every range. Read-only.
 export function useBlockStats(range) {
@@ -1253,6 +1295,7 @@ export function Protection({ range, bs }) {
   const cov = (d && d.coverage) || {};
   const mech = cov.mechanisms || {};
   const mechKeys = Object.keys(mech);
+  const fails = blockFails().filter(e => e.off.length), failed = new Set(fails.flatMap(e => e.off));   // fleet-wide, as the figures here are
   // lists the panel could not hand a node its caps for (no provider catalog, an older node): they filter nothing there yet,
   // so they are said as waiting — never counted as filtering (q189 D12-OBS-1)
   const waiting = Array.isArray(cov.waiting) ? cov.waiting : [];
@@ -1357,8 +1400,10 @@ export function Protection({ range, bs }) {
             return T("Mechanism blocking");
           })()}
         </span>
-        ${mechKeys.length ? html`<span class="prot-mech">${mechKeys.map(m => html`<span class="prot-chip" key=${m}>${MECH_LABEL[m] || m}${mech[m] > 1 ? html` <i>×${mech[m]}</i>` : ""}</span>`)}</span>` : null}
+        ${mechKeys.length ? html`<span class="prot-mech">${mechKeys.map(m => html`<span class=${"prot-chip" + (failed.has(m) ? " off" : "")} key=${m}>${failed.has(m) ? html`<${Ic} i="warn"/>` : null}${MECH_LABEL[m] || m}${mech[m] > 1 ? html` <i>×${mech[m]}</i>` : ""}</span>`)}</span>` : null}
       </div>` : null}
+      ${fails.map(e => html`<button type="button" class="prot-fail" key=${"f" + e.id} onClick=${() => openBlockFail(e)}><${Ic} i="warn"/>
+        <span>${Trich("*{v1}*: {v2} not working", { v1: e.name, v2: blockNames(e.off) })}</span><span class="grow"></span><span class="pf-more">${T("Details")}</span></button>`)}
       ${waiting.map(w => html`<div class="hint warnish" style="margin-top:8px" key=${w.label}>${T("{v1}: not filtered yet on {v2} — waiting for the provider catalog, or for this node's update.",
         { v1: w.label, v2: (w.nodes || []).join(", ") })}</div>`)}
     </div>
@@ -1703,6 +1748,12 @@ export function Overview() {
             <span class=${"svc-badge " + is.sev}><${Ic} i="warn"/>${is.sev === "critical" ? T("sev|Critical") : T("sev|Warning")}</span>
             <span class="name">${is.label} — ${SVC_KINDWORD[is.kind] || is.kind}</span>
             <span class="why">${is.msg}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("svc" + svcKey(is), awaySet)}</div>`]),
+        ...blockFails(sel).map(e => ["b" + e.id + ":" + e.off + ":" + e.kept, html`<div class="attn-row svc warn" key=${"b" + e.id} onClick=${() => openBlockFail(e)}>
+            <span class="svc-badge warn"><${Ic} i="warn"/>${T("sev|Warning")}</span>
+            <span class="name">${e.off.length ? Trich("*{v1}*: blocking is not working ({v2})", { v1: e.name, v2: blockNames(e.off) })
+              : Trich("*{v1}*: the last change to blocking did not load ({v2})", { v1: e.name, v2: blockNames(e.kept) })}</span>
+            <span class="why">${e.off.length ? T("the server did not load the rules") : T("the earlier rules still work")}</span>
+            <span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("b" + e.id + ":" + e.off + ":" + e.kept, awaySet)}</div>`]),
         ...statusGroups.map(g => ["s" + g.status + ":" + g.peers.length, html`<div class="attn-row" key=${"s" + g.status} onClick=${() => revealPeersFiltered({ status: g.status })}>
             <${Badge} s=${g.status}/><span class="name">${Trich("*{v1}* {v2}", { v1: plural(g.peers.length, "device"), v2: STATUS_WORD[g.status] || g.status })}</span>
             <span class="why">${why[g.status] || ""}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("s" + g.status + ":" + g.peers.length, awaySet)}</div>`]),

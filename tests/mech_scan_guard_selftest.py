@@ -487,12 +487,14 @@ if "--perturb" in sys.argv:
             (' ct state new ip protocol . th dport @scanports " + _na +         # source',
              ' ct state new meta l4proto . th dport @scanports " + _na +         # source', "[12]"),
         "a refused load is recorded as loaded":
-            ('''        if rc == 0:
+            ('''        if r.returncode == 0:
+            _block_loaded("ports")
             with contextlib.suppress(OSError):
                 open(sigf, "w").write(sig)
             res["changed"] += 1
         else:
-            res["errors"].append("mech block nft load failed")''',
+            refused(_nft_why(r))
+            res["errors"].append("mech block nft load failed: " + _nft_why(r))''',
              '''        res["changed"] += 1''', "[13]"),
         "the 200/s rule checks fib (and the allowlist) before ct state new":
             (' ct state new " + _na + "fib daddr type != local meter "',

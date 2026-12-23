@@ -6696,6 +6696,7 @@ class _NftBatch:
 
     def __init__(self):
         self.lines = []
+        self.why = ""                                           # nft's word on the refusal, when apply() returned False
 
     def __len__(self):
         return len(self.lines)
@@ -6716,6 +6717,7 @@ class _NftBatch:
             r = run(argv, input_text=script, timeout=60)
             if r.returncode != 0:
                 res["errors"].append("%s %s: %s" % (what, stage, (r.stderr or "").strip().replace("\n", " ")[:160]))
+                self.why = _nft_why(r)
                 return False
         return True
 
@@ -6749,6 +6751,7 @@ def _ensure_smart_nft(smart_e, categories, res, pin=False, v6_ifaces=(), reset_m
     _t = _smart_table()                                         # shared per-loop render + parse (see smart_status)
     arr = arrivals if (isinstance(arrivals, dict) and arrivals.get("entries") and arrivals.get("subnets")) else None
     if not smart_e and not cats and not arr:                    # nothing wanted → tear our table down
+        _block_loaded("lists")
         if _t["rc"] == 0:
             run(["nft", "delete", "table", "inet", SMART_NFT_TABLE]); res["changed"] += 1
         return {}
@@ -7440,6 +7443,11 @@ def _ensure_smart_nft(smart_e, categories, res, pin=False, v6_ifaces=(), reset_m
     _landed = bat.apply(res)
     if not _landed:
         _RULES_LATE.add("smart")                                # the old source sets stand (_rules_current)
+    if bk and not _landed:                                      # a block list's drops are among what was refused; kept: the chains
+        _block_refused("lists", ["lists"], bat.why,             # loaded before still drop to one
+                       re.search(r'counter name "?c_bk"?[^\n]* drop', body) is not None)
+    else:
+        _block_loaded("lists")
     if _landed:
         res["changed"] += len(bat)
         for _f, _v in stamps:                                   # sigs stamped only now: a failed transaction must re-drive the rebuild next cycle
@@ -8929,6 +8937,40 @@ def _doh_ips():
 MECH_HOOK = "hook prerouting priority mangle - 10"
 
 
+# ── blocking nft refused (docs/PROTECTION-STATUS-1814-DESIGN.md) ───────────────────────────────────────────────────────
+# What the panel asked to block and is NOT in force, by family: ports (swg_mech) · doh (swg_doh's strict tier) · torrents
+# (swg_p2p) · lists (the block lists' drops in swg_smart). Written only by the pass that tries the load, so it stands over
+# the passes that skip the routing. Said (snap["block_err"]) once a refusal has outlived a retry: the first one is only
+# remembered — a race at the start is cured by the next pass, at most ROUTING_RECONCILE_EVERY_S later, and must not flash
+# a warning. By age, not by count: at a start two passes can run one sync apart.
+_BLOCK_ERR = {}                 # family → {"t": first refusal (monotonic), "out": said, "ids", "why", "kept"}
+BLOCK_ERR_AFTER_S = 50          # under the 60 s between two passes, so the retry itself is the judge
+
+
+def _nft_why(r):
+    """nft's first error line without its "<file>:<line>:<col>: " position — what the panel shows as this node's own word."""
+    e = (r.stderr or "").strip().splitlines()
+    return re.sub(r"^\S+:\d+:\d+(?:-\d+)?: ", "", e[0])[:160] if e else "nft exited %d" % r.returncode
+
+
+def _block_refused(fam, ids, why, kept=False):
+    """A wanted load of this family failed. `kept`: the table loaded before is still there and still cuts (a load is one
+    transaction), so only the last change is missing — "not working" would be false."""
+    now = time.monotonic()
+    e = _BLOCK_ERR.setdefault(fam, {"t": now, "out": False})
+    e.update(ids=list(ids), why=str(why)[:160], kept=bool(kept), out=e["out"] or now - e["t"] >= BLOCK_ERR_AFTER_S)
+
+
+def _block_loaded(fam):
+    """In force, or nothing of it wanted any more."""
+    _BLOCK_ERR.pop(fam, None)
+
+
+def _block_err_wire():
+    return {f: {"ids": e["ids"], "why": e["why"], **({"kept": 1} if e["kept"] else {})}
+            for f, e in sorted(_BLOCK_ERR.items()) if e["out"]}
+
+
 def _ensure_doh_block(observe, strict, res):
     """(Re)build or tear down the `swg_doh` table. Signature-gated (subnets + DoH-IP set), so steady state is a
     no-op and a list refresh re-applies. Built atomically via `nft -f`. Never raises into the sync loop.
@@ -8949,6 +8991,11 @@ def _ensure_doh_block(observe, strict, res):
     Either tier records the SOURCE ADDRESS in the `doh_seen` dynamic set, so the panel can name the actual peer
     ("this one is on encrypted DNS right now") rather than only the interface. The set self-expires, so it
     reads as a CURRENT state, not a lifetime tally."""
+    have = None
+    if not strict:                                             # observe alone blocks nothing: its refusal is no missing protection
+        _block_loaded("doh")                                   # (forgotten at every pass, so it never lives to be said)
+    def refused(why):
+        _block_refused("doh", ["doh"], why, have is not None and have.returncode == 0 and " reject" in (have.stdout or ""))
     try:
         have = run(["nft", "list", "table", "inet", DOH_NFT_TABLE])
         # FREE: this render is fetched every sync anyway (above, before the signature gate), so the per-peer
@@ -8977,6 +9024,7 @@ def _ensure_doh_block(observe, strict, res):
         with contextlib.suppress(OSError):
             cur = open(sigf).read().strip()
         if have.returncode == 0 and cur == sig and MECH_HOOK in (have.stdout or ""):   # see the warning in _ensure_mech_block
+            _block_loaded("doh")
             return
         lines = []
         if have.returncode == 0:
@@ -9015,16 +9063,19 @@ def _ensure_doh_block(observe, strict, res):
         path = os.path.join(GEO_DIR, ".doh.nft")
         with open(path, "w") as f:
             f.write("\n".join(lines) + "\n")
-        rc = run(["nft", "-f", path]).returncode
+        r = run(["nft", "-f", path])
         with contextlib.suppress(OSError):
             os.unlink(path)
-        if rc == 0:
+        if r.returncode == 0:
+            _block_loaded("doh")
             with contextlib.suppress(OSError):
                 open(sigf, "w").write(sig)
             res["changed"] += 1
         else:
-            res["errors"].append("doh block nft load failed")
+            refused(_nft_why(r))
+            res["errors"].append("doh block nft load failed: " + _nft_why(r))
     except Exception as e:
+        refused(str(e))
         res["errors"].append("doh block: " + str(e)[:120])
 
 
@@ -9071,6 +9122,12 @@ def _ensure_mech_block(mech, res, scan_allow=()):
     L7-SIGNATURE mechanisms (torrent handshake, WebRTC, cryptomining) are NOT built here — deferred + measurement-gated.
     Signature-gated so steady state is a no-op; atomic `nft -f`; never raises; never-wipe (nothing wanted → delete ONLY
     our table). Unknown/sig mechanisms are ignored (fail-open, never a silent CPU cost)."""
+    have = None
+    ids = sorted({c for v in (mech or {}).values() for c in (v or []) if c in ("smtp", "quic", "portscan")})
+    def refused(why):
+        if ids:
+            _block_refused("ports", ids, why, have is not None and have.returncode == 0 and MECH_HOOK in (have.stdout or "")
+                           and " drop" in (have.stdout or ""))
     try:
         have = run(["nft", "list", "table", "inet", MECH_NFT_TABLE])
         portsets = {}   # subnet -> sorted [(proto.port) element strings]   (smtp/quic/torrents → ONE set → ONE rule)
@@ -9087,6 +9144,7 @@ def _ensure_mech_block(mech, res, scan_allow=()):
         # ACTIVITY is worth harvesting when the CONTENT table does not exist — see its early return.
         _MECH_ON["subs"] = len(set(portsets) | set(meters))
         if not portsets and not meters:                           # nothing wanted → tear down ONLY our table (never touches others)
+            _block_loaded("ports")
             if have.returncode == 0:
                 run(["nft", "delete", "table", "inet", MECH_NFT_TABLE]); res["changed"] += 1
             with contextlib.suppress(OSError):
@@ -9110,6 +9168,7 @@ def _ensure_mech_block(mech, res, scan_allow=()):
         # SMTP/QUIC/torrent/port-scan blocking silently off, while a DELETED table was rebuilt in 40 s. Every table this
         # builds carries at least one `drop` (nothing wanted returned above), so a table without one is not ours intact.
         if have.returncode == 0 and cur == sig and MECH_HOOK in (have.stdout or "") and " drop" in (have.stdout or ""):
+            _block_loaded("ports")
             return
         lines = ["delete table inet " + MECH_NFT_TABLE] if have.returncode == 0 else []
         lines.append("table inet " + MECH_NFT_TABLE + " {")
@@ -9215,16 +9274,19 @@ def _ensure_mech_block(mech, res, scan_allow=()):
         path = os.path.join(GEO_DIR, ".mech.nft")
         with open(path, "w") as f:
             f.write("\n".join(lines) + "\n")
-        rc = run(["nft", "-f", path]).returncode
+        r = run(["nft", "-f", path])
         with contextlib.suppress(OSError):
             os.unlink(path)
-        if rc == 0:
+        if r.returncode == 0:
+            _block_loaded("ports")
             with contextlib.suppress(OSError):
                 open(sigf, "w").write(sig)
             res["changed"] += 1
         else:
-            res["errors"].append("mech block nft load failed")
+            refused(_nft_why(r))
+            res["errors"].append("mech block nft load failed: " + _nft_why(r))
     except Exception as e:
+        refused(str(e))
         res["errors"].append("mech block: " + str(e)[:120])
 
 
@@ -9704,6 +9766,10 @@ def _ensure_p2p(p2p, mech, node_cfg, res, routers=(), portok=None, fwd=None, xde
         if not _P2P["retired"]:   # retired first, a kernel that refused the new table had no torrent guard at all (FN-2(b))
             _retire_swgp(res)
             _P2P["retired"] = True
+    have, wanted = None, False
+    def refused(why):
+        if wanted:
+            _block_refused("torrents", ["torrents"], why, have is not None and have.returncode == 0 and " drop\n" in (have.stdout or ""))
     try:
         mode = _p2p_mode(p2p)
         strict = []
@@ -9737,12 +9803,14 @@ def _ensure_p2p(p2p, mech, node_cfg, res, routers=(), portok=None, fwd=None, xde
         have = run(["nft", "-t", "list", "table", "inet", P2P_NFT_TABLE])   # -t: no set elements (fanseen alone: up to 65 535, MBs)
         if mode == "legacy" and not strict:                   # nothing wanted
             retire()
+            _block_loaded("torrents")
             _P2P.update(on=False, state="", tbl=False)
             if have.returncode == 0:
                 run(["nft", "delete", "table", "inet", P2P_NFT_TABLE]); res["changed"] += 1
             with contextlib.suppress(OSError):
                 os.unlink(sigf)
             return
+        wanted = True
         ih = _p2p_ih_ok()
         # a routed exit's backups too (item 18, `xdevs` {table: [device]}): its table may leave by one of them, and the route's
         # `oifname !=` drop must not take P2P its table sends there — the whole chain, fixed, so a move reloads nothing: a reload
@@ -9780,6 +9848,7 @@ def _ensure_p2p(p2p, mech, node_cfg, res, routers=(), portok=None, fwd=None, xde
         # said "ok" and was never rebuilt (1.8.9 qualification R2 NODED-1).
         if have.returncode == 0 and cur == sig and " drop\n" in (have.stdout or ""):
             retire()
+            _block_loaded("torrents")
             _P2P.update(on=True, state="ok" if ih else "degraded", detail="")
             return
         _P2P["tbl"] = True
@@ -9798,6 +9867,7 @@ def _ensure_p2p(p2p, mech, node_cfg, res, routers=(), portok=None, fwd=None, xde
                     ((r0.stderr or "").strip().splitlines() or ["nft exited %d" % r0.returncode])[0][:160])
         if r.returncode == 0:
             retire()
+            _block_loaded("torrents")
             with contextlib.suppress(OSError):
                 os.makedirs(GEO_DIR, exist_ok=True); open(sigf, "w").write(sig)
             _P2P.update(on=True, state="ok" if ih else "degraded", detail="")
@@ -9805,11 +9875,11 @@ def _ensure_p2p(p2p, mech, node_cfg, res, routers=(), portok=None, fwd=None, xde
         else:
             # Said on the node's card (smartroute.p2p): the policy is wanted and NOT in force — nft's first line, its
             # "<file>:<line>:<col>: " position dropped.
-            _e = (r.stderr or "").strip().splitlines()
-            _P2P.update(on=True, state="error",
-                        detail=re.sub(r"^\S+:\d+:\d+(?:-\d+)?: ", "", _e[0])[:160] if _e else "nft exited %d" % r.returncode)
+            _P2P.update(on=True, state="error", detail=_nft_why(r))
+            refused(_nft_why(r))
             res["errors"].append("p2p nft load failed: " + (r.stderr or "").strip()[:160])
     except Exception as e:
+        refused(str(e))
         res["errors"].append("p2p: " + str(e)[:120])
 
 P2PFWD_TABLE = "swg_p2pfwd"
@@ -21444,6 +21514,9 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
     for _c, _v in sample_catk().items():
         _b = snap["cat_rate"].setdefault(_c, {"up": 0.0, "dn": 0.0})
         _b["up"] = max(_b.get("up", 0.0), _v["up"]); _b["dn"] = max(_b.get("dn", 0.0), _v["dn"])
+    _be = _block_err_wire()                     # blocking nft refused, still so at a retry; absent when none
+    if _be:
+        snap["block_err"] = _be
     if _LIMITS["err"]:                          # a limit refused or not loaded (docs/LIMITS-PLAN.md §3.1); absent when none
         snap["limit_err"] = dict(_LIMITS["err"])
     try:                                        # after all three samplers (D1): a display figure must never stop a sync
