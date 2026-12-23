@@ -24727,6 +24727,7 @@ _CSQTT_NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{0,14}$")
 CSQTT_DEFAULT_IFACE = "csqtt1"
 CSQTT_DEFAULT_TUNADDR = "10.66.67.1/24"
 _CSQTT_LASTBYTES = {}                            # iface -> {pw: (up+down, at)} for byte-delta liveness (raw datapath has no wg handshake)
+_CSQTT_LASTSTORE = {}                            # iface -> the store those counters were read from (MRTT keeps one of its own)
 
 def _wdtt_svc(iface): return "swg-wdtt-" + iface
 def _wdtt_dir(iface): return WDTT_ROOT + "/" + iface
@@ -27105,8 +27106,10 @@ def wdtt_snapshot():
             # A RAW peer has no WireGuard handshake to read — the wg check above can only ever say "offline" for
             # it. Fall back to byte-delta liveness, HELD for the same grace the wg window gives (see
             # _raw_online), and only for instances that actually run raw so a wg-only peer's logic is untouched.
-            if _rawon and not _pe["online"]:
-                _pe["online"] = _raw_online("wdtt:" + iface, _pw, _pe["rx_speed"], _pe["tx_speed"], _nowt, pwds)
+            # Asked on EVERY pass, under a fresh handshake too: it is also what notes WHEN the bytes moved (seen_age below) —
+            # asked only without one, a device with both read up to the grace too old. `online` is the same either way.
+            if _rawon:
+                _pe["online"] = _raw_online("wdtt:" + iface, _pw, _pe["rx_speed"], _pe["tx_speed"], _nowt, pwds) or _pe["online"]
             # When it was last seen, as an age (see RAW_SEEN_FILE): the handshake's — WireGuard's own time, kept by it across
             # our restart as for any wg peer — and on a RAW instance the fresher of that and the bytes'. Unknown: no key.
             _ages = [a for a in (max(0, _nowt - _hsv) if _pub and _hsv else None,
@@ -29419,6 +29422,13 @@ def csqtt_snapshot():
         for did, d in (pj.get("devices") or {}).items():
             d = d or {}
             devs[did] = {"ip": d.get("ip") or d.get("raw_ip", ""), "pub_key": d.get("pub_key", "")}   # NO priv_key; raw_ip = MRTT
+        # A server switched between csqtt and MRTT reads ANOTHER store, with counters of its own: what differs across the two is
+        # not traffic. Compared, it marked every password «seen now» on the switch back — online for the grace, and since the
+        # time is kept (RAW_SEEN_FILE) its last-online lost for good. The first pass on a store has no earlier reading, as
+        # after a start.
+        if _CSQTT_LASTSTORE.get(iface) != _sd:
+            _CSQTT_LASTSTORE[iface] = _sd
+            _CSQTT_LASTBYTES.pop(iface, None)
         last = _CSQTT_LASTBYTES.setdefault(iface, {})
         _alive = set(pj.get("passwords") or {})   # for _raw_online's prune: pwds is still being built below
         for pw, e in (pj.get("passwords") or {}).items():

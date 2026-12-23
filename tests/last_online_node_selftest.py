@@ -6,8 +6,10 @@ Now each password carries seen_age (whole seconds, this node's clock at both end
 
   1  csqtt: no age before a password's bytes ever moved; 0 while they move; growing once they stop — online for the 180 s
      grace, then offline and still growing; a counter that went back to 0 marks nothing
+  1b a server switched to MRTT and back reads another store each time: counters that differ across two stores are not
+     traffic, every password keeps its time (review F2)
   2  WDTT: the handshake's age (WireGuard's own time) — fresh, old, never; a RAW instance: the bytes' age, and the fresher of
-     the two when a device has both
+     the two when a device has both — also while its handshake is still fresh (review F4)
   3  the file (STATE_DIR/raw-seen.json): none while there is nothing to keep; written at most once a minute, 0600, only when
      it differs; only the passwords the node's records hold (a removed device, a server that is gone)
   4  a restart: the times are back — an offline device keeps its age, one seen inside the grace is online at once; the first
@@ -23,6 +25,8 @@ Run: python3 tests/last_online_node_selftest.py   (0 = pass)
      --perturb-age-wdtt      WDTT sends no age                                         → RED 2
      --perturb-raw-min       a RAW instance reads the handshake alone                  → RED 2
      --perturb-counterback   a counter that went back counts as traffic                → RED 1
+     --perturb-storeswitch   another store's counters are compared with the last one's → RED 1b
+     --perturb-raw-everypass a RAW device's bytes are not noted under a fresh handshake → RED 2
      --perturb-everypass     the file is written on every pass                         → RED 3
      --perturb-empty         an empty file is made on a node with nothing to keep      → RED 3
      --perturb-mode          the file is born with the process's default mode          → RED 3
@@ -52,6 +56,8 @@ PLANTS = {
                           '                                 None) if a is not None]'),
     "--perturb-counterback": ('        rs = int(max(0, up - prev[0]) / dt); ts = int(max(0, dn - prev[1]) / dt)',
                               '        rs = int(abs(up - prev[0]) / dt); ts = int(abs(dn - prev[1]) / dt)'),
+    "--perturb-storeswitch": ('        if _CSQTT_LASTSTORE.get(iface) != _sd:\n            _CSQTT_LASTSTORE[iface] = _sd\n            _CSQTT_LASTBYTES.pop(iface, None)\n', ''),
+    "--perturb-raw-everypass": ('            if _rawon:\n                _pe["online"] = _raw_online(', '            if _rawon and not _pe["online"]:\n                _pe["online"] = _raw_online('),
     "--perturb-everypass": ('    if now - _RAW_SEEN_IO["saved"] < RAW_SEEN_EVERY:\n        return\n', ''),
     "--perturb-empty": ('        if out or os.path.exists(RAW_SEEN_FILE):\n', '        if True:\n'),
     "--perturb-mode": ('            _replace_if_changed(RAW_SEEN_FILE, json.dumps(out), 0o600)', '            _replace_if_changed(RAW_SEEN_FILE, json.dumps(out))'),
@@ -95,7 +101,8 @@ class _Time:                                   # the node's clock, moved by hand
     def time(self): return CLOCK[0]
 
 # the world a pass reads — the stores, the records, WireGuard's dump — kept OUTSIDE the daemon, as on a real node
-CSTORE = {}        # iface -> {"passwords": {pw: {up_bytes, down_bytes}}}, or None: unreadable this pass
+CSTORE = {}        # iface (MRTT's own store: iface/mrtt) -> {"passwords": {pw: {up_bytes, down_bytes}}}, or None: unreadable this pass
+LINES = {}         # iface -> the line it runs (2.5 when not named)
 CREC = {}          # iface -> the record's passwords (a set)
 WSTORE = {}        # iface -> passwords.json body
 WREC = {}          # iface -> {"raw": bool, "passwords": set}
@@ -122,12 +129,14 @@ def boot():
     # csqtt
     m._csqtt_load = lambda: {i: {"iface": i, "listen": "0.0.0.0:1", "passwords": {p: {} for p in pws}} for i, pws in CREC.items()}
     m._csqtt_dir = lambda i: os.path.join(TMP, "csqtt", i)
-    m._csqtt_running_line = lambda i: "2.5"
+    m._csqtt_running_line = lambda i: LINES.get(i, "2.5")
     m._csqtt_cut_line = lambda i: ""
     m._csqtt_installed_ver = lambda line: ""
     m._csqtt_applied_dns = lambda i, inst: ""
-    m._csqtt_read_store = lambda sd, line: ({"passwords": {p: dict(e) for p, e in CSTORE[os.path.basename(sd)]["passwords"].items()}, "devices": {}}
-                                            if CSTORE.get(os.path.basename(sd)) else {})
+    def _store(sd, line):                      # by the store's own directory, as the daemon asks: <iface> or <iface>/mrtt
+        s = CSTORE.get(os.path.relpath(sd, os.path.join(TMP, "csqtt")))
+        return {"passwords": {p: dict(e) for p, e in s["passwords"].items()}, "devices": {}} if s else {}
+    m._csqtt_read_store = _store
     # WDTT
     m._wdtt_load = lambda: {i: {"iface": i, "fork": "amurcanov", "raw": r["raw"], "passwords": {p: {} for p in r["passwords"]}} for i, r in WREC.items()}
     m._wdtt_dir = lambda i: os.path.join(TMP, "wdtt", i)
@@ -194,6 +203,21 @@ c, _ = one_pass(N)
 check("…and real bytes after it do", c["c1"]["pB"].get("seen_age") == 0 and c["c1"]["pB"]["online"] is True, c["c1"]["pB"])
 T_B = CLOCK[0]
 
+print("1b a server switched to MRTT and back")
+LINES["c1"] = "mrtt"                                    # MRTT keeps a store of its own, its counters from 0
+CSTORE[os.path.join("c1", "mrtt")] = {"passwords": {p: {"up_bytes": 0, "down_bytes": 0} for p in ("pA", "pB", "pC")}}
+one_pass(N)
+c, _ = one_pass(N)
+check("on MRTT's store, counters at 0: nothing is marked", c["c1"]["pA"].get("seen_age") == CLOCK[0] - T_A and c["c1"]["pA"]["online"] is False
+      and c["c1"]["pA"]["up_bytes"] == 0, c["c1"]["pA"])
+LINES["c1"] = "2.5"                                     # back on csqtt's own store: its counters are far above MRTT's
+c, _ = one_pass(N)
+check("back on csqtt's store: its larger counters are not traffic — an offline device keeps its time", c["c1"]["pA"]["up_bytes"] == 6000
+      and c["c1"]["pA"].get("seen_age") == CLOCK[0] - T_A and c["c1"]["pA"]["online"] is False, [c["c1"]["pA"], CLOCK[0] - T_A])
+check("…and a password that was never seen stays so", "seen_age" not in c["c1"]["pC"] and c["c1"]["pC"]["online"] is False, c["c1"]["pC"])
+c, _ = one_pass(N)
+check("…on the pass after it too", c["c1"]["pA"].get("seen_age") == CLOCK[0] - T_A and c["c1"]["pB"].get("seen_age") == CLOCK[0] - T_B, [c["c1"]["pA"], c["c1"]["pB"]])
+
 print("2  WDTT")
 WSTORE["wd1"] = {"passwords": {"wFresh": {"device_id": "d1", "up_bytes": 1, "down_bytes": 1}, "wOld": {"device_id": "d2", "up_bytes": 1, "down_bytes": 1},
                                "wNever": {"device_id": "d3", "up_bytes": 0, "down_bytes": 0}, "wUnbound": {"device_id": "", "up_bytes": 0, "down_bytes": 0}},
@@ -205,18 +229,20 @@ check("a handshake 40 s ago: online, seen_age 40", w["wd1"]["wFresh"]["online"] 
 check("a handshake 4000 s ago: offline, seen_age 4000", w["wd1"]["wOld"]["online"] is False and w["wd1"]["wOld"].get("seen_age") == 4000, w["wd1"]["wOld"])
 check("never a handshake, or no device bound: no age", "seen_age" not in w["wd1"]["wNever"] and "seen_age" not in w["wd1"]["wUnbound"], w["wd1"])
 WSTORE["wr1"] = {"passwords": {"rRaw": {"device_id": "r1", "up_bytes": 100, "down_bytes": 100}, "rBoth": {"device_id": "r2", "up_bytes": 100, "down_bytes": 100},
-                               "rIdle": {"device_id": "r3", "up_bytes": 0, "down_bytes": 0}},
+                               "rIdle": {"device_id": "r3", "up_bytes": 0, "down_bytes": 0}, "rHs": {"device_id": "r4", "up_bytes": 100, "down_bytes": 100}},
                  "devices": {"r1": {"ip": "10.66.70.2", "pub_key": "R1", "raw_ip": "10.9.0.2"}, "r2": {"ip": "10.66.70.3", "pub_key": "R2", "raw_ip": "10.9.0.3"},
-                             "r3": {"ip": "10.66.70.4", "pub_key": "R3"}}}
-WREC["wr1"] = {"raw": True, "passwords": {"rRaw", "rBoth", "rIdle"}}
-WGHS["wr1"] = {"R1": 0, "R2": CLOCK[0] - 4000, "R3": 0}
+                             "r3": {"ip": "10.66.70.4", "pub_key": "R3"}, "r4": {"ip": "10.66.70.5", "pub_key": "R4", "raw_ip": "10.9.0.5"}}}
+WREC["wr1"] = {"raw": True, "passwords": {"rRaw", "rBoth", "rIdle", "rHs"}}
+WGHS["wr1"] = {"R1": 0, "R2": CLOCK[0] - 4000, "R3": 0, "R4": CLOCK[0] - 20}   # R4: a handshake 30 s before the pass its bytes move on
 one_pass(N)                                             # the first sight: no delta yet
-for p in ("rRaw", "rBoth"):
+for p in ("rRaw", "rBoth", "rHs"):
     WSTORE["wr1"]["passwords"][p]["up_bytes"] += 500
 _, w = one_pass(N)
 check("RAW, no handshake, bytes moved: online, seen_age 0", w["wr1"]["rRaw"]["online"] is True and w["wr1"]["rRaw"].get("seen_age") == 0, w["wr1"]["rRaw"])
+check("RAW under a handshake 30 s old, bytes moved: seen_age 0, not 30", w["wr1"]["rHs"]["online"] is True and w["wr1"]["rHs"].get("seen_age") == 0, w["wr1"]["rHs"])
 _, w = one_pass(N, 100)
 check("RAW, 100 s after its last byte: seen_age 100", w["wr1"]["rRaw"].get("seen_age") == 100, w["wr1"]["rRaw"])
+check("…and under the handshake, now 130 s old: the bytes' 100, still online", w["wr1"]["rHs"].get("seen_age") == 100 and w["wr1"]["rHs"]["online"] is True, w["wr1"]["rHs"])
 check("RAW with an older handshake too: the fresher of the two (100, not 4110)", w["wr1"]["rBoth"].get("seen_age") == 100, w["wr1"]["rBoth"])
 check("RAW, never seen: no age", "seen_age" not in w["wr1"]["rIdle"], w["wr1"]["rIdle"])
 T_R = CLOCK[0] - 100

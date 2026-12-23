@@ -93,11 +93,14 @@ function reconcile(roster, stats, now, cfg) {
   // while it was syncing every 5 s: the node list (server-side, receipt time) said reporting, this said stale,
   // and `blocked` on the node page greyed out every action, interface creation included (client report,
   // 2026-09-22). `generated_at` stays as the fallback for a panel too old to send either field.
-  const nodeStatus = {};
+  // nodeLag: for a node that is NOT live, the whole seconds since it last reported — a figure in its last snapshot stopped
+  // there; 0 for a live node, null when nothing says when it last reported (targetSeenAge's keyless ages add it)
+  const nodeStatus = {}, nodeLag = {};
   for (const node of Object.keys(stats)) {
     const seen = (cfg.nodeSeen || {})[node];   // Number.isFinite, not != null: a non-numeric would go NaN below,
     const gen = Number.isFinite(seen) ? seen : (stats[node] && stats[node].generated_at);   // and NaN reads "stale" — fall back instead
     nodeStatus[node] = (gen && (now - gen * 1000) <= cfg.nodeStaleMs) ? "live" : "stale";   // i18n-keys: internal states
+    nodeLag[node] = nodeStatus[node] === "live" ? 0 : (Number.isFinite(gen) && gen > 0 ? Math.max(0, Math.round(now / 1000 - gen)) : null);
   }
 
   // observed peers, keyed node|iface|pubkey  (+ interfaces the node reports as DOWN, so we can say why)
@@ -160,6 +163,14 @@ function reconcile(roster, stats, now, cfg) {
         }
         const inst = instOn(ssn);
         const dev = inst ? (inst.passwords || {})[pass] : null;   // the password's read-back entry (online + server-minted IP)
+        // When its node last saw it, as an age (targetSeenAge reads it). A member that stopped reporting adds the time since
+        // its last report: its figure stopped there, and a device on a node that died mid-session read «3s» for days. On a
+        // failover pair the fresher of the two members', so a device that just went offline on the failover node does not jump
+        // to the primary's older time — every other figure of the row stays the serving member's. null: never seen, an older
+        // node, or a value that is not a whole age.
+        const ageOn = n => { const i = instOn(n), d = i ? (i.passwords || {})[pass] : null, a = d ? d.seen_age : null;
+          return Number.isFinite(a) && a >= 0 && nodeLag[n] != null ? a + nodeLag[n] : null; };
+        const seenAge = (smb ? [t.node, smb] : [t.node]).map(ageOn).reduce((m, a) => a == null ? m : (m == null ? a : Math.min(m, a)), null);
         let st;
         if (nodeStatus[ssn] !== "live") st = "unknown";
         else if (!inst) st = ((now - createdMs) <= cfg.graceMs) ? "creating" : "dangling";   // the server is gone
@@ -183,9 +194,7 @@ function reconcile(roster, stats, now, cfg) {
                  // detection) and a keyless server has none of it.
                  kwXfer: dev ? { rx_speed: dev.rx_speed || 0, tx_speed: dev.tx_speed || 0,
                                  rx_bytes: dev.up_bytes || 0, tx_bytes: dev.down_bytes || 0 } : null,
-                 // when the node last saw it, as an age (targetSeenAge reads it); the served member's on a failover pair,
-                 // as every figure of this row. null: an older node, or never seen
-                 seenAge: dev && Number.isFinite(dev.seen_age) && dev.seen_age >= 0 ? dev.seen_age : null,
+                 seenAge: seenAge,   // see ageOn above
                  restorable: false, correctable: false, problemMs: 0, down: null,
                  ...(smb ? { served: ssn } : {}) };
       }
