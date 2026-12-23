@@ -29511,7 +29511,8 @@ def _mcalls_argv(which, st):
     """The exact command line of the helper (0) or the tunnel (1)."""
     if which:
         return ["setpriv", "--reuid", str(MCALLS_UID), "--regid", str(MCALLS_UID), "--clear-groups", "--no-new-privs",
-                "--inh-caps=-all,+net_bind_service", "--ambient-caps=-all,+net_bind_service", "--bounding-set=-all,+net_bind_service",
+                # by name: with "-all" an older setpriv refuses to start on a kernel that knows more capabilities than it does
+                "--inh-caps=+net_bind_service", "--ambient-caps=+net_bind_service", "--bounding-set=-setuid,-setgid,-setpcap",
                 _mcalls_dns_bin(), "-config", _mcalls_path("dns", "server.toml"), "-nowait"]
     return [_csqtt_bin_shared("mrtt"), "--config-dir", _mcalls_path("store"), "--instance", MCALLS_TUN, "--no-nat",
             "--iface", MCALLS_TUN, "--tun-addr", MCALLS_NET, "--listen", "127.0.0.1:%d" % st["ports"][0],

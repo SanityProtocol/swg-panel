@@ -164,7 +164,7 @@ try:
     toml = open(path("dns", "server.toml")).read()
     check("the tunnel listens on the node's one address, port 53", 'UDP_HOST = "10.0.0.5"' in toml and "UDP_PORT = 53" in toml, toml)
     check("…it does not log at the level that prints its key, nor is the key in its config", 'LOG_LEVEL = "WARN"' in toml and "ab" * 16 not in toml, toml)
-    st1 = "exec setpriv --reuid %d --regid %d --clear-groups --no-new-privs --inh-caps=-all,+net_bind_service --ambient-caps=-all,+net_bind_service --bounding-set=-all,+net_bind_service " % (N.MCALLS_UID, N.MCALLS_UID)
+    st1 = "exec setpriv --reuid %d --regid %d --clear-groups --no-new-privs --inh-caps=+net_bind_service --ambient-caps=+net_bind_service --bounding-set=-setuid,-setgid,-setpcap " % (N.MCALLS_UID, N.MCALLS_UID)
     check("…it steps down to its own number with one capability before it starts, never by User= (systemd: 217/USER)", "\nExecStart=/bin/sh -c '" + st1 + N._mcalls_dns_bin() + " " in du and "\nUser=" not in du, du)
     check("…and its key is that number's, 0400", ("key.tmp", N.MCALLS_UID) in OWNED and os.stat(path("dns", "key")).st_mode & 0o777 == 0o400, OWNED)
     modes = {f: oct(os.stat(path(f)).st_mode & 0o777) for f in ("state.json", "key.pem", "token", "account.key", "registry.json")}
