@@ -26,7 +26,7 @@ PLANTS = {
     "grant-no-probe": ("[1]", NODED, "    out[hashlib.sha256(_mcalls_secret(probe)).hexdigest()] = {", "    _unused = {"),
     "open-helper": ("[2]", NODED, "\"--admin-listen\", \"127.0.0.1:%d\" % st[\"ports\"][1]", "\"--admin-listen\", \"0.0.0.0:%d\" % st[\"ports\"][1]"),
     "tunnel-info": ("[2]", NODED, "LOG_LEVEL = \"WARN\"", "LOG_LEVEL = \"INFO\""),
-    "tunnel-root": ("[2]", NODED, "return (head + ex + \"User=%d\\nGroup=%d\\n", "return (head + ex + \"#User=%d\\n#Group=%d\\n"),
+    "tunnel-root": ("[2]", NODED, "        return [\"setpriv\", \"--reuid\", str(MCALLS_UID), ", "        return [\"setpriv\", \"--reuid\", \"0\", "),
     "bad-domain": ("[2]", NODED, "if not dom or not all(_MCALLS_DOMAIN_RE.match(d) for d in dom) or not re.fullmatch", "if not dom or not re.fullmatch"),
     "silent-removes": ("[3]", NODED, "    if isinstance(want, dict) and want.get(\"remove\"):\n        if st:", "    if not isinstance(want, dict) or want.get(\"remove\"):\n        if st:"),
     "restart-always": ("[3]", NODED, "    helper = a or b or st.get(\"ran\") != inst or not _mcalls_laid(0)", "    helper = True"),
@@ -164,8 +164,9 @@ try:
     toml = open(path("dns", "server.toml")).read()
     check("the tunnel listens on the node's one address, port 53", 'UDP_HOST = "10.0.0.5"' in toml and "UDP_PORT = 53" in toml, toml)
     check("…it does not log at the level that prints its key, nor is the key in its config", 'LOG_LEVEL = "WARN"' in toml and "ab" * 16 not in toml, toml)
-    check("…it runs as its own user, with one capability", "\nUser=%d\n" % N.MCALLS_UID in du and "CapabilityBoundingSet=CAP_NET_BIND_SERVICE\n" in du, du)
-    check("…and its key is that user's, 0400", ("key.tmp", N.MCALLS_UID) in OWNED and os.stat(path("dns", "key")).st_mode & 0o777 == 0o400, OWNED)
+    st1 = "exec setpriv --reuid %d --regid %d --clear-groups --no-new-privs --inh-caps=-all,+net_bind_service --ambient-caps=-all,+net_bind_service --bounding-set=-all,+net_bind_service " % (N.MCALLS_UID, N.MCALLS_UID)
+    check("…it steps down to its own number with one capability before it starts, never by User= (systemd: 217/USER)", "\nExecStart=/bin/sh -c '" + st1 + N._mcalls_dns_bin() + " " in du and "\nUser=" not in du, du)
+    check("…and its key is that number's, 0400", ("key.tmp", N.MCALLS_UID) in OWNED and os.stat(path("dns", "key")).st_mode & 0o777 == 0o400, OWNED)
     modes = {f: oct(os.stat(path(f)).st_mode & 0o777) for f in ("state.json", "key.pem", "token", "account.key", "registry.json")}
     check("every other secret is 0600", set(modes.values()) == {"0o600"}, modes)
 

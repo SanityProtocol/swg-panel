@@ -29354,7 +29354,9 @@ def _csqtt_drop_old_error(iface, inst, lines, errors):
 MCALLS_DIR = CSQTT_ROOT + "/.calls"
 MCALLS_TUN, MCALLS_NET = "swgcalls", "198.18.255.1/24"      # its idle TUN: beside the SOCKS exits' 198.18.0.1, a range nobody routes
 MCALLS_UNITS = ("swg-mrtt-calls", "swg-mrtt-dns")           # (helper, tunnel) — not swg-csqtt-*: every scan reads those as servers
-MCALLS_UID = 60953          # the tunnel reads packets from the whole internet: a number of its own, no user, no group, one capability
+# The tunnel reads packets from the whole internet: a number of its own, no user, no group, one capability. setpriv steps down to it,
+# under systemd too: User= refuses a number nobody has (217/USER), and DynamicUser's handed-over key is lost on a VPS that is a container.
+MCALLS_UID = 60953
 MCALLS_MIN = (2, 6)         # the first MRTT with the grant path this stands on
 MCALLS_ACCOUNT = "a1"
 MCALLS_RESOLVERS = ("77.88.8.8", "8.8.8.8")                 # 77.88.8.8 is what the app itself falls back to
@@ -29508,7 +29510,9 @@ def _mcalls_free_ports():
 def _mcalls_argv(which, st):
     """The exact command line of the helper (0) or the tunnel (1)."""
     if which:
-        return [_mcalls_dns_bin(), "-config", _mcalls_path("dns", "server.toml"), "-nowait"]
+        return ["setpriv", "--reuid", str(MCALLS_UID), "--regid", str(MCALLS_UID), "--clear-groups", "--no-new-privs",
+                "--inh-caps=-all,+net_bind_service", "--ambient-caps=-all,+net_bind_service", "--bounding-set=-all,+net_bind_service",
+                _mcalls_dns_bin(), "-config", _mcalls_path("dns", "server.toml"), "-nowait"]
     return [_csqtt_bin_shared("mrtt"), "--config-dir", _mcalls_path("store"), "--instance", MCALLS_TUN, "--no-nat",
             "--iface", MCALLS_TUN, "--tun-addr", MCALLS_NET, "--listen", "127.0.0.1:%d" % st["ports"][0],
             "--admin-listen", "127.0.0.1:%d" % st["ports"][1], "--admin-token-file", _mcalls_path("token"),
@@ -29528,12 +29532,13 @@ def _mcalls_unit_text(which, st):
     tail = ("Restart=on-failure\nRestartSec=3\nRestartSteps=8\nRestartMaxDelaySec=300\nNoNewPrivileges=yes\nProtectHome=yes\n"
             "ProtectSystem=strict\nProtectControlGroups=yes\nProtectKernelModules=yes\nRestrictSUIDSGID=yes\nLockPersonality=yes\n"
             "SystemCallFilter=@system-service\nSystemCallErrorNumber=EPERM\n\n[Install]\nWantedBy=multi-user.target\n")
-    ex = "ExecStart=" + " ".join(_mcalls_argv(which, st)) + "\n"
-    if which:
-        return (head + ex + "User=%d\nGroup=%d\nAmbientCapabilities=CAP_NET_BIND_SERVICE\nCapabilityBoundingSet=CAP_NET_BIND_SERVICE\n"
-                "PrivateTmp=yes\nPrivateDevices=yes\nMemoryMax=256M\n" % (MCALLS_UID, MCALLS_UID) + tail)
-    return (head + "ExecStartPre=-/bin/sh -c 'ip link delete dev " + MCALLS_TUN + " 2>/dev/null || true'\n" + ex
-            + "AmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN\nDeviceAllow=/dev/net/tun rw\n"
+    ex = " ".join(_mcalls_argv(which, st))
+    if which:                                       # by the shell: it finds setpriv where this system keeps it; the last three go with it
+        return (head + "ExecStart=/bin/sh -c 'exec " + ex + "'\n"
+                "CapabilityBoundingSet=CAP_NET_BIND_SERVICE CAP_SETUID CAP_SETGID CAP_SETPCAP\n"
+                "PrivateTmp=yes\nPrivateDevices=yes\nMemoryMax=256M\n" + tail)
+    return (head + "ExecStartPre=-/bin/sh -c 'ip link delete dev " + MCALLS_TUN + " 2>/dev/null || true'\nExecStart=" + ex
+            + "\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN\nDeviceAllow=/dev/net/tun rw\n"
             "ReadWritePaths=" + MCALLS_DIR + "\nReadWritePaths=-/run/lock\n" + tail)
 
 def _mcalls_stop(which):
@@ -29573,9 +29578,6 @@ def _mcalls_start(which, st):
     if not which:
         run(["ip", "link", "delete", "dev", MCALLS_TUN])
     argv, logp = _mcalls_argv(which, st), _mcalls_path(MCALLS_UNITS[which] + ".log")
-    if which:
-        argv = ["setpriv", "--reuid", str(MCALLS_UID), "--regid", str(MCALLS_UID), "--clear-groups", "--no-new-privs",
-                "--inh-caps=-all,+net_bind_service", "--ambient-caps=-all,+net_bind_service", "--bounding-set=-all,+net_bind_service"] + argv
     try:
         _rotate_serverlog(logp, 256 << 10)
         with open(logp, "ab", buffering=0) as lf:
