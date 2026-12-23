@@ -265,6 +265,9 @@ export const api = {
   csqttVersion(b) { return this.post("/api/csqtt/version", b); },            // roll a node's csqtt to a build (ver) or release the hold (ver="")
   mrttUpdate() { return this.post("/api/mrtt/update", {}); },               // MRTT: upstream's newest becomes the panel's version — every MRTT server not held follows (1.8.12 item 33)
   csqttSet(b) { return this.post("/api/csqtt/set", b); },                    // create/update a csqtt instance on a node (declarative)
+  mrttCalls(b) { return this.post("/api/mrtt/calls", b); },                    // MRTT calls from the server: a node's setup
+  mrttCallsAccount(b) { return this.post("/api/mrtt/calls/account", b); },     // …its VK account (relayed once, kept nowhere)
+  mrttCallsDevice(b) { return this.post("/api/mrtt/calls/device", b); },       // …and one device's own answer
   csqttAccount(b) { return this.post("/api/csqtt/account", b); },            // card calls: give a csqtt 2.6 server its VK / Dion sign-in (relayed once, kept nowhere)
   containerAdopt(b) { return this.post("/api/container/adopt", b); },   // take a wg/awg server over from another container (Amnezia)
   csqttAdopt(b) { return this.post("/api/csqtt/adopt", b); },                // adopt a FOREIGN csqtt server (its users come across)

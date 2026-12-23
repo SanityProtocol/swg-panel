@@ -52,6 +52,7 @@ import {
 import {
   NodeHealth, healthAlerts, updateHost, FoMark,
 } from "./screen-nodes.js";
+import { mcIssues, McSetupSheet } from "./mrtt-calls.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
 import htm from "htm";
@@ -1515,6 +1516,7 @@ export function Overview() {
   const orphByIf = {};
   orphans.forEach(o => { const k = o.node + "|" + o.iface; (orphByIf[k] || (orphByIf[k] = { node: o.node, iface: o.iface, n: 0 })).n++; });
   const orphGroups = Object.values(orphByIf);
+  const mcRows = mcIssues();             // MRTT calls from the server: a node whose devices cannot connect
   const svcIssues = serviceIssues();   // panel-host service health — one box, so shown regardless of the node filter (critical first)
 
   const recent = recentActivity();
@@ -1755,6 +1757,9 @@ export function Overview() {
               : Trich("*{v1}*: the last change to blocking did not load ({v2})", { v1: e.name, v2: blockNames(e.kept) })}</span>
             <span class="why">${e.off.length ? T("the server did not load the rules") : T("the earlier rules still work")}</span>
             <span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("b" + e.id + ":" + e.off + ":" + e.kept, awaySet)}</div>`]),
+        ...mcRows.map(x => [x.key, html`<div class=${"attn-row svc " + x.sev} key=${x.key} onClick=${() => openModal(html`<${McSetupSheet} node=${x.id}/>`)}>
+            <span class=${"svc-badge " + x.sev}><${Ic} i="warn"/>${x.sev === "critical" ? T("sev|Critical") : T("sev|Warning")}</span>
+            <span class="name">${x.name}</span><span class="why">${x.msg}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct(x.key, awaySet)}</div>`]),
         ...statusGroups.map(g => ["s" + g.status + ":" + g.peers.length, html`<div class="attn-row" key=${"s" + g.status} onClick=${() => revealPeersFiltered({ status: g.status })}>
             <${Badge} s=${g.status}/><span class="name">${Trich("*{v1}* {v2}", { v1: plural(g.peers.length, "device"), v2: STATUS_WORD[g.status] || g.status })}</span>
             <span class="why">${why[g.status] || ""}</span><span class="grow"></span><span class="rowarrow"><${Ic} i="arrow"/></span>${attnAct("s" + g.status + ":" + g.peers.length, awaySet)}</div>`]),

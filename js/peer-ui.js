@@ -20,6 +20,7 @@ import { targetType, iTypeOf, kindOf, nodeStale, ghostIface, turnProxiesFor, tgt
 import { go } from "./router.js";
 import { turnFork, turnColor, turnClientColor, turnClientAuthor, turnForkList, forkLabel } from "./turn-catalog.js";
 import { csqttGuarded } from "./csqtt-guard.js";
+import { McDeviceField, mcSend } from "./mrtt-calls.js";   // MRTT calls from the server: a device's switch, and the question before a move
 import {
   Ic, ICON, Tag, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow,
   Popover, CapList, useCapped, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, closeModals, openConfirm,
@@ -990,12 +991,12 @@ function UserGroupsField({ user }) {
   const add = v => {
     if (v === "__new") { openCreateGroup([user.id]); return; }
     const g = Store.group(v);
-    if (g) write(() => api.groupUpdate({ id: v, add: [user.id] }), T("{name} is now in {group}.", { name: user.name, group: g.name }), v, "in");
+    if (g) write(() => mcSend(b => api.groupUpdate(b), { id: v, add: [user.id] }), T("{name} is now in {group}.", { name: user.name, group: g.name }), v, "in");
   };
   // ⚠️ Taking someone OUT takes away what the group grants, so a group that grants networks asks first — the same sentence the
   // group's own delete uses, because it is the same loss. A group that grants nothing just goes.
   const drop = g => {
-    const go = () => write(() => api.groupUpdate({ id: g.id, remove: [user.id] }),
+    const go = () => write(() => mcSend(b => api.groupUpdate(b), { id: g.id, remove: [user.id] }),
       T("{name} is no longer in {group}.", { name: user.name, group: g.name }), g.id, "out");
     const shares = groupShares(g.id);
     if (!shares.length) return go();
@@ -1268,7 +1269,7 @@ export function confirmDeleteGroup(g, inSheet) {
       { devices: namedFew(shares.map(shareDeviceName)) }) : ""),
     onConfirm: async () => {
       let r = null;
-      try { r = await api.groupDelete({ id: g.id }); } catch (e) { r = null; }
+      try { r = await mcSend(b => api.groupDelete(b), { id: g.id }); } catch (e) { r = null; }
       // only a delete that happened closes the group window — a failed one keeps it, and whatever was being edited in it
       if (r && r.ok) { closeModals(inSheet ? 2 : 1); toast(T("Group deleted."), "ok"); Store.poll(); }
       else { closeModal(); toast(srvText(r) || T("The group wasn't deleted."), "err"); Store.poll(); }
@@ -1339,7 +1340,7 @@ function GroupSheet({ gid, seed }) {
     setBusy(true); setErr("");
     let r = null;
     try {
-      r = gid ? await api.groupUpdate({ id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })
+      r = gid ? await mcSend(b => api.groupUpdate(b), { id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })
               : await api.groupCreate({ name: nm, users: list });
     } catch (e) { r = null; }
     setBusy(false);
@@ -1552,8 +1553,12 @@ export function csqttArtInput(peer, t) {
   const host = (_lh && _lh !== "0.0.0.0" ? _lh : "") || (nrec.endpoint_host || "").trim() || _pub;   // bind wins (see above); never 0.0.0.0 — a dead link
   const port = String(rb.listen || "").split(":").pop() || "46000";
   // Raw VK inputs — csqttArtifact strips/dedupes them into the iPhone import's vkLink, the one csqtt link that carries them (one place, shared with the sub page).
+  // MRTT calls from the server: the panel says whose link carries them, and the address that link must name (the grant's own)
+  const ms = nrec.mrtt_srv || {}, mo = ms.sa && (ms.out || {})[peer.id], mp = ms.peers && ms.peers[t.iface];
+  const mrttSa = rb.line === "mrtt" && mp && mo && mo[""] === t.iface && mo[t.iface] && mo[t.iface][0] === "server";
   const st = rb.store || {};   // a csqtt 2.6 server's own (card calls): its way, its kept VK Teams links, its Dion room, its provider
-  return { host, port, password: peer.csqtt_password || "", vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) || [],
+  return { host: mrttSa ? mp.slice(0, mp.lastIndexOf(":")) : host, port: mrttSa ? mp.slice(mp.lastIndexOf(":") + 1) : port,
+           ...(mrttSa ? { sa: ms.sa } : {}), password: peer.csqtt_password || "", vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) || [],
            line: rb.line || "", version: rb.version || "", name: connTitleOf(peer, user, t),
            calls: st.vk_calls || "", srv_teams: st.teams_links || [], srv_dion: st.dion_room || "", prov: st.prov || "" };   // the line the server RUNS: 2.5 takes a sealed link (+ a QR), 2.1 the plain one; its build names MCRF's generation
 }
@@ -1620,6 +1625,7 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
     </div>
     ${uri ? html`<${CardAppLine} ca=${ca} cl=${dc.cl} qr=${dc.qr}/>` : null}
     ${uri ? vkNote : null}
+    ${bare || rb.line !== "mrtt" ? null : html`<${McDeviceField} peer=${peer} t=${t}/>`}
     ${uri ? html`<div class="acts">
       <button class="btn btn-mini" onClick=${() => copy(uri, T("csqtt link copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
       ${clientIds.length > 1 ? html`<button class="btn btn-mini" onClick=${() => pushModal(html`<${WdttConfigSheet} peer=${peer} t=${t} kind="csqtt"/>`)}><${Ic} i="dots"/> ${T("Alternatives")}</button>` : null}

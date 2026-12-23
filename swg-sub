@@ -36,6 +36,7 @@ The bind is set once at startup; the master `subscriptions.enabled` flag is re-r
 EVERY request, so toggling it in the panel takes effect immediately — off ⇒ 404.
 """
 
+import base64
 import contextlib
 import hashlib
 import hmac
@@ -811,6 +812,62 @@ def _port_of(hostport):
         return None
 
 
+# ── MRTT calls from the server: who has them, and the link's `sa` (docs/STATE.md `mrtt_srv`, `mrtt_calls`) ──────────────────
+# This block is the SAME TEXT in swg-panel-server and swg-sub (gate: tests/mrtt_calls_panel_selftest.py): the grant a node holds and
+# the link a phone gets are worked out by one rule, or the phone is refused with nothing to explain it.
+def mcalls_index(roster, mc):
+    """An MRTT server's `mrtt_calls` → (by device, by user, default), each [calls, where it comes from, group id]. A device's entry
+    beats its user's, a user's beats a group's, the upper group wins: the order of App routing's exceptions."""
+    mc = mc if isinstance(mc, dict) else {}
+    ids = lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    word = lambda v: "server" if v == "server" else "own"
+    groups = (roster or {}).get("groups")
+    groups = groups if isinstance(groups, dict) else {}
+    es = [(e["who"], word(e.get("calls"))) for e in (mc.get("except") if isinstance(mc.get("except"), list) else ())
+          if isinstance(e, dict) and isinstance(e.get("who"), dict)]
+    by_pid, by_uid = {}, {}
+    for w, c in es:
+        for pid in ids(w.get("peers")):
+            by_pid.setdefault(pid, [c, "device", ""])
+        for uid in ids(w.get("users")):
+            by_uid.setdefault(uid, [c, "user", ""])
+    for w, c in es:
+        for g in ids(w.get("groups")):
+            for m in ids((groups.get(g) or {}).get("users") if isinstance(groups.get(g), dict) else None):
+                by_uid.setdefault(m, [c, "group", g])
+    return by_pid, by_uid, [word(mc.get("def")), "default", ""]
+
+
+def mcalls_of(roster, node, nid, pid, p, idx=None):
+    """One device's MRTT servers on node `nid` → ({iface: [calls, from, group]}, the iface whose link its one grant is for). MRTT keeps
+    one grant for a password, so a device on two MRTT servers of a node has it for the first that gives calls, else the first."""
+    out, idx = {}, {} if idx is None else idx
+    for t in (p.get("targets") or ()) if isinstance(p.get("targets"), list) else ():
+        ifn = t.get("iface") if isinstance(t, dict) and t.get("node") == nid else None
+        inst = ((node or {}).get("csqtt") or {}).get(ifn) if isinstance(ifn, str) else None
+        if not isinstance(inst, dict) or inst.get("line") != "mrtt" or ifn in out:
+            continue
+        if ifn not in idx:
+            idx[ifn] = mcalls_index(roster, inst.get("mrtt_calls"))
+        by_pid, by_uid, dflt = idx[ifn]
+        out[ifn] = by_pid.get(pid) or by_uid.get(p.get("user_id") if isinstance(p.get("user_id"), str) else None) or dflt
+    return out, next((i for i, v in out.items() if v[0] == "server"), next(iter(out), ""))
+
+
+def mcalls_sa(node):
+    """The `sa` of this node's MRTT links — the certificate's pin, the domain, the tunnel's key, in this order for ever (the MRTT app
+    takes a link whose `sa` reads otherwise for another profile) — or "" while no domain has ever passed the checks."""
+    rec = (node or {}).get("mrtt_srv")
+    if not isinstance(rec, dict) or not all(isinstance(rec.get(k), str) and rec.get(k) for k in ("live", "dk", "cert")):
+        return ""
+    try:
+        pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(rec["cert"])).digest()
+    except ValueError:
+        return ""
+    return json.dumps({"pin": "sha256/" + base64.b64encode(pin).decode(), "dns": rec["live"], "dk": rec["dk"]}, separators=(",", ":"))
+# ── end of the shared block ──
+
+
 def _bind_ip_of(listen):
     """The concrete IP an instance binds, from its `host:port` listen string — "" for a wildcard or a bare port.
 
@@ -1034,6 +1091,11 @@ def read_data(state, token):
                 node_cfg = nodes.get(t.get("node")) or {}
                 inst = ((node_cfg.get("csqtt")) or {}).get(t.get("iface")) or {}
                 port = ((inst.get("listen") or "").rsplit(":", 1)[-1]) or "46000"
+                # MRTT calls from the server: the link's `sa`, for the device's one server that gives them (mcalls_of)
+                _sa = mcalls_sa(node_cfg) if inst.get("line") == "mrtt" else ""
+                if _sa:
+                    _by, _pick = mcalls_of(roster, node_cfg, t.get("node"), pid, p)
+                    _sa = _sa if _pick == t.get("iface") and _by[_pick][0] == "server" else ""
                 tgts.append({
                     "node": t.get("node"), "iface": t.get("iface"),
                     "node_name": node_cfg.get("name") or t.get("node"),
@@ -1046,6 +1108,7 @@ def read_data(state, token):
                               "version": (nd.get("tver") or {}).get(t.get("iface")) or "",
                               "line": (nd.get("tline") or {}).get(t.get("iface")) or "",
                               "store": (nd.get("tstore") or {}).get(t.get("iface")) or {},
+                              **({"sa": _sa} if _sa else {}),
                               "vk_hash": (p.get("vk_hash") or "").strip()},
                     "primary": _role_of(t),
                 })

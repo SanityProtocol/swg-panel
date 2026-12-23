@@ -986,7 +986,10 @@
         + (ours && teams.length ? "&teams=" + teams.slice(0, CSQTT_PER_KIND).map(csqttUrlEnc).join("+") : "")
         + (ours && dion.length ? "&dion=" + dion.slice(0, CSQTT_PER_KIND).map(csqttUrlEnc).join("+") : "")
         + (ours && prov === "dion" ? "&prov=dion" : "") + pName;
-      var pm = pBase + pName;
+      // MRTT calls from the server: `sa` (the panel's mcalls_sa, taken as it is) makes the app ask OUR server for its call. No `sa` =
+      // byte for byte the link every other MRTT device has.
+      var sa = line === "mrtt" ? String(c.sa || "") : "";
+      var pm = pBase + (sa ? "&sa=" + csqttUrlEnc(sa) : "") + pName;
       if (line === "mrtt" && asClient === "rawline") {
         // Rawline (≥ 1.2.3) / RawlineMobile (≥ 1.2.0) take an mrtt:// link too, but give it the TURN of a VK account unless
         // the user switched their «MRTT: вход» setting to VK Teams (Rawline mrtt.cpp ParseFromLink, RawlineMobile Mrtt.kt) —
@@ -996,7 +999,8 @@
         // connection's title (connTitle, already trimmed and cut to 40), else «MRTT <host>» (mrtt.cpp, Mrtt.kt). An older
         // Rawline knows no "teams" provider and refuses the import rather than make a profile that cannot connect.
         var prof = { type: "mrtt", tag: String(c.name || "") || "MRTT " + String(c.host || ""), server: String(c.host || ""),
-          server_port: parseInt(c.port, 10) || 46000, password: String(c.password || ""), provider: "teams" };
+          server_port: parseInt(c.port, 10) || 46000, password: String(c.password || ""), provider: sa ? "vk" : "teams" };
+        if (sa) { prof.server_access = sa; prof.use_server = true; }
         return { fork: "csqtt", app: "Rawline", label: "MRTT via Rawline (rawline://add)", ext: "txt", uri: true, qr: true,
           vkMissing: false, hint: "Open the link in Rawline / RawlineMobile, or scan the QR.",
           text: "rawline://add/" + b64urlUtf8(JSON.stringify(prof)) };

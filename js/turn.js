@@ -37,6 +37,7 @@ import { idnHost } from "./idn.js";
 import { CsqttOwnerFields, csqttOwnerRollbackNote, csqttOwnerSwitchNote, useCsqttOwner, csqttOwnerWhy, csqttOwnerSummary, askCsqttOwner,
   CsqttClientFields, useCsqttClientSet, csqttClientSummary } from "./csqtt-owner.js";
 import { CsqttGuardFields, CsqttCallsField, CsqttProvField, CsqttAccounts, csqttGuardRow, csqttGuardShown, askCsqttGuard, csqttCreates26, csqttGuardState, csqttAtLeast261 } from "./csqtt-guard.js";
+import { McFields, mcInit, mcBody, mcSummary, mcSend } from "./mrtt-calls.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
 import htm from "htm";
@@ -3135,9 +3136,11 @@ const arxWho = who => namedFew(whoEntries(who || {}).map(whoEntryName));
 const arxWhoRow = who => { const es = whoEntries(who || {});
   return html`${es.slice(0, 3).map((e, i) => html`${i ? ", " : ""}${e.k === "g" ? html`<${Ic} i="users"/>` : e.k === "p" ? html`<${Ic} i="device"/>` : null}${whoEntryName(e)}`)}${
     es.length > 3 ? html`<span class="faint"> ${T("and {n} more", { n: es.length - 3 })}</span>` : null}`; };
-function ArExceptions({ node, iface, value, onChange, tpl = true }) {
+// MRTT's calls (js/mrtt-calls.js) use this list too: `rule` words a row's answer, `sheet` edits one, `hint` says how they win.
+export function ArExceptions({ node, iface, value, onChange, tpl = true, rule, sheet, hint }) {
+  const One = sheet || ArExceptionSheet;
   const rs = useReorder(value.map(e => e._id), ids => onChange(ids.map(id => value.find(e => e._id === id))), "y", { container: ".arx-list", card: ".arx-row" });
-  const edit = e => pushModal(html`<${ArExceptionSheet} node=${node} iface=${iface} entry=${e} tpl=${tpl}
+  const edit = e => pushModal(html`<${One} node=${node} iface=${iface} entry=${e} tpl=${tpl}
     onApply=${ne => onChange(e ? value.map(x => x._id === e._id ? { ...ne, _id: e._id } : x) : [...value, { ...ne, _id: newGid() }])}/>`);
   const snap = Store.stats[node];
   return html`<div class="field arx"><label>${T("Exceptions")}</label>
@@ -3147,15 +3150,15 @@ function ArExceptions({ node, iface, value, onChange, tpl = true }) {
         ${/* numbered: the order decides between groups, and the panel names a refused exception by its number */""}
         <span class=${"arx-who" + (nobody ? " none" : "")} title=${nobody ? "" : arxWho(e.who)}><span class="arx-n">${i + 1}.</span>${nobody
           ? T("nobody — they no longer exist") : arxWhoRow(e.who)}</span>
-        <span class=${"arx-rule" + (e.app_routing ? "" : " none")}>${e.app_routing
+        <span class=${"arx-rule" + (rule || e.app_routing ? "" : " none")}>${rule ? rule(e) : e.app_routing
           ? html`${T("Own rule")}: ${arSummary(arInit({ app_routing: e.app_routing }), tpl)}` : T("No App routing")}</span>
         <button type="button" class="btn btn-ghost btn-mini" title=${T("Edit exception")} aria-label=${T("Edit exception")} onClick=${() => edit(e)}><${Ic} i="pencil"/></button>
         <button type="button" class="btn btn-ghost btn-mini" title=${T("Remove exception")} aria-label=${T("Remove exception")}
           onClick=${() => onChange(value.filter(x => x !== e))}><${Ic} i="x"/></button></div>`; })}</div>` : null}
     <button type="button" class="btn btn-ghost arx-add" disabled=${value.length >= AR_EXC_MAX}
       title=${value.length >= AR_EXC_MAX ? T("At most {v1} exceptions.", { v1: AR_EXC_MAX }) : ""} onClick=${() => edit(null)}><${Ic} i="plus"/>${T("Add exception")}</button>
-    <div class="hint">${T("Chosen people get their own rule, or none. A device's exception beats its user's, and a user's beats a group's; a person in two groups gets the upper one. Applies at each user's next connect.")}</div>
-    ${value.length && snap && !snap.csqtt_ar_pw ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Exceptions need a node update — until then everyone gets the server rule.")}</span></div>` : null}
+    <div class="hint">${hint || T("Chosen people get their own rule, or none. A device's exception beats its user's, and a user's beats a group's; a person in two groups gets the upper one. Applies at each user's next connect.")}</div>
+    ${value.length && !rule && snap && !snap.csqtt_ar_pw ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Exceptions need a node update — until then everyone gets the server rule.")}</span></div>` : null}
   </div>`;
 }
 // One exception: whom it names (the routing rules' picker, devices counted on this server) and what they get instead.
@@ -3235,6 +3238,9 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   const arNow = JSON.stringify(arBody(ar)), axNow = JSON.stringify(arxSend(ax));
   if (arKey.current === null) { arKey.current = arNow; axKey.current = axNow; }
   const { line, setLine, lineDirty } = useCsqttPick(cfg, pick);   // the csqtt version, here too (operator, 2026-10-17)
+  const [mc, setMc] = useState(() => mcInit(cfg, newGid));          // MRTT: who gets their calls from the server
+  const mcKey = useRef(null), mcNow = JSON.stringify(mcBody(mc));
+  if (mcKey.current === null) mcKey.current = mcNow;
   const g = useCsqttGuard(cfg, gpick);                     // starts from the csqtt-proxy sheet's unsaved draft, as `pick`
   const gHere = csqttGuardShown(c);
   const own = useCsqttOwner(cfg);                          // connections, old apps, binding (csqtt-owner.js)
@@ -3247,7 +3253,7 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   // `blk` as a SET: the Block toggles re-append an id, so a flip and a flip back reordered it and Cancel asked (F19)
   const clickKey = useRef(null), clickNow = JSON.stringify([reach, egressBody(eg), [...(blk || [])].sort()]);
   if (clickKey.current === null) clickKey.current = clickNow;
-  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || ownDirty || csDirty || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);
+  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || ownDirty || csDirty || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty) || mcNow !== mcKey.current;
   const sw = csqttSwitchState(node, iface);
   const is25 = csqttArLine(lineDirty ? line : cfg.line);              // the line it will run: App routing follows a switch
   const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";            // MRTT: no built-in list (arOn), no extra flags
@@ -3255,7 +3261,8 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
-    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, block: blk, reach, ...dns.body, ...egressBody(eg),
+    const r = await sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: oldListen, block: blk, reach, ...dns.body, ...egressBody(eg),
+      ...(onMrtt && !lineDirty && mcNow !== mcKey.current ? { mrtt_calls: mcBody(mc) } : {}),
       ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(is25 && arNow !== arKey.current ? { app_routing: arBody(ar) } : {}),
       ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}), ...(gHere ? g.body : {}), ...(ownDirty ? own.body : {}), ...(csDirty ? cs.body : {}) }), errMsg(setMsg), setBusy);
     if (!r.ok) return;
@@ -3306,6 +3313,9 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
       open=${disc.filters} onToggle=${() => tog("filters")}>
       <${BlockTraffic} node=${node} value=${blk} onChange=${setBlk} p2p=${eg.p2p} onP2p=${p => setEg(e => ({ ...e, p2p: p }))}/>
     <//>
+    ${onMrtt && !lineDirty ? html`<${Disclosure} title=${T("Calls")} summary=${mcSummary(mc)} open=${disc.calls} onToggle=${() => tog("calls")}>
+      <${McFields} node=${node} iface=${iface} value=${mc} onChange=${setMc}/>
+    <//>` : null}
     ${is25 ? html`<${Disclosure} title=${T("App routing")} open=${disc.approuting} onToggle=${() => tog("approuting")}
       summary=${ax.length ? html`${arSummary(ar, arTpl)}<span class="faint"> + ${plural(ax.length, "exception")}</span>` : arSummary(ar, arTpl)}>
       <${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl} why=${arWhy(node, iface, arTpl)}/>

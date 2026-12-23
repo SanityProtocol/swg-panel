@@ -344,8 +344,10 @@ const HOW = {
   dion: () => [[T("From a computer's browser."), T("Open dion.vc in a private window and sign in. Open the developer tools (F12) → Application → Cookies, copy vc-authentication-token (older sign-ins: vc-access-token) and vc-refresh-token, and paste them as one line: «vc-authentication-token=…; vc-refresh-token=…». Close the window without «Sign out».")],
                [T("One sign-in, one server."), T("The same sign-in in a browser or on another server ends this one. The server makes its Dion room itself.")]],
 };
+// MRTT calls from the server: the same two ways in; what the account does there is another thing.
+HOW.mrtt = () => [...HOW.vk().slice(0, 2), [T("Which account?"), T("A separate one, not your own: the server makes the calls of all these devices with it, and VK may close it. The address after the sign-in is full access to the account: never pass it on.")]];
 export function CsqttAcctHow({ kind }) {
-  return html`<${Sheet} title=${kind === "vk" ? T("A VK account for the server") : T("A Dion sign-in for the server")} width=${520} onBack=${closeModal}
+  return html`<${Sheet} title=${kind !== "dion" ? T("A VK account for the server") : T("A Dion sign-in for the server")} width=${520} onBack=${closeModal}
     foot=${html`<span class="grow"></span><button class="btn btn-primary" onClick=${closeModal}>${T("Close")}</button>`}>
     <ul class="acct-how">${HOW[kind]().map(([b, t]) => html`<li><b>${b}</b> ${t}</li>`)}</ul>
   <//>`;
@@ -381,7 +383,9 @@ function acctLine(kind, a, pending) {
     (a.guests === "closed" ? T("in use: VK lets no guests in") : T("reserve, not in use")) + vkCaptcha(a.captcha) };
   return { tone: "ok", icon: "check", text: T("Working") + (a.guests === "closed" ? " · " + T("Dion lets no guests in; the server tries again in an hour") : "") };
 }
-export function CsqttAccounts({ node, iface, row }) {
+// MRTT's calls (js/mrtt-calls.js) give their one VK account by this form too: `only` the kind, `post` its door, `acct` / `line` its state,
+// `label`, `hint` and `how` its words. A failover node takes its own there, so the copy's rule below is the csqtt server's only.
+export function CsqttAccounts({ node, iface, row, only, post, acct, line, label, hint, how }) {
   const [open, setOpen] = useState("");          // the kind whose paste box is open
   const [val, setVal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -389,11 +393,11 @@ export function CsqttAccounts({ node, iface, row }) {
   const pend = ((nrec.csqtt_gives || {})[iface]) || [];
   // a failover copy shows its server's state and no action: the door refuses there (failover_read_only), and an account is
   // never copied from its primary (review F12)
-  const ro = !!foRoWhy(node);
+  const ro = !post && !!foRoWhy(node);
   const send = async (kind, body) => {
     setBusy(true);
     let r = null;
-    try { r = await api.csqttAccount({ node, iface, kind, ...body }); } catch (_) { r = null; }
+    try { r = post ? await post({ node, ...body }) : await api.csqttAccount({ node, iface, kind, ...body }); } catch (_) { r = null; }
     setBusy(false);
     if (!r || !r.ok) { toast(srvText(r) || T("Couldn't send it"), "err"); return; }
     setOpen(""); setVal("");
@@ -415,16 +419,16 @@ export function CsqttAccounts({ node, iface, row }) {
     body=${T("The server signs out of it with the node's next sync. The panel keeps no copy: to give it again, sign in again and paste it.")}
     onConfirm=${() => { closeModal(); return send(kind, { remove: true }); }}/>`);
   const one = kind => {
-    const a = acctOf(row, kind);
+    const a = acct || acctOf(row, kind);
     const p = pend.includes(kind) ? "give" : pend.includes(kind + "-remove") ? "remove" : "";
-    const l = acctLine(kind, a, p);
+    const l = line ? line(a, p) : acctLine(kind, a, p);
     const has = a && a.state && a.state !== "none";
     const room = kind === "dion" && ((row || {}).store || {}).dion_room;
     return html`<div class="field acct">
-      <label class="acct-label">${kind === "vk" ? T("Server's VK account") : T("Server's Dion account")}<button type="button" class="iconbtn acct-q"
+      <label class="acct-label">${label || (kind === "vk" ? T("Server's VK account") : T("Server's Dion account"))}<button type="button" class="iconbtn acct-q"
         title=${kind === "vk" ? T("How to get a VK account for the server") : T("How to get a Dion sign-in for the server")}
         aria-label=${kind === "vk" ? T("How to get a VK account for the server") : T("How to get a Dion sign-in for the server")}
-        onClick=${() => pushModal(html`<${CsqttAcctHow} kind=${kind}/>`)}><${Ic} i="info"/></button></label>
+        onClick=${() => pushModal(html`<${CsqttAcctHow} kind=${how || kind}/>`)}><${Ic} i="info"/></button></label>
       <div class=${"ro-field ro-act acct-state " + l.tone}><${Ic} i=${l.icon}/><span class="ro-note">${l.text}${room && has && !p ? html` · <span class="mono">${room.replace(/^https:\/\//, "")}</span>` : null}</span>
         <span class="grow"></span>
         ${ro ? null : html`<span class="acct-btns">
@@ -442,9 +446,9 @@ export function CsqttAccounts({ node, iface, row }) {
           : T("The two cookies on one line: vc-authentication-token=…; vc-refresh-token=…. How to get them: the (i) beside the name.")}</div>
         <div class="acct-paste-btns"><span class="grow"></span><button class="btn btn-ghost btn-mini" onClick=${() => { setOpen(""); setVal(""); }}>${T("Cancel")}</button>
           <button class="btn btn-primary btn-mini" disabled=${busy || !val.trim()} onClick=${() => give(kind)}>${T("Hand to the server")}</button></div></div>` : null}
-      ${open !== kind ? html`<div class="hint">${kind === "vk" ? T("The reserve for «From the server»: the server signs in with it when VK closes guest entry. Kept on the server, encrypted; the panel keeps none of it.")
+      ${open !== kind ? html`<div class="hint">${hint ? hint : kind === "vk" ? T("The reserve for «From the server»: the server signs in with it when VK closes guest entry. Kept on the server, encrypted; the panel keeps none of it.")
         : T("So the server can make its own Dion room and hand out Dion calls. Kept on the server, encrypted; the panel keeps none of it. One sign-in, one server.")}</div>` : null}
     </div>`;
   };
-  return html`${one("vk")}${one("dion")}`;
+  return only ? one(only) : html`${one("vk")}${one("dion")}`;
 }

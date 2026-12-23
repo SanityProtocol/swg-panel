@@ -798,6 +798,11 @@ a.ifcard:hover{border-color:var(--brand);box-shadow:0 6px 16px rgba(0,0,0,.28)} 
 .acct-paste-btns{display:flex;gap:6px;margin-top:8px}
 .field>label.acct-label{display:flex;align-items:center;gap:2px}   /* the name and its (i); out-specifies .field>label{display:block} */
 .acct-label .acct-q{width:22px;height:22px;margin:-4px 0;display:inline-flex;align-items:center;justify-content:center;color:var(--brand)}   /* as the guard's (i) */
+/* MRTT calls from the server (js/mrtt-calls.js) */
+.mc-move p{margin:0 0 8px}.mc-move p:last-child{margin:0}.mc-names{color:var(--ink-2)}
+.mc-rec{margin-top:6px}.mc-rec .ro-note{white-space:normal;overflow-wrap:anywhere;color:var(--ink)}
+.mc-rows{display:flex;flex-direction:column;gap:6px}
+.mc-dev{margin:10px 0 0}
 .acct-how{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:10px;line-height:1.5}
 .vkpool-nochk{display:inline-flex;justify-content:center;width:30px;color:var(--faint);flex-shrink:0}
 .tg-click:hover{filter:brightness(1.45)}

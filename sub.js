@@ -2425,6 +2425,7 @@
         var cst = cd.store || {};   // a csqtt 2.6 server's own (card calls): its way, VK Teams links, Dion room, provider — swg-sub from the snapshot
         var cart = SWGTurn.csqttArtifact({ host: cd.endpoint_host, port: cd.port, password: cd.password,
           vk_hash: cd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [], version: cd.version, name: connName,
+          sa: cd.sa || "",   // MRTT calls from the server (swg-sub mcalls_sa), for a device that has them
           calls: cst.vk_calls || "", srv_teams: cst.teams_links || [], srv_dion: cst.dion_room || "", prov: cst.prov || "" },
           cga && cga.enc, cd.line, cga ? cga.cid : cguard ? "csqttapp" : null);   // (none resolved on a protected server: ours, turnGuardApp) 2.5 → the sealed link + a QR; our app's link (cid) also the server's own
         // Badge: the app and its author (item 24) in the csqtt FORK colour; the role chip below keeps the iface colour. Behind it,
