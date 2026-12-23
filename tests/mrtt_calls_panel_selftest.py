@@ -52,6 +52,7 @@ PLANTS = {
     "grant-chosen-only": ("[6]", "panel", "    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):\n",
                           "    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):\n        if _by[pick][0] != \"server\":\n            continue\n"),
     "grant-expired": ("[6]", "panel", " or (exp and exp <= now_))\n", ")\n"),
+    "who-to-node": ("[6]", "panel", '        merged.pop("mrtt_calls", None) ', '        pass '),
     "grant-host": ("[6]", "panel", '    host = _fp_bind_host(listen) or (node or {}).get("endpoint_host") or node_public_ip(snap)\n    port = listen.rsplit',
                    '    host = node_public_ip(snap)\n    port = listen.rsplit'),
     "count-cut": ("[4]", "panel", 'if by[pick][0] == "server" and not _mcalls_cut(', 'if by[pick][0] == "server" and bool('),
@@ -165,6 +166,7 @@ def req(path, data=None, token=None):
         return code, {"raw": raw[:300]}
 
 
+REPLY = {}                                                         # each node's last whole reply
 REP = {"a": {}, "b": {}, "two": {}, "plain": {}, "old": None}      # each node's own report (None: a noded that cannot)
 
 
@@ -176,6 +178,7 @@ def sync(n):
     if REP[n] is not None:
         snap["mrtt_calls"] = REP[n]
     code, r = req("/api/node/sync", {"snapshot": snap}, TOK[n])
+    REPLY[n] = r.get("data") or r
     return (r.get("data") or r).get("mrtt_calls") if code == 200 else ("HTTP", code, r)
 
 
@@ -347,6 +350,10 @@ try:
     nd = store()["a"]; nd["csqtt"]["csqtt1"]["listen"] = "198.51.100.7:46009"
     check("…a server that listens on one address: that one, as swg-sub's link", P._mcalls_peer(nd, "csqtt1", {}) == "198.51.100.7:46009" == "%s:%s" % (
         SUB._bind_ip_of(nd["csqtt"]["csqtt1"]["listen"]), 46009))
+    S(mrtt_calls={"def": "server"}, confirm_calls=True); sync("a")
+    c1 = (REPLY["a"].get("csqtt") or {}).get("csqtt1") or {}
+    check("…and who chose what stays on the panel", "passwords" in c1 and "mrtt_calls" not in c1 and "mrtt_calls" in store()["a"]["csqtt"]["csqtt1"], sorted(c1))
+    S(mrtt_calls=None, confirm_calls=True)
 
     section("[7] the VK account")
     A = lambda **k: req("/api/mrtt/calls/account", dict({"node": "a"}, **k))

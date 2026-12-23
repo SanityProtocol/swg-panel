@@ -12276,6 +12276,7 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, sn
         merged = dict(inst or {}); merged["iface"] = iface
         merged.pop("password", None); merged.pop("web_pass", None)   # node-owned secrets
         merged.pop("reach", None)                                    # planned into `dev_reach`, never shipped here (§10.8 Round 9)
+        merged.pop("mrtt_calls", None)                               # who gets their calls from the server: the panel's; the node has the grants
         pws = merged["passwords"] = derived.get(iface) or {}         # authoritative: roster-derived
         if _owner:                                                   # `csqtt_devices` goes along for keys not here yet (a take-over)
             for _pw, _ub in _csqtt_unbinds_for(node_id, iface, _csqtt_row(snap, iface), pws).items():
