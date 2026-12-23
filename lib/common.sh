@@ -2153,6 +2153,11 @@ ensure_acme_cron(){
         ok "acme.sh's daily renewal entry was missing from root's crontab — registered; the certificate renews on its own again";;
   esac
   return 0; }
+# ACME_MARK, in acme.sh's own directory = swg put acme.sh on this box: written right after swg installed it into a
+# directory that was not there before (install-host.sh, update.sh, and swg-netctl's _acme_install), and what lets a full
+# uninstall take acme.sh away again (uninstall.sh rm_own_acme). One that was there already is never marked.
+ACME_MARK=.installed-by-swg-panel
+acme_mark_ours(){ if [ -x "$1/acme.sh" ]; then : > "$1/$ACME_MARK" 2>/dev/null || true; fi; return 0; }
 # 0 = a crontab line (root's, /etc/crontab or /etc/cron.d; comments aside) runs `acme.sh --cron` — acme.sh's own test
 acme_cron_entry(){ { crontab -l 2>/dev/null || true; cat /etc/crontab /etc/cron.d/* 2>/dev/null || true; } \
   | grep -v '^[[:space:]]*#' | grep -c 'acme\.sh --cron' >/dev/null; }

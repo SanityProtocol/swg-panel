@@ -267,7 +267,7 @@ def host_fns(t):
             '    cp "$STUBS/acme.tmpl" "%s"; chmod 755 "%s"; "%s" --install-cronjob --home /root/.acme.sh >/dev/null; return 0; fi\n'
             '  "$@"; }\n') % (world(t), world(t), world(t))
     return (lib_fns(t) + run_ + "ACME_HOME=/root/.acme.sh\nACME_MIN=3.1.4\nACME_EMAIL=\nPANEL_DOMAIN=panel.example.com\n"
-            + fa + fn(H, "acme") + fn(H, "acme_version") + fn(H, "ensure_acme") + fn(H, "ensure_renewer_for_reuse"))
+            + "acme_mark_ours(){ :; }\n" + fa + fn(H, "acme") + fn(H, "acme_version") + fn(H, "ensure_acme") + fn(H, "ensure_renewer_for_reuse"))
 
 def host_world(**kw):
     t = sandbox(**kw)

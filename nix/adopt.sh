@@ -400,6 +400,14 @@ if [ "$BARE_NODE" = yes ] || [ "$DOCKER_NODE" != no ]; then
   p_ "    delivery = \"$TO\";"
   p_ "    panelUrl = \"${NURL:-https://panel.example.org:8443}\";"
   p_ "    endpoint = \"${NEP:-203.0.113.10}\";            # what CLIENTS dial — unchanged, or every client moves"
+  # A panel whose certificate a public CA vouches for is VERIFIED, never pinned: the CA re-issues it every few months, and
+  # the pin the old install had would refuse every sync from the first renewal on (a real node went stale so, 2026-12-09).
+  # Only a certificate that passes the check now — self-signed, expired, or a panel that does not answer keeps its pin.
+  if [ -n "$NFP" ] && panel_ca_ok "$NURL"; then
+    p_ "    # the old install pinned the panel's certificate (sha256 ${NFP:0:16}…). A public CA vouches for the one it presents,"
+    p_ "    # so this node verifies it through its CA instead: a pin would stop the node at the certificate's next renewal."
+    NVERIFY=yes; NFP=""
+  fi
   [ "$NVERIFY" = no ] && p_ "    verifyPanelTls = false;"
   [ -n "$NFP" ]       && p_ "    panelTlsFingerprint = \"$NFP\";"
   if [ "$TO" = container ]; then

@@ -1494,7 +1494,10 @@ ensure_acme_client(){   # HEAL (install-if-missing) the ACME client on a bare-me
   # line made one up in its place (review F1). The value goes unquoted into `sh -c`: the other reason it is judged.
   local ACME_EMAIL=""; acme_email_take "$(sed -n 's/^ACME_EMAIL=//p' "$conf" 2>/dev/null | sed -n 1p)"
   info "Installing acme.sh (TLS mode $mode needs it; renewals and address changes were failing without it)"
-  sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}" >/dev/null 2>&1 || true
+  # HOME and the store as install-host.sh ensure_acme gives them: a one-click update runs from a unit that has no HOME
+  local _fresh=no; [ -e /root/.acme.sh ] || [ -L /root/.acme.sh ] || _fresh=yes
+  HOME=/root LE_WORKING_DIR=/root/.acme.sh sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}" >/dev/null 2>&1 || true
+  [ "$_fresh" = no ] || acme_mark_ours /root/.acme.sh
   [ -x /root/.acme.sh/acme.sh ] && { DID_UPDATE=yes; note "acme.sh: installed (TLS mode $mode needs it)"; ok "acme.sh installed"; } \
     || warn "couldn't install acme.sh — renewals and address changes will keep failing until it is"
   return 0; }

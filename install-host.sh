@@ -1843,7 +1843,7 @@ san_for(){ case "$1" in *[a-zA-Z]*) echo "DNS:$1";; *) echo "IP:$1";; esac; }
 # `--cron --home /root/.acme.sh` only, so it expired silently after 90 days. Pin the store here, pass
 # it to every acme call, and hand it to swg-netctl as LE_WORKING_DIR — never inherit it from HOME.
 ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
-find_acme(){ ACME=""; local a; for a in /root/.acme.sh/acme.sh "${HOME:-/root}/.acme.sh/acme.sh" "$(command -v acme.sh 2>/dev/null || true)"; do [ -n "$a" ] && [ -x "$a" ] && { ACME="$a"; return 0; }; done; return 1; }
+find_acme(){ ACME=""; local a; for a in "$ACME_HOME/acme.sh" /root/.acme.sh/acme.sh "${HOME:-/root}/.acme.sh/acme.sh" "$(command -v acme.sh 2>/dev/null || true)"; do [ -n "$a" ] && [ -x "$a" ] && { ACME="$a"; return 0; }; done; return 1; }
 # every acme.sh invocation goes through this, so none of them can pick up an ambient store
 acme(){ run "$ACME" --home "$ACME_HOME" "$@"; }
 # does acme.sh actually hold an ISSUED cert for <domain>?  (`--info` returns 0 even with no cert,
@@ -1907,7 +1907,11 @@ ensure_acme(){
   ensure_acme_cron   # cron FIRST: acme.sh's installer refuses to install without crontab, and registers its renewal only where it is
   # …with the account address only when one was given: a made-up admin@<panel address> (admin@203.0.113.77 on an IP) used
   # to be written into acme.sh's account settings and presented at the first registration (item 26)
-  info "Installing acme.sh"; run sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}"
+  # …into the store every other call pins, whatever HOME this run has: with none (cloud-init, a systemd unit) acme.sh's
+  # installer puts itself into /.acme.sh, where find_acme does not look, and the install died "acme.sh not found" (1.8.14)
+  local _fresh=no; [ -e "$ACME_HOME" ] || [ -L "$ACME_HOME" ] || _fresh=yes
+  info "Installing acme.sh"; HOME=/root LE_WORKING_DIR="$ACME_HOME" run sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}"
+  $DRYRUN || [ "$_fresh" = no ] || acme_mark_ours "$ACME_HOME"
   find_acme && { ensure_acme_cron "$ACME" "$ACME_HOME"; return 0; }; $DRYRUN && { ACME=/root/.acme.sh/acme.sh; return 0; }
   die "acme.sh not found after install — install it manually or use TLS=selfsigned/skip"; }
 # A REUSED cert still needs its RENEWER. TLS_MODE carries the real mode forward, so the panel renews — and any

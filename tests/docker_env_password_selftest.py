@@ -17,9 +17,10 @@ refuses to mint a login from one, and a re-install with no login to keep generat
       as before; a login file that exists → untouched
   [8] install-docker.sh: a login file that is GONE is a new login even when the certificate is reused (REUSE_TLS) — the
       summary shows it and it leaves .env; a login file that exists is kept (round 9b, the recovery re-install)
+  [9] install-docker.sh: a PANEL_PASSWORD that came in exported is not exported any more once it is read (1.8.14)
 
 Run: python3 tests/docker_env_password_selftest.py          (0 = pass)
-     --perturb   six plants (no forget after the install; a verification that always passes, or passes with no login
+     --perturb   seven plants (the export kept; no forget after the install; a verification that always passes, or passes with no login
                  file; the entrypoint mints from a placeholder; a placeholder kept as the password; a lost login file under a
                  reused certificate not called a new login) — each turns its own check red
 """
@@ -44,6 +45,7 @@ PLANTS = [
      "[8] a login file that is GONE is a new login even when the certificate is reused"),
     ("keep-placeholder", "IDOCK", '  [ "$KEEP_AUTH" != yes ] && docker_pw_placeholder "$PANEL_PASSWORD" && PANEL_PASSWORD="$(rand_pw)"\n', "\n",
      "[5] a placeholder with no login kept → a NEW password"),
+    ("exported", "IDOCK", "export -n PANEL_PASSWORD\n", "", "[9] an EXPORTED PANEL_PASSWORD is read and handed to no command after it"),
 ]
 if "--perturb" in sys.argv:
     bad = 0
@@ -131,6 +133,14 @@ i_fg = IDOCK.find('  docker_env_forget_password "$INSTALL_DIR" 90\n', i_fg) if i
 i_sum = IDOCK.find('\nprint_summary "$(')
 check("[4] install-docker.sh forgets it after compose up, for a login this run applied, before the summary",
       0 < i_up < i_fg < i_sum, (i_up, i_fg, i_sum))
+
+# [9] the lines from the read of the value to its flag parser's _flag, run with the password EXPORTED
+i9 = IDOCK.index('PANEL_PASSWORD="${PANEL_PASSWORD:-}"\n'); j9 = IDOCK.index('PANEL_USER="${PANEL_USER:-admin}"', i9)
+flag9 = re.search(r"^_flag\(\)\{.*$", IDOCK, re.M).group(0)
+r9 = subprocess.run(["bash", "-c", flag9 + "\n" + IDOCK[i9:j9] + 'echo "SHELL=$PANEL_PASSWORD"; env | grep PANEL_PASSWORD\n_flag PANEL_PASSWORD other; echo "FLAG=$PANEL_PASSWORD"; env | grep PANEL_PASSWORD; true\n'],
+                    env=dict(os.environ, PANEL_PASSWORD=SECRET), capture_output=True, text=True, timeout=60)
+check("[9] an EXPORTED PANEL_PASSWORD is read and handed to no command after it (compose takes the environment over .env)",
+      r9.stdout.splitlines() == ["SHELL=" + SECRET, "FLAG=other"], (r9.stdout, r9.stderr))
 
 m = re.search(r'\n  \[ -z "\$PANEL_PASSWORD" \] && PANEL_PASSWORD="\$\(rand_pw\)".*?\n(.*?)\n  return 0', IDOCK, re.S)
 tail = (m.group(0) if m else "").replace("\n  return 0", "")

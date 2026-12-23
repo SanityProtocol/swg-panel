@@ -49,6 +49,8 @@ PLANTS = [
      "    missing = []\n    if not missing:", "[1] the steps in order: cron + curl from apt, the fetch, the installer, the renewal entry, the floor, the order"),
     ("home", "NETCTL", "    env = dict(os.environ, HOME=pwd.getpwuid(0).pw_dir, LE_WORKING_DIR=ACME_HOME)",
      "    env = dict(os.environ)", "[1] the installer runs with HOME=/root and LE_WORKING_DIR=<the store>"),
+    ("mark", "NETCTL", "    if fresh and not DRYRUN and os.path.isfile", "    if False and os.path.isfile",
+     "[1] …and marked as swg's, so a full uninstall can take it away again (lib/common.sh ACME_MARK)"),
     ("cwd", "NETCTL", 'rc, out = run(["sh", script] + (["email=" + email] if email else []), env=env, cwd=tmp, timeout=_left(deadline, 180))',
      'rc, out = run(["sh", script] + (["email=" + email] if email else []), env=env, timeout=_left(deadline, 180))',
      "[1] …in a fresh temp dir (installOnline unpacks into its cwd), gone afterwards"),
@@ -269,6 +271,8 @@ box, store, tmp = sandbox(cron=False, curl=False)
 err, calls, logged = issue(["new.example.com"])
 check("[1] no acme.sh: installed, then the certificate ordered", not err and os.path.isfile(os.path.join(store, "acme.sh"))
       and idx(calls, r"^acme .*--issue .*-d new\.example\.com") >= 0, (err, calls))
+check("[1] …and marked as swg's, so a full uninstall can take it away again (lib/common.sh ACME_MARK)",
+      os.path.isfile(os.path.join(store, ".installed-by-swg-panel")), calls)
 steps = [idx(calls, p) for p in (r"^apt-get update -qq", r"^apt-get install -y cron curl DEBIAN_FRONTEND=noninteractive",
                                  r"^systemctl enable --now cron", r"^curl -fsSL --max-time 60 -o \S+ https://get\.acme\.sh$",
                                  r"^installer email=ops@example\.com ", r"^acme --home \S+ --install-cronjob$",

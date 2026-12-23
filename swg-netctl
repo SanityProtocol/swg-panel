@@ -460,6 +460,7 @@ def _acme_install(email):
                      % (int(time.monotonic() - started), ACME_INSTALL_BUDGET, _acme_manual(email)))
     # A fresh root-only directory: get.acme.sh's installOnline downloads its tarball to the CWD and unpacks it there —
     # under this unit that is / — and the script itself must not sit anywhere the panel can write.
+    fresh = not os.path.lexists(ACME_HOME)          # a store that was there already is somebody's: never marked as ours
     tmp = os.path.join(tempfile.gettempdir(), "swg-acme-XXXXXX") if DRYRUN else tempfile.mkdtemp(prefix="swg-acme-")
     # HOME: the unit has none, and acme.sh installs into "$HOME/.acme.sh" unless LE_WORKING_DIR says otherwise — both set,
     # so the program lands in the store every other call pins with --home (and its profile line in root's, as the installer's).
@@ -479,6 +480,9 @@ def _acme_install(email):
     if not acme:
         raise Reject("acme.sh is not installed, and its installer did not install it (%s) — does this box reach GitHub? %s"
                      % (_last_line(out) or "rc %d" % rc, _acme_manual(email)))
+    if fresh and not DRYRUN and os.path.isfile(os.path.join(ACME_HOME, "acme.sh")):
+        with contextlib.suppress(OSError):          # TWIN of lib/common.sh ACME_MARK: a full uninstall may take acme.sh away again
+            open(os.path.join(ACME_HOME, ".installed-by-swg-panel"), "w").close()
     # ensure_acme_cron's second half: the installer registers the daily renewal itself where crontab exists; this makes
     # sure (acme.sh skips an entry already there), and says so when it could not — the certificate would not renew.
     run(acme_argv(acme, "--install-cronjob"), env=env, timeout=30)

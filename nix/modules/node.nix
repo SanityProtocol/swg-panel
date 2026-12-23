@@ -255,11 +255,11 @@ in
 
     verifyPanelTls = mkOption {
       type = types.bool; default = true;
-      description = "Verify the panel's certificate. Turn off only for a self-signed panel, and pin its fingerprint instead.";
+      description = "Verify the panel's certificate. Turn off only for a self-signed panel, and pin its fingerprint instead. Leave it on for a certificate a public CA (Let's Encrypt) issued.";
     };
     panelTlsFingerprint = mkOption {
       type = types.str; default = "";
-      description = "sha256 of the panel's certificate. Pinning this makes a self-signed panel MITM-resistant.";
+      description = "sha256 of the panel's certificate. Pinning this makes a self-signed panel MITM-resistant. Leave it empty for a certificate a public CA issued: it is re-issued every few months, and the pin then stops the node.";
     };
 
     turnManage = mkOption {

@@ -16,6 +16,9 @@ node went stale and the panel showed its mesh down until the node was re-install
        verifyPanelTls, nixos-rebuild switch, and restart swg-noded on the native arm only — never "re-run the node
        installer", which a NixOS node does not have; every other node keeps today's two sentences byte for byte
 
+  [E5] nix/adopt.sh, moving a pinned node onto NixOS (1.8.14): a panel whose certificate a public CA vouches for is declared
+       verified, not pinned; self-signed, expired or not answering keeps the pin, never "verify nothing"
+
 Real TLS servers on 127.0.0.1 with a test CA (trusted via SSL_CERT_FILE / CURL_CA_BUNDLE). No root.
 Run: python3 tests/panel_pin_heal_selftest.py            (0 = pass)
      python3 tests/panel_pin_heal_selftest.py --perturb  each plant must go red on its own check
@@ -28,6 +31,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
 INODE = os.environ.get("SWG_INSTALL_NODE") or os.path.join(ROOT, "install-node.sh")
 COMMON = os.environ.get("SWG_COMMON") or os.path.join(ROOT, "lib", "common.sh")
+ADOPT = os.environ.get("SWG_ADOPT") or os.path.join(ROOT, "nix", "adopt.sh")
 ENTRY = os.environ.get("SWG_ENTRYPOINT") or os.path.join(ROOT, "docker", "node-entrypoint.sh")
 
 PLANTS = [
@@ -63,6 +67,10 @@ PLANTS = [
      "    fix = (\"this NixOS node's pin is \" + nixos(\"the new sha256\") if True else",
      "[E4] every other node keeps today's two sentences byte for byte (bare metal, Docker, a Debian label)",
      "SWG_NODED", NODED),
+    ("adopt-carries", '  if [ -n "$NFP" ] && panel_ca_ok "$NURL"; then', "  if false; then",
+     "[E5] a pinned node of a panel with a CA certificate: declared verified, no pin", "SWG_ADOPT", ADOPT),
+    ("adopt-drops", '  if [ -n "$NFP" ] && panel_ca_ok "$NURL"; then', '  if [ -n "$NFP" ]; then',
+     "[E5] a self-signed panel stays pinned", "SWG_ADOPT", ADOPT),
 ]
 
 if "--perturb" in sys.argv:
@@ -292,6 +300,26 @@ N.NODE_PLATFORM, N.NODE_KIND = _plat0
 check("no heal machinery remains on the node", not hasattr(N, "_heal_stale_pin") and not hasattr(N, "_cert_proof"))
 ESRC = open(ENTRY, encoding="utf-8").read()
 check("the node container honours no 'retired pin' file", "panel-fp-retired" not in ESRC)
+
+# ── E5: nix/adopt.sh ──────────────────────────────────────────────────────────────────────────────────────
+print("nix/adopt.sh — the pin of a node moved onto NixOS")
+def adopt(url, verify, fp):
+    d = tempfile.mkdtemp(prefix="adopt-", dir=TMP); os.makedirs(d + "/data/node"); os.makedirs(d + "/nix")
+    open(d + "/.env", "w").write("NODE_TOKEN=%s\nPANEL_URL=%s\nNODE_ENDPOINT=203.0.113.9\nTLS_VERIFY=%s\nTLS_FINGERPRINT=%s\n" % (TOKEN, url, verify, fp))
+    open(d + "/nix/adopt.sh", "w").write(open(ADOPT, encoding="utf-8").read()); os.symlink(os.path.join(ROOT, "lib"), d + "/lib")
+    r = subprocess.run(["bash", d + "/nix/adopt.sh", "--to", "native", "--dry-run", "--docker-dir", d],
+                       env=dict(os.environ, SYSTEMD_DIR=d + "/sd"), capture_output=True, text=True, timeout=60)
+    cfg = r.stdout[r.stdout.index("services.swg-node = {"):] if "services.swg-node = {" in r.stdout else r.stdout + r.stderr
+    return cfg, [l.strip() for l in cfg.splitlines() if l.strip().startswith(("verifyPanelTls", "panelTlsFingerprint"))]
+_n5 = len(SEEN)
+_c, _l = adopt(u_ok, "no", RENEWED[2])
+check("[E5] a pinned node of a panel with a CA certificate: declared verified, no pin", "panelUrl = \"%s\"" % u_ok in _c and _l == [] and "# the old install pinned" in _c, _c)
+_c, _l = adopt(u_self, "no", SELF[2])
+check("[E5] a self-signed panel stays pinned", _l == ["verifyPanelTls = false;", 'panelTlsFingerprint = "%s";' % SELF[2]], _c)
+_odd5 = [(u, l) for u, fp in ((u_exp, EXPIRED[2]), ("https://127.0.0.1:1", SELF[2])) for l in [adopt(u, "no", fp)[1]]
+         if l != ["verifyPanelTls = false;", 'panelTlsFingerprint = "%s";' % fp]]
+check("[E5] …and so does one whose certificate expired, or that does not answer", not _odd5, _odd5)
+check("[E5] …no request of any kind goes to the panel (a TLS handshake only)", len(SEEN) == _n5, SEEN[_n5:])
 
 for s in (s_exp, s_self, s_ok):
     s.shutdown()

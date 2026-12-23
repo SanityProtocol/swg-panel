@@ -563,6 +563,7 @@ PY
   # carry the acme.sh renewal state (bare keeps it in /root/.acme.sh; the container reads data/etc/acme) and
   # point its stored reload command at the container (kill -HUP 1) instead of the systemd unit, so renewals reload.
   for _ah in /root/.acme.sh "${HOME:-/root}/.acme.sh"; do [ -d "$_ah" ] && { mkdir -p "$DOCKER_DIR/data/etc/acme"; cp -a "$_ah/." "$DOCKER_DIR/data/etc/acme/" 2>/dev/null || true; break; }; done
+  rm -f "$DOCKER_DIR/data/etc/acme/$ACME_MARK"   # it speaks of THIS box's /root/.acme.sh: a convert back must not mark one that is somebody else's
   find "$DOCKER_DIR/data/etc/acme" -name '*.conf' -exec sed -i "s#^Le_ReloadCmd=.*#Le_ReloadCmd='kill -HUP 1'#" {} + 2>/dev/null || true
   # ...and its LOG_FILE, which is an ABSOLUTE path to the home it was written on. Left alone, every acme run
   # in the container writes to a directory that does not exist there and each one prints a shell error per

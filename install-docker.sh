@@ -80,6 +80,9 @@ BUILD="${BUILD:-false}"                 # true = build images from source (stage
 INSTALL_DIR="${SWG_DOCKER_DIR:-/opt/swg-panel-docker}"
 # Panel
 PANEL_PASSWORD="${PANEL_PASSWORD:-}"
+# …read, and no longer handed on: one that came in EXPORTED went into every command this script starts — and compose takes
+# the environment over .env, so the container kept the password after .env had let it go (docker_env_forget_password).
+export -n PANEL_PASSWORD
 PANEL_USER="${PANEL_USER:-admin}"
 PANEL_DOMAIN="${PANEL_DOMAIN:-}"        # host/IP only; a full URL (host[:port][/subpath]) is parsed in Step 1
 PANEL_BASE="${PANEL_BASE:-}"            # optional subpath mount, e.g. /swg (also derivable from the URL)

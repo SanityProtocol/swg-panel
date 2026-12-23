@@ -287,6 +287,52 @@ DOMAIN="$(_panel_domain)"
 # ───────────────────────── removal actions ─────────────────────────
 REMOVED_PANEL=false; REMOVED_NODE=false
 
+# acme.sh itself, with the panel's data: ONLY one swg put on this box (its mark) that nothing else uses.
+# Every doubt keeps it, and says why — taking it away would stop, or delete, somebody else's certificates. Kept: no mark
+# (each install before 1.8.14, or acme.sh was there first); an entry that does not install into the panel's or the
+# subscription page's certificate files, and those only; certificates kept outside its directory; its path named by
+# anything in /etc (a web server, a timer, a symlink) or by a crontab line that is not its own renewal.
+# ⚠️ Never `acme.sh --uninstall`: it goes by the first "acme.sh --cron" line in the crontab, whoever's that is, and
+# removes the acme.sh THAT line names.
+ACME_MARK=.installed-by-swg-panel   # TWIN of lib/common.sh's (this file does not source it)
+_acme_entry_ours(){ local d="${1%/}" n c k t some=no
+  n="$(basename "$d")"; c="$d/${n%_ecc}.conf"; [ -f "$c" ] || return 1
+  for k in Le_RealFullChainPath Le_RealCertPath Le_RealKeyPath Le_RealCACertPath; do
+    t="$(sed -n "s/^$k='\{0,1\}\([^']*\).*/\1/p" "$c" | sed -n 1p)"; [ -n "$t" ] || continue
+    case "$(realpath -m -- "$t" 2>/dev/null || printf '%s' "$t")" in
+      "$(realpath -m /etc/swg-panel/tls)"/*|"$(realpath -m /etc/swg-sub/tls)"/*) some=yes;; *) return 1;; esac
+  done; [ "$some" = yes ]; }
+rm_own_acme(){
+  local s="${ACME_HOME:-/root/.acme.sh}" why="" d f x tab="" own
+  [ -x "$s/acme.sh" ] || return 0
+  own="acme.sh --cron --home \"$s\""                  # its renewal line, as acme.sh writes it
+  tab="$(crontab -l 2>/dev/null || true)"
+  if [ -L "$s" ] || [ ! -f "$s/$ACME_MARK" ]; then why="nothing records that swg installed it"
+  elif grep -qs '^CERT_HOME=' "$s/account.conf"; then why="it keeps certificates in another directory"
+  else
+    for d in "$s"/*/; do
+      case "$(basename "$d")" in ca|deploy|dnsapi|notify|tmp|'*') continue;; esac
+      _acme_entry_ours "$d" || { why="it holds $(basename "$d"), which is not the panel's certificate"; break; }
+    done
+    if [ -z "$why" ]; then
+      f="$({ grep -rIlF --exclude-dir=swg-panel --exclude-dir=swg-sub -- "$s" /etc 2>/dev/null || true; find /etc -lname "$s*" 2>/dev/null || true; } | sed -n 1p)"
+      if [ -n "$f" ]; then why="$f uses it"
+      elif x="$(printf '%s\n' "$tab" | grep -F -- "$s" | grep -vF -- "$own > /dev/null")" && [ -n "$x" ]; then why="another line in root's crontab uses it"; fi
+    fi
+  fi
+  if [ -n "$why" ]; then info "Kept acme.sh ($s) — $why"; KEPT_DATA+=("acme.sh — $s ($why)"); return 0; fi
+  info "Removing acme.sh ($s) and its daily renewal — swg installed it for the panel's certificate, and nothing else uses it"
+  if printf '%s\n' "$tab" | grep -cF -- "$own" >/dev/null; then
+    if $DRYRUN; then echo "    [dry] take acme.sh's renewal line out of root's crontab"
+    else { printf '%s\n' "$tab" | grep -vF -- "$own" || true; } | crontab - || warn "couldn't take acme.sh's renewal line out of root's crontab — remove it with crontab -e"; fi
+  fi
+  for f in /root/.profile /root/.bashrc /root/.bash_profile /root/.zshrc /root/.cshrc /root/.tcshrc; do
+    [ -f "$f" ] && grep -qF -e "\"$s/acme.sh.env\"" -e "\"$s/acme.sh.csh\"" "$f" || continue
+    run sed -i --follow-symlinks -E "\#^(\\.|source) \"${s//./\\.}/acme\\.sh\\.(env|csh)\"\$#d" "$f"
+  done
+  rmrf "$s"
+}
+
 rm_panel(){
   info "Removing swg-panel (control panel)"
   # ASKED FIRST: what "keep the data" keeps decides the acme renewal and /etc/swg-panel below, not only the roster.
@@ -392,6 +438,7 @@ rm_panel(){
       fi
     done
   fi
+  [ "$PANEL_DATA_DEL" = yes ] && rm_own_acme   # kept data keeps its certificate, and so its renewer
   ufw_forget_named                     # swg's named rules close with the panel, kept data or not — by name, exactly ours
   ufw_forget /etc/swg-panel/ufw-added   # …and the record an installer from before the named rules wrote
   # /usr/local/bin/swg-passwd is the panel's login-reset helper (install-host.sh) — it outlived every uninstall.
@@ -1254,6 +1301,8 @@ rm_leftovers(){
   if ! docker_running swg-panel; then
     for _uf in "$DOCKER_DIR/data/etc/ufw-added" /etc/swg-panel.converted-*/ufw-added; do [ -f "$_uf" ] && ufw_forget "$_uf"; done
     ufw_forget_named   # …and swg's named rules: a bare panel converted to Docker leaves them, and offers no rm_panel
+    # …and the acme.sh swg installed for that bare panel (its certificates went into the Docker data at the convert)
+    [ -f "${ACME_HOME:-/root/.acme.sh}/$ACME_MARK" ] && rm_own_acme
   fi
   # ⚠️ AND THE RELAY UNITS, for the box the FIX CANNOT REACH. `rm_node` learned to remove swg-relay.slice,
   # but `rm_node` only runs when a node component is still detected — so a box uninstalled by an older
