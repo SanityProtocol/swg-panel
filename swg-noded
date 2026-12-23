@@ -27699,13 +27699,24 @@ def _mrtt_take(arc, prefix, outs):
 # (1 + mirrors) × ~900 s, and inside the sync pass that held every sync — the node read offline. The pass starts it and, on a
 # later pass, takes what it brought into the slot, so _csqtt_update_binary's .prev and stay-up check run as before. One at a time.
 MRTT_DL_BUSY = "downloading MRTT from GitHub (the panel's mirror does not have it) — the server follows by itself when it is in"   # fixed words: the server page knows them
-_MRTT_DL = {"ver": "", "thread": None, "err": ""}
+_MRTT_DL = {"ver": "", "thread": None, "err": "", "got": ""}
+# …and when `ver` is removed and nothing else may be, or is to be, taken: fixed words too, the panel's screens translate them (js/turn.js MRTT_GONE)
+MRTT_GONE = ("The author of MRTT removed this version, so it can't be downloaded. Update MRTT in Settings → Turn proxies: press “Check for updates” at the bottom, "
+             "then “update to …” in the ttrroyy row at the top. If this node is held on a version, pick another one with that row's gear.")
 
-def _mrtt_release_get(ver, arch, dest):
-    """MRTT `ver` → `dest` from upstream, never waiting for GitHub: (True, "") when a download of `ver` this noded made is in
-    (moved into `dest`); (None, MRTT_DL_BUSY) while one runs — started now if none runs; (False, why) when the last one failed,
-    said once (the next call starts another). The thread drops the caller's _CSQTT_FETCH_LATER wait when it ends, so the
-    server waiting on it is tried on the next pass."""
+def _mrtt_newest():
+    """Upstream's newest MRTT (mrtt-X.Y[.Z]) from the 302 of releases/latest, as the panel's _mrtt_latest; "" when unknown."""
+    r = run(["curl", "-4", "-fsS", "-o", "/dev/null", "-w", "%{redirect_url}", "--connect-timeout", "20", "--max-time", "60",
+             "https://github.com/" + CSQTT_FORK_OWNER["mrtt"] + "/releases/latest"], timeout=70)
+    m = re.search(r"/releases/tag/v(\d{1,4}\.\d{1,4}(?:\.\d{1,4})?)$", (r.stdout or "").strip())
+    return "mrtt-" + m.group(1) if m else ""
+
+def _mrtt_release_get(ver, arch, dest, first=False):
+    """MRTT `ver` → `dest` from upstream, never waiting for GitHub: (True, <the version taken>) when a download of `ver` this noded
+    made is in (moved into `dest`); (None, MRTT_DL_BUSY) while one runs — started now if none runs; (False, why) when the last one
+    failed, said once (the next call starts another). The thread drops the caller's _CSQTT_FETCH_LATER wait when it ends, so the
+    server waiting on it is tried on the next pass. `first`: no MRTT program is here yet, so when its author removed `ver` his newest
+    is taken instead (the operator, 2026-12-23); a node that has one keeps it — an update, a rollback or a hold names that version."""
     job, bg = _MRTT_DL, dest + ".bg"
     t = job["thread"]
     if t is not None and t.is_alive():
@@ -27714,21 +27725,31 @@ def _mrtt_release_get(ver, arch, dest):
         job.update(ver="", thread=None)       # taken or said, once: a second caller finds the slot filled, or starts anew
         if job["err"]:
             return (False, job["err"])
+        if job["got"] != ver and not first:   # the newest came for an empty slot, and the slot was filled meanwhile
+            with contextlib.suppress(OSError): os.remove(bg)
+            return (False, MRTT_GONE)
         try:
             os.replace(bg, dest)
         except OSError as e:
             return (False, "could not put the downloaded MRTT server in place: " + str(e)[:120])
-        return (True, "")
+        return (True, job["got"])
     def go():
         ok, why = False, "the download did not finish"   # a thread that dies is a failure, never a take of a .bg left before
         try:
             ok, why = _mrtt_release_dl(ver, arch, bg)
+            if why == MRTT_GONE and first:
+                num = lambda v: [int(x) for x in v[5:].split(".")]
+                new = _mrtt_newest()
+                if new and num(new) > num(ver):
+                    log(LOG_WARNING, "MRTT %s was removed by its author — taking his newest, %s", ver, new)
+                    ok, why = _mrtt_release_dl(new, arch, bg)
+                    job["got"] = new
         except Exception as e:
             why = "the download stopped: " + str(e)[:120]
         finally:
             job["err"] = "" if ok else (why or "the download failed")
             _CSQTT_FETCH_LATER.pop(("mrtt", ver), None)
-    job.update(ver=ver, err="", thread=threading.Thread(target=go, daemon=True, name="mrtt-fetch"))
+    job.update(ver=ver, err="", got=ver, thread=threading.Thread(target=go, daemon=True, name="mrtt-fetch"))
     try:
         job["thread"].start()
     except Exception as e:                    # no thread to be had: no job either (a job is a thread that ran) — said, tried again
@@ -27740,7 +27761,7 @@ def _mrtt_release_dl(ver, arch, dest):
     """MRTT `ver` (mrtt-X.Y) → dest straight from upstream's release, when the panel's mirror did not serve it (D5): the archive
     and its .sha256 through GitHub, then each SWG_TURN_MIRROR prefix (_turn_dl_urls' rule — the checksum comes through the same
     proxy, the operator's trust decision as for every fork), the one member for this arch taken out, the archive deleted.
-    (True, "") or (False, why). It serves a panel that cannot reach GitHub while its nodes can. _mrtt_release_get's thread runs it."""
+    (True, "") or (False, why — MRTT_GONE when GitHub itself has no such release). It serves a panel that cannot reach GitHub while its nodes can. _mrtt_release_get's thread runs it."""
     m = re.match(r"^mrtt-(\d{1,4}\.\d{1,4}(?:\.\d{1,4})?)$", ver or "")
     if not m:
         return (False, "the panel named no MRTT version to fetch")
@@ -27754,10 +27775,12 @@ def _mrtt_release_dl(ver, arch, dest):
     err = ""
     for pre in [""] + [p.rstrip("/") + "/" for p in (os.environ.get("SWG_TURN_MIRROR") or "").split()]:
         r = run(["curl", "-4", "-fsSL", "--connect-timeout", "20", "--max-time", "60", "--max-filesize", "4096", "--retry", "3",
-                 "--retry-delay", "3", "--retry-all-errors", pre + base + ".sha256"], timeout=200)
+                 "--retry-delay", "3", "--retry-all-errors", "-w", "\n%{http_code}", pre + base + ".sha256"], timeout=200)
         want = (r.stdout or "").split()[:1] if r.returncode == 0 else []
+        if not pre and r.returncode == 22 and (r.stdout or "").split()[-1:] == ["404"]:   # GitHub's own 404 — no mirror has it either
+            return (False, MRTT_GONE)
         if not want or not re.fullmatch(r"[0-9a-fA-F]{64}", want[0]):
-            err = ("upstream has no checksum for MRTT " + x + " (its release deleted, or published without one)" if r.returncode in (0, 22)
+            err = ("no checksum for MRTT " + x + " there" if r.returncode in (0, 22)
                    else (r.stderr or "").strip().replace("\n", " ")[:120])
             continue
         # In the background (_mrtt_release_get): nothing waits on it. curl stops a transfer that stays under 80,000 B/s for 60 s
@@ -27810,12 +27833,12 @@ def _csqtt_fetch_bin(inst, binshared, line=CSQTT_DEFAULT_LINE):
         _csqtt_write_ver(ver, line)   # stamp what we actually installed — the version board reads this, not the request
         return ""
     # MRTT has no release of ours (1.8.12 item 33): upstream's archive
-    okd, why = (_mrtt_release_get(ver, arch, binshared) if line == "mrtt"
+    okd, why = (_mrtt_release_get(ver, arch, binshared, first=not os.path.exists(binshared)) if line == "mrtt"
                 else _swg_release_get(("csqtt-" + ver) if ver else "", arch, binshared, want, "csqtt"))
     if okd:
-        _csqtt_write_ver(ver, line)
+        _csqtt_write_ver(why or ver, line)        # MRTT says which version it took — the author's newest when `ver` was removed
         return ""
-    if okd is None:                               # MRTT downloading in the background: its own words, not «couldn't fetch»
+    if okd is None or why == MRTT_GONE:           # MRTT downloading in the background, or removed: its own words, not «couldn't fetch»
         return why
     return ("couldn't fetch the csqtt binary for " + arch + (" " + ver if ver else "")
             + " — the panel's mirror had none, and " + why
@@ -29116,6 +29139,16 @@ _CSQTT_FETCH_LATER = {}     # (line, build) — ("wdtt:<fork>", build) for WDTT 
 CSQTT_FETCH_RETRY_S = 300   # a walk is the panel mirror, then GitHub and every mirror with curl's retries: ≈ 90 s blackholed
 
 
+def _csqtt_drop_old_error(iface, inst, lines, errors):
+    """A csqtt server that runs (up 5 s or more) and has nothing left to say about itself keeps no old error: the panel asks for it
+    on every sync, so the main loop's prune never drops one, and the panel's screens gave it as the reason at the next restart.
+    Kept: an error of this pass, a failed fetch that waits for its next try, a switch or a build that was undone."""
+    if (iface in NODE_ERRORS and not inst.get("line_failed") and not (lines & set(_CSQTT_RUN_FAILED))
+            and not any(e.startswith(iface + ": ") for e in errors)
+            and not any(k[0] in lines and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())
+            and _csqtt_up_s(_csqtt_main_pid(iface)) >= 5):
+        NODE_ERRORS.pop(iface, None)
+
 def reconcile_csqtt(want, remove=None):
     """Declarative csqtt reconcile (continuous). want = {iface: inst}. Installs missing, writes desired.json +
     SIGHUPs on password change, reconfigures on transport-param change, and removes ONLY panel-listed instances.
@@ -29457,6 +29490,7 @@ def reconcile_csqtt(want, remove=None):
                 else:
                     res["changed"] += 1
             have[iface] = inst
+            _csqtt_drop_old_error(iface, inst, {_line, _cur}, res["errors"])
         except Exception as e:
             res["errors"].append(iface + ": " + str(e))
     if not _csqtt_save(have):

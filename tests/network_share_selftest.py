@@ -572,9 +572,10 @@ for fork, paths in P.KEYLESS_SHARE_BUILDS.items():
     lines = ([P.CSQTT_LINES[l] for l in ([P._csqtt_fork_line(fork)] if P._csqtt_fork_line(fork) else P._csqtt_version_lines())]
              if ck else [P.WDTT_BUILDS.get(fork) or [("", "")]])
     if ck and P._csqtt_fork_line(fork) == "mrtt":
-        # MRTT (1.8.12 item 33) runs upstream's binary — nothing of ours is published; its entry is the base the build card rigged,
-        # the version a panel that never updated runs (newer ones vouch by rule, keyless_share_capable)
-        lines = [[(P.MRTT_BASE, "")]]
+        # MRTT (1.8.12 item 33) runs upstream's binary — nothing of ours is published; its entry is the first version the rig
+        # proved, and every newer one vouches by rule (keyless_share_capable) — the base a fresh panel installs among them
+        check("mrtt: the version a fresh panel installs (%s) is vouched" % P.MRTT_BASE, P.keyless_share_capable("mrtt", "raw", P.MRTT_BASE))
+        lines = [[(P.MRTT_REACH_FROM, "")]]
     published = {v for _b in lines for v, _t in _b}
     for path, vers in paths.items():
         check("%s %s: a known path, every version published %s" % (fork, path, list(vers)),

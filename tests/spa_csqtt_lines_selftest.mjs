@@ -42,7 +42,10 @@
  *      and 2.5. The user's VK field shows for a csqtt or MRTT device as before (targetsWantVk) but warns only for a turn proxy
  *      or a WDTT server (targetsWarnVk), and every place that shows it passes that warning
  *
- * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <iphone|onever|noteraw|pick25|cqadopt|cqtwice|ifadopt|ifnever|dlnever|dlgone|dlwords|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt|stopped|stoptomrtt|stopfrommrtt|vlines|createline|createlist|warnwdtt|warncsq|warnsite|runfork|runcard> plants one regression, expects RED.
+ *  [15] 1.8.14 mrtt-gone-release: a server its node could not start says so with the node's reason, on its card and its page, instead
+ *      of «starting» for ever; while the node downloads MRTT it still reads as starting; a removed MRTT version in Russian
+ *
+ * Run: node tests/spa_csqtt_lines_selftest.mjs     --perturb <errcard|errhead|errturn|errpage|errbusy|errgone|iphone|onever|noteraw|pick25|cqadopt|cqtwice|ifadopt|ifnever|dlnever|dlgone|dlwords|adopterr|hide|refuse|failed|blocked|unoffered|stale|runline|runseen|ifver|ifline|ifopen|ifpick|askgo|pickdirty|picksame|ardrop|artpl|arxnull|arxkeys|arx21|arxempty|axalways|arondraft|aronoff|rswho|lineof|forkleave|verhide|forksave|forkref|setfork|adoptmrtt|stopped|stoptomrtt|stopfrommrtt|vlines|createline|createlist|warnwdtt|warncsq|warnsite|runfork|runcard> plants one regression, expects RED.
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -89,6 +92,12 @@ const PLANTS = {
   dlnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !adopting && !!missing"],
   dlgone: ["iface.js", "  const awaiting = !adopting && !dlWait && (", "  const awaiting = !adopting && ("],
   dlwords: ["iface.js", "(nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;", "(nrec.cmd_errors || {})[iface] === \"downloading MRTT\";"],
+  errcard: ["screen-nodes.js", "                : startErr(nrec, c.iface) ? html`", "                : false ? html`"],
+  errpage: ["iface.js", "    : notStarted ? html`", "    : false ? html`"],
+  errhead: ["iface.js", " : notStarted ? html`<span class=\"nstat down\">", " : false ? html`<span class=\"nstat down\">"],
+  errturn: ["turn.js", "    : startErr(nrec, c.iface) ? html`", "    : false ? html`"],
+  errbusy: ["turn.js", 'return e === MRTT_DL_BUSY ? "" : nodeErrText(e); };', "return nodeErrText(e); };"],
+  errgone: ["turn.js", "export const nodeErrText = e => e === MRTT_GONE ? T(", "export const nodeErrText = e => false ? T("],
   ifadopt: ["iface.js", "  const adopting = ((isCsq ? nrec.csqtt_adopting : nrec.wdtt_adopting) || []).includes(iface);",
             "  const adopting = !isCsq && (nrec.wdtt_adopting || []).includes(iface);"],
   rswho: ["routing.js", " here=${here} onTyped=${typedOnly} cell=${e => html`<${WhoDevices} rep=${rep} e=${e} node=${node}/>`}", " here=${here}"],
@@ -355,13 +364,29 @@ check("[12] the server's page reads the csqtt take-over list (adopting wins over
       && ISRC.includes("const awaiting = !adopting && !dlWait && (!!w.await_restore || !!missing);"));
 check("[12] …and a take-over's failed attempt is not \"never created\" with a live Remove", ISRC.includes("  const never = !adopting && !dlWait && !!missing && !!failErr"));
 check("[12] a new MRTT server whose node downloads MRTT itself (1.8.13 item 9b): «downloading», never «never created» with a live Remove, nor «gone from the box»",
-      ISRC.includes("const dlWait = isCsq && !adopting && !!missing && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;")
+      ISRC.includes("const dlWait = isCsq && !adopting && !active && !cfg.stopped && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;")
       && ISRC.includes("  const never = !adopting && !dlWait && !!missing") && ISRC.includes("  const awaiting = !adopting && !dlWait && (")
-      && ISRC.includes('${dlWait ? html`<div class="notice"><${Ic} i="clock"/><span>${T("The node is downloading MRTT from GitHub (the panel does not have it). The server starts by itself when the download is done.")}</span></div>`\n    : never ? '));
+      && ISRC.includes('${dlWait ? html`<div class="notice"><${Ic} i="clock"/><span>${T("The node is downloading MRTT from GitHub (the panel does not have it). The server starts by itself when the download is done.")}</span></div>`\n    : notStarted ? '));
 check("[12] …the node's words, the same constant (swg-noded MRTT_DL_BUSY = js/turn.js MRTT_DL_BUSY; tests/mrtt_upstream_node_selftest.py [1b] holds the two equal)",
       typeof TU.MRTT_DL_BUSY === "string" && TU.MRTT_DL_BUSY.startsWith("downloading MRTT from GitHub"));
 check("[12] …it says why it failed and how it ends, in the take-over notice itself (the node's error, the 5-minute give-up)",
       /\$\{adopting && failErr[^\n]*\n\s*\? html`<div class="notice warn">[^\n]*The node couldn't take this server over yet: \*\{err\}\*[^\n]*\{ err: failErr \}\)\}<\/span><\/div>`\n\s*: adopting \? /.test(ISRC));
+
+// [15] 1.8.14 mrtt-gone-release: a server the node could not start says so — its card and its page read «starting» for ever, with the
+// node's reason nowhere on them
+const nrE = { cmd_errors: { a: "bad params", b: TU.MRTT_DL_BUSY, c: TU.MRTT_GONE } };
+check("[15] why a server does not start: the node's error as it wrote it, nothing without one, nothing while its node downloads MRTT",
+      TU.startErr(nrE, "a") === "bad params" && TU.startErr(nrE, "z") === "" && TU.startErr({}, "a") === "" && TU.startErr(nrE, "b") === "", TU.startErr(nrE, "b"));
+check("[15] …the card says «failed» with it, after stopped and before starting",
+      /ccfg\.stopped \?[^\n]*\n\s*: startErr\(nrec, c\.iface\) \? html`<\$\{StatusTag\}[^\n]*T\("tag\|failed"\)\} msg=\$\{startErr\(nrec, c\.iface\)\}[^\n]*\n\s*: html`<span class="tg tg-busy">/.test(NSRC));
+check("[15] …its second card, under Turn proxies, says it too", /: cstopped \?[^\n]*\n\s*: startErr\(nrec, c\.iface\) \? html`<\$\{StatusTag\}[^\n]*T\("tag\|failed"\)[^\n]*\n\s*: html`[^\n]*label="starting"/.test(TSRC));
+check("[15] …and the page's header, not «starting» beside the reason", ISRC.includes(' : notStarted ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|failed")}</span>` : html`<span class="nstat stale">'));
+check("[15] …and the server's page says it, for a server that is reported, not up and not stopped",
+      ISRC.includes("const notStarted = isCsq && !active && !stopped && !adopting && !awaiting && !never ? startErr(nrec, iface)")
+      && ISRC.includes('    : notStarted ? html`<div class="notice warn">'));
+{ const I18 = await import(pathToFileURL(path.join(ROOT, "js", "i18n.js")).href), RU = (await import(pathToFileURL(path.join(ROOT, "js", "lang", "ru.js")).href)).STR;
+  check("[15] …the removed version's words are said in Russian", typeof RU[TU.MRTT_GONE] === "string" && /удалил/.test(RU[TU.MRTT_GONE]) && !!I18.T);
+  check("[15] …through the catalog, not as the node's English", TSRC.includes("export const nodeErrText = e => e === MRTT_GONE ? T(" + JSON.stringify(TU.MRTT_GONE) + ") : e;")); }
 
 // [13] MRTT is a csqtt FORK, not a version (operator 2026-11-25): it runs one fixed line; a line reads whole; the Fork field
 // drives that line (MRTT → its line, leaving it → 2.5) and refuses MRTT on a node that cannot run it; the Version hides on

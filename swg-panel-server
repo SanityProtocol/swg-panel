@@ -1698,9 +1698,11 @@ def _csqtt_current_version(line=CSQTT_DEFAULT_LINE):
 CSQTT_MIRROR_OWNER = "amurcanov/csqtt"        # the mirror KEY the node asks under — NOT where the binary lives
 # MRTT from upstream (1.8.12 item 33, docs/MRTT-UPSTREAM-UPDATES-PLAN.md D1–D4). The panel's MRTT version is ONE value for every
 # MRTT server on it (a hold keeps a node back): what the operator's Update last stored in mrtt-version.json, else MRTT_BASE —
-# the newest version the build card rigged (.campaign/rigs/mrtt13.sh), so a fresh panel never starts on an unchecked newest.
+# the newest version a card rigged (.campaign/rigs/mrtt13.sh), so a fresh panel starts on a checked one while its author still
+# publishes it. He deletes a release soon after the next: then the newest is taken instead (_mrtt_take_newest; the operator, 2026-12-23).
 MRTT_OWNER = "ttrroyy/MRTT"                   # upstream's repo, and the mirror key MRTT's versions are kept under (their own newest-5)
-MRTT_BASE = "mrtt-2.1"
+MRTT_BASE = "mrtt-2.6"
+MRTT_REACH_FROM = "mrtt-2.1"                  # Device access: rig-proven here, trusted in every newer one (KEYLESS_SHARE_BUILDS)
 MRTT_VERSION_PATH = "/var/lib/swg-panel/mrtt-version.json"   # overridden from the state dir in main(); {"version": "mrtt-X.Y"}
 _MRTT_VER_RE = re.compile(r"^mrtt-\d{1,4}\.\d{1,4}(?:\.\d{1,4})?$")   # what upstream's vX.Y[.Z] tags become (the node's stamp)
 _MRTT_VER = {}                                # "v": the value read once, kept here — every sync's csqtt reply asks for it
@@ -1774,9 +1776,16 @@ def _csqtt_allowed(snap, line, builds):
     return [b for b in builds if (new_ok if _csqtt_bound(b) else not on26)]
 def _csqtt_target(snap, line, held):
     """The build a node's `line` is named: its hold when allowed, else the newest allowed build, else "" (no `ver`: the node
-    keeps what runs). MRTT: the hold, else the panel's MRTT version, as before."""
+    keeps what runs). MRTT: the hold, else the panel's MRTT version — or the newer one this node runs: its first install took the
+    author's newest because the panel's version was removed (swg-noded _csqtt_fetch_bin), and a panel that cannot reach GitHub
+    would go on naming the removed one."""
     if line == "mrtt":
-        return held or _csqtt_current_version(line)
+        best = _csqtt_current_version(line)
+        for r in ((snap if isinstance(snap, dict) else {}).get("csqtt") or []):
+            v = str(r.get("version") or "") if isinstance(r, dict) and r.get("line") == "mrtt" else ""
+            if _MRTT_VER_RE.match(v) and _mrtt_ver_cmp(v, best) > 0:
+                best = v
+        return held or best
     if held and _csqtt_allowed(snap, line, [held]):
         return held                                   # a hold as before — unless this rule forbids it
     ok = _csqtt_allowed(snap, line, [v for v, _ in (CSQTT_LINES.get(line) or [])])
@@ -2262,8 +2271,20 @@ def _mrtt_take(arc, prefix, outs):
     return sorted(left)
 
 
+def _mrtt_take_newest(gone):
+    """The panel's own MRTT version `gone` was removed by its author, so no node can install it: take his newest instead, as an
+    Update does — mirrored first, then stored (every MRTT server not held follows). Nothing newer, or its download failed: nothing
+    changes, and the next node that asks tries again."""
+    to = _mrtt_latest()
+    if _mrtt_ver_cmp(to, gone) <= 0:
+        return
+    log(LOG_WARNING, "MRTT %s was removed by its author — taking his newest, %s", gone, to)
+    if not _mrtt_mirror_wait(to, 1300):       # past every limit of its download: its end, not a wait cut short
+        _mrtt_store(to)
+
+
 def _mrtt_mirror_run(tag, job):
-    x, err, pid = tag[5:], "", str(os.getpid())
+    x, err, gone, pid = tag[5:], "", False, str(os.getpid())
     url = "https://github.com/" + MRTT_OWNER + "/releases/download/v" + x + "/mrtt_server-v" + x + ".tar.gz"
     d = os.path.dirname(_turn_store_path(MRTT_OWNER, tag, TURN_ARCHES[0]))
     arc = os.path.join(d, "archive.dl." + pid)   # ".dl.": the prune leaves the dir alone meanwhile, and clears it after a crash
@@ -2272,10 +2293,12 @@ def _mrtt_mirror_run(tag, job):
         os.makedirs(d, exist_ok=True)
         os.utime(d, None)                     # an old failed fetch's dir is "no binary, an hour old" to the prune until then
         r = subprocess.run(["curl", "-4", "-fsSL", "--connect-timeout", "15", "--max-time", "60", "--max-filesize", "4096",
-                            "--retry", "2", "--retry-delay", "2", url + ".sha256"], capture_output=True, text=True, timeout=200)
+                            "--retry", "2", "--retry-delay", "2", "-w", "\n%{http_code}", url + ".sha256"],
+                           capture_output=True, text=True, timeout=200)
         want = (r.stdout or "").split()[:1] if r.returncode == 0 else []
-        if r.returncode == 22:
-            raise ValueError("upstream's release v%s has no mrtt_server-v%s.tar.gz.sha256 (deleted, or published without one)" % (x, x))
+        if r.returncode == 22 and (r.stdout or "").split()[-1:] == ["404"]:   # curl's 22 is any HTTP error: a 429 or a 503 removes nothing
+            gone = True
+            raise ValueError("its author removed it (upstream has no mrtt_server-v%s.tar.gz.sha256)" % x)
         if r.returncode:
             raise ValueError("GitHub did not answer (%s)" % ((r.stderr or "").strip().replace("\n", " ")[:120] or "curl %d" % r.returncode))
         if not want or not re.fullmatch(r"[0-9a-fA-F]{64}", want[0]):
@@ -2312,6 +2335,8 @@ def _mrtt_mirror_run(tag, job):
         job["done"].set()
     if not err:
         _turn_bins_prune_soon(MRTT_OWNER)
+    elif gone and tag == _mrtt_version():     # the version named to every node — never one only a hold names
+        _mrtt_take_newest(tag)
 
 
 def _mrtt_mirrored(tag):
@@ -8158,8 +8183,9 @@ KEYLESS_SHARE_BUILDS = {
                                                   # 2.6.0 test client, both protections on and both off, beside a 2.5.3 run —
                                                   # every result as 2.5.3's, the spoofed packet named as dropped in its log
     # mrtt (1.8.12 item 33): UPSTREAM's binary, moved by the panel's operator (docs/MRTT-UPSTREAM-UPDATES-PLAN.md D7, the operator's
-    # Q2): the rig-proven MRTT_BASE here, and every MRTT version NEWER than it in keyless_share_capable — trusting upstream to keep
-    # the source check the rig proves (raw.go `!bytes.Equal((*b)[12:16], assignedAddr)`, the same line in 1.9 and 2.1), since an
+    # Q2): the first rig-proven version here (MRTT_REACH_FROM — not MRTT_BASE, which moves on: a node held on 2.1 keeps its
+    # access), and every MRTT version NEWER than it in keyless_share_capable — trusting upstream to keep
+    # the source check the rig proves (raw.go `!bytes.Equal((*b)[12:16], assignedAddr)`, the same line in 1.9, 2.1 and 2.6), since an
     # exact list would leave every MRTT device unvouched after any Update. Our own mrtt-1.9 build (rigged 2026-12-09) is not
     # here: a rollback to 1.9 now fetches upstream's hand-built 1.9, which no rig ran.
     # mrtt-2.1 (upstream's archive member mrtt-server-v2.1/mrtt-server-linux-amd64, sha256 9d0399cd…, its archive checked against
@@ -8168,7 +8194,10 @@ KEYLESS_SHARE_BUILDS = {
     # revoke cut + refused, stable address, one device per password, two instances, App routing, Client DNS; P, the CONTROL
     # without --allow-private-raw, +0. V X Y (swg-noded's own update): 1.9 → 2.1 one restart, the client back; a build that
     # exits on an unknown flag undone; back to 1.9 turns away a device first bound under 2.1 (the Version control says so).
-    "mrtt":      {"raw": (MRTT_BASE,)},
+    # mrtt-2.6 (upstream's archive member, sha256 8888858a…, its archive checked against the release's .sha256, 2026-12-23; 2.1's
+    # release is gone): the same rig with 2.6's own client — U P A I M R D S as 2.1's, L 100/100 replies; V X Y 2.1 → 2.6 → 2.1,
+    # and a device first bound under 2.6 keeps its address back on 2.1 (so js/turn.js MRTT_DEVICE_KEYS stays 2.1).
+    "mrtt":      {"raw": (MRTT_REACH_FROM,)},
 }
 
 
@@ -8176,11 +8205,11 @@ def keyless_share_capable(fork, path, version):
     """Does this fork's build, as the node REPORTS it installed, vouch for a source on this path? Unknown ⇒ no.
     A csqtt-kind fork is judged by the BUILD alone, under any csqtt-kind fork: the node reports the record's fork but runs
     its line's binary, so a fork switch still pending, or fallen back, pairs MRTT with a 2.5 build (or csqtt with
-    mrtt-1.9) — and every csqtt-kind build string names one binary. An MRTT version newer than MRTT_BASE vouches too (D7)."""
+    mrtt-1.9) — and every csqtt-kind build string names one binary. An MRTT version newer than MRTT_REACH_FROM vouches too (D7)."""
     if not version:
         return False
     csq = (TURN_SERVERS.get(fork) or {}).get("kind") == "csqtt"
-    if csq and path == "raw" and str(version).startswith("mrtt-") and _mrtt_ver_cmp(version, MRTT_BASE) > 0:
+    if csq and path == "raw" and str(version).startswith("mrtt-") and _mrtt_ver_cmp(version, MRTT_REACH_FROM) > 0:
         return True
     forks = [f for f, m in TURN_SERVERS.items() if (m or {}).get("kind") == "csqtt"] if csq else [fork]
     return any(version in ((KEYLESS_SHARE_BUILDS.get(f) or {}).get(path) or ()) for f in forks)

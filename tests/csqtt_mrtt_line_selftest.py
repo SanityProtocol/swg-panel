@@ -3,8 +3,8 @@
 fork, not a version of csqtt") that the node runs as its fixed line `mrtt`: upstream's Go server, unpatched, its own app.
 
   [1] the panel: the fork mrtt (kind csqtt, label ttrroyy) runs the line mrtt — no build list of ours since 1.8.12 item 33:
-      its version is the panel's (MRTT_BASE, mrtt-2.1, until an Update stores another), 2.5's address pool; the Version
-      control offers 2.1 and 2.5 only; the share table vouches for the rigged base and every newer version, not our old
+      its version is the panel's (MRTT_BASE, mrtt-2.6, until an Update stores another), 2.5's address pool; the Version
+      control offers 2.1 and 2.5 only; the share table vouches for the first rigged version (2.1) and every newer one, the base among them, not our old
       1.9 (upstream's 1.9 bytes were never rigged) nor 1.0-1; its catalog DNS is MRTT's own 8.8.8.8
   [2] the node: it knows the fork and the line, gives it its own binary slot and its own store dir (<cfgdir>/mrtt); the
       report reads 1.3's passwords.json there — a device's raw_ip as the password's address — and says 1.3 stores no DNS,
@@ -137,12 +137,12 @@ check("MRTT is a csqtt fork of ttrroyy's that runs the line mrtt", mf.get("kind"
       and P._csqtt_fork_line("mrtt") == "mrtt" and P._csqtt_fork_line("csqtt") == "", {k: mf.get(k) for k in ("kind", "label", "line")})
 check("…the Version control offers 2.1 and 2.5 only", list(P.CSQTT_LINES)[-1] == "mrtt" and P._csqtt_version_lines() == ["2.1", "2.5"],
       (list(P.CSQTT_LINES), P._csqtt_version_lines()))
-check("…no build list of ours (item 33): its version is the panel's, MRTT_BASE mrtt-2.1 until an Update stores another",
+check("…no build list of ours (item 33): its version is the panel's, MRTT_BASE mrtt-2.6 until an Update stores another",
       P.CSQTT_LINES["mrtt"] == [] and P._csqtt_tag_for("mrtt-1.9") == ""
-      and P._csqtt_current_version("mrtt") == P.MRTT_BASE == "mrtt-2.1", (P.CSQTT_LINES.get("mrtt"), P._csqtt_current_version("mrtt")))
+      and P._csqtt_current_version("mrtt") == P.MRTT_BASE == "mrtt-2.6", (P.CSQTT_LINES.get("mrtt"), P._csqtt_current_version("mrtt")))
 check("its pool is 2.5's", P.turn_cap("csqtt", {"line": "mrtt"}) == P.turn_cap("csqtt", {"line": "2.5"}) == 248)
-check("the share table vouches for the rigged base and every newer version — not 1.9 (upstream's bytes never rigged), 1.8 or 1.0-1",
-      P.KEYLESS_SHARE_BUILDS["mrtt"]["raw"] == (P.MRTT_BASE,) and P.keyless_share_capable("mrtt", "raw", "mrtt-2.1")
+check("the share table vouches for the first rigged version (2.1) and every newer one, the base among them — not 1.9 (upstream's bytes never rigged), 1.8 or 1.0-1",
+      P.KEYLESS_SHARE_BUILDS["mrtt"]["raw"] == (P.MRTT_REACH_FROM,) and P.keyless_share_capable("mrtt", "raw", P.MRTT_BASE) and P.keyless_share_capable("mrtt", "raw", "mrtt-2.1")
       and P.keyless_share_capable("mrtt", "raw", "mrtt-2.2") and P.keyless_share_capable("mrtt", "raw", "mrtt-3.0")
       and not P.keyless_share_capable("mrtt", "raw", "mrtt-1.9") and not P.keyless_share_capable("mrtt", "raw", "mrtt-1.8")
       and not P.keyless_share_capable("mrtt", "raw", "mrtt-1.0-1"), P.KEYLESS_SHARE_BUILDS.get("mrtt"))

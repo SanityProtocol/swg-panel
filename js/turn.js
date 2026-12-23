@@ -1546,6 +1546,12 @@ const MRTT_DEVICE_KEYS = "mrtt-2.1";
 // swg-noded's MRTT_DL_BUSY, word for word: a new MRTT server's error while its node downloads MRTT itself (1.8.13 item 9b) —
 // the server page reads it as «downloading», not «never created» (js/iface.js)
 export const MRTT_DL_BUSY = "downloading MRTT from GitHub (the panel's mirror does not have it) — the server follows by itself when it is in";
+// swg-noded's MRTT_GONE, word for word: the version was removed by its author and nothing else was taken. The words are their own
+// catalog key; any other node error stays as the node wrote it.
+export const MRTT_GONE = "The author of MRTT removed this version, so it can't be downloaded. Update MRTT in Settings → Turn proxies: press “Check for updates” at the bottom, then “update to …” in the ttrroyy row at the top. If this node is held on a version, pick another one with that row's gear.";
+export const nodeErrText = e => e === MRTT_GONE ? T("The author of MRTT removed this version, so it can't be downloaded. Update MRTT in Settings → Turn proxies: press “Check for updates” at the bottom, then “update to …” in the ttrroyy row at the top. If this node is held on a version, pick another one with that row's gear.") : e;
+// Why a server that should run does not, or "": the node's error for it — not while its node downloads MRTT, which ends by itself
+export const startErr = (nrec, iface) => { const e = ((nrec || {}).cmd_errors || {})[iface] || ""; return e === MRTT_DL_BUSY ? "" : nodeErrText(e); };
 export function mrttRollbackNote(versions) {
   return (versions || []).some(v => String(v).startsWith("mrtt-") && verCmp(v, MRTT_DEVICE_KEYS) < 0)
     ? T("An MRTT version older than 2.1 turns away each device that first connected on 2.1 or newer (it counts as a second device on the password); they connect again once the server is back on 2.1 or newer.")
@@ -2892,6 +2898,7 @@ export function CsqttCard({ node, c, reorder }) {
     : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run {v1} — update the node", { v1: csqttLineName(sw.want) })}/>`
     : active ? null
     : cstopped ? html`<span class="tg-off" title=${T("Stopped from the panel — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
+    : startErr(nrec, c.iface) ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("tag|failed")} msg=${startErr(nrec, c.iface)} title=${T("Command failed on the node")}/>`
     : html`<${StatusTag} cls="tg tg-pending" icon="clock" label="starting" title=${T("Installing / starting on the node")}/>`;
   const _opBusy = _op && _op.phase === "busy";
   const cdim = deleting || converting || !active || _opBusy;

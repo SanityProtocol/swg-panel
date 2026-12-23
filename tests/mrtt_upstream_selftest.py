@@ -25,7 +25,12 @@ a turn proxy's — the panel mirrors the version first, then stores it.
                   over its cap, a member over its cap, and the decompressed-data stop → nothing stored, the reason said
   [7] D4 keys     the node door maps a csqtt request for mrtt-<X> to upstream's key (and 2.5.3 to ours); the prune's
                   needed set keeps MRTT's version, its holds and what nodes run under that key; the prune keeps the newest 5
-  [8] D7 access   MRTT_BASE and every newer MRTT version vouch on raw, an older one does not, nor any on wg
+  [8] D7 access   MRTT_REACH_FROM (2.1) and every newer MRTT version vouch on raw — MRTT_BASE moving on takes it from no node
+                  held on 2.1 — an older one does not, nor any on wg
+  [9] removed     (1.8.14, docs/MRTT-GONE-RELEASE-1814-PLAN.md) the author deleted the panel's own version: a node asking for it
+                  makes the panel take his newest — mirrored, then stored, an event, nobody pressed anything; an HTTP error
+                  that is not 404, no answer, a newest that is not newer or does not download, and a removed version only a
+                  hold names → nothing stored; the reply names a node the newer version it runs, and its hold before both
 
 Hermetic: curl is a fake (no network); one panel module, its stores in a temp dir.
 Run: python3 tests/mrtt_upstream_selftest.py        (0 = pass)
@@ -72,7 +77,15 @@ PLANTS = {
     "needed":    ("    add(MRTT_OWNER, _mrtt_version())          # MRTT's", "    pass          # MRTT's"),
     "neededrun": ('            add(MRTT_OWNER if c.get("line") == "mrtt" else _csqtt_mirror_owner(text(c.get("version"))), c.get("version"))',
                   '            add(CSQTT_MIRROR_OWNER, c.get("version"))'),
-    "vouch":     ("    if csq and path == \"raw\" and str(version).startswith(\"mrtt-\") and _mrtt_ver_cmp(version, MRTT_BASE) > 0:", "    if False:"),
+    "vouch":     ("    if csq and path == \"raw\" and str(version).startswith(\"mrtt-\") and _mrtt_ver_cmp(version, MRTT_REACH_FROM) > 0:", "    if False:"),
+    "floorbase": ('    "mrtt":      {"raw": (MRTT_REACH_FROM,)},', '    "mrtt":      {"raw": (MRTT_BASE,)},'),
+    "stay":      ("    elif gone and tag == _mrtt_version():     # the version", "    elif False:     # the version"),
+    "anyerr":    ('        if r.returncode == 22 and (r.stdout or "").split()[-1:] == ["404"]:', '        if r.returncode == 22:'),
+    "holdmoves": ("    elif gone and tag == _mrtt_version():     # the version", "    elif gone:     # the version"),
+    "notnewer":  ("    if _mrtt_ver_cmp(to, gone) <= 0:\n        return\n", "    if not to:\n        return\n"),
+    "unmirrored": ("    if not _mrtt_mirror_wait(to, 1300):       # past", "    if True:       # past"),
+    "nameold":   ("            if _MRTT_VER_RE.match(v) and _mrtt_ver_cmp(v, best) > 0:", "            if False:"),
+    "holdlast":  ("        return held or best", "        return best"),
 }
 FAILS = []
 def check(name, ok, detail=""):
@@ -102,6 +115,8 @@ P.TURN_SUMS_PATH = os.path.join(STATE, "turn-sums.json")
 P.TURN_HOLDS_PATH = os.path.join(STATE, "turn-holds.json")
 P.MRTT_VERSION_PATH = os.path.join(STATE, "mrtt-version.json")
 P._TURN_SUMS.clear(); P._MRTT_VER.clear()
+BASE = P.MRTT_BASE                               # the shipped one ([4]); the sections below run on a base of 2.1, whatever a card raises it to
+P.MRTT_BASE = "mrtt-2.1"
 NODES = os.path.join(STATE, "nodes.json"); ROSTER = os.path.join(STATE, "users.json")
 json.dump({"n1": {"id": "n1", "name": "n1", "links": {}, "ifaces": {},
                   "csqtt": {"m1": {"listen": "0.0.0.0:46000", "tun_addr": "10.66.70.1/24", "fork": "mrtt", "line": "mrtt"}}}},
@@ -118,7 +133,7 @@ def events():
     return [json.loads(l) for l in open(p)] if os.path.exists(p) else []
 
 # ── a fake GitHub ────────────────────────────────────────────────────────────────────────────────────────────────
-GH = {"latest": "v2.3", "latest_rc": 0, "rel": {}, "dl": [], "slow": None, "sha_rc": {}}
+GH = {"latest": "v2.3", "latest_rc": 0, "rel": {}, "dl": [], "slow": None, "sha_rc": {}, "http": {}}
 def make_release(x, members=None, sha=None, raw=None):
     """upstream's archive for version x: the layout of v1.3–v2.1 unless `members` ({name: bytes | ("link", target)})."""
     if members is None:
@@ -150,7 +165,9 @@ def fake_run(args, **kw):
     rel = GH["rel"].get(x)
     if url.endswith(".sha256"):
         rc = GH["sha_rc"].get(x, 0 if rel else 22)
-        return subprocess.CompletedProcess(args, rc, rel["sha"] if rel and not rc else "", "" if not rc else "curl: (%d) failed" % rc)
+        # as curl -f -w "\n%{http_code}" says it: the body only when it is a 2xx, the code always (000 = no answer)
+        code = "200" if not rc else GH["http"].get(x, "404") if rc == 22 else "000"
+        return subprocess.CompletedProcess(args, rc, (rel["sha"] if rel and not rc else "") + "\n" + code, "" if not rc else "curl: (%d) failed" % rc)
     if not rel:
         return subprocess.CompletedProcess(args, 22, "", "curl: (22) 404")
     GH["dl"].append(x)
@@ -210,6 +227,7 @@ try:
     check("other versions keep their old rule", P._turn_behind("1.2.4", "1.2.4-2") and not P._turn_behind("v3.2.0", "3.2.0"))
 
     print("\n[4] D2 the panel's MRTT version")
+    check("the shipped MRTT_BASE is the version the rig ran last (2.6)", BASE == "mrtt-2.6", BASE)
     check("no file → MRTT_BASE", P._mrtt_version() == P.MRTT_BASE == "mrtt-2.1", P._mrtt_version())
     for body in ("{not json", '["mrtt-2.2"]', '{"version": 22}', '{"version": "2.2"}', '{"version": "mrtt-2.2; rm -rf /"}'):
         open(P.MRTT_VERSION_PATH, "w").write(body); P._MRTT_VER.clear()
@@ -313,7 +331,7 @@ try:
     check("…named as one", "does not match" in e, e)
     GH["rel"].pop("3.2", None); GH["sha_rc"]["3.2"] = 22
     e = P._mrtt_mirror_wait("mrtt-3.2", 5)
-    check("no .sha256 (or no release) → not mirrored, said", "sha256" in e and not P._mrtt_mirrored("mrtt-3.2"), e)
+    check("no .sha256 (or no release) → not mirrored, said as removed", "removed" in e and "sha256" in e and not P._mrtt_mirrored("mrtt-3.2"), e)
     e = refused("3.3", "a missing member", members={"mrtt-server-v3.3/mrtt-server-linux-amd64": b"a" * 100})
     check("…naming it", "mrtt-server-linux-arm64" in e, e)
     e = refused("3.4", "a member that is a link", members={"mrtt-server-v3.4/mrtt-server-linux-amd64": ("link", "/etc/passwd"),
@@ -379,11 +397,64 @@ try:
 
     print("\n[8] D7 Device access")
     k = P.keyless_share_capable
-    check("MRTT_BASE and every newer MRTT version vouch on raw, under either csqtt fork",
-          k("mrtt", "raw", P.MRTT_BASE) and k("mrtt", "raw", "mrtt-2.2") and k("mrtt", "raw", "mrtt-10.0") and k("csqtt", "raw", "mrtt-2.3"))
+    P.MRTT_BASE = BASE
+    check("2.1, the shipped MRTT_BASE and every newer MRTT version vouch on raw, under either csqtt fork",
+          k("mrtt", "raw", "mrtt-2.1") and k("mrtt", "raw", BASE) and k("mrtt", "raw", "mrtt-2.2") and k("mrtt", "raw", "mrtt-10.0") and k("csqtt", "raw", "mrtt-2.3"))
     check("an older MRTT version does not, nor any on wg, nor under a WDTT fork",
           not k("mrtt", "raw", "mrtt-2.0") and not k("mrtt", "raw", "mrtt-1.9") and not k("mrtt", "wg", "mrtt-2.2")
           and not k("qwdtt", "raw", "mrtt-2.2"))
+
+    print("\n[9] the author removed the panel's own version")
+    P.MRTT_BASE = "mrtt-2.1"
+    os.makedirs(P.TURN_BINS_DIR, exist_ok=True)
+    def fresh(latest, stored="", rel=()):
+        """A panel that never had MRTT: no version file (or one), an empty mirror, no holds; upstream holds `rel` alone."""
+        settle()
+        shutil.rmtree(os.path.join(P.TURN_BINS_DIR, P._turn_safe(P.MRTT_OWNER)), ignore_errors=True)
+        P._TURN_SUMS.clear(); P._MRTT_VER.clear(); GH["rel"].clear(); GH["sha_rc"].clear(); GH["http"].clear(); GH["dl"].clear()
+        for f in (P.MRTT_VERSION_PATH, P.TURN_HOLDS_PATH):
+            if os.path.exists(f): os.remove(f)
+        if stored: open(P.MRTT_VERSION_PATH, "w").write(json.dumps({"version": stored}))
+        for x in rel: make_release(x)
+        GH["latest"], GH["latest_rc"] = latest, 0
+    def ask(tag):                                  # a node asks its panel for the program, as every first install does
+        d = Door(); P.Handler._node_turn_binary(d, urlparse("/api/node/turn-binary?owner=amurcanov%2Fcsqtt&tag=" + tag + "&arch=amd64"))
+        settle(); return d.code
+    ups = lambda: [e.get("name") for e in events() if e.get("verb") == "Updating MRTT"]
+    fresh("v2.6", rel=["2.6"]); n0 = len(ups())
+    c1 = ask("mrtt-2.1")
+    check("a node asks for the removed 2.1: his newest, 2.6, is mirrored and becomes the panel's version, by itself",
+          c1 == 404 and P._mrtt_version() == "mrtt-2.6" and P._mrtt_mirrored("mrtt-2.6")
+          and json.load(open(P.MRTT_VERSION_PATH)) == {"version": "mrtt-2.6"}, (c1, P._mrtt_version(), LOG[-3:]))
+    check("…one event says so, and the log says why", ups()[n0:] == ["mrtt-2.6"] and any("mrtt-2.1 was removed by its author" in l for l in LOG), (ups(), LOG[-4:]))
+    v = ((P._csqtt_reply({}, json.load(open(NODES)), "n1", snap={"csqtt_lines": ["2.1", "2.5", "mrtt"], "csqtt": []}) or {}).get("m1") or {}).get("ver")
+    check("…the node's next sync names it, and its ask is served", v == "mrtt-2.6" and ask("mrtt-2.6") == 200, v)
+    for code in ("429", "503"):
+        fresh("v2.6", rel=["2.6"]); GH["sha_rc"]["2.1"] = 22; GH["http"]["2.1"] = code
+        ask("mrtt-2.1")
+        check("HTTP %s is not a removal: nothing moves" % code, P._mrtt_version() == "mrtt-2.1" and not GH["dl"], (P._mrtt_version(), GH["dl"]))
+    fresh("v2.6", rel=["2.6"]); GH["sha_rc"]["2.1"] = 6
+    ask("mrtt-2.1")
+    check("no answer from GitHub is not a removal", P._mrtt_version() == "mrtt-2.1" and not GH["dl"], P._mrtt_version())
+    fresh("v2.6", rel=["2.6"]); GH["latest_rc"] = 6
+    ask("mrtt-2.1")
+    check("removed, and the newest not known: nothing moves", P._mrtt_version() == "mrtt-2.1" and not GH["dl"], P._mrtt_version())
+    fresh("v2.6", stored="mrtt-2.8", rel=["2.6"])
+    ask("mrtt-2.8")
+    check("removed, and his newest is OLDER: not taken, not even downloaded", P._mrtt_version() == "mrtt-2.8" and not GH["dl"], (P._mrtt_version(), GH["dl"]))
+    fresh("v2.6"); make_release("2.6", sha="ab" * 32 + "  mrtt_server-v2.6.tar.gz\n")
+    ask("mrtt-2.1")
+    check("removed, and his newest fails its checksum: not stored", P._mrtt_version() == "mrtt-2.1" and GH["dl"] == ["2.6"], (P._mrtt_version(), GH["dl"]))
+    fresh("v2.9", stored="mrtt-2.6", rel=["2.6", "2.9"])
+    ask("mrtt-2.2")
+    check("a removed version only a hold names moves nothing", P._mrtt_version() == "mrtt-2.6" and not GH["dl"], (P._mrtt_version(), GH["dl"]))
+    row = lambda v: {"csqtt": [{"iface": "m1", "fork": "mrtt", "line": "mrtt", "version": v}, {"iface": "c1", "line": "2.5", "version": "2.6.0"}]}
+    t = P._csqtt_target
+    check("a node that runs a newer MRTT than the panel's is named what it runs; an older or odd one, the panel's",
+          t(row("mrtt-2.9"), "mrtt", "") == "mrtt-2.9" and t(row("mrtt-2.1"), "mrtt", "") == "mrtt-2.6"
+          and t(row(""), "mrtt", "") == t(row("9.9"), "mrtt", "") == t({}, "mrtt", "") == t(None, "mrtt", "") == "mrtt-2.6",
+          [t(row(x), "mrtt", "") for x in ("mrtt-2.9", "mrtt-2.1", "", "9.9")])
+    check("…its hold before both", t(row("mrtt-2.9"), "mrtt", "mrtt-2.1") == "mrtt-2.1")
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
