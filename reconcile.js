@@ -67,14 +67,10 @@ function portOf(hostport) {
 // When a deployment was last seen, as an AGE in seconds its node measured: the ONE reader behind a device's «Online» cell,
 // its user's row and the online lists (1.8.14, card csqtt-last-online — they read it three ways, and a csqtt or WDTT device
 // counted only in the first, as «0» or nothing: a user online through csqtt read the age of another config, «2d»).
-// wg/awg: the wire handshake's age. Keyless (WDTT / csqtt): the age reconcile() puts on the target (`seenAge`, see ageOn
-// there) — the node's `seen_age`: the handshake's, or when bytes last moved, kept by the node across its restarts; from a
-// node too old to send one, the rule there was before: «just now» while it is online, unknown otherwise.
+// One rule for every kind (card wg-last-online): the age reconcile() puts on the target (`seenAge`, see ageOn there).
 // null: never, or nobody knows.
 function targetSeenAge(t) {
-  if (!t) return null;
-  if (t.observed) return t.observed.handshake_age != null ? t.observed.handshake_age : null;
-  return t.seenAge != null ? t.seenAge : null;
+  return t && t.seenAge != null ? t.seenAge : null;
 }
 
 function reconcile(roster, stats, now, cfg) {
@@ -94,7 +90,7 @@ function reconcile(roster, stats, now, cfg) {
   // and `blocked` on the node page greyed out every action, interface creation included (client report,
   // 2026-09-22). `generated_at` stays as the fallback for a panel too old to send either field.
   // nodeLag: for a node that is NOT live, the whole seconds since it last reported — a figure in its last snapshot stopped
-  // there; 0 for a live node, null when nothing says when it last reported (targetSeenAge's keyless ages add it)
+  // there; 0 for a live node, null when nothing says when it last reported (ageOn below adds it)
   const nodeStatus = {}, nodeLag = {};
   for (const node of Object.keys(stats)) {
     const seen = (cfg.nodeSeen || {})[node];   // Number.isFinite, not != null: a non-numeric would go NaN below,
@@ -102,6 +98,23 @@ function reconcile(roster, stats, now, cfg) {
     nodeStatus[node] = (gen && (now - gen * 1000) <= cfg.nodeStaleMs) ? "live" : "stale";   // i18n-keys: internal states
     nodeLag[node] = nodeStatus[node] === "live" ? 0 : (Number.isFinite(gen) && gen > 0 ? Math.max(0, Math.round(now / 1000 - gen)) : null);
   }
+
+  // When node `n` last saw a device, as an age, from its own entry `d` for it (a wg/awg peer; a WDTT / csqtt password):
+  // WireGuard's handshake, else the `seen_age` the node keeps — when a password's bytes last moved, or the handshake WireGuard
+  // forgot with its interface (a reboot, a Docker node's recreate). `seen_age` is for this display only: online, Restricted
+  // and a link's state read `handshake_age`. A node that stopped reporting adds the time since its last report: its figure
+  // stopped there, and a device on a node that died mid-session read «3s» for days. An entry with no age (a node too old to
+  // send one; a value that is not a whole age) says «just now» while the device is online on it and nothing otherwise: the
+  // rule there was before ages. null: never seen, or nobody knows.
+  const ageOn = (n, d) => {
+    const a = d ? [d.handshake_age, d.seen_age].find(v => Number.isFinite(v) && v >= 0) : undefined;
+    if (a !== undefined) return nodeLag[n] != null ? a + nodeLag[n] : null;
+    return d && d.online && nodeStatus[n] === "live" ? 0 : null;
+  };
+  // On a failover pair the fresher of the two members', so a device that just went offline on the failover node does not jump
+  // to the primary's older time — every other figure of the row stays the serving member's. ageOn is asked PER MEMBER: on a
+  // pair with one member updated, a device online on the other read the updated member's old time.
+  const freshest = ages => ages.reduce((m, a) => a == null ? m : (m == null ? a : Math.min(m, a)), null);
 
   // observed peers, keyed node|iface|pubkey  (+ interfaces the node reports as DOWN, so we can say why)
   const observed = {}, ifDown = {};
@@ -163,17 +176,7 @@ function reconcile(roster, stats, now, cfg) {
         }
         const inst = instOn(ssn);
         const dev = inst ? (inst.passwords || {})[pass] : null;   // the password's read-back entry (online + server-minted IP)
-        // When its node last saw it, as an age (targetSeenAge reads it). A member that stopped reporting adds the time since
-        // its last report: its figure stopped there, and a device on a node that died mid-session read «3s» for days. On a
-        // failover pair the fresher of the two members', so a device that just went offline on the failover node does not jump
-        // to the primary's older time — every other figure of the row stays the serving member's. A member that sends no age
-        // (an older node; a value that is not a whole age) says «just now» while the device is online on it and nothing
-        // otherwise: the rule there was before ages, kept PER MEMBER — on a pair with one member updated, a device online on
-        // the other read the updated member's old time. null: never seen, or nobody knows.
-        const ageOn = n => { const i = instOn(n), d = i ? (i.passwords || {})[pass] : null, a = d ? d.seen_age : null;
-          if (Number.isFinite(a) && a >= 0) return nodeLag[n] != null ? a + nodeLag[n] : null;
-          return d && d.online && nodeStatus[n] === "live" ? 0 : null; };
-        const seenAge = (smb ? [t.node, smb] : [t.node]).map(ageOn).reduce((m, a) => a == null ? m : (m == null ? a : Math.min(m, a)), null);
+        const seenAge = freshest((smb ? [t.node, smb] : [t.node]).map(n => ageOn(n, ((instOn(n) || {}).passwords || {})[pass])));
         let st;
         if (nodeStatus[ssn] !== "live") st = "unknown";
         else if (!inst) st = ((now - createdMs) <= cfg.graceMs) ? "creating" : "dangling";   // the server is gone
@@ -197,7 +200,7 @@ function reconcile(roster, stats, now, cfg) {
                  // detection) and a keyless server has none of it.
                  kwXfer: dev ? { rx_speed: dev.rx_speed || 0, tx_speed: dev.tx_speed || 0,
                                  rx_bytes: dev.up_bytes || 0, tx_bytes: dev.down_bytes || 0 } : null,
-                 seenAge: seenAge,   // see ageOn above
+                 seenAge: seenAge,   // targetSeenAge reads it
                  restorable: false, correctable: false, problemMs: 0, down: null,
                  ...(smb ? { served: ssn } : {}) };
       }
@@ -298,6 +301,7 @@ function reconcile(roster, stats, now, cfg) {
                overrides: t.overrides || null,
                limits: t.limits || null,   // THIS deployment's own speed limit (docs/LIMITS-PLAN.md R7), carried as stored
                status: st, fault: faultKind, online: !!(obs && obs.online), observed: obs, via: via,
+               seenAge: freshest((mb ? [t.node, mb] : [t.node]).map(n => ageOn(n, observed[n + "|" + t.iface + "|" + pubkey]))),   // targetSeenAge reads it
                viaTurn: viaTurn,   // the SPECIFIC turn-proxy service the peer came in through (one per connection)
                restorable: (st === "dangling") && _trip,   // this deployment's interface is gone long enough → offer Restore
                correctable: (st === "broken") && _trip,     // this deployment's IP is out-of-subnet long enough → offer Correct

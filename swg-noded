@@ -21225,6 +21225,10 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
             st = last_samples.setdefault(iface, {"peers": {}, "t": now})
             dt = max(1e-6, now - st["t"])
             peers = peer_view(raw, st["peers"], dt, online_max, now, iface)
+            for _p in peers:                        # WireGuard lost its time with the interface: the one kept, beside it (_hs_kept)
+                _kept = _hs_kept("hs:" + iface, _p["public_key"], _p["last_handshake"], now)
+                if _kept is not None:
+                    _p["seen_age"] = _kept
             st["peers"] = {p["public_key"]: (p["rx_bytes"], p["tx_bytes"]) for p in raw}
             st["t"] = now
             interfaces[iface] = {
@@ -21961,6 +21965,12 @@ def reconcile(node_cfg, desired_by_iface, agent, sudo, remove_by_iface=None, bud
                 for p in (desired_by_iface.get(i) or []) if p.get("endpoint") and p.get("public_key")}
     for _k in [k for k in applied_ep if k not in _want_ep]:
         applied_ep.pop(_k, None); ep_dirty = True
+    # …and the kept handshake times (_hs_kept) of the keys it no longer wants there: a deleted device's, a replaced key's. By
+    # the panel's list, never by what is on the wire: an interface made anew can be empty for a pass, and that is when they serve.
+    for _k in [k for k in list(_RAW_SEEN) if k.startswith("hs:")]:   # a copy, as in _raw_seen_save
+        _keys = {p.get("public_key") for p in (desired_by_iface.get(_k[3:]) or [])}
+        for _pk in [pk for pk in _RAW_SEEN[_k] if pk not in _keys]:
+            _RAW_SEEN[_k].pop(_pk, None)
     if ep_dirty:
         with contextlib.suppress(Exception):
             with open(EP_FILE + ".tmp", "w") as f:
@@ -26906,6 +26916,7 @@ _RAW_SEEN = {}                        # "kind:iface" -> {pw: last time bytes act
 # would forget each device that is offline. Read once, by whoever comes first — the save too, or a pass that read no password
 # would write the file empty. Written after the snapshot, at most once in RAW_SEEN_EVERY and only when it differs. What a
 # restart costs: a device that is offline reads up to a minute older, and bytes moved while the daemon was down are not seen.
+# Beside them, under `hs:` and `hs-wdtt:`, WireGuard's last handshake times, for when it loses its own — see _hs_kept.
 RAW_SEEN_FILE = os.path.join(STATE_DIR, "raw-seen.json")   # 0600: it names passwords, as csqtt.json and wdtt.json beside it do
 RAW_SEEN_EVERY = 60                   # seconds between two writes of it
 _RAW_SEEN_IO = {"loaded": False, "saved": 0}
@@ -26936,21 +26947,39 @@ def _raw_seen_age(key, pw, now):
     return max(0, int(now - t)) if t else None
 
 
+def _hs_kept(key, who, hs, now):
+    """Note WireGuard's last handshake time `hs` of `who` (a public key; a WDTT password), and answer None: its own time says
+    it. When WireGuard has none (0), the whole seconds since the one noted before, or None. It forgets every time with the
+    interface — a reboot, a Docker node's recreate at each update — and an offline device then read «—» until it connected.
+    ⚠️ FOR THE «LAST ONLINE» DISPLAY ONLY (1.8.14, card wg-last-online): online, Restricted and a mesh link's state read the
+    real handshake, so this travels as `seen_age` and never as `handshake_age`. Kept in RAW_SEEN_FILE under keys of their own,
+    `hs:<iface>` and `hs-wdtt:<iface>` — never `wdtt:<iface>`, from which _raw_online makes «online»."""
+    _raw_seen_load()
+    m = _RAW_SEEN.setdefault(key, {})
+    if hs:
+        m[who] = hs
+        return None
+    t = m.get(who)
+    return int(now - t) if t and t <= now else None
+
+
 def _raw_seen_save(now):
     """Keep the map for the next start (see RAW_SEEN_FILE). Only the passwords this node's own records hold: the password of
-    a device that was removed, or of a server that is gone, does not stay in the file. Nothing to keep and no file: none is made."""
+    a device that was removed, or of a server that is gone, does not stay in the file. The wg/awg keys (`hs:`) are cut to the
+    panel's list by `reconcile`. Nothing to keep and no file: none is made."""
     _raw_seen_load()
     if now - _RAW_SEEN_IO["saved"] < RAW_SEEN_EVERY:
         return
     _RAW_SEEN_IO["saved"] = now
     with contextlib.suppress(Exception):
         held = {"csqtt:" + i: x for i, x in _csqtt_load().items()}
-        held.update({"wdtt:" + i: x for i, x in _wdtt_load().items()})
+        for i, x in _wdtt_load().items():
+            held["wdtt:" + i] = held["hs-wdtt:" + i] = x
         out = {}
         for key, seen in list(_RAW_SEEN.items()):       # a copy: docker's background reconcile can drop an instance meanwhile
             inst = held.get(key)
             pws = (inst.get("passwords") if isinstance(inst, dict) else None) or {}
-            keep = {pw: t for pw, t in dict(seen).items() if pw in pws}
+            keep = {pw: t for pw, t in dict(seen).items() if key.startswith("hs:") or pw in pws}
             if keep:
                 out[key] = keep
         if out or os.path.exists(RAW_SEEN_FILE):
@@ -27147,9 +27176,10 @@ def wdtt_snapshot():
             # asked only without one, a device with both read up to the grace too old. `online` is the same either way.
             if _rawon:
                 _pe["online"] = _raw_online("wdtt:" + iface, _pw, _pe["rx_speed"], _pe["tx_speed"], _nowt, pwds) or _pe["online"]
-            # When it was last seen, as an age (see RAW_SEEN_FILE): the handshake's — WireGuard's own time, kept by it across
-            # our restart as for any wg peer — and on a RAW instance the fresher of that and the bytes'. Unknown: no key.
+            # When it was last seen, as an age (see RAW_SEEN_FILE): the handshake's — WireGuard's own time, or the one kept when
+            # it lost it with the interface (_hs_kept) — and on a RAW instance the fresher of that and the bytes'. Unknown: no key.
             _ages = [a for a in (max(0, _nowt - _hsv) if _pub and _hsv else None,
+                                 _hs_kept("hs-wdtt:" + iface, _pw, _hsv if _pub else 0, _nowt),
                                  _raw_seen_age("wdtt:" + iface, _pw, _nowt) if _rawon else None) if a is not None]
             if _ages:
                 _pe["seen_age"] = min(_ages)

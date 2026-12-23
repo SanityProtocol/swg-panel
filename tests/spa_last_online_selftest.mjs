@@ -1,4 +1,4 @@
-/* Self-test — when a csqtt or WDTT device was last online (1.8.14, card csqtt-last-online-1814; the node's half:
+/* Self-test — when a device was last online (1.8.14, cards csqtt-last-online-1814 and wg-last-online-1814; the node's half:
  * tests/last_online_node_selftest.py). The operator, 2026-12-23: a user ONLINE through csqtt read «2d» in the Users list — the
  * age of the device's WireGuard config — and the csqtt device's own row could only say «0s» or «—». Three places read the age
  * three ways; now ONE reader (reconcile.js targetSeenAge) is behind the device's «Online» cell, the user's row and the online
@@ -17,9 +17,12 @@
  *  [6] a value that is not a whole age (a string, negative, NaN) never counts
  *  [7] a node that stopped reporting: its figure stopped with it, so the time since its last report is added — a device seen
  *      3 s before the node died two days ago reads «2d», not «3s» (review F1); with no report time at all: nothing
+ *  [8] wg/awg by the same rule (card wg-last-online-1814): a dead node's frozen «20s» reads «2d»; the time the node kept when
+ *      WireGuard lost its own (seen_age) is shown and decides nothing — status, Restricted and online read the handshake; a pair
+ *      takes the fresher member; the device sheet's «handshake» row reads the same function
  *
  * Run: node tests/spa_last_online_selftest.mjs
- *        --perturb <reader|oldnode|model|userrow|lists|pair|stale|badvalue> → RED
+ *        --perturb <reader|oldnode|model|userrow|lists|pair|stale|badvalue|wgtoday|wgkept|wgpair|wgverdict|sheet> → RED
  *      (oldnode also breaks [5]'s last two checks: a pair with ONE member updated — the verify's F5)
  */
 import fs from "node:fs";
@@ -30,9 +33,9 @@ import { ROOT, check, done } from "./spa_env.mjs";
 const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.indexOf("--perturb") + 1] : null;
 const PLANTS = {
   // the node's age is not read: a keyless device's row is today's «0s» or «—»
-  reader: ["reconcile.js", "  return t.seenAge != null ? t.seenAge : null;\n}", "  return (t.kwXfer && t.online) ? 0 : null;\n}"],
+  reader: ["reconcile.js", "  return t && t.seenAge != null ? t.seenAge : null;\n}", "  return !t ? null : t.observed ? t.seenAge : (t.kwXfer && t.online) ? 0 : null;\n}"],
   // a member too old to send an age says nothing, online or not
-  oldnode: ["reconcile.js", "          return d && d.online && nodeStatus[n] === \"live\" ? 0 : null; };", "          return null; };"],
+  oldnode: ["reconcile.js", "    return d && d.online && nodeStatus[n] === \"live\" ? 0 : null;\n", "    return null;\n"],
   // the screens keep a reader of their own
   model: ["js/model.js", "export const tgtSeenAge = targetSeenAge;",
           "export const tgtSeenAge = t => (t && t.observed) ? t.observed.handshake_age : ((t && t.kwXfer && t.online) ? 0 : null);"],
@@ -43,10 +46,18 @@ const PLANTS = {
   // the online lists fold WireGuard handshakes only
   lists: ["reconcile.js", "      const a = targetSeenAge(d);\n", "      const a = d.observed ? targetSeenAge(d) : null;\n"],
   // on a pair the age is the serving member's alone
-  pair: ["reconcile.js", "const seenAge = (smb ? [t.node, smb] : [t.node]).map(ageOn)", "const seenAge = [ssn].map(ageOn)"],
+  pair: ["reconcile.js", "const seenAge = freshest((smb ? [t.node, smb] : [t.node]).map(", "const seenAge = freshest([ssn].map("],
   // a node that stopped reporting keeps its last figure as it was
   stale: ["reconcile.js", "return nodeLag[n] != null ? a + nodeLag[n] : null;\n", "return nodeLag[n] != null ? a : null;\n"],
-  badvalue: ["reconcile.js", "          if (Number.isFinite(a) && a >= 0) return", "          if (a != null) return"],
+  badvalue: ["reconcile.js", "find(v => Number.isFinite(v) && v >= 0)", "find(v => v != null)"],
+  // wg/awg as before the card: the serving member's handshake as it stands
+  wgtoday: ["reconcile.js", "seenAge: freshest((mb ? [t.node, mb] : [t.node]).map(n => ageOn(n, observed[n + \"|\" + t.iface + \"|\" + pubkey]))),", "seenAge: obs && obs.handshake_age != null ? obs.handshake_age : null,"],
+  // the time the node kept is not read for a wg/awg peer
+  wgkept: ["reconcile.js", "ageOn(n, observed[n + \"|\" + t.iface + \"|\" + pubkey])", "ageOn(n, { ...observed[n + \"|\" + t.iface + \"|\" + pubkey], seen_age: null })"],
+  wgpair: ["reconcile.js", "seenAge: freshest((mb ? [t.node, mb] : [t.node]).map(", "seenAge: freshest([sn].map("],
+  // a kept time clears the «never got in» verdict
+  wgverdict: ["reconcile.js", "&& obs.handshake_age == null && (now", "&& obs.handshake_age == null && obs.seen_age == null && (now"],
+  sheet: ["js/peer-ui.js", "seen(tgtSeenAge(lt))", "lt.observed ? seen(lt.observed.handshake_age) : \"—\""],
 };
 if (MODE && !PLANTS[MODE]) { console.log("unknown --perturb " + MODE); process.exit(2); }
 // a plant edits a COPY beside the original, imported in its place
@@ -160,5 +171,34 @@ check("[7] a node that died two days ago mid-session: «2d», not the «3s» it 
   && U.seen(age("zina", "csqtt1")) === "2d", [tgt("zina", "csqtt1").status, age("zina", "csqtt1")]);
 check("[7] …its user's row and the device's own «last seen» say the same", last("u9") === DAY2 + 3 && P("zina").lastHandshakeAge === DAY2 + 3, [last("u9"), P("zina").lastHandshakeAge]);
 check("[7] a node with no report time at all: nothing", both("yuri", "csqtt1", null) && last("u10") === null, [age("yuri", "csqtt1"), last("u10")]);
+
+// [8]
+const wk = (key, age, kept, o = {}) => ({ ...wg(key, age), endpoint: null, rx_bytes: 0, ...(kept === undefined ? {} : { seen_age: kept }), ...o });
+const on1 = node => [{ node, iface: "awg0", ip: "10.8.0.9", type: "awg" }];
+const wstats = {
+  n1: { generated_at: S, interfaces: { awg0: { peers: [wk("reb", null, 7200), wk("near", null, 20), wk("dpi", null, 20, { endpoint: "198.51.100.7:1", rx_bytes: 900 }), wk("never", null),
+          wk("both", 9000), wk("onfo", 9000), wk("pkept", null, 400), wk("back", 5, 7200, { online: true })] } } },
+  n2: { generated_at: S, interfaces: { awg0: { peers: [wk("both", 200), wk("onfo", 4, undefined, { online: true }), wk("pkept", null, 90000)] } } },
+  n4: { generated_at: S - DAY2, interfaces: { awg0: { peers: [wk("dead", 20, undefined, { online: true })] } } },
+};
+const wids = ["reb", "near", "dpi", "never", "both", "onfo", "pkept", "back", "dead"];
+Store.roster = { users: Object.fromEntries(wids.map(i => ["w-" + i, { id: "w-" + i, name: i }])),
+  peers: Object.fromEntries(wids.map(i => [i, peer(i, "w-" + i, { key: i, targets: on1(i === "dead" ? "n4" : "n1") })])) };
+Store.stats = wstats;
+Store.recon = R.reconcile(Store.roster, wstats, NOW, { nodeSeen: { n1: S, n2: S, n4: S - DAY2 }, mirrors: { n1: "n2" } });
+const w = id => tgt(id, "awg0"), wgIs = (id, want) => both(id, "awg0", want) && last("w-" + id) === want && P(id).lastHandshakeAge === want;
+check("[8] a WireGuard device on a node that died two days ago: «2d», not the «20s» it last said — its row, its user's, the lists", wgIs("dead", DAY2 + 20)
+  && U.seen(age("dead", "awg0")) === "2d" && w("dead").status === "unknown", [age("dead", "awg0"), last("w-dead")]);
+check("[8] WireGuard lost its time with the interface: the one the node kept, «2h»", wgIs("reb", 7200) && U.seen(age("reb", "awg0")) === "2h", [age("reb", "awg0"), last("w-reb")]);
+check("[8] …and it decides nothing: kept 20 s ago, the device is «ready», not online", wgIs("near", 20) && w("near").status === "ready" && !w("near").online && !P("near").online, w("near"));
+check("[8] …one whose packets arrive with no handshake is still Restricted", w("dpi").status === "blocked" && w("dpi").fault === "nohs", [w("dpi").status, w("dpi").fault]);
+check("[8] a real handshake beside a kept time: the handshake's", wgIs("back", 5), age("back", "awg0"));
+check("[8] no handshake and nothing kept (never connected, or an older node): nothing, as today", wgIs("never", null), age("never", "awg0"));
+check("[8] a pair: offline on both → the fresher (200 on the failover node, not the primary's 9000); the row stays the primary's", wgIs("both", 200) && w("both").served === "n1",
+  [age("both", "awg0"), w("both").served]);
+check("[8] a pair: online on the failover node → its 4", wgIs("onfo", 4) && w("onfo").served === "n2", [age("onfo", "awg0"), w("onfo").served]);
+check("[8] a pair, both interfaces made anew: the fresher of the two kept times", wgIs("pkept", 400), age("pkept", "awg0"));
+const sheet = MODE === "sheet" ? fs.readFileSync(path.join(ROOT, PLANTS.sheet[0]), "utf8").replace(PLANTS.sheet[1], () => PLANTS.sheet[2]) : fs.readFileSync(path.join(ROOT, "js/peer-ui.js"), "utf8");
+check("[8] (source) the device sheet's «handshake» row reads the one reader", /T\("row\|handshake"\)\}<\/span><span class="vv">\$\{seen\(tgtSeenAge\(lt\)\)\}/.test(sheet));
 
 done(!!MODE, MODE || "");

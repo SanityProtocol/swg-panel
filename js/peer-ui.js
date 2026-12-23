@@ -16,7 +16,7 @@ import { esc, tkey, dur, ago, seen, fmtBytes, ipOf, portOf, orderedTargets, isPr
          useStableOrder, isSelfContainedKind, isMobile } from "./util.js";
 import { openGroupView } from "./sheets-crud.js";   // a cycle (sheets-crud imports this module): used only on a click, after both have loaded
 import { Store, api, bus, useStore } from "./store.js";
-import { targetType, iTypeOf, kindOf, nodeStale, ghostIface, turnProxiesFor, tgtXfer, isSelfContainedTgt, peerUncategorised } from "./model.js";
+import { targetType, iTypeOf, kindOf, nodeStale, ghostIface, turnProxiesFor, tgtXfer, tgtSeenAge, isSelfContainedTgt, peerUncategorised } from "./model.js";
 import { go } from "./router.js";
 import { turnFork, turnColor, turnClientColor, turnClientAuthor, turnForkList, forkLabel } from "./turn-catalog.js";
 import { csqttGuarded } from "./csqtt-guard.js";
@@ -1823,7 +1823,6 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
   const ft = (Store.recon.peers.find(p => p.id === peer.id) || {}).targets;
   const lt = (ft && ft.find(d => d.node === t.node && d.iface === t.iface)) || t;
   const col = Store.nodeColor(t.node);
-  const obs = lt.observed;
   const tps = turnProxiesFor(t.node, t.iface);
   const dnode = Store.nodeName(t.node);
   // zoom caption: username + title (or "Unassigned"), then the server name (in its colour) + iface tag
@@ -1867,7 +1866,7 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
             : T("Config shown right after creation, or enable store_configs to keep it.")}</div>`}
       ${bare ? null : html`<div class="dmeta">
         <div class="row"><span class="k">${T("row|address")}</span><span class="vv">${t.ip || "—"}</span></div>
-        <div class="row"><span class="k">${T("row|handshake")}</span><span class="vv">${obs ? seen(obs.handshake_age) : "—"}</span></div>
+        <div class="row"><span class="k">${T("row|handshake")}</span><span class="vv">${seen(tgtSeenAge(lt))}</span></div>
         <div class="row"><span class="k">${T("row|rate")}</span><span class="vv">${(() => { const xf = tgtXfer(t); return xf ? rateCell(xf.rx_speed, xf.tx_speed) : "—"; })()}</span></div>
         <div class="row"><span class="k">${T("row|transport")}</span><span class="vv">${lt.viaTurn ? html`${T("via")} <span class="tg tg-turn" style=${"--tfc:" + turnColor(turnFork(lt.viaTurn))}>${forkLabel(turnFork(lt.viaTurn))}</span>` : (lt.via === "direct" ? T("tag|direct") : "—")}</span></div>
         ${tps.map(tp => html`<div class="row"><span class="k">${T("turn-proxy")}</span><span class="vv">${tp.listen || "—"}

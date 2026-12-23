@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Self-test: swg-noded says WHEN a csqtt or WDTT device was last seen (1.8.14, card csqtt-last-online-1814; the browser's
-half: tests/spa_last_online_selftest.mjs). The node knew when a password's bytes last moved (_RAW_SEEN) and what WireGuard
+"""Self-test: swg-noded says WHEN a device was last seen (1.8.14, cards csqtt-last-online-1814 and wg-last-online-1814; the
+browser's half: tests/spa_last_online_selftest.mjs). The node knew when a password's bytes last moved (_RAW_SEEN) and what WireGuard
 says of a WDTT device's handshake, and sent only the yes/no «online» made from them — so the panel could show «0s» or «—».
 Now each password carries seen_age (whole seconds, this node's clock at both ends) and the times outlive a restart.
 
@@ -17,8 +17,13 @@ Now each password carries seen_age (whole seconds, this node's clock at both end
   5  …a first pass that reads no password does not empty the file; a time later than now is not believed; a file that does
      not parse, or has another shape, is ignored and the snapshot goes on
   6  the snapshot builder saves after both snapshots (the source)
-  7  the wire: a real panel takes the snapshot at its sync door and hands each password's seen_age to the browser
+  7  the wire: a real panel takes the snapshot at its sync door and hands each password's and each wg/awg peer's seen_age to the browser
      (/api/state) as the node sent it — the panel needs no change, and one that learns to trim a password's entry is caught
+
+  8  wg/awg (card wg-last-online-1814): WireGuard forgets every handshake with its interface (a reboot, a Docker node's recreate).
+     The node sends the time it noted as seen_age, only while WireGuard has none; handshake_age, last_handshake and online stay
+     WireGuard's own. An interface that comes back empty loses nothing; a deleted device, a replaced key, a deleted interface do
+  8b WDTT: the same for a password's handshake — never «online» from a kept one, on a RAW instance either
 
 Run: python3 tests/last_online_node_selftest.py   (0 = pass)
      --perturb-age-csqtt     csqtt sends no age                                        → RED 1
@@ -37,6 +42,15 @@ Run: python3 tests/last_online_node_selftest.py   (0 = pass)
      --perturb-future        a time later than now is believed                         → RED 5
      --perturb-wired         the snapshot builder never saves                          → RED 6
      --perturb-panel-trim    the panel keeps only the fields it knows of a password    → RED 7
+     --perturb-panel-trim-wg …and of a wg/awg peer                                     → RED 7
+     --perturb-wg-unsent     the kept handshake time is not sent                       → RED 8
+     --perturb-wg-verdict    it is sent as the handshake's own age                     → RED 8
+     --perturb-wg-unsaved    the wg/awg times do not reach the file                    → RED 8
+     --perturb-wg-noforget   a deleted device's time stays                             → RED 8
+     --perturb-wg-bywire     the times are cut to what is on the wire                  → RED 8
+     --perturb-wg-future     a noted time later than now is believed                   → RED 8
+     --perturb-wdtt-unkept   WDTT's handshake is not noted                             → RED 8b
+     --perturb-wdtt-samemap  …or is noted where «online» is made from                  → RED 8b
 """
 import json, os, stat, sys, tempfile, time, types, urllib.error, urllib.request
 
@@ -61,20 +75,30 @@ PLANTS = {
     "--perturb-everypass": ('    if now - _RAW_SEEN_IO["saved"] < RAW_SEEN_EVERY:\n        return\n', ''),
     "--perturb-empty": ('        if out or os.path.exists(RAW_SEEN_FILE):\n', '        if True:\n'),
     "--perturb-mode": ('            _replace_if_changed(RAW_SEEN_FILE, json.dumps(out), 0o600)', '            _replace_if_changed(RAW_SEEN_FILE, json.dumps(out))'),
-    "--perturb-filter": ('            keep = {pw: t for pw, t in dict(seen).items() if pw in pws}', '            keep = dict(seen)'),
+    "--perturb-filter": ('            keep = {pw: t for pw, t in dict(seen).items() if key.startswith("hs:") or pw in pws}', '            keep = dict(seen)'),
     "--perturb-nofile": ('        if out or os.path.exists(RAW_SEEN_FILE):\n', '        if False:\n'),
     "--perturb-firstpass": ('    prev = cache.get(pw); rs = ts = 0\n    if prev and len(prev) >= 3 and now - prev[2] > 0:',
                             '    prev = cache.get(pw) or (0, 0, now - 5); rs = ts = 0\n    if prev and len(prev) >= 3 and now - prev[2] > 0:'),
-    "--perturb-loadlate": ('    a device that was removed, or of a server that is gone, does not stay in the file. Nothing to keep and no file: none is made."""\n    _raw_seen_load()\n',
-                           '    a device that was removed, or of a server that is gone, does not stay in the file. Nothing to keep and no file: none is made."""\n'),
+    "--perturb-loadlate": ('    panel\'s list by `reconcile`. Nothing to keep and no file: none is made."""\n    _raw_seen_load()\n',
+                           '    panel\'s list by `reconcile`. Nothing to keep and no file: none is made."""\n'),
     "--perturb-future": ('if type(t) in (int, float) and 0 < t <= now}', 'if type(t) in (int, float) and 0 < t}'),
     "--perturb-wired": ('    _raw_seen_save(int(time.time()))                  # when each csqtt / RAW password was last seen, kept for the next start\n', ''),
+    "--perturb-wg-unsent": ('                    _p["seen_age"] = _kept\n', '                    pass\n'),
+    "--perturb-wg-verdict": ('                    _p["seen_age"] = _kept\n', '                    _p["handshake_age"] = _kept; _p["online"] = _kept <= online_max\n'),
+    "--perturb-wg-unsaved": ('if key.startswith("hs:") or pw in pws}', 'if pw in pws}'),
+    "--perturb-wg-noforget": ('        for _pk in [pk for pk in _RAW_SEEN[_k] if pk not in _keys]:\n', '        for _pk in []:\n'),
+    "--perturb-wg-bywire": ('            for _p in peers:                        # WireGuard lost', '            _wire = _RAW_SEEN.get("hs:" + iface) or {}\n            for _g in [k for k in _wire if k not in {p["public_key"] for p in raw}]:\n                _wire.pop(_g)\n            for _p in peers:                        # WireGuard lost'),
+    "--perturb-wg-future": ('    return int(now - t) if t and t <= now else None\n', '    return int(now - t) if t else None\n'),
+    "--perturb-wdtt-unkept": ('                                 _hs_kept("hs-wdtt:" + iface, _pw, _hsv if _pub else 0, _nowt),\n', ''),
+    "--perturb-wdtt-samemap": ('_hs_kept("hs-wdtt:" + iface,', '_hs_kept("wdtt:" + iface,'),
 }
 # …and one in the PANEL (a copy of it is run): its sanitiser trims a password's entry to the fields it knew before this card
 PANEL_PLANTS = {
     "--perturb-panel-trim": ('            if e.get("listen") and not isinstance(e["listen"], str):\n',
                              '            for _pe in (e.get("passwords") or {}).values():\n                _pe.pop("seen_age", None)\n'
                              '            if e.get("listen") and not isinstance(e["listen"], str):\n'),
+    "--perturb-panel-trim-wg": ('    for blk in (snap.get("interfaces") or {}).values():\n        if blk.get("meta") and not',
+                                '    for blk in (snap.get("interfaces") or {}).values():\n        for _pe in blk.get("peers") or []:\n            _pe.pop("seen_age", None)\n        if blk.get("meta") and not'),
 }
 MODE = next((a for a in sys.argv[1:] if a in PLANTS or a in PANEL_PLANTS), None)
 
@@ -164,7 +188,7 @@ def kept():
     try:
         with open(FILE) as f:
             return json.load(f)
-    except OSError:
+    except (OSError, ValueError):               # no file, or one of the unreadable ones 5 writes
         return None
 
 def move(iface, pw, n=1000):
@@ -251,7 +275,8 @@ print("3  the file")
 k = kept()
 check("the file holds the times bytes last moved, per server", isinstance(k, dict) and (k.get("csqtt:c1") or {}).get("pA") == T_A
       and (k.get("csqtt:c1") or {}).get("pB") == T_B and (k.get("wdtt:wr1") or {}).get("rRaw") == T_R, k)
-check("…and WireGuard's handshake times are not in it (wd1 runs no RAW)", isinstance(k, dict) and "wdtt:wd1" not in k, k)
+check("…and a handshake's time is not among them (wd1 runs no RAW): it has a place of its own", isinstance(k, dict) and "wdtt:wd1" not in k
+      and (k.get("hs-wdtt:wd1") or {}).get("wOld") == WGHS["wd1"]["K2"], k)
 check("it is 0600", os.path.exists(FILE) and stat.S_IMODE(os.stat(FILE).st_mode) == 0o600, oct(stat.S_IMODE(os.stat(FILE).st_mode)) if os.path.exists(FILE) else "no file")
 writes, last = 0, open(FILE).read() if os.path.exists(FILE) else ""
 getattr(N, "_RAW_SEEN_IO", {})["saved"] = CLOCK[0]     # a save just happened
@@ -303,7 +328,7 @@ check("after a restart an offline device keeps its age", c["c1"]["pA"].get("seen
 check("the first pass marks nothing, though the counters moved while the daemon was down", c["c1"]["pA"].get("seen_age", 0) > 600, c["c1"]["pA"])
 check("a device seen 80 s before is online at once (inside the grace)", c["c1"]["pC"]["online"] is True and c["c1"]["pC"].get("seen_age") == 80 == CLOCK[0] - T_C, c["c1"]["pC"])
 check("a RAW device's time is back too", w["wr1"]["rRaw"].get("seen_age") == CLOCK[0] - T_R, w["wr1"]["rRaw"])
-check("WDTT's handshake age needs no file: WireGuard kept it", w["wd1"]["wOld"].get("seen_age") is not None and w["wd1"]["wOld"]["seen_age"] > 4000, w["wd1"]["wOld"])
+check("WDTT's handshake age: WireGuard kept it, the interface was not touched", w["wd1"]["wOld"].get("seen_age") is not None and w["wd1"]["wOld"]["seen_age"] > 4000, w["wd1"]["wOld"])
 move("c1", "pA")
 c, _ = one_pass(N)
 check("the second pass sees bytes move again: seen_age 0", c["c1"]["pA"].get("seen_age") == 0 and c["c1"]["pA"]["online"] is True, c["c1"]["pA"])
@@ -313,12 +338,13 @@ print("5  what a start must survive")
 for _ in range(13):
     one_pass(N)                                         # pA's new time is in the file
 store, CSTORE["c1"] = CSTORE["c1"], None                # the store cannot be read on the first pass…
-wrec, wsto = WREC.pop("wr1"), WSTORE.pop("wr1")         # …and the node has no RAW server, whose pass would read the file first
+wdtts = {i: (WREC.pop(i), WSTORE.pop(i)) for i in ("wr1", "wd1")}   # …and the node has no WDTT server, whose pass would read the file first
 N = boot()
 c, _ = one_pass(N)
 check("a first pass that reads no password leaves the file as it was", (kept() or {}).get("csqtt:c1", {}).get("pA") == T_A, kept())
 CSTORE["c1"] = store
-WREC["wr1"], WSTORE["wr1"] = wrec, wsto
+for i, (_r, _s) in wdtts.items():
+    WREC[i], WSTORE[i] = _r, _s
 c, _ = one_pass(N)
 check("…and the times are there once the store reads again", c["c1"]["pA"].get("seen_age") == CLOCK[0] - T_A, c["c1"]["pA"])
 body = kept() or {}
@@ -365,6 +391,8 @@ c, w = one_pass(N, 100)                                 # 100 s on: pA still mov
 row = lambda i, pws: {"iface": i, "active": "active", "listen": "0.0.0.0:1", "passwords": pws, "devices": {}}
 sent_c = [row("c1", c["c1"])]
 sent_w = [row("wd1", w["wd1"]), row("wr1", w["wr1"])]
+sent_p = {"public_key": "PK-off", "endpoint": None, "allowed_ips": "10.8.0.3/32", "rx_bytes": 0, "tx_bytes": 0, "rx_speed": 0, "tx_speed": 0,
+          "last_handshake": None, "handshake_age": None, "online": False, "seen_age": 7200}   # as 8 below shows the node make it
 pst = os.path.join(TMP, "panel"); os.makedirs(os.path.join(pst, "stats"))
 json.dump({"n1": {"id": "n1", "name": "n1"}}, open(os.path.join(pst, "nodes.json"), "w"))
 open(os.path.join(pst, "users.json"), "w").write("{}\n")
@@ -385,7 +413,7 @@ try:
                              os.path.join(TMP, "panel.log"))
     tok = req(port, "/api/nodes/rotate", {"id": "n1"})[1]["data"]["token"]
     code, rep = req(port, "/api/node/sync", {"snapshot": {"hostname": "n1", "generated_at": int(time.time()), "noded_version": "t", "node_ips": ["192.0.2.1"],
-                                                          "interfaces": {}, "csqtt": sent_c, "wdtt": sent_w}}, tok)
+                                                          "interfaces": {"awg0": {"peers": [sent_p], "meta": {}}}, "csqtt": sent_c, "wdtt": sent_w}}, tok)
     check("the panel takes the snapshot: 200 with its desired state", code == 200 and "desired" in (rep.get("data") or rep), [code, list(rep)[:6]])
     code, st = req(port, "/api/state")
     got = ((st.get("data") or st).get("snapshots") or {}).get("n1") or {}
@@ -395,6 +423,8 @@ try:
     check("the node sent ages worth carrying (one fresh, one old, one none)", want == {"pA": 0, "pC": 100, "pD": None}, want)
     check("/api/state: each csqtt password's seen_age as the node sent it, none where it sent none",
           {p: e.get("seen_age") for p, e in gc.get("c1", {}).items()} == want and "seen_age" not in gc.get("c1", {}).get("pD", {"seen_age": 0}), [gc.get("c1"), want])
+    gp = ((((got.get("interfaces") or {}).get("awg0") or {}).get("peers")) or [{}])[0]
+    check("/api/state: a wg/awg peer's too, its handshake_age still nothing", gp.get("seen_age") == 7200 and gp.get("handshake_age") is None, gp)
     sw = {r["iface"]: r["passwords"] for r in sent_w}
     check("/api/state: WDTT's too — a handshake's and a RAW device's",
           sw["wd1"]["wOld"].get("seen_age") == 4105 == gw.get("wd1", {}).get("wOld", {}).get("seen_age")
@@ -406,6 +436,105 @@ finally:
     if proc is not None:
         proc.kill()
         proc.wait(10)
+
+print("8  wg/awg")
+CFG = {"interfaces": {"awg0": {"cmd": ["awg"], "conf": "/nonexistent/awg0.conf"}, "wg1": {"cmd": ["wg"], "conf": "/nonexistent/wg1.conf"}}}
+WANT = {"awg0": ["PK-on", "PK-off", "PK-new"], "wg1": ["PK-w"]}   # the panel's list: device keys per interface
+class _Stop(Exception): pass
+def wg_boot():
+    m = boot()
+    def _stop(): raise _Stop()
+    m._node_addrs = _stop                      # the builder's first read after the interfaces: their part alone is run
+    m._load_stopped_ifaces = lambda: set()
+    m.build_meta = lambda *a, **k: {}
+    m.iface_boot_persists = lambda *a: True
+    m.ensure_iface_backup = lambda *a: None
+    def agent(_a, _s, req, **k):               # what swg-agent does to the live interface
+        dev = WGHS.setdefault(req["iface"], {})
+        dev.pop(req["public_key"], None)
+        if req["op"] == "add-peer":
+            dev[req["public_key"]] = 0
+        return {"ok": True}
+    m.run_agent = agent
+    return m
+def wg_pass(m, dt=5, panel=True):
+    """The interfaces' part of the real build_snapshot, the save, then — when the panel answers — the real reconcile."""
+    CLOCK[0] += dt
+    m._LOOP["n"] += 1
+    try:
+        m.build_snapshot(CFG, 180, SAMPLES)
+        raise AssertionError("the builder never reached _node_addrs")
+    except _Stop as e:
+        tb = e.__traceback__
+        while "interfaces" not in tb.tb_frame.f_locals:
+            tb = tb.tb_next
+        got = tb.tb_frame.f_locals["interfaces"]
+    m._raw_seen_save(int(m.time.time()))
+    if panel:
+        m._LOOP["n"] += 1
+        m.reconcile(CFG, {i: [{"public_key": k, "allowed_ips": "10.0.0.2/32"} for k in ks] for i, ks in WANT.items()}, "agent", False)
+    return {i: {p["public_key"]: p for p in b["peers"]} for i, b in got.items()}
+SAMPLES = {}
+WGHS["awg0"] = {"PK-on": CLOCK[0] - 35, "PK-off": CLOCK[0] - 7000, "PK-new": 0}
+WGHS["wg1"] = {"PK-w": CLOCK[0] - 86400}
+T_ON, T_OFF, T_W = WGHS["awg0"]["PK-on"], WGHS["awg0"]["PK-off"], WGHS["wg1"]["PK-w"]
+N = wg_boot()
+g = wg_pass(N)
+check("while WireGuard has its times nothing new is sent", g["awg0"]["PK-on"]["handshake_age"] == 40 and g["awg0"]["PK-on"]["online"] is True
+      and g["awg0"]["PK-off"]["handshake_age"] == 7005 and not any("seen_age" in p for i in g.values() for p in i.values()), g)
+for _ in range(13):
+    wg_pass(N)
+check("the times are in the file, per interface, wg and awg alike", (kept() or {}).get("hs:awg0") == {"PK-on": T_ON, "PK-off": T_OFF}
+      and (kept() or {}).get("hs:wg1") == {"PK-w": T_W}, kept())
+T_ON = WGHS["awg0"]["PK-on"] = CLOCK[0] - 5             # one more handshake, saved…
+for _ in range(13):
+    wg_pass(N)
+WGHS["awg0"] = dict.fromkeys(WGHS["awg0"], 0); WGHS["wg1"] = {"PK-w": 0}   # …and the box reboots: the same keys, no times
+SAMPLES = {}; N = wg_boot()
+g = wg_pass(N, 20)
+a = g["awg0"]
+check("after a reboot an offline device says when it was last seen", a["PK-off"].get("seen_age") == CLOCK[0] - T_OFF and g["wg1"]["PK-w"].get("seen_age") == CLOCK[0] - T_W, g)
+check("…and WireGuard's own fields stay nothing: no handshake, not online — for one seen 90 s ago either",
+      a["PK-on"].get("seen_age") == 90 == CLOCK[0] - T_ON and all(p["handshake_age"] is None and p["last_handshake"] is None and p["online"] is False for p in a.values()), a)
+check("…a device that never connected says nothing", "seen_age" not in a["PK-new"], a["PK-new"])
+WGHS["awg0"]["PK-on"] = CLOCK[0] + 3
+g = wg_pass(N)
+check("it connects: WireGuard's own time again, nothing beside it", g["awg0"]["PK-on"]["handshake_age"] == 2 and g["awg0"]["PK-on"]["online"] is True
+      and "seen_age" not in g["awg0"]["PK-on"], g["awg0"]["PK-on"])
+WGHS["awg0"] = {}                                       # the interface made anew with no peers: the panel's list adds them on this very pass
+g = wg_pass(N)
+check("(the interface came back empty, the node put the devices back)", g["awg0"] == {} and set(WGHS["awg0"]) == set(WANT["awg0"]), [g, WGHS["awg0"]])
+g = wg_pass(N)
+check("an interface that came back empty: the times are still there", g["awg0"]["PK-off"].get("seen_age") == CLOCK[0] - T_OFF, g["awg0"]["PK-off"])
+WANT["awg0"] = ["PK-on", "PK-off2", "PK-new"]           # the device's keys are replaced on the panel
+wg_pass(N); g = wg_pass(N)
+check("a replaced key: the new one has no time of the old one's", "PK-off2" in g["awg0"] and "seen_age" not in g["awg0"]["PK-off2"] and "PK-off" not in g["awg0"], g["awg0"])
+for _ in range(13):
+    wg_pass(N, panel=False)
+check("…and the old key has left the file, the others have not", "PK-off" not in ((kept() or {}).get("hs:awg0") or {"PK-off": 1}) and "PK-on" in kept()["hs:awg0"]
+      and (kept() or {}).get("hs:wg1") == {"PK-w": T_W}, kept())
+del WANT["wg1"], CFG["interfaces"]["wg1"], WGHS["wg1"]  # an interface is deleted
+for _ in range(14):
+    wg_pass(N)
+check("a deleted interface leaves the file", "hs:wg1" not in (kept() or {"hs:wg1": 1}), kept())
+WGHS["awg0"]["PK-on"] = CLOCK[0] + 4000; wg_pass(N)     # a handshake under a clock that ran ahead; the clock is put right, then the interface is made anew
+WGHS["awg0"]["PK-on"] = 0
+g = wg_pass(N)
+check("a noted time later than now is not believed", "seen_age" not in g["awg0"]["PK-on"], g["awg0"]["PK-on"])
+
+print("8b WDTT, its interface made anew")
+WSTORE["wd1"]["passwords"]["wFresh"]["up_bytes"] = 1
+WGHS["wd1"] = {"K1": CLOCK[0] - 30, "K2": CLOCK[0] - 5000, "K3": 0}
+WGHS["wr1"] = dict.fromkeys(WGHS["wr1"], 0); WGHS["wr1"]["R3"] = CLOCK[0] - 30   # RAW, its bytes never moved: a handshake alone
+T_F, T_O = WGHS["wd1"]["K1"], WGHS["wd1"]["K2"]
+for _ in range(14):
+    one_pass(N)
+WGHS["wd1"] = dict.fromkeys(WGHS["wd1"], 0); WGHS["wr1"] = dict.fromkeys(WGHS["wr1"], 0)
+N = boot()
+_, w = one_pass(N, 10)
+check("a WDTT device keeps its last handshake's time", w["wd1"]["wOld"].get("seen_age") == CLOCK[0] - T_O and "seen_age" not in w["wd1"]["wNever"], w["wd1"])
+check("…and is not online by it, 115 s after", w["wd1"]["wFresh"].get("seen_age") == 115 - 5 == CLOCK[0] - T_F and w["wd1"]["wFresh"]["online"] is False, [w["wd1"]["wFresh"], CLOCK[0] - T_F])
+check("…on a RAW instance either", w["wr1"]["rIdle"].get("seen_age") is not None and w["wr1"]["rIdle"]["seen_age"] < 180 and w["wr1"]["rIdle"]["online"] is False, w["wr1"]["rIdle"])
 
 print("")
 if MODE:
