@@ -196,7 +196,7 @@ def noded(v, sr):
     N.run = lambda cmd, *a, **k: log.append(" ".join(cmd)) or subprocess.CompletedProcess(cmd, 0, "", "")
     return N, log
 sr = sandbox("noded-refused")
-for u in ("swg-relay@.service", "vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service"):
+for u in ("swg-relay@.service", "vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service", "swg-mrtt-.service"):
     put(sr, "etc/systemd/system/%s.d/swg-ns.conf" % u, "[Service]\nLogNamespace=swg-node\n")
 JDR = "etc/systemd/system/systemd-journald@swg-node.service.d/swg-restart.conf"
 put(sr, JDR, "[Service]\nRestart=on-failure\nRestartSec=0\n")
@@ -214,11 +214,11 @@ check("…and the daemon starts no unit of its own to ask", not any(l.startswith
 sr = sandbox("noded-ok")
 N, log = noded("ok", sr)
 N._log_ns_dropins()
-check("CONTROL ok: the four prefix drop-ins are written as before", len(dropins(sr)) == 4 and N.log_ns_ok() is True, (dropins(sr), log))
+check("CONTROL ok: the five prefix drop-ins are written as before", len(dropins(sr)) == 5 and N.log_ns_ok() is True, (dropins(sr), log))
 sr = sandbox("noded-none")
 N, log = noded(None, sr)
 N._log_ns_dropins()
-check("no answer (NixOS: no installer ever asked): the template decides, as before IN-11", len(dropins(sr)) == 4
+check("no answer (NixOS: no installer ever asked): the template decides, as before IN-11", len(dropins(sr)) == 5
       and N.log_ns_ok() is True and not any(l.startswith("systemd-run") for l in log), (dropins(sr), log))
 
 section("[5]", "swg-netctl")
