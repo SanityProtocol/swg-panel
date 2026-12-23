@@ -29404,6 +29404,7 @@ def reconcile_csqtt(want, remove=None):
                     _sw_pass[0] = _switched = (not err) or _memo
                     if err and not _memo:
                         _CSQTT_FETCH_LATER[(_line, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S
+                        _CSQTT_FETCH_WHY[(_line, _want_ver)] = err
                     if not err:
                         inst["line"] = _line; inst.pop("line_failed", None); _CSQTT_SWITCH_MEMO.pop(iface, None)
                         log(LOG_INFO, "csqtt %s: switched %s → %s (%s)", iface, _cur, _line, _want_ver)
@@ -29431,6 +29432,7 @@ def reconcile_csqtt(want, remove=None):
                     err = _csqtt_update_binary(inst, _run_ver, _csqtt_ifaces(want, _cur) or [iface], _cur)
                     if err:
                         _CSQTT_FETCH_LATER[(_cur, _run_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S
+                        _CSQTT_FETCH_WHY[(_cur, _run_ver)] = err
                         res["errors"].append(iface + ": " + err); have[iface] = inst; continue
                     res["changed"] += 1
                 # NOTE the `have[iface] = inst` before each continue. Without it an error here DROPPED the
