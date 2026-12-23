@@ -845,7 +845,7 @@ in
           # CHILD of swg-noded (no host unit, dies with the container), and bare metal has
           # uninstall.sh, which removes them by name. Here the reaper IS the removal path.
           for u in $(${pkgs.systemd}/bin/systemctl list-units --all --no-legend \
-                     'vk-turn-proxy-*.service' 'swg-wdtt-*.service' 'swg-csqtt-*.service' \
+                     'vk-turn-proxy-*.service' 'swg-wdtt-*.service' 'swg-csqtt-*.service' 'swg-mrtt-*.service' \
                      2>/dev/null | ${pkgs.gawk}/bin/awk '{print $1}'); do
             ${pkgs.systemd}/bin/systemctl disable --now "$u" >/dev/null 2>&1 || true
           done

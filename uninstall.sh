@@ -803,10 +803,21 @@ rm_node(){
   # (swg-mqx-*, WARP-MASQUE-PLAN §4.9) the same way.
   run sh -c 'for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" "swg-mqx-*.service" 2>/dev/null | awk "{print \$1}"); do systemctl stop "$u" >/dev/null 2>&1; systemctl reset-failed "$u" >/dev/null 2>&1; done; true'
   run systemctl stop swg-exit.slice 2>/dev/null || true
+  # MRTT's calls from the server (1.8.14): two programs swg-noded alone feeds — a helper with one VK account and a DNS tunnel on
+  # port 53. They go with the node, the account too; the name file only when its content is ours (an MRTT of the author's has one).
+  if [ -e "$SD/swg-mrtt-calls.service" ] || [ -e "$SD/swg-mrtt-dns.service" ] || [ -d "$CSQTT_DIR/.calls" ]; then
+    run systemctl disable --now swg-mrtt-dns swg-mrtt-calls 2>/dev/null || true
+    rmrf "$SD/swg-mrtt-dns.service" "$SD/swg-mrtt-calls.service"
+    command -v ip >/dev/null 2>&1 && run ip link delete dev swgcalls 2>/dev/null || true
+    if [ -s /etc/mdtt/current ] && grep -qF "\"current\": \"$(cat /etc/mdtt/current)\"" "$CSQTT_DIR/.calls/state.json" 2>/dev/null; then
+      rmrf /etc/mdtt/current; $DRYRUN || rmdir /etc/mdtt 2>/dev/null || true
+    fi
+    rmrf "$CSQTT_DIR/.calls"
+  fi
   docker_running swg-node || rm_smartdns_redirect   # its dnsmasq just went with it — see rm_smartdns_redirect
   run systemctl unmask dnsmasq 2>/dev/null || true   # install masked the distro dnsmasq (node ran its own); restore it
   rmrf $SD/swg-noded.service; _node_dropins_away; run systemctl daemon-reload
-  rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service
+  rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service swg-mrtt-.service
   run systemctl daemon-reload   # the prefix drop-ins rm_log_ns took off units that may still be loaded
   # An interface TAKEN OVER from somebody else's container came with a promise: their server keeps serving, just
   # from here instead. Uninstalling ends that — we delete the interface further down — and the container it came

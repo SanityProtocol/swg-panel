@@ -2328,6 +2328,28 @@ def _mrtt_take(arc, prefix, outs):
     return sorted(left)
 
 
+def _mdtt_store_path(tag, arch):
+    """MRTT's DNS tunnel program of release `tag` (mrtt-X.Y), beside its server in the store: calls from the server (1.8.14)."""
+    return os.path.join(os.path.dirname(_turn_store_path(MRTT_OWNER, tag, arch)), "mdtt-linux-" + arch)
+
+
+def _mdtt_sum(tag, arch):
+    """(path, sha256) of the tunnel program a node asks for as mdtt-X.Y — taken out of the same archive as the server; ("", "")
+    when it cannot be had. A version mirrored before 1.8.14 holds the server alone: its archive is fetched once more."""
+    x = "mrtt-" + tag[5:]
+    if not _MRTT_VER_RE.match(x):
+        return "", ""
+    p = _mdtt_store_path(x, arch)
+    if not os.path.isfile(p):
+        with _MRTT_JOBS_LOCK:
+            job = _MRTT_JOBS.get(x)
+            if job is None:
+                job = _MRTT_JOBS[x] = {"done": threading.Event(), "err": ""}
+                threading.Thread(target=_mrtt_mirror_run, args=(x, job), name="mrtt-mirror", daemon=True).start()
+        job["done"].wait(MRTT_DOOR_WAIT_S)    # it goes on past the wait; the node asks again, or goes to GitHub itself
+    return (p, _turn_sha256_file(p)) if os.path.isfile(p) else ("", "")
+
+
 def _mrtt_take_newest(gone):
     """The panel's own MRTT version `gone` was removed by its author, so no node can install it: take his newest instead, as an
     Update does — mirrored first, then stored (every MRTT server not held follows). Nothing newer, or its download failed: nothing
@@ -2346,6 +2368,7 @@ def _mrtt_mirror_run(tag, job):
     d = os.path.dirname(_turn_store_path(MRTT_OWNER, tag, TURN_ARCHES[0]))
     arc = os.path.join(d, "archive.dl." + pid)   # ".dl.": the prune leaves the dir alone meanwhile, and clears it after a crash
     tmps = {a: _turn_store_path(MRTT_OWNER, tag, a) + ".dl." + pid for a in TURN_ARCHES}
+    dtmps = {a: _mdtt_store_path(tag, a) + ".dl." + pid for a in TURN_ARCHES}
     try:
         os.makedirs(d, exist_ok=True)
         os.utime(d, None)                     # an old failed fetch's dir is "no binary, an hour old" to the prune until then
@@ -2368,12 +2391,17 @@ def _mrtt_mirror_run(tag, job):
                                                                            or "over %d MB" % (MRTT_ARCHIVE_MAX >> 20)))
         if _turn_sha256_file(arc) != want[0].lower():
             raise ValueError("mrtt_server-v%s.tar.gz does not match its .sha256 — not used" % x)
-        missing = _mrtt_take(arc, "mrtt-server-v" + x + "/mrtt-server-linux-", tmps)
-        if missing:
-            raise ValueError("the archive holds no mrtt-server-v%s/mrtt-server-linux-%s" % (x, missing[0]))
+        pre = "mrtt-server-v" + x + "/"       # the server of each arch, and the DNS tunnel's (absent before upstream had one)
+        missing = _mrtt_take(arc, pre, {**{"mrtt-server-linux-" + a: p for a, p in tmps.items()},
+                                        **{"mdtt-server-linux-" + a: p for a, p in dtmps.items()}})
+        no = [m for m in missing if m.startswith("mrtt-")]
+        if no:
+            raise ValueError("the archive holds no %s%s" % (pre, no[0]))
         sums = {a: _turn_sha256_file(tmps[a]) for a in TURN_ARCHES}
         for a in TURN_ARCHES:
             os.replace(tmps[a], _turn_store_path(MRTT_OWNER, tag, a))
+            if os.path.isfile(dtmps[a]):
+                os.replace(dtmps[a], _mdtt_store_path(tag, a))
         with _TURN_SUMS_LOCK:                 # turn_available_tags lists a version from here: the rollback menu
             _TURN_SUMS.update({MRTT_OWNER + "|" + tag + "|" + a: s for a, s in sums.items()})
             with contextlib.suppress(Exception):
@@ -2383,7 +2411,7 @@ def _mrtt_mirror_run(tag, job):
         err = str(e) or type(e).__name__
         log(LOG_WARNING, "MRTT %s: not mirrored — %s", tag, err)
     finally:
-        for p in [arc, *tmps.values()]:
+        for p in [arc, *tmps.values(), *dtmps.values()]:
             with contextlib.suppress(OSError):
                 os.remove(p)
         with _MRTT_JOBS_LOCK:
@@ -42813,6 +42841,8 @@ class Handler(BaseHTTPRequestHandler):
         elif owner == USQ_OWNER and tag.startswith("usque-"):   # a MASQUE exit's usque: the pin, or nothing (never the turn path)
             dest = usq_mirror_file(arch) if tag == USQ_TAG else ""
             sha = USQ_SHA256.get(arch, "") if dest else ""
+        elif owner == CSQTT_MIRROR_OWNER and tag.startswith("mdtt-"):   # MRTT's DNS tunnel (calls from the server)
+            dest, sha = _mdtt_sum(tag, arch)
         else:
             if owner == CSQTT_MIRROR_OWNER:
                 owner = _csqtt_mirror_owner(tag)   # MRTT: the node asks under csqtt's key, its versions are kept under upstream's

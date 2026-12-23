@@ -843,7 +843,7 @@ lc_teardown_baremetal(){
     rm -f "$f"; done
   for s in "$@"; do [ -n "$s" ] || continue; systemctl disable --now "$s" 2>/dev/null || true; rm -f "/etc/systemd/system/$s.service"; done   # migrated host turn-proxies only
   rm -rf /etc/systemd/system/swg-noded.service /etc/systemd/system/swg-noded.service.d
-  swg_log_teardown swg-node swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service   # (see there)
+  swg_log_teardown swg-node swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service swg-mrtt-.service   # (see there)
   systemctl daemon-reload 2>/dev/null || true
   rm -rf /opt/swg-noded /opt/swg-agent /etc/swg-agent /var/lib/swg-noded /etc/sudoers.d/swg-agent /var/log/swg-agent; }
 # ── swg-netctl's IDLE GATE: the helper starts only when it has work ─────────────────────────────────────────────────────
@@ -1283,6 +1283,12 @@ stop_bare_csqtt(){
     systemctl disable --now "$name" >/dev/null 2>&1 || true
     ip link delete dev "${name#swg-csqtt-}" >/dev/null 2>&1 || true   # the raw TUN outlives the process
     rm -f "$unit"; n=$((n+1))
+  done
+  # MRTT's calls from the server (1.8.14): its helper and DNS tunnel would hold port 53 and the VK account against the container's
+  for unit in $(ls "$sd"/swg-mrtt-calls.service "$sd"/swg-mrtt-dns.service 2>/dev/null || true); do
+    systemctl disable --now "$(basename "$unit" .service)" >/dev/null 2>&1 || true
+    ip link delete dev swgcalls >/dev/null 2>&1 || true
+    rm -f "$unit"; systemctl daemon-reload >/dev/null 2>&1 || true
   done
   [ "$n" -gt 0 ] && { systemctl daemon-reload >/dev/null 2>&1 || true; echo "    stopped $n bare-metal csqtt server(s) — the container owns them now"; }
   return 0; }

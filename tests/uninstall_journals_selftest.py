@@ -121,7 +121,7 @@ JD = lambda ns: ("systemd-journald@%s.service" % ns, "systemd-journald@%s.socket
 MAIN = {"etc/machine-id": "MID\n", "var/log/journal/MID/system.journal": "MAIN", "var/log/journal/MID/user-1000.journal": "MAIN"}
 NODE_TRACES = {"etc/systemd/system/swg-noded.service.d/swg-ns.conf": "x", "etc/systemd/system/vk-turn-proxy-.service.d/swg-ns.conf": "x",
                "etc/systemd/system/swg-relay@.service.d/swg-ns.conf": "x", "etc/systemd/system/swg-wdtt-.service.d/swg-ns.conf": "x",
-               "etc/systemd/system/swg-csqtt-.service.d/swg-ns.conf": "x",
+               "etc/systemd/system/swg-csqtt-.service.d/swg-ns.conf": "x", "etc/systemd/system/swg-mrtt-.service.d/swg-ns.conf": "x",
                # the flat restart back-off swg-noded writes on systemd < 254 (1.8.9 qualification D12-1) — two of its three families
                "etc/systemd/system/vk-turn-proxy-.service.d/swg-restart.conf": "x", "etc/systemd/system/swg-csqtt-.service.d/swg-restart.conf": "x",
                # journald@swg-node's own restart, from swg-noded beside the units (msk-forge 2026-12-02)
@@ -131,7 +131,7 @@ NODE_TRACES = {"etc/systemd/system/swg-noded.service.d/swg-ns.conf": "x", "etc/s
                "usr/local/bin/swg-logs": "x",
                # the journal-namespace probe's answer the installers keep (1.8.9 qualification IN-11), and a lock beside it
                "var/lib/swg-log-ns": "ok\n", "var/lib/swg-log-ns.lock": ""}
-RM_NODE = 'rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service\n'
+RM_NODE = 'rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service swg-mrtt-.service\n'
 RM_PANEL = 'rm_log_ns swg-panel swg-panel-server.service swg-sub.service swg-netctl.service swg-update.service\n'
 swg_left = lambda ur: [p for p in left(ur) if not p.startswith(("etc/machine-id", "var/log/journal/MID/"))]
 

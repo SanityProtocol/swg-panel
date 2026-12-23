@@ -337,7 +337,7 @@ if [ "$DO_RELEASE" = yes ]; then
   for u in swg-noded swg-panel-server swg-sub; do [ -e "$SD/$u.service" ] && units="$units $u.service"; done
   for u in swg-netctl swg-update swg-netctl-docker; do
     for x in path timer service; do [ -e "$SD/$u.$x" ] && units="$units $u.$x"; done; done
-  for f in "$SD"/swg-wdtt-*.service "$SD"/swg-csqtt-*.service "$SD"/vk-turn-proxy-*.service; do
+  for f in "$SD"/swg-wdtt-*.service "$SD"/swg-csqtt-*.service "$SD"/swg-mrtt-*.service "$SD"/vk-turn-proxy-*.service; do
     [ -e "$f" ] && units="$units $(basename "$f")"; done
   if [ -n "$units" ]; then
     stuck=""
