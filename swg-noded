@@ -29906,6 +29906,8 @@ def _mcalls_check_once():
     st, ck = _mcalls_state(), _MCALLS["checks"]
     dom = st["conf"]["domains"][0]
     _MCALLS["up"] = {"helper": _mcalls_alive(0), "dns": _mcalls_alive(1)}
+    if NODE_KIND != "docker":                       # one that is down is started by the next sync, which also says who holds port 53
+        st.update({k: "" for k, u in (("ran", "helper"), ("dns_ran", "dns")) if not _MCALLS["up"][u]})
     # behind NAT none of its own addresses is the public one: the name the panel knows this node by leads here all the same
     own = _mcalls_resolve(st["conf"]["host"], 1) if re.search(r"[a-z]", st["conf"]["host"], re.I) and ":" not in st["conf"]["host"] else None
     ck["rec"] = _mcalls_check_record(dom, (_local_v4() or set()) | set(_MCALLS["ips"]) | {v for _s, _o, t, v in (own[1] if own else ()) if t == 1})

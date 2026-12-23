@@ -12149,7 +12149,7 @@ def _mcalls_whys(rec, st, failover=False):
     elif k:
         out["node"] = perr("the node could not set it up ({v1})", v1=k)
     elif up and not (up.get("helper") and up.get("dns")):
-        out["node"] = perr("a program stopped: {v1}", v1=str(st.get("last") or "?"))
+        out["node"] = perr("a program stopped: {v1}", v1=str(st["last"])) if st.get("last") else perr("a program stopped, the node starts it again")
     vk, rec_, arr = st.get("vk") or {}, st.get("rec") or {}, st.get("arr") or {}
     if st.get("given_err"):
         out["vk"] = perr("MRTT did not take this VK sign-in — try again")

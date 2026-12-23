@@ -38,6 +38,7 @@ PLANTS = {
                      "_mcalls_path(\"account.key\"), \"--provider-import\", MCALLS_ACCOUNT, json.dumps(rec)], input_text=json.dumps(rec), timeout=30)"),
     "nat": ("[5]", NODED, "| {v for _s, _o, t, v in (own[1] if own else ()) if t == 1})", ")"),
     "vk-net": ("[5]", NODED, "        return {\"s\": \"bad\", \"k\": \"net\"}\n", "        pass\n"),
+    "stays-down": ("[5]", NODED, "if not _MCALLS[\"up\"][u]})", "if False})"),
     "alias": ("[5]", NODED, "        if a and any(t == 5 for _s, _o, t, _v in a[1]):", "        if False:"),
     "one-miss": ("[5]", NODED, "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 3:", "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 1:"),
     "mirror-name": ("[6]", PANEL, "    if not _MRTT_VER_RE.match(x):\n        return \"\", \"\"\n    p = _mdtt", "    p = _mdtt"),
@@ -249,6 +250,9 @@ try:
     check("a working setup is called broken at the third miss", got == ["ok", "ok", "bad"], got)
     ARR[0] = True; N._mcalls_check_once(); N._MCALLS["ready"] = False; ARR[0] = False; N._mcalls_check_once()
     check("a new one at the first", N.mcalls_snapshot()["arr"]["s"] == "bad")
+    quiet = sync(want()); N._mcalls_alive = lambda w: w == 0; N._mcalls_check_once(); N._mcalls_alive = lambda w: True
+    got = [quiet, sync(want()), sync(want())]
+    check("a program found down is started again at the next sync, once, and only that one", got == [[], ["swg-mrtt-dns"], []], got)
 
     section("[3] taken away")
     CMDS.clear(); N.reconcile_mcalls({"remove": 1})
