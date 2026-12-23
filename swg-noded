@@ -28333,10 +28333,11 @@ def _csqtt_install(inst):
         # offline (1.8.9 qualification NODED-3). Meanwhile it repeats what the card already says — that walk's reason.
         _fk = (line, (inst.get("ver") or "").strip())
         if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):
-            return NODE_ERRORS.get(iface) or "the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes" % (_fk[1] or line)
+            return _CSQTT_FETCH_WHY.get(_fk) or NODE_ERRORS.get(iface) or "the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes" % (_fk[1] or line)
         _err = _csqtt_fetch_bin(inst, binshared, line)    # panel mirror, then GitHub-direct + operator mirrors
         if _err:
             _CSQTT_FETCH_LATER[_fk] = time.monotonic() + CSQTT_FETCH_RETRY_S
+            _CSQTT_FETCH_WHY[_fk] = _err
             return _err
         if not os.path.exists(binshared):                 # fetch reported success but wrote nothing → say so plainly
             return "csqtt binary missing after a reportedly successful fetch — check free space on " + os.path.dirname(binshared)
@@ -28409,10 +28410,11 @@ def _csqtt_reconfigure(inst):
     if not os.path.exists(binshared):        # same-arch self-heal, mirroring _wdtt_reconfigure: without this
         _fk = (line, (inst.get("ver") or "").strip())   # a reconfigure lays a DANGLING symlink and restarts into 203/EXEC.
         if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):   # a failed fetch waits, as _csqtt_install's (NODED-3)
-            return NODE_ERRORS.get(iface) or "the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes" % (_fk[1] or line)
+            return _CSQTT_FETCH_WHY.get(_fk) or NODE_ERRORS.get(iface) or "the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes" % (_fk[1] or line)
         _e = _csqtt_fetch_bin(inst, binshared, line)
         if _e:
             _CSQTT_FETCH_LATER[_fk] = time.monotonic() + CSQTT_FETCH_RETRY_S
+            _CSQTT_FETCH_WHY[_fk] = _e
             return _e
         if not os.path.exists(binshared):
             return "csqtt binary missing after a reportedly successful fetch — check free space on " + os.path.dirname(binshared)
@@ -29136,6 +29138,7 @@ _CSQTT_ADOPT_LATER = {}     # iface -> (monotonic time, error): a take-over whos
 CSQTT_ADOPT_RETRY_S = 60    # each try stops that server again — its clients reconnect — so at most once a minute, not every sync
 CSQTT_ADOPT_LOOK_S = 15     # docker: a host walk that still shows a foreign server is refreshed no oftener than this
 _CSQTT_FETCH_LATER = {}     # (line, build) — ("wdtt:<fork>", build) for WDTT — whose fetch failed -> monotonic time before which it is not walked again
+_CSQTT_FETCH_WHY = {}       # the same key -> why, as the server that asked was told: every other server waiting on it says the same
 CSQTT_FETCH_RETRY_S = 300   # a walk is the panel mirror, then GitHub and every mirror with curl's retries: ≈ 90 s blackholed
 
 

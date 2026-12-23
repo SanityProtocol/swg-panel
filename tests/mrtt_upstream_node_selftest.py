@@ -83,6 +83,9 @@ PLANTS = {
     "olderrmemo": (" and not (lines & set(_CSQTT_RUN_FAILED))\n", "\n"),
     "olderrwait": ("            and not any(k[0] in lines and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())\n", ""),
     "olderryoung": ("            and _csqtt_up_s(_csqtt_main_pid(iface)) >= 5):\n", "            and _csqtt_main_pid(iface)):\n"),
+    "whyown":    ("            return _CSQTT_FETCH_WHY.get(_fk) or NODE_ERRORS.get(iface) or \"the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes\" % (_fk[1] or line)\n        _err =",
+                  "            return NODE_ERRORS.get(iface) or \"the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes\" % (_fk[1] or line)\n        _err ="),
+    "whyold":    ("            _CSQTT_FETCH_WHY[_fk] = _err\n", "            _CSQTT_FETCH_WHY.setdefault(_fk, _err)\n"),
     # 1.8.13 item 9b
     "inpass":    ('        job["thread"].start()\n    except Exception as e:', '        job["thread"].run()\n    except Exception as e:'),
     "twice":     ("    if t is not None and t.is_alive():\n        return (None, MRTT_DL_BUSY)", "    if False:\n        return (None, MRTT_DL_BUSY)"),
@@ -315,6 +318,16 @@ try:
           "unreachable" not in N.MRTT_GONE and "SWG_TURN_MIRROR" not in N.MRTT_GONE and ('export const MRTT_GONE = "' + N.MRTT_GONE + '";') in TJS
           and ('  "' + N.MRTT_GONE + '": "') in open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read())
     N._MRTT_DL.update(ver="", thread=None, err="", got="")
+    # two new servers on one version: they share the wait, so they share its reason (review F1)
+    two = lambda: [N._csqtt_install({"iface": i, "line": "mrtt", "fork": "mrtt", "ver": "mrtt-2.8"}) for i in ("csqtt1", "csqtt2")]
+    N._CSQTT_FETCH_LATER.clear(); GATE.clear(); N.run = gated_run
+    e = two()
+    check("two new servers, one download: both say it is downloading, neither that it failed", e == [N.MRTT_DL_BUSY] * 2, e)
+    N.NODE_ERRORS.update(csqtt1=e[0], csqtt2=e[1])   # as the main loop keeps them
+    GATE.set(); N._MRTT_DL["thread"].join(10); N.run = fake_run
+    e = two()
+    check("…it ends, the version removed and nothing newer to take: both say so", e == [N.MRTT_GONE] * 2, e)
+    N.NODE_ERRORS.clear(); N._CSQTT_FETCH_LATER.clear(); N._MRTT_DL.update(ver="", thread=None, err="", got="")
 
     print("\n[2] D6 a build that does not stay up — docker")
     N.NODE_KIND = "docker"
