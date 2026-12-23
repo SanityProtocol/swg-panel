@@ -91,6 +91,11 @@ check("[4] the three that do not work somewhere are marked", off.length === 3 &&
 const L = all(card, "prot-fail").map(flat);
 check("[4] one line per server, naming it", L.length === 2 && L[0].includes("a, не работает: спам / SMTP, QUIC, сканы портов"), L);
 
+Store.nodes = [node("a", { block_err: { ports: { ...PORTS.ports, kept: 1 } } })];
+const KC = O.Protection({ range: "24h", bs }), KL = all(KC, "prot-fail").map(flat);
+check("[4] only a missing change: its own line, and no chip marked as off",
+      KL.length === 1 && KL[0].includes("не загрузилось последнее изменение блокировки (спам / SMTP, QUIC, сканы портов)") && !all(KC, "off").length, KL);
+
 console.log("\n[5] a healthy fleet");
 Store.nodes = [node("d")];
 const H = O.Protection({ range: "24h", bs });

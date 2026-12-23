@@ -1295,7 +1295,7 @@ export function Protection({ range, bs }) {
   const cov = (d && d.coverage) || {};
   const mech = cov.mechanisms || {};
   const mechKeys = Object.keys(mech);
-  const fails = blockFails().filter(e => e.off.length), failed = new Set(fails.flatMap(e => e.off));   // fleet-wide, as the figures here are
+  const fails = blockFails(), failed = new Set(fails.flatMap(e => e.off));   // fleet-wide, as the figures here are; a chip is marked only for what is off
   // lists the panel could not hand a node its caps for (no provider catalog, an older node): they filter nothing there yet,
   // so they are said as waiting — never counted as filtering (q189 D12-OBS-1)
   const waiting = Array.isArray(cov.waiting) ? cov.waiting : [];
@@ -1403,7 +1403,8 @@ export function Protection({ range, bs }) {
         ${mechKeys.length ? html`<span class="prot-mech">${mechKeys.map(m => html`<span class=${"prot-chip" + (failed.has(m) ? " off" : "")} key=${m}>${failed.has(m) ? html`<${Ic} i="warn"/>` : null}${MECH_LABEL[m] || m}${mech[m] > 1 ? html` <i>×${mech[m]}</i>` : ""}</span>`)}</span>` : null}
       </div>` : null}
       ${fails.map(e => html`<button type="button" class="prot-fail" key=${"f" + e.id} onClick=${() => openBlockFail(e)}><${Ic} i="warn"/>
-        <span>${Trich("*{v1}*: {v2} not working", { v1: e.name, v2: blockNames(e.off) })}</span><span class="grow"></span><span class="pf-more">${T("Details")}</span></button>`)}
+        <span>${e.off.length ? Trich("*{v1}*: {v2} not working", { v1: e.name, v2: blockNames(e.off) })
+          : Trich("*{v1}*: the last change to blocking did not load ({v2})", { v1: e.name, v2: blockNames(e.kept) })}</span><span class="grow"></span><span class="pf-more">${T("Details")}</span></button>`)}
       ${waiting.map(w => html`<div class="hint warnish" style="margin-top:8px" key=${w.label}>${T("{v1}: not filtered yet on {v2} — waiting for the provider catalog, or for this node's update.",
         { v1: w.label, v2: (w.nodes || []).join(", ") })}</div>`)}
     </div>

@@ -8,8 +8,8 @@ load (snap["block_err"]), the panel says it in the node's issues and hands the r
   [1] a first refusal is remembered, not reported; one that a retry at least BLOCK_ERR_AFTER_S later repeats is
   [2] …it stands over passes that skip the routing, and goes with the load, with the table found in force, or with nothing wanted
   [3] two refusals one sync apart (a start) are not yet a report
-  [4] `kept` only where the earlier load blocks all that is wanted; what it does not block is named, alone, as not working;
-      a table flushed in place blocks nothing; the record outlives the process
+  [4] a change refused while the table loaded before still cuts → `kept`, never «not working»: the wanted mechanisms and those
+      the table still holds are named, not which one is missing; a table flushed in place cuts nothing
   [5] DoH: the strict tier reports; Force DNS's observe tier, which blocks nothing, never does; a refused removal is `kept`
   [6] torrents: the refused swg_p2p table reports, and smartroute.p2p says "error" as before; a policy that blocks nothing
       (direct) is not a missing block
@@ -27,16 +27,16 @@ Hermetic: swg-noded and swg-panel-server imported, `run` stubbed. Run: python3 t
      count        two refusals are enough, whatever their age                                 [3]
      sticky       a load does not clear the report                                            [2]
      notwanted    switching the blocking off does not clear the report                        [2]
-     keptalways   every refusal over a table that cuts reads as `kept`                        [4]
-     allnamed     what the earlier load still blocks is named as not working too              [4]
-     cutsalways   the record is believed though the table no longer cuts                      [4]
-     forgets      the record is not read back by the next process                             [4]
+     keptalways   every refusal reads as `kept`                                               [1]
+     removal      a mechanism whose removal was refused is not named                          [4]
+     flushed      a table with no rule left reads as still cutting                            [4]
      observe      the observe tier's refusal is reported                                      [5]
      dohgone      a refused removal of the DoH block is not reported                          [5]
      p2psilent    the torrent table's refusal is not reported                                 [6]
      direct       a refused Direct policy reads as torrents not blocked                       [6]
      listsall     routing rules alone report block lists                                      [7]
      byname       a table that cuts by name alone reads as cutting nothing                    [7]
+     blockrule    a rule's own Block by name reads as a block list                            [7]
      always       the snapshot carries the field when it is empty                             [9]
      twice        the panel adds a second torrent line                                        [10]
      torrkept     the panel says «not in force» of torrents the earlier rules still cut       [10]
@@ -52,24 +52,24 @@ NODE_PLANTS = {
     "count": ('_BLOCK_ERR.setdefault(fam, {"t": now, "out": False})',
               '_BLOCK_ERR.setdefault(fam, {"t": now, "out": False}); e["t"] = e["t"] if e["t"] == now else -1e9', "[3]"),
     "sticky": ('''        if r.returncode == 0:
-            _block_loaded("ports", ports_w)
+            _block_loaded("ports")
 ''', '''        if r.returncode == 0:
 ''', "[2]"),
     "notwanted": ('''never touches others)
             _block_loaded("ports")
 ''', '''never touches others)
 ''', "[2]"),
-    "keptalways": ("    off = {k for k in want if ", "    off = set() if on else {k for k in want if ", "[4]"),
-    "allnamed": ("for k in off or on}", "for k in (want if off else on)}", "[4]"),
-    "cutsalways": ('set(_block_on().get(fam) or ()) if cuts else set()', 'set(_block_on().get(fam) or ())', "[4]"),
-    "forgets": ('open(os.path.join(GEO_DIR, ".block-on.json"))', 'open("/nonexistent")', "[4]"),
-    "observe": ('{s + " doh" for s in strict}', '{s + " doh" for s in [*strict, *observe]}', "[5]"),
-    "dohgone": ("    if not off and not on:  ", "    if not want:  ", "[5]"),
-    "direct": ('{"* torrents"} if mode == "block" else', '{"* torrents"} if mode in ("block", "direct") else', "[6]"),
-    "byname": ("c_bk\"?[^\\n]* drop|%#010x[^\\n]* reject' % SNI_BLOCK_MARK", "c_bk\"?[^\\n]* drop'", "[7]"),
+    "keptalways": ("kept=bool(kept)", "kept=True", "[1]"),
+    "removal": ("if kept and re.search(w, t)}", "if False}", "[4]"),
+    "flushed": ('kept = MECH_HOOK in t and " drop" in t', "kept = MECH_HOOK in t", "[4]"),
+    "observe": ('["doh"] if strict else ()', '["doh"]', "[5]"),
+    "dohgone": ("    if not ids and not kept:", "    if not ids:", "[5]"),
+    "direct": ('["torrents"] if mode == "block" or strict else ()', '["torrents"]', "[6]"),
+    "byname": ('(r"|%#010x[^\\n]* reject" % SNI_BLOCK_MARK if bk else "")', '""', "[7]"),
+    "blockrule": ('SNI_BLOCK_MARK if bk else "")', 'SNI_BLOCK_MARK)', "[7]"),
     "p2psilent": ('''            refused(_nft_why(r))
             res["errors"].append("p2p nft load failed''', '''            res["errors"].append("p2p nft load failed''', "[6]"),
-    "listsall": ('for w in want if w[2] == "block" and str(w[1]).startswith("blku")}   # the subnets', "for w in want}   # the subnets", "[7]"),
+    "listsall": ('["lists"] if bk else ()', '["lists"]', "[7]"),
     "always": ('''    if _be:
         snap["block_err"] = _be''', '''    snap["block_err"] = _be''', "[9]"),
 }
@@ -146,7 +146,7 @@ N.run = nft.run
 wire = N._block_err_wire
 res = lambda: {"changed": 0, "errors": []}
 def fresh():
-    N._BLOCK_ERR.clear(); N._BLOCK_ON.clear(); nft.tables.clear(); nft.refuse = False
+    N._BLOCK_ERR.clear(); nft.tables.clear(); nft.refuse = False
     for f in os.listdir(N.GEO_DIR):
         os.unlink(os.path.join(N.GEO_DIR, f))
 
@@ -196,12 +196,11 @@ twice(less)
 check("[4] QUIC switched off, refused: `kept`, and what is still cut is named",
       wire() == {"ports": {"ids": ["portscan", "quic", "smtp"], "why": WHY, "kept": 1}}, wire())
 twice(dict(MECH, **{"10.10.0.0/24": ["smtp"]}))
-check("[4] SMTP on one more interface, refused: SMTP alone, not working", wire() == {"ports": {"ids": ["smtp"], "why": WHY}}, wire())
-twice({"10.8.0.0/24": ["smtp", "quic", "portscan"], "10.9.0.0/24": ["portscan"]})
-check("[4] port scans on one more interface, refused: port scans alone", wire() == {"ports": {"ids": ["portscan"], "why": WHY}}, wire())
-N._BLOCK_ERR.clear(); N._BLOCK_ON.clear()                       # a noded restarted while the change is still refused
+twice(dict(MECH, **{"10.10.0.0/24": ["smtp"]}))
+check("[4] SMTP on one more interface, refused: `kept`, never «not working»", wire().get("ports", {}).get("kept") == 1, wire())
+N._BLOCK_ERR.clear()                                            # a noded restarted, or updated, while the change is still refused
 twice(less)
-check("[4] …the next process still knows what the table blocks", wire().get("ports", {}).get("kept") == 1, wire())
+check("[4] …the next process says the same", wire() == {"ports": {"ids": ["portscan", "quic", "smtp"], "why": WHY, "kept": 1}}, wire())
 nft.tables["swg_mech"] = "\n".join(l for l in nft.tables["swg_mech"].splitlines() if " drop" not in l)
 twice(less)
 check("[4] the same table flushed in place cuts nothing: not `kept`", wire() == {"ports": {"ids": ["portscan", "smtp"], "why": WHY}}, wire())
@@ -272,10 +271,9 @@ for what, rule in (("by address", ADDR), ("by name alone", NAME)):
     smart(blk + rt); CLOCK["t"] += 60; r = smart(blk + rt); CLOCK["t"] += 60
     check("[7] a refused rule beside a list that cuts %s: `kept`" % what, wire() == {"lists": {"ids": ["lists"], "why": WHY, "kept": 1}}, (wire(), r))
 smart(rt); CLOCK["t"] += 60; r = smart(rt)
-check("[7] the list switched off, that batch refused too: still said, it still cuts", wire().get("lists", {}).get("kept") == 1, (wire(), r))
-blk2 = blk + [dict(blk[0], subnet="10.9.0.0/24")]
-r = smart(blk2)
-check("[7] a list on one more interface, refused: not working there", wire() == {"lists": {"ids": ["lists"], "why": WHY}}, (wire(), r))
+check("[7] a Block of a rule's own name is not a block list: the routing batch refused alone says nothing", wire() == {}, (wire(), r))
+loaded(ADDR); smart(rt); CLOCK["t"] += 60; r = smart(rt)
+check("[7] the list switched off, that batch refused too: still said, it still cuts", wire() == {"lists": {"ids": ["lists"], "why": WHY, "kept": 1}}, (wire(), r))
 
 print("[8] a full disk")
 fresh()
