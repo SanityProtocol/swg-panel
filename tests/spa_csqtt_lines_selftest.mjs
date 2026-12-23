@@ -260,7 +260,7 @@ check("[10] the interface sheet exists where this gate looks", sheet.length > 50
 const row = (sheet.split('<div class="row2">')[1] || "").split("\n    </div>")[0];
 check("[10] the Version sits on the csqtt server's line (one row2)", /T\("csqtt server"\)/.test(row) && row.includes("<${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>"), row.slice(0, 200));
 check("[10] a changed version is sent with the save, with its fork", sheet.includes("...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {})"));
-check("[10] …after the same questions as the csqtt-proxy modal", sheet.includes("if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, doSave)) return;")
+check("[10] …after the same questions as the csqtt-proxy modal", sheet.includes("if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, ...(ownDirty ? own.next : {}), ...(csDirty ? { client_set: cs.next } : {}), app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, doSave)) return;")
       && TSRC.includes("if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? () => { closeModal(); askEndpoint(); } : doSave)) return;"));
 check("[10] both sheets hold a pick, not a copy of the record", sheet.includes("const { line, setLine, lineDirty } = useCsqttPick(cfg, pick);")
       && TSRC.includes("  const { line, setLine, lineDirty } = useCsqttPick(cfg);   // the csqtt version"));
@@ -350,7 +350,7 @@ check("[11] Rule settings hands the shared picker its search guard and its devic
 check("[11] back to 2.1 with exceptions only (no server rule): asked, they go",
       TU.csqttArDropAsk({ app_routing_except: [e11] }, "2.1") === true && TU.csqttArDropAsk({ app_routing_except: [] }, "2.1") === false);
 check("[11] the exceptions sit in the App routing fold, under the server's rule",
-      sheet.includes("<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl}/>\n      <${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>"));
+      sheet.includes("<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl} why=${arWhy(node, iface, arTpl)}/>\n      <${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>"));
 
 // [12] a csqtt take-over in flight — read from the source (the node page and the server's page have hooks)
 const cm12 = NSRC.slice(NSRC.indexOf("const cmcard = (ifn, cc) =>"), NSRC.indexOf("const csqCard = c =>"));

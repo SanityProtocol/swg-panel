@@ -34,7 +34,8 @@ import { IfaceThroughput, RangedHistory, lossColor } from "./charts.js";
 import { buildConf, downloadConf, QR, qrDataURL, turnArtifact, subFeatureOn,
          ensureVaultUnlocked, wdttResealForNode } from "./crypto.js";
 import { idnHost } from "./idn.js";
-import { CsqttOwnerFields, csqttOwnerRollbackNote, useCsqttOwner, csqttOwnerWhy, csqttOwnerSummary, askCsqttOwner } from "./csqtt-owner.js";
+import { CsqttOwnerFields, csqttOwnerRollbackNote, csqttOwnerSwitchNote, useCsqttOwner, csqttOwnerWhy, csqttOwnerSummary, askCsqttOwner,
+  CsqttClientFields, useCsqttClientSet, csqttClientSummary } from "./csqtt-owner.js";
 import { CsqttGuardFields, CsqttCallsField, CsqttProvField, CsqttAccounts, csqttGuardRow, csqttGuardShown, askCsqttGuard, csqttCreates26, csqttGuardState, csqttAtLeast261 } from "./csqtt-guard.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
@@ -2792,6 +2793,8 @@ function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
   const arOn = csqttArDropAsk(cfg, CSQTT_DEFAULT_LINE);
   // A stopped server moves at once and unchecked (the node starts nothing to check): no promise of a way back (WDTT's twin)
   const stopped = !!(cfg && cfg.stopped);
+  const own = csqttOwnerSwitchNote(node, iface, cfg || {}, from || CSQTT_DEFAULT_LINE, to || CSQTT_DEFAULT_LINE, csqttLineName(to));   // what the owner set that only csqtt 2.6.1 keeps to
+  const ownNote = own ? html`<p class="hint">${own}</p>` : null;
   const lineNote = !csqttArLine(to) ? (arOn ? html`<p class="hint">${T("Its App routing is removed: {v1} has none.", { v1: csqttLineName(to) })}</p>` : null)
     : !n || to !== "mrtt" ? null : html`<p class="hint">${T("The iPhone app (Anton48) does not connect to {v1}: iPhone users lose access until you switch back.", { v1: csqttLineName(to) })}</p>`;
   pushModal(html`<${ConfirmSheet} title=${T("Switch to {v1}?", { v1: csqttLineName(to) })} confirmLabel=${T("Switch to {v1}", { v1: csqttLineName(to) })} warn=${true}
@@ -2802,7 +2805,7 @@ function confirmCsqttSwitch(node, iface, cfg, from, to, onConfirm) {
       : T("The server restarts on {v1}. If it won't start, the node puts the server back on {v2} by itself.", { v1: csqttLineName(to), v2: csqttLineName(from) })}
     note=${stopped && n ? html`<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs an MRTT app (the MRTT app or RawlineMobile on Android, Rawline on a computer) and a new link.", { v1: plural(n, "device") })
       : from === "mrtt" ? T("Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link: the MRTT app cannot connect to it.", { v1: plural(n, "device"), v2: csqttLineName(to) })
-      : T("Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link.", { v1: plural(n, "device"), v2: csqttLineName(to) })}</p>${lineNote}` : lineNote}
+      : T("Passwords stay the same for its {v1}, but each needs an app for {v2} and a new link.", { v1: plural(n, "device"), v2: csqttLineName(to) })}</p>${lineNote}${ownNote}` : lineNote || ownNote ? html`${lineNote}${ownNote}` : null}
     onConfirm=${onConfirm}/>`);
 }
 // The questions a version change asks before `go` saves it — one place for both sheets that offer the Version (the
@@ -3058,11 +3061,12 @@ export function CsqttDeleteSheet({ node, iface }) {
 const AR_LINES = s => String(s || "").split(/[\s,;]+/).filter(Boolean);   // the app's list separators (the panel's too)
 export const arInit = cfg => { const a = (cfg && cfg.app_routing) || {};
   return { apps_mode: a.apps_mode || "all", domains_mode: a.domains_mode || "direct", ips_mode: a.ips_mode || "direct",
-           template_domains: !!a.template_domains, template_apps: !!a.template_apps,
+           template_domains: !!a.template_domains, template_apps: !!a.template_apps, forced: !!a.forced,
            packages: (a.packages || []).join("\n"), domains: (a.domains || []).map(idnHost).join("\n"), ips: (a.ips || []).join("\n") }; };
 export const arBody = a => ({ apps_mode: a.apps_mode, packages: AR_LINES(a.packages),   // "every app" ignores the list (panel)
   domains_mode: a.domains_mode, domains: AR_LINES(a.domains), template_domains: a.domains_mode === "direct" && !!a.template_domains,
-  ips_mode: a.ips_mode, ips: AR_LINES(a.ips), ...(a.apps_mode === "except" && a.template_apps ? { template_apps: true } : {}) });   // as the panel stores it
+  ips_mode: a.ips_mode, ips: AR_LINES(a.ips), ...(a.apps_mode === "except" && a.template_apps ? { template_apps: true } : {}),
+  ...(a.forced && arOn(a).length ? { forced: true } : {}) });        // as the panel stores it
 const AR_ANY = s => /[^\s,;.*]/.test(s || "");                     // a list that names something (cheap, every render)
 // `tpl` false: an MRTT server, which takes no built-in list (MRTT 1.3 has none; the node sends it off — the operator, 2026-12-04):
 // the toggle is hidden and the summary does not count it. The stored value stays for a switch back to csqtt 2.5.
@@ -3074,8 +3078,19 @@ const arOn = (a, tpl = true) => { const on = [];                     // what a r
   if (AR_ANY(a.ips) || a.ips_mode === "tunnel") on.push(T("Addresses"));
   return on; };
 const arSummary = (a, tpl = true) => { const on = arOn(a, tpl);
-  return on.length ? on.join(", ") : html`<span class="faint">${T("val|none")}</span>`; };
-function AppRoutingFields({ value: a, onChange, tpl = true }) {
+  if (!on.length) return html`<span class="faint">${T("val|none")}</span>`;
+  return tpl && a.forced ? html`${on.join(", ")} · <b>${T("app rule|required")}</b>` : on.join(", "); };
+// «Required rule» (csqtt 2.6.1, docs/OWNER-CONTROLS-PLAN.md §3): offered where the server can hold it (`why` empty), shown where it is set
+// (it can be taken off anywhere). A rule that sets nothing has nothing to require.
+function ArForced({ a, set, why }) {
+  const any = arOn(a).length > 0, on = !!a.forced && any;
+  if (why && !on) return null;
+  return html`<div class="field guard-sw"><label class="toggle-row"><${Switch} on=${on} disabled=${!any} onChange=${set}/><span>${T("Required rule")}</span></label>
+    <div class="hint">${why ? T("Set, but not in force on this server now.") : !any ? T("Fill in the rule above first.")
+      : T("It holds whatever the user chooses: they can only add their own entries to these lists. Old apps take it as an ordinary rule.")}</div></div>`;
+}
+/** `why`: why this server can't hold a required rule, "" when it can. */
+function AppRoutingFields({ value: a, onChange, tpl = true, why }) {
   const set = (k, v) => onChange({ ...a, [k]: v });
   const list = (k, ph, hint) => html`<textarea class="ta" rows="3" spellcheck="false" autocomplete="off" placeholder=${ph} style="margin-top:8px"
       value=${a[k]} onInput=${e => set(k, e.target.value)}></textarea><div class="hint">${hint}</div>`;
@@ -3096,8 +3111,10 @@ function AppRoutingFields({ value: a, onChange, tpl = true }) {
         <span>${T("Also the built-in list of Russian sites (about 500 domains)")}</span></div>` : null}</div>
     <div class="field"><label>${T("Addresses")}</label>
       <${Dropdown} value=${a.ips_mode} onChange=${v => set("ips_mode", v)} ariaLabel=${T("Addresses")} options=${where}/>
-      ${list("ips", "149.154.160.0/20\n91.108.4.0-91.108.7.255", T("One IPv4 address, network or range (a-b) per line."))}</div>`;
+      ${list("ips", "149.154.160.0/20\n91.108.4.0-91.108.7.255", T("One IPv4 address, network or range (a-b) per line."))}</div>
+    <${ArForced} a=${a} set=${v => set("forced", v)} why=${why}/>`;
 }
+const arWhy = (node, iface, tpl) => (tpl ? csqttOwnerWhy(node, iface) : "mrtt");   // MRTT has no required rules
 
 // App routing EXCEPTIONS (docs/CSQTT-APP-ROUTING-WHO-PLAN.md): these people get their own rule, or none. The panel resolves
 // them per password (a device's beats its user's, a user's a group's, the upper group a lower one), so the browser keeps no
@@ -3171,7 +3188,7 @@ function ArExceptionSheet({ node, iface, entry, onApply, tpl = true }) {
       <div class="dpsw netsw-share" role="radiogroup" aria-label=${T("App routing")}>${[[false, T("No App routing")], [true, T("Own rule")]].map(([v, l]) => html`<button type="button" role="radio"
         aria-checked=${own === v} class=${own === v ? "on" : ""} onClick=${() => setOwn(v)}>${l}</button>`)}</div>
       <div class="hint">${own ? T("Used instead of the server's rule.") : T("Everything they send uses the tunnel, whatever the server's rule says.")}</div></div>
-    ${own ? html`<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl}/>` : null}
+    ${own ? html`<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl} why=${arWhy(node, iface, tpl)}/>` : null}
   <//>`;
 }
 
@@ -3223,12 +3240,14 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   const own = useCsqttOwner(cfg);                          // connections, old apps, binding (csqtt-owner.js)
   const ownHere = lineDirty ? line === "2.5" : cfg.line === "2.5" || (c || {}).line === "2.5";   // asked for, or still running
   const ownDirty = ownHere && own.dirty && (own.offOnly || !csqttOwnerWhy(node, iface));
+  const cs = useCsqttClientSet(cfg);                       // the settings the owner fixes for every client, by the same rules
+  const csDirty = ownHere && cs.dirty && (cs.offOnly || !csqttOwnerWhy(node, iface));
   // The sheet's other click-only edits — the egress mode, the Block traffic toggles, Device access, the version — are
   // judged the same way: against what the sheet opened with, so a flip and a flip back asks nothing.
   // `blk` as a SET: the Block toggles re-append an id, so a flip and a flip back reordered it and Cancel asked (F19)
   const clickKey = useRef(null), clickNow = JSON.stringify([reach, egressBody(eg), [...(blk || [])].sort()]);
   if (clickKey.current === null) clickKey.current = clickNow;
-  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || ownDirty || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);
+  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || ownDirty || csDirty || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);
   const sw = csqttSwitchState(node, iface);
   const is25 = csqttArLine(lineDirty ? line : cfg.line);              // the line it will run: App routing follows a switch
   const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";            // MRTT: no built-in list (arOn), no extra flags
@@ -3238,7 +3257,7 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
     const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, block: blk, reach, ...dns.body, ...egressBody(eg),
       ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(is25 && arNow !== arKey.current ? { app_routing: arBody(ar) } : {}),
-      ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}), ...(gHere ? g.body : {}), ...(ownDirty ? own.body : {}) }), errMsg(setMsg), setBusy);
+      ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}), ...(gHere ? g.body : {}), ...(ownDirty ? own.body : {}), ...(csDirty ? cs.body : {}) }), errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
     reportDropped(r); Store.poll();   // §5.4
@@ -3246,10 +3265,12 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   const save = () => { const ownWhy = ownHere && own.dirty && !own.offOnly ? csqttOwnerWhy(node, iface) : "";      // a report since the edit took the fields away
     if (ownWhy) { setDisc(d => ({ ...d, owner: true })); return setMsg({ k: "err", t: ownWhy }); }
     if (ownDirty && own.err) { setDisc(d => ({ ...d, owner: true })); return setMsg({ k: "err", t: own.err }); }
+    const csErr = ownHere && cs.dirty ? cs.err || (cs.offOnly ? "" : csqttOwnerWhy(node, iface)) : "";
+    if (csErr) { setDisc(d => ({ ...d, client: true })); return setMsg({ k: "err", t: csErr }); }
     askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, () => (ownDirty ? askCsqttOwner(node, iface, own, saveRest) : saveRest())); };   // each switch's question first
   const saveRest = () => { const ee = egressSaveBlock(eg, emode); if (ee) return setMsg({ k: "err", t: ee });
     if (dns.err) return setMsg({ k: "err", t: dns.err });
-    if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, doSave)) return;
+    if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, ...(ownDirty ? own.next : {}), ...(csDirty ? { client_set: cs.next } : {}), app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, doSave)) return;
     doSave(); };
   const blocked = (Store.recon.nodeStatus[node] !== "live") || inProc(nrec.proc_status);
   const notup = c.active !== "active";
@@ -3287,12 +3308,16 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
     <//>
     ${is25 ? html`<${Disclosure} title=${T("App routing")} open=${disc.approuting} onToggle=${() => tog("approuting")}
       summary=${ax.length ? html`${arSummary(ar, arTpl)}<span class="faint"> + ${plural(ax.length, "exception")}</span>` : arSummary(ar, arTpl)}>
-      <${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl}/>
+      <${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl} why=${arWhy(node, iface, arTpl)}/>
       <${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>
     <//>` : null}
     ${ownHere ? html`<${Disclosure} title=${T("csqtt device access")} open=${disc.owner} onToggle=${() => tog("owner")}
       summary=${csqttOwnerWhy(node, iface) ? html`<span class="faint">${csqttAtLeast261((c || {}).version) ? T("Update the node") : T("from csqtt 2.6.1")}</span>` : csqttOwnerSummary(own)}>
       <${CsqttOwnerFields} node=${node} iface=${iface} o=${own}/>
+    <//>
+    <${Disclosure} title=${T("Client settings")} open=${disc.client} onToggle=${() => tog("client")}
+      summary=${csqttOwnerWhy(node, iface) && !cs.n ? html`<span class="faint">${csqttAtLeast261((c || {}).version) ? T("Update the node") : T("from csqtt 2.6.1")}</span>` : csqttClientSummary(cs)}>
+      <${CsqttClientFields} node=${node} iface=${iface} s=${cs} strict=${own.now.strict} calls=${g.calls} prov=${g.prov} dns=${dns.val || dns.base.v}/>
     <//>` : null}
     ${/* ⚠️ THESE SHEETS HAD NO "Advanced settings" AT ALL, and `wan_iface` is a real per-instance field for
           them — the node runs the same `_egress_des` ladder for a WDTT/csqtt subnet as for an interface.

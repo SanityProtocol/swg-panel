@@ -223,8 +223,8 @@ export function csqttGuardState(cfg, held) {
 
 // «Calls»: how the server's devices get into a VK call (CALL-PROVIDERS §6.2). absent = «Own call», today's behaviour.
 const CALLS = ["own", "hashes", "server"];
-const callsLabel = w => w === "hashes" ? T("By links") : w === "server" ? T("From the server") : T("Own call");
-const provLabel = x => (x === "dion" ? "Dion" : "VK");   // absent = VK
+export const callsLabel = w => w === "hashes" ? T("By links") : w === "server" ? T("From the server") : T("Own call");
+export const provLabel = x => (x === "dion" ? "Dion" : "VK");   // absent = VK
 const callsHint = w => w === "hashes" ? T("The server keeps two VK Teams links and devices join them. The users' call links go into the connections too.")
   : w === "server" ? T("The server itself hands devices their way into the call. If VK Teams lets no guests in, a device makes its own call.")
   : T("Each device starts its own call, as a VK Teams guest, with no account. This is how it works today.");
@@ -249,6 +249,7 @@ export function CsqttKeptRows({ store }) {
     ${store.strict_apps ? row(T("Only new apps"), T("guard|on")) : null}
     ${store.bind_devices ? row(T("Bind to device"), T("guard|on")) : null}
     ${store.devices ? row(T("Connections at once"), store.devices) : null}
+    ${store.client_set ? row(T("Client settings"), T("client settings|{v1} set", { v1: Object.keys(store.client_set).length })) : null}
   </>`;
 }
 /** What a server that takes only new apps, or binds, does differently after the take-over. */

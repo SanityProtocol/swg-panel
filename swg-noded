@@ -5482,6 +5482,8 @@ def _ensure_limits(node_cfg, wire, snap, res):
                     pidx[(pool, dirn)] = st["pidx"].get((pool, dirn)) or _lim_alloc()
         st["pidx"] = pidx
     plan, pools, why, esig, mem, sdevs = st["plan"]
+    for dev in [d for d in st["fail"] if d not in plan and d not in st["dev"]]:   # its limits are gone and none are loaded:
+        del st["fail"][dev]                           # nothing below looks at it again
     if st["mark"] is None:
         _lim_mark_read(st)                            # once a process: a node without a limit stats nothing after this
     now = time.monotonic()
@@ -27446,20 +27448,34 @@ _CSQTT_APP_ROUTING_LISTS = ("packages", "domains", "ips")
 _CSQTT_APP_ROUTING_MODES = {"apps_mode": ("all", "except", "only"), "domains_mode": ("direct", "tunnel"),
                             "ips_mode": ("direct", "tunnel")}
 
-def _csqtt_app_routing(r, template=True):
+def _csqtt_app_routing(r, template=True, forced=False):
     """The panel's App routing (a 2.5 server's one rule, docs/CSQTT-APP-ROUTING-PLAN.md) with only its known keys, or None
     when it is not the shape the panel stores: a wrong type would make the server reject the whole desired.json (and with
     it every password change), so a malformed rule is dropped — the server then has none, and everything uses the tunnel.
     The content is the panel's to validate. `template` False (MRTT): the template domains always off — MRTT's
     desired.json has no built-in list (1.8+'s serves only its manage API, which --no-web keeps off), and
-    `template_domains` with none fails its whole desired.json (the operator, 2026-12-04: hide, send false)."""
+    `template_domains` with none fails its whole desired.json (the operator, 2026-12-04: hide, send false). `forced`: line 2.5,
+    which alone gets the owner's «Required rule» (csqtt 2.6.1) — and only when it is on, so every other rule keeps its bytes."""
     if not isinstance(r, dict) or any(r.get(k) not in ok for k, ok in _CSQTT_APP_ROUTING_MODES.items()):
         return None
     lists = {k: r.get(k) for k in _CSQTT_APP_ROUTING_LISTS}
     if not all(isinstance(v, list) and all(isinstance(x, str) for x in v) for v in lists.values()):
         return None
     return dict({k: r[k] for k in _CSQTT_APP_ROUTING_MODES}, **lists,
-                template_domains=template and r.get("template_domains") is True)
+                template_domains=template and r.get("template_domains") is True,
+                **({"forced": True} if forced and r.get("forced") is True else {}))
+
+def _csqtt_client_set(v):
+    """The settings the owner fixed for every client (csqtt 2.6.1, docs/OWNER-CONTROLS-PLAN.md §4) with only what the server takes
+    (twin: swg-panel-server _csqtt_client_set), {} for nothing: a key is there only when it is set. One wrong type and the server
+    reads the whole set as empty."""
+    v = v if isinstance(v, dict) else {}
+    out = {k: True for k in ("calls", "prov", "dns") if v.get(k) is True}
+    if type(v.get("streams")) is int and (v["streams"] == 0 or 3 <= v["streams"] <= 100):
+        out["streams"] = v["streams"]
+    if type(v.get("lan")) is bool:
+        out["lan"] = v["lan"]
+    return out
 
 # MRTT (1.3–1.9) refuses the WHOLE desired.json when one rule's wire form is over 32 KiB − 1 KiB (app_routing.go: "превышен
 # размер правила") — every password change then stops applying. Its form: "\n# MRTT-APP-ROUTING " + base64(JSON); ours is
@@ -27492,8 +27508,8 @@ def _csqtt_desired_body(inst):
     bodies = inst.get("ar_bodies")
     tpl = _csqtt_line_of(inst) != "mrtt"
     fit = (lambda r: r) if tpl else (lambda r: _mrtt_ar_fits(inst.get("iface"), r))
-    own_by = [fit(_csqtt_app_routing(b, tpl)) for b in bodies] if isinstance(bodies, list) else []
     guard = _csqtt_line_of(inst) == CSQTT_GUARD_LINE
+    own_by = [fit(_csqtt_app_routing(b, tpl, guard)) for b in bodies] if isinstance(bodies, list) else []
     out = []
     for pw, e in (inst.get("passwords") or {}).items():
         e = e or {}
@@ -27516,7 +27532,7 @@ def _csqtt_desired_body(inst):
                     rec["unbind"] = ub
         out.append(rec)
     body = {"passwords": out}
-    ar = fit(_csqtt_app_routing(inst.get("app_routing"), tpl))
+    ar = fit(_csqtt_app_routing(inst.get("app_routing"), tpl, guard))
     if ar:
         body["app_routing"] = ar
     if _csqtt_line_of(inst) == CSQTT_GUARD_LINE:
@@ -27534,6 +27550,9 @@ def _csqtt_desired_body(inst):
         for k in ("strict_apps", "bind_devices"):   # csqtt 2.6.1's two switches: absent = off
             if inst.get(k) is True:
                 body[k] = True
+        cs = _csqtt_client_set(inst.get("client_set"))
+        if cs:                                    # …and the client settings: absent = the user chooses everything
+            body["client_set"] = cs
         ntc = _csqtt_notices(inst.get("notices"))
         if ntc:                                   # absent = none (csqtt 2.6 reads the file as the whole set): no key, no change
             body["notices"] = ntc
@@ -28702,7 +28721,7 @@ _CSQTT_ICE_COLS = ("old_app_at", "clock_off_at", "wrap_at")   # passwords' colum
 _CSQTT_ICE_WEEK = 7 * 86400                                    # the server panel's own window (web_panel.rs ICE_LIST_SECS)
 _CSQTT_META_KEYS = ("ice_lock", "dtls_only", "ice_count_since", "ice_unknown", "vk_calls", "teams_links",
                     "dion_room", "prov", "vk_account", "dion_account",   # these four: card calls (§2.6, §2.9)
-                    "strict_apps", "bind_devices", "words_since", "device_limit")   # csqtt 2.6.1 (owner controls)
+                    "strict_apps", "bind_devices", "words_since", "device_limit", "client_set")   # csqtt 2.6.1 (owner controls)
 # The server's account state as its store keeps it (no secret: the fork's Status), the keys the panel reads — and the last give
 # the server took (`given`) with its refusal (`given_err`); `captcha`: when VK last asked the account for one (Unix s, card vk-url).
 _CSQTT_ACCOUNT_KEYS = ("state", "user_id", "via", "guests", "refused", "given", "given_err", "email", "checked", "captcha")
@@ -28730,6 +28749,10 @@ def _csqtt_store_meta(c):
         with contextlib.suppress(TypeError, ValueError):
             if rows.get(k):
                 out[o] = int(rows[k])                # since when it notes old apps · its own «Подключений одновременно»
+    with contextlib.suppress(TypeError, ValueError):
+        cs = _csqtt_client_set(json.loads(rows.get("client_set") or "{}"))
+        if cs:
+            out["client_set"] = cs
     if "vk_calls" in rows:
         out["vk_calls"] = str(rows["vk_calls"] or "")
     if rows.get("teams_links"):
@@ -29071,9 +29094,9 @@ def _csqtt_is_server(fl):
 
 def _csqtt_kept_settings(meta):
     """What a take-over carries of a csqtt 2.6 server's own settings: the two protections, its way of calls, its provider, from
-    2.6.1 on whether it takes only new apps, whether it binds and its connections number (its bindings stay behind) —
+    2.6.1 on whether it takes only new apps, whether it binds, its client settings and its connections number (its bindings stay behind) —
     and which accounts it is signed in to (`accounts`, the kinds alone: a sign-in stays on the server that took it)."""
-    return {**{k: meta[k] for k in ("ice_lock", "dtls_only", "vk_calls", "prov", "strict_apps", "bind_devices", "devices") if k in meta},
+    return {**{k: meta[k] for k in ("ice_lock", "dtls_only", "vk_calls", "prov", "strict_apps", "bind_devices", "client_set", "devices") if k in meta},
             "accounts": [k for k in ("vk", "dion") if str((meta.get(k + "_account") or {}).get("state") or "none") != "none"]}
 
 
@@ -29683,9 +29706,10 @@ _RULES_LATE = set()                        # "smart" / "ksni": what the last rou
 
 def _rules_current(dar, shr, lim):
     """Whether every rule that names a device's address is the one the last reply asked for: nothing refused in this pass (the
-    results of device access, the guarded networks, the limits), and nothing older still standing."""
-    return not (dar["errors"] or shr["errors"] or lim["errors"] or _RULES_LATE or _REACH["stale"]
-                or _LIMITS["fail"] or _LIMITS["sweepfail"] or "limits" in _LIMITS["err"])
+    results of device access, the guarded networks, the limits), and nothing older still standing. Of the limits only those on a
+    csqtt server's own interface name such an address; a shared cap that could not move names none."""
+    return not (dar["errors"] or shr["errors"] or lim.get("raised") or _RULES_LATE or _REACH["stale"]
+                or any(dev in _CSQTT_READ_AT for dev in _LIMITS["fail"]) or _LIMITS["sweepfail"] or "limits" in _LIMITS["err"])
 
 
 def _rules_at_write():
@@ -30667,6 +30691,7 @@ def main():
             except Exception as _e:
                 _m = "%s: %s" % (type(_e).__name__, _e)   # type first: a bare str() can be '' or "'x'"
                 _lres["errors"].append(_m)
+                _lres["raised"] = True              # how far it got is unknown
                 _LIMITS["err"] = dict(_LIMITS["err"], exception=_m[:160])   # the node's issues line says what the log says
             for _e in _lres["errors"]:
                 log(LOG_WARNING, "limits: %s", _e)

@@ -1765,6 +1765,7 @@ def _csqtt_bound(ver):
 # csqtt 2.6.1's owner controls (docs/OWNER-CONTROLS-PLAN.md): the two switches, absent = off, and «Подключений одновременно» —
 # `csqtt_devices` on a server (absent = 3) and on a device (absent = its server's), `csqtt_streams` on a device (absent = no cap).
 CSQTT_OWNER_SWITCHES = ("strict_apps", "bind_devices")
+CSQTT_CLIENT_KEYS = ("calls", "prov", "streams", "dns", "lan")   # `client_set`: what the owner sets for every client of a server (§4)
 CSQTT_DEVICES_DEFAULT = 3
 def _csqtt_owner_build(ver):
     """A build from 2.6.1 on. Its patch number decides, which _csqtt_bound does not read."""
@@ -1778,6 +1779,20 @@ def _csqtt_count(v, lo):
     if v is None or v == "" or (v == 0 and not isinstance(v, bool)):
         return None, True
     return (v, True) if type(v) is int and lo <= v <= 100 else (None, False)
+def _csqtt_client_set(v):
+    """`client_set` with only what a csqtt 2.6.1 server takes (twin: swg-noded _csqtt_client_set), {} for nothing. A key is there
+    only when the owner set it; what is not, the user chooses."""
+    v = v if isinstance(v, dict) else {}
+    out = {k: True for k in ("calls", "prov", "dns") if v.get(k) is True}
+    if type(v.get("streams")) is int and (v["streams"] == 0 or 3 <= v["streams"] <= 100):
+        out["streams"] = v["streams"]
+    if type(v.get("lan")) is bool:
+        out["lan"] = v["lan"]
+    return out
+def _csqtt_forced(inst):
+    """How many of a server's App routing rules, its own and its exceptions', are required («Required rule»)."""
+    return sum(1 for r in (inst.get("app_routing"), *((e or {}).get("app_routing") for e in inst.get("app_routing_except") or []))
+               if isinstance(r, dict) and r.get("forced") is True)
 def _csqtt_owner_why(nodes, snaps, nid, iface):
     """Why a server cannot take the 2.6.1 switches now, or None: both ends must be able to — the node's noded to hand them on, the
     build that runs to hold them. A failover pair is judged as one: a switch that holds on one of them only is not on."""
@@ -1845,7 +1860,7 @@ def _csqtt_rule_snap(nodes, snaps, nid, snap=None):
             "csqtt": [*(snap.get("csqtt") or []), *(other.get("csqtt") or [])]}
 def _csqtt_keep_store(inst, store):
     """Write into a record what a csqtt 2.6 server's store says it runs — the protections, «Calls», the provider, from 2.6.1 on
-    «Only new apps», binding and the connections number: a record without them would switch them off on the next sync with nobody asking. For a server the panel records
+    «Only new apps», binding, the client settings and the connections number: a record without them would switch them off on the next sync with nobody asking. For a server the panel records
     from what the node reports (T-18) or takes over."""
     if not isinstance(store, dict):
         return
@@ -1855,6 +1870,9 @@ def _csqtt_keep_store(inst, store):
     if store.get("prov") == "dion":
         inst["prov"] = "dion"
     inst.update({_k: True for _k in CSQTT_OWNER_SWITCHES if store.get(_k) is True})
+    _cs = _csqtt_client_set(store.get("client_set"))
+    if _cs:
+        inst["client_set"] = _cs
     _n, _ok = _csqtt_count(store.get("devices"), 1)
     if _ok and _n and _n != CSQTT_DEVICES_DEFAULT:
         inst["csqtt_devices"] = _n
@@ -11890,7 +11908,7 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, sn
                 if _pw in pws:
                     pws[_pw]["unbind"] = _ub
         else:
-            for _k in (*CSQTT_OWNER_SWITCHES, "csqtt_devices"):
+            for _k in (*CSQTT_OWNER_SWITCHES, "csqtt_devices", "client_set"):
                 merged.pop(_k, None)
         if merged.get("app_routing"):
             merged["app_routing"] = _ar_for_node(merged["app_routing"])  # its Russian apps switch, as apps (§8)
@@ -15199,7 +15217,7 @@ FO_TURN_FOLLOW = ("fork", "listen", "dns", "max_passwords", "params", "block", "
 FO_WDTT_FOLLOW = FO_TURN_FOLLOW + ("wg_addr", "wg_port", "raw_port", "raw_iface", "raw_addr",
                                    "diag_key")   # B answers the links' dk= after a repoint: A's key, not one of its own
 FO_CSQTT_FOLLOW = FO_TURN_FOLLOW + ("line", "tun_addr", "app_routing", "app_routing_except",
-                                     "csqtt_devices", "strict_apps", "bind_devices",   # 2.6.1's limits and switches
+                                     "csqtt_devices", "strict_apps", "bind_devices", "client_set",   # 2.6.1's limits, switches and client settings
                                      "ice_lock", "dtls_only", "vk_calls", "prov")   # csqtt-26: B serves A's users with A's protections; card calls: and A's provider (never A's accounts — one sign-in, one server)
 
 
@@ -25386,7 +25404,7 @@ def _validate_app_routing(v):
     dmode = v.get("domains_mode") or "direct"
     imode = v.get("ips_mode") or "direct"
     if (apps not in ("all", "except", "only") or dmode not in ("direct", "tunnel") or imode not in ("direct", "tunnel")
-            or not isinstance(v.get("template_domains", False), bool) or not isinstance(v.get("template_apps", False), bool)):
+            or not all(isinstance(v.get(k, False), bool) for k in ("template_domains", "template_apps", "forced"))):
         return None, perr("App routing: not a valid setting")
     tapps = v.get("template_apps") is True                # the Russian apps: an «except» list, so only there (below)
     lists = {}
@@ -25458,6 +25476,8 @@ def _validate_app_routing(v):
            "ips_mode": imode, "ips": ips}
     if tapps:
         out["template_apps"] = True                  # stored only when on: a rule without it is as it always was
+    if v.get("forced") is True:                      # «Required rule» (csqtt 2.6.1), the same way; a rule that sets nothing has none
+        out["forced"] = True
     return out, None
 
 
@@ -30726,7 +30746,7 @@ def api(method, path, qs, body, deps):
                         # DESIRED csqtt config (node store) so the SPA edit modal can prefill listen / address / egress /
                         # routing / filters. Config fields only — never the owner password / minted access passwords.
                         "csqtt_cfg": {ifn: {k: (reach_level(ov.get(k)) if k == "reach" else ov.get(k)) for k in ("listen", "tun_addr", "max_passwords", "stopped", "fork",
-                                                                    "block", "p2p", "egress_mode", "egress_node", "egress_ip", "csqtt_devices", "strict_apps", "bind_devices",
+                                                                    "block", "p2p", "egress_mode", "egress_node", "egress_ip", "csqtt_devices", "strict_apps", "bind_devices", "client_set",
                                                                     "wan_iface", "routing", "routing_exit_ips", "title", "params", "exit_id", "reach", "dns", "dns_orig", "bind_ip", "line",
                                                                     "app_routing", "app_routing_except", "ice_lock", "dtls_only", "vk_calls", "prov") if k in ov}
                                       for ifn, ov in _c.items()},
@@ -37141,6 +37161,20 @@ def api(method, path, qs, body, deps):
                     inst[_k] = True
                 else:
                     inst.pop(_k, None)
+        if "client_set" in body:                 # «Client settings» (2.6.1): only the keys that change, null = the user chooses
+            _cs, _was = body.get("client_set"), _csqtt_client_set(inst.get("client_set"))
+            if not isinstance(_cs, dict) or any(_v is not None and _k not in _csqtt_client_set({_k: _v}) for _k, _v in _cs.items()):
+                return 400, {"ok": False, **perr("Client settings: not a valid setting"), "code": "bad_request"}
+            _now = {**_was, **_cs}
+            _now = {_k: _now[_k] for _k in CSQTT_CLIENT_KEYS if _now.get(_k) is not None}
+            if any(_was.get(_k) != _v for _k, _v in _now.items()):     # set or changed, not only given back
+                _why = _csqtt_owner_why(nodes, deps.get("node_snaps"), nid, iface)
+                if _why:
+                    return 409, {"ok": False, **_why, "code": "needs_261"}
+            if _now:
+                inst["client_set"] = _now
+            else:
+                inst.pop("client_set", None)
         if "vk_calls" in body:                   # «Calls» (§2.4): absent = «Own call», what every swg csqtt server does today
             _vc = str(body.get("vk_calls") or "").strip()
             if _vc not in CSQTT_VK_CALLS:
@@ -37211,6 +37245,10 @@ def api(method, path, qs, body, deps):
                     inst["app_routing_except"] = _ax
                 else:
                     inst.pop("app_routing_except", None)
+            if _csqtt_forced(inst) > _csqtt_forced((nodes[nid].get("csqtt") or {}).get(iface) or {}):   # a rule made required: as a switch goes on
+                _why = _csqtt_owner_why(nodes, deps.get("node_snaps"), nid, iface)
+                if _why:
+                    return 409, {"ok": False, **_why, "code": "needs_261"}
             # MRTT's size cap (_mrtt_ar_wire_len), on a save that sets a rule or moves the server onto MRTT. Never on Stop,
             # Start or Restart, which post neither: a rule stored over the cap before this check must not block them.
             if inst.get("line") == "mrtt" and ("app_routing" in body or "app_routing_except" in body or _line_from != "mrtt"):

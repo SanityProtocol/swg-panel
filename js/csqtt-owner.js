@@ -1,8 +1,10 @@
-/* csqtt-owner.js — what the owner of a csqtt server decides for its devices, from csqtt 2.6.1 (docs/OWNER-CONTROLS-PLAN.md §2, §5, §6):
- * how many connections and streams a device may hold, whether only apps that keep to that are taken, and whether a key stays on
- * the devices where it was turned on. Two places show it: the server's window (CsqttOwnerFields) and the device's (CsqttPeerCaps).
+/* csqtt-owner.js — what the owner of a csqtt server decides for its devices, from csqtt 2.6.1 (docs/OWNER-CONTROLS-PLAN.md §2, §4–§6):
+ * how many connections and streams a device may hold, whether only apps that keep to that are taken, whether a key stays on
+ * the devices where it was turned on, and which settings of the app the owner fixes. Two places show it: the server's window
+ * (CsqttOwnerFields, CsqttClientFields) and the device's (CsqttPeerCaps). «Required rule» is App routing's own field (turn.js).
  *
  *   cfg.csqtt_devices / strict_apps / bind_devices   the server's record (absent = 3 / off / off)
+ *   cfg.client_set {calls, prov, streams, dns, lan}  the settings the owner fixed; a key only when set (absent = the user chooses)
  *   peer.csqtt_streams / csqtt_devices               a device's own (absent = no cap / its server's)
  *   row.store {strict_apps, bind_devices, words_since}   what the server runs, and since when it notes old apps
  *   row.passwords[pw].old    [no_word_at, no_id_at] this week: an app that doesn't keep to the limits / can't be bound
@@ -14,8 +16,8 @@ import { T, plural, srvText } from "./i18n.js";
 import { ago, panelNowS } from "./util.js";
 import { Store, api, bus } from "./store.js";
 import { targetType } from "./model.js";
-import { Ic, Sheet, Switch, ConfirmSheet, pushModal, closeModal, toast } from "./ui.js";
-import { csqttRow, csqttAtLeast261, GuardLine, Tn, dayOf, WEEK } from "./csqtt-guard.js";
+import { Ic, Sheet, Switch, Dropdown, ConfirmSheet, pushModal, closeModal, toast } from "./ui.js";
+import { csqttRow, csqttAtLeast261, GuardLine, Tn, dayOf, WEEK, callsLabel, provLabel } from "./csqtt-guard.js";
 import { h, Fragment } from "preact";
 import { useState } from "preact/hooks";
 import htm from "htm";
@@ -28,7 +30,7 @@ export const DEVICES_DEFAULT = 3;
 export function csqttOwnerWhy(node, iface) {
   const row = csqttRow(node, iface);
   if (!row) return T("The node has not reported this server yet — try again after its next sync.");
-  if (!csqttAtLeast261(row.version)) return T("This server takes these settings from csqtt 2.6.1 on.");
+  if ((row.line || "2.1") !== "2.5" || !csqttAtLeast261(row.version)) return T("This server takes these settings from csqtt 2.6.1 on.");
   return (Store.stats[node] || {}).csqtt_owner ? "" : T("Update this node first: its swg-noded cannot hand a server these settings yet.");
 }
 
@@ -53,6 +55,7 @@ export function useCsqttOwner(cfg) {
     offOnly: !changed.devices && n !== null && !(changed.strict && now.strict) && !(changed.bind && now.bind),   // what any build and node may be told
     body: { ...(changed.devices ? { csqtt_devices: n || null } : {}), ...(changed.strict ? { strict_apps: now.strict } : {}),
             ...(changed.bind ? { bind_devices: now.bind } : {}) },
+    next: { csqtt_devices: n && n !== DEVICES_DEFAULT ? n : 0, strict_apps: now.strict, bind_devices: now.bind },   // the record as a save leaves it
   };
 }
 
@@ -114,11 +117,75 @@ export function CsqttOwnerFields({ node, iface, o }) {
   <//>`;
 }
 
+// ── «Client settings» ──────────────────────────────────────────────────────────────────────────────
+
+const setOf = cfg => cfg.client_set || {};
+/** The section's draft, by useCsqttOwner's rule: only what was changed here is held. "" = the user chooses. */
+export function useCsqttClientSet(cfg) {
+  const [held, setHeld] = useState({});               // {calls?, prov?, dns?: "" | "srv", streams?: "" | "0" | "n", count?, lan?: "" | "1" | "0"}
+  const rec = setOf(cfg), srv = k => (rec[k] ? "srv" : "");
+  const was = { calls: srv("calls"), prov: srv("prov"), dns: srv("dns"), streams: "streams" in rec ? (rec.streams ? "n" : "0") : "",
+                count: rec.streams ? String(rec.streams) : "", lan: "lan" in rec ? (rec.lan ? "1" : "0") : "" };
+  const now = { ...was, ...held }, n = count(now.count, 3), bad = now.streams === "n" && !n;
+  const val = { calls: now.calls ? true : null, prov: now.prov ? true : null, streams: now.streams === "" || bad ? null : now.streams === "0" ? 0 : n,
+                dns: now.dns ? true : null, lan: now.lan === "" ? null : now.lan === "1" };
+  const changed = Object.keys(val).filter(k => val[k] !== (k in rec ? rec[k] : null));
+  const next = Object.fromEntries(Object.entries(val).filter(([, v]) => v !== null));
+  return {
+    was, now, set: k => v => setHeld(o => { const x = { ...o }; if (v === was[k]) delete x[k]; else x[k] = v; return x; }),
+    err: bad ? T("Streams: a whole number from 3 to 100") : "", dirty: bad || changed.length > 0,
+    offOnly: !bad && changed.every(k => val[k] === null),       // what any build and node may be told
+    body: changed.length && !bad ? { client_set: Object.fromEntries(changed.map(k => [k, val[k]])) } : {},
+    next, n: Object.keys(next).length + (bad ? 1 : 0),
+  };
+}
+export const csqttClientSummary = s => (s.n ? T("client settings|{v1} set", { v1: s.n }) : html`<span class="faint">${T("val|none")}</span>`);
+
+/** `calls`, `prov`, `dns`: the server's own as this window has them now, saved or not. */
+export function CsqttClientFields({ node, iface, s, strict, calls, prov, dns }) {
+  const why = csqttOwnerWhy(node, iface);
+  const fld = (k, title, opts, more) => (why && !s.was[k] ? null : html`<div class="field" key=${k}><label>${title}</label>
+    <${Dropdown} value=${s.now[k]} onChange=${s.set(k)} ariaLabel=${title} options=${[{ value: "", label: T("The user chooses") }, ...opts]}/>${more || null}</div>`);
+  const srv = v => [{ value: "srv", label: T("As on the server: {v1}", { v1: v }) }];
+  return html`<${Fragment}>
+    ${why ? html`<div class="field" style="margin:0"><div class="hint" style="margin:0">${why}${s.n || s.dirty ? " " + T("Set, but not in force on this server now.") : ""}</div></div>`
+      : html`<div class="hint" style="margin:0 0 14px">${T("What is set here, the user can't change. It applies from the next connection.")}</div>`}
+    <div class="clset" style=${why ? "margin-top:12px" : ""}>
+      ${fld("calls", T("Calls"), srv(callsLabel(calls)))}
+      ${fld("prov", T("Provider"), srv(provLabel(prov)))}
+      ${fld("streams", T("Streams"), [{ value: "0", label: T("Dynamic") }, { value: "n", label: T("A set number") }], s.now.streams === "n" ? html`
+        <input class=${s.err && s.now.count ? "bad" : ""} style="margin-top:8px" inputmode="numeric" maxlength="3" value=${s.now.count} placeholder="3–100" aria-label=${T("Number of streams")} onInput=${e => s.set("count")(e.target.value)}/>
+        <div class=${"hint" + (s.err && s.now.count ? " err" : "")}>${(s.now.count && s.err) || T("In total for one connection. With calls «By links» it is divided among the links, at most 10 each.")}</div>` : null)}
+      ${fld("dns", "DNS", srv(dns || "—"))}
+      ${fld("lan", T("Local network directly"), [{ value: "1", label: T("client settings|On") }, { value: "0", label: T("client settings|Off") }])}
+    </div>
+    ${why || strict ? null : html`<div class="field" style="margin:0 0 8px"><div class="hint" style="margin:0">${T("Old apps don't keep to this. To have the server refuse them, turn on «Only new apps».")}</div></div>`}
+  <//>`;
+}
+
+// ── what another version puts out of force ─────────────────────────────────────────────────────────
+
+/** What the owner has set on a server that only csqtt 2.6.1 or newer keeps to, by its names on screen: «A», «B»; "" for nothing. */
+export function csqttOwnerNames(node, iface, cfg) {
+  const own = (Store.recon.peers || []).filter(p => (p.targets || []).some(t => t && t.node === node && t.iface === iface)), forced = r => !!(r && r.forced);
+  return [cfg.strict_apps && T("Only new apps"), cfg.bind_devices && T("Bind to device"),
+    (cfg.csqtt_devices || own.some(p => p.csqtt_devices)) && T("Connections at once"), own.some(p => p.csqtt_streams) && T("Streams, at most"),
+    (forced(cfg.app_routing) || (cfg.app_routing_except || []).some(e => forced(e.app_routing))) && T("Required rule"),
+    Object.keys(setOf(cfg)).length && T("Client settings")].filter(Boolean).map(x => "«" + x + "»").join(", ");
+}
+const stopsNote = (name, what, where) => T("{v1} has no {v2}: on {v3} this stops applying until csqtt 2.6.1 or newer runs there.", { v1: name, v2: what, v3: where });
 /** What a pick of an older build in «Version & rollback» puts out of force on these servers, "" for nothing. */
 export function csqttOwnerRollbackNote(node, ifaces, ver) {
   if (!ver || csqttAtLeast261(ver)) return "";
-  const on = (ifaces || []).filter(i => { const c = cfgOf(node, i); return c.strict_apps || c.bind_devices; });
-  return on.length ? T("csqtt {v1} has no «Only new apps» and no «Bind to device». On {v2} old apps will connect again and links will work on any device, until 2.6.1 or newer runs there.", { v1: ver, v2: on.join(", ") }) : "";
+  return (ifaces || []).map(i => [i, csqttOwnerNames(node, i, cfgOf(node, i))]).filter(([, w]) => w).map(([i, w]) => stopsNote("csqtt " + ver, w, i)).join(" ");
+}
+/** The same for a switch between csqtt 2.6 and MRTT or 2.1 — and on the way back, that it applies again. `cfg`: the record as the save
+ *  leaves it; `name`: the version it moves to, on screen. */
+export function csqttOwnerSwitchNote(node, iface, cfg, from, to, name) {
+  const row = csqttRow(node, iface) || {};
+  if ((from === "2.5") === (to === "2.5") || (from === "2.5" && row.version && !csqttAtLeast261(row.version))) return "";
+  const what = csqttOwnerNames(node, iface, to === "2.1" ? { ...cfg, app_routing: null, app_routing_except: null } : cfg);   // 2.1: the rule itself goes, said apart
+  return !what ? "" : to === "2.5" ? T("From csqtt 2.6.1 on, this applies on {v1} again: {v2}.", { v1: iface, v2: what }) : stopsNote(name, what, iface);
 }
 
 /** Turning a switch on asks first when it cuts somebody seen this week, or when the server has noted apps for under 7 days (its list

@@ -708,6 +708,8 @@ tbody tr.clk:hover .rowarrow{color:var(--dim);transform:translateX(2px)}
 .selwrap.mini{min-width:130px;padding:5px 8px;font-size:12px}
 .row2{display:flex;gap:12px}
 .row2 .field{flex:1;min-width:0}
+.clset{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:0 12px}   /* a csqtt server's «Client settings» */
+@media (max-width:480px){.clset{grid-template-columns:minmax(0,1fr)}}
 @media (max-width:480px){.row2.capsrow{flex-wrap:wrap}.row2.capsrow>.field{flex:1 0 100%}}   /* a csqtt device's streams and connections */
 /* node detail: interface + turn-proxy cards (drill-in) */
 .ifgrid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:14px}

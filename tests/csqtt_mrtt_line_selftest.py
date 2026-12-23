@@ -399,9 +399,9 @@ fields = tj[tj.index("function AppRoutingFields("):tj.index("// App routing EXCE
 check("the template toggle renders only with `tpl`, and the summary counts the built-in list only with it",
       '${tpl && a.domains_mode === "direct" ? html`' in fields and 'if (tpl && a.domains_mode === "direct" && a.template_domains) on.push(T("built-in list"));' in tj)
 check("…the server sheet gives `tpl` from the line it will run (MRTT: off), to its fields, summary and exceptions",
-      'const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";' in tj and "const arTpl = !onMrtt;" in tj and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl}/>' in tj
+      'const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";' in tj and "const arTpl = !onMrtt;" in tj and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl} why=${arWhy(node, iface, arTpl)}/>' in tj
       and '<${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>' in tj
-      and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl}/>' in tj and "arSummary(ar, arTpl)" in tj)
+      and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl} why=${arWhy(node, iface, tpl)}/>' in tj and "arSummary(ar, arTpl)" in tj)
 mr = re.findall(r'T\("((?:[^"\\]|\\.)*MRTT app[^"]*)"', tj)
 need = [s for s in mr if "needs an MRTT app" in s]
 check("the MRTT texts ask for no VK or MAX sign-in (the 1.6+ app takes its TURN through VK Teams with none); those that say what a device needs name Rawline beside it",

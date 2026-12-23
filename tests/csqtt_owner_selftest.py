@@ -20,7 +20,10 @@ A REAL panel process, the node played by POSTing snapshots; swg-noded loaded in-
                  nothing; an unknown one is refused; a deleted server forgets it; a failover copy's own bindings by its node
   [7] sources    every address of a key counts as its device's: one limit over both, both let into a guarded network; an
                  address the panel was not told of is nobody's
-  [8] take-over  a 2.6.1 server's switches, its number and each key's own limits come across
+  [8] take-over  a 2.6.1 server's switches, its client settings, its number and each key's own limits come across
+  Card csqtt-client-settings: «Required rule» (`forced` in an App routing rule) and «Client settings» (`client_set`) — written
+  only on line 2.5 [2], set only where they can hold and taken back anywhere [5], and rules-at stands still only for a limit that
+  failed on a csqtt server's interface [3].
 
 Run: python3 tests/csqtt_owner_selftest.py   (0 = pass)
      --perturb <name>  plants one regression and expects RED on its section (names in PLANTS below)
@@ -43,16 +46,29 @@ PLANTS = {
     "record": ("[2]", "noded", 'if any(isinstance(e, dict) and "unbind" in e for e in', "if False and any(e for e in"),
     "minute": ("[3]", "noded", "        if 0 <= at - _RULES_AT.get(iface, 0) < RULES_AT_EVERY_S:", "        if False:"),
     "clock": ("[3]", "noded", "        if 0 <= at - _RULES_AT.get(iface, 0) < RULES_AT_EVERY_S:", "        if at - _RULES_AT.get(iface, 0) < RULES_AT_EVERY_S:"),
-    "refused": ("[3]", "noded", "    return not (dar[\"errors\"] or shr[\"errors\"] or lim[\"errors\"] or _RULES_LATE", "    return not (dar[\"errors\"] or shr[\"errors\"] or _RULES_LATE"),
+    "refused": ("[3]", "noded", "or lim.get(\"raised\") or _RULES_LATE", "or _RULES_LATE"),
     "stands": ("[3]", "noded", " or _RULES_LATE or _REACH[\"stale\"]", " or _RULES_LATE"),
-    "limfail": ("[3]", "noded", "                or _LIMITS[\"fail\"] or _LIMITS[\"sweepfail\"]", "                or _LIMITS[\"sweepfail\"]"),
+    "limfail": ("[3]", "noded", "any(dev in _CSQTT_READ_AT for dev in _LIMITS[\"fail\"])", "False"),
+    "otherif": ("[3]", "noded", "any(dev in _CSQTT_READ_AT for dev in _LIMITS[\"fail\"])", "_LIMITS[\"fail\"]"),
+    "leftover": ("[3]", "noded", "        del st[\"fail\"][dev]  ", "        pass  "),
+    "setread": ("[1]", "noded", "            out[\"client_set\"] = cs\n", "            pass\n"),
+    "forcedline": ("[2]", "noded", "\"forced\": True} if forced and r.get", "\"forced\": True} if r.get"),
+    "forcedown": ("[2]", "noded", "own_by = [fit(_csqtt_app_routing(b, tpl, guard))", "own_by = [fit(_csqtt_app_routing(b, tpl))"),
+    "settypes": ("[2]", "noded", "        cs = _csqtt_client_set(inst.get(\"client_set\"))\n        if cs: ", "        cs = inst.get(\"client_set\")\n        if cs: "),
+    "setgate": ("[5]", "panel", "            if any(_was.get(_k) != _v for _k, _v in _now.items()):", "            if False:"),
+    "setmerge": ("[5]", "panel", "            _now = {**_was, **_cs}\n", "            _now = dict(_cs)\n"),
+    "setcheck": ("[5]", "panel", "any(_v is not None and _k not in _csqtt_client_set({_k: _v}) for _k, _v in _cs.items())", "False"),
+    "forcedgate": ("[5]", "panel", "            if _csqtt_forced(inst) > _csqtt_forced(", "            if False and _csqtt_forced("),
+    "forcedkeep": ("[5]", "panel", "        out[\"forced\"] = True\n", "        pass\n"),
+    "keepset": ("[8]", "panel", "        inst[\"client_set\"] = _cs\n    _n, _ok", "        pass\n    _n, _ok"),
+    "adoptset": ("[8]", "noded", "\"bind_devices\", \"client_set\", \"devices\") if k in meta}", "\"bind_devices\", \"devices\") if k in meta}"),
     "ksni": ("[3]", "noded", "            _RULES_LATE.add(\"ksni\")\n", ""),
     "smart": ("[3]", "noded", "        _RULES_LATE.add(\"smart\") ", "        pass "),
     "settled": ("[3]", "noded", "    _RULES_LATE.discard(\"smart\")\n", ""),
     "early": ("[3]", "noded", "            if _rules_res and _rules_current(*_rules_res, _lres):", "            if True:"),
     "wholeread": ("[1]", "noded", "        if pj.get(\"owners\") is not None:\n", "        if True:\n"),
     "anyline": ("[4]", "panel", "            if owner:                      # whatever", "            if owner and str(insts[t[\"iface\"]].get(\"line\") or \"\") == \"2.5\":  # whatever"),
-    "oldnode": ("[5]", "panel", "            for _k in (*CSQTT_OWNER_SWITCHES, \"csqtt_devices\"):", "            for _k in (\"csqtt_devices\",):"),
+    "oldnode": ("[5]", "panel", "            for _k in (*CSQTT_OWNER_SWITCHES, \"csqtt_devices\", \"client_set\"):", "            for _k in (\"csqtt_devices\",):"),
     "sharenet": ("[7]", "panel", "                    src.update(keyless_sources(q, t, kidx)[0])\n                continue", "                    src.update(keyless_sources(q, t, kidx)[0][:1])\n                continue"),
     "freeaddr": ("[7]", "panel", "        zones.setdefault(frozenset(), set()).update(free)", "        pass"),
     "groups": ("[8]", "noded", "COALESCE(p.device_limit, g.device_limit)", "p.device_limit"),
@@ -63,13 +79,13 @@ PLANTS = {
     "ownrep": ("[1]", "noded", "                    pwds[pw][\"own\"] = _own2", "                    pass"),
     "default": ("[4]", "panel", "insts[t[\"iface\"]].get(\"csqtt_devices\") or CSQTT_DEVICES_DEFAULT", "insts[t[\"iface\"]].get(\"csqtt_devices\") or 1"),
     "flag": ("[4]", "panel", "    _owner = bool((snap or {}).get(\"csqtt_owner\"))", "    _owner = True"),
-    "raw": ("[4]", "panel", "            for _k in (*CSQTT_OWNER_SWITCHES, \"csqtt_devices\"):", "            for _k in CSQTT_OWNER_SWITCHES:"),
+    "raw": ("[4]", "panel", "            for _k in (*CSQTT_OWNER_SWITCHES, \"csqtt_devices\", \"client_set\"):", "            for _k in CSQTT_OWNER_SWITCHES:"),
     "whitelist": ("[5]", "panel", '              "csqtt_streams", "csqtt_devices",\n', ""),
     "gate": ("[5]", "panel", "                if body[_k] and not inst.get(_k):", "                if False:"),
     "patch": ("[5]", "panel", ">= (2, 6, 1)", ">= (2, 6, 0)"),
     "pair": ("[5]", "panel", "    for n in (nid, failover_partners(nodes).get(nid)):", "    for n in (nid,):"),
-    "state": ("[5]", "panel", '"egress_ip", "csqtt_devices", "strict_apps", "bind_devices",', '"egress_ip",'),
-    "follow": ("[5]", "panel", '                                     "csqtt_devices", "strict_apps", "bind_devices",   #', "                                     #"),
+    "state": ("[5]", "panel", '"egress_ip", "csqtt_devices", "strict_apps", "bind_devices", "client_set",', '"egress_ip",'),
+    "follow": ("[5]", "panel", '                                     "csqtt_devices", "strict_apps", "bind_devices", "client_set",   #', "                                     #"),
     "exact": ("[6]", "panel", '    if what not in _csqtt_bindings(_csqtt_row(snap, iface), p["csqtt_password"]):', "    if False:"),
     "done": ("[6]", "panel", "left = _CSQTT_UNBINDS[k] & _csqtt_bindings(row, k[2]) if k[2] in pws else set()", "left = _CSQTT_UNBINDS[k]"),
     "norow": ("[6]", "panel", "            if k[2] not in pws or k[2] in ((row or {}).get(\"passwords\") or {}):\n", "            if row is not None:\n"),
@@ -195,7 +211,8 @@ try:
     section("[1] store")
     d = store("s1", [{"password": "pwA", "ip": "10.0.0.2", "extra_ips": "10.0.0.7,10.0.0.8", "no_word_at": NOW - 3600, "no_id_at": NOW - 8 * 86400},
                      {"password": "pwB", "ip": "10.0.0.3", "no_id_at": NOW - 60}, {"password": "pwC", "ip": "10.0.0.4", "old_app_at": NOW - 5}],
-              [("strict_apps", "1"), ("bind_devices", "1"), ("words_since", str(NOW - 86400)), ("device_limit", "3"), ("ice_lock", "1")],
+              [("strict_apps", "1"), ("bind_devices", "1"), ("words_since", str(NOW - 86400)), ("device_limit", "3"), ("ice_lock", "1"),
+               ("client_set", '{"calls":true,"streams":0,"lan":false,"dns":"yes","later":1}')],
               [("pwA", D2, 200, 300), ("pwA", D1, 100, 400), ("pwX", D1, 1, 1)])
     r = N._csqtt_read_store(d, "2.5"); p_ = r.get("passwords") or {}
     check("a key's further addresses", p_["pwA"].get("extra_ips") == ["10.0.0.7", "10.0.0.8"] and "extra_ips" not in p_["pwB"], p_)
@@ -205,6 +222,7 @@ try:
     check("its bindings, oldest first; none of a key the store does not list", p_["pwA"].get("bound") == [[D1, 100, 400], [D2, 200, 300]] and "pwX" not in p_, p_["pwA"])
     st = r.get("store") or {}
     check("the switches, since when, the server's number", (st.get("strict_apps"), st.get("bind_devices"), st.get("words_since"), st.get("devices")) == (True, True, NOW - 86400, 3), st)
+    check("the client settings, only what this node knows", st.get("client_set") == {"calls": True, "streams": 0, "lan": False}, st)
     check("who holds which address", r.get("owners") == {"10.0.0.2": "pwA", "10.0.0.3": "pwB", "10.0.0.4": "pwC", "10.0.0.7": "pwA", "10.0.0.8": "pwA"}, r.get("owners"))
     r0 = N._csqtt_read_store(store("s260", [{"password": "pwA", "ip": "10.0.0.2"}], [("ice_lock", "1")], owner=False), "2.5")
     check("a 2.6.0 store adds nothing", "owners" not in r0 and not ({"extra_ips", "old", "bound"} & set(r0["passwords"]["pwA"])) and r0["store"] == {"ice_lock": True}, r0)
@@ -240,6 +258,18 @@ try:
           and b2["passwords"][0].get("unbind") == [ub] and not ({"workers", "device_limit"} & set(b2["passwords"][0])), (b, b2))
     check("without them the file keeps its bytes", N._csqtt_desired_body({"iface": "x", "line": "2.5", "passwords": pw}) ==
           json.dumps({"passwords": [{"password": "pwA", "expires_at": 0, "vk_hash": "", "name": "A", "is_deactivated": False}], "ice_lock": False, "dtls_only": False, "vk_calls": "own"}))
+    rule = {"apps_mode": "all", "packages": [], "domains_mode": "direct", "domains": ["ya.ru"], "template_domains": False, "ips_mode": "direct", "ips": []}
+    cset = {"calls": True, "prov": True, "streams": 0, "dns": True, "lan": False}
+    b = body("2.5", {"ar": 0}, app_routing=dict(rule, forced=True), ar_bodies=[dict(rule, domains=["vk.com"], forced=True)], client_set=cset)
+    check("a required rule, the server's and an exception's, and the client settings", b["app_routing"].get("forced") is True
+          and b["passwords"][0]["app_routing"] == dict(rule, domains=["vk.com"], forced=True) and b.get("client_set") == cset, b)
+    b = body("2.5", {"ar": 0}, app_routing=dict(rule, forced="yes"), ar_bodies=[rule], client_set={"calls": 1, "prov": "x", "streams": True, "lan": 0, "dns": None})
+    b2 = body("2.5", {}, client_set={"streams": 2, "lan": True}); b3 = body("2.5", {}, client_set=["calls"])
+    check("…of a wrong type or range: the rule goes as an ordinary one, the setting is dropped", b["app_routing"] == rule and b["passwords"][0]["app_routing"] == rule
+          and "client_set" not in b and b2.get("client_set") == {"lan": True} and "client_set" not in b3, (b, b2, b3))
+    for ln in ("mrtt", "2.1"):
+        b = body(ln, {"ar": 0}, app_routing=dict(rule, forced=True), ar_bodies=[dict(rule, forced=True)], client_set=cset)
+        check("%s: the rule without the mark, no client settings" % ln, "forced" not in json.dumps(b) and "client_set" not in b and b["app_routing"] == rule, b)
     bm, b21 = body("mrtt", full, strict_apps=True), body("2.1", full, bind_devices=True)
     check("MRTT and 2.1 get none", set(bm) == {"passwords"} == set(b21) and not ({"workers", "device_limit", "unbind"} & (set(bm["passwords"][0]) | set(b21["passwords"][0]))), (bm, b21))
     inst = {"cq": {"iface": "cq", "line": "2.5", "strict_apps": True, "passwords": {"pwA": dict(pw["pwA"], **full)}}}
@@ -261,13 +291,19 @@ try:
     ok = {"errors": []}; no = {"errors": ["x"]}
     N._LIMITS.update(fail={}, sweepfail=None, err={}); N._REACH["stale"] = None; N._RULES_LATE.clear()
     cur = lambda a=ok, b=ok, c=ok: N._rules_current(a, b, c)
-    got = [cur(), cur(a=no), cur(b=no), cur(c=no)]
+    N._CSQTT_READ_AT.clear(); N._CSQTT_READ_AT["cq"] = 1000
+    got = [cur(), cur(a=no), cur(b=no), cur(c=dict(no, raised=True))]
     N._REACH["stale"] = {"why": "nft_failed"}; got.append(cur()); N._REACH["stale"] = None
     N._LIMITS["fail"] = {"cq": 1}; got.append(cur()); N._LIMITS["fail"] = {}
     N._LIMITS["sweepfail"] = (0, "x"); got.append(cur()); N._LIMITS["sweepfail"] = None
     N._LIMITS["err"] = {"cq": "bad rate"}; got.append(cur()); N._LIMITS["err"] = {}
     check("only when device access, guarded networks and limits are all in force, from this pass; an entry refused for its form does not count",
           got == [True, False, False, False, False, False, False, True], got)
+    N._LIMITS["fail"] = {"wg0": 1}; got = [cur(), cur(c=no)]
+    check("a limit that failed on an interface of another kind names no csqtt address: does not count", got == [True, True], got)
+    N._LIMITS.update(fail={"cq": ((), 0.0, "not loaded")}, dev={}, plan=None, wire=None, cdevs=None, started=True, mark=False); N._CLIENT_DEVS["list"] = ["cq"]
+    N._ensure_limits({}, [], {}, {"changed": 0, "errors": []})
+    check("a failed limit that is asked for no more is forgotten", N._LIMITS["fail"] == {} and cur(), N._LIMITS["fail"])
     def fake(rc):
         return lambda cmd, input_text=None, **k: types.SimpleNamespace(returncode=rc, stdout="", stderr="no")
     N.run = fake(1); N._ipset_headers = lambda: {}
@@ -351,11 +387,44 @@ try:
     code, sr = req("/api/state")
     cfg = next(n for n in sr["data"]["nodes"] if n["id"] == "new")["csqtt_cfg"]["csqtt1"] if code == 200 else {}
     check("/api/state carries the server's settings", cfg.get("bind_devices") is True and "strict_apps" not in cfg, cfg)
+    rule = {"apps_mode": "all", "domains_mode": "direct", "domains": ["ya.ru"], "ips_mode": "direct"}
+    VER["old"] = "2.6.0"; sync("old", flag=True)
+    codes = [S("new", "csqtt1", client_set=v)[0] for v in ({"calls": False}, {"streams": 2}, {"streams": "0"}, {"streams": True}, {"lan": 1}, {"later": True}, ["calls"], None)]
+    codes += [S("new", "csqtt1", app_routing=dict(rule, forced="yes"))[0]]
+    check("a client setting or a mark of a wrong type is refused, nothing is written", set(codes) == {400} and not ({"client_set", "app_routing"} & set(nodes()["new"]["csqtt"]["csqtt1"])), codes)
+    code, r = S("new", "csqtt1", client_set={"calls": True, "streams": 0, "lan": False}); code2, _ = S("new", "csqtt1", client_set={"streams": 20, "calls": None, "dns": True})
+    rec = nodes()["new"]["csqtt"]["csqtt1"]
+    s0 = sync("new", flag=False)["csqtt1"]; s1 = sync("new")["csqtt1"]
+    check("only what a save names changes, null gives one back; sent only to a node that hands them on", (code, code2) == (200, 200)
+          and rec.get("client_set") == {"streams": 20, "dns": True, "lan": False} == s1.get("client_set") and "client_set" not in s0, (code, r, rec, s0))
+    who = [{"who": {"peers": [PID]}, "app_routing": dict(rule, domains=["vk.com"], forced=True)}]
+    code, r = S("new", "csqtt1", app_routing=dict(rule, forced=True), app_routing_except=who)
+    rec = nodes()["new"]["csqtt"]["csqtt1"]; s1 = sync("new")["csqtt1"]
+    check("a required rule, the server's and an exception's: stored and sent", code == 200 and rec["app_routing"].get("forced") is True and s1["app_routing"].get("forced") is True
+          and s1["ar_bodies"][s1["passwords"][PW]["ar"]].get("forced") is True, (code, r, s1))
+    code, r = S("new", "csqtt1", app_routing={"forced": True}); rec = nodes()["new"]["csqtt"]["csqtt1"]
+    code2, r2 = S("new", "csqtt1", app_routing=rule); rec2 = nodes()["new"]["csqtt"]["csqtt1"]
+    check("a rule that sets nothing can't be required; one no longer required is stored as it always was", code == code2 == 200 and "app_routing" not in rec
+          and "forced" not in rec2["app_routing"], (code, r, rec, rec2))
+    S("new", "csqtt1", app_routing=dict(rule, forced=True))
+    got = [S("old", "csqtt2", line="2.5", **b) for b in ({"client_set": {"dns": True}}, {"app_routing": dict(rule, forced=True)}, {"app_routing_except": who})]
+    check("refused on 2.6.0: 409, nothing stored; the rule itself is taken", [c for c, _ in got] == [409] * 3 and got[0][1].get("code") == "needs_261"
+          and "client_set" not in nodes()["old"]["csqtt"]["csqtt2"] and S("old", "csqtt2", line="2.5", app_routing=rule)[0] == 200, got)
+    VER["new"] = "2.6.0"; sync("new")
+    code, r = S("new", "csqtt1", client_set={"streams": None, "dns": None}, app_routing=dict(rule, forced=True, domains=["ok.ru"])); rec = nodes()["new"]["csqtt"]["csqtt1"]
+    code2, _ = S("new", "csqtt1", client_set={"streams": 30}); code3, _ = S("new", "csqtt1", client_set={"lan": None}); rec3 = nodes()["new"]["csqtt"]["csqtt1"]
+    check("back on 2.6.0: given back always, a required rule already there saves, nothing new is set", (code, code2, code3) == (200, 409, 200) and rec.get("client_set") == {"lan": False}
+          and rec["app_routing"].get("forced") is True and "client_set" not in rec3, (code, r, code2, code3, rec, rec3))
+    VER["new"] = "2.6.1"; sync("new"); S("new", "csqtt1", client_set={"calls": True}); S("new", "csqtt1", line="mrtt", fork="mrtt", app_routing=dict(rule, forced=True)); rec = nodes()["new"]["csqtt"]["csqtt1"]
+    check("moved to MRTT, the panel keeps both for the way back", rec.get("line") == "mrtt" and rec.get("client_set") == {"calls": True} and rec["app_routing"].get("forced") is True, rec)
+    S("new", "csqtt1", line="2.5", fork="csqtt"); cfg = next(n for n in req("/api/state")[1]["data"]["nodes"] if n["id"] == "new")["csqtt_cfg"]["csqtt1"]
+    check("/api/state carries the client settings", cfg.get("client_set") == {"calls": True}, cfg)
+    S("new", "csqtt1", client_set={"calls": None}, app_routing=None, app_routing_except=[]); sync("new")
     can = {"csqtt_owner": 1, "csqtt": [{"iface": "c1", "line": "2.5", "version": "2.6.1"}]}
     pr = {"a": {}, "b": {"failover_of": "a"}}
     W = lambda sb: P._csqtt_owner_why(pr, {"a": can, "b": sb}, "a", "c1")
     check("a failover pair: both, or neither", W(can) is None and W({}) and W(dict(can, csqtt_owner=0)) and W(dict(can, csqtt=[dict(can["csqtt"][0], version="2.6.0")])), W({}))
-    check("the failover copy follows the three", {"csqtt_devices", "strict_apps", "bind_devices"} <= set(P.FO_CSQTT_FOLLOW))
+    check("the failover copy follows them", {"csqtt_devices", "strict_apps", "bind_devices", "client_set", "app_routing"} <= set(P.FO_CSQTT_FOLLOW))
 
     section("[6] unbind")
     EXTRA[("new", "csqtt1")] = {PW: {"ip": "10.66.71.2", "bound": [[D1, 100, 400], [D2, 200, 300]]}}
@@ -417,15 +486,15 @@ try:
 
     section("[8] take-over")
     inst = {}
-    P._csqtt_keep_store(inst, {"strict_apps": True, "bind_devices": True, "devices": 7})
+    P._csqtt_keep_store(inst, {"strict_apps": True, "bind_devices": True, "devices": 7, "client_set": {"prov": True, "streams": 1}})
     same = {}; P._csqtt_keep_store(same, {"devices": 3})
-    check("the switches and the server's number; 3 is absent", inst == {"strict_apps": True, "bind_devices": True, "csqtt_devices": 7} and same == {}, (inst, same))
+    check("the switches, the client settings and the server's number; 3 is absent", inst == {"strict_apps": True, "bind_devices": True, "client_set": {"prov": True}, "csqtt_devices": 7} and same == {}, (inst, same))
     users, ok, meta = N._csqtt_db_users(store("s8", [{"password": "pwA", "ip": "10.0.0.2", "workers": 12, "device_limit": 4}, {"password": "pwB", "ip": "10.0.0.3"},
                                                {"password": "pwG", "ip": "10.0.0.4", "group_id": "g1"}, {"password": "pwH", "ip": "10.0.0.5", "group_id": "g1", "device_limit": 6}],
-                                              [("strict_apps", "1"), ("device_limit", "7")]))
+                                              [("strict_apps", "1"), ("device_limit", "7"), ("client_set", '{"dns":true}')]))
     ks = N._csqtt_kept_settings(meta)
     check("the node hands up each key's own limits, and the server's settings", ok and (users["pwA"].get("streams"), users["pwA"].get("devices")) == (12, 4)
-          and not ({"streams", "devices"} & set(users["pwB"])) and (ks.get("strict_apps"), ks.get("devices")) == (True, 7), (users, ks))
+          and not ({"streams", "devices"} & set(users["pwB"])) and (ks.get("strict_apps"), ks.get("devices"), ks.get("client_set")) == (True, 7, {"dns": True}), (users, ks))
     lims = lambda k: (users[k].get("streams"), users[k].get("devices"))
     check("…a group's numbers for a key that has none of its own", (lims("pwG"), lims("pwH")) == ((10, 1), (10, 6)), users)
     u0, ok0, _m = N._csqtt_db_users(store("s80", [{"password": "pwA", "ip": "10.0.0.2"}], owner=False))

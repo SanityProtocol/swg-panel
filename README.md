@@ -117,7 +117,8 @@ subscription and no one else sitting in the middle of your traffic.
   every user's app which apps, domains and addresses skip the tunnel — with exceptions for chosen people, groups or
   devices, who get their own rule or none (a device's beats its user's, a user's beats a group's). From csqtt 2.6.1 on
   one link works on up to three phones or computers at once unless you set another number, and a server can refuse old
-  apps or bind each link to the devices that used it first. Note that **csqtt is free for personal use only**; running one commercially
+  apps or bind each link to the devices that used it first; a routing rule can be required, so that a user may only add to it, and
+  the calls, the provider, the number of streams, DNS and the local network can each be set for everyone. Note that **csqtt is free for personal use only**; running one commercially
   needs a licence from its author ([details](THIRD-PARTY.md)).
 - **Bring what you already have.** Already running WireGuard, AmneziaWG, WDTT or csqtt on a box by hand? The
   panel finds those servers and offers to **adopt** them — keys, port, subnet and existing users

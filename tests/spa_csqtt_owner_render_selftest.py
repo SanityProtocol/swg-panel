@@ -10,6 +10,11 @@ swg-panel-server, the node played by POSTing snapshots.
   [4] device     the device's window: its two numbers with the server's as the placeholder, saved and cleared; the bound devices
                  with «Unbind» only while the server binds; it asks, sends that exact binding and shows «Unbinding…» until the
                  node reports it gone
+  [6] client     «Client settings» (card csqtt-client-settings): each of the five is the user's or set; one Save sends only what
+                 changed, a count out of range says so, a setting is taken back; «Required rule» in App routing, the server's and
+                 an exception's; an older server shows only what is set there, as not in force
+  [7] versions   a switch to MRTT or 2.1, and a rollback, name every setting that stops applying, by its name on screen; the way
+                 back names what applies again; nothing set, nothing said
   [5] both languages, no field wider than its window at 360 px; every text has its Russian; the console is clean
 
 Run: python3 tests/spa_csqtt_owner_render_selftest.py    (0 = pass; SPA_SHOTS=<dir> keeps screenshots)
@@ -41,6 +46,16 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "bound": ("[4]", "js/csqtt-owner.js", "if (!row || !(row.store || {}).bind_devices) return null;", "if (!row) return null;"),
     "copy": ("[2]", "js/csqtt-owner.js", "[node, copyOf(node)].filter(Boolean).map(n => csqttRow(n, iface));", "[csqttRow(node, iface)];"),
     "ips": ("[4]", "js/model.js", "...((t && t.extra_ips) || [])", ""),
+    "clonly": ("[6]", "js/csqtt-owner.js", "Object.fromEntries(changed.map(k => [k, val[k]]))", "Object.fromEntries(Object.keys(val).map(k => [k, val[k]]))"),
+    "clbad": ("[6]", "js/csqtt-owner.js", "bad = now.streams === \"n\" && !n;", "bad = false;"),
+    "clhide": ("[6]", "js/csqtt-owner.js", "(why && !s.was[k] ? null : html", "(why ? null : html"),
+    "clsent": ("[6]", "js/turn.js", "...(csDirty ? cs.body : {}) }), errMsg", "}), errMsg"),
+    "reqsum": ("[6]", "js/turn.js", "return tpl && a.forced ? html", "return false ? html"),
+    "reqhide": ("[6]", "js/turn.js", "  if (why && !on) return null;", ""),
+    "reqsend": ("[6]", "js/turn.js", "  ...(a.forced && arOn(a).length ? { forced: true } : {}) });", "  });"),
+    "swnote": ("[7]", "js/turn.js", "  const ownNote = own ? html", "  const ownNote = false ? html"),
+    "swback": ("[7]", "js/csqtt-owner.js", 'to === "2.5" ? T("From csqtt 2.6.1 on', 'false ? T("From csqtt 2.6.1 on'),
+    "swnames": ("[7]", "js/csqtt-owner.js", 'T("Client settings")].filter(Boolean)', '""].filter(Boolean)'),
     "asked": ("[4]", "js/csqtt-owner.js", 'asked.includes(id + "@" + at)', "false"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
@@ -338,9 +353,74 @@ try:
                % (MOD, MOD, json.dumps(NID), json.dumps(NID)), timeout=30)
     check("[4] a further phone on encrypted DNS marks its device", q == [True, False], q); done(tab)
 
+    print("[6] client settings, required rule")
+    PICK = """(async ([l, v]) => { const o = [...document.querySelectorAll('.overlay.show')].pop(); const f = o && [...o.querySelectorAll('.field')].filter(x => { const a = x.querySelector('label'); return a && a.textContent.trim() === l; }).pop();
+      const b = f && f.querySelector('button'); if (!b) return null; if (v === null) return b.textContent.replace('▾', '').trim(); b.click(); await new Promise(r => setTimeout(r, 250));
+      const i = [...document.querySelectorAll('.ddpop [role=option], .ddpop .ddopt, .ddpop button')].find(x => x.textContent.trim() === v); if (!i) return 'no option: ' + (document.querySelector('.ddpop') || {}).innerText; i.click(); await new Promise(r => setTimeout(r, 200)); return b.textContent.replace('▾', '').trim(); })(%s)"""
+    SENT = "(() => { window.__sent = []; const f = window.fetch; window.fetch = (u, o) => { if (o && o.body) window.__sent.push(String(u) + ' ' + o.body); return f(u, o); }; return true; })()"
+    setq = lambda **b: must(call("POST", "/api/csqtt/set", dict({"node": NID, "iface": "csqtt1", "listen": "0.0.0.0:46000"}, **b)), "set")
+    for lang in ("en", "ru"):
+        t = lambda s: L(lang, s)
+        for size in ((1280, 2500), (360, 3300)):
+            tab = app(lang, size); server(tab, t("Client settings")); s = sheet(tab)
+            check("[6] %s %d: five settings, each the user's" % (lang, size[0]), [ev(tab, PICK, [x if x == "DNS" else t(x), None]) for x in ("Calls", "Provider", "Streams", "DNS", "Local network directly")]
+                  == [t("The user chooses")] * 5 and t("Old apps don't keep to this. To have the server refuse them, turn on «Only new apps».") in s, s[-700:])
+            ev(tab, PICK, [t("Calls"), t("As on the server: {v1}").replace("{v1}", t("Own call"))]); ev(tab, PICK, [t("Streams"), t("A set number")]); settle(tab, 200)
+            ev(tab, CLICK, t("App routing")); settle(tab, 300); shot(tab, "client-%s-%d" % (lang, size[0])); w = tab.ev(WIDE)
+            check("[5] %s %d: the new sections are no wider than the window" % (lang, size[0]), not w, w); done(tab)
+    tab = app("en", (1280, 1700)); server(tab, "Client settings"); tab.ev(SENT)
+    ev(tab, PICK, ["Streams", "A set number"]); tab.ev("(() => { const i = document.querySelector('.clset input'); if (!i) return 0; i.value = '101'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()"); settle(tab, 200)
+    ev(tab, CLICK, "Save"); settle(tab, 600); s = sheet(tab); n0 = [x for x in tab.ev("window.__sent") if "/api/csqtt/set" in x]
+    check("[6] a count out of range says so, and nothing is sent", "a whole number from 3 to 100" in s and not n0, (s[-500:], n0))
+    tab.ev("(() => { const i = document.querySelector('.clset input'); if (!i) return 0; i.value = '30'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()"); ev(tab, PICK, ["Local network directly", "Off"]); settle(tab, 200); ev(tab, CLICK, "Save")
+    ok = until(lambda: rec().get("client_set") == {"streams": 30, "lan": False}); sent = [x for x in tab.ev("window.__sent") if "/api/csqtt/set" in x]
+    check("[6] Save writes them, and names only what changed", ok and len(sent) == 1 and '"client_set":{"streams":30,"lan":false}' in sent[0], (rec(), sent)); done(tab)
+    tab = app("en", (1280, 1700)); server(tab, "Client settings"); s = sheet(tab); got = [ev(tab, PICK, [x, None]) for x in ("Streams", "Local network directly")]
+    ev(tab, PICK, ["Streams", "Dynamic"]); ev(tab, PICK, ["Local network directly", "The user chooses"]); settle(tab, 200); ev(tab, CLICK, "Save")
+    check("[6] shown again, changed, one given back to the user", "2 set" in s and got == ["A set number", "Off"] and until(lambda: rec().get("client_set") == {"streams": 0}), (got, rec())); done(tab)
+
+    tab = app("en", (1280, 1700)); server(tab, "App routing"); s0 = sheet(tab); ev(tab, SW, "Required rule"); settle(tab, 200)
+    tab.ev("(() => { const i = [...document.querySelectorAll('.overlay.show textarea')].find(x => x.placeholder.startsWith('ya.ru')); if (!i) return 0; i.value = 'ya.ru'; i.dispatchEvent(new Event('input', { bubbles: true })); return 1; })()"); settle(tab, 300)
+    ev(tab, SW, "Required rule"); settle(tab, 300); s = sheet(tab); shot(tab, "required-en"); ev(tab, CLICK, "Save")
+    check("[6] a rule that sets nothing can't be required; one that does is, and the row says so", "Fill in the rule above first." in s0 and "Domains · required" in s
+          and until(lambda: (rec().get("app_routing") or {}).get("forced") is True) and rec()["app_routing"]["domains"] == ["ya.ru"], (s0[-300:], s[:900], rec())); done(tab)
+    setq(app_routing=None, app_routing_except=[{"who": {"users": [uid]}, "app_routing": {"domains": ["vk.com"], "forced": True}}])
+    tab = app("ru", (1280, 1700)); server(tab, L("ru", "App routing")); s = sheet(tab); shot(tab, "exception-ru"); done(tab)
+    check("[6] an exception's own rule too, said in its row", L("ru", "app rule|required") in s, s[:1200])
+    setq(app_routing={"domains": ["ya.ru"], "forced": True}, app_routing_except=[]); S["ver"] = "2.6.0"; sync()
+    tab = app("en", (1280, 1700)); server(tab, "Client settings"); s = sheet(tab); got = [ev(tab, PICK, [x, None]) for x in ("Streams", "DNS")]; ev(tab, CLICK, "App routing"); settle(tab, 300); s2 = sheet(tab); shot(tab, "client-not-in-force-en")
+    check("[6] back on 2.6.0: only what is set, as not in force, in both places", "from csqtt 2.6.1 on" in s and got == ["Dynamic", None] and s2.count("Set, but not in force on this server now.") == 2, (got, s2[-900:]))
+    ev(tab, PICK, ["Streams", "The user chooses"]); ev(tab, SW, "Required rule"); settle(tab, 200); ev(tab, CLICK, "Save")
+    check("[6] …and both can be taken back there", until(lambda: "client_set" not in rec() and "forced" not in (rec().get("app_routing") or {"forced": 1})), rec()); done(tab)
+    tab = app("en", (1280, 1700)); server(tab, "App routing"); s = sheet(tab); done(tab)
+    check("[6] …then nothing offers it there", "required rule" not in s.lower() and "app routing\ndomains" in s.lower(), s[-500:]); S["ver"] = "2.6.1"; sync()
+
+    print("[7] another version")
+    setq(strict_apps=True, csqtt_devices=5, client_set={"dns": True}, app_routing={"domains": ["ya.ru"], "forced": True})
+    must(call("POST", "/api/peers/update", {"peer_id": peers()["phone"]["id"], "csqtt_streams": 20}), "streams")
+    for lang in ("en", "ru"):
+        t = lambda s: L(lang, s)
+        tab = app(lang)
+        q = tab.ev("""(async () => { const T = await %s('turn'), O = await %s('csqtt-owner'), U = await %s('ui'), S = (await %s('store')).Store; const n = %s, cfg = S.nodes.find(x => x.id === n).csqtt_cfg.csqtt1;
+          const ask = async (run, to, c) => { U.closeAllModals(); await new Promise(r => setTimeout(r, 250)); T.askCsqttLine({ run }, n, 'csqtt1', c, to, () => {}); await new Promise(r => setTimeout(r, 350)); return ([...document.querySelectorAll('.overlay.show')].pop() || {}).innerText || ''; };
+          const out = [await ask('2.5', 'mrtt', cfg)]; window.__shot = 1; out.push(await ask('2.5', '2.1', cfg), await ask('mrtt', '2.5', cfg), await ask('2.1', 'mrtt', cfg),
+            await ask('2.5', 'mrtt', { line: '2.5' }), O.csqttOwnerRollbackNote(n, ['csqtt1'], '2.6.0')); await ask('2.5', 'mrtt', cfg); return out; })()""" % (MOD, MOD, MOD, MOD, json.dumps(NID)), timeout=60)
+        shot(tab, "switch-mrtt-" + lang); done(tab)
+        nm = lambda *k: ", ".join("«%s»" % t(x) for x in k); T_ = lambda k, **v: re.sub(r"\{(v\d)\}", lambda m: v[m[1]], t(k))
+        allof = nm("Only new apps", "Connections at once", "Streams, at most", "Required rule", "Client settings")
+        stops = "{v1} has no {v2}: on {v3} this stops applying until csqtt 2.6.1 or newer runs there."
+        check("[7] %s: to MRTT — every setting that stops applying, by name" % lang, T_(stops, v1="MRTT", v2=allof, v3="csqtt1") in q[0], q[0])
+        check("[7] %s: to 2.1 — the same without the rule, which is removed" % lang, T_(stops, v1="csqtt 2.1", v2=nm("Only new apps", "Connections at once", "Streams, at most", "Client settings"), v3="csqtt1") in q[1]
+              and T_("Its App routing is removed: {v1} has none.", v1="csqtt 2.1") in q[1], q[1])
+        check("[7] %s: the way back — it applies again; between two that have none, nothing" % lang, T_("From csqtt 2.6.1 on, this applies on {v1} again: {v2}.", v1="csqtt1", v2=allof) in q[2]
+              and nm("Only new apps") not in q[3] and q[3], q[2:4])
+        check("[7] %s: a rollback says the same sentence" % lang, q[5] == T_(stops, v1="csqtt 2.6.0", v2=allof, v3="csqtt1"), q[5])
+    check("[7] nothing of the server's own set: only the device's cap is named", nm("Streams, at most") in q[4] and nm("Client settings") not in q[4], q[4])
+
     src = open(os.path.join(ROOT, "js/csqtt-owner.js"), encoding="utf-8").read()
     keys = set(re.findall(r'\bT\("((?:[^"\\]|\\.)+)"', src)); tn = set(re.findall(r'\bTn\("((?:[^"\\]|\\.)+)"', src))
     guard_ = {"The bindings don't come across: each link is bound again to the devices that connect first.", "The server's main password becomes an ordinary device: an old app can't connect with it any more."}
+    guard_ |= {"Required rule", "Fill in the rule above first.", "app rule|required", "It holds whatever the user chooses: they can only add their own entries to these lists. Old apps take it as an ordinary rule."}
     miss = [k for k in guard_ | keys | tn | {"one|" + k for k in tn} if k not in RU]
     check("[5] every text has its Russian", len(keys) > 30 and not miss, miss)
     check("[5] the console is clean", not BAD, BAD[:3])
