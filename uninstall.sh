@@ -291,7 +291,8 @@ REMOVED_PANEL=false; REMOVED_NODE=false
 # Every doubt keeps it, and says why — taking it away would stop, or delete, somebody else's certificates. Kept: no mark
 # (each install before 1.8.14, or acme.sh was there first); an entry that does not install into the panel's or the
 # subscription page's certificate files, and those only; certificates kept outside its directory; its path named by
-# anything in /etc (a web server, a timer, a symlink) or by a crontab line that is not its own renewal.
+# anything in /etc (a web server, a timer, a symlink) or by a crontab line that is not its own renewal. swg's own helper
+# unit names it too and is not asked: it is gone by now, except in a dry run, which would then promise to keep acme.sh.
 # ⚠️ Never `acme.sh --uninstall`: it goes by the first "acme.sh --cron" line in the crontab, whoever's that is, and
 # removes the acme.sh THAT line names.
 ACME_MARK=.installed-by-swg-panel   # TWIN of lib/common.sh's (this file does not source it)
@@ -315,7 +316,7 @@ rm_own_acme(){
       _acme_entry_ours "$d" || { why="it holds $(basename "$d"), which is not the panel's certificate"; break; }
     done
     if [ -z "$why" ]; then
-      f="$({ grep -rIlF --exclude-dir=swg-panel --exclude-dir=swg-sub -- "$s" /etc 2>/dev/null || true; find /etc -lname "$s*" 2>/dev/null || true; } | sed -n 1p)"
+      f="$({ grep -rIlF --exclude-dir=swg-panel --exclude-dir=swg-sub --exclude=swg-netctl.service --exclude-dir=swg-netctl.service.d -- "$s" /etc 2>/dev/null || true; find /etc -lname "$s*" 2>/dev/null || true; } | sed -n 1p)"
       if [ -n "$f" ]; then why="$f uses it"
       elif x="$(printf '%s\n' "$tab" | grep -F -- "$s" | grep -vF -- "$own > /dev/null")" && [ -n "$x" ]; then why="another line in root's crontab uses it"; fi
     fi
@@ -1301,8 +1302,9 @@ rm_leftovers(){
   if ! docker_running swg-panel; then
     for _uf in "$DOCKER_DIR/data/etc/ufw-added" /etc/swg-panel.converted-*/ufw-added; do [ -f "$_uf" ] && ufw_forget "$_uf"; done
     ufw_forget_named   # …and swg's named rules: a bare panel converted to Docker leaves them, and offers no rm_panel
-    # …and the acme.sh swg installed for that bare panel (its certificates went into the Docker data at the convert)
-    [ -f "${ACME_HOME:-/root/.acme.sh}/$ACME_MARK" ] && rm_own_acme
+    # …and the acme.sh swg installed for that bare panel (its certificates went into the Docker data at the convert). Not
+    # while a bare panel's own are still here: an earlier uninstall kept them with the data, and acme.sh renews them.
+    [ ! -d /etc/swg-panel/tls ] && [ -f "${ACME_HOME:-/root/.acme.sh}/$ACME_MARK" ] && rm_own_acme
   fi
   # ⚠️ AND THE RELAY UNITS, for the box the FIX CANNOT REACH. `rm_node` learned to remove swg-relay.slice,
   # but `rm_node` only runs when a node component is still detected — so a box uninstalled by an older

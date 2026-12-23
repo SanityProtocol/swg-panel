@@ -80,9 +80,6 @@ BUILD="${BUILD:-false}"                 # true = build images from source (stage
 INSTALL_DIR="${SWG_DOCKER_DIR:-/opt/swg-panel-docker}"
 # Panel
 PANEL_PASSWORD="${PANEL_PASSWORD:-}"
-# …read, and no longer handed on: one that came in EXPORTED went into every command this script starts — and compose takes
-# the environment over .env, so the container kept the password after .env had let it go (docker_env_forget_password).
-export -n PANEL_PASSWORD
 PANEL_USER="${PANEL_USER:-admin}"
 PANEL_DOMAIN="${PANEL_DOMAIN:-}"        # host/IP only; a full URL (host[:port][/subpath]) is parsed in Step 1
 PANEL_BASE="${PANEL_BASE:-}"            # optional subpath mount, e.g. /swg (also derivable from the URL)
@@ -1873,7 +1870,10 @@ fi
 if [ "${NEW_LOGIN:-no}" = yes ] && ! $DRYRUN; then
   _pw_was="$(sed -n 's/^PANEL_PASSWORD=//p' "$INSTALL_DIR/.env" 2>/dev/null | sed -n 1p)"
   docker_env_forget_password "$INSTALL_DIR" 90
-  # …and the panel's container lets it go too: created from the .env that held it, `docker inspect` kept it (F94)
+  # …and the panel's container lets it go too: created from the .env that held it, `docker inspect` kept it (F94). One that
+  # came in EXPORTED is not handed on from here: compose takes the environment over .env, so the re-created container got it
+  # back (1.8.14). Not before the first start: compose reads a `$` or a ` #` in .env's line its own way, the environment as it is.
+  export -n PANEL_PASSWORD
   if [ "$(sed -n 's/^PANEL_PASSWORD=//p' "$INSTALL_DIR/.env" 2>/dev/null | sed -n 1p)" != "$_pw_was" ]; then
     if ( cd "$INSTALL_DIR" && $COMPOSE --profile "$PROFILE" up -d swg-panel >/dev/null 2>&1 ); then
       info "…and the panel's container is re-created without it (a container keeps the environment it was created with)"

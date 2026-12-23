@@ -29,13 +29,15 @@ PLANTS = [
     ("upd-nohome", "UPD", "HOME=/root LE_WORKING_DIR=/root/.acme.sh sh -c", "sh -c", "[1] update.sh, HOME unset: into the store"),
     ("host-markall", "HOST", '$DRYRUN || [ "$_fresh" = no ] || acme_mark_ours', "$DRYRUN || acme_mark_ours", "[1] install-host.sh: a store that was there already is not marked"),
     ("upd-markall", "UPD", '[ "$_fresh" = no ] || acme_mark_ours', "acme_mark_ours", "[1] update.sh: a store that was there already is not marked"),
+    ("again", "UN", "[ ! -d /etc/swg-panel/tls ] && [ -f", "[ -f", "[4] a certificate an earlier uninstall kept keeps its renewer"),
+    ("dryunit", "UN", " --exclude=swg-netctl.service --exclude-dir=swg-netctl.service.d", "", "[4] a dry run changes nothing"),
     ("nomark", "UN", '[ ! -f "$s/$ACME_MARK" ]', "false", "[3] no mark"),
     ("symlink", "UN", '[ -L "$s" ] || [ ! -f', "[ ! -f", "[3] the store is a symlink"),
     ("entry", "UN", '_acme_entry_ours "$d" || {', "true || {", "[3] another program's certificate"),
     ("notarget", "UN", 'done; [ "$some" = yes ]; }', "done; }", "[3] a certificate used straight from the store (no install target)"),
     ("onetarget", "UN", "some=yes;; *) return 1;; esac", "some=yes;; *) ;; esac", "[3] one of its files goes elsewhere"),
     ("certhome", "UN", "grep -qs '^CERT_HOME='", "grep -qs '^NOPE='", "[3] certificates kept in another directory"),
-    ("etcfile", "UN", 'grep -rIlF --exclude-dir=swg-panel --exclude-dir=swg-sub -- "$s" /etc', "true", "[3] a web server's configuration names it"),
+    ("etcfile", "UN", 'grep -rIlF --exclude-dir=swg-panel --exclude-dir=swg-sub --exclude=swg-netctl.service --exclude-dir=swg-netctl.service.d -- "$s" /etc', "true", "[3] a web server's configuration names it"),
     ("etclink", "UN", 'find /etc -lname "$s*"', "true", "[3] a symlink in /etc points into it"),
     ("cronother", "UN", '&& [ -n "$x" ]; then why=', "&& false; then why=", "[3] another crontab line uses it"),
     ("cronall", "UN", 'grep -vF -- "$own" || true', "true", "[2] …only its own crontab line goes"),
@@ -58,10 +60,10 @@ if "--perturb" in sys.argv:
         r = subprocess.run([sys.executable, __file__], env=dict(os.environ, **{"AO_" + k: f.name}), capture_output=True, text=True, timeout=300)
         os.unlink(f.name)
         ok = r.returncode != 0 and ("  FAIL " + must) in r.stdout
-        print("  %-13s %s" % (name, "RED" if ok else "NOT CAUGHT"))
+        print("  %-13s %s" % (name, "caught" if ok else "NOT CAUGHT"))
         if not ok:
             bad.append(name); print(r.stdout[-1500:] + r.stderr[-1500:])
-    print("all plants RED" if not bad else "NOT RED: " + ", ".join(bad)); sys.exit(1 if bad else 0)
+    print("%d plants, %d caught" % (len(PLANTS), len(PLANTS) - len(bad))); sys.exit(1 if bad else 0)
 
 SRC = {k: open(p, encoding="utf-8").read() for k, p in F.items()}
 FAILS = []
@@ -186,11 +188,24 @@ kept("a symlink in /etc points into it", "/etc/shop.pem uses it", lambda t, s: o
 kept("another crontab line uses it", "another line in root's crontab uses it", lambda t, s: open(t + "/tab", "a").write("0 5 * * * %s/acme.sh --renew -d x\n" % s))
 
 print("[4] the edges")
-t = box(); s = ours(t); a = tree(t); rc, out = un(t, dry=True)
+t = box(); s = ours(t); os.makedirs(t + "/etc/systemd/system/swg-netctl.service.d")      # swg's own helper unit is still there in a dry run
+for f in ("swg-netctl.service", "swg-netctl.service.d/acme-home.conf"):
+    open(t + "/etc/systemd/system/" + f, "w").write("[Service]\nEnvironment=LE_WORKING_DIR=%s\n" % s)
+a = tree(t); rc, out = un(t, dry=True)
 check("[4] a dry run changes nothing and lists what would go", rc == 0 and tree(t) == a and "[dry] rm -rf %s" % s in out and "[dry] take acme.sh's renewal line" in out, (rc, out))
 RP = U[U.index("\nrm_panel(){"):]; RP = RP[:RP.index("\n}\n")]
 check("[4] kept data keeps acme.sh: rm_panel calls it only when the data is deleted, after the panel's own entry went",
       [l.strip().split("   #")[0] for l in RP.splitlines() if "rm_own_acme" in l] == ['[ "$PANEL_DATA_DEL" = yes ] && rm_own_acme'] and RP.index("Removing acme.sh renewal for") < RP.index("rm_own_acme"))
+LO = [l for l in U[U.index("\nrm_leftovers(){"):].split("\n}\n")[0].splitlines() if l.rstrip().endswith("&& rm_own_acme")]
+def left(tls, mark=True):
+    t = box(); s = ours(t)
+    if tls:
+        os.makedirs(t + "/etc/swg-panel/tls")
+    if not mark:
+        os.unlink(s + "/.installed-by-swg-panel")
+    return bash(t, re.search(r"^ACME_MARK=\S+", U, re.M).group(0) + "\nrm_own_acme(){ echo GONE; }\n" + moved("\n".join(LO), t) + "\ntrue\n", t + "/root")[1]
+check("[4] a certificate an earlier uninstall kept keeps its renewer when a later run clears the leftovers", len(LO) == 1 and left(True) == "", (LO, left(True)))
+check("[4] …a converted box, whose bare certificates have gone, lets a marked one go, an unmarked one never", [left(False), left(False, False)] == ["GONE\n", ""], (left(False), left(False, False)))
 marks = [re.findall(r"\.installed-by-swg[a-z-]*", SRC[k]) for k in ("LIB", "UN", "NETCTL")]
 check("[4] one mark in every writer and the reader", all(m and set(m) == {".installed-by-swg-panel"} for m in marks), marks)
 i = SRC["CONV"].index('cp -a "$_ah/." "$DOCKER_DIR/data/etc/acme/"')
