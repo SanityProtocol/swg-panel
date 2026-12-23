@@ -424,12 +424,16 @@ info "fetching $REPO @ $REF"
 # "GitHub unreachable" and going straight to the tarball works, but silently costs every 22.04 node the
 # git path for ever — and hides a defect that is one flag from fixed.
 _fetched=""
+# A transfer that STANDS STILL (under 1 KB/s for a minute) is given up, a slow one is not: neither curl nor git has a limit of
+# its own, and a link cut in the middle of a download left the run waiting for ever (1.8.14). git's two go on its own line only:
+# exported, they would win over the limits lib/common.sh gives its clones.
+_dl_lim="--connect-timeout 20 --speed-limit 1024 --speed-time 60"
 # ⚠️ A COMMIT IS HOW A RELEASE IS NAMED. Panel releases carry no tag — each is one squashed commit on main — so going
 # back to one means its commit (SWG_REF=df3bb45 is 1.8.7-beta), and `git clone --branch` takes only a branch or a tag.
 # GitHub serves an archive of any commit, which is the tarball road below by another URL. 7–40 hex digits, never a
 # branch or a tag name this repo uses.
 if printf '%s' "$REF" | grep -cE '^[0-9a-f]{7,40}$' >/dev/null; then
-  if need curl && need tar && curl -fsSL "$REPO/archive/$REF.tar.gz" | tar -xz -C "$TMP"; then
+  if need curl && need tar && curl -fsSL $_dl_lim "$REPO/archive/$REF.tar.gz" | tar -xz -C "$TMP"; then
     mv "$TMP"/swg-panel-* "$TMP/swg-panel" && _fetched=tar
   fi
   # ⚠️ …BUT A COMMIT IS WHAT TO INSTALL, NEVER WHAT TO TRACK. The scripts below bake SWG_REF into the one-click
@@ -456,12 +460,12 @@ if printf '%s' "$REF" | grep -cE '^[0-9a-f]{7,40}$' >/dev/null; then
   export SWG_COMMIT="$REF"   # …and the commit itself: on Docker the containers do not follow it, and that is said (SOAK-3)
   info "installing commit $REF — this box's Update button keeps following $(b "$SWG_REF")"
 elif need git; then
-  if GIT_TERMINAL_PROMPT=0 git clone --depth 1 --branch "$REF" "$REPO" "$TMP/swg-panel"; then
+  if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=60 git clone --depth 1 --branch "$REF" "$REPO" "$TMP/swg-panel"; then
     _fetched=git
   else
     rm -rf "$TMP/swg-panel"   # a failed clone can leave a partial dir, and the mv below would land INSIDE it
     warn "git clone failed — retrying over HTTP/1.1 (Ubuntu 22.04 git/nghttp2 vs GitHub HTTP/2)"
-    if GIT_TERMINAL_PROMPT=0 git -c http.version=HTTP/1.1 clone --depth 1 --branch "$REF" "$REPO" "$TMP/swg-panel"; then
+    if GIT_TERMINAL_PROMPT=0 GIT_HTTP_LOW_SPEED_LIMIT=1024 GIT_HTTP_LOW_SPEED_TIME=60 git -c http.version=HTTP/1.1 clone --depth 1 --branch "$REF" "$REPO" "$TMP/swg-panel"; then
       _fetched=git
     else
       rm -rf "$TMP/swg-panel"
@@ -470,8 +474,8 @@ elif need git; then
   fi
 fi
 if [ -z "$_fetched" ] && need curl && need tar; then
-  if { curl -fsSL "$REPO/archive/refs/heads/$REF.tar.gz" | tar -xz -C "$TMP"; } \
-     || { curl -fsSL "$REPO/archive/refs/tags/$REF.tar.gz" | tar -xz -C "$TMP"; }; then
+  if { curl -fsSL $_dl_lim "$REPO/archive/refs/heads/$REF.tar.gz" | tar -xz -C "$TMP"; } \
+     || { curl -fsSL $_dl_lim "$REPO/archive/refs/tags/$REF.tar.gz" | tar -xz -C "$TMP"; }; then
     mv "$TMP"/swg-panel-* "$TMP/swg-panel" && _fetched=tar
   fi
 fi

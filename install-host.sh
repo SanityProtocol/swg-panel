@@ -1910,7 +1910,7 @@ ensure_acme(){
   # …into the store every other call pins, whatever HOME this run has: with none (cloud-init, a systemd unit) acme.sh's
   # installer puts itself into /.acme.sh, where find_acme does not look, and the install died "acme.sh not found" (1.8.14)
   local _fresh=no; [ -e "$ACME_HOME" ] || [ -L "$ACME_HOME" ] || _fresh=yes
-  info "Installing acme.sh"; HOME=/root LE_WORKING_DIR="$ACME_HOME" run sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}"
+  info "Installing acme.sh"; HOME=/root LE_WORKING_DIR="$ACME_HOME" run sh -c "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}"
   $DRYRUN || [ "$_fresh" = no ] || acme_mark_ours "$ACME_HOME"
   find_acme && { ensure_acme_cron "$ACME" "$ACME_HOME"; return 0; }; $DRYRUN && { ACME=/root/.acme.sh/acme.sh; return 0; }
   die "acme.sh not found after install — install it manually or use TLS=selfsigned/skip"; }

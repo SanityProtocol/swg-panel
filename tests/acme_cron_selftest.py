@@ -305,7 +305,7 @@ check("[2] a TLS type that uses no acme.sh touches nothing", rc == 0 and log == 
 t = host_world(cron=False, acme=False)
 rc, out, log, tab = run(t, host_fns(t) + "ensure_acme\n", dry=True)
 check("[2] a dry run says it WOULD install cron, then shows the acme.sh install it would run — and runs neither",
-      rc == 0 and out.find("[skip] would install cron") >= 0 and out.find("[skip] would install cron") < out.find("[skip] sh -c curl -fsSL https://get.acme.sh")
+      rc == 0 and out.find("[skip] would install cron") >= 0 and out.find("[skip] would install cron") < out.find("[skip] sh -c curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh")
       and log == "", (out, log))
 
 # ── [3] update.sh ────────────────────────────────────────────────────────────────────────────────────────────────────

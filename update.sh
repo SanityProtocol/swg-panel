@@ -1496,7 +1496,7 @@ ensure_acme_client(){   # HEAL (install-if-missing) the ACME client on a bare-me
   info "Installing acme.sh (TLS mode $mode needs it; renewals and address changes were failing without it)"
   # HOME and the store as install-host.sh ensure_acme gives them: a one-click update runs from a unit that has no HOME
   local _fresh=no; [ -e /root/.acme.sh ] || [ -L /root/.acme.sh ] || _fresh=yes
-  HOME=/root LE_WORKING_DIR=/root/.acme.sh sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}" >/dev/null 2>&1 || true
+  HOME=/root LE_WORKING_DIR=/root/.acme.sh sh -c "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}" >/dev/null 2>&1 || true
   [ "$_fresh" = no ] || acme_mark_ours /root/.acme.sh
   [ -x /root/.acme.sh/acme.sh ] && { DID_UPDATE=yes; note "acme.sh: installed (TLS mode $mode needs it)"; ok "acme.sh installed"; } \
     || warn "couldn't install acme.sh — renewals and address changes will keep failing until it is"
@@ -2597,7 +2597,7 @@ turn_check_one(){   # <key> <dir/ holding server+version.txt+repo.txt> <fork|ins
     [ -n "$arch" ] || { warn "no turn-proxy build for $(uname -m) — forks publish amd64/arm64 only; skipping"; return; }
     url="https://github.com/$owner/releases/latest/download/server-linux-$arch"
     info "updating turn-proxy $key ($owner)"
-    if run curl -fsSL "$url" -o "${d}server.new" && run chmod +x "${d}server.new" && run mv "${d}server.new" "${d}server"; then
+    if run curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 "$url" -o "${d}server.new" && run chmod +x "${d}server.new" && run mv "${d}server.new" "${d}server"; then
       $DRYRUN || printf '%s\n' "$latest" > "${d}version.txt"
       # restart the RUNNING instance(s) to pick up the new binary — try-restart never STARTS a stopped one
       if [ "$mode" = fork ]; then

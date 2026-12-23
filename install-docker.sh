@@ -1213,7 +1213,7 @@ fi
 # ───────────────────────── ensure Docker ─────────────────────────
 info "Docker"
 if ! have docker; then
-  info "installing Docker (get.docker.com)"; run sh -c "curl -fsSL https://get.docker.com | sh"
+  info "installing Docker (get.docker.com)"; run sh -c "curl -fsSL --connect-timeout 20 --max-time 120 https://get.docker.com | sh"
 fi
 # The client binary existing says NOTHING about the daemon being up — `docker compose version` answers from the
 # plugin alone, and `docker pull` failing is treated as "offline, use the local image". So a stopped daemon used
@@ -1840,10 +1840,14 @@ if [ "$PROFILE" != node ] && [ "$TLS" != none ] && ! $DRYRUN && have openssl; th
   # budget to the mode actually chosen.
   _cert_wait=30
   case "$TLS" in cloudflare) _cert_wait=180;; letsencrypt|letsencrypt-ip) _cert_wait=90;; esac
-  iss=""; _cert_t0="$(date +%s)"
+  # ⚠️ …AND EACH LOOK ENDS ON ITS OWN. The budget is read BETWEEN the looks: one s_client whose connection was taken and never
+  # answered waited for ever (most likely what kept a user's install from the CSQTT app at 30 % for an hour, over a panel that
+  # worked: 2026-12-23, not shown on their server). A slow handshake has 10 s, then the next look. --foreground: a Ctrl-C still
+  # reaches it (as git_clone_depth1).
+  iss=""; _cert_t0="$(date +%s)"; _cert_to=""; have timeout && _cert_to="timeout --foreground -k 2 10"
   while [ "$(( $(date +%s) - _cert_t0 ))" -lt "$_cert_wait" ]; do
     # NB: '|| true' — a failed openssl pipeline must NOT abort the script under set -o pipefail
-    iss="$(echo | openssl s_client -connect "127.0.0.1:$PANEL_PORT" -servername "$PANEL_DOMAIN" 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null || true)"
+    iss="$(echo | $_cert_to openssl s_client -connect "127.0.0.1:$PANEL_PORT" -servername "$PANEL_DOMAIN" 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null || true)"
     [ -n "$iss" ] && break
     sleep 3 || true
   done

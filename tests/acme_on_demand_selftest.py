@@ -478,7 +478,8 @@ print("\n[5] the same steps as install-host.sh's ensure_acme")
 H, C, NS = SRC["HOST"], SRC["COMMON"], SRC["NETCTL"]
 ea = H[H.index("\nensure_acme(){"):]
 ea = ea[:ea.index("\n# A REUSED cert")]
-i_cron, i_get = ea.find("\n  ensure_acme_cron   # cron FIRST"), ea.find('curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}')
+i_cron = ea.find("\n  ensure_acme_cron   # cron FIRST")
+i_get = ea.find('curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}')
 check("[5] install-host.sh still installs cron before get.acme.sh, with the same URL and an email only when one was given",
       0 <= i_cron < i_get and N.ACME_GET_URL == "https://get.acme.sh", (i_cron, i_get))
 mm = re.search(r"^ACME_MIN=(\d+)\.(\d+)\.(\d+)$", H, re.M)
