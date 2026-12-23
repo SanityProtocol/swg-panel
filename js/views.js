@@ -276,9 +276,10 @@ export function userStatTag(user, live) {
 export function userStats(uid) {
   let rx = 0, tx = 0, rxb = 0, txb = 0, last = null;
   for (const p of Store.peersByUser(uid)) for (const t of p.targets) {
+    const a = tgtSeenAge(t);   // the freshest of the user's devices, whatever their kind — the device rows' own reader
+    if (a != null) last = (last == null) ? a : Math.min(last, a);
     const o = tgtXfer(t); if (!o) continue;
     rx += o.rx_speed || 0; tx += o.tx_speed || 0; rxb += o.rx_bytes || 0; txb += o.tx_bytes || 0;
-    if (o.handshake_age != null) last = (last == null) ? o.handshake_age : Math.min(last, o.handshake_age);
   }
   return { rx, tx, rxb, txb, last };
 }

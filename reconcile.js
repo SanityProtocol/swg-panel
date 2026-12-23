@@ -64,6 +64,19 @@ function portOf(hostport) {
   return i < 0 ? "" : s.slice(i + 1);
 }
 
+// When a deployment was last seen, as an AGE in seconds its node measured: the ONE reader behind a device's «Online» cell,
+// its user's row and the online lists (1.8.14, card csqtt-last-online — they read it three ways, and a csqtt or WDTT device
+// counted only in the first, as «0» or nothing: a user online through csqtt read the age of another config, «2d»).
+// wg/awg: the wire handshake's age. Keyless (WDTT / csqtt): the node's `seen_age` — the handshake's, or when bytes last
+// moved, kept by the node across its restarts — and from a node too old to send one, the rule there was before: «just now»
+// while it is online, unknown otherwise. null: never, or nobody knows.
+function targetSeenAge(t) {
+  if (!t) return null;
+  if (t.observed) return t.observed.handshake_age != null ? t.observed.handshake_age : null;
+  if (t.seenAge != null) return t.seenAge;
+  return (t.kwXfer && t.online) ? 0 : null;
+}
+
 function reconcile(roster, stats, now, cfg) {
   now = now || Date.now();
   cfg = Object.assign({}, DEFAULTS, cfg || {});
@@ -170,6 +183,9 @@ function reconcile(roster, stats, now, cfg) {
                  // detection) and a keyless server has none of it.
                  kwXfer: dev ? { rx_speed: dev.rx_speed || 0, tx_speed: dev.tx_speed || 0,
                                  rx_bytes: dev.up_bytes || 0, tx_bytes: dev.down_bytes || 0 } : null,
+                 // when the node last saw it, as an age (targetSeenAge reads it); the served member's on a failover pair,
+                 // as every figure of this row. null: an older node, or never seen
+                 seenAge: dev && Number.isFinite(dev.seen_age) && dev.seen_age >= 0 ? dev.seen_age : null,
                  restorable: false, correctable: false, problemMs: 0, down: null,
                  ...(smb ? { served: ssn } : {}) };
       }
@@ -362,10 +378,10 @@ function reconcile(roster, stats, now, cfg) {
     const correctable = targets.some(d => d.correctable);
     const problemMs = targets.reduce((m, d) => Math.max(m, d.problemMs || 0), 0);
 
-    let lastAge = null;
+    let lastAge = null;   // the freshest of its deployments, whatever their kind
     targets.forEach(d => {
-      if (d.observed && d.observed.handshake_age != null)
-        lastAge = (lastAge == null) ? d.observed.handshake_age : Math.min(lastAge, d.observed.handshake_age);
+      const a = targetSeenAge(d);
+      if (a != null) lastAge = (lastAge == null) ? a : Math.min(lastAge, a);
     });
 
     return {
@@ -453,4 +469,4 @@ function reconcile(roster, stats, now, cfg) {
   return { nodeStatus: nodeStatus, peers: peers, users: userList, orphans: orphans };
 }
 
-export { reconcile, DEFAULTS };
+export { reconcile, DEFAULTS, targetSeenAge };

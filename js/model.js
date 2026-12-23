@@ -12,6 +12,7 @@
 
 import { isWdttIface, isCsqttIface, isSelfContainedIface, portOf } from "./util.js";
 import { Store } from "./store.js";
+import { targetSeenAge } from "../reconcile.js";
 import { T } from "./i18n.js";
 import { portsClean, portsToks, portsSpans } from "./rulerows.js";   // the port rules' grammar — the never-cut list reads it too
 
@@ -641,10 +642,9 @@ export const subHides = (peer, src) => subHidden(peer).includes(src);
 // not depend on which kind of server it lives on. Deliberately NOT merged into `observed`: that record also
 // means "there is a WireGuard peer here" (handshake age, endpoint, faulty detection), which stays false.
 export const tgtXfer = t => (t && (t.observed || t.kwXfer)) || null;
-// "Online" for a deployment. wg/awg = the wire handshake age. A keyless server has no handshake, so its
-// liveness IS a byte delta over the last poll — the honest age for that is "just now" while it's flowing,
-// and unknown otherwise (nothing remembers when a keyless peer was last seen).
-export const tgtSeenAge = t => (t && t.observed) ? t.observed.handshake_age : ((t && t.kwXfer && t.online) ? 0 : null);
+// "Online" for a deployment: how long ago its node last saw it. reconcile.js owns the rule (targetSeenAge), because a
+// peer's own «last seen» is folded there — this is that one reader under the name the screens use.
+export const tgtSeenAge = targetSeenAge;
 
 // The primary a failover node copies (docs/FAILOVER-PLAN.md §4.7), or "" for any other node.
 export const foSrcOf = id => Store.isMirror(id) ? (((Store.nodes || []).find(x => x.id === id) || {}).failover_of || "") : "";

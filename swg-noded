@@ -21350,6 +21350,7 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
     snap["udp_listen"] = udp_listen_ports()           # what the host listens on — the panel's own port picks avoid it (S9e)
     snap["wdtt"] = wdtt_snapshot()                    # WDTT instances: active + server pubkey + per-password device/traffic (read-back for the panel; no privkeys)
     snap["csqtt"] = csqtt_snapshot()                  # csqtt instances (raw-TUN): active + per-password device/traffic + byte-delta online (no privkeys)
+    _raw_seen_save(int(time.time()))                  # when each csqtt / RAW password was last seen, kept for the next start
     snap["csqtt_lines"] = list(CSQTT_KNOWN_LINES)    # the csqtt lines this noded can run — the panel sends no other line here (docs/CSQTT-LINES-PLAN.md G1)
     snap["wdtt_forks"] = sorted(WDTT_FORK_OWNER)     # the WDTT forks this noded can switch a server to — the panel asks for no other (item 23)
     snap["csqtt_ar_pw"] = 1                          # desired.json carries a password's own App routing (an exception) — the panel's card reads it
@@ -26860,13 +26861,73 @@ _WDTT_PW_BYTES = {}   # iface -> {pw: (up, down, t)} for per-password speed (key
 # idle phone. Same grace, so the two kinds age out alike and a raw peer stops blinking.
 RAW_ONLINE_GRACE = 180                # seconds — deliberately the WG handshake window used above
 _RAW_SEEN = {}                        # "kind:iface" -> {pw: last time bytes actually moved}
+# …and WHEN, for the panel (1.8.14, card csqtt-last-online): beside `online` each password carries `seen_age`, so a csqtt
+# or RAW device that went offline reads «5m», «2d» there and its user's row counts it — the row used to say «—» and the user's
+# the age of another config. An AGE, never the time: both ends of the subtraction are this node's clock, and the panel's
+# reader never subtracts across two machines. The map is kept across a restart in RAW_SEEN_FILE, or every update of the node
+# would forget each device that is offline. Read once, by whoever comes first — the save too, or a pass that read no password
+# would write the file empty. Written after the snapshot, at most once in RAW_SEEN_EVERY and only when it differs. What a
+# restart costs: a device that is offline reads up to a minute older, and bytes moved while the daemon was down are not seen.
+RAW_SEEN_FILE = os.path.join(STATE_DIR, "raw-seen.json")   # 0600: it names passwords, as csqtt.json and wdtt.json beside it do
+RAW_SEEN_EVERY = 60                   # seconds between two writes of it
+_RAW_SEEN_IO = {"loaded": False, "saved": 0}
+
+
+def _raw_seen_load():
+    """RAW_SEEN_FILE into the map, once. A file that is missing, does not parse or has another shape says nothing. A time
+    later than now is left out: the clock was set back since, and such a time would read «online» until the clock passed it."""
+    if _RAW_SEEN_IO["loaded"]:
+        return
+    _RAW_SEEN_IO["loaded"] = True
+    try:
+        with open(RAW_SEEN_FILE) as f:
+            d = json.load(f)
+    except (OSError, ValueError):
+        return
+    now = time.time()
+    for key, m in (d.items() if isinstance(d, dict) else ()):
+        got = {str(pw): t for pw, t in (m.items() if isinstance(m, dict) else ()) if type(t) in (int, float) and 0 < t <= now}
+        if got:
+            _RAW_SEEN[str(key)] = got
+
+
+def _raw_seen_age(key, pw, now):
+    """Whole seconds since this password last moved bytes, or None: never, or nothing remembers it."""
+    _raw_seen_load()
+    t = (_RAW_SEEN.get(key) or {}).get(pw)
+    return max(0, int(now - t)) if t else None
+
+
+def _raw_seen_save(now):
+    """Keep the map for the next start (see RAW_SEEN_FILE). Only the passwords this node's own records hold: the password of
+    a device that was removed, or of a server that is gone, does not stay in the file. Nothing to keep and no file: none is made."""
+    _raw_seen_load()
+    if now - _RAW_SEEN_IO["saved"] < RAW_SEEN_EVERY:
+        return
+    _RAW_SEEN_IO["saved"] = now
+    with contextlib.suppress(Exception):
+        held = {"csqtt:" + i: x for i, x in _csqtt_load().items()}
+        held.update({"wdtt:" + i: x for i, x in _wdtt_load().items()})
+        out = {}
+        for key, seen in list(_RAW_SEEN.items()):       # a copy: docker's background reconcile can drop an instance meanwhile
+            inst = held.get(key)
+            pws = (inst.get("passwords") if isinstance(inst, dict) else None) or {}
+            keep = {pw: t for pw, t in dict(seen).items() if pw in pws}
+            if keep:
+                out[key] = keep
+        if out or os.path.exists(RAW_SEEN_FILE):
+            os.makedirs(STATE_DIR, exist_ok=True)
+            _replace_if_changed(RAW_SEEN_FILE, json.dumps(out), 0o600)
+
 
 def _raw_online(key, pw, rs, ts, now, alive=None):
     """Byte-delta liveness, held for RAW_ONLINE_GRACE. `alive` (when given) is the set of passwords the server
     still has, used to drop entries for ones that are gone so this cannot grow without bound.
 
-    After a node restart the map is empty, so an idle peer reads `ready` until it next moves a byte. That is
-    honest — we have no handshake to reconstruct from — and it is what this path already did every interval."""
+    After a node restart the map holds what RAW_SEEN_FILE kept: a peer seen inside the grace reads `online` at once, as it
+    would have without the restart; an older one reads `ready` until it next moves a byte. The first pass itself never
+    marks a peer seen — _pw_speed has no earlier reading to take a delta from."""
+    _raw_seen_load()
     seen = _RAW_SEEN.setdefault(key, {})
     if alive is not None and len(seen) > len(alive):
         for gone in [k for k in seen if k not in alive]:
@@ -27046,6 +27107,12 @@ def wdtt_snapshot():
             # _raw_online), and only for instances that actually run raw so a wg-only peer's logic is untouched.
             if _rawon and not _pe["online"]:
                 _pe["online"] = _raw_online("wdtt:" + iface, _pw, _pe["rx_speed"], _pe["tx_speed"], _nowt, pwds)
+            # When it was last seen, as an age (see RAW_SEEN_FILE): the handshake's — WireGuard's own time, kept by it across
+            # our restart as for any wg peer — and on a RAW instance the fresher of that and the bytes'. Unknown: no key.
+            _ages = [a for a in (max(0, _nowt - _hsv) if _pub and _hsv else None,
+                                 _raw_seen_age("wdtt:" + iface, _pw, _nowt) if _rawon else None) if a is not None]
+            if _ages:
+                _pe["seen_age"] = min(_ages)
         # Live streams (card 7): a password the store lists gets its own count; one it does not — the owner's above all,
         # which the panel never holds — leaves the node only inside the instance's total.
         _st = _streams_by_password(_WDTT_STREAMS, _wdtt_dir(iface) + "/streams.json", active, _nowt)
@@ -29363,9 +29430,11 @@ def csqtt_snapshot():
             # counter exists for a keyless server). `last` now holds (up, down, t) per password.
             _rs, _ts = _pw_speed(last, pw, up, dn, _nowt)
             online = _raw_online("csqtt:" + iface, pw, _rs, _ts, _nowt, _alive)   # held for the grace — see _raw_online
+            _age = _raw_seen_age("csqtt:" + iface, pw, _nowt)   # when its bytes last moved, as an age; unknown: no key
             pwds[pw] = {"device_id": e.get("device_id", ""), "up_bytes": up, "down_bytes": dn,
                         "is_deactivated": bool(e.get("is_deactivated")), "expires_at": e.get("expires_at", 0),
                         "ip": e.get("ip") or _dev.get("ip", ""), "online": online, "rx_speed": _rs, "tx_speed": _ts,
+                        **({"seen_age": _age} if _age is not None else {}),
                         **({"ice": e["ice"]} if e.get("ice") else {}),   # csqtt 2.6: [old_app_at, clock_off_at, wrap_at] this week
                         **({"na": e["na"]} if e.get("na") else {})}     # csqtt 2.6: the messages it confirmed, at the rev the server holds
         # Live streams (card 7): csqtt 2.6 writes streams.json as our WDTT builds do (a password the store lists gets its

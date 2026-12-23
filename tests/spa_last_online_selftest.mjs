@@ -1,0 +1,145 @@
+/* Self-test — when a csqtt or WDTT device was last online (1.8.14, card csqtt-last-online-1814; the node's half:
+ * tests/last_online_node_selftest.py). The operator, 2026-12-23: a user ONLINE through csqtt read «2d» in the Users list — the
+ * age of the device's WireGuard config — and the csqtt device's own row could only say «0s» or «—». Three places read the age
+ * three ways; now ONE reader (reconcile.js targetSeenAge) is behind the device's «Online» cell, the user's row and the online
+ * lists, and a keyless device's age is the one its node measured (seen_age).
+ *
+ *  [1] the reader, a device's row: wg/awg = the handshake's age; a csqtt / WDTT device = the node's seen_age — online (3 s),
+ *      offline (5 min, 2 h), never seen (nothing); the screens' name for it (model.js tgtSeenAge) is that same function
+ *  [2] the user's row: the freshest of ALL the user's devices, whatever their kind — online through csqtt beside a WireGuard
+ *      config 2 days old reads «3s», not «2d»; a user with only an offline csqtt device reads its age, not «Never»; the
+ *      Users list sorts by it
+ *  [3] the online lists (a peer's lastHandshakeAge): the same age, in the fleet's list, a node's, a csqtt server's
+ *  [4] a node too old to send the age: today's display — «0s» while online, nothing otherwise
+ *  [5] a failover pair: the age of the member that serves the device, as every other figure of its row
+ *  [6] a value that is not a whole age (a string, negative, NaN) never counts
+ *
+ * Run: node tests/spa_last_online_selftest.mjs
+ *        --perturb <reader|oldnode|model|userrow|lists|served|badvalue> → RED
+ */
+import fs from "node:fs";
+import path from "node:path";
+import { pathToFileURL } from "node:url";
+import { ROOT, check, done } from "./spa_env.mjs";
+
+const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.indexOf("--perturb") + 1] : null;
+const PLANTS = {
+  // the node's age is not read: a keyless device's row is today's «0s» or «—»
+  reader: ["reconcile.js", "  if (t.seenAge != null) return t.seenAge;\n", ""],
+  // an older node's online device reads nothing
+  oldnode: ["reconcile.js", "  return (t.kwXfer && t.online) ? 0 : null;\n}", "  return null;\n}"],
+  // the screens keep a reader of their own
+  model: ["js/model.js", "export const tgtSeenAge = targetSeenAge;",
+          "export const tgtSeenAge = t => (t && t.observed) ? t.observed.handshake_age : ((t && t.kwXfer && t.online) ? 0 : null);"],
+  // the user's row reads the handshake off the traffic record: a keyless device never counts
+  userrow: ["js/views.js", "    const a = tgtSeenAge(t);   // the freshest of the user's devices, whatever their kind — the device rows' own reader\n"
+            + "    if (a != null) last = (last == null) ? a : Math.min(last, a);\n    const o = tgtXfer(t); if (!o) continue;\n",
+            "    const o = tgtXfer(t); if (!o) continue;\n    if (o.handshake_age != null) last = (last == null) ? o.handshake_age : Math.min(last, o.handshake_age);\n"],
+  // the online lists fold WireGuard handshakes only
+  lists: ["reconcile.js", "      const a = targetSeenAge(d);\n", "      const a = d.observed ? targetSeenAge(d) : null;\n"],
+  // on a pair the age is the primary's, whichever member serves the device
+  served: ["reconcile.js", "seenAge: dev && Number.isFinite(dev.seen_age) && dev.seen_age >= 0 ? dev.seen_age : null,",
+           "seenAge: (d0 => d0 && Number.isFinite(d0.seen_age) && d0.seen_age >= 0 ? d0.seen_age : null)(((instOn(t.node) || {}).passwords || {})[pass]),"],
+  badvalue: ["reconcile.js", "seenAge: dev && Number.isFinite(dev.seen_age) && dev.seen_age >= 0 ? dev.seen_age : null,",
+             "seenAge: dev && dev.seen_age != null ? dev.seen_age : null,"],
+};
+if (MODE && !PLANTS[MODE]) { console.log("unknown --perturb " + MODE); process.exit(2); }
+// a plant edits a COPY beside the original, imported in its place
+const made = [];
+async function mod(rel) {
+  const real = path.join(ROOT, rel);
+  if (!MODE || PLANTS[MODE][0] !== rel) return import(pathToFileURL(real).href);
+  const [, old, nu] = PLANTS[MODE];
+  const s = fs.readFileSync(real, "utf8");
+  if (s.split(old).length !== 2) throw new Error("plant anchor did not match exactly once — this run would measure nothing");
+  const copy = path.join(path.dirname(real), "__perturbed_lo_" + process.pid + "_" + path.basename(real));   // per process: plant runs go side by side
+  fs.writeFileSync(copy, s.replace(old, () => nu)); made.push(copy);
+  return import(pathToFileURL(copy).href);
+}
+let R, M, V;
+try { R = await mod("reconcile.js"); M = await mod("js/model.js"); V = await mod("js/views.js"); } finally { made.forEach(p => fs.rmSync(p, { force: true })); }
+const { Store } = await import(pathToFileURL(path.join(ROOT, "js", "store.js")).href);
+const U = await import(pathToFileURL(path.join(ROOT, "js", "util.js")).href);
+const REAL = await import(pathToFileURL(path.join(ROOT, "reconcile.js")).href);   // the tree's own, whatever is planted
+const reader = R.targetSeenAge || (() => "this tree has no targetSeenAge");   // today's code: the checks go red one by one
+
+// ── the fleet: n1 with its failover node n2 (both current), n3 a node too old to send the age ──────────────────────────────
+const NOW = 1798000000000, S = NOW / 1000, DAY2 = 172800;
+const wg = (key, age, on = false) => ({ public_key: key, online: on, handshake_age: age, endpoint: "198.51.100.7:4500", allowed_ips: "10.8.0.2/32" });
+const pw = (on, age, o = {}) => ({ online: on, ip: "10.66.67.9", up_bytes: 10, down_bytes: 20, rx_speed: 0, tx_speed: 0, ...(age === undefined ? {} : { seen_age: age }), ...o });
+const stats = {
+  n1: { generated_at: S, interfaces: { awg0: { peers: [wg("K-anna", DAY2), wg("K-gleb", 86400)] } },
+        csqtt: [{ iface: "csqtt1", active: "active", passwords: { cAnna: pw(true, 3), cBoris: pw(false, 300), cVera: pw(false), cEgor: pw(false, 9000), cFedor: pw(false, 600),
+                                                                   cBad1: pw(false, "12"), cBad2: pw(false, -5), cBad3: pw(true, NaN) } }],
+        wdtt: [{ iface: "wdtt1", active: "active", passwords: { wGleb: pw(false, 7200) } }] },
+  n2: { generated_at: S, csqtt: [{ iface: "csqtt1", active: "active", passwords: { cEgor: pw(true, 4), cFedor: pw(false, 50) } }] },
+  n3: { generated_at: S, csqtt: [{ iface: "csqtt1", active: "active", passwords: { cDina: pw(true), cDina2: pw(false) } }] },
+};
+const users = Object.fromEntries(["Anna", "Boris", "Vera", "Gleb", "Dina", "Egor", "Fedor", "Bad"].map((n, i) => ["u" + (i + 1), { id: "u" + (i + 1), name: n }]));
+const cq = (node, o = {}) => ({ node, iface: "csqtt1", ip: "", type: "csqtt", ...o });
+const peer = (id, uid, o) => ({ id, user_id: uid, title: id, pubkey: o.key || "", created_at: S - 9e6, csqtt_password: o.c || "", wdtt_password: o.w || "", targets: o.targets });
+const roster = { users, peers: Object.fromEntries([
+  peer("anna", "u1", { key: "K-anna", c: "cAnna", targets: [{ node: "n1", iface: "awg0", ip: "10.8.0.2", type: "awg" }, cq("n1")] }),   // the operator's case
+  peer("boris", "u2", { c: "cBoris", targets: [cq("n1")] }),
+  peer("vera", "u3", { c: "cVera", targets: [cq("n1")] }),
+  peer("gleb-wg", "u4", { key: "K-gleb", targets: [{ node: "n1", iface: "awg0", ip: "10.8.0.3", type: "awg" }] }),
+  peer("gleb-wdtt", "u4", { w: "wGleb", targets: [{ node: "n1", iface: "wdtt1", ip: "", type: "wdtt" }] }),
+  peer("dina", "u5", { c: "cDina", targets: [cq("n3")] }),
+  peer("dina2", "u5", { c: "cDina2", targets: [cq("n3")] }),
+  peer("egor", "u6", { c: "cEgor", targets: [cq("n1")] }),      // online on the failover node n2
+  peer("fedor", "u7", { c: "cFedor", targets: [cq("n1")] }),    // offline on both
+  peer("bad1", "u8", { c: "cBad1", targets: [cq("n1")] }), peer("bad2", "u8", { c: "cBad2", targets: [cq("n1")] }), peer("bad3", "u8", { c: "cBad3", targets: [cq("n1")] }),
+].map(p => [p.id, p])) };
+Store.roster = roster; Store.stats = stats;
+Store.recon = R.reconcile(roster, stats, NOW, { nodeSeen: { n1: S, n2: S, n3: S }, mirrors: { n1: "n2" } });
+const P = id => Store.recon.peers.find(p => p.id === id);
+const tgt = (id, iface) => P(id).targets.find(t => t.iface === iface);
+const age = (id, iface) => M.tgtSeenAge(tgt(id, iface));
+const both = (id, iface, want) => age(id, iface) === want && reader(tgt(id, iface)) === want;   // the screens' name and reconcile's own
+
+// [1]
+check("[1] the screens' reader IS reconcile's (one function)", !!REAL.targetSeenAge && M.tgtSeenAge === REAL.targetSeenAge);
+check("[1] wg/awg: the handshake's age", both("anna", "awg0", DAY2), age("anna", "awg0"));
+check("[1] csqtt, online: the node's age (3 s)", both("anna", "csqtt1", 3), age("anna", "csqtt1"));
+check("[1] csqtt, went offline 5 min ago: «5m», not «—»", both("boris", "csqtt1", 300)
+  && U.seen(age("boris", "csqtt1")) === "5m", [age("boris", "csqtt1"), U.seen(age("boris", "csqtt1"))]);
+check("[1] WDTT, offline for 2 h: «2h»", both("gleb-wdtt", "wdtt1", 7200) && U.seen(age("gleb-wdtt", "wdtt1")) === "2h", age("gleb-wdtt", "wdtt1"));
+check("[1] never seen: nothing («—»)", both("vera", "csqtt1", null) && U.seen(age("vera", "csqtt1")) === "—", age("vera", "csqtt1"));
+check("[1] no target: nothing", reader(null) === null && reader(undefined) === null);
+
+// [2]
+const last = uid => V.userStats(uid).last;
+check("[2] online through csqtt beside a WireGuard config 2 days old: the user's row reads «3s», not «2d»", last("u1") === 3 && U.seen(last("u1")) === "3s", [last("u1"), U.seen(last("u1"))]);
+check("[2] only an offline csqtt device: its age, not «Never»", last("u2") === 300, last("u2"));
+check("[2] a device that was never seen: «Never»", last("u3") === null, last("u3"));
+check("[2] a WDTT device 2 h ago beside a WireGuard one a day ago: the fresher", last("u4") === 7200, last("u4"));
+check("[2] the row's traffic figures are untouched", V.userStats("u1").rxb === 10 && V.userStats("u1").txb === 20, V.userStats("u1"));
+const order = ["u1", "u2", "u3", "u4"].map(id => Store.recon.users.find(u => u.id === id)).sort((a, b) => V.USER_SORT.last(a) - V.USER_SORT.last(b)).map(u => u.name);
+check("[2] the Users list sorts by it", order.join() === "Anna,Boris,Gleb,Vera", order);
+
+// [3]
+check("[3] a peer's own «last seen» is the freshest of its deployments", P("anna").lastHandshakeAge === 3 && P("boris").lastHandshakeAge === 300 && P("vera").lastHandshakeAge === null
+  && P("gleb-wg").lastHandshakeAge === 86400, [P("anna").lastHandshakeAge, P("boris").lastHandshakeAge, P("vera").lastHandshakeAge]);
+const row = (rows, title) => (rows.find(r => r.title === title) || {}).lastAge;
+check("[3] the fleet's online devices: Anna's reads 3", row(V.onlinePeerRows(null), "anna") === 3, V.onlinePeerRows(null).map(r => [r.title, r.lastAge]));
+check("[3] the node's online devices", row(V.onlinePeerRows("n1"), "anna") === 3, V.onlinePeerRows("n1").map(r => [r.title, r.lastAge]));
+check("[3] the csqtt server's own list", row(V.wdttConnRows("n1", "csqtt1"), "anna") === 3, V.wdttConnRows("n1", "csqtt1").map(r => [r.title, r.lastAge]));
+const ur = V.onlineUserRows(null).find(r => r.name === "Anna");
+check("[3] the online users: Anna reads 3", ur && ur.lastAge === 3, ur);
+
+// [4]
+check("[4] an older node, online: «0s» as today", both("dina", "csqtt1", 0) && U.seen(age("dina", "csqtt1")) === "0s", age("dina", "csqtt1"));
+check("[4] an older node, offline: nothing, as today", both("dina2", "csqtt1", null), age("dina2", "csqtt1"));
+check("[4] …and its user's row counts the online one", last("u5") === 0, last("u5"));
+
+// [5]
+check("[5] a pair: online on the failover node → that member's age (4), not the primary's (9000)", tgt("egor", "csqtt1").served === "n2" && both("egor", "csqtt1", 4),
+  [tgt("egor", "csqtt1").served, age("egor", "csqtt1")]);
+check("[5] a pair: offline on both → the member the row is read from (the primary: 600)", tgt("fedor", "csqtt1").served === "n1" && both("fedor", "csqtt1", 600),
+  [tgt("fedor", "csqtt1").served, age("fedor", "csqtt1")]);
+
+// [6]
+check("[6] a string, a negative: never an age", both("bad1", "csqtt1", null) && both("bad2", "csqtt1", null), [age("bad1", "csqtt1"), age("bad2", "csqtt1")]);
+check("[6] NaN on an online device: the old rule («0s»), never NaN", both("bad3", "csqtt1", 0), age("bad3", "csqtt1"));
+
+done(!!MODE, MODE || "");
