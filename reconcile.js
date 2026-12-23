@@ -417,6 +417,7 @@ function reconcile(roster, stats, now, cfg) {
       router: p.router === true,        // a router: several devices behind this address — the torrent guard never flags it (S11b)
       limits: p.limits || null,         // the device's own speed limit (docs/LIMITS-PLAN.md §3.4) — read by js/limits.js
       volume: p.volume || null,         // …and its own volume limit (§3.5)
+      csqtt_streams: p.csqtt_streams || 0, csqtt_devices: p.csqtt_devices || 0,   // its caps on csqtt servers (js/csqtt-owner.js); 0 = none of its own
       overrides: p.overrides || null,   // peer-wide render overrides (the fallback under each target's own) — see the target field
       targets: targets, created_at: p.created_at || null, modified_at: p.modified_at || null,
       status: status, reason: reason, online: onlineAny, lastHandshakeAge: lastAge,

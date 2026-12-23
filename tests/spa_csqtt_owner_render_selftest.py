@@ -1,0 +1,305 @@
+#!/usr/bin/env python3
+"""csqtt 2.6.1's owner controls in a real browser (card csqtt-limits; js/csqtt-owner.js): the real SPA on a real
+swg-panel-server, the node played by POSTing snapshots.
+
+  [1] server     the server's window has the section: the number, the two switches, who each cuts this week, «Counting since…»
+                 only under 7 days; one Save writes them, and only what changed; a wrong number says so and saves nothing
+  [2] ask        a switch that cuts somebody asks first, two switches ask one after the other, binding turned off asks too; a
+                 question left unanswered saves nothing
+  [3] older      a csqtt 2.6.0 server, and a node whose swg-noded can't hand them on: one line saying why, no field
+  [4] device     the device's window: its two numbers with the server's as the placeholder, saved and cleared; the bound devices
+                 with «Unbind» only while the server binds; it asks, sends that exact binding and shows «Unbinding…» until the
+                 node reports it gone
+  [5] both languages, no field wider than its window at 360 px; every text has its Russian; the console is clean
+
+Run: python3 tests/spa_csqtt_owner_render_selftest.py    (0 = pass; SPA_SHOTS=<dir> keeps screenshots)
+     --perturb <name>  plants one regression and expects RED on its section (PLANTS)
+"""
+import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+os.environ["SWG_NFT_CLI_ONLY"] = "1"
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+sys.path.insert(0, HERE)
+from cdp_pipe import Browser, Tab   # noqa: E402
+
+PLANTS = {   # name: (section, file, anchor, replacement)
+    "section": ("[1]", "js/csqtt-owner.js", 'if (why) return html\x60<div class="hint" style="margin:0">${why}</div>\x60;\n  const since', 'return null;\n  const since'),
+    "only": ("[1]", "js/csqtt-owner.js", "...(changed.strict ? { strict_apps: now.strict } : {}),", "strict_apps: now.strict,"),
+    "since": ("[1]", "js/csqtt-owner.js", "${since && panelNowS() - since < WEEK ?", "${since ?"),
+    "ask": ("[2]", "js/csqtt-owner.js", "&& (fresh || oldApps(row, i).length));", "&& false);"),
+    "off": ("[2]", "js/csqtt-owner.js", '  if (o.was.bind && !o.now.bind) asks.push(["unbind"]);', ""),
+    "patch": ("[3]", "js/csqtt-owner.js", "w = [2, 6, 1];", "w = [2, 6, 0];"),
+    "noded": ("[3]", "js/csqtt-owner.js", '(Store.stats[node] || {}).csqtt_owner ? "" :', 'true ? "" :'),
+    "bound": ("[4]", "js/csqtt-owner.js", "if (!row || !(row.store || {}).bind_devices) return null;", "if (!row) return null;"),
+    "asked": ("[4]", "js/csqtt-owner.js", 'asked.includes(id + "@" + at)', "false"),
+}
+MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
+SHOTS = os.environ.get("SPA_SHOTS") or ""
+FAILS = []
+
+
+def check(name, cond, detail=""):
+    print(("  PASS " if cond else "  FAIL ") + name + (("  — " + str(detail)[:500]) if detail and not cond else ""), flush=True)
+    if not cond:
+        FAILS.append(name)
+
+
+D = tempfile.mkdtemp(prefix="spaown-")
+WEB = ROOT
+if MODE:
+    _sec, _f, _old, _new = PLANTS[MODE]
+    _src = open(os.path.join(ROOT, _f), encoding="utf-8").read()
+    if _src.count(_old) != 1:
+        print("PERTURB FAILED — anchor for %s matched %d times" % (MODE, _src.count(_old))); sys.exit(1)
+    WEB = os.path.join(D, "web"); os.makedirs(WEB)
+    for it in os.listdir(ROOT):
+        p = os.path.join(ROOT, it)
+        if os.path.isdir(p) and it in ("js", "m", "vendor", "fonts", "img", "icons"):
+            shutil.copytree(p, os.path.join(WEB, it))
+        elif os.path.isfile(p) and (it.endswith((".html", ".js", ".css", ".svg", ".png", ".ico", ".json", ".woff2")) or it == "VERSION"):
+            shutil.copy(p, os.path.join(WEB, it))
+    open(os.path.join(WEB, _f), "w", encoding="utf-8").write(_src.replace(_old, _new))
+for d in ("state", "conf", "stats"):
+    os.makedirs(os.path.join(D, d))
+json.dump({"nodes_path": D + "/state/nodes.json", "roster_path": D + "/state/users.json", "panel_settings_path": D + "/state/panel-settings.json",
+           "config_dir": D + "/conf", "stats_dir": D + "/stats", "store_configs": False}, open(os.path.join(D, "fleet.json"), "w"))
+sk = socket.socket(); sk.bind(("127.0.0.1", 0)); PORT = sk.getsockname()[1]; sk.close()
+srv = subprocess.Popen([sys.executable, os.path.join(ROOT, "swg-panel-server")], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                       env=dict(os.environ, SWG_PANEL_FLEET=D + "/fleet.json", SWG_PANEL_WEB=WEB, SWG_PANEL_HOST="127.0.0.1", SWG_PANEL_PORT=str(PORT),
+                                SWG_PANEL_AUTH="", SWG_PANEL_TLS_CERT="", SWG_PANEL_TLS_KEY=""))
+ORIGIN = "http://127.0.0.1:%d" % PORT
+
+
+def call(method, path, body=None, token=None):
+    c = http.client.HTTPConnection("127.0.0.1", PORT, timeout=60)
+    c.request(method, path, body=json.dumps(body) if body is not None else None,
+              headers={"Content-Type": "application/json", **({"Authorization": "Bearer " + token} if token else {})})
+    r = c.getresponse(); raw = r.read(); c.close()
+    try:
+        return r.status, json.loads(raw or b"{}")
+    except ValueError:
+        return r.status, {"raw": raw[:200]}
+
+
+stop, br, BAD = threading.Event(), None, []
+try:
+    for _ in range(150):
+        try:
+            if call("GET", "/api/state")[0] == 200:
+                break
+        except Exception:
+            time.sleep(0.1)
+
+    def must(r, what):
+        assert r[0] == 200 and r[1].get("ok", True) is True, (what, r)
+        return r[1].get("data")
+    n = must(call("POST", "/api/nodes/create", {"name": "q-node", "endpoint_host": "203.0.113.7"}), "node")
+    NID, TOK = n["id"], n["token"]
+    NOW = int(time.time())
+    D1, D2 = "3491150b" + "0" * 24, "a07f22c1" + "1" * 24
+    S = {"ver": "2.6.1", "owner": True, "store": {"ice_lock": True, "dtls_only": True, "since": NOW - 30 * 86400, "words_since": NOW - 3 * 86400}, "pw": {}}
+
+    def sync():
+        s = {"hostname": "q-node", "generated_at": int(time.time()), "noded_version": "1.8.14-beta", "kind": "baremetal", "turn_manage": True, "interfaces": {},
+             "turn_proxies": [], "node_ips": ["203.0.113.7"], "node_ifaces": ["eth0"], "csqtt_lines": ["2.1", "2.5"], "csqtt_switches": 1,
+             "csqtt": [{"iface": "csqtt1", "kind": "csqtt", "fork": "csqtt", "active": "active", "line": "2.5", "version": S["ver"], "listen": "0.0.0.0:46000",
+                        "tun_addr": "10.66.80.1/24", "store": S["store"], "passwords": S["pw"]}]}
+        if S["owner"]:
+            s["csqtt_owner"] = 1
+        return call("POST", "/api/node/sync", {"snapshot": s}, token=TOK)
+    must(sync(), "sync")
+    must(call("POST", "/api/csqtt/set", {"node": NID, "iface": "csqtt1", "tun_addr": "10.66.80.1/24", "listen": "0.0.0.0:46000", "max_passwords": 500,
+                                         "stopped": False, "fork": "csqtt"}), "server")
+    uid = must(call("POST", "/api/users/create", {"name": "Anna"}), "user")["id"]
+    for t in ("phone", "laptop"):
+        must(call("POST", "/api/csqtt-peer/create", {"node": NID, "iface": "csqtt1", "title": t, "user_id": uid}), "device")
+
+    def peers():
+        return {p["title"]: p for p in json.load(open(D + "/state/users.json"))["peers"].values()}
+
+    def rec():
+        return json.load(open(D + "/state/nodes.json"))[NID]["csqtt"]["csqtt1"]
+    PW = {t: p["csqtt_password"] for t, p in peers().items()}
+    S["pw"] = {PW["phone"]: {"ip": "10.66.80.2", "old": [NOW - 7200, NOW - 7200]}, PW["laptop"]: {"ip": "10.66.80.3", "old": [None, NOW - 90000]}}
+    must(sync(), "sync")
+
+    def keep():
+        while not stop.wait(1):
+            try:
+                sync()
+            except Exception:
+                pass
+    threading.Thread(target=keep, daemon=True).start()
+    br = Browser()
+    MOD = "(async n => import(performance.getEntriesByType('resource').map(r => r.name).find(u => new RegExp('/js/' + n + '\\\\.js\\\\?v=').test(u))))"
+
+    def app(lang, size=(1280, 900)):
+        tab = Tab(br)
+        br.send("Emulation.setDeviceMetricsOverride", {"width": size[0], "height": size[1], "deviceScaleFactor": 1.5, "mobile": size[0] < 500}, session=tab.s)
+        br.send("Page.addScriptToEvaluateOnNewDocument", {"source": "try { localStorage.setItem('swg-lang', %s); } catch (_) {}" % json.dumps(lang)}, session=tab.s)
+        tab.goto(ORIGIN + "/#/users")
+        for _ in range(200):
+            try:
+                if tab.ev("!!document.querySelector('.urow')"):
+                    break
+            except Exception:
+                pass
+            time.sleep(0.1)
+        settle(tab, 1500)
+        return tab
+
+    def settle(tab, ms=600):
+        tab.ev("new Promise(r => setTimeout(r, %d))" % ms, timeout=15)
+
+    def mod(tab, module, body):
+        return tab.ev("(async () => { const M = await %s(%s); %s })()" % (MOD, json.dumps(module), body), timeout=30)
+
+    def sheet(tab):
+        return tab.ev("(([...document.querySelectorAll('.overlay.show .sheet')].pop()) || {}).innerText || ''")
+
+    def openm(tab, module, comp, props):    # a sheet by its component, with live data from the store
+        tab.ev("""(async () => { const M = await %s(%s), U = await %s('ui'), S = await %s('store');
+          const { h } = await import('preact'); U.closeAllModals(); await new Promise(r => setTimeout(r, 300));
+          const nrec = S.Store.nodes.find(n => n.id === %s); U.openModal(h(M[%s], %s)); return true; })()"""
+               % (MOD, json.dumps(module), MOD, MOD, json.dumps(NID), json.dumps(comp), props), timeout=30)
+        settle(tab)
+
+    def shot(tab, name):
+        if SHOTS:
+            open(os.path.join(SHOTS, name + ".png"), "wb").write(base64.b64decode(br.send("Page.captureScreenshot", {"format": "png"}, session=tab.s)["data"]))
+
+    def done(tab):
+        for e in tab.mine("Runtime.exceptionThrown"):
+            BAD.append(json.dumps(e.get("params", {}).get("exceptionDetails", {}))[:300])
+        for e in tab.mine("Runtime.consoleAPICalled"):
+            if e.get("params", {}).get("type") == "error":
+                BAD.append(json.dumps(e.get("params", {}).get("args", []))[:300])
+        tab.close()
+
+
+    SRV = {"en": "csqtt device access", "ru": None}
+    CLICK = """(t => { const o = [...document.querySelectorAll('.overlay.show')].pop(); if (!o) return false;
+      const b = [...o.querySelectorAll('button, .disc-h, .disc-head, summary, [role=button]')].filter(x => x.offsetParent && x.textContent.trim().toLowerCase().includes(t.toLowerCase())).pop();
+      if (!b) return false; b.click(); return true; })(%s)"""
+    SW = """(t => { const o = [...document.querySelectorAll('.overlay.show')].pop(); const l = [...o.querySelectorAll('label.toggle-row')].find(x => x.textContent.includes(t));
+      if (!l) return false; (l.querySelector('input, button, [role=switch], .switch') || l).click(); return true; })(%s)"""
+    INP = """(([t, v]) => { const o = [...document.querySelectorAll('.overlay.show')].pop(); const f = [...o.querySelectorAll('.field')].find(x => { const l = x.querySelector('label'); return l && l.textContent.trim() === t; });
+      const i = f && f.querySelector('input'); if (!i) return null; if (v !== null) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } return [i.value, i.placeholder]; })(%s)"""
+    WIDE = """[...document.querySelectorAll('.overlay.show .sheet *')].filter(e => e.offsetParent && !e.closest('.targetopt') && e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).slice(0, 4)"""
+    COUNT = "document.querySelectorAll('.overlay.show').length"
+    ev = lambda tab, js, a: tab.ev(js % json.dumps(a))
+
+    def server(tab, title):
+        openm(tab, "turn", "EditCsqttSheet", "{ node: %s, iface: 'csqtt1' }" % json.dumps(NID)); settle(tab, 400)
+        got = ev(tab, CLICK, title); settle(tab, 500)
+        return got
+
+    def device(tab, name):
+        openm(tab, "sheets-crud", "EditPeerSheet", "{ peer: S.Store.recon.peers.find(p => p.title === %s), done: () => U.closeAllModals(), flash: () => {} }" % json.dumps(name)); settle(tab, 400)
+
+    def until(f, s=12):
+        for _ in range(int(s * 5)):
+            if f():
+                return True
+            time.sleep(0.2)
+        return False
+    RU = {}
+    for m in re.finditer(r'^\s+"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)"', open(os.path.join(ROOT, "js/lang/ru.js"), encoding="utf-8").read(), re.M):
+        RU[json.loads('"%s"' % m[1])] = json.loads('"%s"' % m[2])
+    L = lambda lang, s: RU.get(s, "MISSING " + s) if lang == "ru" else s
+
+    print("[1] the server's window")
+    for lang in ("en", "ru"):
+        t = lambda s: L(lang, s)
+        tab = app(lang); server(tab, t("csqtt device access")); s = sheet(tab); shot(tab, "server-" + lang)
+        check("[1] %s: the number, both switches, who each would cut, since when it counts" % lang,
+              t("Only new apps").lower() in s.lower() and t("Bind to device").lower() in s.lower() and ev(tab, INP, [t("Connections at once"), None]) == ["3", "3"]
+              and t("Counting since {v1} — under 7 days.").split("{v1}")[0] in s and len(re.findall(r"\b[12] (?:devices? connected|устройств)", s)) == 2, s[-280:])
+        done(tab)
+    S["store"]["words_since"] = NOW - 9 * 86400; sync()
+    tab = app("en"); server(tab, "csqtt device access"); s = sheet(tab)
+    check("[1] counting for over a week: no such line", "only new apps" in s.lower() and "Counting since" not in s, s[-900:])
+    ev(tab, INP, ["Connections at once", "0"]); settle(tab, 300); s = sheet(tab)
+    ev(tab, CLICK, "Save"); settle(tab, 700)
+    check("[1] a wrong number says so, and is not saved", "a whole number from 1 to 100" in s and "csqtt_devices" not in rec(), (s[-600:], rec()))
+    ev(tab, INP, ["Connections at once", "5"]); settle(tab, 300); ev(tab, CLICK, "Save")
+    check("[1] Save writes the number, and no switch nobody touched", until(lambda: rec().get("csqtt_devices") == 5) and "strict_apps" not in rec() and "bind_devices" not in rec(), rec())
+    done(tab)
+
+    print("[2] what is asked")
+    for lang in ("en", "ru"):
+        t = lambda s: L(lang, s)
+        tab = app(lang); server(tab, t("csqtt device access")); ev(tab, SW, t("Only new apps")); ev(tab, SW, t("Bind to device")); settle(tab, 300)
+        ev(tab, CLICK, t("Save")); settle(tab, 600); q1 = sheet(tab); shot(tab, "ask-strict-" + lang)
+        check("[2] %s: asks before old apps are cut, naming them, and saves nothing yet" % lang, t("Take only new apps?") in q1 and "phone" in q1 and "laptop" not in q1 and "strict_apps" not in rec(), q1)
+        if lang == "ru":
+            done(tab); break
+        ev(tab, CLICK, "Turn on and save"); settle(tab, 600); q2 = sheet(tab); shot(tab, "ask-bind-" + lang)
+        check("[2] …then before binding, for whom it cuts", "Turn on binding?" in q2 and "laptop" in q2 and "strict_apps" not in rec(), q2)
+        ev(tab, CLICK, "Turn on and save")
+        check("[2] …then saves both", until(lambda: rec().get("strict_apps") is True and rec().get("bind_devices") is True), rec())
+        done(tab); must(call("POST", "/api/csqtt/set", {"node": NID, "iface": "csqtt1", "listen": "0.0.0.0:46000", "strict_apps": False}), "off")
+        must(call("POST", "/api/csqtt/set", {"node": NID, "iface": "csqtt1", "listen": "0.0.0.0:46000", "bind_devices": False}), "off")
+    must(call("POST", "/api/csqtt/set", {"node": NID, "iface": "csqtt1", "listen": "0.0.0.0:46000", "bind_devices": True}), "bind on")
+    S["store"]["bind_devices"] = True; sync()
+    tab = app("en"); server(tab, "csqtt device access"); ev(tab, SW, "Bind to device"); settle(tab, 300); ev(tab, CLICK, "Save"); settle(tab, 600); q = sheet(tab)
+    check("[2] binding turned off asks: every binding is forgotten", "Turn off binding?" in q and rec().get("bind_devices") is True, q)
+    done(tab)
+
+    print("[3] older builds")
+    for k, v, w in (("ver", "2.6.0", "from csqtt 2.6.1 on"), ("owner", False, "Update this node first")):
+        keepv = S[k]; S[k] = v; sync()
+        tab = app("en"); server(tab, "csqtt device access"); s = sheet(tab); device(tab, "phone"); s2 = sheet(tab)
+        check("[3] %s: a line saying why, and no field, in both windows" % w, w in s and "only new apps" not in s.lower() and w in s2 and "streams, at most" not in s2.lower(), (s[-500:], s2[-500:]))
+        done(tab); S[k] = keepv; sync()
+
+    print("[4] the device's window")
+    S["pw"][PW["phone"]]["bound"] = [[D1, NOW - 5 * 86400, NOW - 7200], [D2, NOW - 86400, NOW - 60]]; sync()
+    for lang in ("en", "ru"):
+        t = lambda s: L(lang, s)
+        for size in ((1280, 1400), (360, 1600)):
+            tab = app(lang, size); device(tab, "phone"); s = sheet(tab); shot(tab, "device-%s-%d" % (lang, size[0]))
+            check("[4] %s %d: the server's number stands in the empty field; two bound devices" % (lang, size[0]), ev(tab, INP, [t("Connections at once"), None]) == ["", "5"]
+                  and "3491150b" in s and "a07f22c1" in s and t("Bound devices: {v1} of {v2}").replace("{v1}", "2").replace("{v2}", "5").lower() in s.lower(), s[-1200:])
+            w = tab.ev(WIDE); server(tab, t("csqtt device access")); shot(tab, "server-%s-%d" % (lang, size[0])); w += tab.ev(WIDE)
+            check("[5] %s %d: nothing wider than the window" % (lang, size[0]), not w, w)
+            done(tab)
+    tab = app("en"); device(tab, "phone"); ev(tab, INP, ["Streams, at most", "2"]); settle(tab, 200); s = sheet(tab)
+    ev(tab, INP, ["Streams, at most", "20"]); ev(tab, INP, ["Connections at once", "2"]); settle(tab, 200); ev(tab, CLICK, "Save")
+    ok = until(lambda: (peers()["phone"].get("csqtt_streams"), peers()["phone"].get("csqtt_devices")) == (20, 2)); done(tab)
+    tab = app("en"); device(tab, "phone"); got = [ev(tab, INP, [x, None])[0] for x in ("Streams, at most", "Connections at once")]
+    ev(tab, INP, ["Streams, at most", ""]); ev(tab, INP, ["Connections at once", ""]); settle(tab, 200); ev(tab, CLICK, "Save")
+    check("[4] its numbers are checked, saved, shown again and cleared", "a whole number from 3 to 100" in s and ok and got == ["20", "2"]
+          and until(lambda: not ({"csqtt_streams", "csqtt_devices"} & set(peers()["phone"]))), (ok, got, peers()["phone"]))
+    done(tab)
+    tab = app("en"); device(tab, "phone"); ev(tab, CLICK, "Unbind"); settle(tab, 500); q = sheet(tab); shot(tab, "ask-unbind-en")
+    ev(tab, CLICK, "Unbind"); settle(tab, 1200)
+    rep = lambda: must(call("GET", "/api/state"), "state")
+    asked = lambda: next(n for n in rep()["nodes"] if n["id"] == NID).get("csqtt_unbinds") or {}
+    check("[4] Unbind asks, saying what to do next, and sends that exact binding", "Unbind device a07f22c1?" in q and "10 minutes" in q
+          and until(lambda: asked() == {"csqtt1": ["%s@%d" % (D2, NOW - 86400)]}), (q, asked()))
+    check("[4] …and the window says so until it is gone", until(lambda: "Unbinding…" in sheet(tab)), sheet(tab)[-700:])
+    S["pw"][PW["phone"]]["bound"].pop(); sync()
+    check("[4] …then it is off the list", until(lambda: "a07f22c1" not in sheet(tab) and "3491150b" in sheet(tab)), sheet(tab)[-700:]); done(tab)
+    must(call("POST", "/api/csqtt/set", {"node": NID, "iface": "csqtt1", "listen": "0.0.0.0:46000", "bind_devices": False}), "bind off")
+    S["store"]["bind_devices"] = False; sync()
+    tab = app("en"); device(tab, "phone"); s = sheet(tab); done(tab)
+    check("[4] the server doesn't bind: no list", "streams, at most" in s.lower() and "3491150b" not in s, s[-700:])
+
+    src = open(os.path.join(ROOT, "js/csqtt-owner.js"), encoding="utf-8").read()
+    keys = set(re.findall(r'\bT\("((?:[^"\\]|\\.)+)"', src)); tn = set(re.findall(r'\bTn\("((?:[^"\\]|\\.)+)"', src))
+    miss = [k for k in keys | tn | {"one|" + k for k in tn} if k not in RU]
+    check("[5] every text has its Russian", len(keys) > 30 and not miss, miss)
+    check("[5] the console is clean", not BAD, BAD[:3])
+finally:
+    stop.set()
+    if br:
+        br.close()
+    srv.kill()
+    shutil.rmtree(D, ignore_errors=True)
+if MODE:
+    hit = [f for f in FAILS if f.startswith(PLANTS[MODE][0])]
+    print("\nPERTURB %s (%s)" % ("OK" if hit else "FAILED", MODE)); sys.exit(0 if hit else 1)
+print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d" % len(FAILS)))
+sys.exit(1 if FAILS else 0)

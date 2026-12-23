@@ -21363,6 +21363,7 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
     snap["wdtt_forks"] = sorted(WDTT_FORK_OWNER)     # the WDTT forks this noded can switch a server to — the panel asks for no other (item 23)
     snap["csqtt_ar_pw"] = 1                          # desired.json carries a password's own App routing (an exception) — the panel's card reads it
     snap["csqtt_switches"] = 1                       # line 2.5's desired.json carries the protections explicitly — the panel sends 2.6 builds only here (csqtt-26)
+    snap["csqtt_owner"] = 1                          # desired.json carries csqtt 2.6.1's limits, switches and unbinds, the read-back its further addresses — the panel sends them only here
     snap["csqtt_gives"] = 1                          # a reply's vk_account / dion_account goes to desired.json only, never the record — the panel relays one only here (card calls)
     # ⚠️ An instance WE hold that the panel does not claim. Nothing will ever start it: the node only runs
     # what the panel desires, and removals are explicit — so it sits installed, stopped and ownerless, while
@@ -27322,12 +27323,18 @@ def _csqtt_load():
     return {}
 
 _CSQTT_GIVES = ("vk_account", "dion_account")   # a sign-in the panel relays once (card calls): desired.json only, never the record
+_CSQTT_UNBIND_RE = re.compile(r"[0-9a-f]{32}@[0-9]{1,12}\Z")   # one exact binding, "<device id>@<bound_at>" (csqtt 2.6.1)
 
 def _csqtt_save(insts):
     # The record is the last reply, saved every pass: a server's VK/Dion sign-in the panel relays rides only into desired.json
-    # (_csqtt_desired_body), never into this file (docs/CALLS-PLAN.md §2.9, review Round 2).
+    # (_csqtt_desired_body), never into this file (docs/CALLS-PLAN.md §2.9, review Round 2). Nor a pending «Отвязать»: said
+    # once, it must not come back from the record after the panel stopped asking.
     insts = {k: ({kk: vv for kk, vv in v.items() if kk not in _CSQTT_GIVES} if isinstance(v, dict) else v)
              for k, v in (insts or {}).items()}
+    for v in insts.values():
+        pws = v.get("passwords") if isinstance(v, dict) else None
+        if any(isinstance(e, dict) and "unbind" in e for e in (pws or {}).values()):
+            v["passwords"] = {pw: ({kk: vv for kk, vv in e.items() if kk != "unbind"} if isinstance(e, dict) else e) for pw, e in pws.items()}
     with contextlib.suppress(Exception):
         os.makedirs(os.path.dirname(CSQTT_RECORD), exist_ok=True)
         _replace_if_changed(CSQTT_RECORD, json.dumps(insts))
@@ -27399,6 +27406,7 @@ def _csqtt_desired_body(inst):
     tpl = _csqtt_line_of(inst) != "mrtt"
     fit = (lambda r: r) if tpl else (lambda r: _mrtt_ar_fits(inst.get("iface"), r))
     own_by = [fit(_csqtt_app_routing(b, tpl)) for b in bodies] if isinstance(bodies, list) else []
+    guard = _csqtt_line_of(inst) == CSQTT_GUARD_LINE
     out = []
     for pw, e in (inst.get("passwords") or {}).items():
         e = e or {}
@@ -27409,6 +27417,16 @@ def _csqtt_desired_body(inst):
         own = own_by[ix] if type(ix) is int and 0 <= ix < len(own_by) else None
         if own:
             rec["app_routing"] = own
+        if guard:
+            # csqtt 2.6.1 (docs/OWNER-CONTROLS-PLAN.md §2, §5; older 2.5-line builds ignore the keys), each only when the panel
+            # sent it. One wrong type and the server refuses the whole file, so anything else is dropped here.
+            for k, lo in (("workers", 3), ("device_limit", 1)):
+                if type(e.get(k)) is int and lo <= e[k] <= 100:
+                    rec[k] = e[k]
+            if isinstance(e.get("unbind"), list):
+                ub = [u for u in e["unbind"] if isinstance(u, str) and _CSQTT_UNBIND_RE.match(u)]
+                if ub:
+                    rec["unbind"] = ub
         out.append(rec)
     body = {"passwords": out}
     ar = fit(_csqtt_app_routing(inst.get("app_routing"), tpl))
@@ -27426,6 +27444,9 @@ def _csqtt_desired_body(inst):
             g = inst.get(k)
             if isinstance(g, dict) and isinstance(g.get("id"), str) and g["id"]:
                 body[k] = {x: g[x] for x in ("id", "cookies", "token", "remove") if x in g}
+        for k in ("strict_apps", "bind_devices"):   # csqtt 2.6.1's two switches: absent = off
+            if inst.get(k) is True:
+                body[k] = True
         ntc = _csqtt_notices(inst.get("notices"))
         if ntc:                                   # absent = none (csqtt 2.6 reads the file as the whole set): no key, no change
             body["notices"] = ntc
@@ -28508,7 +28529,7 @@ def _csqtt_read_store(cfgdir, line=""):
     dbp = os.path.join(cfgdir, "csqtt.db")
     if not os.path.isfile(dbp):
         return {}
-    pwds, devs, out_store = {}, {}, None
+    pwds, devs, out_store, owners = {}, {}, None, None
     with contextlib.suppress(Exception):
         import sqlite3
         c = sqlite3.connect(dbp, timeout=5)
@@ -28529,17 +28550,35 @@ def _csqtt_read_store(cfgdir, line=""):
                 # csqtt 2.6 (card 6 + p3-server-panel-fixes): when the server last saw each key without the check, with a
                 # phone clock off, over WRAP — read only where the store has the columns, sent only within the last week
                 ice = all(k in cols for k in _CSQTT_ICE_COLS)
+                own = all(k in cols for k in _CSQTT_OWNER_COLS)   # csqtt 2.6.1: the key's further addresses, its old apps
                 now = int(time.time())
                 for row in c.execute(
                         "SELECT password, ip, expires_at, up_bytes, down_bytes, is_deactivated, name, vk_hash"
-                        + "".join(", " + k for k in (_CSQTT_ICE_COLS if ice else ())) + " FROM passwords"):
+                        + "".join(", " + k for k in (_CSQTT_ICE_COLS if ice else ()) + (_CSQTT_OWNER_COLS if own else ()))
+                        + " FROM passwords"):
                     pw, ip, exp, up, dn, deact, name, vkh = row[:8]
                     pwds[str(pw)] = {"device_id": "", "ip": ip or "", "expires_at": exp or 0,
                                      "up_bytes": up or 0, "down_bytes": dn or 0,
                                      "is_deactivated": bool(deact), "name": name or "", "vk_hash": vkh or ""}
-                    t = [x if isinstance(x, int) and now - x < _CSQTT_ICE_WEEK else None for x in row[8:]]
+                    t = [x if isinstance(x, int) and now - x < _CSQTT_ICE_WEEK else None
+                         for x in (row[8:8 + len(_CSQTT_ICE_COLS)] if ice else ())]
                     if any(t):
                         pwds[str(pw)]["ice"] = t
+                    if own:
+                        extra, no_word, no_id = row[-len(_CSQTT_OWNER_COLS):]
+                        extra = [a.strip() for a in str(extra or "").split(",") if a.strip()]
+                        if extra:
+                            pwds[str(pw)]["extra_ips"] = extra
+                        o = [x if isinstance(x, int) and x > now - _CSQTT_ICE_WEEK else None for x in (no_word, no_id)]
+                        if any(o):
+                            pwds[str(pw)]["old"] = o
+                if own:
+                    owners = _csqtt_store_owners(pwds)
+                    with contextlib.suppress(Exception):     # only while «Привязка» is on; oldest binding first
+                        for _pw, _dev, _at, _last in c.execute("SELECT password, device, bound_at, last_at FROM bound_devices "
+                                                               "ORDER BY password, bound_at, device"):
+                            if str(_pw) in pwds:
+                                pwds[str(_pw)].setdefault("bound", []).append([str(_dev), int(_at), int(_last)])
                 with contextlib.suppress(Exception):     # its own guard: the meta rows never cost the passwords
                     out_store = _csqtt_store_meta(c) or None
                 with contextlib.suppress(Exception):     # csqtt 2.6 (card messages): no table on an older store → no key
@@ -28552,13 +28591,31 @@ def _csqtt_read_store(cfgdir, line=""):
                                 pwds[str(_pw)].setdefault("na", []).append(str(_mid))
         finally:
             c.close()
-    return {"passwords": pwds, "devices": devs, **({"store": out_store} if out_store else {})}
+    return {"passwords": pwds, "devices": devs, **({"store": out_store} if out_store else {}),
+            **({"owners": owners} if owners is not None else {})}
 
 
+def _csqtt_store_owners(pwds):
+    """{address: password} of a csqtt 2.6.1 store whose every key was read — what the moved-address guard compares
+    (_moved_check); a read cut short returns no such map, never a shorter one. A key's own address wins: a build before 2.6.1
+    keeps no account of the further ones, so after a rollback it can hand one to another key — that one is dropped from the
+    entry it is stale in, or both keys' devices would count at it."""
+    owners = {e["ip"]: pw for pw, e in pwds.items() if e.get("ip")}
+    for pw, e in pwds.items():
+        if e.get("extra_ips"):
+            e["extra_ips"] = [a for a in e["extra_ips"] if owners.setdefault(a, pw) == pw and a != e.get("ip")]
+            if not e["extra_ips"]:
+                del e["extra_ips"]
+    return owners
+
+
+_CSQTT_OWNER_COLS = ("extra_ips", "no_word_at", "no_id_at")   # csqtt 2.6.1: further addresses · last seen with an app that says
+#                                                                neither "I follow the owner's restrictions" / which device it is
 _CSQTT_ICE_COLS = ("old_app_at", "clock_off_at", "wrap_at")   # passwords' columns (csqtt 2.6), Unix s, NULL = never
 _CSQTT_ICE_WEEK = 7 * 86400                                    # the server panel's own window (web_panel.rs ICE_LIST_SECS)
 _CSQTT_META_KEYS = ("ice_lock", "dtls_only", "ice_count_since", "ice_unknown", "vk_calls", "teams_links",
-                    "dion_room", "prov", "vk_account", "dion_account")   # the last four: card calls (§2.6, §2.9)
+                    "dion_room", "prov", "vk_account", "dion_account",   # these four: card calls (§2.6, §2.9)
+                    "strict_apps", "bind_devices", "words_since", "device_limit")   # csqtt 2.6.1 (owner controls)
 # The server's account state as its store keeps it (no secret: the fork's Status), the keys the panel reads — and the last give
 # the server took (`given`) with its refusal (`given_err`); `captcha`: when VK last asked the account for one (Unix s, card vk-url).
 _CSQTT_ACCOUNT_KEYS = ("state", "user_id", "via", "guests", "refused", "given", "given_err", "email", "checked", "captcha")
@@ -28579,6 +28636,13 @@ def _csqtt_store_meta(c):
     with contextlib.suppress(TypeError, ValueError, IndexError):
         if rows.get("ice_unknown"):
             out["unknown"] = int(str(rows["ice_unknown"]).split()[0])   # "<count> <server start>"
+    for k in ("strict_apps", "bind_devices"):
+        if rows.get(k) == "1":                       # the row is there only while the switch is on
+            out[k] = True
+    for k, o in (("words_since", "words_since"), ("device_limit", "devices")):
+        with contextlib.suppress(TypeError, ValueError):
+            if rows.get(k):
+                out[o] = int(rows[k])                # since when it notes old apps · its own «Подключений одновременно»
     if "vk_calls" in rows:
         out["vk_calls"] = str(rows["vk_calls"] or "")
     if rows.get("teams_links"):
@@ -28687,6 +28751,11 @@ def _csqtt_db_users(stage):
                     continue
                 out[str(pw)] = {"vk_hash": str(vkh or "").strip(), "expires_at": int(exp or 0),
                                 "is_deactivated": bool(deact), "comment": str(name or "").strip()[:80]}
+            with contextlib.suppress(Exception):      # csqtt 2.6.1: a key's own two limits, where it has them (no such column: none)
+                if "extra_ips" in {r[1] for r in c.execute("PRAGMA table_info(passwords)")}:
+                    for pw, st, dl in c.execute("SELECT password, workers, device_limit FROM passwords"):
+                        if str(pw) in out:
+                            out[str(pw)].update({k: v for k, v in (("streams", st), ("devices", dl)) if type(v) is int and v > 0})
             with contextlib.suppress(Exception):      # 2.1.5+ and 2.5 both keep it in `meta` (saved at every start)
                 _m = c.execute("SELECT value FROM meta WHERE key = 'main_password'").fetchone()
                 if _m and str(_m[0] or "").strip() not in out:
@@ -28915,7 +28984,7 @@ def _csqtt_is_server(fl):
 def _csqtt_kept_settings(meta):
     """What a take-over carries of a csqtt 2.6 server's own settings: the two protections, its way of calls, its provider —
     and which accounts it is signed in to (`accounts`, the kinds alone: a sign-in stays on the server that took it)."""
-    return {**{k: meta[k] for k in ("ice_lock", "dtls_only", "vk_calls", "prov") if k in meta},
+    return {**{k: meta[k] for k in ("ice_lock", "dtls_only", "vk_calls", "prov", "strict_apps", "bind_devices", "devices") if k in meta},
             "accounts": [k for k in ("vk", "dion") if str((meta.get(k + "_account") or {}).get("state") or "none") != "none"]}
 
 
@@ -29134,7 +29203,8 @@ def _csqtt_serve_adopted(inst):
             continue
         m = m if isinstance(m, dict) else {}
         pwds[pw] = {"expires_at": int(m.get("expires_at") or 0), "vk_hash": str(m.get("vk_hash") or ""),
-                    "is_deactivated": bool(m.get("is_deactivated"))}
+                    "is_deactivated": bool(m.get("is_deactivated")),
+                    **{k: m[o] for k, o in (("workers", "streams"), ("device_limit", "devices")) if m.get(o)}}   # its own limits (2.6.1)
     inst["passwords"] = pwds
 
 
@@ -29506,6 +29576,90 @@ def reconcile_csqtt(want, remove=None):
         res["errors"].append("couldn't write the csqtt record (" + CSQTT_RECORD + ")")
     return res
 
+# ── A CSQTT ADDRESS THAT CHANGED HANDS (csqtt 2.6.1, docs/OWNER-CONTROLS-PLAN.md §2; O1's review F2) ───────────────────────
+# A key with several devices holds several addresses, and a nearly full server takes an idle one back and gives it to another
+# key. Every rule here that names an address (device access, guarded networks, a person's routing, a limit) was written for the
+# key that held it when the panel answered, and only the panel can write the next ones — so with the panel cut off, the new
+# holder would have the old one's access for as long as that lasts. This guard needs no panel: each pass compares who holds an
+# address NOW (the server's own store) with who held it when the rules were written, and one that moved gets no traffic until the
+# next answer rewrites them. Only an address the rules name; no peer is ever touched, and a store that could not be read
+# decides nothing. The trade-off: a phone given such an address during an outage has no traffic until the panel is back.
+MOVED_NFT_TABLE = "swg_moved"
+MOVED_FILE = os.path.join(STATE_DIR, "csqtt-addresses.json")   # 0600: it holds passwords. Read back after a restart of this program
+_CSQTT_OWNERS = {}                         # iface -> {address: password} of the last read-back · None: not read, or older than 2.6.1
+_MOVED = {"rules": None, "set": frozenset(), "loaded": None}   # rules: {(iface, address): password} as the live rules were written
+_MOVED_ADDR_RE = re.compile(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9.])")
+
+
+def _moved_text(held):
+    """The guard's table for these (iface, address) pairs, "" = gone. Its elements lapse by themselves: a program that is stopped,
+    or rolled back to one without this guard, leaves nothing behind for good."""
+    head = "table inet %s {}\ndelete table inet %s\n" % (MOVED_NFT_TABLE, MOVED_NFT_TABLE)
+    if not held:
+        return head
+    return head + ("table inet %s {\n  set gone { type ifname . ipv4_addr; flags timeout; timeout 15m; elements = { %s }; }\n"
+                   "  chain prerouting { type filter hook prerouting priority -310; policy accept; iifname . ip saddr @gone counter drop; }\n"
+                   "  chain forward { type filter hook forward priority -310; policy accept; oifname . ip daddr @gone counter drop; }\n}\n"
+                   % (MOVED_NFT_TABLE, ", ".join('"%s" . %s' % x for x in sorted(held))))
+
+
+def _moved_load(held):
+    """Converge the table: once at the start whatever an earlier process left, then on a change, and every pass while it holds
+    something (the elements' timeout)."""
+    held = frozenset(held)
+    if held or _MOVED["loaded"] != held:
+        r = run(["nft", "-f", "-"], input_text=_moved_text(held))
+        if r.returncode == 0:
+            new = held - (_MOVED["loaded"] or frozenset())
+            _MOVED["loaded"] = held
+            if new:
+                log(LOG_WARNING, "csqtt: address(es) given to another key since the panel's last answer — no traffic until it answers: %s",
+                    ", ".join("%s %s" % x for x in sorted(new)))
+        else:
+            _MOVED["loaded"] = None if held else held  # nothing held and no nft at all: no news, and not asked again
+            if held - _MOVED["set"]:                   # tried again every pass, said once
+                log(LOG_ERR, "csqtt: could not hold back %d address(es) that changed hands: %s", len(held), (r.stderr or "").strip()[:160])
+    _MOVED["set"] = held
+
+
+def _moved_check():
+    """After the read-back, before the panel is asked: hold back every address the rules name for another key than has it now."""
+    if _MOVED["rules"] is None:
+        _MOVED["rules"] = {}
+        with contextlib.suppress(Exception):
+            with open(MOVED_FILE) as f:
+                d = json.load(f)
+            if d.get("boot") == _boot_id():
+                _MOVED["rules"] = {(str(i), str(a)): str(pw) for i, a, pw in d["rules"]}
+            else:                                      # another boot: the rules went with it
+                os.unlink(MOVED_FILE)
+    held = set()
+    for (iface, addr), pw in _MOVED["rules"].items():
+        now = _CSQTT_OWNERS.get(iface)
+        if (now.get(addr) != pw) if now is not None else (iface, addr) in _MOVED["set"]:
+            held.add((iface, addr))
+    _moved_load(held)
+
+
+def _moved_rules(reply):
+    """The rules were just rewritten from this valid reply, for the holders its own snapshot named: take those as the rules'
+    holders, and let through whatever was held back."""
+    rules = {}
+    if any(_CSQTT_OWNERS.values()):
+        named = set(_MOVED_ADDR_RE.findall(json.dumps([reply.get("dev_reach"), reply.get("net_share"), reply.get("limits"),
+                                                       (reply.get("smart") or {}).get("srcs")])))
+        rules = {(i, a): pw for i, own in _CSQTT_OWNERS.items() for a, pw in (own or {}).items() if a in named}
+    if rules != _MOVED["rules"]:
+        with contextlib.suppress(OSError):
+            if rules:
+                _replace_if_changed(MOVED_FILE, json.dumps({"boot": _boot_id(), "rules": sorted([i, a, pw] for (i, a), pw in rules.items())}), 0o600)
+            elif os.path.exists(MOVED_FILE):
+                os.unlink(MOVED_FILE)
+        _MOVED["rules"] = rules
+    if _MOVED["set"]:
+        _moved_load(())
+
+
 def csqtt_snapshot():
     """Read each csqtt instance's runtime state back for the panel: service active + per-password device binding
     + traffic (from the csqtt store — passwords.json <=2.0.1, csqtt.db from 2.1.5; see _csqtt_read_store). The raw
@@ -29514,6 +29668,7 @@ def csqtt_snapshot():
     out = []
     insts = _csqtt_load()
     _seen = set()                          # the streams files this pass reads: the cache keeps only those
+    _CSQTT_OWNERS.clear()
     if not insts:
         _streams_prune(_CSQTT_STREAMS, _seen)
         return out
@@ -29528,6 +29683,7 @@ def csqtt_snapshot():
         _vf = _CSQTT_RUN_FAILED.get(_rl)          # one read: the reconcile may drop it meanwhile
         _sd = _csqtt_store_dir(_csqtt_dir(iface), _rl)
         pj = _csqtt_read_store(_sd, _rl)   # passwords.json (<=2.0.1, MRTT) or csqtt.db (2.1.5+, by line)
+        _CSQTT_OWNERS[iface] = pj.get("owners")
         pwds, devs = {}, {}
         for did, d in (pj.get("devices") or {}).items():
             d = d or {}
@@ -29556,6 +29712,9 @@ def csqtt_snapshot():
                         "ip": e.get("ip") or _dev.get("ip", ""), "online": online, "rx_speed": _rs, "tx_speed": _ts,
                         **({"seen_age": _age} if _age is not None else {}),
                         **({"ice": e["ice"]} if e.get("ice") else {}),   # csqtt 2.6: [old_app_at, clock_off_at, wrap_at] this week
+                        # csqtt 2.6.1: further addresses of a key with several devices · [no_word_at, no_id_at] this week ·
+                        # its bound devices [[id, bound_at, last_at]]
+                        **{k: e[k] for k in ("extra_ips", "old", "bound") if e.get(k)},
                         **({"na": e["na"]} if e.get("na") else {})}     # csqtt 2.6: the messages it confirmed, at the rev the server holds
         # Live streams (card 7): csqtt 2.6 writes streams.json as our WDTT builds do (a password the store lists gets its
         # own count, the rest only the total); MRTT's server.log has the total alone. 2.1 / 2.5 write neither.
@@ -30084,6 +30243,7 @@ def main():
         _relay_plan, _relay_sync_ok = None, False   # the relay watchdog runs below whatever happens in between
         _lim_wire = None                            # …and the limits, from a valid reply only (None: no call this pass)
         _deferred = 0                               # peer ops reconcile left for the next pass (N1): no sleep then
+        _moved_wire = None                          # the reply this pass wrote its rules from, once all are written
         snap = None                                 # …and the fast lane: a pass that raised reads as no snapshot, not the last
         if t0 - last_verify_t >= VERIFY_EVERY_S:    # periodic drift heal: force the next routing pass to re-assert
             _force_reverify(); last_route_sig = None   # (drop sig-markers + un-gate the routing reconcile this cycle)
@@ -30092,6 +30252,10 @@ def main():
         try:
             report_update_result(panel)             # a declarative rebuild finished while we were restarting — say how it went
             snap = build_snapshot(node_cfg, online_max, last_samples)
+            try:                                    # before the panel is asked, so that it works without one
+                _moved_check()
+            except Exception as _e:
+                log(LOG_ERR, "csqtt: the check for addresses that changed hands failed: %s: %s", type(_e).__name__, _e)
             use_ip = panel_ip if (panel_ip and panel_ip != bad_pip) else ""
             status, reply, _failed_ip = _sync_post(url, panel, snap, use_ip)
             if _failed_ip:                          # fail-safe: a bound source couldn't reach the panel → stop binding that IP
@@ -30406,6 +30570,8 @@ def main():
                         r['added'], r['removed'], ri['changed'], cas['changed'], ob['added'], cr['created'],
                         dl['deleted'], tp['done'], _errs)
                 interval = reply.get("interval", interval)
+                if not (_dar["errors"] or _shr["errors"]):   # device access or a guarded network not rewritten: the old holder's stand
+                    _moved_wire = reply
             elif status == 0:
                 log(LOG_ERR, 'sync error: %s', reply.get("error"))
                 # blessed address unreachable → settle onto a pending-swap candidate if it answers, else (loopback)
@@ -30458,6 +30624,11 @@ def main():
                 _LIMITS["err"] = dict(_LIMITS["err"], exception=_m[:160])   # the node's issues line says what the log says
             for _e in _lres["errors"]:
                 log(LOG_WARNING, "limits: %s", _e)
+        if _moved_wire is not None:                 # after the limits above, the last rules that name an address
+            try:
+                _moved_rules(_moved_wire)
+            except Exception as _e:
+                log(LOG_ERR, "csqtt: could not take over the addresses' holders: %s: %s", type(_e).__name__, _e)
         with _TURN_JOBS_LOCK:                       # while an async reinstall/update is in flight, sync fast so the
             _busy = bool(_TURN_JOBS)                 # panel actually SEES the "updating" phase (else a sub-interval
         _iv = 1.0 if _busy else interval            # download finishes entirely between two 5s posts → pending→updated)

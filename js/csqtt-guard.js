@@ -23,12 +23,12 @@ import htm from "htm";
 
 const html = htm.bind(h);
 
-const WEEK = 7 * 86400;
+export const WEEK = 7 * 86400;
 
 // Russian agrees a verb with its count (1, 21 → «не подключается»; 3, 11 → «не подключаются»): the `one|` key is the singular
 // sentence. English has no catalog — both keys strip to one text — so its sentences are worded to read right for 1 too.
 const isOne = n => n % 10 === 1 && n % 100 !== 11;
-const Tn = (key, n, noun = "device") => T((isOne(n) ? "one|" : "") + key, { v1: plural(n, noun) });
+export const Tn = (key, n, noun = "device") => T((isOne(n) ? "one|" : "") + key, { v1: plural(n, noun) });
 
 /** "2.6.0" → true from 2.6 on; "" or an unreadable version → false (a slot of unknown build has no switches). */
 export function csqttAtLeast26(ver) {
@@ -76,7 +76,7 @@ export function csqttGuardView(row) {
   };
 }
 
-const dayOf = sec => { try { return new Date(sec * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long" }); } catch (_) { return ""; } };
+export const dayOf = sec => { try { return new Date(sec * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long" }); } catch (_) { return ""; } };
 
 /** Line 1 (the DTLS check) and line 2 («DTLS only») as the server runs them — the words of plan §3. */
 export function guardLines(v) {
@@ -121,7 +121,7 @@ export function CsqttGuardWho({ node, iface, which }) {
 }
 
 /** One line under a switch, with its (i). */
-const GuardLine = ({ l, onWho }) => html`<div class=${"ro-field ro-act guard-line" + (l.warn ? " warn" : "")}>
+export const GuardLine = ({ l, onWho }) => html`<div class=${"ro-field ro-act guard-line" + (l.warn ? " warn" : "")}>
   <${Ic} i=${l.warn ? "warn" : l.ok ? "check" : "info"}/><span class="ro-note">${l.t}</span>
   <button type="button" class="iconbtn guard-q" title=${T("Who exactly")} aria-label=${T("Who exactly")} onClick=${onWho}><${Ic} i="info"/></button></div>`;
 

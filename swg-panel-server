@@ -1762,6 +1762,36 @@ def _csqtt_bound(ver):
     link is imported by hand."""
     m = re.match(r"(\d+)\.(\d+)", str(ver or ""))
     return bool(m) and (int(m.group(1)), int(m.group(2))) >= (2, 6)
+# csqtt 2.6.1's owner controls (docs/OWNER-CONTROLS-PLAN.md): the two switches, absent = off, and «Подключений одновременно» —
+# `csqtt_devices` on a server (absent = 3) and on a device (absent = its server's), `csqtt_streams` on a device (absent = no cap).
+CSQTT_OWNER_SWITCHES = ("strict_apps", "bind_devices")
+CSQTT_DEVICES_DEFAULT = 3
+def _csqtt_owner_build(ver):
+    """A build from 2.6.1 on. Its patch number decides, which _csqtt_bound does not read."""
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(ver or ""))
+    return bool(m) and tuple(int(x or 0) for x in m.groups()) >= (2, 6, 1)
+def _csqtt_count(v, lo):
+    """A count from `lo` to 100 as the doors take it → (int or None, ok): null, "" and 0 clear it."""
+    if v is None or v == "" or (v == 0 and not isinstance(v, bool)):
+        return None, True
+    if isinstance(v, str) and v.strip().isdecimal():
+        v = int(v)
+    return (v, True) if type(v) is int and lo <= v <= 100 else (None, False)
+def _csqtt_owner_why(nodes, snaps, nid, iface):
+    """Why a server cannot take the 2.6.1 switches now, or None: both ends must be able to — the node's noded to hand them on, the
+    build that runs to hold them. A failover pair is judged as one: a switch that holds on one of them only is not on."""
+    for n in (nid, failover_partners(nodes).get(nid)):
+        if not n:
+            continue
+        snap = (snaps or {}).get(n) or {}
+        row = _csqtt_row(snap, iface)
+        if not row:
+            return perr("The node has not reported this server yet — try again after its next sync.")
+        if not snap.get("csqtt_owner"):
+            return perr("Update this node first: its swg-noded cannot hand a server these settings yet.")
+        if str(row.get("line") or CSQTT_DEFAULT_LINE) != CSQTT_GUARD_LINE or not _csqtt_owner_build(row.get("version")):
+            return perr("This server takes these settings from csqtt 2.6.1 on.")
+    return None
 def _csqtt_allowed(snap, line, builds):
     """`builds` (a line's, newest first) narrowed to what one node's slot for `line` may be sent (plan §2.3), ONE rule for
     the sync's reply, the update rows, the rollback menu and its hold: none from 2.6 on to a node whose noded does not write
@@ -1819,6 +1849,10 @@ def _csqtt_keep_store(inst, store):
         inst["vk_calls"] = store["vk_calls"]
     if store.get("prov") == "dion":
         inst["prov"] = "dion"
+    inst.update({_k: True for _k in CSQTT_OWNER_SWITCHES if store.get(_k) is True})
+    _n, _ok = _csqtt_count(store.get("devices"), 1)
+    if _ok and _n and _n != CSQTT_DEVICES_DEFAULT:
+        inst["csqtt_devices"] = _n
 def _csqtt_line_names():
     """{line: the "X.Y" of its current build} where that differs from the line — line 2.5 runs 2.6 builds (D9), and the
     operator reads the build, not the line id (2026-12-15: «Version must read 2.6»). The line id stays the key everywhere."""
@@ -5520,10 +5554,12 @@ def peer_set(roster, pid, fields, now, book=None):
     # private: the owner keeps this device (and the networks behind it) to themselves, whatever the interface says.
     # router: several devices behind this one address; the torrent guard never flags it (S11b). Not `share` (above).
     # p2p_port: the device's incoming torrent port (P2P-OWN-ADDRESS Part C), given here to a record that has none.
+    # csqtt_streams, csqtt_devices: its own caps on a csqtt server (OWNER-CONTROLS) — dropped, a cap would lift by itself.
     # ⚠️ PRESERVED HERE OR IT IS LOST. This rebuild is a whitelist, so a field it does not name is dropped by the next
     # unrelated save — an update-target or a rekey would silently un-private a device, which is the direction that opens
     # something. `if v` also means an explicit False clears the key, which is how it is unset.
     for k in ("disabled", "disabled_at", "unblock_at", "expiry", "wdtt_password", "csqtt_password", "vk_hash", "sub_hide",
+              "csqtt_streams", "csqtt_devices",
               "routes", "share", "private", "router", "p2p_port", "limits", "volume"):
         v = fields.get(k, p.get(k))
         if v:
@@ -7880,6 +7916,7 @@ def node_remove(deps, nid):
     nodes = nodes_load(deps["nodes_path"])
     if nid not in nodes:
         return None
+    _csqtt_unbinds_drop(nid)
     _csqtt_gives_drop(nid)                     # card calls: what the panel held for its servers goes with it
     nm = nodes[nid].get("name", nid)
     sf = nodes[nid].get("stats_file", f"stats-{nid}.json")
@@ -8258,7 +8295,9 @@ def keyless_sources(p, t, idx):
         return [], "not_running"
     fork = str(inst.get("fork") or ("csqtt" if kind == "csqtt" else "amurcanov")).strip()
     ver = str(inst.get("version") or "")
-    paths = ([("raw", inst.get("iface"), pe.get("ip"))] if kind == "csqtt" else
+    # csqtt 2.6.1: a key with several devices holds several addresses, each of them the device's as the first is
+    more = pe.get("extra_ips") if kind == "csqtt" and isinstance(pe.get("extra_ips"), list) else ()
+    paths = ([("raw", inst.get("iface"), a) for a in (pe.get("ip"), *more)] if kind == "csqtt" else
              [("wg", inst.get("iface"), pe.get("ip")), ("raw", inst.get("raw_iface"), pe.get("raw_ip"))])
     out, why, known = [], "", False
     for path, dev, a in paths:
@@ -11564,10 +11603,13 @@ def _wdtt_reply(roster, nodes, node_id, fallback_vk="", rid=None, snap=None):
     return out
 
 
-def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None):
+def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None, owner=False):
     """The csqtt PASSWORD set the roster assigns to each csqtt* instance on one node (analogue of
     desired_wdtt_for_node). A BLOCKED/EXPIRED peer is KEPT (is_deactivated/expires_at set) so the server can deny
-    cleanly and unblock is instant. Returns { iface: { password: {expires_at, vk_hash, name, is_deactivated} } }."""
+    cleanly and unblock is instant. Returns { iface: { password: {expires_at, vk_hash, name, is_deactivated} } }.
+    `owner`: this node's noded hands csqtt 2.6.1 its limits (`csqtt_owner`) — then a 2.5-line server's passwords carry theirs
+    (`device_limit` always: the server reads an absent one as 1). A build before 2.6.1 ignores them, so they are sent whatever
+    build runs, and are in the file when 2.6.1 starts on it."""
     insts = ((nodes.get(node_id) or {}).get("csqtt")) or {}
     if not insts:
         return {}
@@ -11591,6 +11633,10 @@ def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None):
                 continue
             rec = out.setdefault(t["iface"], {})[p["csqtt_password"]] = {
                 "expires_at": exp, "vk_hash": vkh, "name": name, "is_deactivated": deact}
+            if owner and str(insts[t["iface"]].get("line") or CSQTT_DEFAULT_LINE) == CSQTT_GUARD_LINE:
+                rec["device_limit"] = p.get("csqtt_devices") or insts[t["iface"]].get("csqtt_devices") or CSQTT_DEVICES_DEFAULT
+                if p.get("csqtt_streams"):
+                    rec["workers"] = p["csqtt_streams"]
             by = exc.get(t["iface"])
             if by:
                 own = by[0].get(pid) or by[1].get(p.get("user_id"))
@@ -11710,6 +11756,81 @@ def _csqtt_gives_view(node_id):
     return out
 
 
+# ── «Отвязать» (csqtt 2.6.1, docs/OWNER-CONTROLS-PLAN.md §5) ──────────────────────────────────────────────────────────────
+# One exact binding, "<device id>@<bound_at>", named to the server until its node reports that binding gone — the same phone
+# bound again later is another binding, never touched by this. In memory: a panel restart before the node took it drops the
+# request, the device still reads as bound, and the button is pressed again.
+_CSQTT_UNBINDS = {}                    # (nid, iface, password) → {"<device id>@<bound_at>"}
+_CSQTT_UNBINDS_LOCK = threading.Lock()
+
+
+def _csqtt_bindings(row, pw):
+    """{"<device id>@<bound_at>"} a server's row reports for one password."""
+    pws = (row or {}).get("passwords")
+    e = pws.get(pw) if isinstance(pws, dict) else None
+    b = e.get("bound") if isinstance(e, dict) else None
+    return {"%s@%s" % (x[0], x[1]) for x in (b if isinstance(b, list) else ()) if isinstance(x, list) and len(x) >= 2}
+
+
+def _csqtt_unbind(deps, body):
+    """{peer_id, node, iface, device, bound_at}: free the place this device holds on that server. → (status, answer)."""
+    nid, iface = str(body.get("node") or ""), str(body.get("iface") or "")
+    roster = roster_load(deps["roster_path"])
+    p = (roster.get("peers") or {}).get(str(body.get("peer_id") or ""))
+    nodes = nodes_load(deps["nodes_path"])
+    home = failover_rid(nodes, nid)                        # a failover node's server serves its primary's devices
+    if (not isinstance(p, dict) or not p.get("csqtt_password")
+            or not any(t.get("node") == home and t.get("iface") == iface and _is_csqtt_target(t) for t in p.get("targets") or [])):
+        return 404, {"ok": False, "error": "unknown csqtt device", "code": "not_found"}
+    snap = (deps.get("node_snaps") or {}).get(nid) or {}
+    what = "%s@%s" % (body.get("device"), body.get("bound_at"))
+    if what not in _csqtt_bindings(_csqtt_row(snap, iface), p["csqtt_password"]):
+        return 409, {"ok": False, **perr("This device is not bound there any more."), "code": "not_bound"}
+    if not snap.get("csqtt_owner"):
+        return 409, {"ok": False, **perr("Update this node first: its swg-noded cannot hand a server these settings yet."), "code": "node_update"}
+    with _CSQTT_UNBINDS_LOCK:
+        _CSQTT_UNBINDS.setdefault((nid, iface, p["csqtt_password"]), set()).add(what)
+    ev_append(deps["roster_path"], "peer", str(body.get("peer_id")), "Unbound a device from its csqtt key", peer_label(roster, p), str(body.get("device"))[:8])
+    _invalidate_state_cache()
+    return 200, {"ok": True, "data": {"pending": what}}
+
+
+def _csqtt_unbinds_drop(node_id, iface=None):
+    """Forget what is asked of a server (or every server of a node) that is deleted."""
+    with _CSQTT_UNBINDS_LOCK:
+        for k in [k for k in _CSQTT_UNBINDS if k[0] == node_id and (iface is None or k[1] == iface)]:
+            _CSQTT_UNBINDS.pop(k, None)
+
+
+def _csqtt_unbinds_for(node_id, iface, row, pws):
+    """{password: [binding…]} still to be named to this server: those its node no longer reports are done, a password it no
+    longer serves takes its own along. No row in this report, or a row without the password (the node could not read the store),
+    says nothing, and changes nothing."""
+    out = {}
+    with _CSQTT_UNBINDS_LOCK:
+        for k in [k for k in _CSQTT_UNBINDS if k[0] == node_id and k[1] == iface]:
+            if k[2] not in pws or k[2] in ((row or {}).get("passwords") or {}):
+                left = _CSQTT_UNBINDS[k] & _csqtt_bindings(row, k[2]) if k[2] in pws else set()
+                if left != _CSQTT_UNBINDS[k]:
+                    _invalidate_state_cache()          # the sheet's «Отвязывается…» ends with this sync
+                if not left:
+                    _CSQTT_UNBINDS.pop(k)
+                    continue
+                _CSQTT_UNBINDS[k] = left
+            out[k[2]] = sorted(_CSQTT_UNBINDS[k])
+    return out
+
+
+def _csqtt_unbinds_view(node_id):
+    """{iface: ["<device id>@<bound_at>"…]} asked of this node's servers and not yet done."""
+    out = {}
+    with _CSQTT_UNBINDS_LOCK:
+        for (n, i, _pw), v in _CSQTT_UNBINDS.items():
+            if n == node_id:
+                out.setdefault(i, []).extend(sorted(v))
+    return out
+
+
 def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, snaps=None):
     """reply["csqtt"] for one node: each instance's config FROM THE NODE STORE + its password set DERIVED FROM
     THE ROSTER (passwords are roster-owned). The owner --password/--web-pass are node-owned → never shipped.
@@ -11722,7 +11843,8 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, sn
     insts = ((nodes.get(node_id) or {}).get("csqtt")) or {}
     if not insts:
         return {}
-    derived = desired_csqtt_for_node(roster, nodes, node_id, fallback_vk, rid)
+    _owner = bool((snap or {}).get("csqtt_owner"))   # csqtt 2.6.1's limits, switches and unbinds: only to a noded that hands them on
+    derived = desired_csqtt_for_node(roster, nodes, node_id, fallback_vk, rid, _owner)
     _hid = rid or node_id                # builds held as the primary's: B runs what A is held on
     _rsnap = _csqtt_rule_snap(nodes, snaps, node_id, snap if snap is not None else {})   # …and judged with its partner (§2.3, review F2); `snaps` = the cache
     _lines_ok = isinstance((snap or {}).get("csqtt_lines"), list)
@@ -11732,6 +11854,14 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, sn
         merged.pop("password", None); merged.pop("web_pass", None)   # node-owned secrets
         merged.pop("reach", None)                                    # planned into `dev_reach`, never shipped here (§10.8 Round 9)
         pws = merged["passwords"] = derived.get(iface) or {}         # authoritative: roster-derived
+        merged.pop("csqtt_devices", None)                            # resolved into each password's own above
+        if _owner:
+            for _pw, _ub in _csqtt_unbinds_for(node_id, iface, _csqtt_row(snap, iface), pws).items():
+                if _pw in pws:
+                    pws[_pw]["unbind"] = _ub
+        else:
+            for _k in CSQTT_OWNER_SWITCHES:
+                merged.pop(_k, None)
         if merged.get("app_routing"):
             merged["app_routing"] = _ar_for_node(merged["app_routing"])  # its Russian apps switch, as apps (§8)
         if merged.pop("app_routing_except", None):                  # resolved per password above — the list is the panel's
@@ -14996,6 +15126,7 @@ FO_TURN_FOLLOW = ("fork", "listen", "dns", "max_passwords", "params", "block", "
 FO_WDTT_FOLLOW = FO_TURN_FOLLOW + ("wg_addr", "wg_port", "raw_port", "raw_iface", "raw_addr",
                                    "diag_key")   # B answers the links' dk= after a repoint: A's key, not one of its own
 FO_CSQTT_FOLLOW = FO_TURN_FOLLOW + ("line", "tun_addr", "app_routing", "app_routing_except",
+                                     "csqtt_devices", "strict_apps", "bind_devices",   # 2.6.1's limits and switches
                                      "ice_lock", "dtls_only", "vk_calls", "prov")   # csqtt-26: B serves A's users with A's protections; card calls: and A's provider (never A's accounts — one sign-in, one server)
 
 
@@ -15717,6 +15848,7 @@ _FO_RO_DOORS = frozenset(("/api/nodes/rotate", "/api/node/update", "/api/nodes/f
                           "/api/node/awg-load", "/api/node/routing-reset", "/api/node/proc-clear",
                           "/api/iface/escrow/verified", "/api/routing/who",
                           "/api/iface/restore",    # a drift's Restore re-asserts the record: on B, A's own value
+                          "/api/csqtt-peer/unbind",    # its own server's bindings: each member binds on its own
                           "/api/wdtt/restore"))    # the browser's re-seal of the clone's own identity (§12.4) — sealed only
 # the node sheet's fields that are B's own (its name, its address and mesh, its datapath) — never one it follows
 _FO_NODE_LOCAL = frozenset(("id", "name", "color", "endpoint_host", "endpoint_hosts", "fast_lane", "log_mb", "mesh_port",
@@ -30516,10 +30648,11 @@ def api(method, path, qs, body, deps):
                         # DESIRED csqtt config (node store) so the SPA edit modal can prefill listen / address / egress /
                         # routing / filters. Config fields only — never the owner password / minted access passwords.
                         "csqtt_cfg": {ifn: {k: (reach_level(ov.get(k)) if k == "reach" else ov.get(k)) for k in ("listen", "tun_addr", "max_passwords", "stopped", "fork",
-                                                                    "block", "p2p", "egress_mode", "egress_node", "egress_ip",
+                                                                    "block", "p2p", "egress_mode", "egress_node", "egress_ip", "csqtt_devices", "strict_apps", "bind_devices",
                                                                     "wan_iface", "routing", "routing_exit_ips", "title", "params", "exit_id", "reach", "dns", "dns_orig", "bind_ip", "line",
                                                                     "app_routing", "app_routing_except", "ice_lock", "dtls_only", "vk_calls", "prov") if k in ov}
                                       for ifn, ov in _c.items()},
+                        "csqtt_unbinds": _csqtt_unbinds_view(nid),   # bindings asked to be freed, not yet reported gone
                         "csqtt_gives": _csqtt_gives_view(nid),   # card calls: a sign-in not yet taken by its server (no secret)
                         "wdtt_restoring": sorted((c.get("wdtt_restore") or {}).keys()),  # identity restores in flight (cleared when the node reports the blessed pubkey)
                         "wdtt_recreating": sorted((c.get("wdtt_recreate") or {}).keys()),  # fresh-identity recreates in flight (vault abandoned)
@@ -34278,6 +34411,14 @@ def api(method, path, qs, body, deps):
             if _why:
                 return 400, {"ok": False, **_why, "code": "bad_request"}
             changed["volume"] = _vol
+        for _k, _lo in (("csqtt_streams", 3), ("csqtt_devices", 1)):   # its own caps on a csqtt 2.6.1 server; null clears one
+            if _k in body:
+                _n, _ok = _csqtt_count(body.get(_k), _lo)
+                if not _ok:
+                    return 400, {"ok": False, **(perr("Streams: a whole number from 3 to 100, or empty") if _k == "csqtt_streams"
+                                                 else perr("Connections at once: a whole number from 1 to 100, or empty")),
+                                 "code": "bad_request", "field": _k}
+                changed[_k] = _n
         if "routes" in body:                    # the networks behind this device — refused at the door, tolerated once stored
             _rt = body.get("routes")
             if not isinstance(_rt, list) or any(not isinstance(x, str) for x in _rt):
@@ -34301,7 +34442,8 @@ def api(method, path, qs, body, deps):
         if "user_id" in changed:
             ev_append(roster_path, "peer", pid,
                       "Assigned peer" if changed["user_id"] else "Unassigned peer", peer_label(roster, p2))
-        elif ("overrides" in changed or "expiry" in changed or "routes" in changed or "share" in changed) and "title" not in changed:
+        elif ("overrides" in changed or "expiry" in changed or "routes" in changed or "share" in changed
+              or "csqtt_streams" in changed or "csqtt_devices" in changed) and "title" not in changed:
             ev_append(roster_path, "peer", pid, "Edited peer config", peer_label(roster, p2))
         if "router" in changed and bool(changed["router"]) != bool(p.get("router")):   # the torrent guard's reach changed
             ev_append(roster_path, "peer", pid, "Marked as a router" if changed["router"] else "Router mark removed",
@@ -36901,6 +37043,26 @@ def api(method, path, qs, body, deps):
                 inst[_k] = body[_k]
             elif _guard_new:
                 inst[_k] = True
+        if "csqtt_devices" in body:              # «Подключений одновременно» of a device that sets none: absent = 3
+            _n, _ok = _csqtt_count(body.get("csqtt_devices"), 1)
+            if not _ok:
+                return 400, {"ok": False, **perr("Connections at once: a whole number from 1 to 100, or empty"), "code": "bad_request", "field": "csqtt_devices"}
+            if _n and _n != CSQTT_DEVICES_DEFAULT:
+                inst["csqtt_devices"] = _n
+            else:
+                inst.pop("csqtt_devices", None)
+        for _k in CSQTT_OWNER_SWITCHES:          # csqtt 2.6.1's two switches: absent = off. On is refused where it would not hold
+            if _k in body:
+                if type(body[_k]) is not bool:
+                    return 400, {"ok": False, **perr("{v1} must be true or false", v1=_k), "code": "bad_request"}
+                if body[_k] and not inst.get(_k):
+                    _why = _csqtt_owner_why(nodes, deps.get("node_snaps"), nid, iface)
+                    if _why:
+                        return 409, {"ok": False, **_why, "code": "needs_261"}
+                if body[_k]:
+                    inst[_k] = True
+                else:
+                    inst.pop(_k, None)
         if "vk_calls" in body:                   # «Calls» (§2.4): absent = «Own call», what every swg csqtt server does today
             _vc = str(body.get("vk_calls") or "").strip()
             if _vc not in CSQTT_VK_CALLS:
@@ -37459,6 +37621,7 @@ def api(method, path, qs, body, deps):
             else: nodes[nid].pop("csqtt", None)
             nodes[nid].setdefault("csqtt_delete", {})[iface] = {"at": int(time.time())}   # EXPLICIT removal (absence is not an instruction)
             nodes_save(deps["nodes_path"], nodes)
+            _csqtt_unbinds_drop(nid, iface)
             _csqtt_gives_drop(nid, iface)          # card calls: a sign-in held for it never reaches a later csqttN
             roster = roster_load(roster_path)
             # …nor a message to it (messages, review F3): the next server made here takes the lowest free name
@@ -37520,6 +37683,9 @@ def api(method, path, qs, body, deps):
         roster_save(roster_path, roster)
         ev_append(roster_path, "peer", pid, "Created csqtt peer", peer_label(roster, p), ", ".join(t["node"] + "/" + t["iface"] for t in tgts))
         return 200, {"ok": True, "data": p}
+
+    if method == "POST" and path == "/api/csqtt-peer/unbind":
+        return _csqtt_unbind(deps, body)
 
     if method == "POST" and path == "/api/csqtt-peer/rotate":
         # Rotate a csqtt peer's access password → the old password drops from the desired set on the next sync,
@@ -41484,6 +41650,10 @@ class Handler(BaseHTTPRequestHandler):
                           "pubkey": "", "psk": "",
                           "targets": [{"node": nid, "iface": _cifn, "ip": "", "type": "csqtt"}],
                           "csqtt_password": _pw}
+                    for _k, _mk, _lo in (("csqtt_streams", "streams", 3), ("csqtt_devices", "devices", 1)):   # its own limits (2.6.1)
+                        _n, _ok = _csqtt_count(_meta.get(_mk), _lo)
+                        if _ok and _n:
+                            _f[_k] = _n
                     _vk = str(_meta.get("vk_hash") or "").strip()
                     if _vk and no_ctrl(_vk):
                         _f["vk_hash"] = _vk

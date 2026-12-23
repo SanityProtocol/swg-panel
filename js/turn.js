@@ -34,6 +34,7 @@ import { IfaceThroughput, RangedHistory, lossColor } from "./charts.js";
 import { buildConf, downloadConf, QR, qrDataURL, turnArtifact, subFeatureOn,
          ensureVaultUnlocked, wdttResealForNode } from "./crypto.js";
 import { idnHost } from "./idn.js";
+import { CsqttOwnerFields, useCsqttOwner, csqttOwnerWhy, csqttOwnerSummary, askCsqttOwner } from "./csqtt-owner.js";
 import { CsqttGuardFields, CsqttCallsField, CsqttProvField, CsqttAccounts, csqttGuardRow, csqttGuardShown, askCsqttGuard, csqttCreates26, csqttGuardState } from "./csqtt-guard.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
@@ -3216,12 +3217,14 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   const { line, setLine, lineDirty } = useCsqttPick(cfg, pick);   // the csqtt version, here too (operator, 2026-10-17)
   const g = useCsqttGuard(cfg, gpick);                     // starts from the csqtt-proxy sheet's unsaved draft, as `pick`
   const gHere = csqttGuardShown(c);
+  const own = useCsqttOwner(cfg);                          // connections, old apps, binding (csqtt-owner.js)
+  const ownHere = (lineDirty ? line : cfg.line) === "2.5", ownDirty = ownHere && !csqttOwnerWhy(node, iface) && own.dirty;
   // The sheet's other click-only edits — the egress mode, the Block traffic toggles, Device access, the version — are
   // judged the same way: against what the sheet opened with, so a flip and a flip back asks nothing.
   // `blk` as a SET: the Block toggles re-append an id, so a flip and a flip back reordered it and Cancel asked (F19)
   const clickKey = useRef(null), clickNow = JSON.stringify([reach, egressBody(eg), [...(blk || [])].sort()]);
   if (clickKey.current === null) clickKey.current = clickNow;
-  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);
+  dirtyRef.current = arNow !== arKey.current || axNow !== axKey.current || ownDirty || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);
   const sw = csqttSwitchState(node, iface);
   const is25 = csqttArLine(lineDirty ? line : cfg.line);              // the line it will run: App routing follows a switch
   const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";            // MRTT: no built-in list (arOn), no extra flags
@@ -3231,12 +3234,13 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
     const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, block: blk, reach, ...dns.body, ...egressBody(eg),
       ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(is25 && arNow !== arKey.current ? { app_routing: arBody(ar) } : {}),
-      ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}), ...(gHere ? g.body : {}) }), errMsg(setMsg), setBusy);
+      ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}), ...(gHere ? g.body : {}), ...(ownDirty ? own.body : {}) }), errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
     reportDropped(r); Store.poll();   // §5.4
   };
-  const save = () => askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, saveRest);   // the protections' question first
+  const save = () => { if (ownDirty && own.err) { setDisc(d => ({ ...d, owner: true })); return setMsg({ k: "err", t: own.err }); }
+    askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, () => (ownDirty ? askCsqttOwner(node, iface, own, saveRest) : saveRest())); };   // each switch's question first
   const saveRest = () => { const ee = egressSaveBlock(eg, emode); if (ee) return setMsg({ k: "err", t: ee });
     if (dns.err) return setMsg({ k: "err", t: dns.err });
     if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, doSave)) return;
@@ -3279,6 +3283,10 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
       summary=${ax.length ? html`${arSummary(ar, arTpl)}<span class="faint"> + ${plural(ax.length, "exception")}</span>` : arSummary(ar, arTpl)}>
       <${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl}/>
       <${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>
+    <//>` : null}
+    ${ownHere ? html`<${Disclosure} title=${T("csqtt device access")} open=${disc.owner} onToggle=${() => tog("owner")}
+      summary=${csqttOwnerWhy(node, iface) ? html`<span class="faint">${T("from csqtt 2.6.1")}</span>` : csqttOwnerSummary(own)}>
+      <${CsqttOwnerFields} node=${node} iface=${iface} o=${own}/>
     <//>` : null}
     ${/* ⚠️ THESE SHEETS HAD NO "Advanced settings" AT ALL, and `wan_iface` is a real per-instance field for
           them — the node runs the same `_egress_des` ladder for a WDTT/csqtt subnet as for an interface.

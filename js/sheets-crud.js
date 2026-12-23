@@ -13,6 +13,7 @@ import { esc, tkey, V, BASE, seen, panelNow, panelNowS, clock, configErrors, ord
 import { Store, api, bus, useStore } from "./store.js";
 import { NODE_COLOR_DEFAULT, NODE_CREATE_DEFAULT, toThemed } from "./theme.js";
 import { go } from "./router.js";
+import { useCsqttCaps, CsqttPeerCaps } from "./csqtt-owner.js";
 import { targetType, routerCapable, iTypeOf, kindOf, turnSeats, nodeStale, wdttOn, suggestIface, suggestSubnet, suggestPort,
          portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr, cidrNet, ghostIface,
          turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy } from "./model.js";
@@ -899,6 +900,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   const [expDate, setExpDate] = useState(expiryInputVal(peer.ownExpiry || 0));   // this peer's OWN expiry (blank = inherit the subscription's)
   const lim = useLimit(peer.limits);                // the device's own speed limit (docs/LIMITS-PLAN.md §3.4)
   const vol = useVolume(peer.volume);               // …and its own volume limit (§3.5)
+  const caps = useCsqttCaps(peer);                  // its streams and connections on csqtt servers (csqtt-owner.js)
   const [tlims, setTlims] = useState({});           // "node|iface" -> a deployment's own limit as staged by its gauge (R7); absent = as stored
   const tlimChanged = t => { const k = tkey(t.node, t.iface); return k in tlims && !limSame(tlims[k], t.limits); };
   const [msg, setMsg] = useState(flash || null); const [busy, setBusy] = useState(false);
@@ -948,7 +950,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     || (expDate !== expiryInputVal(peer.ownExpiry || 0))
     || (live.targets || []).some(ipChangedFor)
     || Object.keys(topts).some(optsChanged)
-    || lim.changed || vol.changed || (live.targets || []).some(tlimChanged);
+    || caps.changed || lim.changed || vol.changed || (live.targets || []).some(tlimChanged);
   const ownerExp = userId ? +(((Store.recon.users || []).find(u => u.id === userId) || {}).expiry || 0) : 0;
   const save = async () => {
     if (anyIpBad) return setMsg({ k: "err", t: T("Each address must be a valid IPv4.") });
@@ -959,6 +961,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     const limits = lim.changed ? lim.take() : undefined;   // the field shows why when it does not parse
     const volume = vol.changed ? vol.take() : undefined;
     if (limits === null || volume === null) return;
+    if (!caps.body) return setMsg({ k: "err", t: caps.errS || caps.errD });
     setBusy(true); setMsg({ k: "work", t: T("saving…") });
     let fails = 0, limErr = "";   // a refused limit keeps the sheet open with the panel's reason (everything else is saved)
     try {
@@ -976,6 +979,10 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       }
       if (limits || volume) {                        // the device's own speed and volume limits; {} clears one
         const r = await api.peerUpdate({ peer_id: peer.id, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) });
+        if (!r.ok) limErr = srvText(r) || T("A limit wasn't saved.");
+      }
+      if (caps.changed) {
+        const r = await api.peerUpdate({ peer_id: peer.id, ...caps.body });
         if (!r.ok) limErr = srvText(r) || T("A limit wasn't saved.");
       }
       for (const t of (live.targets || peer.targets)) {   // a deployment's own limit: update-target is its only door (R7)
@@ -1156,6 +1163,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     <${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="device"
       fallback=${fallbackFor("device", { user_id: userId || null })} gaps=${() => limitGaps(live.targets)}/>
     <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="device" kind="peer" id=${peer.id}/>
+    <${CsqttPeerCaps} peer=${live} caps=${caps}/>
     ${/* ⚠️ Reuses `Switch` and the .toggle-row label shape the panel already uses for a boolean with an explanation
           under it, rather than drawing a new control. The hint is the whole promise in one line, because "private"
           on its own would leave an operator guessing whether it hides the device or only its networks. */""}
