@@ -67,14 +67,14 @@ function portOf(hostport) {
 // When a deployment was last seen, as an AGE in seconds its node measured: the ONE reader behind a device's «Online» cell,
 // its user's row and the online lists (1.8.14, card csqtt-last-online — they read it three ways, and a csqtt or WDTT device
 // counted only in the first, as «0» or nothing: a user online through csqtt read the age of another config, «2d»).
-// wg/awg: the wire handshake's age. Keyless (WDTT / csqtt): the node's `seen_age` — the handshake's, or when bytes last
-// moved, kept by the node across its restarts — and from a node too old to send one, the rule there was before: «just now»
-// while it is online, unknown otherwise. null: never, or nobody knows.
+// wg/awg: the wire handshake's age. Keyless (WDTT / csqtt): the age reconcile() puts on the target (`seenAge`, see ageOn
+// there) — the node's `seen_age`: the handshake's, or when bytes last moved, kept by the node across its restarts; from a
+// node too old to send one, the rule there was before: «just now» while it is online, unknown otherwise.
+// null: never, or nobody knows.
 function targetSeenAge(t) {
   if (!t) return null;
   if (t.observed) return t.observed.handshake_age != null ? t.observed.handshake_age : null;
-  if (t.seenAge != null) return t.seenAge;
-  return (t.kwXfer && t.online) ? 0 : null;
+  return t.seenAge != null ? t.seenAge : null;
 }
 
 function reconcile(roster, stats, now, cfg) {
@@ -166,10 +166,13 @@ function reconcile(roster, stats, now, cfg) {
         // When its node last saw it, as an age (targetSeenAge reads it). A member that stopped reporting adds the time since
         // its last report: its figure stopped there, and a device on a node that died mid-session read «3s» for days. On a
         // failover pair the fresher of the two members', so a device that just went offline on the failover node does not jump
-        // to the primary's older time — every other figure of the row stays the serving member's. null: never seen, an older
-        // node, or a value that is not a whole age.
+        // to the primary's older time — every other figure of the row stays the serving member's. A member that sends no age
+        // (an older node; a value that is not a whole age) says «just now» while the device is online on it and nothing
+        // otherwise: the rule there was before ages, kept PER MEMBER — on a pair with one member updated, a device online on
+        // the other read the updated member's old time. null: never seen, or nobody knows.
         const ageOn = n => { const i = instOn(n), d = i ? (i.passwords || {})[pass] : null, a = d ? d.seen_age : null;
-          return Number.isFinite(a) && a >= 0 && nodeLag[n] != null ? a + nodeLag[n] : null; };
+          if (Number.isFinite(a) && a >= 0) return nodeLag[n] != null ? a + nodeLag[n] : null;
+          return d && d.online && nodeStatus[n] === "live" ? 0 : null; };
         const seenAge = (smb ? [t.node, smb] : [t.node]).map(ageOn).reduce((m, a) => a == null ? m : (m == null ? a : Math.min(m, a)), null);
         let st;
         if (nodeStatus[ssn] !== "live") st = "unknown";
