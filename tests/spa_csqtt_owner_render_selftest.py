@@ -55,6 +55,7 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "reqsend": ("[6]", "js/turn.js", "  ...(a.forced && arOn(a).length ? { forced: true } : {}) });", "  });"),
     "swnote": ("[7]", "js/turn.js", "  const ownNote = own ? html", "  const ownNote = false ? html"),
     "swback": ("[7]", "js/csqtt-owner.js", 'to === "2.5" ? T("From csqtt 2.6.1 on', 'false ? T("From csqtt 2.6.1 on'),
+    "swbind": ("[7]", "js/csqtt-owner.js", 'cfg.bind_devices && T("Bind to device"),', ''),
     "swnames": ("[7]", "js/csqtt-owner.js", 'T("Client settings")].filter(Boolean)', '""].filter(Boolean)'),
     "asked": ("[4]", "js/csqtt-owner.js", 'asked.includes(id + "@" + at)', "false"),
 }
@@ -396,7 +397,7 @@ try:
     check("[6] …then nothing offers it there", "required rule" not in s.lower() and "app routing\ndomains" in s.lower(), s[-500:]); S["ver"] = "2.6.1"; sync()
 
     print("[7] another version")
-    setq(strict_apps=True, csqtt_devices=5, client_set={"dns": True}, app_routing={"domains": ["ya.ru"], "forced": True})
+    setq(strict_apps=True, bind_devices=True, csqtt_devices=5, client_set={"dns": True}, app_routing={"domains": ["ya.ru"], "forced": True})
     must(call("POST", "/api/peers/update", {"peer_id": peers()["phone"]["id"], "csqtt_streams": 20}), "streams")
     for lang in ("en", "ru"):
         t = lambda s: L(lang, s)
@@ -407,10 +408,10 @@ try:
             await ask('2.5', 'mrtt', { line: '2.5' }), O.csqttOwnerRollbackNote(n, ['csqtt1'], '2.6.0')); await ask('2.5', 'mrtt', cfg); return out; })()""" % (MOD, MOD, MOD, MOD, json.dumps(NID)), timeout=60)
         shot(tab, "switch-mrtt-" + lang); done(tab)
         nm = lambda *k: ", ".join("«%s»" % t(x) for x in k); T_ = lambda k, **v: re.sub(r"\{(v\d)\}", lambda m: v[m[1]], t(k))
-        allof = nm("Only new apps", "Connections at once", "Streams, at most", "Required rule", "Client settings")
+        allof = nm("Only new apps", "Bind to device", "Connections at once", "Streams, at most", "Required rule", "Client settings")
         stops = "{v1} has no {v2}: on {v3} this stops applying until csqtt 2.6.1 or newer runs there."
         check("[7] %s: to MRTT — every setting that stops applying, by name" % lang, T_(stops, v1="MRTT", v2=allof, v3="csqtt1") in q[0], q[0])
-        check("[7] %s: to 2.1 — the same without the rule, which is removed" % lang, T_(stops, v1="csqtt 2.1", v2=nm("Only new apps", "Connections at once", "Streams, at most", "Client settings"), v3="csqtt1") in q[1]
+        check("[7] %s: to 2.1 — the same without the rule, which is removed" % lang, T_(stops, v1="csqtt 2.1", v2=nm("Only new apps", "Bind to device", "Connections at once", "Streams, at most", "Client settings"), v3="csqtt1") in q[1]
               and T_("Its App routing is removed: {v1} has none.", v1="csqtt 2.1") in q[1], q[1])
         check("[7] %s: the way back — it applies again; between two that have none, nothing" % lang, T_("From csqtt 2.6.1 on, this applies on {v1} again: {v2}.", v1="csqtt1", v2=allof) in q[2]
               and nm("Only new apps") not in q[3] and q[3], q[2:4])
