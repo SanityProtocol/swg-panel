@@ -92,11 +92,12 @@ SENDS = {   # the sheet → its send, which must go through sheetSend
     "mesh-link sheet": ("iface.js", "sheetSend(() => api.connectionUpdate({"),
     "turn-proxy sheet (title)": ("turn.js", "sheetSend(() => api.turnTitle({"),
     "WDTT sheets (manage, title, edit)": ("turn.js", "sheetSend(() => api.wdttSet({"),
-    "csqtt sheets (manage, title, edit)": ("turn.js", "sheetSend(() => api.csqttSet({"),
+    "csqtt sheets (manage, title)": ("turn.js", "sheetSend(() => api.csqttSet({"),
+    "csqtt edit sheet, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => api.csqttSet(b), {"),
     "user editor": ("peer-ui.js", "sheetSend(() => api.userUpdate({"),
     "node settings sheet": ("sheets-crud.js", "sheetSend(() => api.nodeUpdate({"),
 }
-WANT = {"WDTT sheets (manage, title, edit)": 3, "csqtt sheets (manage, title, edit)": 3}
+WANT = {"WDTT sheets (manage, title, edit)": 3, "csqtt sheets (manage, title)": 2}
 for name, (f, needle) in SENDS.items():
     check("[4] %s sends through sheetSend (%d×)" % (name, WANT.get(name, 1)), SRC[f].count(needle) == WANT.get(name, 1), SRC[f].count(needle))
 OLD = [   # the shapes that closed first
