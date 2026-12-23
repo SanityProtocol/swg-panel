@@ -5268,7 +5268,10 @@ def _limits_plan(wire, client_devs):
             why[dev] = "bad pool"
             continue
         out = []
-        for n in (nets if isinstance(nets, list) else [])[:64]:
+        nets = nets if isinstance(nets, list) else []
+        if len(nets) > 256:                           # a csqtt key holds up to 100 addresses; a whole /24 is the most there is
+            why[dev] = "more than 256 prefixes in one entry"
+        for n in nets[:256]:
             try:
                 net = ipaddress.IPv4Network(str(n))
             except (ValueError, TypeError):
@@ -6741,6 +6744,7 @@ def _ensure_smart_nft(smart_e, categories, res, pin=False, v6_ifaces=(), reset_m
     unconditional: dnsmasq fills its names into `catd_<cat>` as well, and the static half is `cat_` minus `catd_`."""
     _SNI_BLOCKS["v"] = None
     _DNS_SPARE["v"] = None
+    _RULES_LATE.discard("smart")
     cats = sorted(set(categories) | {e["category"] for e in smart_e})
     _t = _smart_table()                                         # shared per-loop render + parse (see smart_status)
     arr = arrivals if (isinstance(arrivals, dict) and arrivals.get("entries") and arrivals.get("subnets")) else None
@@ -7434,6 +7438,8 @@ def _ensure_smart_nft(smart_e, categories, res, pin=False, v6_ifaces=(), reset_m
     # ── ONE transaction for every chain touched above (see _NftBatch). All four chains land together, so the
     # 30-min re-assert can no longer leave any of them short — and a rejected batch changes nothing at all. ──
     _landed = bat.apply(res)
+    if not _landed:
+        _RULES_LATE.add("smart")                                # the old source sets stand (_rules_current)
     if _landed:
         res["changed"] += len(bat)
         for _f, _v in stamps:                                   # sigs stamped only now: a failed transaction must re-drive the rebuild next cycle
@@ -15330,6 +15336,7 @@ def _xts_src_sets(want, res, hdrs=None):
             _XTS_SRC[sn] = msig
         else:
             _XTS_SRC.pop(sn, None)
+            _RULES_LATE.add("ksni")
             res["errors"].append("kernel-sni: " + (r.stderr or "").strip()[:120])
 
 
@@ -15595,6 +15602,7 @@ def _ensure_smart_xtstring(host_entries, domains, reset_mark, res, active=True, 
     Returns the categories that now have a `swgk_` set, which is exactly what reconcile_catk_chain needs to
     hear — it counts bytes with `--match-set swgk_<c>` and only this function knows which of those exist."""
     CHAIN = "SWGK"
+    _RULES_LATE.discard("ksni")
     # ONE list per category, from both channels. Everything below reads `ops`, never `domains`, so a category
     # carrying only a `contains` is a first-class category here: it gets an entry, an ipset, a counting chain
     # and a signature. Filtering on `domains` — which is what this did — would have dropped it silently at the
@@ -27245,6 +27253,7 @@ def _csqtt_dir(iface): return CSQTT_ROOT + "/" + iface
 # `<cfgdir>/server` symlink says which slot it runs — the unit and the docker argv exec the symlink, so a switch
 # is a repoint + one restart. The line is a path component: only a member of CSQTT_KNOWN_LINES ever becomes one.
 CSQTT_DEFAULT_LINE = "2.1"
+CSQTT_DEVICES_DEFAULT = 3   # «Подключений одновременно» of a server that sets none (= the panel's)
 CSQTT_GUARD_LINE = "2.5"   # the line whose builds from 2.6 on take the two protections and «Calls» from desired.json (csqtt-26)
 CSQTT_KNOWN_LINES = ("2.1", "2.5", "mrtt")       # what this noded can run — advertised as snap["csqtt_lines"]; mrtt = upstream's MRTT (1.8.12)
 def _csqtt_line_ok(line):   # membership in the fixed tuple IS the path-safety gate: nothing else reaches a path
@@ -28596,8 +28605,8 @@ def _csqtt_read_store(cfgdir, line=""):
 
 
 def _csqtt_store_owners(pwds):
-    """{address: password} of a csqtt 2.6.1 store whose every key was read — what the moved-address guard compares
-    (_moved_check); a read cut short returns no such map, never a shorter one. A key's own address wins: a build before 2.6.1
+    """{address: password} of a csqtt 2.6.1 store whose every key was read; a read cut short returns no such map, never a
+    shorter one (then the rules made from it are no word to the server, _CSQTT_READ_AT). A key's own address wins: a build before 2.6.1
     keeps no account of the further ones, so after a rollback it can hand one to another key — that one is dropped from the
     entry it is stale in, or both keys' devices would count at it."""
     owners = {e["ip"]: pw for pw, e in pwds.items() if e.get("ip")}
@@ -28622,7 +28631,7 @@ _CSQTT_ACCOUNT_KEYS = ("state", "user_id", "via", "guests", "refused", "given", 
 
 def _csqtt_store_meta(c):
     """The store's rows the panel shows (csqtt-26, plan §2.5), in one SELECT on the open connection: what the server runs
-    (the two switches "1"/"0", its way of calls), its counting (since when; the unknown addresses since its start) and its
+    (the switches "1"/"0": the two protections, from 2.6.1 on «Only new apps» and binding; its way of calls), its counting (since when; the unknown addresses since its start) and its
     own VK Teams links (card 2). Only the keys the store has — a 2.5.x store has none of the protections."""
     rows = dict(c.execute("SELECT key, value FROM meta WHERE key IN (%s)" % ",".join("?" * len(_CSQTT_META_KEYS)),
                           _CSQTT_META_KEYS).fetchall())
@@ -28751,9 +28760,10 @@ def _csqtt_db_users(stage):
                     continue
                 out[str(pw)] = {"vk_hash": str(vkh or "").strip(), "expires_at": int(exp or 0),
                                 "is_deactivated": bool(deact), "comment": str(name or "").strip()[:80]}
-            with contextlib.suppress(Exception):      # csqtt 2.6.1: a key's own two limits, where it has them (no such column: none)
+            with contextlib.suppress(Exception):      # csqtt 2.6.1: a key's two limits, its own or its group's (no such column: none)
                 if "extra_ips" in {r[1] for r in c.execute("PRAGMA table_info(passwords)")}:
-                    for pw, st, dl in c.execute("SELECT password, workers, device_limit FROM passwords"):
+                    for pw, st, dl in c.execute("SELECT p.password, COALESCE(p.workers, g.workers), COALESCE(p.device_limit, g.device_limit) "
+                                                "FROM passwords p LEFT JOIN client_groups g ON g.id = p.group_id AND p.group_id != ''"):
                         if str(pw) in out:
                             out[str(pw)].update({k: v for k, v in (("streams", st), ("devices", dl)) if type(v) is int and v > 0})
             with contextlib.suppress(Exception):      # 2.1.5+ and 2.5 both keep it in `meta` (saved at every start)
@@ -28982,7 +28992,8 @@ def _csqtt_is_server(fl):
 
 
 def _csqtt_kept_settings(meta):
-    """What a take-over carries of a csqtt 2.6 server's own settings: the two protections, its way of calls, its provider —
+    """What a take-over carries of a csqtt 2.6 server's own settings: the two protections, its way of calls, its provider, from
+    2.6.1 on whether it takes only new apps, whether it binds and its connections number (its bindings stay behind) —
     and which accounts it is signed in to (`accounts`, the kinds alone: a sign-in stays on the server that took it)."""
     return {**{k: meta[k] for k in ("ice_lock", "dtls_only", "vk_calls", "prov", "strict_apps", "bind_devices", "devices") if k in meta},
             "accounts": [k for k in ("vk", "dion") if str((meta.get(k + "_account") or {}).get("state") or "none") != "none"]}
@@ -29193,7 +29204,8 @@ def _csqtt_stop_foreign(iface, cfgdir):
 def _csqtt_serve_adopted(inst):
     """Union the users recovered from a taken-over csqtt server into the set this instance serves, for as long as
     the hand-off to the panel is open — same rule as _wdtt_serve_adopted, so existing clients keep connecting
-    through the take-over instead of being refused until the import lands."""
+    through the take-over instead of being refused until the import lands. A key with no connections number of its own gets the
+    server's, else 3: a server reads none as 1 (csqtt 2.6.1)."""
     au = inst.get("adopt_users") or {}
     if not au:
         return
@@ -29201,7 +29213,7 @@ def _csqtt_serve_adopted(inst):
     for pw, m in au.items():
         if pw in pwds:
             continue
-        m = m if isinstance(m, dict) else {}
+        m = dict({"devices": inst.get("csqtt_devices") or CSQTT_DEVICES_DEFAULT}, **(m if isinstance(m, dict) else {}))
         pwds[pw] = {"expires_at": int(m.get("expires_at") or 0), "vk_hash": str(m.get("vk_hash") or ""),
                     "is_deactivated": bool(m.get("is_deactivated")),
                     **{k: m[o] for k, o in (("workers", "streams"), ("device_limit", "devices")) if m.get(o)}}   # its own limits (2.6.1)
@@ -29323,7 +29335,9 @@ def reconcile_csqtt(want, remove=None):
             # needs positive intent, and a user the panel cannot see is a user it cannot intend to keep.
             if not _pw_seen and not inst.get("adopt_users"):
                 # our own store: its main password is our node-made owner password, not a user
-                _pre = {k: v for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()
+                # …and its connections numbers are the ones the panel worked out, most of them the server's: no key's own
+                _pre = {k: {x: y for x, y in (v or {}).items() if x != "devices"}
+                        for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()
                         if not (v or {}).get("main")}
                 if _pre:
                     inst["adopt_users"] = _pre
@@ -29576,88 +29590,36 @@ def reconcile_csqtt(want, remove=None):
         res["errors"].append("couldn't write the csqtt record (" + CSQTT_RECORD + ")")
     return res
 
-# ── A CSQTT ADDRESS THAT CHANGED HANDS (csqtt 2.6.1, docs/OWNER-CONTROLS-PLAN.md §2; O1's review F2) ───────────────────────
-# A key with several devices holds several addresses, and a nearly full server takes an idle one back and gives it to another
-# key. Every rule here that names an address (device access, guarded networks, a person's routing, a limit) was written for the
-# key that held it when the panel answered, and only the panel can write the next ones — so with the panel cut off, the new
-# holder would have the old one's access for as long as that lasts. This guard needs no panel: each pass compares who holds an
-# address NOW (the server's own store) with who held it when the rules were written, and one that moved gets no traffic until the
-# next answer rewrites them. Only an address the rules name; no peer is ever touched, and a store that could not be read
-# decides nothing. The trade-off: a phone given such an address during an outage has no traffic until the panel is back.
-MOVED_NFT_TABLE = "swg_moved"
-MOVED_FILE = os.path.join(STATE_DIR, "csqtt-addresses.json")   # 0600: it holds passwords. Read back after a restart of this program
-_CSQTT_OWNERS = {}                         # iface -> {address: password} of the last read-back · None: not read, or older than 2.6.1
-_MOVED = {"rules": None, "set": frozenset(), "loaded": None}   # rules: {(iface, address): password} as the live rules were written
-_MOVED_ADDR_RE = re.compile(r"(?<![0-9.])[0-9]{1,3}(?:\.[0-9]{1,3}){3}(?![0-9.])")
+# ── WHEN THE RULES HERE LAST KNEW WHO HOLDS WHICH ADDRESS (csqtt 2.6.1, docs/OWNER-CONTROLS-PLAN.md §2; O1's review F2) ────
+# A key with several devices holds several addresses, and a nearly full server takes an idle one back for another key. Every rule
+# here that names an address (device access, guarded networks, a person's routing, a limit) was written for the key that held it,
+# and only the panel can write the next ones. So the server does not hand a freed address to another key until this file, beside
+# its desired.json, says the rules were written from a reading of its store made after it was freed. With the panel away it stands
+# still, and in a full pool a further phone waits for an address until the panel is back.
+RULES_AT_FILE = "rules-at"
+RULES_AT_EVERY_S = 60
+_CSQTT_READ_AT = {}                        # iface -> Unix s just before this pass read its store (whole, from 2.6.1 on)
+_RULES_AT = {}                             # iface -> the time last written
+_RULES_LATE = set()                        # "smart" / "ksni": what the last routing pass could not write. Kept over the passes that skip it
 
 
-def _moved_text(held):
-    """The guard's table for these (iface, address) pairs, "" = gone. Its elements lapse by themselves: a program that is stopped,
-    or rolled back to one without this guard, leaves nothing behind for good."""
-    head = "table inet %s {}\ndelete table inet %s\n" % (MOVED_NFT_TABLE, MOVED_NFT_TABLE)
-    if not held:
-        return head
-    return head + ("table inet %s {\n  set gone { type ifname . ipv4_addr; flags timeout; timeout 15m; elements = { %s }; }\n"
-                   "  chain prerouting { type filter hook prerouting priority -310; policy accept; iifname . ip saddr @gone counter drop; }\n"
-                   "  chain forward { type filter hook forward priority -310; policy accept; oifname . ip daddr @gone counter drop; }\n}\n"
-                   % (MOVED_NFT_TABLE, ", ".join('"%s" . %s' % x for x in sorted(held))))
+def _rules_current(dar, shr, lim):
+    """Whether every rule that names a device's address is the one the last reply asked for: nothing refused in this pass (the
+    results of device access, the guarded networks, the limits), and nothing older still standing."""
+    return not (dar["errors"] or shr["errors"] or lim["errors"] or _RULES_LATE or _REACH["stale"]
+                or _LIMITS["fail"] or _LIMITS["sweepfail"] or "limits" in _LIMITS["err"])
 
 
-def _moved_load(held):
-    """Converge the table: once at the start whatever an earlier process left, then on a change, and every pass while it holds
-    something (the elements' timeout)."""
-    held = frozenset(held)
-    if held or _MOVED["loaded"] != held:
-        r = run(["nft", "-f", "-"], input_text=_moved_text(held))
-        if r.returncode == 0:
-            new = held - (_MOVED["loaded"] or frozenset())
-            _MOVED["loaded"] = held
-            if new:
-                log(LOG_WARNING, "csqtt: address(es) given to another key since the panel's last answer — no traffic until it answers: %s",
-                    ", ".join("%s %s" % x for x in sorted(new)))
-        else:
-            _MOVED["loaded"] = None if held else held  # nothing held and no nft at all: no news, and not asked again
-            if held - _MOVED["set"]:                   # tried again every pass, said once
-                log(LOG_ERR, "csqtt: could not hold back %d address(es) that changed hands: %s", len(held), (r.stderr or "").strip()[:160])
-    _MOVED["set"] = held
-
-
-def _moved_check():
-    """After the read-back, before the panel is asked: hold back every address the rules name for another key than has it now."""
-    if _MOVED["rules"] is None:
-        _MOVED["rules"] = {}
-        with contextlib.suppress(Exception):
-            with open(MOVED_FILE) as f:
-                d = json.load(f)
-            if d.get("boot") == _boot_id():
-                _MOVED["rules"] = {(str(i), str(a)): str(pw) for i, a, pw in d["rules"]}
-            else:                                      # another boot: the rules went with it
-                os.unlink(MOVED_FILE)
-    held = set()
-    for (iface, addr), pw in _MOVED["rules"].items():
-        now = _CSQTT_OWNERS.get(iface)
-        if (now.get(addr) != pw) if now is not None else (iface, addr) in _MOVED["set"]:
-            held.add((iface, addr))
-    _moved_load(held)
-
-
-def _moved_rules(reply):
-    """The rules were just rewritten from this valid reply, for the holders its own snapshot named: take those as the rules'
-    holders, and let through whatever was held back."""
-    rules = {}
-    if any(_CSQTT_OWNERS.values()):
-        named = set(_MOVED_ADDR_RE.findall(json.dumps([reply.get("dev_reach"), reply.get("net_share"), reply.get("limits"),
-                                                       (reply.get("smart") or {}).get("srcs")])))
-        rules = {(i, a): pw for i, own in _CSQTT_OWNERS.items() for a, pw in (own or {}).items() if a in named}
-    if rules != _MOVED["rules"]:
-        with contextlib.suppress(OSError):
-            if rules:
-                _replace_if_changed(MOVED_FILE, json.dumps({"boot": _boot_id(), "rules": sorted([i, a, pw] for (i, a), pw in rules.items())}), 0o600)
-            elif os.path.exists(MOVED_FILE):
-                os.unlink(MOVED_FILE)
-        _MOVED["rules"] = rules
-    if _MOVED["set"]:
-        _moved_load(())
+def _rules_at_write():
+    """Tell each csqtt server from which reading of its store the rules in force were made, at most once a minute."""
+    for iface, at in _CSQTT_READ_AT.items():
+        if 0 <= at - _RULES_AT.get(iface, 0) < RULES_AT_EVERY_S:
+            continue
+        try:
+            _replace_if_changed(os.path.join(_csqtt_dir(iface), RULES_AT_FILE), "%d\n" % at)
+            _RULES_AT[iface] = at
+        except OSError as e:
+            log(LOG_WARNING, "csqtt: %s: could not write %s: %s", iface, RULES_AT_FILE, e)
 
 
 def csqtt_snapshot():
@@ -29668,7 +29630,7 @@ def csqtt_snapshot():
     out = []
     insts = _csqtt_load()
     _seen = set()                          # the streams files this pass reads: the cache keeps only those
-    _CSQTT_OWNERS.clear()
+    _CSQTT_READ_AT.clear()
     if not insts:
         _streams_prune(_CSQTT_STREAMS, _seen)
         return out
@@ -29682,8 +29644,10 @@ def csqtt_snapshot():
         _rl = _csqtt_cut_line(iface) or _csqtt_running_line(iface) or _csqtt_line_of(inst)   # a cut switch is being rolled back to its marker's line
         _vf = _CSQTT_RUN_FAILED.get(_rl)          # one read: the reconcile may drop it meanwhile
         _sd = _csqtt_store_dir(_csqtt_dir(iface), _rl)
+        _at = int(time.time())
         pj = _csqtt_read_store(_sd, _rl)   # passwords.json (<=2.0.1, MRTT) or csqtt.db (2.1.5+, by line)
-        _CSQTT_OWNERS[iface] = pj.get("owners")
+        if pj.get("owners") is not None:
+            _CSQTT_READ_AT[iface] = _at
         pwds, devs = {}, {}
         for did, d in (pj.get("devices") or {}).items():
             d = d or {}
@@ -29716,6 +29680,14 @@ def csqtt_snapshot():
                         # its bound devices [[id, bound_at, last_at]]
                         **{k: e[k] for k in ("extra_ips", "old", "bound") if e.get(k)},
                         **({"na": e["na"]} if e.get("na") else {})}     # csqtt 2.6: the messages it confirmed, at the rev the server holds
+        # The two numbers a key has of its own (csqtt 2.6.1), as the panel sent them: a panel that lost this server's record takes
+        # them back with it. Only what differs from the server's, so most keys add nothing.
+        for pw, e in (inst.get("passwords") or {}).items():
+            if pw in pwds and isinstance(e, dict):
+                _own2 = {k: v for k, v in (("devices", e.get("device_limit")), ("streams", e.get("workers"))) if type(v) is int
+                         and not (k == "devices" and v == (inst.get("csqtt_devices") or CSQTT_DEVICES_DEFAULT))}
+                if _own2:
+                    pwds[pw]["own"] = _own2
         # Live streams (card 7): csqtt 2.6 writes streams.json as our WDTT builds do (a password the store lists gets its
         # own count, the rest only the total); MRTT's server.log has the total alone. 2.1 / 2.5 write neither.
         _stp = _sd + ("/server.log" if _rl == "mrtt" else "/streams.json")
@@ -29764,6 +29736,7 @@ def csqtt_snapshot():
                     "adopt_users": inst.get("adopt_users") or {},
                     # csqtt 2.6: what the server runs and counted (switches, since, unknown, way, its Teams links)
                     **({"store": pj["store"]} if isinstance(pj.get("store"), dict) else {}),
+                    **({"csqtt_devices": inst["csqtt_devices"]} if inst.get("csqtt_devices") else {}),   # as the panel sent it, for a panel that lost its record
                     "passwords": pwds, "devices": devs})
     _streams_prune(_CSQTT_STREAMS, _seen)
     return out
@@ -30243,7 +30216,7 @@ def main():
         _relay_plan, _relay_sync_ok = None, False   # the relay watchdog runs below whatever happens in between
         _lim_wire = None                            # …and the limits, from a valid reply only (None: no call this pass)
         _deferred = 0                               # peer ops reconcile left for the next pass (N1): no sleep then
-        _moved_wire = None                          # the reply this pass wrote its rules from, once all are written
+        _rules_res = None                           # device access and guarded networks of a pass that got to its end (_rules_current)
         snap = None                                 # …and the fast lane: a pass that raised reads as no snapshot, not the last
         if t0 - last_verify_t >= VERIFY_EVERY_S:    # periodic drift heal: force the next routing pass to re-assert
             _force_reverify(); last_route_sig = None   # (drop sig-markers + un-gate the routing reconcile this cycle)
@@ -30252,10 +30225,6 @@ def main():
         try:
             report_update_result(panel)             # a declarative rebuild finished while we were restarting — say how it went
             snap = build_snapshot(node_cfg, online_max, last_samples)
-            try:                                    # before the panel is asked, so that it works without one
-                _moved_check()
-            except Exception as _e:
-                log(LOG_ERR, "csqtt: the check for addresses that changed hands failed: %s: %s", type(_e).__name__, _e)
             use_ip = panel_ip if (panel_ip and panel_ip != bad_pip) else ""
             status, reply, _failed_ip = _sync_post(url, panel, snap, use_ip)
             if _failed_ip:                          # fail-safe: a bound source couldn't reach the panel → stop binding that IP
@@ -30570,8 +30539,7 @@ def main():
                         r['added'], r['removed'], ri['changed'], cas['changed'], ob['added'], cr['created'],
                         dl['deleted'], tp['done'], _errs)
                 interval = reply.get("interval", interval)
-                if not (_dar["errors"] or _shr["errors"]):   # device access or a guarded network not rewritten: the old holder's stand
-                    _moved_wire = reply
+                _rules_res = (_dar, _shr)
             elif status == 0:
                 log(LOG_ERR, 'sync error: %s', reply.get("error"))
                 # blessed address unreachable → settle onto a pending-swap candidate if it answers, else (loopback)
@@ -30624,11 +30592,8 @@ def main():
                 _LIMITS["err"] = dict(_LIMITS["err"], exception=_m[:160])   # the node's issues line says what the log says
             for _e in _lres["errors"]:
                 log(LOG_WARNING, "limits: %s", _e)
-        if _moved_wire is not None:                 # after the limits above, the last rules that name an address
-            try:
-                _moved_rules(_moved_wire)
-            except Exception as _e:
-                log(LOG_ERR, "csqtt: could not take over the addresses' holders: %s: %s", type(_e).__name__, _e)
+            if _rules_res and _rules_current(*_rules_res, _lres):   # the limits were the last rules that name an address
+                _rules_at_write()
         with _TURN_JOBS_LOCK:                       # while an async reinstall/update is in flight, sync fast so the
             _busy = bool(_TURN_JOBS)                 # panel actually SEES the "updating" phase (else a sub-interval
         _iv = 1.0 if _busy else interval            # download finishes entirely between two 5s posts → pending→updated)

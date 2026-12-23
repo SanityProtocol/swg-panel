@@ -20,6 +20,7 @@ Run: python3 tests/served_names_selftest.py    (0 = pass)
      --plant joined    serves js/trackerList.js (camelCase, one word lowercased); expects RED
      --plant stem      serves js/trackerlist.js (one all-lowercase word: only the in-word stem check sees it); expects RED
      --plant acronym   serves js/UIStats.js (an acronym before the word); expects RED
+     --plant unlisted  index.html without one module; expects RED
      --plant nom       the scan skips m/ (the phone UI's directory); expects RED
 """
 import os, re, sys
@@ -27,7 +28,8 @@ import os, re, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PLANTS = {"logview": "serve js/logview.js again", "nojs": "skip js/ in the scan", "joined": "serve js/trackerList.js",
-          "stem": "serve js/trackerlist.js", "acronym": "serve js/UIStats.js", "nom": "skip m/ in the scan"}
+          "stem": "serve js/trackerlist.js", "acronym": "serve js/UIStats.js", "nom": "skip m/ in the scan",
+          "unlisted": "drop js/csqtt-owner.js from the preloads"}
 PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else ""
 assert PLANT in ("",) + tuple(PLANTS), "unknown plant %r" % PLANT
 
@@ -76,6 +78,11 @@ print("\n[2] index.html preloads only files that exist")
 html = open(os.path.join(ROOT, "index.html"), encoding="utf-8").read()
 pre = re.findall(r'<link rel="modulepreload" href="([^"?]+)', html)
 check("[2] index.html preloads the SPA's modules", len(pre) >= 20, "%d preloads" % len(pre))
+if PLANT == "unlisted":
+    pre.remove("js/csqtt-owner.js")
+# the start screen's check of an interrupted update asks for exactly these files: one left out is «nothing is missing»
+unlisted = sorted({"js/" + f for f in os.listdir(os.path.join(ROOT, "js")) if f.endswith(".js")} - set(pre))
+check("[2] every module of js/ is preloaded, so the start screen can name one that is missing", not unlisted, unlisted)
 missing = [p for p in pre if not os.path.isfile(os.path.join(ROOT, p))]
 check("[2] every preloaded module is on disk", not missing, missing)
 check("[2] the live log viewer is preloaded under its new name", "js/journal.js" in pre and "js/logview.js" not in pre)

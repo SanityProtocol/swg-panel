@@ -187,6 +187,7 @@ function reconcile(roster, stats, now, cfg) {
                  // alternative to `ip` — the peer holds both at once — so it rides alongside rather than
                  // replacing it. "" whenever the instance runs no raw datapath.
                  raw_ip: (dev && dev.raw_ip) || "",
+                 extra_ips: (dev && dev.extra_ips) || [],   // csqtt 2.6.1: an address for each further phone of the key
                  limits: t.limits || null,   // its own speed limit (R7), as the wg/awg branch below carries it
                  status: st, online: st === "online", observed: null, via: null, viaTurn: null,
                  // keyless per-peer speed (byte-delta the node computes per password) — no wg wire counter exists, so

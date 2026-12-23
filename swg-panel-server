@@ -1772,10 +1772,11 @@ def _csqtt_owner_build(ver):
     return bool(m) and tuple(int(x or 0) for x in m.groups()) >= (2, 6, 1)
 def _csqtt_count(v, lo):
     """A count from `lo` to 100 as the doors take it → (int or None, ok): null, "" and 0 clear it."""
+    if isinstance(v, str):
+        v = v.strip()
+        v = int(v) if len(v) <= 3 and v.isdecimal() else v
     if v is None or v == "" or (v == 0 and not isinstance(v, bool)):
         return None, True
-    if isinstance(v, str) and v.strip().isdecimal():
-        v = int(v)
     return (v, True) if type(v) is int and lo <= v <= 100 else (None, False)
 def _csqtt_owner_why(nodes, snaps, nid, iface):
     """Why a server cannot take the 2.6.1 switches now, or None: both ends must be able to — the node's noded to hand them on, the
@@ -1785,6 +1786,10 @@ def _csqtt_owner_why(nodes, snaps, nid, iface):
             continue
         snap = (snaps or {}).get(n) or {}
         row = _csqtt_row(snap, iface)
+        if n != nid and not (row and snap.get("csqtt_owner") and str(row.get("line") or CSQTT_DEFAULT_LINE) == CSQTT_GUARD_LINE
+                             and _csqtt_owner_build(row.get("version"))):          # its partner's fault, said of the partner
+            return perr("Its failover node {v1} can't take these settings yet: it needs the current swg-noded and csqtt 2.6.1 or newer.",
+                        v1=(nodes.get(n) or {}).get("name") or n)
         if not row:
             return perr("The node has not reported this server yet — try again after its next sync.")
         if not snap.get("csqtt_owner"):
@@ -1839,8 +1844,8 @@ def _csqtt_rule_snap(nodes, snaps, nid, snap=None):
     return {"csqtt_switches": bool(snap.get("csqtt_switches")) and (on26 or bool(other.get("csqtt_switches"))),
             "csqtt": [*(snap.get("csqtt") or []), *(other.get("csqtt") or [])]}
 def _csqtt_keep_store(inst, store):
-    """Write into a record what a csqtt 2.6 server's store says it runs — the protections, «Calls», the provider: a record without
-    them (absent = off, «Own call», VK) would switch them off on the next sync with nobody asking. For a server the panel records
+    """Write into a record what a csqtt 2.6 server's store says it runs — the protections, «Calls», the provider, from 2.6.1 on
+    «Only new apps», binding and the connections number: a record without them would switch them off on the next sync with nobody asking. For a server the panel records
     from what the node reports (T-18) or takes over."""
     if not isinstance(store, dict):
         return
@@ -8162,7 +8167,7 @@ NET_SHARE_MAX = 500        # grantees (users + groups) on one provider — bound
                            # are bounded by the devices on the node, whatever a group expands to (docs/GROUPS-PLAN.md G4)
 
 # NETWORKS §16 — a KEYLESS (WDTT / csqtt) device is a share source only on a server build proven to (a) drop a packet whose
-# source is not the session's own address, (b) keep one stable address per password, and (c) cut a revoked password's live
+# source is not the session's own address, (b) keep each address with one password at a time and report it with that password, and (c) cut a revoked password's live
 # sessions — per path ("wg" = the WireGuard side, "raw" = a raw TUN: qWDTT RAW, csqtt).
 # ⚠️ A PROMISE ABOUT A BINARY, and the codebase's rule for those applies (`TURN_SERVERS[f]["raw"]`, `*_BUILDS`): an entry names
 # a PUBLISHED build and is added in the SAME change that publishes it — tests/network_share_selftest.py ties every entry to
@@ -8281,7 +8286,7 @@ def _keyless_index(snap):
 def keyless_sources(p, t, idx):
     """([(device, prefix)], reason) — the sources one keyless deployment is vouched as on its node, or none and why.
 
-    From the node's own read-back of the server's store (each password's `ip`, `raw_ip`, the instance's `raw_iface`), never
+    From the node's own read-back of the server's store (each password's `ip`, `extra_ips`, `raw_ip`, the instance's `raw_iface`), never
     from the roster: the address is the server's to hand out. Fail closed everywhere the panel cannot see — reason
     `not_reported` (no instance or password in the snapshot, or the password deactivated), `not_running`, `not_connected`
     (no address yet), `unenforced` (the reported build is not in KEYLESS_SHARE_BUILDS for that path), `raw_excluded`."""
@@ -8582,6 +8587,26 @@ def dev_reach_promotes(roster, node_rec, nid, snap):
     return out
 
 
+def _csqtt_free_addresses(inst):
+    """The addresses of a csqtt server's pool that no key holds: from 2.6.1 on the next phone of ANY key takes one, and the rules
+    learn whose it is a sync later. [] where the holders are not known, and before 2.6.1 (a key keeps its one address)."""
+    pws = (inst or {}).get("passwords")
+    if not isinstance(pws, dict) or not _csqtt_owner_build(inst.get("version")):
+        return []
+    try:
+        own = ipaddress.ip_interface(str(inst.get("tun_addr") or ""))
+    except ValueError:
+        return []
+    if own.version != 4 or own.network.num_addresses > 1024:
+        return []
+    held = {str(own.ip)}
+    for e in pws.values():
+        if isinstance(e, dict):
+            held.add(e.get("ip"))
+            held.update(a for a in (e.get("extra_ips") if isinstance(e.get("extra_ips"), list) else ()) if isinstance(a, str))
+    return [a for a in map(str, own.network.hosts()) if a not in held]
+
+
 def dev_reach_for_node(roster, node_rec, nid, snap, carry=None, promotes=None):
     """The sync reply's `dev_reach` for one node (§14.1 — the one shape, §16 B1), or {} — and the reply then carries no key (D1):
 
@@ -8657,6 +8682,12 @@ def dev_reach_for_node(roster, node_rec, nid, snap, carry=None, promotes=None):
             # zones v1's source-content key merged (§14.5 Round 1) — without building every source set to find out.
             memo[k] = frozenset(u for u in allowed if src.get(u))
         zones.setdefault(memo[k], set()).add(addr)
+    # An Everyone interface is open but for its private devices, so an address nobody holds yet would be open too — and the next
+    # phone of a private device may get it. Until the node has said whose it is, nobody opens a connection to it.
+    kidx = kidx if kidx is not None else _keyless_index(snap) if _open else {}
+    free = [a for ifn in (_open or ()) for a in _csqtt_free_addresses(kidx.get(("csqtt", ifn)))]
+    if free:
+        zones.setdefault(frozenset(), set()).update(free)
     order = {}                                              # a sort key per DISTINCT source, computed once (§14.5 Round 5)
     def skey(s):
         if s not in order:
@@ -11607,7 +11638,7 @@ def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None, own
     """The csqtt PASSWORD set the roster assigns to each csqtt* instance on one node (analogue of
     desired_wdtt_for_node). A BLOCKED/EXPIRED peer is KEPT (is_deactivated/expires_at set) so the server can deny
     cleanly and unblock is instant. Returns { iface: { password: {expires_at, vk_hash, name, is_deactivated} } }.
-    `owner`: this node's noded hands csqtt 2.6.1 its limits (`csqtt_owner`) — then a 2.5-line server's passwords carry theirs
+    `owner`: this node's noded hands csqtt 2.6.1 its limits (`csqtt_owner`) — then every password carries its own
     (`device_limit` always: the server reads an absent one as 1). A build before 2.6.1 ignores them, so they are sent whatever
     build runs, and are in the file when 2.6.1 starts on it."""
     insts = ((nodes.get(node_id) or {}).get("csqtt")) or {}
@@ -11633,7 +11664,7 @@ def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None, own
                 continue
             rec = out.setdefault(t["iface"], {})[p["csqtt_password"]] = {
                 "expires_at": exp, "vk_hash": vkh, "name": name, "is_deactivated": deact}
-            if owner and str(insts[t["iface"]].get("line") or CSQTT_DEFAULT_LINE) == CSQTT_GUARD_LINE:
+            if owner:                      # whatever line the record asks for: the node writes them for the one that runs
                 rec["device_limit"] = p.get("csqtt_devices") or insts[t["iface"]].get("csqtt_devices") or CSQTT_DEVICES_DEFAULT
                 if p.get("csqtt_streams"):
                     rec["workers"] = p["csqtt_streams"]
@@ -11854,13 +11885,12 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, sn
         merged.pop("password", None); merged.pop("web_pass", None)   # node-owned secrets
         merged.pop("reach", None)                                    # planned into `dev_reach`, never shipped here (§10.8 Round 9)
         pws = merged["passwords"] = derived.get(iface) or {}         # authoritative: roster-derived
-        merged.pop("csqtt_devices", None)                            # resolved into each password's own above
-        if _owner:
+        if _owner:                                                   # `csqtt_devices` goes along for keys not here yet (a take-over)
             for _pw, _ub in _csqtt_unbinds_for(node_id, iface, _csqtt_row(snap, iface), pws).items():
                 if _pw in pws:
                     pws[_pw]["unbind"] = _ub
         else:
-            for _k in CSQTT_OWNER_SWITCHES:
+            for _k in (*CSQTT_OWNER_SWITCHES, "csqtt_devices"):
                 merged.pop(_k, None)
         if merged.get("app_routing"):
             merged["app_routing"] = _ar_for_node(merged["app_routing"])  # its Russian apps switch, as apps (§8)
@@ -12159,7 +12189,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     # A TURN SERVER WITH NO ADDRESS LEFT FOR SOMEONE (1.8.12 Scale T1). The doors refuse a user past the pool (turn_full),
     # but an import, a transfer, the server's own devices, a pool made smaller (subnet, fork, line, RAW), or an instance
     # already past it at the update get by — so the node's own store says it. In use = the addresses it holds (csqtt 2.5:
-    # one a password, from its arrival; WDTT and 2.1: one a device, from its first connect); waiting = a live password
+    # one a password, from its arrival, and from 2.6.1 one more for each further phone of it; WDTT and 2.1: one a device, from its first connect); waiting = a live password
     # holding none. Under WDTT and 2.1 a password not yet connected holds none either, and under -fixed-config (every fork
     # the panel runs) its device_id stays empty, so "asked" cannot be told from "not yet" — but once the pool is FULL a
     # password without an address cannot get one, so only a full pool with such a password is said. The cap is the
@@ -12181,14 +12211,17 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
             if _cap is None or not isinstance(_pw, dict):
                 continue
             _v25 = _tk == "csqtt" and _tl != CSQTT_DEFAULT_LINE              # 2.5: the password holds the address
-            if len(_pw if _v25 else (_dv if isinstance(_dv, dict) else ())) < _cap:
+            # …and from csqtt 2.6.1 on its further ones (`extra_ips`), one a phone
+            _more = sum(len(x["extra_ips"]) for x in _pw.values()
+                        if isinstance(x, dict) and isinstance(x.get("extra_ips"), list)) if _v25 else 0
+            if len(_pw if _v25 else (_dv if isinstance(_dv, dict) else ())) + _more < _cap:
                 continue                                               # cannot be full: most servers end here
             _pw = [x for x in _pw.values() if isinstance(x, dict)]
             # a blocked or expired user's password is cut off, not waiting for an address
             _live = [x for x in _pw if not x.get("is_deactivated")
                      and not (isinstance(x.get("expires_at"), (int, float)) and 0 < x["expires_at"] <= _tnow)]
             if _v25:
-                _use = sum(1 for x in _pw if x.get("ip"))
+                _use = sum(1 for x in _pw if x.get("ip")) + _more
             else:
                 _use = sum(1 for x in _dv.values() if isinstance(x, dict) and x.get("ip"))
             _wait = sum(1 for x in _live if not x.get("ip"))
@@ -19600,9 +19633,11 @@ TURN_CLIENTS = {
     # csqtt_guarded: offered on a csqtt 2.6 server with BOTH protections on (docs/CSQTT-LEFTOVERS-1814-PLAN.md §0, run on 2.6.0:
     # an app without the check connects while either is off, over the transport left). Ours pass; the iPhone app does not and
     # stays by the operator's word (2026-12-16). Absent = such a server's page and card offer the app nowhere.
+    # csqtt_word: offered on a csqtt 2.6.1 server that takes only new apps or binds — an app that says it keeps to the owner's
+    # limits and which device it is. Ours alone so far; csq-socks joins with the version that says both.
     # author_by_line (csqtt-26; the operator, 2026-12-15: «2.5 ours, 2.1 his»): the app a 2.5 server hands out is OUR build
     # (net.sanityprotocol.csqtt), 2.1's is amurcanov's own — read where the server's line is known, `author` elsewhere
-    "csqttapp":    {"name": "CSQTT", "author": "amurcanov", "author_by_line": {"2.5": "SanityProtocol"}, "encoder": "csqtt", "csqtt_lines": ["2.1", "2.5"], "csqtt_guarded": True, "scheme": "csqtt://", "qr": False,  "platforms": {"android": {"github": "https://github.com/amurcanov/csqtt/releases", "autostart": True,
+    "csqttapp":    {"name": "CSQTT", "author": "amurcanov", "author_by_line": {"2.5": "SanityProtocol"}, "encoder": "csqtt", "csqtt_lines": ["2.1", "2.5"], "csqtt_guarded": True, "csqtt_word": True, "scheme": "csqtt://", "qr": False,  "platforms": {"android": {"github": "https://github.com/amurcanov/csqtt/releases", "autostart": True,
                        "package": {"csqtt-app-2.5.": "net.sanityprotocol.csqtt", "v2.6.": "net.sanityprotocol.csqtt", "": "csqtt.quic.amurcanov"}}}},   # `package` by release: our 2.5.x builds and our 2.6.x (its own repository's v2.6.N) carry ours; every amurcanov release (his v2.5.0 too) and our mirror of his 2.1.9 carry his (aapt2: csqtt-app-2.1.9, 2.5.1–2.5.3, his v2.5.0) · amurcanov's CSQTT Android app (csqtt://connect v2 — see turn-artifacts.js csqttArtifact). autostart: its MainActivity registers a BROWSABLE csqtt:// intent-filter → Start fires the deeplink (one-tap), QR/copy stay as fallback
     # csqtt on the DESKTOP. amurcanov ships Android only, so until these there was no desktop csqtt client at all and a
     # desktop user of a csqtt server was offered nothing. Both are forks of amurcanov's own core — verified by git blob
@@ -19991,7 +20026,7 @@ _TURN_CLIENT_COMPAT = {
     #   · `device` is omitted on purpose. csqtt binds a password to the FIRST device that uses it and answers every
     #     other with `device_mismatch`, and the panel cannot know which device a link will be opened on — so the
     #     app mints its own id on import (ServerProfile: `if useCsqtt && csqttDeviceID.isEmpty { … UUID() }`).
-    #     One csqtt credential still serves ONE device, which is a property of csqtt, not of this pairing.
+    #     Before 2.6.1 one csqtt credential serves ONE device; from 2.6.1 as many as its limit says.
     #
     # ⚠️ AND THE FLOOR IS THE SERVER BUILD, NOT THE APP. The app tracks csqtt 2.1.9, which is what CSQTT_BUILDS
     # offers as current — but 2.0.1 is still on that list, and a node pinned to it speaks the older wire. There is
@@ -37562,8 +37597,9 @@ def api(method, path, qs, body, deps):
         if _csqtt_bound(_cd.get("version")):
             if _cd.get("store_found", True) and "store" not in _cd:     # a noded that can't say what is set there: it would go unsaid
                 return 400, {"ok": False, **perr("this node can't read a {v1} server's settings yet, and taking it over would switch its protection off — update the node first (its page offers \"update node to …\")", v1=_csqtt_line_name(inst.get("line"))), "code": "node_too_old"}
-            if not _csqtt_bound(_csqtt_target(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), inst.get("line"),
-                                              _turn_hold_get(nid, _csqtt_hold_svc(inst.get("line"))))):
+            _tv = _csqtt_target(_csqtt_rule_snap(nodes, deps.get("node_snaps"), nid), inst.get("line"), _turn_hold_get(nid, _csqtt_hold_svc(inst.get("line"))))
+            # …and from 2.6.1 on limits, «Only new apps» and binding, which a build before it does not hold
+            if not _csqtt_bound(_tv) or (_csqtt_owner_build(_cd.get("version")) and not _csqtt_owner_build(_tv)):
                 return 400, {"ok": False, **perr("this server runs csqtt {v1}, and this node would start an older version in its place, cutting off its devices: csqtt is held at an older version here, or the node's failover server hasn't been set up yet. Let csqtt update on this node, or finish setting up the failover server, then try again", v1=str(_cd.get("version"))[:16]), "code": "version_older"}
             _csqtt_keep_store(inst, _cd.get("store"))
         fork = (body.get("fork") or "").strip() or _csqtt_default_fork()
@@ -41412,7 +41448,7 @@ class Handler(BaseHTTPRequestHandler):
                     _inst["line"] = _rep["line"]
                 # csqtt 2.6's protections and «Calls», the same way (review F3)
                 if _fam == "csqtt":
-                    _csqtt_keep_store(_inst, _rep.get("store"))
+                    _csqtt_keep_store(_inst, dict(_rep["store"] if isinstance(_rep.get("store"), dict) else {}, devices=_rep.get("csqtt_devices")))
                 # ⚠️⚠️ ITS USERS COME ACROSS IN THE SAME PASS, BEFORE THE RECORD EXISTS. This was learned by
                 # losing two of them. The entry above reasoned that recording was safe because the node's
                 # `pw_seen` fail-safe refuses to reap on an empty desired set — true, but ONLY while the node
@@ -41441,6 +41477,11 @@ class Handler(BaseHTTPRequestHandler):
                            _pwkey: _pw}
                     if _pmeta.get("is_deactivated"):
                         _pf["disabled"] = True
+                    _own2 = _pmeta.get("own") if _fam == "csqtt" and isinstance(_pmeta.get("own"), dict) else {}   # its own caps (2.6.1)
+                    for _k, _mk, _lo in (("csqtt_streams", "streams", 3), ("csqtt_devices", "devices", 1)):
+                        _n, _ok = _csqtt_count(_own2.get(_mk), _lo)
+                        if _ok and _n:
+                            _pf[_k] = _n
                     with contextlib.suppress(Exception):
                         _pf["expiry"] = int(_pmeta.get("expires_at") or 0)
                     roster = roster_own(Handler.deps["roster_path"], roster)   # (P2: never the shared view)

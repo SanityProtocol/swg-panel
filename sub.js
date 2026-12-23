@@ -305,7 +305,7 @@
   // `mode` (item 24): none = what the card hands out — the visitor's own pick (appPick) while it is still in the list, else
   // the operator's default; "default" = the operator's default alone (card ranking: a pick never moves a card); "all" = every
   // app this OS can use for the server, in the picker's order, each with its compat class (`cls`).
-  // `guard` — a csqtt 2.6 server with both protections on (swg-sub, store.guard): only the apps it is offered with.
+  // `guard` — a csqtt 2.6 server with both protections on (swg-sub, store.guard): only the apps it is offered with; "word": one that takes only new apps or binds.
   function turnGetApp(forkId, ver, awg, line, mode, guard) {
     if (!mode) {
       var lst = turnAppList(forkId, ver, awg, line, guard), pk = appPick(appScope(forkId, line));
@@ -335,6 +335,7 @@
       // a node that reports no line runs 2.1, so an app without 2.1 (Rawline) is not offered there either
       if (forkId === "csqtt" && (cl.csqtt_lines || ["2.1"]).indexOf(line || "2.1") < 0) return null;   // this app speaks another csqtt line
       if (forkId === "csqtt" && guard && !cl.csqtt_guarded) return null;   // …or the server doesn't answer it
+      if (forkId === "csqtt" && guard === "word" && !cl.csqtt_word) return null;   // …or refuses it: it takes only new apps, or binds
       links = pinned(links);
       // The server's own app follows the server through its release pin. With no release of this server's line yet, the
       // fallback is the latest release — the OTHER line's app, which cannot connect: offer nothing rather than it.
@@ -422,9 +423,9 @@
   // The list: the operator's default first, then every other app this OS can use for the server. A slow (plain) app is left
   // out unless it IS the default, and so is a command-line client on a phone (Termux only in practice; operator, 2026-11-25).
   // Does the catalog have an app for this OS that a csqtt server of `line` with both protections on answers?
-  function turnGuardApp(line) {
+  function turnGuardApp(line, guard) {
     var cs = ((_lastData && _lastData.turn_catalog) || {}).clients || {}, os = subOs();
-    return Object.keys(cs).some(function (id) { return cs[id].csqtt_guarded && (cs[id].platforms || {})[os] && (cs[id].csqtt_lines || ["2.1"]).indexOf(line || "2.1") >= 0; });
+    return Object.keys(cs).some(function (id) { return cs[id].csqtt_guarded && (guard !== "word" || cs[id].csqtt_word) && (cs[id].platforms || {})[os] && (cs[id].csqtt_lines || ["2.1"]).indexOf(line || "2.1") >= 0; });
   }
   function turnAppList(forkId, ver, awg, line, guard) {
     var def = turnGetApp(forkId, ver, awg, line, "default", guard); if (!def) return [];
@@ -2417,7 +2418,7 @@
         var cd = it.csqtt, cfc = ifaceColor("csqtt");
         // raw VK inputs → csqttArtifact combines/strips/dedupes them for the links that carry them (same one place the operator app uses)
         var cfk = csqttRunFork(cd);   // the server's csqtt fork — amurcanov's, or MRTT (ttrroyy's): its own apps, defaults and name
-        var cguard = !!(cd.store || {}).guard;
+        var cguard = (cd.store || {}).guard || false;
         var cga = turnGetApp(cfk, cd.version, false, cd.line, "", cguard);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
         // …and its encoder: on iOS that is anton48's VK TURN Proxy, which is handed its own vkturnproxy:// link —
         // it reads a csqtt:// one too, but keeps only the first VK call link of it.
@@ -2783,11 +2784,11 @@
           // open it with. turnGetApp also answers "none" (the operator's "don't offer on this OS") with nothing, so that
           // choice keeps hiding it too.
           // Only where the server's protections shut out every app of this OS does the card stay, to say so (macOS).
-          var cq = tt.csqtt || {}, cqf = csqttRunFork(cq), cqg = !!(cq.store || {}).guard;
+          var cq = tt.csqtt || {}, cqf = csqttRunFork(cq), cqg = (cq.store || {}).guard || false;
           var noApp = !turnGetApp(cqf, cq.version, false, cq.line, "", cqg);
           if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;
           // (our CSQTT app whose release the panel hasn't resolved is no such case: the card keeps its link, without a download)
-          items.push({ tgt: tt, csqtt: cq, noApp: noApp && !turnGuardApp(cq.line) }); return;
+          items.push({ tgt: tt, csqtt: cq, noApp: noApp && !turnGuardApp(cq.line, cqg) }); return;
         }
         var seen = {}, tps = [], isAwg = (tt.type === "awg");
         // Keyed on the PROXY, not its fork. Two samosvalishe relays fronting one interface are two servers the

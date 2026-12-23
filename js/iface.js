@@ -18,10 +18,10 @@ import { pickThemed, toThemed, IFACE_COLOR_DEFAULTS } from "./theme.js";
 import {
   kindOf, iTypeOf, targetType, nodeStale, ifaceNotUp, wdttOn, ghostIface, ghostPeers, turnProxiesFor,
   suggestIface, suggestSubnet, suggestPort, portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr,
-  cidrNet, nextWdttName, nextCsqttName, ifaceIsAwg, candDialPort, turnIfaceNameError, awgDict3, awgGen, awg3Cls, awg3Tip, tip3, awg31No, foRoWhy, foSrcOf, foCountsOf,
+  cidrNet, nextWdttName, nextCsqttName, ifaceIsAwg, candDialPort, turnIfaceNameError, awgDict3, awgGen, awg3Cls, awg3Tip, tip3, awg31No, foRoWhy, foSrcOf, foCountsOf, tgtIps,
 } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkSupportsAwg, forkOpts, forkLabel, CSQTT_CREATE_LINE } from "./turn-catalog.js";
-import { CsqttGuardFields, csqttCreates26, CsqttKeptRows, CsqttAccountsLeft } from "./csqtt-guard.js";
+import { CsqttGuardFields, csqttCreates26, CsqttKeptRows, CsqttAccountsLeft, CsqttOwnerLeft } from "./csqtt-guard.js";
 import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, useHostOnNode, Popover, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, ConfirmSheet, opTag, procTag, inProc, statusLabel, LogBody, useReorder, GRIP_SVG, orderById, trackIfaceOps, startOrRestartWdtt, startOrRestartCsqtt, ifaceReady, ifaceWasBusy, RowError, goSettings, rowSingle, rowDouble, rowNoSelect, ifopBusy, ifopDone, ifopFail, STATUS_RANK, adoptOrphanPatch, dlul, rateCell, xferCell, typeToConfirm, LIST_PAGE, pageSlice, ListPager, awgSwitchTag, meshGenLabel, meshGenColor } from "./ui.js";
 import { RangedHistory, IfaceThroughput, lossColorMesh } from "./charts.js";
 import { AWG_ORDER, SubAutoNote, ensureVaultUnlocked, ivkResealForNode, subSKCached, subFeatureOn } from "./crypto.js";
@@ -368,7 +368,7 @@ export function AdoptCsqttSheet({ node, c }) {
       <div class="ig-item"><span class="ig-l">${T("Devices")}</span><span class="ig-v">${storeGone ? html`<span class="faint">${T("couldn't be read")}</span>` : (n || html`<span class="faint">${T("none found")}</span>`)}</span></div>
       ${lineBlocked ? null : html`<${CsqttKeptRows} store=${c.store}/>`}
     </div>
-    ${lineBlocked ? null : html`<${CsqttAccountsLeft} store=${c.store}/>`}
+    ${lineBlocked ? null : html`<${CsqttAccountsLeft} store=${c.store}/><${CsqttOwnerLeft} store=${c.store}/>`}
     ${lineUnoffered ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${csqttForkOfLine(c.line) !== "csqtt"   // a fork's own line (MRTT): the panel runs it, but only a server it created
       ? T("This server runs {v1}, which can't be taken over: create one from the panel instead.", { v1: csqttLineName(c.line) })
       : T("This server runs csqtt {v1}, which this panel doesn't run: taking it over would cut off its clients.", { v1: (c.version || c.line).slice(0, 16) })}</span></div>` : null}
@@ -696,7 +696,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
   const ql = q.trim().toLowerCase();
   const ifaceFiltered = !ql ? ifaceRows : ifaceRows.filter(({ p, t }) => {
     const u = p.user_id ? Store.user(p.user_id) : null;
-    return searchMatch((p.title || "") + " " + (p.name || "") + " " + (t.ip || "") + " " + (u ? u.name : ""), ql);
+    return searchMatch((p.title || "") + " " + (p.name || "") + " " + tgtIps(t).join(" ") + " " + (u ? u.name : ""), ql);
   });
 
   return html`<div class="screen">
@@ -890,7 +890,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   const ifaceRows = rows.map(p => ({ p, t: p.targets.find(d => d.node === node && d.iface === iface) || {} }));
   const ifaceShown = {}; for (const { p, t } of ifaceRows) (ifaceShown[p.id] = ifaceShown[p.id] || new Set()).add(tkey(t.node, t.iface));
   const ql = q.trim().toLowerCase();
-  const ifaceFiltered = !ql ? ifaceRows : ifaceRows.filter(({ p, t }) => { const u = p.user_id ? Store.user(p.user_id) : null; return searchMatch((p.title || "") + " " + (p.name || "") + " " + (t.ip || "") + " " + (u ? u.name : ""), ql); });
+  const ifaceFiltered = !ql ? ifaceRows : ifaceRows.filter(({ p, t }) => { const u = p.user_id ? Store.user(p.user_id) : null; return searchMatch((p.title || "") + " " + (p.name || "") + " " + tgtIps(t).join(" ") + " " + (u ? u.name : ""), ql); });
   const opFlash = op && op.phase === "busy" ? html`<span class="tg-busy"><${Ic} i="clock"/>${ifopBusy(op.verb)}…</span>`
     : op && op.phase === "ok" ? html`<span class="tg-ok"><${Ic} i="check"/>${ifopDone(op.verb)}</span>`
     : op && op.phase === "fail" ? html`<${StatusTag} cls="tg-del" icon="warn" label=${ifopFail(op.verb)} msg=${op.err || T("the action failed on the node")} title=${T("Action failed on the node")}/>` : null;
@@ -1095,7 +1095,7 @@ function AwgDevicesSheet({ node, iface }) {
     .sort((a, b) => ((b.p.routes || []).length ? 1 : 0) - ((a.p.routes || []).length ? 1 : 0) || String(a.p.title || "").localeCompare(String(b.p.title || "")));
   const who = x => { const u = x.p.user_id != null ? Store.user(x.p.user_id) : null; return u ? u.name : ""; };
   const ql = q.trim().toLowerCase();
-  const rows = ql ? all.filter(x => ((x.p.title || "") + " " + who(x) + " " + (x.t.ip || "")).toLowerCase().includes(ql)) : all;
+  const rows = ql ? all.filter(x => ((x.p.title || "") + " " + who(x) + " " + tgtIps(x.t).join(" ")).toLowerCase().includes(ql)) : all;
   const pg = Math.min(page, Math.max(1, Math.ceil(rows.length / LIST_PAGE)));
   return html`<${Sheet} title=${T("Devices on {v1}", { v1: iface })} width=${560} noGuard=${true}
     foot=${html`<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Back")}</button>`}>

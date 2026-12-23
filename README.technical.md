@@ -323,8 +323,8 @@ and who may reach the network is decided before the translation.
 and groups it names, each until a date or for good. The node enforces it with one nft table, `inet swg_share`, in
 prerouting; dates are kernel timeouts, so a grant lapses on time even with the panel unreachable. A node too old to
 enforce a share carries that network for nobody. A WDTT or csqtt deployment counts as a source only where the build
-the node **reports** is listed in `KEYLESS_SHARE_BUILDS` for that path — it must drop a spoofed source, keep one
-address per password and cut a revoked password's live session.
+the node **reports** is listed in `KEYLESS_SHARE_BUILDS` for that path — it must drop a spoofed source, keep each
+address with one password at a time and report it with that password, and cut a revoked password's live session.
 
 **A node's own local network.** A client's traffic to the private network a node sits on (RFC 1918 or CGNAT) leaves
 by the node's own card, so clients reach it by default. The node's page shows it; closing it loads `inet swg_lan`, a drop

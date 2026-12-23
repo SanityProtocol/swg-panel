@@ -14,6 +14,8 @@ Anna's phone is on csqtt1, Boris's on csqtt2, Cara's on csqtt3. An app without t
   [4] csqtt2 and csqtt3 (one protection): every app of the line, as before — Rawline on macOS, FOCSQ in Android's list
   [5] an operator default (Rawline on Windows) and a visitor's own pick that the server doesn't answer give way to one it does
   [6] both languages; the console is clean
+  [7] csqtt 2.6.1 that takes only new apps, or binds: our CSQTT app alone, and the sentence of [2] where there is none (iPhone,
+      Windows); the same setting left in a 2.6.0 server's store narrows nothing
 
 Run: python3 tests/sub_guarded_render_selftest.py    (0 = pass; SUB_SHOTS=<dir> keeps screenshots)
      --perturb <name>  plants one regression and expects RED on its section (PLANTS)
@@ -30,7 +32,11 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "iphone": ("[1]", "swg-panel-server", '"csqtt_lines": ["2.1", "2.5"],  "csqtt_guarded": True, "scheme": "vkturnproxy://"', '"csqtt_lines": ["2.1", "2.5"],  "scheme": "vkturnproxy://"'),
     "noapp": ("[2]", "sub.js", "if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;", "if (noApp) return;"),
     "none": ("[2]", "sub.js", "if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;", "if (noApp && !cqg) return;"),
-    "unresolved": ("[2]", "sub.js", "noApp: noApp && !turnGuardApp(cq.line)", "noApp: noApp"),
+    "unresolved": ("[2]", "sub.js", "noApp: noApp && !turnGuardApp(cq.line, cqg)", "noApp: noApp"),
+    "word": ("[7]", "sub.js", 'if (forkId === "csqtt" && guard === "word" && !cl.csqtt_word) return null;', ""),
+    "wordios": ("[7]", "sub.js", '(guard !== "word" || cs[id].csqtt_word) && ', ""),
+    "wordver": ("[7]", "swg-sub", ">= (2, 6, 1)", ">= (2, 6, 0)"),
+    "wordbind": ("[7]", "swg-sub", ' or x["store"].get("bind_devices") is True)', ")"),
     "either": ("[4]", "swg-sub", 'x["store"].get("ice_lock") is True and x["store"].get("dtls_only") is True', 'x["store"].get("ice_lock") is True or x["store"].get("dtls_only") is True'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
@@ -94,15 +100,17 @@ def serve(defaults, cat=None):
 J("fleet.json", {"roster_path": D + "/users.json", "nodes_path": D + "/nodes.json", "stats_dir": D + "/stats", "sub_dir": D + "/subs"})
 serve({})
 VK = ["https://vk.ru/call/join/AAAAbbbbCCCCddddEEEEffffGGGGhhhh1234567890"]
-WHO = {"u1": ("Anna", "p1", "csqtt1"), "u2": ("Boris", "p2", "csqtt2"), "u3": ("Cara", "p3", "csqtt3")}
+WHO = {"u1": ("Anna", "p1", "csqtt1"), "u2": ("Boris", "p2", "csqtt2"), "u3": ("Cara", "p3", "csqtt3"), "u4": ("Dina", "p4", "csqtt4"),
+       "u5": ("Egor", "p5", "csqtt5"), "u6": ("Fay", "p6", "csqtt6")}
 J("users.json", {"users": {u: {"name": n, "vk_links": VK} for u, (n, _p, _i) in WHO.items()},
                  "peers": {p: {"id": p, "user_id": u, "title": "phone", "csqtt_password": "pw" + p,
                                "targets": [{"node": "n1", "iface": i, "type": "csqtt"}]} for u, (_n, p, i) in WHO.items()}})
 J("nodes.json", {"n1": {"name": "q-node", "endpoint_host": "203.0.113.7",
-                        "csqtt": {"csqtt%d" % i: {"listen": "0.0.0.0:5600%d" % i, "line": "2.5"} for i in (1, 2, 3)}}})
+                        "csqtt": {"csqtt%d" % i: {"listen": "0.0.0.0:5600%d" % i, "line": "2.5"} for i in range(1, 7)}}})
 J("stats/stats-n1.json", {"interfaces": {}, "csqtt": [
-    {"iface": "csqtt%d" % i, "fork": "csqtt", "version": "2.6.0", "line": "2.5", "store": {"ice_lock": a, "dtls_only": b}}
-    for i, a, b in ((1, True, True), (2, True, False), (3, False, True))]})
+    {"iface": "csqtt%d" % i, "fork": "csqtt", "version": v, "line": "2.5", "store": dict({"ice_lock": a, "dtls_only": b}, **own)}
+    for i, a, b, v, own in ((1, True, True, "2.6.0", {}), (2, True, False, "2.6.0", {}), (3, False, True, "2.6.0", {}), (4, False, False, "2.6.1", {"strict_apps": True}),
+                            (5, True, True, "2.6.1", {"bind_devices": True}), (6, False, False, "2.6.0", {"strict_apps": True}))]})
 SEAL = r"""
 const [k, pt] = process.argv.slice(1);
 const key = await crypto.subtle.importKey('raw', Buffer.from(k, 'hex'), {name: 'AES-GCM'}, false, ['encrypt']);
@@ -207,6 +215,16 @@ try:
     cs, _l = page("u1", "ios"); c2, _l = page("u2", "ios")
     same = lambda c: {k: c[k] for k in ("tag", "role", "get", "note", "fail", "qr", "start")}
     check("[3] iPhone: the same card as on a server with one protection, no note", len(cs) == len(c2) == 1 and same(cs[0]) == same(c2[0]) and not cs[0]["note"], (cs, c2))
+
+    print("[7] only new apps, or binding")
+    for uid in ("u4", "u5"):
+        cs, lst = page(uid, "android"); ios, _l = page(uid, "ios"); win, _l = page(uid, "windows")
+        others = [a for a in ("Rawline", "FOCSQ", "La Lune", "MCRF") if a in lst or any(a in c["tag"] for c in cs)]
+        check("[7] %s: our app alone on Android" % WHO[uid][2], len(cs) == 1 and "CSQTT" in cs[0]["tag"] and cs[0]["qr"] and not others, (cs, lst))
+        check("[7] %s: iPhone and Windows say there is no app" % WHO[uid][2], len(ios) == 1 and "no app for" in ios[0]["fail"] and not ios[0]["qr"]
+              and len(win) == 1 and "no app for Windows" in win[0]["fail"], (ios, win))
+    cs, lst = page("u6", "android")
+    check("[7] csqtt6 went back to 2.6.0, which holds neither: every app, as before", len(cs) == 1 and "FOCSQ" in lst, (cs, lst))
 
     print("[4] one protection narrows nothing")
     for uid in ("u2", "u3"):

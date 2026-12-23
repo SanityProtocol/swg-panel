@@ -49,8 +49,18 @@ export const csqttRow = (node, iface) => (((Store.stats[node] || {}).csqtt || []
 export const csqttGuardShown = row => !!row && csqttAtLeast26(row.version);
 
 /** Both protections on: such a server answers only apps with the check (catalog csqtt_guarded). With one of them off every app
- *  still gets in over the transport left (run on 2.6.0, docs/CSQTT-LEFTOVERS-1814-PLAN.md §0). */
-export const csqttGuarded = row => { const st = (row && row.store) || {}; return st.ice_lock === true && st.dtls_only === true; };
+ *  still gets in over the transport left (run on 2.6.0, docs/CSQTT-LEFTOVERS-1814-PLAN.md §0). "word" — a 2.6.1 server that takes
+ *  only new apps or binds: only the apps that say what it asks for (catalog csqtt_word). */
+export const csqttGuarded = row => { const st = (row && row.store) || {};
+  return csqttAtLeast261(row && row.version) && (st.strict_apps === true || st.bind_devices === true) ? "word" : st.ice_lock === true && st.dtls_only === true; };
+/** "2.6.1" → true from 2.6.1 on (the panel's _csqtt_owner_build). */
+export function csqttAtLeast261(ver) {
+  const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(ver || ""));
+  if (!m) return false;
+  const v = [+m[1], +m[2], +(m[3] || 0)], w = [2, 6, 1];
+  const i = v.findIndex((x, k) => x !== w[k]);
+  return i < 0 || v[i] > w[i];
+}
 
 /** What the server reported: the switches it runs, its counts, and its devices by reason, named from the roster. */
 export function csqttGuardView(row) {
@@ -236,7 +246,18 @@ export function CsqttKeptRows({ store }) {
     ${row(T("Scanner protection"), on === 2 ? T("guard|on") : on ? T("guard|partly") : T("guard|off"))}
     ${row(T("How devices join the call"), callsLabel(store.vk_calls))}
     ${row(T("Provider"), provLabel(store.prov))}
+    ${store.strict_apps ? row(T("Only new apps"), T("guard|on")) : null}
+    ${store.bind_devices ? row(T("Bind to device"), T("guard|on")) : null}
+    ${store.devices ? row(T("Connections at once"), store.devices) : null}
   </>`;
+}
+/** What a server that takes only new apps, or binds, does differently after the take-over. */
+export function CsqttOwnerLeft({ store }) {
+  const s = store || {};
+  if (!s.strict_apps && !s.bind_devices) return null;
+  return html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${[
+    s.bind_devices ? T("The bindings don't come across: each link is bound again to the devices that connect first.") : "",
+    T("The server's main password becomes an ordinary device: an old app can't connect with it any more.")].filter(Boolean).join(" ")}</span></div>`;
 }
 export function CsqttAccountsLeft({ store }) {
   const a = (store && store.accounts) || [];

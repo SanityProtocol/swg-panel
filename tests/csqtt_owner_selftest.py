@@ -9,10 +9,9 @@ A REAL panel process, the node played by POSTing snapshots; swg-noded loaded in-
   [2] desired    desired.json gets workers / device_limit / unbind and the two switches only on line 2.5 and only as the panel
                  sent them — a wrong type or range is dropped, never written; without them the file keeps its bytes; the
                  record on disk never keeps an unbind
-  [3] moved      an address that changed hands since the rules were written has no traffic, with the panel cut off: another
-                 key's, or nobody's; through a restart of swg-noded, not through a reboot; a store that can't be read changes
-                 nothing; an address no rule names is never held; the next valid reply lets it through; nothing held, nothing
-                 loaded after the first pass; a failed device-access or guarded-network write keeps the old holders
+  [3] rules-at   when this node read a server's store for the rules now in force, for the server's word on a freed address: at most
+                 once a minute, only after a pass that wrote every rule naming an address (device access, guarded networks,
+                 routing, Kernel SNI, limits) and with nothing older standing
   [4] reply      each password's number: its own, else its server's, else 3; its streams cap; only to a node that says
                  `csqtt_owner`, only on line 2.5, the server's record keys never shipped raw
   [5] doors      the numbers are checked and null clears them; the device keeps them across other saves; a switch goes ON only
@@ -26,7 +25,7 @@ A REAL panel process, the node played by POSTing snapshots; swg-noded loaded in-
 Run: python3 tests/csqtt_owner_selftest.py   (0 = pass)
      --perturb <name>  plants one regression and expects RED on its section (names in PLANTS below)
 """
-import importlib.machinery, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, types
+import contextlib, importlib.machinery, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, types
 import urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,19 +41,29 @@ PLANTS = {
     "types": ("[2]", "noded", "if type(e.get(k)) is int and lo <= e[k] <= 100:", "if e.get(k) is not None:"),
     "line": ("[2]", "noded", "    guard = _csqtt_line_of(inst) == CSQTT_GUARD_LINE\n", "    guard = True\n"),
     "record": ("[2]", "noded", 'if any(isinstance(e, dict) and "unbind" in e for e in', "if False and any(e for e in"),
-    "moved": ("[3]", "noded", "        if (now.get(addr) != pw) if now is not None else", "        if (addr not in now) if now is not None else"),
-    "gone": ("[3]", "noded", "        if (now.get(addr) != pw) if now is not None else", "        if (now.get(addr, pw) != pw) if now is not None else"),
-    "unread": ("[3]", "noded", "if now is not None else (iface, addr) in _MOVED[\"set\"]:", "if now is not None else False:"),
-    "boot": ("[3]", "noded", "            if d.get(\"boot\") == _boot_id():", "            if True:"),
-    "restart": ("[3]", "noded", "            if d.get(\"boot\") == _boot_id():", "            if False:"),
-    "named": ("[3]", "noded", "for a, pw in (own or {}).items() if a in named}", "for a, pw in (own or {}).items()}"),
-    "lift": ("[3]", "noded", "    if _MOVED[\"set\"]:\n        _moved_load(())", "    if False:\n        _moved_load(())"),
-    "syntax": ("[3]", "noded", "ip saddr @gone counter drop; }", "ip saddr @gone counter drop }"),
-    "order": ("[3]", "noded", "                _moved_check()\n", "                pass\n"),
-    "failed": ("[3]", "noded", "                if not (_dar[\"errors\"] or _shr[\"errors\"]):", "                if True:"),
+    "minute": ("[3]", "noded", "        if 0 <= at - _RULES_AT.get(iface, 0) < RULES_AT_EVERY_S:", "        if False:"),
+    "clock": ("[3]", "noded", "        if 0 <= at - _RULES_AT.get(iface, 0) < RULES_AT_EVERY_S:", "        if at - _RULES_AT.get(iface, 0) < RULES_AT_EVERY_S:"),
+    "refused": ("[3]", "noded", "    return not (dar[\"errors\"] or shr[\"errors\"] or lim[\"errors\"] or _RULES_LATE", "    return not (dar[\"errors\"] or shr[\"errors\"] or _RULES_LATE"),
+    "stands": ("[3]", "noded", " or _RULES_LATE or _REACH[\"stale\"]", " or _RULES_LATE"),
+    "limfail": ("[3]", "noded", "                or _LIMITS[\"fail\"] or _LIMITS[\"sweepfail\"]", "                or _LIMITS[\"sweepfail\"]"),
+    "ksni": ("[3]", "noded", "            _RULES_LATE.add(\"ksni\")\n", ""),
+    "smart": ("[3]", "noded", "        _RULES_LATE.add(\"smart\") ", "        pass "),
+    "settled": ("[3]", "noded", "    _RULES_LATE.discard(\"smart\")\n", ""),
+    "early": ("[3]", "noded", "            if _rules_res and _rules_current(*_rules_res, _lres):", "            if True:"),
+    "wholeread": ("[1]", "noded", "        if pj.get(\"owners\") is not None:\n", "        if True:\n"),
+    "anyline": ("[4]", "panel", "            if owner:                      # whatever", "            if owner and str(insts[t[\"iface\"]].get(\"line\") or \"\") == \"2.5\":  # whatever"),
+    "oldnode": ("[5]", "panel", "            for _k in (*CSQTT_OWNER_SWITCHES, \"csqtt_devices\"):", "            for _k in (\"csqtt_devices\",):"),
+    "sharenet": ("[7]", "panel", "                    src.update(keyless_sources(q, t, kidx)[0])\n                continue", "                    src.update(keyless_sources(q, t, kidx)[0][:1])\n                continue"),
+    "freeaddr": ("[7]", "panel", "        zones.setdefault(frozenset(), set()).update(free)", "        pass"),
+    "groups": ("[8]", "noded", "COALESCE(p.device_limit, g.device_limit)", "p.device_limit"),
+    "adoptnum": ("[8]", "noded", "        m = dict({\"devices\": inst.get(\"csqtt_devices\") or CSQTT_DEVICES_DEFAULT}, **", "        m = dict({}, **"),
+    "adoptold": ("[8]", "panel", " or (_csqtt_owner_build(_cd.get(\"version\")) and not _csqtt_owner_build(_tv)):", ":"),
+    "mirror": ("[8]", "panel", "                        _n, _ok = _csqtt_count(_own2.get(_mk), _lo)", "                        _n, _ok = None, True"),
+    "mirrorn": ("[8]", "panel", "devices=_rep.get(\"csqtt_devices\")", "devices=None"),
+    "ownrep": ("[1]", "noded", "                    pwds[pw][\"own\"] = _own2", "                    pass"),
     "default": ("[4]", "panel", "insts[t[\"iface\"]].get(\"csqtt_devices\") or CSQTT_DEVICES_DEFAULT", "insts[t[\"iface\"]].get(\"csqtt_devices\") or 1"),
     "flag": ("[4]", "panel", "    _owner = bool((snap or {}).get(\"csqtt_owner\"))", "    _owner = True"),
-    "raw": ("[4]", "panel", "        merged.pop(\"csqtt_devices\", None)", "        pass"),
+    "raw": ("[4]", "panel", "            for _k in (*CSQTT_OWNER_SWITCHES, \"csqtt_devices\"):", "            for _k in CSQTT_OWNER_SWITCHES:"),
     "whitelist": ("[5]", "panel", '              "csqtt_streams", "csqtt_devices",\n', ""),
     "gate": ("[5]", "panel", "                if body[_k] and not inst.get(_k):", "                if False:"),
     "patch": ("[5]", "panel", ">= (2, 6, 1)", ">= (2, 6, 0)"),
@@ -167,12 +176,13 @@ def store(name, rows, meta=(), bound=(), owner=True):
         os.unlink(os.path.join(d, f))
     c = sqlite3.connect(d + "/csqtt.db")
     base = "password TEXT PRIMARY KEY, ip TEXT, expires_at INT, up_bytes INT, down_bytes INT, is_deactivated INT, name TEXT, vk_hash TEXT, old_app_at INT, clock_off_at INT, wrap_at INT"
-    c.execute("CREATE TABLE passwords (%s%s)" % (base, ", extra_ips TEXT NOT NULL DEFAULT '', no_word_at INT, no_id_at INT, workers INT, device_limit INT" if owner else ""))
+    c.execute("CREATE TABLE passwords (%s%s)" % (base, ", extra_ips TEXT NOT NULL DEFAULT '', no_word_at INT, no_id_at INT, workers INT, device_limit INT, group_id TEXT NOT NULL DEFAULT ''" if owner else ""))
     c.execute("CREATE TABLE meta (key TEXT PRIMARY KEY, value TEXT)"); c.executemany("INSERT INTO meta VALUES (?,?)", list(meta))
     for r in rows:
         r = dict({"expires_at": 0, "up_bytes": 1, "down_bytes": 2, "is_deactivated": 0, "name": r["password"], "vk_hash": ""}, **r)
         c.execute("INSERT INTO passwords (%s) VALUES (%s)" % (",".join(r), ",".join("?" * len(r))), list(r.values()))
     if owner:
+        c.execute("CREATE TABLE client_groups (id TEXT PRIMARY KEY, name TEXT, workers INT, device_limit INT)"); c.execute("INSERT INTO client_groups VALUES ('g1','G',10,1)")
         c.execute("CREATE TABLE bound_devices (password TEXT, device TEXT, bound_at INT, last_at INT)")
         c.executemany("INSERT INTO bound_devices VALUES (?,?,?,?)", list(bound))
     c.commit(); c.close()
@@ -204,13 +214,18 @@ try:
     open(d3 + "/csqtt.db", "r+b").truncate(5000)
     rb = N._csqtt_read_store(d3, "2.5")
     check("a store that can't be read says nothing of who holds what", "owners" not in rb, rb)
-    N._csqtt_load = lambda: {"cq": {"iface": "cq", "line": "2.5"}}
+    N._csqtt_load = lambda: {"cq": {"iface": "cq", "line": "2.5", "csqtt_devices": 5, "passwords": {"pwA": {"device_limit": 2, "workers": 10}, "pwB": {"device_limit": 5}}}}
     N._csqtt_store_dir = lambda base, line: d
     N._csqtt_running_line = lambda i: "2.5"
     N._unit_active = lambda s: "active"
     row = next(iter(N.csqtt_snapshot()), {})
     check("the snapshot carries them, and the passwords' holders stay on the node", row["passwords"]["pwA"].get("extra_ips") == ["10.0.0.7", "10.0.0.8"]
-          and row["passwords"]["pwA"].get("bound") and "owners" not in json.dumps(row) and (N._CSQTT_OWNERS["cq"] or {}).get("10.0.0.7") == "pwA", row)
+          and row["passwords"]["pwA"].get("bound") and "owners" not in json.dumps(row), row)
+    check("…and its own two numbers where they differ from the server's; the server's as the panel sent it", row.get("csqtt_devices") == 5
+          and row["passwords"]["pwA"].get("own") == {"devices": 2, "streams": 10} and "own" not in row["passwords"]["pwB"], row)
+    t_ = N._CSQTT_READ_AT.get("cq") or 0; good = N._csqtt_read_store
+    N._csqtt_read_store = lambda *a, **k: {"passwords": {}, "devices": {}}; N.csqtt_snapshot(); N._csqtt_read_store = good
+    check("when its store was read; not where it could not be read whole", NOW - 5 <= t_ <= time.time() and "cq" not in N._CSQTT_READ_AT, (t_, N._CSQTT_READ_AT))
 
     section("[2] desired")
     pw = {"pwA": {"expires_at": 0, "vk_hash": "", "name": "A", "is_deactivated": False}}
@@ -233,77 +248,42 @@ try:
     check("the record keeps the limits and the switch, never the unbind; the reply is left whole", kept["passwords"]["pwA"].get("device_limit") == 3
           and kept.get("strict_apps") is True and "unbind" not in kept["passwords"]["pwA"] and "unbind" in inst["cq"]["passwords"]["pwA"], kept)
 
-    section("[3] moved")
-    LOADS, NFT = [], {"rc": 0}
-    def fake_run(cmd, input_text=None, **k):
-        if cmd[:1] == ["nft"]:
-            LOADS.append(input_text or "")
-            return types.SimpleNamespace(returncode=NFT["rc"], stdout="", stderr="")
-        return types.SimpleNamespace(returncode=0, stdout="", stderr="")
-    N.run = fake_run
-    N._boot_id = lambda: "boot-1"
-    REPLY = {"dev_reach": {"ifaces": ["cq"], "users": [[["cq", "10.0.0.2/32"], ["cq", "10.0.0.7/32"]]], "zones": [{"to": ["10.0.0.7"], "users": [0]}]},
-             "limits": [["cq", ["10.0.0.3/32"], 5, 5, 0, ""]]}
-    def restart():
-        N._MOVED.update(rules=None, set=frozenset(), loaded=None); LOADS.clear()
-    def holds():
-        t = LOADS[-1] if LOADS else ""
-        return sorted(a for a in ("10.0.0.2", "10.0.0.3", "10.0.0.7", "10.0.0.8") if '"cq" . ' + a in t)
-    def own(**k):
-        N._CSQTT_OWNERS.clear(); N._CSQTT_OWNERS["cq"] = {a.replace("_", "."): p for a, p in ((x[1:], y) for x, y in k.items())}
-    A = dict(_10_0_0_2="pwA", _10_0_0_3="pwB", _10_0_0_7="pwA", _10_0_0_8="pwA")
-    restart(); own(**A)
-    N._moved_check()
-    check("the first pass clears what an earlier program left", len(LOADS) == 1 and LOADS[0].endswith("delete table inet swg_moved\n"), LOADS)
-    N._moved_rules(REPLY); LOADS.clear(); N._moved_check()
-    check("nobody moved: nothing loaded", LOADS == [], LOADS)
-    check("who the rules were written for is on disk, for its owner alone", os.stat(N.MOVED_FILE).st_mode & 0o777 == 0o600, oct(os.stat(N.MOVED_FILE).st_mode))
-    own(**dict(A, _10_0_0_7="pwNew")); N._moved_check()
-    check("given to another key: no traffic, both ways", holds() == ["10.0.0.7"] and "iifname . ip saddr @gone counter drop" in LOADS[-1]
-          and "oifname . ip daddr @gone counter drop" in LOADS[-1], LOADS)
-    N._moved_check()
-    check("…held on each pass", len(LOADS) == 2 and holds() == ["10.0.0.7"], LOADS)
-    restart(); N._moved_check()
-    check("…through a restart of swg-noded with the panel still away", holds() == ["10.0.0.7"], LOADS)
-    N._CSQTT_OWNERS["cq"] = None; N._moved_check()
-    check("a store that can't be read lets nothing through", holds() == ["10.0.0.7"], LOADS)
-    own(**A); N._moved_check()
-    check("back with its key: let through", holds() == [] and N._MOVED["set"] == frozenset(), LOADS)
-    own(**{k: v for k, v in A.items() if k != "_10_0_0_7"}); N._moved_check()
-    check("taken back and nobody's yet: held already", holds() == ["10.0.0.7"], LOADS)
-    own(**A); N._moved_check(); LOADS.clear()
-    N._CSQTT_OWNERS["cq"] = None; N._moved_check()
-    check("…and an unread store holds nothing back", LOADS == [], LOADS)
-    own(**dict(A, _10_0_0_8="pwNew")); N._moved_check()
-    check("an address no rule names is never held", LOADS == [], LOADS)
-    own(**dict(A, _10_0_0_7="pwNew")); N._moved_check()
-    N._moved_rules({"dev_reach": {"users": [[["cq", "10.0.0.2/32"]]]}})
-    check("the panel's next answer lets it through", holds() == [] and N._MOVED["rules"] == {("cq", "10.0.0.2"): "pwA"}, (LOADS, N._MOVED))
-    N._moved_rules(REPLY); restart(); N._boot_id = lambda: "boot-2"; own(**A); N._moved_check()
-    check("after a reboot the old rules are gone, and so are their holders, on disk too", holds() == [] and N._MOVED["rules"] == {} and not os.path.exists(N.MOVED_FILE), N._MOVED)
-    N._moved_rules(REPLY); LOADS.clear(); N._moved_rules({})
-    check("no rule names an address: no file, nothing loaded", not os.path.exists(N.MOVED_FILE) and LOADS == [])
-    NFT["rc"] = 1; restart(); N._moved_check(); N._moved_check()
-    check("a node with no nft is asked once", len(LOADS) == 1, LOADS)
-    real = N._moved_text({("cq", "10.0.0.7"), ("csqtt12", "10.0.0.8")})
-    pre = [] if os.geteuid() == 0 else ["sudo", "-n"]           # the kernel's own word, in a namespace of its own: a fake nft takes any text
-    try:
-        k = subprocess.run(pre + ["unshare", "--net", "sh", "-c", "cat > /dev/null; true"], input="", capture_output=True, text=True, timeout=30)
-        k = k.returncode == 0 and subprocess.run(pre + ["unshare", "--net", "sh", "-c", 't=$(cat); printf "%s\n" "$t" | nft -f - && printf "%s\n" "$t" | nft -f - '
-                                                        '&& nft list table inet swg_moved && printf "%s\n" "$1" | nft -f - && nft list tables', "sh", N._moved_text(())],
-                                                 input=real, capture_output=True, text=True, timeout=30)
-    except (OSError, subprocess.TimeoutExpired):
-        k = None
-    if not k:
-        print("  SKIP the real nft takes the table  — no root, no sudo -n, or no unshare here")
-    else:
-        flat = " ".join(k.stdout.split())
-        check("the real nft takes the table, twice, and its removal", k.returncode == 0 and '"cq" . 10.0.0.7' in flat and '"csqtt12" . 10.0.0.8' in flat
-              and flat.count(" drop") == 2 and flat.endswith("}"), (k.stdout, k.stderr))
-    i0 = NSRC.index("\ndef main():"); at = lambda s: NSRC.find(s, i0)
-    check("checked before the panel is asked; the holders taken after the limits, and only once device access and the guarded networks were written",
-          0 < at("snap = build_snapshot(") < at("                _moved_check()") < at("_sync_post(url") < at("if not (_dar[\"errors\"] or _shr[\"errors\"]):")
-          < at("_moved_wire = reply") < at("_ensure_limits(node_cfg, _lim_wire") < at("_moved_rules(_moved_wire)"))
+    section("[3] rules-at")
+    N.CSQTT_ROOT = os.path.join(TMP, "csq"); os.makedirs(N.CSQTT_ROOT + "/cq")
+    at = lambda: open(N.CSQTT_ROOT + "/cq/rules-at").read() if os.path.exists(N.CSQTT_ROOT + "/cq/rules-at") else None
+    N._CSQTT_READ_AT.clear(); N._CSQTT_READ_AT["cq"] = 1000; N._rules_at_write()
+    check("the time the store was read, one integer, beside desired.json", at() == "1000\n", at())
+    N._CSQTT_READ_AT["cq"] = 1059; N._rules_at_write(); a1 = at(); N._CSQTT_READ_AT["cq"] = 1060; N._rules_at_write(); a2 = at()
+    N._CSQTT_READ_AT["cq"] = 500; N._rules_at_write()
+    check("at most once a minute; a clock set back does not stop it", (a1, a2, at()) == ("1000\n", "1060\n", "500\n"), (a1, a2, at()))
+    N._CSQTT_READ_AT.clear(); N._CSQTT_READ_AT["gone"] = 1000; N._rules_at_write()
+    check("a server whose folder is gone stops nothing", "gone" not in N._RULES_AT and at() == "500\n")
+    ok = {"errors": []}; no = {"errors": ["x"]}
+    N._LIMITS.update(fail={}, sweepfail=None, err={}); N._REACH["stale"] = None; N._RULES_LATE.clear()
+    cur = lambda a=ok, b=ok, c=ok: N._rules_current(a, b, c)
+    got = [cur(), cur(a=no), cur(b=no), cur(c=no)]
+    N._REACH["stale"] = {"why": "nft_failed"}; got.append(cur()); N._REACH["stale"] = None
+    N._LIMITS["fail"] = {"cq": 1}; got.append(cur()); N._LIMITS["fail"] = {}
+    N._LIMITS["sweepfail"] = (0, "x"); got.append(cur()); N._LIMITS["sweepfail"] = None
+    N._LIMITS["err"] = {"cq": "bad rate"}; got.append(cur()); N._LIMITS["err"] = {}
+    check("only when device access, guarded networks and limits are all in force, from this pass; an entry refused for its form does not count",
+          got == [True, False, False, False, False, False, False, True], got)
+    def fake(rc):
+        return lambda cmd, input_text=None, **k: types.SimpleNamespace(returncode=rc, stdout="", stderr="no")
+    N.run = fake(1); N._ipset_headers = lambda: {}
+    N._xts_src_sets({"swgs_a": {("cq", "10.0.0.2/32")}}, {"changed": 0, "errors": []}, {})
+    check("a Kernel SNI set that was not written: not in force, also in the passes after it", "ksni" in N._RULES_LATE and not cur() and not cur(), N._RULES_LATE)
+    N._RULES_LATE.clear(); N._SMART_MODE = getattr(N, "_SMART_MODE", {})
+    with contextlib.suppress(Exception):
+        N._ensure_smart_nft([{"subnet": "10.0.0.0/24", "category": "all", "table": 1000, "action": "exit"}], {}, {"changed": 0, "errors": []})
+    check("a routing batch nft refused: not in force", "smart" in N._RULES_LATE and not cur(), N._RULES_LATE)
+    N._ensure_smart_nft([], {}, {"changed": 0, "errors": []})
+    check("…until it is written, or nothing is routed any more", "smart" not in N._RULES_LATE and cur(), N._RULES_LATE)
+    i0 = NSRC.index("\ndef main():"); pos = lambda s: NSRC.find(s, i0)
+    check("written after the last rules of the pass, and only by a pass that got to its end",
+          0 < pos("        _rules_res = None ") < pos("snap = build_snapshot(") < pos("_sync_post(url") < pos("_rules_res = (_dar, _shr)")
+          < pos("_ensure_limits(node_cfg, _lim_wire") < pos("if _rules_res and _rules_current(*_rules_res, _lres):") < pos("_rules_at_write()"))
+    N.CSQTT_ROOT = os.path.join(TMP, "csq2")
 
     section("[4] reply")
     base = {"max_passwords": 500, "stopped": False, "fork": "csqtt"}
@@ -331,11 +311,14 @@ try:
     check("a device that sets nothing: 3 at once, no streams key", e.get("device_limit") == 3 and "workers" not in e, e)
     req("/api/csqtt/set", {"node": "new", "iface": "csqtt1", "listen": "0.0.0.0:46101", "csqtt_devices": 5})
     s1 = sync("new")["csqtt1"]
-    check("…its server's number, which is never shipped raw", s1["passwords"][PW].get("device_limit") == 5 and "csqtt_devices" not in s1, s1)
+    check("…its server's number, sent along for keys the panel does not know yet", s1["passwords"][PW].get("device_limit") == 5 and s1.get("csqtt_devices") == 5, s1)
+    nd = nodes(); keepn = json.dumps(nd); nd["new"]["csqtt"]["csqtt1"]["line"] = "mrtt"
+    e = (P.desired_csqtt_for_node(json.load(open(USERS)), nd, "new", owner=True).get("csqtt1") or {}).get(PW) or {}
+    check("…also while a move to another line waits or failed: the server that runs still reads them", e.get("device_limit") == 5, e)
     code, r = req("/api/peers/update", {"peer_id": PID, "csqtt_streams": 20, "csqtt_devices": 2})
     e = sync("new")["csqtt1"]["passwords"][PW]
     check("…its own", code == 200 and (e.get("device_limit"), e.get("workers")) == (2, 20), (code, r, e))
-    o = sync("old")["csqtt2"]
+    req("/api/csqtt/set", {"node": "old", "iface": "csqtt2", "listen": "0.0.0.0:46102", "csqtt_devices": 4}); o = sync("old")["csqtt2"]
     check("a node that does not say csqtt_owner gets today's reply", not ({"device_limit", "workers", "unbind"} & set(o["passwords"][PW])) and "csqtt_devices" not in o, o)
 
     section("[5] doors")
@@ -359,7 +342,8 @@ try:
     check("refused on 2.6.0, and on a node that can't hand it on: 409, nothing stored", [code, code2, code3] == [409] * 3 and r2.get("code") == "needs_261"
           and not ({"strict_apps", "bind_devices"} & set(nodes()["old"]["csqtt"]["csqtt2"])), (r, r2, r3))
     code4, _ = S("new", "csqtt1", strict_apps="yes")
-    sync("new", flag=False)
+    s0 = sync("new", flag=False)["csqtt1"]; s1 = sync("new")["csqtt1"]; sync("new", flag=False)
+    check("…the switches go only to a node that says csqtt_owner", not ({"strict_apps", "bind_devices", "csqtt_devices"} & set(s0)) and s1.get("bind_devices") is True, (s0, s1))
     code5, r5 = S("new", "csqtt1", title="t", strict_apps=True); code6, _ = S("new", "csqtt1", strict_apps=False)
     rec = nodes()["new"]["csqtt"]["csqtt1"]
     check("no text; one already on saves whatever the node says; OFF always, and absent", (code4, code5, code6) == (400, 200, 200) and "strict_apps" not in rec and rec.get("bind_devices") is True, (code4, code5, code6, rec))
@@ -410,6 +394,10 @@ try:
     src = P.keyless_sources(ros["peers"]["a"], T[0], P._keyless_index(sn))[0]
     check("both of a key's addresses are its device's", src == [("c1", "10.9.0.2/32"), ("c1", "10.9.0.7/32")], src)
     check("a malformed list is no address, never an error", P.keyless_sources(ros["peers"]["b"], T[0], P._keyless_index(sn))[0] == [("c1", "10.9.0.3/32")])
+    rn = json.loads(json.dumps(ros)); rn["peers"]["o"] = {"id": "o", "pubkey": "OFF=", "user_id": "u1", "targets": [], "share": {"users": {}}}
+    ns = P.net_share_for_node(rn, "n", {"o": {"iface": "wg0", "nets": ["192.168.1.0/24"]}}, sn)
+    check("a guarded network lets in every phone of its owner's key", len(ns) == 1 and ["c1", "10.9.0.2/32", 0] in ns[0]["from"] and ["c1", "10.9.0.7/32", 0] in ns[0]["from"]
+          and ["c1", "10.9.0.3/32", 0] not in ns[0]["from"], ns)
     lim = P.limits_for_node(ros, "n", {}, sn)
     check("one limit over both, not one each", len(lim) == 1 and lim[0][1] == ["10.9.0.2/32", "10.9.0.7/32"], lim)
     dr = P.dev_reach_for_node(ros, {"csqtt": {"c1": {"reach": "user"}}}, "n", sn, {})
@@ -418,20 +406,46 @@ try:
     check("a private device lets in both addresses of its owner's phone, nobody else's, and none it was not told of",
           ["c1", "10.9.0.7/32"] in mine and ["c1", "10.9.0.3/32"] not in mine and "10.9.0.8" not in json.dumps(dr), dr)
 
+    inst["tun_addr"] = "10.9.0.1/28"
+    dr = P.dev_reach_for_node(ros, {"csqtt": {"c1": {"reach": "everyone"}}}, "n", sn, {})
+    nob = next((z["to"] for z in dr.get("zones") or [] if z["users"] == []), [])
+    check("an Everyone server with a private device: an address nobody holds yet is nobody's until the node says whose", dr.get("open") == ["c1"]
+          and nob == ["10.9.0.%d" % i for i in (5, 6, 8, 9, 10, 11, 12, 13, 14)] and not any("10.9.0.3" in z["to"] for z in dr["zones"]), dr)
+    inst["version"] = "2.6.0"; P.KEYLESS_SHARE_BUILDS["csqtt"] = {"raw": ("2.6.1", "2.6.0")}
+    check("…before 2.6.1 a key keeps its one address: the reply it got", not any(z["users"] == [] for z in P.dev_reach_for_node(ros, {"csqtt": {"c1": {"reach": "everyone"}}}, "n", sn, {}).get("zones") or []))
+    inst["version"] = "2.6.1"
+
     section("[8] take-over")
     inst = {}
     P._csqtt_keep_store(inst, {"strict_apps": True, "bind_devices": True, "devices": 7})
     same = {}; P._csqtt_keep_store(same, {"devices": 3})
     check("the switches and the server's number; 3 is absent", inst == {"strict_apps": True, "bind_devices": True, "csqtt_devices": 7} and same == {}, (inst, same))
-    users, ok, meta = N._csqtt_db_users(store("s8", [{"password": "pwA", "ip": "10.0.0.2", "workers": 12, "device_limit": 4}, {"password": "pwB", "ip": "10.0.0.3"}],
+    users, ok, meta = N._csqtt_db_users(store("s8", [{"password": "pwA", "ip": "10.0.0.2", "workers": 12, "device_limit": 4}, {"password": "pwB", "ip": "10.0.0.3"},
+                                               {"password": "pwG", "ip": "10.0.0.4", "group_id": "g1"}, {"password": "pwH", "ip": "10.0.0.5", "group_id": "g1", "device_limit": 6}],
                                               [("strict_apps", "1"), ("device_limit", "7")]))
     ks = N._csqtt_kept_settings(meta)
     check("the node hands up each key's own limits, and the server's settings", ok and (users["pwA"].get("streams"), users["pwA"].get("devices")) == (12, 4)
           and not ({"streams", "devices"} & set(users["pwB"])) and (ks.get("strict_apps"), ks.get("devices")) == (True, 7), (users, ks))
+    lims = lambda k: (users[k].get("streams"), users[k].get("devices"))
+    check("…a group's numbers for a key that has none of its own", (lims("pwG"), lims("pwH")) == ((10, 1), (10, 6)), users)
     u0, ok0, _m = N._csqtt_db_users(store("s80", [{"password": "pwA", "ip": "10.0.0.2"}], owner=False))
     check("…a 2.6.0 server's keys as before", ok0 and set(u0["pwA"]) == {"vk_hash", "expires_at", "is_deactivated", "comment"}, u0)
     adopted = {"passwords": {}, "adopt_users": users}; N._csqtt_serve_adopted(adopted)
     check("…and serves them with those limits meanwhile", (adopted["passwords"]["pwA"].get("workers"), adopted["passwords"]["pwA"].get("device_limit")) == (12, 4), adopted)
+    a7 = {"passwords": {}, "adopt_users": users, "csqtt_devices": 7}; N._csqtt_serve_adopted(a7)
+    check("…a key without a number gets the server's, else 3, never none", [x["passwords"]["pwB"].get("device_limit") for x in (a7, adopted)] == [7, 3], (a7, adopted))
+    s = snap("new"); s["csqtt_candidates"] = [{"iface": "csqtt7", "version": "2.6.1", "line": "2.5", "listen": "0.0.0.0:46107", "tun_addr": "10.66.77.1/24", "store_found": True, "store": {"strict_apps": True}, "users": []}]
+    req("/api/node/sync", {"snapshot": s}, TOK["new"]); code, r = req("/api/csqtt/adopt", {"node": "new", "iface": "csqtt7"})
+    s["csqtt_candidates"][0]["version"] = "2.6.0"; req("/api/node/sync", {"snapshot": s}, TOK["new"]); code2, r2 = req("/api/csqtt/adopt", {"node": "new", "iface": "csqtt7"})
+    can = P._csqtt_owner_build(P._csqtt_current_version("2.5"))   # once this panel publishes 2.6.1 itself, nothing older would start
+    check("a 2.6.1 server is not taken over where an older build would start; a 2.6.0 one is", (code == 200 if can else code == 400 and "older version" in json.dumps(r)) and code2 in (200, 400 if can else 200), (code, r, code2, r2))
+    s = snap("new"); s["csqtt"].append({"iface": "csqtt9", "kind": "csqtt", "fork": "csqtt", "active": "active", "line": "2.5", "version": "2.6.1", "max_passwords": 500, "params": "", "listen": "0.0.0.0:46109",
+                                        "tun_addr": "10.66.79.1/24", "csqtt_devices": 1, "store": {"strict_apps": True},
+                                        "passwords": {"pwMirrored000001": {"ip": "10.66.79.2", "own": {"devices": 2, "streams": 10}}, "pwMirrored000002": {"ip": "10.66.79.3"}}})
+    code, r = req("/api/node/sync", {"snapshot": s}, TOK["new"]); by = {p.get("csqtt_password"): p for p in json.load(open(USERS))["peers"].values()}
+    rec9 = nodes()["new"]["csqtt"].get("csqtt9") or {}; m1, m2 = by.get("pwMirrored000001") or {}, by.get("pwMirrored000002") or {}
+    check("a server the panel lost comes back with its number and each device's own", rec9.get("csqtt_devices") == 1 and rec9.get("strict_apps") is True
+          and (m1.get("csqtt_devices"), m1.get("csqtt_streams")) == (2, 10) and m2 and "csqtt_devices" not in m2, (code, rec9, m1, m2))
     s = snap("old"); s["csqtt"][0]["adopt_users"] = {"pwImported00001": users["pwA"]}
     code, r = req("/api/node/sync", {"snapshot": s}, TOK["old"])
     imp = next((p for p in json.load(open(USERS))["peers"].values() if p.get("csqtt_password") == "pwImported00001"), {})

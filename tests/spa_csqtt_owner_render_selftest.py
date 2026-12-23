@@ -24,14 +24,23 @@ sys.path.insert(0, HERE)
 from cdp_pipe import Browser, Tab   # noqa: E402
 
 PLANTS = {   # name: (section, file, anchor, replacement)
-    "section": ("[1]", "js/csqtt-owner.js", 'if (why) return html\x60<div class="hint" style="margin:0">${why}</div>\x60;\n  const since', 'return null;\n  const since'),
+    "section": ("[1]", "js/csqtt-owner.js", '  if (why) return html\x60<div class="field" style="margin:0">', '  return null;\n  if (why) return html\x60<div class="field" style="margin:0">'),
     "only": ("[1]", "js/csqtt-owner.js", "...(changed.strict ? { strict_apps: now.strict } : {}),", "strict_apps: now.strict,"),
     "since": ("[1]", "js/csqtt-owner.js", "${since && panelNowS() - since < WEEK ?", "${since ?"),
-    "ask": ("[2]", "js/csqtt-owner.js", "&& (fresh || oldApps(row, i).length));", "&& false);"),
+    "ask": ("[2]", "js/csqtt-owner.js", "&& (fresh || oldApps(rows, i).length));", "&& false);"),
     "off": ("[2]", "js/csqtt-owner.js", '  if (o.was.bind && !o.now.bind) asks.push(["unbind"]);', ""),
-    "patch": ("[3]", "js/csqtt-owner.js", "w = [2, 6, 1];", "w = [2, 6, 0];"),
+    "patch": ("[3]", "js/csqtt-guard.js", "w = [2, 6, 1];", "w = [2, 6, 0];"),
+    "notinforce": ("[3]", "js/csqtt-owner.js", ".filter(([k]) => o.was[k]).map(([k, title])", ".filter(() => false).map(([k, title])"),
+    "offsave": ("[3]", "js/turn.js", "own.dirty && (own.offOnly || !csqttOwnerWhy(node, iface));", "own.dirty && !csqttOwnerWhy(node, iface);"),
+    "lost": ("[3]", "js/turn.js", "    if (ownWhy) { setDisc(d", "    if (false) { setDisc(d"),
+    "rollback": ("[3]", "js/csqtt-owner.js", '  if (!ver || csqttAtLeast261(ver)) return "";', '  return "";'),
+    "takeover": ("[3]", "js/csqtt-guard.js", "  if (!s.strict_apps && !s.bind_devices) return null;", "  return null;"),
+    "cardword": ("[3]", "js/turn.js", 'guard !== "word" || (cmap[en.cid] || {}).csqtt_word', "true"),
+    "altword": ("[3]", "js/peer-ui.js", ' && (csqttGuarded(rb) !== "word" || cmap[cid].csqtt_word)', ""),
     "noded": ("[3]", "js/csqtt-owner.js", '(Store.stats[node] || {}).csqtt_owner ? "" :', 'true ? "" :'),
     "bound": ("[4]", "js/csqtt-owner.js", "if (!row || !(row.store || {}).bind_devices) return null;", "if (!row) return null;"),
+    "copy": ("[2]", "js/csqtt-owner.js", "[node, copyOf(node)].filter(Boolean).map(n => csqttRow(n, iface));", "[csqttRow(node, iface)];"),
+    "ips": ("[4]", "js/model.js", "...((t && t.extra_ips) || [])", ""),
     "asked": ("[4]", "js/csqtt-owner.js", 'asked.includes(id + "@" + at)', "false"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
@@ -182,9 +191,9 @@ try:
     CLICK = """(t => { const o = [...document.querySelectorAll('.overlay.show')].pop(); if (!o) return false;
       const b = [...o.querySelectorAll('button, .disc-h, .disc-head, summary, [role=button]')].filter(x => x.offsetParent && x.textContent.trim().toLowerCase().includes(t.toLowerCase())).pop();
       if (!b) return false; b.click(); return true; })(%s)"""
-    SW = """(t => { const o = [...document.querySelectorAll('.overlay.show')].pop(); const l = [...o.querySelectorAll('label.toggle-row')].find(x => x.textContent.includes(t));
+    SW = """(t => { const o = [...document.querySelectorAll('.overlay.show')].pop(); if (!o) return false; const l = [...o.querySelectorAll('label.toggle-row')].find(x => x.textContent.includes(t));
       if (!l) return false; (l.querySelector('input, button, [role=switch], .switch') || l).click(); return true; })(%s)"""
-    INP = """(([t, v]) => { const o = [...document.querySelectorAll('.overlay.show')].pop(); const f = [...o.querySelectorAll('.field')].find(x => { const l = x.querySelector('label'); return l && l.textContent.trim() === t; });
+    INP = """(([t, v]) => { const o = [...document.querySelectorAll('.overlay.show')].pop(); if (!o) return null; const f = [...o.querySelectorAll('.field')].find(x => { const l = x.querySelector('label'); return l && l.textContent.trim() === t; });
       const i = f && f.querySelector('input'); if (!i) return null; if (v !== null) { i.value = v; i.dispatchEvent(new Event('input', { bubbles: true })); } return [i.value, i.placeholder]; })(%s)"""
     WIDE = """[...document.querySelectorAll('.overlay.show .sheet *')].filter(e => e.offsetParent && !e.closest('.targetopt') && e.getBoundingClientRect().right > innerWidth + 1).map(e => e.className || e.tagName).slice(0, 4)"""
     COUNT = "document.querySelectorAll('.overlay.show').length"
@@ -223,8 +232,11 @@ try:
     ev(tab, INP, ["Connections at once", "0"]); settle(tab, 300); s = sheet(tab)
     ev(tab, CLICK, "Save"); settle(tab, 700)
     check("[1] a wrong number says so, and is not saved", "a whole number from 1 to 100" in s and "csqtt_devices" not in rec(), (s[-600:], rec()))
-    ev(tab, INP, ["Connections at once", "5"]); settle(tab, 300); ev(tab, CLICK, "Save")
-    check("[1] Save writes the number, and no switch nobody touched", until(lambda: rec().get("csqtt_devices") == 5) and "strict_apps" not in rec() and "bind_devices" not in rec(), rec())
+    tab.ev("(() => { window.__sent = []; const f = window.fetch; window.fetch = (u, o) => { if (o && o.body) window.__sent.push(String(u) + ' ' + o.body); return f(u, o); }; return true; })()")
+    ev(tab, INP, ["Connections at once", "5"]); settle(tab, 300); ev(tab, CLICK, "Save"); ok = until(lambda: rec().get("csqtt_devices") == 5)
+    sent = [x for x in tab.ev("window.__sent") if "/api/csqtt/set" in x]
+    check("[1] Save writes the number, and no switch nobody touched", ok and len(sent) == 1 and "csqtt_devices" in sent[0] and "strict_apps" not in sent[0]
+          and "bind_devices" not in sent[0], (rec(), sent))
     done(tab)
 
     print("[2] what is asked")
@@ -247,12 +259,45 @@ try:
     check("[2] binding turned off asks: every binding is forgotten", "Turn off binding?" in q and rec().get("bind_devices") is True, q)
     done(tab)
 
+    keep_ = S["pw"]; S["pw"] = {PW["phone"]: {"ip": "10.66.80.2"}}; sync(); tab = app("en")
+    q = tab.ev("""(async () => { const O = await %s('csqtt-owner'), S = (await %s('store')).Store, n = %s; window.__went = false;
+      S.nodes = [...S.nodes, { id: 'copy01', name: 'copy', failover_of: n }];
+      S.stats = { ...S.stats, copy01: { csqtt: [{ iface: 'csqtt1', store: { words_since: 1 }, passwords: { %s: { old: [Math.floor(Date.now() / 1000) - 60, null] } } }] } };
+      O.askCsqttOwner(n, 'csqtt1', { was: {}, now: { strict: true } }, () => { window.__went = true; }); await new Promise(r => setTimeout(r, 400));
+      return [window.__went, (document.querySelector('.overlay.show') || {}).textContent || '']; })()""" % (MOD, MOD, json.dumps(NID), json.dumps(PW["phone"])), timeout=30)
+    check("[2] seen only by its failover node: asks too, naming them", q[0] is False and "Take only new apps?" in q[1] and "phone" in q[1], q)
+    done(tab); S["pw"] = keep_; sync()
+
     print("[3] older builds")
     for k, v, w in (("ver", "2.6.0", "from csqtt 2.6.1 on"), ("owner", False, "Update this node first")):
         keepv = S[k]; S[k] = v; sync()
         tab = app("en"); server(tab, "csqtt device access"); s = sheet(tab); device(tab, "phone"); s2 = sheet(tab)
         check("[3] %s: a line saying why, and no field, in both windows" % w, w in s and "only new apps" not in s.lower() and w in s2 and "streams, at most" not in s2.lower(), (s[-500:], s2[-500:]))
         done(tab); S[k] = keepv; sync()
+
+    must(call("POST", "/api/csqtt/set", {"node": NID, "iface": "csqtt1", "listen": "0.0.0.0:46000", "strict_apps": True}), "strict on")
+    S["ver"] = "2.6.0"; sync(); tab = app("en"); server(tab, "csqtt device access"); s = sheet(tab); shot(tab, "not-in-force-en")
+    check("[3] back on 2.6.0 with both on: both shown, as not in force", s.count("Set, but not in force on this server now.") == 2 and "only new apps" in s.lower() and "bind to device" in s.lower(), s[-700:])
+    ev(tab, SW, "Only new apps"); settle(tab, 300); ev(tab, CLICK, "Save")
+    check("[3] …and one can be turned off there", until(lambda: "strict_apps" not in rec()) and rec().get("bind_devices") is True, rec()); done(tab)
+    S["ver"] = "2.6.1"; sync(); tab = app("en"); server(tab, "csqtt device access"); until(lambda: ev(tab, INP, ["Connections at once", None])); typed = ev(tab, INP, ["Connections at once", "9"]); settle(tab, 300)
+    S["ver"] = "2.6.0"; sync(); until(lambda: "from csqtt 2.6.1 on" in sheet(tab)); ev(tab, CLICK, "Save"); settle(tab, 900); s = sheet(tab)
+    check("[3] the server went back while the number was typed: Save says so, and saves nothing", (typed or [""])[0] == "9" and "from csqtt 2.6.1 on" in s and rec().get("csqtt_devices") != 9, (typed, s[-400:], rec())); done(tab)
+    tab = app("en")
+    q = tab.ev("""(async () => { const O = await %s('csqtt-owner'), G = await %s('csqtt-guard'), T = await %s('turn'), { render, h } = await import('preact'); const at = (c, p) => { const d = document.createElement('div'); render(h(c, p), d); return d.textContent; };
+      const both = { ice_lock: false, strict_apps: true, bind_devices: true, devices: 7 }, plain = { ice_lock: false };
+      globalThis.PU = await %s('peer-ui');
+      return [O.csqttOwnerRollbackNote(%s, ['csqtt1'], '2.6.0'), O.csqttOwnerRollbackNote(%s, ['csqtt1'], '2.6.1'), at(G.CsqttKeptRows, { store: both }), at(G.CsqttOwnerLeft, { store: both }),
+        at(G.CsqttOwnerLeft, { store: plain }), T.appEntries('csqtt', '2.5', 'android', 'word').map(e => e.cid), T.appEntries('csqtt', '2.5', 'android', false).length,
+        T.appEntries('csqtt', '2.5', 'windows', 'word').map(e => e.cid), T.appEntries('csqtt', '2.5', 'windows', true).length,
+        ...[{ strict_apps: true }, { ice_lock: true, dtls_only: true }].map(st => (globalThis.PU).csqttClientIds({ fork: 'csqtt', line: '2.5', version: '2.6.1', store: st }))]; })()"""
+               % (MOD, MOD, MOD, MOD, json.dumps(NID), json.dumps(NID)), timeout=30)
+    check("[3] an older build picked in Version & rollback: says what stops holding, on which server; a newer one says nothing", "2.6.0" in q[0] and "csqtt1" in q[0] and q[1] == "", q[:2])
+    check("[3] the take-over names the switches and the number, and what does not come across", "Only new apps" in q[2] and "Bind to device" in q[2] and "7" in q[2]
+          and "bindings don't come across" in q[3] and "main password" in q[3] and q[4] == "", q[2:5])
+    check("[3] the panel's own app lists: only the app that says what such a server asks for", q[5] == ["csqttapp"] and q[6] > 1 and q[7] == [] and q[8] == 1, q[5:9])
+    check("[3] …and the device's Alternatives the same", q[9] == ["csqttapp"] and len(q[10]) > 1, q[9:])
+    done(tab); S["ver"] = "2.6.1"; sync()
 
     print("[4] the device's window")
     S["pw"][PW["phone"]]["bound"] = [[D1, NOW - 5 * 86400, NOW - 7200], [D2, NOW - 86400, NOW - 60]]; sync()
@@ -287,9 +332,16 @@ try:
     tab = app("en"); device(tab, "phone"); s = sheet(tab); done(tab)
     check("[4] the server doesn't bind: no list", "streams, at most" in s.lower() and "3491150b" not in s, s[-700:])
 
+    tab = app("en")
+    q = tab.ev("""(async () => { const M = await %s('model'), S = (await %s('store')).Store; S.nodes = S.nodes.map(n => ({ ...n, doh_peers: { '10.66.80.9': 1 } }));
+      return [M.peerUncategorised({ node: %s, ip: '10.66.80.2', extra_ips: ['10.66.80.9'] }), M.peerUncategorised({ node: %s, ip: '10.66.80.2', extra_ips: [] })]; })()"""
+               % (MOD, MOD, json.dumps(NID), json.dumps(NID)), timeout=30)
+    check("[4] a further phone on encrypted DNS marks its device", q == [True, False], q); done(tab)
+
     src = open(os.path.join(ROOT, "js/csqtt-owner.js"), encoding="utf-8").read()
     keys = set(re.findall(r'\bT\("((?:[^"\\]|\\.)+)"', src)); tn = set(re.findall(r'\bTn\("((?:[^"\\]|\\.)+)"', src))
-    miss = [k for k in keys | tn | {"one|" + k for k in tn} if k not in RU]
+    guard_ = {"The bindings don't come across: each link is bound again to the devices that connect first.", "The server's main password becomes an ordinary device: an old app can't connect with it any more."}
+    miss = [k for k in guard_ | keys | tn | {"one|" + k for k in tn} if k not in RU]
     check("[5] every text has its Russian", len(keys) > 30 and not miss, miss)
     check("[5] the console is clean", not BAD, BAD[:3])
 finally:

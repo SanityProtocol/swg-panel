@@ -115,7 +115,9 @@ subscription and no one else sitting in the middle of your traffic.
 - **csqtt servers too.** The same idea on a newer, faster datapath — create it like any other interface
   and hand out a password. Each server runs csqtt 2.1 or 2.6 (switchable, keeping its users; a new one starts on 2.6, which answers only apps that pass its check and takes no WRAP — a server made before keeps both protections off until you turn them on); a 2.6 server can tell
   every user's app which apps, domains and addresses skip the tunnel — with exceptions for chosen people, groups or
-  devices, who get their own rule or none (a device's beats its user's, a user's beats a group's). Note that **csqtt is free for personal use only**; running one commercially
+  devices, who get their own rule or none (a device's beats its user's, a user's beats a group's). From csqtt 2.6.1 on
+  one link works on up to three phones or computers at once unless you set another number, and a server can refuse old
+  apps or bind each link to the devices that used it first. Note that **csqtt is free for personal use only**; running one commercially
   needs a licence from its author ([details](THIRD-PARTY.md)).
 - **Bring what you already have.** Already running WireGuard, AmneziaWG, WDTT or csqtt on a box by hand? The
   panel finds those servers and offers to **adopt** them — keys, port, subnet and existing users

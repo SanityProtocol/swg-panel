@@ -1642,7 +1642,7 @@ export function wdttClientIds(fork) {
 export function csqttClientIds(rb) {
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
   return wdttClientIds(csqttRunFork(rb)).filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1")
-    && (!csqttGuarded(rb) || cmap[cid].csqtt_guarded));
+    && (!csqttGuarded(rb) || cmap[cid].csqtt_guarded) && (csqttGuarded(rb) !== "word" || cmap[cid].csqtt_word));
 }
 // The csqtt fork whose apps a server's devices use: the one of the line it RUNS, as the user's page reads it (sub.js
 // csqttRunFork, line for line). During a switch, or after one the node undid, the snapshot row names the fork the record

@@ -900,7 +900,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   const [expDate, setExpDate] = useState(expiryInputVal(peer.ownExpiry || 0));   // this peer's OWN expiry (blank = inherit the subscription's)
   const lim = useLimit(peer.limits);                // the device's own speed limit (docs/LIMITS-PLAN.md §3.4)
   const vol = useVolume(peer.volume);               // …and its own volume limit (§3.5)
-  const caps = useCsqttCaps(peer);                  // its streams and connections on csqtt servers (csqtt-owner.js)
+  const caps = useCsqttCaps(live);                  // its streams and connections on csqtt servers (csqtt-owner.js)
   const [tlims, setTlims] = useState({});           // "node|iface" -> a deployment's own limit as staged by its gauge (R7); absent = as stored
   const tlimChanged = t => { const k = tkey(t.node, t.iface); return k in tlims && !limSame(tlims[k], t.limits); };
   const [msg, setMsg] = useState(flash || null); const [busy, setBusy] = useState(false);

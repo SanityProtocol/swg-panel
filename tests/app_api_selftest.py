@@ -951,7 +951,7 @@ try:
         ar8 = {"app_routing": who, "app_routing_except": [{"who": ["u1"], "app_routing": who}]}
         mk8 = lambda i, port, **k: {"iface": i, "listen": "203.0.113.9:%d" % port, "tun_addr": "10.%d.0.1/24" % (port - 56000), "fork": "csqtt", **json.loads(json.dumps(full8)), **k}
         recs8 = {"csqtt1": mk8("csqtt1", 56020), "csqtt2": mk8("csqtt2", 56022, line="2.5", **ar8),
-                 "csqtt3": mk8("csqtt3", 56024, line="2.5", dtls_check=True, dtls_only=False, vk_calls="hashes", prov="dion", restart=1700000000, **ar8),
+                 "csqtt3": mk8("csqtt3", 56024, line="2.5", csqtt_devices=7, strict_apps=True, bind_devices=True, dtls_check=True, dtls_only=False, vk_calls="hashes", prov="dion", restart=1700000000, **ar8),
                  "csqtt4": mk8("csqtt4", 56026, fork="mrtt", line="mrtt", **ar8),
                  "csqtt5": dict(mk8("csqtt5", 56028, line="2.5"), stopped=True)}
         nd = P3.nodes(); nd[N8]["csqtt"] = recs8

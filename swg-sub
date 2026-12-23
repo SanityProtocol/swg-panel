@@ -517,7 +517,8 @@ def _running_store(snap):
     """{iface: {vk_calls, teams_links, dion_room, prov, guard}} of a node's csqtt 2.6 servers: what the server RUNS that our own app's
     link carries (card calls, docs/CALLS-PLAN.md §2.6) — its way, its own VK Teams links and Dion room (guests join them, no
     secret), its provider. Only the keys the store has; a server without them, none. `guard`: both its protections
-    are on, so the page offers only the apps such a server answers (catalog csqtt_guarded)."""
+    are on, so the page offers only the apps such a server answers (catalog csqtt_guarded); "word": from csqtt 2.6.1 on it takes
+    only new apps or binds its links, so only the apps that say what it asks for (catalog csqtt_word)."""
     xs = snap.get("csqtt")
     out = {}
     for x in (xs.values() if isinstance(xs, dict) else xs if isinstance(xs, list) else ()):
@@ -525,6 +526,10 @@ def _running_store(snap):
             st = {k: x["store"][k] for k in _CSQTT_LINK_STORE if k in x["store"]}
             if x["store"].get("ice_lock") is True and x["store"].get("dtls_only") is True:
                 st["guard"] = True
+            v = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(x.get("version") or ""))
+            if (v and tuple(int(n or 0) for n in v.groups()) >= (2, 6, 1)
+                    and (x["store"].get("strict_apps") is True or x["store"].get("bind_devices") is True)):
+                st["guard"] = "word"
             if st:
                 out[x["iface"]] = st
     return out

@@ -34,8 +34,8 @@ import { IfaceThroughput, RangedHistory, lossColor } from "./charts.js";
 import { buildConf, downloadConf, QR, qrDataURL, turnArtifact, subFeatureOn,
          ensureVaultUnlocked, wdttResealForNode } from "./crypto.js";
 import { idnHost } from "./idn.js";
-import { CsqttOwnerFields, useCsqttOwner, csqttOwnerWhy, csqttOwnerSummary, askCsqttOwner } from "./csqtt-owner.js";
-import { CsqttGuardFields, CsqttCallsField, CsqttProvField, CsqttAccounts, csqttGuardRow, csqttGuardShown, askCsqttGuard, csqttCreates26, csqttGuardState } from "./csqtt-guard.js";
+import { CsqttOwnerFields, csqttOwnerRollbackNote, useCsqttOwner, csqttOwnerWhy, csqttOwnerSummary, askCsqttOwner } from "./csqtt-owner.js";
+import { CsqttGuardFields, CsqttCallsField, CsqttProvField, CsqttAccounts, csqttGuardRow, csqttGuardShown, askCsqttGuard, csqttCreates26, csqttGuardState, csqttAtLeast261 } from "./csqtt-guard.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef, useMemo } from "preact/hooks";
 import htm from "htm";
@@ -1074,13 +1074,14 @@ export function pickerEntries(f, os, line) {   // `line`: a csqtt line's tab —
 }
 // pickerEntries for a server: a csqtt-kind fork's apps narrowed to those that speak the line it runs ("" = 2.1), as the
 // sub page, the device card and its Alternatives list them. `guard`: a server with both protections on (csqttGuarded) — only
-// the apps such a server is offered with (catalog csqtt_guarded).
+// the apps such a server is offered with (catalog csqtt_guarded; "word": csqtt_word too).
 export function appEntries(fork, line, os, guard) {
   const f = turnForkList().find(x => x.id === fork) || { id: fork };
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
   const ln = line || CSQTT_DEFAULT_LINE;
   return pickerEntries(f, os).filter(en => f.kind !== "csqtt" || (((cmap[en.cid] || {}).csqtt_lines || [CSQTT_DEFAULT_LINE]).includes(ln)
-    && (!guard || (cmap[en.cid] || {}).csqtt_guarded)));
+    && (!guard || (cmap[en.cid] || {}).csqtt_guarded)
+    && (guard !== "word" || (cmap[en.cid] || {}).csqtt_word)));
 }
 // The app a server hands out on an OS — the sub page's turnGetApp(…, "default") (sub.js), so Settings' picker, a device's card
 // and the user's page name the same one: for a csqtt line other than 2.1 its own stored choice ("csqtt@<line>") when the list
@@ -1629,6 +1630,8 @@ export function ForkVersionPanel({ f, commitRef, onDirty }) {
         ${curSel(nid) !== heldOf(nid) ? html`<span class="fvp-pend"><${Ic} i="pencil"/> ${T("tag|unsaved")}</span>` : null}
       </div>
       ${mismatch ? html`<div class="notice warn" style="margin:2px 0 0"><${Ic} i="warn"/><span>${Trich("Pinned to *{held}* but the node is still running *{inst}* — the version swap failed on the node (often a checksum mismatch). Check the proxy's status, then re-try or pick a different version.", { held, inst })}</span></div>` : null}
+      ${(() => { const note = csqtt && running[nid].line === "2.5" && curSel(nid) !== heldOf(nid) ? csqttOwnerRollbackNote(nodeOf(nid), running[nid].ids, curSel(nid)) : "";
+        return note ? html`<div class="notice warn" style="margin:2px 0 0"><${Ic} i="warn"/><span>${note}</span></div>` : null; })()}
       ${running[nid].failed ? html`<div class="notice warn" style="margin:2px 0 0"><${Ic} i="warn"/><span>${verFailedText(running[nid].failed, inst)}</span></div>` : null}
     </div>`; })}
     ${(() => { const note = csqtt && csqttForkLine(fork) === "mrtt" ? mrttRollbackNote(Object.values(vmap).flat()) : "";
@@ -3218,7 +3221,8 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   const g = useCsqttGuard(cfg, gpick);                     // starts from the csqtt-proxy sheet's unsaved draft, as `pick`
   const gHere = csqttGuardShown(c);
   const own = useCsqttOwner(cfg);                          // connections, old apps, binding (csqtt-owner.js)
-  const ownHere = (lineDirty ? line : cfg.line) === "2.5", ownDirty = ownHere && !csqttOwnerWhy(node, iface) && own.dirty;
+  const ownHere = lineDirty ? line === "2.5" : cfg.line === "2.5" || (c || {}).line === "2.5";   // asked for, or still running
+  const ownDirty = ownHere && own.dirty && (own.offOnly || !csqttOwnerWhy(node, iface));
   // The sheet's other click-only edits — the egress mode, the Block traffic toggles, Device access, the version — are
   // judged the same way: against what the sheet opened with, so a flip and a flip back asks nothing.
   // `blk` as a SET: the Block toggles re-append an id, so a flip and a flip back reordered it and Cancel asked (F19)
@@ -3239,7 +3243,9 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
     reportDropped(r); Store.poll();   // §5.4
   };
-  const save = () => { if (ownDirty && own.err) { setDisc(d => ({ ...d, owner: true })); return setMsg({ k: "err", t: own.err }); }
+  const save = () => { const ownWhy = ownHere && own.dirty && !own.offOnly ? csqttOwnerWhy(node, iface) : "";      // a report since the edit took the fields away
+    if (ownWhy) { setDisc(d => ({ ...d, owner: true })); return setMsg({ k: "err", t: ownWhy }); }
+    if (ownDirty && own.err) { setDisc(d => ({ ...d, owner: true })); return setMsg({ k: "err", t: own.err }); }
     askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, () => (ownDirty ? askCsqttOwner(node, iface, own, saveRest) : saveRest())); };   // each switch's question first
   const saveRest = () => { const ee = egressSaveBlock(eg, emode); if (ee) return setMsg({ k: "err", t: ee });
     if (dns.err) return setMsg({ k: "err", t: dns.err });
@@ -3285,7 +3291,7 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
       <${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>
     <//>` : null}
     ${ownHere ? html`<${Disclosure} title=${T("csqtt device access")} open=${disc.owner} onToggle=${() => tog("owner")}
-      summary=${csqttOwnerWhy(node, iface) ? html`<span class="faint">${T("from csqtt 2.6.1")}</span>` : csqttOwnerSummary(own)}>
+      summary=${csqttOwnerWhy(node, iface) ? html`<span class="faint">${csqttAtLeast261((c || {}).version) ? T("Update the node") : T("from csqtt 2.6.1")}</span>` : csqttOwnerSummary(own)}>
       <${CsqttOwnerFields} node=${node} iface=${iface} o=${own}/>
     <//>` : null}
     ${/* ⚠️ THESE SHEETS HAD NO "Advanced settings" AT ALL, and `wan_iface` is a real per-instance field for

@@ -31,9 +31,9 @@ NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
 PLANTS = {   # name: (sections, anchor, replacement)
     "mainread": (("[1]", "[2]"), "                if _m and str(_m[0] or \"\").strip() not in out:\n", "                if False:\n"),
     "legacy": ("[4]", "            if src is not data and str(data.get(\"main_password\") or \"\").strip() not in out:", "            if False:"),
-    "ours": ("[5]", '                _pre = {k: v for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()\n'
+    "ours": ("[5]", '                        for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()\n'
                     '                        if not (v or {}).get("main")}\n',
-             "                _pre = _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst)))\n"),
+             "                        for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()}\n"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
 SECTION = [""]

@@ -14,7 +14,7 @@ import {
   Store, api, bus, useStore,
 } from "./store.js";
 import {
-  ifaceIsAll, ifaceMatch, targetType, awgGen,
+  ifaceIsAll, ifaceMatch, targetType, awgGen, tgtIps,
 } from "./model.js";
 import {
   CapList, Dropdown, Ic, Popover, RowError, SearchBox, Sheet, StoreOffBanner, Tag, closeModal, dlul, lifecycleIcon, openConfirm, openModal,
@@ -108,7 +108,7 @@ export function PeersScreen() {
   // freeze the order over this view's full row set (per node/iface), THEN apply search/status filters — so
   // filtering or editing never reshuffles the frozen rows
   rows = sortPeerRows(rows, peersView.sort, peersView.dir, "peers|" + node + "|" + iface);
-  if (q) rows = rows.filter(({ p, t }) => searchMatch((p.title || "") + " " + (p.name || "") + " " + (t.ip || "") + " " + Store.nodeName(t.node) + " " + t.iface, q));
+  if (q) rows = rows.filter(({ p, t }) => searchMatch((p.title || "") + " " + (p.name || "") + " " + tgtIps(t).join(" ") + " " + Store.nodeName(t.node) + " " + t.iface, q));
   if (peersView.status) {
     // Filter on the DEPLOYMENT status (t.status) — the same value the row badge shows — so the filter never
     // returns rows whose badge reads something else (the "select Partial, see Ready rows" confusion). Two
@@ -343,7 +343,7 @@ export function ConnectionsScreen() {
     rows.push({ p, t });
   }
   if (q) rows = rows.filter(({ p, t }) => { const u = p.user_id ? Store.user(p.user_id) : null; const o = t.observed || {};
-    return searchMatch((p.title || "") + " " + (p.name || "") + " " + (u ? u.name : "") + " " + (t.ip || "") + " " + Store.nodeName(t.node) + " " + t.iface + " " + (o.endpoint || ""), q); });
+    return searchMatch((p.title || "") + " " + (p.name || "") + " " + (u ? u.name : "") + " " + tgtIps(t).join(" ") + " " + Store.nodeName(t.node) + " " + t.iface + " " + (o.endpoint || ""), q); });
   rows = sortPeerRows(rows, connView.sort, connView.dir, "livepeers");
   const shownByPeer = {};
   for (const { p, t } of rows) (shownByPeer[p.id] = shownByPeer[p.id] || new Set()).add(tkey(t.node, t.iface));

@@ -14,7 +14,7 @@
 import { esc, tkey, seen, dur, fmtBytes, isMobile } from "./util.js";
 import { T } from "./i18n.js";
 import { Store, api, useStore } from "./store.js";
-import { targetType, nodeStale, ghostIface, ifaceIsAll, ifaceMatch, tgtXfer, tgtSeenAge, peerUncategorised } from "./model.js";
+import { targetType, nodeStale, ghostIface, ifaceIsAll, ifaceMatch, tgtXfer, tgtSeenAge, peerUncategorised, tgtIps } from "./model.js";
 import {
   Ic, Tag, Badge, Dropdown, SearchBox, secTitle, footRow, Popover, toast, openModal, openConfirm,
   rowSingle, rowDouble, rowNoSelect, RowError, connDot, endpointCell, rateCell, xferCell, DepBadge,
@@ -251,7 +251,7 @@ export function EmbeddedPeers({ peers, view, onNew, newLabel, hideUser, hideTool
       let ts = p.targets.filter(t => (node === "*" || t.node === node) && ifaceMatch(t.iface, iface, t));
       if (onlineOnly) ts = ts.filter(t => t.online);   // Online filter → only the peer's online deployments
       if (!ts.length) continue;
-      if (!searchMatch((p.title || "") + " " + (p.name || "") + " " + p.targets.map(t => (t.ip || "") + " " + Store.nodeName(t.node) + " " + t.iface).join(" "), q)) continue;
+      if (!searchMatch((p.title || "") + " " + (p.name || "") + " " + p.targets.map(t => tgtIps(t).join(" ") + " " + Store.nodeName(t.node) + " " + t.iface).join(" "), q)) continue;
       const rep = ts.slice().sort((a, b) => (b.online ? 1 : 0) - (a.online ? 1 : 0))[0];   // prefer an online deployment
       rows.push({ p, t: rep, o: owner });   // `o`: PEER_SORT.rtotal reads what the device carried while it was the owner's
       shownByPeer[p.id] = new Set([tkey(rep.node, rep.iface)]);   // only the rep is "shown" → the rest become +N
@@ -263,7 +263,7 @@ export function EmbeddedPeers({ peers, view, onNew, newLabel, hideUser, hideTool
       if (onlineOnly && !t.online) continue;
       rows.push({ p, t, o: owner });
     }
-    if (q) rows = rows.filter(({ p, t }) => searchMatch((p.title || "") + " " + (p.name || "") + " " + (t.ip || "") + " " + Store.nodeName(t.node) + " " + t.iface, q));
+    if (q) rows = rows.filter(({ p, t }) => searchMatch((p.title || "") + " " + (p.name || "") + " " + tgtIps(t).join(" ") + " " + Store.nodeName(t.node) + " " + t.iface, q));
     for (const { p, t } of rows) (shownByPeer[p.id] = shownByPeer[p.id] || new Set()).add(tkey(t.node, t.iface));
   }
   if (!view.sort) { view.sort = "status"; view.dir = -1; }

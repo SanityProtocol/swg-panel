@@ -47,6 +47,7 @@ PLANTS = {   # name: (old text, planted text) — all in the panel
     "issuebelow": ("            if _wait and _use >= _cap:\n", "            if _wait:\n"),
     "storedline": ("**{k: e[k] for k in (\"fork\", \"wg_addr\", \"raw_port\", \"line\")", "**{k: e[k] for k in (\"fork\", \"wg_addr\", \"raw_port\")"),
     "recordfork": ("**{k: e[k] for k in (\"fork\", \"wg_addr\", \"raw_port\", \"line\")", "**{k: e[k] for k in (\"line\",)"),
+    "extras":     ("isinstance(x.get(\"extra_ips\"), list)) if _v25 else 0\n", "isinstance(x.get(\"extra_ips\"), list)) * 0\n"),
     "waitcut":    ("            _wait = sum(1 for x in _live if not x.get(\"ip\"))\n", "            _wait = sum(1 for x in _pw if not x.get(\"ip\"))\n"),
     "waitdevid":  ("            _wait = sum(1 for x in _live if not x.get(\"ip\"))\n", "            _wait = sum(1 for x in _live if x.get(\"device_id\") and not x.get(\"ip\"))\n"),
     "recordline": ("turn_cap(kind, dict(rec, line=_csqtt_run_line(snap, iface, rec)))) if c is not None]", "turn_cap(kind, rec)) if c is not None]"),
@@ -289,6 +290,11 @@ def run_checks(src):
        == ["{v1}: all {v3} addresses are in use — users who can't connect: {v2}"], "[4] 2.5: full, one waiting → the line")
     ok(not issues(c25, {"csqtt": [{"iface": "csqtt1", "line": "2.5", "passwords": full25, "devices": {}}]}),
        "[4] 2.5: full, nobody waiting → nothing")
+    p3 = {"pw%d" % i: {"ip": "10.66.67.%d" % (3 * i + 3), "extra_ips": ["10.66.67.%d" % (3 * i + 4), "10.66.67.%d" % (3 * i + 5)]} for i in range(82)}
+    ok(issues(c25, {"csqtt": [{"iface": "csqtt1", "line": "2.5", "passwords": dict(p3, a={"ip": "10.66.67.249"}, b={"ip": "10.66.67.250"}, x={"ip": ""})}]})
+       == ["{v1}: all {v3} addresses are in use — users who can't connect: {v2}"], "[4] 2.6.1: 84 keys hold the pool, three phones each, one waiting → the line")
+    ok(not issues(c25, {"csqtt": [{"iface": "csqtt1", "line": "2.5", "passwords": dict(p3, x={"ip": ""})}]}),
+       "[4] 2.6.1: …two addresses still free → nothing")
     ok(not issues(c25, {"csqtt": [{"iface": "csqtt1", "line": "2.5", "passwords": {"a": {"ip": "10.66.67.3"}, "b": {"ip": ""}}}]}),
        "[4] 2.5: one waiting below the pool → nothing")
     ok(not issues(c25, {"csqtt": [{"iface": "csqtt1", "line": "2.5", "passwords": dict(list(full25.items())[:247], x={"ip": ""})}]}),
