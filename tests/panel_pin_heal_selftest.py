@@ -19,6 +19,9 @@ node went stale and the panel showed its mesh down until the node was re-install
   [E5] nix/adopt.sh, moving a pinned node onto NixOS (1.8.14): a panel whose certificate a public CA vouches for is declared
        verified, not pinned; self-signed, expired or not answering keeps the pin, never "verify nothing"
 
+  [E6] a NixOS node pinned to a certificate a public CA issued lets that pin go while it still matches (1.8.14): the same
+       certificate must pass both checks, the pin is recorded, and the entrypoint drops exactly that one at a start
+
 Real TLS servers on 127.0.0.1 with a test CA (trusted via SSL_CERT_FILE / CURL_CA_BUNDLE). No root.
 Run: python3 tests/panel_pin_heal_selftest.py            (0 = pass)
      python3 tests/panel_pin_heal_selftest.py --perturb  each plant must go red on its own check
@@ -67,6 +70,17 @@ PLANTS = [
      "    fix = (\"this NixOS node's pin is \" + nixos(\"the new sha256\") if True else",
      "[E4] every other node keeps today's two sentences byte for byte (bare metal, Docker, a Debian label)",
      "SWG_NODED", NODED),
+    ("letgo-anycert", '                if hashlib.sha256(t.getpeercert(True) or b"").hexdigest() != fp:\n                    return False\n', "                pass\n",
+     "[E6] a pin that does NOT match never goes", "SWG_NODED", NODED),
+    ("letgo-noca", "            with ssl.create_default_context().wrap_socket(s, server_hostname=u.hostname) as t:\n                if hashlib",
+     "            with ssl._create_unverified_context().wrap_socket(s, server_hostname=u.hostname) as t:\n                if hashlib",
+     "[E6] self-signed, expired or not answering: the pin stays", "SWG_NODED", NODED),
+    ("letgo-all", '    if NODE_PLATFORM != "nixos" or not fp', "    if not fp", "[E6] only on NixOS", "SWG_NODED", NODED),
+    ("letgo-daily", ' or (_CA_PIN["at"] and time.time() - _CA_PIN["at"] < 86400):', ":", "[E6] asked once a day", "SWG_NODED", NODED),
+    ("ep-anypin", '  if [ -n "$_pc" ] && [ "$_pc" = "$(printf', '  if [ -n "$_pc" ] || [ "$_pc" = "$(printf',
+     "[E6] …a different pin, no record, an empty record", "SWG_ENTRYPOINT", ENTRY),
+    ("ep-noverify", '    TLS_FINGERPRINT=""; TLS_VERIFY=yes\n', '    TLS_FINGERPRINT=""\n', "[E6] at the next start the entrypoint drops that same pin", "SWG_ENTRYPOINT", ENTRY),
+    ("ep-all", 'if [ "${SWG_NODE_PLATFORM:-}" = nixos ] && [ -n', "if [ -n", "[E6] …and only on NixOS", "SWG_ENTRYPOINT", ENTRY),
     ("adopt-carries", '  if [ -n "$NFP" ] && panel_ca_ok "$NURL"; then', "  if false; then",
      "[E5] a pinned node of a panel with a CA certificate: declared verified, no pin", "SWG_ADOPT", ADOPT),
     ("adopt-drops", '  if [ -n "$NFP" ] && panel_ca_ok "$NURL"; then', '  if [ -n "$NFP" ]; then',
@@ -299,7 +313,56 @@ check("[E4] every other node keeps today's two sentences byte for byte (bare met
 N.NODE_PLATFORM, N.NODE_KIND = _plat0
 check("no heal machinery remains on the node", not hasattr(N, "_heal_stale_pin") and not hasattr(N, "_cert_proof"))
 ESRC = open(ENTRY, encoding="utf-8").read()
-check("the node container honours no 'retired pin' file", "panel-fp-retired" not in ESRC)
+
+# ── E6: a NixOS node lets go of a pin on a CA's certificate while it still matches ────────────────────────
+print("swg-noded + the entrypoint — a NixOS node pinned to a certificate a public CA issued")
+N.STATE_DIR = tempfile.mkdtemp(prefix="state-", dir=TMP); PINF = os.path.join(N.STATE_DIR, "panel-pin-ca")
+def letgo(url, fp, platform="nixos"):
+    with _cl.suppress(OSError):
+        os.unlink(PINF)
+    N._CA_PIN["at"] = 0.0; N.NODE_PLATFORM = platform
+    p = {"url": url, "token": TOKEN, "verify": False, "fingerprint": fp}
+    with _cl.redirect_stdout(io.StringIO()):
+        r = N._let_go_ca_pin(p)
+    return r, p.get("verify"), p.get("fingerprint"), (open(PINF).read().strip() if os.path.exists(PINF) else None)
+_n6 = len(SEEN)
+_g = letgo(u_ok, RENEWED[2])
+check("[E6] the pin matches and a public CA vouches for that certificate: verified through the CA from now on, the pin recorded",
+      _g == (True, True, None, RENEWED[2]), _g)
+_g = letgo(u_ok, ":".join(RENEWED[2][i:i + 2].upper() for i in range(0, 64, 2)))
+check("[E6] …however the pin is written; it is recorded in one form", _g == (True, True, None, RENEWED[2]), _g)
+_g = letgo(u_ok, EXPIRED[2])
+check("[E6] a pin that does NOT match never goes, whoever vouches for the certificate presented (someone in the middle may have one)",
+      _g == (False, False, EXPIRED[2], None), _g)
+_g = [letgo(u_self, SELF[2]), letgo(u_exp, EXPIRED[2]), letgo("https://127.0.0.1:1", SELF[2])]
+check("[E6] self-signed, expired or not answering: the pin stays", _g == [(False, False, f, None) for f in (SELF[2], EXPIRED[2], SELF[2])], _g)
+_g = [letgo(u_ok, RENEWED[2], p) for p in ("", "debian")]
+check("[E6] only on NixOS: any other node keeps its pin (its installer asks)", _g == [(False, False, RENEWED[2], None)] * 2, _g)
+os.makedirs(PINF + ".tmp")                                 # the record cannot be written
+_g = letgo(u_ok, RENEWED[2]); os.rmdir(PINF + ".tmp")
+check("[E6] a record that cannot be written: the pin stays", _g == (False, False, RENEWED[2], None), _g)
+N._CA_PIN["at"] = 0.0; N.NODE_PLATFORM = "nixos"
+_p = {"url": u_self, "fingerprint": SELF[2]}; N._let_go_ca_pin(_p); _p["url"], _p["fingerprint"] = u_ok, RENEWED[2]
+check("[E6] asked once a day, not on every sync", N._let_go_ca_pin(_p) is False)
+check("[E6] nothing is sent while it is asked (a TLS handshake only)", len(SEEN) == _n6, SEEN[_n6:])
+NSRC = open(NODED, encoding="utf-8").read()
+check("[E6] called in one place: after a sync answered 200 with a desired set", NSRC.count("_let_go_ca_pin(panel)") == 2
+      and 0 < NSRC.index("                _let_go_ca_pin(panel)   ") - NSRC.rindex('if status == 200', 0, NSRC.index("                _let_go_ca_pin(panel)   ")) < 20000)
+N.NODE_PLATFORM, N.NODE_KIND = _plat0
+_e0 = ESRC.index("if [ -f /var/lib/swg-noded/panel-verify ]; then"); _e1 = ESRC.index("# First boot seeds the NODE_IFACES bootstrap;")
+def start(fp, rec=None, platform="nixos", learned=None):
+    d = tempfile.mkdtemp(prefix="ep-", dir=TMP)
+    for n, v in (("panel-pin-ca", rec), ("panel-fp", learned)):
+        if v is not None:
+            open(os.path.join(d, n), "w").write(v + "\n")
+    r = subprocess.run(["sh", "-uc", 'log(){ :; }\n' + ESRC[_e0:_e1].replace("/var/lib/swg-noded", d) + '\necho "$TLS_VERIFY|$TLS_FINGERPRINT"'],
+                       env=dict(PATH=os.environ["PATH"], TLS_VERIFY="no", TLS_FINGERPRINT=fp, SWG_NODE_PLATFORM=platform), capture_output=True, text=True, timeout=20)
+    return r.stdout.strip() + r.stderr
+_g = [start(RENEWED[2], RENEWED[2]), start(":".join(RENEWED[2][i:i + 2].upper() for i in range(0, 64, 2)), RENEWED[2])]
+check("[E6] at the next start the entrypoint drops that same pin again, and verifies", _g == ["yes|"] * 2, _g)
+_g = [start(SELF[2], RENEWED[2]), start(RENEWED[2]), start(RENEWED[2], ""), start(RENEWED[2], RENEWED[2], learned=SELF[2])]
+check("[E6] …a different pin, no record, an empty record, a pin learned by a transfer: the pin is used", _g == ["no|" + f for f in (SELF[2], RENEWED[2], RENEWED[2], SELF[2])], _g)
+check("[E6] …and only on NixOS", start(RENEWED[2], RENEWED[2], "") == "no|" + RENEWED[2])
 
 # ── E5: nix/adopt.sh ──────────────────────────────────────────────────────────────────────────────────────
 print("nix/adopt.sh — the pin of a node moved onto NixOS")

@@ -22993,6 +22993,43 @@ def _pin_mismatch_hint(err, panel=None):
           "panel's certificate was renewed or replaced on purpose, %s Anything else may be an impersonator." % fix)
 
 
+# ⚠️ A NIXOS NODE THAT PINS A CERTIFICATE A PUBLIC CA ISSUED (1.8.14, the operator 2026-12-23). It has no installer to
+# re-run, its pin is a line in configuration.nix, and the CA re-issues the certificate every few months: the node went
+# stale at the renewal (a real one, 2026-12-09 → 12-16). So the pin is let go BEFORE that, and only WHILE IT STILL MATCHES:
+# right after a sync the pin itself has just proved, and only when the very certificate it names also passes the full CA
+# check. Nobody in the middle can bring that about — they would need the panel's own key. Never after a mismatch (that
+# heal existed, could be provoked, and was removed on 2026-09-25: _pin_mismatch_hint says what to do instead), and never
+# to no check at all. panel-pin-ca holds the pin that was let go: the entrypoint rebuilds config.json from
+# configuration.nix at every start and drops exactly that pin again; any other one set there later counts as before.
+_CA_PIN = {"at": 0.0}
+
+
+def _let_go_ca_pin(panel):
+    """After a valid sync; asked once a day. Never throws. True when this node now verifies the panel through its CA."""
+    fp = (panel.get("fingerprint") or "").replace(":", "").lower().strip()
+    u = urllib.parse.urlparse(panel.get("url") or "")
+    if NODE_PLATFORM != "nixos" or not fp or u.scheme != "https" or (_CA_PIN["at"] and time.time() - _CA_PIN["at"] < 86400):
+        return False
+    _CA_PIN["at"] = time.time()
+    try:
+        with socket.create_connection((u.hostname, u.port or 443), timeout=6) as s:
+            with ssl.create_default_context().wrap_socket(s, server_hostname=u.hostname) as t:
+                if hashlib.sha256(t.getpeercert(True) or b"").hexdigest() != fp:
+                    return False
+        path = os.path.join(STATE_DIR, "panel-pin-ca")      # on disk first: let go only in memory, it would be back at the next start
+        with open(path + ".tmp", "w") as f:
+            f.write(fp + "\n")
+        os.replace(path + ".tmp", path)
+    except Exception:                                       # self-signed, unreachable just now, a full disk: the pin stays
+        return False
+    panel["verify"] = True                                  # before the pin goes: a sync in between checks one or the other
+    panel.pop("fingerprint", None)
+    log(LOG_NOTICE, "panel TLS: a public CA vouches for the panel's certificate, so this node verifies it through its CA from "
+        "now on and no longer pins it (sha256 %s…) — a pin would stop the node at the certificate's next renewal. "
+        "panelTlsFingerprint and verifyPanelTls = false can go from services.swg-node.", fp[:16])
+    return True
+
+
 _LOCAL_HEAL = {"at": 0.0}
 def _heal_local_panel(panel, node_cfg):
     """A CO-LOCATED node (loopback panel URL, e.g. a bare-metal master's local node) can't learn a new panel port
@@ -30007,6 +30044,7 @@ def main():
                 _relay_plan, _relay_sync_ok = reply.get("relay"), True
                 _lim_wire = reply.get("limits", [])   # absent: none (a node without a limit is sent no key)
                 _FAST["start"] = _fast_setting(reply.get("fast_lane", FAST_DEFAULT))   # absent: the default (D3)
+                _let_go_ca_pin(panel)                      # NixOS: a pin on a CA's certificate goes while it still matches
                 _newurl = apply_panel_hints(panel, node_cfg, reply)   # pin-gated auto-repoint on a panel host/port change
                 # T-10: and a TRANSFER to a different panel entirely, promoted only once that panel answers
                 # `whoami` with the token it sent. Tried AFTER the hints, on the same valid sync that

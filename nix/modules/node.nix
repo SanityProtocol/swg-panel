@@ -259,7 +259,7 @@ in
     };
     panelTlsFingerprint = mkOption {
       type = types.str; default = "";
-      description = "sha256 of the panel's certificate. Pinning this makes a self-signed panel MITM-resistant. Leave it empty for a certificate a public CA issued: it is re-issued every few months, and the pin then stops the node.";
+      description = "sha256 of the panel's certificate. Pinning this makes a self-signed panel MITM-resistant. Leave it empty for a certificate a public CA issued: it is re-issued every few months, so the node lets go of such a pin (while it still matches) and verifies the certificate through its CA.";
     };
 
     turnManage = mkOption {

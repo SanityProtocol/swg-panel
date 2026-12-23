@@ -643,10 +643,11 @@ sudo ./nix/adopt.sh --to native        # what is here, what carries, the config 
 Add `--token-out /etc/swg-secrets/node-token` to have it write the existing token out for you.
 
 A node that had the panel's certificate pinned keeps the pin only while no public CA vouches for that
-certificate. One from Let's Encrypt is re-issued every few months, and a pinned node stops syncing at the
-first renewal ("tls fingerprint mismatch" in its log). If yours is pinned already: remove
-`panelTlsFingerprint` and `verifyPanelTls = false` from `services.swg-node`, run `nixos-rebuild switch`,
-and on the native arm `systemctl restart swg-noded`.
+certificate. One from Let's Encrypt is re-issued every few months, which a pin cannot survive, so a node that
+is pinned to such a certificate already switches to verifying it through its CA while the pin still matches
+(1.8.14 and later; its log says so). One that has stopped syncing ("tls fingerprint mismatch" in its log) does
+not switch by itself: remove `panelTlsFingerprint` and `verifyPanelTls = false` from `services.swg-node`, run
+`nixos-rebuild switch`, and on the native arm `systemctl restart swg-noded`.
 
 #### Step 2 — carry, if the route needs one
 
