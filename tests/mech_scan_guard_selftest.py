@@ -488,7 +488,7 @@ if "--perturb" in sys.argv:
              ' ct state new meta l4proto . th dport @scanports " + _na +         # source', "[12]"),
         "a refused load is recorded as loaded":
             ('''        if r.returncode == 0:
-            _block_loaded("ports")
+            _block_loaded("ports", ports_w)
             with contextlib.suppress(OSError):
                 open(sigf, "w").write(sig)
             res["changed"] += 1

@@ -12539,6 +12539,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
         issues.append(perr("No exceptions for the torrent filter needs a node update — until then this node keeps its "
                            "built-in never-cut ports"))
     _p2pn = _srp.get("p2p") if _srp is not None and isinstance(_srp.get("p2p"), dict) else None
+    _bes = block_err_of(snap)
     if _p2pa != "iface" and _srp is not None and not _p2pn:
         issues.append(perr("the torrent policy needs a node update — until then torrents are blocked only on interfaces "
                            "that have Torrents / P2P switched on"))
@@ -12546,10 +12547,11 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     # node's English, shown as it is). Nothing of it blocks or routes — and the 1.8.8 per-interface chain is retired.
     elif _p2pn and _p2pn.get("state") == "error":
         _pd = _p2pn.get("detail").strip()[:160] if isinstance(_p2pn.get("detail"), str) else ""
-        issues.append(perr("the torrent policy is not in force on this node — its rules failed to load ({v1}); until they "
-                           "load, torrents are not blocked or routed as set", v1=_pd) if _pd else
-                      perr("the torrent policy is not in force on this node — its rules failed to load; until they load, "
-                           "torrents are not blocked or routed as set"))
+        if not (_bes.get("torrents") or {}).get("kept"):     # an earlier policy that still cuts is said below, in its own words
+            issues.append(perr("the torrent policy is not in force on this node — its rules failed to load ({v1}); until they "
+                               "load, torrents are not blocked or routed as set", v1=_pd) if _pd else
+                          perr("the torrent policy is not in force on this node — its rules failed to load; until they load, "
+                               "torrents are not blocked or routed as set"))
     # A route the plan could not lower (no mesh link to the node, a subnet clash there, the exit disabled or gone): the node
     # runs it as Block — fail closed — and says so by reporting mode block. Said here, or "routed" would be a quiet lie.
     elif _p2pa in ("exit", "dev") and _p2pn and _p2pn.get("mode") == "block":
@@ -12585,9 +12587,10 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     for _xn in exits_offline or ():
         issues.append(perr("Routing on this node sends traffic out through {v1}, which is offline — that traffic is refused "
                            "until {v1} is back", v1=_xn))
-    # Blocking the node could not load. Not the torrents: their line is above, from the node's own `p2p` state.
-    for _fam, _be in block_err_of(snap).items():
-        if _fam == "torrents":
+    # Blocking the node could not load. Torrents not in force are said above, from the node's own `p2p` state; here only that
+    # an earlier policy of theirs still cuts.
+    for _fam, _be in _bes.items():
+        if _fam == "torrents" and not _be.get("kept"):
             continue
         _bn = [_block_err_name(i) for i in _be["ids"]]
         _bn = _bn[0] if len(_bn) == 1 else (perr("{v1}, {v2}", v1=_bn[0], v2=_bn[1]) if len(_bn) == 2 else
