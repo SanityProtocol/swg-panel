@@ -427,6 +427,18 @@ Its limits:
   Slow plain-mode apps and, on a phone, command-line clients are offered only when they are your default.
   WireGuard and AmneziaWG cards work the same way: AmneziaVPN by default, or AmneziaWG, WireGuard, MCRF, Rawline and, on
   Android, WINGS V — wherever the app exists for that device.
+- **Let the server make the MRTT calls (optional).** An MRTT app connects through a VK call it makes itself. Where phones cannot
+  reach VK, the server can make the call instead, with a VK account of its own. In the MRTT server's window open **Calls** →
+  **Set up…**; it needs three things once per server, and MRTT 2.6:
+  1. **a name inside a domain you own**, like `t.example.com`, used for nothing else. Save it, and the panel shows the DNS record
+     to add where the domain is managed (one NS record; a server known by its address needs a second one);
+  2. **port 53 open on the server**, UDP and TCP, and not taken by another DNS server;
+  3. **a separate VK account**, not your own: VK may close it. It stays on the server; the panel does not keep it.
+
+  When every check in the window is green, choose who gets these calls: everyone on the server, or only some groups, users or
+  devices; a device's own window has the switch too. Each of these people refreshes the subscription in the MRTT app and picks
+  their profile once more. From then on their connection depends on this setup: if it breaks, the panel shows it on the Overview,
+  and a person can go back alone in the MRTT app: Настройки → Транспорт → Свой аккаунт. Nobody is switched until you choose it.
 - **See the streams each server holds.** Point at the online count on a csqtt, WDTT or hackdiaz card in a server's
   **Turn proxies** (tap it on a phone): the list shows how many streams the server holds open, and how many are each
   device's; MRTT gives its total only. A server that does not report streams — a WDTT build older than 1.8.14's, csqtt before
