@@ -2970,15 +2970,13 @@ export function CsqttManageSheet({ node, c: c0 }) {
   const wperr = portErrMsg(node, port, [lport]);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
-    // An MRTT server's address is in the links of calls from the server: moving it asks, on top of the endpoint's own question,
-    // which then has nothing left to say: it goes, so that a «no» or a refusal lands on this sheet
-    let sent = 0;
-    const r = await sheetSend(() => mcSend(b => { sent++; return api.csqttSet(b); }, { node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(gHere ? g.body : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
+    const r = await sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(gHere ? g.body : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
       errMsg(setMsg), setBusy);
-    if (!r.ok) { if (endpointDirty && (r.cancelled || sent > 1)) closeModal(); return; }
+    if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
     reportDropped(r); Store.poll();   // §5.4
   };
+  const go = () => { closeModal(); return doSave(); };   // from a question: it closes before the save goes, so mcSend's own question, a «no» and a refusal land on this sheet
   // The protections' question comes first (csqtt-guard.js; nothing to ask = straight on), then the sheet's own questions.
   const save = () => askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, saveRest);
   const saveRest = async () => {
@@ -2986,9 +2984,9 @@ export function CsqttManageSheet({ node, c: c0 }) {
     // A version switch asks first, and carries any other change with it. Going back to what already runs (a switch
     // that failed, or one not landed yet) needs no question: nothing restarts that is not already restarting.
     const askEndpoint = () => pushModal(html`<${ConfirmSheet} title=${T("Change the endpoint or port?")} confirmLabel=${T("Apply change")} warn=${true}
-        body=${T("This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")} onConfirm=${doSave}/>`);
+        body=${T("This rewrites every device's link — the endpoint and DTLS port are part of it. Existing users must re-import from their subscription page. The server key and devices are kept; the server briefly reconnects.")} onConfirm=${go}/>`);
     // the version's question closes before the endpoint's opens (as save2 of WdttManageSheet): Cancel or a refusal lands on this sheet
-    if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? () => { closeModal(); askEndpoint(); } : doSave)) return;
+    if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? () => { closeModal(); askEndpoint(); } : go)) return;
     if (endpointDirty) { askEndpoint(); return; }
     if (lineDirty) { doSave(); return; }
     if (paramsDirty || pinDirty || (gHere && g.dirty)) { doSave(); return; }
@@ -3280,7 +3278,7 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
     askCsqttGuard(node, iface, g.was, gHere ? g.now : g.was, () => (ownDirty ? askCsqttOwner(node, iface, own, saveRest) : saveRest())); };   // each switch's question first
   const saveRest = () => { const ee = egressSaveBlock(eg, emode); if (ee) return setMsg({ k: "err", t: ee });
     if (dns.err) return setMsg({ k: "err", t: dns.err });
-    if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, ...(ownDirty ? own.next : {}), ...(csDirty ? { client_set: cs.next } : {}), app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, doSave)) return;
+    if (lineDirty && askCsqttLine(sw, node, iface, { ...cfg, ...(ownDirty ? own.next : {}), ...(csDirty ? { client_set: cs.next } : {}), app_routing: arOn(ar).length ? arBody(ar) : null, app_routing_except: ax }, line, () => { closeModal(); return doSave(); })) return;   // as CsqttManageSheet's `go`
     doSave(); };
   const blocked = (Store.recon.nodeStatus[node] !== "live") || inProc(nrec.proc_status);
   const notup = c.active !== "active";

@@ -29792,8 +29792,8 @@ def _mcalls_remove():
 
 # ── its checks: in a thread, for a VK lease may take 25 s and a resolver may not answer at all
 def _dns_ask(server, name, qtype, rd=True, timeout=3.0):
-    """One DNS question over UDP → (rcode, [(section, owner, type, value)] for A, NS and CNAME records, whether the server speaks
-    for the zone); None = no answer."""
+    """One DNS question over UDP → (rcode, [(section, owner, type, value)] for A, NS, CNAME, SOA and TXT records, whether the server
+    speaks for the zone); None = no answer."""
     qid = os.urandom(2)
     try:                                           # the name first: a node's own may be written in Cyrillic, or be no name at all
         q = qid + (b"\x01\x00" if rd else b"\0\0") + b"\0\1\0\0\0\0\0\0" + b"".join(
@@ -29825,8 +29825,8 @@ def _dns_ask(server, name, qtype, rd=True, timeout=3.0):
                 t, _c, _ttl, ln = struct.unpack(">HHIH", d[i:i + 10]); i += 10
                 if t == 1 and ln == 4:
                     rr.append((sec, own, t, socket.inet_ntoa(d[i:i + 4])))
-                elif t in (2, 5):
-                    rr.append((sec, own, t, nm(i)[0]))
+                elif t in (2, 5, 6, 16):
+                    rr.append((sec, own, t, "" if t == 16 else nm(i)[0]))
                 i += ln
         return d[3] & 15, rr, bool(d[2] & 4)
     except (OSError, ValueError, IndexError, struct.error):
@@ -29879,11 +29879,19 @@ def _mcalls_check_record(domain, mine):
 
 def _mcalls_check_arrive(domain, rec):
     """A name nobody asked before, through a public resolver: only the tunnel itself can have answered it — once the parent zone hands
-    the name on. Without that record a zone with a wildcard, or a signed one, says «no error» to any name."""
+    the name on. Without that record a zone with a wildcard, or a signed one, says «no error» to any name. So where the parent could
+    not be asked about the record, a made-up name beside the domain is asked too: a reply of the same kind is the parent's, not ours."""
+    ask = lambda r, zone: _dns_ask(r, "c" + secrets.token_hex(6) + "." + zone, 16, timeout=5.0)
+    kind = lambda a: (a[0], {(sec, t, own if t == 6 else "") for sec, own, t, _v in a[1]})     # the parent's carries its SOA, the tunnel's none
     for r in MCALLS_RESOLVERS if rec.get("k") != "none" else ():
-        a = _dns_ask(r, "c" + secrets.token_hex(6) + "." + domain, 16, timeout=5.0)
-        if a is not None and a[0] == 0:
-            return {"s": "ok"}
+        a = ask(r, domain)
+        if a is None or a[0] != 0:
+            continue
+        if rec.get("k") == "parent":
+            b = ask(r, domain.split(".", 1)[1])
+            if b is None or b[0] not in (0, 3) or kind(a) == kind(b):
+                continue
+        return {"s": "ok"}
     return {"s": "bad", "k": "silent"}
 
 def _mcalls_check_vk(st):

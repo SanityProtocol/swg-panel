@@ -19,12 +19,13 @@ gone now — the panel judges, the sheet reports.
       ExecStart params are sent, stored, and the sheet closes — no page exception on either
   [6] the csqtt manage sheet on a server whose devices use MRTT calls from the server: a new port asks a second time (the panel's
       409 mrtt_calls_move). «No» stores nothing and lands on the sheet with the port as typed; so does a refusal after «yes»;
-      «yes» sends it confirmed and the panel stores it
+      «yes» sends it confirmed and the panel stores it. The first question is gone as soon as the save is sent, so nothing pressed
+      while the panel thinks can close the sheet. The interface sheet's version question goes the same way
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
 Run: python3 tests/spa_sheet_refusal_selftest.py      (0 = pass)
      --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: iface-close | link-close | err-slot |
-                       wdtt-busy | csqtt-busy | calls-unasked | calls-left
+                       wdtt-busy | csqtt-busy | calls-unasked | question-stays | question-stays-edit
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -66,8 +67,9 @@ PERTURBATIONS = {   # the served SPA with one fix undone
                                 "  // RAW-IP mode", "  const [msg, setMsg] = useState(null); const busy = false;\n  // RAW-IP mode"),
     "csqtt-busy": ("js/turn.js", "  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);   // sheetSend holds Save while it sends (q189 F22)\n"
                                  "  const newListen = (ipPickerVal(", "  const [msg, setMsg] = useState(null); const busy = false;\n  const newListen = (ipPickerVal("),
-    "calls-unasked": ("js/turn.js", "mcSend(b => { sent++; return api.csqttSet(b); }, {", "(b => { sent++; return api.csqttSet(b); })({"),
-    "calls-left": ("js/turn.js", "if (endpointDirty && (r.cancelled || sent > 1)) closeModal(); return;", "return;"),
+    "calls-unasked": ("js/turn.js", "mcSend(b => api.csqttSet(b), { node, iface, listen: newListen", "(b => api.csqttSet(b))({ node, iface, listen: newListen"),
+    "question-stays": ("js/turn.js", "const go = () => { closeModal(); return doSave(); };", "const go = () => doSave();"),
+    "question-stays-edit": ("js/turn.js", "app_routing_except: ax }, line, () => { closeModal(); return doSave(); })", "app_routing_except: ax }, line, doSave)"),
 }
 WEB = ROOT
 if PERTURB:
@@ -98,8 +100,8 @@ SENDS = {   # the sheet → its send, which must go through sheetSend
     "turn-proxy sheet (title)": ("turn.js", "sheetSend(() => api.turnTitle({"),
     "WDTT sheets (manage, title, edit)": ("turn.js", "sheetSend(() => api.wdttSet({"),
     "csqtt sheets (manage, title)": ("turn.js", "sheetSend(() => api.csqttSet({"),
-    "csqtt manage sheet, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => { sent++; return api.csqttSet(b); }, {"),
-    "csqtt edit sheet, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => api.csqttSet(b), {"),
+    "csqtt manage sheet, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: newListen,"),
+    "csqtt edit sheet, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: oldListen,"),
     "user editor": ("peer-ui.js", "sheetSend(() => api.userUpdate({"),
     "node settings sheet": ("sheets-crud.js", "sheetSend(() => api.nodeUpdate({"),
 }
@@ -383,7 +385,7 @@ try:
               window.fetch = function (u, opt) {
                 if (!/\/api\/csqtt\/set/.test(String(u))) return of.apply(this, arguments);
                 const b = JSON.parse(opt.body); sent.push([b.listen, b.confirm_calls === true]);
-                if (b.confirm_calls !== true) return Promise.resolve(js({ ok: false, error: 'This changes how devices get their calls', code: 'mrtt_calls_move', data: { to: 0, off: 0, cut: 2, names: ['Anna / phone', 'Oleg / phone'] } }, 409));
+                if (b.confirm_calls !== true) return sleep(1500).then(() => js({ ok: false, error: 'This changes how devices get their calls', code: 'mrtt_calls_move', data: { to: 0, off: 0, cut: 2, names: ['Anna / phone', 'Oleg / phone'] } }, 409));
                 return %d ? Promise.resolve(js({ ok: false, error: 'refused for the test' }, 400)) : of.apply(this, arguments); };
               const head = () => ((top() || document).querySelector('h3') || {}).textContent || '';
               const until = async re => { for (let i = 0; i < 100 && !re.test(head()); i++) await sleep(100); await sleep(700); return head(); };
@@ -391,11 +393,13 @@ try:
                 document.querySelector('.ifcard.tp[data-rid="csqtt:csqtt1"]').click(); await until(/proxy/);
                 typeInto(field(top(), 'Listen port').querySelector('input'), %s); await sleep(300);
                 press(); const q1 = await until(/endpoint or port/);
-                press(); const q2 = await until(/Save the change/), says = top() ? top().textContent : '';
+                press(); await sleep(700); const during = head(), sv = top() && top().querySelector('.sheet-foot .btn-primary'), held = !!sv && sv.disabled;
+                if (/endpoint or port/.test(during)) top().querySelector('.sheet-foot .btn-dismiss').click();      // pressed while the panel thinks
+                const q2 = await until(/Save the change/), says = top() ? top().textContent : '';
                 if (/Save the change/.test(q2)) { if (%s) press(); else top().querySelector('.sheet-foot .btn-dismiss').click(); }
                 for (let i = 0; i < 60; i++) { await sleep(150); if (!top() || (/proxy/.test(head()) && top().querySelector('.formmsg.err'))) break; }
                 const sh = top(), f = sh && field(sh, 'Listen port');
-                return { q1, q2, names: /Anna \/ phone; Oleg \/ phone/.test(says), sent, now: head(), open: !!sh, port: f ? f.querySelector('input').value : null,
+                return { q1, during, held, q2, names: /Anna \/ phone; Oleg \/ phone/.test(says), sent, now: head(), open: !!sh, port: f ? f.querySelector('input').value : null,
                          msg: sh ? [...sh.querySelectorAll('.formmsg.err')].map(e => e.textContent.trim()) : [] };
               } finally { window.fetch = of; }
             })()""" % (then, json.dumps(port), json.dumps(answer)), timeout=60)
@@ -404,6 +408,7 @@ try:
         was = nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"]; new = was.rsplit(":", 1)[0] + ":56012"
         o, exc = port_round("56012", False)
         check("[6] the second question comes, with who is meant", "Save the change?" in o.get("q2", "") and o.get("names") is True and not exc, [o, exc])
+        check("[6] …the first is gone while the save is under way, and the sheet's Save is held", "endpoint" in o.get("q1", "") and "proxy" in o.get("during", "") and o.get("held") is True, o)
         check("[6] «no» sends nothing more and stores nothing", o.get("sent") == [[new, False]] and nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"] == was, o)
         check("[6] …and lands on the sheet, the port as typed", "proxy" in o.get("now", "") and o.get("port") == "56012" and o.get("msg") == ["Nothing was changed."], o)
         close_all(t6)
@@ -413,6 +418,26 @@ try:
         o, exc = port_round("56012", True)
         check("[6] «yes» sends it confirmed, the panel stores it and every window closes", o.get("sent") == [[new, False], [new, True]]
               and o.get("open") is False and nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"] == new and not exc, [o, nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"], exc])
+        close_all(t6)
+        o = t6.ev("(async () => {" + HELP + r"""
+          const U = await %s('ui'), Tn = await %s('turn'), { h } = await import('preact');
+          const top = () => [...document.querySelectorAll('.overlay.show .sheet')].pop(), head = () => ((top() || document).querySelector('h3') || {}).textContent || '';
+          const until = async re => { for (let i = 0; i < 100 && !re.test(head()); i++) await sleep(100); await sleep(700); return head(); };
+          const press = () => top().querySelector('.sheet-foot .btn-primary').click();
+          let sent = 0; const of = window.fetch;
+          window.fetch = function (u) { if (!/\/api\/csqtt\/set/.test(String(u))) return of.apply(this, arguments);
+            sent++; return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'This changes how devices get their calls', code: 'mrtt_calls_move', data: { to: 0, off: 0, cut: 2, names: [] } }), { status: 409, headers: { 'Content-Type': 'application/json' } })); };
+          try {
+            U.openModal(h(Tn.EditCsqttSheet, { node: %s, iface: 'csqtt1', pick: '2.5' })); await until(/Edit csqtt interface/);
+            press(); const q1 = await until(/^Switch to/);
+            press(); const q2 = await until(/Save the change/);
+            if (/Save the change/.test(q2)) top().querySelector('.sheet-foot .btn-dismiss').click();
+            await sleep(900);
+            return { q1, q2, sent, now: head(), msg: top() ? [...top().querySelectorAll('.formmsg.err')].map(e => e.textContent.trim()) : [] };
+          } finally { window.fetch = of; }
+        })()""" % (MOD, MOD, json.dumps(A["id"])), timeout=60)
+        check("[6] the interface sheet: «no» after the version's question lands on the sheet, not under that question", "Switch to" in o.get("q1", "") and "Save the change?" in o.get("q2", "")
+              and o.get("sent") == 1 and "Edit csqtt interface" in o.get("now", "") and o.get("msg") == ["Nothing was changed."], o)
         close_all(t6)
     guarded("[6]", s6)
 finally:

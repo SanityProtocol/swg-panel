@@ -134,7 +134,7 @@ try:
     def sheet(name):
         i = spa.index("export function %s(" % name)
         return spa[i:spa.index("\nexport function ", i + 10)]
-    for nm, call in (("WdttManageSheet", "api.wdttSet({"), ("CsqttManageSheet", "return api.csqttSet(b); }, {")):
+    for nm, call in (("WdttManageSheet", "api.wdttSet({"), ("CsqttManageSheet", "api.csqttSet(b), {")):
         body = sheet(nm)
         save = body[body.index(call):]
         save = save[:save.index("\n")]

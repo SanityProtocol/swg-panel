@@ -9,7 +9,8 @@ place of systemd, the resolvers and MRTT itself. No root, no container, no netwo
                older than 2.6 and a taken port 53 are named, and the port is asked for again; {"remove": 1} leaves nothing
   [4] account  taken once by its id, over stdin alone; a refusal is reported without MRTT's words; never in the snapshot
   [5] checks   the record at the parent's own server: none, an alias, elsewhere, this node, a node behind NAT; a working setup is
-               called broken at the third miss, a new one at the first
+               called broken at the third miss, a new one at the first; where the parent cannot be asked, a reply of the parent's own
+               kind (a wildcard, a signed zone) is told from the tunnel's by a made-up name beside the domain
   [6] mirror   the panel hands out mdtt-X.Y from upstream's archive of that version, and nothing under an odd name; a tunnel that is
                gone upstream moves no MRTT server to another version
   [7] docker   both logs are capped with the others'; a node that changes between bare metal and Docker keeps its account; an uninstall
@@ -57,6 +58,10 @@ PLANTS = {
     "in-between": ("[5]", NODED, "got[0] in (0, 3) and (got[2] or any(t == 2 and own == domain for _s, own, t, _v in got[1])):", "got[0] in (0, 3):"),
     "aa-bit": ("[5]", NODED, "return d[3] & 15, rr, bool(d[2] & 4)", "return d[3] & 15, rr, True"),
     "wildcard": ("[5]", NODED, "    for r in MCALLS_RESOLVERS if rec.get(\"k\") != \"none\" else ():", "    for r in MCALLS_RESOLVERS:"),
+    "sibling": ("[5]", NODED, "        if rec.get(\"k\") == \"parent\":\n            b = ask", "        if False:\n            b = ask"),
+    "sibling-any": ("[5]", NODED, "if b is None or b[0] not in (0, 3) or kind(a) == kind(b):", "if b is None or b[0] == 0:"),
+    "sibling-lost": ("[5]", NODED, "if b is None or b[0] not in (0, 3) or kind(a) == kind(b):", "if b is not None and kind(a) == kind(b):"),
+    "soa-unread": ("[5]", NODED, "elif t in (2, 5, 6, 16):", "elif t in (2, 5):"),
     "old-results": ("[5]", NODED, "    if renamed:  ", "    if False:  "),
     "check-early": ("[5]", NODED, "({\"check\": _MCALLS[\"done\"]} if _MCALLS[\"done\"] else {})", "({\"check\": _MCALLS[\"asked\"]} if _MCALLS[\"asked\"] else {})"),
     "check-waits": ("[5]", NODED, "    if arr[\"s\"] == \"ok\" or now_ or ", "    if arr[\"s\"] == \"ok\" or "),
@@ -247,28 +252,37 @@ try:
     # the parent zone's server is 9.9.9.1; what it says of t.example.org is ZONE, what a resolver says of a host's address is HOSTS
     OWN = [True]                                      # False: somebody on the way answers for the zone's server
     ZONE, HOSTS, ARR = [[]], {"ns.example.org": [(1, "ns.example.org", 1, "9.9.9.1")]}, [True]
+    # ARR: what a made-up name under t.example.org gets (True = the tunnel's empty reply, False = none); SIB: one beside it, the parent's
+    soa = lambda ns="ns1.example.org": [(1, "example.org", 6, ns)]
+    SIB = [(3, soa(), False)]
 
     def ask(server, name, qtype, rd=True, timeout=3.0):
         if server == "9.9.9.1":                       # a referral is never the server's own word, «no such record» is
             return 0, [(2, "t.example.org", 2, h) for h in ZONE[0]], not ZONE[0] and OWN[0]
         if qtype == 16:
-            return (0, [], True) if ARR[0] else None
+            if name.split(".", 1)[1] == "example.org":
+                return SIB[0]
+            return (0, [], True) if ARR[0] is True else ARR[0] or None
         if qtype == 2:
             return 0, [(1, name, 2, "ns.example.org")] if name == "example.org" else [], False
         return 0, HOSTS.get(name, []), False
-    class Wire:                                       # the question comes back with these flags, and no record
-        flags = b""
+    class Wire:                                       # the question comes back with these flags, and no record unless `rr` has some
+        flags = rr = cnt = b""
         __init__ = settimeout = connect = lambda self, *a: None
         __enter__ = lambda self: self
         __exit__ = lambda self, *a: False
         def send(self, q): self.q = q
-        def recv(self, n): return self.q[:2] + self.flags + self.q[4:]
+        def recv(self, n): return self.q[:2] + self.flags + (self.cnt or self.q[4:12]) + self.q[12:] + self.rr
     said, _sock = [], N.socket.socket
     N.socket.socket = Wire
     for Wire.flags in (b"\x84\0", b"\x80\0"):         # with and without «I speak for this zone»
         said.append(N._dns_ask("9.9.9.1", "t.example.org", 2, rd=False))
     odd = N._dns_ask("9.9.9.1", "vpn.пример.рф", 1)
+    # a TXT record of the name itself, and the SOA record of example.org (names as pointers into the question)
+    Wire.cnt, Wire.rr = b"\0\1\0\1\0\1\0\0", (b"\xc0\x0c\0\x10\0\1\0\0\0\x3c\0\3\2hi" + b"\xc0\x0e\0\6\0\1\0\0\0\x3c\0\x18\xc0\x0e\xc0\x0e" + b"\0\0\0\1" * 5)
+    full = N._dns_ask("8.8.8.8", "t.example.org", 16)
     N.socket.socket = _sock
+    check("a reply's text and SOA records are read, whose zone it is", full == (0, [(0, "t.example.org", 16, ""), (1, "example.org", 6, "example.org")], False), full)
     check("a node known by a Cyrillic name is asked about like any other", odd == (0, [], False), odd)
     check("who speaks for the zone is read from the answer", said == [(0, [], True), (0, [], False)], said)
     N._dns_ask = ask
@@ -301,6 +315,17 @@ try:
     check("…and a zone that answers any name (a wildcard, a signed one) does not pass for the tunnel", N.mcalls_snapshot()["arr"] == {"s": "bad", "k": "silent"}, N.mcalls_snapshot())
     OWN[0] = False; got = rec().get("k"), N.mcalls_snapshot()["arr"]["s"]; OWN[0] = True
     check("…while «no record» from somebody in between is not the zone's word: the questions that arrive decide", got == ("parent", "ok"), got)
+    def parent(arr, sib):                             # the parent zone could not be asked: what the arrival check makes of these two replies
+        OWN[0], ARR[0], SIB[0] = False, arr, sib; k = rec().get("k"), N.mcalls_snapshot()["arr"]["s"]
+        OWN[0], ARR[0], SIB[0] = True, True, (3, soa(), False); return k
+    got = parent((0, soa(), False), (0, soa("ns2.example.org"), False))
+    check("…nor does a zone that answers any name, where its record could not be asked about", got == ("parent", "bad"), got)
+    got = parent((0, [(0, "c1.t.example.org", 16, "")], False), (0, [(0, "c2.example.org", 16, "")], False))
+    check("…a wildcard text record included", got == ("parent", "bad"), got)
+    got = parent(True, (0, soa(), False)), parent(True, (0, [(0, "c2.example.org", 16, "")], False))
+    check("…while the tunnel's own reply under such a zone does", got == (("parent", "ok"),) * 2, got)
+    got = parent(True, None), parent(True, (2, [], False))
+    check("…and with no word about the name beside it nothing is taken for the tunnel", got == (("parent", "bad"),) * 2, got)
     check("a record that leads elsewhere, with where", (rec("other.example.org").get("k"), rec("other.example.org").get("ip")) == ("elsewhere", "192.0.2.9"))
     check("an alias", rec("alias.example.org").get("k") == "cname", rec("alias.example.org"))
     check("this node", rec("vpn.example.org").get("s") == "ok", rec("vpn.example.org"))

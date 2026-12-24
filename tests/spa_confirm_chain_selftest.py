@@ -52,7 +52,7 @@ if not CHROME:
 PERTURBATIONS = {
     "busy": ("js/ui.js", "if (_modalSeq === seq) closeModal(); else setTimeout(() => setBusy(false), 500); }", "if (_modalSeq === seq) closeModal(); }"),
     "dblclick": ("js/ui.js", "else setTimeout(() => setBusy(false), 500); }", "else setBusy(false); }"),
-    "linestack": ("js/turn.js", "endpointDirty ? () => { closeModal(); askEndpoint(); } : doSave", "endpointDirty ? askEndpoint : doSave"),
+    "linestack": ("js/turn.js", "endpointDirty ? () => { closeModal(); askEndpoint(); } : go", "endpointDirty ? askEndpoint : go"),
     "msgmode": ("js/screen-roster.js", '  if (usersView.mode === "messages") usersView.mode = "users";', ""),
     "early": ("js/ui.js", "_setStack = fn; if (_stack.length) fn(_stack); };", "_setStack = fn; };"),
     "neterr": ("js/store.js", 'if (e && e.name === "TypeError") throw', 'if (false) throw'),
