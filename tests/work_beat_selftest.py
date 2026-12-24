@@ -245,9 +245,10 @@ try:
                 ("…silent for 4 minutes: converted", ("converting-docker", 250), {"kind": "docker"}, "converted-docker"),
                 ("a failure the script reported stays, whatever the node runs", ("update-failed", 60), {"ver": ver}, "update-failed")):
             p.put(proc_status={"state": ps[0], "at": ago(ps[1])}); p.sync(**kw)
-            check(label, (p.rec().get("proc_status") or {}).get("state") == want, p.rec().get("proc_status"))
+            got = p.rec().get("proc_status") or {}
+            check(label, got.get("state") == want and bool(got.get("guess")) == (want in ("updated", "converted-docker", "converted-bare")), got)   # a guess is marked as one
         p.put(proc_status=None, update={"to": ver, "from": ver, "at": ago(320)}); p.sync(ver=ver); n = p.rec()
-        check("a request that timed out on a node already current is not a failure", n["proc_status"]["state"] == "updated" and "update" not in n, n.get("proc_status"))
+        check("a request that timed out on a node already current is not a failure", n["proc_status"]["state"] == "updated" and n["proc_status"].get("guess") and "update" not in n, n.get("proc_status"))
     finally:
         p.stop()
 

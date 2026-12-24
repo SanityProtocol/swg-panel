@@ -13443,7 +13443,9 @@ def box_work(c, snap=None, seen=None, host=None, now=None):
     knows of it is what it knew before, not a node that went offline."""
     now = time.time() if now is None else now
     ps = c.get("proc_status") or {}; st = ps.get("state") or ""
-    w = _work_word(st, ps.get("at"), now) or ("updating" if c.get("update") and now - update_heard(c) <= PROC_GRACE else None)
+    # an end the panel only GUESSED (PROC_GUESS) quietens nothing: after that silence no service is still starting, and the
+    # work may as well have been killed halfway (seen on a guest: "is updated" for a minute beside "update failed")
+    w = (None if ps.get("guess") else _work_word(st, ps.get("at"), now)) or ("updating" if c.get("update") and now - update_heard(c) <= PROC_GRACE else None)
     if w:
         return w
     if st in PROC_INPROGRESS or st.endswith(("-failed", "-aborted")) or st == "failed":
@@ -41940,7 +41942,7 @@ class Handler(BaseHTTPRequestHandler):
         _tgt = _cv.get(_ps.get("state"))
         _silent = time.time() - (_ps.get("at") or 0) > PROC_GUESS
         if _tgt and _silent and snap.get("kind") == _tgt[0]:
-            node["proc_status"] = {"state": _tgt[1], "at": int(time.time())}   # green confirmation for ~8s, then clears
+            node["proc_status"] = {"state": _tgt[1], "at": int(time.time()), "guess": True}   # green confirmation for ~8s, then clears
             with contextlib.suppress(Exception): nodes_save(Handler.deps["nodes_path"], nodes)
         # Same for "updating": a node that reports this panel's own version, on which the work has gone silent, has been
         # updated (a MASTER's update restarts the panel, and the node's "updated" can hit the API mid-restart). ⚠️ A state
@@ -41949,7 +41951,7 @@ class Handler(BaseHTTPRequestHandler):
         _ps = node.get("proc_status") or {}
         if _ps.get("state") == "updating" and _silent and snap.get("noded_version") \
            and snap.get("noded_version") == (VERSIONS.get("panel") or None):
-            node["proc_status"] = {"state": "updated", "at": int(time.time())}   # green confirmation, then clears
+            node["proc_status"] = {"state": "updated", "at": int(time.time()), "guess": True}   # green confirmation, then clears
             node.pop("update", None)                                             # answered: its own time-out must not follow
             with contextlib.suppress(Exception): nodes_save(Handler.deps["nodes_path"], nodes)
         # NB: an in-progress proc_status (reinstalling / updating / converting…) is otherwise NOT cleared by a
@@ -42813,7 +42815,7 @@ class Handler(BaseHTTPRequestHandler):
             upd = None
         elif upd and time.time() - update_heard(node) > PROC_GRACE:        # never landed within the window (hung / couldn't reach GitHub):
             node.pop("update", None)                                       # CLEAR the request so the operator can click Update again (not
-            node["proc_status"] = {"state": "updated", "at": int(time.time())} if rv and rv == VERSIONS.get("panel") else {   # (already current: nothing to land)
+            node["proc_status"] = {"state": "updated", "at": int(time.time()), "guess": True} if rv and rv == VERSIONS.get("panel") else {   # (already current: nothing to land)
                                    "state": "update-failed", "at": int(time.time()),   # stuck on "updating") and the node isn't asked to
                                    "err": "Update did not complete within %d min — the node never reported a new version "   # keep self-updating. A real, dismissible failure tag.
                                           "(e.g. it couldn't reach GitHub). Click Update to retry." % (PROC_GRACE // 60)}
