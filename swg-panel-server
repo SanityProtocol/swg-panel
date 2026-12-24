@@ -12030,10 +12030,15 @@ def _mcalls_peer(node, iface, snap):
     return "%s:%s" % (host, port if port.isdigit() else "46000") if host else ""
 
 
+def _mcalls_here(node):
+    """Has this node an MRTT server on its record?"""
+    return any(isinstance(i, dict) and i.get("line") == "mrtt" for i in ((node or {}).get("csqtt") or {}).values())
+
+
 def _mcalls_devices(roster, nodes, nid):
     """[(peer id, peer, {iface: [calls, from, group]}, the grant's iface)] of node `nid`'s MRTT devices ([] for one with no such server)."""
     node, idx = nodes.get(nid) or {}, {}
-    if not any(isinstance(i, dict) and i.get("line") == "mrtt" for i in (node.get("csqtt") or {}).values()):
+    if not _mcalls_here(node):
         return []
     out = []
     for pid, p in _peers_on(roster, nid):
@@ -12081,10 +12086,12 @@ def _mcalls_reply(roster, nodes, nid, rid, snap):
     st, node = _mcalls_report(snap), nodes.get(nid) or {}
     if st is None:
         return None
-    rec = node.get("mrtt_srv")
-    if not isinstance(rec, dict):
+    rec, src = node.get("mrtt_srv"), nodes.get(rid) or {}
+    if not isinstance(rec, dict) or not (_mcalls_here(src) or any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or [])):
+        # No setup, or its last MRTT server is gone (deleted, or on csqtt again and running it): nothing of it runs on there, the VK
+        # account included. The record stays: links given before are good again when an MRTT server comes back.
         return {"remove": 1} if st else None
-    src, users, now_ = nodes.get(rid) or {}, roster.get("users") or {}, time.time()
+    users, now_ = roster.get("users") or {}, time.time()
     rsnap = snap if rid == nid else ((Handler.deps or {}).get("node_snaps") or {}).get(rid) or {}
     grants, at = {}, {}
     for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):
@@ -30774,8 +30781,7 @@ def api(method, path, qs, body, deps):
                                         for lst in _node_block_lists(c)
                                         for prs in _block_feeds(_nb_bc[0], _nb_bc[1], _fa, c.get("routing_mode") or "kernel", lst)[0].values()
                                         for sid, t in prs))
-            _mcv = _mcalls_view(_ros, nodes, nid, _fa, snap) if c.get("mrtt_srv") or any(
-                isinstance(i, dict) and i.get("line") == "mrtt" for i in (c.get("csqtt") or {}).values()) else None
+            _mcv = _mcalls_view(_ros, nodes, nid, _fa, snap) if c.get("mrtt_srv") or _mcalls_here(c) else None
             if (_mci := _mcalls_issue(_mcv, _fa != nid)):
                 _iss.append(_mci)
             out.append({"id": nid, "name": c.get("name", nid), "color": c.get("color"),
@@ -35483,7 +35489,7 @@ def api(method, path, qs, body, deps):
         else:
             roster = roster_load(roster_path)
             moved, left, dropped = failover_takeover(nodes, roster, aid, bid, cls, snaps)
-            if not any(isinstance(i, dict) and i.get("line") == "mrtt" for i in (nodes[aid].get("csqtt") or {}).values()):
+            if not _mcalls_here(nodes[aid]):
                 nodes[aid].pop("mrtt_srv", None)           # …and goes with its servers (one domain, one node)
         _p2p_pr = prune_p2p_refs(nodes)                # either branch: a torrent route that named an unfilled copy — Block,
         nodes_save(deps["nodes_path"], nodes)          # and said (one tail for both, fo-exits-f1b F18)
@@ -37466,7 +37472,7 @@ def api(method, path, qs, body, deps):
         dom = str(body.get("domain") or "").strip().lower().rstrip(".")
         if not _MCALLS_DOMAIN_RE.match(dom):
             return 400, {"ok": False, **perr("Enter a name of at least three parts, like t.example.com"), "code": "bad_request", "field": "domain"}
-        if not any(isinstance(i, dict) and i.get("line") == "mrtt" for i in (nodes[nid].get("csqtt") or {}).values()):
+        if not _mcalls_here(nodes[nid]):
             return 400, {"ok": False, **perr("This node has no MRTT server"), "code": "bad_request"}
         if _mcalls_report((deps.get("node_snaps") or {}).get(nid)) is None:
             return 409, {"ok": False, **perr("Update this node first: its swg-noded cannot give calls yet."), "code": "node_update"}
@@ -37477,6 +37483,9 @@ def api(method, path, qs, body, deps):
                 return 400, {"ok": False, **perr("{v1} is the address of {v2} — use a name of its own, like t.{v1}", v1=dom, v2=_c.get("name") or _n),
                              "code": "bad_request", "field": "domain"}
             if _n != nid and failover_rid(nodes, _n) == _n and dom in ((_c.get("mrtt_srv") or {}).get("domains") or []):
+                if not _mcalls_here(_c):                     # its MRTT servers are gone, and with them all of its setup that ran: the name moves
+                    _c.pop("mrtt_srv")
+                    continue
                 return 400, {"ok": False, **perr("{v1} is already used by {v2}", v1=dom, v2=_c.get("name") or _n), "code": "bad_request", "field": "domain"}
         if cur and dom == (cur.get("domains") or [""])[0]:
             return 200, {"ok": True, "data": {"node": nid, "domain": dom}}

@@ -15,6 +15,8 @@ HTTP, a node that syncs to it, swg-sub's functions in-process, the link builders
   [8] builders the MRTT link and Rawline's profile with sa; without it byte for byte as before
   [9] failover the failover node follows the setup, never the account; its grants name the primary's address
   [10] away    removal tells the node once more and only while it reports a setup, and puts every server back to own calls
+  [11] no MRTT  the last MRTT server deleted or switched: the node takes everything away, not while it still runs one; the links are
+               good again when a server comes back; the name is free for another node
 
 Run: python3 tests/mrtt_calls_panel_selftest.py    (0 = pass)
      --perturb <name>   plant one defect (PLANTS) → its section must go RED; --perturb all runs each in turn.
@@ -66,6 +68,9 @@ PLANTS = {
     "fo-nofollow": ("[9]", "panel", '                  "mrtt_srv",                    # its domain', '                  # its domain'),
     "fo-own-peer": ("[9]", "panel", "            at[pick] = _mcalls_peer(src, pick, rsnap)", "            at[pick] = _mcalls_peer(node, pick, snap)"),
     "remove-forever": ("[10]", "panel", '        return {"remove": 1} if st else None', '        return {"remove": 1}'),
+    "runs-on": ("[11]", "panel", "    if not isinstance(rec, dict) or not (_mcalls_here(src) or any(", "    if not isinstance(rec, dict) or not (True or any("),
+    "gone-too-soon": ("[11]", "panel", ' for r in snap.get("csqtt") or [])):\n        # No setup', ' for r in ())):\n        # No setup'),
+    "name-held": ("[11]", "panel", "                if not _mcalls_here(_c): ", "                if False: "),
     "remove-keeps-who": ("[10]", "panel", "                    _i.pop(\"mrtt_calls\", None)\n            _csqtt_gives_drop", "                    pass\n            _csqtt_gives_drop"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv[:-1] else ""
@@ -171,11 +176,11 @@ REPLY = {}                                                         # each node's
 REP = {"a": {}, "b": {}, "two": {}, "plain": {}, "old": None}      # each node's own report (None: a noded that cannot)
 
 
-def sync(n):
+def sync(n, runs=None):
     nd = json.load(open(NODES)).get(n) or {}
     snap = {"generated_at": int(time.time()), "kind": "docker", "node_ips": ["203.0.113.%d" % (sorted(REP).index(n) + 1)], "interfaces": {},
             "csqtt_lines": ["2.1", "2.5", "mrtt"], "csqtt_gives": True,
-            "csqtt": [{"iface": i, "line": c.get("line"), "listen": c.get("listen"), "version": "2.6"} for i, c in (nd.get("csqtt") or {}).items()]}
+            "csqtt": [{"iface": i, "line": runs or c.get("line"), "listen": c.get("listen"), "version": "2.6"} for i, c in (nd.get("csqtt") or {}).items()]}
     if REP[n] is not None:
         snap["mrtt_calls"] = REP[n]
     code, r = req("/api/node/sync", {"snapshot": snap}, TOK[n])
@@ -407,6 +412,26 @@ try:
     check("the node is told while it still reports one, then nothing", first == {"remove": 1} and sync("a") is None, first)
     fb = sync("b"); REP["b"] = {}
     check("…and its failover node", fb == {"remove": 1} and sync("b") is None and "mrtt_srv" not in store()["b"], fb)
+
+    section("[11] no MRTT server left")
+    E = "e.calls.example"
+    req("/api/mrtt/calls", {"node": "a", "domain": E}); sync("b")
+    REP["a"] = green(E); sync("a"); REP["b"] = green(E); sync("b")
+    S(mrtt_calls={"def": "server"}, confirm_calls=True)
+    sa1, tk = sub_sa("p1"), {"node": "two", "domain": E}
+    check("set up again, and one server deleted of two: it goes on", E in sa1 and req("/api/csqtt/delete", {"node": "a", "iface": "csqtt2"})[0] == 200
+          and "grants" in (sync("a") or {}) and key(req("/api/mrtt/calls", tk)) == "bad_request", sa1)
+    nd = store(); mine = nd["a"]["csqtt"]["csqtt1"]; nd["a"]["csqtt"]["csqtt1"] = dict(mine, line="2.5", fork="csqtt"); json.dump(nd, open(NODES, "w"))
+    w1, w2 = sync("a", runs="mrtt"), sync("a")
+    check("the last one on csqtt again: all of it away, once it runs that and not before", "remove" not in (w1 or {}) and "domains" in (w1 or {}) and w2 == {"remove": 1}, (w1, w2))
+    fb = sync("b", runs="2.5"); REP["a"] = REP["b"] = {}
+    check("…on the failover node too, and then nothing more is said", fb == {"remove": 1} and sync("a") is None and sync("b", runs="2.5") is None, fb)
+    check("…no alarm for it", not any("MRTT" in str(i) for n in ("a", "b") for i in view(n).get("issues") or []))
+    nd = store(); nd["a"]["csqtt"]["csqtt1"] = mine; json.dump(nd, open(NODES, "w"))
+    check("back on MRTT: the node gets the setup again, the same links", (sync("a") or {}).get("domains") == [E] and sub_sa("p1") == sa1 and key(req("/api/mrtt/calls", tk)) == "bad_request")
+    dl = req("/api/csqtt/delete", {"node": "a", "iface": "csqtt1"}); mv = req("/api/mrtt/calls", tk)
+    check("deleted: another node may take the name, and the record here goes", dl[0] == 200 and mv[0] == 200 and "mrtt_srv" not in store()["a"]
+          and store()["two"]["mrtt_srv"]["domains"] == [E], (dl, mv))
 except Exception as exc:          # a crash is its section's FAIL: the verdict below still runs
     import traceback
     traceback.print_exc()
