@@ -615,8 +615,9 @@ def sec2():
 RID_FUNCS = {"desired_for_node", "who_plan_for_node", "_peers_on", "dev_reach_promotes", "node_networks", "net_share_for_node",
              "dev_reach_for_node", "cut_off_for_node", "limits_for_node", "_resolve_iface_blocks", "p2p_routers_cached",
              "p2p_fwd_for_node"}
-OWN_ID_ROSTER = {"peer_set", "ev_append", "_wdtt_reply", "_csqtt_reply", "_mcalls_reply"}   # the imports (off on B) and B's own turn
-#                                    instances; MRTT calls takes both ids: its own report and account, its primary's devices (`_rid`)
+OWN_ID_ROSTER = {"peer_set", "ev_append", "_wdtt_reply", "_csqtt_reply", "_mcalls_reply", "restore_take_in"}   # the imports (off on B) and
+#                                    B's own turn instances; MRTT calls and a restore's first report take both ids: the node's own
+#                                    report, exits and account, its primary's devices (`_rid`)
 
 
 def sync_calls():

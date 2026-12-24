@@ -37,7 +37,7 @@ def check(name, ok, detail=""):
 src = open(PANEL, encoding="utf-8").read()
 for flag, old, new in (
         ("--perturb", "if os.path.lexists(live) and (os.path.lexists(s) or unit not in names):", "if os.path.lexists(live):"),
-        ("--perturb-exit", "exits += [dict(x, enabled=False) for x in", "[dict(x, enabled=False) for x in"),
+        ("--perturb-exit", "exits += [dict(x, enabled=False, kept=\"found\") for x in", "[dict(x, enabled=False) for x in"),
         ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass"),
         ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict):", "    if True:"),
         ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
@@ -295,7 +295,7 @@ check("…and once the primary lists them, until it removes them", [k for _i, k,
 on = pair(twice, [dict(own_a[0], enabled=True, profile={"private_key": "A"}), own_a[1]], rule("bbbb0001"))
 check("…used by the primary, the one without a config is still kept: the primary's key is never sent to it", P.exit_kept_bare(on[0]) and "profile" not in on[0] and on[0]["enabled"] is True, on)
 rel = {"a": {}, "b": {"failover_of": "a", "exits": on}}; P._fo_release_exits(rel, "b")
-check("…and when the pair is parted it stays, off", [(x["id"], x["enabled"]) for x in rel["b"]["exits"]] == [("bbbb0001", False), ("bbbb0003", False)], rel)
+check("…and when the pair is parted it stays, off", [(x["id"], x["enabled"]) for x in rel["b"].get("exits") or []] == [("bbbb0001", False), ("bbbb0003", False)], rel)
 xb = {x["id"]: x for x in first(nid="n2", rid="n1", snap={"interfaces": {}, "exits": [{"id": "cccc0001", "device": "wgx-cccc0001", "provider": "warp"}]})[1]["n2"].get("exits") or []}
 check("a failover node's first report has its exits listed under it", xb.get("cccc0001", {}).get("kept") == "found", xb)
 halt = {"interfaces": {"awg5": {"peers": [], "stopped": True}, "awg6": {"peers": [], "down": "interface is not up"}}}
@@ -499,8 +499,11 @@ def node(path, tok, body=None, **hd):
 def answer(tok, snap):
     """What the panel answers a node's report with."""
     rq = urllib.request.Request("http://127.0.0.1:%d/api/node/sync" % port, data=json.dumps({"snapshot": snap}).encode(), headers={"Authorization": "Bearer " + tok})
-    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=20) as r:
-        return json.loads(r.read())
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=20) as r:
+            return json.loads(r.read())
+    except urllib.error.HTTPError as e:
+        return {"exits": [], "desired": {}, "refused": e.code}
 
 
 def kept():
@@ -564,7 +567,7 @@ try:
     ran = [answer("tok-n2", {**rep, "interfaces": {"awg5": {"peers": [wg("K5", "10.5.0.2")], "onboarded": False}}}) for _ in range(2)]
     seen = call("/api/backup")[1]["data"]["open"]["exits"]
     check("the page names the exits found, and which of them need their settings again",
-          sorted((x["node"], x["provider"], x["bare"]) for x in seen) == [("hel", "profile", True)] * 2 + [("hel", "socks5", True), ("hel", "warp", False), ("hel", "warp-masque", False)], seen)
+          sorted((x["node"], x["provider"], x["bare"]) for x in seen) == [("hel", "profile", True)] * 2 + [("hel", "socks5", True), ("hel", "warp", False), ("hel", "warp-masque", False), ("msk", "warp", False)], seen)
     programs = [("", ND)]
     if os.environ.get("SWG_NODED_BEFORE"):
         ospec = importlib.util.spec_from_loader("noded_before", importlib.machinery.SourceFileLoader("noded_before", os.environ["SWG_NODED_BEFORE"]))
