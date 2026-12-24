@@ -44345,6 +44345,37 @@ class Handler(BaseHTTPRequestHandler):
                         shutil.copyfileobj(g, self.wfile, 65536)
                 self.wfile.flush()
 
+    def _backup_upload(self):
+        """POST /api/backup/upload: the raw file, at most RESTORE_UP_MAX, to restore/up; then as /api/backup/open."""
+        n = self._body_len(cap=RESTORE_UP_MAX)
+        if n is None:
+            return
+        with _RESTORE_LOCK:
+            if _RESTORE.get("phase") in ("checking", "going"):
+                return self._send(409, {"ok": False, "error": "a restore is under way", "code": "busy"})
+            _RESTORE.clear()
+        d = _restore_dir(self.deps)
+        tmp = os.path.join(d, "up.tmp." + uuid.uuid4().hex[:8])
+        try:
+            os.makedirs(d, mode=0o700, exist_ok=True)
+            if shutil.disk_usage(d).free < n + BACKUP_SPARE:
+                return self._send(507, {"ok": False, "error": "the disk is full", "code": "disk"})
+            with os.fdopen(os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as f:
+                left = n
+                while left:
+                    b = self.rfile.read(min(left, 1 << 20))
+                    if not b:
+                        return self._send(400, {"ok": False, "error": "the upload was cut off", "code": "damaged"})
+                    f.write(b)
+                    left -= len(b)
+            os.replace(tmp, os.path.join(d, "up"))
+        except OSError as e:
+            return self._send(507, {"ok": False, "error": str(e), "code": "disk"})
+        finally:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp)
+        return self._send(*restore_open(self.deps, os.path.join(d, "up")))
+
     def _backup_file(self, jid):
         """GET /api/backup/download/<id> — the made copy, as an attachment. It stays BACKUP_JOB_KEEP after each download."""
         with _BACKUP_JLOCK:
@@ -44849,7 +44880,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_state_bytes({"bytes": json.dumps(obj).encode(), "gz": None}) if code == 200 else self._send(code, obj)
             if path.startswith("/api/logs/download/"):   # the made file, from the spool: never api(), never a Blob
                 return self._range_file(path[len("/api/logs/download/"):])
-            if path == "/api/backup" or path == "/api/backup/job":   # the copies and a copy in the making: no lock, never api()
+            if path in ("/api/backup", "/api/backup/job", "/api/backup/look"):   # the copies and a copy in the making: no lock, never api()
                 return self._send(*backup_api_get(path, parse_qs(u.query), self.deps))
             if path.startswith("/api/backup/download/"):
                 return self._backup_file(path[len("/api/backup/download/"):])
@@ -44958,6 +44989,8 @@ class Handler(BaseHTTPRequestHandler):
             return
         if path is None or not path.startswith("/api/"):
             return self.send_error(404)
+        if path == "/api/backup/upload":                 # a file, straight to the disk: never through memory
+            return self._backup_upload()
         length = self._body_len()
         if length is None:
             return
@@ -44972,6 +45005,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(*live_api_post(path, bodyobj, self.deps))
         if path in ("/api/logs/range", "/api/logs/range/make", "/api/logs/range/close"):   # a range download: the same
             return self._send(*range_api_post(path, bodyobj, self.deps))
+        if path in ("/api/backup/open", "/api/backup/check", "/api/backup/restore"):
+            return self._send(*restore_api_post(path, bodyobj, self.deps))
         if path.startswith("/api/backup/"):              # makes its copy in a thread that takes the lock itself, for a moment
             return self._send(*backup_api_post(path, bodyobj, self.deps))
         try:
@@ -45218,7 +45253,8 @@ def backup_head(f):
     except ValueError:
         head = None
     if not isinstance(head, dict) or head.get("product") != BACKUP_PRODUCT:
-        raise BackupError("product", str((head or {}).get("product") or "")[:40] if isinstance(head, dict) else "")
+        other = re.search(rb'"product"\s*:\s*"(csqttPanel)"', line + f.read(BACKUP_HEAD_MAX))   # its mark stands in the first 4 KB
+        raise BackupError("product", other[1].decode() if other else "")
     if not isinstance(head.get("format"), int) or not isinstance(head.get("made"), int) or not isinstance(head.get("version"), str):
         raise BackupError("damaged")
     if head["format"] > BACKUP_FORMAT:
@@ -45423,8 +45459,15 @@ def _backup_job(deps, jid, copy, password):
 
 def backup_api_get(path, qs, deps):
     if path == "/api/backup":
+        last, old = (load_json(_restore_dir(deps, n), None) for n in ("last.json", "old.json"))
         return 200, {"ok": True, "data": {"copies": backup_nightlies(deps), "keep": BACKUP_KEEP, "night_err": _BACKUP_NIGHT["err"],
-                                          "pw_min": BACKUP_PW_MIN, "days": LEDGER_KEEP_DAYS}}
+                                          "pw_min": BACKUP_PW_MIN, "days": LEDGER_KEEP_DAYS, "up_max": RESTORE_UP_MAX, "login": bool(deps.get("auth")),
+                                          "last": last if isinstance(last, dict) else None,
+                                          "undo": old.get("at") if isinstance(old, dict) else None}}
+    if path == "/api/backup/look":                       # the restore being looked at
+        if _RESTORE and (qs.get("id") or [""])[0] == _RESTORE.get("id"):
+            return 200, {"ok": True, "data": _restore_public(_RESTORE)}
+        return 404, {"ok": False, "error": "no such restore", "code": "gone"}
     j = _BACKUP_JOBS.get((qs.get("id") or [""])[0])
     if path == "/api/backup/job" and j:
         return 200, {"ok": True, "data": {k: j[k] for k in ("phase", "name", "size", "err")}}
@@ -45452,6 +45495,573 @@ def backup_api_post(path, body, deps):
         _BACKUP_BUSY.release()
         raise
     return 200, {"ok": True, "data": {"id": jid}}
+
+
+# ── RESTORE ───────────────────────────────────────────────────────────────────────────────────────────────────────────
+# Everything happens in <state dir>/restore, and the live files change in one place only, at a START of the panel:
+#   up          the uploaded file            raw/   its files, by the names of backup_sources()
+#   new/        what goes live: raw/ less what must not come back (_restore_adapt)
+#   ready.json  the owner said yes. The next start swaps (_restore_swap): each live file to old/, each new one in its place.
+#               One rename per step, and the folders themselves say which steps are done, so a cut-off start goes on where
+#               the last one stopped. Never a mix: no store is loaded before the swap is through.
+#   old/, old.json   what was live before; "Undo the restore" restores from there, by the same road
+#   trying      starts since the swap. Removed when the panel serves; two starts that never got there put old/ back.
+#   last.json   {made, at, undo, failed}: what the page says
+RESTORE_UP_MAX = 512 * 1024 * 1024
+RESTORE_RAW_MAX = 2 * 1024 * 1024 * 1024
+RESTORE_FILES_MAX = 200_000
+RESTORE_NAMES = 200             # names of one kind the preview carries; the count is always whole
+_RESTORE_NAME_RE = re.compile(r"^(?:users\.json|nodes\.json|panel-settings\.json|" + "|".join(re.escape(n) for n in BACKUP_STATE_FILES)
+                              + r"|subs/(?:vault|escrow|users)\.json|subs/blobs/[A-Za-z0-9_-]{1,80}\.json|configs/[0-9a-f]{64}\.conf"
+                              r"|history/(?:index\.json|base\.bin|day-\d{4}-\d{2}\.bin|fine-\d{4}-\d{2}-\d{2}\.bin)|tls/(?:fullchain|key)\.pem)$")
+# A node record's presses and bookkeeping that must not come back: carried out long ago, or about a moment that has passed.
+# Kept on purpose: create, delete, retire, wdtt_delete, csqtt_delete, which say what the node should have or not have.
+_RESTORE_DROP = ("iface_key", "onboard", "onboard_noted", "turn", "turn_onboard", "turn_restore", "restart", "iface_stop", "iface_start",
+                 "update", "transfer", "xfer", "rebuild", "superseded_box", "uninstalled", "removing", "removing_at", "proc_status", "proc_at",
+                 "adopt_container", "wdtt_restore", "wdtt_recreate", "awg_load", "cmd_errors", "snap_err")
+_RESTORE_SECTION = {**dict.fromkeys(("custom_lists", "custom_lists_enabled", "block_catalog", "block_allow"), "routing"),
+                    **dict.fromkeys(("providers", "geo_update", "mirrors", "provider_colors", "p2p_portok"), "geo"),
+                    **dict.fromkeys(("turn_enabled", "enabled_turn_forks", "wdtt_raw_default", "turn_fork_colors", "turn_client_settings",
+                                     "turn_client_default", "turn_server_defaults", "turn_update", "vk_pool", "vk_pool_per_user", "vk_link"), "turn"),
+                    **dict.fromkeys(("subscriptions", "expiry_warn_days"), "subs"), **dict.fromkeys(("store_configs", "conn_title"), "configs"),
+                    **dict.fromkeys(("interface_defaults", "iface_colors"), "defaults"),
+                    **dict.fromkeys(("mesh_awg", "mesh_awg_gen", "mesh_mode", "reserved"), "links"),
+                    **dict.fromkeys(("show_node_lans", "node_gzip", "scan_allow"), "mesh"),
+                    **dict.fromkeys(("log_level", "log_mb_panel"), "logs")}
+_RESTORE_QUIET = ("access", "api", "geo_epoch", "providers_defaulted", "tld_migrated", "fp_watch", "log_debug_until", "vk_pool_rev", "vk_check")
+_RESTORE = {}                   # the one restore being looked at: {id, phase: open|checking|shown|failed|going, head, src, undo, err, view, hash}
+_RESTORE_LOCK = threading.Lock()
+_RESTART = threading.Event()    # a confirmed restore: main() starts this program again
+
+
+def _restore_dir(deps, *p):
+    return os.path.join(_backup_state_dir(deps), "restore", *p)
+
+
+def _restore_units(deps):
+    """[(name, live path)] the swap moves: single files, and whole folders."""
+    sd, rd = _backup_state_dir(deps), os.path.dirname(deps["roster_path"]) or "."
+    return ([("users.json", deps["roster_path"]), ("nodes.json", deps["nodes_path"]), ("panel-settings.json", deps["panel_settings_path"])]
+            + [(n, os.path.join(sd, n)) for n in BACKUP_STATE_FILES]
+            + [("subs/" + n, os.path.join(_sub_dir(deps), n)) for n in ("vault.json", "escrow.json", "users.json", "blobs")]
+            + [("configs", (deps.get("fleet") or {}).get("config_dir") or os.path.join(rd, "configs")), ("history", os.path.join(rd, "history"))])
+
+
+def _restore_mv(a, b):
+    os.makedirs(os.path.dirname(b), mode=0o700, exist_ok=True)
+    try:
+        os.rename(a, b)
+    except OSError as e:
+        if e.errno != errno.EXDEV:
+            raise
+        t = b + ".tmp." + uuid.uuid4().hex[:8]             # a store on another file system: whole beside its place, then one rename
+        (shutil.copytree if os.path.isdir(a) else shutil.copy2)(a, t)
+        os.rename(t, b)
+        shutil.rmtree(a) if os.path.isdir(a) else os.unlink(a)
+
+
+def _restore_swap(units, src, out, names):
+    """live -> out, src -> live, for every unit. Run again after a cut at any point, it does what is left: a unit's live file
+    is the old one while its new one still waits in src, or when the copy has none (it is not in `names`)."""
+    for unit, live in units:
+        s, o = os.path.join(src, unit), os.path.join(out, unit)
+        if not os.path.lexists(o) and os.path.lexists(live) and (os.path.lexists(s) or unit not in names):
+            _restore_mv(live, o)
+        if os.path.lexists(s):
+            _restore_mv(s, live)
+
+
+def restore_at_start(deps):
+    """Before anything of the state is loaded, under the state-dir lock."""
+    rd = _restore_dir(deps)
+    j = lambda n: load_json(os.path.join(rd, n), None)
+    put = lambda n, v: atomic_write(os.path.join(rd, n), json.dumps(v) + "\n")
+
+    def gone(n):
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(os.path.join(rd, n))
+    if not os.path.isdir(rd):
+        return
+    ready = j("ready.json")
+    if isinstance(ready, dict):
+        _restore_swap(_restore_units(deps), os.path.join(rd, "new"), os.path.join(rd, "old"), ready.get("names") or [])
+        put("old.json", {"at": ready.get("at"), "names": sorted(u for u, _l in _restore_units(deps) if os.path.lexists(os.path.join(rd, "old", u)))})
+        if ready.get("vault"):                             # the vault opens with another panel password than the sign-in: the
+            os.makedirs(_sub_dir(deps), exist_ok=True)     # next sign-in asks for that one, as after swg-passwd
+            atomic_write(os.path.join(_sub_dir(deps), "vault.reset"), "restore\n")
+        put("last.json", {"made": ready.get("made"), "at": ready.get("at"), "undo": bool(ready.get("undo")), "said": False})
+        put("trying", 0)
+        gone("ready.json")
+        log(LOG_NOTICE, "restore: the copy of %s is in place", time.strftime("%Y-%m-%d %H:%M", time.localtime(ready.get("made") or 0)))
+    n = j("trying")
+    if isinstance(n, int):
+        back = j("old.json")
+        if n >= 2 and isinstance(back, dict):
+            shutil.rmtree(os.path.join(rd, "bad"), ignore_errors=True) if n == 2 else None
+            put("trying", 3)                               # a cut in here goes on with the way back, never with a third try
+            _restore_swap(_restore_units(deps), os.path.join(rd, "old"), os.path.join(rd, "bad"), back.get("names") or [])
+            shutil.rmtree(os.path.join(rd, "bad"), ignore_errors=True)
+            last = j("last.json") or {}
+            put("last.json", {**last, "failed": True, "said": False})
+            gone("old.json"); gone("trying")
+            log(LOG_ERR, "restore: the panel did not start with the copy twice, so everything is back as it was before")
+        else:
+            put("trying", n + 1)
+    for d in ("raw", "new", "try"):                        # looked at and never confirmed
+        shutil.rmtree(os.path.join(rd, d), ignore_errors=True)
+    gone("up")
+
+
+def restore_served(deps):
+    """The panel serves: the restore holds."""
+    with contextlib.suppress(Exception):
+        os.unlink(_restore_dir(deps, "trying"))
+    last = load_json(_restore_dir(deps, "last.json"), None)
+    if isinstance(last, dict) and not last.get("said"):
+        what = time.strftime("%Y-%m-%d %H:%M", time.localtime(last.get("made") or 0))
+        ev_append(deps["roster_path"], "panel", "backup", "A restore did not start; everything was put back" if last.get("failed")
+                  else "Undid a restore" if last.get("undo") else "Restored from a backup", what)
+        atomic_write(_restore_dir(deps, "last.json"), json.dumps({**last, "said": True}) + "\n")
+
+
+def _restore_unpack(f, head, password, raw):
+    """The files of a verified open copy into raw/, each under a name of ours."""
+    import tarfile
+    p = None
+    if head.get("enc"):
+        os.lseek(f.fileno(), f.tell(), os.SEEK_SET)
+        p = _backup_openssl(["-d", "-iter", str(head["iter"])], password, stdin=f, stdout=subprocess.PIPE)
+    total = n = 0
+    try:
+        with gzip.GzipFile(fileobj=p.stdout if p else f) as gz, tarfile.open(fileobj=gz, mode="r|") as tar:
+            for ti in tar:
+                n += 1
+                total += max(0, ti.size)
+                if n > RESTORE_FILES_MAX or total > RESTORE_RAW_MAX:
+                    raise BackupError("damaged", "it unpacks to more than a panel holds")
+                if not ti.isfile() or not _RESTORE_NAME_RE.match(ti.name):
+                    continue
+                dst = os.path.join(raw, *ti.name.split("/"))
+                os.makedirs(os.path.dirname(dst), mode=0o700, exist_ok=True)
+                with os.fdopen(os.open(dst, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "wb") as o:
+                    shutil.copyfileobj(tar.extractfile(ti), o, 1 << 20)
+    except (tarfile.TarError, EOFError, zlib.error, FileExistsError, gzip.BadGzipFile) as e:
+        raise BackupError("damaged", str(e))
+    finally:
+        if p:
+            p.stdout.close()
+            p.kill()
+            p.wait()
+
+
+def _restore_link_tree(a, b):
+    if os.path.isdir(a):
+        os.makedirs(b, mode=0o700, exist_ok=True)
+        for n in os.listdir(a):
+            _restore_link_tree(os.path.join(a, n), os.path.join(b, n))
+        return
+    os.makedirs(os.path.dirname(b), mode=0o700, exist_ok=True)
+    try:
+        os.link(a, b)
+    except OSError:
+        shutil.copy2(a, b)
+
+
+def _restore_read(base):
+    """(roster, nodes, settings) of the files under `base` (a dict of paths): {} for one that is not there."""
+    out = []
+    for p in base:
+        d = {}
+        if os.path.exists(p):
+            with open(p, encoding="utf-8") as f:
+                d = json.load(f)
+        if not isinstance(d, dict):
+            raise BackupError("damaged", os.path.basename(p))
+        out.append(d)
+    return out
+
+
+def _restore_now(deps):
+    return _restore_read((deps["roster_path"], deps["nodes_path"], deps["panel_settings_path"]))
+
+
+def _restore_adapt(deps, raw, new):
+    """raw/ -> new/ (hard links; what changes is written anew) for THIS box as it is now. (now, new stores, vault to reconnect)."""
+    now = _restore_now(deps)
+    r_ros, r_nodes, r_ps = _restore_read([os.path.join(raw, n) for n in ("users.json", "nodes.json", "panel-settings.json")])
+    if "users" not in r_ros or "peers" not in r_ros:
+        raise BackupError("damaged", "users.json")
+    shutil.rmtree(new, ignore_errors=True)
+    for n in os.listdir(raw):
+        if n != "tls":
+            _restore_link_tree(os.path.join(raw, n), os.path.join(new, n))
+    for nid, rec in list(r_nodes.items()):
+        if not isinstance(rec, dict):
+            continue
+        for k in _RESTORE_DROP:
+            rec.pop(k, None)
+        for fam in ("ifaces", "wdtt", "csqtt"):
+            for ov in (rec.get(fam) or {}).values():
+                if isinstance(ov, dict):
+                    for k in ("_synced", "_drift", "adopt_foreign"):
+                        ov.pop(k, None)
+        have = now[1].get(nid)
+        exits = [x for x in (rec.get("exits") or []) if isinstance(x, dict)]
+        for x in exits:
+            for k in ("key_restore", "key_restore_pub", "key_restore_at"):
+                x.pop(k, None)
+        if isinstance(have, dict):
+            for k in ("token_hash", "token_sha"):           # the box's own token, which a re-install may have changed since
+                if have.get(k):
+                    rec[k] = have[k]
+                else:
+                    rec.pop(k, None)
+            ids = {x.get("id") for x in exits}
+            # an exit made since: a node destroys one that is no longer listed, its key (the WARP account) with it
+            exits += [dict(x, enabled=False) for x in (have.get("exits") or []) if isinstance(x, dict) and x.get("id") not in ids]
+        if exits:
+            rec["exits"] = exits
+    r_ps.pop("access", None)
+    if isinstance(now[2].get("access"), dict):
+        r_ps["access"] = now[2]["access"]
+    if (now[0].get("users") or now[0].get("peers") or now[1]):   # its own list of tokens and apps: a revoked one stays revoked
+        r_ps.pop("api", None)
+        if isinstance(now[2].get("api"), dict):
+            r_ps["api"] = now[2]["api"]
+    for n, d in (("nodes.json", r_nodes), ("panel-settings.json", r_ps)):
+        p = os.path.join(new, n)
+        with contextlib.suppress(OSError):
+            os.unlink(p)                                    # a hard link: never write into raw's (or old's) own file
+        atomic_write(p, json.dumps(d, indent=2) + "\n")
+    blobs = os.path.join(new, "subs", "blobs")
+    if os.path.isdir(blobs):                                # swg-sub, another user of the group, reads in there
+        with contextlib.suppress(OSError):
+            live = os.stat(os.path.join(_sub_dir(deps), "blobs")).st_mode & 0o7777 if os.path.isdir(os.path.join(_sub_dir(deps), "blobs")) else 0o755
+            os.chmod(blobs, live)
+    va, vb = (load_json(os.path.join(p, "vault.json"), None) for p in (os.path.join(raw, "subs"), _sub_dir(deps)))
+    return now, [r_ros, r_nodes, r_ps], bool(va) and va != vb
+
+
+def _restore_view(now, new):
+    """What would change, by name: {rows: [{k, now, copy, <list>: {n, names}}], settings: [section ids]}. The lists: lost (its
+    access ends), back, changed, left (a node that goes on without this panel), kept (a server its node keeps, recorded anew),
+    off (an exit kept, switched off)."""
+    (a_ros, a_nodes, a_ps), (b_ros, b_nodes, b_ps) = now, new
+    t = time.time()
+    users = lambda r: r.get("users") or {}
+    peers = lambda r: r.get("peers") or {}
+
+    def who(r, pid):
+        p = peers(r).get(pid) or {}
+        o = (users(r).get(p.get("user_id")) or {}).get("name") or ""
+        return " / ".join(x for x in (o, p.get("title") or "") if x) or (p.get("pubkey") or pid)[:12]
+    dead = lambda r, p: bool(p.get("disabled") or is_expired(p, t) or (users(r).get(p.get("user_id")) or {}).get("disabled")
+                             or is_expired(users(r).get(p.get("user_id")) or {}, t))
+    at = lambda p: {(x.get("node"), x.get("iface")): str(x.get("ip") or "").split("/")[0] for x in (p.get("targets") or []) if isinstance(x, dict)}
+
+    def lost(pid):
+        """The device works now and its config would not: gone, another key, shut in the copy, or a place or address it has not there."""
+        p, q = peers(a_ros)[pid], peers(b_ros).get(pid)
+        if dead(a_ros, p):
+            return q is None
+        if q is None or dead(b_ros, q) or any((p.get(k) or "") != (q.get(k) or "") for k in ("pubkey", "psk", "wdtt_password", "csqtt_password")):
+            return True
+        there = at(q)
+        return any(there.get(k) != ip for k, ip in at(p).items() if k[0] in b_nodes)
+    rows = []
+
+    def row(k, n_now, n_copy, **lists):
+        r = {"k": k, "now": n_now, "copy": n_copy}
+        for name, items in lists.items():
+            if items:
+                items = sorted(items, key=str.lower)
+                r[name] = {"n": len(items), "names": items[:RESTORE_NAMES]}
+        rows.append(r)
+    ua, ub = users(a_ros), users(b_ros)
+    nm = lambda d, i: str((d.get(i) or {}).get("name") or i)
+    row("users", len(ua), len(ub), lost=[nm(ua, i) for i in ua if i not in ub], back=[nm(ub, i) for i in ub if i not in ua],
+        changed=[nm(ub, i) for i in ub if i in ua and ua[i] != ub[i]])
+    pa, pb = peers(a_ros), peers(b_ros)
+    gone = {i for i in pa if lost(i)}
+    row("devices", len(pa), len(pb), lost=[who(a_ros, i) for i in gone], back=[who(b_ros, i) for i in pb if i not in pa],
+        changed=[who(b_ros, i) for i in pb if i in pa and i not in gone and pa[i] != pb[i]])
+    row("nodes", len(a_nodes), len(b_nodes), left=[nm(a_nodes, i) for i in a_nodes if i not in b_nodes],
+        back=[nm(b_nodes, i) for i in b_nodes if i not in a_nodes],
+        changed=[nm(b_nodes, i) for i in b_nodes if i in a_nodes and any(a_nodes[i].get(k) != b_nodes[i].get(k) for k in ("name", "endpoint_host"))])
+    quiet = {"_synced", "_drift", "_lastcfg", "key_blob", "key_blob_prev", "adopt_at", "adopt_foreign", "routing", "default_routing", "egress_mode", "egress_node"}
+
+    def servers(nodes):
+        return {(i, fam, n): ov for i, rec in nodes.items() if isinstance(rec, dict) for fam in ("ifaces", "wdtt", "csqtt")
+                for n, ov in (rec.get(fam) or {}).items() if isinstance(ov, dict) and not ov.get("system")}
+    sa, sb = servers(a_nodes), servers(b_nodes)
+    sn = lambda nodes, k: nm(nodes, k[0]) + "/" + k[2]
+    slim = lambda ov: {k: v for k, v in ov.items() if k not in quiet}
+    row("servers", len(sa), len(sb), kept=[sn(a_nodes, k) for k in sa if k not in sb and k[0] in b_nodes], back=[sn(b_nodes, k) for k in sb if k not in sa],
+        changed=[sn(b_nodes, k) for k in sb if k in sa and slim(sa[k]) != slim(sb[k])])
+    rules = lambda ov: {k: ov.get(k) for k in ("routing", "egress_mode", "egress_node") if ov.get(k)}
+    count = lambda s, nodes: sum(len(ov.get("routing") or []) for ov in s.values()) + sum(len(r.get("default_routing") or []) for r in nodes.values() if isinstance(r, dict) and isinstance(r.get("default_routing"), list))
+    row("routes", count(sa, a_nodes), count(sb, b_nodes), changed=sorted(
+        {nm(b_nodes, k[0]) for k in sb if k in sa and rules(sa[k]) != rules(sb[k])}
+        | {nm(b_nodes, i) for i in b_nodes if i in a_nodes and a_nodes[i].get("default_routing") != b_nodes[i].get("default_routing")}))
+    ex = lambda nodes: {(i, x.get("id")): x for i, r in nodes.items() if isinstance(r, dict) for x in (r.get("exits") or []) if isinstance(x, dict)}
+    ea, eb = ex(a_nodes), ex(b_nodes)
+    en = lambda nodes, d, k: nm(nodes, k[0]) + " / " + str(d[k].get("name") or d[k].get("device") or k[1])
+    on = lambda x: x.get("enabled") is not False
+    row("exits", len(ea), len(eb), off=[en(b_nodes, eb, k) for k in eb if k in ea and on(ea[k]) and not on(eb[k])],
+        back=[en(b_nodes, eb, k) for k in eb if k not in ea])
+    keys = {k for k in set(a_ps) | set(b_ps) if k not in _RESTORE_QUIET and a_ps.get(k) != b_ps.get(k)}
+    return {"rows": rows, "settings": sorted({_RESTORE_SECTION.get(k, "display") for k in keys})}
+
+
+def _restore_try(deps, new):
+    """This program loads the files as a start does, in a process of its own and on links of its own: its migrations run, no
+    listener opens. The start that swaps then meets nothing for the first time."""
+    d = _restore_dir(deps, "try")
+    shutil.rmtree(d, ignore_errors=True)
+    try:
+        for n in os.listdir(new):
+            if n != "events.jsonl":
+                _restore_link_tree(os.path.join(new, n), os.path.join(d, n))
+        with contextlib.suppress(FileNotFoundError):        # the one file a migration may append to in place: never through a link
+            shutil.copy2(os.path.join(new, "events.jsonl"), os.path.join(d, "events.jsonl"))
+        os.makedirs(os.path.join(d, "stats"), exist_ok=True)
+        fl = {**(deps.get("fleet") or {}), "roster_path": d + "/users.json", "nodes_path": d + "/nodes.json",
+              "panel_settings_path": d + "/panel-settings.json", "config_dir": d + "/configs", "stats_dir": d + "/stats"}
+        atomic_write(d + "/fleet.json", json.dumps(fl))
+        r = subprocess.run([sys.executable, os.path.abspath(__file__), "check-state"], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                           stderr=subprocess.STDOUT, timeout=600, env={**os.environ, "SWG_PANEL_FLEET": d + "/fleet.json", "SWG_NO_REEXEC": "1"})
+        if r.returncode:
+            raise BackupError("damaged", "it does not load: " + r.stdout.decode(errors="replace")[-600:])
+    except subprocess.TimeoutExpired:
+        raise BackupError("failed", "loading it took more than ten minutes")
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+
+
+def check_state(deps):
+    """`swg-panel-server check-state`, called by main() once the stores are loaded: what the first syncs read."""
+    roster = load_json(deps["roster_path"], None)
+    if not isinstance(roster, dict):
+        raise SystemExit("users.json does not load")
+    for nid in deps["nodes"]:
+        desired_for_node(roster, nid)
+    cascade_plan(deps["nodes"], {}, {c["id"]: c for c in (deps["panel_settings"].get("custom_lists") or []) if c.get("id")})
+    h = os.path.join(os.path.dirname(deps["roster_path"]), "history", "index.json")
+    if os.path.exists(h) and not _ledger_index_ok(load_json(h, None)):
+        raise SystemExit("the traffic history's index does not load")
+
+
+def _restore_check(deps, src, password, undo=False):
+    """Verify, unpack, adapt, try and compare. Returns the head; the result stays in raw/ and new/."""
+    raw, new = _restore_dir(deps, "raw"), _restore_dir(deps, "new")
+    shutil.rmtree(raw, ignore_errors=True)
+    os.makedirs(raw, mode=0o700)
+    if undo:
+        old = load_json(_restore_dir(deps, "old.json"), None)
+        if not isinstance(old, dict):
+            raise BackupError("gone")
+        for u in old.get("names") or []:
+            if os.path.lexists(_restore_dir(deps, "old", *u.split("/"))):
+                _restore_link_tree(_restore_dir(deps, "old", *u.split("/")), os.path.join(raw, *u.split("/")))
+        head = {"made": int(old.get("at") or 0), "version": VERSIONS.get("panel") or ""}
+    else:
+        with open(src, "rb", buffering=0) as f:
+            head = backup_verify(f, password)
+            if shutil.disk_usage(raw).free < 4 * os.fstat(f.fileno()).st_size + BACKUP_SPARE:
+                raise BackupError("disk")
+            _restore_unpack(f, head, password, raw)
+    for root, _d, names in os.walk(raw):
+        for n in names:
+            if n.endswith(".json"):
+                try:
+                    with open(os.path.join(root, n), encoding="utf-8") as f:
+                        json.load(f)
+                except ValueError:
+                    raise BackupError("damaged", n)
+    with _api_lock:
+        _restore_adapt(deps, raw, new)
+    _restore_try(deps, new)
+    return head
+
+
+def _restore_shown(deps):
+    """(view, hash, vault) of raw/ against this moment; new/ is made anew. Under _api_lock."""
+    now, new, vault = _restore_adapt(deps, _restore_dir(deps, "raw"), _restore_dir(deps, "new"))
+    view = _restore_view(now, new)
+    return view, hashlib.sha256(json.dumps([view, vault], sort_keys=True).encode()).hexdigest(), vault
+
+
+def _restore_ready(deps, head, vault, undo):
+    """The owner's yes, on disk: from here the next start swaps."""
+    new = _restore_dir(deps, "new")
+    names = [u for u, _l in _restore_units(deps) if os.path.lexists(os.path.join(new, *u.split("/")))]
+    shutil.rmtree(_restore_dir(deps, "old"), ignore_errors=True)
+    for n in ("trying", "old.json"):
+        with contextlib.suppress(OSError):
+            os.unlink(_restore_dir(deps, n))
+    os.sync()                                               # the unpacked files, before the word that they are whole
+    atomic_write(_restore_dir(deps, "ready.json"), json.dumps({"made": head["made"], "at": int(time.time()), "names": names,
+                                                               "vault": vault, "undo": undo}) + "\n")
+
+
+def _restore_restart():
+    """This program again, in the same process, as its own start does (_swg_reexec). Under _api_lock, never let go: nothing
+    is saved into files that are about to be replaced. On the main thread (main() waits for _RESTART): only it may set the
+    SIGHUP below, which main() takes back."""
+    time.sleep(0.6)                                         # the reply to the browser goes out first
+    _api_lock.acquire(timeout=20)
+    with contextlib.suppress(Exception):
+        LEDGER.shutdown()
+    with contextlib.suppress(Exception):
+        sys.stdout.flush(); sys.stderr.flush()
+    comm = ""
+    with contextlib.suppress(OSError):
+        with open("/proc/self/comm") as f:
+            comm = f.read().strip()
+    signal.signal(signal.SIGHUP, signal.SIG_IGN)            # a certificate's reload in this moment must not end the panel
+    try:
+        me = os.path.abspath(__file__)
+        os.execv(sys.executable, [sys.executable, "-c", _SWG_LOADER, os.path.dirname(me), comm, me])
+    except OSError as e:
+        log(LOG_ERR, "restore: the panel could not start itself again (%s) — stopping, so that its service starts it", e)
+        os._exit(1)
+
+
+def _restore_job(deps, r, password):
+    try:
+        r["head"] = _restore_check(deps, r["src"], password, r["undo"])
+        with _api_lock:
+            r["view"], r["hash"], r["vault"] = _restore_shown(deps)
+        r["phase"] = "shown"
+    except Exception as e:
+        r["err"] = getattr(e, "code", "disk" if getattr(e, "errno", 0) in (errno.ENOSPC, errno.EDQUOT) else "failed")
+        r["say"] = str(e)[:80] if r["err"] in ("newer", "product") else ""
+        # a wrong password is asked again; anything else ends this file
+        r["phase"] = "open" if r["err"] == "password" else "failed"
+        log(LOG_WARNING, "restore: not possible with this copy (%s)", e)
+    finally:
+        _BACKUP_BUSY.release()
+
+
+def _restore_public(r):
+    h = r.get("head") or {}
+    return {"id": r["id"], "phase": r["phase"], "err": r.get("err") or "", "say": r.get("say") or "", "made": h.get("made"), "version": h.get("version"),
+            "enc": bool(h.get("enc")), "undo": r["undo"], "view": r.get("view"), "hash": r.get("hash"), "vault": bool(r.get("vault"))}
+
+
+def restore_open(deps, src, undo=False):
+    """Start looking at a copy; its line 1 is read now. (code, reply)."""
+    r = {"id": uuid.uuid4().hex, "phase": "open", "src": src, "undo": undo, "head": {}}
+    if not undo:
+        try:
+            with open(src, "rb") as f:
+                r["head"] = backup_head(f)[1]
+        except BackupError as e:
+            return 400, {"ok": False, "error": "this is not a backup of this panel", "code": e.code, "say": str(e)[:80]}
+        except OSError:
+            return 404, {"ok": False, "error": "no such backup", "code": "gone"}
+    with _RESTORE_LOCK:
+        if _RESTORE.get("phase") in ("checking", "going"):
+            return 409, {"ok": False, "error": "a restore is under way", "code": "busy"}
+        _RESTORE.clear()
+        _RESTORE.update(r)
+    return 200, {"ok": True, "data": _restore_public(r)}
+
+
+def restore_api_post(path, body, deps):
+    if path == "/api/backup/open":
+        if body.get("undo") is True:
+            return restore_open(deps, "", undo=True)
+        copy = body.get("copy")
+        if not isinstance(copy, str) or not _BACKUP_NIGHT_RE.match(copy):
+            return 404, {"ok": False, "error": "no such backup", "code": "gone"}
+        return restore_open(deps, os.path.join(_backup_dir(deps), copy))
+    r = _RESTORE
+    if not r or body.get("id") != r.get("id"):
+        return 404, {"ok": False, "error": "no such restore", "code": "gone"}
+    pw = body.get("password") or ""
+    if not isinstance(pw, str) or len(pw) > 1000 or not no_ctrl(pw):
+        return 400, {"ok": False, "error": "bad password", "code": "password"}
+    if path == "/api/backup/check":
+        with _RESTORE_LOCK:
+            if r["phase"] != "open" or not _BACKUP_BUSY.acquire(blocking=False):
+                return 409, {"ok": False, "error": "a backup is being made already", "code": "busy"}
+            r.update(phase="checking", err="")
+        threading.Thread(target=_restore_job, args=(deps, r, pw), name="restore-check", daemon=True).start()
+        return 200, {"ok": True, "data": _restore_public(r)}
+    if path == "/api/backup/restore":
+        creds = deps.get("auth")
+        if creds and not verify_password(creds[1], pw):
+            return 403, {"ok": False, "error": "current password is incorrect", "code": "bad_password"}
+        with _RESTORE_LOCK:
+            if r["phase"] != "shown":
+                return 409, {"ok": False, "error": "nothing to restore", "code": "busy"}
+            with _api_lock:
+                view, hs, vault = _restore_shown(deps)
+                if hs != body.get("hash"):
+                    r.update(view=view, hash=hs, vault=vault)
+                    return 409, {"ok": False, "error": "something changed meanwhile", "code": "changed", "data": _restore_public(r)}
+                _restore_ready(deps, r["head"], vault, r["undo"])
+                if vault:
+                    deps["session_secret"] = rotate_session_secret(deps["roster_path"])
+                r["phase"] = "going"
+        _RESTART.set()
+        return 200, {"ok": True, "data": _restore_public(r)}
+    return 404, {"ok": False, "error": "not found", "code": "not_found"}
+
+
+def restore_cmd(argv):
+    """`swg-panel-server restore <file>`, for a panel that does not start and so has no page. As root, with the panel
+    stopped; it asks what the page asks, and the panel's next start puts the files in place."""
+    import getpass
+    if len(argv) != 3:
+        raise SystemExit("usage: swg-panel-server restore <file%s>" % BACKUP_EXT)
+    fleet = load_json(FLEET_PATH, None)
+    if not isinstance(fleet, dict):
+        raise SystemExit("cannot read fleet config: %s" % FLEET_PATH)
+    nodes_path = fleet.get("nodes_path", "/var/lib/swg-panel/nodes.json")
+    sd = os.path.dirname(nodes_path) or "."
+    roster = fleet.get("roster_path", "/var/lib/swg-panel/users.json")
+    deps = {"fleet": fleet, "nodes_path": nodes_path, "roster_path": roster, "sub_dir": os.path.join(os.path.dirname(roster) or ".", "subs"),
+            "panel_settings_path": fleet.get("panel_settings_path") or os.path.join(sd, "panel-settings.json")}
+    try:
+        f = open(argv[2], "rb")
+    except OSError as e:
+        raise SystemExit("cannot open %s: %s" % (argv[2], e.strerror))
+    st = os.stat(sd)
+    if os.geteuid() == 0 and st.st_uid:                     # every file made here belongs to the panel's own account
+        os.setgroups([st.st_gid]); os.setgid(st.st_gid); os.setuid(st.st_uid)
+    lk = os.open(os.path.join(sd, ".panel.lock"), os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise SystemExit("the panel is running. Restore on its page (Settings, Backup), or stop it first: systemctl stop swg-panel-server")
+    os.makedirs(_restore_dir(deps), mode=0o700, exist_ok=True)
+    up = _restore_dir(deps, "up")
+    try:
+        with f, os.fdopen(os.open(up, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as o:
+            shutil.copyfileobj(f, o, 1 << 20)
+        with open(up, "rb") as g:
+            enc = backup_head(g)[1].get("enc")
+        head = _restore_check(deps, up, getpass.getpass("Password of the backup: ") if enc else "")
+        view, _h, vault = _restore_shown(deps)
+    except BackupError as e:
+        raise SystemExit("Nothing has changed. " + {"password": "Wrong password.", "product": "This is not a swgPanel backup.",
+                         "newer": "The backup was made by a newer version (%s). Update the panel first." % e, "disk": "The disk is too full."}
+                         .get(e.code, "The file is damaged or was not downloaded completely (%s)." % e))
+    print("Backup of %s, made by version %s." % (time.strftime("%Y-%m-%d %H:%M", time.localtime(head["made"])), head["version"]))
+    say = {"lost": "lose access", "back": "come back", "changed": "change", "left": "keep running without this panel", "kept": "stay on their nodes", "off": "stay, switched off"}
+    for r in view["rows"]:
+        print("  %-8s now %d, in the backup %d" % (r["k"], r["now"], r["copy"]))
+        for k, words in say.items():
+            if k in r:
+                print("           %d %s: %s%s" % (r[k]["n"], words, ", ".join(r[k]["names"][:20]), " ..." if r[k]["n"] > 20 else ""))
+    if view["settings"]:
+        print("  settings that change: " + ", ".join(view["settings"]))
+    if input("Restore? Type yes: ").strip().lower() != "yes":
+        raise SystemExit("Nothing has changed.")
+    _restore_ready(deps, head, vault, False)
+    print("Ready. Start the panel now (systemctl start swg-panel-server); it puts the backup in place as it starts.")
 
 
 def passwd_cmd(argv):
@@ -46949,6 +47559,9 @@ def _release_startup_memory():
 def main():
     if len(sys.argv) > 1 and sys.argv[1] == "passwd":   # host-side password reset, never starts the server
         return passwd_cmd(sys.argv)
+    if len(sys.argv) > 1 and sys.argv[1] == "restore":  # a backup put back from a terminal, with the panel stopped
+        return restore_cmd(sys.argv)
+    checking = sys.argv[1:2] == ["check-state"]         # _restore_try: load everything, open nothing
     # SIGHUP → reload the TLS listeners. FIRST, before the migrations, the store loads and the traffic ledger's start
     # (a second or more with a long history): an acme.sh renewal reloads the panel with a SIGHUP, and one landing in
     # that window took the default action and killed the process — which systemd counts as a clean exit, so
@@ -47051,6 +47664,10 @@ def main():
                              f"or point this one at a separate state dir.")
     os.ftruncate(_lockfd, 0); os.write(_lockfd, (str(os.getpid()) + "\n").encode())
     globals()["_STATE_LOCK_FD"] = _lockfd     # keep the fd open for the process lifetime → lock held until exit
+    if not checking:                          # a restore the owner confirmed: before any store is read or migrated
+        _rrp = fleet.get("roster_path", "/var/lib/swg-panel/users.json")
+        restore_at_start({"fleet": fleet, "nodes_path": nodes_path, "roster_path": _rrp, "sub_dir": os.path.join(os.path.dirname(_rrp) or ".", "subs"),
+                          "panel_settings_path": fleet.get("panel_settings_path") or os.path.join(_statedir, "panel-settings.json")})
     # After the state-dir lock (so two panels can't repair concurrently) and before serving: one-shot rebuild of
     # the coarse rings' headcounts, which older builds averaged into zeros. Marker file → runs once per install.
     with contextlib.suppress(Exception):
@@ -47091,6 +47708,8 @@ def main():
                     "twofa_path": os.path.join(os.path.dirname(fleet.get("roster_path", "/var/lib/swg-panel/users.json")) or ".", "2fa.json"),
                     "sub_dir": os.path.join(os.path.dirname(fleet.get("roster_path", "/var/lib/swg-panel/users.json")) or ".", "subs"),
                     "now": lambda: int(time.time())}
+    if checking:
+        return check_state(Handler.deps)
     panel_log_apply(Handler.deps["panel_settings"])   # this process's own lines follow the fleet's level from here on
     if PANEL_LOG_FILE["path"]:                        # docker: Debug's end back to Off removes the file (panel_log_follow)
         threading.Thread(target=_panel_log_follow_loop, name="log-follow", daemon=True).start()
@@ -47284,9 +47903,11 @@ def main():
         log(LOG_ERR, "swg-panel-server: %s is unusable (%s) and this process runs as %s, so LOGIN IS CLOSED and "
               "every request is refused. Node sync, /healthz and the subscription page are unaffected. Fix: %s%s", AUTH_FILE, AUTH_UNUSABLE, _proc_user_name(), _auth_fix_line(), "" if IN_DOCKER else " — or, if this panel is MEANT to have no login, clear SWG_PANEL_AUTH in its unit "
                                       "(blank means no login by design).")
+    restore_served(Handler.deps)
     _release_startup_memory()                # startup is done: the compile's scratch heap goes back to the kernel
     with contextlib.suppress(KeyboardInterrupt):
-        threading.Event().wait()             # the listeners serve in their own threads; block here forever
+        _RESTART.wait()                      # the listeners serve in their own threads; block here until a restore asks for a new start
+        _restore_restart()
 
 
 if __name__ == "__main__":

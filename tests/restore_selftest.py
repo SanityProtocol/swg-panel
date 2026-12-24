@@ -1,0 +1,257 @@
+"""Self-test — PUTTING A BACKUP BACK: what comes back, what must not, that a cut at any step ends in the old state or the
+new and never a mix, that a panel which cannot start with the copy returns to what it was, and the way back.
+Part 1 drives the panel's functions on a state dir made here; part 2 restores through a running panel on 127.0.0.1.
+
+Run: python3 tests/restore_selftest.py      (0 = pass)
+     --perturb        the swap does not look at what an earlier, cut-off start has done: a file is lost, red
+     --perturb-exit   an exit made since the copy is not kept: red
+     --perturb-token  the copy's token hash replaces the node's present one: red
+"""
+import http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+PANEL = os.path.abspath(os.environ.get("SWG_PANEL_SERVER") or os.path.join(HERE, "..", "swg-panel-server"))
+for k in list(os.environ):
+    if k.lower() in ("http_proxy", "https_proxy", "all_proxy"):
+        os.environ.pop(k)
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    print(("  PASS " if ok else "  FAIL ") + name + (("  — " + str(detail)) if detail and not ok else ""))
+    if not ok:
+        FAILS.append(name)
+
+
+src = open(PANEL, encoding="utf-8").read()
+for flag, old, new in (
+        ("--perturb", "if not os.path.lexists(o) and os.path.lexists(live) and (os.path.lexists(s) or unit not in names):", "if os.path.lexists(live):"),
+        ("--perturb-exit", "exits += [dict(x, enabled=False) for x in", "[dict(x, enabled=False) for x in"),
+        ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass")):
+    if flag in sys.argv:
+        assert src.count(old) == 1, "anchor lost: " + flag
+        src = src.replace(old, new)
+T = tempfile.mkdtemp(prefix="swg-restore-")
+mod = os.path.join(T, "swg-panel-server")
+open(mod, "w", encoding="utf-8").write(src)
+os.chmod(mod, 0o755)
+spec = importlib.util.spec_from_loader("panel", importlib.machinery.SourceFileLoader("panel", mod))
+P = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(P)
+J = lambda p: json.load(open(p))
+PW = "correct horse 7"
+
+
+def peer(name, uid, key, ip, node="n1", **kw):
+    return {"title": name, "user_id": uid, "pubkey": key, "psk": "", "targets": [{"node": node, "iface": "awg0", "ip": ip, "type": "awg"}], **kw}
+
+
+def state(d, after):
+    """The panel at the time of the copy; `after`: as the owner went on working since."""
+    ros = {"version": 1, "users": {"u1": {"name": "Anna"}, "u2": {"name": "Boris"}},
+           "peers": {"p1": peer("phone", "u1", "K1" * 20, "10.8.0.2"), "p2": peer("laptop", "u2", "K2" * 20, "10.8.0.3"), "p3": peer("tv", "u2", "K3" * 20, "10.8.0.4")}}
+    nodes = {"n1": {"id": "n1", "name": "msk", "token_sha": "old", "token_hash": "oldh", "ifaces": {"awg0": {"mtu": 1280, "_synced": {"mtu": 1280}}}, "restart": {"awg0": 5},
+                    "exits": [{"id": "x1", "name": "warp", "device": "wx1", "producer": "imported"}]},
+             "n2": {"id": "n2", "name": "hel", "token_sha": "h2", "token_hash": "h2h", "ifaces": {}}}
+    ps = {"access": {"panel": {"url": "https://old.example"}}, "api": {"token": "oldtoken"}, "expiry_warn_days": 3}
+    if after:
+        ros["users"]["u3"] = {"name": "Vera"}
+        ros["peers"].pop("p3")
+        ros["peers"]["p1"]["pubkey"] = "K9" * 20
+        ros["peers"]["p4"] = peer("tablet", "u3", "K4" * 20, "10.8.0.5")
+        nodes["n1"].update(token_sha="new", token_hash="newh")
+        nodes["n1"]["exits"].append({"id": "x2", "name": "warp2", "device": "wx2", "producer": "imported"})
+        nodes["n3"] = {"id": "n3", "name": "ams", "token_sha": "h3", "token_hash": "h3h", "ifaces": {}}
+        ps.update(access={"panel": {"url": "https://new.example"}}, api={"token": "newtoken"}, expiry_warn_days=5)
+    for n, v in {"users.json": ros, "nodes.json": nodes, "panel-settings.json": ps, "subs/vault.json": {"salt": "s"}, "subs/blobs/u1.json": {"c": 1},
+                 **({"subs/blobs/u3.json": {"c": 3}, "turn-ips.json": {}} if after else {"turn-holds.json": {"n1|csqtt": {}}})}.items():
+        os.makedirs(os.path.dirname(os.path.join(d, n)), exist_ok=True)
+        with open(os.path.join(d, n), "w") as f:
+            json.dump(v, f)
+
+
+def deps_of(d):
+    return {"nodes_path": d + "/nodes.json", "roster_path": d + "/users.json", "panel_settings_path": d + "/panel-settings.json", "sub_dir": d + "/subs", "fleet": {}, "auth": None}
+
+
+def tree(d):
+    out = {}
+    for u, live in P._restore_units(deps_of(d)):
+        for root, _x, names in (os.walk(live) if os.path.isdir(live) else [(os.path.dirname(live), 0, [os.path.basename(live)] if os.path.exists(live) else [])]):
+            for n in names:
+                out[os.path.relpath(os.path.join(root, n), d)] = open(os.path.join(root, n), "rb").read()
+    return out
+
+
+S = os.path.join(T, "s")
+state(S, False)
+copy = os.path.join(T, "copy")
+P.backup_make(deps_of(S), copy)
+locked = os.path.join(T, "locked")
+P.backup_lock_file(copy, locked, PW)
+shutil.rmtree(S)
+state(S, True)
+D = deps_of(S)
+before = tree(S)
+try:
+    P._restore_check(D, locked, PW)
+    ok = ""
+except Exception as e:
+    ok = repr(e)
+check("a copy with a password is opened, unpacked and loads", ok == "", ok)
+check("looking changes nothing", tree(S) == before)
+view, h, vault = P._restore_shown(D)
+row = {r["k"]: r for r in view["rows"]}
+names = lambda k, l: (row[k].get(l) or {}).get("names")
+check("who loses access is named: the new device, and the one whose key changed", names("devices", "lost") == ["Anna / phone", "Vera / tablet"], row["devices"])
+check("who comes back is named", names("devices", "back") == ["Boris / tv"], row["devices"])
+check("a node connected since goes on without this panel", names("nodes", "left") == ["ams"], row["nodes"])
+check("an exit made since stays, switched off", names("exits", "off") == ["msk / warp2"], row["exits"])
+check("the settings that change are named by section", view["settings"] == ["subs"], view["settings"])
+check("the same vault asks for nothing", vault is False)
+N = J(P._restore_dir(D, "new", "nodes.json"))
+check("the node's present token stays", N["n1"]["token_sha"] == "new")
+check("old presses do not come back", "restart" not in N["n1"] and "_synced" not in N["n1"]["ifaces"]["awg0"], N["n1"])
+check("the exit made since is listed and off", [(x["id"], x.get("enabled")) for x in N["n1"]["exits"]] == [("x1", None), ("x2", False)], N["n1"]["exits"])
+PS = J(P._restore_dir(D, "new", "panel-settings.json"))
+check("the panel's address and its tokens stay this box's", PS["access"]["panel"]["url"] == "https://new.example" and PS["api"]["token"] == "newtoken")
+
+# a cut at every step
+P._restore_ready(D, {"made": 1}, False, False)
+snap = os.path.join(T, "snap")
+shutil.copytree(S, snap)
+real, count = P._restore_mv, [0]
+def counted(a, b):
+    count[0] += 1
+    real(a, b)
+P._restore_mv = counted
+P.restore_at_start(D)
+want, steps = tree(S), count[0]
+check("the swap brings the copy", J(S + "/users.json")["peers"].keys() == {"p1", "p2", "p3"} and "turn-ips.json" not in want and "turn-holds.json" in want and "subs/blobs/u3.json" not in want, sorted(want))
+bad = []
+for cut in range(steps):
+    shutil.rmtree(S); shutil.copytree(snap, S)
+    left = [cut]
+    def cutting(a, b):
+        if not left[0]:
+            raise KeyboardInterrupt
+        left[0] -= 1
+        real(a, b)
+    P._restore_mv = cutting
+    try:
+        P.restore_at_start(D)
+    except KeyboardInterrupt:
+        pass
+    P._restore_mv = real
+    P.restore_at_start(D)
+    if tree(S) != want:
+        bad.append(cut)
+check("cut at each of its %d steps, the next start ends with the whole copy" % steps, steps > 6 and not bad, bad)
+
+# a panel that never gets to serve
+for _ in range(2):
+    P.restore_at_start(D)
+check("two starts that never served put everything back", tree(S) == before, sorted(set(tree(S)) ^ set(before)))
+check("and the page says so", J(P._restore_dir(D, "last.json")).get("failed") is True)
+
+# the way back
+P._restore_check(D, copy, "")
+P._restore_shown(D)
+P._restore_ready(D, {"made": 1}, False, False)
+P.restore_at_start(D)
+P.restore_served(D)
+check("a restore that served is kept", not os.path.exists(P._restore_dir(D, "trying")))
+P._restore_check(D, "", "", undo=True)
+view, h, vault = P._restore_shown(D)
+P._restore_ready(D, {"made": 2}, vault, True)
+P.restore_at_start(D)
+P.restore_served(D)
+now = tree(S)
+check("undoing brings the people and devices back", all(json.loads(now[n]) == json.loads(before[n]) for n in ("users.json", "subs/blobs/u3.json", "turn-ips.json")))
+
+# refusals
+def code(fn):
+    try:
+        fn()
+    except P.BackupError as e:
+        return e.code
+    return ""
+broken = os.path.join(T, "broken")
+S2 = os.path.join(T, "s2")
+state(S2, False)
+open(S2 + "/users.json", "w").write('{"users": {}}')
+P.backup_make(deps_of(S2), broken)
+was = tree(S)
+check("a copy without devices' records is refused", code(lambda: P._restore_check(D, broken, "")) == "damaged")
+check("a wrong password is refused", code(lambda: P._restore_check(D, locked, "x" * 9)) == "password")
+check("a refusal changes nothing", tree(S) == was)
+check("only names of ours are unpacked", not any(P._RESTORE_NAME_RE.match(n) for n in ("../users.json", "/etc/passwd", "subs/blobs/../x.json", "session.key", "history/../a", "users.json\n")))
+
+# part 2: a running panel
+W = os.path.join(T, "web"); os.makedirs(W); open(W + "/index.html", "w").write("x")
+L = os.path.join(T, "live"); state(L, True); os.makedirs(T + "/stats")
+s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
+s = socket.socket(); s.bind(("127.0.0.1", 0)); lport = s.getsockname()[1]; s.close()
+json.dump({"roster_path": L + "/users.json", "nodes_path": L + "/nodes.json", "stats_dir": T + "/stats"}, open(T + "/fleet.json", "w"))
+open(T + "/auth", "w").write("admin:" + P.make_pw_hash("panel pass 1") + "\n")
+env = {**os.environ, "SWG_PANEL_FLEET": T + "/fleet.json", "SWG_PANEL_WEB": W, "SWG_PANEL_HOST": "127.0.0.1", "SWG_PANEL_PORT": str(port), "SWG_PANEL_LOCAL_PORT": str(lport),
+       "SWG_PANEL_AUTH": T + "/auth", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": ""}
+env.pop("SWG_NO_REEXEC", None)
+out = open(T + "/log", "wb")
+pr = subprocess.Popen([sys.executable, mod], env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL)
+op = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+
+
+def call(path, body=None, raw=None):
+    rq = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), data=raw if raw is not None else json.dumps(body).encode() if body is not None else None)
+    try:
+        with op.open(rq, timeout=20) as r:
+            return r.status, json.loads(r.read() or b"{}")
+    except urllib.error.HTTPError as e:
+        return e.code, json.loads(e.read() or b"{}")
+
+
+def until(fn, secs=30):
+    end = time.time() + secs
+    while time.time() < end:
+        try:
+            if fn():
+                return True
+        except (OSError, ValueError):
+            pass
+        time.sleep(0.2)
+    return False
+
+
+try:
+    check("the panel starts", until(lambda: call("/api/login", {"username": "admin", "password": "panel pass 1"})[1].get("ok")), open(T + "/log").read()[-800:])
+    st, r = call("/api/backup/upload", raw=open(locked, "rb").read())
+    check("an uploaded copy is recognised", st == 200 and r["data"]["enc"], r)
+    rid = r["data"]["id"]
+    call("/api/backup/check", {"id": rid, "password": PW})
+    look = {}
+    until(lambda: look.update(call("/api/backup/look?id=" + rid)[1]["data"]) or look["phase"] != "checking", 60)
+    check("it is looked at", look.get("phase") == "shown", look)
+    check("without the panel's password nothing happens", call("/api/backup/restore", {"id": rid, "hash": look["hash"], "password": "no"})[0] == 403)
+    st, r = call("/api/backup/restore", {"id": rid, "hash": "0" * 64, "password": "panel pass 1"})
+    check("another list than the one shown is not carried out", st == 409 and r["code"] == "changed", r)
+    pid = pr.pid
+    st, r = call("/api/backup/restore", {"id": rid, "hash": look["hash"], "password": "panel pass 1"})
+    check("the yes is taken", st == 200, r)
+    check("the same process serves the copy", until(lambda: J(L + "/users.json")["peers"].keys() == {"p1", "p2", "p3"} and call("/api/backup")[1]["data"]["last"]) and pr.poll() is None and pr.pid == pid,
+          open(T + "/log").read()[-800:])
+    last = call("/api/backup")[1]["data"]
+    check("the page can offer the way back", last["last"]["made"] == P._backup_manifest(copy)["made"] and last["undo"], last)
+    pr.send_signal(signal.SIGHUP); time.sleep(1)
+    check("a certificate reload still does not end it", pr.poll() is None and call("/api/backup")[0] == 200)
+    check("no password in the log", PW not in open(T + "/log").read() and "panel pass 1" not in open(T + "/log").read())
+finally:
+    pr.terminate()
+    try:
+        pr.wait(15)
+    except subprocess.TimeoutExpired:
+        pr.kill()
+
+shutil.rmtree(T, ignore_errors=True)
+print("\n%s" % ("FAILED: " + ", ".join(FAILS) if FAILS else "ok"))
+sys.exit(1 if FAILS else 0)

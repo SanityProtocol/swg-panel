@@ -4,12 +4,15 @@
  *   POST /api/backup/make           {password?, copy?} -> {id}; the panel makes the file, the browser saves it from a plain link
  *   GET  /api/backup/job?id=        {phase: making|ready|failed, name, size, err}
  *   GET  /api/backup/download/<id>  the file
+ *   POST /api/backup/upload         the raw file · POST /api/backup/open {copy | undo: true}: start looking at a copy -> {id, enc, made, version}
+ *   POST /api/backup/check          {id, password?}, then GET /api/backup/look?id=: {phase, err, view: {rows, settings}, hash, vault}
+ *   POST /api/backup/restore        {id, hash, password}: the panel starts again with the copy
  *
  * The words are shared with csqttPanel: «копия» / "backup", never «архив», «экспорт», «дамп».
  */
 import { T, Trich, plural, srvText, locale } from "./i18n.js";
 import { Store, api, bus } from "./store.js";
-import { fmtBytes } from "./util.js";
+import { fmtBytes, url } from "./util.js";
 import { Ic, Sheet, pushModal, closeModal } from "./ui.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
@@ -103,13 +106,156 @@ function SaveSheet({ copy }) {
   <//>`;
 }
 
-export function BackupCard() {
+// ── restoring ────────────────────────────────────────────────────────────────────────────────────────────────
+const refuse = (code, say) => (code === "product"
+  ? (say === "csqttPanel" ? T("This is a csqttPanel backup. Restore it in csqttPanel.") : T("This is not a swgPanel backup."))
+  : ({
+    damaged: T("The file is damaged or was not downloaded completely. Use another backup."),
+    newer: T("The backup was made by a newer version ({v1}). Update the panel first.", { v1: say || "?" }),
+    password: T("Wrong password."),
+    too_large: T("The file is larger than {v1}: it is not a backup of this panel.", { v1: fmtBytes((BK.data || {}).up_max || 0) }),
+    disk: T("The disk of the panel's server is too full to restore."),
+    busy: T("A backup or a restore is under way. Try again in a minute."),
+    gone: T("This copy is no longer there."),
+  }[code] || T("The restore failed. The panel's log says why."))) + " " + T("Nothing has changed.");   // i18n-keys: codes
+
+const ROWN = { users: () => T("Users"), devices: () => T("Devices"), nodes: () => T("Nodes"), servers: () => T("restore|Interfaces and servers"),
+               routes: () => T("restore|Routes"), exits: () => T("restore|Exits") };
+// what each list of a row says, the loss first
+const LISTS = [["lost", "m", n => T("lose access: {v1}", { v1: n })], ["left", "w", n => T("keep running without this panel: {v1}", { v1: n })],
+               ["off", "w", n => T("stay, switched off: {v1}", { v1: n })], ["kept", "", n => T("stay on their nodes: {v1}", { v1: n })],
+               ["back", "p", n => T("come back: {v1}", { v1: n })], ["changed", "", n => T("change: {v1}", { v1: n })]];
+const NAMED = 3;
+
+function Change({ kind, list, say }) {
+  const [open, setOpen] = useState(false);
+  const all = list.names.length <= NAMED || open, more = list.n - list.names.length;
+  return html`<div class="bk-ch"><span class=${kind}>${say(list.n)}</span>${" "}<span class="n">${all
+    ? list.names.join(", ") + (more > 0 ? " " + T("and {v1} more", { v1: more }) : "")
+    : html`<button type="button" class="linkbtn" onClick=${() => setOpen(true)}>${T("bk|show")}</button>`}</span></div>`;
+}
+
+/** The window of a restore: the file (unless a copy was chosen), its password, what would change, the button. */
+function RestoreSheet({ start, sections }) {
+  const [r, setR] = useState(null);                           // the panel's answer about this copy
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState("");
+  const [pw, setPw] = useState("");
+  const [own, setOwn] = useState("");
+  const [wait, setWait] = useState("");                       // "" | "going" | "slow"
+  const alive = useRef(true), file = useRef(null);
+  const d = BK.data || {};
+  useEffect(() => { if (start) begin(() => api.post("/api/backup/open", start)); return () => { alive.current = false; }; }, []);
+
+  const fail = x => { setErr(refuse((x && x.code) || "failed", x && x.say)); setBusy(false); };
+  async function begin(ask) {
+    setBusy(true); setErr(""); setR(null);
+    try {
+      const x = await ask();
+      if (!alive.current) return;
+      if (!(x && x.ok)) return fail(x);
+      setR(x.data);
+      if (x.data.enc) { setBusy(false); return; }
+      await check(x.data.id, "");
+    } catch (_) { if (alive.current) fail(null); }
+  }
+  async function check(id, password) {
+    setBusy(true); setErr("");
+    try {
+      let x = await api.post("/api/backup/check", { id, password });
+      while (x && x.ok && x.data.phase === "checking") {        // i18n-keys: the panel's phase ids
+        await new Promise(ok => setTimeout(ok, 700));
+        if (!alive.current) return;
+        x = await api.get("/api/backup/look?id=" + id);
+      }
+      if (!alive.current) return;
+      if (!(x && x.ok)) return fail(x);
+      setR(x.data);
+      if (x.data.err) return fail({ code: x.data.err, say: x.data.say });
+      setBusy(false);
+    } catch (_) { if (alive.current) fail(null); }
+  }
+  const pick = f => {
+    if (!f) return;
+    if (d.up_max && f.size > d.up_max) { setErr(refuse("too_large")); return; }
+    begin(async () => {
+      const x = await fetch(url("/api/backup/upload"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
+      if (x.status === 401) { location.reload(); return null; }
+      return x.json();
+    });
+  };
+  const go = async () => {
+    setBusy(true); setErr("");
+    try {
+      const x = await api.post("/api/backup/restore", { id: r.id, hash: r.hash, password: own });
+      if (!(x && x.ok)) {
+        setBusy(false);
+        if (x && x.code === "changed") { setR(x.data); setErr(T("Something changed on the panel while you were looking. Here is the new list.")); }
+        else if (x && x.code === "bad_password") setErr(T("That is not the panel's password. Nothing has changed."));
+        else fail(x);
+        return;
+      }
+    } catch (_) { setBusy(false); fail(null); return; }
+    setWait("going");
+    const from = Date.now();
+    await new Promise(ok => setTimeout(ok, 2500));
+    for (;;) {                                                // away for some seconds; then this page belongs to the restored panel
+      try { const h = await fetch(url("/healthz"), { cache: "no-store" }); if (h.status < 500) { location.reload(); return; } } catch (_) { }
+      if (Date.now() - from > 90000) setWait("slow");
+      await new Promise(ok => setTimeout(ok, 1500));
+    }
+  };
+
+  const v = r && r.phase === "shown" ? r.view : null;          // i18n-keys
+  const same = v && !v.settings.length && !v.rows.some(x => LISTS.some(([k]) => x[k]));
+  const loses = v && v.rows.some(x => x.lost);
+  const title = start && start.undo ? T("Undo the restore") : T("Restore from a backup");
+  if (wait) return html`<${Sheet} title=${title} noGuard onClose=${() => {}}>
+    <div class="notice"><span class="spin sm"></span><span>${wait === "slow"                            // i18n-keys
+      ? T("This takes longer than it should. If the panel cannot start with the backup, it puts everything back by itself. Leave this page open.")
+      : T("The panel is starting again. This page opens by itself in a moment.")}</span></div>
+  <//>`;
+  return html`<${Sheet} title=${title} width="680px" noGuard onClose=${closeModal}
+      foot=${html`<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${same ? T("Close") : T("Cancel")}</button>
+        ${r && r.enc && !v && r.phase === "open" ? html`<button class="btn btn-primary" disabled=${busy || !pw} onClick=${() => check(r.id, pw)}>${T("Open")}</button>` : null}
+        ${v && !same ? html`<button class=${"btn " + (loses ? "btn-danger" : "btn-primary")} disabled=${busy || (d.login && !own)} onClick=${go}>${busy ? html`<span class="spin sm"></span> ` : null}${start && start.undo ? T("Put it back") : T("Restore")}</button>` : null}`}>
+    ${!start && !v ? html`<p class="bk-p">${T("Choose the file. First you will see what will change; nothing changes until you press Restore.")}</p>
+      <input ref=${file} type="file" hidden onChange=${e => { const f = e.target.files[0]; e.target.value = ""; pick(f); }}/>
+      <div class="bk-act"><button class=${"btn " + (r ? "btn-ghost" : "btn-primary")} disabled=${busy} onClick=${() => file.current && file.current.click()}>${r ? T("Choose another file") : T("Choose a file")}</button></div>` : null}
+    ${r && r.enc && !v && r.phase === "open" ? html`<div class="field" style="margin-top:16px"><label>${T("Password of the backup")}</label>
+      <input type="password" value=${pw} disabled=${busy} autocomplete="off" onInput=${e => setPw(e.target.value)} onKeyDown=${e => { if (e.key === "Enter" && pw && !busy) check(r.id, pw); }}/></div>` : null}
+    ${busy && !v ? html`<p class="bk-p" style="margin-top:14px"><span class="spin sm"></span> ${T("Checking the whole file. This can take a minute.")}</p>` : null}
+    ${v ? html`<p class="bk-p">${start && start.undo ? Trich("The panel as it was before the restore, *{v1}*. Nothing has changed yet.", { v1: when(r.made) })
+        : Trich("Backup of *{v1}*, made by version {v2}. Nothing has changed yet.", { v1: when(r.made), v2: r.version })}</p>
+      ${same ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("Everything is already as in the backup.")}</span></div>` : html`
+      <table class="bk-tb"><thead><tr><th></th><th>${T("bk|Now")}</th><th>${T("In the backup")}</th><th>${T("What will happen")}</th></tr></thead><tbody>
+        ${v.rows.filter(x => x.now || x.copy).map(x => html`<tr key=${x.k}><td>${ROWN[x.k] ? ROWN[x.k]() : x.k}</td><td>${x.now}</td><td>${x.copy}</td>
+          <td>${LISTS.filter(([k]) => x[k]).map(([k, kind, say]) => html`<${Change} key=${k} kind=${kind} list=${x[k]} say=${say}/>`)}</td></tr>`)}
+        ${v.settings.length ? html`<tr><td>${T("Settings")}</td><td></td><td></td><td>${T("change: {v1}", { v1: v.settings.map(sections).join(", ") })}</td></tr>` : null}
+      </tbody></table>
+      ${r.vault ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("You will sign in again with this panel's password. Then the panel asks once for the old panel's password or the encryption key, to open the saved configs and subscription links.")}</span></div>` : null}
+      <p class="bk-p">${T("The panel starts again and is away for some seconds. Nobody is disconnected by that. The panel's sign-in stays as it is now.")}</p>
+      ${d.login ? html`<div class="field" style="margin:0"><label>${T("The panel's password")}</label>
+        <input type="password" value=${own} disabled=${busy} autocomplete="current-password" onInput=${e => setOwn(e.target.value)} onKeyDown=${e => { if (e.key === "Enter" && own && !busy) go(); }}/></div>` : null}`}` : null}
+    ${err ? html`<div class="notice danger" role="alert" style="margin-top:14px"><${Ic} i="warn"/><span>${err}</span></div>` : null}
+  <//>`;
+}
+
+/** `sections`: a settings section's id -> its name in the sidebar (screen-settings.js). */
+export function BackupCard({ sections }) {
+  const restore = start => pushModal(html`<${RestoreSheet} start=${start} sections=${sections}/>`);
   useEffect(() => { load(); }, []);
   const d = BK.data, copies = (d && d.copies) || [], shown = BK.all ? copies : copies.slice(0, SHOWN);
   return html`<div class="card">
     <div class="seclabel" style="margin-top:0">${T("sec|Backup")}</div>
     <p class="bk-p">${T("One file with everything the panel knows. The panel can be brought back from it on this server, or set up again on a new one.")}</p>
-    <div class="bk-act"><button class="btn btn-primary" onClick=${() => pushModal(html`<${SaveSheet}/>`)}>${T("Save a backup")}</button></div>
+    ${d && d.last ? html`<div class=${"notice " + (d.last.failed ? "danger" : "ok")}><${Ic} i=${d.last.failed ? "warn" : "check"}/><span>${d.last.failed
+        ? T("The panel could not start with the backup of {v1}. Everything was put back as it was.", { v1: when(d.last.made) })
+        : d.last.undo ? T("The restore was undone: the panel is as it was on {v1}.", { v1: when(d.last.made) }) : T("Restored from the backup of {v1}.", { v1: when(d.last.made) })}</span></div>` : null}
+    <div class="bk-act"><button class="btn btn-primary" onClick=${() => pushModal(html`<${SaveSheet}/>`)}>${T("Save a backup")}</button>
+      <button class="btn btn-ghost" onClick=${() => restore(null)}>${T("Restore from a backup")}</button></div>
+    ${d && d.undo ? html`<p class="bk-p" style="margin-top:16px">${T("The panel kept what was here before the restore: {v1}. You can go back to it.", { v1: when(d.undo) })}</p>
+      <div class="bk-act"><button class="btn btn-ghost" onClick=${() => restore({ undo: true })}>${T("Undo the restore")}</button></div>` : null}
     <div class="bk-sub">${T("Copies on this server")}</div>
     <p class="bk-p">${T("The panel makes a copy every night and keeps the last {v1}. They help when something broke in the panel, but are lost together with the server.", { v1: (d && d.keep) || 7 })}</p>
     ${d && d.night_err ? html`<div class="notice danger"><${Ic} i="warn"/><span>${T("Last night's copy was not made.")} ${failText(d.night_err)}</span></div>` : null}
@@ -117,7 +263,8 @@ export function BackupCard() {
     ${d && !copies.length ? html`<p class="bk-p">${T("None yet. The first one is made tonight.")}</p>` : null}
     ${shown.map(c => html`<div class="bk-row" key=${c.id}><span class="g">${when(c.made)}</span>
       <span class="q">${c.bad ? T("damaged") : holds(c.counts || {}) + ", " + fmtBytes(c.size)}</span>
-      ${c.bad ? null : html`<button class="btn btn-mini" onClick=${() => pushModal(html`<${SaveSheet} copy=${c}/>`)}>${T("Download")}</button>`}</div>`)}
+      ${c.bad ? null : html`<button class="btn btn-mini" onClick=${() => pushModal(html`<${SaveSheet} copy=${c}/>`)}>${T("Download")}</button>
+        <button class="btn btn-mini" onClick=${() => restore({ copy: c.id })}>${T("Restore")}</button>`}</div>`)}
     ${copies.length > shown.length ? html`<div class="bk-row"><button type="button" class="linkbtn" onClick=${() => { BK.all = true; bus.emit(); }}>${T("{v1} more", { v1: copies.length - shown.length })}</button></div>` : null}
   </div>`;
 }

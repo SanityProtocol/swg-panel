@@ -3502,7 +3502,7 @@ const sectionLabel = k => ({
                       saved: +(n.log_mb || 100), st: n.log || null, docker: n.kind === "docker", stale: nodeStale(n.id) }))]}/>
         </div>` : null}
         ${section === "logs" ? html`<${LogViewer}/>` : null}
-        ${section === "backup" ? html`<${BackupCard}/>` : null}
+        ${section === "backup" ? html`<${BackupCard} sections=${sectionLabel}/>` : null}
         ${section === "access" ? html`<${AccessTLSCard} onChange=${onAccess}/>` : null}
         ${section === "defaults" ? html`<div class="card">
           <div class="seclabel turnhead" style="margin-top:0">${T("Interface colours")}<span class="grow"></span>
