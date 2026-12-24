@@ -469,6 +469,10 @@ keeping all your settings and users:
 sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh)" -- update
 ```
 
+While a server is updated, re-installed, moved to or from Docker, or uninstalled, the panel says so in one line and holds back
+the warnings that work itself causes: services down, interfaces not up, devices missing. Two minutes after a good end anything
+still wrong is shown as usual. A failed update, a full disk and trouble on your other servers are shown at once.
+
 **Coming from 1.8.6?** A plain-WireGuard interface you **restored** under 1.8.6 came back as AmneziaWG.
 1.8.7 restores the right kind, but it can't tell such an interface from one that really is AmneziaWG, so it
 stays that way: its users need the **AmneziaWG** app with the config the panel shows now — or delete the

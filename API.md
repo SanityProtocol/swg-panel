@@ -160,7 +160,11 @@ X-SWG-Signature: sha256=<hex HMAC-SHA256(secret, raw_body)>
 
 The secret is generated when you add the webhook (shown once). Delivery is best-effort with one retry;
 node online/offline is derived from sync staleness, so `node.offline` fires when a node misses syncs past
-the offline window (`NODE_OFFLINE`, 30s). The online/offline watcher does **no work at all** when you have
+the offline window (`NODE_OFFLINE`, 30s). A server that goes silent because it is being updated, re-installed, converted or
+uninstalled sends nothing while that work runs and for two minutes after a good end: back by then, there is no event; still
+silent, or the work failed, `node.offline` goes out then. Work that gives no sign of life for five minutes no longer counts
+as running. The panel's own restart sends no events for servers that report back within two minutes. `/api/v1` and `/metrics`
+hold nothing back: `swg_node_up` is 0 whenever the node is not reporting. The online/offline watcher does **no work at all** when you have
 no webhooks configured.
 
 ## The CSQTT app's API
