@@ -526,15 +526,51 @@ A server's own mesh AWG params are kept on its links since 1.8.9: an older panel
 link it rebuilds gets the fleet's default. Each release's notes in the [changelog](CHANGELOG.md) say what else going back
 from it takes.
 
-### Backups — automatic, and manual
+### Backups
 
-- **Automatic.** Every time something changes — you add a person, add a server, change a setting — the
-  panel writes a **timestamped backup** of that file right next to it, and keeps the **last several**. If a
-  file ever gets damaged (a bad shutdown, a full disk), the panel **quietly restores the newest good backup
-  on its own** the next time it starts. You don’t have to do anything.
-- **Manual (recommended anyway).** For an off-server copy, save the panel’s state folder
-  (`/var/lib/swg-panel`, which holds your users and servers) somewhere safe — a copy is all it takes to
-  rebuild the panel elsewhere.
+**Settings → Backup → Save a backup** gives you one file with everything the panel knows: users, devices, nodes, routing,
+settings, traffic. Keep it somewhere other than the panel's server. With a password on it, nobody can open it without the
+password, you included; without one, whoever gets the file gets everyone's access. The panel also makes a copy every night
+and keeps the last seven, but those are lost together with the server.
+
+**Settings → Backup → Restore from a backup** first shows what will change, by name. Nothing changes until you press
+**Restore**, so you can check a file beforehand. A backup from a newer version is refused: update the panel first.
+
+**I broke something**
+
+1. "Restore from a backup", the last good copy.
+2. Look at what will change and press "Restore".
+3. Changed your mind: "Undo the restore".
+
+**The panel's server is gone, the new one has the same address**
+
+1. If the old server is still alive, stop the panel on it.
+2. Point the domain at the new server.
+3. Install the panel only (the `host` role), with the same address and port, and sign in.
+4. "Restore from a backup". The nodes come back by themselves within a minute, and users do nothing.
+5. Sign in again: the panel asks for the old password or the encryption key, to open the saved configs.
+
+**The new panel has another address**
+
+1. The same, but without the domain.
+2. After the restore, run on each node the command the panel shows. It looks like this:
+   ```bash
+   sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh)" -- panel-address https://NEW-ADDRESS:8443
+   ```
+3. Users' connections lead to the nodes and go on working. Only subscription links have to be given out again, if they led
+   to the old address.
+
+**The panel does not start, so it has no page.** On its server, with the panel installed without Docker:
+
+```bash
+sudo systemctl stop swg-panel-server
+sudo /opt/swg-panel/swg-panel-server restore /path/to/the-file.swgbackup
+sudo systemctl start swg-panel-server
+```
+
+**A panel older than 1.8.14** has no Backup page. Update it first, or copy two folders by hand: `/var/lib/swg-panel` and
+`/etc/swg-panel` (with Docker, the install folder's `data`). They hold keys and passwords: keep them private. Without
+`/etc/swg-panel/tls` a self-signed certificate is not the one your nodes trust, and they do not come back by themselves.
 
 ### Recover / reinstall without losing anything
 
@@ -549,8 +585,7 @@ from it takes.
   panel can **rebuild** the node onto fresh hardware from the identity *it* holds: the same public keys, so
   every config and QR already handed out keeps working. It shows exactly what the rebuild will change
   before the token rotates. Open the node in the panel and rebuild it.
-- **Lost the whole panel box?** Put your saved `/var/lib/swg-panel` folder back on a fresh install and your
-  users and servers are there again; the servers reconnect on their own.
+- **Lost the whole panel box?** Install the panel on a new one and restore your backup: see [Backups](#backups).
 
 ### Switch between bare-metal and Docker
 

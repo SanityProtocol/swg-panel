@@ -241,6 +241,33 @@ function RestoreSheet({ start, sections }) {
   <//>`;
 }
 
+// ── how to restore ───────────────────────────────────────────────────────────────────────────────────────────
+// The same three cases, in the same words, as README.md / README.ru.md "Backups".
+const HELP = [
+  [() => T("I broke something"), [
+    () => T("“Restore from a backup”, the last good copy."),
+    () => T("Look at what will change and press “Restore”."),
+    () => T("Changed your mind: “Undo the restore”.")]],
+  [() => T("The panel's server is gone, the new one has the same address"), [
+    () => T("If the old server is still alive, stop the panel on it."),
+    () => T("Point the domain at the new server."),
+    () => T("Install the panel only, with the same address and port, and sign in."),
+    () => T("“Restore from a backup”. The nodes come back by themselves within a minute, and users do nothing."),
+    () => T("Sign in again: the panel asks for the old password or the encryption key, to open the saved configs.")]],
+  [() => T("The new panel has another address"), [
+    () => T("The same, but without the domain."),
+    () => T("After the restore, run on each node the command the panel shows."),
+    () => T("Users' connections lead to the nodes and go on working. Only subscription links have to be given out again, if they led to the old address.")]],
+];
+
+function RestoreHelp() {
+  return html`<div class="card bk-help">
+    <div class="seclabel" style="margin-top:0">${T("How to restore")}</div>
+    <p class="bk-p">${T("Check a backup beforehand: choose the file and look at the list. Nothing changes until you press “Restore”.")}</p>
+    ${HELP.map(([title, steps]) => html`<h4>${title()}</h4><ol>${steps.map(s => html`<li>${s()}</li>`)}</ol>`)}
+  </div>`;
+}
+
 /** `sections`: a settings section's id -> its name in the sidebar (screen-settings.js). */
 export function BackupCard({ sections }) {
   const restore = start => pushModal(html`<${RestoreSheet} start=${start} sections=${sections}/>`);
@@ -266,5 +293,6 @@ export function BackupCard({ sections }) {
       ${c.bad ? null : html`<button class="btn btn-mini" onClick=${() => pushModal(html`<${SaveSheet} copy=${c}/>`)}>${T("Download")}</button>
         <button class="btn btn-mini" onClick=${() => restore({ copy: c.id })}>${T("Restore")}</button>`}</div>`)}
     ${copies.length > shown.length ? html`<div class="bk-row"><button type="button" class="linkbtn" onClick=${() => { BK.all = true; bus.emit(); }}>${T("{v1} more", { v1: copies.length - shown.length })}</button></div>` : null}
-  </div>`;
+  </div>
+  <${RestoreHelp}/>`;
 }
