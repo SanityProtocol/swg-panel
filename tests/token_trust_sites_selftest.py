@@ -328,6 +328,13 @@ def d_bootstrap_docker(p, tok, d):
     return (PRE + fn("bootstrap.sh", "panel_req") + fn("bootstrap.sh", "_fmt_epoch") + fn("bootstrap.sh", "_salv_created")
             + fn("bootstrap.sh", "_salv_trust") + fn("bootstrap.sh", "_salv_block") + '_salv_block 1 "%s" "%s" "%s/.env"\n' % (tok, URL, d))
 
+def d_panel_address(p, tok, d):
+    """panel-address asks the panel at the new address with the node's own key, naming the exits made on the node."""
+    v, fp = posture(p)
+    wr(os.path.join(d, "exits", "0a1b2c3d.json"), json.dumps({"device": "wgx-0a1b2c3d", "provider": "warp"}))
+    return (PRE + fn("bootstrap.sh", "panel_req") + fn("bootstrap.sh", "_pa_exits") + fn("bootstrap.sh", "_pa_ask")
+            + 'PA_URL="%s"; _pa_verify="%s"; PA_PIN="%s"; _pa_ask "%s" "%s"\n' % (URL, v, fp, tok, d))
+
 def d_node_rename(p, tok, d):
     v, fp = posture(p)
     blk = block("install-node.sh", 'NODE_NAME="${NODE_NAME:-$(hostname -s 2>/dev/null || hostname)}"', '\nstep "Datapath tooling"\n', False)
@@ -432,7 +439,7 @@ DRIVERS = [
     ("[2] uninstall.sh: a Docker node's \"uninstalling\" and sign-off (_docker_node_panel → _proc_post, _goodbye_post)",
      d_uninstall_docker, ["POST /api/node/proc-status", "POST /api/node/goodbye"], [("uninstall.sh", "/api/node/proc-status")], []),
     ("[3] bootstrap.sh: the salvage menu's whoami for a bare identity (_salv_trust → _salv_block)", d_bootstrap_bare,
-     ["GET /api/node/whoami"], [("bootstrap.sh", "/api/node/whoami")], []),
+     ["GET /api/node/whoami"], [("bootstrap.sh", "/api/node/whoami#2")], []),
     ("[4] bootstrap.sh: …and for a Docker .env identity", d_bootstrap_docker, ["GET /api/node/whoami"], [], []),
     ("[5] install-node.sh: a re-install's whoami and rename", d_node_rename, ["GET /api/node/whoami", "POST /api/node/rename"],
      [("install-node.sh", "/api/node/whoami"), ("install-node.sh", "/api/node/rename")], []),
@@ -463,6 +470,8 @@ DRIVERS = [
      ["GET /api/node/whoami"] * 3, [("lib/common.sh", "/api/node/whoami")], []),
     ("[17] lib/common.sh: the sign of life of a run that is still going (lc_beat_start)", d_beat,
      ["POST /api/node/proc-beat"] * 2, [("lib/common.sh", "/api/node/proc-beat")], []),
+    ("[18] bootstrap.sh: panel-address asks the panel at its new address (_pa_ask)", d_panel_address,
+     ["GET /api/node/whoami"], [("bootstrap.sh", "/api/node/whoami#1")], []),
 ]
 
 # ── [0] the census ────────────────────────────────────────────────────────────────────────────────────────────────────

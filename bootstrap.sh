@@ -334,8 +334,8 @@ _pa_exits(){   # _pa_exits <state dir> — "?exits=<id>:<device>:<provider>,…"
   done
   [ -z "$o" ] || printf '?exits=%s' "${o#,}"; }
 _pa_ask(){   # _pa_ask <token> <state dir> — the new panel knows this node, or the run ends here
-  local out rc=0
-  out="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$(_pa_exits "$2")" "$_pa_verify" "$PA_PIN" 15)" || rc=$?
+  local out rc=0 x; x="$(_pa_exits "$2")"
+  out="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$x" "$_pa_verify" "$PA_PIN" 15)" || rc=$?
   case "$rc" in
     0) case "$out" in *'"ok": true'*|*'"ok":true'*) return 0;; esac; die "$PA_URL answered, but not as a swg panel. Nothing was changed.";;
     3) case "$out" in *401*|*403*) die "the panel at $PA_URL does not know this server. Restore the backup there first. If the server was added after that backup, add it on the panel's Nodes page and run the command it shows. Nothing was changed.";; esac

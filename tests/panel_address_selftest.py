@@ -19,7 +19,7 @@ def check(name, ok, detail=""):
         FAILS.append(name)
 
 
-for flag, old, new in (("--perturb", "  local out rc=0\n  out=\"$(SWG_TOK=\"$1\" panel_req", "  return 0; local out rc=0\n  out=\"$(SWG_TOK=\"$1\" panel_req"),
+for flag, old, new in (("--perturb", '  local out rc=0 x; x="$(_pa_exits', '  return 0; local out rc=0 x; x="$(_pa_exits'),
                        ("--perturb-pin", '&& _pa_put "$1" panel-fp "$PA_PIN" ', "")):
     if flag in sys.argv:
         assert SRC.count(old) == 1, "anchor lost: " + flag
