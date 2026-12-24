@@ -79,8 +79,8 @@ const html = htm.bind(h);
 // Turn section's dirty tracking — the save cascades to every holder and that shouldn't ride along with an
 // unrelated settings change.
 //
-// "Dead" is the operator's mark or the alive check's (`dead_by: "check"`): the panel asks VK's API, never the link's
-// page — a bogus call hash and a real one both return HTTP 200 and the same page shell (see the server's note).
+// "Dead" is the operator's mark or the alive check's (`dead_by: "check"`), which asks about VK Teams links and Dion
+// rooms; VK tells a guest nothing about a call, so its links are the operator's to mark (see the server's note).
 // ── Shared VK call-link pool ─────────────────────────────────────────────────────────────────────────────
 // One set of operations, two surfaces: five rows inline in Turn settings, twenty per page in the "View all"
 // sheet. Everything below is deliberately OPTIMISTIC — the row changes the instant it is clicked and the
@@ -92,7 +92,7 @@ const FO_NODE_OWN = new Set(["endpoint_host", "endpoint_hosts", "log_mb", "mesh_
                              "default_egress_ip", "panel_ip"]);
 
 // The pool is NOT in the poll — it carries only vk_pool_rev, a live count and the check's state. The editor fetches
-// the list (GET /api/vk-pool) when that rev moves, and the check's answers when vk_check.seq does. One module-level
+// the list (GET /api/vk-pool) when that rev moves, and the check's answers when call_check.seq does. One module-level
 // copy, so the inline editor and the "View all" sheet share a fetch; nothing is fetched while neither is open.
 // `asked` is the poll's rev / seq each fetch was made FOR: a fetch is made once per change the poll shows, never in a
 // loop (an answer that is newer than the poll does not ask again), and a failed one is asked again at the next poll.
@@ -117,7 +117,7 @@ function vkpLoad(what, mark) {
 function usePool() {
   useStore();
   const ps = Store.panelSettings || {};
-  const ck = ps.vk_check || {};
+  const ck = ps.call_check || {};
   const psRev = ps.vk_pool_rev || 0, psSeq = ck.seq || 0;
   useEffect(() => {                                // every render: cheap, and the marks keep it to once per change
     if (VKP.asked.pool !== psRev && !VKP.busy.pool) { VKP.asked.res = psSeq; vkpLoad("pool", psRev); }
@@ -125,7 +125,7 @@ function usePool() {
   });
   const server = VKP.pool;
   const [local, setLocal] = useState(null);        // optimistic overlay; null = showing the server's list
-  const [checking, setChecking] = useState(() => new Set());   // the rows whose Check is waiting on VK
+  const [checking, setChecking] = useState(() => new Set());   // the rows whose Check is waiting for its answer
   const wantRev = useRef(0);
   const revRef = useRef(VKP.rev || 0);
   const chain = useRef(Promise.resolve());
@@ -183,7 +183,7 @@ function usePool() {
     if (pool.some(e => e.id !== skipId && e.url === v)) return T("The same link is in the pool twice.");
     return "";
   };
-  // A row's Check: VK's answer in a toast, and on the row's pulse for the hour after (VkCheckBtn).
+  // A row's Check: the provider's answer in a toast, and on the row's pulse for the hour after (VkCheckBtn).
   const checkOne = async e => {
     if (!e.id || checking.has(e.id)) return;      // a row not saved yet has no id ({} would be "Check all")
     setChecking(c => new Set(c).add(e.id));
@@ -191,16 +191,16 @@ function usePool() {
     try { r = await api.vkCheck(e.id); } catch (_) { r = null; }
     setChecking(c => { const n = new Set(c); n.delete(e.id); return n; });
     await vkpLoad("pool");
-    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't ask VK"), "err"); return; }
-    const d = r.data || {};
-    if (d.verdict === "alive") toast(d.revived ? T("VK: the link is alive — it is handed out again.")
-      : d.operator_dead ? T("VK: the link is alive. You marked it dead — mark it alive to hand it out again.")
-      : T("VK: the link is alive."), "ok");
-    else if (d.verdict === "dead") toast(!d.marked ? T("VK: this link no longer exists.")   // already dead, or edited meanwhile
-      : d.moved ? T("VK: this link no longer exists — marked dead, moved {v1} to another link.", { v1: plural(d.moved, "user") })
-      : T("VK: this link no longer exists — marked dead."), "ok");
-    else toast(d.verdict === "limited" ? T("VK limited the check — nothing changed. Try again later.")
-      : d.verdict === "neterr" ? T("VK didn't answer — nothing changed.") : T("VK gave no clear answer — nothing changed."), "err");
+    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't check"), "err"); return; }
+    const d = r.data || {}, who = { v1: CALL_KIND_LABEL[callKind(e.url)] || "" };
+    if (d.verdict === "alive") toast(d.revived ? T("The link works — it is handed out again.")
+      : d.operator_dead ? T("The link works. You marked it dead — mark it alive to hand it out again.")
+      : T("The link works."), "ok");
+    else if (d.verdict === "dead") toast(!d.marked ? T("This link no longer exists.")   // already dead, or edited meanwhile
+      : d.moved ? T("This link no longer exists — marked dead, moved {v1} to another link.", { v1: plural(d.moved, "user") })
+      : T("This link no longer exists — marked dead."), "ok");
+    else toast(d.verdict === "limited" ? T("{v1} limited the check — nothing changed. Try again later.", who)
+      : d.verdict === "neterr" ? T("{v1} didn't answer — nothing changed.", who) : T("{v1} gave no clear answer — nothing changed.", who), "err");
     Store.configEpoch++; bus.emit();
     Store.poll().catch(() => {});
   };
@@ -216,7 +216,7 @@ function usePool() {
     toggleDead: e => send(pool.map(x => x.id === e.id ? { ...x, dead: !x.dead, dead_by: undefined } : x), e.dead ? T("Marked alive.") : T("Marked dead.")),
     remove: e => send(pool.filter(x => x.id !== e.id), T("Link removed.")),
     removeDead: () => { const n = pool.filter(x => x.dead).length;
-      send(pool.filter(x => !x.dead), T("Removed {v1}.", { v1: plural(n, "dead VK link") })); },
+      send(pool.filter(x => !x.dead), T("Removed {v1}.", { v1: plural(n, "dead link") })); },
     removeAll: () => send([], T("Removed {v1}.", { v1: plural(pool.length, "call link") })),
   };
 }
@@ -276,14 +276,16 @@ function VkPoolRows({ P, rows, withDate }) {
                                 if (ev.key === "Escape") clear(e.id); }}/>
           ${edited ? html`<button class="btn btn-mini vkbox-save" onClick=${save}
             title=${T("Save this link (or press Enter)")}><${Ic} i="check"/></button>` : null}
-          ${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone" title=${T("VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.")}>${T("VK: no longer exists")}</span>` : null}
+          ${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone" title=${CALL_CHECKED[kind]
+              ? T("The check found this link no longer exists — it is no longer handed out. Check it again: if it works, it comes back.")
+              : T("A check by an earlier version found this link no longer exists — it is not handed out. If it works, mark it alive.")}>${T("No longer exists")}</span>` : null}
           ${notCall && !edited ? html`<span class="vkpool-gone" title=${T("Saved by an older version, this is not a call link — it is not handed out. Edit it or remove it.")}>${T("Not a call link")}</span>` : null}
           <${KindChip} k=${kind}/>
         </div>
         ${withDate ? html`<span class="vkpool-added" title=${T("When it was added")}>${e.added ? ago(e.added) : "—"}</span>` : null}
         <span class=${"vkpool-held" + (held ? "" : " none")} title=${T("Users holding this link")}>${held || "—"}</span>
-        ${notCall ? null : kind === "vk" ? html`<${VkCheckBtn} P=${P} e=${e}/>`
-          : html`<span class="vkpool-nochk" title=${T("VK Teams and Dion links are not checked — mark a dead one yourself")}>—</span>`}
+        ${notCall ? null : CALL_CHECKED[kind] ? html`<${VkCheckBtn} P=${P} e=${e} kind=${kind}/>`
+          : html`<span class="vkpool-nochk" title=${T("VK links are not checked — mark a dead one yourself")}>—</span>`}
         ${notCall ? null : html`<button class=${"btn btn-ghost btn-mini iconbtn vkpool-dead" + (e.dead ? " on" : "")} onClick=${() => P.toggleDead(e)}
           title=${e.dead ? T("Mark as alive — hand it out again") : T("Mark as dead — stop handing it out and move its users off")}>
           <${Ic} i=${e.dead ? "check" : "off"}/></button>`}
@@ -293,43 +295,48 @@ function VkPoolRows({ P, rows, withDate }) {
   </div>`;
 }
 
-// A row's Check button. The pulse never changes; its COLOUR is VK's last answer for the hour after it came — green
+// A row's Check button. The pulse never changes; its COLOUR is the last answer for the hour after it came — green
 // alive, red dead, orange no clear answer — and blue while the question is out (a row's own, or the run's current
 // link). After the hour it goes back to grey, except on a link the check took out of circulation: the pool's amber.
 const VK_CHECK_FRESH = 3600;   // the server's VK_CHECK_KEEP
+const CALL_CHECKED = { teams: 1, dion: 1 };   // the server's CALL_CHECK_KINDS: VK no longer tells a guest whether a call exists
 function vkCheckTone(P, e) {
-  if (P.checking.has(e.id) || (e.id && ((Store.panelSettings || {}).vk_check || {}).cur === e.id)) return "busy";
+  if (P.checking.has(e.id) || (e.id && ((Store.panelSettings || {}).call_check || {}).cur === e.id)) return "busy";
   const r = P.res[e.id];
   if (r && r.url === e.url && panelNowS() - r.at < VK_CHECK_FRESH) return r.v;   // an answer about the URL the row holds now
   return e.dead_by === "check" ? "gone" : "";
 }
-function VkCheckBtn({ P, e }) {
+function VkCheckBtn({ P, e, kind }) {
   const tone = vkCheckTone(P, e), r = P.res[e.id];
-  const said = tone === "busy" ? T("Asking VK…")
-    : tone === "alive" ? T("VK answered: alive, {v1}", { v1: ago(r.at) })
-    : tone === "dead" ? T("VK answered: this link no longer exists, {v1}", { v1: ago(r.at) })
-    : tone === "unknown" ? T("VK gave no clear answer, {v1}", { v1: ago(r.at) })
-    : tone === "gone" ? T("VK's check found this link no longer exists") : "";
-  // Busy is aria-disabled, not disabled: .iconbtn:disabled takes the pointer away, and with it the "Asking VK…" title.
+  const said = tone === "busy" ? T("Checking…")
+    : tone === "alive" ? T("Works, checked {v1}", { v1: ago(r.at) })
+    : tone === "dead" ? T("No longer exists, checked {v1}", { v1: ago(r.at) })
+    : tone === "unknown" ? T("No clear answer, checked {v1}", { v1: ago(r.at) })
+    : tone === "gone" ? T("The check found this link no longer exists") : "";
+  // Busy is aria-disabled, not disabled: .iconbtn:disabled takes the pointer away, and with it the "Checking…" title.
   return html`<button class=${"btn btn-ghost btn-mini iconbtn vkpool-chk" + (tone ? " t-" + tone : "")} disabled=${!e.id}
     aria-disabled=${tone === "busy" ? "true" : null} onClick=${() => P.checkOne(e)}
-    title=${(said ? said + " — " : "") + T("Ask VK whether this link still exists")}><${Ic} i="activity"/></button>`;
+    title=${(said ? said + " — " : "") + (kind === "teams" ? T("Check this link: a guest enters the call for about a second and leaves") : T("Check whether this room still exists"))}><${Ic} i="activity"/></button>`;
 }
 
-// The alive check's line, above the totals: what the last run found, the every-6-hours switch and "Check all".
+// The alive check's line, above the totals: what the last run found, the every-6-hours switch and "Check all". Only over a
+// pool that holds a link the check asks about.
 function VkCheckLine({ P }) {
   const ps = Store.panelSettings || {};
-  const ck = ps.vk_check || {};
+  const ck = ps.call_check || {};
   const auto = ps.vk_check_auto !== false;
-  if (!P.pool.length) return null;
+  if (!P.pool.some(e => CALL_CHECKED[callKind(e.url)])) return null;
   const at = ck.at || 0;
   const next = dur(Math.max(60, at + 6 * 3600 - panelNowS()));
-  const line = ck.checking ? html`<span class="vkcheck-st run"><${Ic} i="clock"/>${T("Checking with VK…")}</span>`
+  // one line a provider that ended its part of the run
+  const stops = Object.entries(ck.stop || {}).map(([k, why]) => { const v = { v1: CALL_KIND_LABEL[k] || k, v2: next };
+    return why === "suspect" ? T("{v1} called most links dead — none was marked. Check one on its row to be sure.", v)
+      : why === "limited" ? (auto ? T("{v1} limited the check, next try in {v2}", v) : T("{v1} limited the check", v))
+      : auto ? T("{v1} didn't answer, next try in {v2}", v) : T("{v1} didn't answer", v); });
+  const line = ck.checking ? html`<span class="vkcheck-st run"><${Ic} i="clock"/>${T("Checking…")}</span>`
     : !at ? html`<span class="vkcheck-st"><${Ic} i="activity"/>${T("Not checked yet")}</span>`
-    : ck.state === "limited" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${auto ? T("VK limited the check, next try in {v1}", { v1: next }) : T("VK limited the check")}</span>`
-    : ck.state === "suspect" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${T("VK called most links dead — none was marked. Check one on its row to be sure.")}</span>`
-    : ck.state === "failed" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${auto ? T("VK didn't answer, next try in {v1}", { v1: next }) : T("VK didn't answer")}</span>`
-    : html`<span class="vkcheck-st"><${Ic} i="check"/>${T("Checked {v1}", { v1: ago(at) })}${P.pool.some(e => { const k = callKind(e.url); return k && k !== "vk"; }) ? " · " + T("VK links only") : ""}</span>`;
+    : stops.length ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${stops.join(" · ")}</span>`
+    : html`<span class="vkcheck-st"><${Ic} i="check"/>${T("Checked {v1}", { v1: ago(at) })}${P.pool.some(e => callKind(e.url) === "vk") ? " · " + T("except VK links") : ""}</span>`;
   const setAuto = async on => {
     let r = null;
     try { r = await api.vkCheckAuto(on); } catch (_) { r = null; }
@@ -341,9 +348,9 @@ function VkCheckLine({ P }) {
   const checkAll = async () => {
     let r = null;
     try { r = await api.vkCheck(); } catch (_) { r = null; }
-    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't ask VK"), "err"); return; }
-    const live = P.pool.filter(e => !e.dead && callKind(e.url) === "vk").length;   // VK links only are asked (card calls)
-    toast((r.data || {}).started ? T("Checking {v1} with VK.", { v1: plural(live, "VK link") })
+    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't check"), "err"); return; }
+    const live = P.pool.filter(e => !e.dead && CALL_CHECKED[callKind(e.url)]).length;
+    toast((r.data || {}).started ? T("Checking {v1}.", { v1: plural(live, "call link") })
       : (r.data || {}).checking ? T("A check is already running.") : T("No live links to check."), "ok");
     Store.poll().catch(() => {});
   };
@@ -351,10 +358,10 @@ function VkCheckLine({ P }) {
     ${line}
     <span class="grow"></span>
     ${/* A span, not a label: Switch is a <label> of its own, and a nested one is invalid and drops this title. */ ""}
-    <span class="vkcheck-auto" title=${T("Ask VK about every live link every 6 hours, one link a second, from this panel's address")}>
+    <span class="vkcheck-auto" title=${T("Check every live VK Teams and Dion link every 6 hours, one at a time, from this panel's address. A guest enters a VK Teams call for about a second.")}>
       <${Switch} on=${auto} onChange=${setAuto}/><span onClick=${() => setAuto(!auto)}>${T("Every 6 h")}</span></span>
     <button class="btn btn-ghost btn-mini" disabled=${!!ck.checking} onClick=${checkAll}
-      title=${T("Ask VK about every live link now — dead ones are skipped; check a dead one on its own row")}>
+      title=${T("Check every live VK Teams and Dion link now — dead ones are skipped; check a dead one on its own row")}>
       <${Ic} i="activity"/> ${T("vk|Check all")}</button>
   </div>`;
 }
@@ -400,12 +407,12 @@ function VkPoolTotals({ P, pool, big }) {
           catalog already carries this kind of case variant for "на N ноде". English strips the prefix and
           still reads "held by 2 users". */""}
     <span>${T("held by {v1}", { v1: plural(people, "gen|user") })}</span>
-    ${dead ? html`<span class="vkpool-dot">·</span><span class="vk-dead-n">${plural(dead, "dead VK link")}</span>` : null}
+    ${dead ? html`<span class="vkpool-dot">·</span><span class="vk-dead-n">${plural(dead, "dead link")}</span>` : null}
   </div>`;
 }
 
 // Sort is a VIEW concern only — the stored order never changes, so a sort can never rewrite the pool.
-// VK's last answer, the news first: asking, dead, no clear answer, gone for good, alive, none — the Check pulse's colours.
+// The check's last answer, the news first: asking, dead, no clear answer, gone for good, alive, none — the Check pulse's colours.
 const VK_TONE_RANK = { busy: 5, dead: 4, unknown: 3, gone: 2, alive: 1, "": 0 };
 const VK_SORTS = { users: (P) => (a, b) => P.holders(b.url) - P.holders(a.url),
                    check: (P) => (a, b) => VK_TONE_RANK[vkCheckTone(P, b)] - VK_TONE_RANK[vkCheckTone(P, a)],
@@ -431,7 +438,7 @@ function VkSortHead({ sort, desc, setSort, setDesc, withDate, left }) {
     <span class="grow"></span>
     ${withDate ? cell("added", "vkpool-added", T("Sort by when it was added")) : null}
     ${cell("users", "vkpool-held", T("Sort by how many users hold it"))}
-    ${cell("check", "btn btn-mini iconbtn", T("Sort by VK's last answer"))}
+    ${cell("check", "btn btn-mini iconbtn", T("Sort by the last check"))}
     ${cell("status", "btn btn-mini iconbtn", T("Sort by alive or dead"))}
     <span class="btn btn-mini iconbtn vkh-pad"></span>
   </div>`;

@@ -8,6 +8,8 @@
 //   [6] the provider filter (1.8.14): it shows one provider's links, falls back to all when that provider's last link is gone,
 //       a pick returns to the first page, adding links returns to all, and the sheet's two "Remove …" buttons, which act on
 //       the whole pool, stand only under all
+//   [7] a VK row does not look checked (a dash, no Check button, though an answer is held), and one an earlier version's check
+//       marked dead is marked alive by hand
 // Run: node tests/vk_pool_spa_selftest.mjs            (exit 0 = all pass)
 //      node tests/vk_pool_spa_selftest.mjs --perturb  plants each defect in turn; every one must go RED
 import { readFileSync } from "fs";
@@ -23,7 +25,10 @@ const PLANTS = {
   "filter-page": ["pick: k => { setWant(k); setPage(0); }", "pick: k => { setWant(k); }"],
   "filter-add": ['add: list => { setWant(""); P.addMany(list); }', "add: list => { P.addMany(list); }"],
   "filter-remove": ["${P.pool.length && !F.kind ? html`<button class=\"btn btn-ghost btn-mini danger\"", "${P.pool.length ? html`<button class=\"btn btn-ghost btn-mini danger\""],
-  "idless-busy": ["(e.id && ((Store.panelSettings || {}).vk_check || {}).cur === e.id)", "(((Store.panelSettings || {}).vk_check || {}).cur === e.id)"],
+  "vk-looks-checked": ["CALL_CHECKED[kind] ? html`<${VkCheckBtn}", "true ? html`<${VkCheckBtn}"],
+  "old-mark-stuck": ["${notCall ? null : html`<button class=${\"btn btn-ghost btn-mini iconbtn vkpool-dead\"", "${notCall || e.dead_by === \"check\" ? null : html`<button class=${\"btn btn-ghost btn-mini iconbtn vkpool-dead\""],
+  "old-mark-kept": ["{ ...x, dead: !x.dead, dead_by: undefined }", "{ ...x, dead: !x.dead }"],
+  "idless-busy": ["(e.id && ((Store.panelSettings || {}).call_check || {}).cur === e.id)", "(((Store.panelSettings || {}).call_check || {}).cur === e.id)"],
 };
 
 function build(src) {
@@ -43,7 +48,7 @@ async function run(src) {
     vkPoolResults: () => new Promise(res => { calls.push("res"); pending.res = res; }),
   };
   const bus = { emit: () => { emits++; } };
-  const Store = { panelSettings: { vk_check: {} } };
+  const Store = { panelSettings: { call_check: {} } };
   const panelNowS = () => now;
   const f = new Function("api", "bus", "Store", "panelNowS", build(src) + "return { VKP, vkpTake, vkpLoad, vkCheckTone };");
   const { VKP, vkpTake, vkpLoad, vkCheckTone } = f(api, bus, Store, panelNowS);
@@ -72,7 +77,7 @@ async function run(src) {
   now += 3601;
   check("[4] …and not after its hour", vkCheckTone(P, { id: "a", url: "u1" }) === "", vkCheckTone(P, { id: "a", url: "u1" }));
   // [5]
-  Store.panelSettings = { vk_check: { cur: undefined } };
+  Store.panelSettings = { call_check: { cur: undefined } };
   check("[5] a row with no id is not the run's current link", vkCheckTone(P, { url: "u9" }) === "", vkCheckTone(P, { url: "u9" }));
   // [6]
   const ff = src.match(/function useKindFilter\(P, setPage\) \{[\s\S]*?\n\}\n/);
@@ -91,6 +96,20 @@ async function run(src) {
   check("[6] adding links goes back to all and adds them", want === "" && added && added[0] === "n", [want, added]);
   check("[6] the sheet's «Remove dead» and «Remove all» stand only under all", src.includes("${deadN && !F.kind ? html`<button")
     && src.includes("${P.pool.length && !F.kind ? html`<button class=\"btn btn-ghost btn-mini danger\""));
+  // [7]
+  const rf = src.match(/function VkPoolRows\(\{[\s\S]*?\n\}\n/)[0] + src.match(/const CALL_CHECKED = [^\n]*\n/)[0];
+  const html = (s, ...v) => { const show = x => Array.isArray(x) ? x.map(show).join("") : typeof x === "function" ? x.name : x == null || x === false ? "" : typeof x === "object" ? "" : String(x);
+    return s.reduce((o, t, i) => o + t + (i < v.length ? show(v[i]) : ""), ""); };
+  const C = n => ({ [n]() {} })[n];
+  const Rows = new Function("html", "useState", "T", "Ic", "KindChip", "VkCheckBtn", "callKind", "normVkLink", "ago", rf + "return VkPoolRows;")
+    (html, x => [x, () => {}], x => x, C("Ic"), C("KindChip"), C("VkCheckBtn"), callKind, x => x, () => "now");
+  const row = e => Rows({ P: { holders: () => 0, res: { a: { url: e.url, v: "alive", at: now } }, toggleDead: C("toggleDead"), remove: C("remove") }, rows: [e] });
+  const rv = row({ id: "a", url: V, dead: false }), rd = row({ id: "a", url: D, dead: false }), rg = row({ id: "a", url: V, dead: true, dead_by: "check" });
+  check("[7] a VK row shows a dash and no Check button, a Dion row the button", !rv.includes("VkCheckBtn") && />—<\/span>\s*<button class=btn btn-ghost btn-mini iconbtn vkpool-dead/.test(rv) && rd.includes("VkCheckBtn"), rv);
+  check("[7] a VK row an earlier check marked dead offers «Mark as alive»", rg.includes("Mark as alive — hand it out again") && rg.includes("mark it alive") && !rg.includes("VkCheckBtn"), rg);
+  const tg = src.match(/toggleDead: (e => send\([^\n]*\)),\n/)[1]; let sent = null;
+  new Function("send", "pool", "T", "return " + tg)(p => { sent = p; }, [{ id: "a", url: V, dead: true, dead_by: "check" }], x => x)({ id: "a", dead: true });
+  check("[7] …which clears the earlier check's mark with it", sent && sent[0].dead === false && sent[0].dead_by === undefined, sent);
   return fails;
 }
 

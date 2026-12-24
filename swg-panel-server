@@ -4642,9 +4642,9 @@ def count_plaintext_configs(config_dir):
 # by the pool ENTRY so an edited link can still be traced after its URL has changed.
 #
 # ⚠️ A GET OF THE LINK CANNOT TELL ALIVE FROM DEAD — measured 2026-09-06: a bogus call hash returns HTTP 200 with
-# the same 211 KB SPA shell as any other, because VK resolves the call client-side. VK's API can: the alive check
-# below asks it the way the csqtt 2.5 client does, and marks a link dead only on two answers that say so. `dead`
-# is therefore either the operator's flag or the check's (`dead_by: "check"`, the only value it takes).
+# the same 211 KB SPA shell as any other, because VK resolves the call client-side. Its API could until 2026-12-02
+# (1.8.11–1.8.13 asked it); the alive check below asks about VK Teams links and Dion rooms, and marks one dead only on two
+# answers that say so. `dead` is therefore either the operator's flag or the check's (`dead_by: "check"`, the only value it takes).
 # No size limit: what bounds a save is MAX_BODY. The poll carries only a count (vk_pool_live) and the editor
 # fetches the list itself (GET /api/vk-pool), so a big pool costs the poll nothing.
 VK_LINK_MAXLEN = 512
@@ -4954,118 +4954,174 @@ def _vk_pool_cascade(roster, ps, snaps):
     return n
 
 
-# ── The VK pool's alive check ──────────────────────────────────────────────────────────────────────────
-# Two anonymous calls per link, no VK account, no call joined — copied from the csqtt 2.5 client
-# (rust-client/auth.rs check_vk_hashes): auth.getAnonymToken, then messages.getCallPreview. user_id + secret = alive;
-# error 951 / 954 / 9000–9999 or "call not found" / "invalid call join link" = dead; anything else proves nothing.
-# ⚠️ The host, client id and version are VK's. When VK changes them every answer reads as unknown and nothing is
-# marked — it fails safe; follow the csqtt client's constants when it updates. Unlike csqtt, a captcha (14) is NOT
-# alive here: it stops the run, and the panel marks nothing on an answer it could not read.
-# The requests carry only a validated hash (_VK_HASH_RE, URL-encoded) to this fixed host; SWG_PANEL_VK_API exists
-# for the gate's stub and is set by whoever starts the process, never by anything an operator types.
-VK_API = os.environ.get("SWG_PANEL_VK_API") or "https://api.vk.me/method/"
-VK_API_V, VK_API_CLIENT = "5.276", "8093730"
+# ── The pool's alive check ─────────────────────────────────────────────────────────────────────────────
+# VK Teams links and Dion rooms, as a guest, with no account of anybody's. VK's own links are NOT checked (the operator,
+# 2026-12-24): since 2026-12-02 VK answers a guest's messages.getCallPreview with 960 for a live, an ended and an invented
+# link alike, so its answer says nothing; the operator marks a dead one.
+#   Dion      — one GET of the room's public page, nobody enters it: status "active" = alive; HTTP 404 whose own JSON says
+#               code 404 = dead (a bare 404 is a moved address, not an answer about the room).
+#   VK Teams  — nothing answers about a link but joining it, so a guest joins and hangs up at once, as every phone that
+#               connects through the link does (the operator, 2026-12-24: every 6 hours and by the button). In = alive;
+#               "join_link.decode_error" or "call not found" = dead.
+# Anything else proves nothing. The requests are our csqtt core's (shared/vk_teams.rs, shared/dion.rs); when a provider
+# changes them every answer reads unknown and nothing is marked — it fails safe; follow the core when it updates.
+# Only a code or slug _call_kind has passed goes out, to these fixed hosts; the SWG_PANEL_*_API variables exist for the
+# gate's stub and are set by whoever starts the process, never by anything an operator types.
+CALL_CHECK_KINDS = ("teams", "dion")
+DION_API = os.environ.get("SWG_PANEL_DION_API") or "https://api.dion.vc/conference/v1/events/slug/"
+TEAMS_API = os.environ.get("SWG_PANEL_TEAMS_API") or "https://u.myteam.vmailru.net/api/v150/"
+OKCALLS_API = os.environ.get("SWG_PANEL_OKCALLS_API") or "https://calls.okcdn.ru/fb.do"
+OKCALLS_SERVER, OKCALLS_KEY = "https://calls.okcdn.ru", "CIAPPDKGDIHBABABA"
 _vk_env = lambda k, d: float(os.environ.get(k) or d)   # the gate shortens these; production never sets them
-VK_CHECK_GAP = _vk_env("SWG_PANEL_VK_CHECK_GAP", 1)          # s between two links (1,000 links ≈ 17 min)
+VK_CHECK_GAP = _vk_env("SWG_PANEL_VK_CHECK_GAP", 1)          # s between two links
 VK_CHECK_AGAIN = _vk_env("SWG_PANEL_VK_CHECK_AGAIN", 2)      # s before the second ask that confirms a dead answer
 VK_CHECK_EVERY = _vk_env("SWG_PANEL_VK_CHECK_EVERY", 6 * 3600)   # the automatic run, after the last one finished
 VK_CHECK_SETTLE = _vk_env("SWG_PANEL_VK_CHECK_SETTLE", 60)   # s after start before the first automatic run
 VK_CHECK_TICK = min(60.0, VK_CHECK_EVERY)                     # how often the idle thread looks whether a run is due
 VK_CHECK_KEEP = 3600                                          # s an answer is shown on its row (js VK_CHECK_FRESH)
+TEAMS_GUEST_KEEP = 600                                        # s one guest serves a run's links
 # The checker's live state. NOT stored: a restart cannot leave a stale "Checking…" behind. `res` is each link's last
-# answer {id: (at, verdict, url)}; `seq` moves with every answer, so an open editor knows to fetch them.
-_VK_CHECK = {"running": False, "cur": "", "seq": 0, "res": {}, "kick": threading.Event(), "last": 0.0}
+# answer {id: (at, verdict, url)}; `seq` moves with every answer, so an open editor knows to fetch them; `guest` is the
+# VK Teams guest in use (until, session key, call token), read and set under _VK_ASK_LOCK.
+_VK_CHECK = {"running": False, "cur": "", "seq": 0, "res": {}, "kick": threading.Event(), "last": 0.0, "guest": None}
 _VK_ASK_LOCK = threading.Lock()   # one link at a time from this panel's address — a row check waits for the run's
 _VK_NOTE_LOCK = threading.Lock()  # the run's thread and a row's request both record answers
 
 
-def _vk_api_call(method, params):
-    """One empty-body POST to VK's API → the parsed answer, or None when no answer came (network, TLS, HTTP)."""
-    url = VK_API + method + "?" + "&".join("%s=%s" % (k, quote(str(v), safe="")) for k, v in params)
-    req = urllib.request.Request(url, data=b"", method="POST", headers={
+def _call_http(url, origin, body=None, headers=None, tries=2):
+    """One request of the check → (HTTP status, the parsed answer, of any shape; {} when it is no JSON), or None when no answer
+    came (network, TLS, a 5xx). Asked again once: a reset or a TLS EOF must not end a provider's part of a run for 6 h."""
+    req = urllib.request.Request(url, data=body, headers={
         "User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/146.0 Safari/537.36",
-        "Accept": "*/*", "Accept-Language": "en-GB,en;q=0.9"})
-    for again in (1, 0):                              # one retry: a reset or a TLS EOF must not stop a whole run for 6 h
+        "Accept": "*/*", "Accept-Language": "en-GB,en;q=0.9", "Origin": origin, "Referer": origin + "/", **(headers or {})})
+    for left in range(tries - 1, -1, -1):
         try:
-            with urllib.request.urlopen(req, timeout=10) as r:
-                raw = r.read(1 << 20)
-            break
+            try:
+                with urllib.request.urlopen(req, timeout=10) as r:
+                    st, raw = r.status, r.read(1 << 20)
+            except urllib.error.HTTPError as e:       # a 404 or a 429 is an answer
+                st, raw = e.code, e.read(1 << 20)
+            if st < 500:
+                break
         except Exception:
-            if not again:
-                return None
-            time.sleep(1)
+            pass
+        if not left:
+            return None
+        time.sleep(1)
     try:
-        return json.loads(raw)
+        return st, json.loads(raw)
     except ValueError:
-        return {}                                     # an answer, but not one we can read → unknown
+        return st, {}
 
 
-def _vk_error(obj):
-    """VK's error in an answer → "dead" | "limited" | "unknown"; None when the answer carries no error."""
-    err = obj.get("error") if isinstance(obj, dict) else None
-    if not isinstance(err, dict):
-        return None
-    try:
-        code = int(float(err.get("error_code") or 0))
-    except (TypeError, ValueError, OverflowError):
-        code = 0
-    msg = str(err.get("error_msg") or err.get("message") or "").strip().lower()
-    if code in (951, 954) or 9000 <= code <= 9999 or "call not found" in msg or "invalid call join link" in msg:
+def _call_field(a, *path):
+    """A non-empty text (or a number, as text) at `path` of an answer, else ""."""
+    v = a[1] if a else None
+    for k in path:
+        v = v.get(k) if isinstance(v, dict) else None
+    return str(v) if isinstance(v, (str, int)) and not isinstance(v, bool) else ""
+
+
+def _call_refusal(a):
+    """Why an answer gave nothing: "neterr" (none came) | "limited" (429, a flood, a captcha) | "unknown"."""
+    if a is None:
+        return "neterr"
+    said = " ".join(_call_field(a, *p) for p in (("error_msg",), ("status", "reason"), ("response", "statusText"), ("message",))).lower()
+    return "limited" if a[0] == 429 or _call_field(a, "error_code") in ("6", "7", "9", "14", "29") \
+        or any(x in said for x in ("flood", "too many", "rate limit", "ratelimit", "captcha")) else "unknown"
+
+
+def _dion_ask(slug):
+    a = _call_http(DION_API + quote(slug, safe=""), "https://dion.vc", headers={
+        "x-request-id": str(uuid.uuid4()), "d-platform": "web", "d-browser-type": "Chrome", "d-browser-version": "131.0.0.0",
+        "d-device-type": "desktop", "d-os": "Mac OS", "d-os-version": "10.15.7"})
+    if a and a[0] == 404 and _call_field(a, "code") == "404":
         return "dead"
-    if code in (6, 7, 9, 14, 29) or any(w in msg for w in ("flood control", "too many requests", "rate limit", "captcha")):
-        return "limited"
-    return "unknown"
+    return "alive" if a and a[0] == 200 and _call_field(a, "status") == "active" else _call_refusal(a)
 
 
-def _vk_ask(h):
-    """Ask VK once about the call hash `h` → "alive" | "dead" | "unknown" | "limited" | "neterr". Every ask — a run's or a
-    row's — waits until VK_CHECK_GAP has passed since the last one ended: one pace for this panel's address."""
-    link = VK_JOIN_URL + h
-    dev = str(uuid.uuid4())
+def _teams_post(url, fields, form=True, headers=None, tries=2):
+    body = (urllib.parse.urlencode(fields) if form else json.dumps(fields)).encode()
+    return _call_http(url, "https://myteam.mail.ru", body, {
+        "Content-Type": "application/x-www-form-urlencoded" if form else "application/json", **(headers or {})}, tries)
+
+
+def _okcalls(method, tries=2, **fields):
+    return _teams_post(OKCALLS_API, {"method": method, "format": "JSON", "application_key": OKCALLS_KEY, **fields}, tries=tries)
+
+
+def _teams_guest():
+    """A new guest of VK Teams' web client → (until, session key, call token), or the verdict that says why there is none."""
+    dev, rid = uuid.uuid4().hex, lambda: str(uuid.uuid4())
+    a = _teams_post(TEAMS_API + "rapi/auth/guest", {"reqId": rid(), "params": {
+        "name": "Guest " + secrets.token_hex(3)[:5], "scopes": ["calls/" + secrets.token_hex(6)]}}, form=False)
+    tok, sn = _call_field(a, "results", "token"), _call_field(a, "results", "sn")
+    if not tok or not sn:
+        return _call_refusal(a)
+    a = _teams_post(TEAMS_API + "wim/aim/startSession", {
+        "k": "ic1zmlWFTdkiTnkL", "view": "online", "clientName": "webVKTeams", "language": "en-US", "sessionTimeout": "2592000",
+        "assertCaps": "094613584C7F11D18222444553540000,0946135C4C7F11D18222444553540000,"
+                      "0946135b4c7f11d18222444553540000,0946135E4C7F11D18222444553540000",
+        "events": "myInfo,presence,buddylist,typing,hist,webrtcMsg", "a": tok,
+        "ts": _call_field(a, "results", "ts") or str(int(time.time())), "userSn": sn, "deviceId": dev})
+    aims = _call_field(a, "response", "data", "aimsid")
+    if not aims:
+        return _call_refusal(a)
+    a = _teams_post(TEAMS_API + "rapi/okcalls/getAuthToken", {"reqId": rid(), "aimsid": aims}, form=False, headers={"X-Teams-Aimsid": aims})
+    tok = _call_field(a, "results", "token")
+    if not tok or _call_field(a, "results", "apiServer").rstrip("/") != OKCALLS_SERVER:   # another calls server: not one we send to
+        return _call_refusal(a)
+    a = _okcalls("auth.anonymLogin", session_data=json.dumps({"auth_token": tok, "device_id": dev, "version": 3,
+                                                              "client_version": 1.1, "client_type": "SDK_JS"}))
+    sk = _call_field(a, "session_key")
+    return (time.monotonic() + TEAMS_GUEST_KEEP, sk, tok) if sk else _call_refusal(a)
+
+
+def _teams_ask(code):
+    """Join by the code and hang up at once. One guest serves a run's links only while it gets in: after any other answer the
+    next ask takes a new one — so a dead answer is confirmed by another guest, and one VK has forgotten never marks a link."""
+    g, _VK_CHECK["guest"] = _VK_CHECK["guest"], None
+    if not g or g[0] < time.monotonic():
+        g = _teams_guest()
+        if isinstance(g, str):
+            return g
+    a = _okcalls("vchat.joinConversationByLink", tries=1, joinLink=code, session_key=g[1], anonymToken=g[2],   # once: a second
+                 isVideo="false", protocolVersion="6", capabilities="253F")                                    # join is a second guest
+    cid = _call_field(a, "id")
+    if cid:
+        if _okcalls("vchat.hangupConversation", conversationId=cid, session_key=g[1], reason="HUNGUP") is None:
+            log(LOG_WARNING, "call link check: the guest's hang-up got no answer")
+        _VK_CHECK["guest"] = g
+        return "alive"
+    said = _call_field(a, "error_msg").lower()
+    return "dead" if "join_link.decode_error" in said or "call not found" in said else _call_refusal(a)
+
+
+def _call_ask(kind, key):
+    """Ask `kind`'s provider once about a link's code or slug → "alive" | "dead" | "unknown" | "limited" | "neterr". Every
+    ask — a run's or a row's — waits until VK_CHECK_GAP has passed since the last one ended: one pace for this panel's address."""
     while True:
         with _VK_ASK_LOCK:
             gap = VK_CHECK_GAP - (time.monotonic() - _VK_CHECK["last"])
             if gap <= 0:
                 try:
-                    return _vk_ask_locked(link, dev)
+                    return _dion_ask(key) if kind == "dion" else _teams_ask(key)
                 finally:
                     _VK_CHECK["last"] = time.monotonic()
         time.sleep(gap)                               # the pause is taken WITHOUT the lock, so a run cannot starve a row
 
 
-def _vk_ask_locked(link, dev):
-    """_vk_ask's two calls, under _VK_ASK_LOCK. Any answer it cannot read is "unknown", never an exception."""
-    a = _vk_api_call("auth.getAnonymToken", [("v", VK_API_V), ("client_id", VK_API_CLIENT), ("link", link),
-                                            ("device_id", dev), ("anonymName", "Guest %04d" % secrets.randbelow(10000)),
-                                            ("lang", "en")])
-    if a is None:
-        return "neterr"
-    bad = _vk_error(a)
-    if bad:
-        return bad
-    r = a.get("response") if isinstance(a, dict) else None
-    tok = r.get("token") if isinstance(r, dict) else None
-    if not isinstance(tok, str) or not tok:
+def _call_verdict(url):
+    """ONE rule for every kind of run: dead takes two dead answers, VK_CHECK_AGAIN apart; the second decides. A link whose
+    provider is not asked (VK's) is unknown, and nothing is sent."""
+    kind, key = _call_kind(url), url.rsplit("/", 1)[-1]
+    if kind not in CALL_CHECK_KINDS:
         return "unknown"
-    b = _vk_api_call("messages.getCallPreview", [("v", VK_API_V), ("anonymous_token", tok), ("device_id", dev),
-                                                ("extended", 1), ("fields", "first_name,last_name,photo_200"),
-                                                ("lang", "en"), ("link", link)])
-    if b is None:
-        return "neterr"
-    bad = _vk_error(b)
-    if bad:
-        return bad
-    r = b.get("response") if isinstance(b, dict) else None
-    return "alive" if isinstance(r, dict) and r.get("user_id") is not None and r.get("secret") else "unknown"
-
-
-def _vk_verdict(h):
-    """ONE rule for every kind of run: dead takes two dead answers, VK_CHECK_AGAIN apart; the second decides."""
-    v = _vk_ask(h)
+    v = _call_ask(kind, key)
     if v != "dead":
         return v
     time.sleep(VK_CHECK_AGAIN)
-    return _vk_ask(h)
+    return _call_ask(kind, key)
 
 
 def _vk_note(eid, url, v):
@@ -5091,9 +5147,20 @@ def _vk_poll_view(ps):
     the check's state with what only memory knows (a run going, the link being asked, the answers' seq)."""
     out = {k: v for k, v in ps.items() if k != "vk_pool"}
     out["vk_pool_live"] = len(_vk_pool_live(ps))
-    out["vk_check"] = {**(ps.get("vk_check") if isinstance(ps.get("vk_check"), dict) else {}),
-                       "checking": _VK_CHECK["running"], "cur": _VK_CHECK["cur"], "seq": _VK_CHECK["seq"]}
+    out.pop("vk_check", None)                         # VK's own check, gone in 1.8.14: its last run says nothing now
+    out["call_check"] = {**_call_check_last(ps), "checking": _VK_CHECK["running"], "cur": _VK_CHECK["cur"],
+                         "seq": _VK_CHECK["seq"]}
     return out
+
+
+def _call_check_last(ps):
+    """The last run as stored: {at, stop?: {kind: "limited" | "failed" | "suspect"}, next?}."""
+    return ps["call_check"] if isinstance(ps.get("call_check"), dict) else {}
+
+
+def _call_check_todo(ps):
+    """The live links a run asks about."""
+    return [(e["id"], e["url"], e["kind"]) for e in _vk_pool_live(ps) if e["kind"] in CALL_CHECK_KINDS]
 
 
 def vk_pool_api_get(path, deps):
@@ -5119,9 +5186,9 @@ def _vk_check_save(deps, ps, roster_path, marked):
         moved = _vk_pool_cascade(roster, ps, deps.get("node_snaps"))
         if moved:
             roster_save(roster_path, roster)
-        ev_append(roster_path, "settings", "", "VK check marked links dead", "",
+        ev_append(roster_path, "settings", "", "Call link check marked links dead", "",
                   "%d link(s), reassigned %d user(s)" % (marked, moved), detail_key="{links}, reassigned {count}",
-                  detail_vars={"links": {"n": marked, "noun": "VK link"}, "count": {"n": moved, "noun": "user"}})
+                  detail_vars={"links": {"n": marked, "noun": "call link"}, "count": {"n": moved, "noun": "user"}})
     return moved
 
 
@@ -5148,71 +5215,71 @@ def _vk_mark(e, url, dead):
 
 
 def _vk_check_run(deps, manual):
-    """A run over the live links (an automatic one, or "Check all"): one link at a time, VK_CHECK_GAP apart. A limit
-    (captcha / flood / rate) or no answer at all stops it. Its dead marks are saved TOGETHER at its end."""
+    """A run over the live VK Teams and Dion links (an automatic one, or "Check all"): one link at a time, VK_CHECK_GAP apart.
+    A limit or no answer at all ends THAT provider's part of it. Its dead marks are saved TOGETHER at its end."""
     roster_path = deps["roster_path"]
     ps0 = deps.get("panel_settings") or {}
-    todo = [(e["id"], e["url"]) for e in _vk_pool_live(ps0)]
-    # A run that VK stopped resumes where it stopped, so links further down are not left unchecked for ever by a limit
+    todo = _call_check_todo(ps0)
+    # A run that was stopped resumes where it stopped, so links further down are not left unchecked for ever by a limit
     # that always comes after the same number of asks.
-    nxt = (ps0.get("vk_check") or {}).get("next") if isinstance(ps0.get("vk_check"), dict) else None
-    at = next((i for i, (eid, _) in enumerate(todo) if eid == nxt), 0)
+    nxt = _call_check_last(ps0).get("next")
+    at = next((i for i, t in enumerate(todo) if t[0] == nxt), 0)
     todo = todo[at:] + todo[:at]
-    dead, state, stop, answered = [], "done", None, 0
+    dead, stop, stop_at, answered = {}, {}, None, collections.Counter()   # dead: kind → [(id, url)]; stop: kind → why
     now_rev, now_url = None, {}                       # id → URL as the pool holds it now; rebuilt only when its rev moves
     _VK_CHECK["running"] = True
     try:
-        for eid, url in todo:
+        for eid, url, kind in todo:
+            if kind in stop:
+                continue
             ps = deps.get("panel_settings") or {}
             if not manual and ps.get("vk_check_auto") is False:
-                stop = eid
+                stop_at = stop_at or eid
                 break                                 # switched off mid-run
             if ps.get("vk_pool_rev") != now_rev:
                 now_rev, now_url = ps.get("vk_pool_rev"), {e["id"]: e["url"] for e in _vk_pool_list(ps)}
             if now_url.get(eid) != url:
                 continue                              # removed or edited since the run began
-            h = _wdtt_vk_hash(url)
-            if not _VK_HASH_RE.fullmatch(h) or _call_kind(url) != "vk":   # VK links only: a Teams code reads as a hash (card calls)
-                continue
             _VK_CHECK["cur"] = eid
-            v = _vk_verdict(h)
+            v = _call_verdict(url)
             _VK_CHECK["cur"] = ""
             _vk_note(eid, url, v)
-            answered += v in ("alive", "dead")
+            answered[kind] += v in ("alive", "dead")
             if v == "dead":
-                dead.append((eid, url))
+                dead.setdefault(kind, []).append((eid, url))
             elif v in ("limited", "neterr"):
-                state, stop = ("limited" if v == "limited" else "failed"), eid
-                break
+                stop[kind] = "limited" if v == "limited" else "failed"
+                stop_at = stop_at or eid
     finally:
         _VK_CHECK["cur"] = ""
-        # ⚠️ MOST OF THE POOL DEAD AT ONCE IS MORE LIKELY VK THAN THE LINKS: a changed API or error shape that reads as
-        # "dead" for every link would otherwise take every user's links in one cascade. Such a run marks nothing and
-        # says so; a row's Check still marks, one link at a time, on the operator's word.
-        if len(dead) >= 3 and len(dead) * 2 > answered:
-            dead, state = [], "suspect"
+        # ⚠️ MOST OF A PROVIDER'S LINKS DEAD AT ONCE IS MORE LIKELY THE PROVIDER THAN THE LINKS: a changed API or error shape
+        # that reads as "dead" for every link would otherwise take every user's links in one cascade. Such a run marks none of
+        # its links and says so; a row's Check still marks, one link at a time, on the operator's word.
+        for kind in [k for k, xs in dead.items() if len(xs) >= 3 and len(xs) * 2 > answered[k]]:
+            dead.pop(kind)
+            stop[kind] = "suspect"
         with _api_lock:
             ps = deps.get("panel_settings") or {}
             idx = _vk_raw_index(ps)
             # A newer answer about the link (a row's Check during the run) decides over the run's own.
-            marked = sum(1 for eid, url in dead
+            marked = sum(1 for eid, url in itertools.chain(*dead.values())
                          if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))
             if marked:
                 ps["vk_pool_rev"] = int(ps.get("vk_pool_rev") or 0) + 1
-            ps["vk_check"] = {"at": int(time.time()), "state": state, **({"next": stop} if stop else {})}
+            ps.pop("vk_check", None)                  # VK's own check, gone in 1.8.14
+            ps["call_check"] = {"at": int(time.time()), **({"stop": stop} if stop else {}), **({"next": stop_at} if stop_at else {})}
             _vk_check_save(deps, ps, roster_path, marked)
         _VK_CHECK["running"] = False
         _invalidate_state_cache()
-    log(LOG_INFO, "VK link check: %d to ask, %d marked dead, %s", len(todo), marked, state)
+    log(LOG_INFO, "call link check: %d to ask, %d marked dead, %s", len(todo), marked,
+        ", ".join("%s: %s" % x for x in stop.items()) or "done")
 
 
 def _vk_check_one(deps, e):
     """A row's Check: any link, dead included. Dead on a live link marks it (its holders moved in the same save);
     alive on a link the CHECK marked dead revives it; one the operator marked dead stays theirs. The rest changes
     nothing. Called WITHOUT _api_lock (see _SELF_LOCKING_POST)."""
-    h = _wdtt_vk_hash(e["url"])
-    # VK links only (card calls; the operator 2026-12-16: Teams/Dion checks → 1.8.14): VK asked about a Teams code could call it dead
-    v = _vk_verdict(h) if _VK_HASH_RE.fullmatch(h) and _call_kind(e["url"]) == "vk" else "unknown"
+    v = _call_verdict(e["url"])
     _vk_note(e["id"], e["url"], v)
     out = {"verdict": v, "moved": 0, "marked": False, "revived": False, "operator_dead": False, "was_dead": e["dead"]}
     if v in ("alive", "dead"):
@@ -5230,8 +5297,8 @@ def _vk_check_one(deps, e):
 
 def _vk_check_loop(deps):
     """The checker thread. Idle, it looks every VK_CHECK_TICK whether an automatic run is due — switched on, a live
-    link, VK_CHECK_EVERY past the last finished run (at once when that is already past) — and wakes at once for
-    "Check all". An empty pool or the switch off asks VK nothing and writes nothing."""
+    VK Teams or Dion link, VK_CHECK_EVERY past the last finished run (at once when that is already past) — and wakes at once for
+    "Check all". No such link or the switch off asks nothing and writes nothing."""
     wait = VK_CHECK_SETTLE                            # the first automatic run waits for the start to settle; "Check all" never does
     while True:
         try:
@@ -5240,14 +5307,13 @@ def _vk_check_loop(deps):
             if manual:                                # cleared only when it fired: a kick landing just after a timeout stays
                 _VK_CHECK["kick"].clear()
             ps = deps.get("panel_settings") or {}
-            last = ps.get("vk_check") if isinstance(ps.get("vk_check"), dict) else {}
-            due = (ps.get("vk_check_auto") is not False and time.time() >= int(last.get("at") or 0) + VK_CHECK_EVERY
-                   and any(e["kind"] == "vk" for e in _vk_pool_live(ps)))
+            due = (ps.get("vk_check_auto") is not False and time.time() >= int(_call_check_last(ps).get("at") or 0) + VK_CHECK_EVERY
+                   and _call_check_todo(ps))
             if manual or due:
                 _vk_check_run(deps, manual)
         except Exception as ex:                       # the thread must outlive any one bad run
             _VK_CHECK["running"] = False
-            log(LOG_WARNING, "VK link check: %s", ex)
+            log(LOG_WARNING, "call link check: %s", ex)
             time.sleep(VK_CHECK_TICK)
 
 
@@ -35929,7 +35995,7 @@ def api(method, path, qs, body, deps):
             url = _call_link_canon(e.get("url"))[:VK_LINK_MAXLEN]   # card calls: one Teams call / Dion room in any case is one row
             if not url:
                 continue
-            # Validated by shape here; whether VK still knows the call is the alive check's job (_vk_check_run).
+            # Validated by shape here; whether a VK Teams or Dion link still works is the alive check's job (_vk_check_run).
             # ⚠️ THE USERS DOOR'S OWN RULE FIRST (_VK_CALL_RE). The pool checked the hash alone, so it took an http:// link,
             # a #fragment or an extra path segment — handed to every new user, and from then on each save of that user's
             # links (the Manage sheet, the app's device call) was refused as "Not a VK call link". The hash rule stays on top.
@@ -35985,13 +36051,13 @@ def api(method, path, qs, body, deps):
         return 200, {"ok": True, "data": {"pool": _vk_pool_list(ps), "rev": ps["vk_pool_rev"], "reassigned": moved}}   # as read: an old row dead
 
     if method == "POST" and path == "/api/vk-pool/check":
-        # ⚠️ RUNS WITHOUT _api_lock (_SELF_LOCKING_POST): a row check waits seconds on VK, and every sync would 503
+        # ⚠️ RUNS WITHOUT _api_lock (_SELF_LOCKING_POST): a row check waits seconds on the provider, and every sync would 503
         # meanwhile. It takes the lock itself, only to read the entry and to write the answer.
         eid = str(body.get("id") or "").strip()
         if not eid:                                  # "Check all": hand it to the checker thread and return
             if _VK_CHECK["running"] or _VK_CHECK["kick"].is_set():   # a run going, or one asked for and not begun
                 return 200, {"ok": True, "data": {"started": False, "checking": True}}
-            if not any(e["kind"] == "vk" for e in _vk_pool_live(deps.get("panel_settings") or {})):   # VK links are the ones asked
+            if not _call_check_todo(deps.get("panel_settings") or {}):
                 return 200, {"ok": True, "data": {"started": False, "checking": False}}
             _VK_CHECK["kick"].set()
             return 200, {"ok": True, "data": {"started": True}}
@@ -36013,7 +36079,7 @@ def api(method, path, qs, body, deps):
         deps["panel_settings"] = ps
         save_critical(deps.get("panel_settings_path") or "", json.dumps(ps, indent=2) + "\n")
         if on != was:
-            ev_append(roster_path, "settings", "", "Turned the VK link check on" if on else "Turned the VK link check off", "")
+            ev_append(roster_path, "settings", "", "Turned the call link check on" if on else "Turned the call link check off", "")
         return 200, {"ok": True, "data": {"vk_check_auto": on}}
 
     if method == "POST" and path == "/api/vk-pool/per-user":

@@ -138,7 +138,7 @@ export const api = {
   vkPoolPerUser(n) { return this.post("/api/vk-pool/per-user", { n }); },   // how many pool links a NEW user gets
   vkPoolGet() { return this.get("/api/vk-pool"); },                        // the pool itself + the check's answers (the poll carries only its rev and a live count)
   vkPoolResults() { return this.get("/api/vk-pool/results"); },            // the check's answers alone, while a run is going
-  vkCheck(id) { return this.post("/api/vk-pool/check", id ? { id } : {}); },   // ask VK about one link (any, dead included), or start "Check all"
+  vkCheck(id) { return this.post("/api/vk-pool/check", id ? { id } : {}); },   // check one link (VK Teams or Dion, dead included), or start "Check all"
   vkCheckAuto(on) { return this.post("/api/vk-pool/check-auto", { on }); },    // the every-6-hours switch
   userVkPoolAdd(id) { return this.post("/api/user/vk-pool-add", { id }); },  // give this user one more link from the pool
   subVault() { return this.get("/api/sub/vault"); },

@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Self-test — the VK link pool with no size limit, bare hashes, the pool out of the poll, and the alive check (S12b).
+"""Self-test — the call-link pool with no size limit, bare hashes, the pool out of the poll, and the alive check (S12b; since
+1.8.14 it asks about VK Teams links and Dion rooms, and no more about VK's own).
 
-Drives the REAL panel over HTTP against a stub of VK's API (SWG_PANEL_VK_API), with the check's timings shortened:
+Drives the REAL panel over HTTP against a stub of both providers (SWG_PANEL_DION_API, SWG_PANEL_TEAMS_API,
+SWG_PANEL_OKCALLS_API), with the check's timings shortened. The run's own rules are shown on Dion rooms, one request each:
 
   [1]  a pool of 100 links is saved and read back whole — no 64 cap
   [2]  a bare hash becomes https://vk.ru/call/join/<hash> on every server entry path (pool save, user vk_link, user
@@ -14,26 +16,36 @@ Drives the REAL panel over HTTP against a stub of VK's API (SWG_PANEL_VK_API), w
   [6]  a row check revives a link the CHECK marked dead, and leaves one the OPERATOR marked dead as it is
   [7]  the editor's save keeps `dead_by` on a link still dead under its URL, drops it on an un-mark, and never takes
        it from the body
-  [8]  a run racing an edit: a link edited while VK was being asked about it is not marked
+  [8]  a run racing an edit: a link edited while it was being asked about is not marked
   [9]  a run's dead marks are saved together: one event for three links, their holders moved
-  [10] golden: an empty pool asks VK nothing and writes nothing across the settle and a whole period
+  [10] golden: an empty pool asks nothing and writes nothing across the settle and a whole period
   [17] "Check all" runs at once, even in the minute after a start (the settle delays only the automatic run)
   [11] the switch off: no automatic run; [12] switched off mid-run: the run stops
   [13] captcha and flood control stop a run ("limited"), no answer stops it ("failed"); later links are not asked
   [14] "Check all" while a run is going starts nothing; with no live link it starts nothing
   [15] a link's answer is shown only while it still holds the URL that was asked about
-  [16] a row check waits on VK WITHOUT holding the panel's lock: another save goes through meanwhile
+  [16] a row check waits for its answer WITHOUT holding the panel's lock: another save goes through meanwhile
   [18] a save that does not say it was built from GET /api/vk-pool (a tab running the pre-S12b editor) is refused
   [19] a newer answer about a link (a row's Check during the run) decides over the run's own dead verdict  (in-process)
-  [20] every ask is paced, a row's included: two row checks at once ask VK at least the gap apart
-  [21] an answer of a shape VK never gave (a string response, an infinite error code) reads unknown; the run goes on
-  [22] one dropped connection is asked again, not taken for "VK didn't answer"
-  [23] a run that VK stopped resumes at the link it stopped on
+  [20] every ask is paced, a row's included: two row checks at once ask at least the gap apart
+  [21] an answer of an unknown shape (a string, a room status that is no text, a 404 that is not Dion's own) reads unknown; the
+       run goes on
+  [22] one dropped connection is asked again, not taken for "didn't answer"
+  [23] a run that was stopped resumes at the link it stopped on
   [24] a row's dead answer about a link edited meanwhile says nothing was marked
   [25] the panel settings save no longer echoes the pool
   [26] GET /api/vk-pool reads the rev before the pool (a torn read is refused, never accepted)  (in-process)
   [27] the automatic run waits out the settle after a start
-  [28] a run that finds most of the pool dead marks nothing and says so ("suspect"); a row's Check still marks
+  [28] a run that finds most of a provider's links dead marks none of them and says so ("suspect"), however many of another
+       provider's live beside them; a row's Check still marks
+  [31] VK Teams: a guest joins by the link's code and hangs up the conversation the answer named; one guest serves the next link
+  [32] …"join_link.decode_error" twice marks it dead, the second time asked by a NEW guest; a guest VK has forgotten, or guests
+       closed (9005), reads unknown and marks nothing, and that guest is not used again
+  [33] …a calls server other than OK's is sent nothing; a join that got no answer is not made twice
+  [34] a limit ends that provider's part of a run only: the other's links are still asked, and the state names who stopped
+  [35] VK's own links are asked about nowhere: no run with only them, a row's Check says unknown, no request leaves; one 1.8.11's check
+       marked dead is marked alive by hand
+  [36] what an earlier version stored about its VK check is neither served nor kept
   [29] a row an older build stored that the users door refuses, unchanged, does not refuse a save of another; edited,
        or a new link of that shape, is refused (1.8.12)  (in-process)
   [30] …and that row is DEAD, read so where the pool is read: not live, never picked, a holder's copy replaced at the
@@ -57,29 +69,40 @@ PLANTS = {   # name: (old text, planted text)
     "limit": ('    return out\n\n\ndef _vk_pool_live', '    return out[:64]\n\n\ndef _vk_pool_live'),
     "norm-off": ('    return VK_JOIN_URL + s if _VK_HASH_RE.fullmatch(s) else s', '    return s'),
     "poll-pool": ('    out = {k: v for k, v in ps.items() if k != "vk_pool"}', '    out = dict(ps)'),
-    "one-ask": ('    v = _vk_ask(h)\n    if v != "dead":\n        return v', '    v = _vk_ask(h)\n    if True:\n        return v'),
-    "captcha-dead": ('    if code in (951, 954) or 9000', '    if code in (951, 954, 14) or 9000'),
+    "one-ask": ('    v = _call_ask(kind, key)\n    if v != "dead":\n        return v', '    v = _call_ask(kind, key)\n    if True:\n        return v'),
+    "bare-404": ('    if a and a[0] == 404 and _call_field(a, "code") == "404":', '    if a and a[0] == 404:'),
+    "limit-missed": ('    return "limited" if a[0] == 429 or', '    return "limited" if False and a[0] == 429 or'),
+    "no-hangup": ('        if _okcalls("vchat.hangupConversation", conversationId=cid, session_key=g[1], reason="HUNGUP") is None:', '        if False:'),
+    "guest-each": ('        _VK_CHECK["guest"] = g\n        return "alive"', '        return "alive"'),
+    "dead-keeps-guest": ('    g, _VK_CHECK["guest"] = _VK_CHECK["guest"], None', '    g = _VK_CHECK["guest"]'),
+    "any-error-dead": ('    return "dead" if "join_link.decode_error" in said or "call not found" in said else _call_refusal(a)', '    return "dead" if said else _call_refusal(a)'),
+    "any-server": ('    if not tok or _call_field(a, "results", "apiServer").rstrip("/") != OKCALLS_SERVER:', '    if not tok:'),
+    "join-twice": ('    a = _okcalls("vchat.joinConversationByLink", tries=1,', '    a = _okcalls("vchat.joinConversationByLink", tries=2,'),
+    "stop-all": ('            if kind in stop:\n', '            if stop:\n'),
+    "suspect-pool": ('if len(xs) >= 3 and len(xs) * 2 > answered[k]]:', 'if len(xs) >= 3 and len(xs) * 2 > sum(answered.values())]:'),
+    "old-mark-stuck": ('            dead = bool(e.get("dead"))\n', '            dead = bool(e.get("dead")) or (kind == "vk" and prev.get("dead_by") == "check")\n'),
+    "vk-asked": ('CALL_CHECK_KINDS = ("teams", "dion")', 'CALL_CHECK_KINDS = ("teams", "dion", "vk")'),
+    "old-state-served": ('    out.pop("vk_check", None) ', '    pass '),
+    "old-state-kept": ('            ps.pop("vk_check", None) ', '            pass '),
     "no-stop": ('            elif v in ("limited", "neterr"):', '            elif v in ():'),
-    "skip-off": ('    todo = [(e["id"], e["url"]) for e in _vk_pool_live(ps0)]', '    todo = [(e["id"], e["url"]) for e in _vk_pool_list(ps0)]'),
+    "skip-off": ('for e in _vk_pool_live(ps) if e["kind"] in CALL_CHECK_KINDS]', 'for e in _vk_pool_list(ps) if e["kind"] in CALL_CHECK_KINDS]'),
     "revive-any": ('    if not dead and e.get("dead") and e.get("dead_by") == "check":', '    if not dead and e.get("dead"):'),
     "body-deadby": ('if dead and prev.get("dead_by") == "check" and prev.get("url") == url else {})',
                     'if dead and (e.get("dead_by") == "check" or prev.get("dead_by") == "check") else {})'),
     "keep-off": ('if dead and prev.get("dead_by") == "check" and prev.get("url") == url else {})', 'if False else {})'),
     "commit-by-id": ('        return False                                  # edited while it was being asked about\n', '        pass\n'),
-    "commit-per-link": ('            if v == "dead":\n                dead.append((eid, url))',
+    "commit-per-link": ('            if v == "dead":\n                dead.setdefault(kind, []).append((eid, url))',
                         '            if v == "dead":\n                with _api_lock:\n                    _ps = deps.get("panel_settings") or {}\n'
                         '                    if _vk_mark(_vk_raw_index(_ps).get(eid), url, True):\n'
                         '                        _ps["vk_pool_rev"] = int(_ps.get("vk_pool_rev") or 0) + 1\n'
                         '                        _vk_check_save(deps, _ps, roster_path, 1)'),
-    "empty-runs": ('            due = (ps.get("vk_check_auto") is not False and time.time() >= int(last.get("at") or 0) + VK_CHECK_EVERY\n'
-                   '                   and any(e["kind"] == "vk" for e in _vk_pool_live(ps)))',
-                   '            due = (ps.get("vk_check_auto") is not False and time.time() >= int(last.get("at") or 0) + VK_CHECK_EVERY)'),
+    "empty-runs": ('                   and _call_check_todo(ps))', '                   and True)'),
     "auto-ignored": ('            due = (ps.get("vk_check_auto") is not False and time.time()', '            due = (True and time.time()'),
     "switch-midrun": ('            if not manual and ps.get("vk_check_auto") is False:', '            if False:'),
     "running-guard": ('            if _VK_CHECK["running"] or _VK_CHECK["kick"].is_set():   # a run going, or one asked for and not begun\n'
                       '                return 200, {"ok": True, "data": {"started": False, "checking": True}}\n', ''),
     "default-off": ('            due = (ps.get("vk_check_auto") is not False and time.time()', '            due = (ps.get("vk_check_auto") is True and time.time()'),
-    "nolive-guard": ('            if not any(e["kind"] == "vk" for e in _vk_pool_live(deps.get("panel_settings") or {})):   # VK links are the ones asked\n'
+    "nolive-guard": ('            if not _call_check_todo(deps.get("panel_settings") or {}):\n'
                      '                return 200, {"ok": True, "data": {"started": False, "checking": False}}\n', ''),
     "res-anyurl": ('if at >= cut and urls.get(k) == u}', 'if at >= cut and k in urls}'),
     "settle-sleep": ('    wait = VK_CHECK_SETTLE ', '    time.sleep(VK_CHECK_SETTLE); wait = VK_CHECK_TICK '),
@@ -99,78 +122,105 @@ PLANTS = {   # name: (old text, planted text)
     "newer-off": ('                         if (_VK_CHECK["res"].get(eid) or (0, "dead"))[1] == "dead" and _vk_mark(idx.get(eid), url, True))',
                   '                         if _vk_mark(idx.get(eid), url, True))'),
     "pace-off": ('            if gap <= 0:\n                try:', '            if True:\n                try:'),
-    "shape-off": ('    r = a.get("response") if isinstance(a, dict) else None\n    tok = r.get("token") if isinstance(r, dict) else None',
-                  '    tok = (a.get("response") or {}).get("token")'),
-    "overflow-off": ('    except (TypeError, ValueError, OverflowError):\n        code = 0', '    except (TypeError, ValueError):\n        code = 0'),
-    "retry-off": ('    for again in (1, 0):', '    for again in (0,):'),
+    "shape-off": ('        v = v.get(k) if isinstance(v, dict) else None', '        v = v.get(k)'),
+    "retry-off": ('    for left in range(tries - 1, -1, -1):', '    for left in (0,):'),
     "resume-off": ('    todo = todo[at:] + todo[:at]', '    todo = todo'),
     "marked-on": ('"moved": 0, "marked": False,', '"moved": 0, "marked": v == "dead",'),
     "echo-pool": ('                     "data": {**{k: v for k, v in cur.items() if k != "vk_pool"},', '                     "data": {**cur,'),
     "torn-get": ('    rev = int(ps.get("vk_pool_rev") or 0)\n    return 200, {"ok": True, "data": {"pool": _vk_pool_list(ps), "rev": rev,',
                  '    pool = _vk_pool_list(ps)\n    return 200, {"ok": True, "data": {"pool": pool, "rev": int(ps.get("vk_pool_rev") or 0),'),
-    "suspect-off": ('        if len(dead) >= 3 and len(dead) * 2 > answered:', '        if False:'),
+    "suspect-off": ('if len(xs) >= 3 and len(xs) * 2 > answered[k]]:', 'if False]:'),
     "settle-zero": ('    wait = VK_CHECK_SETTLE ', '    wait = 0 '),
     "lock-held": ('            if path in _LOCKLESS_POST or path in _SELF_LOCKING_POST:', '            if path in _LOCKLESS_POST:'),
 }
 
-J = "https://vk.ru/call/join/"
+J, T, V = "https://dion.vc/event/", "https://calls.myteam.mail.ru/join/", "https://vk.ru/call/join/"
 def H(kind, n):
-    """A stub hash: the first two letters say how the stub answers, the rest make it unique and long enough."""
+    """A stub room, code or hash: the first two letters say how the stub answers, the rest make it unique and long enough."""
     return "%s%s%04d" % (kind, "x" * 14, n)
 
 
-# ── the stub of VK's API ──────────────────────────────────────────────────────────────────────────────────────
+# ── the stub of the two providers ──
 class Stub:
     def __init__(self):
-        self.log = []                                 # (method, hash) of every request, in order
-        self.previews = {}                            # hash → getCallPreview count
-        self.flipped = set()                          # FP hashes that now answer alive
-        self.hold = {}                                # hash → (reached Event, release Event): block on that preview
-        self.tokens = []                              # (monotonic time, hash) of every token request
-        self.firsts = set()                           # RS / C1 hashes already answered once
+        self.log = []                                 # (what, key) of every request about a link, in order
+        self.previews = {}                            # key → how often it was asked about
+        self.flipped = set()                          # FP rooms that now answer alive
+        self.hold = {}                                # key → (reached Event, release Event): block on that ask
+        self.tokens = []                              # (monotonic time, room) of every room request
+        self.firsts = set()                           # RS / C1 rooms already answered once
+        self.guests = 0                               # VK Teams guests made
+        self.guest_mode = ""                          # how a new guest is refused: "limit" | "server" (another calls server)
+        self.left = []                                # (session, conversation) of every hang-up
+        self.forgot = set()                           # sessions VK no longer knows
         self.lock = threading.Lock()
 
-    def answer(self, method, h):
+    def dion(self, h):
         kind = h[:2]
         with self.lock:
-            self.log.append((method, h))
-        if kind == "NE":
-            return 500, {}
-        if method == "auth.getAnonymToken":
-            with self.lock:
-                self.tokens.append((time.monotonic(), h))
-                first = h not in self.firsts
-                self.firsts.add(h)
-            if kind == "RS" and first:
-                return None, None                     # the connection is dropped, no answer
-            if kind == "C1" and first:
-                return 200, {"error": {"error_code": 14, "error_msg": "Captcha needed"}}
-            if kind == "WR":
-                return 200, {"response": "ok"}
-            if kind == "WI":
-                return 200, {"error": {"error_code": float("inf"), "error_msg": "?"}}
-            if kind == "CP":
-                return 200, {"error": {"error_code": 14, "error_msg": "Captcha needed"}}
-            if kind == "FL":
-                return 200, {"error": {"error_code": 9, "error_msg": "Flood control"}}
-            return 200, {"response": {"token": "tok-" + h}}
-        with self.lock:
+            self.log.append(("room", h))
+            self.tokens.append((time.monotonic(), h))
             self.previews[h] = n = self.previews.get(h, 0) + 1
+            first = h not in self.firsts
+            self.firsts.add(h)
         held = self.hold.get(h)
-        if held and (kind == "HA" or n == 2):         # HA: its first preview; HD: the confirming second one
+        if held and (kind == "HA" or n == 2):         # HA: its first ask; HD: the confirming second one
             held[0].set()
             held[1].wait(30)
-        alive = {"response": {"user_id": 7, "secret": "s3cr3t"}}
-        dead = {"error": {"error_code": 954, "error_msg": "Invalid join link"}}
-        if kind in ("AL", "HA", "RS", "C1"):
-            return 200, alive
-        if kind in ("DX", "HD"):
-            return 200, dead
-        if kind == "D1":
-            return 200, dead if n == 1 else alive
-        if kind == "FP":
-            return 200, alive if h in self.flipped else dead
-        return 200, {"response": {}}
+        alive, dead = (200, {"id": "e1", "status": "active"}), (404, {"code": 404, "message": "Объект не найден"})
+        if kind == "NE":
+            return 500, {}
+        if kind == "RS" and first:
+            return None, None                         # the connection is dropped, no answer
+        if kind == "CP" or (kind == "C1" and first):
+            return 403, {"code": 403, "message": "Captcha needed"}
+        if kind == "FL":
+            return 429, {}
+        if kind == "WR":
+            return 200, "ok"
+        if kind == "WI":
+            return 200, {"id": "e1", "status": float("inf")}
+        if kind == "B4":
+            return 404, {}                            # a moved address: no word of Dion's own about the room
+        if kind in ("DX", "HD") or (kind == "D1" and n == 1) or (kind == "FP" and h not in self.flipped):
+            return dead
+        return alive
+
+    def teams(self, path, body):
+        f = {k: v[0] for k, v in parse_qs(body).items()}
+        if path == "/teams/rapi/auth/guest":
+            if self.guest_mode == "limit":
+                return 200, {"status": {"code": 42900, "reason": "Rate limit exceeded"}}
+            with self.lock:
+                self.guests += 1
+                return 200, {"status": {"code": 20000}, "results": {"token": "g%d" % self.guests, "sn": "sn", "ts": 1}}
+        if path == "/teams/wim/aim/startSession":
+            return 200, {"response": {"statusCode": 200, "data": {"aimsid": "aim-" + f["a"]}}}
+        if path == "/teams/rapi/okcalls/getAuthToken":
+            return 200, {"status": {"code": 20000}, "results": {"token": "ct-" + json.loads(body)["aimsid"],
+                         "apiServer": "https://example.com" if self.guest_mode == "server" else "https://calls.okcdn.ru/"}}
+        if f.get("method") == "auth.anonymLogin":
+            with self.lock:
+                self.log.append(("login", ""))
+            return 200, {"session_key": "sk-" + json.loads(f["session_data"])["auth_token"]}
+        if f.get("method") == "vchat.hangupConversation":
+            self.left.append((f["session_key"], f["conversationId"]))
+            return 200, {}
+        code = f.get("joinLink") or ""
+        with self.lock:
+            self.log.append(("join", code))
+            self.previews[code] = self.previews.get(code, 0) + 1
+        if f["session_key"] in self.forgot:
+            return 200, {"error_code": 102, "error_msg": "PARAM_SESSION_EXPIRED"}
+        if f["anonymToken"] not in f["session_key"] or code[:2] == "GC":
+            return 200, {"error_code": 9005, "error_msg": "anonymous calls are disabled"}
+        if code[:2] == "TX":
+            return 200, {"error_code": 1114, "error_msg": "VCHAT_DETAILED_ERROR : join_link.decode_error"}
+        if code[:2] == "TL":
+            return 200, {"error_code": 9, "error_msg": "Flood control"}
+        if code[:2] == "TN":
+            return None, None
+        return 200, {"id": "conv-" + code, "turn_server": {}}
 
     def asked(self, h):
         with self.lock:
@@ -179,17 +229,17 @@ class Stub:
 
 def start_stub(stub):
     class Hd(BaseHTTPRequestHandler):
-        def do_POST(self):
-            u = urlparse(self.path)
-            q = parse_qs(u.query)
-            link = (q.get("link") or [""])[0]
-            code, obj = stub.answer(u.path.rsplit("/", 1)[-1], link.rsplit("/", 1)[-1])
+        def send(self, code, obj):
             if code is None:
                 self.close_connection = True
                 return
             raw = json.dumps(obj).encode()
             self.send_response(code); self.send_header("Content-Length", str(len(raw))); self.end_headers()
             self.wfile.write(raw)
+        def do_GET(self):
+            self.send(*stub.dion(self.path.rsplit("/", 1)[-1]))
+        def do_POST(self):
+            self.send(*stub.teams(self.path, self.rfile.read(int(self.headers.get("Content-Length") or 0)).decode()))
         def log_message(self, *a):
             pass
     srv = ThreadingHTTPServer(("127.0.0.1", 0), Hd)
@@ -219,14 +269,18 @@ def run(server):
     json.dump({"nodes_path": D + "/state/nodes.json", "roster_path": D + "/state/users.json",
                "panel_settings_path": D + "/state/panel-settings.json", "config_dir": D + "/conf", "stats_dir": D + "/stats",
                "store_configs": False}, open(os.path.join(D, "fleet.json"), "w"))
-    json.dump({"vk_pool": [{"id": "seed", "url": J + H("AL", 3001), "dead": False, "added": 1}], "vk_pool_rev": 1},
+    json.dump({"vk_pool": [{"id": "seed", "url": J + H("AL", 3001), "dead": False, "added": 1},
+                           {"id": "vkold", "url": V + H("ZV", 9), "dead": True, "dead_by": "check", "added": 1}], "vk_pool_rev": 1,
+               "vk_check": {"at": 1, "state": "limited", "next": "seed"}},
               open(D + "/state/panel-settings.json", "w"))   # a pool from before the start: its run waits out the settle
     stub = Stub(); ss = start_stub(stub)
     PORT = free_port()
     EVERY, SETTLE = 4.0, 6.0
     env = dict(os.environ, SWG_PANEL_FLEET=D + "/fleet.json", SWG_PANEL_WEB=ROOT, SWG_PANEL_HOST="127.0.0.1",
                SWG_PANEL_PORT=str(PORT), SWG_PANEL_AUTH="", SWG_PANEL_TLS_CERT="", SWG_PANEL_TLS_KEY="", SWG_NO_REEXEC="1",
-               SWG_PANEL_VK_API="http://127.0.0.1:%d/method/" % ss.server_address[1],
+               SWG_PANEL_DION_API="http://127.0.0.1:%d/room/" % ss.server_address[1],
+               SWG_PANEL_TEAMS_API="http://127.0.0.1:%d/teams/" % ss.server_address[1],
+               SWG_PANEL_OKCALLS_API="http://127.0.0.1:%d/ok" % ss.server_address[1],
                SWG_PANEL_VK_CHECK_GAP="0.05", SWG_PANEL_VK_CHECK_AGAIN="0.2",
                SWG_PANEL_VK_CHECK_EVERY=str(EVERY), SWG_PANEL_VK_CHECK_SETTLE=str(SETTLE))
     srv = subprocess.Popen([sys.executable, server], env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -258,15 +312,15 @@ def run(server):
         return call("POST", "/api/vk-pool/check", {"id": e["id"]})[1].get("data") or {}
     def check_all_and_wait():
         # every run here asks at least one link, so its end is: not checking, and the answers' seq moved past `before`
-        before = (ps_poll().get("vk_check") or {}).get("seq") or 0
+        before = (ps_poll().get("call_check") or {}).get("seq") or 0
         r = call("POST", "/api/vk-pool/check", {})[1]["data"]
         for _ in range(300):
-            ck = ps_poll().get("vk_check") or {}
+            ck = ps_poll().get("call_check") or {}
             if not ck.get("checking") and (ck.get("seq") or 0) > before:
                 break
             time.sleep(0.1)
         time.sleep(0.2)
-        return r, ps_poll().get("vk_check") or {}
+        return r, ps_poll().get("call_check") or {}
     def events(verb):
         try:
             return [x for x in (json.loads(l) for l in open(D + "/state/events.jsonl") if l.strip()) if x.get("verb") == verb or x.get("action") == verb]
@@ -283,24 +337,32 @@ def run(server):
         else:
             check("the panel came up", False); return fails
 
+        check("[36] the state of an earlier version's VK check is not served", "vk_check" not in ps_poll()
+              and set(ps_poll()["call_check"]) == {"checking", "cur", "seq"}, ps_poll().get("call_check"))
         # [27] the automatic run waits out the settle: the seeded pool has never been checked, yet nothing is asked
         time.sleep(2.0)
         check("[27] the automatic run waits out the settle after a start", not stub.asked(H("AL", 3001)), stub.log[:2])
+        old = by_url(V + H("ZV", 9)) or {}
+        save_pool([dict(e, dead=False) if e["id"] == "vkold" else e for e in get_pool()["pool"]])
+        new = by_url(V + H("ZV", 9)) or {}
+        check("[35] a VK link an earlier version's check marked dead is freed by hand", old.get("dead_by") == "check" and new.get("dead") is False
+              and "dead_by" not in new and ps_poll()["vk_pool_live"] == 2, (old, new, ps_poll().get("vk_pool_live")))
         # [17] "Check all" inside the settle runs at once
         t0 = time.time()
         save_pool([{"url": J + H("AL", 1)}])
         call("POST", "/api/vk-pool/check", {})
         for _ in range(40):
-            if (settings_file().get("vk_check") or {}).get("at"):
+            if (settings_file().get("call_check") or {}).get("at"):
                 break
             time.sleep(0.1)
         check("[17] \"Check all\" runs at once after a start", stub.asked(H("AL", 1)) and time.time() - t0 < 1.5, time.time() - t0)
+        check("[36] …and a run drops it from the file", "vk_check" not in settings_file(), settings_file().get("vk_check"))
         # [10] golden: an empty pool, the switch on by default — the settle and a whole period pass, nothing is asked
         save_pool([])
-        n_log, ck0 = len(stub.log), settings_file().get("vk_check")
+        n_log, ck0 = len(stub.log), settings_file().get("call_check")
         time.sleep(SETTLE + EVERY + 1.5)
-        check("[10] an empty pool asks VK nothing", len(stub.log) == n_log, stub.log[n_log:n_log + 3])
-        check("[10] …and writes no check state", settings_file().get("vk_check") == ck0, (ck0, settings_file().get("vk_check")))
+        check("[10] an empty pool asks nothing", len(stub.log) == n_log, stub.log[n_log:n_log + 3])
+        check("[10] …and writes no check state", settings_file().get("call_check") == ck0, (ck0, settings_file().get("call_check")))
         # [11] on by default: nobody has touched the switch, a live link gets its automatic run; nothing is stored for it
         check("[11] the switch is stored nowhere until it is used", "vk_check_auto" not in settings_file() and "vk_check_auto" not in ps_poll())
         save_pool([{"url": J + H("AL", 2)}])
@@ -310,7 +372,7 @@ def run(server):
             time.sleep(0.1)
         check("[11] the switch is on by default: the automatic run comes", stub.asked(H("AL", 2)))
         for _ in range(50):
-            if not ps_poll()["vk_check"].get("checking"):
+            if not ps_poll()["call_check"].get("checking"):
                 break
             time.sleep(0.1)
         save_pool([])
@@ -325,14 +387,15 @@ def run(server):
 
         # [2] a bare hash on every server entry path
         a, b, c, d, e = H("AL", 1001), H("DX", 1002), H("D1", 1003), H("AL", 1004), H("FP", 1005)
-        code, r = save_pool([{"url": a}, {"url": J + b}, {"url": J + c}, {"url": J + d, "dead": True}, {"url": J + e}])
+        bare = H("ZB", 1001)
+        code, r = save_pool([{"url": bare}, {"url": J + a}, {"url": J + b}, {"url": J + c}, {"url": J + d, "dead": True}, {"url": J + e}])
         urls = [x["url"] for x in get_pool()["pool"]]
-        check("[2] a bare hash in the pool becomes its link", code == 200 and J + a in urls and a not in urls, (code, r, urls[:2]))
+        check("[2] a bare hash in the pool becomes its link", code == 200 and V + bare in urls and bare not in urls, (code, r, urls[:2]))
         check("[2] a full link is stored as typed", J + b in urls)
         check("[2] a 15-character hash is refused in the pool", save_pool([{"url": "A" * 15}])[0] == 400)
         # …and a link the users door refuses is refused by the pool too: the pool's own check was the hash alone, so it
         # took these and handed them to every new user, whose saves were then refused (1.8.12: one check for both doors)
-        door_no = ["http://vk.com/call/join/" + H("HT", 1), J + H("FR", 2) + "#frag", J + H("SG", 3) + "/extra",
+        door_no = ["http://vk.com/call/join/" + H("HT", 1), V + H("FR", 2) + "#frag", V + H("SG", 3) + "/extra",
                    "https://example.com/call/join/" + H("EX", 4)]
         pool_codes = [save_pool([{"url": u}])[0] for u in door_no]
         check("[2] a link the users door refuses is refused by the pool's save as well (http://, a #fragment, a path after "
@@ -342,9 +405,9 @@ def run(server):
         uid = sorted(users())[0]
         h1, h2 = H("ZZ", 1), H("ZZ", 2)
         code, r = call("POST", "/api/users/update", {"id": uid, "vk_link": h1})
-        check("[2] a bare hash as a user's link becomes its link", code == 200 and users()[uid].get("vk_link") == J + h1, (code, r))
-        code, r = call("POST", "/api/users/update", {"id": uid, "vk_links": [h2, J + h1]})
-        check("[2] a bare hash in a user's links becomes its link", code == 200 and users()[uid].get("vk_links") == [J + h2, J + h1], users()[uid].get("vk_links"))
+        check("[2] a bare hash as a user's link becomes its link", code == 200 and users()[uid].get("vk_link") == V + h1, (code, r))
+        code, r = call("POST", "/api/users/update", {"id": uid, "vk_links": [h2, V + h1]})
+        check("[2] a bare hash in a user's links becomes its link", code == 200 and users()[uid].get("vk_links") == [V + h2, V + h1], users()[uid].get("vk_links"))
         check("[2] a 15-character hash is refused for a user", call("POST", "/api/users/update", {"id": uid, "vk_link": "B" * 15})[0] == 400)
         check("[2] …and the users door refuses each link the pool refuses above (the same rule, not a stricter one)",
               [call("POST", "/api/users/update", {"id": uid, "vk_links": [u]})[0] for u in door_no] == [400] * len(door_no))
@@ -352,7 +415,7 @@ def run(server):
         # [3] the poll
         ps = ps_poll()
         check("[3] the poll carries no vk_pool", "vk_pool" not in ps, list(ps)[:5])
-        check("[3] …but the live count and the rev", ps.get("vk_pool_live") == 4 and ps.get("vk_pool_rev") == get_pool()["rev"],
+        check("[3] …but the live count and the rev", ps.get("vk_pool_live") == 5 and ps.get("vk_pool_rev") == get_pool()["rev"],
               (ps.get("vk_pool_live"), ps.get("vk_pool_rev")))
 
         # [4] row checks against the stub
@@ -415,13 +478,13 @@ def run(server):
         pool = get_pool()["pool"] + [{"url": J + ha}]
         save_pool(pool)
         t = threading.Thread(target=row_check, args=(J + ha,)); t.start()
-        check("[16] (the row check reached VK)", stub.hold[ha][0].wait(10))
+        check("[16] (the row check reached the provider)", stub.hold[ha][0].wait(10))
         t0 = time.time()
         try:
             code, _ = call("POST", "/api/vk-pool/per-user", {"n": 3}, timeout=3)
         except Exception:
             code = 0
-        check("[16] another save goes through while a row check waits on VK", code == 200 and time.time() - t0 < 2.5, (code, time.time() - t0))
+        check("[16] another save goes through while a row check waits for its answer", code == 200 and time.time() - t0 < 2.5, (code, time.time() - t0))
         stub.hold[ha][1].set(); t.join(30)
 
         # [13] [5] runs that stop: captcha, flood, no answer — and a run never asks about a dead link
@@ -429,7 +492,7 @@ def run(server):
             first, stopper, after, opd = H("AL", 2000 + ord(kind[0])), H(kind, 1), H("AL", 2100 + ord(kind[0])), H("AL", 2200 + ord(kind[0]))
             save_pool([{"url": J + first}, {"url": J + opd, "dead": True}, {"url": J + stopper}, {"url": J + after}])
             r, ck = check_all_and_wait()
-            check("[13] %s stops the run: %s" % (kind, st), r.get("started") is True and ck.get("state") == st and stub.asked(first)
+            check("[13] %s stops the run: %s" % (kind, st), r.get("started") is True and ck.get("stop") == {"dion": st} and stub.asked(first)
                   and stub.asked(stopper) and not stub.asked(after), (r, ck, stub.asked(after)))
             check("[5] \"Check all\" skips a dead link (%s)" % kind, not stub.asked(opd))
             check("[13] …and marks nothing (%s)" % kind, not any(x["dead"] for x in get_pool()["pool"] if x["url"] != J + opd))
@@ -442,10 +505,10 @@ def run(server):
         stub.hold[hb][0].wait(10)
         r2 = call("POST", "/api/vk-pool/check", {})[1]["data"]
         check("[14] \"Check all\" while a run is going starts nothing", r1.get("started") is True and r2.get("started") is False
-              and r2.get("checking") is True and ps_poll()["vk_check"].get("checking") is True, (r1, r2))
+              and r2.get("checking") is True and ps_poll()["call_check"].get("checking") is True, (r1, r2))
         stub.hold[hb][1].set()
         for _ in range(100):
-            if not ps_poll()["vk_check"].get("checking"):
+            if not ps_poll()["call_check"].get("checking"):
                 break
             time.sleep(0.1)
 
@@ -457,7 +520,7 @@ def run(server):
         for n in ("v1", "v2", "v3", "v4", "v5"):
             call("POST", "/api/users/create", {"name": n})
         held_before = sum(len(holders(J + x)) for x in (x2, x3, x4))
-        n_ev = len(events("VK check marked links dead"))
+        n_ev = len(events("Call link check marked links dead"))
         threading.Thread(target=check_all_and_wait).start()
         stub.hold[hd][0].wait(15)
         pool = get_pool()["pool"]
@@ -468,15 +531,15 @@ def run(server):
         stub.hold[hd][1].set()
         for _ in range(200):
             time.sleep(0.1)
-            if not ps_poll()["vk_check"].get("checking"):
+            if not ps_poll()["call_check"].get("checking"):
                 break
         time.sleep(0.3)
         pl = get_pool()["pool"]
         dx = [x for x in pl if x["url"] in (J + x2, J + x3, J + x4)]
         check("[9] the run marked its three dead links", len(dx) == 3 and all(x["dead"] and x.get("dead_by") == "check" for x in dx), dx)
-        check("[8] a link edited while VK was asked about it is not marked", not by_url(J + H("AL", 2400))["dead"])
-        check("[9] …saved together: one event", len(events("VK check marked links dead")) == n_ev + 1,
-              len(events("VK check marked links dead")) - n_ev)
+        check("[8] a link edited while it was asked about is not marked", not by_url(J + H("AL", 2400))["dead"])
+        check("[9] …saved together: one event", len(events("Call link check marked links dead")) == n_ev + 1,
+              len(events("Call link check marked links dead")) - n_ev)
         check("[9] …and the holders moved off", held_before > 0 and not any(holders(J + x) for x in (x2, x3, x4)), held_before)
 
         # [18] a save not built from GET /api/vk-pool
@@ -490,15 +553,18 @@ def run(server):
         ts = [threading.Thread(target=row_check, args=(J + x,)) for x in (p1, p2)]
         [t.start() for t in ts]; [t.join(30) for t in ts]
         tk = [t for t, h in stub.tokens[k0:] if h in (p1, p2)]
-        check("[20] two row checks at once ask VK the gap apart", len(tk) == 2 and abs(tk[1] - tk[0]) >= 0.04, tk)
-        # [21] answers of a shape VK never gave read unknown, and the run goes on
+        check("[20] two row checks at once ask the gap apart", len(tk) == 2 and abs(tk[1] - tk[0]) >= 0.04, tk)
+        # [21] answers of an unknown shape read unknown, and the run goes on
+        b4 = H("B4", 1)
+        save_pool([{"url": J + b4}])
+        check("[21] a 404 that is not Dion's own word about the room reads unknown", row_check(J + b4).get("verdict") == "unknown")
         wr, wi, tail = H("WR", 1), H("WI", 1), H("AL", 2603)
         save_pool([{"url": J + wr}, {"url": J + wi}, {"url": J + tail}])
         check("[21] a string response reads unknown", row_check(J + wr).get("verdict") == "unknown")
-        check("[21] an infinite error code reads unknown", row_check(J + wi).get("verdict") == "unknown")
+        check("[21] a status that is no text reads unknown", row_check(J + wi).get("verdict") == "unknown")
         k0 = len(stub.log)
         r, ck = check_all_and_wait()
-        check("[21] …and a run goes on past both", ck.get("state") == "done" and any(h == tail for _, h in stub.log[k0:]), ck)
+        check("[21] …and a run goes on past both", "stop" not in ck and any(h == tail for _, h in stub.log[k0:]), ck)
         # [22] one dropped connection is asked again
         rs = H("RS", 1)
         save_pool([{"url": J + rs}])
@@ -507,11 +573,11 @@ def run(server):
         r1, c1, r2 = H("AL", 2701), H("C1", 1), H("AL", 2702)
         save_pool([{"url": J + r1}, {"url": J + c1}, {"url": J + r2}])
         _, ck = check_all_and_wait()
-        check("[23] (the first run is stopped at the captcha)", ck.get("state") == "limited" and not stub.asked(r2), ck)
+        check("[23] (the first run is stopped at the captcha)", ck.get("stop") == {"dion": "limited"} and not stub.asked(r2), ck)
         k0 = len(stub.tokens)
         _, ck = check_all_and_wait()
         order = [h for _, h in stub.tokens[k0:]]
-        check("[23] the next run resumes at the link it stopped on", order[:1] == [c1] and r2 in order and ck.get("state") == "done", order)
+        check("[23] the next run resumes at the link it stopped on", order[:1] == [c1] and r2 in order and "stop" not in ck, order)
         # [24] a row's dead answer about a link edited meanwhile
         hq = H("HD", 2)
         stub.hold[hq] = (threading.Event(), threading.Event())
@@ -525,21 +591,60 @@ def run(server):
               got.get("verdict") == "dead" and got.get("marked") is False and not get_pool()["pool"][0]["dead"], got)
         # [28] most of the pool dead in one run
         xs = [H("DX", 2900 + i) for i in range(4)]
-        save_pool([{"url": J + x} for x in xs] + [{"url": J + H("AL", 2910)}])
+        save_pool([{"url": J + x} for x in xs] + [{"url": J + H("AL", 2910)}]
+                  + [{"url": T + H("TA", 2920 + i)} for i in range(5)])   # five live Teams links: the four are a minority of the pool
         _, ck = check_all_and_wait()
-        check("[28] a run finding most links dead marks nothing", ck.get("state") == "suspect"
+        check("[28] a run finding most of a provider's links dead marks none of them", ck.get("stop") == {"dion": "suspect"}
               and not any(x["dead"] for x in get_pool()["pool"]), (ck, [x["dead"] for x in get_pool()["pool"]]))
         check("[28] …while a row's Check still marks", row_check(J + xs[0]).get("marked") is True)
+        # [31] [32] [33] VK Teams, as a guest
+        t1, t2, tx, gc, tn = H("TA", 1), H("TA", 2), H("TX", 1), H("GC", 1), H("TN", 1)
+        save_pool([{"url": T + x} for x in (t1, t2, tx, gc, tn)] + [{"url": V + H("ZV", 1)}])
+        stub.left.clear(); g0 = stub.guests
+        r1, r2 = row_check(T + t1), row_check(T + t2)
+        check("[31] a guest joins and hangs up the conversation it was let into", r1.get("verdict") == r2.get("verdict") == "alive"
+              and [c for _, c in stub.left] == ["conv-" + t1, "conv-" + t2], (r1, r2, stub.left))
+        check("[31] …one guest for both", stub.guests - g0 <= 1 and stub.left[0][0] == stub.left[1][0], (stub.guests - g0, stub.left))
+        g0 = stub.guests
+        r = row_check(T + tx)
+        check("[32] a code VK cannot read, twice → marked dead, the second ask by a new guest", r.get("marked") is True
+              and stub.previews.get(tx) == 2 and stub.guests - g0 == 1, (r, stub.previews.get(tx), stub.guests - g0))
+        r = row_check(T + gc)
+        check("[32] guests closed reads unknown, nothing marked", r.get("verdict") == "unknown" and not by_url(T + gc)["dead"], r)
+        row_check(T + t1); stub.forgot.add(stub.left[-1][0])
+        r1, r2 = row_check(T + t1), row_check(T + t1)
+        check("[32] a guest VK has forgotten reads unknown and is not used again", (r1.get("verdict"), r2.get("verdict")) == ("unknown", "alive"), (r1, r2))
+        r = row_check(T + tn)
+        check("[33] a join that got no answer is not made twice", r.get("verdict") == "neterr" and stub.previews.get(tn) == 1, (r, stub.previews.get(tn)))
+        stub.guest_mode, n_login = "server", stub.log.count(("login", ""))
+        r = row_check(T + t2)
+        check("[33] another calls server is sent nothing", r.get("verdict") == "unknown" and stub.log.count(("login", "")) == n_login, r)
+        # [34] a limit ends one provider's part
+        stub.guest_mode = "limit"
+        a1, a2, d1 = H("TA", 11), H("TA", 12), H("AL", 3101)
+        save_pool([{"url": T + a1}, {"url": T + a2}, {"url": J + d1}])
+        _, ck = check_all_and_wait()
+        ids = {e["url"]: e["id"] for e in get_pool()["pool"]}
+        check("[34] a limit ends that provider's part only, and the state says whose", ck.get("stop") == {"teams": "limited"}
+              and stub.asked(d1) and ck.get("next") == ids[T + a1] and ids[T + a2] not in get_pool()["res"], (ck, stub.asked(d1)))
+        stub.guest_mode = ""
+        # [35] VK's own links
+        save_pool([{"url": V + H("ZV", 2)}])
+        n_log, n_g = len(stub.log), stub.guests
+        r = call("POST", "/api/vk-pool/check", {})[1]["data"]
+        r1 = row_check(V + H("ZV", 2))
+        check("[35] a pool of VK links only: Check all starts nothing, a row's Check says unknown, nothing is asked",
+              r.get("started") is False and r1.get("verdict") == "unknown" and (len(stub.log), stub.guests) == (n_log, n_g), (r, r1))
         # [25] the settings save does not echo the pool
         code, r = call("POST", "/api/panel/settings", {})
         check("[25] the panel settings save does not echo the pool", code == 200 and "vk_pool" not in (r.get("data") or {}), list((r.get("data") or {}))[:4])
 
         # [11] the switch off: no automatic run over a whole period
         save_pool([{"url": J + H("AL", 2500)}])
-        n_log, ck0 = len(stub.log), settings_file().get("vk_check")
+        n_log, ck0 = len(stub.log), settings_file().get("call_check")
         time.sleep(EVERY + 4.5)
         check("[11] switched off, no automatic run", len(stub.log) == n_log, stub.log[n_log:n_log + 3])
-        check("[11] …and no run's state written", settings_file().get("vk_check") == ck0, (ck0, settings_file().get("vk_check")))
+        check("[11] …and no run's state written", settings_file().get("call_check") == ck0, (ck0, settings_file().get("call_check")))
 
         # [12] [5] an automatic run: skips a dead link, and stops when switched off mid-run
         hc, a8, a9, opd = H("HA", 3), H("AL", 2508), H("AL", 2509), H("AL", 2510)
@@ -576,12 +681,12 @@ def inproc(server, check):
         ps = {"vk_pool": [{"id": "x", "url": x, "dead": False, "added": 1}, {"id": "y", "url": y, "dead": False, "added": 1}],
               "vk_pool_rev": 3}
         deps = {"panel_settings": ps, "panel_settings_path": D + "/panel-settings.json", "roster_path": D + "/users.json"}
-        def verdict(h):                               # x: dead twice; while y is asked, a row's Check answers alive for x
-            if h == H("DX", 9001):
+        def verdict(u):                               # x: dead twice; while y is asked, a row's Check answers alive for x
+            if u == x:
                 return "dead"
             m._vk_note("x", x, "alive")
             return "alive"
-        m._vk_verdict = verdict
+        m._call_verdict = verdict
         m._vk_check_run(deps, True)
         check("[19] a newer alive answer decides over the run's dead verdict", not ps["vk_pool"][0]["dead"], ps["vk_pool"][0])
         # [26] the order of the two reads, through a dict that records them
@@ -597,7 +702,7 @@ def inproc(server, check):
         # [29] a pool an older build saved holds a link the users door refuses (its check was the hash alone): the editor
         # sends the whole pool, so that row, unchanged, must not refuse a save of another; a new or edited one is refused
         json.dump({"users": {}, "peers": {}, "groups": {}}, open(D + "/users.json", "w"))
-        old, good = J + H("LG", 9101) + "#from-an-older-build", J + H("AL", 9102)
+        old, good = V + H("LG", 9101) + "#from-an-older-build", V + H("AL", 9102)
         deps2 = {"panel_settings": {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1},
                                                 {"id": "ok", "url": good, "dead": False, "added": 1}], "vk_pool_rev": 5},
                  "panel_settings_path": D + "/ps2.json", "roster_path": D + "/users.json", "node_snaps": {},
@@ -643,11 +748,11 @@ def inproc(server, check):
             st4, _r4 = m.api("POST", "/api/vk-pool", {}, {"pool": [{"id": "old", "url": new_url, "dead": True, "added": 1}, *rows_extra],
                                                           "rev": 9, "pool_v": 2}, d4)
             return st4, [(e.get("url"), e.get("dead")) for e in d4["panel_settings"]["vk_pool"]]
-        fixed = edit_save(False, J + H("FX", 9301))
-        kept_dead = edit_save(True, J + H("FX", 9302))
-        new_dead = edit_save(False, J + H("FX", 9303), ({"url": J + H("NW", 9304), "dead": True, "added": 1},))
+        fixed = edit_save(False, V + H("FX", 9301))
+        kept_dead = edit_save(True, V + H("FX", 9302))
+        new_dead = edit_save(False, V + H("FX", 9303), ({"url": V + H("NW", 9304), "dead": True, "added": 1},))
         check("[30] …an old row fixed by an edit is saved alive (the editor sends the dead it read)",
-              fixed == (200, [(J + H("FX", 9301), False)]), fixed)
+              fixed == (200, [(V + H("FX", 9301), False)]), fixed)
         ps5 = {"vk_pool": [{"id": "old", "url": old, "dead": False, "added": 1}, {"id": "ok", "url": good, "dead": False, "added": 1}],
                "vk_pool_rev": 11}
         d5 = dict(deps2, panel_settings=ps5, panel_settings_path=D + "/ps5.json")
@@ -655,22 +760,21 @@ def inproc(server, check):
         s1 = m.api("POST", "/api/vk-pool", {}, {"pool": [dict(x, dead=True) if x["id"] == "ok" else x for x in echo],
                                                "rev": 11, "pool_v": 2}, d5)[0]               # an unrelated save: another link marked dead
         echo = [{"id": e["id"], "url": e["url"], "dead": e["dead"], "added": 1} for e in m._vk_pool_list(ps5)]
-        s2 = m.api("POST", "/api/vk-pool", {}, {"pool": [dict(x, url=J + H("FX", 9305)) if x["id"] == "old" else x for x in echo],
+        s2 = m.api("POST", "/api/vk-pool", {}, {"pool": [dict(x, url=V + H("FX", 9305)) if x["id"] == "old" else x for x in echo],
                                                "rev": 12, "pool_v": 2}, d5)[0]               # then the old row fixed by an edit
         flow = (s1, s2, {e["id"]: e.get("dead") for e in ps5["vk_pool"]})
         check("[30] …and so after any save first: the old row fixed by an edit is saved alive",
               flow == (200, 200, {"old": False, "ok": True}), flow)
         check("[30] …one the operator had marked dead stays dead; a new row sent dead stays dead",
-              kept_dead == (200, [(J + H("FX", 9302), True)]) and new_dead[0] == 200 and new_dead[1][1] == (J + H("NW", 9304), True),
+              kept_dead == (200, [(V + H("FX", 9302), True)]) and new_dead[0] == 200 and new_dead[1][1] == (V + H("NW", 9304), True),
               (kept_dead, new_dead))
         js = open(os.path.join(ROOT, "js", "screen-settings.js"), encoding="utf-8").read()
         ru = open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read()
         check("[30] …the editor marks the row from its own URL — one label — and offers neither \"mark alive\" nor a Check for "
-              "it (VK's answer cannot change it), in both languages; since card calls a VK Teams or Dion row is a call link "
-              "with no Check (VK is asked about VK links only)",
+              "it (no answer can change it), in both languages; a VK row is a call link with no Check (VK tells a guest nothing)",
               "const kind = callKind(e.url), notCall = !kind;" in js and "${notCall && !edited ? html`<span class=\"vkpool-gone\"" in js
               and "${notCall ? null : html`<button class=${\"btn btn-ghost btn-mini iconbtn vkpool-dead\"" in js
-              and '${notCall ? null : kind === "vk" ? html`<${VkCheckBtn} P=${P} e=${e}/>`' in js
+              and '${notCall ? null : CALL_CHECKED[kind] ? html`<${VkCheckBtn} P=${P} e=${e} kind=${kind}/>`' in js
               and '${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone"' in js
               and '"Not a call link": "Не ссылка на звонок"' in ru)
     finally:

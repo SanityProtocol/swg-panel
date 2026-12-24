@@ -106,8 +106,8 @@ subscription and no one else sitting in the middle of your traffic.
 - **Turn-proxies built in.** Integrates with the leading **vk-turn-proxy** relay servers and their client
   apps — wrap traffic through VK TURN relays to slip past even the toughest blocks, all from the panel. A shared pool of
   call links — VK, VK Teams and Dion — hands each user links of every kind, each going only to the apps that read it, and
-  every 6 hours (a switch, on by default) asks VK whether each VK link still exists, moving the users of one VK says is
-  gone to another.
+  every 6 hours (a switch, on by default) asks VK Teams and Dion whether their links still work, moving the users of a
+  dead one to another. VK answers no server about its links: a dead one is marked by you.
 - **WDTT servers.** A whole VPN server that hides inside a VK-video-call-shaped stream. Where a
   turn-proxy fronts a tunnel you already have, a **WDTT** server *is* the tunnel — create it like any
   other interface, pick one of four forks, and hand people a password instead of a key. Its config
@@ -148,7 +148,7 @@ subscription and no one else sitting in the middle of your traffic.
   the panel creates can also name **backup exits** on its server, in order: while it is down, its traffic leaves by the
   first backup that works, and comes back by itself.
 - **You’re in control.** It’s self-hosted, stores no passwords or keys it doesn’t need, and never phones home. (It does
-  ask VK whether the links in its VK call-link pool still exist, every 6 hours — a switch you can turn off.)
+  ask VK Teams and Dion whether their links in your call-link pool still work, every 6 hours — a switch you can turn off.)
 
 <details>
 <summary>📸 <b>More screenshots</b> — click to expand</summary>

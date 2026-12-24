@@ -286,17 +286,18 @@ try:
 
     section("[4] the alive check")
     asked = []
-    P._vk_verdict = lambda h: asked.append(h) or "alive"
+    P._call_ask = lambda kind, key, fresh=False: asked.append((kind, key)) or "alive"
     out = P._vk_check_one({"panel_settings": {"vk_pool": []}, "roster_path": os.path.join(state, "users.json")},
-                          {"id": "t1", "url": TE[0], "dead": False})
-    check("a row's Check of a VK Teams link answers «unknown» and asks VK nothing", out.get("verdict") == "unknown" and not asked, (out, asked))
+                          {"id": "v1", "url": VK[0], "dead": False})
+    check("a row's Check of a VK link answers «unknown» and asks nothing (1.8.14: VK tells a guest nothing)", out.get("verdict") == "unknown" and not asked, (out, asked))
     ps_run = {"vk_pool": [{"id": "v1", "url": VK[0], "dead": False, "added": 1}, {"id": "t1", "url": TE[0], "dead": False, "added": 1},
                           {"id": "d1", "url": DI[0], "dead": False, "added": 1}], "vk_pool_rev": 1, "vk_check_auto": True}
     deps_run = {"panel_settings": ps_run, "roster_path": os.path.join(TMP, "run-users.json"), "panel_settings_path": os.path.join(TMP, "run-ps.json")}
     open(deps_run["roster_path"], "w").write('{"users": {}, "peers": {}}')
     asked.clear()
     P._vk_check_run(deps_run, True)
-    check("a run asks VK about the VK link only (Teams and Dion rows skipped)", asked == [VK[0].rsplit("/", 1)[-1]], asked)
+    check("a run asks each link's own provider about its code or slug: VK Teams and Dion, never VK",
+          asked == [("teams", TE[0].rsplit("/", 1)[-1]), ("dion", DI[0].rsplit("/", 1)[-1])], asked)
 
     section("[5] the servers' records")
     pr_, ur_ = {"vk_hash": ""}, {"vk_links": [TE[0], VK[0], DI[0]], "vk_link": TE[0]}
