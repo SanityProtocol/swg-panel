@@ -46,7 +46,10 @@ Run: python3 tests/turn_bind_selftest.py         (0 = pass)
      --perturb-names    csqtt's heal takes a name that lands on the box as bindable again (NR-5) — RED in [6].
      --perturb-decided  the bare heal skips a bind turn_bind decided earlier again (FN-2(h)) — RED in [9].
      --perturb-once     an address once not found is never read for again — RED in [1].
-     --perturb-reread   an address never on the box is read for at every call again — RED in [1].
+     --perturb-reread   an address never on the box is read for at every call of the sync — RED in [1].
+     --perturb-failed   a read that fails forgets the box's addresses for 30 s — RED in [1].
+     --perturb-twice    a sync compares the RAW bind address too, asked twice — an unchanged server counts as changed, RED.
+     --perturb-rawlate  the RAW listener is rendered before the addresses are read again — RED.
      --perturb-kept     an address the box got after its list was read counts as not on the box again (1.8.14) — RED in [1].
 """
 import os, socket, sys, types
@@ -65,6 +68,9 @@ PERTURB_DECIDED = "--perturb-decided" in sys.argv[1:]
 PERTURB_KEPT = "--perturb-kept" in sys.argv[1:]
 PERTURB_REREAD = "--perturb-reread" in sys.argv[1:]
 PERTURB_ONCE = "--perturb-once" in sys.argv[1:]
+PERTURB_FAILED = "--perturb-failed" in sys.argv[1:]
+PERTURB_TWICE = "--perturb-twice" in sys.argv[1:]
+PERTURB_RAWLATE = "--perturb-rawlate" in sys.argv[1:]
 ANCHOR = '    mine = _local_v4()\n    if mine is None:\n        return s\n'
 SRCS = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in ("install-node.sh", "install-host.sh", "convert.sh", "install-docker.sh")}
 if PERTURB_DOCKER:   # the convert as it shipped: the bind read as the address clients dial, the pin never read
@@ -88,10 +94,14 @@ if PERTURB:
 for _flag, _old, _new in ((PERTURB_DN1, '        _bind_why = _dturn_bind_stale(svc, tp) if _ns_ok and _img_ok else ""', '        _bind_why = ""'),
                           (PERTURB_REPORT, '            if _DTURN_BINDS.get(t["service"]):\n                t["bind"] = _DTURN_BINDS[t["service"]]\n',
                            '            pass\n'),
-                          (PERTURB_KEPT, '        mine = _local_v4() or mine ', '        pass '),
-                          (PERTURB_ONCE, ' and time.monotonic() - _LOCAL_V4["at"] > 1:\n',
-                           ' and (host, pin) not in _LOCAL_V4.setdefault("miss", []) and not _LOCAL_V4["miss"].append((host, pin)):\n'),
-                          (PERTURB_REREAD, ' and time.monotonic() - _LOCAL_V4["at"] > 1:\n', ':\n'),
+                          (PERTURB_KEPT, '        mine = _local_v4()                             # within', '        pass  # within'),
+                          (PERTURB_ONCE, '    if resolve and any(_IPV4_RE.match(a) and a not in mine for a in (host, pin)):\n',
+                           '    if resolve and any(_IPV4_RE.match(a) and a not in mine for a in (host, pin)) and (host, pin) not in _LOCAL_V4.setdefault("miss", []) and not _LOCAL_V4["miss"].append((host, pin)):\n'),
+                          (PERTURB_REREAD, '    if resolve and any(_IPV4_RE', '    if any(_IPV4_RE'),
+                          (PERTURB_FAILED, '        if la is not None:\n            _LOCAL_V4["set"] = {', '        _LOCAL_V4["set"] = None if la is None else {'),
+                          (PERTURB_TWICE, '_wdtt_raw_cfg(prev) != _wdtt_raw_cfg(inst)', '_wdtt_raw(prev) != _wdtt_raw(inst)'),
+                          (PERTURB_RAWLATE, '    _lis = _wdtt_listen_bind(inst, cfgdir)              # first: it reads the box\'s addresses again when it has to, _wdtt_raw does not\n    _raw = _wdtt_raw(inst)\n',
+                           '    _raw = _wdtt_raw(inst)\n    _lis = _wdtt_listen_bind(inst, cfgdir)\n'),
                           (PERTURB_NAMES, '    if not names and not _IPV4_RE.match(host):\n        return False\n', ''),
                           (PERTURB_DECIDED, '            ok = _bind_works(str(t.get("bind") or listen), mine)\n',
                            '            if t.get("bind") and t.get("bind") != listen:\n                _TURN_BIND_HEALED.add(svc); continue\n'
@@ -147,11 +157,14 @@ BOX.difference_update({"198.51.100.4", "198.51.100.5"})
 _save, _reads = N._local_addrs, []; N._local_addrs = lambda: (_reads.append(1), _save())[1]
 later()
 for _ in range(20): N.turn_bind("198.51.100.99:0", resolve=False)      # behind NAT: _wdtt_raw asks this several times a sync
-check("an address never on the box: the list is read again once a pass, not at every call", len(_reads) == 1, len(_reads))
+check("an address never on the box, asked for by the sync (_wdtt_raw): the box's addresses are not read again for it", len(_reads) == 0, len(_reads))
 N._local_addrs = _save
 _save = N._local_addrs; N._local_addrs = lambda: None; N._LOCAL_V4["at"] = -1e9
+check("a read that fails keeps the last list, for this call and the next", [N.turn_bind("192.168.88.10:1"), N.turn_bind("203.0.113.7:1"), N.turn_bind("203.0.113.7:1", resolve=False)]
+      == ["192.168.88.10:1", "0.0.0.0:1", "0.0.0.0:1"], N._LOCAL_V4)
+N._LOCAL_V4.update(at=-1e9, set=None)
 check("addresses unreadable → as given (what every node did before)", N.turn_bind(DDNS + ":56000") == DDNS + ":56000", N.turn_bind(DDNS + ":56000"))
-N._local_addrs = _save; N._LOCAL_V4["at"] = -1e9
+N._local_addrs = _save; N._LOCAL_V4.update(at=-1e9, set=None)
 
 print("\n[2] vk-turn-proxy env file and read-back")
 OLD = "SWG_LISTEN=%s\nSWG_CONNECT=127.0.0.1:51820\nSWG_PARAMS=-wrap-key ab\n"
@@ -188,6 +201,21 @@ print("\n[4] the WDTT RAW listener")
 R = dict(W, raw_port="56003", raw_iface="wdttraw0", raw_addr="10.77.0.1/24")
 check("an IP the box does not carry → 0.0.0.0:56003", (N._wdtt_raw(dict(R, listen="203.0.113.7:56000")) or ("",))[0] == "0.0.0.0:56003",
       N._wdtt_raw(dict(R, listen="203.0.113.7:56000")))
+# a sync asks twice, for the record before and after: whatever the box's addresses do in between, an unchanged server is not a changed one
+_save, _raw_, RN = N._local_addrs, N._wdtt_raw, dict(R, listen="203.0.113.7:56000")
+def aged(inst): N._LOCAL_V4["at"] = -1e9; return _raw_(inst)            # every call finds the kept list too old and reads
+for _what, _two in (("the first read fails", (0, 1)), ("the second read fails", (1, 0)), ("both fail", (0, 0)), ("the address comes in between", (1, 2)), ("…or goes", (2, 1))):
+    N._LOCAL_V4["at"] = -1e9; N._local_v4(); _seq = list(_two)
+    N._local_addrs = lambda: (lambda k: None if not k else _save() + ([("eth0", "203.0.113.7", "203.0.113.0/24")] if k == 2 else []))(_seq.pop(0) if _seq else 1)
+    N._wdtt_raw = aged; _ch = N._wdtt_params_changed(dict(RN), dict(RN)); N._wdtt_raw = _raw_
+    check("RAW, two calls in one sync, %s: nothing changed" % _what, _ch is False and not _seq, (_ch, _seq))
+    N._local_addrs = _save; N._LOCAL_V4["at"] = -1e9
+_off = {k: v for k, v in RN.items() if k != "raw_port"}
+_chg = [N._wdtt_params_changed(a, b) for a, b in ((RN, _off), (_off, RN), (RN, dict(RN, raw_port=56004)), (RN, dict(RN, raw_addr="10.70.9.1/24")), (RN, dict(RN, raw_iface="wraw9")),
+                                                  (RN, dict(RN, listen="203.0.113.7:56001")), (RN, dict(RN, listen="203.0.113.8:56000")), (RN, dict(RN, bind_ip="10.66.66.1")))]
+check("CONTROL: RAW turned off or on, its port, network or device, the server's port, host or Listen on: each is a change", _chg == [True] * 8, _chg)
+N._local_v4(); BOX.add("198.51.100.4"); _t = N._wdtt_env_text(dict(W, **{k: v for k, v in R.items() if k.startswith("raw_")}, listen="198.51.100.4:56000")); BOX.discard("198.51.100.4"); N._LOCAL_V4["at"] = -1e9
+check("an address given a moment ago: the server and its RAW listener both bind it", "SWG_LISTEN=198.51.100.4:56000\n" in _t and "-listen-raw 198.51.100.4:56003" in _t, _t.splitlines())
 check("an IP of the box → that IP", (N._wdtt_raw(dict(R, listen="192.168.88.10:56000")) or ("",))[0] == "192.168.88.10:56003",
       N._wdtt_raw(dict(R, listen="192.168.88.10:56000")))
 
@@ -510,7 +538,7 @@ if PERTURB_DN1 or PERTURB_REPORT or PERTURB_PERSIST or PERTURB_LOOPING:
     print("PERTURB OK — %d checks went red, all in [12]" % len(FAILS) if _ok else
           "PERTURB FAILED — " + ("also red before [12]: %s" % FAILS[:_F12] if _F12 else "nothing went red in [12]"))
     sys.exit(0 if _ok else 1)
-if PERTURB or PERTURB_DOCKER or PERTURB_NAMES or PERTURB_DECIDED or PERTURB_KEPT or PERTURB_REREAD or PERTURB_ONCE:
+if PERTURB or PERTURB_DOCKER or PERTURB_NAMES or PERTURB_DECIDED or PERTURB_KEPT or PERTURB_REREAD or PERTURB_ONCE or PERTURB_FAILED or PERTURB_TWICE or PERTURB_RAWLATE:
     print("PERTURB OK — %d checks went red" % len(FAILS) if FAILS else "PERTURB FAILED — nothing went red; this gate cannot see the regression")
     sys.exit(0 if FAILS else 1)
 print("ALL PASS" if not FAILS else "FAILED: %d — %s" % (len(FAILS), FAILS))

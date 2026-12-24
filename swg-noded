@@ -3315,11 +3315,12 @@ _LOCAL_V4 = {"at": -1e9, "set": None}
 
 def _local_v4():
     """The IPv4 addresses on this box, as a set — cached 30 s, since a turn server's bind is decided per launch and
-    per env write, never per sync. None when `ip` could not be read."""
+    per env write, never per sync. A read that fails keeps the last one: None only while `ip` could never be read."""
     now = time.monotonic()
     if now - _LOCAL_V4["at"] > 30:
         la = _local_addrs()
-        _LOCAL_V4["set"] = None if la is None else {ip for _d, ip, _n in la}
+        if la is not None:
+            _LOCAL_V4["set"] = {ip for _d, ip, _n in la}
         _LOCAL_V4["at"] = now
     return _LOCAL_V4["set"]
 
@@ -3395,10 +3396,10 @@ def turn_bind(listen, resolve=True, pin="", prev=""):
     if mine is None:
         return s
     pin = str(pin or "").strip()
-    if any(_IPV4_RE.match(a) and a not in mine for a in (host, pin)) and time.monotonic() - _LOCAL_V4["at"] > 1:
+    if resolve and any(_IPV4_RE.match(a) and a not in mine for a in (host, pin)):
         _LOCAL_V4["at"] = -1e9                         # the kept list may be older than the address: a server on Auto is moved to one
-        mine = _local_v4() or mine                     # within a sync of the box getting it (1.8.14) — read again before judging; not
-        #                                                within 1 s: behind NAT it is never on the box, and _wdtt_raw asks several times a sync
+        mine = _local_v4()                             # within a sync of the box getting it (1.8.14) — read again before a file is
+        #                                                written or a server launched; not for _wdtt_raw, which is asked every sync
     if pin and _IPV4_RE.match(pin) and pin in mine:
         return pin + ":" + port
     ip = _host_on_box(host, mine, resolve)
@@ -25160,6 +25161,7 @@ def _wdtt_listen_bind(inst, cfgdir):
 
 def _wdtt_env_text(inst):
     cfgdir = _wdtt_dir(inst["iface"])
+    _lis = _wdtt_listen_bind(inst, cfgdir)              # first: it reads the box's addresses again when it has to, _wdtt_raw does not
     _raw = _wdtt_raw(inst)
     # The RAW listener is one group of flags or nothing at all. It rides a SINGLE unbraced var for the same
     # reason SWG_PARAMS does: ${...} passes an empty argument when unset, and the server then exits on an
@@ -25167,7 +25169,7 @@ def _wdtt_env_text(inst):
     _rawflags = ("-listen-raw %s -raw-iface %s -raw-addr %s" % _raw) if _raw else ""
     return ("SWG_IFACE=%s\nSWG_WGADDR=%s\nSWG_LISTEN=%s\nSWG_WGPORT=%s\nSWG_CFGDIR=%s\nSWG_DESIRED=%s\n"
             "SWG_PASSWORD=%s\nSWG_MAXPW=%s\nSWG_RAWFLAGS=%s\nSWG_PARAMS=%s\n" % (
-                inst["iface"], inst["wg_addr"], _wdtt_listen_bind(inst, cfgdir),
+                inst["iface"], inst["wg_addr"], _lis,
                 inst.get("wg_port") or 56001, cfgdir,
                 cfgdir + "/desired.json", inst.get("password") or "",
                 inst.get("max_passwords") or _wdtt_maxpw_for(inst.get("wg_addr") or ""), _rawflags,
@@ -25976,6 +25978,11 @@ def _wdtt_install(inst):
         return (w.stderr or w.stdout or "install failed").strip()[:160]
     return _wdtt_verify(svc)
 
+def _wdtt_raw_cfg(inst):
+    """What the record says of the RAW listener, without the address it is bound to: (port, iface, addr), or None when off."""
+    r = _wdtt_raw(inst)
+    return r and (r[0].rsplit(":", 1)[1],) + r[1:]
+
 def _wdtt_params_changed(prev, inst):
     """True if a TRANSPORT param changed on a RUNNING instance — listen (endpoint:dtls-port) / internal wg-port /
     max-passwords. These live in the unit ExecStart + wdtt.env, so applying them needs a rewrite + restart
@@ -25993,7 +26000,9 @@ def _wdtt_params_changed(prev, inst):
             # same tail before and after, so it must not restart a live server for nothing
             # (both sides against the INSTALLED fork's binary — a fork change alone is not a reconfigure)
             or _wdtt_params_eff(prev, _wdtt_fork(prev or inst)) != _wdtt_params_eff(inst, _wdtt_fork(prev or inst))
-            or _wdtt_raw(prev) != _wdtt_raw(inst))   # RAW listener turned on/off or moved → same treatment
+            # RAW listener turned on/off or changed → same treatment. Its bind host is left out: listen and bind_ip are compared
+            # above, and it also depends on the box's addresses, which can be read again between the two calls
+            or _wdtt_raw_cfg(prev) != _wdtt_raw_cfg(inst))
 
 def _wdtt_unit_drifted(iface, inst, prev):
     """True when the on-disk unit differs from what THIS build would write for the fork that is INSTALLED
