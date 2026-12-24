@@ -60,7 +60,7 @@ const PLANTS = {
   warnwdtt: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));\n', "  return false;\n"],
   warncsq: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));\n', "  return (targets || []).some(isSelfContainedTgt);\n"],
   warnsite: ["peer-ui.js", "<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>", "<${VkLinkField} user=${user} warn=${true}/>"],
-  stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const lineNote", "  const stopped = false;\n  const lineNote"],
+  stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const own = ", "  const stopped = false;\n  const own = "],
   stoptomrtt: ["turn.js", '<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}', '<p class="hint">${false ? T("Passwords stay the same for its {v1}'],
   stopfrommrtt: ["turn.js", '      : from === "mrtt" ? T("Passwords stay the same for its {v1}', '      : false ? T("Passwords stay the same for its {v1}'],
   iphone: ["turn.js", "    : !n || to !== \"mrtt\" ? null : html`", "    : !n ? null : html`"],

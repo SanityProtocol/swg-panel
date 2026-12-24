@@ -109,7 +109,7 @@ PLANTS = {
     "ru-except": ("[10]", "panel", "    if apps == \"except\" and not lists[\"packages\"] and not tapps:",
                   "    if apps == \"except\" and not lists[\"packages\"]:"),
     "ru-store": ("[10]", "panel", "    r = dict(r)\n    if r.pop(\"template_apps\") is True", "    if r.pop(\"template_apps\") is True"),
-    "ru-bool": ("[10]", "panel", " or not isinstance(v.get(\"template_apps\", False), bool)):", "):"),
+    "ru-bool": ("[10]", "panel", "for k in (\"template_domains\", \"template_apps\", \"forced\"))):", "for k in (\"template_domains\", \"forced\"))):"),
     "ru-only": ("[10]", "panel", "    tapps = tapps and apps == \"except\"", "    tapps = tapps"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
