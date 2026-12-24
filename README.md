@@ -565,6 +565,8 @@ and keeps the last seven, but those are lost together with the server.
    everyone on that node needs a new connection.
 4. If connections lead to the server's address, not to a domain, and the address is new, give them out again.
 
+What you changed by hand in files on the server itself is not in the copy.
+
 **The panel does not start, so it has no page.** Copy the file to its server under exactly this name:
 `/root/restore.swgbackup`. Delete it there once the panel is back. With the panel installed without Docker:
 
