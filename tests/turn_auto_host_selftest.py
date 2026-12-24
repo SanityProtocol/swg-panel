@@ -15,6 +15,8 @@ node, an older one included, reads an ordinary address.
   [6] RAW: a server arriving on an address where another has RAW gives its own up, the other keeps it
   [7] a store with no mark is byte-identical after the same syncs, edits and address changes as on the base (SWG_AUTO_BASE = a
       swg-panel-server of the release before; unset: the store is compared with itself across syncs)
+  [9] a node whose address nobody typed is on Auto from its first public one, and follows the box; one with an address in the
+      store stays fixed
   [8] the CSQTT app: the node's own address becomes Auto, another host stays as sent
 
 Run: python3 tests/turn_auto_host_selftest.py      (0 = pass)
@@ -30,7 +32,13 @@ PLANTS = {   # name: (section, anchor, replacement)
     "v6": ("[1]", '("[%s]:%s" if ":" in host else "%s:%s")', '"%s:%s"'),
     "wire": ("[1]", '        merged.pop("host_auto", None)  # the panel follows', '        # the panel follows'),
     "follow": ("[2]", "        inst[\"listen\"] = _auto_listen(host, p)\n        if kind", "        if kind"),
-    "count": ("[3]", "    return bool(want) and n >= INGRESS_FOLLOW_SYNCS", "    return bool(want)"),
+    "count": ("[3]", "    return bool(ips) and n >= INGRESS_FOLLOW_SYNCS", "    return bool(ips)"),
+    "onegap": ("[3]", "if seen and seen[0] == ips else 1", "if seen else 1"),
+    "brackets": ("[1]", '.strip().strip("[]")   # an IPv6 one', '.strip()   # an IPv6 one'),
+    "again": ("[5]", "                if _nd.get(\"turn_auto\") and _nd[\"endpoint_host\"] != _eh_was:", "                if False:"),
+    "pinloop": ("[5]", "if svc in auto and not (mv_l or mv_pin):", "if svc in auto and not mv_l:"),
+    "rawsave": ("[6]", "        if _raw_lost:\n            _raw_want = False", "        if False:\n            _raw_want = False"),
+    "fill": ("[9]", '                node["endpoint_host_auto"] = True        # nobody typed it', '                # nobody typed it'),
     "stay": ("[3]", "    return cur if cur and cur in ips else (", "    return ("),
     "stale": ("[4]", '        if p:\n            inst["listen"] = _auto_listen(host, p)\n        inst["host_auto"] = True', '        inst["host_auto"] = True'),
     "pin": ("[4]", '    elif "host_auto" in body or h != wh:', '    elif "host_auto" in body:'),
@@ -148,6 +156,9 @@ for tag, ips, kw in (("none", [], {}), ("bridge", ["172.17.0.2"], {"kind": "dock
     r = post(d, "/api/csqtt/set", dict(CS, listen="0.0.0.0:46000", host_auto=True))
     check("[1] refused where there is no address to give (%s)" % tag, r[0] == 400 and not rec(d).get("csqtt"), r)
 
+d = fixture("t1v", endpoint_host="[2001:db8::1]"); mod_for(d); r = post(d, "/api/csqtt/set", dict(CS, listen="[2001:db8::1]:46000", host_auto=True))
+check("[1] …one typed in brackets too", r[0] == 200 and rec(d)["csqtt"]["csqtt1"]["listen"] == "[2001:db8::1]:46000", (r, rec(d).get("csqtt")))
+
 print("[2] an ingress address set or edited later")
 d = fixture("t2", ips=[LAN1], csqtt={"csqtt1": dict(CS, listen=LAN1 + ":46000", host_auto=True, bind_ip=LAN1), "csqtt2": dict(CS, iface="csqtt2", listen=LAN1 + ":46010")},
             wdtt={"wdtt1": dict(WD, listen=LAN1 + ":56000", host_auto=True)}); mod_for(d)
@@ -171,6 +182,9 @@ sync(d, [LAN2, LAN1], n=N + 2); a = L()
 check("[3] another address listed first leaves a working one alone", a == LAN1 + ":46000", a)
 sync(d, [LAN1]); sync(d, [LAN2], n=N); a = L()
 check("[3] gone for %d syncs in a row: moved" % N, a == LAN2 + ":46000", a)
+
+sync(d, [LAN1, LAN2], n=N + 2); sync(d, [LAN1]); b = L(); sync(d, [LAN1], n=N); a = L()
+check("[3] with another address listed first all along, one report without the server's own moves nothing; %d do" % N, b == LAN2 + ":46000" and a == LAN1 + ":46000", (b, a))
 
 print("[4] a sheet left open, and pinning")
 d = fixture("t4", endpoint_host=A2, csqtt={"csqtt1": dict(CS, listen=A2 + ":46000", host_auto=True)}); mod_for(d); d["node_snaps"][X] = snap([A2])
@@ -196,6 +210,16 @@ sync(d, [A1], turn_proxies=tp("vpn.example.com"), n=3); b = rec(d)
 check("[5] moved: not asked again", not b.get("turn") and not P._INGRESS_TP_TRIED, (b.get("turn"), P._INGRESS_TP_TRIED))
 r = post(d, "/api/turn/delete", {"service": SVC}); b = rec(d)
 check("[5] a delete forgets the mark", r[0] == 200 and "turn_auto" not in b, (r, b))
+d = fixture("t5r", endpoint_host=A1, turn_auto=[SVC]); mod_for(d); d["node_snaps"][X] = snap([A1], turn_proxies=tp(A1))
+P.api("POST", "/api/nodes/update", {}, {"id": X, "endpoint_host": "203.0.113.99"}, d); sync(d, [A1], turn_proxies=tp(A1)); asked = (rec(d).get("turn") or {}).get(SVC)
+b = json.load(open(d["nodes_path"])); b[X].pop("turn", None); json.dump(b, open(d["nodes_path"], "w"))
+P.api("POST", "/api/nodes/update", {}, {"id": X, "endpoint_host": ""}, d); sync(d, [A1], turn_proxies=tp("203.0.113.99")); b = rec(d)
+check("[5] a mistyped address put right with Auto: asked again at once, not after the retry wait", (asked or {}).get("listen") == "203.0.113.99:56100"
+      and ((b.get("turn") or {}).get(SVC) or {}).get("listen") == A1 + ":56100", (asked, b.get("turn")))
+d = fixture("t5p", endpoint_host=A2, endpoint_host_auto=True, endpoint_host_prev=[A1], turn_auto=[SVC]); mod_for(d); node, asks = rec(d), []
+for _ in range(6):                                    # the host is right, the Listen on cannot be moved: the node's edit fails each time
+    asks += P._ingress_proxies(X, node, snap([A2], turn_proxies=tp(A2, bind_ip=A1)), True)[0]; node.pop("turn", None)
+check("[5] a Listen on that will not move is asked once in the retry window, not every sync", asks == [SVC], asks)
 d = fixture("t5m", endpoint_host=A2, turn_auto=[SVC], failover_of="gone"); mod_for(d)
 got = P._ingress_proxies(X, dict(rec(d)), snap([A2], turn_proxies=tp(A1)), True)
 check("[5] never on a failover node", got[0] == [], got)
@@ -206,6 +230,14 @@ d = fixture("t6", endpoint_host=A1, wdtt={"wdtt1": dict(WD, listen=A1 + ":56000"
             "wdtt2": dict(WD, iface="wdtt2", wg_addr="10.66.71.1/24", listen=A2 + ":56010", wg_port=56011, **dict(raw, raw_iface="wraw2", raw_addr="10.70.2.1/24"))}); mod_for(d)
 P.api("POST", "/api/nodes/update", {}, {"id": X, "endpoint_host": A2}, d); sync(d, [A1, A2]); w = rec(d)["wdtt"]
 check("[6] the arriving one gives RAW up, the other keeps it", w["wdtt1"]["listen"] == A2 + ":56000" and "raw_port" not in w["wdtt1"] and w["wdtt2"].get("raw_port"), w)
+
+d = fixture("t6b", endpoint_host=A1, wdtt={"wdtt1": dict(WD, listen=A1 + ":56000", host_auto=True, **raw),
+            "wdtt2": dict(WD, iface="wdtt2", wg_addr="10.66.71.1/24", listen=A2 + ":56010", wg_port=56011, **dict(raw, raw_iface="wraw2", raw_addr="10.70.2.1/24"))}); mod_for(d); d["node_snaps"][X] = snap([A1, A2])
+P.api("POST", "/api/nodes/update", {}, {"id": X, "endpoint_host": A2}, d); r = post(d, "/api/wdtt/set", {"iface": "wdtt1", "listen": A1 + ":56000", "host_auto": True, "title": "x", "raw": True}); w = rec(d)["wdtt"]
+check("[6] …the same when a title edit gets there before the sync, with an event", r[0] == 200 and w["wdtt1"]["listen"] == A2 + ":56000" and "raw_port" not in w["wdtt1"] and w["wdtt2"].get("raw_port")
+      and len(events(d, "RAW-IP turned off: another server has it on this address")) == 1, (r, w))
+r = post(d, "/api/wdtt/set", {"iface": "wdtt1", "listen": A2 + ":56000", "host_auto": True, "raw": True}); w = rec(d)["wdtt"]
+check("[6] CONTROL: RAW turned on by hand is taken over, as before", r[0] == 200 and w["wdtt1"].get("raw_port") and "raw_port" not in w["wdtt2"], (r, w))
 
 print("[7] a store with no mark")
 base = os.environ.get("SWG_AUTO_BASE")
@@ -219,6 +251,24 @@ def walk(m, tag):
     return json.dumps([r_, [o.get(k) for o in out for k in ("csqtt", "wdtt")]], sort_keys=True)
 one = walk(P, "t7a"); two = walk(load(base, "swgpanel_base") if base else P, "t7b")
 check("[7] the same store and reply%s" % (" as the base" if base else " twice (no base given)"), one == two and "host_auto" not in one and "turn_auto" not in one, (one[:300], two[:300]))
+
+print("[9] a node whose address nobody typed is on Auto from its first public one")
+def born(tag, *reports, **kw):
+    d_ = fixture(tag, ips=(), csqtt={"csqtt1": dict(CS, listen=LAN1 + ":46000", host_auto=True)}, **kw); mod_for(d_)
+    for ips, n in reports: sync(d_, ips, n=n)
+    r_ = rec(d_); return r_.get("endpoint_host") or "", r_.get("endpoint_host_auto"), r_["csqtt"]["csqtt1"]["listen"].rsplit(":", 1)[0]
+A3 = "45.10.20.3"
+for name, want, got in (
+        ("filled in, the server on it", (A1, True, A1), born("t9a", ([A1], 1))),
+        ("the hoster changes the IP: the node and the server follow", (A2, True, A2), born("t9b", ([A1], 1), ([A2], N))),
+        ("not before %d syncs in a row" % N, (A1, True, A1), born("t9c", ([A1], 1), ([A2], N - 1))),
+        ("several public addresses: the first, and a reorder or a lost other one moves nothing", (A1, True, A1), born("t9d", ([A1, A3], 2), ([A3, A1], N + 2), ([A1], N + 2))),
+        ("an address gone for a moment, over and over: nothing moves", (A1, True, A1), born("t9e", ([A1, A3], 1), *[([A3], 2), ([A1, A3], 1)] * N)),
+        ("no report of addresses moves nothing", (A1, True, A1), born("t9f", ([A1], 1), ([], N + 2))),
+        ("behind NAT: nothing to fill in, no flag, the server on the LAN address", ("", None, LAN1), born("t9g", ([LAN1], N + 2))),
+        ("a failover node: its own address, the same way", (A2, True, A2), born("t9h", ([A1], 1), ([A2], N), failover_of="gone")),
+        ("an address given at install, or already in the store (an update, a restored backup): fixed, as it was", (A1, None, A1), born("t9i", ([A1], 1), ([A2], N + 2), endpoint_host=A1))):
+    check("[9] " + name, got == want, (got, want))
 
 print("[8] the CSQTT app")
 d = fixture("t8", endpoint_host=A1); mod_for(d)

@@ -19650,7 +19650,7 @@ def _auto_host(node, snap, cur=""):
     stays for as long as the box carries it. "" = nothing to give: a node that reports no address, or a bridge node, whose
     addresses are its container's. THE one place this is decided: a server's `listen` always holds the answer, so every
     reader (links, the subscription page, the app, a failover copy, an older node) reads it as an ordinary host."""
-    ep = (node.get("endpoint_host") or "").strip()
+    ep = (node.get("endpoint_host") or "").strip().strip("[]")   # an IPv6 one may be typed in brackets; _auto_listen writes them
     if ep:
         return ep
     snap = snap or {}
@@ -19692,7 +19692,7 @@ def _turn_auto_set(node, svc, on):
         node.pop("turn_auto", None)
 
 
-_AUTO_SEEN = {}              # nid → (the address waiting, syncs seen) — a node with no ingress address set; memory only
+_AUTO_SEEN = {}              # nid → (its IPv4 addresses, syncs seen) — a node with no ingress address set; memory only
 
 
 def _auto_marked(node):
@@ -19703,15 +19703,16 @@ def _auto_marked(node):
 def _auto_settled(nid, node, snap):
     """May Auto servers move now? Asked ONCE a sync (it counts them), for the servers and the proxies alike. An ingress
     address set is the operator's word, one _ingress_follow has already waited for, or the first public one the node has
-    reported (_node_sync_apply fills an empty one). With none, the address the node reports must be the same INGRESS_FOLLOW_SYNCS syncs in a row, as an Auto ingress's."""
+    reported (_node_sync_apply fills an empty one). With none, the node must have reported the same IPv4 addresses for
+    INGRESS_FOLLOW_SYNCS syncs in a row, as long as an Auto ingress waits: one report without a server's address moves nothing."""
     if (node.get("endpoint_host") or "").strip():
         _AUTO_SEEN.pop(nid, None)
         return True
-    want = _auto_host(node, snap)
+    ips = sorted(ip for ip in (snap.get("node_ips") or []) if isinstance(ip, str) and ":" not in ip)
     seen = _AUTO_SEEN.get(nid)
-    n = min(seen[1] + 1, INGRESS_FOLLOW_SYNCS) if want and seen and seen[0] == want else 1
-    _AUTO_SEEN[nid] = (want, n)
-    return bool(want) and n >= INGRESS_FOLLOW_SYNCS
+    n = min(seen[1] + 1, INGRESS_FOLLOW_SYNCS) if seen and seen[0] == ips else 1
+    _AUTO_SEEN[nid] = (ips, n)
+    return bool(ips) and n >= INGRESS_FOLLOW_SYNCS
 
 
 def _auto_follow(nodes, nid, node, snap, settled):
@@ -19793,9 +19794,9 @@ def _ingress_proxies(nid, node, snap, settled=False):
         svc = str(tp.get("service") or "")
         h, p = _hostport_split(str(tp.get("listen") or ""))
         to = _auto_host(node, snap, h) if svc in auto else new
-        if svc in auto and h == to:
-            _INGRESS_TP_TRIED.pop((nid, svc), None)   # it is there: the next change of address is a new question
         mv_l, mv_pin = bool((h in gone or (svc in auto and to and h != to)) and p), str(tp.get("bind_ip") or "").strip() in gone
+        if svc in auto and not (mv_l or mv_pin):
+            _INGRESS_TP_TRIED.pop((nid, svc), None)   # it is there: the next change of address is a new question
         if not (mv_l or mv_pin) or tp.get("stopped") or tp.get("installing") or not _TURN_SVC_RE.match(svc) \
                 or svc in (node.get("turn") or {}):
             continue
@@ -35787,8 +35788,10 @@ def api(method, path, qs, body, deps):
                 pass        # already Auto: a "" again (the picker, another tab, an API client) changes nothing — only the sync moves it
             elif (_nd.get("endpoint_host") or "").strip():
                 _nd["endpoint_host_auto"] = True
-                _nd["endpoint_host"] = (_ingress_ip((deps.get("node_snaps") or {}).get(nid))
-                                        or (_nd.get("endpoint_host") or "").strip())
+                _eh_was = _nd["endpoint_host"].strip()
+                _nd["endpoint_host"] = _ingress_ip((deps.get("node_snaps") or {}).get(nid)) or _eh_was
+                if _nd.get("turn_auto") and _nd["endpoint_host"] != _eh_was:
+                    _ingress_forget(nid)                 # a new address: the proxies on Auto are asked afresh
             else:
                 _nd["endpoint_host"] = ""
         if "endpoint_hosts" in body:
@@ -37458,6 +37461,12 @@ def api(method, path, qs, body, deps):
             _raw_want = True                           # panel default: a NEW raw-capable server comes up with RAW,
                                                        # unless another instance on this node already has it
         _raw_moved = ""
+        # On Auto, and the node's address changed since: this save is what moves the server, so RAW goes as in _auto_follow —
+        # the arriving server gives its own up; nobody asked to take it from the one that has it there.
+        _raw_lost = bool(_raw_want and (_existing or {}).get("host_auto") and inst.get("host_auto") and _existing.get("raw_port")
+                         and _wdtt_listen_ip(inst) != _wdtt_listen_ip(_existing) and _wdtt_raw_holder(nodes, nid, _wdtt_listen_ip(inst), iface))
+        if _raw_lost:
+            _raw_want = False
         if _raw_want is True:
             if not (TURN_SERVERS.get(inst.get("fork") or "amurcanov") or {}).get("raw"):
                 return 400, {"ok": False, **perr("{v1} has no RAW-IP mode — only some WDTT forks implement it", v1=((TURN_SERVERS.get(inst.get("fork") or "amurcanov") or {}).get("label") or inst.get("fork") or "This fork")), "code": "bad_request"}
@@ -37536,6 +37545,8 @@ def api(method, path, qs, body, deps):
         ev_append(roster_path, "node", nid, "Set WDTT instance", iface)
         if _fsw:
             ev_append(roster_path, "node", nid, "Switching a WDTT server's fork", iface, _fsw)
+        if _raw_lost:
+            ev_append(roster_path, "node", nid, "RAW-IP turned off: another server has it on this address", nodes[nid].get("name", nid), iface)
         if _raw_moved:
             ev_append(roster_path, "node", nid, "Moved RAW-IP", "%s → %s" % (_raw_moved, iface))
         return 200, {"ok": True, "data": {"node": nid, "iface": iface, "raw_moved": _raw_moved,
@@ -41724,6 +41735,7 @@ class Handler(BaseHTTPRequestHandler):
             _pub = node_public_ip(snap)                      # public IP (operator can still override it later)
             if _pub:
                 node["endpoint_host"] = _pub
+                node["endpoint_host_auto"] = True        # nobody typed it: it follows the box (the operator, 2026-12-24)
                 with contextlib.suppress(Exception):
                     nodes_save(Handler.deps["nodes_path"], nodes)
         _mca = _mcalls_addrs(node, snap)

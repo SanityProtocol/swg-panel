@@ -2592,6 +2592,8 @@ export const STR = {
   "Clients dial `{v1}` now": "Сейчас клиенты подключаются к `{v1}`",
   "When the node's address changes, the server and the subscription page follow. A link already added to an app has to be added again.":
     "Сменится адрес ноды — сервер и страница подписки перейдут на новый сами. Ссылку, уже добавленную в приложение, нужно будет добавить заново.",
+  "This node's address is fixed in its settings, so a new public IP is not picked up by itself. Choose Auto (public IP) in {v1}, and the server and the subscription page will follow it. A link already added to an app has to be added again.":
+    "Адрес этой ноды закреплён в её настройках, поэтому новый внешний IP сам не подхватится. Выберите «Авто (внешний IP)» в разделе {v1} — сервер и страница подписки будут следовать за ним. Ссылку, уже добавленную в приложение, нужно будет добавить заново.",
   "This node has no address yet — set its ingress address in {v1}, or enter a host here.": "У этой ноды пока нет адреса — задайте адрес входа в разделе {v1} или введите хост здесь.",
   "This node has no address yet — enter a host.": "У этой ноды пока нет адреса — введите хост.",
   "Listens on all addresses (0.0.0.0); clients dial `{v1}`.": "Слушает на всех адресах (0.0.0.0); клиенты подключаются к `{v1}`.",

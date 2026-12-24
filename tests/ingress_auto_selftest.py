@@ -25,7 +25,7 @@ Panel (the real /api/nodes/update door and the real _node_sync_apply, on a temp 
   [4] no public address reported (NAT, or the node said nothing) → nothing moves, never to ""; a carrier-NAT /
       Tailscale address (100.64.0.0/10) is never taken — not at the pick, not on a follow (review F2/F4)
   [5] an IP or a hostname picked → the flag cleared, nothing follows
-  [6] a node never on Auto: "" on an empty record stays "" with no flag (today's fill-once)
+  [6] a node with no address: "" on an empty record stays "" with no flag; the first public address reported puts it on Auto
   [7] /api/nodes publishes the flag only when set
   [8] the stale-IP Issues line: unchanged — it fires for a pinned gone address
 SPA (source, as shipped):
@@ -451,10 +451,10 @@ mod_for(deps)
 save(deps, "")
 check("\"\" on an empty record stays \"\" with no flag", rec(deps).get("endpoint_host") == "" and "endpoint_host_auto" not in rec(deps), rec(deps))
 sync(deps, [A1])
-check("the first sync fills it once, as before", rec(deps).get("endpoint_host") == A1 and "endpoint_host_auto" not in rec(deps), rec(deps))
+check("the first sync fills it, and puts the node on Auto: nobody typed that address (1.8.14)", rec(deps).get("endpoint_host") == A1 and rec(deps).get("endpoint_host_auto") is True, rec(deps))
 for _ in range(N + 2):
     sync(deps, [B1])
-check("then it is an ordinary stored address: it does not follow", rec(deps).get("endpoint_host") == A1 and not follows(deps), rec(deps))
+check("then it follows the box, once", rec(deps).get("endpoint_host") == B1 and len(follows(deps)) == 1, rec(deps))
 
 print("[7] /api/nodes publishes the flag only when set")
 def _pub_row(deps):

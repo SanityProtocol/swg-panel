@@ -155,6 +155,12 @@ export function turnAutoHost(node) {
   const bridge = nrec.kind === "docker" && (nrec.net_mode || "host") === "bridge";
   return turnDialFallback(node) || (bridge ? "" : (nrec.ips || []).find(_v4) || "");
 }
+// What a NEW server's host starts on: Auto — but on a node with only private addresses and no ingress address, a name the form
+// would have picked by itself (an interface's endpoint, one of the node's other names) stays: Auto there is a LAN address.
+export function turnHostInit(node, named) {
+  const own = ((Store.nodes || []).find(n => n.id === node) || {}).ips || [];
+  return turnAutoHost(node) && (turnDialFallback(node) || !named || named === "__custom__" || own.includes(named)) ? HOST_AUTO : named || "__custom__";
+}
 export const turnHostVal = (node, sel, custom) => {
   if (sel !== HOST_AUTO) return ipPickerVal(sel, custom);
   const h = turnAutoHost(node);
@@ -180,11 +186,15 @@ export function ListenHint({ st, hint, fallback, auto }) {
   return html`<div class="hint">${hint || T("What clients dial")}</div>`;
 }
 
-// The notice below the field's row, for the two cases that need more than a hint.
+// The notice below the field's row, for the two cases that need more than a hint. `auto` = the node of a server on Auto. An
+// address typed for the node, or filled in by an older panel, does not follow the box: said here, or the promise is false.
 export function ListenNotice({ st, auto }) {
   const own = listenNoticeOf(st);
   if (!auto) return own;
-  return html`<${Fragment}><div class="field" style="margin-top:-8px"><div class="hint">${T("When the node's address changes, the server and the subscription page follow. A link already added to an app has to be added again.")}</div></div>${own}<//>`;
+  const n = (Store.nodes || []).find(x => x.id === auto) || {}, at = (n.endpoint_host || "").trim();
+  return html`<${Fragment}><div class="field" style="margin-top:-8px"><div class="hint">${_v4(at) && !n.endpoint_host_auto && (n.ips || []).includes(at)
+    ? Trich("This node's address is fixed in its settings, so a new public IP is not picked up by itself. Choose Auto (public IP) in {v1}, and the server and the subscription page will follow it. A link already added to an app has to be added again.", { v1: _toIngress() })
+    : T("When the node's address changes, the server and the subscription page follow. A link already added to an app has to be added again.")}</div></div>${own}<//>`;
 }
 function listenNoticeOf(st) {
   if (st.bridge) return html`<div class="notice" style="margin:-6px 0 16px"><${Ic} i="info"/><span>${Trich("Bridge node: the proxy binds `0.0.0.0` inside the container and this port is published, so enter the node's *public* IP/host (what clients dial) here.")}</span></div>`;
@@ -760,7 +770,7 @@ export function TurnManageSheet({ node, tp }) {
       <div class="field"><label>${T("Listen port")}</label><input class=${tperr ? "bad" : ""} value=${lport} onInput=${e => setLport(e.target.value)} placeholder="57000"/>${tperr ? html`<div class="hint err">${tperr}</div>` : null}</div>
     </div>
     <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-    <${ListenNotice} st=${lst} auto=${isAuto}/>
+    <${ListenNotice} st=${lst} auto=${isAuto && node}/>
     <div class="field"><label>${T("Forwards to")}</label>
       <${Dropdown} className="selwrap" value=${fwd} onChange=${v => setFwd(v)} ariaLabel=${T("Forward to")}
         options=${[...ifaces.map(i => ({ value: i.name, label: i.name + " · 127.0.0.1:" + i.port })),
@@ -1964,7 +1974,7 @@ export function SetupTurnSheet({ node, forwardIface }) {
   const ifaces = allIfaces.filter(i => fits(fork, i));
   const hideAwg = !forkSupportsAwg(fork) && allIfaces.some(i => i.awg);
   const hideAwg3 = forkSupportsAwg(fork) && !forkSupportsAwg3(fork) && allIfaces.some(i => i.awg3);
-  const lInit = turnAutoHost(node) ? HOST_AUTO : listenHostInit(epIp, ips, (nrec || {}).ips, isBridge);   // nobody has chosen a host yet: Auto
+  const lInit = turnHostInit(node, listenHostInit(epIp, ips, (nrec || {}).ips, isBridge));   // nobody has chosen a host yet
   const [lsel, setLsel] = useState(lInit);
   const [lcustom, setLcustom] = useState(lInit === "__custom__" ? epIp : "");
   const [lport, setLport] = useState(String(suggestPort(node, "turn")));
@@ -2075,7 +2085,7 @@ export function SetupTurnSheet({ node, forwardIface }) {
         <div class="field"><label>${T("Listen port")}</label><input class=${tsperr ? "bad" : ""} value=${lport} onInput=${e => setLport(e.target.value)} placeholder="56000"/>${tsperr ? html`<div class="hint err">${tsperr}</div>` : null}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst} auto=${isAuto}/>
+      <${ListenNotice} st=${lst} auto=${isAuto && node}/>
       ${isCsqtt ? html`<${CsqttInstanceBody} node=${node} snap=${snap} saveRef=${csqttSaveRef} setBusy=${setBusy} setMsg=${setMsg} fail=${fail}/>`
        : isWdtt ? html`<${WdttInstanceBody} node=${node} snap=${snap} saveRef=${wdttSaveRef} setBusy=${setBusy} setMsg=${setMsg} fail=${fail}/>` : html`<${Fragment}>
       <div class="field"><label>${T("Forwards to")}</label>
@@ -2494,7 +2504,7 @@ export function WdttManageSheet({ node, w: w0 }) {
         <div class="field"><label>${T("Listen port")}</label><input class=${wperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="56000"/>${wperr ? html`<div class="hint err">${wperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst} auto=${isAuto}/>
+      <${ListenNotice} st=${lst} auto=${isAuto && node}/>
       <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · 127.0.0.1:${wgPort}</span> <span class="faint ro-note" title=${T("— self-contained (its own userspace-WireGuard)")}>${T("— self-contained (its own userspace-WireGuard)")}</span><button class="btn btn-mini" disabled=${blocked || awaiting || !!roWhy} title=${roWhy || T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditWdttSheet} node=${node} iface=${iface}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
       ${/* RAW-IP lives INSIDE Server parameters — it is an advanced server capability, not a first-class control.
             When it's on the accordion says so in its header, because the setting is otherwise invisible until opened. */ null}
@@ -3056,7 +3066,7 @@ export function CsqttManageSheet({ node, c: c0 }) {
       <div class="field"><label>${T("Listen port")}</label><input class=${wperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="46000"/>${wperr ? html`<div class="hint err">${wperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
     </div>
     <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-    <${ListenNotice} st=${lst} auto=${isAuto}/>
+    <${ListenNotice} st=${lst} auto=${isAuto && node}/>
     <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttLineNotices} sw=${sw} dirty=${lineDirty}/>

@@ -29,7 +29,7 @@ Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
 Run: python3 tests/spa_sheet_refusal_selftest.py      (0 = pass)
      --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: iface-close | link-close | err-slot |
                        wdtt-busy | csqtt-busy | calls-unasked | question-stays | question-stays-edit | auto-last |
-                       auto-unchosen | auto-unsaved | auto-title | auto-silent
+                       auto-unchosen | auto-unsaved | auto-title | auto-silent | auto-fixed | auto-lan
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -77,9 +77,11 @@ PERTURBATIONS = {   # the served SPA with one fix undone
     # 1.8.14, «Auto»: last in the list; not chosen on a new server; chosen, but Save sends the title alone; lost by a title edit; no word about a change
     "auto-last": ("js/ui.js", "      ...(auto ? [{ value: HOST_AUTO, label: auto }] : []),\n      ...(ips || []).filter(ip => !isPrivIp(ip)).map(ip => ({ value: ip, label: ip })),\n",
                   "      ...(ips || []).filter(ip => !isPrivIp(ip)).map(ip => ({ value: ip, label: ip })),\n      ...(auto ? [{ value: HOST_AUTO, label: auto }] : []),\n"),
-    "auto-unchosen": ("js/iface.js", 'turnAutoHost(node) ? HOST_AUTO : "__custom__"', 'turnAutoHost(node) ? ips[0] : "__custom__"'),
+    "auto-unchosen": ("js/iface.js", 'turnHostInit(node, (nrec.endpoint_hosts || [])[0])', 'ips[0]'),
     "auto-unsaved": ("js/turn.js", "if (paramsDirty || pinDirty || autoDirty || (gHere", "if (paramsDirty || pinDirty || (gHere"),
     "auto-title": ("js/turn.js", "host_auto: !!cfg.host_auto, wg_port: wgPort, fork, title:", "host_auto: false, wg_port: wgPort, fork, title:"),
+    "auto-lan": ("js/turn.js", "(turnDialFallback(node) || !named ||", "(true || !named ||"),
+    "auto-fixed": ("js/turn.js", "_v4(at) && !n.endpoint_host_auto &&", "false && !n.endpoint_host_auto &&"),
     "auto-silent": ("js/turn.js", "  if (!auto) return own;\n", "  return own;\n"),
 }
 WEB = ROOT
@@ -469,6 +471,20 @@ try:
         def js(body, timeout=60):
             return t7.ev("(async () => {" + PICK + "const U = await %s('ui'), S = await %s('store'), Tn = await %s('turn'), If = await %s('iface'), { h } = await import('preact'); const NID = %s;"
                          % (MOD, MOD, MOD, MOD, json.dumps(A["id"])) + body + "})()", timeout=timeout)
+        o = js("""U.openModal(h(If.LoadIfaceSheet, { node: NID })); await sleep(900);
+          [...top().querySelectorAll('.chip')].find(b => b.textContent.trim() === 'CSQTT').click(); await sleep(500);
+          return { now: shows(), fixed: top().textContent.includes("This node's address is fixed in its settings"), says: top().textContent.includes(%s) };""" % json.dumps(SAYS))
+        check("[7] a node whose address is fixed: «Auto» says so instead of promising to follow the box", o == {"now": AUTO, "fixed": True, "says": False}, o)
+        close_all(t7)
+        o = js("""const on = (ips, named, ep) => { S.Store.nodes.push({ id: 'zz', ips, endpoint_host: ep || '' }); S.Store.stats.zz = { node_ips: ips };
+            try { return Tn.turnHostInit('zz', named); } finally { S.Store.nodes.pop(); delete S.Store.stats.zz; } };
+          const LAN = ['192.168.1.10'], NAME = 'home.example.net';
+          return [on(LAN, NAME), on(LAN, LAN[0]), on(LAN, '__custom__'), on(LAN, NAME, 'vpn.example.com'), on(['203.0.113.9'], '203.0.113.9'), on([], NAME), on([], '')];""")
+        AU = "__auto__"                                 # util.js HOST_AUTO
+        check("[7] behind NAT with no ingress address a new server starts on the node's public name; with nothing better, or an address to follow, on «Auto»",
+              o == ["home.example.net", AU, AU, AU, AU, "home.example.net", "__custom__"], [o, AU])
+        must(call("POST", "/api/nodes/update", {"id": A["id"], "endpoint_host": ""}), "the node on Auto"); sync()
+        js("""for (let i = 0; i < 80; i++) { await S.Store.poll(); if ((S.Store.nodes.find(x => x.id === NID) || {}).endpoint_host_auto) break; await sleep(150); } return 1;""")
         for kind, opened, chip in (("WDTT", "If.LoadIfaceSheet", "WDTT"), ("csqtt", "If.LoadIfaceSheet", "CSQTT"), ("proxy", "Tn.SetupTurnSheet", "")):
             o = js("""U.openModal(h(%s, { node: NID })); await sleep(900);
               const c = [...top().querySelectorAll('.chip')].find(b => b.textContent.trim() === %s); if (c) { c.click(); await sleep(500); }

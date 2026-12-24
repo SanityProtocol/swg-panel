@@ -33,7 +33,7 @@ import { orphCount, OnlinePeersTag, foCountTag, peersView, searchMatch, DropsPop
 import { confirmRestoreInterface, confirmRestoreAllInterfaces, confirmRebuildInterface, brokenIface, openRecreateRekey, fmtDate } from "./peer-actions.js";
 import { TurnProxiesBlock, turnEnabled, WDTT_COLOR, wdttRestoreIdentity, wdttRecreateFresh,
          WdttDeleteSheet, openEditWdtt, CsqttDeleteSheet, openEditCsqtt, ForkTag, shownTitle,
-         enabledTurnForks, useListenState, ListenHint, ListenNotice, ListenOnField, turnDialFallback, turnAutoHost, turnHostVal, turnAutoLabel, CsqttVersionField, CSQTT_DEFAULT_LINE,
+         enabledTurnForks, useListenState, ListenHint, ListenNotice, ListenOnField, turnDialFallback, turnHostInit, turnHostVal, turnAutoLabel, CsqttVersionField, CSQTT_DEFAULT_LINE,
          ServerForkTag, MRTT_DL_BUSY, nodeErrText, startErr, csqttForkLine, csqttForkOfLine, csqttLineName } from "./turn.js";
 import { PeerGrid, NodeRail } from "./grids.js";
 import { openCreatePeer } from "./sheets-crud.js";
@@ -1312,7 +1312,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   const _preEp = pre && pre.endpoint;
   const [hostSel, setHostSel] = useState(_preEp ? (ips.includes(_preEp) ? _preEp : "__custom__") : (ips[0] || "__custom__"));
   // a WDTT / csqtt server's host: Auto until someone picks one (F45: the preselected address used to be bound for good)
-  const [srvSel, setSrvSel] = useState(() => _preEp ? hostSel : turnAutoHost(node) ? HOST_AUTO : "__custom__");
+  const [srvSel, setSrvSel] = useState(() => _preEp ? hostSel : turnHostInit(node, (nrec.endpoint_hosts || [])[0]));
   const [hostCustom, setHostCustom] = useState(_preEp && !ips.includes(_preEp) ? _preEp : "");
   const srvAuto = srvSel === HOST_AUTO, srvHost = turnHostVal(node, srvSel, hostCustom);
   // A WDTT/csqtt server listens for that host: on it when it lands on the box, else on every address (useListenState) —
@@ -1517,7 +1517,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
         <div class="field"><label>${T("Listen port")}</label><input class=${pperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="46000"/>${pperr ? html`<div class="hint err">${pperr}</div>` : html`<div class="hint">${T("UDP DTLS listen (outside)")}</div>`}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst} auto=${srvAuto}/>
+      <${ListenNotice} st=${lst} auto=${srvAuto && node}/>
       <div class="row2">
         <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${cfork} onChange=${v => setCfork(v)} options=${forkOpts(_csqttForks)} ariaLabel=${T("Server fork")}/><div class="hint">${T("Which csqtt server implements this instance")}</div></div>
         <div class="field"><label>${T("Max devices")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${maxPw} onInput=${e => setMaxPw(e.target.value)} placeholder="500"/><div class="hint">${T("Cap on simultaneous access passwords · blank = 500")}</div></div>
@@ -1534,7 +1534,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
           <${ListenHint} st=${lst} auto=${srvAuto && { host: srvHost }} fallback=${turnDialFallback(node)}/></div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst} auto=${srvAuto}/>
+      <${ListenNotice} st=${lst} auto=${srvAuto && node}/>
       <div class="row2">
         <div class="field"><label>${T("Listen port")}</label><input class=${pperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="51820"/>${pperr ? html`<div class="hint err">${pperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
         <div class="field"><label>${T("Internal WG port")}</label><input class=${wgperr ? "bad" : ""} value=${wgPort} onInput=${e => setWgPort(e.target.value)} placeholder="56001"/>${wgperr ? html`<div class="hint err">${wgperr}</div>` : html`<div class="hint">${T("Loopback userspace-WG port (server-internal)")}</div>`}</div>
