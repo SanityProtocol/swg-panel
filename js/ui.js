@@ -13,10 +13,10 @@
  * handles Esc/Enter/Tab. Without it a child sheet's Escape would close its parent too.
  */
 
-import { $, esc, tkey, ipOf, isPrivIp, HOST_AUTO, fmtBytes, rateIn, niceScaleCeilIn, seen, panelNowS, isMobile } from "./util.js";
+import { $, esc, tkey, ipOf, isPrivIp, HOST_AUTO, fmtBytes, rateIn, niceScaleCeilIn, seen, panelNowS, isMobile, workWord } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { go } from "./router.js";
-import { lang, setLang, LANGS, nextLang, T, Tsplit, srvText, srvVars } from "./i18n.js";
+import { lang, setLang, LANGS, nextLang, T, Tsplit, Trich, srvText, srvVars } from "./i18n.js";
 import { IFACE_COLOR_DEFAULTS, THEME_COLOR_DEFAULT, THEME_COLOR_LIGHT_DEFAULT, THEME_MODES,
          clampBrand, hexLum, pickThemed, resolvedTheme, themeMode } from "./theme.js";
 import { targetType, peerUncategorised, awgGen, awgGenPending, nodeStale, tip3 } from "./model.js";
@@ -619,6 +619,7 @@ const STATUS_WORDS = once(() => ({
   dangling: T("status|Dangling"), broken: T("status|Broken"), faulty: T("status|Faulty"),
   blocked: T("status|Blocked"), restricted: T("status|Restricted"), expired: T("status|Expired"),
   expiring: T("status|Expiring"), blocking: T("status|Blocking"), unknown: T("status|Unknown"),
+  working: T("status|Server is being updated"),
   unassigned: T("status|Unassigned"), orphan: T("status|Orphan"), removing: T("status|Removing"), empty: T("status|Empty"),
 }));
 // badges show a capitalised label (Online / Dangling / Broken …); an unlisted status falls back to its key
@@ -1099,9 +1100,9 @@ export function opTag(key) {
   if (op.phase === "fail") return html`<${StatusTag} cls="tg-busy del" icon="warn" label=${ifopFail(op.verb)} msg=${op.err || T("the change failed on the node")} title=${T("Save failed on the node")}/>`;
   return null;
 }
-export const STATUS_RANK = { disabled: -1, expired: -1, blocking: -1, dangling: 0, broken: 0, blocked: 1, faulty: 1, partial: 1, pending: 2, creating: 2, rotating: 2, restoring: 2, expiring: 4, unknown: 3, unassigned: 4, online: 5, ready: 6 };
+export const STATUS_RANK = { disabled: -1, expired: -1, blocking: -1, dangling: 0, broken: 0, blocked: 1, faulty: 1, partial: 1, pending: 2, creating: 2, rotating: 2, restoring: 2, expiring: 4, unknown: 3, working: 3, unassigned: 4, online: 5, ready: 6 };
 export const STATUS_ICON = { online: "check", ready: "clock", partial: "warn", pending: "clock", creating: "clock", rotating: "refresh",
-  blocked: "warn", faulty: "warn", dangling: "err", broken: "warn", unknown: "info", unassigned: "user", orphan: "link", removing: "trash", empty: "info",
+  blocked: "warn", faulty: "warn", dangling: "err", broken: "warn", unknown: "info", working: "clock", unassigned: "user", orphan: "link", removing: "trash", empty: "info",
   disabled: "off", blocking: "off", restoring: "refresh", expired: "warn", expiring: "warn" };
 
 // a node/panel host that's mid re-install or method conversion (signalled before it goes down)
@@ -1142,6 +1143,41 @@ export function procTag(state, onX, err, fresh) {
     return html`<span class=${"nstat procfail" + (open ? " tg-click" : "")} onClick=${open}><${Ic} i="warn"/> ${lbl}${xbtn}</span>`;
   }
   return html`<span class=${"nstat " + procInClass(state)}><${Ic} i="clock"/> ${lbl}</span>`;   // in-progress (colour by op)
+}
+/* ── A server being worked on (1.8.14) ──
+   One calm line in place of the warnings the work itself causes; the server holds those back (box_work). */
+export const workRuns = n => inProc(workWord(n));
+// What a card on its page says meanwhile: the work's own word while it runs; "starting" for a service that is not back yet
+// in the first minutes after it. null: no work, the card says what it always says.
+export const workTag = n => workRuns(n) ? html`<${StatusTag} cls=${workWord(n).startsWith("converting") ? "tg-convert" : "tg-busy"} icon="clock" label=${procLabel(n.work)} title=${T("This server is being worked on. What runs on it comes back by itself.")}/>` : null;
+export const settleTag = () => html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|starting")} title=${T("Checking that everything is back.")}/>`;
+const WORK_SAYS = once(() => ({   // word: [one server, several]
+  updating: [T("*{v1}* is being updated."), T("*{v1}* are being updated.")],
+  reinstalling: [T("*{v1}* is being re-installed."), T("*{v1}* are being re-installed.")],
+  "converting-docker": [T("*{v1}* is moving to Docker."), T("*{v1}* are moving to Docker.")],
+  "converting-bare": [T("*{v1}* is moving out of Docker."), T("*{v1}* are moving out of Docker.")],
+  uninstalling: [T("*{v1}* is being uninstalled."), T("*{v1}* are being uninstalled.")],
+  updated: [T("*{v1}* is updated."), T("*{v1}* are updated.")],
+  reinstalled: [T("*{v1}* is re-installed."), T("*{v1}* are re-installed.")],
+  "converted-docker": [T("*{v1}* has moved to Docker."), T("*{v1}* have moved to Docker.")],
+  "converted-bare": [T("*{v1}* has moved out of Docker."), T("*{v1}* have moved out of Docker.")] }));
+const workKey = w => w === "reinstalled-updated" ? "reinstalled" : w;
+// What to expect: a short break while it runs, a check after it. An uninstall and a first install promise nothing.
+const workTail = (w, many, first) => !inProc(w) ? T("Checking that everything is back.") : w === "uninstalling" || first ? ""
+  : many ? T("Connections through these servers may drop for a moment.") : T("Connections through this server may drop for a moment.");
+export function WorkLine({ w, names, first, bare }) {
+  const k = WORK_SAYS()[workKey(w)], tail = workTail(w, names && names.length > 1, first);
+  if (!k || (bare && !tail)) return null;
+  return html`<div class=${"calm" + (inProc(w) ? "" : " ok") + (bare ? " bare" : "")}>${inProc(w) ? html`<svg class="calmspin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v4h-4"/></svg>` : html`<${Ic} i="check"/>`}<span>${bare ? null
+    : first ? Trich("*{v1}* is being installed.", { v1: names[0] }) : Trich(k[names.length > 1 ? 1 : 0], { v1: names.join(", ") })}${!bare && tail ? " " : ""}${tail}</span></div>`;
+}
+// The Overview's lines: servers doing the same share one; what runs goes first.
+export function workLines(nodes) {
+  const by = new Map();
+  for (const n of nodes) { const w = workWord(n); if (!w || (n.status === "dangling" && !inProc(w))) continue;
+    const first = n.status === "dangling" && w === "reinstalling", k = first ? n.id : workKey(w);
+    if (!by.has(k)) by.set(k, { w, first, names: [] }); by.get(k).names.push(n.name); }
+  return [...by.entries()].sort((a, b) => inProc(b[1].w) - inProc(a[1].w)).map(([k, x]) => html`<${WorkLine} key=${"w" + k} ...${x}/>`);
 }
 export function dismissNodeProc(id) {   // optimistic: drop the tag NOW, clear on the server in the background; re-poll only if it fails
   const n = (Store.nodes || []).find(x => x.id === id);

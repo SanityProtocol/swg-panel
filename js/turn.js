@@ -25,7 +25,7 @@ import { kindOf, iTypeOf, targetType, nodeStale, ifaceNotUp, turnDown, turnLoopi
          isWdttName, isSelfContainedName, turnIfaceNameError,
          suggestPort, portHolder, portErrMsg, nextWdttName, cidrNet, subnetsOverlap, subnetFleetConflict,
          subnetServerAddr, suggestSubnet, ghostIface, ghostPeers, foRoWhy } from "./model.js";
-import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, sheetSend, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, useHostOnNode, Popover, Portal, toast, copy, mutate, rowError, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, useReorder, GRIP_SVG, opTag, procTag, inProc, statusLabel, goSettings, goSettingsTurnIps, takePendingTurnIps, trackIfaceOps, startOrRestartWdtt, startOrRestartCsqtt, ifaceReady, ifaceWasBusy, RowError, LogBody, logRaw, logRendered, rowSingle, rowDouble, rowNoSelect, ConfirmSheet, orderById, procLabel, typeToConfirm } from "./ui.js";
+import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, sheetSend, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, useHostOnNode, Popover, Portal, toast, copy, mutate, rowError, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, useReorder, GRIP_SVG, opTag, procTag, inProc, statusLabel, goSettings, goSettingsTurnIps, takePendingTurnIps, trackIfaceOps, startOrRestartWdtt, startOrRestartCsqtt, ifaceReady, ifaceWasBusy, RowError, LogBody, logRaw, logRendered, rowSingle, rowDouble, rowNoSelect, ConfirmSheet, orderById, procLabel, typeToConfirm, workTag, settleTag } from "./ui.js";
 import { EgressPicker, NatSourcePick, natPinApplies, egressInit, egressSaveBlock, egressBody, ifTrafficBadge, BlockTraffic, blockActiveN, RoutingRules, rulesTitle, reportDropped, rulesSummary,
   WhoPicker, peersOn, whoCount, whoEntries, whoEntryName } from "./routing.js";
 import { canonWho, newGid } from "./rulerows.js";
@@ -307,9 +307,10 @@ export function TurnCard({ node, tp, nrec, metas, showForwards = true, reorder }
   const stopped = !!tp.stopped;   // intentionally stopped from the panel (kept down)
   // The node's crash-loop verdict ranks ABOVE plain down: it says why, and a looping proxy reads `running` whenever
   // it is caught between crashes — this card rendered green beside a node card saying "crash-looping".
-  const looping = turnLooping(tp) && !installing && !queued && !failed;
-  const down = turnDown(tp) && !looping && !installing && !queued && !failed && !stopped;   // not-running, not in any in-flight state
-  const converting = (nrec.proc_status || "").startsWith("converting");   // node is mid bare↔docker convert → every card "converting"
+  const looping = turnLooping(tp) && !nrec.work && !installing && !queued && !failed;
+  const settling = !!nrec.work && !stopped && (turnDown(tp) || turnLooping(tp));   // not back yet, its box being worked on or done a moment ago
+  const down = turnDown(tp) && !nrec.work && !looping && !installing && !queued && !failed && !stopped;   // not-running, not in any in-flight state
+  const work = workTag(nrec);   // its box is being worked on → every card says that
   const k = node + "|" + tp.service;
   const justRestarted = !pend && turnRestarted[k] && Date.now() < turnRestarted[k];
   const updating = pend && turnUpdating[k] && Date.now() < turnUpdating[k];   // a pending reinstall triggered by an "Update" click
@@ -325,7 +326,7 @@ export function TurnCard({ node, tp, nrec, metas, showForwards = true, reorder }
   const dim = !justRestarted && (installing || queued || pend || failed || looping || down || stopped || err);
   const nblocked = nodeStale(node) || inProc(nrec.proc_status);
   const _busy = !!(queued || installing || (pend && pend !== "delete"));   // any in-flight create / install / op
-  const _bad = !!(failed || looping || down || converting || stopped);
+  const _bad = !!(failed || looping || down || work || stopped);
   const _settled = !!fronted && !_bad && !_busy;                           // up + healthy
   if (turnWasInstalling[k] && !installing && !_bad) turnReady[k] = Date.now() + 5000;   // OPTIMISTIC: install just ended without failing → "ready" NOW
   if (turnWasBusy[k] && _settled) {                    // settled after any in-flight state
@@ -343,9 +344,9 @@ export function TurnCard({ node, tp, nrec, metas, showForwards = true, reorder }
   const roWhy = foRoWhy(node);
   const canOpen = nrec.turn_manage && !nblocked && !_busy && pend !== "delete";   // clickable only once it settles — NOT while creating/queued/deleting, and never while the node blocks edits (don't open a half-created proxy)
   const xCancel = roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${e => { e.stopPropagation(); cancelTurn(node, { service: tp.service }); }}><${Ic} i="x"/></button>`;
-  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (dim ? " down" : "") + (nblocked || roWhy ? " locked" : "") + (it ? it.cls : "")} onClick=${canOpen ? () => openTurnManage(node, tp) : null} title=${roWhy || null} data-rid=${it ? it.rid : null}>
-    <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(tp.service)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}<span class=${"iftype turn tf-" + turnFork(tp.service)}>${T("val|turn")}</span><span class="ifname">${shownTitle("t|" + node + "|" + tp.service, tp.title) || forkLabel(turnFork(tp.service))}</span><span class="grow"></span>${conn.length ? (s => html`<${OnlPop} peer title=${T("Via this turn-proxy")} cls="ifc-conn" rows=${s ? s.rows : conn} count=${conn.length} st=${s ? s.st : undefined} trigger=${c => html`<b class="oncount on">${c}</b>`}/>`)(turnStreams(node, fronted, tp, conn)) : null}${converting
-      ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
+  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (dim ? " down" : "") + (nblocked || work || roWhy ? " locked" : "") + (it ? it.cls : "")} onClick=${canOpen ? () => openTurnManage(node, tp) : null} title=${roWhy || null} data-rid=${it ? it.rid : null}>
+    <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(tp.service)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}<span class=${"iftype turn tf-" + turnFork(tp.service)}>${T("val|turn")}</span><span class="ifname">${shownTitle("t|" + node + "|" + tp.service, tp.title) || forkLabel(turnFork(tp.service))}</span><span class="grow"></span>${conn.length ? (s => html`<${OnlPop} peer title=${T("Via this turn-proxy")} cls="ifc-conn" rows=${s ? s.rows : conn} count=${conn.length} st=${s ? s.st : undefined} trigger=${c => html`<b class="oncount on">${c}</b>`}/>`)(turnStreams(node, fronted, tp, conn)) : null}${work
+      ? work
       : pend === "delete"
       ? html`<${StatusTag} cls="tg-busy del" label=${T("deleting…")} msg=${err || prog} title=${err ? T("Command failed on the node") : T("Working on the node")}/>${xCancel}`
       : installing ? html`<${StatusTag} cls=${"tg-busy" + (prog ? " warn" : "")} icon="clock" label=${pendLabel} msg=${prog} title=${T("The node is setting it up right now")}/>`
@@ -354,6 +355,7 @@ export function TurnCard({ node, tp, nrec, metas, showForwards = true, reorder }
       : failed ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("install failed")} msg=${err || T("the install failed on the node")} title=${T("Command failed on the node")}/>`
       : justRestarted ? html`<span class="tg tg-ok"><${Ic} i="check"/>${T("tag|restarted")}</span>`
       : stopped ? html`<span class="tg-off" title=${T("Stopped from the panel — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
+      : settling ? settleTag()
       : looping ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("tag|crash-looping")} msg=${err || turnLoopText(tp)} title=${T("Service keeps crashing on the node")}/>`
       : down ? html`<${StatusTag} cls="tg-busy del" label="down" msg=${err || T("service is not running on the node")} title=${T("Service down on the node")}/>`
       : (!fronted ? html`<span class="tg tg-warn" title=${T("Forwards to a port with no managed interface behind it — likely a misconfiguration.")}>${T("tag|unbound")}</span>` : null)}</div>
@@ -2175,7 +2177,7 @@ export function WdttCard({ node, w, reorder }) {
   // This card had NO node-state handling: while the node was converting (or offline, or re-installing) every
   // other card on the page dimmed and said so, and the WDTT ones sat there bright and clickable, offering to
   // open a manage sheet whose actions are all disabled. Mirror TurnCard exactly.
-  const converting = (nrec.proc_status || "").startsWith("converting");
+  const work = workTag(nrec);
   const nblocked = nodeStale(node) || inProc(nrec.proc_status);
   const restoring = (nrec.wdtt_restoring || []).includes(w.iface);
   const awaiting = !!w.await_restore;
@@ -2189,7 +2191,7 @@ export function WdttCard({ node, w, reorder }) {
   const sw = wdttSwitchState(node, w.iface);   // a fork switch the node has not made yet, or put back (item 23)
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : adopting ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("The node applies the take-over on its next sync")}/>`
-    : converting ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
+    : work ? work
     : _wopTag ? _wopTag
     : restoring ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label="restoring…" title=${T("Restoring the vaulted server identity")}/>`
     : awaiting ? html`<${StatusTag} cls="tg-busy del" icon="shield" label=${T("Restore")} title=${T("A vaulted identity exists — restore it to bring this server back with its original key")}/>`
@@ -2209,10 +2211,10 @@ export function WdttCard({ node, w, reorder }) {
   // Same reason this covers `starting` (and converting/restoring): the SAME server shows as a dimmed interface
   // card above and, until this, a full-brightness proxy card below — the two sections disagreed about whether
   // anything was happening. This is the interface card's `idim`, term for term.
-  const wdim = deleting || adopting || converting || awaiting || restoring || !active || _wopBusy;
+  const wdim = deleting || adopting || awaiting || restoring || (!active && !nrec.work) || _wopBusy;
   const roWhy = foRoWhy(node);   // a failover node's copy: its page shows it, its primary edits it (§12.5)
   const wCanOpen = !_wopBusy && !nblocked && !deleting && !adopting;   // don't open a sheet whose every action is disabled (on B it opens read-only)
-  return html`<div class=${"ifcard tp" + (wCanOpen ? " clickable" : "") + (wdim ? " down" : "") + (nblocked || roWhy ? " locked" : "") + (it ? it.cls : "")} title=${roWhy || null} data-rid=${it ? it.rid : null} onClick=${() => { if (!wCanOpen) return; openModal(html`<${WdttManageSheet} node=${node} w=${w}/>`); }}>
+  return html`<div class=${"ifcard tp" + (wCanOpen ? " clickable" : "") + (wdim ? " down" : "") + (nblocked || work || roWhy ? " locked" : "") + (it ? it.cls : "")} title=${roWhy || null} data-rid=${it ? it.rid : null} onClick=${() => { if (!wCanOpen) return; openModal(html`<${WdttManageSheet} node=${node} w=${w}/>`); }}>
     <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(rid)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}
       <span class="iftype wdtt">WDTT</span>
       <span class="ifname">${shownTitle("w|" + node + "|" + w.iface, (((nrec.wdtt_cfg || {})[w.iface] || {}).title || "").trim()) || w.iface}</span><span class="grow"></span>
@@ -2931,7 +2933,7 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
 export function CsqttCard({ node, c, reorder }) {
   const active = c.active === "active";
   const nrec = (Store.nodes || []).find(n => n.id === node) || {};
-  const converting = (nrec.proc_status || "").startsWith("converting");
+  const work = workTag(nrec);
   const nblocked = nodeStale(node) || inProc(nrec.proc_status);
   const rid = "csqtt:" + c.iface;
   const it = reorder ? reorder.item(rid) : null;
@@ -2941,7 +2943,7 @@ export function CsqttCard({ node, c, reorder }) {
   const cstopped = !!((nrec.csqtt_cfg || {})[c.iface] || {}).stopped;   // operator-stopped, same as the WDTT card
   const sw = csqttSwitchState(node, c.iface);
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
-    : converting ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
+    : work ? work
     : _opTag ? _opTag
     : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: csqttLineName(sw.want) })}/>`
     : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to {v1} failed", { v1: csqttLineName(sw.want) })} msg=${sw.failed.why || ""}/>`
@@ -2951,10 +2953,10 @@ export function CsqttCard({ node, c, reorder }) {
     : startErr(nrec, c.iface) ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("tag|failed")} msg=${startErr(nrec, c.iface)} title=${T("Command failed on the node")}/>`
     : html`<${StatusTag} cls="tg tg-pending" icon="clock" label="starting" title=${T("Installing / starting on the node")}/>`;
   const _opBusy = _op && _op.phase === "busy";
-  const cdim = deleting || converting || !active || _opBusy;
+  const cdim = deleting || (!active && !nrec.work) || _opBusy;
   const roWhy = foRoWhy(node);   // a failover node's copy (§12.5), as the WDTT card
   const canOpen = !_opBusy && !nblocked && !deleting;   // on B it opens read-only
-  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (cdim ? " down" : "") + (nblocked || roWhy ? " locked" : "") + (it ? it.cls : "")} title=${roWhy || null} data-rid=${it ? it.rid : null} onClick=${() => { if (!canOpen) return; openModal(html`<${CsqttManageSheet} node=${node} c=${c}/>`); }}>
+  return html`<div class=${"ifcard tp" + (canOpen ? " clickable" : "") + (cdim ? " down" : "") + (nblocked || work || roWhy ? " locked" : "") + (it ? it.cls : "")} title=${roWhy || null} data-rid=${it ? it.rid : null} onClick=${() => { if (!canOpen) return; openModal(html`<${CsqttManageSheet} node=${node} c=${c}/>`); }}>
     <div class="ifcard-top">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(rid)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}
       <span class="iftype csqtt">CSQTT</span>
       <span class="ifname">${shownTitle("c|" + node + "|" + c.iface, (((nrec.csqtt_cfg || {})[c.iface] || {}).title || "").trim()) || c.iface}</span><span class="grow"></span>

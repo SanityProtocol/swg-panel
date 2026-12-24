@@ -17,7 +17,7 @@
  * rather than treating an expired session as an empty response.
  */
 
-import { url, clock, panelNow, esc } from "./util.js";
+import { url, clock, panelNow, esc, workWord } from "./util.js";
 import { T, lang } from "./i18n.js";
 import { pickThemed, NODE_COLOR_DEFAULT } from "./theme.js";
 import { reconcile } from "../reconcile.js";
@@ -484,9 +484,10 @@ export const Store = {
     const nodeSeen = {}; for (const n of (this.nodes || [])) if (n && n.last_seen != null) nodeSeen[n.id] = n.last_seen;
     // Failover pairs {primary: failover node} (docs/FAILOVER-PLAN.md §4.6) — empty with none, so reconcile runs as before.
     const mirrors = {}; for (const n of (this.nodes || [])) if (n && n.failover_of) mirrors[n.failover_of] = n.id;
+    const work = {}; for (const n of (this.nodes || [])) if (workWord(n)) work[n.id] = n.work;   // servers being worked on: their devices are waiting, not missing
     this.foIds = new Set(Object.values(mirrors));   // the failover nodes: read-only copies, nobody's target or way out (isMirror)
     this.recon = reconcile(this.roster, this.stats, panelNow(), { retiring, systemIfaces, nodeSeen, rotating: new Set(Object.keys(this.rotating)),
-      vol: this.vol, mirrors,
+      vol: this.vol, mirrors, work,
       probSince: this._probSince,
       ...(_adv.churn_gap_s ? { churnGapS: _adv.churn_gap_s } : {}), ...(_adv.churn_min ? { churnMin: _adv.churn_min } : {}),
       // Both detectors raise the SAME badge ("restricted") from different evidence, and each stays

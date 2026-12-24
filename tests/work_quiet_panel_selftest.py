@@ -42,7 +42,8 @@ PLANTS = {   # name: (section, anchor, replacement)
     "exitsoff":  ("[4]", "t not in _works and ", ""),
     "hostloud":  ("[5]", '"panel_services": {} if _hquiet else', '"panel_services":'),
     "netctl":    ("[5]", "        _NETCTL_ASKED[0] = time.time()\n", ""),
-    "always":    ("[6]", '**({"work": _work} if _work else {}),', '"work": _work,'),
+    "always":    ("[6]", '**({"work": _work, "work_ifaces":', '**({"work": _work}), **({"work_ifaces":'),
+    "cards":     ("[3]", '**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(', '**_ghost_ifaces('),
     "hookloud":  ("[7]", "if not online and box_work(", "if False and box_work("),
     "hookforget": ("[7]", "ls, hostw):\n                    continue\n", "ls, hostw):\n                    state[nid] = online; continue\n"),
     "startnow":  ("[8]", '            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))', "            or False"),
@@ -165,6 +166,8 @@ try:
     check("at rest they are there", all(v.get(k) for k in held + ("cmd_errors",)) and "work" not in v, {k: v.get(k) for k in held})
     r1, r2 = (lambda x: (x["n1"], x["n2"]))(view(P, deps_of(P, "a", mk(**ps("updating", 5)), snaps)))
     check("while it runs they are empty, and the word is there", not any(r1.get(k) for k in held + ("cmd_errors",)) and r1.get("work") == "updating", {k: r1.get(k) for k in held + ("cmd_errors", "work")})
+    check("…and the interfaces the box does not report are named, so their cards stay", r1.get("work_ifaces") and set(v["missing_ifaces"]) <= set(r1["work_ifaces"]) and "work_ifaces" not in v, (r1.get("work_ifaces"), v["missing_ifaces"]))
+    check("…with what they are", all(r1["work_ifaces"].get(i) == ("awg" if g["awg_params"] else "wg") for i, g in v["missing_ifaces"].items()), (r1.get("work_ifaces"), v["missing_ifaces"]))
     check("…the other node's are not", all(r2.get(k) for k in held + ("cmd_errors",)) and "work" not in r2)
     v = view(P, deps_of(P, "a", mk(**ps("updated", 5)), snaps))["n1"]
     check("after it: still held, but a command's error is shown", not any(v.get(k) for k in held) and v.get("cmd_errors") and v.get("work") == "updated", {k: v.get(k) for k in held + ("cmd_errors", "work")})

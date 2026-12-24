@@ -21,6 +21,7 @@
 //   broken   the interface IS present but the peer's IP is outside its subnet -> the node can't add it; the
 //            record is wrong, not the interface (-> Correct fixes the record; distinct from dangling)
 //   unknown  every target's node is stale -> can't assert anything
+//   working  its server is being updated, re-installed or converted (cfg.work): not seen because of that, not a fault
 // A peer with no user (user_id null) is flagged `unassigned` (rendered grey); its
 // deployment status is still computed so you can see whether it is live.
 // Stale nodes never count as "missing" (they're unknown, not absent), so a peer
@@ -38,7 +39,7 @@ const DEFAULTS = { graceMs: 60000, nodeStaleMs: 30000, unblockMs: 300000, restor
 // sits just under online; blocked (reaching but no handshake) is a fault above the plain-missing states.
 // disabled/blocking rank BELOW every live state so a single per-peer block never dominates a user that still
 // has healthy peers; restoring ranks with the other transitional states.
-const RANK = { online: 8, faulty: 7, ready: 6, expiring: 6, blocked: 5, partial: 4, restoring: 3, pending: 3, creating: 3, rotating: 3, dangling: 2, broken: 2, blocking: 1, disabled: 0, expired: 0, unknown: 1 };
+const RANK = { online: 8, faulty: 7, ready: 6, expiring: 6, blocked: 5, partial: 4, restoring: 3, pending: 3, creating: 3, rotating: 3, dangling: 2, broken: 2, blocking: 1, disabled: 0, expired: 0, unknown: 1, working: 1 };
 
 // IPv4 membership: is `ip` inside `cidr`? Unknown/unparseable -> true (never false-flag "broken"). IPv6 -> true
 // (skip; the "broken" check only guards IPv4 subnets). Used to tell a present-but-wrong peer (broken) from a
@@ -114,6 +115,10 @@ function reconcile(roster, stats, now, cfg) {
   // On a failover pair the fresher of the two members', so a device that just went offline on the failover node does not jump
   // to the primary's older time — every other figure of the row stays the serving member's. ageOn is asked PER MEMBER: on a
   // pair with one member updated, a device online on the other read the updated member's old time.
+  // A server being worked on (cfg.work {node: word}, the panel's box_work): a device not seen on it is not missing,
+  // restricted or misplaced, it is waiting for its server. What is seen and works keeps its own word.
+  const WORK_HIDES = { unknown: 1, dangling: 1, broken: 1, blocked: 1 };
+  const worked = (n, st, on) => (cfg.work && cfg.work[n] && WORK_HIDES[st]) ? (on && st === "blocked" ? "online" : "working") : st;
   const freshest = ages => ages.reduce((m, a) => a == null ? m : (m == null ? a : Math.min(m, a)), null);
 
   // observed peers, keyed node|iface|pubkey  (+ interfaces the node reports as DOWN, so we can say why)
@@ -182,6 +187,7 @@ function reconcile(roster, stats, now, cfg) {
         else if (!inst) st = ((now - createdMs) <= cfg.graceMs) ? "creating" : "dangling";   // the server is gone
         else st = !dev ? (((now - createdMs) <= cfg.graceMs) ? "creating" : "ready")   // password not shipped yet
                        : (dev.online ? "online" : "ready");                            // shipped/provisioned = ready; recent traffic/handshake = online
+        st = worked(ssn, st, false);
         return { node: t.node, iface: t.iface, ip: (dev && dev.ip) || "", type: t.type, primary: t.primary || false,   // "primary" | "backup" | true (pre-backup rosters) | false
                  // A qWDTT instance running RAW gives the peer a SECOND address on its own TUN. It is not an
                  // alternative to `ip` — the peer holds both at once — so it rides alongside rather than
@@ -271,6 +277,8 @@ function reconcile(roster, stats, now, cfg) {
         if (sub && t.ip && !ipInCidr(t.ip, sub)) st = "broken";
         else st = (now - createdMs) <= cfg.graceMs ? "creating" : "dangling";
       }
+      const _w = worked(sn, st, !!(obs && obs.online));
+      if (_w !== st) { st = _w; faultKind = null; }
       // Per-deployment Restore/Correct ripeness. A PARTIAL peer has individually dangling/broken targets that
       // must each ripen on their own before we offer to act, so the gate is keyed per deployment (not per peer).
       // Same persistence rule as the rollup below: only a sustained problem (not a hiccup / mid-create) qualifies.
@@ -311,14 +319,14 @@ function reconcile(roster, stats, now, cfg) {
                ...(mb ? { served: sn } : {}) };
     });
 
-    const live = targets.filter(d => nodeStatus[d.served || d.node] === "live");
+    const live = targets.filter(d => nodeStatus[d.served || d.node] === "live" && d.status !== "working");   // a device's other servers speak for it
     // "present" = the peer is realised on that server. A WG target proves it by being observed on the wire; a WDTT
     // target has no WG peer to observe, so its own read-back status (provisioned → online/ready) stands in for it.
     const present = live.filter(d => (d.type === "wdtt" || d.type === "csqtt") ? (d.status === "online" || d.status === "ready") : d.observed);
     const onlineAny = targets.some(d => d.online);
     let status;
     if (p._creating) status = "creating";          // optimistic: the create POST is still in flight
-    else if (targets.length === 0 || live.length === 0) status = "unknown";
+    else if (targets.length === 0 || live.length === 0) status = targets.length && targets.every(d => d.status === "working") ? "working" : "unknown";
     else if (present.length === 0) status = (live.length && live.every(d => d.status === "broken")) ? "broken"
                                             : ((now - createdMs) <= cfg.graceMs ? "creating" : "dangling");   // broken record vs gone interface
     else if (present.length < live.length) status = "partial";
@@ -357,7 +365,7 @@ function reconcile(roster, stats, now, cfg) {
     const restoring = !blocked && ublkAt && (now - ublkAt * 1000) < cfg.unblockMs && !(live.length > 0 && present.length === live.length);
     const lifecycle = blocked ? "disabled" : expired ? "expired" : expiring ? "expiring" : restoring ? "restoring" : null;
     const removedByAccess = blocked || expired;   // these DROP the peer from the interface → its off-interface state is intended
-    const OFF_STATES = { dangling: 1, unknown: 1, creating: 1, broken: 1, partial: 1 };
+    const OFF_STATES = { dangling: 1, unknown: 1, working: 1, creating: 1, broken: 1, partial: 1 };
     const takesLifecycle = s => s === "ready" || (removedByAccess && OFF_STATES[s]);   // online/faulty always stand
     if (lifecycle && takesLifecycle(status)) status = lifecycle;
     targets.forEach(d => {
@@ -373,6 +381,8 @@ function reconcile(roster, stats, now, cfg) {
       reason = dt ? T("interface {v1} is down — {v2}", { v1: dt.iface, v2: dt.down })
                   : (status === "dangling" ? T("missing on every server")
                      : status === "partial" ? T("missing on some live servers") : T("created — not seen on a node yet"));
+    } else if (status === "working") {
+      reason = T("its server is being worked on — the device comes back with it");
     } else if (status === "blocked") {
       // name the datapath the peer's blocked interface(s) actually run (Wireguard vs AmneziaWG), so the "wrong
       // params" hint points at the right knobs; mixed / unknown → name both.

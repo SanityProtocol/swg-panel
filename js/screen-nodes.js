@@ -9,12 +9,12 @@
  */
 
 import { openLogs, NODE_SOURCES } from "./journal.js";   // the node's live logs, from its page
-import { $, esc, seen, dur, ago, fmtBytes, tkey, ipOf, portOf, listenAddr, panelNowS, isMobile, isPrivIp } from "./util.js";
+import { $, esc, seen, dur, ago, fmtBytes, tkey, ipOf, portOf, listenAddr, panelNowS, isMobile, isPrivIp, workWord } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { go } from "./router.js";
 import { pickThemed, NODE_COLOR_DEFAULT, toThemed, themeMode } from "./theme.js";
 import { kindOf, iTypeOf, targetType, nodeStale, nodeStatusOf, lastHeard, ifaceNotUp, wdttOn, ghostIface, ghostPeers, turnDown,
-         turnProxiesFor, ifaceIsAwg, kindLabel, platformLabel, candDialPort, scKindByName, awgDict3, awg3Cls, awg3Tip, tip3, foRoWhy, ifFieldLabel, foServingOn } from "./model.js";
+         turnProxiesFor, ifaceIsAwg, kindLabel, platformLabel, candDialPort, scKindByName, awgDict3, awg3Cls, awg3Tip, tip3, foRoWhy, ifFieldLabel, foServingOn, nodeWork, eitherWork } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkLabel, forkProduct, forkPickLabel } from "./turn-catalog.js";
 import {
   Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown,
@@ -23,7 +23,7 @@ import {
   dismissNodeProc, dismissHostProc, statusLabel, LogBody, logRaw, useReorder, GRIP_SVG,
   orderById, rowSingle, rowDouble, rowNoSelect, RowError, goSettings, ifaceReady, ifaceWasBusy, ifaceFlash, adoptSeen,
   trackIfaceOps, StoreOffBanner, ifaceColor, meshGenColor, meshGenLabel, dlul, ifopBusy, applyThemeMode, paintThemeBtn,
-  rate, awgSwitchTag, rateCell,
+  rate, awgSwitchTag, rateCell, workRuns, workTag, settleTag, WorkLine, procLabel,
 } from "./ui.js";
 import { T, Trich, Tsplit, plural, pluralWord, srvText, srvVars } from "./i18n.js";
 import { Sparkline, MiniArea, MultiRing, RingLegend, TrendArea, TrendSpark, RankBars, RangeTabs,
@@ -289,7 +289,7 @@ export function NodeDetail({ node: rawName }) {
   // a migration that was going fine.
   const migrating = !!nrec.migrating;
   const blocked = migrating || !live || inProc(nrec.proc_status);   // node down or mid convert/re-install → only recovery actions (rotate key, delete) stay enabled (a timed-out/failed tag doesn't block)
-  const down = !live && !inProc(nrec.proc_status);      // genuinely not reporting (not just mid-convert) → offer one-click Recover in place of rotate-token
+  const down = !live && !inProc(nrec.proc_status) && !nrec.work;      // genuinely not reporting (not just mid-convert) → offer one-click Recover in place of rotate-token
   // A failover node is a read-only copy of its primary (docs/FAILOVER-PLAN.md §4.7): what EDITS reads `ro` too — the
   // interface cards and their adopt / restore buttons, Migrate, Transfer. Not the header's Update / Check / Settings or the
   // connection cards: those concern its own box, and "Unavailable while the node is down" would be false here.
@@ -319,13 +319,14 @@ export function NodeDetail({ node: rawName }) {
   // WHEN THE PANEL LAST HEARD FROM IT, on the panel's clock — the same reading the "reporting"/"stale" tag beside it
   // is derived from, so the two can never contradict each other (model.js lastHeard).
   const _seenAt = lastHeard(nrec, snap);
-  if (_seenAt) { const a = Math.floor(panelNowS() - _seenAt); syncTxt = live ? T("{ago} ago", { ago: seen(a) }) : T("stale for {ago}", { ago: seen(a) }); }
+  if (_seenAt) { const a = Math.floor(panelNowS() - _seenAt); syncTxt = live ? T("{ago} ago", { ago: seen(a) }) : nrec.work ? (workRuns(nrec) ? procLabel(nrec.work) : T("Connecting…")) : T("stale for {ago}", { ago: seen(a) }); }
 
   return html`<div class="screen">
     <${NodeRail} active=${name}/>
     <div class="crumb"><a href="#/nodes">${T("col|Nodes")}</a><span class="sep">/</span><b>${dname}</b></div>
     <div class="detail-head">
-      <div class="title">${(nrec.outdated || (nrec.local && Store.panelOutdated)) && !nrec.updating ? html`<span class="upd-dot" title=${T("Update available")}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v4h-4"/></svg></span>` : null}<h1>${dname}</h1>${nrec.kind ? html`<span class=${"tport " + nrec.kind}>${kindLabel(nrec.kind, nrec.runtime)}</span>` : null}${platformPill(nrec)}${nrec.uninstalled ? html`<span class="nstat uninst"><${Ic} i="info"/> ${T("tag|uninstalled")}</span>` : live ? html`<span class="reporting">${T("reporting")}</span>` : nrec.status === "dangling" ? html`<span class="nstat enroll"><${Ic} i="clock"/> ${T("awaiting enroll")}</span>` : html`<span class="nstat stale"><${Ic} i="info"/> ${T("stale")}</span>`}${nrec.proc_status && !isUpdateState(nrec.proc_status) && !_CTR_PROC.has(nrec.proc_status) ? procTag(nrec.proc_status, () => dismissNodeProc(nrec.id), procErr(nrec), !live && nrec.status === "dangling") : null}${nrec.superseded_box ? html`<${SupersededTag} n=${nrec} onClick=${() => openNodeRollback(nrec)}/>` : null}${nrec.transfer ? html`<${TransferTag} n=${nrec} onClick=${() => openNodeTransferWatch(nrec)}/>` : null}${nrec.transferred_from ? html`<${ArrivedTag} n=${nrec}/>` : null}${nrec.failover ? html`<${FailoverTag} fo=${nrec.failover} nid=${nrec.id}/>` : null}<${HealthDot} issues=${nrec.issues} i18n=${nrec.issues_i18n}/></div>
+      <div class="title">${(nrec.outdated || (nrec.local && Store.panelOutdated)) && !nrec.updating ? html`<span class="upd-dot" title=${T("Update available")}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v4h-4"/></svg></span>` : null}<h1>${dname}</h1>${nrec.kind ? html`<span class=${"tport " + nrec.kind}>${kindLabel(nrec.kind, nrec.runtime)}</span>` : null}${platformPill(nrec)}${nrec.uninstalled ? html`<span class="nstat uninst"><${Ic} i="info"/> ${T("tag|uninstalled")}</span>` : live ? html`<span class="reporting">${T("reporting")}</span>` : nrec.status === "dangling" ? html`<span class="nstat enroll"><${Ic} i="clock"/> ${T("awaiting enroll")}</span>` : nrec.work ? (workRuns(nrec) ? null : html`<span class="nstat stale"><${Ic} i="clock"/> ${T("Connecting…")}</span>`)
+        : html`<span class="nstat stale"><${Ic} i="info"/> ${T("stale")}</span>`}${nrec.proc_status && !isUpdateState(nrec.proc_status) && !_CTR_PROC.has(nrec.proc_status) ? procTag(nrec.proc_status, () => dismissNodeProc(nrec.id), procErr(nrec), !live && nrec.status === "dangling") : null}${nrec.superseded_box ? html`<${SupersededTag} n=${nrec} onClick=${() => openNodeRollback(nrec)}/>` : null}${nrec.transfer ? html`<${TransferTag} n=${nrec} onClick=${() => openNodeTransferWatch(nrec)}/>` : null}${nrec.transferred_from ? html`<${ArrivedTag} n=${nrec}/>` : null}${nrec.failover ? html`<${FailoverTag} fo=${nrec.failover} nid=${nrec.id}/>` : null}<${HealthDot} issues=${nrec.issues} i18n=${nrec.issues_i18n}/></div>
       <div class="grow"></div>
       <div class="dh-ver">
         ${nrec.version && !nrec.uninstalled ? html`<span class=${"nm-ver" + (nrec.ahead ? " out" : "")} title=${nrec.ahead ? T("Node is running a newer version than the panel — update the panel to catch up") : ""}>v${nrec.version}</span>` : null}
@@ -386,6 +387,8 @@ export function NodeDetail({ node: rawName }) {
     </div>
     ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node: its controls are hidden (verify F2 of fo-hide-serving) — this says why, once */""}
 
+    ${workWord(nrec) ? html`<${WorkLine} w=${nrec.work} names=${[dname]} first=${nrec.status === "dangling"}/>` : null}
+
     ${!snap ? html`<div class="node-nodata"><${Ic} i="activity"/><p>${T("This node isn't sending any data right now")}</p></div>
       ${/* a failover node never installed still needs its Detach, which lives on this panel */""}
       ${nrec.failover ? html`<${FailoverPanel} nrec=${nrec}/>` : null}` : html`<div class="noderibbon">
@@ -420,7 +423,7 @@ export function NodeDetail({ node: rawName }) {
         // offline. Our own handshake age lags up to 180s behind a peer actually going away, so one end alone
         // cannot assert the link is up: that is the exact bug meshHealth's comment records, fixed there and
         // missed here.
-        const lk = reprov ? "reprov" : (nodeStale(name) || nodeStale(peer)) ? "down" : (!m || m.handshake_age == null ? "connecting" : (m.handshake_age < 180 ? "up" : "down"));
+        const lk = reprov ? "reprov" : (nodeStale(name) || nodeStale(peer) || (m && m.handshake_age >= 180)) ? (eitherWork(name, peer) ? "connecting" : "down") : (!m || m.handshake_age == null ? "connecting" : "up");
         const lkTitle = { up: T("Link up"), connecting: T("Connecting…"), down: T("Link down") }[lk];
         const muted = lk === "down" || reprov;
         const carried = reprov ? [] : userKeys.filter(k => meta[k].egress_mode === "forward" && meta[k].egress_node === peer);   // user iface NAMES forwarded whole (cascade) out through THIS link
@@ -665,10 +668,14 @@ export function NodeDetail({ node: rawName }) {
         // something else is already showing it; otherwise show the take-over itself.
         const _wAdopting = new Set(nrec.wdtt_adopting || []);
         const _wHasOrphanCard = ifn => (nrec.iface_candidates || []).some(c => c && c.name === ifn);
+        // The box is being worked on and does not report this one right now: it keeps a quiet card. "Missing, restore it" is
+        // for an interface that is still not there when the work is over (the panel holds its own list back the same way).
+        const wkcard = (ifn, k) => html`<div class="ifcard locked" key=${"work:" + ifn}><div class="ifcard-top">${k ? html`<span class=${"iftype " + k}>${k === "wdtt" || k === "csqtt" ? k.toUpperCase() : k}</span>` : null}<span class="ifname">${ifn}</span><span class="grow"></span>${workTag(nrec) || settleTag()}</div></div>`;
+        const wkcards = Object.entries(nrec.work_ifaces || {}).filter(([ifn]) => !(meta && meta[ifn]) && !pending.includes(ifn) && !isSysName(ifn)).map(([ifn, k]) => wkcard(ifn, k));
         const wmcards = Object.entries(nrec.wdtt_cfg || {})
           .filter(([ifn]) => !wdttIfaces.some(w => w.iface === ifn) && !pending.includes(ifn)
                              && !(_wAdopting.has(ifn) && _wHasOrphanCard(ifn)))
-          .map(([ifn, wc]) => _wAdopting.has(ifn) ? wacard(ifn, wc || {}) : wmcard(ifn, wc || {}));
+          .map(([ifn, wc]) => nrec.work ? wkcard(ifn, "wdtt") : _wAdopting.has(ifn) ? wacard(ifn, wc || {}) : wmcard(ifn, wc || {}));
         const mcards = Object.entries(nrec.missing_ifaces || {})
           .filter(([ifn, mi]) => mi.key_source && !(meta && meta[ifn]) && !pending.includes(ifn) && !isSysName(ifn))   // RECOVERABLE only — keyless ones fall to gcard below; a recreate/restore in flight shows the "creating" card instead
           .map(([ifn, mi]) => mcard(ifn, mi));
@@ -861,15 +868,15 @@ export function NodeDetail({ node: rawName }) {
           const onlc = ps.filter(p => p.targets.some(t => t.node === name && t.iface === w.iface && t.online)).length;
           const _wop = Store.ifaceOp[name + "|" + w.iface];   // optimistic save lifecycle (applying/applied/failed), like a normal card
           const _wopTag = opTag(name + "|" + w.iface);
-          const wconverting = (nrec.proc_status || "").startsWith("converting");   // node mid bare↔docker convert — same as the wg/awg + turn cards
-          const idim = wconverting || awaiting || restoring || !active || (_wop && _wop.phase === "busy");   // needs attention / in flight → dim
+          const wwork = workTag(nrec);   // its box is being worked on — same as the wg/awg + turn cards
+          const idim = awaiting || restoring || (!active && !nrec.work) || (_wop && _wop.phase === "busy");   // needs attention / in flight → dim
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(w.iface);
           const it = ifReorder.item(w.iface);
           const badge = html`<span class="iftype wdtt">WDTT</span><span class="ifname">${w.iface}</span>`;
-          return html`<a key=${"wdtt-if:" + w.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
+          return html`<a key=${"wdtt-if:" + w.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked || wwork ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(w.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_wop && _wop.phase === "busy")) ? badge
-              : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="wdtt" node=${name} iface=${w.iface}/>${wconverting
-                ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
+              : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="wdtt" node=${name} iface=${w.iface}/>${wwork
+                ? wwork
                 : _wopTag
                 ? _wopTag
                 : awaiting
@@ -921,7 +928,7 @@ export function NodeDetail({ node: rawName }) {
         const cmcards = Object.entries(nrec.csqtt_cfg || {})
           .filter(([ifn]) => !csqttIfaces.some(c => c.iface === ifn) && !pending.includes(ifn)
                              && !(_cAdopting.has(ifn) && (nrec.csqtt_candidates || []).some(c => c && c.iface === ifn)))
-          .map(([ifn, cc]) => cmcard(ifn, cc || {}));
+          .map(([ifn, cc]) => nrec.work ? wkcard(ifn, "csqtt") : cmcard(ifn, cc || {}));
         // csqtt-owned interface card — same chrome as the WDTT card (self-contained kind), but raw-TUN: Listen shows
         // the host:port, Subnet shows the tun_addr, no fork tag, and the pencil opens the csqtt edit modal.
         const csqCard = c => {
@@ -931,15 +938,15 @@ export function NodeDetail({ node: rawName }) {
           const onlc = ps.filter(p => p.targets.some(t => t.node === name && t.iface === c.iface && t.online)).length;
           const _cop = Store.ifaceOp[name + "|" + c.iface];
           const _copTag = opTag(name + "|" + c.iface);
-          const cconverting = (nrec.proc_status || "").startsWith("converting");
-          const idim = cconverting || !active || (_cop && _cop.phase === "busy");
+          const cwork = workTag(nrec);
+          const idim = (!active && !nrec.work) || (_cop && _cop.phase === "busy");
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(c.iface);
           const it = ifReorder.item(c.iface);
           const badge = html`<span class="iftype csqtt">CSQTT</span><span class="ifname">${c.iface}</span>`;
-          return html`<a key=${"csqtt-if:" + c.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
+          return html`<a key=${"csqtt-if:" + c.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked || cwork ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(c.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_cop && _cop.phase === "busy")) ? badge
-              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="csqtt" node=${name} iface=${c.iface}/>${cconverting
-                ? html`<${StatusTag} cls="tg-convert" icon="clock" label="converting" title=${T("The node is converting between bare-metal and docker")}/>`
+              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="csqtt" node=${name} iface=${c.iface}/>${cwork
+                ? cwork
                 : _copTag ? _copTag
                 : !(nrec.csqtt_cfg || {})[c.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "csqtt" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
                 : active ? null
@@ -962,8 +969,8 @@ export function NodeDetail({ node: rawName }) {
             </div></a>`; };
         return metaErr ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("This node hasn't reported in yet — its interfaces will show up here once it runs the installer and syncs.")}<br/><br/>${T("Lost the enrollment token or the install command? Rotate the node's token to generate a fresh install command.")}</span></div>`
           : !meta ? html`<div class="loading"><span class="spin"></span>${T("reading server…")}</div>`
-          : (!userKeys.length && !pending.length && !mcards.length && !gcards.length && !wdttIfaces.length && !csqttIfaces.length && !wmcards.length && !cmcards.length && !xcards.length && !ccards.length && !dcards.length && !cqcards.length) ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("No managed interfaces reported.")}</span></div>`
-          : html`<div class="ifgrid" ...${ifReorder.container()}>${mcards}${wmcards}${cmcards}${gcards}${ifaceIds.map(ifn => {
+          : (!userKeys.length && !pending.length && !mcards.length && !gcards.length && !wkcards.length && !wdttIfaces.length && !csqttIfaces.length && !wmcards.length && !cmcards.length && !xcards.length && !ccards.length && !dcards.length && !cqcards.length) ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("No managed interfaces reported.")}</span></div>`
+          : html`<div class="ifgrid" ...${ifReorder.container()}>${mcards}${wkcards}${wmcards}${cmcards}${gcards}${ifaceIds.map(ifn => {
               if (Store.ifaceGone[_pfx + ifn]) return delCard(ifn, Store.ifaceGone[_pfx + ifn]);   // teardown in flight → the inert "deleting" card, in place
               const _w = wdttIfaces.find(w => w.iface === ifn);   // WDTT interface → its card (reorders in the same grid); else a normal wg/awg card
               if (_w) return wcard(_w);
@@ -982,22 +989,22 @@ export function NodeDetail({ node: rawName }) {
               const istopped = !!istate.stopped;   // operator stopped it (a choice, not a failure)
               const idown = !istopped && istate.down;   // genuinely down
               const irestarting = (nrec.restarting || []).includes(ifn);
-              const iconverting = (nrec.proc_status || "").startsWith("converting");   // node is mid bare↔docker convert
+              const iwork = workTag(nrec);   // its box is being worked on: the card says that, and dims with the page
               const fwdTurns = turnProxiesFor(name, ifn);   // turn-proxies forwarding to this interface (by connect-port == listen_port)
               const iprog = (nrec.cmd_progress || {})[ifn];   // node "what's happening now" (yellow note) for this interface
               const iop = Store.ifaceOp[name + "|" + ifn];   // optimistic start/stop/restart lifecycle (set on click, before the node reflects it)
               const iopBusy = iop && iop.phase === "busy";
               // a wide status badge is showing → keep it on one line by compacting the turn badges (turn→t) and
               // letting the name ellipsize; reverts to full once no such status is shown
-              const tight = iopBusy || iconverting || deleting || idown || irestarting || !!(nrec.cmd_errors || {})[ifn];
+              const tight = iopBusy || !!iwork || deleting || idown || irestarting || !!(nrec.cmd_errors || {})[ifn];
               // `.down` = THIS interface needs attention or is in flight. Node-wide states (offline, converting,
               // re-installing, updating) are `.locked` instead — nothing is wrong with the interface, it just
-              // can't be edited, and every card on the page gets it at once. `iconverting`/`nodeStale` moved out
+              // can't be edited, and every card on the page gets it at once. `iwork`/`nodeStale` moved out
               // of here into `blocked` for exactly that reason.
-              const idim = deleting || idown || istopped || irestarting || iopBusy || !!iprog || !!(nrec.cmd_errors || {})[ifn];
+              const idim = deleting || (idown && !nrec.work) || istopped || irestarting || iopBusy || !!iprog || !!(nrec.cmd_errors || {})[ifn];
               const iflash = ifaceFlash[name + "|" + ifn] && Date.now() < ifaceFlash[name + "|" + ifn];
-              return html`<a key=${ifn} class=${"ifcard" + (deleting ? " pending" : "") + (idim ? " down" : "") + (edBlocked ? " locked" : "") + (iflash ? " flash" : "") + it.cls} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} draggable=${false} data-rid=${it.rid}>
-                <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(ifn)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || iopBusy || deleting || irestarting) ? html`<span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span>` : html`<button class="ifc-edit" title=${T("Edit interface · {v1}", { v1: type.toUpperCase() })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditIface(name, ifn); }}><span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span><span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${_unmanaged.has(ifn) ? html`<span class="tg tg-pending" title=${ro ? T("A failover node runs only {v1}'s interfaces: remove this one on the server", { v1: Store.nodeName(nrec.failover_of) }) : T("The node runs this interface, but this panel holds no record of it: nothing here manages its devices or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the devices already on it.")}><${Ic} i="info"/>${T("tag|unclaimed")}</span>` : null}${ifaceTurnBadges(name, fwdTurns, tight)}${iprog ? html`<${CmdErr} err=${iprog} cls="warn" title=${T("Working on the node")}/>` : null}${iopBusy ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${ifopBusy(iop.verb)}</span>` : iconverting ? html`<span class="tg tg-convert" title=${T("The node is converting between bare-metal and docker")}><${Ic} i="clock"/>${T("tag|converting")}</span>` : deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : istopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>` : idown ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="down" msg=${(nrec.cmd_errors || {})[ifn] || (T("interface is down on the node — awg-quick couldn't bring it up: {v1}", { v1: idown }))} title=${T("Interface down on the node")}/>` : irestarting ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|restarting")}</span>` : ((nrec.cmd_errors || {})[ifn] ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="error" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : awgSwitchTag(name, ifn, true) ? awgSwitchTag(name, ifn, true) : (m.drift && Object.keys(m.drift).length) ? html`<span class="tg tg-pending" title=${T("A setting was edited directly on the server — open to Adopt or Restore")}><${Ic} i="warn"/>${T("tag|modified")}</span>` : (ifaceReady[name + "|" + ifn] && Date.now() < ifaceReady[name + "|" + ifn]) ? html`<span class="tg tg-ready"><${Ic} i="check"/>${T("tag|ready")}</span>` : null)}</div>
+              return html`<a key=${ifn} class=${"ifcard" + (deleting ? " pending" : "") + (idim ? " down" : "") + (edBlocked || iwork ? " locked" : "") + (iflash ? " flash" : "") + it.cls} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)} draggable=${false} data-rid=${it.rid}>
+                <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(ifn)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || iopBusy || deleting || irestarting) ? html`<span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span>` : html`<button class="ifc-edit" title=${T("Edit interface · {v1}", { v1: type.toUpperCase() })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditIface(name, ifn); }}><span class=${"iftype " + type + awg3Cls(name, ifn)} ...${awg3Tip(name, ifn)}>${type}</span><span class="ifname">${ifn}</span><span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${_unmanaged.has(ifn) ? html`<span class="tg tg-pending" title=${ro ? T("A failover node runs only {v1}'s interfaces: remove this one on the server", { v1: Store.nodeName(nrec.failover_of) }) : T("The node runs this interface, but this panel holds no record of it: nothing here manages its devices or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the devices already on it.")}><${Ic} i="info"/>${T("tag|unclaimed")}</span>` : null}${ifaceTurnBadges(name, fwdTurns, tight)}${iprog ? html`<${CmdErr} err=${iprog} cls="warn" title=${T("Working on the node")}/>` : null}${iopBusy ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${ifopBusy(iop.verb)}</span>` : iwork ? iwork : deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : istopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>` : idown && nrec.work ? settleTag() : idown ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="down" msg=${(nrec.cmd_errors || {})[ifn] || (T("interface is down on the node — awg-quick couldn't bring it up: {v1}", { v1: idown }))} title=${T("Interface down on the node")}/>` : irestarting ? html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|restarting")}</span>` : ((nrec.cmd_errors || {})[ifn] ? html`<${StatusTag} cls="tg-busy del" icon="warn" label="error" msg=${(nrec.cmd_errors || {})[ifn]} title=${T("Command failed on the node")}/>` : awgSwitchTag(name, ifn, true) ? awgSwitchTag(name, ifn, true) : (m.drift && Object.keys(m.drift).length) ? html`<span class="tg tg-pending" title=${T("A setting was edited directly on the server — open to Adopt or Restore")}><${Ic} i="warn"/>${T("tag|modified")}</span>` : (ifaceReady[name + "|" + ifn] && Date.now() < ifaceReady[name + "|" + ifn]) ? html`<span class="tg tg-ready"><${Ic} i="check"/>${T("tag|ready")}</span>` : null)}</div>
                 <div class="ifcard-rows">
                   <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${m.endpoint || ((m.address || "").split("/")[0] + (m.listen_port ? ":" + m.listen_port : "")) || "—"}</span></div>
                   <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${m.subnet || "—"}</span></div>
@@ -1062,7 +1069,7 @@ try { matchMedia("(prefers-color-scheme: light)").addEventListener("change", () 
 export function reachChip(node, iface, lv) {
   lv = lv || "user";
   const snap = Store.stats[node] || {};
-  const st = snap.dev_reach;
+  const st = nodeWork(node) ? null : snap.dev_reach;   // an interface its box's own work holds down cannot be guarded yet: not a refusal
   const live = Store.recon.nodeStatus[node] === "live";
   // ⚠️ A PROMOTED interface has a table though it is still SET to Everyone — a private device on it is guarded by address.
   // Gating the failure states on `lv !== "everyone"` meant a refused or skipped reload there could not be reported at all.
@@ -1131,11 +1138,12 @@ export function htone(pct) { return pct >= 90 ? "hot" : (pct >= 70 ? "warn" : "o
 // Threshold alerts for a node: disk/memory > 90%, CPU saturated, one core pinned, load > 1.5/core.
 // CPU and load are separate signals: load counts D-state tasks, so heavy disk I/O raises load while
 // the CPU sits idle. Reporting both keeps each honest.
-export function healthAlerts(health) {
+// `work` (nodeWork): the box is being worked on. An update builds a kernel module: its CPU, memory and load are that work.
+export function healthAlerts(health, work) {
   const out = [];
   for (const d of (health && health.disk || [])) if (d.total && d.used / d.total > 0.9) out.push({ sev: "hot", msg: "disk " + d.mount + " " + Math.round(d.used / d.total * 100) + "%" });
   const m = health && health.mem;
-  if (m && m.total && m.used / m.total > 0.9) out.push({ sev: "hot", msg: "memory " + Math.round(m.used / m.total * 100) + "%" });
+  if (!work && m && m.total && m.used / m.total > 0.9) out.push({ sev: "hot", msg: "memory " + Math.round(m.used / m.total * 100) + "%" });
   // conntrack's table (node 1.8.12, SCALE-PLAN N2): full, it refuses NEW connections for every user on the node at once.
   // The node raises it from RAM; this is how the operator learns a provider image or another sysctl file held it down.
   const ct = health && health.ct;
@@ -1143,6 +1151,7 @@ export function healthAlerts(health) {
     const p = Math.round(ct[0] / ct[1] * 100);
     out.push({ sev: p >= 95 ? "hot" : "warn", msg: T("connection table {v1}%", { v1: p }) });
   }
+  if (work) return out;
   const ncpu = (health && health.ncpu) || 1;
   if (health && typeof health.cpu_pct === "number") {
     // Saturation is described per-CPU, counted from the node's per-vCPU list — never inferred from
@@ -1366,7 +1375,8 @@ const foState = st => ({ ready: ["tg-ok", "check", T("fo|Ready")], syncing: ["tg
 // only) is a lost cover on the primary, so it reads as needing attention there (warn tag, red mark), and stays the stale
 // grey on the failover node itself, whose card already reads stale (operator, 2026-11-17). One rule for the mark and the
 // page tag (verify F6).
-const foLook = (fo, nid) => fo.state === "offline" && nid !== fo.failover ? ["tg-warn", "warn", foState("offline")[2]] : foState(fo.state);
+// Its server being worked on: it is on its way back, not lost cover.
+const foLook = (fo, nid) => (fo.state === "offline" || fo.state === "problem") && nodeWork(fo.failover) ? foState("syncing") : fo.state === "offline" && nid !== fo.failover ? ["tg-warn", "warn", foState("offline")[2]] : foState(fo.state);
 // the tone from foState's own tag class — one table of the pair's states (review F2); never a bare .bad (an invalid field's outline)
 const FO_TONE = { "tg-ok": "fo-ok", "tg-busy": "fo-wait", "tg-pending": "fo-wait", "tg-off": "fo-off" };
 // The pair mark beside a node's name on the Nodes list and the overview (operator, 2026-11-16): one glyph, two slabs — the
@@ -1389,7 +1399,7 @@ export function FoMark({ n }) {
     <div>${isB ? T("A read-only copy of {v1}. If {v1} goes down, point its domain here.", { v1: an })
       : T("{v1} keeps a live copy of this node. If this node goes down, point its domain at {v1}.", { v1: bn })}</div>
     <div class=${"fo-bub-st " + tone}>${T("Copy's state: {v1}", { v1: label })}</div>
-    ${fo.primary_live || fo.state === "offline" ? null : (() => { const k = foServingOn(fo.primary, fo.failover);   // the primary down, the failover node up
+    ${fo.primary_live || fo.state === "offline" || nodeWork(fo.primary) ? null : (() => { const k = foServingOn(fo.primary, fo.failover);   // the primary down, the failover node up
       return html`<div class="fo-bub-sv">${k ? T("{v1} is serving {v2}'s clients — online there now: {v3}.", { v1: bn, v2: an, v3: plural(k, "device") })
         : T("{v1} is not reporting. Point its domain at {v2} so its clients reconnect there.", { v1: an, v2: bn })}</div>`; })()}
   <//>`;
@@ -1495,7 +1505,7 @@ function FailoverPanel({ nrec }) {
       : T("{v1} keeps a live copy of this node: the same interfaces, WDTT and csqtt servers, turn proxies, keys, ports and devices. If this node goes down, point its domain at {v1} and clients reconnect there.", { v1: bn })}
       ${/* who serves, while both report — with A down the notice below says what to do, and the planner's pick would name A */""}
       ${fo.primary_live && bLive ? " " + T("Serving now: {v1}.", { v1: fo.serving === b ? bn : an }) : ""}</p>
-    ${fo.primary_live ? null : bLive && serving ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("{v1} is not reporting; {v2} is serving its clients — online there now: {v3}.", { v1: an, v2: bn, v3: plural(serving, "device") })}</span></div>`
+    ${fo.primary_live || eitherWork(a, b) ? null : bLive && serving ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("{v1} is not reporting; {v2} is serving its clients — online there now: {v3}.", { v1: an, v2: bn, v3: plural(serving, "device") })}</span></div>`
       : bLive ? html`<div class="notice warn"><${Ic} i="warn"/><span>${bAddr
       ? T("{v1} is not reporting. Point its domain at {v2} ({v3}) so its clients reconnect there.", { v1: an, v2: bn, v3: bAddr })
       : T("{v1} is not reporting. Point its domain at {v2} so its clients reconnect there.", { v1: an, v2: bn })}</span></div>`
@@ -1507,11 +1517,11 @@ export function NodeHealthPanel({ name, nrec }) {
   const [range, setRange] = useState("live");
   // A phone: the three meters, live — no range and no chart (MOBILE-PLAN hook 4)
   if (isMobile()) return html`<${Panel} icon="activity" title=${T("Health")} tone="online" actions=${html`<span class="faint">${T("range|live")}</span>`}>
-    <${HealthAlerts} health=${nrec.health}/><${HealthMeters} health=${nrec.health}/><//>`;
+    <${HealthAlerts} health=${nrec.health} work=${nrec.work}/><${HealthMeters} health=${nrec.health}/><//>`;
   const removing = nrec.removing ? html`<span class="nstat removing"><${Ic} i="trash"/> ${T("tag|flagged for removal")}</span><button class="btn btn-mini" style="margin-left:9px" title=${T("Cancel removal — keep this node")} onClick=${() => unflagNode(nrec)}>${T("Cancel")}</button>` : null;
   const actions = html`<div class="panel-tools">${removing}${nrec.health_history ? html`<${RangeTabs} range=${range} setRange=${setRange}/>` : null}</div>`;
   return html`<${Panel} icon="activity" title=${T("Health")} tone="online" actions=${actions}>
-    <${HealthAlerts} health=${nrec.health}/>
+    <${HealthAlerts} health=${nrec.health} work=${nrec.work}/>
     ${nrec.health_history
       ? html`<${RangedHistory} node=${name} kind="cpu" live=${nrec.health_history} liveFine=${nrec.health_live} h=${52} head=${html`<${HealthMeters} health=${nrec.health}/>`} range=${range} setRange=${setRange}/>`
       : html`<${HealthMeters} health=${nrec.health}/>`}
@@ -1570,8 +1580,8 @@ export function HealthMeters({ health }) {
     return c.cpu ? html`<${CpuPop} health=${health} trigger=${body}/>` : body;
   })}</div>`;
 }
-export function HealthAlerts({ health }) {
-  const alerts = healthAlerts(health);
+export function HealthAlerts({ health, work }) {
+  const alerts = healthAlerts(health, work);
   return alerts.length ? html`<div class="halerts">${alerts.map(a => html`<span class=${"halert " + a.sev}><${Ic} i="warn"/> ${a.msg}</span>`)}</div>` : null;
 }
 export function NodeHealth({ health, node, compact, history, range, nodeHist }) {
@@ -1588,7 +1598,7 @@ export function NodeHealth({ health, node, compact, history, range, nodeHist }) 
   const cpuRange = useRanged ? range : "live", cpuCap = useRanged ? (RANGE_CAP[range] || axisCap(nodeHist.axis) || 0) : 0;
   const showHist = history !== false && !!cpuHist;
   return html`<div class="health">
-    <${HealthAlerts} health=${health}/>
+    <${HealthAlerts} health=${health} work=${nodeWork(node)}/>
     <${HealthMeters} health=${health}/>
     ${showHist ? html`<div class="health-hist">
       <span class="hist-cap">${T("CPU history")}</span>
@@ -1981,9 +1991,10 @@ export function NodeCard({ n, reorder }) {
   const nblocked = st !== "online" || inProc(n.proc_status);  // down OR mid convert/re-install
   // list-card update tag: a co-located node updates WITH the panel (its "updating" comes from hostUpdating, not
   // its own proc_status) — mirror the detail's dh-ver so the LIST shows "updating" too, while a terminal wins.
+  const wRuns = workRuns(n);
   const nUpdating = n.updating || (n.local && (hostUpdating || inProc(Store.hostProc)));
   const _proc0 = _CTR_PROC.has(n.proc_status) ? null : n.proc_status;   // one interface's outcome, not the node's
-  const procEff = (_proc0 && !inProc(_proc0)) ? _proc0 : (nUpdating ? "updating" : _proc0);   // i18n-keys
+  const procEff = (_proc0 && !inProc(_proc0)) ? _proc0 : (wRuns ? n.work : nUpdating ? "updating" : _proc0);   // i18n-keys
   const nav = () => go("#/node/" + encodeURIComponent(n.id));
   return html`<div class=${"ncard clk" + (removing ? " removing" : "") + (it ? it.cls : "")} onClick=${nav} data-rid=${it ? it.rid : null}>
     <div class="nc-gutter">${reorder ? html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.stopPropagation()} ...${reorder.grip(n.id)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>` : null}</div>
@@ -1994,6 +2005,7 @@ export function NodeCard({ n, reorder }) {
       ${platformPill(n)}
       ${n.uninstalled ? html`<span class="nstat uninst"><${Ic} i="info"/> ${T("tag|uninstalled")}</span>`
         : st === "online" ? html`<span class="reporting">${T("reporting")}</span>`
+        : st === "offline" && n.work ? (wRuns ? null : html`<span class="nstat offline"><${Ic} i="clock"/> ${T("Connecting…")}</span>`)
         : st === "offline" ? html`<span class="nstat offline"><${Ic} i="info"/> ${T("tag|offline")}</span>`
         : html`<span class="nstat enroll"><${Ic} i="clock"/> ${T("awaiting enroll")}</span>`}${procEff ? procTag(procEff, e => { e.stopPropagation(); e.preventDefault(); dismissNodeProc(n.id); }, procErr(n), st !== "online" && st !== "offline") : null}
       <span style="margin-left:8px"><${HealthDot} issues=${n.issues} i18n=${n.issues_i18n}/></span>
@@ -2017,6 +2029,7 @@ export function NodeCard({ n, reorder }) {
     <button class="iconbtn nc-ctl danger" title=${removing ? T("Force remove") : T("Remove node")} onClick=${e => { e.stopPropagation(); openNodeRemove(n); }}><${Ic} i="trash"/></button>
 
     ${turnEnabled() && tps.length && !isMobile() ? html`<div class="nc-turn nm-item"><span class="nm-l">${T("Turn-proxies")}</span><span class="tags">${tps.map(tp => TurnTag(n.id, tp))}</span></div>` : null}
+    ${workWord(n) ? html`<div class="nc-work"><${WorkLine} w=${n.work} bare=${true} first=${st === "dangling"}/></div>` : null}
   </div>`;
 }
 

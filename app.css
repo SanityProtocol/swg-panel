@@ -606,6 +606,15 @@ html[lang=en] .prot-cat-nm{text-transform:capitalize}
 .attn-row .name{color:var(--ink);font-weight:500}
 .attn-row .why{font-size:12px;color:var(--dim);font-family:var(--mono)}
 .attn-row .grow{flex:1}
+/* a server being worked on (ui.js WorkLine): one calm line where the warnings would be: no fill, no alarm colour, one slow mark */
+.calm{display:flex;align-items:center;gap:12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--dim);font-size:13.5px;line-height:1.4}
+.calm b{color:var(--ink);font-weight:600}
+.calm svg{flex:none;color:var(--ready)}
+.calm.ok svg{color:var(--online)}
+.calm.bare{padding:0;border:0;background:none;gap:9px;font-size:13px}
+.calmspin{animation:spin 2.4s linear infinite;transform-box:view-box;transform-origin:center}
+.detail-head + .calm{margin-bottom:16px}
+.dot.working{background:var(--ready)}
 .allclear{display:flex;align-items:center;gap:10px;padding:18px;color:var(--dim);font-size:13px;
   background:var(--surface);border:1px dashed var(--line-solid);border-radius:var(--r)}
 .allclear svg{color:var(--online)}
@@ -686,6 +695,7 @@ tbody tr.clk:hover .rowarrow{color:var(--dim);transform:translateX(2px)}
 .b-dangling{background:color-mix(in srgb,var(--dangling) 14%,transparent);color:var(--dangling)}
 .b-orphan{background:rgba(95,117,105,.16);color:var(--unknown)}   /* GREY — unmanaged/external peer, informational */
 .b-creating{background:rgba(232,192,75,.16);color:var(--partial)}   /* YELLOW — being created */
+.b-working{background:color-mix(in srgb,var(--ready) 13%,transparent);color:var(--ready)}   /* its server is being worked on: waiting, not a fault */
 .b-rotating{background:rgba(232,192,75,.16);color:var(--partial)}   /* YELLOW — key rotation in flight */
 .b-disabled{background:color-mix(in srgb,var(--dangling) 15%,transparent);color:var(--dangling)}   /* RED — access revoked (settled) */
 .b-expired{background:color-mix(in srgb,var(--dangling) 15%,transparent);color:var(--dangling)}    /* RED — access date passed */
@@ -1389,6 +1399,7 @@ input.bad,.bad{border-color:var(--dangling) !important;box-shadow:0 0 0 3px colo
 .cpu-bubble .cpu-sat svg{width:12px;height:12px}
 .nc-thru{grid-column:6;justify-self:end}   /* right-aligned so the upload "/s" sits exactly under the cpu number */
 .nc-ctl{grid-column:7;flex:none}
+.nc-work{grid-column:2/-1}   /* the calm line, under everything the card holds */
 .ncard .nname{font-family:var(--mono);font-size:15px;line-height:1;font-weight:600;color:var(--ink)}
 .ncard:hover .nname{color:var(--brand)}
 /* the failover pair mark beside a node's name (js/screen-nodes.js FoMark): its colour is the pair's state — green ready,

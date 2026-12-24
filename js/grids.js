@@ -314,7 +314,7 @@ export function NodesRailPanel({ nav, active }) {
   const ns = Store.nodes || [];
   return html`<div class="railpanel railmenu railmenu-nodes">
     ${ns.map(n => {
-      const down = Store.recon.nodeStatus[n.id] !== "live";
+      const down = Store.recon.nodeStatus[n.id] !== "live" && !n.work;   // being worked on: not a node that went silent
       const on = nav ? (n.id === active) : dashNodeOn(n.id);
       const cls = "railmenu-b node" + (on ? " on" : (nav ? "" : " off")) + (down ? " down" : "");
       const styl = "--c:" + Store.nodeColor(n.id);   // on the button so BOTH the dot glow and the selected name can use the node colour

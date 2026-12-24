@@ -31223,7 +31223,10 @@ def api(method, path, qs, body, deps):
                         "proc_err_vars": (c.get("proc_status") or {}).get("err_vars") or None,
                         # the box is being worked on, or was a moment ago (box_work's word): only while it is, so a fleet at rest
                         # is published exactly as before. The screens say it in one calm line in place of the warnings.
-                        **({"work": _work} if _work else {}),
+                        # With it, the interfaces the box does not report right now: their cards stay, as being worked on
+                        **({"work": _work, "work_ifaces": {
+                              i: "" if "awg_params" not in g else "awg" if g["awg_params"] else "wg"
+                              for i, g in {**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(c, snap, _refmap.get(nid), online)}.items()}} if _work else {}),
                         "last_seen": ls,
                         "status": "online" if online else ("dangling" if ls is None else "offline"),
                         "peer_count": pc, "rx_speed": rx, "tx_speed": tx,

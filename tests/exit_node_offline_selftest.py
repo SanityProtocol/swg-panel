@@ -49,6 +49,7 @@ def state(nodes, seen):
            {n["id"]: n.get("issues_i18n") or [] for n in (obj.get("data") or {}).get("nodes") or []}
 
 now = time.time()
+P.PANEL_STARTED = now - 3600   # not a panel's first two minutes, when a node silent since before it is waited for (box_work)
 BASE = {"msk": {"name": "msk-main", "ifaces": {}, "default_routing": [{"category": "google", "action": "exit", "node": "hel"},
                                                                        {"category": "github", "action": "exit", "node": "hel"}]},
         "hel": {"name": "hel-fresh", "ifaces": {}}, "svo": {"name": "svo-im", "ifaces": {}}}

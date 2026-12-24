@@ -726,6 +726,7 @@ html[data-ui="m"] {
   & .ncard .nc-mesh .mh-tag { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   & .ncard .nc-ifaces { grid-column: 1 / -1; grid-row: 3; display: flex; align-items: center; gap: 8px; padding: 12px 14px 0; }
   & .ncard .nc-ifaces .nm-l { display: none; }
+  & .ncard .nc-work { grid-column: 1 / -1; padding: 12px 16px 0; }
   & .ncard .nc-ifaces .tags { display: flex; flex-wrap: wrap; gap: 6px; }
   & .tg.m-sum.awg3::after { content: none; }
   & .tg.m-sum { font-size: 11.5px; padding: 3px 8px; }

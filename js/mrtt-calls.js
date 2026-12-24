@@ -163,7 +163,7 @@ export function McSetupSheet({ node }) {
 }
 
 // ── the Overview's line: devices that cannot connect, or that could not after a switch ──
-export const mcIssues = sel => (Store.nodes || []).filter(n => { const v = n.mrtt_srv; return (!sel || sel.has(n.failover_of || n.id)) && v && v.live && v.n && Object.keys(v.why || {}).length; })
+export const mcIssues = sel => (Store.nodes || []).filter(n => { const v = n.mrtt_srv; return !n.work && (!sel || sel.has(n.failover_of || n.id)) && v && v.live && v.n && Object.keys(v.why || {}).length; })
   .map(n => { const v = n.mrtt_srv, y = Object.values(v.why)[0], w = cap(srvText(y));      // the key: what it says and for how many (screen-overview.js ATTN_KEY)
     return { id: n.failover_of || n.id, key: "mc" + n.id + ":" + (y.error_key || y.error) + ":" + v.n, sev: n.failover_of ? "warn" : "critical", name: T("{v1}: calls from the server", { v1: Store.nodeName(n.id) }),
       msg: n.failover_of ? T("{v1}. After a switch to this node these cannot connect: {devices}", { v1: w, devices: plural(v.n, "device") })

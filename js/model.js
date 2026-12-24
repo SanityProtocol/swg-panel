@@ -252,6 +252,10 @@ export function turnSeats(node, iface) {
 // a node is "stale" when its last snapshot is older than the staleness window (reconcile.js) — we can't
 // trust any live state then, so cross-reference badges grey out (don't claim "active" on a node gone dark).
 export function nodeStale(node) { return Store.recon.nodeStatus[node] !== "live"; }
+// The panel's word for work on this node's box, "starting" included; "" when there is none (util.js workWord names it).
+export const nodeWork = id => ((Store.nodes || []).find(n => n.id === id) || {}).work || "";
+// One end of a mesh link, or of a failover pair, is being worked on: what is not up is on its way, not lost.
+export const eitherWork = (a, b) => !!(nodeWork(a) || nodeWork(b));
 
 // ONE verdict for a node, read by the list row and by its own page — they used to compute it differently and could
 // therefore contradict each other: the row took the server's `status` (a fixed 30 s against the panel's receipt

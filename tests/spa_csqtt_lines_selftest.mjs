@@ -361,11 +361,11 @@ check("[12] …and is skipped while the foreign server's own card still shows th
 check("[12] …the set it reads is the panel's csqtt_adopting", NSRC.includes("const _cAdopting = new Set(nrec.csqtt_adopting || []);"));
 check("[12] the server's page reads the csqtt take-over list (adopting wins over missing)",
       ISRC.includes("const adopting = ((isCsq ? nrec.csqtt_adopting : nrec.wdtt_adopting) || []).includes(iface);")
-      && ISRC.includes("const awaiting = !adopting && !dlWait && (!!w.await_restore || !!missing);"));
+      && ISRC.includes("const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);"));
 check("[12] …and a take-over's failed attempt is not \"never created\" with a live Remove", ISRC.includes("  const never = !adopting && !dlWait && !!missing && !!failErr"));
 check("[12] a new MRTT server whose node downloads MRTT itself (1.8.13 item 9b): «downloading», never «never created» with a live Remove, nor «gone from the box»",
       ISRC.includes("const dlWait = isCsq && !adopting && !active && !cfg.stopped && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;")
-      && ISRC.includes("  const never = !adopting && !dlWait && !!missing") && ISRC.includes("  const awaiting = !adopting && !dlWait && (")
+      && ISRC.includes("  const never = !adopting && !dlWait && !!missing") && ISRC.includes("  const awaiting = !adopting && !dlWait && !nrec.work && (")
       && ISRC.includes('${dlWait ? html`<div class="notice"><${Ic} i="clock"/><span>${T("The node is downloading MRTT from GitHub (the panel does not have it). The server starts by itself when the download is done.")}</span></div>`\n    : notStarted ? '));
 check("[12] …the node's words, the same constant (swg-noded MRTT_DL_BUSY = js/turn.js MRTT_DL_BUSY; tests/mrtt_upstream_node_selftest.py [1b] holds the two equal)",
       typeof TU.MRTT_DL_BUSY === "string" && TU.MRTT_DL_BUSY.startsWith("downloading MRTT from GitHub"));

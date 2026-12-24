@@ -9,7 +9,7 @@
  */
 
 import {
-  ago, dur, fmtBytes, seen, panelNowS, isMobile,
+  ago, dur, fmtBytes, seen, panelNowS, isMobile, workWord,
 } from "./util.js";
 import { T, Trich, plural, pluralWord, srvVerb, srvDetail, srvName, srvText } from "./i18n.js";
 import {
@@ -19,13 +19,14 @@ import {
   turnColor, turnFork, turnForkList, forkNames, forkLabel,
 } from "./turn-catalog.js";
 import {
-  targetType, awgDict3, tip3, lastHeard, nodeStatusOf,
+  targetType, awgDict3, tip3, lastHeard, nodeStatusOf, nodeWork,
 } from "./model.js";
 import {
   Badge, Popover, STATUS_RANK, Sheet, StoreOffBanner, closeModal, dlul, ifaceColor, modalDepth, openModal,
   rateCell, secTitle, toast, xferCell, tgt3,
   Ic,
   rate,
+  workRuns, workLines, procLabel,
 } from "./ui.js";
 import {
   MultiRing, OnlineBlocks, RANGE_CAP, RANGE_WIN, axisCap, histTime, RankBars, RingLegend, ThroughputChart, TrendSpark,
@@ -80,8 +81,8 @@ export function FleetNodeCard({ n, traffic, ranged, histRange, nodeHist, presenc
   // The panel's own "last heard from it", like the node page's (model.js lastHeard) — one clock at both ends, so
   // the age can never disagree with the live dot beside it.
   const seenAt = lastHeard(nrec, snap);
-  let sync = T("no data"); if (seenAt) { const a = Math.floor(panelNowS() - seenAt); sync = live ? (isMobile() ? seen(a) : T("{v1} ago", { v1: seen(a) })) : T("stale · {v1}", { v1: seen(a) }); }
-  const al = healthAlerts(health);
+  let sync = T("no data"); if (seenAt) { const a = Math.floor(panelNowS() - seenAt); sync = live ? (isMobile() ? seen(a) : T("{v1} ago", { v1: seen(a) })) : nrec.work ? (workRuns(nrec) ? procLabel(nrec.work) : T("Connecting…")) : T("stale · {v1}", { v1: seen(a) }); }
+  const al = healthAlerts(health, nrec.work);
   // client interface-type badges — one per type present, "awg" / "awg ×5" (mesh/system ifaces excluded)
   // An AmneziaWG 3.1 interface is counted on its own badge, in the 3.1 colour (docs/AWG3-PLAN.md D-colour) — one badge per colour.
   const ifs = Store.describe[n.id] || {}; let wg = 0, awg = 0, awg3 = 0;
@@ -89,9 +90,9 @@ export function FleetNodeCard({ n, traffic, ranged, histRange, nodeHist, presenc
   const wdtt = ((Store.stats[n.id] || {}).wdtt || []).filter(w => w && w.iface).length;   // WDTT interfaces (own their TUN; not in describe)
   const csqtt = ((Store.stats[n.id] || {}).csqtt || []).filter(c => c && c.iface).length;   // csqtt interfaces (own their raw TUN; not in describe)
   const ifBadges = []; if (awg) ifBadges.push(["awg", awg]); if (awg3) ifBadges.push(["awg", awg3, true]); if (wg) ifBadges.push(["wg", wg]); if (wdtt) ifBadges.push(["wdtt", wdtt]); if (csqtt) ifBadges.push(["csqtt", csqtt]);
-  return html`<a class=${"fnode " + (live ? "" : "stale")} href=${"#/node/" + encodeURIComponent(n.id)}>
+  return html`<a class=${"fnode " + (live || nrec.work ? "" : "stale")} href=${"#/node/" + encodeURIComponent(n.id)}>
     <div class="fnode-main">
-      <div class="fnode-top"><span class="dot ${live ? "live" : "stale"}"></span><span class="fnode-name">${n.name}</span><${FoMark} n=${nrec}/>${al.length ? html`<span class="halert hot"><${Ic} i="warn"/> ${al.length}</span>` : ""}<span class="grow"></span>${ifBadges.length ? html`<div class="fnode-ifs">${ifBadges.map(([t, c, g3]) => html`<span key=${t + (g3 ? "3" : "")} class=${"iftype " + t + (g3 ? " awg3" : "")} ...${tip3(g3)}>${t}${c > 1 ? " ×" + c : ""}</span>`)}</div>` : null}<span class="rowarrow"><${Ic} i="arrow"/></span></div>
+      <div class="fnode-top"><span class="dot ${live ? "live" : workWord(nrec) ? "working" : "stale"}"></span><span class="fnode-name">${n.name}</span><${FoMark} n=${nrec}/>${al.length ? html`<span class="halert hot"><${Ic} i="warn"/> ${al.length}</span>` : ""}<span class="grow"></span>${ifBadges.length ? html`<div class="fnode-ifs">${ifBadges.map(([t, c, g3]) => html`<span key=${t + (g3 ? "3" : "")} class=${"iftype " + t + (g3 ? " awg3" : "")} ...${tip3(g3)}>${t}${c > 1 ? " ×" + c : ""}</span>`)}</div>` : null}<span class="rowarrow"><${Ic} i="arrow"/></span></div>
       <div class="fnode-stats">
         <div><span class="fl">${T("Throughput")}</span>${trafCell}</div>
         <div><span class="fl">${T("status|Online")}</span><span class="fv"><${OnlineUsersTag} nodeId=${n.id} presence=${presence} rangeLabel=${rangeWord(histRange)} trigger=${isMobile()
@@ -102,7 +103,7 @@ export function FleetNodeCard({ n, traffic, ranged, histRange, nodeHist, presenc
       </div>
     </div>
     ${isMobile() ? null : html`<div class="fnode-health">
-      ${health ? html`<${NodeHealth} health=${health} node=${n.id} compact=${true} range=${histRange} nodeHist=${nodeHist}/>` : html`<div class="fnode-nohealth">${live ? T("no health data reported") : T("node offline")}</div>`}
+      ${health ? html`<${NodeHealth} health=${health} node=${n.id} compact=${true} range=${histRange} nodeHist=${nodeHist}/>` : html`<div class="fnode-nohealth">${live ? T("no health data reported") : workWord(nrec) ? T("status|Server is being updated") : nrec.work ? T("Connecting…") : T("node offline")}</div>`}
     </div>`}
   </a>`;
 }
@@ -1488,15 +1489,17 @@ export function Overview() {
   const pUnassigned = sPeers.length - pAssigned;
   const sc = scopeCounts(sPeers);
   const sUsers = users.filter(u => sc.users.has(u.id));
-  const liveNodes = fleetSel.filter(n => ns[n.id] === "live").length;
+  const liveNodes = fleetSel.filter(n => ns[n.id] === "live" || nodeWork(n.id)).length;   // one being worked on is where it should be
   // a failover node's copies are not more interfaces
   const ifaceCount = selIds.filter(id => !Store.isMirror(id)).reduce((a, id) => a + Object.keys(Store.describe[id] || {}).filter(ifn => !isSys(id, ifn)).length + ((Store.stats[id] || {}).wdtt || []).filter(w => w && w.iface).length + ((Store.stats[id] || {}).csqtt || []).filter(c => c && c.iface).length, 0);   // + WDTT + csqtt interfaces (own their TUN, not in describe)
-  const nodesAlerting = fleetSel.filter(n => healthAlerts(((Store.nodes || []).find(x => x.id === n.id) || {}).health).length).length;
+  const nodesAlerting = fleetSel.filter(n => healthAlerts(((Store.nodes || []).find(x => x.id === n.id) || {}).health, nodeWork(n.id)).length).length;
   let rx = 0, tx = 0;
   fleetSel.forEach(n => { const [r, t] = nodeRate(n.id); rx += r; tx += t; });
 
   const PROB_STATUSES = ["dangling", "partial", "blocked", "faulty", "pending", "unknown"];
-  const probs = sPeers.filter(p => PROB_STATUSES.includes(p.status))
+  // "server stale": not in the panel's first minutes, before its servers have reported to it again
+  const early = p => p.status === "unknown" && p.targets.length > 0 && p.targets.every(t => nodeWork(t.served || t.node) === "starting");
+  const probs = sPeers.filter(p => PROB_STATUSES.includes(p.status) && !early(p))
     .sort((a, b) => STATUS_RANK[a.status] - STATUS_RANK[b.status]);
   const unassigned = Store.unassignedPeers().filter(onSel);
   const orphans = Store.recon.orphans.filter(o => sel.has(o.node));
@@ -1774,12 +1777,13 @@ export function Overview() {
       ];
       const away = awaySet;
       const shown = rows.filter(r => !away.has(r[0])), set = rows.filter(r => away.has(r[0]));
-      const quiet = m && !shown.length && set.length && attnQuiet();
+      const works = workLines((Store.nodes || []).filter(n => sel.has(n.id)));   // the calm lines: not counted, not set aside, gone by themselves
+      const quiet = m && !shown.length && !works.length && set.length && attnQuiet();
       return html`
     ${quiet ? null : html`${secTitle(T("Needs attention"), shown.length ? plural(shown.length, "group") : null, undefined, "attention")}
-    ${!shown.length
+    ${!shown.length && !works.length
       ? html`<div class="allclear"><${Ic} i="check"/><span>${set.length ? T("Nothing else needs attention — what you set aside is at the bottom.") : T("Every device is in place and reporting. No drift across the fleet.")}</span></div>`
-      : html`<div class="attn">${shown.map(r => r[1])}</div>`}`}
+      : html`<div class="attn">${works}${shown.map(r => r[1])}</div>`}`}
     ${set.length ? html`${secTitle(T("Dismissed"), plural(set.length, "group"), undefined, "dismissed")}<div class="attn attn-away">${set.map(r => r[1])}</div>` : null}`;
     })()}
   </div>`;
