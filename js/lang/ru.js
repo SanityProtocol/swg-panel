@@ -6945,6 +6945,17 @@ export const STR = {
     "Связи в меше",
   "comes back without its {v1}":
     "вернётся без параметра {v1}",
+  "Accounts for calls": "Аккаунты для звонков",
+  "its device was set up on the server by hand — on a new server, set it up again":
+    "его интерфейс настроен на сервере вручную — на новом сервере настройте его заново",
+  "the panel knows only its name — on a new server, add it again":
+    "панель знает только его имя — на новом сервере добавьте его заново",
+  "a new server gets a new Cloudflare account, so another address":
+    "новый сервер получит новый аккаунт Cloudflare, а с ним другой адрес",
+  "a new server gets a new Cloudflare account, so another address — the old account can be put back in the exit's settings":
+    "новый сервер получит новый аккаунт Cloudflare, а с ним другой адрес — прежний аккаунт можно вернуть в настройках выхода",
+  "signed in to Dion — on a new server, sign in again": "выполнен вход в Dion — на новом сервере войдите заново",
+  "signed in to VK — on a new server, sign in again": "выполнен вход в VK — на новом сервере войдите заново",
   "forwards to {v1}, which is not coming back":
     "ведёт на {v1}, а он не вернётся",
   "The node runs this interface, but this panel holds no record of it: nothing here manages its devices or its settings, and a rebuild can't bring it back. Adopt it from Create new interface, giving it this exact name — the node then adds it to what it manages without touching the devices already on it.":

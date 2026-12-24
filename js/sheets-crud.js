@@ -20,7 +20,7 @@ import { targetType, routerCapable, iTypeOf, kindOf, turnSeats, nodeStale, wdttO
          portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr, cidrNet, ghostIface,
          turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy, portsOf } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkLabel } from "./turn-catalog.js";
-import { exitDefaultTitle, exitOf } from "./routing.js";
+import { exitDefaultTitle, exitLabel, exitOf } from "./routing.js";
 import { Ic, ICON, Tag, tgt3, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, Popover, CapList, capShown, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, ConfirmSheet, subjectBlocked, statusLabel, LogBody, RowError, useAnchoredList, goSettings, ThemedSwatch, modalDepth, rowSingle, rowDouble, rowNoSelect, rateCell, xferCell, gridStatusBadge, uncatPop, badgeWithReason, blockedReason, statusReason, dlul, typeToConfirm, closeModals, ListPager, LIST_PAGE, pageSlice } from "./ui.js";
 import {
   genKeys, genPSK, buildConf, parseFullConf, downloadConf, getConfig, configOverrides, clientConf, QR, qrDataURL,
@@ -2321,6 +2321,7 @@ export function RebuildOutcome({ d, preview }) {
   const armed = d.armed || [], ne = d.no_escrow || [], un = d.unrestorable || [];
   const turn = d.turn || [], addr = (d.address || []).filter(a => a && a.action);
   const fam = d.turn_family || [];
+  const exits = d.exits || [], signins = d.signins || [];
   const orph = d.orphan_escrow || [], incomp = d.incomplete || [], tdead = d.turn_dead || [];
   const row = (label, value) => html`<div class="ifrow"><span class="l">${label}</span><span class="r">${value}</span></div>`;
 
@@ -2334,6 +2335,7 @@ export function RebuildOutcome({ d, preview }) {
     (armed.length || fam.length)
       ? [T("Interfaces"), [...armed, ...fam.map(x => x.iface)].join(", ")] : null,
     turn.length ? [T("Turn proxies"), turn.join(", ")] : null,
+    exits.some(x => x.fate === "back") ? [T("restore|Exits"), exits.filter(x => x.fate === "back").map(x => exitLabel(x, null)).join(", ")] : null,
     /* Names, not "2 links" — a count is the one row that cannot be matched to anything on the box. */
     (d.mesh_ifaces || []).length ? [T("Mesh links"), (d.mesh_ifaces || []).join(", ")] : null,
   ].filter(Boolean);
@@ -2386,7 +2388,19 @@ export function RebuildOutcome({ d, preview }) {
       <span class="l" style="font-weight:600;white-space:nowrap">${name}</span>
       <span class="r" style="text-align:left;opacity:.85">${e.why.join(" · ")}</span></div>`);
   const lostIf = lostRows(false), lostTp = lostRows(true);
-  const lost = lostIf.length || lostTp.length;
+  // what only the server itself holds: an exit's device or account, a sign-in for calls
+  const EXIT_FATE = {
+    device: T("its device was set up on the server by hand — on a new server, set it up again"),
+    gone: T("the panel knows only its name — on a new server, add it again"),
+    account: T("a new server gets a new Cloudflare account, so another address"),
+    account_kept: T("a new server gets a new Cloudflare account, so another address — the old account can be put back in the exit's settings"),
+  };
+  const own = (name, why) => html`<div class="ifrow" style="display:block">
+      <div style="font-weight:600">${name}</div><div style="opacity:.85">${why}</div></div>`;
+  const lostEx = exits.filter(x => EXIT_FATE[x.fate]).map(x => own(exitLabel(x, null), EXIT_FATE[x.fate]));
+  const lostIn = signins.map(x => own(x.iface || T("Calls from the server"), x.kind === "dion"
+    ? T("signed in to Dion — on a new server, sign in again") : T("signed in to VK — on a new server, sign in again")));
+  const lost = lostIf.length || lostTp.length || lostEx.length || lostIn.length;
 
   /* Two boxes, and the colour is still the summary: DANGER when something comes back re-keyed or a server
      the panel never recorded does not come back at all — the two cases with a guaranteed cost to the people
@@ -2440,7 +2454,7 @@ export function RebuildOutcome({ d, preview }) {
       ? html`${hostOf(a.from) || T("val|auto")} <span class="faint">→</span> ${hostOf(a.to) || T("val|auto")}`
       : a.action}</span></div>`);
   const lostBody = html`<div style="margin-top:2px">
-    ${sect(T("Interfaces"), lostIf)}${sect(T("Turn proxies"), lostTp)}${sect(T("Addresses"), addrRows)}
+    ${sect(T("Interfaces"), lostIf)}${sect(T("Turn proxies"), lostTp)}${sect(T("restore|Exits"), lostEx)}${sect(T("Accounts for calls"), lostIn)}${sect(T("Addresses"), addrRows)}
     ${addr.length ? html`<div style="margin-top:6px">${T("The panel changes these for you when the node comes back. An address of the old box cannot be bound on the new one, and its address is not known yet — so a listener becomes 0.0.0.0, which is every address the new box turns out to have, and a source address becomes auto. Clients are unaffected either way: a wildcard listener is what tells the panel to advertise this node's ingress name, exactly as a wg/awg interface already does. Anything not listed keeps what it has.")}</div>` : null}
   </div>`;
   return html`<${Fragment}>

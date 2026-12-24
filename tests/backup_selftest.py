@@ -79,21 +79,37 @@ check("nothing is left behind", os.listdir(B) == [], os.listdir(B))
 # what only a node's report says: kept with the copy, and still there for a node that has not reported since the start
 seen = lambda: json.load(open(S + "/nodes-seen.json"))["n1"]
 tp = {"service": "vk-turn-proxy-amurcanov-56002", "listen": "192.0.2.1:56002", "connect": "127.0.0.1:51820", "params": "-wrap-key k", "title": "T"}
-deps["node_snaps"] = {"n1": {"interfaces": {}, "node_ips": ["192.0.2.1"], "wdtt": [{"iface": "wdtt1", "server_pub": "S", "passwords": {"x": {}}}],
+deps["node_snaps"] = {"n1": {"interfaces": {"awg7": {"meta": {"listen_port": 51827, "awg_params": {"Jc": 4}, "public_key": "K"}, "peers": {"SECRETPEER": {}}}}, "node_ips": ["192.0.2.1"],
+                             "wdtt": [{"iface": "wdtt1", "server_pub": "S", "passwords": {"SECRETPW": {}}}], "mrtt_calls": {"on": True, "acct": True},
+                             "csqtt": [{"iface": "csqtt1", "passwords": {"SECRETPW": {}}, "store": {"vk_account": {"state": "ok", "user_id": 5}, "dion_account": {"state": "none"}}},
+                                       {"iface": "csqtt9", "passwords": {"SECRETPW": {}, "b": {}}}],
                              "turn_proxies": [dict(tp, active="active")]}, "gone": {"interfaces": {}}}
 P.backup_make(deps, a)
-kept = {"node_ips": ["192.0.2.1"], "wdtt": [{"iface": "wdtt1", "server_pub": "S"}], "turn_proxies": [tp]}
+kept = {"node_ips": ["192.0.2.1"], "interfaces": {"awg7": {"meta": {"listen_port": 51827, "awg_params": {"Jc": 4}}}}, "wdtt": [{"iface": "wdtt1", "server_pub": "S", "users": 1}],
+        "csqtt": [{"iface": "csqtt1", "users": 1, "store": {"vk_account": {"state": "ok"}}}, {"iface": "csqtt9", "users": 2, "store": {}}],
+        "mrtt_calls": {"acct": True}, "turn_proxies": [tp]}
 check("the copy has each node's call proxies and server keys, as last reported", json.loads(entries(a)["nodes-seen.json"]) == {"n1": kept}, entries(a).get("nodes-seen.json"))
+check("…with no device's password or key in it", "SECRET" not in open(S + "/nodes-seen.json").read())
 check("…and the file is owner-only", os.stat(S + "/nodes-seen.json").st_mode & 0o777 == 0o600)
 deps["node_snaps"] = {}
 P.backup_make(deps, a)
 check("a node that has not reported since the panel's start keeps them", seen() == kept, seen())
 vault = {"ivk_pub": "V", "ivk_enabled": True}
 P.save_sub_vault(deps, vault)
-rec = {"name": "msk", "wdtt": {"wdtt1": {"listen": "192.0.2.1:56000", "key_blob": {"pub": "S", "ct": "x", "vault": "V"}}}}
+X = lambda i, **k: dict({"id": i, "device": "d" + i, "label": "L" + i, "producer": "imported"}, **k)
+rec = {"name": "msk", "csqtt": {"csqtt1": {}}, "mrtt_srv": {"domains": ["d"]},
+       "exits": [X("1", provider="socks5", socks={"pass": "SECRETPW"}), X("2", provider="warp"), X("3", provider="warp-masque", key_blob={"ct": "x"}), X("4", producer="adopted"),
+                 X("5", provider="profile", kept="found"), X("6", provider="profile", profile={"private_key": "SECRETKEY"}), X("7", provider="socks5", kept="found")],
+       "wdtt": {"wdtt1": {"listen": "192.0.2.1:56000", "key_blob": {"pub": "S", "ct": "x", "vault": "V"}}}}
 plan = P.rebuild_plan(deps, {"n1": rec}, "n1", {}, {})
 check("a rebuild with no report installs the call proxy again", [t["service"] for t in plan["turn"]] == [tp["service"]] and plan["turn"][0]["params"] == tp["params"], plan["turn"])
 check("…and does not call a WDTT server lost whose key the vault has", plan["needs_vault"] == ["wdtt1"] and not plan["no_escrow"], plan["no_escrow"])
+pub = P.rebuild_public(plan)
+check("it names an interface and a server the panel holds no record of, with its number of devices",
+      sorted((u["iface"], u["kind"], u.get("users")) for u in pub["unrestorable"]) == [("awg7", "unrecorded", None), ("csqtt9", "unrecorded_turn", 2)], pub["unrestorable"])
+check("it says of every exit what a new server has of it", [x["fate"] for x in pub["exits"]] == ["back", "account", "account_kept", "device", "gone", "back", "gone"], pub["exits"])
+check("…without a password or a key", "SECRET" not in json.dumps(pub["exits"]))
+check("it names the sign-ins for calls a new server does not have", pub["signins"] == [{"iface": "csqtt1", "kind": "vk"}, {"iface": "", "kind": "vk"}], pub["signins"])
 for n in ("nodes-seen.json", "subs/vault.json"):
     os.unlink(os.path.join(S, n))
 open(S + "/subs/vault.json", "w").write(FILES["subs/vault.json"])

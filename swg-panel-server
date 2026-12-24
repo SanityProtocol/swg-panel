@@ -15546,10 +15546,24 @@ def rebuild_plan(deps, nodes, nid, snaps, seen, assume=None, supersede=None):
             if not _tifn or _tifn in (c.get(_tkey) or {}):
                 continue                   # in the record -> `turn_family` above already owns it
             unrestorable.append({"iface": _tifn, "kind": "unrecorded_turn", "family": _tkind,
-                                 "users": len(_inst.get("passwords") or {}),
+                                 "users": len(_inst.get("passwords") or {}) or _inst.get("users") or 0,
                                  "why": "the node runs this %s server but the panel holds no record of it, "
                                         "so a rebuilt box comes back with neither the server nor its "
                                         "users — none of it is in what the panel restores" % _tkind})
+
+    # What a NEW server does not have although the record is whole. An exit known by its name alone; an exit's device the owner made on the box; a WARP exit's
+    # account (the node registers another one; the old one is put back by hand, from the vault); a sign-in for calls, which
+    # the panel relays once and never keeps. Everything else of an exit is in the record (`back`).
+    exits = [{**{k: x.get(k) or "" for k in ("id", "label", "name", "device", "provider", "producer")},
+              "fate": "gone" if x.get("kept") and (fo_exit_unfilled(x) or x.get("provider") == "socks5" and not x.get("socks")) else
+                      "device" if x.get("producer") != "imported" else
+                      ("back" if (x.get("provider") or "warp") not in ("warp", "warp-masque") else
+                       "account_kept" if (x.get("key_blob") or {}).get("ct") and _ivk_now_rb else "account")}
+             for x in c.get("exits") or [] if isinstance(x, dict)]
+    signins = [{"iface": str(q.get("iface") or ""), "kind": k} for q in snap.get("csqtt") or [] if isinstance(q, dict)
+               and q.get("iface") in (c.get("csqtt") or {}) for k in _csqtt_signed_in(q)]
+    if c.get("mrtt_srv") and (snap.get("mrtt_calls") or {}).get("acct"):
+        signins.append({"iface": "", "kind": "vk"})        # MRTT's calls from the server: one account a node
 
     # ⚠️ AND THE INTERFACES THE PANEL HAS NO RECORD OF AT ALL. The loop above walks `c["ifaces"]`, so an
     # interface the NODE manages but the panel never recorded is invisible to it — and `_missing_ifaces`
@@ -15703,7 +15717,7 @@ def rebuild_plan(deps, nodes, nid, snaps, seen, assume=None, supersede=None):
             "armed": armed, "unrestorable": unrestorable,
             "needs_vault": need_vault, "no_escrow": no_escrow,
             "orphan_escrow": orphan_escrow, "incomplete": incomplete,
-            "turn": turn_capture, "turn_family": turn_family, "turn_dead": turn_dead,
+            "turn": turn_capture, "turn_family": turn_family, "turn_dead": turn_dead, "exits": exits, "signins": signins,
             # …with the two ENDS split out, so the UI renders a change rather than parsing a sentence.
             # `action` stays exactly as it was (the audits and the diff view read it); `from`/`to` are the
             # same fact in a shape a row can lay out, and are simply absent when an action is not a reset.
@@ -15737,7 +15751,7 @@ def rebuild_public(plan):
             "turn": [t["service"] for t in plan["turn"]],
             # WDTT/csqtt: restored declaratively (config from the record, users from the roster). The ones
             # the panel has NO record of are in `unrestorable` under `unrecorded_turn` — F1's silence.
-            "turn_family": plan["turn_family"],
+            "turn_family": plan["turn_family"], "exits": plan["exits"], "signins": plan["signins"],
             "mesh_links": plan["mesh_links"], "mesh_ifaces": plan["mesh_ifaces"],
             "address": plan["address"],
             "superseded": plan["superseded"], "superseded_now": plan["superseded_now"],
@@ -45172,18 +45186,30 @@ def backup_sources(deps, nowv=None):
     return [(a, p) for a, p in out if os.path.isfile(p)]
 
 
+def _csqtt_signed_in(row):
+    """The kinds of account a csqtt server reports being signed in with. A sign-in stays on the server that took it."""
+    st = row.get("store") if isinstance(row.get("store"), dict) else {}
+    return [k for k in CSQTT_ACCOUNT_KINDS if isinstance(a := st.get(k + "_account"), dict) and (a.get("state") or "none") != "none"]
+
+
 def nodes_seen_keep(deps):
     """nodes-seen.json: what only a node's report says and a rebuild of it needs, kept with each copy. After a restore, or
     a panel's start while the node is gone, there is no report: its call proxies (the panel records none) would not be
-    installed again, and a WDTT server whose key the vault has would be called lost. A node that has not reported keeps
-    what was kept of it."""
+    installed again, a WDTT server whose key the vault has would be called lost, and what the panel holds no record of, or
+    cannot put back (a sign-in), would be lost without a word. A node that has not reported keeps what was kept of it."""
     path = os.path.join(_backup_state_dir(deps), "nodes-seen.json")
     was, snaps, out = load_json(path, {}), deps.get("node_snaps") or {}, {}
     for nid in nodes_load(deps["nodes_path"]):
         s = snaps.get(nid)
         if isinstance(s, dict) and isinstance(s.get("interfaces"), dict):
+            metas = {i: (v.get("meta") or {}) if isinstance(v, dict) else {} for i, v in s["interfaces"].items()}
             out[nid] = {"node_ips": s.get("node_ips") or [],
-                        "wdtt": [{k: w.get(k) or "" for k in ("iface", "server_pub")} for w in s.get("wdtt") or [] if isinstance(w, dict)],
+                        "interfaces": {i: {"meta": {k: m[k] for k in ("listen_port", "awg_params") if m.get(k)}} for i, m in metas.items()},
+                        "wdtt": [{**{k: w.get(k) or "" for k in ("iface", "server_pub")}, "users": len(w.get("passwords") or {})}
+                                 for w in s.get("wdtt") or [] if isinstance(w, dict)],
+                        "csqtt": [{"iface": q.get("iface") or "", "users": len(q.get("passwords") or {}), "store": {k + "_account": {"state": "ok"} for k in _csqtt_signed_in(q)}}
+                                  for q in s.get("csqtt") or [] if isinstance(q, dict)],
+                        "mrtt_calls": {"acct": bool((s.get("mrtt_calls") or {}).get("acct"))},
                         "turn_proxies": [{k: t[k] for k in ("service", "listen", "connect", "params", "title", "bind_ip") if t.get(k)}
                                          for t in s.get("turn_proxies") or [] if isinstance(t, dict)]}
         elif isinstance(was, dict) and was.get(nid):
