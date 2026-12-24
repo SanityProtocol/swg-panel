@@ -786,7 +786,6 @@ export function TurnConfigSheet({ peer, t, conf }) {
             autostart: !!((((cmap[c.id] || {}).platforms || {})[curOs] || {}).autostart) }; })}
         onChange=${id => setSelClient(m => ({ ...m, [okey]: Math.max(0, clients.findIndex(c => c.id === id)) }))}/></div>` : null}
     </div>` : null}
-    ${!vk ? html`<div class="notice warn"><${Ic} i="warn"/><span>${noVkSet(() => closeAllModals())}</span></div>` : null}
     <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs + "|" + ctitle} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} names=${names} client=${client} os=${curOs} title=${ctitle}/>
   </div>`;
 }
@@ -811,7 +810,8 @@ export function TurnCfgItem({ conf, tp, vk, vkLinks, names, client, os, title })
   useEffect(() => { if (view === "text") autoGrow(taRef.current); }, [text, view]);   // dynamic height to fit wrapped content, no scroll
   const ready = text != null;
   const qrView = a.qr && view === "qr";
-  return html`<div class="turncfg-item">
+  // the chosen app's own word (vkMissing), as the user's page reads it: Rawline needs no call link, FreeTurn takes a Teams one too
+  return html`${a.vkMissing ? html`<div class="notice warn"><${Ic} i="warn"/><span>${noVkSet(() => closeAllModals())}</span></div>` : null}<div class="turncfg-item">
     <div class="turncfg-head"><span class="tcf-label">${artLabel(a)}</span></div>
     ${a.hint ? html`<div class="hint" style="margin:2px 0 6px">${T(a.hint, a.hintArgs)}</div>` : null}
     ${err ? html`<div class="hint err">${err}</div>`

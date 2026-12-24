@@ -843,7 +843,7 @@
         hint: "Paste the wdtt:// link into PWDTT — «Добавление VK профиля».", text: uriI };
     }
     if (enc === "rawline")   // `legacy` = the plain WDTT profile their colon link makes; the title is its name
-      return { fork: "WDTT", app: "Rawline", label: "WDTT via Rawline (rawline://add)", ext: "txt", uri: true, qr: true, vkMissing: false, enc: enc,
+      return { fork: "WDTT", app: "Rawline", label: "WDTT via Rawline (rawline://add)", ext: "txt", uri: true, qr: true, vkMissing: vkMissing, vkOptional: true, enc: enc,
         hint: "Open the link in Rawline / RawlineMobile, or scan the QR.",
         text: rawlineLink({ type: "wdttplus", legacy: true, tag: w.name ? String(w.name) : undefined, server: host, server_port: +dtls,
           wg_port: +wg, local_port: +tun, password: pass, hashes: vkHashes.join(",") }) };

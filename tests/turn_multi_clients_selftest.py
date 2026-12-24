@@ -44,6 +44,7 @@ Hermetic (node for [6]). Run: python3 tests/turn_multi_clients_selftest.py   (0 
      --perturb-dv31   DefaultVPN is offered on an AmneziaWG 3.1 card → RED in [8]
      --perturb-dvlast DefaultVPN stands after AmneziaVPN, so an iPhone starts on an app its App Store may not have → RED in [8]
      --perturb-rlteams Rawline's profiles do not ask for VK Teams → RED in [6]
+     --perturb-rlopt   Rawline's WDTT artifact does not say it needs no VK link → RED in [6]
      --perturb-rlver   the note about the first version without a VK account keeps a bare {ver} → RED on its check
      --perturb-rlhash  Rawline's csqtt profile carries the VK hashes, which it takes instead of VK Teams → RED in [6]
      --perturb-mcapknob FreeTurn's knobs offer "Manual captcha" again → RED in [3]
@@ -79,6 +80,7 @@ PLANTS = {
     "--perturb-dv31": ("sub.js", "var WG_NO_31 = { defaultvpn: 1 };", "var WG_NO_31 = {};"),
     "--perturb-dvlast": ("sub.js", 'awg: ["defaultvpn", "amneziavpn",', 'awg: ["amneziavpn", "defaultvpn",'),
     "--perturb-rlteams": ("turn-artifacts.js", "    prof.prefer_teams = true;", ""),
+    "--perturb-rlopt": ("turn-artifacts.js", "vkMissing: vkMissing, vkOptional: true,", "vkMissing: vkMissing,"),
     "--perturb-rlver": ("sub.js", '.replace("{ver}", subOs() === "android" ? "1.2.6" : "1.2.5")', ""),
     "--perturb-rlhash": ("turn-artifacts.js", "text: rawlineLink({ type: \"csqtt\",", "text: rawlineLink({ type: \"csqtt\", hashes: hs,"),
     "--perturb-mcapknob": ("swg-panel-server", '{"key": "dnss", "type": "text", "default": "", "label": "Custom DNS",',
@@ -241,7 +243,7 @@ out.freeturn = dec(T.artifact(conf, tp, "", {}, vk, "freeturn").text).transport 
 out.mcap = ["mcap" in dec(T.artifact(conf, tp, "", { mcap: true, dnss: "9.9.9.9" }, vk, "freeturn").text), "manual_captcha" in prof(T.artifact(conf, tp, "", { mcap: true }, vk, "rawline"))];
 out.mcapDnss = dec(T.artifact(conf, tp, "", { mcap: true, dnss: "9.9.9.9" }, vk, "freeturn").text).dnss || null;
 const w = { password: "p", endpoint_host: "1.2.3.4", vk_links: ["https://vk.ru/call/join/h1"] };
-out.wdttRawline = prof(T.wdttArtifact({ ...w, name: "Анна" }, "rawline")); out.wdttVk = T.wdttArtifact({ ...w, vk_links: [] }, "rawline").vkMissing; out.wdttMcrf = T.wdttArtifact(w, "wdttplus").text;
+out.wdttRawline = prof(T.wdttArtifact({ ...w, name: "Анна" }, "rawline")); out.wdttVk = [a => a.vkMissing, a => a.vkOptional].map(f => f(T.wdttArtifact({ ...w, vk_links: [] }, "rawline"))); out.wdttMcrf = T.wdttArtifact(w, "wdttplus").text;
 const c = { host: "1.2.3.4", port: 46000, password: "p", vk_links: ["https://vk.ru/call/join/AbCdEfGhIjKlMnOp12"] };   // a hash our app takes (≥ 16)
 out.c25 = [T.csqttArtifact(c, "rawline", "2.5"), T.csqttArtifact(c, "wdttplus", "2.5")].map(a => !!(a.src && a.buildAsync));
 out.csProf = prof(T.csqttArtifact({ ...c, name: "Анна", calls: "hashes", srv_teams: ["https://calls.myteam.mail.ru/join/AbCdEfGhIjKlMnOp12"], prov: "dion" }, "rawline", "2.5"));
@@ -272,7 +274,8 @@ if o:
     check("Rawline on WDTT: the plain-WDTT profile its importer makes of the colon link, in VK Teams mode; MCRF wdtt://connect",
           o["wdttRawline"] == {"type": "wdttplus", "legacy": True, "tag": "Анна", "server": "1.2.3.4", "server_port": 56000, "wg_port": 56001,
                                "local_port": 9000, "password": "p", "hashes": "h1", "prefer_teams": True}
-          and o["wdttVk"] is False and o["wdttMcrf"].startswith("wdtt://connect?"), (o["wdttRawline"], o["wdttVk"], o["wdttMcrf"]))
+          and o["wdttMcrf"].startswith("wdtt://connect?"), (o["wdttRawline"], o["wdttVk"], o["wdttMcrf"]))
+    check("…with no VK link it says so and that it needs none, so neither the device card nor the page warns", o["wdttVk"] == [True, True], o["wdttVk"])
     check("…on csqtt 2.5: its csqtt profile in VK Teams mode — no hash (it would take them instead), none of csqtt 2.6's words",
           o["csProf"] == {"type": "csqtt", "csqtt_version": "2.5.0", "tag": "Анна", "server": "1.2.3.4", "server_port": 46000, "password": "p", "prefer_teams": True}, o["csProf"])
     fa, fs, vk = o["ftAll"], o["ftSame"], "https://vk.ru/call/join/abc"
