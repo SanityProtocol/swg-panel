@@ -12665,12 +12665,15 @@ def _mcalls_reply(roster, nodes, nid, rid, snap):
     if st is None:
         return None
     rec, src = node.get("mrtt_srv"), nodes.get(rid) or {}
+    op = (Handler.deps or {}).get("restore_open")   # after a restore, until this node's setup is settled (restore_take_in)
+    hold = bool(op and st.get("on") and "*mrtt" not in (op["done"].get(nid) or ()))
+    if hold and nid not in (op.get("mrtt") or ()):
+        return {"ask": 1}
+    if hold and not _mcalls_here(src) and not any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or []):
+        return None                                 # its server is not in this report: what runs goes on
     if not isinstance(rec, dict) or not (_mcalls_here(src) or any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or [])):
         # No setup, or its last MRTT server is gone (deleted, or on csqtt again and running it): nothing of it runs on there, the VK
         # account included. The record stays: links given before are good again when an MRTT server comes back.
-        op = (Handler.deps or {}).get("restore_open")
-        if op and st.get("on") and not isinstance(rec, dict) and "*mrtt" not in (op["done"].get(nid) or ()):
-            return {"ask": 1}                       # a panel put back from a copy older than this setup (restore_take_in)
         _csqtt_gives_drop(nid, _MCALLS_GIVE)        # a sign-in not taken yet is not for a setup made later
         return {"remove": 1} if st else None
     users, now_ = roster.get("users") or {}, time.time()
@@ -38516,6 +38519,7 @@ def api(method, path, qs, body, deps):
                     _i.pop("mrtt_calls", None)
             _csqtt_gives_drop(nid, _MCALLS_GIVE)
             _MCALLS_CHECK.pop(nid, None)
+            restore_mrtt_settled(deps, nid)
             nodes_save(deps["nodes_path"], nodes)
             ev_append(roster_path, "node", nid, "Removed MRTT calls from the server", nname)
             return 200, {"ok": True, "data": {"node": nid}}
@@ -38559,6 +38563,7 @@ def api(method, path, qs, body, deps):
                 log(LOG_WARNING, "MRTT calls: no certificate made: %s", type(e).__name__)
                 return 500, {"ok": False, **perr("The panel could not make a certificate: the openssl program is needed"), "code": "openssl"}
         nodes[nid]["mrtt_srv"] = rec
+        restore_mrtt_settled(deps, nid)
         nodes_save(deps["nodes_path"], nodes)
         ev_append(roster_path, "node", nid, "Set up MRTT calls from the server", nname, dom)
         return 200, {"ok": True, "data": {"node": nid, "domain": dom}}
@@ -42692,9 +42697,7 @@ class Handler(BaseHTTPRequestHandler):
         # The shared parsed roster (P2): READ-ONLY. Each writer below takes roster_own() first, and the rest of the request
         # reads that copy. `_rmark` was taken before the read: a save racing it is never cached as current.
         roster, _rmark = roster_view(Handler.deps["roster_path"])
-        roster, _took_in = restore_take_in(Handler.deps, nodes, nid, _rid, snap, roster, mconf)   # once a server after a restore: BEFORE desired
-        if _took_in:
-            nodes_save(Handler.deps["nodes_path"], nodes)
+        roster, _ = restore_take_in(Handler.deps, nodes, nid, _rid, snap, roster, mconf)   # once a server after a restore: BEFORE desired
         desired = desired_for_node(roster, _rid, snap)   # the snapshot gates networks: absent net_deps ⇒ /32 only (D7)
         _clists = {cl["id"]: cl for cl in ((Handler.deps.get("panel_settings") or {}).get("custom_lists") or []) if cl.get("id")}
         _fo_pairs = failover_pairs(nodes)                # {} without failover: the plan below is today's, byte for byte
@@ -45612,6 +45615,8 @@ def restore_at_start(deps):
             atomic_write(os.path.join(_sub_dir(deps), "vault.reset"), "restore\n")
         was = load_json(os.path.join(rd, "old", "users.json"), None) or {}   # who was here and is not in the copy: the owner has
         put("open.json", {"at": ready.get("at"), "done": {}, "found": [], "back": {},   # just agreed to it (restore_take_in)
+                          # its MRTT calls were on this box too, and _restore_adapt has decided which setup stays
+                          "mrtt": sorted(i for i, c in (load_json(os.path.join(rd, "old", "nodes.json"), None) or {}).items() if isinstance(c, dict) and isinstance(c.get("mrtt_srv"), dict)),
                           "gone": sorted({_restore_cred(p[k]) for p in (was.get("peers") or {}).values() if isinstance(p, dict)
                                           for k in ("pubkey", "wdtt_password", "csqtt_password") if p.get(k)})})
         put("last.json", {"made": ready.get("made"), "at": ready.get("at"), "undo": bool(ready.get("undo")), "said": False})
@@ -46074,7 +46079,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
     """The first report of each server of a node after a restore: devices it has, the restored roster has not and the owner
     did not agree to lose are taken in, without a user, BEFORE the node is told what it should have. Without this a copy a
     week old would cut off everyone added in that week. An exit the copy does not know is recorded switched off: a node
-    destroys the key of one that is not listed. `rid`: the primary, for a failover node. Returns (roster, nodes changed)."""
+    destroys the key of one that is not listed. `rid`: the primary, for a failover node. Returns (roster, nodes changed and saved)."""
     op = _restore_open(deps)
     if not op or not isinstance(snap.get("interfaces"), dict):
         return roster, False
@@ -46134,19 +46139,31 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
         todo.append(("", "*exits", None))
     st = _mcalls_report(snap)
     if st is not None and "*mrtt" not in done:
-        # MRTT calls set up since the copy: links in people's hands carry that key, and the VK account is on the node alone. The
-        # node is asked for its setup (_mcalls_reply), never told to remove it; until it has answered, what runs there goes on
-        got = restore_mrtt_conf(mconf) if st.get("on") and not isinstance(node.get("mrtt_srv"), dict) else {}
+        # MRTT calls: links in people's hands carry the node's key, and the VK account is on the node alone. A node this box did not
+        # lead before is asked for its own setup, at every sync until it has come (_mcalls_reply), and that one counts, not the
+        # copy's: nobody was shown the difference. Settled when it is here AND a server of it has been seen; till then no "remove"
+        got = restore_mrtt_conf(mconf) if st.get("on") and nid not in (op.get("mrtt") or ()) else {}
         if got:
-            node["mrtt_srv"] = got
+            live = (node.get("mrtt_srv") or {}).get("live")
+            node["mrtt_srv"] = dict(got, **({"live": live} if live in got["domains"] else {}))
             dirty = True
-        if got is not None:
+        if got is not None and (not st.get("on") or _mcalls_here(rec) or any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or [])):
             todo.append(("", "*mrtt", None))
+    if dirty:                                              # before the word that it is done: a crash between the two asks again
+        nodes_save(deps["nodes_path"], nodes)
     if todo or len(op["back"]) != was:
         op["done"][nid] = sorted(done | {("" if ifn[0] == "*" else fam + ":") + ifn for fam, ifn, _r in todo})
         op["found"] += found
         atomic_write(_restore_dir(deps, "open.json"), json.dumps(op) + "\n")
     return roster, dirty
+
+
+def restore_mrtt_settled(deps, nid):
+    """The owner has set MRTT calls up or turned them off on this node: their word counts, the node is asked no more."""
+    op = _restore_open(deps)
+    if op and "*mrtt" not in (op["done"].get(nid) or ()):
+        op["done"][nid] = sorted({*(op["done"].get(nid) or ()), "*mrtt"})
+        atomic_write(_restore_dir(deps, "open.json"), json.dumps(op) + "\n")
 
 
 def restore_open_view(deps):
