@@ -1865,7 +1865,7 @@ function usePorts(pid, on) {
 }
 const portKey = r => r.node + "|" + r.port + "|" + r.proto;
 const PORT_PROTO = { tcp: "TCP", udp: "UDP", both: "TCP + UDP" };   // i18n-keys: protocol names
-const portTo = r => (r.to || T("this device")) + ":" + r.to_port;
+const portTo = r => html`${r.to || T("this device")}<wbr/>:${r.to_port}`;   // on a phone it breaks before the port, never inside it
 
 // What usually answers on this port of the computer — only the ones that are guessed at once they are open to everyone.
 export const portRisk = p => ({ 22: "SSH", 23: "Telnet", 139: T("shared folders"), 445: T("shared folders"), 1433: T("a database"), 3306: T("a database"),
@@ -1907,7 +1907,7 @@ function PortsField({ pid }) {
   return html`<div class="field"><label>${T("Open ports")}</label>
     ${rows.length ? html`<div class="ports">${rows.map(r => { const s = portSays(r); return html`<div class="portrow" key=${portKey(r)}>
       <span class=${"condot " + s[0]}></span>
-      <div class="portway"><span style=${"color:" + (Store.nodeColor(r.node) || "var(--ink)")}>${Store.nodeName(r.node)}</span><span>${T("port {port}", { port: r.port })}</span><span class="faint">${PORT_PROTO[r.proto]}</span><${Ic} i="arrow"/><span class="mono">${portTo(r)}</span></div>
+      <div class="portway"><span style=${"color:" + (Store.nodeColor(r.node) || "var(--ink)")}>${Store.nodeName(r.node)}</span><span>${T("port {port}", { port: r.port })}</span><span class="faint">${PORT_PROTO[r.proto]}</span><span class="portto"><${Ic} i="arrow"/><span class="mono">${portTo(r)}</span></span></div>
       <button type="button" class="btn btn-ghost btn-mini" onClick=${() => openPort(pid, r)}>${T("Edit")}</button>
       <div class=${"portsay" + (s[2] ? " warn" : "")}>${s[1]}</div></div>`; })}</div>` : null}
     <button type="button" class="btn btn-ghost btn-mini" disabled=${!d} onClick=${() => openPort(pid, null)}><${Ic} i="plus"/> ${T("Open port")}</button>
@@ -1990,7 +1990,7 @@ function PortSheet({ pid, row }) {
         : html`<input class=${"mono" + bad("src")} value=${f.src} placeholder="198.51.100.7, 203.0.113.0/28" aria-label=${T("Only these addresses")} autocomplete="off" spellcheck="false" onInput=${e => set({ src: e.target.value })}/>
           <div class="hint">${T("IPv4 addresses or networks, separated by commas: the public address of the place they connect from.")}</div>`}
       ${say("src", "")}</div>
-    <div class="hint">${T("The computer sees the connection coming from the server, not the visitor's own address. If the hosting has a firewall of its own, open the port there too: the panel can't. IPv4 only.")}</div>
+    <div class="field"><div class="hint">${T("The computer sees the connection coming from the server, not the visitor's own address. If the hosting has a firewall of its own, open the port there too: the panel can't. IPv4 only.")}</div></div>
     ${was && !dirty && live && live.st === "open" ? html`<${PortProbe} pid=${pid} row=${was} at=${here.at} ip=${here.ip} sub=${here.sub}/>` : null}
   <//>`;
 }

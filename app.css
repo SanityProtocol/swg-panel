@@ -3895,7 +3895,10 @@ a.tg:hover{filter:brightness(1.25)}
 .portline .dpsw.netsw{margin:0;flex-wrap:nowrap}
 .portline>input{flex:1 1 12em;min-width:0;width:auto}
 .portline>input.portnum{flex:0 0 6.5em}
-.portat{flex:1 1 12em;min-width:0;display:flex;flex-wrap:wrap;gap:2px 9px;align-items:center;font-size:14px;overflow-wrap:anywhere}
+.portto{display:inline-flex;align-items:center;gap:6px;min-width:0;max-width:100%}
+.portto .mono{font-size:13px}
+.portat{flex:1 1 12em;min-width:0;display:flex;flex-wrap:wrap;gap:2px 9px;align-items:center;font-size:14px;overflow-wrap:anywhere;
+  box-sizing:border-box;min-height:37px;padding:6px 12px;border:1px solid var(--line);border-radius:8px}
 .portfield .formmsg.portmsg{font-family:var(--sans);margin-top:6px}
 .portfield .notice{margin-top:8px}
 /* P4 — the reachability test. The row is the field's own; the answer uses the gateway line's words and dots, but the
