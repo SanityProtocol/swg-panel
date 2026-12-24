@@ -25,7 +25,7 @@ def check(name, ok, detail=""):
 
 src = open(PANEL, encoding="utf-8").read()
 for flag, old, new in (
-        ("--perturb", "if not os.path.lexists(o) and os.path.lexists(live) and (os.path.lexists(s) or unit not in names):", "if os.path.lexists(live):"),
+        ("--perturb", "if os.path.lexists(live) and (os.path.lexists(s) or unit not in names):", "if os.path.lexists(live):"),
         ("--perturb-exit", "exits += [dict(x, enabled=False) for x in", "[dict(x, enabled=False) for x in"),
         ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass")):
     if flag in sys.argv:
@@ -147,6 +147,42 @@ for cut in range(steps):
     if tree(S) != want:
         bad.append(cut)
 check("cut at each of its %d steps, the next start ends with the whole copy" % steps, steps > 6 and not bad, bad)
+
+# the same with restore/ on another mount than the live files (fleet.json paths of the owner's own): a cut before every rename, copies in between
+import errno
+rename = os.rename
+def two_mounts(cut):
+    left = [cut]
+    def r(a, b, *x, **k):
+        R = S + "/restore/"
+        if a.startswith(S) and b.startswith(S) and a.startswith(R) != b.startswith(R):
+            raise OSError(errno.EXDEV, "two mounts")
+        if a.startswith(S) and left[0] is not None:
+            if not left[0]:
+                raise KeyboardInterrupt
+            left[0] -= 1
+        return rename(a, b, *x, **k)
+    return r
+bad, cut = [], 0
+while cut < 400:
+    shutil.rmtree(S); shutil.copytree(snap, S)
+    os.rename = two_mounts(cut)
+    try:
+        P.restore_at_start(D)
+        done = True
+    except KeyboardInterrupt:
+        done = False
+    os.rename = two_mounts(None)
+    P.restore_at_start(D)
+    os.rename = rename
+    if tree(S) != want or [n for r, ds, fs in os.walk(S) for n in ds + fs if ".restore-" in n]:
+        bad.append(cut)
+    if done:
+        break
+    cut += 1
+check("on two mounts, cut before each of its %d renames, the next start ends with the whole copy" % cut, 20 < cut < 400 and not bad, bad)
+shutil.rmtree(S); shutil.copytree(snap, S)
+P.restore_at_start(D)
 
 # a panel that never gets to serve
 for _ in range(2):

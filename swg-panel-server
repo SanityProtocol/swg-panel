@@ -45547,17 +45547,31 @@ def _restore_units(deps):
             + [("configs", (deps.get("fleet") or {}).get("config_dir") or os.path.join(rd, "configs")), ("history", os.path.join(rd, "history"))])
 
 
+def _restore_rm(p):
+    if os.path.isdir(p) and not os.path.islink(p):
+        shutil.rmtree(p)
+    elif os.path.lexists(p):
+        os.unlink(p)
+
+
 def _restore_mv(a, b):
+    """a -> b, and b is never seen half made. Every installer keeps the state in one folder; where fleet.json's paths lie on
+    two mounts a rename is refused: then a copy whole beside b, one rename, and a goes in one rename too, before it is
+    deleted. A cut in between leaves both a and b, whole, which _restore_swap tells apart."""
     os.makedirs(os.path.dirname(b), mode=0o700, exist_ok=True)
     try:
         os.rename(a, b)
     except OSError as e:
         if e.errno != errno.EXDEV:
             raise
-        t = b + ".tmp." + uuid.uuid4().hex[:8]             # a store on another file system: whole beside its place, then one rename
+        t, g = b + ".restore-tmp", a + ".restore-gone"
+        _restore_rm(t)
         (shutil.copytree if os.path.isdir(a) else shutil.copy2)(a, t)
+        os.sync()                                          # b's bytes, before a goes
         os.rename(t, b)
-        shutil.rmtree(a) if os.path.isdir(a) else os.unlink(a)
+        _restore_rm(g)
+        os.rename(a, g)
+        _restore_rm(g)
 
 
 def _restore_swap(units, src, out, names):
@@ -45565,10 +45579,16 @@ def _restore_swap(units, src, out, names):
     is the old one while its new one still waits in src, or when the copy has none (it is not in `names`)."""
     for unit, live in units:
         s, o = os.path.join(src, unit), os.path.join(out, unit)
-        if not os.path.lexists(o) and os.path.lexists(live) and (os.path.lexists(s) or unit not in names):
-            _restore_mv(live, o)
+        if os.path.lexists(live) and (os.path.lexists(s) or unit not in names):
+            if os.path.lexists(o):                         # cut between two mounts, after o was whole or before s was gone:
+                _restore_rm(live)                          # o has the old one and s the new one
+            else:
+                _restore_mv(live, o)
         if os.path.lexists(s):
             _restore_mv(s, live)
+        for p in (s, o, live):
+            _restore_rm(p + ".restore-tmp")
+            _restore_rm(p + ".restore-gone")
 
 
 def restore_at_start(deps):
@@ -45895,10 +45915,10 @@ def _restore_ready(deps, head, vault, undo):
     """The owner's yes, on disk: from here the next start swaps."""
     new = _restore_dir(deps, "new")
     names = [u for u, _l in _restore_units(deps) if os.path.lexists(os.path.join(new, *u.split("/")))]
-    shutil.rmtree(_restore_dir(deps, "old"), ignore_errors=True)
-    for n in ("trying", "old.json"):
+    for n in ("trying", "old.json"):                        # before the folder: half of one is never offered as a way back
         with contextlib.suppress(OSError):
             os.unlink(_restore_dir(deps, n))
+    _restore_rm(_restore_dir(deps, "old"))
     os.sync()                                               # the unpacked files, before the word that they are whole
     atomic_write(_restore_dir(deps, "ready.json"), json.dumps({"made": head["made"], "at": int(time.time()), "names": names,
                                                                "vault": vault, "undo": undo}) + "\n")
