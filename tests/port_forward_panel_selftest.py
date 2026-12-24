@@ -28,7 +28,7 @@ PLANTS = {   # name: (old text, planted text)
                      '    _fw = forward_rows({"forwards": fields.get("forwards")})\n    if _fw:\n        _on'),
     "keep-back":    ('_on = set(_fwd_nodes(rec)) if "forwards" in fields else set(_fwd_nodes(rec)) & set(_fwd_nodes(p))\n        _fw = [r for r in _fw if r["node"] in _on]',
                      '_on = set()\n        _fw = list(_fw)'),
-    "net-unchecked": ("        if not net:\n            return no(\"to\", perr(\"{v1} isn't an IPv4", "        if False:\n            return no(\"to\", perr(\"{v1} isn't an IPv4"),
+    "net-unchecked": ("        if not net:\n            return no(\"to\", perr(\"{v1} isn't an IPv4", "        net = net or \"192.168.0.0/16\"\n        if False:\n            return no(\"to\", perr(\"{v1} isn't an IPv4"),
     "src-empty":    ('        if not isinstance(src, list) or not src:\n', '        if not isinstance(src, list):\n'),
     "src-world":    ('        src = "any" if nets == ["0.0.0.0/0"] else nets\n', '        src = nets\n'),
     "dns-open":     ("    if port == 53:\n        return no(", "    if False:\n        return no("),
@@ -208,6 +208,9 @@ def checks(src, ok):
     plan = P.transfer_plan({"now": lambda: 0}, nn, "n1", {}, {}, r)
     ok([x["port"] for x in plan["peers"]["p1"].get("forwards") or []] == [8081, 9000] and len(r["peers"]["p1"]["forwards"]) == 3,
        "[6] a Node Transfer carries that node's rows and leaves ours alone (%s)" % plan["peers"]["p1"].get("forwards"))
+    r["peers"]["p1"]["forwards"] = [x for x in r["peers"]["p1"]["forwards"] if x["node"] == "n1"]
+    plan = P.transfer_plan({"now": lambda: 0}, nn, "n2", {}, {}, r)
+    ok("forwards" not in plan["peers"]["p1"], "[6] …and a node with none of its rows carries none (%s)" % plan["peers"]["p1"].get("forwards"))
     p = {"targets": [TG("10.9.0.2", "na")], "forwards": [dict(ROW, node="na"), dict(ROW, node="na", port=8082)], "id": "x", "pubkey": K("A")}
     pair = {"na": {"id": "na", "name": "na", "ifaces": {"wg0": {}}}, "nb": {"id": "nb", "name": "nb", "ifaces": {"wg0": {}}, "failover_of": "na"}}
     try:
@@ -233,8 +236,8 @@ def main():
                 print("PLANT %-14s anchor missing — fix the plant" % name); missed.append(name); continue
             try:
                 f = run_checks(SRC.replace(old, new), stop=True)
-            except Exception as e:                       # a planted defect that breaks a later line is caught too
-                f = ["raised %r" % e]
+            except Exception as e:                       # a plant that breaks the code shows nothing about the check
+                print("PLANT %-14s raised %r — fix the plant" % (name, e)); missed.append(name); continue
             print("PLANT %-14s %s" % (name, ("RED  (" + f[0][:150] + ")") if f else "GREEN — NOT CAUGHT"))
             if not f:
                 missed.append(name)

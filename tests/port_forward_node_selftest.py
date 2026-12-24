@@ -46,7 +46,7 @@ PLANTS = {   # name: (old text, planted text)
     "nft-noicmp":    ('        L += [clamp, "    ip protocol icmp meta mark set %#x accept" % PORTFWD_BIT,', '        L += [clamp,'),
     "hold-loop":     ('not h.startswith(("127.", "::ffff:127.")) and h != "::1"', 'True'),
     "hold-nodocker": ("    for ln in (run([\"iptables-save\", \"-t\", \"nat\"]).stdout or \"\").splitlines():", "    for ln in ():"),
-    "hold-otheraddr": (" or (to and not any(\n                ipaddress.ip_address(a) in ipaddress.ip_network(to.group(1), strict=False) for a in here)):", "):"),
+    "hold-otheraddr": (" or (to and not any(\n                ipaddress.ip_address(a) in ipaddress.ip_network(to.group(1), strict=False) for a in here)):", ":"),
     "asks-always":   ('    if NODE_NET == "bridge" or not (fwd or _portfwd_on()):', '    if NODE_NET == "bridge":'),
     "bridge-opens":  ('    if NODE_NET == "bridge" or not (fwd or _portfwd_on()):', '    if not (fwd or _portfwd_on()):'),
     "no-rule":       ("        _portfwd_rule(True, res)\n", ""),
@@ -371,6 +371,10 @@ def main():
                 continue
             if SRC.count(old) != 1:
                 print("PLANT %-14s anchor missing — fix the plant" % name); missed.append(name); continue
+            try:
+                compile(SRC.replace(old, new), "planted", "exec")
+            except SyntaxError as e:
+                print("PLANT %-14s does not compile (%s) — fix the plant" % (name, e)); missed.append(name); continue
             f = run_checks(SRC.replace(old, new), stop=True)
             print("PLANT %-14s %s" % (name, ("RED  (" + f[0][:150] + ")") if f else "GREEN — NOT CAUGHT"))
             if not f:
