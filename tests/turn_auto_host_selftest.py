@@ -38,7 +38,9 @@ PLANTS = {   # name: (section, anchor, replacement)
     "again": ("[5]", "                if _nd.get(\"turn_auto\") and _nd[\"endpoint_host\"] != _eh_was:", "                if False:"),
     "pinloop": ("[5]", "if svc in auto and not (mv_l or mv_pin):", "if svc in auto and not mv_l:"),
     "rawsave": ("[6]", "        if _raw_lost:\n            _raw_want = False", "        if False:\n            _raw_want = False"),
-    "fill": ("[9]", '                node["endpoint_host_auto"] = True        # nobody typed it', '                # nobody typed it'),
+    "fill": ("[9]", '                    node["endpoint_host_auto"] = True    # a 100.64/10', '                    pass    # a 100.64/10'),
+    "rebuilt": ("[9]", '        ("residue.endpoint_host_auto", "any",', '        ("residue.endpoint_host_autx", "any",'),
+    "cgnat": ("[9]", "                if _pub == _ingress_ip(snap):", "                if True:"),
     "stay": ("[3]", "    return cur if cur and cur in ips else (", "    return ("),
     "stale": ("[4]", '        if p:\n            inst["listen"] = _auto_listen(host, p)\n        inst["host_auto"] = True', '        inst["host_auto"] = True'),
     "pin": ("[4]", '    elif "host_auto" in body or h != wh:', '    elif "host_auto" in body:'),
@@ -266,9 +268,17 @@ for name, want, got in (
         ("an address gone for a moment, over and over: nothing moves", (A1, True, A1), born("t9e", ([A1, A3], 1), *[([A3], 2), ([A1, A3], 1)] * N)),
         ("no report of addresses moves nothing", (A1, True, A1), born("t9f", ([A1], 1), ([], N + 2))),
         ("behind NAT: nothing to fill in, no flag, the server on the LAN address", ("", None, LAN1), born("t9g", ([LAN1], N + 2))),
+        ("a carrier-NAT or Tailscale address (100.64/10) first: filled in as before, not on Auto", ("100.101.1.5", None, "100.101.1.5"), born("t9j", ([LAN1, "100.101.1.5"], 1), ([LAN1, "100.101.1.5", A1], N + 2))),
         ("a failover node: its own address, the same way", (A2, True, A2), born("t9h", ([A1], 1), ([A2], N), failover_of="gone")),
         ("an address given at install, or already in the store (an update, a restored backup): fixed, as it was", (A1, None, A1), born("t9i", ([A1], 1), ([A2], N + 2), endpoint_host=A1))):
     check("[9] " + name, got == want, (got, want))
+
+d = fixture("t9r", ips=(A1,), endpoint_host=A1, csqtt={"csqtt1": dict(CS, listen=A1 + ":46000", host_auto=True)}); mod_for(d); mv = {"before_ips": [A1], "after_ips": [A2]}
+print_ = lambda ips: P.node_fingerprint(d, {X: rec(d)}, X, {"version": 1, "users": {}, "peers": {}}, {X: snap(ips)}, with_trees=True)
+was = print_([A1]); b = json.load(open(d["nodes_path"])); b[X] = P.fp_transform(b[X], "rebuild", mv)[0]; json.dump(b, open(d["nodes_path"], "w"))
+sync(d, [A2]); r = rec(d); df = P.fp_diff(was, print_([A2]), "rebuild", mv)
+check("[9] rebuilt on a box with another IP: the node on Auto there, its server moved with it", r.get("endpoint_host") == A2 and r.get("endpoint_host_auto") is True and r["csqtt"]["csqtt1"]["listen"] == A2 + ":46000", r)
+check("[9] …and the check after it finds nothing wrong", not df["blocks"], df["blocks"])
 
 print("[8] the CSQTT app")
 d = fixture("t8", endpoint_host=A1); mod_for(d)

@@ -57,9 +57,8 @@ for _v in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy"
 # (file, anchor, replacement) — each must match exactly once, or the run would FALSE-PASS
 PLANTS = {
     "--perturb-flag": ("P", '                _nd["endpoint_host_auto"] = True\n', "                pass\n"),
-    "--perturb-resolve": ("P", '                _nd["endpoint_host"] = (_ingress_ip((deps.get("node_snaps") or {}).get(nid))\n'
-                               '                                        or (_nd.get("endpoint_host") or "").strip())',
-                          '                _nd["endpoint_host"] = (_nd.get("endpoint_host") or "").strip()'),
+    "--perturb-resolve": ("P", '                _nd["endpoint_host"] = _ingress_ip((deps.get("node_snaps") or {}).get(nid)) or _eh_was\n',
+                          '                _nd["endpoint_host"] = _eh_was\n'),
     "--perturb-already": ("P", '            elif _nd.get("endpoint_host_auto"):\n                pass',
                           '            elif False:\n                pass'),
     "--perturb-count": ("P", "INGRESS_FOLLOW_SYNCS = 6 ", "INGRESS_FOLLOW_SYNCS = 1 "),

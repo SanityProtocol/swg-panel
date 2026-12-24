@@ -14135,6 +14135,7 @@ _FP_DELTA = {
         # is invited to choose. Same rule as the endpoint it sits beside: a hostname is kept always, an IP
         # the new box still has is kept, an IP that was the OLD box's is dropped from the list.
         ("residue.endpoint_hosts",     "host_swap", "the node's other names, offered wherever a host is asked for"),
+        ("residue.endpoint_host_auto", "any",       "a blanked address is filled from the new box, and nobody typed that one: it is on Auto"),
         ("residue.default_egress_ip",  "bind_swap", "the source this node SNATs to on the way out"),
         ("residue.panel_ip",           "bind_swap", "the source this node dials the panel from"),
         ("residue.mesh_egress_ip",     "bind_swap", "the source this node dials its mesh peers from"),
@@ -41735,7 +41736,8 @@ class Handler(BaseHTTPRequestHandler):
             _pub = node_public_ip(snap)                      # public IP (operator can still override it later)
             if _pub:
                 node["endpoint_host"] = _pub
-                node["endpoint_host_auto"] = True        # nobody typed it: it follows the box (the operator, 2026-12-24)
+                if _pub == _ingress_ip(snap):            # nobody typed it: it follows the box (the operator, 2026-12-24) — but not
+                    node["endpoint_host_auto"] = True    # a 100.64/10 one, which stays on the box and would never move on
                 with contextlib.suppress(Exception):
                     nodes_save(Handler.deps["nodes_path"], nodes)
         _mca = _mcalls_addrs(node, snap)
