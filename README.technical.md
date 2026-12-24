@@ -326,7 +326,8 @@ needs no VPN; the port lets in the IPv4 addresses you list, or anyone. The node 
 table. The visitor always appears as the node's address on the device's interface, so the answers come back through the
 tunnel whatever the device's config routes. A port that a program or a container on the node already holds stays theirs and
 is reported as taken, and the panel's own ports (its address, the subscription page, every interface and turn or csqtt
-server) can't be opened at all, whether their program is running or not. Closing a port, blocking the device or its expiry ends the connections open through it. The port opens
+server) can't be opened at all, whether their program is running or not. Closing a port, blocking the device or its expiry ends the connections open through it. After
+the server restarts, its ports open again once it has reached its panel, usually within half a minute. The port opens
 on the node's default-route interface only: a client of the VPN does not reach it by the node's public address, and a
 hosting provider's own firewall has to be opened there. A failover node opens the same ports. One port a row, IPv4 only, up
 to 16 a device; a node in Docker without host networking, and one older than 1.8.14, cannot open any.
