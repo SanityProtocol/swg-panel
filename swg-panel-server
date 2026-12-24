@@ -42689,6 +42689,9 @@ class Handler(BaseHTTPRequestHandler):
         # The shared parsed roster (P2): READ-ONLY. Each writer below takes roster_own() first, and the rest of the request
         # reads that copy. `_rmark` was taken before the read: a save racing it is never cached as current.
         roster, _rmark = roster_view(Handler.deps["roster_path"])
+        roster, _took_in = restore_take_in(Handler.deps, nodes, nid, _rid, snap, roster)   # once a server after a restore: BEFORE desired
+        if _took_in:
+            nodes_save(Handler.deps["nodes_path"], nodes)
         desired = desired_for_node(roster, _rid, snap)   # the snapshot gates networks: absent net_deps ⇒ /32 only (D7)
         _clists = {cl["id"]: cl for cl in ((Handler.deps.get("panel_settings") or {}).get("custom_lists") or []) if cl.get("id")}
         _fo_pairs = failover_pairs(nodes)                # {} without failover: the plan below is today's, byte for byte
@@ -43206,25 +43209,12 @@ class Handler(BaseHTTPRequestHandler):
                              if isinstance(pp, dict) and pp.get(_pwkey)}
                 _took = 0
                 for _pw, _pmeta in sorted((_rep.get("passwords") or {}).items()):
-                    if not _pw or _pw in _known_pw or not no_ctrl(str(_pw)):
+                    if not _pw or _pw in _known_pw or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, _pw):
                         continue
-                    _pmeta = _pmeta if isinstance(_pmeta, dict) else {}
                     _ppid = gen_id()
                     while _ppid in (roster.get("peers") or {}):
                         _ppid = gen_id()
-                    _pf = {"user_id": None, "pubkey": "", "psk": "",
-                           "title": (str(_pmeta.get("comment") or "").strip() or "adopted")[:60],
-                           "targets": [{"node": nid, "iface": _tifn, "ip": "", "type": _fam}],
-                           _pwkey: _pw}
-                    if _pmeta.get("is_deactivated"):
-                        _pf["disabled"] = True
-                    _own2 = _pmeta.get("own") if _fam == "csqtt" and isinstance(_pmeta.get("own"), dict) else {}   # its own caps (2.6.1)
-                    for _k, _mk, _lo in (("csqtt_streams", "streams", 3), ("csqtt_devices", "devices", 1)):
-                        _n, _ok = _csqtt_count(_own2.get(_mk), _lo)
-                        if _ok and _n:
-                            _pf[_k] = _n
-                    with contextlib.suppress(Exception):
-                        _pf["expiry"] = int(_pmeta.get("expires_at") or 0)
+                    _pf = turn_user_fields(_fam, nid, _tifn, _pw, _pmeta)
                     roster = roster_own(Handler.deps["roster_path"], roster)   # (P2: never the shared view)
                     _pp = peer_set(roster, _ppid, _pf, int(time.time()))
                     _took += 1
@@ -43267,7 +43257,7 @@ class Handler(BaseHTTPRequestHandler):
                               and any((t or {}).get("node") == nid and (t or {}).get("iface") == _wifn
                                       for t in (p.get("targets") or []))}
                     for _pw, _meta in _au.items():
-                        if not _pw or _pw in _known or not no_ctrl(str(_pw)):
+                        if not _pw or _pw in _known or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, _pw):
                             continue
                         _meta = _meta if isinstance(_meta, dict) else {}
                         _pid = gen_id()
@@ -43425,7 +43415,7 @@ class Handler(BaseHTTPRequestHandler):
                                    for t in (p.get("targets") or []))}
                 _cimp = 0
                 for _pw, _meta in _cau.items():
-                    if not _pw or _pw in _cknown or not no_ctrl(str(_pw)):
+                    if not _pw or _pw in _cknown or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, _pw):
                         continue
                     _meta = _meta if isinstance(_meta, dict) else {}
                     _pid = gen_id()
@@ -45005,7 +44995,7 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(*live_api_post(path, bodyobj, self.deps))
         if path in ("/api/logs/range", "/api/logs/range/make", "/api/logs/range/close"):   # a range download: the same
             return self._send(*range_api_post(path, bodyobj, self.deps))
-        if path in ("/api/backup/open", "/api/backup/check", "/api/backup/restore"):
+        if path in ("/api/backup/open", "/api/backup/check", "/api/backup/restore", "/api/backup/hide"):
             return self._send(*restore_api_post(path, bodyobj, self.deps))
         if path.startswith("/api/backup/"):              # makes its copy in a thread that takes the lock itself, for a moment
             return self._send(*backup_api_post(path, bodyobj, self.deps))
@@ -45135,13 +45125,13 @@ def backup_sources(deps, nowv=None):
             for n in sorted(os.listdir(d)):
                 if ok(n):
                     out.append((arc + "/" + n, os.path.join(d, n)))
-    every("subs/blobs", os.path.join(_sub_dir(deps), "blobs"), lambda n: re.match(r"^[A-Za-z0-9_-]{1,80}\.json$", n))
+    every("subs/blobs", os.path.join(_sub_dir(deps), "blobs"), lambda n: re.match(r"^[A-Za-z0-9_-]{1,80}\.json\Z", n))
     cd = (deps.get("fleet") or {}).get("config_dir") or os.path.join(os.path.dirname(deps["roster_path"]) or ".", "configs")
-    every("configs", cd, lambda n: re.match(r"^[0-9a-f]{64}\.conf$", n))
+    every("configs", cd, lambda n: re.match(r"^[0-9a-f]{64}\.conf\Z", n))
     since = time.strftime("fine-%Y-%m-%d.bin", time.localtime((nowv or time.time()) - LEDGER_KEEP_DAYS * 86400))
     every("history", os.path.join(os.path.dirname(deps["roster_path"]) or ".", "history"),
-          lambda n: n in ("index.json", "base.bin") or re.match(r"^day-\d{4}-\d{2}\.bin$", n)
-          or (re.match(r"^fine-\d{4}-\d{2}-\d{2}\.bin$", n) and n >= since))
+          lambda n: n in ("index.json", "base.bin") or re.match(r"^day-\d{4}-\d{2}\.bin\Z", n)
+          or (re.match(r"^fine-\d{4}-\d{2}-\d{2}\.bin\Z", n) and n >= since))
     if TLS_CERT and TLS_KEY:
         out += [("tls/fullchain.pem", TLS_CERT), ("tls/key.pem", TLS_KEY)]
     return [(a, p) for a, p in out if os.path.isfile(p)]
@@ -45181,7 +45171,7 @@ def _backup_mac_key(password, salt, iters):
 def _backup_sum(f, line, key):
     """The sum of a file whose first line is `line`, read from where `f` stands (the body's start)."""
     s = line.rstrip(b"\n")
-    if not re.search(rb'"sum": "[0-9a-f]{64}"\}$', s):
+    if not re.search(rb'"sum": "[0-9a-f]{64}"\}\Z', s):
         raise BackupError("damaged")
     h = hmac.new(key, digestmod=hashlib.sha256) if key else hashlib.sha256()
     h.update(s[:-66] + b"0" * 64 + s[-2:] + b"\n")
@@ -45462,7 +45452,7 @@ def backup_api_get(path, qs, deps):
         last, old = (load_json(_restore_dir(deps, n), None) for n in ("last.json", "old.json"))
         return 200, {"ok": True, "data": {"copies": backup_nightlies(deps), "keep": BACKUP_KEEP, "night_err": _BACKUP_NIGHT["err"],
                                           "pw_min": BACKUP_PW_MIN, "days": LEDGER_KEEP_DAYS, "up_max": RESTORE_UP_MAX, "login": bool(deps.get("auth")),
-                                          "last": last if isinstance(last, dict) else None,
+                                          "last": last if isinstance(last, dict) and not last.get("hidden") else None, "open": restore_open_view(deps),
                                           "undo": old.get("at") if isinstance(old, dict) else None}}
     if path == "/api/backup/look":                       # the restore being looked at
         if _RESTORE and (qs.get("id") or [""])[0] == _RESTORE.get("id"):
@@ -45609,6 +45599,10 @@ def restore_at_start(deps):
         if ready.get("vault"):                             # the vault opens with another panel password than the sign-in: the
             os.makedirs(_sub_dir(deps), exist_ok=True)     # next sign-in asks for that one, as after swg-passwd
             atomic_write(os.path.join(_sub_dir(deps), "vault.reset"), "restore\n")
+        was = load_json(os.path.join(rd, "old", "users.json"), None) or {}   # who was here and is not in the copy: the owner has
+        put("open.json", {"at": ready.get("at"), "done": {}, "found": [], "back": {},   # just agreed to it (restore_take_in)
+                          "gone": sorted({_restore_cred(p[k]) for p in (was.get("peers") or {}).values() if isinstance(p, dict)
+                                          for k in ("pubkey", "wdtt_password", "csqtt_password") if p.get(k)})})
         put("last.json", {"made": ready.get("made"), "at": ready.get("at"), "undo": bool(ready.get("undo")), "said": False})
         put("trying", 0)
         gone("ready.json")
@@ -45623,11 +45617,11 @@ def restore_at_start(deps):
             shutil.rmtree(os.path.join(rd, "bad"), ignore_errors=True)
             last = j("last.json") or {}
             put("last.json", {**last, "failed": True, "said": False})
-            gone("old.json"); gone("trying")
+            gone("old.json"); gone("open.json"); gone("trying")
             log(LOG_ERR, "restore: the panel did not start with the copy twice, so everything is back as it was before")
         else:
             put("trying", n + 1)
-    for d in ("raw", "new", "try"):                        # looked at and never confirmed
+    for d in ("raw", "new", "try", "cert"):                # looked at and never confirmed
         shutil.rmtree(os.path.join(rd, d), ignore_errors=True)
     gone("up")
 
@@ -45919,6 +45913,9 @@ def _restore_ready(deps, head, vault, undo):
         with contextlib.suppress(OSError):
             os.unlink(_restore_dir(deps, n))
     _restore_rm(_restore_dir(deps, "old"))
+    shutil.rmtree(_restore_dir(deps, "cert"), ignore_errors=True)
+    if _restore_cert_wanted(deps):
+        _restore_link_tree(_restore_dir(deps, "raw", "tls"), _restore_dir(deps, "cert"))
     os.sync()                                               # the unpacked files, before the word that they are whole
     atomic_write(_restore_dir(deps, "ready.json"), json.dumps({"made": head["made"], "at": int(time.time()), "names": names,
                                                                "vault": vault, "undo": undo}) + "\n")
@@ -45929,6 +45926,7 @@ def _restore_restart():
     is saved into files that are about to be replaced. On the main thread (main() waits for _RESTART): only it may set the
     SIGHUP below, which main() takes back."""
     time.sleep(0.6)                                         # the reply to the browser goes out first
+    _restore_cert_place(Handler.deps)
     _api_lock.acquire(timeout=20)
     with contextlib.suppress(Exception):
         LEDGER.shutdown()
@@ -45952,6 +45950,7 @@ def _restore_job(deps, r, password):
         r["head"] = _restore_check(deps, r["src"], password, r["undo"])
         with _api_lock:
             r["view"], r["hash"], r["vault"] = _restore_shown(deps)
+            r["cert"] = _restore_cert_wanted(deps)
         r["phase"] = "shown"
     except Exception as e:
         r["err"] = getattr(e, "code", "disk" if getattr(e, "errno", 0) in (errno.ENOSPC, errno.EDQUOT) else "failed")
@@ -45966,7 +45965,7 @@ def _restore_job(deps, r, password):
 def _restore_public(r):
     h = r.get("head") or {}
     return {"id": r["id"], "phase": r["phase"], "err": r.get("err") or "", "say": r.get("say") or "", "made": h.get("made"), "version": h.get("version"),
-            "enc": bool(h.get("enc")), "undo": r["undo"], "view": r.get("view"), "hash": r.get("hash"), "vault": bool(r.get("vault"))}
+            "enc": bool(h.get("enc")), "undo": r["undo"], "view": r.get("view"), "hash": r.get("hash"), "vault": bool(r.get("vault")), "cert": bool(r.get("cert"))}
 
 
 def restore_open(deps, src, undo=False):
@@ -45988,7 +45987,177 @@ def restore_open(deps, src, undo=False):
     return 200, {"ok": True, "data": _restore_public(r)}
 
 
+def _restore_cred(v):
+    return hashlib.sha256(str(v).encode()).hexdigest()[:32]
+
+
+def _restore_open(deps):
+    """What is still open since the last restore, or None: {at, gone: [_restore_cred] the owner agreed to lose, done:
+    {node: [server]}, found: [device], back: {node: when}, hidden}. Read once, then kept in deps; changed under _api_lock."""
+    if "restore_open" not in deps:
+        d = load_json(_restore_dir(deps, "open.json"), None)
+        deps["restore_open"] = d if isinstance(d, dict) and isinstance(d.get("done"), dict) else None
+        if deps["restore_open"]:
+            deps["restore_gone"] = frozenset(d.get("gone") or ())
+    return deps["restore_open"]
+
+
+def restore_agreed(deps, cred):
+    """The owner saw this device under "lose access" and pressed Restore: a node still having it does not bring it back."""
+    return bool(_restore_open(deps)) and _restore_cred(cred) in deps["restore_gone"]
+
+
+def turn_user_fields(fam, nid, ifn, pw, meta):
+    """The device fields of one user a WDTT / csqtt server reports and the roster has not."""
+    meta = meta if isinstance(meta, dict) else {}
+    f = {"user_id": None, "pubkey": "", "psk": "", "title": (str(meta.get("comment") or "").strip() or "adopted")[:60],
+         "targets": [{"node": nid, "iface": ifn, "ip": "", "type": fam}],
+         "wdtt_password" if fam == "wdtt" else "csqtt_password": pw}
+    if meta.get("is_deactivated"):
+        f["disabled"] = True
+    own = meta.get("own") if fam == "csqtt" and isinstance(meta.get("own"), dict) else {}   # its own caps (2.6.1)
+    for k, mk, lo in (("csqtt_streams", "streams", 3), ("csqtt_devices", "devices", 1)):
+        n, ok = _csqtt_count(own.get(mk), lo)
+        if ok and n:
+            f[k] = n
+    with contextlib.suppress(Exception):
+        f["expiry"] = int(meta.get("expires_at") or 0)
+    return f
+
+
+def restore_take_in(deps, nodes, nid, rid, snap, roster):
+    """The first report of each server of a node after a restore: devices it has, the restored roster has not and the owner
+    did not agree to lose are taken in, without a user, BEFORE the node is told what it should have. Without this a copy a
+    week old would cut off everyone added in that week. An exit the copy does not know is recorded switched off: a node
+    destroys the key of one that is not listed. `rid`: the primary, for a failover node. Returns (roster, nodes changed)."""
+    op = _restore_open(deps)
+    if not op or not isinstance(snap.get("interfaces"), dict):
+        return roster, False
+    node, rec = nodes[nid], nodes.get(rid) or {}
+    done, was, found, dirty = set(op["done"].get(nid) or ()), len(op["back"]), [], False
+    op["back"].setdefault(nid, int(time.time()))
+    turn = [(fam, str(r.get("iface") or ""), r) for fam in ("wdtt", "csqtt") for r in (snap.get(fam) or []) if isinstance(r, dict) and r.get("iface")]
+    tnames = {ifn for _f, ifn, _r in turn}
+    todo = [("", ifn, r) for ifn, r in snap["interfaces"].items() if isinstance(r, dict) and ifn not in tnames
+            and not is_system_iface(deps, nodes, nid, ifn) and ifn not in (rec.get("delete") or {})]
+    # one the copy does not know: recorded further down this sync, which an older node's partial report is not (T-17)
+    todo += [(fam, ifn, r) for fam, ifn, r in turn if ifn not in (rec.get(fam + "_delete") or {})
+             and (ifn in (rec.get(fam) or {}) or (rid == nid and "max_passwords" in r and "params" in r))]
+    todo = [t for t in todo if (t[0] + ":" + t[1]) not in done]
+    if todo:
+        peers, book = roster.get("peers") or {}, None
+        known = {p.get(k) for p in peers.values() if isinstance(p, dict) for k in ("pubkey", "wdtt_password", "csqtt_password") if p.get(k)}
+        for fam, ifn, rep in todo:
+            new = []
+            if fam:
+                pws = rep.get("passwords") if isinstance(rep.get("passwords"), dict) else {}
+                new = [(str(pw), turn_user_fields(fam, rid, ifn, str(pw), m)) for pw, m in sorted(pws.items()) if pw]
+            elif not rep.get("onboarded"):                 # an add-only interface drops nothing it is merely not sent
+                kind, retired = iface_kind(deps, nodes, deps.get("node_snaps") or {}, nid, ifn), set((rec.get("retire") or {}).get(ifn) or ())
+                for p in rep.get("peers") or []:
+                    pk = str((p or {}).get("public_key") or "").strip()
+                    ip = str((p or {}).get("allowed_ips") or "").split(",")[0].split("/")[0].strip()
+                    psk = str((p or {}).get("preshared_key") or "").strip()
+                    if pk and pk not in retired:
+                        new.append((pk, {"pubkey": pk, "psk": "" if psk in ("none", "(none)") else psk, "user_id": None,
+                                         "title": (str(p.get("name") or "").strip() or ip or "adopted")[:60],
+                                         "targets": [{"node": rid, "iface": ifn, "type": kind, "ip": ip}]}))
+            for cred, f in new:
+                if cred in known or not no_ctrl(cred) or restore_agreed(deps, cred):
+                    continue
+                known.add(cred)
+                roster = roster_own(deps["roster_path"], roster)
+                book = p2p_book(roster) if book is None else book
+                ip = f["targets"][0]["ip"]
+                for qid, q in list(roster["peers"].items()) if ip else ():
+                    # its address was given to this device since the copy: the one that works now keeps it
+                    left = [t for t in q.get("targets") or [] if not (t.get("node") == rid and t.get("iface") == ifn
+                                                                      and str(t.get("ip") or "").split("/")[0] == ip)]
+                    if len(left) != len(q.get("targets") or []):
+                        peer_set(roster, qid, {"targets": left}, int(time.time()), book=book)
+                        ev_append(deps["roster_path"], "peer", qid, "Its address belongs to a device found on the node", peer_label(roster, q), nid + "/" + ifn)
+                pid = gen_id()
+                while pid in roster["peers"]:
+                    pid = gen_id()
+                rec_p = peer_set(roster, pid, f, int(time.time()), book=book)
+                found.append(pid)
+                ev_append(deps["roster_path"], "peer", pid, "Found on the node, not in the backup", peer_label(roster, rec_p), nid + "/" + ifn)
+        if found:
+            roster_save(deps["roster_path"], roster)
+    if rid == nid and "*exits" not in done:
+        have = {str(x.get("id")) for x in node.get("exits") or [] if isinstance(x, dict)}
+        for x in (snap.get("exits") or []) + (snap.get("exits_kept") or []):
+            xid, dev = str((x or {}).get("id") or ""), str((x or {}).get("device") or "")
+            if re.match(r"[0-9a-f]{8}\Z", xid) and xid not in have and dev:
+                have.add(xid)
+                node.setdefault("exits", []).append({"id": xid, "name": dev[:40], "device": dev, "producer": "imported",
+                                                     "provider": str(x.get("provider") or "warp"), "enabled": False})
+                dirty = True
+        todo.append(("", "*exits", None))
+    if todo or len(op["back"]) != was:
+        op["done"][nid] = sorted(done | {("" if ifn[0] == "*" else fam + ":") + ifn for fam, ifn, _r in todo})
+        op["found"] += found
+        atomic_write(_restore_dir(deps, "open.json"), json.dumps(op) + "\n")
+    return roster, dirty
+
+
+def restore_open_view(deps):
+    """For the page: the nodes and whether each has reported since the restore, and the devices found on them."""
+    op = _restore_open(deps)
+    if not op or op.get("hidden"):
+        return None
+    peers = roster_view(deps["roster_path"])[0].get("peers") or {}
+    left = [peers[i] for i in op["found"] if i in peers and not peers[i].get("user_id")]
+    nodes = nodes_load(deps["nodes_path"])
+    nm = lambda i: str((nodes.get(i) or {}).get("name") or i)
+    return {"at": op.get("at"), "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes), key=lambda x: x["name"].lower()),
+            "found": {"n": len(left), "names": [nm(((p.get("targets") or [{}])[0]).get("node")) + " / " + str(p.get("title") or "") for p in left[:RESTORE_NAMES]]},
+            "url": _panel_public_url(deps), "pin": _app_cert_sha() if TLS_CERT and _cert_selfsigned(TLS_CERT) else ""}
+
+
+def _restore_cert_wanted(deps):
+    """The copy's self-signed certificate goes back on a NEW box at the address it was made for: the nodes trust that one
+    and no other, and come back by themselves. Not on a box that leads any of the copy's nodes: they know its present one."""
+    c, k = _restore_dir(deps, "raw", "tls", "fullchain.pem"), _restore_dir(deps, "raw", "tls", "key.pem")
+    if not (TLS_CERT and TLS_KEY and os.path.exists(c) and os.path.exists(k)) or PANEL_DECLARATIVE:
+        return False
+    if set(nodes_load(deps["nodes_path"])) & set(load_json(_restore_dir(deps, "raw", "nodes.json"), {})):
+        return False
+    host = urlparse(_panel_public_url(deps) or "").hostname or ""
+    return bool(host) and _cert_selfsigned(TLS_CERT) and _cert_selfsigned(c) and _cert_covers(c, host) and _sha256_file(c) != _sha256_file(TLS_CERT)
+
+
+def _restore_cert_place(deps):
+    """…put there before the new start loads it. In Docker the panel owns the files; elsewhere the root helper checks and
+    places them. A failure leaves the present certificate: the nodes then need the panel-address command."""
+    c, k = _restore_dir(deps, "cert", "fullchain.pem"), _restore_dir(deps, "cert", "key.pem")
+    if not os.path.exists(c):
+        return
+    try:
+        if IN_DOCKER:
+            ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER).load_cert_chain(c, k, password=lambda: b"")
+            for s, d, mode in ((k, TLS_KEY, 0o600), (c, TLS_CERT, 0o644)):
+                with open(s) as f:
+                    atomic_write(d, f.read(), mode=mode)
+        else:
+            ok, msg = _netctl_wait(deps, _netctl_enqueue(deps, "adopt-cert", ["panel", c, k, "noreload"]), 40)
+            if not ok:
+                raise OSError(msg)
+        log(LOG_NOTICE, "restore: the certificate the nodes know is back in place")
+    except Exception as e:
+        log(LOG_WARNING, "restore: the backup's certificate was not put in place (%s)", e)
+    finally:
+        shutil.rmtree(_restore_dir(deps, "cert"), ignore_errors=True)
+
+
 def restore_api_post(path, body, deps):
+    if path == "/api/backup/hide":                       # the notice and the list of nodes; the devices taken in stay
+        with _api_lock:
+            for n, d in (("open.json", _restore_open(deps)), ("last.json", load_json(_restore_dir(deps, "last.json"), None))):
+                if isinstance(d, dict):
+                    d["hidden"] = True
+                    atomic_write(_restore_dir(deps, n), json.dumps(d) + "\n")
+        return 200, {"ok": True}
     if path == "/api/backup/open":
         if body.get("undo") is True:
             return restore_open(deps, "", undo=True)
@@ -46023,7 +46192,7 @@ def restore_api_post(path, body, deps):
                     return 409, {"ok": False, "error": "something changed meanwhile", "code": "changed", "data": _restore_public(r)}
                 _restore_ready(deps, r["head"], vault, r["undo"])
                 if vault:
-                    deps["session_secret"] = rotate_session_secret(deps["roster_path"])
+                    rotate_session_secret(deps["roster_path"])   # from the new start on: this one still answers the waiting page
                 r["phase"] = "going"
         _RESTART.set()
         return 200, {"ok": True, "data": _restore_public(r)}
@@ -46081,6 +46250,7 @@ def restore_cmd(argv):
     if input("Restore? Type yes: ").strip().lower() != "yes":
         raise SystemExit("Nothing has changed.")
     _restore_ready(deps, head, vault, False)
+    _restore_cert_place(deps)
     print("Ready. Start the panel now (systemctl start swg-panel-server); it puts the backup in place as it starts.")
 
 

@@ -6,6 +6,8 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb        the swap does not look at what an earlier, cut-off start has done: a file is lost, red
      --perturb-exit   an exit made since the copy is not kept: red
      --perturb-token  the copy's token hash replaces the node's present one: red
+     --perturb-take   nothing is taken in from a node's first report: red
+     --perturb-gone   a device the owner agreed to lose is taken in again: red
 """
 import http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
@@ -27,7 +29,9 @@ src = open(PANEL, encoding="utf-8").read()
 for flag, old, new in (
         ("--perturb", "if os.path.lexists(live) and (os.path.lexists(s) or unit not in names):", "if os.path.lexists(live):"),
         ("--perturb-exit", "exits += [dict(x, enabled=False) for x in", "[dict(x, enabled=False) for x in"),
-        ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass")):
+        ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass"),
+        ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict):", "    if True:"),
+        ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):")):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
         src = src.replace(old, new)
@@ -204,6 +208,67 @@ P.restore_at_start(D)
 P.restore_served(D)
 now = tree(S)
 check("undoing brings the people and devices back", all(json.loads(now[n]) == json.loads(before[n]) for n in ("users.json", "subs/blobs/u3.json", "turn-ips.json")))
+
+# the first report of a node after a restore
+import copy as _copy
+S3 = os.path.join(T, "s3")
+state(S3, False)
+os.makedirs(S3 + "/restore")
+N3 = J(S3 + "/nodes.json"); N3["n1"].update(csqtt={"csqtt1": {"iface": "csqtt1"}}, retire={"awg0": ["KR" * 20]}); json.dump(N3, open(S3 + "/nodes.json", "w"))
+json.dump({"at": 1, "gone": [P._restore_cred("KG" * 20), P._restore_cred("pwgone")], "done": {}, "found": [], "back": {}}, open(S3 + "/restore/open.json", "w"))
+D3 = dict(deps_of(S3), node_snaps={}, panel_settings={}, nodes={})
+wg = lambda k, ip: {"public_key": k * 20, "allowed_ips": ip + "/32", "preshared_key": "none"}
+snap3 = {"interfaces": {"awg0": {"peers": [wg("K1", "10.8.0.2"), wg("KN", "10.8.0.9"), wg("KA", "10.8.0.4"), wg("KG", "10.8.0.10"), wg("KR", "10.8.0.11")]},
+                        "awg7": {"onboarded": True, "peers": [wg("KO", "10.9.0.2")]}, "swg_x": {"peers": [wg("KM", "10.255.0.1")]}},
+         "csqtt": [{"iface": "csqtt1", "passwords": {"pwnew": {"comment": "Vera phone"}, "pwgone": {}}}],
+         "exits": [], "exits_kept": [{"id": "0a1b2c3d", "device": "wgx-new", "provider": "warp"}, {"id": "../x", "device": "wgx-bad"}]}
+def first(nid="n1", rid="n1", snap=snap3):
+    nodes = P.nodes_load(S3 + "/nodes.json")
+    roster, dirty = P.restore_take_in(D3, nodes, nid, rid, _copy.deepcopy(snap), P.roster_view(S3 + "/users.json")[0])
+    return roster, nodes, dirty
+ros3, nodes3, dirty = first()
+got = {p.get("pubkey") or p.get("csqtt_password"): p for p in ros3["peers"].values()}
+sent = {p["public_key"] for p in P.desired_for_node(ros3, "n1").get("awg0", [])}
+check("a device the copy does not know stays on its node, without a user", "KN" * 20 in sent and got["KN" * 20]["user_id"] is None, sorted(sent))
+check("a device the owner agreed to lose is not brought back", not {"KG" * 20, "pwgone"} & set(got), sorted(got))
+check("a key the node was told to drop is not brought back", "KR" * 20 not in got)
+check("a mesh link and an add-only interface are left alone", not {"KM" * 20, "KO" * 20} & set(got))
+check("a csqtt user the copy does not know stays", got.get("pwnew", {}).get("title") == "Vera phone" and got["pwnew"]["targets"][0]["type"] == "csqtt", got.get("pwnew"))
+ips = [p["allowed_ips"] for p in P.desired_for_node(ros3, "n1")["awg0"]]
+check("an address given to another device since the copy is sent once, for the one that works", "KA" * 20 in sent and "K3" * 20 not in sent and len(ips) == len(set(ips)), ips)
+x3 = {x["id"]: x for x in nodes3["n1"]["exits"]}
+check("an exit the copy does not know is listed and off; a strange id is not", dirty and x3["0a1b2c3d"]["enabled"] is False and set(x3) == {"x1", "0a1b2c3d"}, x3)
+check("all of it is on disk", {p.get("pubkey") for p in J(S3 + "/users.json")["peers"].values()} >= {"KN" * 20, "KA" * 20})
+n0 = len(ros3["peers"])
+late = _copy.deepcopy(snap3); late["interfaces"]["awg0"]["peers"].append(wg("KL", "10.8.0.77"))
+check("only the first report of a server is taken so: a stray later is not", len(first(snap=late)[0]["peers"]) == n0)
+D3.pop("restore_open"); D3.pop("restore_gone")
+check("a restarted panel remembers which servers have reported", len(first(snap=late)[0]["peers"]) == n0)
+v3 = P.restore_open_view(D3)
+check("the page: which node is back, which is not, what was found", [(n["name"], n["back"]) for n in v3["nodes"]] == [("hel", False), ("msk", True)] and v3["found"]["n"] == 3, v3)
+nspec = importlib.util.spec_from_loader("noded", importlib.machinery.SourceFileLoader("noded", os.path.join(os.path.dirname(PANEL), "swg-noded")))
+ND = importlib.util.module_from_spec(nspec); sys.dont_write_bytecode = True; nspec.loader.exec_module(ND)
+ND.EXIT_DIR = os.path.join(T, "exits"); os.makedirs(ND.EXIT_DIR)
+json.dump({"device": "wgx-new", "provider": "warp", "priv": "SECRET"}, open(ND.EXIT_DIR + "/0a1b2c3d.json", "w")); open(ND.EXIT_DIR + "/other.json", "w").write("{}")
+check("a node that has just started names the exits it keeps, never their keys", ND._exits_kept() == [{"id": "0a1b2c3d", "device": "wgx-new", "provider": "warp"}], ND._exits_kept())
+
+# the certificate
+def cert(d, name):
+    os.makedirs(d, exist_ok=True)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/key.pem", "-out", d + "/fullchain.pem", "-days", "9", "-subj", "/CN=" + name,
+                    "-addext", "subjectAltName=DNS:" + name], check=True, capture_output=True)
+C = os.path.join(T, "s4"); os.makedirs(C); D4 = deps_of(C)
+cert(T + "/tls", "p.example"); json.dump({}, open(C + "/nodes.json", "w"))
+P.TLS_CERT, P.TLS_KEY = T + "/tls/fullchain.pem", T + "/tls/key.pem"
+def wanted(name="p.example", nodes=None):
+    shutil.rmtree(C + "/restore", ignore_errors=True); cert(C + "/restore/raw/tls", name)
+    json.dump({"n1": {}}, open(C + "/restore/raw/nodes.json", "w")); json.dump(nodes or {}, open(C + "/nodes.json", "w"))
+    return P._restore_cert_wanted(D4)
+P._panel_public_url = lambda d: "https://p.example:8443"
+check("a new box at the same address takes the old self-signed certificate", wanted() is True)
+check("one made for another address is left out", wanted(name="q.example") is False)
+check("a box that leads these nodes already keeps its own", wanted(nodes={"n1": {}}) is False)
+P.TLS_CERT = P.TLS_KEY = ""
 
 # refusals
 def code(fn):

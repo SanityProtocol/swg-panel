@@ -14523,6 +14523,19 @@ def _xbackup_devs(xb):
     return {T: [d for _i, d in ms] for T, (_o, ms) in _xbackup_take(xb).items()}
 
 
+def _exits_kept():
+    """[{id, device, provider}] of the exit records on this box, before a reply has listed any."""
+    out = []
+    with contextlib.suppress(OSError):
+        for fn in sorted(os.listdir(EXIT_DIR)):
+            with contextlib.suppress(OSError, ValueError, AttributeError):
+                with open(os.path.join(EXIT_DIR, fn)) as f:
+                    rec = json.load(f)
+                if re.match(r"[0-9a-f]{8}\.json\Z", fn) and rec.get("device"):
+                    out.append({"id": fn[:8], "device": rec["device"], "provider": rec.get("provider") or "warp"})
+    return out
+
+
 def reconcile_exits(desired, res, devexit=None, managed=()):
     """Materialise the exits the panel says this node should CREATE (`imported`), and reap the ones it no
     longer lists. `devexit` (the reply's `cascade.devexit`) and `managed` (this node's own interfaces) name the ADOPTED
@@ -15085,7 +15098,7 @@ def reconcile_exits(desired, res, devexit=None, managed=()):
         _s5x_sweep(want)                          # once per start: a SOCKS unit whose record is gone too
     with contextlib.suppress(Exception):
         _s5x_sweep(want, "mqx")                   # …and a MASQUE one
-    _EXITS["list"] = out
+    _EXITS["list"], _EXITS["ran"] = out, True
     # the SOCKS devices and whether their proxy carries UDP — the rule families' input (reconcile_cascade) and part of
     # `_devexit_sig`, so a UDP flip re-runs the routing pass the same sync (§12.2 item 6)
     _EXITS["socks"] = {x["device"]: x.get("udp_ok") is True for x in out
@@ -22222,6 +22235,8 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
     if _EXIT_VIA["m"]:                                 # item 18: while an exit with backups is down, which one carries it ("" none)
         snap["exit_via"] = dict(_EXIT_VIA["m"])
     snap["exits"] = list(_EXITS["list"])              # imported exits: what we registered/wrote, their health — never a private key
+    if not _EXITS.get("ran"):                          # the first report of a start comes before the first pass: what is on disk,
+        snap["exits_kept"] = _exits_kept()             # so that a panel put back from a backup lists it and it is not reaped
     snap["exit_kinds"] = [k for k in EXIT_KINDS if k != "warp-masque" or _turn_arch() in USQ_SHA256]   # the kinds this
     # node can make, by name: the panel sends no other (s9a F17) — MASQUE only where a usque build exists (review F8)
     # Interfaces in ANOTHER container's netns (AmneziaWG's server is the case). A SEPARATE key, never

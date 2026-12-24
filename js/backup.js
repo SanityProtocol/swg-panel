@@ -7,13 +7,15 @@
  *   POST /api/backup/upload         the raw file · POST /api/backup/open {copy | undo: true}: start looking at a copy -> {id, enc, made, version}
  *   POST /api/backup/check          {id, password?}, then GET /api/backup/look?id=: {phase, err, view: {rows, settings}, hash, vault}
  *   POST /api/backup/restore        {id, hash, password}: the panel starts again with the copy
+ *   POST /api/backup/hide           {}: the notice of the last restore and its list of nodes go off the page
  *
  * The words are shared with csqttPanel: «копия» / "backup", never «архив», «экспорт», «дамп».
  */
 import { T, Trich, plural, srvText, locale } from "./i18n.js";
 import { Store, api, bus } from "./store.js";
 import { fmtBytes, url } from "./util.js";
-import { Ic, Sheet, pushModal, closeModal } from "./ui.js";
+import { Ic, Sheet, pushModal, closeModal, copy as copyText } from "./ui.js";
+import { bootCmd } from "./sheets-crud.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
 import htm from "htm";
@@ -198,11 +200,15 @@ function RestoreSheet({ start, sections }) {
     } catch (_) { setBusy(false); fail(null); return; }
     setWait("going");
     const from = Date.now();
-    await new Promise(ok => setTimeout(ok, 2500));
-    for (;;) {                                                // away for some seconds; then this page belongs to the restored panel
-      try { const h = await fetch(url("/healthz"), { cache: "no-store" }); if (h.status < 500) { location.reload(); return; } } catch (_) { }
-      if (Date.now() - from > 90000) setWait("slow");
+    let down = 0;                                             // since when nothing answers
+    for (;;) {
       await new Promise(ok => setTimeout(ok, 1500));
+      // the old process still knows this restore; the new one does not (404), or asks for a sign-in (401)
+      try { const h = await fetch(url("/api/backup/look?id=" + r.id), { cache: "no-store" }); down = 0; if (h.status === 404 || h.status === 401) { location.reload(); return; } }
+      catch (_) { down = down || Date.now(); }
+      // the old certificate is back: the browser refuses every request until it has asked, and only a page load asks
+      if (r.cert && down && Date.now() - down > 20000) { location.reload(); return; }
+      if (Date.now() - from > 90000) setWait("slow");
     }
   };
 
@@ -234,6 +240,7 @@ function RestoreSheet({ start, sections }) {
         ${v.settings.length ? html`<tr><td>${T("Settings")}</td><td></td><td></td><td>${T("change: {v1}", { v1: v.settings.map(sections).join(", ") })}</td></tr>` : null}
       </tbody></table>
       ${r.vault ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("You will sign in again with this panel's password. Then the panel asks once for the old panel's password or the encryption key, to open the saved configs and subscription links.")}</span></div>` : null}
+      ${r.cert ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("The old panel's certificate comes back too, so the nodes return by themselves. The browser will warn about it once, as it did on the old panel.")}</span></div>` : null}
       <p class="bk-p">${T("The panel starts again and is away for some seconds. Nobody is disconnected by that. The panel's sign-in stays as it is now.")}</p>
       ${d.login ? html`<div class="field" style="margin:0"><label>${T("The panel's password")}</label>
         <input type="password" value=${own} disabled=${busy} autocomplete="current-password" onInput=${e => setOwn(e.target.value)} onKeyDown=${e => { if (e.key === "Enter" && own && !busy) go(); }}/></div>` : null}`}` : null}
@@ -268,6 +275,20 @@ function RestoreHelp() {
   </div>`;
 }
 
+/** After a restore: which nodes are back, the one command for the others, and the devices the copy did not have. */
+function AfterRestore({ o }) {
+  const [open, setOpen] = useState(false);
+  const away = o.nodes.filter(n => !n.back).length, slow = Date.now() / 1000 - (o.at || 0) > 60;   // a minute to come back by themselves
+  useEffect(() => { if (!away) return undefined; const t = setInterval(load, 5000); return () => clearInterval(t); }, [!away]);
+  const cmd = bootCmd("panel-address " + o.url + (o.pin ? " --pin " + o.pin : ""));
+  return html`${away && slow ? html`<div class="bk-sub">${T("Nodes back: {v1} of {v2}", { v1: o.nodes.length - away, v2: o.nodes.length })}</div>
+    ${o.nodes.map((n, i) => html`<div class="bk-row" key=${i}><span class=${"bk-dot" + (n.back ? " on" : "")}></span><span class="g">${n.name}</span><span class="q">${n.back ? T("bk|connected") : T("not back yet")}</span></div>`)}
+    ${o.url ? html`<p class="bk-p" style="margin-top:12px">${T("The others look for the panel at its old address. Run one command on each of them, it is the same for all:")}</p>
+      <div class="bk-cmd">${cmd}</div><div class="bk-act"><button class="btn btn-mini" onClick=${() => copyText(cmd)}>${T("Copy")}</button></div>` : null}` : null}
+    ${o.found.n ? html`<div class="notice" style="margin-top:16px"><span>${T("Devices found on the nodes that are not in the backup: {v1}. They work and were added without a user.", { v1: o.found.n })}${" "}${open
+      ? o.found.names.join(", ") : html`<button type="button" class="linkbtn" onClick=${() => setOpen(true)}>${T("Show")}</button>`}</span></div>` : null}`;
+}
+
 /** `sections`: a settings section's id -> its name in the sidebar (screen-settings.js). */
 export function BackupCard({ sections }) {
   const restore = start => pushModal(html`<${RestoreSheet} start=${start} sections=${sections}/>`);
@@ -278,7 +299,8 @@ export function BackupCard({ sections }) {
     <p class="bk-p">${T("One file with everything the panel knows. The panel can be brought back from it on this server, or set up again on a new one.")}</p>
     ${d && d.last ? html`<div class=${"notice " + (d.last.failed ? "danger" : "ok")}><${Ic} i=${d.last.failed ? "warn" : "check"}/><span>${d.last.failed
         ? T("The panel could not start with the backup of {v1}. Everything was put back as it was.", { v1: when(d.last.made) })
-        : d.last.undo ? T("The restore was undone: the panel is as it was on {v1}.", { v1: when(d.last.made) }) : T("Restored from the backup of {v1}.", { v1: when(d.last.made) })}</span></div>` : null}
+        : d.last.undo ? T("The restore was undone: the panel is as it was on {v1}.", { v1: when(d.last.made) }) : T("Restored from the backup of {v1}.", { v1: when(d.last.made) })}${" "}<button type="button" class="linkbtn" onClick=${() => api.post("/api/backup/hide", {}).then(load, load)}>${T("Hide")}</button></span></div>` : null}
+    ${d && d.open ? html`<${AfterRestore} o=${d.open}/>` : null}
     <div class="bk-act"><button class="btn btn-primary" onClick=${() => pushModal(html`<${SaveSheet}/>`)}>${T("Save a backup")}</button>
       <button class="btn btn-ghost" onClick=${() => restore(null)}>${T("Restore from a backup")}</button></div>
     ${d && d.undo ? html`<p class="bk-p" style="margin-top:16px">${T("The panel kept what was here before the restore: {v1}. You can go back to it.", { v1: when(d.undo) })}</p>
