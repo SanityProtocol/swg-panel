@@ -160,7 +160,7 @@ PLANTS = {   # name: (file, old text, planted text)
     "xfer-yieldport": ("panel", '            moved.pop("p2p_port", None) # its port here is another device', '            pass # its port here is another device'),
     "xfer-staleyield": ("panel", '        if type(p.get("p2p_port")) is int and owner.get(p["p2p_port"]) != (nid in _p2p_yields(p), pid):',
                         '        if nid in _p2p_yields(p):'),
-    "xfer-clash":    ("panel", 'if k not in ("targets", "p2p_port", "p2p_yield")}', 'if k not in ("targets", "p2p_port")}'),
+    "xfer-clash":    ("panel", 'if k not in ("targets", "p2p_port", "p2p_yield", "forwards")}', 'if k not in ("targets", "p2p_port", "forwards")}'),
     "xfer-merge":    ("panel", '**{k: cur_p[k] for k in ("p2p_port", "p2p_yield") if k in cur_p}}', '**{k: cur_p[k] for k in ("p2p_port",) if k in cur_p}}'),
     "sub-noyield":   ("sub", '    if _p2p_lost(peers, pid, port, tg.get("node"), tg.get("node") in _p2p_yields(p)):', '    if False:'),
     "sub-pidonly":   ("sub", "    return any((nid in _p2p_yields(q), qid) < (mine, pid) for qid, q in (peers or {}).items()",
@@ -812,7 +812,7 @@ def unit_checks(src, ok):
        "freed on n1; of two devices sharing a port put on n1, the second clashes with the first) (%s %s)"
        % (rb["peers"]["imp000"].get("p2p_port"), [rb["peers"][e]["p2p_port"] for e in ("e1", "e2")]))
     ok(tb < 1.0, "[7] K2: 300 devices imported past the wrap with a book: no pass over 10,000 devices each (%.2f s)" % tb)
-    ok('moved.pop("p2p_yield", None)' in src and 'if k not in ("targets", "p2p_port", "p2p_yield")}' in src
+    ok('moved.pop("p2p_yield", None)' in src and 'if k not in ("targets", "p2p_port", "p2p_yield", "forwards")}' in src
        and '**{k: cur_p[k] for k in ("p2p_port", "p2p_yield") if k in cur_p}}' in src
        and src.count("book=_bk)") == 2,
        "[7] K2: p2p_yield is this panel's own — out of the transfer bundle and of its collision test, ours kept on a merge; "

@@ -4037,10 +4037,11 @@ def _iface_own_addr(node_cfg, iface):
         return ""
 
 
-def net_probe_check(node_cfg, req, desired):
+def net_probe_check(node_cfg, req, desired, fwd=None):
     """→ (refusal, ctx) for a test the panel asked for, judged from the reply that asked — pure, no fork.
 
-    `refusal` is a finished result (a verdict nothing was sent for) or None; `ctx` is what `net_probe_run` sends."""
+    `refusal` is a finished result (a verdict nothing was sent for) or None; `ctx` is what `net_probe_run` sends.
+    fwd: the same reply's open ports — a device's own address is tested only where one of them leads to it."""
     import ipaddress
     rid = str(req.get("id") or "")
     base = {"id": rid, "addr": str(req.get("addr") or "")[:64]}
@@ -4063,8 +4064,9 @@ def net_probe_check(node_cfg, req, desired):
             if pre and not ipaddress.ip_network(pre).subnet_of(tun) and addr in ipaddress.ip_network(pre):
                 prefix = pre
                 break
-        if peer and not prefix and str(peer.get("allowed_ips") or "").split(",")[0].strip() == "%s/32" % addr:
-            prefix = "%s/32" % addr                  # the device itself — the panel asks for it only where a port leads to it
+        if (peer and not prefix and str(peer.get("allowed_ips") or "").split(",")[0].strip() == "%s/32" % addr
+                and any(isinstance(e, dict) and e.get("ip") == str(addr) for e in (fwd if isinstance(fwd, list) else []))):
+            prefix = "%s/32" % addr                  # the device itself, and an open port leads to it
     if not prefix:
         return dict(base, verdict="not_carried"), None
     base["prefix"] = prefix
@@ -4224,7 +4226,7 @@ def _net_probe_thread(node_cfg, ctx, online_max):
     _net_probe_done(ctx["id"], res)
 
 
-def net_probe_take(node_cfg, req, desired, online_max=180):
+def net_probe_take(node_cfg, req, desired, online_max=180, fwd=None):
     """The sync loop's whole contact with P4, once per valid reply; the answer rides a later snapshot.
 
     No request: forget any answer the panel has stopped asking about (it has it, or it gave up) and do nothing else —
@@ -4244,7 +4246,7 @@ def net_probe_take(node_cfg, req, desired, online_max=180):
         if not _PROBE_ID_RE.match(rid):
             return
         _PROBE.update(id=rid, result=None, at=time.time())
-    refusal, ctx = net_probe_check(node_cfg, req, desired)
+    refusal, ctx = net_probe_check(node_cfg, req, desired, fwd)
     if refusal is not None:
         _net_probe_done(rid, refusal)
         return
@@ -31467,7 +31469,7 @@ def main():
                     nr = {"changed": 0, "errors": []}
                 # NETWORKS P4 — a reachability test, only while the panel asks for one: judged AFTER the routing pass,
                 # against what this node carries now; the probe runs in a thread and its answer rides the next snapshot.
-                net_probe_take(node_cfg, reply.get("net_probe"), reply["desired"], online_max)
+                net_probe_take(node_cfg, reply.get("net_probe"), reply["desired"], online_max, reply.get("fwd"))
                 # surface iface command failures to the panel too (cmd_errors), keyed by iface name — INCLUDING
                 # keypair restore/rebaseline (ik): a failed Restore (e.g. awg-quick up failed) is reported so the
                 # panel can show "restore failed" + the reason instead of hanging on "restoring".

@@ -60,7 +60,8 @@ PLANTS = {   # name: (old text, planted text)
     "caps-bridge":   ('**({} if NODE_NET == "bridge" else {"fwd": 1})', '"fwd": 1'),
     "sig-unread":    ('sorted(_NET["refused"]), reply.get("fwd"),', 'sorted(_NET["refused"]),'),
     "snap-unsent":   ('        snap["fwd"] = _PORTFWD["report"]', '        pass'),
-    "probe-any":     ('if peer and not prefix and str(peer.get("allowed_ips") or "").split(",")[0].strip() == "%s/32" % addr:', 'if peer and not prefix:'),
+    "probe-any":     ('if (peer and not prefix and str(peer.get("allowed_ips") or "").split(",")[0].strip() == "%s/32" % addr', 'if (peer and not prefix'),
+    "probe-norow":   ('and any(isinstance(e, dict) and e.get("ip") == str(addr) for e in (fwd if isinstance(fwd, list) else []))):', 'and True):'),
     "smart-unspared": ('        if spare_fwd:                                          # a reply', '        if False:                                          # a reply'),
     "smart-always":  ('        if spare_fwd:                                          # a reply', '        if True:                                          # a reply'),
 }
@@ -157,7 +158,8 @@ set -u
 unshare -n sleep 60 & C=$!
 unshare -n sleep 60 & X=$!
 sleep 0.3
-trap 'kill $C $X 2>/dev/null; kill $(jobs -p) 2>/dev/null' EXIT
+V=$(mktemp)       # root's own: it may not write into a file of ours in /tmp
+trap 'rm -f "$V"; kill $C $X 2>/dev/null; kill $(jobs -p) 2>/dev/null' EXIT
 in_(){ local p=$1; shift; nsenter -t $p -n "$@"; }
 for p in $$ $C $X; do in_ $p ip link set lo up; for k in all default; do in_ $p sysctl -qw net.ipv4.conf.$k.rp_filter=0 net.ipv4.conf.$k.src_valid_mark=0; done; done
 ip link add wg0 type veth peer name vc && ip link set vc netns $C && ip addr add 10.9.0.1/24 dev wg0 && ip link set wg0 up \
@@ -167,7 +169,7 @@ ip link add wg0 type veth peer name vc && ip link set vc netns $C && ip addr add
  && in_ $C ip addr add 10.9.0.2/24 dev vc && in_ $C ip link set vc up && in_ $C ip addr add 192.168.10.12/32 dev lo && in_ $C ip route add default via 10.9.0.1 \
  && in_ $X ip addr add 192.0.2.9/24 dev vx && in_ $X ip addr add 192.0.2.10/24 dev vx && in_ $X ip link set vx up || { echo SETUP failed; exit 0; }
 nft -f "$1" || { echo SETUP nft; exit 0; }
-in_ $C python3 -c '
+nsenter -t $C -n python3 -c '
 import socket, threading
 def tcp(ip, port):
     s = socket.create_server((ip, port))
@@ -182,9 +184,9 @@ def udp():
 threading.Thread(target=tcp, args=("10.9.0.2", 80), daemon=True).start()
 threading.Thread(target=tcp, args=("192.168.10.12", 80), daemon=True).start()
 udp()
-' &
+' > /dev/null 2>&1 &       # not through in_: the trap would end the subshell only, and the server would hold our output open
 sleep 0.6
-cat > "$3" <<'PY'
+cat > "$V" <<'PY'
 import socket, sys
 def ask(src, port, udp=False):
     s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM if udp else socket.SOCK_STREAM); s.settimeout(1.5)
@@ -203,16 +205,16 @@ try:
 except OSError:
     print("AFTER none")
 PY
-in_ $X python3 "$3" norule
+in_ $X python3 "$V" norule
 ip rule add fwmark 0x20000000/0x20000000 lookup main priority 6879
-coproc P { in_ $X python3 "$3" run; }
+coproc P { in_ $X python3 "$V" run; }
 while read -r l <&"\${P[0]}"; do echo "$l"; case "$l" in READY) nft -f "$2" || echo SETUP swap; echo >&"\${P[1]}";; AFTER*) break;; esac; done
 '''.replace("\\$", "$")
 
 
 def wire(m, full, closed):
     fs = []
-    for t in (full, closed, ""):
+    for t in (full, closed):
         with tempfile.NamedTemporaryFile("w", suffix=".nft", delete=False) as f:
             f.write(t)
         fs.append(f.name)
@@ -327,9 +329,12 @@ def checks(src, ok):
     ok(0 < src.find("reconcile_portfwd(node_cfg, reply") < src.find("reconcile_cascade(node_cfg, reply"), "[5] …which runs before the cascade")
     # [6]
     m3, b3, cfg3 = node(src)
-    v = lambda a: m3.net_probe_check(cfg3, {"id": "t", "iface": "wg0", "pubkey": "K2", "addr": a, "port": 80}, DESIRED)[0]
-    own, other = v("10.9.0.2"), v("10.9.0.3")
-    ok(own.get("prefix") == "10.9.0.2/32" and (other or {}).get("verdict") == "not_carried", "[6] the device's own address, not a neighbour's (%s | %s)" % (own, other))
+    v = lambda a, *to: m3.net_probe_check(cfg3, {"id": "t", "iface": "wg0", "pubkey": "K2", "addr": a, "port": 80}, DESIRED, [{"ip": x} for x in to])
+    own, bare, other = v("10.9.0.2", "10.9.0.2"), v("10.9.0.2", "192.168.10.12"), v("10.9.0.3", "10.9.0.3")
+    ok(own[0] is None and own[1]["prefix"] == "10.9.0.2/32", "[6] the device's own address, where a port leads to it (%s)" % (own,))
+    ok((bare[0] or {}).get("verdict") == "not_carried", "[6] …and not where none does (%s)" % (bare,))
+    ok((other[0] or {}).get("verdict") == "not_carried", "[6] …nor a neighbour's (%s)" % (other,))
+    ok('reply["desired"], online_max, reply.get("fwd"))' in src and "net_probe_check(node_cfg, req, desired, fwd)" in src, "[6] the sync loop hands it the reply's ports")
     # [7]
     def smart(**kw):
         ms, bs, _ = node(src); out = []

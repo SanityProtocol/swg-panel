@@ -1964,7 +1964,7 @@ function PortSheet({ pid, row }) {
       ${was && !dirty ? null : html`<button class="btn btn-primary" disabled=${busy || !d || !!here.why || !f.port.trim() || !f.to_port.trim()} onClick=${send}>${busy ? T("saving…") : was ? T("Save") : T("Open port")}</button>`}<//>`}>
     ${says ? html`<div class=${"portlive" + (says[2] ? " warn" : "")}><span class=${"condot " + says[0]}></span><span>${says[1]}</span></div>` : null}
     <div class="field portfield" data-tracked><label>${T("Port on the server")}</label>
-      ${nodes.length > 1 ? pick(nodes.map(n => [n.node, Store.nodeName(n.node)]), nid, k => set({ node: k }), T("Server")) : null}
+      ${nodes.length > 1 ? pick(nodes.map(n => [n.node, Store.nodeName(n.node)]), nid, k => set({ node: k }), T("Node")) : null}
       <div class="portline"><span class="portat"><span style=${"color:" + (Store.nodeColor(nid) || "var(--ink)")}>${name}</span><span class="mono faint">${here.at}</span></span>
         <input class=${"mono portnum" + bad("port")} value=${f.port} inputmode="numeric" placeholder="8081" aria-label=${T("Port on the server")} autofocus=${!was} onInput=${e => set({ port: e.target.value })}/>
         ${pick([["tcp", "TCP"], ["udp", "UDP"], ["both", T("Both")]], f.proto, k => set({ proto: k }), T("Protocol"))}</div>
