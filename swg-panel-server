@@ -1156,7 +1156,7 @@ def _cascade_node_updates(deps, nodes, roster_path):
         if now - (seen.get(nid) or 0) > stale_s: _skip("stale", nm); continue
         if snap.get("update_auto") is False: _skip("cannot self-update", nm); continue
         if not _ver_behind(snap.get("noded_version"), target): _skip("already current", nm); continue
-        if c.get("update") and (now - ((c.get("update") or {}).get("at") or 0) <= PROC_GRACE):
+        if c.get("update") and now - update_heard(c) <= PROC_GRACE:
             _skip("already updating", nm); continue
         c.pop("proc_status", None)
         c["update"] = {"to": target, "from": snap.get("noded_version"), "at": int(now)}
@@ -7869,7 +7869,7 @@ def _twofa_locked():
 # to this list would 404 for the whole fleet — silently, and only for operators who turned the console
 # split on, which is precisely the bug class this file has been burned by before.
 NODE_DOOR_GET = frozenset({"/api/node/whoami", "/api/node/list", "/api/node/turn-binary", "/healthz"})
-NODE_DOOR_POST = frozenset({"/api/node/sync", "/api/node/goodbye", "/api/node/proc-status",
+NODE_DOOR_POST = frozenset({"/api/node/sync", "/api/node/goodbye", "/api/node/proc-status", "/api/node/proc-beat",
                             "/api/node/rename", "/api/node/transfer", "/api/node/logs", "/api/node/c"})
 # Entries that are legitimately in the lists above but are NOT `/api/node/*` literals in the dispatch:
 #   /healthz     real and dispatched, just not under the /api/node/ prefix.
@@ -13375,6 +13375,24 @@ def _proc_view(state, at):
     if state in PROC_INPROGRESS:                  # running; a stuck one (no terminal ever arrived) → failed
         return state if age <= PROC_GRACE else _PROC_FAIL.get(state, "failed")
     return state                                  # explicit aborted/failed terminal → persists until dismissed
+PROC_GUESS = 240          # …and from here, with nothing heard about the work for this long, the panel may GUESS its end
+#                           from what the node reports, in place of "failed". Never sooner: a sign of life comes every
+#                           60 s (lib/common.sh lc_beat_start), so a guess before that would cut running work short.
+def proc_beat(c, state):
+    """A sign of life from work that is still running: moves the time of the state node record `c` ALREADY has, and
+    nothing else. True when it moved. It never sets a state the panel does not hold (a late one after the end is
+    dropped) and never touches keys, unlike a repeated report. An Update request nobody reported on yet reads
+    "updating" too (a declarative host: its rebuild reports only the end) and gets its proc_status here. ⚠️ The
+    request's own `at` stays as it is: it is the request's identity, and swg-noded runs a request whose `at` it has not seen."""
+    ps = c.get("proc_status") or {}
+    if state not in PROC_INPROGRESS or state != (ps.get("state") or ("updating" if c.get("update") else "")):
+        return False
+    c["proc_status"] = dict(ps, state=state, at=int(time.time()))
+    return True
+def update_heard(c):
+    """When the panel last heard about node `c`'s Update request: the request itself, or the run's own reports."""
+    ps = c.get("proc_status") or {}
+    return max((c.get("update") or {}).get("at") or 0, (ps.get("at") or 0) if ps.get("state") == "updating" else 0)
 
 
 # ── node fingerprint: canonicalisation ───────────────────────────────────────────────────────────
@@ -31279,7 +31297,7 @@ def api(method, path, qs, body, deps):
                         "outdated": _ver_behind(snap.get("noded_version"), _update_target()),   # strictly older only — never offer a downgrade
                         "ahead": _ver_ahead(snap.get("noded_version"), _update_target()),        # node is NEWER than the target (e.g. a dev build)
                         "local": bool(snap and snap.get("hostname") and snap.get("hostname") in (os.uname().nodename, os.environ.get("SWG_HOST_HOSTNAME"))),   # co-located with THIS panel (a master's own node): it updates WITH the panel, so the UI ties its update to the panel's remote-version check. On a DOCKER master os.uname().nodename is the panel CONTAINER id, not the host, while the node (host-networking) reports the HOST hostname — so also match SWG_HOST_HOSTNAME (the host hostname install-docker passes into the panel container) or the co-located node is never recognised.
-                        "updating": bool(c.get("update")) and (time.time() - ((c.get("update") or {}).get("at") or 0) <= PROC_GRACE),   # self-update in flight (times out → "update failed" via proc_status, then clears)
+                        "updating": bool(c.get("update")) and time.time() - update_heard(c) <= PROC_GRACE,   # self-update in flight (times out → "update failed" via proc_status, then clears)
                         "onboarding": sorted((c.get("onboard") or {}).keys()),   # ifaces pending onboard
                         "creating": {k: ((v.get("cmd") or ["awg"])[0])               # iface → wg/awg (we know it)
                                      for k, v in (c.get("create") or {}).items()},
@@ -41827,30 +41845,27 @@ class Handler(BaseHTTPRequestHandler):
                     if v is None: node.pop(k, None)
                     else:         node[k] = v
                 with contextlib.suppress(Exception): nodes_save(Handler.deps["nodes_path"], nodes)
-        # A convert is DONE the moment the node reports on its TARGET method (kind), even if the script's
-        # terminal POST was lost (killed / power-cut / network) — otherwise "converting…" would hang until the
-        # 10-min grace flips it to "failed", while the node is already reporting green. Staging keeps reporting
-        # the OLD kind, so this never fires mid-convert; re-install/update don't change kind, so they're untouched.
+        # A node that reports on a convert's TARGET method (kind) has been converted, even if the script's terminal
+        # POST was lost (killed / power-cut / network). ⚠️ A GUESS, MADE ONLY WHEN THE WORK HAS GONE SILENT (PROC_GUESS), in
+        # place of "failed": it used to be made at the first report of the new kind, while the script was still moving the
+        # rest of the box over, and everything the work causes was announced from there on.
         _cv = {"converting-docker": ("docker", "converted-docker"),
                "converting-bare":   ("baremetal", "converted-bare")}
-        _tgt = _cv.get((node.get("proc_status") or {}).get("state"))
-        if _tgt and snap.get("kind") == _tgt[0]:
+        _ps = node.get("proc_status") or {}
+        _tgt = _cv.get(_ps.get("state"))
+        _silent = time.time() - (_ps.get("at") or 0) > PROC_GUESS
+        if _tgt and _silent and snap.get("kind") == _tgt[0]:
             node["proc_status"] = {"state": _tgt[1], "at": int(time.time())}   # green confirmation for ~8s, then clears
             with contextlib.suppress(Exception): nodes_save(Handler.deps["nodes_path"], nodes)
-        # Same idea for an "updating" tag on the co-located node: a MASTER host-update pre-sets it directly
-        # (see /api/host/update), then the updater restarts the panel and POSTs the node's "updated" — which can
-        # hit the API mid-restart and never land (the local host_proc write does, so the header goes green while
-        # the tile hangs). The node reporting the panel's TARGET version is proof the update finished, so clear
-        # it here. The still-old noded keeps reporting the OLD version until it restarts, so this never fires
-        # mid-update; the small age guard keeps the tag visible briefly for feedback on a real update.
-        # ALSO clears a stale "update-failed": if the grace timeout already flipped it to failed but the node is
-        # in fact reporting the panel's exact version (e.g. the update was a no-op because the box was already
-        # current, so noded never re-reported), it's up to date — a node on the target version has NOT failed.
+        # Same for "updating": a node that reports this panel's own version, on which the work has gone silent, has been
+        # updated (a MASTER's update restarts the panel, and the node's "updated" can hit the API mid-restart). ⚠️ A state
+        # the script itself reported is never touched: it used to turn a reported "update-failed" green after 8 s whenever
+        # the node ran the panel's version, so a run that updated swg-noded and failed on the rest read as a success.
         _ps = node.get("proc_status") or {}
-        if _ps.get("state") in ("updating", "update-failed") and snap.get("noded_version") \
-           and snap.get("noded_version") == (VERSIONS.get("panel") or None) \
-           and (time.time() - (_ps.get("at") or 0)) > 8:
+        if _ps.get("state") == "updating" and _silent and snap.get("noded_version") \
+           and snap.get("noded_version") == (VERSIONS.get("panel") or None):
             node["proc_status"] = {"state": "updated", "at": int(time.time())}   # green confirmation, then clears
+            node.pop("update", None)                                             # answered: its own time-out must not follow
             with contextlib.suppress(Exception): nodes_save(Handler.deps["nodes_path"], nodes)
         # NB: an in-progress proc_status (reinstalling / updating / converting…) is otherwise NOT cleared by a
         # sync — swg-noded keeps syncing right through a re-install/update, so clearing here would hide the tag
@@ -42711,9 +42726,10 @@ class Handler(BaseHTTPRequestHandler):
             with contextlib.suppress(Exception):
                 nodes_save(Handler.deps["nodes_path"], nodes)
             upd = None
-        elif upd and (time.time() - (upd.get("at") or 0)) > PROC_GRACE:   # never landed within the window (hung / couldn't reach GitHub):
+        elif upd and time.time() - update_heard(node) > PROC_GRACE:        # never landed within the window (hung / couldn't reach GitHub):
             node.pop("update", None)                                       # CLEAR the request so the operator can click Update again (not
-            node["proc_status"] = {"state": "update-failed", "at": int(time.time()),   # stuck on "updating") and the node isn't asked to
+            node["proc_status"] = {"state": "updated", "at": int(time.time())} if rv and rv == VERSIONS.get("panel") else {   # (already current: nothing to land)
+                                   "state": "update-failed", "at": int(time.time()),   # stuck on "updating") and the node isn't asked to
                                    "err": "Update did not complete within %d min — the node never reported a new version "   # keep self-updating. A real, dismissible failure tag.
                                           "(e.g. it couldn't reach GitHub). Click Update to retry." % (PROC_GRACE // 60)}
             with contextlib.suppress(Exception):
@@ -43588,6 +43604,28 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(404, {"ok": False, "error": "unknown node"})
         return self._send(200, {"ok": True, "data": {"id": nid, "state": state}})
 
+    def _node_proc_beat(self):
+        """The sign of life of a run that reported itself in progress (lib/common.sh lc_beat_start, swg-noded
+        report_update_beat). A route of its own, so that a panel which does not know it stores nothing (see proc_beat)."""
+        nid, node, _ = self._node_token()
+        if not nid:
+            return
+        length = self._body_len()
+        if length is None:
+            return
+        raw = self.rfile.read(length) if length else b""
+        if not self._node_sig_ok(node, raw):
+            return
+        state = ""
+        with contextlib.suppress(Exception):
+            state = str(json.loads(raw).get("state") or "")
+        with _api_lock:
+            nodes = nodes_load(Handler.deps["nodes_path"])
+            moved = nid in nodes and proc_beat(nodes[nid], state)
+            if moved:
+                nodes_save(Handler.deps["nodes_path"], nodes)
+        return self._send(200, {"ok": True, "data": {"id": nid, "moved": moved}})
+
     def _node_whoami(self):
         # Identify a node by its bearer token — for the installer's leftover-token salvage, so it can show
         # the operator the node's name / method / last-online instead of an opaque token. Read-only.
@@ -44002,6 +44040,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._node_goodbye()
         if path == "/api/node/proc-status":
             return self._node_proc_status()
+        if path == "/api/node/proc-beat":  # node-token auth — a run that is still going says so (proc_beat)
+            return self._node_proc_beat()
         if path == "/api/node/logs":       # a viewer's / range's lines — admitted by the node token its sync reply carried (a
             #                                set lookup, before the body), parsed LOG_POST_SLOTS at a time, then the request's key; no store, no lock
             return self._node_logs()
@@ -45767,12 +45807,14 @@ def main():
     migrate_wdtt_diag_keys(nodes_path)                 # each WDTT record's panel-owned diagnostics key (qWDTT dk=)
     _hpp = os.path.join(os.path.dirname(nodes_path) or ".", "host_proc")   # this host's re-install/convert flag
     with contextlib.suppress(Exception):
-        # a fresh panel process means an in-flight RE-INSTALL is done → drop its tag. A CONVERT, though, writes its
-        # terminal (converted/aborted/failed) AFTER the new panel is up, so KEEP a "converting-*" tag in place —
-        # dropping it here blanks the header between "converting" and "converted" (the visible gap on switch-over).
+        # A run that restarts the panel is not over: it writes its end (done/aborted/failed) AFTER the new panel is up, so
+        # an in-progress state heard about within PROC_GRACE stays. It used to go for everything but a convert, and the
+        # warnings the rest of an update causes came up from there on. Anything else — an end that has been shown, a run
+        # that died long ago — is dropped, as before; a "converting-*" stays whatever its age (its age says "failed").
         with open(_hpp) as _f:
             _hpfirst = (_f.readline() or "").strip()
-        if not _hpfirst.startswith("converting"):
+        if not _hpfirst.startswith("converting") and not (
+                _proc_inprogress(_hpfirst) and time.time() - os.path.getmtime(_hpp) <= PROC_GRACE):
             os.remove(_hpp)
     _psp = fleet.get("panel_settings_path") or os.path.join(os.path.dirname(nodes_path) or ".", "panel-settings.json")
     Handler.deps = {"fleet": fleet, "host_proc_path": _hpp,

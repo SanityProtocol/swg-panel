@@ -541,7 +541,7 @@ PY
   # panel HEADER status: converting → converted-docker (+ convert-aborted/-failed on a bad exit). The bare panel
   # serves /var/lib/swg-panel/host_proc now (and it gets staged into the container); we repoint LC_FILE at the
   # container's host_proc after the switch so the success/failure terminal lands where the docker panel reads it.
-  LC_FILE=/var/lib/swg-panel/host_proc
+  LC_FILE=/var/lib/swg-panel/host_proc; LC_FILE_ALT="$DOCKER_DIR/data/lib/host_proc"   # both kept fresh while it runs
   if [ "$ROLE" = master ] && [ -n "$NTOK" ]; then   # MASTER: status on BOTH the panel header (file) AND the local node tile (POST to the loopback panel)
     LC_URL="https://127.0.0.1:$PPORT"; LC_TOKEN="$NTOK"; LC_VERIFY=no; LC_FP=""   # loopback: this box's own panel
     lc_init convert-docker lc_emit_hostnode
@@ -719,7 +719,7 @@ if { [ "$ROLE" = host ] || [ "$ROLE" = master ]; } && [ "$FROM" = docker ] && [ 
   # host_proc (the docker panel header already shows it above; install-host serves this file after the switch) AND,
   # for a master, the local-node tile — NOW, right after the proceed-confirm. install-host runs with SWG_LC_PARENT=1
   # so it does NOT emit its own terminal; convert.sh's EXIT trap emits converted/aborted/failed at the very end.
-  LC_FILE="$STATE/host_proc"
+  LC_FILE="$STATE/host_proc"; LC_FILE_ALT="$DOCKER_DIR/data/lib/host_proc"   # both kept fresh while it runs
   if [ "$ROLE" = master ] && [ -n "$NTOK" ]; then LC_URL="https://127.0.0.1:$PPORT"; LC_TOKEN="$NTOK"; LC_VERIFY=no; LC_FP=""; lc_init convert-bare lc_emit_hostnode
   else lc_init convert-bare lc_emit_file; fi
 

@@ -677,11 +677,13 @@ _SWG_NL=""
 _pnl(){ echo; _SWG_NL=1; }                     # call at the end of a prompt helper (interactive path only)
 _nlguard(){ _SWG_NL=""; }                      # call from real-output helpers so they don't get swallowed
 LC_OP=""; LC_EMIT=""; LC_LOG=""; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_SUCCESS=""; LC_WITHHELD=""; LC_INSTALLED=""
+LC_REFUSED=""; LC_FILE_ALT=""; LC_BEAT=""; LC_BEAT_S=60; LC_BEAT_MAX=30   # the sign of life (lc_beat_start)
 _lc_inprogress(){ case "$1" in reinstall) echo reinstalling;; convert-bare) echo converting-bare;; convert-docker) echo converting-docker;; update) echo updating;; uninstall) echo uninstalling;; esac; }
 _lc_success(){    case "$1" in reinstall) echo reinstalled;; convert-bare) echo converted-bare;; convert-docker) echo converted-docker;; update) echo updated;; uninstall) echo "";; esac; }
 _lc_prefix(){     case "$1" in convert-*) echo convert;; *) echo "$1";; esac; }   # aborted/failed are op-generic
 lc_emit(){ [ -n "${LC_EMIT:-}" ] && [ -n "${1:-}" ] && "$LC_EMIT" "$1" "${2:-}" || true; }
 lc_handoff(){ LC_HANDOFF=1                                      # another script now owns the terminal (convert→installer)
+  lc_beat_stop                                                  # exec keeps this PID, so the loop would not see us go
   # …and exec'd, it never runs our EXIT trap: the log goes now (the tee writes on into the unlinked file) — every bare →
   # Docker convert left a /tmp copy of the whole install's output behind (1.8.9 qualification LC24 #15b)
   if [ -n "${LC_LOG:-}" ]; then rm -f "$LC_LOG" 2>/dev/null || true; fi; }
@@ -734,7 +736,7 @@ lc_emit_post(){ [ -n "${LC_URL:-}" ] && [ -n "${LC_TOKEN:-}" ] || return 0
     # ⚠️ A REFUSAL IS AN ANSWER, NOT AN OUTAGE. HTTP 401/403: the panel is up and does not accept this node's key. It was
     # asked again about once a second for the whole budget — up to 25 s after "Update complete" — to hear the same thing
     # (1.8.8 qualification, round 10, N13). One answer is enough; the line below says what it was.
-    case "$_rc:$_why" in "3:HTTP 401"|"3:HTTP 403") break;; esac
+    case "$_rc:$_why" in "3:HTTP 401"|"3:HTTP 403") LC_REFUSED=1; break;; esac
     [ "$_i" -eq 0 ] && echo "    telling the panel this $_phase (it may still be restarting) — up to ${_secs}s…"
     _i=$((_i + 1)); [ $((_end - SECONDS)) -gt 0 ] || break; sleep 1
   done
@@ -780,8 +782,41 @@ docker_node_panel(){ local d="$1" k v _lv="" _lf=""
 lc_emit_file(){ local f="${LC_FILE:-}"; [ -n "$f" ] || return 0; mkdir -p "$(dirname "$f")" 2>/dev/null || true
   if [ -n "${2:-}" ]; then printf '%s\n%s\n' "$1" "$2" > "$f" 2>/dev/null || true
   else printf '%s' "$1" > "$f" 2>/dev/null || true; fi; }
+# ── sign of life ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# The panel calls work "failed" when it has heard nothing about it for 5 minutes (PROC_GRACE), and the one report a run
+# made was its first: a kernel module build, a slow mirror or a Docker pull read "update failed" while it was running, and
+# every warning the work causes came back with it. So while a run lasts, a small loop says "still at it" every
+# LC_BEAT_S seconds, LC_BEAT_MAX times at most (30 min: a run that hangs is not quiet for ever).
+#   · POST: a route of its own, /api/node/proc-beat, which only moves the time of the state the panel already has. ⚠️ NEVER
+#     proc-status again: a panel up to 1.8.13 drops the interfaces' blessed server keys on EVERY "reinstalling" and would
+#     accept a changed key without a word. Such a panel does not know the route, answers 401/404 and stores nothing.
+#   · file: host_proc's mtime, and only while it still says the same state. LC_FILE_ALT is the same panel's file under
+#     the other delivery (convert.sh): the panel that comes up reads that copy, whose mtime is the moment it was staged.
+# It ends with the script: _lc_exit and lc_handoff stop it and wait for a call already on its way, and it looks for the
+# script's PID itself (a kill -9 runs no trap). It keeps NO descriptor of the script: update.sh's lock (fd 9) must be free
+# the moment the script is gone, and _lc_exit waits for the tee, which ends only when every writer has closed it.
+_lc_beat_touch(){ local s=""; [ -f "${1:-}" ] || return 0; IFS= read -r s < "$1" || true; [ "$s" != "$2" ] || touch -c "$1"; }
+lc_beat_start(){ local st post=""
+  lc_beat_stop
+  st="$(_lc_inprogress "$LC_OP")"; [ -n "$st" ] || return 0
+  [ "${LC_EMIT:-}" = lc_emit_file ] || [ -z "${LC_URL:-}" ] || [ -z "${LC_TOKEN:-}" ] || [ -n "${LC_WITHHELD:-}${LC_REFUSED:-}" ] || post=1
+  [ -n "$post" ] || [ -n "${LC_FILE:-}" ] || return 0
+  ( set +e; _s=""; trap '[ -z "$_s" ] || kill "$_s"; exit 0' TERM
+    exec </dev/null >/dev/null 2>&1
+    for _f in /proc/"$BASHPID"/fd/*; do _f="${_f##*/}"; case "$_f" in 0|1|2|255|*[!0-9]*) ;; *) eval "exec $_f>&-";; esac; done
+    for (( _n = 0; _n < LC_BEAT_MAX; _n++ )); do
+      sleep "$LC_BEAT_S" & _s=$!; wait "$_s"; _s=""
+      kill -0 "$$" || exit 0
+      _lc_beat_touch "${LC_FILE:-}" "$st"; _lc_beat_touch "${LC_FILE_ALT:-}" "$st"
+      [ -z "$post" ] || SWG_TOK="$LC_TOKEN" SWG_BODY="{\"state\":\"$st\"}" \
+        panel_req POST "${LC_URL%/}/api/node/proc-beat" "${LC_VERIFY:-no}" "${LC_FP:-}" 6
+    done ) &
+  LC_BEAT=$!; return 0; }
+lc_beat_stop(){ [ -n "${LC_BEAT:-}" ] || return 0
+  kill "$LC_BEAT" 2>/dev/null || true; wait "$LC_BEAT" 2>/dev/null || true; LC_BEAT=""; }
 _lc_exit(){ local rc=$?                                        # MUST preserve rc (EXIT trap's last cmd = exit code)
   [ -n "$LC_DONE" ] && return $rc; LC_DONE=1
+  lc_beat_stop                                                 # before the end is sent, never after it
   # detach from the tee (restore real stdout/err, close the pipe) and WAIT for it to flush, so the log tail
   # we read below is complete (tee block-buffers — without this the failed-state err would be empty).
   if [ -n "${LC_OUT:-}" ]; then exec 1>&${LC_OUT} 2>&${LC_OUT}; { exec {LC_TEEFD}>&-; } 2>/dev/null
@@ -816,7 +851,8 @@ lc_init(){ LC_OP="$1"; LC_EMIT="$2"; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_
   LC_ATEXIT="$(trap -p EXIT)"; LC_ATEXIT="${LC_ATEXIT#trap -- \'}"; LC_ATEXIT="${LC_ATEXIT%\' EXIT}"
   [ "$LC_ATEXIT" = "_lc_exit" ] && LC_ATEXIT=""
   trap '_lc_exit' EXIT
-  lc_emit "$(_lc_inprogress "$LC_OP")"; }                      # step 1 done → signal in-progress now
+  lc_emit "$(_lc_inprogress "$LC_OP")"                         # step 1 done → signal in-progress now
+  lc_beat_start; }
 
 # Run "$@" with stdout+stderr on the CONTROLLING TERMINAL (/dev/tty) so `docker compose` renders its live
 # progress BAR. lc_init's capture pipe — and any `| tee` / `exec bash` chain that leaves fd 1 a non-tty —

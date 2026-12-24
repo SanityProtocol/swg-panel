@@ -140,6 +140,22 @@ let
 
     LOG=$(mktemp) || exit 1
     rc=0
+    # A sign of life once a minute, 30 at most: the panel calls work it has heard nothing about for 5 minutes "failed", and
+    # a rebuild often takes longer. The panel's own file: its time only, while it still says "updating". A node: a file
+    # of its own, which swg-noded turns into the call (report_update_beat), never the result file, which is a verdict.
+    ( S=""; trap '[ -z "$S" ] || kill "$S"; exit 0' TERM
+      N=0
+      while [ "$N" -lt 30 ]; do
+        N=$((N + 1)); sleep 60 & S=$!; wait "$S"; S=""
+        kill -0 $$ || exit 0
+        ${if resultShape == "host_proc" then ''
+          [ "$(head -n 1 ${resultFile} 2>/dev/null)" != updating ] || touch -c ${resultFile}
+        '' else ''
+          touch ${builtins.dirOf resultFile}/.update-beat
+        ''}
+      done
+    ) </dev/null >/dev/null 2>&1 &
+    BEAT=$!
     # ⚠️ A SUBSHELL, not a brace group, and `set -e` rather than `|| exit $?` on each line. Both
     # halves are load-bearing and the first version had neither: `exit` inside `{ ...; }` exits the
     # SCRIPT, so the whole reporting block below was skipped and a failed rebuild reported nothing
@@ -150,6 +166,8 @@ let
       set -e
     ${lib.concatMapStringsSep "\n    " (c: "  ${c}") steps}
     ) > "$LOG" 2>&1 || rc=$?
+
+    kill "$BEAT" 2>/dev/null; wait "$BEAT" 2>/dev/null
 
     # 20 lines, like every other lifecycle failure this project reports. The tail is what carries
     # the actionable half — an unrelated input that will not fetch, a kernel module that will not

@@ -30733,6 +30733,23 @@ def report_update_result(panel):
         os.unlink(UPDATE_RESULT_FILE)
 
 
+UPDATE_BEAT_FILE = os.path.join(STATE_DIR, ".update-beat")
+
+
+def report_update_beat(panel):
+    """Relay a declarative rebuild's sign of life. nix/modules/rebuild.nix touches `.update-beat` once a minute while it
+    runs; the panel is told on the next sync, so a rebuild longer than its 5 minutes is not called failed. A file of its
+    own, never `.update-result`, which is a final verdict. One that is not sent is not kept: the next minute brings another."""
+    try:
+        os.unlink(UPDATE_BEAT_FILE)
+    except OSError:
+        return
+    try:
+        post_json(panel["url"].rstrip("/") + "/api/node/proc-beat", panel["token"], {"state": "updating"}, panel)
+    except Exception as e:                              # a panel before 1.8.14 has no such route: nothing to say
+        log(LOG_DEBUG, "proc-beat not taken: %s", e)
+
+
 def report_proc(panel, state, err=None):
     """Best-effort POST of a lifecycle proc-status (e.g. 'update-failed' + reason) to the panel, so a failure
     that never reaches the normal script-side lifecycle reporting still surfaces as a red tag on the node."""
@@ -30983,6 +31000,7 @@ def main():
             last_verify_t = t0
             log(LOG_DEBUG, "reverify: re-asserting routing chains against live state")
         try:
+            report_update_beat(panel)               # …still running
             report_update_result(panel)             # a declarative rebuild finished while we were restarting — say how it went
             snap = build_snapshot(node_cfg, online_max, last_samples)
             use_ip = panel_ip if (panel_ip and panel_ip != bad_pip) else ""
