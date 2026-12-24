@@ -12558,8 +12558,9 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     nothing that reads `issues` today has to change.
 
     `work` (box_work): the box is being worked on. A line read from what the box RUNS then says what the work does, not
-    what is wrong, and is left out: those go through `runs()`. A line from the panel's own records (an address, a subnet,
-    a key in escrow, "needs an update") is as true as before and goes through `issues.append`, as always."""
+    what is wrong, and is left out: those go through `runs()`. So does "needs a node update": the panel is updated first and
+    said it of its own node for the seconds between the two. A line from the panel's own records (an address, a subnet, a
+    key in escrow) is as true as before and goes through `issues.append`, as always."""
     issues = []
     runs = (lambda e: None) if work else issues.append
     # …and one interface or service the operator has just asked to restart, start, stop, create or delete: only its own
@@ -12655,14 +12656,14 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
             rule_on(r) and isinstance(r.get("who"), dict)
             for k in ("ifaces", "wdtt", "csqtt") for ov in (c.get(k) or {}).values()
             if isinstance(ov, dict) and ov.get("egress_mode") == "smart" for r in (ov.get("routing") or [])):
-        issues.append(perr("{v1} needs an update to route per person — these rules apply to nobody there until it is.",
+        runs(perr("{v1} needs an update to route per person — these rules apply to nobody there until it is.",
                            v1=c.get("name") or "this node"))
     # …and the same for a rule with PORTS (B.4): withheld from a node that does not report `ports` (ports_plan_for_node).
     if isinstance(_sr, dict) and not _sr.get("ports") and any(
             rule_on(r) and isinstance(r.get("ports"), dict)
             for k in ("ifaces", "wdtt", "csqtt") for ov in (c.get(k) or {}).values()
             if isinstance(ov, dict) and ov.get("egress_mode") == "smart" for r in (ov.get("routing") or [])):
-        issues.append(perr("{v1} needs an update to route by port — rules with ports don't apply there until it is.",
+        runs(perr("{v1} needs an update to route by port — rules with ports don't apply there until it is.",
                            v1=c.get("name") or "this node"))
     # …AND FOR ARRIVALS (D4, §4.4): a node whose default is a list, too old to run `smart.arrivals`, gets the list's
     # catch-all as a plain default — so everything cascaded in leaves by it. Said only once the node has reported its
@@ -12688,7 +12689,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
         _catch = ((str(_dxr.get("label") or "").strip() or str(_dxr.get("device") or "")) if _dxr
                   else perr("this node's own address"))
         # (a Block or Direct catch-all has no plain-default form, so an older node lets it out by its own address)
-        issues.append(perr("{node} needs an update to route traffic cascaded in by destination — until then it all leaves by {catch}.",
+        runs(perr("{node} needs an update to route traffic cascaded in by destination — until then it all leaves by {catch}.",
                            node=c.get("name") or "this node", catch=_catch))
     # A pair the plan left out because the far node could not tell its replies apart (T37, `_clashes` in `cascade_plan`):
     # said here, on the node whose rules name it, because this is where the operator acts — the far node is unaffected.
@@ -13067,17 +13068,17 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     # The Never-block list has names and a block list runs by name here (the caller's `never_block`), but noded is older than
     # `smart.allow`: it ignores the names and keeps blocking them — fails closed. Its addresses need no update (panel-cut).
     if never_block and _srp is not None and not _srp.get("allow"):
-        issues.append(perr("the Never-block list's site names need a node update — until then block lists still block them "
+        runs(perr("the Never-block list's site names need a node update — until then block lists still block them "
                            "here (its addresses already work)"))
     # No exceptions for the never-cut ports (the caller's `portok_none`: this node is sent "none") — a node older than it
     # does not read that and keeps its built-in list: it cuts less than the operator chose, and nothing else would say so.
     if portok_none and _srp is not None and not _srp.get("portok_none"):
-        issues.append(perr("No exceptions for the torrent filter needs a node update — until then this node keeps its "
+        runs(perr("No exceptions for the torrent filter needs a node update — until then this node keeps its "
                            "built-in never-cut ports"))
     _p2pn = _srp.get("p2p") if _srp is not None and isinstance(_srp.get("p2p"), dict) else None
     _bes = block_err_of(snap)
     if _p2pa != "iface" and _srp is not None and not _p2pn:
-        issues.append(perr("the torrent policy needs a node update — until then torrents are blocked only on interfaces "
+        runs(perr("the torrent policy needs a node update — until then torrents are blocked only on interfaces "
                            "that have Torrents / P2P switched on"))
     # The policy is wanted and its swg_p2p table is NOT in force: the load failed (`detail`: nft's first error line, the
     # node's English, shown as it is). Nothing of it blocks or routes — and the 1.8.8 per-interface chain is retired.

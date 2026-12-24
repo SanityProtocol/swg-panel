@@ -42,6 +42,7 @@ PLANTS = {   # name: (section, anchor, replacement)
     "exitsoff":  ("[4]", "t not in _works and ", ""),
     "hostloud":  ("[5]", '"panel_services": {} if _hquiet else', '"panel_services":'),
     "netctl":    ("[5]", "        _NETCTL_ASKED[0] = time.time()\n", ""),
+    "needsup":   ("[2]", 'runs(perr("the torrent policy needs a node update', 'issues.append(perr("the torrent policy needs a node update'),
     "always":    ("[6]", '**({"work": _work, "work_ifaces":', '**({"work": _work}), **({"work_ifaces":'),
     "cards":     ("[3]", '**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(', '**_ghost_ifaces('),
     "hookloud":  ("[7]", "if not online and box_work(", "if False and box_work("),
@@ -85,13 +86,13 @@ def sick(host, **kw):
             "datapath": {"awg": {"needed": True, "ok": False, "fallback": True}}, "dpkg": {"pending": ["amneziawg-dkms"]},
             "ip_forward": {"needed": True, "ok": False}, "rp_filter": {"needed": True, "bad": ["awg2"]},
             "devexit": [{"dev": "wgx0", "state": "down", "subnet": "10.8.2.0/24"}], "udp_ports": "60000-60010",
-            "block_err": {"ports": {"ids": ["smtp"], "why": "nft"}}, "limit_err": {"sweep": "tc"}, "cmd_errors": {"awg0": "no module"}, **kw}
+            "block_err": {"ports": {"ids": ["smtp"], "why": "nft"}}, "limit_err": {"sweep": "tc"}, "smartroute": {}, "cmd_errors": {"awg0": "no module"}, **kw}
 def rec(nid, **kw):
     return {"id": nid, "name": nid, "links": {}, "endpoint_host": "203.0.113.77", "ifaces": {
                 "awg0": {"_lastcfg": {"subnet": "10.8.0.0/24"}}, "awg1": {}, "awg2": {}, "awg3": {"_lastcfg": {"subnet": "10.8.3.0/24", "listen_port": 1}}},
             "exits": [{"id": "x1", "label": "Out", "device": "wgx0", "producer": "adopted"}], **kw}
 RUNS = ("interface down", "interface stopped", "after a reboot", "crash-looping", "not running", "interface missing", "AmneziaWG kernel module",
-        "package manager", "IP forwarding", "reverse-path", "exit device", "blocking is not working", "speed limits")
+        "package manager", "IP forwarding", "reverse-path", "exit device", "blocking is not working", "speed limits", "needs a node update")
 RECORDS = ("the address clients dial", "firewall range")
 ago = lambda s: int(time.time()) - s
 
