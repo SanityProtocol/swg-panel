@@ -1689,16 +1689,22 @@ _SYNC_GZ = {"on": False, "off_until": 0.0}
 SYNC_GZ_HOLD_S = 3600
 
 
+def _sync_body(snap):
+    """The sync's body. The MRTT calls setup only when the panel asked for it, and beside the snapshot: a snapshot is kept and shown."""
+    conf = _mcalls_state().get("conf") if _MCALLS["tell"] else None
+    return {"snapshot": snap, **({"mrtt_conf": conf} if conf else {})}
+
+
 def _sync_post(url, panel, snap, use_ip):
     """The pass's snapshot POST → (status, reply, the bound source IP that could not reach the panel, else "").
     A bound source that cannot reach the panel is retried unbound. Compressed while the panel's last reply asked for it."""
     gz = _SYNC_GZ["on"] and time.monotonic() >= _SYNC_GZ["off_until"]
     failed = ""
-    status, reply = post_json(url, panel["token"], {"snapshot": snap}, panel, source_ip=use_ip,
+    status, reply = post_json(url, panel["token"], _sync_body(snap), panel, source_ip=use_ip,
                               peer=_PANEL_PEER, gz=gz)   # what we actually reach the panel BY — the networks guard's input
     if status == 0 and use_ip:
         failed = use_ip
-        status, reply = post_json(url, panel["token"], {"snapshot": snap}, panel, peer=_PANEL_PEER, gz=gz)
+        status, reply = post_json(url, panel["token"], _sync_body(snap), panel, peer=_PANEL_PEER, gz=gz)
     if gz and 400 <= status < 500:
         # ⚠️ ANY 4xx TO A COMPRESSED SNAPSHOT: SENT AGAIN PLAIN IN THIS PASS, AND COMPRESSION HELD OFF FOR AN HOUR. Only a 200
         # reply can turn compression off, so a node whose compressed bodies are refused (a panel rolled back, a proxy or WAF
@@ -1708,7 +1714,7 @@ def _sync_post(url, panel, snap, use_ip):
         # one plain retry and an hour of plain uploads; the hold, not a latch, means none of them leaves it off for good.
         st0 = status
         _SYNC_GZ["off_until"] = time.monotonic() + SYNC_GZ_HOLD_S
-        status, reply = post_json(url, panel["token"], {"snapshot": snap}, panel,
+        status, reply = post_json(url, panel["token"], _sync_body(snap), panel,
                                   source_ip="" if failed else use_ip, peer=_PANEL_PEER)
         log(LOG_WARNING, "a compressed node upload was answered HTTP %s; sent again uncompressed (HTTP %s), and uncompressed "
             "for the next hour", st0, status)
@@ -30291,7 +30297,7 @@ MCALLS_CHECK_S, MCALLS_WAIT_S = 1800, 60                    # between checks; wh
 MCALLS_RUN = "/opt/swg-mrtt-dns"  # what the tunnel's own user reads: its program and two files, outside every directory that holds a password
 _MCALLS_DOMAIN_RE = re.compile(r"(?=.{1,120}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z]{2,63}\Z")      # the app's own rule
 _MCALLS = {"st": None, "err": None, "procs": {}, "checks": {}, "thread": None, "wake": threading.Event(), "vk_due": True, "up": {},
-           "dns_bad": 0, "vk_bad": 0, "ready": False, "ips": [], "stopped": False, "asked": None, "done": None}
+           "dns_bad": 0, "vk_bad": 0, "ready": False, "ips": [], "stopped": False, "asked": None, "done": None, "tell": False}
 
 def _mcalls_path(*p): return "/".join((MCALLS_DIR,) + p)
 
@@ -30582,13 +30588,15 @@ def _mcalls_account(st, give):
 
 def reconcile_mcalls(want):
     """reply["mrtt_calls"]: absent = nothing said (an older panel, or no setup): what runs goes on. {"remove": 1} = take it all
-    away. Else the setup. A failure is reported in the snapshot, never raised into the pass."""
+    away. {"ask": 1} = a panel put back from an older copy does not know this setup: what runs goes on, and the next sync brings it
+    along (_sync_body). Else the setup. A failure is reported in the snapshot, never raised into the pass."""
     st = _mcalls_state()
+    _MCALLS["tell"] = isinstance(want, dict) and bool(want.get("ask"))
     if isinstance(want, dict) and want.get("remove"):
         if st or _MCALLS["err"] or os.path.isdir(MCALLS_DIR):
             _mcalls_remove()
         return
-    if not isinstance(want, dict):
+    if not isinstance(want, dict) or want.get("ask"):
         if st.get("conf"):
             _mcalls_keep(st)
         return

@@ -8,6 +8,7 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-token  the copy's token hash replaces the node's present one: red
      --perturb-take   nothing is taken in from a node's first report: red
      --perturb-again  a blocked device that would work again is listed as a mere change: red
+     --perturb-mrtt   an MRTT calls setup made since the copy is not carried over: red
      --perturb-back   a node that is back may still have exits listed by whoami: red
      --perturb-gone   a device the owner agreed to lose is taken in again: red
 """
@@ -34,6 +35,7 @@ for flag, old, new in (
         ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass"),
         ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict):", "    if True:"),
         ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
+        ("--perturb-mrtt", "if isinstance(cur, dict):\n                rec[\"mrtt_srv\"] = cur", "if False:\n                pass"),
         ("--perturb-back", 'if op and nid not in op["back"] and nid in nodes', "if op and nid in nodes"),
         ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):")):
     if flag in sys.argv:
@@ -262,11 +264,52 @@ ND.EXIT_DIR = os.path.join(T, "exits"); os.makedirs(ND.EXIT_DIR)
 json.dump({"device": "wgx-new", "provider": "warp", "priv": "SECRET"}, open(ND.EXIT_DIR + "/0a1b2c3d.json", "w")); open(ND.EXIT_DIR + "/other.json", "w").write("{}")
 check("a node that has just started names the exits it keeps, never their keys", ND._exits_kept() == [{"id": "0a1b2c3d", "device": "wgx-new", "provider": "warp"}], ND._exits_kept())
 
-# the certificate
+# MRTT calls from the server: the VK account is on the node alone, and a node told to remove its setup destroys it
 def cert(d, name):
     os.makedirs(d, exist_ok=True)
     subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-keyout", d + "/key.pem", "-out", d + "/fullchain.pem", "-days", "9", "-subj", "/CN=" + name,
                     "-addext", "subjectAltName=DNS:" + name], check=True, capture_output=True)
+cert(T + "/mr", "mrtt.example")
+mr = lambda dom, dk="a" * 32: {"domains": [dom], "live": dom, "dk": dk, "cert": open(T + "/mr/fullchain.pem").read(), "key": open(T + "/mr/key.pem").read()}
+def adapted(copy_, now_):
+    """{node: the domain and key it has after a restore}, from {node: setup} in the copy and now."""
+    d = os.path.join(T, "s5"); shutil.rmtree(d, ignore_errors=True); os.makedirs(d + "/raw")
+    for p, s in ((d + "/raw", copy_), (d, now_)):
+        json.dump({"users": {}, "peers": {}}, open(p + "/users.json", "w")); json.dump({}, open(p + "/panel-settings.json", "w"))
+        json.dump({i: {"name": i, **({"mrtt_srv": s[i]} if s.get(i) else {})} for i in ("a", "b")}, open(p + "/nodes.json", "w"))
+    r = P._restore_adapt(deps_of(d), d + "/raw", d + "/new")[1][1]
+    return {i: (v["mrtt_srv"]["domains"][0], v["mrtt_srv"]["dk"][0]) for i, v in r.items() if v.get("mrtt_srv")}
+one, two = "c.one.example", "c.two.example"
+check("a setup made since the copy stays", adapted({}, {"a": mr(one)}) == {"a": (one, "a")}, adapted({}, {"a": mr(one)}))
+check("a setup in both: the copy's, its links live again", adapted({"a": mr(one, "b" * 32)}, {"a": mr(two)}) == {"a": (one, "b")})
+check("a setup removed since comes back", adapted({"a": mr(one)}, {}) == {"a": (one, "a")})
+got = adapted({"a": mr(one)}, {"b": mr(one), "a": mr(two)})
+check("a name that moved to another node since stays there, and no two nodes have it", got == {"b": (one, "a"), "a": (two, "a")}, got)
+S6 = os.path.join(T, "s6"); state(S6, False); os.makedirs(S6 + "/restore")
+json.dump({"at": 1, "gone": [], "done": {}, "found": [], "back": {}}, open(S6 + "/restore/open.json", "w"))
+D6 = dict(deps_of(S6), node_snaps={}, panel_settings={}, nodes={}); had, P.Handler.deps = P.Handler.deps, D6
+sn6 = {"interfaces": {}, "mrtt_calls": {"on": True, "domain": one, "acct": True}, "csqtt": [{"iface": "csqtt1", "line": "mrtt", "passwords": {}}]}
+def sync6(conf=None):
+    nodes = P.nodes_load(S6 + "/nodes.json")
+    ros, dirty = P.restore_take_in(D6, nodes, "n1", "n1", _copy.deepcopy(sn6), P.roster_view(S6 + "/users.json")[0], conf)
+    json.dump(nodes, open(S6 + "/nodes.json", "w"))
+    return P._mcalls_reply(ros, nodes, "n1", "n1", sn6), nodes["n1"].get("mrtt_srv")
+check("a new box, a copy older than the setup: the node is asked for it, not told to remove it", sync6() == ({"ask": 1}, None), sync6())
+check("…a setup that is not one is not taken, and asked for again", sync6({"domains": ["x y"], "dk": "z"}) == ({"ask": 1}, None))
+own = {k: v for k, v in mr(one).items() if k != "live"}; rep6, rec6 = sync6({**own, "host": "h"})
+check("…its own domain and keys are on the panel again, and go back to it unchanged", rec6 == own and all(rep6[k] == own[k] for k in own), rep6)
+nodes6 = J(S6 + "/nodes.json"); nodes6["n1"].pop("mrtt_srv"); json.dump(nodes6, open(S6 + "/nodes.json", "w"))
+check("…once: turned off by the owner afterwards, it is removed", sync6() == ({"remove": 1}, None), sync6())
+P.Handler.deps = had
+ND.MCALLS_DIR = os.path.join(T, "calls"); keptrun = []; ND._mcalls_keep = lambda st, *a: keptrun.append(st["conf"]["dk"]); ND._mcalls_remove = lambda: keptrun.append("REMOVED")
+ND._MCALLS["st"] = {"conf": {**own, "host": "h"}}
+plain = ND._sync_body({"x": 1}); ND.reconcile_mcalls({"ask": 1})
+check("the node asked: what runs goes on, and only the next sync brings the setup, beside the snapshot",
+      keptrun == ["a" * 32] and plain == {"snapshot": {"x": 1}} and ND._sync_body({"x": 1}) == {"snapshot": {"x": 1}, "mrtt_conf": {**own, "host": "h"}}, keptrun)
+ND.reconcile_mcalls(None)
+check("…and no sync after it", "mrtt_conf" not in ND._sync_body({}))
+
+# the certificate
 C = os.path.join(T, "s4"); os.makedirs(C); D4 = deps_of(C)
 cert(T + "/tls", "p.example"); json.dump({}, open(C + "/nodes.json", "w"))
 P.TLS_CERT, P.TLS_KEY = T + "/tls/fullchain.pem", T + "/tls/key.pem"

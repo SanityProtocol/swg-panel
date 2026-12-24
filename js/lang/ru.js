@@ -1715,6 +1715,7 @@ export const STR = {
   "Show": "Показать",
   "Found on the node, not in the backup": "Найдено на ноде, в копии его нет",
   "Its address belongs to a device found on the node": "Его адрес занят устройством, найденным на ноде",
+  "the VK account for MRTT calls (it stays on its node)": "аккаунт VK для звонков MRTT (он остаётся на своей ноде)",
   "Restored from a backup": "Восстановлено из резервной копии",
   "Undid a restore": "Восстановление отменено",
   "A restore did not start; everything was put back": "Панель не запустилась с копией, всё возвращено",

@@ -95,7 +95,8 @@ function SaveSheet({ copy }) {
       foot=${html`<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button>
         <button class="btn btn-primary" disabled=${busy || short} onClick=${go}>${busy ? html`<span class="spin sm"></span> ${T("Making the file…")}` : T("Download")}</button>`}>
     <dl class="bk-in"><dt>${T("In the backup")}</dt><dd>${holds(c)}, ${T("subscriptions, routes, settings, traffic by day")}</dd>
-      <dt>${T("Not included")}</dt><dd>${T("the panel's sign-in and 2FA codes, the nodes' own keys (they stay on the nodes), detailed graphs older than {v1}", { v1: plural(days, "day") })}</dd></dl>
+      <dt>${T("Not included")}</dt><dd>${T("the panel's sign-in and 2FA codes, the nodes' own keys (they stay on the nodes), detailed graphs older than {v1}", { v1: plural(days, "day") })}${
+        (Store.nodes || []).some(n => n.mrtt_srv) ? ", " + T("the VK account for MRTT calls (it stays on its node)") : ""}</dd></dl>
     <div role="radiogroup" aria-label=${T("Password on the file")}>
       ${opt(true, T("With a password"), T("Without the password nobody can open the backup, you included. A forgotten password cannot be recovered."))}
       ${lock ? html`<div class="field bk-pw"><div class="bk-pwrow"><input type=${show ? "text" : "password"} value=${pw} disabled=${busy} autocomplete="new-password" aria-label=${T("Password on the file")}
