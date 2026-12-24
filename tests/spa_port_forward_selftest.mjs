@@ -9,7 +9,7 @@
  *     ports a removed connection takes with it
  * [5] Russian: a line for every string of the screens and of the panel's answers, «нода» for the server
  *
- * Run: node tests/spa_port_forward_selftest.mjs     --perturb carry|anygreen|offopen|mirror|section|was|gone|track|confirm
+ * Run: node tests/spa_port_forward_selftest.mjs     --perturb carry|anygreen|oursname|offopen|mirror|section|was|gone|track|confirm
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -22,6 +22,7 @@ const SC = "js/sheets-crud.js";
 const PLANTS = {   // name: [file, anchor, replacement]
   carry: ["reconcile.js", "      forwards: Array.isArray(p.forwards) ? p.forwards : [],", "      forwards: [],"],   // [1]
   anygreen: [SC, 'T("Open on the server to anyone on the internet.") + mir, true]', 'T("Open on the server to anyone on the internet.") + mir, false]'],   // [2]
+  oursname: [SC, 'const ours = r.st === "own" || r.st === "taken" ? portOurs(r.by) : "";', 'const ours = "";'],   // [2]
   offopen: [SC, 'case "offline": return ["off",', 'case "offline": return ["on",'],   // [2]
   mirror: [SC, "const mir = (r.mirror || []).length ?", "const mir = false ?"],   // [2]
   section: [SC, "    ${hasKeyed ? html`<${PortsField} pid=${peer.id}/>` : null}\n", ""],   // [4]
@@ -68,6 +69,8 @@ try {
   check("only «open» is lit", all.filter(s => s[0] === "on").length === 1 && all[0][0] === "on", all);
   check("open to anyone is amber, to a list is not", say("open", { src: "any" })[2] === true && say("open")[2] === false);
   check("a taken port with no name still says so", /another program/.test(say("taken")[1]) && /nginx/.test(say("taken", { by: "nginx" })[1]));
+  const words = [["taken", "swg-sub", "the subscription page"], ["taken", "swg-panel-server", "the panel"], ["own", { error: "the panel", error_key: "the panel", error_vars: {} }, "the panel"], ["own", "wg7", "wg7"]];
+  check("a port of ours names its owner in words, and nobody is told to free it", words.every(([st, by, w]) => { const s = say(st, { by })[1]; return s.includes(w) && !/swg-|object|Free it/.test(s); }), words.map(([st, by]) => say(st, { by })[1]));
   check("a failover node that could not open it is added", /n3/.test(say("open", { mirror: ["n3"] })[1]) && say("open", { mirror: ["n3"] })[2] === true);
 
   console.log("\n[3] the ports named");
@@ -85,7 +88,7 @@ try {
 
   console.log("\n[5] Russian");
   const keys = new Set([...ports.matchAll(/\bT\("((?:[^"\\]|\\.)+)"/g)].map(m => m[1]));
-  const py = between(panel, "def _fwd_claims(", "def _snap_local(") + between(panel, "def forward_clean(", "def _fwd_at(");
+  const py = between(panel, "def _fwd_own(", "def _fwd_holder(") + between(panel, "def _fwd_claims(", "def _snap_local(") + between(panel, "def forward_clean(", "def _fwd_at(");
   for (const m of py.matchAll(/(?:perr\(|no\("\w+", |no\(k, |"error": )"((?:[^"\\]|\\.)+)"/g)) keys.add(m[1]);
   for (const k of ["act|Opened a port", "act|Changed an open port", "act|Closed a port", "Open ports that close with this: {list}."]) keys.add(k);
   const missing = [...keys].filter(k => !RU[k]);

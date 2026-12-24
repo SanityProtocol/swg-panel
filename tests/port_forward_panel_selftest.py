@@ -34,17 +34,24 @@ PLANTS = {   # name: (old text, planted text)
     "dns-open":     ("    if port == 53:\n        return no(", "    if False:\n        return no("),
     "clash-blind":  ('        if r["port"] == port and mine & set(_fwd_protos(r["proto"])) and not', '        if False and not'),
     "clash-self":   (' and not (qid == pid and r == was):\n            return no("port", perr("Port', ':\n            return no("port", perr("Port'),
-    "udp-blind":    ('        _h = _port_conflict(deps, nodes, nid, port)\n        if _h:\n            return no("port", perr("UDP port', '        _h = ""\n        if _h:\n            return no("port", perr("UDP port'),
+    "own-save":     ('    if _h:\n        return no("port", perr("Port {v1} on {v2} is used by', '    if False:\n        return no("port", perr("Port {v1} on {v2} is used by'),
+    "own-udp":      ('    out = {("udp", p): who for p, who in _node_ports(deps, nodes, nid, skip=FWD_ROWS).items()}', '    out = {}'),
+    "own-page":     ('        tcp.append((*page, perr("the subscription page")))', '        pass'),
+    "own-loop":     (' and not _is_loopback(str(host or "")):      # on loopback', ':      # on loopback'),
+    "own-away":     ('    if not _snap_local(snap):\n        return out\n', ''),
+    "own-wire":     ('        if not why and _fwd_holder(own, r):\n            why = "own"\n', ''),
+    "own-self":     ('(() if skip == FWD_ROWS else _fwd_claims(deps, nodes, nid).items())', '_fwd_claims(deps, nodes, nid).items()'),
+    "own-mirror":   ('or _fwd_holder(own[b], r) or (said', 'or (said'),
     "old-taken":    ("    why = forward_node_why(snap)\n    if why:\n        return no(", "    why = forward_node_why(snap)\n    if False:\n        return no("),
     "stale-adds":   ("        if old is None:\n            return None, {\"ok\": False, \"code\": \"stale\"", "        if False:\n            return None, {\"ok\": False, \"code\": \"stale\""),
     "no-cap":       ("    if old is None and len(rows) >= FWD_CAP:", "    if False:"),
     "wire-old":     ('    if not isinstance(nd, dict) or not nd.get("fwd"):\n        return []\n', ''),
     "wire-dup":     ('            if hit:\n                why = "dup:" + hit\n            else:', '            if False:\n                why = "dup:" + hit\n            else:'),
     "wire-cut":     ('        if not first:\n            why = "cut"\n', '        if not first:\n            ip = "10.9.0.2"\n'),
-    "wire-unsent":  ('**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap)) else {}),', ''),
+    "wire-unsent":  ('**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, lambda: _fwd_own(Handler.deps, nodes, nid))) else {}),', ''),
     "view-stale":   ('            elif not fresh(nid):\n                e["st"] = "offline"\n', ''),
     "view-mirror":  ('            if m:\n                e["mirror"] = m\n', ''),
-    "claim-none":   ('    for p, who in _fwd_claims(deps, nodes, nid).items():   # a port', '    for p, who in ():   # a port'),
+    "claim-none":   ('    for p, who in (() if skip == FWD_ROWS else _fwd_claims(deps, nodes, nid).items()):   # a port', '    for p, who in ():   # a port'),
     "claim-tcp":    ('            if "udp" in _fwd_protos(r["proto"])}', '            }'),
     "over-left":    ('                    r["node"] = bid\n        ys = _p2p_yields(p)', '                    pass\n        ys = _p2p_yields(p)'),
     "xfer-all":     ('        moved.pop("forwards", None)     # …and only this node\'s open ports\n', ''),
@@ -173,7 +180,7 @@ def checks(src, ok):
     ok(judged(r) == [("p1", 8081, "cut"), ("p1", 8082, "cut"), ("p2", 8081, "")], "[3] a blocked device's ports close, and hold nothing (%s)" % judged(r))
     r["peers"]["p1"].pop("disabled"); r["peers"]["p1"]["routes"] = []
     ok(("p1", 8082, "not_carried") in judged(r) and len(wire(r)) == 1, "[3] an address no longer behind it closes (%s)" % judged(r))
-    call = '**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap)) else {}),'
+    call = '**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, lambda: _fwd_own(Handler.deps, nodes, nid))) else {}),'
     ok(src.count(call) == 1, "[3] the key is in the sync reply only while there is a row")
     # [4]
     D, RP = world(P)
@@ -224,6 +231,41 @@ def checks(src, ok):
     ok(probe("p1", "10.9.0.2", r)[0] is None and probe("p1", "10.9.0.3", r)[0] == "not_carried", "[7] the device's own address, not a neighbour's (%s)" % (probe("p1", "10.9.0.2", r),))
     r["peers"]["p1"].pop("forwards")
     ok(probe("p1", "10.9.0.2", r)[0] == "not_carried", "[7] …and not where no port leads to it")
+
+    # [8]
+    D, RP = world(P)
+    P.panel_service_health = lambda ttl=20: {}
+    here = os.uname().nodename
+    D["panel_settings"] = {"access": {"panel": {"host": "0.0.0.0", "port": 2053}, "sub": {"host": "0.0.0.0", "port": 8444}}}
+    nn = lambda: P.nodes_load(D["nodes_path"])
+    tcp = lambda: {p: w["error"] for (x, p), w in P._fwd_own(D, nn(), "n1").items() if x == "tcp"}
+    ok(tcp() == {}, "[8] a node elsewhere has none of the panel's own ports (%s)" % tcp())
+    ok(put(dict(ROW, port=8444))[0] == 200, "[8] …so the page's port can be opened there")
+    D["node_snaps"]["n1"]["hostname"] = here
+    ok(tcp() == {80: "the panel", 2053: "the panel", 8444: "the subscription page"}, "[8] the panel's own server: its port, the page's, 80 — listening or not (%s)" % tcp())
+    v = view()["rows"][0]
+    ok(v["st"] == "own" and v["by"].get("error_key") == "the subscription page", "[8] a row already there closes, and says whose port it is (%s)" % v)
+    sent = lambda: P.forwards_for_node(R(), "n1", P.desired_for_node(R(), "n1", D["node_snaps"]["n1"]), D["node_snaps"]["n1"], lambda: P._fwd_own(D, nn(), "n1"))
+    ok(sent() == [], "[8] …and the node is not told to open it (%s)" % sent())
+    for port, who in ((8444, "the subscription page"), (2053, "the panel")):
+        st, b = put(dict(ROW, port=port), pid="p2")
+        ok(st == 400 and b["field"] == "port" and who in b["error"] and not rows("p2"), "[8] refused at the save (%s)" % b.get("error"))
+    ok(put(dict(ROW, port=8444, proto="udp"))[0] == 200 and [x["proto"] for x in sent()] == ["udp"], "[8] the same number on UDP is free (%s)" % sent())
+    ok(put(dict(ROW, port=8444, proto="udp", to_port=81), {"node": "n1", "port": 8444, "proto": "udp"})[0] == 200, "[8] a UDP row is not in its own way")
+    D["panel_settings"]["access"]["sub"]["host"] = "127.0.0.1"
+    ok(8444 not in tcp(), "[8] behind a proxy, on loopback: not the page's port (%s)" % tcp())
+    D["panel_settings"]["access"]["sub"]["host"] = "0.0.0.0"
+    P.panel_service_health = lambda ttl=20: {"sub": {"present": False}}
+    ok(8444 not in tcp(), "[8] no subscription page installed: its port is free (%s)" % tcp())
+    P.panel_service_health = lambda ttl=20: {}
+    put(dict(ROW, port=9001, proto="udp")); D["node_snaps"]["n1"]["interfaces"]["wg7"] = {"meta": {"listen_port": 9001}, "peers": []}
+    v = next(x for x in view()["rows"] if x["port"] == 9001)
+    ok((v["st"], v["by"]) == ("own", "wg7") and 9001 not in [x["port"] for x in sent()], "[8] an interface that came later has its port (%s)" % v)
+    D["node_snaps"]["n1"]["hostname"] = "elsewhere"
+    nodes = nn(); nodes["n3"] = {"id": "n3", "name": "n3", "ifaces": {}, "failover_of": "n1"}; P.nodes_save(D["nodes_path"], nodes)
+    D["node_snaps"]["n3"] = dict(snap(), hostname=here); D["node_seen"]["n3"] = int(time.time())
+    v = next(x for x in view()["rows"] if (x["port"], x["proto"]) == (8444, "tcp"))
+    ok(v["st"] == "opening" and v.get("mirror") == ["n3"], "[8] the page is on the failover node: open here, named there (%s)" % v)
 
 
 def main():

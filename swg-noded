@@ -10148,9 +10148,19 @@ def _portfwd_holders(wan):
         h, _, q = (f[4] if len(f) > 4 else "").rpartition(":")
         h = h.strip("[]").split("%")[0]
         if f and f[0] in ("tcp", "udp") and q.isdigit() and not h.startswith(("127.", "::ffff:127.")) and h != "::1":
-            m = re.search(r'users:\(\("([^"]*)"', ln)
-            out[(f[0], int(q))] = (m.group(1) if m else "")[:32]
+            m = re.search(r'users:\(\("([^"]*)"(?:,pid=(\d+))?', ln)
+            out[(f[0], int(q))] = _portfwd_name(m.group(1), m.group(2))[:32] if m else ""
     return out
+
+
+def _portfwd_name(name, pid):
+    """A listener's name; every program of ours is «python3» to the kernel, so that one is asked for the file it runs."""
+    if name.startswith("python") and pid:
+        with contextlib.suppress(OSError):
+            with open("/proc/%s/cmdline" % pid, "rb") as f:
+                args = f.read(65536).decode("utf-8", "replace").split("\0")
+            return next((b for b in map(os.path.basename, args) if re.fullmatch(r"swg-[a-z-]+", b)), name)
+    return name
 
 
 def _portfwd_nft(rows, wan, mss):

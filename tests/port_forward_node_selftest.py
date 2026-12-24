@@ -33,6 +33,7 @@ import p2p_policy_selftest as base   # load: the node, compiled once a source
 
 SRC = base.SRC
 PLANTS = {   # name: (old text, planted text)
+    "hold-python":   ('    if name.startswith("python") and pid:', '    if False:'),
     "take-mesh":     ("        if not sub or _iface_is_mesh(node_cfg, ifn, sub):\n            continue\n        for p in plist or []:\n            ms = [_net_prefix",
                       "        if not sub:\n            continue\n        for p in plist or []:\n            ms = [_net_prefix"),
     "take-uncarried": (" for m in ms[1:] if m and (m, ifn) in kept and m not in refused]", " for m in ms[1:] if m]"),
@@ -283,6 +284,19 @@ def checks(src, ok):
     h = m._portfwd_holders("eth0")
     want = {("tcp", 80): "nginx", ("udp", 51820): "", ("tcp", 8443): "", ("tcp", 8080): "Docker", ("udp", 7000): "iptables", ("udp", 7001): "iptables",
             ("udp", 7002): "iptables", ("tcp", 7400): "iptables", ("tcp", 7401): "iptables"}
+    prog = lambda *a: subprocess.Popen([sys.executable, "-c", "import sys, time; print(1, flush=True); time.sleep(60)", *a], stdout=subprocess.PIPE)
+    ps_ = [prog("/opt/swg-sub/swg-sub"), prog("/srv/shop.py")]
+    try:
+        for p_ in ps_:
+            p_.stdout.readline()
+        names = [m._portfwd_name("python3", str(p_.pid)) for p_ in ps_] + [m._portfwd_name("nginx", "1"), m._portfwd_name("python3", None)]
+        b.ss += 'tcp LISTEN 0 5 0.0.0.0:8444 0.0.0.0:* users:(("python3",pid=%d,fd=3))\n' % ps_[0].pid
+        m._LOOP["n"] += 1
+        ok(names == ["swg-sub", "python3", "nginx", "python3"] and m._portfwd_holders("eth0").get(("tcp", 8444)) == "swg-sub",
+           "[3] a program of ours is named by its file, not «python3» (%s)" % names)
+    finally:
+        for p_ in ps_:
+            p_.kill(); p_.wait()
     ok(h == want, "[3] who holds which port (%s)" % {k: (h.get(k), want.get(k)) for k in set(h) | set(want) if h.get(k) != want.get(k)})
     # [4]
     def go(rows, desired=DESIRED):

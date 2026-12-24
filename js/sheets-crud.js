@@ -1874,13 +1874,18 @@ export const portRisk = p => ({ 22: "SSH", 23: "Telnet", 139: T("shared folders"
 
 // → [dot, sentence, amber?] for one row. «Open on this server»: a hosting firewall, or a forward someone made by hand there, is
 // out of the panel's sight — the hint in the window says to try it from outside.
+// Programs of ours the node names by their file; the panel names the rest of ours itself (st "own").
+const portOurs = by => ({ "swg-panel-server": T("the panel"), "swg-sub": T("the subscription page"), "swg-relay": T("the relay") })[by] || "";
+
 export function portSays(r) {
-  const o = { node: Store.nodeName(r.node), port: r.port, by: r.by || "", addr: r.to || "" };
+  const ours = r.st === "own" || r.st === "taken" ? portOurs(r.by) : "";
+  const o = { node: Store.nodeName(r.node), port: r.port, by: ours || (r.by && r.by.error ? srvText(r.by) : r.by) || "", addr: r.to || "" };
   const mir = (r.mirror || []).length ? " " + T("On the failover node {nodes} it is not open.", { nodes: namedFew(r.mirror.map(n => Store.nodeName(n))) }) : "";
   switch (r.st) {
     case "open": return r.src === "any" ? ["on", T("Open on the server to anyone on the internet.") + mir, true]
       : ["on", T("Open on the server for {who}.", { who: namedFew(r.src || []) }) + mir, !!mir];
-    case "taken": return ["blocked", (r.by ? T("Closed: port {port} on {node} is used by {by}. Free it, or choose another port.", o)
+    case "own": case "taken": return ["blocked", (r.st === "own" || ours ? T("Closed: port {port} on {node} is used by {by}. Choose another port.", o)
+      : r.by ? T("Closed: port {port} on {node} is used by {by}. Free it, or choose another port.", o)
       : T("Closed: port {port} on {node} is used by another program. Free it, or choose another port.", o)) + mir, true];
     case "failed": return ["blocked", T("Closed: {node} couldn't open it. Its log says why.", o) + mir, true];
     case "cut": return ["off", T("Closed while the device is blocked or expired."), false];
