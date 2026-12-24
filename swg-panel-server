@@ -45097,7 +45097,7 @@ BACKUP_JOB_KEEP = 600           # s a file made for a download stays after its m
 BACKUP_PW_MIN, BACKUP_PW_MAX = 8, 200
 BACKUP_SPARE = 64 * 1024 * 1024 # free space a copy leaves on the disk
 BACKUP_STATE_FILES = ("events.jsonl", "turn-holds.json", "turn-roster.json", "mrtt-version.json", "turn-ips.json")
-_BACKUP_NIGHT_RE = re.compile(r"^nightly-(\d{4}-\d{2}-\d{2})\.swgbackup$")
+_BACKUP_NIGHT_RE = re.compile(r"^nightly-(\d{4}-\d{2}-\d{2})\.swgbackup\Z")
 _BACKUP_BUSY = threading.Lock()  # one copy is made at a time
 _BACKUP_JOBS = {}               # id -> {phase: making|ready|failed, name, path, size, err, at}
 _BACKUP_JLOCK = threading.Lock()
@@ -45513,7 +45513,7 @@ RESTORE_FILES_MAX = 200_000
 RESTORE_NAMES = 200             # names of one kind the preview carries; the count is always whole
 _RESTORE_NAME_RE = re.compile(r"^(?:users\.json|nodes\.json|panel-settings\.json|" + "|".join(re.escape(n) for n in BACKUP_STATE_FILES)
                               + r"|subs/(?:vault|escrow|users)\.json|subs/blobs/[A-Za-z0-9_-]{1,80}\.json|configs/[0-9a-f]{64}\.conf"
-                              r"|history/(?:index\.json|base\.bin|day-\d{4}-\d{2}\.bin|fine-\d{4}-\d{2}-\d{2}\.bin)|tls/(?:fullchain|key)\.pem)$")
+                              r"|history/(?:index\.json|base\.bin|day-\d{4}-\d{2}\.bin|fine-\d{4}-\d{2}-\d{2}\.bin)|tls/(?:fullchain|key)\.pem)\Z")
 # A node record's presses and bookkeeping that must not come back: carried out long ago, or about a moment that has passed.
 # Kept on purpose: create, delete, retire, wdtt_delete, csqtt_delete, which say what the node should have or not have.
 _RESTORE_DROP = ("iface_key", "onboard", "onboard_noted", "turn", "turn_onboard", "turn_restore", "restart", "iface_stop", "iface_start",

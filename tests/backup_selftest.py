@@ -108,7 +108,7 @@ check("openssl alone opens it", out == open(a, "rb").read().split(b"\n", 1)[1])
 for what, path, pw in (("without a password", a, ""), ("with a password", c, PW)):
     r = open(path, "rb").read()
     n = r.index(b"\n") + 1
-    for how, bad in (("one byte changed", r[:n + 900] + bytes([r[n + 900] ^ 1]) + r[n + 901:]), ("the end cut off", r[:-10]),
+    for how, bad in (("one byte changed", r[:(n + len(r)) // 2] + bytes([r[(n + len(r)) // 2] ^ 1]) + r[(n + len(r)) // 2 + 1:]), ("the end cut off", r[:-10]),
                      ("the date in line 1 changed", re.sub(rb'"made": (\d)', lambda m: b'"made": ' + (b"2" if m[1] != b"2" else b"3"), r, count=1))):
         check("%s, %s: damaged" % (how, what), code(lambda: P.backup_verify(io.BytesIO(bad), pw)) == "damaged")
 check("another file is not ours", code(lambda: P.backup_verify(io.BytesIO(b"PK\x03\x04 a zip"))) == "product")
