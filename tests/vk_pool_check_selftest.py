@@ -41,8 +41,10 @@ SWG_PANEL_OKCALLS_API), with the check's timings shortened. The run's own rules 
   [31] VK Teams: a guest joins by the link's code and hangs up the conversation the answer named; one guest serves the next link
   [32] …"join_link.decode_error" twice marks it dead, the second time asked by a NEW guest; a guest VK has forgotten, or guests
        closed (9005), reads unknown and marks nothing, and that guest is not used again
-  [33] …a calls server other than OK's is sent nothing; a join that got no answer is not made twice
-  [34] a limit ends that provider's part of a run only: the other's links are still asked, and the state names who stopped
+  [33] …a calls server other than OK's is sent nothing; a join that got no answer is not made twice, reads unknown and does not end
+       the run's part; OK's own code for «call limit reached» is a limit
+  [34] a limit ends that provider's part of a run only: the other's links are still asked, the state names who stopped, and each
+       provider's part resumes at its own place
   [35] VK's own links are asked about nowhere: no run with only them, a row's Check says unknown, no request leaves; one 1.8.11's check
        marked dead is marked alive by hand
   [36] what an earlier version stored about its VK check is neither served nor kept
@@ -124,7 +126,10 @@ PLANTS = {   # name: (old text, planted text)
     "pace-off": ('            if gap <= 0:\n                try:', '            if True:\n                try:'),
     "shape-off": ('        v = v.get(k) if isinstance(v, dict) else None', '        v = v.get(k)'),
     "retry-off": ('    for left in range(tries - 1, -1, -1):', '    for left in (0,):'),
-    "resume-off": ('    todo = todo[at:] + todo[:at]', '    todo = todo'),
+    "resume-off": ('        todo += part[at:] + part[:at]', '        todo += part'),
+    "one-place": ('if t[0] == nxt.get(k)), 0)', 'if t[0] == next(iter(nxt.values()), None)), 0)'),
+    "ok-limit": ('in ("7", "8", "9", "11", "402")', 'in ("7", "8", "9", "402")'),
+    "join-ends-run": ('    if a is None:\n        return "unknown"\n    cid', '    if a is None:\n        return "neterr"\n    cid'),
     "marked-on": ('"moved": 0, "marked": False,', '"moved": 0, "marked": v == "dead",'),
     "echo-pool": ('                     "data": {**{k: v for k, v in cur.items() if k != "vk_pool"},', '                     "data": {**cur,'),
     "torn-get": ('    rev = int(ps.get("vk_pool_rev") or 0)\n    return 200, {"ok": True, "data": {"pool": _vk_pool_list(ps), "rev": rev,',
@@ -218,6 +223,8 @@ class Stub:
             return 200, {"error_code": 1114, "error_msg": "VCHAT_DETAILED_ERROR : join_link.decode_error"}
         if code[:2] == "TL":
             return 200, {"error_code": 9, "error_msg": "Flood control"}
+        if code[:2] == "TR":
+            return 200, {"error_code": 11, "error_msg": "Request call count is over"}
         if code[:2] == "TN":
             return None, None
         return 200, {"id": "conv-" + code, "turn_server": {}}
@@ -615,7 +622,14 @@ def run(server):
         r1, r2 = row_check(T + t1), row_check(T + t1)
         check("[32] a guest VK has forgotten reads unknown and is not used again", (r1.get("verdict"), r2.get("verdict")) == ("unknown", "alive"), (r1, r2))
         r = row_check(T + tn)
-        check("[33] a join that got no answer is not made twice", r.get("verdict") == "neterr" and stub.previews.get(tn) == 1, (r, stub.previews.get(tn)))
+        check("[33] a join that got no answer is not made twice, and reads unknown", r.get("verdict") == "unknown" and stub.previews.get(tn) == 1, (r, stub.previews.get(tn)))
+        ta = H("TA", 3)
+        save_pool([{"url": T + tn}, {"url": T + ta}])
+        _, ck = check_all_and_wait()
+        check("[33] …and in a run it does not end VK Teams' part: the next link is asked", "stop" not in ck and stub.asked(ta), (ck, stub.asked(ta)))
+        tr = H("TR", 1)
+        save_pool([{"url": T + tr}, {"url": T + t2}])
+        check("[33] OK's «call limit reached» (its code 11) is a limit", row_check(T + tr).get("verdict") == "limited")   # …and leaves no guest behind
         stub.guest_mode, n_login = "server", stub.log.count(("login", ""))
         r = row_check(T + t2)
         check("[33] another calls server is sent nothing", r.get("verdict") == "unknown" and stub.log.count(("login", "")) == n_login, r)
@@ -626,7 +640,17 @@ def run(server):
         _, ck = check_all_and_wait()
         ids = {e["url"]: e["id"] for e in get_pool()["pool"]}
         check("[34] a limit ends that provider's part only, and the state says whose", ck.get("stop") == {"teams": "limited"}
-              and stub.asked(d1) and ck.get("next") == ids[T + a1] and ids[T + a2] not in get_pool()["res"], (ck, stub.asked(d1)))
+              and stub.asked(d1) and ck.get("next") == {"teams": ids[T + a1]} and ids[T + a2] not in get_pool()["res"], (ck, stub.asked(d1)))
+        d2, c2, d3 = H("AL", 3102), H("C1", 2), H("AL", 3103)
+        save_pool([{"url": T + a1}, {"url": J + d2}, {"url": J + c2}, {"url": J + d3}])
+        _, ck = check_all_and_wait()
+        ids = {e["url"]: e["id"] for e in get_pool()["pool"]}
+        check("[34] both stopped: each provider keeps its own place", ck.get("next") == {"teams": ids[T + a1], "dion": ids[J + c2]}, ck)
+        k0 = len(stub.tokens)
+        _, ck = check_all_and_wait()
+        order = [h for _, h in stub.tokens[k0:]]
+        check("[34] …and Dion goes on from its own while VK Teams stops at its first link again", order[:2] == [c2, d3]
+              and ck.get("stop") == {"teams": "limited"}, (order, ck))
         stub.guest_mode = ""
         # [35] VK's own links
         save_pool([{"url": V + H("ZV", 2)}])
@@ -658,6 +682,7 @@ def run(server):
         stub.hold[hc][1].set()
         time.sleep(1.0)
         check("[12] switched off mid-run, the run stops", not stub.asked(a8) and not stub.asked(a9))
+        check("[12] …and keeps its place", (settings_file().get("call_check") or {}).get("next") == {"dion": by_url(J + a8)["id"]}, settings_file().get("call_check"))
     finally:
         srv.terminate()
         try:

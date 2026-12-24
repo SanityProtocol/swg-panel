@@ -5027,7 +5027,8 @@ def _call_refusal(a):
     if a is None:
         return "neterr"
     said = " ".join(_call_field(a, *p) for p in (("error_msg",), ("status", "reason"), ("response", "statusText"), ("message",))).lower()
-    return "limited" if a[0] == 429 or _call_field(a, "error_code") in ("6", "7", "9", "14", "29") \
+    # the codes are OK's own (apiok.ru/en/dev/errors): action, flood and address blocked, call limit reached, login captcha
+    return "limited" if a[0] == 429 or _call_field(a, "error_code") in ("7", "8", "9", "11", "402") \
         or any(x in said for x in ("flood", "too many", "rate limit", "ratelimit", "captcha")) else "unknown"
 
 
@@ -5079,7 +5080,9 @@ def _teams_guest():
 
 def _teams_ask(code):
     """Join by the code and hang up at once. One guest serves a run's links only while it gets in: after any other answer the
-    next ask takes a new one — so a dead answer is confirmed by another guest, and one VK has forgotten never marks a link."""
+    next ask takes a new one — so a dead answer is confirmed by another guest, and one VK has forgotten never marks a link.
+    A join with no answer says nothing about the link and does not end VK Teams' part of a run: the next link's new guest is
+    asked for at the same servers, twice, and that does when they are really gone."""
     g, _VK_CHECK["guest"] = _VK_CHECK["guest"], None
     if not g or g[0] < time.monotonic():
         g = _teams_guest()
@@ -5087,6 +5090,8 @@ def _teams_ask(code):
             return g
     a = _okcalls("vchat.joinConversationByLink", tries=1, joinLink=code, session_key=g[1], anonymToken=g[2],   # once: a second
                  isVideo="false", protocolVersion="6", capabilities="253F")                                    # join is a second guest
+    if a is None:
+        return "unknown"
     cid = _call_field(a, "id")
     if cid:
         if _okcalls("vchat.hangupConversation", conversationId=cid, session_key=g[1], reason="HUNGUP") is None:
@@ -5154,7 +5159,7 @@ def _vk_poll_view(ps):
 
 
 def _call_check_last(ps):
-    """The last run as stored: {at, stop?: {kind: "limited" | "failed" | "suspect"}, next?}."""
+    """The last run as stored: {at, stop?: {kind: "limited" | "failed" | "suspect"}, next?: {kind: id}}."""
     return ps["call_check"] if isinstance(ps.get("call_check"), dict) else {}
 
 
@@ -5219,22 +5224,24 @@ def _vk_check_run(deps, manual):
     A limit or no answer at all ends THAT provider's part of it. Its dead marks are saved TOGETHER at its end."""
     roster_path = deps["roster_path"]
     ps0 = deps.get("panel_settings") or {}
-    todo = _call_check_todo(ps0)
-    # A run that was stopped resumes where it stopped, so links further down are not left unchecked for ever by a limit
-    # that always comes after the same number of asks.
-    nxt = _call_check_last(ps0).get("next")
-    at = next((i for i, t in enumerate(todo) if t[0] == nxt), 0)
-    todo = todo[at:] + todo[:at]
-    dead, stop, stop_at, answered = {}, {}, None, collections.Counter()   # dead: kind → [(id, url)]; stop: kind → why
+    # A provider's part that was stopped resumes where IT stopped, so links further down are not left unchecked for ever by a
+    # limit that always comes after the same number of asks.
+    nxt, todo = _call_check_last(ps0).get("next") or {}, []
+    for k in CALL_CHECK_KINDS:
+        part = [t for t in _call_check_todo(ps0) if t[2] == k]
+        at = next((i for i, t in enumerate(part) if t[0] == nxt.get(k)), 0)
+        todo += part[at:] + part[:at]
+    dead, stop, stop_at, answered = {}, {}, {}, collections.Counter()   # by kind: dead [(id, url)], stop why, stop_at the link's id
     now_rev, now_url = None, {}                       # id → URL as the pool holds it now; rebuilt only when its rev moves
     _VK_CHECK["running"] = True
     try:
-        for eid, url, kind in todo:
+        for i, (eid, url, kind) in enumerate(todo):
             if kind in stop:
                 continue
             ps = deps.get("panel_settings") or {}
             if not manual and ps.get("vk_check_auto") is False:
-                stop_at = stop_at or eid
+                for e, _u, k in todo[i:]:
+                    stop_at.setdefault(k, e)
                 break                                 # switched off mid-run
             if ps.get("vk_pool_rev") != now_rev:
                 now_rev, now_url = ps.get("vk_pool_rev"), {e["id"]: e["url"] for e in _vk_pool_list(ps)}
@@ -5249,7 +5256,7 @@ def _vk_check_run(deps, manual):
                 dead.setdefault(kind, []).append((eid, url))
             elif v in ("limited", "neterr"):
                 stop[kind] = "limited" if v == "limited" else "failed"
-                stop_at = stop_at or eid
+                stop_at[kind] = eid
     finally:
         _VK_CHECK["cur"] = ""
         # ⚠️ MOST OF A PROVIDER'S LINKS DEAD AT ONCE IS MORE LIKELY THE PROVIDER THAN THE LINKS: a changed API or error shape
