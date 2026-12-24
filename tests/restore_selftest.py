@@ -316,7 +316,7 @@ rep6, rec6 = sync6({**own, "host": "h"})
 check("…its own domain and keys are on the panel again, and go back to it unchanged", rec6 == off and all(rep6[k] == own[k] for k in own), rep6)
 again6(); check("…and it is asked no more", "ask" not in sync6()[0] and sync6()[1] == off)
 box6(); sync6(); check("a name that links carry stays live, whatever VK or its record say at that moment", sync6({**own, "ready": True})[1] == mr(two))
-n6 = J(S6 + "/nodes.json"); n6["n1"].pop("mrtt_srv"); json.dump(n6, open(S6 + "/nodes.json", "w"))
+n6 = J(S6 + "/nodes.json"); n6["n1"].pop("mrtt_srv", None); json.dump(n6, open(S6 + "/nodes.json", "w"))
 check("…turned off by the owner afterwards, it is removed", sync6() == ({"remove": 1}, None))
 box6(); save_, P.atomic_write = P.atomic_write, lambda p, *a, **k: (_ for _ in ()).throw(OSError("cut")) if p.endswith("open.json") else save_(p, *a, **k)
 try:
@@ -328,7 +328,7 @@ check("the panel cut off between the two writes: the setup is on disk before the
 box6(mr(one)); got = [sync6(), sync6({**own, "host": "h"})]
 check("a new box, the copy knows another setup of it (two nodes that swapped names): the node's own counts", got[0][0] == {"ask": 1} and got[1][1] == off and got[1][0]["domains"] == [two], got)
 box6(mr(two, "b" * 32)); sync6(); check("…of the same name: links go on being given it", sync6(own)[1] == {**own, "live": two})
-box6(mr(one), mrtt=["n1"]); check("the same box: the list named it, the copy's is sent", sync6()[0]["domains"] == [one])
+box6(mr(one), mrtt=["n1"]); check("the same box: the list named it, the copy's is sent", (sync6()[0] or {}).get("domains") == [one])
 bare = {**sn6, "csqtt": []}
 box6(mr(one), mrtt=["n1"]); got = [sync6(snap=bare)[0], sync6(snap=bare)[0]]
 check("a first report without its MRTT server: nothing is said, nothing removed", got == [None, None], got)
@@ -341,7 +341,7 @@ def moved(first=False):
     if first:
         P.restore_take_in(D6, J(S6 + "/nodes.json"), "n2", "n2", {"interfaces": {}, "mrtt_calls": {}}, P.roster_view(S6 + "/users.json")[0])
     sync6(); sync6(own); n = J(S6 + "/nodes.json")
-    return n["n1"]["mrtt_srv"]["domains"], n["n2"].get("mrtt_srv")
+    return (n["n1"].get("mrtt_srv") or {}).get("domains"), n["n2"].get("mrtt_srv")
 check("a name that moved to this node since the copy is on no other node any more", [moved(), moved(True)] == [([two], None)] * 2, [moved(), moved(True)])
 box6(); n6 = J(S6 + "/nodes.json"); n6["n1"]["csqtt"] = {"csqtt1": {"iface": "csqtt1", "line": "mrtt"}}; json.dump(n6, open(S6 + "/nodes.json", "w")); sync6(); sync6(own)
 got = P.restore_open_view(D6)["calls"]; n6 = J(S6 + "/nodes.json"); n6["n1"]["csqtt"]["csqtt1"]["mrtt_calls"] = {"def": "server"}; P.nodes_save(S6 + "/nodes.json", n6)
