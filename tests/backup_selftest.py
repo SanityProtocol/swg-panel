@@ -3,6 +3,7 @@ that a cut-off making leaves nothing behind. Drives the panel's own functions on
 
 Run: python3 tests/backup_selftest.py      (0 = pass)
      --perturb       the sum is not compared: a damaged file must then pass, and the gate go red
+     --perturb-seen  a rebuild does not read what was kept of a node that has not reported
      --perturb-size  an appended file is read to its end, not to the size it had at the moment of the copy
 """
 import gzip, hashlib, importlib.machinery, importlib.util, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
@@ -22,6 +23,7 @@ def check(name, ok, detail=""):
 src = open(PANEL, encoding="utf-8").read()
 for flag, old, new in (
         ("--perturb", 'if not hmac.compare_digest(_backup_sum(f, line, key).encode(), str(head.get("sum")).encode()):', "if False:"),
+        ("--perturb-seen", "snaps.get(nid) or load_json(os.path.join(_backup_state_dir(deps), \"nodes-seen.json\"), {}).get(nid) or {}", "snaps.get(nid) or {}"),
         ("--perturb-size", "got.append((arc, t, os.path.getsize(t)))", "got.append((arc, path, os.path.getsize(path)))")):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
@@ -73,6 +75,28 @@ check("every file is as it was", all(got.get(n) == t.encode() for n, t in FILES.
 check("the counts are right", man["counts"] == {"users": 2, "devices": 3, "nodes": 1}, man["counts"])
 check("the file is owner-only", os.stat(a).st_mode & 0o777 == 0o600)
 check("nothing is left behind", os.listdir(B) == [], os.listdir(B))
+
+# what only a node's report says: kept with the copy, and still there for a node that has not reported since the start
+seen = lambda: json.load(open(S + "/nodes-seen.json"))["n1"]
+tp = {"service": "vk-turn-proxy-amurcanov-56002", "listen": "192.0.2.1:56002", "connect": "127.0.0.1:51820", "params": "-wrap-key k", "title": "T"}
+deps["node_snaps"] = {"n1": {"interfaces": {}, "node_ips": ["192.0.2.1"], "wdtt": [{"iface": "wdtt1", "server_pub": "S", "passwords": {"x": {}}}],
+                             "turn_proxies": [dict(tp, active="active")]}, "gone": {"interfaces": {}}}
+P.backup_make(deps, a)
+kept = {"node_ips": ["192.0.2.1"], "wdtt": [{"iface": "wdtt1", "server_pub": "S"}], "turn_proxies": [tp]}
+check("the copy has each node's call proxies and server keys, as last reported", json.loads(entries(a)["nodes-seen.json"]) == {"n1": kept}, entries(a).get("nodes-seen.json"))
+check("…and the file is owner-only", os.stat(S + "/nodes-seen.json").st_mode & 0o777 == 0o600)
+deps["node_snaps"] = {}
+P.backup_make(deps, a)
+check("a node that has not reported since the panel's start keeps them", seen() == kept, seen())
+vault = {"ivk_pub": "V", "ivk_enabled": True}
+P.save_sub_vault(deps, vault)
+rec = {"name": "msk", "wdtt": {"wdtt1": {"listen": "192.0.2.1:56000", "key_blob": {"pub": "S", "ct": "x", "vault": "V"}}}}
+plan = P.rebuild_plan(deps, {"n1": rec}, "n1", {}, {})
+check("a rebuild with no report installs the call proxy again", [t["service"] for t in plan["turn"]] == [tp["service"]] and plan["turn"][0]["params"] == tp["params"], plan["turn"])
+check("…and does not call a WDTT server lost whose key the vault has", plan["needs_vault"] == ["wdtt1"] and not plan["no_escrow"], plan["no_escrow"])
+for n in ("nodes-seen.json", "subs/vault.json"):
+    os.unlink(os.path.join(S, n))
+open(S + "/subs/vault.json", "w").write(FILES["subs/vault.json"])
 
 # one moment: stores change and a log grows between taking the files and packing them
 real = P._backup_counts

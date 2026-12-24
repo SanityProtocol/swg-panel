@@ -557,6 +557,14 @@ and keeps the last seven, but those are lost together with the server.
 3. Users' connections lead to the nodes and go on working. Only subscription links have to be given out again, if they led
    to the old address.
 
+**The server of a node is gone too, or it was the same server**
+
+1. First bring the panel back, as described above.
+2. Open the node, press "Restore or migrate" and run its command on the new server.
+3. When the panel asks for the old password or the encryption key, enter it: the node's keys come back with it. Without it
+   everyone on that node needs a new connection.
+4. If connections lead to the server's address, not to a domain, and the address is new, give them out again.
+
 **The panel does not start, so it has no page.** Copy the file to its server under exactly this name:
 `/root/restore.swgbackup`. Delete it there once the panel is back. With the panel installed without Docker:
 

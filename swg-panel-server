@@ -15399,7 +15399,7 @@ def rebuild_plan(deps, nodes, nid, snaps, seen, assume=None, supersede=None):
     it will do with the request; §4's limits stand unchanged and the fingerprint's `cannot_predict` is where
     that is said out loud. A prediction is not a promise.
     """
-    snap = (snaps.get(nid) or {})
+    snap = snaps.get(nid) or load_json(os.path.join(_backup_state_dir(deps), "nodes-seen.json"), {}).get(nid) or {}
     ls = (seen or {}).get(nid)
     # the SAME injectable clock api() uses — a module-level time.time() here would quietly ignore a test's
     # pinned clock and make "was this node reporting" answer differently inside the plan than outside it
@@ -45121,7 +45121,7 @@ BACKUP_RETRY_S = 3600           # after a night's copy failed
 BACKUP_JOB_KEEP = 600           # s a file made for a download stays after its making or its last download
 BACKUP_PW_MIN, BACKUP_PW_MAX = 8, 200
 BACKUP_SPARE = 64 * 1024 * 1024 # free space a copy leaves on the disk
-BACKUP_STATE_FILES = ("events.jsonl", "turn-holds.json", "turn-roster.json", "mrtt-version.json", "turn-ips.json")
+BACKUP_STATE_FILES = ("events.jsonl", "turn-holds.json", "turn-roster.json", "mrtt-version.json", "turn-ips.json", "nodes-seen.json")
 _BACKUP_NIGHT_RE = re.compile(r"^nightly-(\d{4}-\d{2}-\d{2})\.swgbackup\Z")
 _BACKUP_BUSY = threading.Lock()  # one copy is made at a time
 _BACKUP_JOBS = {}               # id -> {phase: making|ready|failed, name, path, size, err, at}
@@ -45172,6 +45172,26 @@ def backup_sources(deps, nowv=None):
     return [(a, p) for a, p in out if os.path.isfile(p)]
 
 
+def nodes_seen_keep(deps):
+    """nodes-seen.json: what only a node's report says and a rebuild of it needs, kept with each copy. After a restore, or
+    a panel's start while the node is gone, there is no report: its call proxies (the panel records none) would not be
+    installed again, and a WDTT server whose key the vault has would be called lost. A node that has not reported keeps
+    what was kept of it."""
+    path = os.path.join(_backup_state_dir(deps), "nodes-seen.json")
+    was, snaps, out = load_json(path, {}), deps.get("node_snaps") or {}, {}
+    for nid in nodes_load(deps["nodes_path"]):
+        s = snaps.get(nid)
+        if isinstance(s, dict) and isinstance(s.get("interfaces"), dict):
+            out[nid] = {"node_ips": s.get("node_ips") or [],
+                        "wdtt": [{k: w.get(k) or "" for k in ("iface", "server_pub")} for w in s.get("wdtt") or [] if isinstance(w, dict)],
+                        "turn_proxies": [{k: t[k] for k in ("service", "listen", "connect", "params", "title", "bind_ip") if t.get(k)}
+                                         for t in s.get("turn_proxies") or [] if isinstance(t, dict)]}
+        elif isinstance(was, dict) and was.get(nid):
+            out[nid] = was[nid]
+    if out != was:
+        atomic_write(path, json.dumps(out) + "\n")          # 0600: a proxy's params hold its key
+
+
 def _backup_take(deps, into):
     """Every source as it is at ONE moment, under numbered names in `into`: [(name, path, size)]. Under _api_lock no store
     changes, under the ledger's flush lock no history file does. A hard link takes the moment without reading a byte: every
@@ -45185,6 +45205,7 @@ def _backup_take(deps, into):
         if not LEDGER._flush_lock.acquire(timeout=5):
             raise BackupError("busy")
         try:
+            nodes_seen_keep(deps)
             for i, (arc, path) in enumerate(backup_sources(deps)):
                 t = os.path.join(into, str(i))
                 try:

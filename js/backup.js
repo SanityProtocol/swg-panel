@@ -251,7 +251,7 @@ function RestoreSheet({ start, sections }) {
 }
 
 // ── how to restore ───────────────────────────────────────────────────────────────────────────────────────────
-// The same three cases, in the same words, as README.md / README.ru.md "Backups".
+// The same four cases, in the same words, as README.md / README.ru.md "Backups".
 const HELP = [
   [() => T("I broke something"), [
     () => T("“Restore from a backup”, the last good copy."),
@@ -267,6 +267,11 @@ const HELP = [
     () => T("The same, but without the domain."),
     () => T("After the restore, run on each node the command the panel shows."),
     () => T("Users' connections lead to the nodes and go on working. Only subscription links have to be given out again, if they led to the old address.")]],
+  [() => T("The server of a node is gone too, or it was the same server"), [
+    () => T("First bring the panel back, as described above."),
+    () => T("Open the node, press “Restore or migrate” and run its command on the new server."),
+    () => T("When the panel asks for the old password or the encryption key, enter it: the node's keys come back with it. Without it everyone on that node needs a new connection."),
+    () => T("If connections lead to the server's address, not to a domain, and the address is new, give them out again.")]],
 ];
 
 function RestoreHelp() {
@@ -286,7 +291,8 @@ function AfterRestore({ o }) {
   return html`${away && slow ? html`<div class="bk-sub">${T("Nodes back: {v1} of {v2}", { v1: o.nodes.length - away, v2: o.nodes.length })}</div>
     ${o.nodes.map((n, i) => html`<div class="bk-row" key=${i}><span class=${"bk-dot" + (n.back ? " on" : "")}></span><span class="g">${n.name}</span><span class="q">${n.back ? T("bk|connected") : T("not back yet")}</span></div>`)}
     ${o.url ? html`<p class="bk-p" style="margin-top:12px">${T("The others look for the panel at its old address. Run one command on each of them, it is the same for all:")}</p>
-      <div class="bk-cmd">${cmd}</div><div class="bk-act"><button class="btn btn-mini" onClick=${() => copyText(cmd)}>${T("Copy")}</button></div>` : null}` : null}
+      <div class="bk-cmd">${cmd}</div><div class="bk-act"><button class="btn btn-mini" onClick=${() => copyText(cmd)}>${T("Copy")}</button></div>
+      <p class="bk-p" style="margin-top:12px">${T("Is a node's own server gone too? Then open the node and press “Restore or migrate”.")}</p>` : null}` : null}
     ${(o.calls || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("MRTT calls from the server: the backup does not know who gets them. Choose it again on {v1}.", { v1: o.calls.join(", ") })}</span></div>` : null}
     ${(o.exits || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("Exits found on the nodes that are not in the backup. They are switched off, you can switch them on in “WARP & exits”.")}
       ${o.exits.map((x, i) => html`<div key=${i} style="margin-top:4px">${x.node} / ${x.label || exitDefaultTitle(x)}${x.bare ? ": " + T("enter its settings again") : ""}</div>`)}</span></div>` : null}
