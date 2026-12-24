@@ -1625,7 +1625,7 @@ export const STR = {
   "In the backup": "В копии",
   "Not included": "Не войдёт",
   "subscriptions, routes, settings, traffic by day": "подписки, маршруты, настройки, трафик по дням",
-  "the panel's sign-in and 2FA codes, the nodes' own keys (they stay on the nodes), detailed graphs older than {v1}": "вход в панель и коды 2FA, ключи самих нод (они остаются на нодах), подробные графики, которым больше {v1}",
+  "the panel's sign-in and 2FA codes, the nodes' own keys (they stay on the nodes), detailed graphs older than {v1} days": "вход в панель и коды 2FA, ключи самих нод (они остаются на нодах), подробные графики, которым больше {v1} дней",
   "Password on the file": "Пароль на файл",
   "With a password": "С паролем",
   "Without a password": "Без пароля",
