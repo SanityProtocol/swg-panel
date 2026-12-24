@@ -43,6 +43,9 @@ Hermetic (node for [6]). Run: python3 tests/turn_multi_clients_selftest.py   (0 
      --perturb-wsvawg WINGS V's AmneziaWG link names the WireGuard backend → RED in [8]
      --perturb-dv31   DefaultVPN is offered on an AmneziaWG 3.1 card → RED in [8]
      --perturb-dvlast DefaultVPN stands after AmneziaVPN, so an iPhone starts on an app its App Store may not have → RED in [8]
+     --perturb-rlteams Rawline's profiles do not ask for VK Teams → RED in [6]
+     --perturb-rlver   the note about the first version without a VK account keeps a bare {ver} → RED on its check
+     --perturb-rlhash  Rawline's csqtt profile carries the VK hashes, which it takes instead of VK Teams → RED in [6]
      --perturb-mcapknob FreeTurn's knobs offer "Manual captcha" again → RED in [3]
      --perturb-mcap   a saved `mcap` is written into the freeturn:// link again → RED in [6]
      --perturb-relkey the release cache is keyed by repository alone again (TARVIS's two releases collide) → RED in [4]
@@ -75,6 +78,9 @@ PLANTS = {
     "--perturb-wsvawg": ("turn-artifacts.js", "{ ver: 1, type: 3, backend: 8, awg:", "{ ver: 1, type: 3, backend: 4, awg:"),
     "--perturb-dv31": ("sub.js", "var WG_NO_31 = { defaultvpn: 1 };", "var WG_NO_31 = {};"),
     "--perturb-dvlast": ("sub.js", 'awg: ["defaultvpn", "amneziavpn",', 'awg: ["amneziavpn", "defaultvpn",'),
+    "--perturb-rlteams": ("turn-artifacts.js", "    prof.prefer_teams = true;", ""),
+    "--perturb-rlver": ("sub.js", '.replace("{ver}", subOs() === "android" ? "1.2.6" : "1.2.5")', ""),
+    "--perturb-rlhash": ("turn-artifacts.js", "text: rawlineLink({ type: \"csqtt\",", "text: rawlineLink({ type: \"csqtt\", hashes: hs,"),
     "--perturb-mcapknob": ("swg-panel-server", '{"key": "dnss", "type": "text", "default": "", "label": "Custom DNS",',
                            '{"key": "mcap", "type": "bool", "default": False, "label": "Manual captcha"}, {"key": "dnss", "type": "text", "default": "", "label": "Custom DNS",'),
     "--perturb-mcap":  ("turn-artifacts.js", 'if (dnss) o.dnss = dnss;', 'if (dnss) o.dnss = dnss; if (csBool(cs, "mcap", false)) o.mcap = true;'),
@@ -224,19 +230,23 @@ JS = r"""
 global.window = global; require(process.argv[1]); const T = global.SWGTurn;
 const conf = "[Interface]\nPrivateKey = a\nAddress = 10.0.0.5/32\n[Peer]\nPublicKey = b\nEndpoint = 1.2.3.4:51820\nAllowedIPs = 0.0.0.0/0\n";
 const tp = { service: "free-turn", listen: "1.2.3.4:56009", wrap_key: "ab".repeat(32), params: "-obf-profile rtpopus" };
+const prof = a => JSON.parse(Buffer.from(a.text.slice("rawline://add/".length), "base64url").toString());
 const dec = l => JSON.parse(Buffer.from(l.replace(/^freeturn:\/\//, "").replace(/-/g, "+").replace(/_/g, "/"), "base64").toString());
 const vk = ["https://vk.ru/call/join/abc"], out = {};
 for (const [k, cs] of [["none", {}], ["auto", {transport: "auto"}], ["tcp", {transport: "tcp"}]]) {
-  const a = T.artifact(conf, tp, "", cs, vk, "rawline"); out[k] = { t: dec(a.text).transport || null, app: a.app, vk: dec(a.text).vk, emb: a.vkEmbedded }; }
+  const a = T.artifact(conf, tp, "", cs, vk, "rawline"), p = prof(a); out[k] = { t: p.relay_transport || null, app: a.app, vk: a.vkMissing }; out.ftProf = p; }
+out.ftSame = dec(T.artifact(conf, tp, "", { transport: "tcp", n: 7, spc: 3, dns: "doh", dnss: "9.9.9.9" }, vk, "freeturn", "Анна").text);
+out.ftAll = prof(T.artifact(conf, tp, "", { transport: "tcp", n: 7, spc: 3, dns: "doh", dnss: "9.9.9.9" }, vk, "rawline", "Анна"));
 out.freeturn = dec(T.artifact(conf, tp, "", {}, vk, "freeturn").text).transport || null;
-out.mcap = ["freeturn", "rawline"].map(c => "mcap" in dec(T.artifact(conf, tp, "", { mcap: true, dnss: "9.9.9.9" }, vk, c).text));
+out.mcap = ["mcap" in dec(T.artifact(conf, tp, "", { mcap: true, dnss: "9.9.9.9" }, vk, "freeturn").text), "manual_captcha" in prof(T.artifact(conf, tp, "", { mcap: true }, vk, "rawline"))];
 out.mcapDnss = dec(T.artifact(conf, tp, "", { mcap: true, dnss: "9.9.9.9" }, vk, "freeturn").text).dnss || null;
 const w = { password: "p", endpoint_host: "1.2.3.4", vk_links: ["https://vk.ru/call/join/h1"] };
-out.wdttRawline = T.wdttArtifact(w, "rawline").text; out.wdttMcrf = T.wdttArtifact(w, "wdttplus").text;
+out.wdttRawline = prof(T.wdttArtifact({ ...w, name: "Анна" }, "rawline")); out.wdttVk = T.wdttArtifact({ ...w, vk_links: [] }, "rawline").vkMissing; out.wdttMcrf = T.wdttArtifact(w, "wdttplus").text;
 const c = { host: "1.2.3.4", port: 46000, password: "p", vk_links: ["https://vk.ru/call/join/AbCdEfGhIjKlMnOp12"] };   // a hash our app takes (≥ 16)
 out.c25 = [T.csqttArtifact(c, "rawline", "2.5"), T.csqttArtifact(c, "wdttplus", "2.5")].map(a => !!(a.src && a.buildAsync));
+out.csProf = prof(T.csqttArtifact({ ...c, name: "Анна", calls: "hashes", srv_teams: ["https://calls.myteam.mail.ru/join/AbCdEfGhIjKlMnOp12"], prov: "dion" }, "rawline", "2.5"));
 out.c21 = T.csqttArtifact(c, "wdttplus", "2.1").text; out.c21other = T.csqttArtifact(c, "lalune", "2.1").text;
-out.c25src = [T.csqttArtifact(c, "rawline", "2.5").src, T.csqttArtifact(c, "wdttplus", "2.5").src];
+out.c25src = T.csqttArtifact(c, "wdttplus", "2.5").src;
 out.cvk = [T.csqttArtifact(c, "rawline", "2.5"), T.csqttArtifact(c, "wdttplus", "2.5"), T.csqttArtifact(c, "wdttplus", "2.1"),
            T.csqttArtifact({ ...c, vk_links: [] }, "rawline", "2.5"), T.csqttArtifact({ ...c, vk_links: [] }, "wdttplus", "2.1")].map(a => a.vkMissing);
 out.gens = Object.fromEntries(["2.1.9-4", "2.0.1", "2.1.5", "2.4.0"].map(v => [v, (T.csqttArtifact({ ...c, version: v }, "wdttplus", "2.1").text.match(/mcrf_generation=([^&]*)/) || [])[1] || null]));
@@ -255,17 +265,25 @@ if o:
     check("Rawline, nothing saved → transport=udp", o["none"]["t"] == "udp", o["none"])
     check("…\"auto\" saved → udp too", o["auto"]["t"] == "udp", o["auto"])
     check("…tcp saved → tcp", o["tcp"]["t"] == "tcp", o["tcp"])
-    check("…named Rawline, the VK call link inside", o["none"]["app"] == "Rawline" and o["none"]["vk"] == "https://vk.ru/call/join/abc"
-          and o["none"]["emb"] is True, o["none"])
+    check("…named Rawline, and no VK link asked for", o["none"]["app"] == "Rawline" and o["none"]["vk"] is False, o["none"])
     check("FreeTurn's own link unchanged (no transport: the app's udp)", o["freeturn"] is None, o["freeturn"])
     check("a stale saved `mcap` (a panel saved before 1.8.12) reaches neither FreeTurn's nor Rawline's link; the knob beside it still does",
           o["mcap"] == [False, False] and o["mcapDnss"] == "9.9.9.9", (o["mcap"], o["mcapDnss"]))
-    check("WDTT: Rawline the colon form, MCRF wdtt://connect", o["wdttRawline"].startswith("wdtt://1.2.3.4:") and o["wdttMcrf"].startswith("wdtt://connect?"),
-          (o["wdttRawline"], o["wdttMcrf"]))
-    check("csqtt 2.5: both sealed; 2.1: MCRF the plain link", o["c25"] == [True, True] and o["c21"].startswith("csqtt://connect?v=2"), (o["c25"], o["c21"]))
-    check("…Rawline and MCRF get the csqtt link WITH the user's VK hashes again (card calls, 1.8.13: MCRF refuses a link without; "
+    check("Rawline on WDTT: the plain-WDTT profile its importer makes of the colon link, in VK Teams mode; MCRF wdtt://connect",
+          o["wdttRawline"] == {"type": "wdttplus", "legacy": True, "tag": "Анна", "server": "1.2.3.4", "server_port": 56000, "wg_port": 56001,
+                               "local_port": 9000, "password": "p", "hashes": "h1", "prefer_teams": True}
+          and o["wdttVk"] is False and o["wdttMcrf"].startswith("wdtt://connect?"), (o["wdttRawline"], o["wdttVk"], o["wdttMcrf"]))
+    check("…on csqtt 2.5: its csqtt profile in VK Teams mode — no hash (it would take them instead), none of csqtt 2.6's words",
+          o["csProf"] == {"type": "csqtt", "csqtt_version": "2.5.0", "tag": "Анна", "server": "1.2.3.4", "server_port": 46000, "password": "p", "prefer_teams": True}, o["csProf"])
+    fa, fs, vk = o["ftAll"], o["ftSame"], "https://vk.ru/call/join/abc"
+    check("…on FreeTurn: every value of the freeturn:// link under its importer's name, the VK calls with them (a version before VK Teams needs them), in VK Teams mode",
+          fa == {"type": "freeturn", "name": fs["name"], "server": "1.2.3.4", "server_port": 56009, "provider": fs["provider"], "relay_transport": "tcp",
+                 "obf_profile": fs["obf"], "obf_key": fs["key"], "client_id": fs["cid"], "dns_mode": "doh", "dns_servers": "9.9.9.9", "threads": 7,
+                 "streams_per_cred": 3, "wg_config": fs["wg"], "links": vk, "prefer_teams": True} and fs["vk"] == vk, (fa, fs))
+    check("csqtt 2.5: MCRF's sealed, Rawline's a profile; 2.1: MCRF the plain link", o["c25"] == [False, True] and o["c21"].startswith("csqtt://connect?v=2"), (o["c25"], o["c21"]))
+    check("…MCRF gets the csqtt link WITH the user's VK hashes again (card calls, 1.8.13: MCRF refuses a link without; "
           "2.5 sealed, 2.1 plain) and none of our own app's keys; only MCRF warns, and only with no VK link",
-          o["c25src"][0] == o["c25src"][1] == "connect?v=2&host=1.2.3.4&peer=46000&password=p&hashes=AbCdEfGhIjKlMnOp12"
+          o["c25src"] == "connect?v=2&host=1.2.3.4&peer=46000&password=p&hashes=AbCdEfGhIjKlMnOp12"
           and o["c21"].startswith("csqtt://connect?v=2&host=1.2.3.4&peer=46000&password=p&hashes=AbCdEfGhIjKlMnOp12&")
           and "hashes=AbCdEfGhIjKlMnOp12" in o["c21other"]
           and o["cvk"] == [False, False, False, False, True], (o["c25src"], o["c21"], o["cvk"]))
@@ -359,6 +377,9 @@ check("…and an intent link arms no download timer of its own (the browser's fa
 check("the 2.5 notes ride the download bubble on a 2.5 / 2.6 server only: Rawline's caveat, the iPhone app's build 486",
       'var note25 = cd.line !== "2.5" ? "" : cga.cid === "rawline" ? "rawlineNote25" : cga.cid === "vkturnproxy" ? "iosNote25" : "";' in sub
       and "if (note25) cshown.note = t(note25)" in sub and all("486" in l for l in sub.splitlines() if l.strip().startswith("iosNote25:")))
+check("Rawline's note names the first version that needs no VK account on csqtt (RawlineMobile 1.2.6, Rawline 1.2.5), in both languages",
+      all("{ver}" in l and "VK" in l for l in sub.splitlines() if l.strip().startswith("rawlineNote25:"))
+      and '.replace("{ver}", subOs() === "android" ? "1.2.6" : "1.2.5")' in sub)
 check("MCRF in both WG/AWG lists", '"amneziawg", "mcrf", ' in sub and '"wireguard", "mcrf", ' in sub)
 check("a download note can be per OS (MCRF's Android one is not shown on Windows)", 'dnotes[ga.cid + "@" + ga.platform]' in sub)
 fq = sub[sub.index("  function appScans("):]

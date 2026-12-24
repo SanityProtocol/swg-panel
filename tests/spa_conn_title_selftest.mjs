@@ -175,7 +175,8 @@ const ft = a => JSON.parse(Buffer.from(a.text.slice("freeturn://".length), "base
 check("FreeTurn: blank server name → the title", ft(art(TPF, "freeturn", {}, T1)).name === T1, ft(art(TPF, "freeturn", {}, T1)).name);
 check("…its own server name wins", ft(art(TPF, "freeturn", { serverName: "Own" }, T1)).name === "Own");
 check("…no title: byte for byte as before", art(TPF, "freeturn", {}, "").text === art(TPF, "freeturn", {}).text && !("name" in ft(art(TPF, "freeturn", {}))));
-check("Rawline (its freeturn:// link): the title", ft(art(TPF, "rawline", {}, T1)).name === T1);
+const rlp = a => JSON.parse(Buffer.from(a.text.slice("rawline://add/".length), "base64url").toString("utf8"));
+check("Rawline (its FreeTurn profile): the title", rlp(art(TPF, "rawline", {}, T1)).name === T1 && !("name" in rlp(art(TPF, "rawline", {}))));
 const vk = async a => JSON.parse(gunzipSync(Buffer.from((await a.buildAsync()).slice("VKTGZ:".length), "base64")).toString("utf8"));
 const TPM = { service: "vk-turn-proxy-MYSOREZ-56007", listen: "203.0.113.7:56007", connect: "127.0.0.1:51820", wrap_key: "" };
 check("vktgz: the profile's name is the title", (await vk(art(TPM, "vktgz", {}, T1))).name === T1);
@@ -189,12 +190,13 @@ const wt1 = await wturn(art(TPW, "wingsv", {}, T1)), wt0 = await wturn(art(TPW, 
 check("WINGS V: its VK TURN profile's Turn.title (field 23) is the title", wt1[23] && Buffer.from(wt1[23]).toString("utf8") === T1, wt1[23] && Buffer.from(wt1[23]).toString("utf8"));
 check("…none: no field 23", !(23 in wt0));
 const W2 = { password: "pw", endpoint_host: "5.6.7.8", dtls_port: "56000", wg_port: "56001", tun_port: "9000", vk_hash: "H" };
-const rw = SWGTurn.wdttArtifact({ ...W2, name: T1 }, "rawline").text;
-check("Rawline's colon wdtt:// link: #<title>, escaped", rw === SWGTurn.wdttArtifact(W2, "rawline").text + "#" + encodeURIComponent(T1), rw);
+const rw = rlp(SWGTurn.wdttArtifact({ ...W2, name: T1 }, "rawline"));
+check("Rawline's WDTT profile: its tag is the title; none: no tag", rw.tag === T1 && !("tag" in rlp(SWGTurn.wdttArtifact(W2, "rawline"))), rw);
+const rc = rlp(SWGTurn.csqttArtifact({ ...INP, name: T1 }, "rawline", "2.5"));
+check("Rawline's csqtt profile: the same", rc.tag === T1 && !("tag" in rlp(SWGTurn.csqttArtifact(INP, "rawline", "2.5"))), rc);
 check("…the same link for the WDTT app keeps no fragment", !SWGTurn.wdttArtifact({ ...W2, name: T1 }, "wdtt").text.includes("#"));
 // Rawline on an MRTT server gets its own profile (rawline://add/ + JSON, 1.8.13 card apps), named as its mrtt:// import
 // names one: the link's name, else «MRTT <host>» (Rawline mrtt.cpp, RawlineMobile Mrtt.kt)
-const rlp = a => JSON.parse(Buffer.from(a.text.slice("rawline://add/".length), "base64url").toString("utf8"));
 const rl1 = rlp(SWGTurn.csqttArtifact({ ...INP, name: T1 }, "rawline", "mrtt")), rl0 = rlp(SWGTurn.csqttArtifact(INP, "rawline", "mrtt"));
 check("Rawline's MRTT profile: its tag is the title", rl1.tag === T1, rl1);
 check("…none: «MRTT <host>», and nothing else in the profile moves", rl0.tag === "MRTT 1.2.3.4"

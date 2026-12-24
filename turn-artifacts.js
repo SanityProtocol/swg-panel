@@ -302,6 +302,9 @@
     }).join("\n");
   }
   function freeturnLink(tp, rawConf, vkLinks, cs, fork, title) {
+    return "freeturn://" + b64urlUtf8(JSON.stringify(freeturnPayload(tp, rawConf, vkLinks, cs, fork, title)));
+  }
+  function freeturnPayload(tp, rawConf, vkLinks, cs, fork, title) {
     var wg = freeturnConf(String(rawConf || "").replace(/^([ \t]*Endpoint[ \t]*=).*$/m, "$1 127.0.0.1:9000"));
     var cf = parseFullConf(rawConf);
     var o = { v: 1, provider: "vk", peer: tp.listen || "" };        // key order matches FreeturnLink.encode()
@@ -352,7 +355,18 @@
     var addr = String(cf.address || "").split("/")[0];
     o.cid = "swg-" + (addr || (tp.listen || "")).replace(/[^0-9A-Za-z]+/g, "-");
     o.wg = wg;
-    return "freeturn://" + b64urlUtf8(JSON.stringify(o));
+    return o;
+  }
+  // Rawline / RawlineMobile in VK Teams mode (1.8.14; the operator, 2026-12-16: by default). Their setting for how a relay gets
+  // its TURN is «Аккаунт VK» out of the box, and no link of theirs says otherwise — only a profile does (`prefer_teams`), and
+  // rawline://add/ takes one on both (as the MRTT branch of csqttArtifact). So a link for them is the profile their importer
+  // makes of the plain link (freeturn.cpp, wdttplus.cpp, csqtt.cpp; Freeturn.kt, WdttPlus.kt, Csqtt.kt), value for value. The
+  // VK calls stay in FreeTurn's and WDTT's: this mode passes over them, and a version older than Rawline 1.2.5 / RawlineMobile
+  // 1.2.6, which does not know `prefer_teams`, needs them as before. A csqtt profile that brings its own calls takes them
+  // INSTEAD of VK Teams (csqtt.cpp Prepare ownHashes, CarrierPlan.kt ownsCsqttAccess) — so it carries none.
+  function rawlineLink(prof) {
+    prof.prefer_teams = true;
+    return "rawline://add/" + b64urlUtf8(JSON.stringify(prof));   // a field left undefined is not written
   }
 
   // ── MYSOREZ / cacggghp VKTGZ profile ── the MYSOREZ VK TURN Proxy Android app (MYSOREZ/vk-turn-proxy-android)
@@ -655,16 +669,17 @@
         text: freeturnLink(tp, baseConf, ftLinks, cs, fork, title) };
     }
     if (enc === "rawline") {
-      // Rawline (desktop) / RawlineMobile (ttrroyy) read the same freeturn:// link, every key we write (Rawline
-      // freeturn.cpp:72-90, RawlineMobile Freeturn.kt:80-113) — but a link with no `transport` puts their relay on tcp, where
-      // the FreeTurn app's default is udp. So nothing saved (the sub page hands only saved values) or "auto" → udp
-      // (operator, 2026-11-24); a saved tcp stays tcp. Own label + hint: the peer sheet shows them (peer-ui.js).
+      // Rawline (desktop) / RawlineMobile (ttrroyy) read every key of the freeturn:// link (freeturn.cpp, Freeturn.kt ParseFromLink)
+      // — but one with no `transport` puts their relay on tcp, where the FreeTurn app's default is udp. So nothing saved (the sub
+      // page hands only saved values) or "auto" → udp (operator, 2026-11-24); a saved tcp stays tcp.
       var csR = {}; for (var ck in cs) if (Object.prototype.hasOwnProperty.call(cs, ck)) csR[ck] = cs[ck];
       if (!csR.transport || csR.transport === "auto") csR.transport = "udp";
-      return { fork: fork, app: "Rawline", label: clientLabel(fork, "rawline"), ext: "txt", uri: true, qr: true, vkMissing: vkMissing, enc: enc,
-        vk: true, vkLinks: vkList, vkEmbedded: true,
-        hint: "Paste the freeturn:// link into Rawline (Server → Add profile from clipboard) or RawlineMobile (Add profile → Import from clipboard), or scan the QR in RawlineMobile — it carries the VK call link and the whole config.",
-        text: freeturnLink(tp, baseConf, vkList, csR, fork, title) };
+      var fp = freeturnPayload(tp, baseConf, vkList, csR, fork, title), at = /^\[?(.*?)\]?:(\d+)$/.exec(fp.peer) || [];
+      return { fork: fork, app: "Rawline", label: clientLabel(fork, "rawline"), ext: "txt", uri: true, qr: true, vkMissing: false, enc: enc,
+        hint: "Open the link in Rawline / RawlineMobile, or scan the QR.",
+        text: rawlineLink({ type: "freeturn", name: fp.name, server: at[1] || fp.peer, server_port: +at[2] || 56000, provider: fp.provider,
+          relay_transport: fp.transport, tunnel_mode: fp.mode, obf_profile: fp.obf, obf_key: fp.key, client_id: fp.cid, dns_mode: fp.dns,
+          dns_servers: fp.dnss, threads: fp.n, streams_per_cred: fp.spc, kcp: fp.kcp, links: fp.vk, wg_config: fp.wg }) };
     }
     // sidecar forks (cacggghp / Moroka8 / unknown): WG dials the local client on :9000
     var sidecar = baseConf.replace(/^([ \t]*Endpoint[ \t]*=).*$/m, "$1 127.0.0.1:9000");
@@ -827,12 +842,14 @@
         uri: true, qr: false, vkMissing: vkMissing, enc: enc,
         hint: "Paste the wdtt:// link into PWDTT — «Добавление VK профиля».", text: uriI };
     }
+    if (enc === "rawline")   // `legacy` = the plain WDTT profile their colon link makes; the title is its name
+      return { fork: "WDTT", app: "Rawline", label: "WDTT via Rawline (rawline://add)", ext: "txt", uri: true, qr: true, vkMissing: false, enc: enc,
+        hint: "Open the link in Rawline / RawlineMobile, or scan the QR.",
+        text: rawlineLink({ type: "wdttplus", legacy: true, tag: w.name ? String(w.name) : undefined, server: host, server_port: +dtls,
+          wg_port: +wg, local_port: +tun, password: pass, hashes: vkHashes.join(",") }) };
     // colon wdtt:// — ALWAYS 6 fields (host:dtls:wg:tun:password:hash). Multiple hashes join with a comma at index 5.
     var vkh = vkHashes.join(",");
     var uri = "wdtt://" + host + ":" + dtls + ":" + wg + ":" + tun + ":" + pass + ":" + vkh;
-    // Rawline / RawlineMobile name a colon link by its fragment alone (wdttplus.cpp «[#name]», decoded; WdttPlus.kt) — the
-    // connection's title goes there for them. The other apps of this form get the link as it always was.
-    if (enc === "rawline" && w.name) uri += "#" + encodeURIComponent(String(w.name));
     return { fork: "WDTT", app: "WDTT", label: "WDTT via WDTT app (Android · WRAP)", ext: "txt", uri: true, qr: true, vkMissing: vkMissing, enc: enc,
       hint: "Scan the QR or open the wdtt:// link in the WDTT app (Android) or PWDTT (desktop).", text: uri };
   }
@@ -1005,6 +1022,11 @@
           vkMissing: false, hint: "Open the link in Rawline / RawlineMobile, or scan the QR.",
           text: "rawline://add/" + b64urlUtf8(JSON.stringify(prof)) };
       }
+      if (asClient === "rawline")
+        return { fork: "csqtt", app: "Rawline", label: "CSQTT via Rawline (rawline://add)", ext: "txt", uri: true, qr: true,
+          vkMissing: false, hint: "Open the link in Rawline / RawlineMobile, or scan the QR.",
+          text: rawlineLink({ type: "csqtt", csqtt_version: "2.5.0", tag: c.name ? String(c.name) : undefined, server: String(c.host || ""),
+            server_port: parseInt(c.port, 10) || 46000, password: String(c.password || "") }) };
       if (line === "mrtt") {
         // `src` names the scheme too: a sheet that caches the sealed link by `src` (js/peer-ui.js useCsqttCfg) seals again when
         // its server moves between 2.5 and MRTT — the payload alone is the same on both.

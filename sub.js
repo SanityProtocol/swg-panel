@@ -65,8 +65,9 @@
       csqSocksSteps: { linux:   ["1. Download *csq-socks* and open a *terminal* where it was saved", "2. Install it: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Run csq-socks set, paste the copied link and press Enter", "4. Run csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or csq-socks tun to send all traffic through the tunnel"],
                        windows: ["1. Download *csq-socks* and unpack the zip", "2. Open *PowerShell* in that folder", "3. Run .\\csq-socks set, paste the copied link and press Enter", "4. Run .\\csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or .\\csq-socks tun from an administrator PowerShell to send all traffic through the tunnel"] },
       laluneSteps25: ["1. Open *{app}*", "2. Add a profile and choose the *CSQTTR* protocol", "3. *Paste* the copied link", "4. Save, then connect"],
-      // Rawline / RawlineMobile on a csqtt 2.5 / 2.6 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes)
-      rawlineNote25: "On a {srv} server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app.",
+      // Rawline / RawlineMobile on a csqtt 2.5 / 2.6 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes) and
+      // the first version that takes VK Teams on csqtt: an older one has no call of its own in our link (turn-artifacts.js) and wants an account
+      rawlineNote25: "On a {srv} server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app. Version {ver} or newer connects without a VK account; an older one asks you to sign in to VK, so update it first.",
       // VK TURN Proxy (iPhone) on a csqtt 2.5 / 2.6 server: an older build adds it as a 2.1 one, which does not connect
       // a csqtt 2.6 server with both protections on: no app of this OS gets in
       guardNoApp: "There is no app for {os} that connects to this server yet. Open this page on another device.",
@@ -158,7 +159,7 @@
       csqSocksSteps: { linux:   ["1. Скачайте *csq-socks* и откройте *терминал* в папке, куда он сохранился", "2. Установите его: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Выполните csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или csq-socks tun, чтобы весь трафик шёл через туннель"],
                        windows: ["1. Скачайте *csq-socks* и распакуйте архив", "2. Откройте *PowerShell* в этой папке", "3. Выполните .\\csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните .\\csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или .\\csq-socks tun в PowerShell от имени администратора, чтобы весь трафик шёл через туннель"] },
       laluneSteps25: ["1. Откройте *{app}*", "2. Добавьте профиль и выберите протокол *CSQTTR*", "3. *Вставьте* скопированную ссылку", "4. Сохраните и подключитесь"],
-      rawlineNote25: "На сервере {srv} отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT.",
+      rawlineNote25: "На сервере {srv} отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT. Версия {ver} и новее подключается без аккаунта VK; более старая попросит войти в VK, поэтому сначала обновите её.",
       guardNoApp: "Приложения для {os}, которое подключается к этому серверу, пока нет. Откройте эту страницу на другом устройстве.",
       iosNote25: "Серверу {srv} нужна сборка {app} 486 или новее. Если ваша старее, обновите её в TestFlight и только потом открывайте ссылку.",
       dlNotes: { "mcrf@android": "Нужен Android 10 или новее. При первом запуске MCRF скачивает свои движки (для CSQTT / WDTT — около 11 МБ) — разрешите это." },
@@ -1470,11 +1471,11 @@
     document.removeEventListener("keydown", _liKey, true);
   }
   function _liKey(e) { if (e.key === "Escape") dismissHints(); }
-  // What Start hands the resolved app. Rawline and RawlineMobile register rawline://, and rawline://add/<base64url> imports
-  // any link they read: the desktop takes a JSON document there (an array of link strings — Rawline SubscriptionParser.cpp
-  // Parser::json), RawlineMobile any text (ProfileImport.kt document(), which rejects a string inside an array). So their
-  // csqtt 2.5, WDTT and FreeTurn links all open the app in one tap; the QR and the shown link stay the plain one.
-  // An MRTT server's link for Rawline already IS its rawline://add/ profile (turn-artifacts.js): it goes as it is.
+  // What Start hands the resolved app. Rawline and RawlineMobile register rawline://, and rawline://add/<base64url> imports a
+  // profile (a JSON object) or any link they read: the desktop takes the link inside a JSON array (Rawline
+  // SubscriptionParser.cpp Parser::json), RawlineMobile as text (ProfileImport.kt document(), which rejects a string inside an
+  // array). Every relay link of theirs is a rawline://add/ profile already (turn-artifacts.js, 1.8.14; MRTT's since 1.8.13)
+  // and goes as it is; a WireGuard / AmneziaWG .conf is wrapped here.
   // La Lune's Android app takes only lalune://<base64url of the link> (since 1.1.6-d339e03; it reads the line from the link
   // itself) — a scheme no other app takes, so it opens La Lune with no chooser.
   // 1.8.13 item 8: csqtt:// and wdtt:// are each taken by several Android apps (the CSQTT app, FOCSQ, MCRF, RawlineMobile;
@@ -2469,7 +2470,7 @@
           var cshown = {}; for (var ck in cga) cshown[ck] = cga[ck];
           if (cver) cshown.app = cga.app + " " + cver[1];
           var note25 = cd.line !== "2.5" ? "" : cga.cid === "rawline" ? "rawlineNote25" : cga.cid === "vkturnproxy" ? "iosNote25" : "";
-          if (note25) cshown.note = t(note25).replace("{srv}", csqttSrvName(cd)).replace("{app}", cga.app);
+          if (note25) cshown.note = t(note25).replace("{srv}", csqttSrvName(cd)).replace("{app}", cga.app).replace("{ver}", subOs() === "android" ? "1.2.6" : "1.2.5");
           node.appendChild(getAppRow(cshown));
         }
         ctrl.cliApp = false; ctrl.vktgz = false;         // csqtt client is an app, never a CLI/VKTGZ flow
@@ -3194,7 +3195,7 @@
       // freeturn/samosvalishe: the app imports the config via its scheme but CAN'T auto-receive the VK call link →
       // copy the primary VK link so the user can paste it, THEN fire the scheme (below) as usual.
       if (c.vkPrimary) { if (navigator.clipboard) navigator.clipboard.writeText(c.vkPrimary).catch(function () {}); showToast(t("vkCopied")); }
-      else if (c.copyOnOpen && navigator.clipboard) navigator.clipboard.writeText(c.payload || c.openUri).catch(function () {});   // csqtt: the link survives an install detour (the plain link: every app reads it, not only Rawline its rawline:// form)
+      else if (c.copyOnOpen && navigator.clipboard) navigator.clipboard.writeText(c.payload || c.openUri).catch(function () {});   // csqtt: the link survives an install detour
       // Safari-on-iOS (+ in-app webviews it can't be told apart from): firing an unregistered scheme pops an
       // un-suppressable "address is invalid" modal, so ASK — Open (deliberate) fires the scheme with NO fallback,
       // Get goes to the store. Every OTHER browser fails silently → keep the clean auto-fire + fallback.

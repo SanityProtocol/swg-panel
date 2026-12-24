@@ -68,8 +68,8 @@ Fixture — node q-node, three deployments per device:
       is not handed the CLI release's Android binary (another repository's app keeps its own versioning)
   [16] Rawline opens in one tap everywhere (1.8.12 item 10; operator, 2026-11-24: deep links, not instructions): with no default
       saved, hackdiaz on Linux hands out Rawline; on the desktop the first Start asks Open / Get, and once it is known
-      installed Start opens rawline://add/ with the desktop's form (a JSON list holding the freeturn:// link); RawlineMobile
-      on Android is fired at once with the app's form (the plain link) — never the import steps
+      installed Start opens rawline://add/ with its own FreeTurn profile, in VK Teams mode (1.8.14: a link asks for a VK
+      account); RawlineMobile on Android is fired at once with the same — never the import steps
   [17] the MRTT line (1.8.12 item 10): Eve's MRTT server gets the MRTT app on Android (chip MRTT, tag by ttrroyy; its own
        default — the fork's key "mrtt" — picks the app or hides it per OS, csqtt's "none" does not; Start fires an mrtt:// link
       MRTT's own decoder opens), nothing on Linux or iOS (Rawline left MRTT with 1.3, item 29 — a saved Rawline choice falls
@@ -1072,26 +1072,32 @@ try:
             return base64.urlsafe_b64decode(u.split("rawline://add/", 1)[1] + "==").decode()
         except Exception:
             return ""
-    pl = rl_payload(next((u for u in navs if u.startswith("rawline://add/")), ""))
-    check("[16] …once it is known installed, Start opens rawline://add/ holding a JSON list with the freeturn:// link (the desktop's form)",
-          not steps and pl.startswith('["freeturn://') and json.loads(pl)[0].startswith("freeturn://"), (steps, navs, pl[:60]))
+    def rl_profile(us):   # the app's own profile a rawline://add/ link holds, {} where it is not one
+        try:
+            pj = json.loads(rl_payload(next((u for u in us if u.startswith("rawline://add/")), "")))
+        except ValueError:
+            pj = None
+        return pj if isinstance(pj, dict) else {}
+    pj = rl_profile(navs)
+    check("[16] …once it is known installed, Start opens rawline://add/ holding its FreeTurn profile, in VK Teams mode",
+          not steps and pj.get("type") == "freeturn" and pj.get("prefer_teams") is True and "[Interface]" in (pj.get("wg_config") or ""), (steps, navs, sorted(pj)))
     tab.close()
     serve["turn_client_default"] = dict(keep_default, samosvalishe={"android": "rawline"})   # RawlineMobile picked for hackdiaz on Android
     J("subs/serve.json", serve)
     tab, _ = render("u1", "android", "en")
     res, clip, steps, navs = start_on(tab, "turn", "hackdiaz · RawlineMobile")
-    pl = rl_payload(next((u for u in navs if u.startswith("rawline://add/")), ""))
-    check("[16] RawlineMobile on Android: Start fires rawline://add/ holding the plain freeturn:// link (the app's form), no steps",
-          res == "clicked" and not steps and pl.startswith("freeturn://"), (res, steps, navs[:2], pl[:60]))
+    pj = rl_profile(navs)
+    check("[16] RawlineMobile on Android: Start fires the same rawline://add/ profile, no steps",
+          res == "clicked" and not steps and pj.get("type") == "freeturn" and pj.get("prefer_teams") is True, (res, steps, navs[:2], sorted(pj)))
     tab.close()
     serve["turn_client_default"] = {"csqtt@2.5": {"android": "rawline"}}
     J("subs/serve.json", serve)
     tab, _ = render("u4", "android", "en")
     res, clip, steps, navs = start_on_role(tab, "CSQTT 2.5")
-    pl = rl_payload(next((u for u in navs if u.startswith("rawline://add/")), ""))
-    check("[16] RawlineMobile on a csqtt 2.5 server: it opens rawline://add/ with the sealed link, and the clipboard keeps the plain sealed link (every app reads it)",
-          pl.startswith("csqtt://") and not pl.startswith("csqtt://connect") and pl in clip and not any(x.startswith("rawline:") for x in clip),
-          (res, [x[:30] for x in clip], [u[:30] for u in navs], pl[:40]))
+    pj = rl_profile(navs)
+    check("[16] RawlineMobile on a csqtt 2.5 server: it opens rawline://add/ with its csqtt profile, in VK Teams mode and with no call of its own, and the clipboard keeps that link",
+          pj.get("type") == "csqtt" and pj.get("prefer_teams") is True and "hashes" not in pj and any(x in navs for x in clip if x.startswith("rawline://add/")),
+          (res, [x[:30] for x in clip], [u[:30] for u in navs], sorted(pj)))
     tab.close()
     serve["turn_client_default"] = {"csqtt@2.5": {"linux": "rawline"}}
     J("subs/serve.json", serve)
@@ -1099,9 +1105,8 @@ try:
     tab.ev("localStorage.removeItem('swgsub-hasapp-rawline'), 1")
     res, clip, steps, navs = start_on_role(tab, "CSQTT 2.5")
     asked = tab.ev("!!document.querySelector('.start-choice')")
-    check("[16] Rawline on a desktop csqtt 2.5 server: the first Start asks Open / Get and copies the plain sealed link, firing nothing",
-          asked and not steps and not navs and any(x.startswith("csqtt://") and not x.startswith("csqtt://connect") for x in clip)
-          and not any(x.startswith("rawline:") for x in clip), (res, asked, [x[:30] for x in clip], navs[:2]))
+    check("[16] Rawline on a desktop csqtt 2.5 server: the first Start asks Open / Get and copies the link with its csqtt profile, firing nothing",
+          asked and not steps and not navs and rl_profile(clip).get("type") == "csqtt", (res, asked, [x[:30] for x in clip], navs[:2]))
     tab.close()
     serve["turn_client_default"] = keep_default
     J("subs/serve.json", serve)

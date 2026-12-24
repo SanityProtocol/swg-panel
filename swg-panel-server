@@ -20259,10 +20259,9 @@ TURN_CLIENTS = {
     # 1.2.0 (1.8.13): an MRTT server is handed to them as a native profile with provider "teams" (turn-artifacts.js
     # csqttArtifact), since they take an mrtt:// link's TURN from a VK account by default. `autostart` on every OS: both register
     # rawline:// (Rawline on first run — its installer on Windows, the package on Linux, the bundle on macOS), and
-    # rawline://add/<base64url> imports any link they read, so the sub page wraps ours in it (sub.js rawlineAddUri) —
-    # one tap for csqtt 2.5, WDTT and FreeTurn alike (operator, 2026-11-24: deep links where the app takes them). Its
-    # own encoder id serves the turn-proxy branch only (turn-artifacts.js), so the peer sheet names Rawline, not the
-    # FreeTurn app; on csqtt the line decides the link, on WDTT the colon form (both apps read it).
+    # rawline://add/<base64url> takes their native profile — one tap for csqtt 2.5, WDTT, FreeTurn and MRTT alike (operator,
+    # 2026-11-24: deep links where the app takes them), each in VK Teams mode (1.8.14: turn-artifacts.js rawlineLink), but for
+    # an MRTT device that has its calls from the server.
     "rawline":     {"name": "Rawline", "author": "ttrroyy", "encoder": "rawline", "csqtt_lines": ["2.5", "mrtt"], "qr": True, "platforms": {
                        "windows": {"github": "https://github.com/ttrroyy/Rawline/releases", "autostart": True},
                        "linux":   {"github": "https://github.com/ttrroyy/Rawline/releases", "autostart": True},
