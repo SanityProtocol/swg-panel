@@ -29792,7 +29792,8 @@ def _mcalls_remove():
 
 # ── its checks: in a thread, for a VK lease may take 25 s and a resolver may not answer at all
 def _dns_ask(server, name, qtype, rd=True, timeout=3.0):
-    """One DNS question over UDP → (rcode, [(section, owner, type, value)]) for A, NS and CNAME records; None = no answer."""
+    """One DNS question over UDP → (rcode, [(section, owner, type, value)] for A, NS and CNAME records, whether the server speaks
+    for the zone); None = no answer."""
     qid = os.urandom(2)
     try:                                           # the name first: a node's own may be written in Cyrillic, or be no name at all
         q = qid + (b"\x01\x00" if rd else b"\0\0") + b"\0\1\0\0\0\0\0\0" + b"".join(
@@ -29827,7 +29828,7 @@ def _dns_ask(server, name, qtype, rd=True, timeout=3.0):
                 elif t in (2, 5):
                     rr.append((sec, own, t, nm(i)[0]))
                 i += ln
-        return d[3] & 15, rr
+        return d[3] & 15, rr, bool(d[2] & 4)
     except (OSError, ValueError, IndexError, struct.error):
         return None
 
@@ -29851,9 +29852,9 @@ def _mcalls_check_record(domain, mine):
     for h in ns[:4]:
         for ip in [v for _s, _o, t, v in ((_mcalls_resolve(h, 1) or (0, ()))[1]) if t == 1][:2]:
             got = _dns_ask(ip, domain, 2, rd=False)
-            if got is not None and got[0] in (0, 3):
+            if got is not None and got[0] in (0, 3) and (got[2] or any(t == 2 and own == domain for _s, own, t, _v in got[1])):
                 break
-            got = None                              # refused or failed: not an answer about the name
+            got = None                              # refused, failed, or someone else in between: not the zone's word about the name
         if got is not None:
             break
     if got is None:

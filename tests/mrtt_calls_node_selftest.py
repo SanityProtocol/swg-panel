@@ -54,6 +54,8 @@ PLANTS = {
     "one-miss": ("[5]", NODED, "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 3:", "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 1:"),
     "slow-miss": ("[5]", NODED, "    calm = not _MCALLS[\"dns_bad\"] and not _MCALLS[\"vk_due\"] and all(", "    calm = all("),
     "vk-one-miss": ("[5]", NODED, "or _MCALLS[\"vk_bad\"] >= 3\n", "or _MCALLS[\"vk_bad\"] >= 1\n"),
+    "in-between": ("[5]", NODED, "got[0] in (0, 3) and (got[2] or any(t == 2 and own == domain for _s, own, t, _v in got[1])):", "got[0] in (0, 3):"),
+    "aa-bit": ("[5]", NODED, "return d[3] & 15, rr, bool(d[2] & 4)", "return d[3] & 15, rr, True"),
     "wildcard": ("[5]", NODED, "    for r in MCALLS_RESOLVERS if rec.get(\"k\") != \"none\" else ():", "    for r in MCALLS_RESOLVERS:"),
     "old-results": ("[5]", NODED, "    if renamed:  ", "    if False:  "),
     "check-early": ("[5]", NODED, "({\"check\": _MCALLS[\"done\"]} if _MCALLS[\"done\"] else {})", "({\"check\": _MCALLS[\"asked\"]} if _MCALLS[\"asked\"] else {})"),
@@ -217,14 +219,14 @@ try:
     FETCH[0] = N.MRTT_DL_BUSY; os.rename(N._mcalls_dns_bin(), N._mcalls_dns_bin() + ".x"); sync(want())
     check("a download under way is not a failed one", N.mcalls_snapshot()["err"]["k"] == "fetching", N.mcalls_snapshot())
     FETCH[0] = ""; os.rename(N._mcalls_dns_bin() + ".x", N._mcalls_dns_bin()); sync(want())
-    PORT[0] = {"k": "port", "v": "named"}; os.utime(N._mcalls_dns_bin(), (1, 1)); N._MCALLS["vk_due"] = False
-    r = sync(want()); stops = [c for c in CMDS if "swg-mrtt-dns" in c]
+    PORT[0] = {"k": "port", "v": "named"}; new = want(domains=["u.example.org"]); N._MCALLS["vk_due"] = False      # what it runs with changes meanwhile
+    r = sync(new); stops = [c for c in CMDS if "swg-mrtt-dns" in c]
     check("a taken port 53 is named with its holder, and the tunnel is not started", N.mcalls_snapshot().get("err") == {"k": "port", "v": "named"} and N.MCALLS_UNITS[1] not in r, (r, N.mcalls_snapshot()))
-    check("…asked again at the next pass", sync(want()) == [] and N.mcalls_snapshot().get("err") == {"k": "port", "v": "named"}, N.mcalls_snapshot())
+    check("…asked again at the next pass", sync(new) == [] and N.mcalls_snapshot().get("err") == {"k": "port", "v": "named"}, N.mcalls_snapshot())
     check("…its unit stopped once, not at every pass", len(stops) == 1 and not CMDS, (stops, CMDS))
     check("…and VK is asked for no call because of it", N._MCALLS["vk_due"] is False)
     PORT[0] = None
-    check("…and started once it is free", sync(want()) == [N.MCALLS_UNITS[1]] and "err" not in N.mcalls_snapshot(), (CMDS, N.mcalls_snapshot()))
+    check("…and started once it is free", sync(new) == [N.MCALLS_UNITS[1]] and "err" not in N.mcalls_snapshot(), (CMDS, N.mcalls_snapshot()))
 
     section("[4] the VK account")
     sync(want(give={"id": "g1", "cookies": "remixsid=SECRETCOOKIE", "token": ""}))
@@ -243,21 +245,32 @@ try:
 
     section("[5] the checks")
     # the parent zone's server is 9.9.9.1; what it says of t.example.org is ZONE, what a resolver says of a host's address is HOSTS
+    OWN = [True]                                      # False: somebody on the way answers for the zone's server
     ZONE, HOSTS, ARR = [[]], {"ns.example.org": [(1, "ns.example.org", 1, "9.9.9.1")]}, [True]
 
     def ask(server, name, qtype, rd=True, timeout=3.0):
-        if server == "9.9.9.1":
-            return 0, [(2, "t.example.org", 2, h) for h in ZONE[0]]
+        if server == "9.9.9.1":                       # a referral is never the server's own word, «no such record» is
+            return 0, [(2, "t.example.org", 2, h) for h in ZONE[0]], not ZONE[0] and OWN[0]
         if qtype == 16:
-            return (0, []) if ARR[0] else None
+            return (0, [], True) if ARR[0] else None
         if qtype == 2:
-            return 0, [(1, name, 2, "ns.example.org")] if name == "example.org" else []
-        return 0, HOSTS.get(name, [])
-    try:
-        odd = N._dns_ask("127.0.0.1", "vpn.пример.рф", 1, timeout=0.2)
-    except Exception as e:
-        odd = type(e).__name__
-    check("a node known by a Cyrillic name is asked about like any other", odd is None, odd)
+            return 0, [(1, name, 2, "ns.example.org")] if name == "example.org" else [], False
+        return 0, HOSTS.get(name, []), False
+    class Wire:                                       # the question comes back with these flags, and no record
+        flags = b""
+        __init__ = settimeout = connect = lambda self, *a: None
+        __enter__ = lambda self: self
+        __exit__ = lambda self, *a: False
+        def send(self, q): self.q = q
+        def recv(self, n): return self.q[:2] + self.flags + self.q[4:]
+    said, _sock = [], N.socket.socket
+    N.socket.socket = Wire
+    for Wire.flags in (b"\x84\0", b"\x80\0"):         # with and without «I speak for this zone»
+        said.append(N._dns_ask("9.9.9.1", "t.example.org", 2, rd=False))
+    odd = N._dns_ask("9.9.9.1", "vpn.пример.рф", 1)
+    N.socket.socket = _sock
+    check("a node known by a Cyrillic name is asked about like any other", odd == (0, [], False), odd)
+    check("who speaks for the zone is read from the answer", said == [(0, [], True), (0, [], False)], said)
     N._dns_ask = ask
     N._mcalls_alive = lambda w: True
     class Conn:                                       # the helper's answer: MRTT's word for any failure to get a token
@@ -286,6 +299,8 @@ try:
         return N.mcalls_snapshot().get("rec") or {}
     check("no record", rec().get("k") == "none", rec())
     check("…and a zone that answers any name (a wildcard, a signed one) does not pass for the tunnel", N.mcalls_snapshot()["arr"] == {"s": "bad", "k": "silent"}, N.mcalls_snapshot())
+    OWN[0] = False; got = rec().get("k"), N.mcalls_snapshot()["arr"]["s"]; OWN[0] = True
+    check("…while «no record» from somebody in between is not the zone's word: the questions that arrive decide", got == ("parent", "ok"), got)
     check("a record that leads elsewhere, with where", (rec("other.example.org").get("k"), rec("other.example.org").get("ip")) == ("elsewhere", "192.0.2.9"))
     check("an alias", rec("alias.example.org").get("k") == "cname", rec("alias.example.org"))
     check("this node", rec("vpn.example.org").get("s") == "ok", rec("vpn.example.org"))

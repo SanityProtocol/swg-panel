@@ -2970,9 +2970,12 @@ export function CsqttManageSheet({ node, c: c0 }) {
   const wperr = portErrMsg(node, port, [lport]);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
-    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(gHere ? g.body : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
+    // An MRTT server's address is in the links of calls from the server: moving it asks, on top of the endpoint's own question,
+    // which then has nothing left to say: it goes, so that a «no» or a refusal lands on this sheet
+    let sent = 0;
+    const r = await sheetSend(() => mcSend(b => { sent++; return api.csqttSet(b); }, { node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(gHere ? g.body : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
       errMsg(setMsg), setBusy);
-    if (!r.ok) return;
+    if (!r.ok) { if (endpointDirty && (r.cancelled || sent > 1)) closeModal(); return; }
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
     reportDropped(r); Store.poll();   // §5.4
   };

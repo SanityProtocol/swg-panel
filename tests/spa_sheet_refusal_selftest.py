@@ -17,11 +17,14 @@ gone now — the panel judges, the sheet reports.
       a ReferenceError, so a valid title, ExecStart-params or listen-port Save made no POST, said nothing and stored nothing):
       a title with a control character is sent, refused, and the sheet stays with the panel's sentence and the edit; valid
       ExecStart params are sent, stored, and the sheet closes — no page exception on either
+  [6] the csqtt manage sheet on a server whose devices use MRTT calls from the server: a new port asks a second time (the panel's
+      409 mrtt_calls_move). «No» stores nothing and lands on the sheet with the port as typed; so does a refusal after «yes»;
+      «yes» sends it confirmed and the panel stores it
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
 Run: python3 tests/spa_sheet_refusal_selftest.py      (0 = pass)
      --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: iface-close | link-close | err-slot |
-                       wdtt-busy | csqtt-busy
+                       wdtt-busy | csqtt-busy | calls-unasked | calls-left
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -63,6 +66,8 @@ PERTURBATIONS = {   # the served SPA with one fix undone
                                 "  // RAW-IP mode", "  const [msg, setMsg] = useState(null); const busy = false;\n  // RAW-IP mode"),
     "csqtt-busy": ("js/turn.js", "  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);   // sheetSend holds Save while it sends (q189 F22)\n"
                                  "  const newListen = (ipPickerVal(", "  const [msg, setMsg] = useState(null); const busy = false;\n  const newListen = (ipPickerVal("),
+    "calls-unasked": ("js/turn.js", "mcSend(b => { sent++; return api.csqttSet(b); }, {", "(b => { sent++; return api.csqttSet(b); })({"),
+    "calls-left": ("js/turn.js", "if (endpointDirty && (r.cancelled || sent > 1)) closeModal(); return;", "return;"),
 }
 WEB = ROOT
 if PERTURB:
@@ -93,11 +98,12 @@ SENDS = {   # the sheet → its send, which must go through sheetSend
     "turn-proxy sheet (title)": ("turn.js", "sheetSend(() => api.turnTitle({"),
     "WDTT sheets (manage, title, edit)": ("turn.js", "sheetSend(() => api.wdttSet({"),
     "csqtt sheets (manage, title)": ("turn.js", "sheetSend(() => api.csqttSet({"),
+    "csqtt manage sheet, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => { sent++; return api.csqttSet(b); }, {"),
     "csqtt edit sheet, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => api.csqttSet(b), {"),
     "user editor": ("peer-ui.js", "sheetSend(() => api.userUpdate({"),
     "node settings sheet": ("sheets-crud.js", "sheetSend(() => api.nodeUpdate({"),
 }
-WANT = {"WDTT sheets (manage, title, edit)": 3, "csqtt sheets (manage, title)": 2}
+WANT = {"WDTT sheets (manage, title, edit)": 3, "csqtt sheets (manage, title)": 1}
 for name, (f, needle) in SENDS.items():
     check("[4] %s sends through sheetSend (%d×)" % (name, WANT.get(name, 1)), SRC[f].count(needle) == WANT.get(name, 1), SRC[f].count(needle))
 OLD = [   # the shapes that closed first
@@ -362,6 +368,53 @@ try:
                   [o.get("open"), nodes()[A["id"]][key][iface].get("params"), exc])
             close_all(t5)
     guarded("[5]", s5)
+    # ── [6] a new port on a server whose devices use MRTT calls from the server ─────────────────────────────────────
+    print("\n[6] the csqtt manage sheet: the port of a server whose links carry calls from the server")
+    def s6():
+        t6 = open_app("en")
+        def port_round(port, answer, then=0):
+            """Type a port, Save, «Apply change», then `answer` the second question. The panel's 409 is given here (what makes it
+            is tests/mrtt_calls_panel_selftest.py's); a confirmed send goes to the real panel, or is refused with `then`."""
+            n0 = len(br.events)
+            o = t6.ev("(async () => {" + HELP + r"""
+              const top = () => [...document.querySelectorAll('.overlay.show .sheet')].pop();      // questions stand over the sheet
+              const press = () => top().querySelector('.sheet-foot .btn-primary').click();
+              const sent = []; const of = window.fetch, js = (o, s) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
+              window.fetch = function (u, opt) {
+                if (!/\/api\/csqtt\/set/.test(String(u))) return of.apply(this, arguments);
+                const b = JSON.parse(opt.body); sent.push([b.listen, b.confirm_calls === true]);
+                if (b.confirm_calls !== true) return Promise.resolve(js({ ok: false, error: 'This changes how devices get their calls', code: 'mrtt_calls_move', data: { to: 0, off: 0, cut: 2, names: ['Anna / phone', 'Oleg / phone'] } }, 409));
+                return %d ? Promise.resolve(js({ ok: false, error: 'refused for the test' }, 400)) : of.apply(this, arguments); };
+              const head = () => ((top() || document).querySelector('h3') || {}).textContent || '';
+              const until = async re => { for (let i = 0; i < 100 && !re.test(head()); i++) await sleep(100); await sleep(700); return head(); };
+              try {
+                document.querySelector('.ifcard.tp[data-rid="csqtt:csqtt1"]').click(); await until(/proxy/);
+                typeInto(field(top(), 'Listen port').querySelector('input'), %s); await sleep(300);
+                press(); const q1 = await until(/endpoint or port/);
+                press(); const q2 = await until(/Save the change/), says = top() ? top().textContent : '';
+                if (/Save the change/.test(q2)) { if (%s) press(); else top().querySelector('.sheet-foot .btn-dismiss').click(); }
+                for (let i = 0; i < 60; i++) { await sleep(150); if (!top() || (/proxy/.test(head()) && top().querySelector('.formmsg.err'))) break; }
+                const sh = top(), f = sh && field(sh, 'Listen port');
+                return { q1, q2, names: /Anna \/ phone; Oleg \/ phone/.test(says), sent, now: head(), open: !!sh, port: f ? f.querySelector('input').value : null,
+                         msg: sh ? [...sh.querySelectorAll('.formmsg.err')].map(e => e.textContent.trim()) : [] };
+              } finally { window.fetch = of; }
+            })()""" % (then, json.dumps(port), json.dumps(answer)), timeout=60)
+            exc = [e for e in br.events[n0:] if e.get("method") == "Runtime.exceptionThrown" and e.get("sessionId") == t6.s]
+            return o, len(exc)
+        was = nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"]; new = was.rsplit(":", 1)[0] + ":56012"
+        o, exc = port_round("56012", False)
+        check("[6] the second question comes, with who is meant", "Save the change?" in o.get("q2", "") and o.get("names") is True and not exc, [o, exc])
+        check("[6] «no» sends nothing more and stores nothing", o.get("sent") == [[new, False]] and nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"] == was, o)
+        check("[6] …and lands on the sheet, the port as typed", "proxy" in o.get("now", "") and o.get("port") == "56012" and o.get("msg") == ["Nothing was changed."], o)
+        close_all(t6)
+        o, exc = port_round("56012", True, 400)
+        check("[6] a refusal after «yes» lands on the sheet too", "proxy" in o.get("now", "") and o.get("port") == "56012" and o.get("msg") == ["refused for the test"] and not exc, [o, exc])
+        close_all(t6)
+        o, exc = port_round("56012", True)
+        check("[6] «yes» sends it confirmed, the panel stores it and every window closes", o.get("sent") == [[new, False], [new, True]]
+              and o.get("open") is False and nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"] == new and not exc, [o, nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"], exc])
+        close_all(t6)
+    guarded("[6]", s6)
 finally:
     stop.set()
     if br:

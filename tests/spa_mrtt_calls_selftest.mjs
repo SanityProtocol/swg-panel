@@ -82,7 +82,7 @@ check("only the chosen nodes", mc.mcIssues(new Set(["a"])).length === 2 && mc.mc
 
 console.log("[4] the doors");
 const T = read("js/turn.js"), PU = read("js/peer-ui.js");
-check("the server's sheet", /mcSend\(b => api\.csqttSet\(b\)/.test(T));
+check("the server's two sheets: who gets them, and its address", /mcSend\(b => api\.csqttSet\(b\), \{ node, iface, listen: oldListen/.test(T) && /mcSend\(b => \{ sent\+\+; return api\.csqttSet\(b\); \}, \{ node, iface, listen: newListen/.test(T));
 check("every group write", !/[^>] api\.group(Update|Delete)\(\{/.test(PU) && (PU.match(/mcSend\(b => api\.group(Update|Delete)\(b\)/g) || []).length === 4, PU.match(/.{20}api\.group(Update|Delete)\(.{20}/g));
 
 console.log("[5] Russian");
