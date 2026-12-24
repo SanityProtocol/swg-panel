@@ -3604,6 +3604,8 @@ const EXIT_SWITCH_RE = /^still on (WireGuard|MASQUE): /;
  *  router behind NAT) dials. Derived from the stored profile, as the panel and the node derive it; nothing else marks it. */
 export const exitIsDialin = x => exitProv(x) === "profile" && !!((x || {}).profile || {}).listen_port
   && !((x || {}).profile || {}).endpoint;
+/** An exit found on its node after a restore, whose config (a SOCKS5 one's address and password) the panel does not have. */
+export const exitBare = x => !!(x || {}).kept && (exitProv(x) === "profile" ? !x.profile : exitProv(x) === "socks5" && !x.socks);
 /** An untitled exit's name, by its kind — the exits grid's and the failover card's one wording. A dial-in exit is named by its
  *  port, so two untitled ones never read alike in a sheet or a note. */
 export const exitDefaultTitle = ex => exitProv(ex) === "profile" ? ((ex || {}).dialin || exitIsDialin(ex)

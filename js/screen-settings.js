@@ -45,7 +45,7 @@ import {
   AsnHint, BlockListPicker, CAT_PROVIDER_DEFAULTS, DescInfo, FleetAssign, HostHealth, ListInfo,
   MODE_META, ModeTabs, NewBlockCatSheet, ProvTag, blockCatDisabled, blockSrcOk, capBadges, catCap, catDescOf,
   blistText, blockCatLabel, catLabelOf, catListUrl, catRawId, catUsableInMode, loadBlockCatalog, newRid,
-  TargetField, candAddr, cardAddrs, cardGateway, isCardName, candOf, exitHealth, exitIsDialin, exitIsWarp, WARP_RU_COLOS, exitDefaultTitle, exitViaName, exitBackupPick, exitOptionGroups, exitProv, fleetRuleCats, provLabelOf, provName, providerColor, providerUsage, reportDropped,
+  TargetField, candAddr, cardAddrs, cardGateway, isCardName, candOf, exitHealth, exitIsDialin, exitIsWarp, WARP_RU_COLOS, exitDefaultTitle, exitBare, exitViaName, exitBackupPick, exitOptionGroups, exitProv, fleetRuleCats, provLabelOf, provName, providerColor, providerUsage, reportDropped,
   resetRouting, sizeSummary,
   exitHealthMark, RoutingRules, rulesTitle, rulesSummary, egressSaveBlock,
   p2pVal, p2pRec, p2pTarget, p2pLabel, p2pTargetOpts, p2pTargetHints,
@@ -5396,6 +5396,7 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
               : T("UDP: not checked yet")) : ""}>
             ${/* a failover node's copy with no config of its own (§14.3): said where its address would be — the one empty cell */""}
             ${(() => { const ip = unfilled(ex) ? html`<span class="tg tg-warn" title=${T("This server needs its own config for this exit before it can take over")}><${Ic} i="warn"/>${T("fill in for failover")}</span>`
+              : exitBare(stored(ex.id)) ? html`<span class="tg tg-warn" title=${T("This exit was found on the node after a restore. Its settings are not in the backup: open it and enter them again.")}><${Ic} i="warn"/>${T("enter its settings again")}</span>`
               /* down, and a backup carries its traffic (item 18): that is what leaves by here now — said instead of an IP */
               : exitViaName(stored(ex.id), node) ? html`<span class="tg tg-warn" title=${exitHealth(stored(ex.id), node).why}>${T("via {v1}", { v1: exitViaName(stored(ex.id), node) })}</span>`
               : (l.trace || {}).ip ? html`<span>${l.trace.ip}</span>` : html`<span class="faint">—</span>`;

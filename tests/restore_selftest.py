@@ -555,22 +555,48 @@ try:
     check("a node syncs and counts as back", st == 200 and "n1" in J(L + "/restore/open.json")["back"], st)
     was = kept()
     check("whoami with exits writes nothing for a node that is back", node(WHO, "tok-n1") == 200 and kept() == was, kept())
-    # n2 comes back with one exit of every kind made since the copy; what it is told goes through its own code
+    # n2 comes back with one exit of every kind made since the copy, and an interface its owner had stopped; what it is told goes
+    # through the node's own code — and, where SWG_NODED_BEFORE names an older swg-noded, through that one's too
     kinds = {"0a1b2c3d": "profile", "dddd0001": "warp", "dddd0002": "warp-masque", "dddd0003": "socks5", "dddd0004": "profile"}
-    ND.EXIT_DIR = os.path.join(T, "exits2"); os.makedirs(ND.EXIT_DIR)
-    for i, k in kinds.items():
-        json.dump({"device": "wgx-" + i[:4] + i[-1], "provider": k, "priv": "KEY-" + i}, open("%s/%s.json" % (ND.EXIT_DIR, i), "w"))
-    ND.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "")
-    ND._exit_down = lambda *a, **k: None
-    held = {n: open(os.path.join(ND.EXIT_DIR, n)).read() for n in os.listdir(ND.EXIT_DIR)}
-    rep = {"interfaces": {}, "exit_kinds": list(ND.EXIT_KINDS), "exits": [{"id": i, "device": "wgx-" + i[:4] + i[-1], "provider": k} for i, k in kinds.items() if i != "0a1b2c3d"]}
-    for turn_ in ("first", "second"):
-        said = answer("tok-n2", rep)["exits"]
-        ND.reconcile_exits(said, {"changed": 0, "errors": []})
-        check("an exit of every kind made since the copy: all are named, off, and the node keeps each file (%s answer)" % turn_,
-              {(x["id"], x["down"]) for x in said} == {(i, True) for i in kinds} and held == {n: open(os.path.join(ND.EXIT_DIR, n)).read() for n in os.listdir(ND.EXIT_DIR)}, said)
-    ND.reconcile_exits([x for x in said if x["id"] != "dddd0004"], {"changed": 0, "errors": []})
-    check("control: one that is not named is destroyed", "dddd0004.json" not in os.listdir(ND.EXIT_DIR) and len(os.listdir(ND.EXIT_DIR)) == 4)
+    rep = {"interfaces": {"awg5": {"peers": [], "stopped": True, "onboarded": False}}, "exit_kinds": list(ND.EXIT_KINDS),
+           "exits": [{"id": i, "device": "wgx-" + i[:4] + i[-1], "provider": k} for i, k in kinds.items() if i != "0a1b2c3d"]}
+    said = [answer("tok-n2", rep) for _ in range(3)]
+    ran = [answer("tok-n2", {**rep, "interfaces": {"awg5": {"peers": [wg("K5", "10.5.0.2")], "onboarded": False}}}) for _ in range(2)]
+    seen = call("/api/backup")[1]["data"]["open"]["exits"]
+    check("the page names the exits found, and which of them need their settings again",
+          sorted((x["node"], x["provider"], x["bare"]) for x in seen) == [("hel", "profile", True)] * 2 + [("hel", "socks5", True), ("hel", "warp", False), ("hel", "warp-masque", False)], seen)
+    programs = [("", ND)]
+    if os.environ.get("SWG_NODED_BEFORE"):
+        ospec = importlib.util.spec_from_loader("noded_before", importlib.machinery.SourceFileLoader("noded_before", os.environ["SWG_NODED_BEFORE"]))
+        programs.append(("an older node: ", importlib.util.module_from_spec(ospec))); ospec.loader.exec_module(programs[1][1])
+    for n_, (who, N) in enumerate(programs):
+        N.EXIT_DIR, N.STATE_DIR = os.path.join(T, "exits-%d" % n_), T; os.makedirs(N.EXIT_DIR)
+        for i, k in kinds.items():
+            json.dump({"device": "wgx-" + i[:4] + i[-1], "provider": k, "priv": "KEY-" + i}, open("%s/%s.json" % (N.EXIT_DIR, i), "w"))
+        N.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "")
+        N._exit_down = lambda *a, **k: None
+        disk = lambda: {n: open(os.path.join(N.EXIT_DIR, n)).read() for n in os.listdir(N.EXIT_DIR)}
+        held = disk()
+        for a in said:
+            N.reconcile_exits(a["exits"], {"changed": 0, "errors": []})
+        check(who + "an exit of every kind made since the copy: all are named, off, and the node keeps each file",
+              all({(x["id"], x["down"]) for x in a["exits"]} == {(i, True) for i in kinds} for a in said) and held == disk(), said[-1]["exits"])
+        N.reconcile_exits([x for x in said[-1]["exits"] if x["id"] != "dddd0004"], {"changed": 0, "errors": []})
+        check(who + "control: one that is not named is destroyed", set(held) - set(disk()) == {"dddd0004.json"}, sorted(disk()))
+        acts, live = [], None
+        N.run_agent = lambda agent, sudo, op_: acts.append((op_["op"], op_.get("public_key"))) or {"ok": True}
+        N._iface_dump = lambda cfg, ifn: live
+        N._load_stopped_ifaces = lambda: {"awg5"}
+        go = lambda a, drop=(): N.reconcile({"interfaces": {"awg5": {"cmd": ["wg"]}}}, {i: [p for p in ps if p["public_key"] not in drop] for i, ps in a["desired"].items()}, "", False, a.get("remove"))
+        for a in said:
+            go(a)
+        live = N.parse_dump("PRIV\tPUB\t51820\toff\n" + "K5" * 20 + "\t(none)\t(none)\t10.5.0.2/32\t0\t0\t0\toff\n")
+        for a in ran:
+            go(a)
+        check(who + "a stopped interface's device made since the copy: no word to remove it, neither while it is stopped nor once it runs",
+              not [x for x in acts if x[0] == "remove-peer"] and not any("K5" * 20 in str(a.get("remove")) for a in said + ran), acts)
+        go(ran[-1], drop=("K5" * 20,))
+        check(who + "control: one the panel does not name is removed", ("remove-peer", "K5" * 20) in acts, acts)
     pr.send_signal(signal.SIGHUP); time.sleep(1)
     check("a certificate reload still does not end it", pr.poll() is None and call("/api/backup")[0] == 200)
     check("no password in the log", PW not in open(T + "/log").read() and "panel pass 1" not in open(T + "/log").read())

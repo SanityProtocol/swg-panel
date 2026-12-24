@@ -46225,7 +46225,10 @@ def restore_open_view(deps):
     # who gets their calls from the server is on the panel alone: a copy older than that choice has none
     again = [nm(i) for i in op.get("brought") or [] if failover_rid(nodes, i) == i and _mcalls_here(nodes.get(i))
              and not any(isinstance(s, dict) and s.get("mrtt_calls") for s in (nodes[i].get("csqtt") or {}).values())]
-    return {"at": op.get("at"), "calls": sorted(again, key=str.lower), "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes), key=lambda x: x["name"].lower()),
+    # exits found on the nodes and still off; `bare`: the panel has not its config, which the owner has to enter again
+    exits = [{"node": nm(i), "label": x.get("label") or "", "provider": x.get("provider") or "warp", "bare": not x.get({"profile": "profile", "socks5": "socks"}.get(x.get("provider"), "id"))}
+             for i, c in nodes.items() if isinstance(c, dict) and not c.get("failover_of") for x in c.get("exits") or [] if isinstance(x, dict) and x.get("kept") and x.get("enabled") is False]
+    return {"at": op.get("at"), "calls": sorted(again, key=str.lower), "exits": sorted(exits, key=lambda x: x["node"].lower()), "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes), key=lambda x: x["name"].lower()),
             "found": {"n": len(left), "names": [nm(((p.get("targets") or [{}])[0]).get("node")) + " / " + str(p.get("title") or "") for p in left[:RESTORE_NAMES]]},
             "url": _panel_public_url(deps), "pin": _app_cert_sha() if TLS_CERT and _cert_selfsigned(TLS_CERT) else ""}
 

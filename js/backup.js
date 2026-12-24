@@ -16,6 +16,7 @@ import { Store, api, bus } from "./store.js";
 import { fmtBytes, url } from "./util.js";
 import { Ic, Sheet, pushModal, closeModal, copy as copyText } from "./ui.js";
 import { bootCmd } from "./sheets-crud.js";
+import { exitDefaultTitle } from "./routing.js";
 import { h, Fragment } from "preact";
 import { useState, useEffect, useRef } from "preact/hooks";
 import htm from "htm";
@@ -287,6 +288,8 @@ function AfterRestore({ o }) {
     ${o.url ? html`<p class="bk-p" style="margin-top:12px">${T("The others look for the panel at its old address. Run one command on each of them, it is the same for all:")}</p>
       <div class="bk-cmd">${cmd}</div><div class="bk-act"><button class="btn btn-mini" onClick=${() => copyText(cmd)}>${T("Copy")}</button></div>` : null}` : null}
     ${(o.calls || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("MRTT calls from the server: the backup does not know who gets them. Choose it again on {v1}.", { v1: o.calls.join(", ") })}</span></div>` : null}
+    ${(o.exits || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("Exits found on the nodes that are not in the backup. They are switched off, you can switch them on in “WARP & exits”.")}
+      ${o.exits.map((x, i) => html`<div key=${i} style="margin-top:4px">${x.node} / ${x.label || exitDefaultTitle(x)}${x.bare ? ": " + T("enter its settings again") : ""}</div>`)}</span></div>` : null}
     ${o.found.n ? html`<div class="notice" style="margin-top:16px"><span>${T("Devices found on the nodes that are not in the backup: {v1}. They work and were added without a user.", { v1: o.found.n })}${" "}${open
       ? o.found.names.join(", ") : html`<button type="button" class="linkbtn" onClick=${() => setOpen(true)}>${T("Show")}</button>`}</span></div>` : null}`;
 }
