@@ -12548,15 +12548,24 @@ def block_err_of(snap):
 
 
 def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clash=None, exits_offline=(), never_block=False,
-                 p2p_iface=None, portok_none=False, idle=False):
+                 p2p_iface=None, portok_none=False, idle=False, work=None):
     """Health-check roll-up for one node: settings edited on the server (drift), an egress IP / WAN
     NIC the node no longer has, and turn-proxies that aren't running. Empty list = healthy.
 
     Returns perr()-shaped dicts — {error, error_key, error_vars} — so the browser can translate a line whose
     subject is an interface name it has never seen. The node card renders these through srvText(), the same
     helper every other server sentence already goes through; the caller also ships the plain English list so
-    nothing that reads `issues` today has to change."""
+    nothing that reads `issues` today has to change.
+
+    `work` (box_work): the box is being worked on. A line read from what the box RUNS then says what the work does, not
+    what is wrong, and is left out: those go through `runs()`. A line from the panel's own records (an address, a subnet,
+    a key in escrow, "needs an update") is as true as before and goes through `issues.append`, as always."""
     issues = []
+    runs = (lambda e: None) if work else issues.append
+    # …and one interface or service the operator has just asked to restart, start, stop, create or delete: only its own
+    # line. The panel's own automatic start is not such a request: nobody asked, and the line is how it is known.
+    _asked = {i for k in ("restart", "iface_stop", "create", "delete") for i in (c.get(k) or {})} \
+        | (set(c.get("iface_start") or {}) - set(c.get("iface_autostart") or {}))
     nips = snap.get("node_ips") or []; nifs = snap.get("node_ifaces") or []
     # ⚠️ AN ADDRESS THE BOX NO LONGER HAS, STORED AS THOUGH IT WERE STILL TRUE. `endpoint_host` starts as
     # "auto" (empty) and the sync auto-fills it from the node's reported public IP — and SAVES it, after
@@ -12616,7 +12625,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
                                v1=_kind, v2=_who, v3=_h))
     for ifn, ov in (c.get("ifaces") or {}).items():
         if ov.get("_drift"):
-            issues.append(perr("{v1}: edited directly on the server", v1=ifn))
+            runs(perr("{v1}: edited directly on the server", v1=ifn))
         # ⚠️ ESCROW THAT OPENS FOR NOBODY (T-13, and F2's telling on the always-on surface). A blob whose
         # `vault` is not the one the operator holds now is ciphertext with no private half — the panel asks
         # for a re-seal on every sync, and until something proves the blob opens, the escrow is a promise it
@@ -12696,15 +12705,17 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
                            v1=e.get("iface"), v2=e.get("subnet"), v3=e.get("node"), v4=why, v5=then))
     _broken = _broken_ifaces(c, snap, ivk_pub)
     for ifn, e in (snap.get("interfaces") or {}).items():
+        if ifn in _asked and (e.get("down") or e.get("stopped")):
+            continue                                  # the operator asked for this a moment ago; the card shows it in hand
         if e.get("down"):                             # failed to come up
             # ...and if the panel can put it back, SAY SO. A down interface used to read as a dead end:
             # the node retried a doomed set-iface every 5s and the operator got a grey card with no reason
             # and no button (§7.5). The repair is now reachable, so the issue names it.
-            issues.append(perr("{v1}: interface down on the node (repair available)", v1=ifn)
+            runs(perr("{v1}: interface down on the node (repair available)", v1=ifn)
                           if (_broken.get(ifn) or {}).get("repair") else
                           perr("{v1}: interface down on the node", v1=ifn))
         elif e.get("stopped"):                        # stopped on the node — not serving, so it counts as an issue
-            issues.append(perr("{v1}: interface stopped", v1=ifn))
+            runs(perr("{v1}: interface stopped", v1=ifn))
         elif e.get("boot_persist") is False:
             # UP right now, and one reboot from gone. Nothing used to report this, which is how a whole
             # class of nodes ran for months with no awg-quick@ template: the interface was healthy on
@@ -12714,8 +12725,10 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
             # guess here would put a permanent false alarm on a perfectly healthy NixOS or docker node.
             # Deliberately in the elif chain: a down or stopped interface has a better line already, and
             # two lines about one interface is how two lists start disagreeing.
-            issues.append(perr("{v1}: will not start after a reboot — update this node to repair it", v1=ifn))
+            runs(perr("{v1}: will not start after a reboot — update this node to repair it", v1=ifn))
     for tp in (snap.get("turn_proxies") or []):
+        if tp.get("service") in (c.get("turn") or {}):   # an action the operator asked for is in hand
+            continue
         # ⚠️ FLAPPING FIRST, and deliberately in the elif chain. A service that panics and is restarted
         # reads `active` between crashes, so `running` alone calls it healthy and NOTHING here would have
         # said a word — a proxy bound to an address its box no longer had crash-looped for 90 minutes
@@ -12729,11 +12742,11 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
         # node that sends no duration reads 1. The proxy card says this same sentence (js/turn.js turnLoopText).
         if tp.get("flapping"):
             _for = tp.get("flapping_for")
-            issues.append(perr("{v1}: crash-looping — {v2} restarts in {v3} min",
+            runs(perr("{v1}: crash-looping — {v2} restarts in {v3} min",
                                v1=(tp.get("service") or "turn-proxy"), v2=tp.get("flapping"),
                                v3=max(1, -(-_for // 60)) if isinstance(_for, int) else 1))
         elif tp.get("running") is False:
-            issues.append(perr("{v1}: not running", v1=(tp.get("service") or "turn-proxy")))
+            runs(perr("{v1}: not running", v1=(tp.get("service") or "turn-proxy")))
     # A TURN SERVER WITH NO ADDRESS LEFT FOR SOMEONE (1.8.12 Scale T1). The doors refuse a user past the pool (turn_full),
     # but an import, a transfer, the server's own devices, a pool made smaller (subnet, fork, line, RAW), or an instance
     # already past it at the update get by — so the node's own store says it. In use = the addresses it holds (csqtt 2.5:
@@ -12777,7 +12790,8 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
                 issues.append(perr("{v1}: all {v3} addresses are in use — users who can't connect: {v2}",
                                    v1=str(e.get("iface") or "?"), v2=str(_wait), v3=str(_cap)))
     for ifn in _missing_ifaces(c, snap, ivk_pub):
-        issues.append(perr("{v1}: interface missing on the node (restore available)", v1=ifn))
+        if ifn not in _asked:
+            runs(perr("{v1}: interface missing on the node (restore available)", v1=ifn))
     _dp = _awg_datapath(snap)   # bare-metal node's AmneziaWG kernel module — a broken DKMS build the updater rebuilds
     if _dp.get("needed") and not _dp.get("ok"):
         # A node that has the userspace fallback is DEGRADED, not down: awg-quick brings every interface up on it. Only
@@ -12787,28 +12801,28 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
         _mok = _dp.get("mok") if isinstance(_dp.get("mok"), str) and _MOK_PATH_RE.match(_dp.get("mok")) else ""   # the node's word
         _rkn = _awg_reboot_why(_dp)
         if _dp.get("why") == "key" and not _mok:   # the node could not name the certificate — both distros' are named in the sentence
-            issues.append(perr("AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces run on the slower fallback datapath. Enrol the key DKMS signed it with once on the node — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der on Ubuntu, /var/lib/dkms/mok.pub on Debian — then reboot and pick “Enroll MOK” at the console"
+            runs(perr("AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces run on the slower fallback datapath. Enrol the key DKMS signed it with once on the node — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der on Ubuntu, /var/lib/dkms/mok.pub on Debian — then reboot and pick “Enroll MOK” at the console"
                                if _dp.get("fallback") else
                                "AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces can't come up. Enrol the key DKMS signed it with once on the node — sudo mokutil --import /var/lib/shim-signed/mok/MOK.der on Ubuntu, /var/lib/dkms/mok.pub on Debian — then reboot and pick “Enroll MOK” at the console"))
         elif _dp.get("why") == "key":
-            issues.append(perr("AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces run on the slower fallback datapath. Enrol the key once on the node: sudo mokutil --import {v1}, reboot, and pick “Enroll MOK” at the console"
+            runs(perr("AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces run on the slower fallback datapath. Enrol the key once on the node: sudo mokutil --import {v1}, reboot, and pick “Enroll MOK” at the console"
                                if _dp.get("fallback") else
                                "AmneziaWG: Secure Boot refuses this node's kernel module — its signing key is not enrolled, so awg interfaces can't come up. Enrol the key once on the node: sudo mokutil --import {v1}, reboot, and pick “Enroll MOK” at the console", v1=_mok))
         elif _rkn:
             # A reboot pending (the node's word, a kernel-shaped name or the generic sentence below): the reboot is the fix.
-            issues.append(perr("AmneziaWG: the kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces run on the slower fallback datapath until the node is rebooted"
+            runs(perr("AmneziaWG: the kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces run on the slower fallback datapath until the node is rebooted"
                                if _dp.get("fallback") else
                                "AmneziaWG: the kernel module is ready for kernel {v1}, installed but not running yet — awg interfaces can't come up until the node is rebooted", v1=_rkn))
         elif _dp.get("why") == "compile":
-            issues.append(perr("AmneziaWG's kernel module does not compile on this node's kernel yet — awg interfaces run on the slower fallback datapath; an update tries again when a new kernel or a newer AmneziaWG build arrives"
+            runs(perr("AmneziaWG's kernel module does not compile on this node's kernel yet — awg interfaces run on the slower fallback datapath; an update tries again when a new kernel or a newer AmneziaWG build arrives"
                                if _dp.get("fallback") else
                                "AmneziaWG's kernel module does not compile on this node's kernel yet — awg interfaces can't come up; an update tries again when a new kernel or a newer AmneziaWG build arrives"))
         elif _dp.get("fallback"):
-            issues.append(perr("AmneziaWG kernel module not built/loaded — awg interfaces run on the slower fallback datapath; update the node to rebuild the module"))
+            runs(perr("AmneziaWG kernel module not built/loaded — awg interfaces run on the slower fallback datapath; update the node to rebuild the module"))
         else:
-            issues.append(perr("AmneziaWG kernel module not built/loaded — awg interfaces can't come up; update the node to rebuild it"))
+            runs(perr("AmneziaWG kernel module not built/loaded — awg interfaces can't come up; update the node to rebuild it"))
     elif _dp.get("userspace"):
-        issues.append(perr("{v1}: on the slower fallback datapath — update the node to move it back to the kernel module", v1=", ".join(_dp["userspace"])))
+        runs(perr("{v1}: on the slower fallback datapath — update the node to move it back to the kernel module", v1=", ".join(_dp["userspace"])))
     # THE PACKAGE MANAGER'S UNFINISHED WORK (swg-noded dpkg_health) — reported only once dpkg has been quiet for ten
     # minutes, so an apt run in progress never reads as a fault. Names are the node's word: only package-name shaped
     # ones are shown, at most six.
@@ -12816,9 +12830,9 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     _pend = [p for p in (_dk.get("pending") if isinstance(_dk.get("pending"), list) else [])
              if isinstance(p, str) and re.match(r"^[a-z0-9][a-z0-9+.:-]{0,100}$", p)]
     if _pend:
-        issues.append(perr("the package manager on this node has unfinished work ({v1}) — every install and update on the box fails until it is finished: run sudo dpkg --configure -a on the node, then sudo apt-get -f install if anything is left", v1=", ".join(_pend[:6]) + (" +%d" % (len(_pend) - 6) if len(_pend) > 6 else "")))
+        runs(perr("the package manager on this node has unfinished work ({v1}) — every install and update on the box fails until it is finished: run sudo dpkg --configure -a on the node, then sudo apt-get -f install if anything is left", v1=", ".join(_pend[:6]) + (" +%d" % (len(_pend) - 6) if len(_pend) > 6 else "")))
     elif _dk.get("interrupted") is True:
-        issues.append(perr("a package manager run on this node was interrupted — every install and update on the box fails until it is finished: run sudo dpkg --configure -a on the node"))
+        runs(perr("a package manager run on this node was interrupted — every install and update on the box fails until it is finished: run sudo dpkg --configure -a on the node"))
     # IP FORWARDING, read back from /proc rather than assumed. Every install path sets it and nothing ever
     # checked it stuck, so a host where it is off (dockerd --ip-forward=false, a hardened box, a dropped
     # sysctl.d) produced the least helpful failure this panel can have: every peer ONLINE, zero traffic, and
@@ -12826,7 +12840,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     # `ok is False` — not falsy — on purpose: None means the node could not read it, which is not a fault.
     _ff = snap.get("ip_forward") or {}
     if _ff.get("needed") and _ff.get("ok") is False:
-        issues.append(perr("IP forwarding is off on this node — devices connect but nothing they send can leave it. "
+        runs(perr("IP forwarding is off on this node — devices connect but nothing they send can leave it. "
                            "Set net.ipv4.ip_forward=1 on the host (a container can't set it for itself)."))
     # Source-address validation. Strict rp_filter drops the RETURN half of an asymmetric route, which is
     # precisely what a cascade or exit entry builds — so the peer's packets leave and the replies never come
@@ -12834,7 +12848,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     # strict, so a node covered by conf.all stays quiet.
     _rp = snap.get("rp_filter") or {}
     if _rp.get("needed") and _rp.get("bad"):
-        issues.append(perr("strict reverse-path filtering is still on for {v1} — replies to routed traffic are "
+        runs(perr("strict reverse-path filtering is still on for {v1} — replies to routed traffic are "
                            "dropped, so a cascade or exit route carries packets out and nothing comes back. Set "
                            "net.ipv4.conf.{v1}.rp_filter=2 on the host (a container can't set it for itself).",
                            v1=", ".join(_rp["bad"])))
@@ -12906,35 +12920,35 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
         if _vid:
             _vx = next((x for x in (c.get("exits") or []) if isinstance(x, dict) and str(x.get("id") or "") == _vid), {})
             _v4 = str(_vx.get("label") or "").strip() or str(_vx.get("device") or "") or _vid
-            issues.append(perr("{v1}: the tunnel through {v2} has stopped carrying traffic — {v3} is going out through its "
+            runs(perr("{v1}: the tunnel through {v2} has stopped carrying traffic — {v3} is going out through its "
                                "backup exit {v4} meanwhile, and moves back by itself once it works again.",
                                v1=_lbl, v2=_d, v3=_v3, v4=_v4) if _st == "dead" else
                           perr("{v1}: the exit device {v2} is not up — {v3} is going out through its backup exit {v4} "
                                "meanwhile, and moves back by itself once the device is up.", v1=_lbl, v2=_d, v3=_v3, v4=_v4))
             continue
         if _st == "dead" and _g["ks"]:
-            issues.append(perr("{v1}: the tunnel through {v2} has stopped carrying traffic — the kill-switch is "
+            runs(perr("{v1}: the tunnel through {v2} has stopped carrying traffic — the kill-switch is "
                                "holding {v3}, so nothing is leaving. Traffic resumes by itself once the exit "
                                "works again.", v1=_lbl, v2=_d, v3=_v3))
         elif _st == "dead":
-            issues.append(perr("{v1}: the tunnel through {v2} has stopped carrying traffic — {v3} is going out "
+            runs(perr("{v1}: the tunnel through {v2} has stopped carrying traffic — {v3} is going out "
                                "through this node's own IP until it works again, then moves back by itself. "
                                "Turn the exit's kill-switch on to stop the traffic instead.",
                                v1=_lbl, v2=_d, v3=_v3))
         elif _st == "absent" and _g["ks"]:
-            issues.append(perr("{v1}: there is no device called {v2} on this node — the kill-switch is "
+            runs(perr("{v1}: there is no device called {v2} on this node — the kill-switch is "
                                "holding {v3}, so nothing is leaving. Correct the device name on the exit "
                                "to restore it.", v1=_lbl, v2=_d, v3=_v3))
         elif _st == "absent":
-            issues.append(perr("{v1}: there is no device called {v2} on this node — {v3} is falling back to "
+            runs(perr("{v1}: there is no device called {v2} on this node — {v3} is falling back to "
                                "this node's own IP instead of the exit. Correct the device name on the "
                                "exit, or turn its kill-switch on to stop the traffic instead.",
                                v1=_lbl, v2=_d, v3=_v3))
         elif _g["ks"]:
-            issues.append(perr("{v1}: the exit device {v2} is down — the kill-switch is holding {v3}, so "
+            runs(perr("{v1}: the exit device {v2} is down — the kill-switch is holding {v3}, so "
                                "nothing is leaving. Bring {v2} up to restore it.", v1=_lbl, v2=_d, v3=_v3))
         else:
-            issues.append(perr("{v1}: the exit device {v2} is down — {v3} is falling back to this node's "
+            runs(perr("{v1}: the exit device {v2} is down — {v3} is falling back to this node's "
                                "own IP instead of the exit. Bring {v2} up, or turn the exit's kill-switch "
                                "on to stop the traffic instead.", v1=_lbl, v2=_d, v3=_v3))
     # ⚠️ A NODE THAT CANNOT BE READ IS NOT A NODE THAT IS OFFLINE, and the panel used to show the same
@@ -13070,7 +13084,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     elif _p2pn and _p2pn.get("state") == "error":
         _pd = _p2pn.get("detail").strip()[:160] if isinstance(_p2pn.get("detail"), str) else ""
         if not (_bes.get("torrents") or {}).get("kept"):     # an earlier policy that still cuts is said below, in its own words
-            issues.append(perr("the torrent policy is not in force on this node — its rules failed to load ({v1}); until they "
+            runs(perr("the torrent policy is not in force on this node — its rules failed to load ({v1}); until they "
                                "load, torrents are not blocked or routed as set", v1=_pd) if _pd else
                           perr("the torrent policy is not in force on this node — its rules failed to load; until they load, "
                                "torrents are not blocked or routed as set"))
@@ -13078,7 +13092,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     # runs it as Block — fail closed — and says so by reporting mode block. Said here, or "routed" would be a quiet lie.
     elif _p2pa in ("exit", "dev") and _p2pn and _p2pn.get("mode") == "block":
         if not idle:                                  # a failover pair's idle member: its partner routes them (§4.4)
-            issues.append(perr("the torrent route is unavailable — torrent traffic is blocked until it is"))
+            runs(perr("the torrent route is unavailable — torrent traffic is blocked until it is"))
     elif _p2pa in ("exit", "dev", "iface") and _p2pn and _p2pn.get("route") == "down":
         # under iface the node names the devices down (`down`): the interfaces whose own route leaves by one are said —
         # one group down is not every routed interface (S11 backlog F48); a node that names none, the line as before
@@ -13088,9 +13102,9 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
                      if isinstance(_r, dict) and rn not in (p2p_iface or ()) and "torrents" not in (_r.get("block") or [])
                      and p2p_route_dev(c, _r.get("p2p")) in (_dn or ())) if _dn else []
         if _dr:
-            issues.append(perr("torrents on {v1}: their route's way out is down — blocked until it is back", v1=", ".join(_dr)))
+            runs(perr("torrents on {v1}: their route's way out is down — blocked until it is back", v1=", ".join(_dr)))
         elif _dn is None:                                     # a node that names no device: the line as before. One that names
-            issues.append(perr("the torrent route's way out is down — torrent traffic is blocked until it is back"))   # devices no
+            runs(perr("the torrent route's way out is down — torrent traffic is blocked until it is back"))   # devices no
         # running interface leaves by (all on Block, or already named dead) says nothing: under per-interface the node-wide
         # line would be false (review F9)
     # Each interface's own choice (IFACE-P2P-PICK §4.4): a node that does not run it reads `iface` as unknown and checks
@@ -13117,7 +13131,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
         _bn = [_block_err_name(i) for i in _be["ids"]]
         _bn = _bn[0] if len(_bn) == 1 else (perr("{v1}, {v2}", v1=_bn[0], v2=_bn[1]) if len(_bn) == 2 else
                                             perr("{v1}, {v2}, {v3}", v1=_bn[0], v2=_bn[1], v3=_bn[2]))
-        issues.append(perr("{v1}: the last change did not load on this node ({v2}) — the earlier rules stay",
+        runs(perr("{v1}: the last change did not load on this node ({v2}) — the earlier rules stay",
                            v1=_bn, v2=_be["why"] or "nft") if _be.get("kept") else
                       perr("{v1}: this blocking is not working on this node — its rules did not load ({v2})",
                            v1=_bn, v2=_be["why"] or "nft"))
@@ -13128,7 +13142,7 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     _le = snap.get("limit_err")
     for _k in (sorted(_le) if isinstance(_le, dict) else ()):
         _w = str(_le[_k] or "")[:160]
-        issues.append(perr("speed limits: sharing a limit between its devices failed ({v1}) — every limit still holds, the "
+        runs(perr("speed limits: sharing a limit between its devices failed ({v1}) — every limit still holds, the "
                            "shares may be uneven", v1=_w) if _k == "caps" else
                       perr("speed limits: the panel's last list was refused ({v1}) — the limits loaded before stay", v1=_w)
                       if _k == "limits" else
@@ -13393,6 +13407,55 @@ def update_heard(c):
     """When the panel last heard about node `c`'s Update request: the request itself, or the run's own reports."""
     ps = c.get("proc_status") or {}
     return max((c.get("update") or {}).get("at") or 0, (ps.get("at") or 0) if ps.get("state") == "updating" else 0)
+
+# ── A SERVER BEING WORKED ON ─────────────────────────────────────────────────────────────────────────────────────────
+# An update, a re-install or a convert takes services down, swaps the datapath and stops the node's reports for a while.
+# Each of those has an alarm of its own, and they all went off, for every operator, on every update: "interface down",
+# "slower fallback datapath", "offline". box_work is the ONE answer to "is that what is going on here"; every reader that
+# decides about a warning asks it, and nobody else reads proc_status for that. It says the state's own word while the work
+# runs and for WORK_SETTLE after a good end (services still start), and None otherwise. None too, at once, when the work
+# failed, was interrupted or has gone silent (PROC_GRACE): then everything is said, the failure first.
+# ⛔ A node can only quieten itself. The panel's own box, being worked on, covers the node that runs on it; never the other
+# way round: a node names its own hostname, and could have silenced the panel's alarms.
+WORK_SETTLE = 120         # after a good end, and after the panel's own start
+WORK_DONE = ("reinstalled", "reinstalled-updated", "converted-bare", "converted-docker", "updated")   # not "uptodate": nothing was touched
+PANEL_STARTED = time.time()
+def _work_word(state, at, now=None):
+    age = (time.time() if now is None else now) - (at or 0)
+    if state in PROC_INPROGRESS:
+        return state if age <= PROC_GRACE else None
+    return state if state in WORK_DONE and age <= WORK_SETTLE else None
+def host_work(deps, now=None):
+    """The work on this panel's own box, from host_proc: its word, or None."""
+    with contextlib.suppress(Exception):
+        p = deps.get("host_proc_path") or ""
+        with open(p) as f:
+            return _work_word((f.readline() or "").strip(), os.path.getmtime(p), now)
+    return None
+def snap_is_local(snap):
+    """Does this node run on the panel's own box? On a Docker master os.uname() is the panel CONTAINER's id while the node
+    reports the host's name, so SWG_HOST_HOSTNAME (install-docker passes it in) counts too."""
+    return bool(snap and snap.get("hostname") and snap.get("hostname") in (os.uname().nodename, os.environ.get("SWG_HOST_HOSTNAME")))
+def box_work(c, snap=None, seen=None, host=None, now=None):
+    """The word for the work on node `c`'s box, or None. `seen`: when the panel last heard from it; `host`: host_work's
+    answer, read once by the caller. "starting": the PANEL has just started and this node has not synced since, so what it
+    knows of it is what it knew before, not a node that went offline."""
+    now = time.time() if now is None else now
+    ps = c.get("proc_status") or {}; st = ps.get("state") or ""
+    w = _work_word(st, ps.get("at"), now) or ("updating" if c.get("update") and now - update_heard(c) <= PROC_GRACE else None)
+    if w:
+        return w
+    if st in PROC_INPROGRESS or st.endswith(("-failed", "-aborted")) or st == "failed":
+        return None                                   # the node's own bad end is said, whatever its box's says
+    if host and snap_is_local(snap):
+        return host
+    return "starting" if seen and seen < PANEL_STARTED and now - PANEL_STARTED <= WORK_SETTLE else None
+_NETCTL_ASKED = [0.0]     # when the panel last asked its root helper for anything (_netctl_enqueue): an address, a
+#                           certificate, the subscription server. Those restart units, and for NETCTL_SETTLE that is why.
+NETCTL_SETTLE = 60
+def host_quiet(host, now=None):
+    """Is the state of the panel's own units and datapath explained by work the panel knows of?"""
+    return bool(host) or (time.time() if now is None else now) - _NETCTL_ASKED[0] <= NETCTL_SETTLE
 
 
 # ── node fingerprint: canonicalisation ───────────────────────────────────────────────────────────
@@ -30919,6 +30982,9 @@ def api(method, path, qs, body, deps):
         _fo_iv = failover_idle(nodes, snaps, seen, now=now(), pairs=_fo_pv) if _fo_pv else frozenset()
         _fo_vw = {a: failover_view(nodes, _ros, a, b, snaps, seen, _fo_iv, now=now(), ivk=_ivk_now)
                   for a, b in _fo_pv.items()}
+        # the boxes being worked on, once: a node reads its own word, and the nodes that exit through it read it too
+        _hostw = host_work(deps, now())
+        _works = {i: w for i, w in ((i, box_work(x, snaps.get(i), seen.get(i), _hostw, now())) for i, x in nodes.items()) if w}
         # operator-set order (POST /api/order): `pos` ascending, unordered nodes after, by created
         for nid, c in sorted(nodes.items(), key=lambda kv: (kv[1].get("pos", 1 << 30), kv[1].get("created", 0), kv[0])):
             snap = snaps.get(nid) or {}
@@ -31021,7 +31087,8 @@ def api(method, path, qs, body, deps):
                 _unp = dict(_unp, peers=[(nodes.get(p) or {}).get("name") or p for p in _unp.get("peers") or ()])
             # the nodes this one's rules exit through that are offline (twice the cards' stale line, as the updater reads it)
             _offx = sorted({(nodes.get(t) or {}).get("name") or t for t in _exit_nodes(c)
-                            if t != nid and t in nodes and now() - (seen.get(t) or 0) > _stale2})
+                            if t != nid and t in nodes and t not in _works and now() - (seen.get(t) or 0) > _stale2})
+            _work = _works.get(nid)
             _iss = _node_issues(c, snap, _ivk_now, (Handler.deps.get("cas_capped") or {}).get(nid) or (), _unp,
                                 (Handler.deps.get("cas_reach") or {}).get(nid),
                                 clash=[dict(e, **{k: (nodes.get(e[k]) or {}).get("name") or e[k]
@@ -31029,14 +31096,14 @@ def api(method, path, qs, body, deps):
                                        for e in (Handler.deps.get("cas_clash") or {}).get(nid) or ()], exits_offline=_offx,
                                 p2p_iface=(Handler.deps.get("cas_p2pi") or {}).get(nid),
                                 portok_none=p2p_portok_wire(Handler.deps.get("panel_settings") or {}, c) == "none",
-                                idle=nid in _fo_iv,
+                                idle=nid in _fo_iv, work=_work,
                                 never_block=_nb_bc is not None and not ((snap.get("smartroute") or {}).get("allow") if isinstance(snap.get("smartroute"), dict) else 0)
                                 and any(t == "host" and (_nb_rdy[sid] if sid in _nb_rdy else _nb_rdy.setdefault(sid, _blku_ready(sid, t) is not None))
                                         for lst in _node_block_lists(c)
                                         for prs in _block_feeds(_nb_bc[0], _nb_bc[1], _fa, c.get("routing_mode") or "kernel", lst)[0].values()
                                         for sid, t in prs))
             _mcv = _mcalls_view(_ros, nodes, nid, _fa, snap) if c.get("mrtt_srv") or _mcalls_here(c) else None
-            if (_mci := _mcalls_issue(_mcv, _fa != nid)):
+            if not _work and (_mci := _mcalls_issue(_mcv, _fa != nid)):
                 _iss.append(_mci)
             out.append({"id": nid, "name": c.get("name", nid), "color": c.get("color"),
                         "transport": "https",    # a link's own type and params ride on its mesh_peers row
@@ -31154,6 +31221,9 @@ def api(method, path, qs, body, deps):
                         "proc_at": (c.get("proc_status") or {}).get("at") or None,
                         "proc_err_key": (c.get("proc_status") or {}).get("err_key") or None,
                         "proc_err_vars": (c.get("proc_status") or {}).get("err_vars") or None,
+                        # the box is being worked on, or was a moment ago (box_work's word): only while it is, so a fleet at rest
+                        # is published exactly as before. The screens say it in one calm line in place of the warnings.
+                        **({"work": _work} if _work else {}),
                         "last_seen": ls,
                         "status": "online" if online else ("dangling" if ls is None else "offline"),
                         "peer_count": pc, "rx_speed": rx, "tx_speed": tx,
@@ -31296,7 +31366,7 @@ def api(method, path, qs, body, deps):
                         "latest": _update_target(),   # the latest RELEASE, or the panel's own version when that is higher (a branch-tracking fleet) — see _update_target
                         "outdated": _ver_behind(snap.get("noded_version"), _update_target()),   # strictly older only — never offer a downgrade
                         "ahead": _ver_ahead(snap.get("noded_version"), _update_target()),        # node is NEWER than the target (e.g. a dev build)
-                        "local": bool(snap and snap.get("hostname") and snap.get("hostname") in (os.uname().nodename, os.environ.get("SWG_HOST_HOSTNAME"))),   # co-located with THIS panel (a master's own node): it updates WITH the panel, so the UI ties its update to the panel's remote-version check. On a DOCKER master os.uname().nodename is the panel CONTAINER id, not the host, while the node (host-networking) reports the HOST hostname — so also match SWG_HOST_HOSTNAME (the host hostname install-docker passes into the panel container) or the co-located node is never recognised.
+                        "local": snap_is_local(snap),   # co-located with THIS panel (a master's own node): it updates WITH the panel, so the UI ties its update to the panel's remote-version check. On a DOCKER master os.uname().nodename is the panel CONTAINER id, not the host, while the node (host-networking) reports the HOST hostname — so also match SWG_HOST_HOSTNAME (the host hostname install-docker passes into the panel container) or the co-located node is never recognised.
                         "updating": bool(c.get("update")) and time.time() - update_heard(c) <= PROC_GRACE,   # self-update in flight (times out → "update failed" via proc_status, then clears)
                         "onboarding": sorted((c.get("onboard") or {}).keys()),   # ifaces pending onboard
                         "creating": {k: ((v.get("cmd") or ["awg"])[0])               # iface → wg/awg (we know it)
@@ -31314,7 +31384,9 @@ def api(method, path, qs, body, deps):
                         "turn_pending": {k: (v.get("action") or "manage")           # turn service → pending action
                                          for k, v in (c.get("turn") or {}).items()},
                         "turn_onboarding": list(c.get("turn_onboard") or []),       # .service paths pending onboard
-                        "cmd_errors": (snap.get("cmd_errors") or {}),               # request key -> last host->node command error
+                        # request key -> last host->node command error. Held only while the work RUNS: after it the operator
+                        # acts again, and an error of their own action must be seen
+                        "cmd_errors": {} if _proc_inprogress(_work) else (snap.get("cmd_errors") or {}),
                         "cmd_progress": (snap.get("cmd_progress") or {}),           # request key -> transient "what's happening now" (yellow card note)
                         # Two shapes of the SAME list, the convention perr() already set: `issues` is the
                         # interpolated English exactly as before (logs, /api/v1, an older cached SPA build
@@ -31324,12 +31396,12 @@ def api(method, path, qs, body, deps):
                         "issues_i18n": _iss,                            # health-check roll-up: drift / missing egress / turn down
                         # blocking it could not load, for the Overview — only while there is some, and only from a node that
                         # is heard: a silent node's last word is not a present state
-                        **(lambda b: {"block_err": b} if b else {})(block_err_of(snap) if online else {}),
+                        **(lambda b: {"block_err": b} if b else {})(block_err_of(snap) if online and not _work else {}),
                         # {peer_ip: attempts} on encrypted DNS right now (self-expiring on the node) → the peer's
                         # own card badges itself, so the operator sees WHICH client is bypassing the DNS-based
                         # classification rather than only that someone on the interface is.
                         "doh_peers": (snap.get("doh_peers") or {}),
-                        "datapath_broken": bool(_awg_datapath(snap).get("needed") and not _awg_datapath(snap).get("ok") and not _awg_datapath(snap).get("fallback")),   # awg kernel module unloadable → offer "repair node" (node self-update rebuilds it) even when up-to-date
+                        "datapath_broken": not _work and bool(_awg_datapath(snap).get("needed") and not _awg_datapath(snap).get("ok") and not _awg_datapath(snap).get("fallback")),   # awg kernel module unloadable → offer "repair node" (node self-update rebuilds it) even when up-to-date
                         # Why a NEW interface here cannot be AmneziaWG 3.1 — the panel's own refusal (perr), None when it can. The
                         # create form greys its 3.1 switch with this sentence rather than re-deriving the rule (docs/AWG3-PLAN.md §7.7).
                         "awg31_no": awg_gen_refusal(snap, c.get("name", nid)),
@@ -31343,7 +31415,7 @@ def api(method, path, qs, body, deps):
                            if _awg_datapath(snap).get("userspace") else {}),
                         # a node self-update can REPAIR: bare-metal → rebuild the awg DKMS module; docker → `compose pull && up`
                         # recreates a crashed container / userspace datapath. True when there's such an issue AND the node is up.
-                        "repairable": bool(
+                        "repairable": not _work and bool(
                             # …not when Secure Boot refuses the module: no update can enrol its key, and a "repair node"
                             # button would promise one does. Nor when a reboot is pending: only the reboot starts the
                             # kernel that has the module. A module that does not compile keeps it — an update retries
@@ -31354,12 +31426,12 @@ def api(method, path, qs, body, deps):
                                 and (any((e or {}).get("down") for e in (snap.get("interfaces") or {}).values())
                                      or any(tp.get("running") is False for tp in (snap.get("turn_proxies") or []))))),
                         "interfaces": list((snap.get("interfaces") or {}).keys()),
-                        "missing_ifaces": _missing_ifaces(c, snap, _ivk_now),                  # user ifaces expected but gone (restore signal + last-known config)
+                        "missing_ifaces": {} if _work else _missing_ifaces(c, snap, _ivk_now),                  # user ifaces expected but gone (restore signal + last-known config)
                         # user ifaces the node DOES report but which aren't serving the blessed identity
                         # (down, or re-keyed). A separate list on purpose: a broken iface is ALSO in
                         # `describe`, so folding it into missing_ifaces renders it twice and moves the
                         # convergence predicate underneath itself. See _broken_ifaces.
-                        "broken_ifaces": _broken_ifaces(c, snap, _ivk_now),
+                        "broken_ifaces": {} if _work else _broken_ifaces(c, snap, _ivk_now),
                         # T-14 — the third member of that family: interfaces the node RUNS that this panel
                         # has no record of. Until now they rendered as ordinary interface cards, so nothing
                         # told the operator that this panel manages neither their peers nor their settings
@@ -31411,7 +31483,7 @@ def api(method, path, qs, body, deps):
                         # that has one, so a fleet without turn servers gets the state it got before
                         **({"turn_cap": _tcap} if (_tcap := {i: _tcn for k, m in (("wdtt", _w), ("csqtt", _c)) for i, ov in m.items()
                                                              if (_tcn := turn_run_cap(k, ov, snap, i)) is not None}) else {}),
-                        "ghost_ifaces": _ghost_ifaces(c, snap, _refmap.get(nid), online)})   # lost KEYLESS ifaces (no _lastcfg) → recreate-fresh + rekey, not restore (online-gated)
+                        "ghost_ifaces": {} if _work else _ghost_ifaces(c, snap, _refmap.get(nid), online)})   # lost KEYLESS ifaces (no _lastcfg) → recreate-fresh + rekey, not restore (online-gated)
         return out
 
     def describe_view():
@@ -31495,6 +31567,7 @@ def api(method, path, qs, body, deps):
             _rest = _raw.split("\n", 1)[1].strip() if "\n" in _raw else ""
             if _rest and (_hp.endswith("-failed") or _hp == "failed"): _hp_err = _rest[:4000]
             _hp_at = os.path.getmtime(_hpf)              # no timestamp in the file → use its mtime for the timeout
+        _hquiet = host_quiet(_work_word(_hp, _hp_at))    # this host is being worked on: what its units do is that work
         _mstat = _APPLY["status"] or {}
         _mgrace = int(_mstat.get("grace_until") or 0) > int(time.time())   # a just-confirmed move still gracing out (old address kept alive) → an instant undo is still possible
         _rview = roster_view(roster_path)                # the shared parse (P2): nodes_view's walk, and the roster's revision
@@ -31575,13 +31648,13 @@ def api(method, path, qs, body, deps):
             "tls": {**_tls_snapshot(), **({"renew_job": dict(_RENEW_JOB)} if _RENEW_JOB["state"] != "idle" else {})},   # cert expiry watch — surface a stalled renewal before it goes dark; + the Renew-now job
             **({"state_future": dict(STATE_FUTURE)} if STATE_FUTURE else {}),   # state written by a NEWER build — see ROSTER_VERSION
             **({"vol": dict(_VOL_STATE)} if _VOL_STATE else {}),   # volume limits at their end: {id: cut|slow} (LIMITS-PLAN R10)
-            "panel_services": panel_service_health(),                # THIS host's own swg units (active/enabled/present) → SPA "needs attention" (bare-metal only)
+            "panel_services": {} if _hquiet else panel_service_health(),                # THIS host's own swg units (active/enabled/present) → SPA "needs attention" (bare-metal only)
             # Non-empty when this process could not persist its session-signing secret: sessions then last
             # only until the next restart. Journal-only would hide it — the operator sees the symptom (being
             # signed out) with no way to connect it to a cause.
             "session_ephemeral": SESSION_KEY_EPHEMERAL,
             "sub_cert": sub_cert_health(),                           # subscription TLS: present + covers the domain (direct-TLS only; {} behind a proxy)
-            "datapath": host_datapath_health(),                      # THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue when a local node uses awg
+            "datapath": {} if _hquiet else host_datapath_health(),                      # THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue when a local node uses awg
         }}
 
     if method == "POST" and path == "/api/panel/settings":   # Panel settings: validate + persist + hot-reload in deps
@@ -40783,21 +40856,29 @@ def webhook_emit(deps, event, data):
 
 def _node_watch_loop(deps):
     """Detect node online↔offline transitions (derived from sync staleness) and emit webhooks. Seeds
-    from the current state on the first pass so a panel restart doesn't replay a flood of transitions."""
+    from the current state on the first pass so a panel restart doesn't replay a flood of transitions.
+
+    A node that goes silent while its box is being worked on (box_work) keeps the state it had: back in time, there was no
+    transition; still silent when the quiet ends, node.offline goes out then. After the panel's own start a node is not
+    judged until it has synced, or for WORK_SETTLE: it used to read offline there, and every restart of a panel that was
+    away for over NODE_OFFLINE sent node.online for the whole fleet."""
     state = {}
     first = True
     while True:
         with contextlib.suppress(Exception):
             if not (_api_settings(deps).get("webhooks")):   # nothing subscribed → do no work at all (re-seed when one is added)
-                first = True
+                first = True; state.clear()
                 time.sleep(10)
                 continue
             now = int(time.time())
             seen = deps.get("node_seen") or {}
             nodes = nodes_load(deps["nodes_path"])
+            snaps = deps.get("node_snaps") or {}; hostw = host_work(deps)
             for nid in list(seen.keys()):
                 ls = seen.get(nid)
                 online = ls is not None and (now - ls) <= NODE_OFFLINE
+                if not online and box_work(nodes.get(nid) or {}, snaps.get(nid), ls, hostw):
+                    continue
                 prev = state.get(nid)
                 state[nid] = online
                 if first or prev is None or prev == online:
@@ -42912,7 +42993,12 @@ class Handler(BaseHTTPRequestHandler):
         # then stop and leave the issue standing for a human. The counter is dropped the moment the
         # interface is seen healthy, so a box that needs one start per boot gets one per boot and never
         # accumulates toward the limit.
-        _mig = bool((node.get("rebuild") or {}).get("at")) or bool(node.get("transfer"))
+        #
+        # NOT WHILE THE BOX IS BEING WORKED ON (box_work, running): a kernel module being built has the interface down, and a
+        # start then put it on the slow datapath in the middle of the build and used up the three tries. It waits for the
+        # end, good or bad; after a script that was killed, for the 5 minutes of silence that say so.
+        _mig = bool((node.get("rebuild") or {}).get("at")) or bool(node.get("transfer")) \
+            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))
         _auto = dict(node.get("iface_autostart") or {})
         _auto_dirty = False
         _pending = set(node.get("iface_start") or {}) | set(node.get("iface_stop") or {})
@@ -44952,6 +45038,7 @@ def _netctl_enqueue(deps, verb, args):
         with open(tmp, "w") as f:
             json.dump({"id": rid, "verb": verb, "args": [str(a) for a in args], "nonce": rid}, f)
         os.replace(tmp, os.path.join(qdir, rid + ".json"))
+        _NETCTL_ASKED[0] = time.time()
         return rid
     return None
 

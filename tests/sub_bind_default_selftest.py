@@ -82,7 +82,7 @@ seg = {n.name: ast.get_source_segment(PSRC, n) for n in mod.body if isinstance(n
 def assign(name):
     return next(ast.get_source_segment(PSRC, n) for n in mod.body if isinstance(n, ast.Assign)
                 and any(isinstance(t, ast.Name) and t.id == name for t in n.targets))
-LIFT = "\n".join(assign(n) for n in ("PANEL_SETTINGS_DEFAULTS", "_NETCTL_SEQ", "SUB_UNIT_FILE", "SUB_DROPIN_FILE",
+LIFT = "\n".join(assign(n) for n in ("PANEL_SETTINGS_DEFAULTS", "_NETCTL_SEQ", "_NETCTL_ASKED", "SUB_UNIT_FILE", "SUB_DROPIN_FILE",
                                       "_NETCTL_DROPIN_MARK")) + "\n\n" + "\n\n".join(
     seg[n] for n in ("_is_loopback", "_netctl_enqueue", "_sub_bind_of", "_sub_bind_in", "_sub_bind_chosen",
                      "_note_sub_bind_choice", "_sub_url_port", "_sub_url_on_port", "_record_sub_bind", "_flag_sub_url_port",
@@ -251,7 +251,7 @@ check("[13] swg-sub not installed / declarative → nothing", ok13)
 import itertools, secrets, time
 ns = {"os": os, "json": json, "contextlib": contextlib, "itertools": itertools, "secrets": secrets, "time": time,
       "PANEL_DECLARATIVE": False, "NETCTL_LIFECYCLE_VERBS": frozenset(("restart", "reload"))}
-exec(compile(assign("_NETCTL_SEQ") + "\n\n" + seg["_netctl_enqueue"], "x", "exec"), ns)
+exec(compile(assign("_NETCTL_SEQ") + "\n\n" + assign("_NETCTL_ASKED") + "\n\n" + seg["_netctl_enqueue"], "x", "exec"), ns)
 d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "netctl", "queue"))
 made = [ns["_netctl_enqueue"]({"nodes_path": os.path.join(d, "nodes.json")}, "restart", ["sub"]) for _ in range(50)]
 ran = [n[:-5] for n in sorted(os.listdir(os.path.join(d, "netctl", "queue")))]

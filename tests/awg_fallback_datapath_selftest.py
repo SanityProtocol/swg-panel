@@ -123,7 +123,7 @@ def broken(report):            # the node record's expression, over a SNAPSHOT s
 check("[6] _awg_datapath tolerates no report", P._awg_datapath({}) == {} and P._awg_datapath(None) == {})
 src = open(PANEL).read()
 check("[6] datapath_broken = missing AND no fallback (the expression the node record uses)",
-      '"datapath_broken": bool(_awg_datapath(snap).get("needed") and not _awg_datapath(snap).get("ok") and not _awg_datapath(snap).get("fallback")),' in src
+      '"datapath_broken": not _work and bool(_awg_datapath(snap).get("needed") and not _awg_datapath(snap).get("ok") and not _awg_datapath(snap).get("fallback")),' in src
       and broken(r3) and not broken(r2) and not broken(r4))
 for bad in ({"datapath": ["x"]}, {"datapath": {"awg": True}}, {"datapath": {"awg": {"needed": True, "ok": True, "userspace": "awg0"}}},
             {"datapath": {"awg": {"needed": True, "ok": True, "userspace": ["awg0", None, 7]}}}, "not a dict", None):
