@@ -44482,15 +44482,23 @@ class Handler(BaseHTTPRequestHandler):
                 nodes_save(Handler.deps["nodes_path"], nodes)
         return self._send(200, {"ok": True, "data": {"id": nid, "moved": moved}})
 
-    def _node_whoami(self):
+    def _node_whoami(self, u):
         # Identify a node by its bearer token — for the installer's leftover-token salvage, so it can show
-        # the operator the node's name / method / last-online instead of an opaque token. Read-only.
+        # the operator the node's name / method / last-online instead of an opaque token. Read-only, but for ?exits=
+        # (panel-address, after a restore): the exits made on the node, recorded BEFORE its daemon starts again.
         nid, node, _ = self._node_token()
         if not nid:
             return
         if not self._node_sig_ok(node, b"", require=False):   # installer salvage also hits this (unsigned) → never require
             return
         snap = (Handler.deps.get("node_snaps") or {}).get(nid) or {}
+        ex = [dict(zip(("id", "device", "provider"), x.split(":"))) for x in (parse_qs(u.query).get("exits") or [""])[0].split(",")[:64] if x.count(":") == 2]
+        if ex:
+            with _api_lock:
+                nodes = nodes_load(Handler.deps["nodes_path"])
+                op = _restore_open(Handler.deps)
+                if op and nid not in op["back"] and nid in nodes and not nodes[nid].get("failover_of") and restore_keep_exits(nodes[nid], ex):
+                    nodes_save(Handler.deps["nodes_path"], nodes)
         return self._send(200, {"ok": True, "data": {
             "name": node.get("name", nid),
             "kind": node.get("kind") or snap.get("kind") or "",
@@ -44844,7 +44852,7 @@ class Handler(BaseHTTPRequestHandler):
         if static_rel(path) is not None:   # SPA assets are public so the login page can load
             return self._static(path)
         if path == "/api/node/whoami":     # node-token auth (not a session) — lets a re-installer identify a leftover token
-            return self._node_whoami()
+            return self._node_whoami(u)
         if path == "/api/node/list":       # node-token auth — serve a resolved provider list (raw text) for a routed cat/tier
             return self._node_list(u)
         if path == "/api/node/turn-binary":  # node-token auth — serve a mirrored turn-proxy fork binary (Axis 2 · P2)
@@ -45797,8 +45805,9 @@ def _restore_view(now, new):
         changed=[nm(ub, i) for i in ub if i in ua and ua[i] != ub[i]])
     pa, pb = peers(a_ros), peers(b_ros)
     gone = {i for i in pa if lost(i)}
-    row("devices", len(pa), len(pb), lost=[who(a_ros, i) for i in gone], back=[who(b_ros, i) for i in pb if i not in pa],
-        changed=[who(b_ros, i) for i in pb if i in pa and i not in gone and pa[i] != pb[i]])
+    again = {i for i in pa if i in pb and dead(a_ros, pa[i]) and not dead(b_ros, pb[i])}   # shut since the copy: it would work again
+    row("devices", len(pa), len(pb), lost=[who(a_ros, i) for i in gone], back=[who(b_ros, i) for i in pb if i not in pa or i in again],
+        changed=[who(b_ros, i) for i in pb if i in pa and i not in gone and i not in again and pa[i] != pb[i]])
     row("nodes", len(a_nodes), len(b_nodes), left=[nm(a_nodes, i) for i in a_nodes if i not in b_nodes],
         back=[nm(b_nodes, i) for i in b_nodes if i not in a_nodes],
         changed=[nm(b_nodes, i) for i in b_nodes if i in a_nodes and any(a_nodes[i].get(k) != b_nodes[i].get(k) for k in ("name", "endpoint_host"))])
@@ -46025,6 +46034,19 @@ def turn_user_fields(fam, nid, ifn, pw, meta):
     return f
 
 
+def restore_keep_exits(node, found):
+    """Exits a node has and the restored record has not: listed, switched off. A node destroys the key of an unlisted one."""
+    have, n = {str(x.get("id")) for x in node.get("exits") or [] if isinstance(x, dict)}, 0
+    for x in found:
+        x = x if isinstance(x, dict) else {}
+        xid, dev, prov = str(x.get("id") or ""), str(x.get("device") or ""), str(x.get("provider") or "warp")
+        if re.match(r"[0-9a-f]{8}\Z", xid) and xid not in have and re.match(r"[A-Za-z0-9_.-]{1,15}\Z", dev) and re.match(r"[a-z0-9-]{1,20}\Z", prov):
+            have.add(xid)
+            node.setdefault("exits", []).append({"id": xid, "name": dev, "device": dev, "producer": "imported", "provider": prov, "enabled": False})
+            n += 1
+    return n > 0
+
+
 def restore_take_in(deps, nodes, nid, rid, snap, roster):
     """The first report of each server of a node after a restore: devices it has, the restored roster has not and the owner
     did not agree to lose are taken in, without a user, BEFORE the node is told what it should have. Without this a copy a
@@ -46085,14 +46107,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster):
         if found:
             roster_save(deps["roster_path"], roster)
     if rid == nid and "*exits" not in done:
-        have = {str(x.get("id")) for x in node.get("exits") or [] if isinstance(x, dict)}
-        for x in (snap.get("exits") or []) + (snap.get("exits_kept") or []):
-            xid, dev = str((x or {}).get("id") or ""), str((x or {}).get("device") or "")
-            if re.match(r"[0-9a-f]{8}\Z", xid) and xid not in have and dev:
-                have.add(xid)
-                node.setdefault("exits", []).append({"id": xid, "name": dev[:40], "device": dev, "producer": "imported",
-                                                     "provider": str(x.get("provider") or "warp"), "enabled": False})
-                dirty = True
+        dirty = restore_keep_exits(node, (snap.get("exits") or []) + (snap.get("exits_kept") or []))
         todo.append(("", "*exits", None))
     if todo or len(op["back"]) != was:
         op["done"][nid] = sorted(done | {("" if ifn[0] == "*" else fam + ":") + ifn for fam, ifn, _r in todo})
@@ -46224,7 +46239,7 @@ def restore_cmd(argv):
     try:
         fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
-        raise SystemExit("the panel is running. Restore on its page (Settings, Backup), or stop it first: systemctl stop swg-panel-server")
+        raise SystemExit("the panel is running. Restore on its page (Settings, Backup), or stop it first: systemctl stop swg-panel-server (Docker: docker stop swg-panel)")
     os.makedirs(_restore_dir(deps), mode=0o700, exist_ok=True)
     up = _restore_dir(deps, "up")
     try:
@@ -46251,7 +46266,7 @@ def restore_cmd(argv):
         raise SystemExit("Nothing has changed.")
     _restore_ready(deps, head, vault, False)
     _restore_cert_place(deps)
-    print("Ready. Start the panel now (systemctl start swg-panel-server); it puts the backup in place as it starts.")
+    print("Ready. Start the panel now (systemctl start swg-panel-server, or docker start swg-panel); it puts the backup in place as it starts.")
 
 
 def passwd_cmd(argv):

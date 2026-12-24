@@ -325,9 +325,17 @@ _pa_put(){ local f="$1/$2"; if [ -n "$3" ]; then ( umask 077; printf '%s\n' "$3"
 _pa_write(){   # _pa_write <state dir> — what _persist_panel_url and _persist_panel_auth of swg-noded write, less the token
   mkdir -p "$1" && _pa_put "$1" panel-url "$PA_URL" && _pa_put "$1" panel-verify "$_pa_verify" \
     && _pa_put "$1" panel-fp "$PA_PIN" && rm -f "$1/panel-url-cand"; }
-_pa_ask(){   # _pa_ask <token> — the new panel knows this node, or the run ends here
+_pa_exits(){   # _pa_exits <state dir> — "?exits=<id>:<device>:<provider>,…": the tunnels made on this node, never a key. The panel
+  local f d p o=""   # lists one its backup does not know: a node older than 1.8.14 reports none after a start, and removes an unlisted one
+  for f in "$1"/exits/[0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f][0-9a-f].json; do
+    [ -f "$f" ] || continue
+    d="$(grep -oE '"device": *"[A-Za-z0-9_.-]+"' "$f" | sed -n '1s/.*"\(.*\)"$/\1/p')"; p="$(grep -oE '"provider": *"[a-z0-9-]+"' "$f" | sed -n '1s/.*"\(.*\)"$/\1/p')"
+    f="${f##*/}"; [ -z "$d" ] || o="$o,${f%.json}:$d:${p:-warp}"
+  done
+  [ -z "$o" ] || printf '?exits=%s' "${o#,}"; }
+_pa_ask(){   # _pa_ask <token> <state dir> — the new panel knows this node, or the run ends here
   local out rc=0
-  out="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami" "$_pa_verify" "$PA_PIN" 15)" || rc=$?
+  out="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$(_pa_exits "$2")" "$_pa_verify" "$PA_PIN" 15)" || rc=$?
   case "$rc" in
     0) case "$out" in *'"ok": true'*|*'"ok":true'*) return 0;; esac; die "$PA_URL answered, but not as a swg panel. Nothing was changed.";;
     3) case "$out" in *401*|*403*) die "the panel at $PA_URL does not know this server. Restore the backup there first. If the server was added after that backup, add it on the panel's Nodes page and run the command it shows. Nothing was changed.";; esac
@@ -366,8 +374,8 @@ if [ "$ACTION" = panel-address ]; then
     command -v python3 >/dev/null 2>&1 || python3(){ docker exec -i -e SWG_TOK -e SWG_BODY swg-node python3 "$@"; }
   fi
   [ -n "$_pa_btok$_pa_dtok" ] || die "there is no swg node on this box. Run the command on each server that carries connections. Nothing was changed."
-  if [ -n "$_pa_btok" ]; then _pa_ask "$_pa_btok"; fi       # every node on the box is known there before the first one changes
-  if [ -n "$_pa_dtok" ]; then _pa_ask "$_pa_dtok"; fi
+  if [ -n "$_pa_btok" ]; then _pa_ask "$_pa_btok" "$_pa_state"; fi       # every node on the box is known there before the first one changes
+  if [ -n "$_pa_dtok" ]; then _pa_ask "$_pa_dtok" "$_pa_dir/data/node"; fi
   _pa_bad=""
   if [ -n "$_pa_btok" ]; then
     systemctl stop swg-noded 2>/dev/null || true            # first: it writes this file too

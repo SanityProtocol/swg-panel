@@ -568,9 +568,21 @@ sudo /opt/swg-panel/swg-panel-server restore /path/to/the-file.swgbackup
 sudo systemctl start swg-panel-server
 ```
 
+With Docker, in place of those three:
+
+```bash
+sudo docker stop swg-panel
+sudo docker run --rm -it --volumes-from swg-panel -v /path/to/the-file.swgbackup:/backup:ro \
+  --entrypoint /opt/swg-panel/swg-panel-server "$(sudo docker inspect -f '{{.Config.Image}}' swg-panel)" restore /backup
+sudo docker start swg-panel
+```
+
 **A panel older than 1.8.14** has no Backup page. Update it first, or copy two folders by hand: `/var/lib/swg-panel` and
 `/etc/swg-panel` (with Docker, the install folder's `data`). They hold keys and passwords: keep them private. Without
 `/etc/swg-panel/tls` a self-signed certificate is not the one your nodes trust, and they do not come back by themselves.
+
+**Nodes older than 1.8.14** come back too. Do not restart them while the panel is away: an older one that starts again before it
+has reached the restored panel drops an exit you added after the backup. The `panel-address` command takes care of this itself.
 
 ### Recover / reinstall without losing anything
 

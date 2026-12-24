@@ -598,9 +598,21 @@ sudo /opt/swg-panel/swg-panel-server restore /путь/к/файлу.swgbackup
 sudo systemctl start swg-panel-server
 ```
 
+В Docker вместо этих трёх команд:
+
+```bash
+sudo docker stop swg-panel
+sudo docker run --rm -it --volumes-from swg-panel -v /путь/к/файлу.swgbackup:/backup:ro \
+  --entrypoint /opt/swg-panel/swg-panel-server "$(sudo docker inspect -f '{{.Config.Image}}' swg-panel)" restore /backup
+sudo docker start swg-panel
+```
+
 **В панели старше 1.8.14** страницы «Резервная копия» нет. Сначала обновите её или скопируйте вручную две папки:
 `/var/lib/swg-panel` и `/etc/swg-panel` (в Docker это `data` в папке установки). В них ключи и пароли: не давайте их никому.
 Без `/etc/swg-panel/tls` самоподписанный сертификат будет не тем, которому доверяют ноды, и сами они не вернутся.
+
+**Ноды старше 1.8.14** тоже вернутся. Не перезапускайте их, пока панели нет: если старая нода запустится заново раньше, чем
+свяжется с восстановленной панелью, она удалит выход, добавленный после копии. Команда `panel-address` учитывает это сама.
 
 ### Восстановление / переустановка без потерь
 

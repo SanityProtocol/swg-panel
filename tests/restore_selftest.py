@@ -7,6 +7,7 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-exit   an exit made since the copy is not kept: red
      --perturb-token  the copy's token hash replaces the node's present one: red
      --perturb-take   nothing is taken in from a node's first report: red
+     --perturb-again  a blocked device that would work again is listed as a mere change: red
      --perturb-gone   a device the owner agreed to lose is taken in again: red
 """
 import http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
@@ -31,6 +32,7 @@ for flag, old, new in (
         ("--perturb-exit", "exits += [dict(x, enabled=False) for x in", "[dict(x, enabled=False) for x in"),
         ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass"),
         ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict):", "    if True:"),
+        ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
         ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):")):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
@@ -62,6 +64,7 @@ def state(d, after):
         ros["users"]["u3"] = {"name": "Vera"}
         ros["peers"].pop("p3")
         ros["peers"]["p1"]["pubkey"] = "K9" * 20
+        ros["peers"]["p2"]["disabled"] = True
         ros["peers"]["p4"] = peer("tablet", "u3", "K4" * 20, "10.8.0.5")
         nodes["n1"].update(token_sha="new", token_hash="newh")
         nodes["n1"]["exits"].append({"id": "x2", "name": "warp2", "device": "wx2", "producer": "imported"})
@@ -108,7 +111,8 @@ view, h, vault = P._restore_shown(D)
 row = {r["k"]: r for r in view["rows"]}
 names = lambda k, l: (row[k].get(l) or {}).get("names")
 check("who loses access is named: the new device, and the one whose key changed", names("devices", "lost") == ["Anna / phone", "Vera / tablet"], row["devices"])
-check("who comes back is named", names("devices", "back") == ["Boris / tv"], row["devices"])
+check("who gets access again is named: the device deleted since, and the one blocked since", names("devices", "back") == ["Boris / laptop", "Boris / tv"], row["devices"])
+check("neither is only a change", not set(names("devices", "changed") or ()) & {"Boris / laptop", "Boris / tv"}, row["devices"])
 check("a node connected since goes on without this panel", names("nodes", "left") == ["ams"], row["nodes"])
 check("an exit made since stays, switched off", names("exits", "off") == ["msk / warp2"], row["exits"])
 check("the settings that change are named by section", view["settings"] == ["subs"], view["settings"])
@@ -246,6 +250,10 @@ D3.pop("restore_open"); D3.pop("restore_gone")
 check("a restarted panel remembers which servers have reported", len(first(snap=late)[0]["peers"]) == n0)
 v3 = P.restore_open_view(D3)
 check("the page: which node is back, which is not, what was found", [(n["name"], n["back"]) for n in v3["nodes"]] == [("hel", False), ("msk", True)] and v3["found"]["n"] == 3, v3)
+kn = {"exits": [{"id": "aaaaaaaa", "device": "wgx-old", "provider": "warp", "enabled": True}]}
+check("an exit named by panel-address is listed and off; a listed one, a bad id, a bad name are left alone",
+      P.restore_keep_exits(kn, [{"id": "bbbbbbbb", "device": "wgx-new", "provider": "profile"}, {"id": "aaaaaaaa", "device": "wgx-old"}, {"id": "../../xy", "device": "wgx"}, {"id": "cccccccc", "device": "a b;c"}, "junk"])
+      and [(x["id"], x["enabled"]) for x in kn["exits"]] == [("aaaaaaaa", True), ("bbbbbbbb", False)] and not P.restore_keep_exits(kn, [{"id": "bbbbbbbb", "device": "wgx-new"}]), kn)
 nspec = importlib.util.spec_from_loader("noded", importlib.machinery.SourceFileLoader("noded", os.path.join(os.path.dirname(PANEL), "swg-noded")))
 ND = importlib.util.module_from_spec(nspec); sys.dont_write_bytecode = True; nspec.loader.exec_module(ND)
 ND.EXIT_DIR = os.path.join(T, "exits"); os.makedirs(ND.EXIT_DIR)

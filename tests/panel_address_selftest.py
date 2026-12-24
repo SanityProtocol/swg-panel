@@ -43,12 +43,14 @@ stub("docker", '''echo "docker $1 $2" >> "$SWG_T/calls"
 case "$1 $3" in "inspect --format") echo "PATH=/x"; echo "NODE_TOKEN=tok-docker";; esac; exit 0''')
 for n in ("curl", "git"):
     stub(n, 'echo "FETCH" >> "$SWG_T/calls"; exit 1')
+ASKED = []
 KNOWN = {"tok-bare", "tok-docker", "tok-moved"}
 
 
 class H(http.server.BaseHTTPRequestHandler):
     def do_GET(self):
-        ok = self.path == "/swg/api/node/whoami" and self.headers.get("Authorization", "")[7:] in KNOWN
+        ASKED.append(self.path)
+        ok = self.path.split("?")[0] == "/swg/api/node/whoami" and self.headers.get("Authorization", "")[7:] in KNOWN
         b = json.dumps({"ok": ok, "data": {"name": "n"}}).encode()
         self.send_response(200 if ok else 401)
         self.send_header("Content-Length", str(len(b)))
@@ -109,6 +111,15 @@ check("the rest of the file and its mode stay", c["interfaces"] == {"awg0": {}} 
 check("the daemon is stopped before the write and started after it", calls.index("systemctl stop swg-noded") < calls.index("systemctl start swg-noded"), calls)
 check("nothing is downloaded", "FETCH" not in calls, calls)
 check("the node's key is never printed", "tok-" not in out, out)
+
+box(docker=True)
+for d, xid, rec in (("state", "0a1b2c3d", {"provider": "profile", "priv": "SECRET", "device": "wgx-a"}), ("dock/data/node", "11223344", {"device": "wgx-b", "priv": "SECRET"}), ("state", "notes", {"device": "x"})):
+    os.makedirs(T + "/" + d + "/exits", exist_ok=True)
+    json.dump(rec, open(T + "/" + d + "/exits/" + xid + ".json", "w"), indent=1)
+ASKED.clear()
+rc, out, calls = run(NEW, "--pin", pin)
+check("the exits made on each node are named to the panel before it is stopped, never a key",
+      rc == 0 and ASKED == ["/swg/api/node/whoami?exits=0a1b2c3d:wgx-a:profile", "/swg/api/node/whoami?exits=11223344:wgx-b:warp"], (rc, out, ASKED))
 
 box(bare="", docker=True)
 rc, out, calls = run(NEW, "--pin", pin)
