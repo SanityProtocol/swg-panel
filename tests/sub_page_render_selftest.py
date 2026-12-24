@@ -130,6 +130,8 @@ Run: python3 tests/sub_page_render_selftest.py        (0 = pass)
      --perturb-ownline    serves a sub.js that offers the CSQTT app of the other line when no release of the server's is out → RED on [11]
      --perturb-chipline   serves a sub.js whose csqtt card no longer names the server's version → RED on [11]
      --perturb-title      serves a sub.js whose links carry no connection title → RED on [22] and [19]'s Rawline .conf
+     --perturb-rlwrap     serves a sub.js that wraps Rawline's own profile link a second time → RED on [16]
+     --perturb-dvfirst    serves a sub.js that offers AmneziaVPN before DefaultVPN on an iPhone → RED on [19]
      --perturb-turtlespan serves a sub.js whose turtle is the old span with a title again → RED on [12]
      --perturb-scrollclose serves a sub.js whose bubble closes on its own scroll → RED on [12]
      --perturb-overscroll serves a sub.css whose bubble passes a fling at its end on to the page → RED on [12]
@@ -286,6 +288,8 @@ P_LIVECLEAR = "--perturb-liveclear" in sys.argv
 P_WGZOOM = "--perturb-wgzoom" in sys.argv
 P_WGSCAN = "--perturb-wgscan" in sys.argv
 P_TITLE = "--perturb-title" in sys.argv
+P_RLWRAP = "--perturb-rlwrap" in sys.argv
+P_DVFIRST = "--perturb-dvfirst" in sys.argv
 PERTURB = (P_VOLLINE or P_VOLDAY or P_VOLDEV or P_P2PALL or P_P2PPORT or P_SUBPORT or P_PICKMARK or P_PICKSHORT or P_SCROLLCLOSE or P_OVERSCROLL or P_TURTLESPAN or P_MACOS or P_WDTTNOAPP or P_BY or P_AUTO or P_TABS or P_COPY or P_NETSW or P_FORKNAME or P_XXSUB or P_PIN or P_AWGAPP or P_HIDDENMAP or P_GUARD
            or P_LINE or P_OWNLINE or P_CHIPLINE or P_CSQRANK or P_CSQSTEPS or P_LL25 or P_LLFIRE or P_LL21 or P_LINE25 or P_LINEMRTT or P_MRTTBY or P_RUNFORK or P_CSQWARN or P_CSQNOWARN
            or P_PICKRANK or P_CLIPHONE or P_PICKCLONE or P_PICKJUMP or P_STALEPICK or P_DUPPORT or P_STALEOFFER
@@ -293,7 +297,7 @@ PERTURB = (P_VOLLINE or P_VOLDAY or P_VOLDEV or P_P2PALL or P_P2PPORT or P_SUBPO
            or P_WGSTART or P_WGLIST or P_WGCOLLAPSE or P_WSVNOTE or P_WGDL or P_WGNOTE or P_WGZOOM or P_WGSCAN
            or P_LAYWIDE or P_LAYPHONE or P_NAVGO or P_ONECARD or P_PCDL or P_SIDETEXT or P_MODAL or P_STARTORB or P_PCGRID
            or P_NAVNETS or P_LAYNAV or P_DLLABEL or P_DLGNAME or P_ZOOMFOCUS or P_NETSROWS
-           or P_NAVREBUILD or P_DLGLEVEL or P_BACKNAME or P_BACKDIR or P_BACKVIS or P_CONFNAME or P_LIVEPRE or P_LIVECLEAR or P_TITLE)
+           or P_NAVREBUILD or P_DLGLEVEL or P_BACKNAME or P_BACKDIR or P_BACKVIS or P_CONFNAME or P_LIVEPRE or P_LIVECLEAR or P_TITLE or P_RLWRAP or P_DVFIRST)
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -661,6 +665,10 @@ if P_P2PALL:
     perturbed_web("      var srv = it.tgt.p2p && cc.el", "      var srv = true && cc.el", "the torrent marker only where torrents are allowed")
 if P_CHIPLINE:
     perturbed_web('"CSQTT " + ((cd.line === "2.5" && verXY(cd.version)) || cd.line || "2.1")', '"CSQTT"', "the csqtt chip's server version")
+if P_RLWRAP:
+    perturbed_web('    if (/^rawline:\\/\\//i.test(link)) return link;\n', '', "Rawline's own profile goes as it is")
+if P_DVFIRST:
+    perturbed_web('awg: ["defaultvpn", "amneziavpn",', 'awg: ["amneziavpn", "defaultvpn",', "DefaultVPN first on an iPhone")
 if P_TITLE:
     perturbed_web("    var connName = SWGTurn.connTitle(", "    var connName = \"\" && SWGTurn.connTitle(", "the connection's title in every link")
 if P_TABS:
