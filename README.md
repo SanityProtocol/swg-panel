@@ -553,18 +553,16 @@ and keeps the last seven, but those are lost together with the server.
 **The new panel has another address**
 
 1. The same, but without the domain.
-2. After the restore, run on each node the command the panel shows. It looks like this:
-   ```bash
-   sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh)" -- panel-address https://NEW-ADDRESS:8443
-   ```
+2. After the restore, the Backup page shows one ready command with a "Copy" button. Run it on each node.
 3. Users' connections lead to the nodes and go on working. Only subscription links have to be given out again, if they led
    to the old address.
 
-**The panel does not start, so it has no page.** On its server, with the panel installed without Docker:
+**The panel does not start, so it has no page.** Copy the file to its server under exactly this name:
+`/root/restore.swgbackup`. Delete it there once the panel is back. With the panel installed without Docker:
 
 ```bash
 sudo systemctl stop swg-panel-server
-sudo /opt/swg-panel/swg-panel-server restore /path/to/the-file.swgbackup
+sudo /opt/swg-panel/swg-panel-server restore /root/restore.swgbackup
 sudo systemctl start swg-panel-server
 ```
 
@@ -572,7 +570,7 @@ With Docker, in place of those three:
 
 ```bash
 sudo docker stop swg-panel
-sudo docker run --rm -it --volumes-from swg-panel -v /path/to/the-file.swgbackup:/backup:ro \
+sudo docker run --rm -it --volumes-from swg-panel -v /root/restore.swgbackup:/backup:ro \
   --entrypoint /opt/swg-panel/swg-panel-server "$(sudo docker inspect -f '{{.Config.Image}}' swg-panel)" restore /backup
 sudo docker start swg-panel
 ```

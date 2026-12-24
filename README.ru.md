@@ -583,18 +583,16 @@ sudo nft delete table ip swg_portfwd; sudo ip rule del pref 6879
 **У новой панели другой адрес**
 
 1. То же самое, но без домена.
-2. После восстановления выполните на каждой ноде команду, которую покажет панель. Она выглядит так:
-   ```bash
-   sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh)" -- panel-address https://NEW-ADDRESS:8443
-   ```
+2. После восстановления страница «Резервная копия» покажет готовую команду с кнопкой «Скопировать». Выполните её на каждой ноде.
 3. Подключения пользователей ведут на ноды и продолжат работать. Заново раздать придётся только ссылки подписок, если они
    вели на старый адрес.
 
-**Панель не запускается, и страницы нет.** На её сервере, если панель стоит без Docker:
+**Панель не запускается, и страницы нет.** Скопируйте файл на её сервер ровно под таким именем:
+`/root/restore.swgbackup`. Когда панель вернётся, удалите его оттуда. Если панель стоит без Docker:
 
 ```bash
 sudo systemctl stop swg-panel-server
-sudo /opt/swg-panel/swg-panel-server restore /путь/к/файлу.swgbackup
+sudo /opt/swg-panel/swg-panel-server restore /root/restore.swgbackup
 sudo systemctl start swg-panel-server
 ```
 
@@ -602,7 +600,7 @@ sudo systemctl start swg-panel-server
 
 ```bash
 sudo docker stop swg-panel
-sudo docker run --rm -it --volumes-from swg-panel -v /путь/к/файлу.swgbackup:/backup:ro \
+sudo docker run --rm -it --volumes-from swg-panel -v /root/restore.swgbackup:/backup:ro \
   --entrypoint /opt/swg-panel/swg-panel-server "$(sudo docker inspect -f '{{.Config.Image}}' swg-panel)" restore /backup
 sudo docker start swg-panel
 ```

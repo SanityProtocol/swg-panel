@@ -8,9 +8,10 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-token  the copy's token hash replaces the node's present one: red
      --perturb-take   nothing is taken in from a node's first report: red
      --perturb-again  a blocked device that would work again is listed as a mere change: red
+     --perturb-back   a node that is back may still have exits listed by whoami: red
      --perturb-gone   a device the owner agreed to lose is taken in again: red
 """
-import http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import hashlib, http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PANEL = os.path.abspath(os.environ.get("SWG_PANEL_SERVER") or os.path.join(HERE, "..", "swg-panel-server"))
@@ -33,6 +34,7 @@ for flag, old, new in (
         ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass"),
         ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict):", "    if True:"),
         ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
+        ("--perturb-back", 'if op and nid not in op["back"] and nid in nodes', "if op and nid in nodes"),
         ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):")):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
@@ -299,6 +301,10 @@ check("only names of ours are unpacked", not any(P._RESTORE_NAME_RE.match(n) for
 # part 2: a running panel
 W = os.path.join(T, "web"); os.makedirs(W); open(W + "/index.html", "w").write("x")
 L = os.path.join(T, "live"); state(L, True); os.makedirs(T + "/stats")
+NL = J(L + "/nodes.json")
+for i in ("n1", "n2"):
+    NL[i]["token_sha"] = hashlib.sha256(("tok-" + i).encode()).hexdigest()
+json.dump(NL, open(L + "/nodes.json", "w"))
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 s = socket.socket(); s.bind(("127.0.0.1", 0)); lport = s.getsockname()[1]; s.close()
 json.dump({"roster_path": L + "/users.json", "nodes_path": L + "/nodes.json", "stats_dir": T + "/stats"}, open(T + "/fleet.json", "w"))
@@ -320,6 +326,24 @@ def call(path, body=None, raw=None):
         return e.code, json.loads(e.read() or b"{}")
 
 
+def node(path, tok, body=None, **hd):
+    """One request with a node's own token; the answer's code."""
+    rq = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), data=json.dumps(body).encode() if body is not None else None,
+                                headers={**({"Authorization": "Bearer " + tok} if tok else {}), **hd})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=20) as r:
+            return r.status
+    except urllib.error.HTTPError as e:
+        return e.code
+
+
+def kept():
+    return [open(p).read() if os.path.exists(p) else None for p in (L + "/nodes.json", L + "/restore/open.json")]
+
+
+WHO = "/api/node/whoami?exits=0a1b2c3d:wgx-late:profile"
+
+
 def until(fn, secs=30):
     end = time.time() + secs
     while time.time() < end:
@@ -334,6 +358,8 @@ def until(fn, secs=30):
 
 try:
     check("the panel starts", until(lambda: call("/api/login", {"username": "admin", "password": "panel pass 1"})[1].get("ok")), open(T + "/log").read()[-800:])
+    was = kept()
+    check("whoami with exits writes nothing while no restore is open", node(WHO, "tok-n2") == 200 and kept() == was and was[1] is None, kept())
     st, r = call("/api/backup/upload", raw=open(locked, "rb").read())
     check("an uploaded copy is recognised", st == 200 and r["data"]["enc"], r)
     rid = r["data"]["id"]
@@ -351,6 +377,18 @@ try:
           open(T + "/log").read()[-800:])
     last = call("/api/backup")[1]["data"]
     check("the page can offer the way back", last["last"]["made"] == P._backup_manifest(copy)["made"] and last["undo"], last)
+    was = kept()
+    check("…nor with a wrong token, without one, or with a wrong signature",
+          [node(WHO, "tok-n9"), node(WHO, ""), node(WHO, "tok-n2", **{"X-SWG-MAC": "0" * 64, "X-SWG-TS": str(int(time.time()))})] == [401] * 3 and kept() == was)
+    check("…nor when it names no exits", node("/api/node/whoami", "tok-n2") == 200 and kept() == was and was[1])
+    st = node(WHO, "tok-n2"); one = kept(); xs = J(L + "/nodes.json")
+    check("after a restore a node still away has its exit listed, off, and no other node changes",
+          st == 200 and [(x["id"], x["enabled"]) for x in xs["n2"]["exits"]] == [("0a1b2c3d", False)] and xs["n1"] == json.loads(was[0])["n1"], xs)
+    check("asked twice, nothing more is written", node(WHO, "tok-n2") == 200 and kept() == one)
+    st = node("/api/node/sync", "tok-n1", {"snapshot": {"interfaces": {}}})
+    check("a node syncs and counts as back", st == 200 and "n1" in J(L + "/restore/open.json")["back"], st)
+    was = kept()
+    check("whoami with exits writes nothing for a node that is back", node(WHO, "tok-n1") == 200 and kept() == was, kept())
     pr.send_signal(signal.SIGHUP); time.sleep(1)
     check("a certificate reload still does not end it", pr.poll() is None and call("/api/backup")[0] == 200)
     check("no password in the log", PW not in open(T + "/log").read() and "panel pass 1" not in open(T + "/log").read())
