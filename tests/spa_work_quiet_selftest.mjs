@@ -11,9 +11,10 @@
  *  [3] health    CPU, memory and load are the work's; a full disk is not
  *  [4] mesh      a link with either end worked on is connecting, not down; the other links are not touched
  *  [5] cards     the tag while it runs; none after it, none for "starting"
+ *  [6] services  no reading of the panel's own services is not "all well": a silenced warning stays silenced
  *
  * Run: node tests/spa_work_quiet_selftest.mjs      --perturb <x> → RED:
- *     hides rollup other always split first starting english disk load meshdown meshall settag
+ *     hides rollup other always split first starting english disk load meshdown meshall settag unsilence nullwell
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -35,6 +36,8 @@ const PLANTS = {   // name: [file, anchor, replacement]
   load: ["js/screen-nodes.js", "  if (work) return out;\n  const ncpu", "  const ncpu"],
   meshdown: ["js/views.js", 'coming && s === "down" ? "connecting" : s', "s"],
   meshall: ["js/views.js", "const coming = eitherWork(nodeId, peer)", "const coming = true"],
+  unsilence: ["js/screen-overview.js", "  if (Store.servicesHeld) return;", "  if (false) return;"],
+  nullwell: ["js/store.js", "this.servicesHeld = d.panel_services === null;", "this.servicesHeld = false;"],
   settag: ["js/ui.js", "export const workRuns = n => inProc(workWord(n));", "export const workRuns = n => !!workWord(n);"],
 };
 if (MODE && !PLANTS[MODE]) { console.log("unknown perturbation " + MODE); process.exit(2); }
@@ -108,6 +111,16 @@ check("…the link to the other silent server is still down", link("a", "c") ===
 
 console.log("\n[5] cards");
 check("a tag while it runs, none after it or at the panel's start", !!U.workTag(n("a", "updating")) && !!U.workTag(n("a", "converting-bare")) && U.workTag(n("a", "updated")) === null && U.workTag(n("a", "starting")) === null && U.workTag(n("a")) === null, null);
+
+console.log("\n[6] services");
+const O = await mod("js/screen-overview.js"); let kept = '["sub:down"]';
+globalThis.localStorage = { getItem: k => (k === "swg-lang" ? "ru" : k === "swg-svc-silence" ? kept : null), setItem: (k, v) => { if (k === "swg-svc-silence") kept = v; }, removeItem: () => {} };
+O.setAppReady(true); Store.panelServices = {}; Store.datapath = {};
+Store.servicesHeld = true; O.maybeAlertServices();
+check("no reading while the panel's box is worked on: the silence stays", kept === '["sub:down"]', kept);
+Store.servicesHeld = false; O.maybeAlertServices();
+check("a reading without the incident: it cleared, and so does its silence", kept === "[]", kept);
+check("null is no reading, an empty object is one", fs.readFileSync(path.join(dir, "js", "store.js"), "utf8").includes("this.servicesHeld = d.panel_services === null;"), null);
 
 const IS = fs.readFileSync(path.join(dir, "js", "iface.js"), "utf8");
 check("the interface page's \"down\" is the node's reason, not a yes: the notice prints it", IS.includes("const idown = !istopped && !work && istate.down;"), null);

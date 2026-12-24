@@ -12563,9 +12563,11 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
     key in escrow) is as true as before and goes through `issues.append`, as always."""
     issues = []
     runs = (lambda e: None) if work else issues.append
-    # …and one interface or service the operator has just asked to restart, start, stop, create or delete: only its own
-    # line. The panel's own automatic start is not such a request: nobody asked, and the line is how it is known.
-    _asked = {i for k in ("restart", "iface_stop", "create", "delete") for i in (c.get(k) or {})} \
+    # …and one interface or service the operator has just asked to restart, start or stop: only its own line. Those requests
+    # end by themselves. A create or a delete does not (it waits for the node for as long as it takes, and the panel stages
+    # creates of its own for mesh links), so it silences nothing: a restore the node cannot do must stay visible. The panel's
+    # own automatic start is not such a request either: nobody asked, and the line is how it is known.
+    _asked = {i for k in ("restart", "iface_stop") for i in (c.get(k) or {})} \
         | (set(c.get("iface_start") or {}) - set(c.get("iface_autostart") or {}))
     nips = snap.get("node_ips") or []; nifs = snap.get("node_ifaces") or []
     # ⚠️ AN ADDRESS THE BOX NO LONGER HAS, STORED AS THOUGH IT WERE STILL TRUE. `endpoint_host` starts as
@@ -13420,7 +13422,7 @@ def update_heard(c):
 # way round: a node names its own hostname, and could have silenced the panel's alarms.
 WORK_SETTLE = 120         # after a good end, and after the panel's own start
 WORK_DONE = ("reinstalled", "reinstalled-updated", "converted-bare", "converted-docker", "updated")   # not "uptodate": nothing was touched
-PANEL_STARTED = time.time()
+PANEL_STARTED = int(time.time())   # whole seconds, as node_seen: a node that syncs in the panel's first second has been heard since
 def _work_word(state, at, now=None):
     age = (time.time() if now is None else now) - (at or 0)
     if state in PROC_INPROGRESS:
@@ -31432,7 +31434,10 @@ def api(method, path, qs, body, deps):
                                 and (any((e or {}).get("down") for e in (snap.get("interfaces") or {}).values())
                                      or any(tp.get("running") is False for tp in (snap.get("turn_proxies") or []))))),
                         "interfaces": list((snap.get("interfaces") or {}).keys()),
-                        "missing_ifaces": {} if _work else _missing_ifaces(c, snap, _ivk_now),                  # user ifaces expected but gone (restore signal + last-known config)
+                        # while its box is worked on: only those whose key the node waits for, or the browser that holds the
+                        # vault could not hand it over (js/crypto.js ifaceKeyAutoRestore, one try) and they would stay down
+                        "missing_ifaces": {i: m for i, m in _missing_ifaces(c, snap, _ivk_now).items()
+                                           if not _work or (m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ()))},   # user ifaces expected but gone (restore signal + last-known config)
                         # user ifaces the node DOES report but which aren't serving the blessed identity
                         # (down, or re-keyed). A separate list on purpose: a broken iface is ALSO in
                         # `describe`, so folding it into missing_ifaces renders it twice and moves the
@@ -31654,13 +31659,13 @@ def api(method, path, qs, body, deps):
             "tls": {**_tls_snapshot(), **({"renew_job": dict(_RENEW_JOB)} if _RENEW_JOB["state"] != "idle" else {})},   # cert expiry watch — surface a stalled renewal before it goes dark; + the Renew-now job
             **({"state_future": dict(STATE_FUTURE)} if STATE_FUTURE else {}),   # state written by a NEWER build — see ROSTER_VERSION
             **({"vol": dict(_VOL_STATE)} if _VOL_STATE else {}),   # volume limits at their end: {id: cut|slow} (LIMITS-PLAN R10)
-            "panel_services": {} if _hquiet else panel_service_health(),                # THIS host's own swg units (active/enabled/present) → SPA "needs attention" (bare-metal only)
+            "panel_services": None if _hquiet else panel_service_health(),                # THIS host's own swg units (active/enabled/present) → SPA "needs attention" (bare-metal only)
             # Non-empty when this process could not persist its session-signing secret: sessions then last
             # only until the next restart. Journal-only would hide it — the operator sees the symptom (being
             # signed out) with no way to connect it to a cause.
             "session_ephemeral": SESSION_KEY_EPHEMERAL,
             "sub_cert": sub_cert_health(),                           # subscription TLS: present + covers the domain (direct-TLS only; {} behind a proxy)
-            "datapath": {} if _hquiet else host_datapath_health(),                      # THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue when a local node uses awg
+            "datapath": None if _hquiet else host_datapath_health(),                      # THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue when a local node uses awg
         }}
 
     if method == "POST" and path == "/api/panel/settings":   # Panel settings: validate + persist + hot-reload in deps
@@ -39172,9 +39177,12 @@ def api(method, path, qs, body, deps):
                 # update can finish before the ~5s poll catches that brief window, so the node would otherwise jump
                 # straight to "updated". Local node = the one sharing this panel host's hostname. (We set proc_status
                 # directly, NOT the `update` flag — the flag would trigger a SECOND, redundant node self-update.)
+                # ⚠️ NOT ON A DECLARATIVE HOST: its rebuild reports for the panel only (nix rebuild.nix, host_proc), so nothing
+                # would ever end the node's state and it would read "update failed". There the host's own word covers the node
+                # (box_work) and ends with it.
                 with contextlib.suppress(Exception):
                     _hn = os.uname().nodename; _snaps = deps.get("node_snaps") or {}; _hit = False
-                    for _nid, _c in nodes.items():
+                    for _nid, _c in ({} if PANEL_DECLARATIVE else nodes).items():
                         if (_snaps.get(_nid) or {}).get("hostname") == _hn:
                             _c["proc_status"] = {"state": "updating", "at": int(time.time())}; _hit = True
                     if _hit:
@@ -40883,7 +40891,13 @@ def _node_watch_loop(deps):
             for nid in list(seen.keys()):
                 ls = seen.get(nid)
                 online = ls is not None and (now - ls) <= NODE_OFFLINE
-                if not online and box_work(nodes.get(nid) or {}, snaps.get(nid), ls, hostw):
+                held = None if online else box_work(nodes.get(nid) or {}, snaps.get(nid), ls, hostw)
+                if held:
+                    # first seen by THIS process already silent, and only just: it went silent during that work, and the
+                    # process that knew it online is gone (a master's update restarts the panel). Not one long offline, which
+                    # was said then; nor "starting", which is the panel's own absence.
+                    if nid not in state and held != "starting" and ls and now - ls <= PROC_GRACE:
+                        state[nid] = True
                     continue
                 prev = state.get(nid)
                 state[nid] = online
@@ -41949,8 +41963,9 @@ class Handler(BaseHTTPRequestHandler):
         # the script itself reported is never touched: it used to turn a reported "update-failed" green after 8 s whenever
         # the node ran the panel's version, so a run that updated swg-noded and failed on the rest read as a success.
         _ps = node.get("proc_status") or {}
-        if _ps.get("state") == "updating" and _silent and snap.get("noded_version") \
-           and snap.get("noded_version") == (VERSIONS.get("panel") or None):
+        # The panel's OWN "update-failed" (a request that timed out, below: `guess`) was such a guess, and is taken back here.
+        if ((_ps.get("state") == "updating" and _silent) or (_ps.get("state") == "update-failed" and _ps.get("guess"))) \
+           and snap.get("noded_version") and snap.get("noded_version") == (VERSIONS.get("panel") or None):
             node["proc_status"] = {"state": "updated", "at": int(time.time()), "guess": True}   # green confirmation, then clears
             node.pop("update", None)                                             # answered: its own time-out must not follow
             with contextlib.suppress(Exception): nodes_save(Handler.deps["nodes_path"], nodes)
@@ -42816,7 +42831,7 @@ class Handler(BaseHTTPRequestHandler):
         elif upd and time.time() - update_heard(node) > PROC_GRACE:        # never landed within the window (hung / couldn't reach GitHub):
             node.pop("update", None)                                       # CLEAR the request so the operator can click Update again (not
             node["proc_status"] = {"state": "updated", "at": int(time.time()), "guess": True} if rv and rv == VERSIONS.get("panel") else {   # (already current: nothing to land)
-                                   "state": "update-failed", "at": int(time.time()),   # stuck on "updating") and the node isn't asked to
+                                   "state": "update-failed", "at": int(time.time()), "guess": True,   # stuck on "updating") and the node isn't asked to
                                    "err": "Update did not complete within %d min — the node never reported a new version "   # keep self-updating. A real, dismissible failure tag.
                                           "(e.g. it couldn't reach GitHub). Click Update to retry." % (PROC_GRACE // 60)}
             with contextlib.suppress(Exception):

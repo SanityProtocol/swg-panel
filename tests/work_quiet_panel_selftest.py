@@ -36,18 +36,24 @@ PLANTS = {   # name: (section, anchor, replacement)
     "loud":      ("[2]", "    runs = (lambda e: None) if work else issues.append", "    runs = issues.append"),
     "mute":      ("[2]", "    issues = []\n    runs = (lambda e: None) if work else issues.append", "    if work: return []\n    issues = []\n    runs = issues.append"),
     "askedauto": ("[2]", 'set(c.get("iface_start") or {}) - set(c.get("iface_autostart") or {})', 'set(c.get("iface_start") or {})'),
-    "missing":   ("[3]", '"missing_ifaces": {} if _work else ', '"missing_ifaces": '),
+    "missing":   ("[3]", 'if not _work or (m.get("key_blob") and', 'if True or (m.get("key_blob") and'),
+    "heldkey":   ("[3]", 'if not _work or (m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ()))', 'if not _work'),
+    "askcreate": ("[2]", 'for k in ("restart", "iface_stop") for i in', 'for k in ("restart", "iface_stop", "create", "delete") for i in'),
+    "startfrac": ("[1]", "PANEL_STARTED = int(time.time())", "PANEL_STARTED = time.time()"),
+    "declnode":  ("[5]", "({} if PANEL_DECLARATIVE else nodes).items()", "nodes.items()"),
     "repair":    ("[3]", '"repairable": not _work and bool(', '"repairable": bool('),
     "blockerr":  ("[3]", "if online and not _work else {}", "if online else {}"),
     "cmderr":    ("[3]", "{} if _proc_inprogress(_work) else (snap", "{} if _work else (snap"),
     "exitsoff":  ("[4]", "t not in _works and ", ""),
-    "hostloud":  ("[5]", '"panel_services": {} if _hquiet else', '"panel_services":'),
+    "hostloud":  ("[5]", '"panel_services": None if _hquiet else', '"panel_services":'),
     "netctl":    ("[5]", "        _NETCTL_ASKED[0] = time.time()\n", ""),
     "needsup":   ("[2]", 'runs(perr("the torrent policy needs a node update', 'issues.append(perr("the torrent policy needs a node update'),
     "always":    ("[6]", '**({"work": _work, "work_ifaces":', '**({"work": _work}), **({"work_ifaces":'),
     "cards":     ("[3]", '**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(', '**_ghost_ifaces('),
-    "hookloud":  ("[7]", "if not online and box_work(", "if False and box_work("),
-    "hookforget": ("[7]", "ls, hostw):\n                    continue\n", "ls, hostw):\n                    state[nid] = online; continue\n"),
+    "hookloud":  ("[7]", "held = None if online else box_work(", "held = None and box_work("),
+    "hooklost":  ("[7]", "                        state[nid] = True\n", "                        pass\n"),
+    "hookold":   ("[7]", 'and ls and now - ls <= PROC_GRACE:\n                        state', 'and ls:\n                        state'),
+    "hookforget": ("[7]", "state[nid] = True\n                    continue\n", "state[nid] = True\n                    state[nid] = online; continue\n"),
     "startnow":  ("[8]", '            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))', "            or False"),
     "startover": ("[8]", '            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))', "            or bool(box_work(node, snap, None, host_work(Handler.deps)))"),
 }
@@ -115,7 +121,7 @@ def view(P, deps):
 says = lambda n, words: [w for w in words if any(w in i for i in n["issues"])]
 
 try:
-    P = load("panel_new", SRC); P.PANEL_STARTED = 0.0
+    P = load("panel_new", SRC); BORN = P.PANEL_STARTED; P.PANEL_STARTED = 0.0
 
     section("[1] word — what box_work says")
     ps = lambda st, age: {"proc_status": {"state": st, "at": ago(age)}}
@@ -137,6 +143,7 @@ try:
             ("…the node on it, whose own update failed", ps("update-failed", 5), {"snap": loc, "host": "updated"}, None),
             ("…or went silent", ps("updating", 320), {"snap": loc, "host": "updated"}, None)):
         got = P.box_work(c, **kw); check("%s: %s" % (label, want), got == want, got)
+    check("the panel's start is in whole seconds, as the time a node was seen: one that syncs in the first second was heard", BORN == int(BORN), BORN)
     P.PANEL_STARTED = time.time() - 30
     check("the panel started 30 s ago, the node has not synced since: starting", P.box_work({}, seen=ago(60)) == "starting")
     check("…it has: nothing", P.box_work({}, seen=ago(5)) is None)
@@ -165,6 +172,10 @@ try:
     v = view(P, deps_of(P, "a", mk(iface_start={"awg0": 1}, iface_autostart={"awg0": {"n": 1, "at": 1}}), snaps))
     check("the panel's own automatic start: the line stays", says(v["n1"], ("interface down",)), v["n1"]["issues"])
 
+    for asked in ({"create": {"awg0": {"cmd": ["awg"]}, "awg3": {"cmd": ["awg"]}}}, {"delete": {"awg0": 1}}):
+        v = view(P, deps_of(P, "a", mk(**asked), snaps))
+        check("a pending %s has no end of its own: its interface is still said" % next(iter(asked)), says(v["n1"], ("interface down", "interface missing")) == ["interface down", "interface missing"], v["n1"]["issues"])
+
     section("[3] record — the rest of the node's record")
     held = ("missing_ifaces", "broken_ifaces", "block_err", "repairable")
     v = view(P, deps_of(P, "a", mk(), snaps))["n1"]
@@ -178,6 +189,15 @@ try:
     check("after it: still held, but a command's error is shown", not any(v.get(k) for k in held) and v.get("cmd_errors") and v.get("work") == "updated", {k: v.get(k) for k in held + ("cmd_errors", "work")})
     v = view(P, deps_of(P, "a", mk(**ps("update-failed", 1)), snaps))["n1"]
     check("failed: all of it at once", all(v.get(k) for k in held + ("cmd_errors",)) and "work" not in v, {k: v.get(k) for k in held})
+
+    ivk, P._current_ivk_pub = P._current_ivk_pub, lambda d: "VAULT"
+    esc = mk(**ps("reinstalling", 5)); esc["n1"]["ifaces"]["awg3"].update(public_key="PUB", key_blob={"pub": "PUB", "vault": "VAULT", "ct": "x"})
+    v = view(P, deps_of(P, "a", esc, snaps))["n1"]
+    check("an interface with a key in the vault, the node not waiting for it: held like the others", not v.get("missing_ifaces"), v.get("missing_ifaces"))
+    v = view(P, deps_of(P, "a", esc, {**snaps, "n1": sick("n1", ifaces_awaiting_key=["awg3"])}))["n1"]
+    check("the node waits for that key: the browser gets what it needs to hand it over, at once", list(v["missing_ifaces"]) == ["awg3"]
+          and v["missing_ifaces"]["awg3"].get("key_blob") and v["missing_ifaces"]["awg3"].get("key_source") == "vault" and "awg3" in v["work_ifaces"], v.get("missing_ifaces"))
+    P._current_ivk_pub = ivk
 
     section("[4] exits — the nodes that go out through it")
     via = lambda **kw: {"n1": rec("n1", **kw), "n2": rec("n2", default_routing=[{"category": "all", "action": "exit", "node": "n1"}])}
@@ -196,14 +216,22 @@ try:
         code, r = P.api("GET", "/api/state", {}, {}, d); assert code == 200, r
         return r["data"]["panel_services"], r["data"]["datapath"]
     check("at rest: its services and datapath are reported", all(host_view()), host_view())
-    check("while it is worked on: neither", host_view(host="updating", host_age=20) == ({}, {}), host_view(host="updating", host_age=20))
-    check("…and for 2 minutes after", host_view(host="updated", host_age=60) == ({}, {}))
+    check("while it is worked on: neither, and said as no reading (null), not as all well ({})", host_view(host="updating", host_age=20) == (None, None), host_view(host="updating", host_age=20))
+    check("…and for 2 minutes after", host_view(host="updated", host_age=60) == (None, None))
     check("failed: both at once", all(host_view(host="update-failed\nx")))
     check("the NODE on it being worked on does not silence the panel's own", all(host_view(node=ps("updating", 5))))
     d = deps_of(P, "a", mk(), lsn); os.makedirs(os.path.join(TMP, "a", "netctl", "queue"), exist_ok=True)
     P._netctl_enqueue(d, "reload", ["sub"])
-    check("a minute after the panel asked its root helper for something: neither", host_view() == ({}, {}), host_view())
+    check("a minute after the panel asked its root helper for something: neither", host_view() == (None, None), host_view())
     P._NETCTL_ASKED[0] -= 61; check("…then both again", all(host_view())); P._NETCTL_ASKED[0] = 0.0
+
+    P.UPDATE_TRIGGER = os.path.join(TMP, "trigger")
+    for decl, want in ((False, "updating"), (True, None)):
+        P.PANEL_DECLARATIVE = decl; nodes = mk(); d = deps_of(P, "u", nodes, lsn); P.Handler.deps = d
+        code, r = P.api("POST", "/api/host/update", {}, {}, d); assert code == 200, r
+        got = (json.load(open(d["nodes_path"]))["n1"].get("proc_status") or {}).get("state")
+        check("Update pressed on a %s host: its own node is %s" % ("declarative" if decl else "plain", want or "left to the host's word (nothing would end its own)"), got == want, got)
+    P.PANEL_DECLARATIVE = False; P.UPDATE_TRIGGER = None
 
     section("[6] rest — nobody works on anything")
     B = load("panel_base", subprocess.run(["git", "-C", ROOT, "show", BASE + ":swg-panel-server"], capture_output=True, text=True, check=True).stdout)
@@ -257,6 +285,14 @@ try:
     check("the panel was away for 80 s: no node.online for the fleet", got == [], got)
     got = watch([alive("n2")] * 16, two(), {"n1": 6, "n2": 6}, started=-3)
     check("a node that died while the panel restarted: its node.offline is not lost", [g[:2] for g in got] == [("node.offline", "n1")], got)
+
+    def busy(st): x = two(); x["n1"]["proc_status"] = {"state": st, "at": int(time.time())}; return x
+    got = watch([state("updating", alive("n2"))] * 3 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, busy("updating"), {"n1": 60, "n2": 2}, started=-5)
+    check("silent during its update when the panel itself restarted, and never back: node.offline is not lost", [g[:2] for g in got] == [("node.offline", "n1")], got)
+    got = watch([state("updating", alive("n1", "n2"))] * 3 + [state("updated", alive("n1", "n2"))] + [alive("n1", "n2")] * 14, busy("updating"), {"n1": 60, "n2": 2}, started=-5)
+    check("…and back in time: no event", got == [], got)
+    got = watch([state("updating", alive("n2"))] * 3 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, busy("updating"), {"n1": 90000, "n2": 2}, started=-5)
+    check("a node offline since yesterday is not announced again because someone tried to update it", got == [], got)
 
     section("[8] start — the automatic start of a down interface")
     sys.path.insert(0, HERE)

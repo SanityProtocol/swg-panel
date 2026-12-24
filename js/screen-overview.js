@@ -1108,6 +1108,7 @@ let _appReady = false;
 export const setAppReady = v => { _appReady = !!v; };         // set once the App has mounted (so openModal's setState is wired) — the first poll can land BEFORE mount
 export function maybeAlertServices() {
   if (!_appReady) return;      // pre-mount: _setStack is a no-op → a modal opened now would be orphaned; wait for mount
+  if (Store.servicesHeld) return;   // no reading now: an incident that is not in it has not cleared, so its silence stays
   try {
     const issues = serviceIssues();
     const live = new Set(issues.map(svcKey));

@@ -677,7 +677,7 @@ export function NodeDetail({ node: rawName }) {
                              && !(_wAdopting.has(ifn) && _wHasOrphanCard(ifn)))
           .map(([ifn, wc]) => nrec.work ? wkcard(ifn, "wdtt") : _wAdopting.has(ifn) ? wacard(ifn, wc || {}) : wmcard(ifn, wc || {}));
         const mcards = Object.entries(nrec.missing_ifaces || {})
-          .filter(([ifn, mi]) => mi.key_source && !(meta && meta[ifn]) && !pending.includes(ifn) && !isSysName(ifn))   // RECOVERABLE only — keyless ones fall to gcard below; a recreate/restore in flight shows the "creating" card instead
+          .filter(([ifn, mi]) => mi.key_source && !(nrec.work_ifaces || {})[ifn] && !(meta && meta[ifn]) && !pending.includes(ifn) && !isSysName(ifn))   // RECOVERABLE only — keyless ones fall to gcard below; a recreate/restore in flight shows the "creating" card instead
           .map(([ifn, mi]) => mcard(ifn, mi));
         // Approach-B adoption candidates: wg/awg interfaces the node found but the panel doesn't manage. Orange
         // "found" cards in the same grid → open to Adopt or Ignore. (wdtt_hint → WDTT, not wg/awg-adoptable yet.)

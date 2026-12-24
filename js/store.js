@@ -382,6 +382,7 @@ export const Store = {
     this.configsPlaintext = d.configs_plaintext || 0;
     this.panelSettings = d.panel_settings || this.panelSettings || {};
     this.subCert = d.sub_cert || {};              // subscription TLS health; {} behind a reverse proxy (admin's own)
+    this.servicesHeld = d.panel_services === null;   // the panel's own box is being worked on: no reading, which is not "all well" (maybeAlertServices)
     this.panelServices = d.panel_services || {};   // THIS host's own swg units (active/enabled/present) → service-health needs-attention. {} on docker/older panels
     // Non-empty = the panel could not persist its session-signing secret, so every operator is signed
     // out on each restart. "" on a healthy panel and on older ones that do not report it.

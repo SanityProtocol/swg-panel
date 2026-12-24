@@ -90,7 +90,7 @@ const PLANTS = {
   adopterr: ["iface.js", "    ${adopting && failErr   /*", "    ${false && failErr   /*"],
   ifnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !dlWait && !!missing"],
   dlnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !adopting && !!missing"],
-  dlgone: ["iface.js", "  const awaiting = !adopting && !dlWait && (", "  const awaiting = !adopting && ("],
+  dlgone: ["iface.js", "  const awaiting = !adopting && !dlWait && !nrec.work && (", "  const awaiting = !adopting && !nrec.work && ("],
   dlwords: ["iface.js", "(nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;", "(nrec.cmd_errors || {})[iface] === \"downloading MRTT\";"],
   errcard: ["screen-nodes.js", "                : startErr(nrec, c.iface) ? html`", "                : false ? html`"],
   errpage: ["iface.js", "    : notStarted ? html`", "    : false ? html`"],

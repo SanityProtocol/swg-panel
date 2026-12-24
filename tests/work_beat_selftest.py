@@ -49,7 +49,8 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "reqclock":  ("[4]", "panel", '    return max((c.get("update") or {}).get("at") or 0, (ps.get("at") or 0) if ps.get("state") == "updating" else 0)',
                   '    return (c.get("update") or {}).get("at") or 0'),
     "earlyguess": ("[4]", "panel", "PROC_GUESS = 240", "PROC_GUESS = 8"),
-    "healfail":  ("[4]", "panel", 'if _ps.get("state") == "updating" and _silent and', 'if _ps.get("state") in ("updating", "update-failed") and'),
+    "healfail":  ("[4]", "panel", '(_ps.get("state") == "update-failed" and _ps.get("guess"))', '(_ps.get("state") == "update-failed")'),
+    "noheal":    ("[4]", "panel", '(_ps.get("state") == "update-failed" and _ps.get("guess"))', 'False'),
     "dropstart": ("[5]", "panel", "_proc_inprogress(_hpfirst) and time.time()", "False and time.time()"),
     "keepold":   ("[5]", "panel", "os.path.getmtime(_hpp) <= PROC_GRACE", "os.path.getmtime(_hpp) <= 10**9"),
     "asreport13": ("[6]", "self", "", ""),
@@ -249,6 +250,10 @@ try:
             check(label, got.get("state") == want and bool(got.get("guess")) == (want in ("updated", "converted-docker", "converted-bare")), got)   # a guess is marked as one
         p.put(proc_status=None, update={"to": ver, "from": ver, "at": ago(320)}); p.sync(ver=ver); n = p.rec()
         check("a request that timed out on a node already current is not a failure", n["proc_status"]["state"] == "updated" and n["proc_status"].get("guess") and "update" not in n, n.get("proc_status"))
+        p.put(proc_status=None, update={"to": "9", "from": "t", "at": ago(320)}); p.sync(); n = p.rec().get("proc_status") or {}
+        check("a request that timed out on an older node: failed, the panel's own guess", n.get("state") == "update-failed" and n.get("guess") and n.get("err"), n)
+        p.sync(ver=ver); n = p.rec().get("proc_status") or {}
+        check("…the node then reports the panel's version: the guess is taken back, its text too", n.get("state") == "updated" and "err" not in n, n)
     finally:
         p.stop()
 
