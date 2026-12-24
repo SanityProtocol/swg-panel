@@ -286,6 +286,7 @@ function AfterRestore({ o }) {
     ${o.nodes.map((n, i) => html`<div class="bk-row" key=${i}><span class=${"bk-dot" + (n.back ? " on" : "")}></span><span class="g">${n.name}</span><span class="q">${n.back ? T("bk|connected") : T("not back yet")}</span></div>`)}
     ${o.url ? html`<p class="bk-p" style="margin-top:12px">${T("The others look for the panel at its old address. Run one command on each of them, it is the same for all:")}</p>
       <div class="bk-cmd">${cmd}</div><div class="bk-act"><button class="btn btn-mini" onClick=${() => copyText(cmd)}>${T("Copy")}</button></div>` : null}` : null}
+    ${(o.calls || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("MRTT calls from the server: the backup does not know who gets them. Choose it again on {v1}.", { v1: o.calls.join(", ") })}</span></div>` : null}
     ${o.found.n ? html`<div class="notice" style="margin-top:16px"><span>${T("Devices found on the nodes that are not in the backup: {v1}. They work and were added without a user.", { v1: o.found.n })}${" "}${open
       ? o.found.names.join(", ") : html`<button type="button" class="linkbtn" onClick=${() => setOpen(true)}>${T("Show")}</button>`}</span></div>` : null}`;
 }

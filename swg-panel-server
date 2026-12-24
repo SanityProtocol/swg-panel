@@ -12667,7 +12667,7 @@ def _mcalls_reply(roster, nodes, nid, rid, snap):
     rec, src = node.get("mrtt_srv"), nodes.get(rid) or {}
     op = (Handler.deps or {}).get("restore_open")   # after a restore, until this node's setup is settled (restore_take_in)
     hold = bool(op and st.get("on") and "*mrtt" not in (op["done"].get(nid) or ()))
-    if hold and nid not in (op.get("mrtt") or ()):
+    if hold and nid not in (op.get("mrtt") or ()) and nid not in (op.get("brought") or ()):
         return {"ask": 1}
     if hold and not _mcalls_here(src) and not any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or []):
         return None                                 # its server is not in this report: what runs goes on
@@ -46070,7 +46070,8 @@ def restore_mrtt_conf(c):
         if not dom or not all(_MCALLS_DOMAIN_RE.match(d) for d in dom) or not re.fullmatch(r"[0-9a-f]{32}", c["dk"]) or len(c["cert"]) + len(c["key"]) > 20000:
             return None
         ssl.PEM_cert_to_DER_cert(c["cert"])
-        return {"domains": dom, "dk": c["dk"], "cert": c["cert"], "key": c["key"]} if "PRIVATE KEY" in c["key"] else None
+        # live: links carry the name already, whatever its checks say today — one that lost its `sa` is a new profile on the phone
+        return {"domains": dom, "live": dom[0] if c.get("ready") is True else "", "dk": c["dk"], "cert": c["cert"], "key": c["key"]} if "PRIVATE KEY" in c["key"] else None
     except (KeyError, TypeError, ValueError):
         return None
 
@@ -46084,7 +46085,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
     if not op or not isinstance(snap.get("interfaces"), dict):
         return roster, False
     node, rec = nodes[nid], nodes.get(rid) or {}
-    done, was, found, dirty = set(op["done"].get(nid) or ()), len(op["back"]), [], False
+    done, was, found, dirty, came = set(op["done"].get(nid) or ()), len(op["back"]), [], False, False
     op["back"].setdefault(nid, int(time.time()))
     turn = [(fam, str(r.get("iface") or ""), r) for fam in ("wdtt", "csqtt") for r in (snap.get(fam) or []) if isinstance(r, dict) and r.get("iface")]
     tnames = {ifn for _f, ifn, _r in turn}
@@ -46142,16 +46143,23 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
         # MRTT calls: links in people's hands carry the node's key, and the VK account is on the node alone. A node this box did not
         # lead before is asked for its own setup, at every sync until it has come (_mcalls_reply), and that one counts, not the
         # copy's: nobody was shown the difference. Settled when it is here AND a server of it has been seen; till then no "remove"
-        got = restore_mrtt_conf(mconf) if st.get("on") and nid not in (op.get("mrtt") or ()) else {}
+        brought = op.setdefault("brought", [])
+        got = restore_mrtt_conf(mconf) if st.get("on") and nid not in (op.get("mrtt") or ()) and nid not in brought else {}
         if got:
             live = (node.get("mrtt_srv") or {}).get("live")
-            node["mrtt_srv"] = dict(got, **({"live": live} if live in got["domains"] else {}))
-            dirty = True
+            node["mrtt_srv"] = dict(got, **({"live": live} if live == got["domains"][0] else {}))
+            brought.append(nid)
+            dirty = came = True
+            for o, c in nodes.items():                     # one name, one node: the copy may still have it where it was then
+                r = c.get("mrtt_srv") if isinstance(c, dict) else None
+                if isinstance(r, dict) and failover_rid(nodes, o) not in (rid, *brought) and o not in brought and set(r.get("domains") or ()) & set(got["domains"]):
+                    c.pop("mrtt_srv")
+                    ev_append(deps["roster_path"], "node", o, "Its name for MRTT calls is on another node now", c.get("name") or o, got["domains"][0])
         if got is not None and (not st.get("on") or _mcalls_here(rec) or any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or [])):
             todo.append(("", "*mrtt", None))
     if dirty:                                              # before the word that it is done: a crash between the two asks again
         nodes_save(deps["nodes_path"], nodes)
-    if todo or len(op["back"]) != was:
+    if todo or came or len(op["back"]) != was:
         op["done"][nid] = sorted(done | {("" if ifn[0] == "*" else fam + ":") + ifn for fam, ifn, _r in todo})
         op["found"] += found
         atomic_write(_restore_dir(deps, "open.json"), json.dumps(op) + "\n")
@@ -46175,7 +46183,10 @@ def restore_open_view(deps):
     left = [peers[i] for i in op["found"] if i in peers and not peers[i].get("user_id")]
     nodes = nodes_load(deps["nodes_path"])
     nm = lambda i: str((nodes.get(i) or {}).get("name") or i)
-    return {"at": op.get("at"), "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes), key=lambda x: x["name"].lower()),
+    # who gets their calls from the server is on the panel alone: a copy older than that choice has none
+    again = [nm(i) for i in op.get("brought") or [] if failover_rid(nodes, i) == i and _mcalls_here(nodes.get(i))
+             and not any(isinstance(s, dict) and s.get("mrtt_calls") for s in (nodes[i].get("csqtt") or {}).values())]
+    return {"at": op.get("at"), "calls": sorted(again, key=str.lower), "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes), key=lambda x: x["name"].lower()),
             "found": {"n": len(left), "names": [nm(((p.get("targets") or [{}])[0]).get("node")) + " / " + str(p.get("title") or "") for p in left[:RESTORE_NAMES]]},
             "url": _panel_public_url(deps), "pin": _app_cert_sha() if TLS_CERT and _cert_selfsigned(TLS_CERT) else ""}
 

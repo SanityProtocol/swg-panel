@@ -1691,8 +1691,8 @@ SYNC_GZ_HOLD_S = 3600
 
 def _sync_body(snap):
     """The sync's body. The MRTT calls setup only when the panel asked for it, and beside the snapshot: a snapshot is kept and shown."""
-    conf = _mcalls_state().get("conf") if _MCALLS["tell"] else None
-    return {"snapshot": snap, **({"mrtt_conf": conf} if conf else {})}
+    st = _mcalls_state() if _MCALLS["tell"] else {}
+    return {"snapshot": snap, **({"mrtt_conf": {**st["conf"], "ready": bool(st.get("ready"))}} if st.get("conf") else {})}
 
 
 def _sync_post(url, panel, snap, use_ip):
@@ -30635,7 +30635,7 @@ def reconcile_mcalls(want):
     inst = _csqtt_installed_ver("mrtt")
     helper = a or b or st.get("ran") != inst or not _mcalls_laid(0)
     renamed = (st.get("conf") or conf)["domains"] != conf["domains"]
-    st["conf"], st["bind"] = conf, ip
+    st["conf"], st["bind"], st["ready"] = conf, ip, _MCALLS["ready"]     # ready: links carry this name — told to a restored panel
     _mcalls_save(st)
     if renamed:                                    # a new dict, after the save: a check still under way writes what it found into the old one
         _MCALLS["checks"], _MCALLS["dns_bad"] = {k: v for k, v in _MCALLS["checks"].items() if k in ("vk", "vk_at")}, 0

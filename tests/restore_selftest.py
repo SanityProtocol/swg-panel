@@ -10,6 +10,7 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-again  a blocked device that would work again is listed as a mere change: red
      --perturb-mrtt   an MRTT calls setup made since the copy is not carried over: red
      --perturb-ask    the node is told to remove its setup while the panel has not got it: red
+     --perturb-live   a brought name is live only after its next green check: red
      --perturb-back   a node that is back may still have exits listed by whoami: red
      --perturb-gone   a device the owner agreed to lose is taken in again: red
 """
@@ -37,7 +38,8 @@ for flag, old, new in (
         ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict):", "    if True:"),
         ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
         ("--perturb-mrtt", "if isinstance(cur, dict):\n                rec[\"mrtt_srv\"] = cur", "if False:\n                pass"),
-        ("--perturb-ask", "if hold and nid not in (op.get(\"mrtt\") or ()):", "if False:"),
+        ("--perturb-ask", "if hold and nid not in (op.get(\"mrtt\") or ()) and nid not in (op.get(\"brought\") or ()):", "if False:"),
+        ("--perturb-live", 'dom[0] if c.get("ready") is True else ""', '""'),
         ("--perturb-back", 'if op and nid not in op["back"] and nid in nodes', "if op and nid in nodes"),
         ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):")):
     if flag in sys.argv:
@@ -288,7 +290,7 @@ check("a setup removed since comes back", adapted({"a": mr(one)}, {}) == {"a": (
 got = adapted({"a": mr(one)}, {"b": mr(one), "a": mr(two)})
 check("a name that moved to another node since stays there, and no two nodes have it", got == {"b": (one, "a"), "a": (two, "a")}, got)
 S6 = os.path.join(T, "s6")
-own = {k: v for k, v in mr(two).items() if k != "live"}
+own = {k: v for k, v in mr(two).items() if k != "live"}; off = {**own, "live": ""}
 sn6 = {"interfaces": {}, "mrtt_calls": {"on": True, "domain": two, "acct": True}, "csqtt": [{"iface": "csqtt1", "line": "mrtt", "passwords": {}}]}
 had = P.Handler.deps
 def box6(setup=None, mrtt=(), is_open=True):
@@ -311,8 +313,9 @@ ASK = ({"ask": 1}, None)
 box6(); got = [sync6(), sync6()]; again6(); got += [sync6(), sync6({"domains": ["x y"], "dk": "z"}), sync6()]
 check("a new box, a copy older than the setup: asked at every sync until it has come (a lost answer, a panel started again, a bad one), never told to remove", got == [ASK] * 5, got)
 rep6, rec6 = sync6({**own, "host": "h"})
-check("…its own domain and keys are on the panel again, and go back to it unchanged", rec6 == own and all(rep6[k] == own[k] for k in own), rep6)
-again6(); check("…and it is asked no more", "ask" not in sync6()[0] and sync6()[1] == own)
+check("…its own domain and keys are on the panel again, and go back to it unchanged", rec6 == off and all(rep6[k] == own[k] for k in own), rep6)
+again6(); check("…and it is asked no more", "ask" not in sync6()[0] and sync6()[1] == off)
+box6(); sync6(); check("a name that links carry stays live, whatever VK or its record say at that moment", sync6({**own, "ready": True})[1] == mr(two))
 n6 = J(S6 + "/nodes.json"); n6["n1"].pop("mrtt_srv"); json.dump(n6, open(S6 + "/nodes.json", "w"))
 check("…turned off by the owner afterwards, it is removed", sync6() == ({"remove": 1}, None))
 box6(); save_, P.atomic_write = P.atomic_write, lambda p, *a, **k: (_ for _ in ()).throw(OSError("cut")) if p.endswith("open.json") else save_(p, *a, **k)
@@ -321,15 +324,28 @@ try:
 except OSError:
     pass
 P.atomic_write = save_; again6()
-check("the panel cut off between the two writes: the setup is on disk before the word that it is", J(S6 + "/nodes.json")["n1"].get("mrtt_srv") == own and sync6() == ({"ask": 1}, own))
+check("the panel cut off between the two writes: the setup is on disk before the word that it is", J(S6 + "/nodes.json")["n1"].get("mrtt_srv") == off and sync6() == ({"ask": 1}, off))
 box6(mr(one)); got = [sync6(), sync6({**own, "host": "h"})]
-check("a new box, the copy knows another setup of it (two nodes that swapped names): the node's own counts", got[0][0] == {"ask": 1} and got[1][1] == own and got[1][0]["domains"] == [two], got)
+check("a new box, the copy knows another setup of it (two nodes that swapped names): the node's own counts", got[0][0] == {"ask": 1} and got[1][1] == off and got[1][0]["domains"] == [two], got)
 box6(mr(two, "b" * 32)); sync6(); check("…of the same name: links go on being given it", sync6(own)[1] == {**own, "live": two})
 box6(mr(one), mrtt=["n1"]); check("the same box: the list named it, the copy's is sent", sync6()[0]["domains"] == [one])
 bare = {**sn6, "csqtt": []}
 box6(mr(one), mrtt=["n1"]); got = [sync6(snap=bare)[0], sync6(snap=bare)[0]]
 check("a first report without its MRTT server: nothing is said, nothing removed", got == [None, None], got)
 sync6(); check("…once the server was seen, its going away counts again", sync6(snap=bare)[0] == {"remove": 1})
+box6(); sync6(snap=bare); wr0 = P._NODES_SAVES[0]; got = [sync6(own, bare), sync6(own, bare), sync6(own, bare)]
+check("its setup is here, its server not yet: written once, then nothing is said", [g[0] for g in got] == [None] * 3 and P._NODES_SAVES[0] == wr0 + 1, (got, P._NODES_SAVES[0] - wr0))
+def moved(first=False):
+    """The name went from n2 to n1 since the copy; `first`: n2 has reported before n1 brings it."""
+    box6(); n = J(S6 + "/nodes.json"); n["n2"]["mrtt_srv"] = mr(two); json.dump(n, open(S6 + "/nodes.json", "w"))
+    if first:
+        P.restore_take_in(D6, J(S6 + "/nodes.json"), "n2", "n2", {"interfaces": {}, "mrtt_calls": {}}, P.roster_view(S6 + "/users.json")[0])
+    sync6(); sync6(own); n = J(S6 + "/nodes.json")
+    return n["n1"]["mrtt_srv"]["domains"], n["n2"].get("mrtt_srv")
+check("a name that moved to this node since the copy is on no other node any more", [moved(), moved(True)] == [([two], None)] * 2, [moved(), moved(True)])
+box6(); n6 = J(S6 + "/nodes.json"); n6["n1"]["csqtt"] = {"csqtt1": {"iface": "csqtt1", "line": "mrtt"}}; json.dump(n6, open(S6 + "/nodes.json", "w")); sync6(); sync6(own)
+got = P.restore_open_view(D6)["calls"]; n6 = J(S6 + "/nodes.json"); n6["n1"]["csqtt"]["csqtt1"]["mrtt_calls"] = {"def": "server"}; P.nodes_save(S6 + "/nodes.json", n6)
+check("the page names the node whose calls have to be given out again, until they are", got == ["msk"] and P.restore_open_view(D6)["calls"] == [], got)
 box6(); sync6(); P.restore_mrtt_settled(D6, "n1"); again6(); check("the owner's own word meanwhile ends the asking", sync6() == ({"remove": 1}, None))
 box6(); check("a node older than this feature is told nothing, whatever the copy says", sync6(snap={"interfaces": {}}) == (None, None))
 # without a restore: the same bytes as the text without the restore's lines gives
@@ -347,10 +363,10 @@ for setup in (None, mr(one), {**mr(one), "live": ""}):
 check("without an open restore the answer is byte for byte as before (%d cases)" % len(same), len(same) == 15 and all(same), same)
 P.Handler.deps = had
 ND.MCALLS_DIR = os.path.join(T, "calls"); keptrun = []; ND._mcalls_keep = lambda st, *a: keptrun.append(st["conf"]["dk"]); ND._mcalls_remove = lambda: keptrun.append("REMOVED")
-ND._MCALLS["st"] = {"conf": {**own, "host": "h"}}
+ND._MCALLS["st"] = {"conf": {**own, "host": "h"}, "ready": True}
 plain = ND._sync_body({"x": 1}); ND.reconcile_mcalls({"ask": 1})
 check("the node asked: what runs goes on, and only the next sync brings the setup, beside the snapshot",
-      keptrun == ["a" * 32] and plain == {"snapshot": {"x": 1}} and ND._sync_body({"x": 1}) == {"snapshot": {"x": 1}, "mrtt_conf": {**own, "host": "h"}}, keptrun)
+      keptrun == ["a" * 32] and plain == {"snapshot": {"x": 1}} and ND._sync_body({"x": 1}) == {"snapshot": {"x": 1}, "mrtt_conf": {**own, "host": "h", "ready": True}}, keptrun)
 check("a build that does not know the question takes it for no setup and leaves everything as it is", ND._mcalls_clean({"ask": 1}) is None)
 ND.reconcile_mcalls(None)
 check("…and no sync after it", "mrtt_conf" not in ND._sync_body({}))
