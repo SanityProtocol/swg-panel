@@ -114,6 +114,7 @@
      discover them by parsing app.js first, then each module's own imports — three request waves over an
      HTTP/1.1 origin. Preloading flattens that to one. The panel stamps ?v= onto each href, the same
      whole-tree key the imports carry, so a hint and its import are the SAME url and fetch once. -->
+<link rel="modulepreload" href="js/backup.js">
 <link rel="modulepreload" href="js/charts.js">
 <link rel="modulepreload" href="js/classify.js">
 <link rel="modulepreload" href="js/crypto.js">

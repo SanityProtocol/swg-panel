@@ -44345,6 +44345,29 @@ class Handler(BaseHTTPRequestHandler):
                         shutil.copyfileobj(g, self.wfile, 65536)
                 self.wfile.flush()
 
+    def _backup_file(self, jid):
+        """GET /api/backup/download/<id> — the made copy, as an attachment. It stays BACKUP_JOB_KEEP after each download."""
+        with _BACKUP_JLOCK:
+            j = _BACKUP_JOBS.get(jid)
+            f = None
+            if j and j["phase"] == "ready":
+                j["at"] = time.time()
+                with contextlib.suppress(OSError):
+                    f = open(j["path"], "rb")
+        if f is None:
+            return self._send(404, {"ok": False, "error": "no such backup", "code": "gone"})
+        with f:
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.send_header("Content-Disposition", 'attachment; filename="%s"' % j["name"])
+            self.send_header("Content-Length", str(j["size"]))
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.end_headers()
+            with contextlib.suppress(BrokenPipeError, ConnectionError, OSError):
+                shutil.copyfileobj(f, self.wfile, 65536)
+                self.wfile.flush()
+
     def _node_proc_status(self):
         # An installer/converter (its bearer token) flags that the node is about to go down for a
         # re-install or a method conversion, so the UI shows that instead of plain "offline". Cleared
@@ -44826,6 +44849,10 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send_state_bytes({"bytes": json.dumps(obj).encode(), "gz": None}) if code == 200 else self._send(code, obj)
             if path.startswith("/api/logs/download/"):   # the made file, from the spool: never api(), never a Blob
                 return self._range_file(path[len("/api/logs/download/"):])
+            if path == "/api/backup" or path == "/api/backup/job":   # the copies and a copy in the making: no lock, never api()
+                return self._send(*backup_api_get(path, parse_qs(u.query), self.deps))
+            if path.startswith("/api/backup/download/"):
+                return self._backup_file(path[len("/api/backup/download/"):])
             if path in ("/api/vk-pool", "/api/vk-pool/results"):   # the pool editor's reads: never api() (see vk_pool_api_get)
                 code, obj = vk_pool_api_get(path, self.deps)
                 return self._send_state_bytes({"bytes": json.dumps(obj).encode(), "gz": None}) if code == 200 else self._send(code, obj)
@@ -44945,6 +44972,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(*live_api_post(path, bodyobj, self.deps))
         if path in ("/api/logs/range", "/api/logs/range/make", "/api/logs/range/close"):   # a range download: the same
             return self._send(*range_api_post(path, bodyobj, self.deps))
+        if path.startswith("/api/backup/"):              # makes its copy in a thread that takes the lock itself, for a moment
+            return self._send(*backup_api_post(path, bodyobj, self.deps))
         try:
             if path in _LOCKLESS_POST or path in _SELF_LOCKING_POST:   # network-bound → never waits holding the lock (see both)
                 code, obj = api("POST", path, {}, bodyobj, self.deps)
@@ -45008,6 +45037,421 @@ class Handler(BaseHTTPRequestHandler):
 
     def log_message(self, *a):
         pass
+
+
+# ── BACKUP AND RESTORE (1.8.14) ───────────────────────────────────────────────────────────────────────────────────
+# One file with everything the panel knows. Line 1 is one JSON object in clear (≤ BACKUP_HEAD_MAX bytes): product, format,
+# version, made, enc, and, with a password, iter / salt / check; "sum" last. Behind it a tar.gz: manifest.json, then the
+# files under the fixed names of backup_sources(). With a password that body is openssl's own format
+# (enc -aes-256-ctr -pbkdf2 -iter N -salt), so an owner can open it by hand.
+#   sum    over line 1 with sum's 64 characters read as zeros, and the body: SHA-256, or HMAC-SHA-256 under a key made from the
+#          password. Checked before anything is decrypted or unpacked.
+#   check  the same key over fixed bytes: tells a wrong password from a damaged file.
+# The files go in as they are. What must not come back (a sign-in's surroundings, presses already carried out) is left out
+# when a copy is RESTORED, so the copy a restore takes first can bring back everything.
+# Not in it, said on the page: the panel's sign-in and 2FA, the nodes' own keys, fine traffic history past LEDGER_KEEP_DAYS.
+BACKUP_PRODUCT = "swgPanel"
+BACKUP_FORMAT = 1
+BACKUP_EXT = ".swgbackup"
+BACKUP_HEAD_MAX = 4096
+BACKUP_ITER = 600_000
+BACKUP_KEEP = 7                 # nightly copies kept
+BACKUP_AT = (3, 10)             # local time (Settings → Display) from which a day's copy is made
+BACKUP_RETRY_S = 3600           # after a night's copy failed
+BACKUP_JOB_KEEP = 600           # s a file made for a download stays after its making or its last download
+BACKUP_PW_MIN, BACKUP_PW_MAX = 8, 200
+BACKUP_SPARE = 64 * 1024 * 1024 # free space a copy leaves on the disk
+BACKUP_STATE_FILES = ("events.jsonl", "turn-holds.json", "turn-roster.json", "mrtt-version.json", "turn-ips.json")
+_BACKUP_NIGHT_RE = re.compile(r"^nightly-(\d{4}-\d{2}-\d{2})\.swgbackup$")
+_BACKUP_BUSY = threading.Lock()  # one copy is made at a time
+_BACKUP_JOBS = {}               # id -> {phase: making|ready|failed, name, path, size, err, at}
+_BACKUP_JLOCK = threading.Lock()
+_BACKUP_NIGHT = {"err": "", "at": 0}   # the last nightly copy that failed ("" = none did)
+_BACKUP_MAN = {}                # (file name, mtime_ns) -> what the list shows of a nightly copy
+
+
+class BackupError(Exception):
+    """code: disk | busy | openssl | damaged | password | product | newer | failed — the browser holds the words."""
+    def __init__(self, code, detail=""):
+        super().__init__(detail or code)
+        self.code = code
+
+
+def _backup_state_dir(deps):
+    return os.path.dirname(deps["nodes_path"]) or "."
+
+
+def _backup_dir(deps):
+    d = os.path.join(_backup_state_dir(deps), "backups")
+    os.makedirs(d, mode=0o700, exist_ok=True)
+    return d
+
+
+def backup_sources(deps, nowv=None):
+    """[(name in the copy, path here)] of every file that exists. THE list: a restore takes these names and no other."""
+    sd = _backup_state_dir(deps)
+    out = [("users.json", deps["roster_path"]), ("nodes.json", deps["nodes_path"]),
+           ("panel-settings.json", deps["panel_settings_path"])]
+    out += [(n, os.path.join(sd, n)) for n in BACKUP_STATE_FILES]
+    out += [("subs/" + n, os.path.join(_sub_dir(deps), n)) for n in ("vault.json", "escrow.json", "users.json")]
+
+    def every(arc, d, ok):
+        with contextlib.suppress(OSError):
+            for n in sorted(os.listdir(d)):
+                if ok(n):
+                    out.append((arc + "/" + n, os.path.join(d, n)))
+    every("subs/blobs", os.path.join(_sub_dir(deps), "blobs"), lambda n: re.match(r"^[A-Za-z0-9_-]{1,80}\.json$", n))
+    cd = (deps.get("fleet") or {}).get("config_dir") or os.path.join(os.path.dirname(deps["roster_path"]) or ".", "configs")
+    every("configs", cd, lambda n: re.match(r"^[0-9a-f]{64}\.conf$", n))
+    since = time.strftime("fine-%Y-%m-%d.bin", time.localtime((nowv or time.time()) - LEDGER_KEEP_DAYS * 86400))
+    every("history", os.path.join(os.path.dirname(deps["roster_path"]) or ".", "history"),
+          lambda n: n in ("index.json", "base.bin") or re.match(r"^day-\d{4}-\d{2}\.bin$", n)
+          or (re.match(r"^fine-\d{4}-\d{2}-\d{2}\.bin$", n) and n >= since))
+    if TLS_CERT and TLS_KEY:
+        out += [("tls/fullchain.pem", TLS_CERT), ("tls/key.pem", TLS_KEY)]
+    return [(a, p) for a, p in out if os.path.isfile(p)]
+
+
+def _backup_take(deps, into):
+    """Every source as it is at ONE moment, under numbered names in `into`: [(name, path, size)]. Under _api_lock no store
+    changes, under the ledger's flush lock no history file does. A hard link takes the moment without reading a byte: every
+    store is replaced by rename, so the link keeps the old content, and a file that is appended to in place is read up to
+    the size it has now. Another file system (the certificate) is copied."""
+    os.makedirs(into, mode=0o700)
+    got = []
+    if not _api_lock.acquire(timeout=20):
+        raise BackupError("busy")
+    try:
+        if not LEDGER._flush_lock.acquire(timeout=5):
+            raise BackupError("busy")
+        try:
+            for i, (arc, path) in enumerate(backup_sources(deps)):
+                t = os.path.join(into, str(i))
+                try:
+                    os.link(path, t)
+                except OSError:
+                    shutil.copyfile(path, t)
+                got.append((arc, t, os.path.getsize(t)))
+        finally:
+            LEDGER._flush_lock.release()
+    finally:
+        _api_lock.release()
+    return got
+
+
+def _backup_mac_key(password, salt, iters):
+    return hashlib.pbkdf2_hmac("sha256", password.encode(), b"swgbackup-mac" + salt, iters)
+
+
+def _backup_sum(f, line, key):
+    """The sum of a file whose first line is `line`, read from where `f` stands (the body's start)."""
+    s = line.rstrip(b"\n")
+    if not re.search(rb'"sum": "[0-9a-f]{64}"\}$', s):
+        raise BackupError("damaged")
+    h = hmac.new(key, digestmod=hashlib.sha256) if key else hashlib.sha256()
+    h.update(s[:-66] + b"0" * 64 + s[-2:] + b"\n")
+    for b in iter(lambda: f.read(1 << 20), b""):
+        h.update(b)
+    return h.hexdigest()
+
+
+def _backup_openssl(args, password, **kw):
+    """openssl enc with the password through a pipe: never in an argument or the environment, which other users can read."""
+    r, wr = os.pipe()
+    try:
+        os.write(wr, password.encode() + b"\n")
+        os.close(wr); wr = -1
+        return subprocess.Popen(["openssl", "enc", "-aes-256-ctr", "-pbkdf2"] + args + ["-pass", "fd:%d" % r],
+                                pass_fds=(r,), stderr=subprocess.DEVNULL, **kw)
+    except OSError as e:
+        raise BackupError("openssl", str(e))
+    finally:
+        os.close(r)
+        if wr >= 0:
+            os.close(wr)
+
+
+def _backup_write(dst, base, feed, password=""):
+    """`dst`, whole or not at all: line 1 from `base` (version, made), the body from feed(file)."""
+    head = {"product": BACKUP_PRODUCT, "format": BACKUP_FORMAT, "version": base["version"], "made": base["made"], "enc": bool(password)}
+    key = None
+    if password:
+        salt = os.urandom(16)
+        key = _backup_mac_key(password, salt, BACKUP_ITER)
+        head.update(iter=BACKUP_ITER, salt=base64.b64encode(salt).decode(),
+                    check=hmac.new(key, b"check", hashlib.sha256).hexdigest())
+    head["sum"] = "0" * 64
+    line = json.dumps(head).encode() + b"\n"
+    tmp = dst + ".tmp." + uuid.uuid4().hex[:8]
+    try:
+        with os.fdopen(os.open(tmp, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600), "r+b") as f:
+            f.write(line); f.flush()
+            if password:
+                p = _backup_openssl(["-iter", str(BACKUP_ITER), "-salt"], password, stdin=subprocess.PIPE, stdout=f)
+                try:
+                    feed(p.stdin)
+                finally:
+                    with contextlib.suppress(OSError):
+                        p.stdin.close()
+                    rc = p.wait()
+                if rc:
+                    raise BackupError("openssl", "openssl ended with %d" % rc)
+            else:
+                feed(f)
+                f.flush()
+            f.seek(len(line))
+            total = _backup_sum(f, line, key)
+            f.seek(len(line) - 67)                      # ...<sum>"}\n
+            f.write(total.encode()); f.flush(); os.fsync(f.fileno())
+        os.replace(tmp, dst)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def backup_head(f):
+    """Line 1 of an open copy, as (line, dict); the file then stands at the body. Refuses what is not ours or is newer."""
+    line = f.readline(BACKUP_HEAD_MAX)
+    try:
+        head = json.loads(line) if line.endswith(b"\n") else None
+    except ValueError:
+        head = None
+    if not isinstance(head, dict) or head.get("product") != BACKUP_PRODUCT:
+        raise BackupError("product", str((head or {}).get("product") or "")[:40] if isinstance(head, dict) else "")
+    if not isinstance(head.get("format"), int) or not isinstance(head.get("made"), int) or not isinstance(head.get("version"), str):
+        raise BackupError("damaged")
+    if head["format"] > BACKUP_FORMAT:
+        raise BackupError("newer", head["version"][:40])
+    return line, head
+
+
+def backup_verify(f, password=""):
+    """Check an open copy whole, from its first byte; the head. Afterwards the file stands at the body again."""
+    f.seek(0)
+    line, head = backup_head(f)
+    key = None
+    if head.get("enc"):
+        try:
+            salt, iters = base64.b64decode(head["salt"], validate=True), head["iter"]
+            if not isinstance(iters, int) or not 1 <= iters <= 5_000_000:
+                raise ValueError
+            check = str(head["check"])
+        except (KeyError, ValueError, TypeError):
+            raise BackupError("damaged")
+        key = _backup_mac_key(password, salt, iters)
+        if not hmac.compare_digest(hmac.new(key, b"check", hashlib.sha256).hexdigest().encode(), check.encode()):
+            raise BackupError("password")
+    if not hmac.compare_digest(_backup_sum(f, line, key).encode(), str(head.get("sum")).encode()):
+        raise BackupError("damaged")
+    f.seek(len(line))
+    return head
+
+
+def _backup_counts(files):
+    """{users, devices, nodes} of the taken files, for the list of copies."""
+    n = {"users": 0, "devices": 0, "nodes": 0}
+    for arc, path, _size in files:
+        if arc in ("users.json", "nodes.json"):
+            d = load_json(path, {})
+            if not isinstance(d, dict):
+                continue
+            if arc == "nodes.json":
+                n["nodes"] = sum(1 for v in d.values() if isinstance(v, dict))
+            else:
+                n["users"], n["devices"] = len(d.get("users") or {}), len(d.get("peers") or {})
+    return n
+
+
+def backup_make(deps, dst):
+    """A copy without a password at `dst`."""
+    import tarfile, io
+    d = _backup_dir(deps)
+    need = sum(os.path.getsize(p) for _a, p in backup_sources(deps) if os.path.exists(p))
+    if shutil.disk_usage(d).free < 2 * need + BACKUP_SPARE:
+        raise BackupError("disk")
+    into = os.path.join(d, ".take-" + uuid.uuid4().hex[:8])
+    try:
+        files = _backup_take(deps, into)
+        base = {"version": VERSIONS.get("panel") or "", "made": int(time.time())}
+        man = dict(base, format=BACKUP_FORMAT, counts=_backup_counts(files), files=[[a, s] for a, _p, s in files])
+
+        def feed(out):
+            with gzip.GzipFile(filename="", fileobj=out, mode="wb", compresslevel=6, mtime=0) as gz, \
+                    tarfile.open(fileobj=gz, mode="w|", format=tarfile.PAX_FORMAT) as tar:
+                def add(name, size, f):
+                    ti = tarfile.TarInfo(name)
+                    ti.size, ti.mode, ti.mtime = size, 0o600, base["made"]
+                    tar.addfile(ti, f)
+                raw = json.dumps(man).encode()
+                add("manifest.json", len(raw), io.BytesIO(raw))
+                for arc, path, size in files:
+                    with open(path, "rb") as f:
+                        add(arc, size, f)
+        _backup_write(dst, base, feed)
+    except OSError as e:
+        raise BackupError("disk" if e.errno in (errno.ENOSPC, errno.EDQUOT) else "failed", str(e))
+    finally:
+        shutil.rmtree(into, ignore_errors=True)
+
+
+def backup_lock_file(src, dst, password):
+    """The copy `src` (no password) again at `dst`, with one."""
+    with open(src, "rb") as f:
+        head = backup_verify(f)
+        _backup_write(dst, head, lambda out: shutil.copyfileobj(f, out, 1 << 20), password)
+
+
+def _backup_manifest(path):
+    """manifest.json of a copy without a password: its first entry, so nothing else is unpacked."""
+    import tarfile
+    with open(path, "rb") as f:
+        backup_head(f)
+        with gzip.GzipFile(fileobj=f) as gz, tarfile.open(fileobj=gz, mode="r|") as tar:
+            ti = tar.next()
+            if ti is None or ti.name != "manifest.json" or not ti.isfile() or ti.size > 64 * 1024 * 1024:
+                raise BackupError("damaged")
+            return json.loads(tar.extractfile(ti).read())
+
+
+def backup_nightlies(deps):
+    """The nightly copies, newest first: {id, made, version, size, counts}. One that cannot be read says so (`bad`)."""
+    d, out, seen = _backup_dir(deps), [], {}
+    for n in sorted((x for x in os.listdir(d) if _BACKUP_NIGHT_RE.match(x)), reverse=True):
+        try:
+            st = os.stat(os.path.join(d, n))
+            k = (n, st.st_mtime_ns)
+            row = _BACKUP_MAN.get(k)
+            if row is None:
+                try:
+                    m = _backup_manifest(os.path.join(d, n))
+                    row = {"id": n, "made": int(m["made"]), "version": str(m["version"]), "size": st.st_size, "counts": m["counts"]}
+                except Exception:
+                    row = {"id": n, "made": int(st.st_mtime), "version": "", "size": st.st_size, "bad": True}
+        except OSError:
+            continue
+        seen[k] = row
+        out.append(row)
+    _BACKUP_MAN.clear()
+    _BACKUP_MAN.update(seen)
+    return out
+
+
+def _backup_night(deps, nowv):
+    """Today's copy when it is due and missing; True when one was made."""
+    lt = time.localtime(nowv)
+    if (lt.tm_hour, lt.tm_min) < BACKUP_AT or nowv - _BACKUP_NIGHT["at"] < BACKUP_RETRY_S:
+        return False
+    d = _backup_dir(deps)
+    dst = os.path.join(d, time.strftime("nightly-%Y-%m-%d", lt) + BACKUP_EXT)
+    if os.path.exists(dst) or not _BACKUP_BUSY.acquire(blocking=False):
+        return False
+    try:
+        backup_make(deps, dst)
+        for n in sorted((x for x in os.listdir(d) if _BACKUP_NIGHT_RE.match(x)), reverse=True)[BACKUP_KEEP:]:
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(d, n))
+        _BACKUP_NIGHT.update(err="", at=0)
+        return True
+    except Exception as e:
+        _BACKUP_NIGHT.update(err=getattr(e, "code", "failed"), at=nowv)
+        log(LOG_WARNING, "backup: the nightly copy was not made (%s) — trying again in an hour", e)
+        return False
+    finally:
+        _BACKUP_BUSY.release()
+
+
+def _backup_loop(deps):
+    time.sleep(120)                                    # after the start's own work and the nodes' first syncs
+    while True:
+        with contextlib.suppress(Exception):
+            _backup_night(deps, time.time())
+        _backup_reap()
+        time.sleep(300)
+
+
+def backup_init(deps):
+    """At every start: what a cut-off making left behind goes; the nightly copies stay."""
+    with contextlib.suppress(OSError):
+        d = _backup_dir(deps)
+        for n in os.listdir(d):
+            if n.startswith((".take-", "dl-")) or ".tmp." in n:
+                p = os.path.join(d, n)
+                shutil.rmtree(p, ignore_errors=True) if os.path.isdir(p) else os.unlink(p)
+    threading.Thread(target=_backup_loop, args=(deps,), name="backup", daemon=True).start()
+
+
+def _backup_reap(nowv=None):
+    nowv = nowv or time.time()
+    with _BACKUP_JLOCK:
+        for i in [i for i, j in _BACKUP_JOBS.items() if j["phase"] != "making" and nowv - j["at"] > BACKUP_JOB_KEEP]:
+            with contextlib.suppress(OSError):
+                os.unlink(_BACKUP_JOBS[i]["path"])
+            _BACKUP_JOBS.pop(i)
+
+
+def _backup_job(deps, jid, copy, password):
+    j = _BACKUP_JOBS[jid]
+    plain = j["path"] + ".plain"
+    try:
+        src = os.path.join(_backup_dir(deps), copy) if copy else plain
+        if not copy:
+            backup_make(deps, plain)
+        with open(src, "rb") as f:
+            made = backup_head(f)[1]["made"]
+        if password:
+            backup_lock_file(src, j["path"], password)
+        elif copy:
+            with open(src, "rb") as f:
+                backup_verify(f)
+            shutil.copyfile(src, j["path"])
+            os.chmod(j["path"], 0o600)
+        else:
+            os.replace(plain, j["path"])
+        name = "swgpanel-backup-" + time.strftime("%Y-%m-%d-%H%M", time.localtime(made)) + BACKUP_EXT
+        j.update(name=name, size=os.path.getsize(j["path"]), at=time.time(), phase="ready")
+        ev_append(deps["roster_path"], "panel", "backup", "Saved a backup" if password else "Saved a backup without a password", name)
+    except Exception as e:
+        code = getattr(e, "code", "disk" if getattr(e, "errno", 0) in (errno.ENOSPC, errno.EDQUOT) else "failed")
+        log(LOG_WARNING, "backup: the copy was not made (%s)", e)
+        j.update(err=code, at=time.time(), phase="failed")
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(plain)
+        _BACKUP_BUSY.release()
+
+
+def backup_api_get(path, qs, deps):
+    if path == "/api/backup":
+        return 200, {"ok": True, "data": {"copies": backup_nightlies(deps), "keep": BACKUP_KEEP, "night_err": _BACKUP_NIGHT["err"],
+                                          "pw_min": BACKUP_PW_MIN, "days": LEDGER_KEEP_DAYS}}
+    j = _BACKUP_JOBS.get((qs.get("id") or [""])[0])
+    if path == "/api/backup/job" and j:
+        return 200, {"ok": True, "data": {k: j[k] for k in ("phase", "name", "size", "err")}}
+    return 404, {"ok": False, "error": "no such backup", "code": "gone"}
+
+
+def backup_api_post(path, body, deps):
+    if path != "/api/backup/make":
+        return 404, {"ok": False, "error": "not found", "code": "not_found"}
+    pw, copy = body.get("password") or "", body.get("copy") or ""
+    if not isinstance(pw, str) or not isinstance(copy, str) or (pw and (not BACKUP_PW_MIN <= len(pw) <= BACKUP_PW_MAX or not no_ctrl(pw))):
+        return 400, {"ok": False, **perr("the password must be {v1} to {v2} characters", v1=BACKUP_PW_MIN, v2=BACKUP_PW_MAX), "code": "bad_request"}
+    if copy and not (_BACKUP_NIGHT_RE.match(copy) and os.path.isfile(os.path.join(_backup_dir(deps), copy))):
+        return 404, {"ok": False, "error": "no such backup", "code": "gone"}
+    _backup_reap()
+    if not _BACKUP_BUSY.acquire(blocking=False):
+        return 409, {"ok": False, "error": "a backup is being made already", "code": "busy"}
+    try:
+        jid = uuid.uuid4().hex
+        with _BACKUP_JLOCK:
+            _BACKUP_JOBS[jid] = {"phase": "making", "name": "", "size": 0, "err": "", "at": time.time(),
+                                 "path": os.path.join(_backup_dir(deps), "dl-" + jid)}
+        threading.Thread(target=_backup_job, args=(deps, jid, copy, pw), name="backup-make", daemon=True).start()
+    except BaseException:
+        _BACKUP_BUSY.release()
+        raise
+    return 200, {"ok": True, "data": {"id": jid}}
 
 
 def passwd_cmd(argv):
@@ -46662,6 +47106,7 @@ def main():
     # SIGTERM (systemctl stop/restart, update.sh, docker stop) writes its open state first: without it every graceful
     # restart moved the last partial bucket into the next one — and, near midnight, the day's tail into the next day.
     LEDGER.start(Handler.deps)
+    backup_init(Handler.deps)                          # the nightly copies, and what a cut-off making left behind
     # Volume limits (docs/LIMITS-PLAN.md §3.5): the first verdicts before the listener takes a sync — a restart must not let a
     # cut device back on for a tick — then every VOL_TICK_S.
     try:

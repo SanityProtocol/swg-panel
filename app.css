@@ -5318,3 +5318,18 @@ textarea.ta.msg-ta{font-family:var(--sans);font-size:13.5px;line-height:1.45;wor
 .msg-item-act{display:flex;gap:6px;margin-top:8px}
 .msg-empty{border:1px dashed var(--line-solid);border-radius:var(--r);padding:16px;font-size:12.5px;color:var(--dim);line-height:1.45}
 .msg-empty b{display:block;color:var(--ink);font-size:13.5px;margin-bottom:4px}
+
+/* Settings → Backup (js/backup.js) */
+.bk-p{font-size:13.5px;line-height:1.5;color:var(--ink-2);margin:0 0 14px;max-width:72ch}
+.bk-act{display:flex;gap:10px;flex-wrap:wrap}
+.bk-sub{font-size:14px;font-weight:650;margin:22px 0 4px;color:var(--ink)}
+.bk-row{display:flex;align-items:center;flex-wrap:wrap;gap:6px 12px;padding:9px 0;border-top:1px solid var(--line);font-size:13.5px}
+.bk-row .g{flex:1;min-width:140px;color:var(--ink-2)} .bk-row .q{color:var(--dim);font-size:12.5px}
+.bk-in{display:grid;grid-template-columns:auto 1fr;gap:7px 14px;font-size:13.5px;line-height:1.45;margin:0 0 18px}
+.bk-in dt{color:var(--dim)} .bk-in dd{margin:0;color:var(--ink-2)}
+.bk-opt{display:grid;grid-template-columns:18px 1fr;gap:4px 10px;width:100%;text-align:left;padding:10px 12px;margin:0 0 8px;font:inherit;font-size:13.5px;
+  color:var(--ink);background:none;border:1px solid var(--line-solid);border-radius:var(--r-sm);cursor:pointer}
+.bk-opt.on{border-color:var(--brand)} .bk-opt:focus-visible{outline:2px solid var(--brand);outline-offset:2px}
+.bk-opt i{width:14px;height:14px;box-sizing:border-box;margin-top:2px;border:1.5px solid var(--dim);border-radius:50%} .bk-opt.on i{border:4.5px solid var(--brand)}
+.bk-opt span{grid-column:2;color:var(--dim);font-size:12.5px;line-height:1.45}
+.bk-pw{margin:0 0 10px 28px} .bk-pwrow{display:flex;gap:8px} .bk-pwrow input{flex:1;min-width:0}
