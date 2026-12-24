@@ -15908,6 +15908,12 @@ def fo_exit_unfilled(x):
     return isinstance(x, dict) and x.get("provider") == "profile" and not x.get("profile")
 
 
+def exit_kept_bare(x):
+    """An exit found on its node after a restore, without the config only the node has (`kept`, restore_keep_exits). It is sent
+    switched off, never left out: a node destroys what is not listed, its key included."""
+    return isinstance(x, dict) and bool(x.get("kept")) and fo_exit_unfilled(x)
+
+
 def _fo_mirror_exits(a, w):
     """B (`w`, the pass's scratch copy) holds, for every device exit A's settings use (exit_refs), an exit with the same id —
     so B's copies resolve as A's do, and prune_exit_refs leaves them alone. A WARP copy registers its own account on B; a
@@ -15927,6 +15933,8 @@ def _fo_mirror_exits(a, w):
         nx = {"id": x.get("id"), **{k: _fo_copy(x[k]) for k in FO_EXIT_FOLLOW if k in x}}
         if nx.get("provider") == "profile" and bx.get("provider") == "profile" and isinstance(bx.get("profile"), dict):
             nx["profile"] = bx["profile"]                          # B's own config, filled by the operator
+        if bx.get("kept") and fo_exit_unfilled(nx):
+            nx["kept"] = bx["kept"]                                # still on B's disk alone (exit_kept_bare)
         if nx.get("provider", "warp") in WARP_PROVIDERS and bx.get("provider", "warp") in WARP_PROVIDERS:   # B's own WARP
             nx.update({k: bx[k] for k in _EXIT_ESCROW_KEYS if k in bx})     # key escrow, by B's sync (a switch between the
                                                                             # WARP kinds keeps B's account, §4.10)
@@ -15942,6 +15950,9 @@ def _fo_mirror_exits(a, w):
             px = {**bx, "enabled": False}                          # a filled config A has but uses nowhere now: parked
             px["cfg_sig"] = exit_cfg_sig(px)
             out.append(px)
+        elif bx.get("kept") and (xid in a_ids or bx["kept"] != "listed"):
+            out.append({**bx, **({"kept": "listed"} if xid in a_ids else {})})   # found on B after a restore: until A, which
+            #                                                        may report later than B, has listed it and then removed it
     if out:
         w["exits"] = out
     else:
@@ -15954,7 +15965,10 @@ def _fo_release_exits(nodes, bid):
     takes the default, as a deleted exit's users do. A torrent route naming it is the caller's prune_p2p_refs, which reports it
     (_report_p2p_pruned) — node_remove's after the take-over, the detach door's after either branch."""
     b = nodes[bid]
-    xs = [x for x in (b.get("exits") or []) if not fo_exit_unfilled(x)]
+    xs = [x for x in (b.get("exits") or []) if not fo_exit_unfilled(x) or x.get("kept")]
+    for x in xs:
+        if exit_kept_bare(x):
+            x["enabled"] = False                                   # as on any node: on again once it has its config
     if len(xs) == len(b.get("exits") or []):
         return
     if xs:
@@ -25820,6 +25834,10 @@ def _validate_exits(exits, c, mesh_prefix="swg_", link_ifaces=(), prev=(), nics=
                # Decision 1: OFF by default. Only acceptable because decision 2 makes the failure loud —
                # falling back to direct silently egresses from the IP the operator was hiding (§5.2).
                "killswitch": e.get("killswitch", False) is True}
+        # found on the node after a restore (restore_keep_exits) and still off: it needs no config to stay in the list
+        _bare = (known.get(eid) or {}).get("kept") if prod == "imported" and not out["enabled"] else None
+        if _bare:
+            out["kept"] = _bare
         if prod == "imported":
             # ⚠️ WE OWN THE DEVICE NAME for an exit we create, and it is derived from the id rather than
             # typed: the operator never has to invent one, it cannot collide with anything on the box, and
@@ -25869,11 +25887,12 @@ def _validate_exits(exits, c, mesh_prefix="swg_", link_ifaces=(), prev=(), nics=
             if _pv == "socks5":
                 _kept = (known.get(eid) or {}).get("socks") if isinstance((known.get(eid) or {}).get("socks"), dict) else {}
                 _sk, _serr = socks_resolve(e.get("socks_text"), e.get("socks_pass"), _kept)
-                if _serr:
+                if _serr and not (_bare and not _kept and not str(e.get("socks_text") or "").strip()):
                     return None, perr("{v1}: {v2}", v1=lbl or out["device"], v2=perr(_serr))   # the list is saved whole: say which
-                # a salt of its own for the signature's password digest (_socks_sig_part), new with every new password
-                _sk["salt"] = _kept.get("salt") if _kept.get("salt") and _kept.get("pass") == _sk["pass"] else secrets.token_hex(8)
-                out["socks"] = _sk
+                if _sk:
+                    # a salt of its own for the signature's password digest (_socks_sig_part), new with every new password
+                    _sk["salt"] = _kept.get("salt") if _kept.get("salt") and _kept.get("pass") == _sk["pass"] else secrets.token_hex(8)
+                    out["socks"] = _sk
             # A WARP+ licence is an OPTIONAL upgrade on the account we already registered, never a second
             # thing to enable (§3's naming rule). Kept verbatim; the node applies it and reports what
             # Cloudflare said.
@@ -25939,10 +25958,12 @@ def _validate_exits(exits, c, mesh_prefix="swg_", link_ifaces=(), prev=(), nics=
                     out["profile"] = _pr
                 elif _kept:
                     out["profile"] = _kept
-                elif c.get("failover_of"):
+                elif c.get("failover_of") or _bare:
                     # a failover node's copy of its primary's exit, not filled yet (FAILOVER-PLAN §14.3): kept as it is —
                     # the list is saved whole, and filling one copy must not need all of them. Never sent (fo_exit_unfilled).
                     pass
+                elif (known.get(eid) or {}).get("kept"):     # switched on without its config: say which exit
+                    return None, perr("{v1}: {v2}", v1=lbl or out["device"], v2=perr("paste a WireGuard profile for this exit"))
                 else:
                     return None, "paste a WireGuard profile for this exit"
                 _why = _dialin_refusal(out, _kept, _ds, dialin) if out.get("profile") else ""
@@ -44121,7 +44142,7 @@ class Handler(BaseHTTPRequestHandler):
                                            "cfg_sig": x.get("cfg_sig") or "",
                                            "provider": x.get("provider") or "warp",
                                            "licence": x.get("licence") or "",
-                                           "down": x.get("enabled", True) is False,
+                                           "down": x.get("enabled", True) is False or exit_kept_bare(x),
                                            "dial_src": x.get("dial_src") or "",
                                            # a MASQUE exit's HTTP/3 or HTTP/2 (WARP-MASQUE-PLAN §4.1) — on its entry only
                                            **({"transport": x.get("transport") or "h3"}
@@ -44137,7 +44158,7 @@ class Handler(BaseHTTPRequestHandler):
                                               if isinstance(x.get("socks"), dict) else {})}
                                           for x in (node.get("exits") or [])
                                           if isinstance(x, dict) and x.get("producer") == "imported"
-                                          and not fo_exit_unfilled(x)    # a failover node's exit to fill (§14.3)
+                                          and (not fo_exit_unfilled(x) or exit_kept_bare(x))    # a failover node's exit to fill (§14.3)
                                           # ⚠️ s9a F17: never a kind this node does not list — an older node
                                           # registered a WARP account for any kind that was not `profile`
                                           and not exit_kind_refusal(snap, x.get("provider") or "warp")],
@@ -44503,7 +44524,7 @@ class Handler(BaseHTTPRequestHandler):
             with _api_lock:
                 nodes = nodes_load(Handler.deps["nodes_path"])
                 op = _restore_open(Handler.deps)
-                if op and nid not in op["back"] and nid in nodes and not nodes[nid].get("failover_of") and restore_keep_exits(nodes[nid], ex):
+                if op and nid not in op["back"] and nid in nodes and restore_keep_exits(nodes[nid], ex):
                     nodes_save(Handler.deps["nodes_path"], nodes)
         return self._send(200, {"ok": True, "data": {
             "name": node.get("name", nid),
@@ -45726,6 +45747,7 @@ def _restore_adapt(deps, raw, new):
         if n != "tls":
             _restore_link_tree(os.path.join(raw, n), os.path.join(new, n))
     homes = {d: failover_rid(now[1], i) for i, c in now[1].items() if isinstance(c, dict) for d in (c.get("mrtt_srv") or {}).get("domains") or []}
+    keys = {p.get("pubkey") for p in (r_ros.get("peers") or {}).values() if isinstance(p, dict)}
     for nid, rec in list(r_nodes.items()):
         if not isinstance(rec, dict):
             continue
@@ -45737,6 +45759,21 @@ def _restore_adapt(deps, raw, new):
                     for k in ("_synced", "_drift", "adopt_foreign"):
                         ov.pop(k, None)
         have = now[1].get(nid)
+        # Removals that were waiting for the node: the copy's are done or forgotten since, and its name may be another thing by
+        # now, which the node would destroy with its key. Only what waits now, and only for a name the copy has not
+        for k, fam in (("delete", "ifaces"), ("wdtt_delete", "wdtt"), ("csqtt_delete", "csqtt")):
+            rec.pop(k, None)
+            left = {n: v for n, v in ((have or {}).get(k) or {}).items() if n not in (rec.get(fam) or {}) and not n.startswith("swg_")}
+            if left:
+                rec[k] = left
+        if isinstance(have, dict):
+            rec.pop("retire", None)
+            left = {n: [pk for pk in pks if pk not in keys] for n, pks in (have.get("retire") or {}).items()}
+            if any(left.values()):
+                rec["retire"] = {n: pks for n, pks in left.items() if pks}
+        for n, c in list((rec.get("create") or {}).items()):
+            if isinstance(c, dict) and c.get("restore"):       # an old press: it writes a stopped interface's file anew
+                rec["create"].pop(n)
         # MRTT calls set up since the copy, or their name on another node since: as it is now. Without its record the node would
         # remove it all, the VK account included, which is nowhere else
         mine, cur = rec.get("mrtt_srv"), (have or {}).get("mrtt_srv")
@@ -45756,7 +45793,7 @@ def _restore_adapt(deps, raw, new):
                     rec.pop(k, None)
             ids = {x.get("id") for x in exits}
             # an exit made since: a node destroys one that is no longer listed, its key (the WARP account) with it
-            exits += [dict(x, enabled=False) for x in (have.get("exits") or []) if isinstance(x, dict) and x.get("id") not in ids]
+            exits += [dict(x, enabled=False, kept="found") for x in (have.get("exits") or []) if isinstance(x, dict) and x.get("id") not in ids]
         if exits:
             rec["exits"] = exits
     r_ps.pop("access", None)
@@ -46058,7 +46095,7 @@ def restore_keep_exits(node, found):
         xid, dev, prov = str(x.get("id") or ""), str(x.get("device") or ""), str(x.get("provider") or "warp")
         if re.match(r"[0-9a-f]{8}\Z", xid) and xid not in have and re.match(r"[A-Za-z0-9_.-]{1,15}\Z", dev) and re.match(r"[a-z0-9-]{1,20}\Z", prov):
             have.add(xid)
-            node.setdefault("exits", []).append({"id": xid, "name": dev, "device": dev, "producer": "imported", "provider": prov, "enabled": False})
+            node.setdefault("exits", []).append({"id": xid, "name": dev, "device": dev, "producer": "imported", "provider": prov, "enabled": False, "kept": "found"})
             n += 1
     return n > 0
 
@@ -46089,7 +46126,9 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
     op["back"].setdefault(nid, int(time.time()))
     turn = [(fam, str(r.get("iface") or ""), r) for fam in ("wdtt", "csqtt") for r in (snap.get(fam) or []) if isinstance(r, dict) and r.get("iface")]
     tnames = {ifn for _f, ifn, _r in turn}
+    # a stopped one, or one that is not up, names no devices: it is asked again once it runs, or they would go as it starts
     todo = [("", ifn, r) for ifn, r in snap["interfaces"].items() if isinstance(r, dict) and ifn not in tnames
+            and not r.get("stopped") and not r.get("down")
             and not is_system_iface(deps, nodes, nid, ifn) and ifn not in (rec.get("delete") or {})]
     # one the copy does not know: recorded further down this sync, which an older node's partial report is not (T-17)
     todo += [(fam, ifn, r) for fam, ifn, r in turn if ifn not in (rec.get(fam + "_delete") or {})
@@ -46135,7 +46174,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
                 ev_append(deps["roster_path"], "peer", pid, "Found on the node, not in the backup", peer_label(roster, rec_p), nid + "/" + ifn)
         if found:
             roster_save(deps["roster_path"], roster)
-    if rid == nid and "*exits" not in done:
+    if "*exits" not in done:                               # a failover node's own too: its accounts and configs are not the primary's
         dirty = restore_keep_exits(node, (snap.get("exits") or []) + (snap.get("exits_kept") or []))
         todo.append(("", "*exits", None))
     st = _mcalls_report(snap)

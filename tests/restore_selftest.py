@@ -13,6 +13,10 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-live   a brought name is live only after its next green check: red
      --perturb-back   a node that is back may still have exits listed by whoami: red
      --perturb-gone   a device the owner agreed to lose is taken in again: red
+     --perturb-bare   an exit found without its config is not sent, and its node destroys it: red
+     --perturb-pair   a failover node's own exits are not kept: red
+     --perturb-stop   a stopped interface's first report counts as its list of devices: red
+     --perturb-wait   a removal that waited when the copy was made is sent again: red
 """
 import hashlib, http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
@@ -41,7 +45,11 @@ for flag, old, new in (
         ("--perturb-ask", "if hold and nid not in (op.get(\"mrtt\") or ()) and nid not in (op.get(\"brought\") or ()):", "if False:"),
         ("--perturb-live", 'dom[0] if c.get("ready") is True else ""', '""'),
         ("--perturb-back", 'if op and nid not in op["back"] and nid in nodes', "if op and nid in nodes"),
-        ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):")):
+        ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):"),
+        ("--perturb-bare", "and (not fo_exit_unfilled(x) or exit_kept_bare(x))", "and not fo_exit_unfilled(x)"),
+        ("--perturb-pair", 'elif bx.get("kept") and (xid in a_ids or bx["kept"] != "listed"):', "elif False:"),
+        ("--perturb-stop", '            and not r.get("stopped") and not r.get("down")\n', ""),
+        ("--perturb-wait", "            rec.pop(k, None)\n            left = {n: v for", "            left = {n: v for")):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
         src = src.replace(old, new)
@@ -262,6 +270,52 @@ kn = {"exits": [{"id": "aaaaaaaa", "device": "wgx-old", "provider": "warp", "ena
 check("an exit named by panel-address is listed and off; a listed one, a bad id, a bad name are left alone",
       P.restore_keep_exits(kn, [{"id": "bbbbbbbb", "device": "wgx-new", "provider": "profile"}, {"id": "aaaaaaaa", "device": "wgx-old"}, {"id": "../../xy", "device": "wgx"}, {"id": "cccccccc", "device": "a b;c"}, "junk"])
       and [(x["id"], x["enabled"]) for x in kn["exits"]] == [("aaaaaaaa", True), ("bbbbbbbb", False)] and not P.restore_keep_exits(kn, [{"id": "bbbbbbbb", "device": "wgx-new"}]), kn)
+# what a node has and the panel has only the name of: a config pasted since the copy, a proxy's address, an account
+kx = {"exits": []}
+P.restore_keep_exits(kx, [{"id": "bbbb0001", "device": "wgx-bbbb0001", "provider": "profile"}, {"id": "bbbb0002", "device": "s5x-bbbb0002", "provider": "socks5"},
+                          {"id": "bbbb0003", "device": "wgx-bbbb0003", "provider": "warp"}])
+save = lambda *on, **more: P._validate_exits([{**{k: v for k, v in x.items() if k != "kept"}, "enabled": x["id"] in on, **more} for x in kx["exits"]], {"name": "msk"}, prev=kx["exits"])
+clean, err = save()
+check("exits found without their configs do not stop the list from being saved, and stay what they are", err is None and [(x["id"], x.get("kept"), x["enabled"]) for x in clean]
+      == [("bbbb000%d" % i, "found", False) for i in (1, 2, 3)], (clean, err))
+check("…switched on without its config, one is refused by name", all(i in str(save(i)[1]) for i in ("bbbb0001", "bbbb0002")) and save("bbbb0003")[1] is None, [save("bbbb000%d" % i)[1] for i in (1, 2, 3)])
+check("a new exit without a config is refused as before", P._validate_exits([{"producer": "imported", "provider": "profile", "enabled": False}], {"name": "msk"})[1] == "paste a WireGuard profile for this exit")
+rule = lambda i: {"awg0": {"egress_mode": "smart", "routing": [{"enabled": True, "category": "google", "action": "dev", "exit_id": i}]}}
+def pair(bx, ax, ifaces=None):
+    """The failover node's exits after one pass of its mirror."""
+    b_ = {"failover_of": "a", "exits": _copy.deepcopy(bx)}
+    P._fo_mirror_exits({"exits": ax, "ifaces": ifaces or {}}, b_)
+    return b_.get("exits") or []
+brief = lambda xs: [(x["id"], x.get("kept"), x.get("enabled")) for x in xs]
+own_b, own_a = [kx["exits"][0], kx["exits"][2]], [dict(x, enabled=False) for x in (kx["exits"][0], kx["exits"][2])]
+once = pair(own_b, [])
+check("a failover node's own exits stay while its primary has not reported", brief(once) == [("bbbb0001", "found", False), ("bbbb0003", "found", False)], once)
+twice = pair(once, own_a)
+check("…and once the primary lists them, until it removes them", [k for _i, k, _e in brief(twice)] == ["listed"] * 2 and pair(twice, []) == [], twice)
+on = pair(twice, [dict(own_a[0], enabled=True, profile={"private_key": "A"}), own_a[1]], rule("bbbb0001"))
+check("…used by the primary, the one without a config is still kept: the primary's key is never sent to it", P.exit_kept_bare(on[0]) and "profile" not in on[0] and on[0]["enabled"] is True, on)
+rel = {"a": {}, "b": {"failover_of": "a", "exits": on}}; P._fo_release_exits(rel, "b")
+check("…and when the pair is parted it stays, off", [(x["id"], x["enabled"]) for x in rel["b"]["exits"]] == [("bbbb0001", False), ("bbbb0003", False)], rel)
+xb = {x["id"]: x for x in first(nid="n2", rid="n1", snap={"interfaces": {}, "exits": [{"id": "cccc0001", "device": "wgx-cccc0001", "provider": "warp"}]})[1]["n2"].get("exits") or []}
+check("a failover node's first report has its exits listed under it", xb.get("cccc0001", {}).get("kept") == "found", xb)
+halt = {"interfaces": {"awg5": {"peers": [], "stopped": True}, "awg6": {"peers": [], "down": "interface is not up"}}}
+run5 = {"interfaces": {"awg5": {"peers": [wg("K5", "10.5.0.2")]}, "awg6": {"peers": [wg("K6", "10.6.0.2")]}}}
+first(snap=halt); back5 = {p.get("pubkey") for p in first(snap=run5)[0]["peers"].values()}
+check("an interface that was stopped or not up at its first report keeps its devices once it runs", back5 >= {"K5" * 20, "K6" * 20}, len(back5))
+def waited(copy_, now_):
+    """Node a's record after a restore, from what waited for it in the copy and now ({} = this box never led it)."""
+    d = os.path.join(T, "s7"); shutil.rmtree(d, ignore_errors=True); os.makedirs(d + "/raw")
+    for p, r in ((d + "/raw", copy_), (d, now_)):
+        json.dump({"users": {}, "peers": {"p1": peer("phone", None, "K1" * 20, "10.8.0.2", "a")}}, open(p + "/users.json", "w")); json.dump({}, open(p + "/panel-settings.json", "w"))
+        json.dump({"a": {"name": "a", **r}} if r else {}, open(p + "/nodes.json", "w"))
+    return P._restore_adapt(deps_of(d), d + "/raw", d + "/new")[1][1]["a"]
+was_ = {"ifaces": {"awg0": {}}, "delete": {"awg2": 1}, "wdtt_delete": {"wdtt1": {"at": 1}}, "csqtt_delete": {"csqtt1": {"at": 1}}, "create": {"awg3": {"restore": True}, "awg4": {}}, "retire": {"awg0": ["KR" * 20]}}
+new_ = waited(was_, {})
+check("a removal that waited when the copy was made is not sent again: the name may be another server's by now",
+      not {"delete", "wdtt_delete", "csqtt_delete"} & set(new_) and list(new_["create"]) == ["awg4"] and new_["retire"] == was_["retire"], new_)
+new_ = waited(was_, {"ifaces": {}, "delete": {"awg0": 2, "awg8": 2, "swg_x": 2}, "csqtt_delete": {"csqtt9": {"at": 2}}, "retire": {"awg0": ["K1" * 20, "KZ" * 20]}})
+check("one that waits now stays, unless the copy has that thing back", (new_.get("delete"), new_.get("wdtt_delete"), new_.get("csqtt_delete"), new_.get("retire"))
+      == ({"awg8": 2}, None, {"csqtt9": {"at": 2}}, {"awg0": ["KZ" * 20]}), new_)
 nspec = importlib.util.spec_from_loader("noded", importlib.machinery.SourceFileLoader("noded", os.path.join(os.path.dirname(PANEL), "swg-noded")))
 ND = importlib.util.module_from_spec(nspec); sys.dont_write_bytecode = True; nspec.loader.exec_module(ND)
 ND.EXIT_DIR = os.path.join(T, "exits"); os.makedirs(ND.EXIT_DIR)
@@ -442,6 +496,13 @@ def node(path, tok, body=None, **hd):
         return e.code
 
 
+def answer(tok, snap):
+    """What the panel answers a node's report with."""
+    rq = urllib.request.Request("http://127.0.0.1:%d/api/node/sync" % port, data=json.dumps({"snapshot": snap}).encode(), headers={"Authorization": "Bearer " + tok})
+    with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=20) as r:
+        return json.loads(r.read())
+
+
 def kept():
     return [open(p).read() if os.path.exists(p) else None for p in (L + "/nodes.json", L + "/restore/open.json")]
 
@@ -494,6 +555,22 @@ try:
     check("a node syncs and counts as back", st == 200 and "n1" in J(L + "/restore/open.json")["back"], st)
     was = kept()
     check("whoami with exits writes nothing for a node that is back", node(WHO, "tok-n1") == 200 and kept() == was, kept())
+    # n2 comes back with one exit of every kind made since the copy; what it is told goes through its own code
+    kinds = {"0a1b2c3d": "profile", "dddd0001": "warp", "dddd0002": "warp-masque", "dddd0003": "socks5", "dddd0004": "profile"}
+    ND.EXIT_DIR = os.path.join(T, "exits2"); os.makedirs(ND.EXIT_DIR)
+    for i, k in kinds.items():
+        json.dump({"device": "wgx-" + i[:4] + i[-1], "provider": k, "priv": "KEY-" + i}, open("%s/%s.json" % (ND.EXIT_DIR, i), "w"))
+    ND.run = lambda *a, **k: subprocess.CompletedProcess(a, 1, "", "")
+    ND._exit_down = lambda *a, **k: None
+    held = {n: open(os.path.join(ND.EXIT_DIR, n)).read() for n in os.listdir(ND.EXIT_DIR)}
+    rep = {"interfaces": {}, "exit_kinds": list(ND.EXIT_KINDS), "exits": [{"id": i, "device": "wgx-" + i[:4] + i[-1], "provider": k} for i, k in kinds.items() if i != "0a1b2c3d"]}
+    for turn_ in ("first", "second"):
+        said = answer("tok-n2", rep)["exits"]
+        ND.reconcile_exits(said, {"changed": 0, "errors": []})
+        check("an exit of every kind made since the copy: all are named, off, and the node keeps each file (%s answer)" % turn_,
+              {(x["id"], x["down"]) for x in said} == {(i, True) for i in kinds} and held == {n: open(os.path.join(ND.EXIT_DIR, n)).read() for n in os.listdir(ND.EXIT_DIR)}, said)
+    ND.reconcile_exits([x for x in said if x["id"] != "dddd0004"], {"changed": 0, "errors": []})
+    check("control: one that is not named is destroyed", "dddd0004.json" not in os.listdir(ND.EXIT_DIR) and len(os.listdir(ND.EXIT_DIR)) == 4)
     pr.send_signal(signal.SIGHUP); time.sleep(1)
     check("a certificate reload still does not end it", pr.poll() is None and call("/api/backup")[0] == 200)
     check("no password in the log", PW not in open(T + "/log").read() and "panel pass 1" not in open(T + "/log").read())
