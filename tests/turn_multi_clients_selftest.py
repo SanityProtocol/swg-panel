@@ -26,7 +26,8 @@ docs/RELEASE-1.8.12-PLAN.md), and the release lookup's `tag_re`.
       note in English and Russian; the WG row
   [8] the WG / AWG apps (1.8.12 item 24): Rawline and WINGS V in WG_APPS, each repository as its turn entry has it;
       WINGS V's direct link (run from turn-artifacts.js, inflated and read back): WireGuard = type 1, backend 4, the
-      server's endpoint and the title; AmneziaWG = type 3, backend 8, the whole .conf and the title; the list's order
+      server's endpoint and the title; AmneziaWG = type 3, backend 8, the whole .conf and the title; the list's order; DefaultVPN
+      (1.8.14) first on the iPhone and nowhere else, never on an AmneziaWG 3.1 card (wgAppList / wgGetApp run from sub.js)
 
 Hermetic (node for [6]). Run: python3 tests/turn_multi_clients_selftest.py   (0 = pass)
      --perturb-tagre  the lookup reads only the newest release (a beta or engine pack wins) → RED in [4]
@@ -40,6 +41,8 @@ Hermetic (node for [6]). Run: python3 tests/turn_multi_clients_selftest.py   (0 
      --perturb-qr     MCRF's Windows cell opens on a QR its app cannot scan → RED in [7]
      --perturb-engines MCRF's engine APKs (mcrf-engine-*, mcrf-anubis) are listed as installers → RED in [5]
      --perturb-wsvawg WINGS V's AmneziaWG link names the WireGuard backend → RED in [8]
+     --perturb-dv31   DefaultVPN is offered on an AmneziaWG 3.1 card → RED in [8]
+     --perturb-dvlast DefaultVPN stands after AmneziaVPN, so an iPhone starts on an app its App Store may not have → RED in [8]
      --perturb-mcapknob FreeTurn's knobs offer "Manual captcha" again → RED in [3]
      --perturb-mcap   a saved `mcap` is written into the freeturn:// link again → RED in [6]
      --perturb-relkey the release cache is keyed by repository alone again (TARVIS's two releases collide) → RED in [4]
@@ -70,6 +73,8 @@ PLANTS = {
     "--perturb-qr":    ("sub.js", "    return !(p && p.qr === false);", "    return true;"),
     "--perturb-engines": ("sub.js", "      if (/^mcrf-(engine|anubis)[-_]/i.test(n)) return false;", ""),
     "--perturb-wsvawg": ("turn-artifacts.js", "{ ver: 1, type: 3, backend: 8, awg:", "{ ver: 1, type: 3, backend: 4, awg:"),
+    "--perturb-dv31": ("sub.js", "var WG_NO_31 = { defaultvpn: 1 };", "var WG_NO_31 = {};"),
+    "--perturb-dvlast": ("sub.js", 'awg: ["defaultvpn", "amneziavpn",', 'awg: ["amneziavpn", "defaultvpn",'),
     "--perturb-mcapknob": ("swg-panel-server", '{"key": "dnss", "type": "text", "default": "", "label": "Custom DNS",',
                            '{"key": "mcap", "type": "bool", "default": False, "label": "Manual captcha"}, {"key": "dnss", "type": "text", "default": "", "label": "Custom DNS",'),
     "--perturb-mcap":  ("turn-artifacts.js", 'if (dnss) o.dnss = dnss;', 'if (dnss) o.dnss = dnss; if (csBool(cs, "mcap", false)) o.mcap = true;'),
@@ -382,9 +387,38 @@ for cid in ("rawline", "wingsv"):
 check("WINGS V in WG_APPS on Android only (WINGS DeX takes no direct profile)", sorted((WG.get("wingsv") or {}).get("platforms") or {}) == ["android"])
 check("Rawline in WG_APPS on all four OSes", sorted((WG.get("rawline") or {}).get("platforms") or {}) == ["android", "linux", "macos", "windows"])
 m8 = re.search(r'var WG_ORDER = \{ awg: (\[.*?\]), wg: (\[.*?\]) \};', sub)
-check("the list: AmneziaVPN first (the default), Rawline after MCRF, then WINGS V; WireGuard for WireGuard only",
-      bool(m8) and json.loads(m8.group(1)) == ["amneziavpn", "amneziawg", "mcrf", "rawline", "wingsv"]
-      and json.loads(m8.group(2)) == ["amneziavpn", "amneziawg", "wireguard", "mcrf", "rawline", "wingsv"], m8 and m8.groups())
+check("the list: DefaultVPN (the iPhone's), AmneziaVPN, Rawline after MCRF, then WINGS V; WireGuard for WireGuard only",
+      bool(m8) and json.loads(m8.group(1)) == ["defaultvpn", "amneziavpn", "amneziawg", "mcrf", "rawline", "wingsv"]
+      and json.loads(m8.group(2)) == ["defaultvpn", "amneziavpn", "amneziawg", "wireguard", "mcrf", "rawline", "wingsv"], m8 and m8.groups())
+check("DefaultVPN in WG_APPS on iOS only, its App Store page the one sub.js names",
+      list((WG.get("defaultvpn") or {}).get("platforms") or {}) == ["ios"]
+      and '"' + WG["defaultvpn"]["platforms"]["ios"]["store"] + '"' in sub, WG.get("defaultvpn"))
+wgfn = sub[sub.index("  var WG_CLIENTS = {"):sub.index("  // Real Safari on iOS/iPadOS specifically")] \
+    + sub[sub.index("  function wgAppList("):sub.index("  var AMNEZIA_VPN = {")]
+JSW = r"""
+const BRAND_SVG = {}, svgUri = () => "", urlFileName = () => "", t = k => k === "dlNotesWg" ? {} : k;
+let os_, pick_ = ""; const subOs = () => os_, appPick = () => pick_, _lastData = { wg_catalog: JSON.parse(process.argv[1]) };
+""" + wgfn + r"""
+const g20 = { Jc: 4, H1: 1 }, g31 = { Jc: 4, HeaderProtectionKey: "k" }, ids = (ty, a) => wgAppList(ty, a).map(x => x.cid), o = {};
+for (os_ of ["ios", "android", "macos", "windows", "linux"]) o[os_] = { a20: ids("awg", g20), a31: ids("awg", g31), wg: ids("wg", {}), none: ids("awg") };
+os_ = "ios"; const dv = wgAppList("awg", g20)[0]; o.dv = [dv.how, dv.file];
+pick_ = "amneziavpn"; o.kept = wgGetApp("awg", g20).cid; pick_ = "defaultvpn"; o.pick31 = wgGetApp("awg", g31).cid;
+console.log(JSON.stringify(o));
+"""
+prw = subprocess.run(["node", "-e", JSW, json.dumps(WG)], capture_output=True, text=True, timeout=60)
+try:
+    ow = json.loads(prw.stdout.strip().splitlines()[-1])
+except Exception:
+    ow = {}
+check("sub.js's wgAppList ran", bool(ow), prw.stderr[-300:])
+if ow:
+    check("iPhone: DefaultVPN first on an AmneziaWG 2.0 and a WireGuard card, its vpn:// link pasted, Start's page its App Store one",
+          ow["ios"]["a20"] == ow["ios"]["none"] == ["defaultvpn", "amneziavpn", "amneziawg"] and ow["ios"]["wg"] == ["defaultvpn", "amneziavpn", "amneziawg", "wireguard"]
+          and ow["dv"] == ["apPaste", "https://apps.apple.com/app/defaultvpn/id6744725017"], [ow["ios"], ow["dv"]])
+    check("…and not on an AmneziaWG 3.1 card, picked before or not", ow["ios"]["a31"] == ["amneziavpn", "amneziawg"] and ow["pick31"] == "amneziavpn", [ow["ios"], ow["pick31"]])
+    check("…a visitor who picked AmneziaVPN keeps it", ow["kept"] == "amneziavpn", ow["kept"])
+    check("every other OS: no DefaultVPN, AmneziaVPN first, 3.1 or not",
+          all(v[0] == "amneziavpn" and "defaultvpn" not in v for o_ in ("android", "macos", "windows", "linux") for v in ow[o_].values()), ow)
 JS8 = r"""
 global.window = global; require(process.argv[1]); const T = global.SWGTurn, zlib = require("zlib");
 const conf = "[Interface]\nPrivateKey = yAnz5TF+lXXJte14tji3zlMNq+hd2rYUIgJBgB3fBmk=\nAddress = 10.8.0.5/32\nDNS = 1.1.1.1\n\n[Peer]\n" +

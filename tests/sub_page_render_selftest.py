@@ -102,7 +102,8 @@ Fixture — node q-node, three deployments per device:
       without AmneziaWG, MCRF or WINGS V; a pick names the app's own download row and drives Start — RawlineMobile
       rawline://add/ around the plain .conf, Rawline on Windows a JSON list holding it, WINGS V its own AmneziaWG profile
       link (type 3, backend 8, the whole .conf) under a note to delete an old profile first, WireGuard the .conf saved and
-      its import steps; a pick the list doesn't hold falls back; the connection list reads "AmneziaWG · AmneziaVPN"
+      its import steps; a pick the list doesn't hold falls back; the connection list reads "AmneziaWG · AmneziaVPN"; an iPhone
+      starts on DefaultVPN (1.8.14): Start copies the vpn:// link and opens its App Store page
   The turn cards name their server's author beside the badge (operator, 2026-11-25), not the interface: [9] tells the
   AmneziaWG and WireGuard proxies apart by count — one hackdiaz card on iOS, where only the WireGuard one has an app.
 
@@ -1807,6 +1808,17 @@ try:
     check("[19] Start with WireGuard: 'Config file saved' and its import steps, no scheme fired",
           done == "Config file saved" and len(steps) == 3 and steps[0] == "1. Open WireGuard" and steps[2].endswith(".conf in Downloads, then connect")
           and not [u for u in navs if "://" in u and not u.startswith("http")], (done, steps, navs))
+    tab.close()
+    # the iPhone (1.8.14): DefaultVPN, the Amnezia app Russia's App Store has; the enlarged QR does not name it (that it scans one is not known)
+    tab, r4 = render("u1", "ios", "en", phone=True)
+    rows = wsheet(tab, "awg")
+    check("[19] iPhone, AmneziaWG: DefaultVPN first and Recommended, then AmneziaVPN and AmneziaWG", wcell(r4, "awg").get("tag") == "AmneziaWG · DefaultVPN by Amnezia"
+          and isinstance(rows, list) and [x[0] for x in rows] == ["DefaultVPN by Amnezia Paste the link in the app Recommended", "AmneziaVPN Paste the link in the app",
+                                                                  "AmneziaWG Import the config file in the app"], (wcell(r4, "awg"), rows))
+    tab.ev("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); true")
+    _res, clip, _steps, navs = start_on(tab, "awg", "DefaultVPN")
+    check("[19] …Start copies the vpn:// link and opens DefaultVPN's App Store page",
+          [c[:6] for c in clip] == ["vpn://"] and navs == ["https://apps.apple.com/app/defaultvpn/id6744725017"], (clip, navs))
     tab.close()
     # the OS gate: Linux lists only what it has a link for — no AmneziaWG (no Linux app), no MCRF, no WINGS V
     tab, _r = render("u1", "linux", "en", size=DESK_COL)

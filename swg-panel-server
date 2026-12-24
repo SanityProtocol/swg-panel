@@ -20219,6 +20219,8 @@ WG_APPS = {
                                  "macos":   {"store": "https://apps.apple.com/app/amneziavpn/id1600529900"},   # Apple-Silicon Macs run the iOS app
                                  "windows": {"github": "https://github.com/amnezia-vpn/amnezia-client/releases"},
                                  "linux":   {"github": "https://github.com/amnezia-vpn/amnezia-client/releases"}}},
+    # iPhone / iPad only; where it stands in the list and which configs it is offered for: sub.js WG_ORDER, WG_NO_31
+    "defaultvpn": {"name": "DefaultVPN", "platforms": {"ios": {"store": "https://apps.apple.com/app/defaultvpn/id6744725017"}}},
     "amneziawg":  {"name": "AmneziaWG", "page": "https://github.com/amnezia-vpn/amneziawg-windows-client/releases",
                    "platforms": {"android": {"store": "https://play.google.com/store/apps/details?id=org.amnezia.awg"},
                                  "ios":     {"store": "https://apps.apple.com/app/amneziawg/id6478942365"},

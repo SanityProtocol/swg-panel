@@ -48,7 +48,7 @@
       dlOpenPage: "Open {host}({app}) downloads page", dlLatest: "Latest release · {ver}", dlPinned: "Release {ver} · matches this server",
       start: "Start", startOpen: "Start — opens {app}", startGet: "Start — installs {app} if you don't have it",
       startHow: "Open the app, or install it?", startOpenApp: "Open {app}", startHaveIt: "I already have it", startGetApp: "Get {app}", startNeedIt: "Install it",
-      vpnCopied: "Link copied — paste it into Amnezia VPN",
+      vpnCopied: "Link copied — paste it into {app}",
       cmdCopied: "Command copied", vkCopied: "VK link copied — paste it in the app",
       pasteStep1: "1. Open ", pasteStep2: "2. Paste the copied connection link", pasteStep3: "3. Click ",
       pasteConnect: "Connect", pasteDownload: "Download the app here", amneziaDownloads: "AmneziaVPN downloads",
@@ -142,7 +142,7 @@
       dlOpenPage: "Открыть страницу загрузок {host}({app})", dlLatest: "Последняя версия · {ver}", dlPinned: "Версия {ver} · как у этого сервера",
       start: "Старт", startOpen: "Старт — откроет {app}", startGet: "Старт — установит {app}, если его нет",
       startHow: "Открыть приложение или установить?", startOpenApp: "Открыть {app}", startHaveIt: "Уже установлено", startGetApp: "Установить {app}", startNeedIt: "Установить",
-      vpnCopied: "Ссылка скопирована — вставьте её в Amnezia VPN",
+      vpnCopied: "Ссылка скопирована — вставьте её в {app}",
       cmdCopied: "Команда скопирована", vkCopied: "Ссылка VK скопирована — вставьте её в приложении",
       pasteStep1: "1. Откройте ", pasteStep2: "2. Вставьте скопированную ссылку", pasteStep3: "3. Нажмите ",
       pasteConnect: "Подключиться", pasteDownload: "Скачать приложение здесь", amneziaDownloads: "Загрузки AmneziaVPN",
@@ -695,6 +695,8 @@
       ios: "https://apps.apple.com/app/amneziavpn/id1600529900",
       macos: "https://apps.apple.com/app/amneziavpn/id1600529900",   // Apple-Silicon Macs run the iOS app from the App Store (same id) → "just tap open"
       windows: "https://amnezia.org/en/downloads", linux: "https://amnezia.org/en/downloads" },   // Win/Linux = .exe/.tar via the downloads page (no store)
+    // Amnezia's second iPhone app: the same vpn:// key, and in the App Stores AmneziaVPN is missing from (Russia's, 2026-12-24)
+    defaultvpn: { name: "DefaultVPN", author: "Amnezia", ios: "https://apps.apple.com/app/defaultvpn/id6744725017" },
     amneziawg: { name: "AmneziaWG", page: "https://github.com/amnezia-vpn/amneziawg-windows-client/releases",
       android: "https://play.google.com/store/apps/details?id=org.amnezia.awg",
       ios: "https://apps.apple.com/app/amneziawg/id6478942365", macos: "https://apps.apple.com/app/amneziawg/id6478942365",   // one App Store listing runs on iPhone/iPad + Mac
@@ -713,8 +715,12 @@
       macos: "https://github.com/ttrroyy/Rawline/releases", linux: "https://github.com/ttrroyy/Rawline/releases" },
     wingsv: { name: "WINGS V", author: "WINGS-N", oneTap: ["android"], android: "https://github.com/WINGS-N/WINGSV/releases" }
   };
-  // AmneziaVPN stays first, the default of every WG / AWG card (no operator choice); Rawline after MCRF (operator 2026-11-25)
-  var WG_ORDER = { awg: ["amneziavpn", "amneziawg", "mcrf", "rawline", "wingsv"], wg: ["amneziavpn", "amneziawg", "wireguard", "mcrf", "rawline", "wingsv"] };
+  // The first an OS has is its default on every WG / AWG card (no operator choice): AmneziaVPN, on the iPhone DefaultVPN.
+  // Rawline after MCRF (operator 2026-11-25)
+  var WG_ORDER = { awg: ["defaultvpn", "amneziavpn", "amneziawg", "mcrf", "rawline", "wingsv"], wg: ["defaultvpn", "amneziavpn", "amneziawg", "wireguard", "mcrf", "rawline", "wingsv"] };
+  // The apps not known to read an AmneziaWG 3.1 config: DefaultVPN's public source stops at 2.0's keys.
+  var WG_NO_31 = { defaultvpn: 1 };
+  function isAwg31(awg) { return !!awg && awg.HeaderProtectionKey != null && String(awg.HeaderProtectionKey).trim() !== ""; }
   // Real Safari on iOS/iPadOS specifically — the ONLY browser that pops a modal "Safari cannot open the page because
   // the address is invalid" when an unregistered custom scheme (e.g. vkturnproxy://) is fired. Chrome/Firefox/Edge on
   // iOS fail silently, so they keep the auto-fire + fallback. Best-effort (Brave / SFSafariViewController can slip in).
@@ -724,27 +730,28 @@
     return ios && /Version\/\d/.test(ua) && /Safari\//.test(ua) &&
       !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|GSA\/|YaBrowser|FBAN|FBAV|FB_IAB|Instagram|Line\/|SnapChat|Twitter/.test(ua);
   }
-  // Item 24 — the WG / AWG apps this OS can use, in WG_ORDER: AmneziaVPN first, the default. Each is shaped like a turn app
+  // Item 24 — the WG / AWG apps this OS can use, in WG_ORDER: the first is the default. Each is shaped like a turn app
   // record (turnGetApp's build), so the badge, the list, the download row and Start read both the same way; the panel's
   // wg_catalog adds the resolved release (its files, the direct installer) where the app has a releases page for this OS.
-  function wgAppList(type) {
+  function wgAppList(type, awg) {
     var os = subOs(), cat = (_lastData && _lastData.wg_catalog) || {}, out = [];
     WG_ORDER[type === "awg" ? "awg" : "wg"].forEach(function (id) {
       var app = WG_CLIENTS[id], plat = ((cat[id] || {}).platforms || {})[os] || {};
+      if (WG_NO_31[id] && isAwg31(awg)) return;
       if (!app || !app[os]) return;                                    // nothing for this OS (AmneziaWG on Linux, WINGS V off Android)
       var one = (app.oneTap || []).indexOf(os) >= 0, store = plat.store || "";
       var page = plat.page || plat.github || store || plat.url || app.page || app[os], file = plat.url || store || app[os];
       var files = (plat.assets && plat.assets.length) ? plat.assets : urlFileName(file) ? [{ name: urlFileName(file), url: file }] : [];   // WireGuard's one installer
       out.push({ cid: id, app: (app.names || {})[os] || app.name, author: app.author || "", platform: os, autostart: one,
                  store: store, page: page, file: file, fileName: urlFileName(file), tag: plat.tag || "", assets: files,
-                 how: t(one ? "apOneTap" : id === "amneziavpn" ? "apPaste" : "apFile"),
+                 how: t(one ? "apOneTap" : id === "amneziavpn" || id === "defaultvpn" ? "apPaste" : "apFile"),
                  note: (t("dlNotesWg") || {})[id + "@" + os] || "" });   // its own note, never a turn card's (MCRF's engines)
     });
     return out;
   }
   // The visitor's pick (scope wg / awg) while this OS still lists it, else the default — the same rule as turnGetApp
-  function wgGetApp(type) {
-    var lst = wgAppList(type), pk = appPick(type);
+  function wgGetApp(type, awg) {
+    var lst = wgAppList(type, awg), pk = appPick(type);
     for (var i = 0; pk && i < lst.length; i++) if (lst[i].cid === pk) return lst[i];
     return lst[0] || null;
   }
@@ -1753,7 +1760,7 @@
     if (o.dns && o.dns.length) L.push("DNS = " + o.dns.join(", "));
     L.push("MTU = " + (o.mtu || 1280));
     var awg = o.awg_params || {}, from = AWG_ORDER.indexOf("HeaderProtectionKey");
-    var g31 = awg.HeaderProtectionKey != null && String(awg.HeaderProtectionKey).trim() !== "";
+    var g31 = isAwg31(awg);
     for (var i = 0; i < AWG_ORDER.length; i++) {
       var k = AWG_ORDER[i];
       if (awg[k] == null || (i >= from && (!g31 || k === "DisableCookies"))) continue;
@@ -2278,11 +2285,11 @@
     if (mode !== "turn") {   // WG/AWG cells get a protocol badge (like the turn app badge) + Primary/Backup when there's >1 deployment
       // "AmneziaWG · AmneziaVPN": the protocol, then the card's app (item 24) — the visitor's pick, else AmneziaVPN; the
       // protocol stays on the card here and drops where the app repeats it ("WireGuard", not "WireGuard · WireGuard")
-      var ic0 = ifaceColor(tgt.type), wproto = tgt.type === "awg" ? t("awg") : t("wg"), wga = wgGetApp(tgt.type);
+      var ic0 = ifaceColor(tgt.type), wproto = tgt.type === "awg" ? t("awg") : t("wg"), wga = wgGetApp(tgt.type, tgt.awg);
       var ib = wga ? appBadge(wproto, ic0, wga.app, wga.author, ic0) : appBadge("", "", wproto, "", ic0);
       var ibk = ib.querySelector(".scell-tag-kind"); if (ibk) ibk.classList.add("scell-tag-kind-on");
       srvRow.appendChild(ib);
-      if (wga) wireAppChip(ib, appListInfo(tgt.type, wproto, wgAppList(tgt.type), wga));
+      if (wga) wireAppChip(ib, appListInfo(tgt.type, wproto, wgAppList(tgt.type, tgt.awg), wga));
       if (multi) {
         var rl0 = tgt.primary || "";
         var isBk0 = rl0 === "backup";
@@ -2667,7 +2674,7 @@
       var wcid = wga ? wga.cid : "";
       if (wga) { ctrl.dlAppUrl = wga.file; ctrl.dlAppFile = wga.fileName; ctrl.dlAppPage = wga.page;   // Start-button download-fallback (the card's app)
                  ctrl.app = ctrl.dlAppName = wcid === "amneziavpn" ? AMNEZIA_VPN.name : wga.app;   // the ask reads "Open/Get Amnezia VPN"
-                 if (appScans(wcid)) ctrl.zoomTail = wga.app; }   // the enlarged QR names the app that scans it, as a turn card's does
+                 if (appScans(wcid) && wcid !== "defaultvpn") ctrl.zoomTail = wga.app; }   // the enlarged QR names the app that scans it, as a turn card's does
       if (conf) { ctrl.payload = conf; ctrl.ready = true; ctrl.hasQR = true; ctrl.ext = "conf"; ctrl.view = "qr"; }
       // Start follows the card's app (item 24). Rawline: rawline://add/ around the .conf (one tap on every OS). AmneziaVPN:
       // the vpn:// link (base64url(qCompress(.conf))), one tap on Android, pasted elsewhere; WINGS V: its own wingsv://
@@ -2677,7 +2684,7 @@
       // rides there, in Start's link only — the QR and the download stay the plain .conf (MCRF refuses one that does not open
       // with [Interface]). connTitle has squeezed every line break, so the title cannot leave its line.
       if (conf && wcid === "rawline") { ctrl.openUri = appOpenUri("rawline", (connName ? "# Name = " + connName + "\n" : "") + conf); ctrl.noAutoFire = false; }
-      else if (conf && (wcid === "amneziavpn" || wcid === "wingsv")) {
+      else if (conf && (wcid === "amneziavpn" || wcid === "defaultvpn" || wcid === "wingsv")) {
         ctrl.linkView = true;
         Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", connName) : SWGTurn.amneziaVpn(conf); })
           .then(function (link) { ctrl.openUri = link; if (ctrl.notify) ctrl.notify(); })
@@ -3154,7 +3161,7 @@
     function startCopyOpen(c) {
       if (navigator.clipboard) navigator.clipboard.writeText(c.openUri).catch(function () {});   // initiate copy in the gesture
       var os = subOs();
-      if (os === "ios" || os === "macos") { showToast(t("vpnCopied")); if (c.dlAppUrl) setTimeout(function () { window.location.href = c.dlAppUrl; }, 1400); return; }   // copy → "Copied" → open the App Store (install / open, then paste the link)
+      if (os === "ios" || os === "macos") { showToast(t("vpnCopied").replace("{app}", c.app || AMNEZIA_VPN.name)); if (c.dlAppUrl) setTimeout(function () { window.location.href = c.dlAppUrl; }, 1400); return; }   // copy → "Copied" → open the App Store (install / open, then paste the link)
       showPasteHint(c);                                                                           // Windows/Linux (+ anything else): the link is copied → "paste it into AmneziaVPN" steps + downloads
     }
     startB.onclick = function () {

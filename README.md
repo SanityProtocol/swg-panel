@@ -425,8 +425,8 @@ Its limits:
   The default app is the one a subscription page recommends; where other apps fit the server on that device, the person
   taps the app's badge on its card to pick one of them, and the device remembers it for every server of that kind.
   Slow plain-mode apps and, on a phone, command-line clients are offered only when they are your default.
-  WireGuard and AmneziaWG cards work the same way: AmneziaVPN by default, or AmneziaWG, WireGuard, MCRF, Rawline and, on
-  Android, WINGS V — wherever the app exists for that device.
+  WireGuard and AmneziaWG cards work the same way: AmneziaVPN by default (on an iPhone DefaultVPN, except for AmneziaWG 3.1),
+  or AmneziaWG, WireGuard, MCRF, Rawline and, on Android, WINGS V — wherever the app exists for that device.
 - **Let the server make the MRTT calls (optional).** An MRTT app connects through a VK call it makes itself. Where phones cannot
   open VK's site, the server can make the call instead, with a VK account of its own; the phone must still reach VK's call servers. In the MRTT server's window open **Calls** →
   **Set up…**; it needs three things once per server, and MRTT 2.6:
