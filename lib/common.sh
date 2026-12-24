@@ -3001,14 +3001,29 @@ noded_reach_sweep_dropin(){ # <noded dir> → the drop-in, on stdout
 ExecStartPre=-/bin/sh -c 'grep -q "^def _reach_drop_table" ${1}/swg-noded 2>/dev/null && exit 0; command -v nft >/dev/null 2>&1 || exit 0; for t in swg_reach swg_share; do nft list table inet \$\$t >/dev/null 2>&1 || continue; nft delete table inet \$\$t && echo "swg-noded: removed nft table inet \$\$t, which this build cannot manage and which would otherwise enforce a frozen policy"; done; exit 0'
 EOF
 }
-ensure_noded_reach_sweep(){ # <noded dir> [<systemd dir>] — HEAL the drop-in beside an existing bare-metal swg-noded unit
-  local sd="${2:-/etc/systemd/system}" f want
-  [ -f "$sd/swg-noded.service" ] || return 0
-  f="$sd/$NODED_REACH_SWEEP_DROPIN"; want="$(noded_reach_sweep_dropin "$1")"
-  [ "$(cat "$f" 2>/dev/null)" = "$want" ] && return 0
-  if ${DRYRUN:-false}; then echo "    [skip] write $f (the downgrade sweep for the device-access tables)"; return 0; fi
-  mkdir -p "$(dirname "$f")" && printf '%s\n' "$want" > "$f" || { warn "couldn't write $f"; return 0; }
+# …and the ports that lead to a device (1.8.14): a swg-noded that predates them can close none, so its start takes the table
+# and its ip rule away. ⚠️ A FILE OF ITS OWN: the update.sh of 1.8.7–1.8.13 heals 10-swg-reach-sweep.conf back to ITS text on
+# the very downgrade this is for, and touches no other drop-in. A connection already open lasts until it ends. Not covered,
+# as above: Docker and NixOS — `nft delete table ip swg_portfwd; ip rule del pref 6879`.
+NODED_PORTFWD_SWEEP_DROPIN=swg-noded.service.d/11-swg-portfwd-sweep.conf
+noded_portfwd_sweep_dropin(){ # <noded dir> → the drop-in, on stdout
+  cat <<EOF
+# written by swg-panel (lib/common.sh noded_portfwd_sweep_dropin) — rewritten on every update
+[Service]
+ExecStartPre=-/bin/sh -c 'grep -q "^def reconcile_portfwd" ${1}/swg-noded 2>/dev/null && exit 0; command -v nft >/dev/null 2>&1 || exit 0; nft list table ip swg_portfwd >/dev/null 2>&1 || exit 0; nft delete table ip swg_portfwd && echo "swg-noded: removed nft table ip swg_portfwd: this build cannot close the ports it opens"; while ip rule del pref 6879 2>/dev/null; do :; done; exit 0'
+EOF
+}
+_heal_noded_dropin(){ # <file> <its text> <what it is>
+  [ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+  if ${DRYRUN:-false}; then echo "    [skip] write $1 ($3)"; return 0; fi
+  mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1" || { warn "couldn't write $1"; return 0; }
   systemctl daemon-reload 2>/dev/null || true
+}
+ensure_noded_reach_sweep(){ # <noded dir> [<systemd dir>] — HEAL both drop-ins beside an existing bare-metal swg-noded unit
+  local sd="${2:-/etc/systemd/system}"
+  [ -f "$sd/swg-noded.service" ] || return 0
+  _heal_noded_dropin "$sd/$NODED_REACH_SWEEP_DROPIN" "$(noded_reach_sweep_dropin "$1")" "the downgrade sweep for the device-access tables"
+  _heal_noded_dropin "$sd/$NODED_PORTFWD_SWEEP_DROPIN" "$(noded_portfwd_sweep_dropin "$1")" "the downgrade sweep for the open ports"
 }
 
 awg_go_needs_install(){ # 0 = no amneziawg-go on PATH, one of our EARLIER pinned builds, or a stale build at OUR path

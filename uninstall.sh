@@ -700,10 +700,10 @@ capture_adopted(){ local _n
 # The node unit's drop-ins go with the unit — but on "keep the data" (rm_panel sets KEEP_OWN_DROPINS=yes: a master whose
 # panel keeps its data comes back as itself) an operator's own drop-ins for swg-noded stay, as the panel's do (c752293).
 # SWG_TURN_MIRROR — the proxy for the turn downloads, which matters where GitHub is blocked — went with every such
-# uninstall (1.8.8 qualification, round 8). Ours goes: 10-swg-reach-sweep.conf (a re-install writes it again).
+# uninstall (1.8.8 qualification, round 8). Ours go: the two downgrade sweeps (a re-install writes them again).
 _node_dropins_away(){ local d="$SD/swg-noded.service.d" mine=""
-  [ "${KEEP_OWN_DROPINS:-no}" = yes ] && mine="$(ls -A "$d" 2>/dev/null | grep -vxE '10-swg-reach-sweep.conf|swg-ns.conf' | tr '\n' ' ' || true)"
-  if [ -n "$mine" ]; then rmrf "$d/10-swg-reach-sweep.conf" "$d/swg-ns.conf"; info "  Kept your own drop-in(s) for the node — $d: ${mine% } (a re-install picks them up)"
+  [ "${KEEP_OWN_DROPINS:-no}" = yes ] && mine="$(ls -A "$d" 2>/dev/null | grep -vxE '10-swg-reach-sweep.conf|11-swg-portfwd-sweep.conf|swg-ns.conf' | tr '\n' ' ' || true)"
+  if [ -n "$mine" ]; then rmrf "$d/10-swg-reach-sweep.conf" "$d/11-swg-portfwd-sweep.conf" "$d/swg-ns.conf"; info "  Kept your own drop-in(s) for the node — $d: ${mine% } (a re-install picks them up)"
   else rmrf "$d"; fi; }
 # swg's own journal (docs/LOGS-PLAN.md §2, §18): the namespace drop-ins of the units this component removes (ours, under
 # /etc; swg-noded's, beside the units it writes — /etc, or /run where units cannot persist) and the size file under /run;
@@ -1497,8 +1497,9 @@ rm_node_netobjects(){
     # read swg-noded; derived there as BASE − (MAX − BASE) − 11, so a change to the table band moves it. …And 6880, the torrent
     # policy's rule (P2P_RULE_PRI: `fwmark 0x40000000 lookup main` under Direct) — a rule only, too (1.8.9 qualification NR-6).
     # …And 6870, a SOCKS5 exit's partial arrivals' DNS bypass (S5X_ARR_DNS_PRI: `from S ipproto udp dport 53 lookup main`).
+    # …And 6879, the open ports' rule (PORTFWD_RULE_PRI: a reply of a connection that came in by one goes out by main).
     # …And 6995, return by link's rules (RBL_PRI, FAILOVER-PLAN §14.7, a far node of a failover pair).
-    for n in $(ip rule show 2>/dev/null | sed -n 's/^\([0-9]\+\):.*/\1/p' | awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'); do
+    for n in $(ip rule show 2>/dev/null | sed -n 's/^\([0-9]\+\):.*/\1/p' | awk '$1==6870 || $1==6879 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'); do
       run ip rule del pref "$n"
     done
     # Return by link's tables, 7101..7355 (RBL_RT_BASE + label), outside the band flushed above: each one with a route.

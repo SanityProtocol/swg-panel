@@ -376,8 +376,8 @@ carry_env_to_dropin(){ # <.env> <unit> <KEY | UNITKEY=ENVKEY/default/check…> �
 # (SWG_CARRY_ENV → install-docker.sh), the console's SWG_PANEL_CONSOLE_PORT / _HOST as the installer's CONSOLE_PORT /
 # CONSOLE_BIND. Anything else — another variable, another directive — is NAMED, and every such file is kept as it was in
 # /etc/swg-panel-dropins.converted-<ts> (uninstall.sh counts /etc/swg-panel*.converted-* among the convert backups).
-# Ours are not read: zz-swg-update.conf (the Update trigger; Docker has its own) and 10-swg-reach-sweep.conf (the node's
-# downgrade sweep). 50-swg-from-docker.conf (an earlier Docker → bare convert's) IS read — it holds the operator's values —
+# Ours are not read: zz-swg-update.conf (the Update trigger; Docker has its own) and 10-swg-reach-sweep.conf / 11-swg-portfwd-sweep.conf (the
+# node's downgrade sweeps). 50-swg-from-docker.conf (an earlier Docker → bare convert's) IS read — it holds the operator's values —
 # but never parked: it is our own file, and every Docker → bare → Docker trip parked it in a directory of its own (1.8.8
 # qualification, round 8); its values reach the .env, and the Docker install it came from keeps them too.
 # carry_dropins_to_env <carry-file> <unit…> — sets DROPIN_GIVE (assignments for install-docker.sh's env), says it in one line
@@ -388,7 +388,7 @@ carry_dropins_to_env(){
   out="$(python3 - "$@" <<'PY' 2>/dev/null || true
 import glob, os, re, shlex, sys
 LOGS = {"swg-ns.conf", "swg-journal.conf", "swg-log.conf"}   # swg's own (1.8.9) — not the operator's to be told about (IN-20)
-OURS = {"swg-panel-server": {"zz-swg-update.conf"} | LOGS, "swg-noded": {"10-swg-reach-sweep.conf"} | LOGS}
+OURS = {"swg-panel-server": {"zz-swg-update.conf"} | LOGS, "swg-noded": {"10-swg-reach-sweep.conf", "11-swg-portfwd-sweep.conf"} | LOGS}
 # the Docker .env key each variable arrives through: carried as it is (C), or given to the installer as its own (G)
 MAP = {"swg-panel-server": {"SWG_LATEST_URL": ("SWG_LATEST_URL", "C"), "SWG_PANEL_CONSOLE_PORT": ("CONSOLE_PORT", "G"),
                             "SWG_PANEL_CONSOLE_HOST": ("CONSOLE_BIND", "G")},

@@ -3703,10 +3703,13 @@ def net_deps():
     user's sources once and zones naming users (DEVICE-ACCESS §14) — a panel sends that shape only to a node reporting 2.
 
     `limits`: this node loads the panel's speed limits (docs/LIMITS-PLAN.md, limits-l3) — the panel's editors warn where a
-    limit would not be enforced. Read from here, not from `noded_version`: a dev build reports the last release's."""
+    limit would not be enforced. Read from here, not from `noded_version`: a dev build reports the last release's.
+
+    `fwd`: this node opens a port of its own that leads to a device (reconcile_portfwd). Absent on a bridge-mode Docker node,
+    whose ports are Docker's to give out."""
     res, known = _resolvers()
     return {"panel": _PANEL_PEER.get("addr") or "", "resolvers": res, "resolvers_known": known, "share": 1, "carried": 1,
-            "reach": 2, "limits": 1}
+            "reach": 2, "limits": 1, **({} if NODE_NET == "bridge" else {"fwd": 1})}
 
 
 # ───────────────────────── networks: the route reconciler ─────────────────────────
@@ -4060,6 +4063,8 @@ def net_probe_check(node_cfg, req, desired):
             if pre and not ipaddress.ip_network(pre).subnet_of(tun) and addr in ipaddress.ip_network(pre):
                 prefix = pre
                 break
+        if peer and not prefix and str(peer.get("allowed_ips") or "").split(",")[0].strip() == "%s/32" % addr:
+            prefix = "%s/32" % addr                  # the device itself — the panel asks for it only where a port leads to it
     if not prefix:
         return dict(base, verdict="not_carried"), None
     base["prefix"] = prefix
@@ -6731,7 +6736,7 @@ class _NftBatch:
 
 
 def _ensure_smart_nft(smart_e, categories, res, pin=False, v6_ifaces=(), reset_mark=0, queue=True, learn_ttl=3600, srcs=None,
-                      shadows=None, arrivals=None, name_cats=None, blk_reject=False, spare_dns=False, static_cats=None):
+                      shadows=None, arrivals=None, name_cats=None, blk_reject=False, spare_dns=False, static_cats=None, spare_fwd=False):
     """Phase 3 marking: keep an inet table `swg_smart` with one interval set per category (populated from
     shipped geo CIDR lists — see _smart_geo_refresh) and a prerouting chain that marks
     `ip saddr <S> ip daddr @cat_<c> meta mark set <T>`. Idempotent + drift-gated (flush+rebuild the chain
@@ -7073,6 +7078,8 @@ def _ensure_smart_nft(smart_e, categories, res, pin=False, v6_ifaces=(), reset_m
         sig = hashlib.sha1((sig + "|dok:" + json.dumps([sorted(dns_blk), sorted(catd)])).encode()).hexdigest()[:16]
     if (queue and _has_blk) or blk_rst:                  # a Block by name is per connection now (D1/D3): only a node with one rebuilds
         sig = hashlib.sha1((sig + "|nb1" + ("|br" if blk_rst else "") + ("|svb:" + json.dumps(sorted(svb_of.items())) if svb_of else "")).encode()).hexdigest()[:16]
+    if spare_fwd:                                        # …and only a node with an open port spares its replies
+        sig = hashlib.sha1((sig + "|fwd").encode()).hexdigest()[:16]
     _sigf = os.path.join(GEO_DIR, ".smart-sig")
     try:
         stored = open(_sigf).read().strip()
@@ -7168,6 +7175,9 @@ def _ensure_smart_nft(smart_e, categories, res, pin=False, v6_ifaces=(), reset_m
             bat.add("flush", "chain", "inet", SMART_NFT_TABLE, c)   # deleting one a rule still names refuses the whole batch
         for c in _gone_ax:
             bat.add("delete", "chain", "inet", SMART_NFT_TABLE, c)
+        if spare_fwd:                                          # a reply of a connection someone outside opened to a device (swg_portfwd):
+            _add("ct", "direction", "reply", "ct", "mark", "and", "%#x" % PORTFWD_BIT, "!=", "0x0", "return")   # not the device's own
+            #                                                    traffic — a Block would drop it, a pin overwrite its mark
         if pin:
             # restore the per-connection pinned mark ONLY on the original direction (client→dst). Reply packets
             # (dst=a local client) must stay unmarked so they route via the main table back out the user iface —
@@ -10055,6 +10065,210 @@ def _ensure_p2pfwd(fwd, node_cfg, res):
     except Exception as e:
         _P2PFWD["report"] = {}
         res["errors"].append("p2pfwd: " + str(e)[:120])
+
+
+# ───────────────────────── a port of this node that leads to a device ─────────────────────────
+#
+# docs/PORT-FORWARD: the panel names a port of this node, a device (or an address in a network the device carries) and who may
+# connect; a visitor needs no VPN. One table of its own, `ip swg_portfwd`, and one conntrack mark bit on its connections. Every
+# other packet of the node reads ONE rule of it, and a node that never had a row has no table, no ip rule and asks nothing.
+# The visitor is always translated to this node's tunnel address: the device answers through its tunnel whatever its config routes.
+
+PORTFWD_TABLE = "swg_portfwd"
+PORTFWD_BIT = 0x20000000        # its connections, in the ct mark; their replies carry it as the packet mark
+PORTFWD_RULE_PRI = 6879         # that packet mark → main (the WAN). Its own priority: _p2p_rule deletes what it does not know at 6880
+PORTFWD_MAX = 512               # rows a node takes — the panel allows 16 a device
+_PORTFWD = {"report": None, "open": set(), "udp": {}}   # report: the snapshot's `fwd` · open: (proto, port) in force · udp: the last pass's holders
+
+
+def _portfwd_on():
+    """This node holds the table, or did before a reboot: a file beside it, so a node that never forwarded asks nothing."""
+    return os.path.exists(os.path.join(GEO_DIR, ".portfwd.sig"))
+
+
+def _portfwd_take(node_cfg, fwd, desired, kept, refused):
+    """The reply's rows, judged again here: (rows, bad). A row's address must be a device's own on a client interface of this
+    very reply, or inside a network this node routes for one — the panel cannot point a port at anything else. rows
+    [{port, protos, ip, to_port, src, iface}] with src None for anyone; a port named twice keeps its first row (a duplicate
+    key refuses the whole table). bad: the (port, proto) of rows not loaded."""
+    own, nets = {}, []
+    for ifn, plist in (desired or {}).items():
+        sub = _iface_subnet(node_cfg, ifn) if ifn in (node_cfg.get("interfaces") or {}) and not ifn.startswith("swg_") else ""
+        if not sub or _iface_is_mesh(node_cfg, ifn, sub):
+            continue
+        for p in plist or []:
+            ms = [_net_prefix(m) for m in str((p or {}).get("allowed_ips") or "").split(",")]
+            if ms and ms[0].endswith("/32"):
+                own[ms[0][:-3]] = ifn
+            nets += [(ipaddress.ip_network(m), ifn) for m in ms[1:] if m and (m, ifn) in kept and m not in refused]
+    rows, bad, seen = [], [], set()
+    for e in (fwd if isinstance(fwd, list) else [])[:PORTFWD_MAX]:
+        try:
+            port, to_port, proto, ip = e["port"], e["to_port"], e["proto"], ipaddress.ip_address(e["ip"])
+            if not all(type(x) is int and 1 <= x <= 65535 for x in (port, to_port)) or proto not in ("tcp", "udp", "both"):
+                raise ValueError
+            protos = ("tcp", "udp") if proto == "both" else (proto,)
+            src = None if e["src"] == "any" else _collapse4(e["src"])
+            if isinstance(e["src"], str) and e["src"] != "any":
+                raise ValueError
+        except Exception:
+            continue
+        ifn = own.get(str(ip)) or next((i for n, i in nets if ip in n), None) if ip.version == 4 else None
+        if not ifn or src == [] or any((x, port) in seen for x in protos):     # nobody allowed is not «anyone»
+            bad.append((port, proto))
+            continue
+        seen.update((x, port) for x in protos)
+        rows.append({"port": port, "proto": proto, "protos": protos, "ip": str(ip), "to_port": to_port, "src": src, "iface": ifn})
+    return rows, bad
+
+
+def _portfwd_holders(wan):
+    """{(proto, port): who} — what already answers on this node's ports: a listening program ("" when it has no name, a kernel
+    tunnel), and a DNAT or REDIRECT in the iptables nat table, which comes before ours — a container published without a proxy
+    has no listener. Loopback alone does not count. A forward someone wrote natively in nft is not seen."""
+    out, here = {}, [a for d, a in _node_addrs() if d.split("@")[0] == wan]
+    for ln in (run(["iptables-save", "-t", "nat"]).stdout or "").splitlines():
+        m = re.match(r"-A (\S+) ", ln)
+        if not m or m.group(1) == "OUTPUT" or not re.search(r" -j (?:DNAT|REDIRECT)(?: |$)", ln) or re.search(r" -d 127\.", ln):
+            continue
+        pr, dp, dev = re.search(r" -p (tcp|udp) ", ln), re.search(r" --dports? (\S+)", ln), re.search(r"(! )?-i (\S+)", ln)
+        to = re.search(r"(?<! !) -d ([\d./]+)", ln)
+        if not pr or not dp or (dev and not dev.group(1) and dev.group(2) != wan) or (to and not any(
+                ipaddress.ip_address(a) in ipaddress.ip_network(to.group(1), strict=False) for a in here)):
+            continue                                                     # another device's, or another address's
+        for x in dp.group(1).split(","):
+            with contextlib.suppress(ValueError):
+                a, _, b = x.partition(":")
+                for q in range(int(a), int(b or a) + 1):
+                    out[(pr.group(1), q)] = "Docker" if "DOCKER" in m.group(1) else "iptables"
+    for ln in (run(["ss", "-Hlntup"]).stdout or "").splitlines():
+        f = ln.split()
+        h, _, q = (f[4] if len(f) > 4 else "").rpartition(":")
+        h = h.strip("[]").split("%")[0]
+        if f and f[0] in ("tcp", "udp") and q.isdigit() and not h.startswith(("127.", "::ffff:127.")) and h != "::1":
+            m = re.search(r'users:\(\("([^"]*)"', ln)
+            out[(f[0], int(q))] = (m.group(1) if m else "")[:32]
+    return out
+
+
+def _portfwd_nft(rows, wan, mss):
+    """The whole table. nat: a new connection in by the WAN, to an address of this node, on an open port and from an allowed
+    source, is marked and sent to the device (after Docker's own DNAT: the first binding wins, theirs stays theirs). old: every
+    later packet of those connections — a reply of a target still open goes to main, a visitor still allowed passes, anything
+    else is dropped, so a row closed or a source taken off ends the connections already open; with no rows it drops them all.
+    `maxseg` only ever lowers: without it a big upload hangs where the visitor's side filters ICMP."""
+    keys = [(r, x, i) for i, r in enumerate(rows) for x in r["protos"]]
+    vm = lambda verdict: ", ".join("%s . %d : jump %s%d" % (x, r["port"], verdict, i) for r, x, i in keys)
+    clamp = "    tcp flags syn tcp option maxseg size set %d" % mss
+    L = ["table ip %s {}" % PORTFWD_TABLE, "delete table ip %s" % PORTFWD_TABLE, "table ip %s {" % PORTFWD_TABLE]
+    if rows:
+        L.append("  set back { type ipv4_addr . inet_proto . inet_service; elements = { %s } }"
+                 % ", ".join(sorted({"%s . %s . %d" % (r["ip"], x, r["to_port"]) for r, x, _i in keys})))
+    for i, r in enumerate(rows):
+        w = ""
+        if r["src"] is not None:
+            w = "ip saddr @s%d " % i
+            L.append("  set s%d { typeof ip saddr; flags interval; elements = { %s } }" % (i, ", ".join(r["src"])))
+        L += ["  chain n%d {" % i] + [clamp] * ("tcp" in r["protos"])
+        L.append("    %sct mark set ct mark or %#x" % (w, PORTFWD_BIT))
+        L += ["    %sip protocol %s dnat to %s:%d" % (w, x, r["ip"], r["to_port"]) for x in r["protos"]]
+        L += ["  }", "  chain e%d {" % i, "    %saccept" % w, "  }"]
+    L.append("  chain old {")
+    if rows:
+        L += [clamp, "    ip protocol icmp meta mark set %#x accept" % PORTFWD_BIT,          # an error about one of them, either way
+              "    ct direction reply ip saddr . ip protocol . th sport @back meta mark set %#x accept" % PORTFWD_BIT,
+              "    ct direction original ip protocol . th dport vmap { %s }" % vm("e")]
+    L += ["    counter drop", "  }", "  chain pre {", "    type filter hook prerouting priority mangle + 8; policy accept;",
+          "    ct mark and %#x != 0x0 jump old" % PORTFWD_BIT, "  }"]                      # (+7 is swg_p2pfwd's)
+    if rows:
+        L += ["  chain nat {", "    type nat hook prerouting priority dstnat + 5; policy accept;",
+              '    iifname "%s" fib daddr type local ip protocol . th dport vmap { %s }' % (wan, vm("n")), "  }",
+              "  chain post {", "    type nat hook postrouting priority srcnat - 5; policy accept;",
+              "    ct mark and %#x != 0x0 ct status dnat masquerade" % PORTFWD_BIT, "  }"]
+    return "\n".join(L + ["}"]) + "\n"
+
+
+def _portfwd_rule(on, res):
+    """The ip rule that sends a reply out by the main table, there while the table is. Removed del-until-absent."""
+    cur = [ln for ln in (run(["ip", "rule", "show"]).stdout or "").splitlines() if ln.startswith("%d:" % PORTFWD_RULE_PRI)]
+    if on and len(cur) == 1 and ("fwmark %#x/%#x lookup main" % (PORTFWD_BIT, PORTFWD_BIT)) in cur[0]:
+        return
+    for _ in cur:
+        run(["ip", "rule", "del", "pref", str(PORTFWD_RULE_PRI)])
+    if on:
+        r = run(["ip", "rule", "add", "fwmark", "%#x/%#x" % (PORTFWD_BIT, PORTFWD_BIT), "lookup", "main", "priority", str(PORTFWD_RULE_PRI)])
+        if r.returncode != 0:
+            raise RuntimeError("ip rule refused: " + (r.stderr or "").strip()[:120])
+    if on or cur:
+        res["changed"] += 1
+
+
+def _portfwd_load(text, nrows):
+    """Load `text` unless it is already in force: the sig says what we loaded, the kernel that it is still there. → error or ""."""
+    sigf, sig = os.path.join(GEO_DIR, ".portfwd.sig"), hashlib.sha256(text.encode()).hexdigest()
+    cur = ""
+    with contextlib.suppress(OSError):
+        cur = open(sigf).read().strip()
+    if cur == sig:
+        have = run(["nft", "-t", "list", "table", "ip", PORTFWD_TABLE])
+        if have.returncode == 0 and "jump old" in (have.stdout or "") and len(re.findall(r"\bdnat (?:ip )?to ", have.stdout)) == nrows:
+            return None
+    r = run(["nft", "-f", "-"], input_text=text)
+    if r.returncode != 0:
+        return (r.stderr or "").strip()[:160] or "nft rc %d" % r.returncode
+    os.makedirs(GEO_DIR, exist_ok=True)
+    with open(sigf + ".tmp", "w") as f:
+        f.write(sig)
+    os.replace(sigf + ".tmp", sigf)
+    return ""
+
+
+def reconcile_portfwd(node_cfg, fwd, desired, res):
+    """One pass (docs/PORT-FORWARD §4–§6). A port something else holds is left out and reported with the holder's name: the node's
+    own service always wins. A UDP holder that appears on a port already open counts from its second pass — the socket of a DNS
+    query looks like a listener for a moment. The last row gone: the table stays, empty, until the node restarts — it is what
+    cuts the connections still open. A refused load closes every port. Never raises."""
+    if NODE_NET == "bridge" or not (fwd or _portfwd_on()):
+        _PORTFWD.update(report=None, open=set(), udp={})
+        return
+    try:
+        rows, bad = _portfwd_take(node_cfg, fwd, desired, set(_NET["kept"]), _NET["refused"])
+        if not rows and run(["nft", "list", "table", "ip", PORTFWD_TABLE]).returncode != 0 and not fwd:
+            _portfwd_rule(False, res)                                     # restarted since its last row: nothing left to cut
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(GEO_DIR, ".portfwd.sig"))
+            _PORTFWD.update(report=None, open=set(), udp={})
+            return
+        wan = _detect_wan()
+        rep, keep = [{"port": p, "proto": x, "st": "failed"} for p, x in bad], []
+        held = _portfwd_holders(wan) if rows else {}
+        for r in rows:
+            by = next((held[k] for k in ((x, r["port"]) for x in r["protos"]) if k in held
+                       and (k[0] == "tcp" or k not in _PORTFWD["open"] or k in _PORTFWD["udp"])), None)
+            if by is None:
+                keep.append(r)
+            rep.append({"port": r["port"], "proto": r["proto"], "st": "open" if by is None else "taken", **({"by": by} if by else {})})
+        mtus = []
+        for ifn in {r["iface"] for r in keep}:
+            with contextlib.suppress(OSError, ValueError):
+                mtus.append(int(open("/sys/class/net/%s/mtu" % ifn).read()))
+        keep.sort(key=lambda r: (r["port"], r["proto"]))
+        _portfwd_rule(True, res)
+        err = _portfwd_load(_portfwd_nft(keep, wan, max(536, min(mtus or [1280]) - 40)), sum(len(r["protos"]) for r in keep))
+        if err:                                                          # the table in force may still hold a row closed since
+            _portfwd_load(_portfwd_nft([], wan, 536), 0)
+            res["errors"].append("open ports: nft refused the table: " + err)
+            for x in rep:
+                x["st"] = "failed" if x["st"] == "open" else x["st"]
+            keep = []
+        elif err == "":
+            res["changed"] += 1
+        _PORTFWD["open"] = {(x, r["port"]) for r in keep for x in r["protos"]}
+        _PORTFWD["udp"] = {k: v for k, v in held.items() if k[0] == "udp"}
+        at = next((a for d, a in _node_addrs() if d.split("@")[0] == wan and not a.startswith("169.254.")), "")
+        _PORTFWD["report"] = {"at": at, "rows": rep} if rep else None
+    except Exception as e:
+        res["errors"].append("open ports: " + str(e)[:160])
 
 
 def reconcile_dial_src(desired_by_iface, res, extra=()):
@@ -15221,7 +15435,7 @@ def reconcile_cascade(node_cfg, plan, smart=None, default_egress_ip="", panel_co
     set_counts = _ensure_smart_nft(smart_e, smart_cats, res, pin=is_sni, v6_ifaces=smart_ifs,
                                     reset_mark=(SNI_RESET_MARK if is_sni else 0), queue=(host_engine == "sni_user"),
                                     learn_ttl=learn_ttl, srcs=(smart or {}).get("srcs"), shadows=_shw, arrivals=_arr,
-                                    name_cats=_name_cats, spare_dns=(host_engine == "dns"), blk_reject=_ks_blk,
+                                    name_cats=_name_cats, spare_dns=(host_engine == "dns"), blk_reject=_ks_blk, spare_fwd=_portfwd_on(),
                                     # a category with a STATIC half (a list's IP addresses, a rule's CIDRs) — its Block stays whole (D2)
                                     static_cats={c for c in smart_cats if _CAT_CAPS.get(c, {}).get("ip") or ((smart or {}).get("cidrs") or {}).get(c)})
     # GEOIP cats fill from cached CIDR lists (TTL-gated). A cat that ALSO has domains shares its set with dnsmasq:
@@ -21492,6 +21706,8 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
         snap["net_carried"] = sorted({p for p, _i in _NET["kept"]})
     if _P2PFWD["report"]:                             # torrents' incoming ports by interface (Part C) — absent when none (D1)
         snap["p2p_fwd"] = {i: dict(v) for i, v in _P2PFWD["report"].items()}
+    if _PORTFWD["report"]:                            # ports of this node that lead to a device, and how each stands — absent when none (D1)
+        snap["fwd"] = _PORTFWD["report"]
     _probe = net_probe_status()
     if _probe:                                        # a reachability test's answer, waiting for the panel — absent otherwise (D1)
         snap["net_probe"] = _probe
@@ -31201,7 +31417,7 @@ def main():
                 _route_sig = json.dumps([reply.get("desired_ifaces"), reply.get("cascade"),
                                          reply.get("smart"), _def_egress,
                                          _devexit_sig(reply.get("cascade")),
-                                         _NET["sig"], sorted(_NET["refused"]),
+                                         _NET["sig"], sorted(_NET["refused"]), reply.get("fwd"),
                                          reply.get("lan_share"), _SHARE["sig"],
                                          _EXITS.get("dialin"),   # which devices are cut (review F2)
                                          log_level() >= LOG_INFO],   # the P2P table's `log` follows the level (§1)
@@ -31224,6 +31440,7 @@ def main():
                     # now holds into its tables (§4.2). Given the UNFILTERED set, so a refusal is re-judged every pass.
                     _nets = reconcile_net_routes(node_cfg, reply["desired"], nr)
                     reconcile_net_snat(node_cfg, _nets, nr)   # the far side routes back only its tunnel subnet: translate everyone else
+                    reconcile_portfwd(node_cfg, reply.get("fwd"), reply["desired"], nr)   # before the cascade: its smart chain spares our replies
                     # The node's own LAN: after reconcile_egress (it names the client tunnels this pass). The panel
                     # sends `lan_share` only when the operator closed it, so absent means share — today's behaviour.
                     reconcile_lan_block(reply.get("lan_share") is False, nr, owned=_own_tunnel_devs(node_cfg),

@@ -487,6 +487,7 @@ sudo rm -f /etc/systemd/system/*.service.d/swg-ns.conf && sudo systemctl daemon-
 sudo systemctl try-restart 'swg-*.service'        # back to the system journal (a reboot moves them too)
 sudo nft delete table inet swg_p2p; while sudo ip rule del pref 6880 2>/dev/null; do :; done   # the torrent guard (a rule per route)
 sudo nft delete table ip swg_p2pfwd 2>/dev/null   # from 1.8.11: the devices' incoming torrent ports
+sudo nft delete table ip swg_portfwd 2>/dev/null; sudo ip rule del pref 6879 2>/dev/null   # from 1.8.14: the open ports (an update back removes them itself)
 ```
 From 1.8.11, a server that ran a **SOCKS5 exit** keeps its tunnel and its DNS rules too — the older version can't see
 them, so they stay until a reboot or until you remove them:

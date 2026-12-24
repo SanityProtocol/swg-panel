@@ -281,10 +281,11 @@ def node_dropins(keep, files):
     r = subprocess.run(["bash", "-c", script], capture_output=True, text=True)
     return d, r.stdout + r.stderr
 NDI = {"10-swg-reach-sweep.conf": "[Service]\nExecStartPre=-/opt/swg-noded/swg-noded --reach-sweep\n",
+       "11-swg-portfwd-sweep.conf": "[Service]\nExecStartPre=-/bin/true\n",
        "mirror.conf": '[Service]\nEnvironment="SWG_TURN_MIRROR=https://ghproxy.example/"\n'}
 d, out = node_dropins(True, NDI)
 check("[9] keep → the operator's node drop-in stays, ours goes, and the line says so",
-      os.path.exists(d + "/mirror.conf") and not os.path.exists(d + "/10-swg-reach-sweep.conf")
+      os.path.exists(d + "/mirror.conf") and not os.path.exists(d + "/10-swg-reach-sweep.conf") and not os.path.exists(d + "/11-swg-portfwd-sweep.conf")
       and "Kept your own drop-in(s) for the node" in out and "mirror.conf" in out, (out, os.listdir(d) if os.path.isdir(d) else None))
 d, out = node_dropins(True, {"10-swg-reach-sweep.conf": NDI["10-swg-reach-sweep.conf"]})
 check("[9] keep with only ours there → the directory goes, nothing is said", not os.path.exists(d) and "Kept" not in out, out)

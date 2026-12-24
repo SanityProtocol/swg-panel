@@ -22,7 +22,9 @@ never touches `swg-noded.service.d/`).
       · no nft on the box             → exit 0, nothing attempted
       · every outcome exits 0, and the line carries `-`, so a sweep can never keep swg-noded from starting
   [3] ensure_noded_reach_sweep: writes beside an existing unit only; rewrites stale content; idempotent; a dry run writes nothing
-  [4] the capability the drop-in greps for is really defined in swg-noded — a rename would make EVERY start sweep
+  [4] the open ports (1.8.14) have a drop-in of their own: written, healed and removed beside the first; an older build's start
+      takes the table and its ip rule, a capable one's nothing
+  [5] the capability the drop-in greps for is really defined in swg-noded — a rename would make EVERY start sweep
 
 Run: python3 tests/reach_downgrade_teardown_selftest.py     (0 = pass)
      --perturb            every build looks capable, so the sweep never runs     → RED on [2]
@@ -179,7 +181,37 @@ open(DROP, "w").write("[Service]\nExecStartPre=/bin/true\n")
 s3 = heal()
 check("stale content is rewritten", open(DROP).read() == rendered and "daemon-reload" in s3, s3)
 
-print("\n[4] the capability it asks about is real")
+print("\n[4] the open ports' sweep (1.8.14): a file of its own, which an older update.sh never heals back")
+pf = subprocess.run(["bash", "-c", '. "$1" >/dev/null 2>&1; noded_portfwd_sweep_dropin /opt/swg-noded', "x", LIB], capture_output=True, text=True).stdout
+FDROP = SD + "/swg-noded.service.d/11-swg-portfwd-sweep.conf"
+check("the heal wrote it beside the other", os.path.exists(FDROP) and open(FDROP).read() == pf and pf.count("ExecStartPre=-") == 1, pf[:200])
+for label, text in (("install-node.sh", inode), ("install-host.sh (master)", ihost)):
+    check("%s writes it" % label, 'noded_portfwd_sweep_dropin "$NODED_DIR" | writef "/etc/systemd/system/$NODED_PORTFWD_SWEEP_DROPIN" 644' in text)
+check("uninstall.sh takes it, and the ip rule", 'rmrf "$d/10-swg-reach-sweep.conf" "$d/11-swg-portfwd-sweep.conf"' in _nda and "$1==6879" in uni)
+open(FAKE + "/ip", "w").write('#!/bin/sh\necho "ip $*" >> "$LOG"\n[ -e "$LOG.rule" ] || exit 2\nrm "$LOG.rule"\n')
+os.chmod(FAKE + "/ip", 0o755)
+if not os.path.exists(TOOLS + "/rm"):
+    os.symlink(shutil.which("rm"), TOOLS + "/rm")
+
+
+def fstart(able, installed="swg_portfwd"):
+    open(OPT + "/swg-noded", "w").write("def reconcile_portfwd(a):\n    pass\n" if able else "def reconcile(x):\n    pass\n")
+    log = T + "/pf.log"
+    open(log, "w").close(); open(log + ".rule", "w").close()
+    val_ = next((l for l in pf.splitlines() if l.startswith("ExecStartPre=")), "")[len("ExecStartPre="):].lstrip("-")
+    c = shlex.split(val_)
+    r = subprocess.run(["/bin/sh", "-c", c[2].replace("/opt/swg-noded/swg-noded", OPT + "/swg-noded")], capture_output=True, text=True,
+                       env={"PATH": FAKE + ":" + TOOLS, "INSTALLED": installed, "LOG": log})
+    return r.returncode, [l.strip() for l in open(log) if "list" not in l]
+
+
+check("⚠️ a build that cannot close them: the table goes, then the ip rule until there is none",
+      fstart(False) == (0, ["delete table ip swg_portfwd", "ip rule del pref 6879", "ip rule del pref 6879"]), fstart(False))
+check("a build that can: nothing touched", fstart(True) == (0, []), fstart(True))
+check("no such table: nothing touched", fstart(False, "swg_reach") == (0, []), fstart(False, "swg_reach"))
+check("`def reconcile_portfwd` is defined at the start of a line in swg-noded", re.search(r"^def reconcile_portfwd\(", noded, re.M) is not None)
+
+print("\n[5] the capability it asks about is real")
 check("`def _reach_drop_table` is defined at the start of a line in swg-noded", re.search(r"^def _reach_drop_table\(", noded, re.M) is not None)
 
 print("\n%s — %d failed" % ("RED" if FAILS else "GREEN", len(FAILS)))
