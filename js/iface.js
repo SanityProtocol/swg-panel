@@ -11,7 +11,7 @@
  */
 
 import { T, Trich, Tsplit, plural, pluralWord, srvText, fmtNum } from "./i18n.js";
-import { esc, tkey, seen, dur, ago, fmtBytes, ipOf, ipChoices, portOf, listenAddr, ipPickerVal, V, agoAge, isMobile } from "./util.js";
+import { esc, tkey, seen, dur, ago, fmtBytes, ipOf, ipChoices, portOf, listenAddr, ipPickerVal, HOST_AUTO, V, agoAge, isMobile } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { go } from "./router.js";
 import { pickThemed, toThemed, IFACE_COLOR_DEFAULTS } from "./theme.js";
@@ -33,7 +33,7 @@ import { orphCount, OnlinePeersTag, foCountTag, peersView, searchMatch, DropsPop
 import { confirmRestoreInterface, confirmRestoreAllInterfaces, confirmRebuildInterface, brokenIface, openRecreateRekey, fmtDate } from "./peer-actions.js";
 import { TurnProxiesBlock, turnEnabled, WDTT_COLOR, wdttRestoreIdentity, wdttRecreateFresh,
          WdttDeleteSheet, openEditWdtt, CsqttDeleteSheet, openEditCsqtt, ForkTag, shownTitle,
-         enabledTurnForks, useListenState, ListenHint, ListenNotice, ListenOnField, turnDialFallback, CsqttVersionField, CSQTT_DEFAULT_LINE,
+         enabledTurnForks, useListenState, ListenHint, ListenNotice, ListenOnField, turnDialFallback, turnAutoHost, turnHostVal, turnAutoLabel, CsqttVersionField, CSQTT_DEFAULT_LINE,
          ServerForkTag, MRTT_DL_BUSY, nodeErrText, startErr, csqttForkLine, csqttForkOfLine, csqttLineName } from "./turn.js";
 import { PeerGrid, NodeRail } from "./grids.js";
 import { openCreatePeer } from "./sheets-crud.js";
@@ -1311,11 +1311,14 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   // endpoint host: dropdown of the node's known IPs (default the first), last entry = a free-text "Custom IP / Host…"
   const _preEp = pre && pre.endpoint;
   const [hostSel, setHostSel] = useState(_preEp ? (ips.includes(_preEp) ? _preEp : "__custom__") : (ips[0] || "__custom__"));
+  // a WDTT / csqtt server's host: Auto until someone picks one (F45: the preselected address used to be bound for good)
+  const [srvSel, setSrvSel] = useState(() => _preEp ? hostSel : turnAutoHost(node) ? HOST_AUTO : "__custom__");
   const [hostCustom, setHostCustom] = useState(_preEp && !ips.includes(_preEp) ? _preEp : "");
+  const srvAuto = srvSel === HOST_AUTO, srvHost = turnHostVal(node, srvSel, hostCustom);
   // A WDTT/csqtt server listens for that host: on it when it lands on the box, else on every address (useListenState) —
   // or on the one address picked under Listen on.
   const [pin, setPin] = useState("");
-  const lst = useListenState(node, (isWdtt || isCsqtt) ? ipPickerVal(hostSel, hostCustom) : "", "", "", pin);
+  const lst = useListenState(node, (isWdtt || isCsqtt) ? srvHost : "", "", "", pin);
   const pickProto = p => { setOffKind("");   // switching base re-suggests the name only if the field is still an untouched suggestion
     const untouched = iface === sugAwg || iface === sugWg || iface === sugWdtt || iface === sugCsqtt || !iface.trim();
     if (p !== "existing" && untouched) setIface(p === "wg" ? sugWg : p === "wdtt" ? sugWdtt : p === "csqtt" ? sugCsqtt : sugAwg);
@@ -1394,8 +1397,8 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       // Endpoint host/IP + Listen port = the turn-proxy (DTLS) side → compose the WDTT server's -listen from them
       // (blank host → 0.0.0.0, all interfaces). The interface side binds 127.0.0.1:<internal wg port>, not shown.
       // The form takes the SUBNET (10.8.0.0/24) like wg/awg; the server lives on the first host (.1) — derive it here.
-      const _dtlsHost = ipPickerVal(hostSel, hostCustom).trim() || "0.0.0.0";
-      r = await api.wdttSet({ node, iface: nm, wg_addr: subnetServerAddr(subnet.trim()), listen: _dtlsHost + ":" + (port.trim() || "56000"),
+      const _dtlsHost = srvHost.trim() || "0.0.0.0";
+      r = await api.wdttSet({ node, iface: nm, wg_addr: subnetServerAddr(subnet.trim()), listen: _dtlsHost + ":" + (port.trim() || "56000"), host_auto: srvAuto,
         wg_port: wgPort.trim() || "56001", fork, block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...egressBody(eg) });   // carry the routing mode + filters chosen at create time (same as edit)
     } else if (isCsqtt) {
       // csqtt interface: ONE record — writes the same /api/csqtt/set the Turn-proxies card edits. Raw-TUN, so no
@@ -1404,8 +1407,8 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       const _ne = turnIfaceNameError(node, nm, "csqtt"); if (_ne) return fail(_ne);
       if (!/\/24$/.test(subnet.trim())) return fail(T("csqtt needs a /24 tunnel subnet, e.g. 10.66.67.0/24."));
       if (maxPw.trim() && !/^\d+$/.test(maxPw.trim())) return fail(T("Max passwords must be a number."));
-      const _lHost = ipPickerVal(hostSel, hostCustom).trim() || "0.0.0.0";
-      r = await api.csqttSet({ node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"),
+      const _lHost = srvHost.trim() || "0.0.0.0";
+      r = await api.csqttSet({ node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"), host_auto: srvAuto,
         fork: cfork, max_passwords: maxPw.trim() || "500", block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...(csqttForkLine(cfork) ? { line: csqttForkLine(cfork) } : cline !== CSQTT_CREATE_LINE ? { line: cline } : {}),
         ...(!csqttForkLine(cfork) && !(cguard.lock && cguard.dtls) ? { ice_lock: cguard.lock, dtls_only: cguard.dtls } : {}), ...egressBody(eg) });
     } else {
@@ -1427,7 +1430,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
     const _newName = existing ? (conf.trim().split("/").pop() || "").replace(/\.conf$/i, "") : iface.trim();
     if (_newName) Store.ifaceNew[node + "|" + _newName] = existing
       ? { type: null, at: Date.now() }
-      : { type: proto, subnet: subnet.trim(), port: port.trim(), endpoint: ipPickerVal(hostSel, hostCustom), at: Date.now(),
+      : { type: proto, subnet: subnet.trim(), port: port.trim(), endpoint: isWdtt || isCsqtt ? srvHost : ipPickerVal(hostSel, hostCustom), at: Date.now(),
           ...(proto === "awg" && gen === "3.1" ? { gen: "3.1" } : {}) };
     if (ghost && !existing) Store.ghostRekey[node + "|" + _newName] = { peers: ghost.peers || [], at: Date.now() };   // phase 2: rekey these once the fresh iface is live
     closeModal(); Store.apply(); await Store.poll();
@@ -1509,12 +1512,12 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       </div>` : null}
       ${isCsqtt ? html`<div class="row2">
         <div class="field"><label>${T("Endpoint host / IP")}</label>
-          <${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
-          <${ListenHint} st=${lst} hint=${T("What clients dial (over the VK relay)")} fallback=${turnDialFallback(node)}/></div>
+          <${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${srvSel} setSel=${setSrvSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
+          <${ListenHint} st=${lst} auto=${srvAuto && { host: srvHost }} hint=${T("What clients dial (over the VK relay)")} fallback=${turnDialFallback(node)}/></div>
         <div class="field"><label>${T("Listen port")}</label><input class=${pperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="46000"/>${pperr ? html`<div class="hint err">${pperr}</div>` : html`<div class="hint">${T("UDP DTLS listen (outside)")}</div>`}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst}/>
+      <${ListenNotice} st=${lst} auto=${srvAuto}/>
       <div class="row2">
         <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${cfork} onChange=${v => setCfork(v)} options=${forkOpts(_csqttForks)} ariaLabel=${T("Server fork")}/><div class="hint">${T("Which csqtt server implements this instance")}</div></div>
         <div class="field"><label>${T("Max devices")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${maxPw} onInput=${e => setMaxPw(e.target.value)} placeholder="500"/><div class="hint">${T("Cap on simultaneous access passwords · blank = 500")}</div></div>
@@ -1527,11 +1530,11 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
         <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${fork} onChange=${v => setFork(v)} ariaLabel=${T("Server fork")}
           options=${forkOpts(_wdttForks, f => _forkBuildable(f) ? "" : T("no build published yet"))}/><div class="hint">${T("Which WDTT server implements this instance")}</div></div>
         <div class="field"><label>${T("Endpoint host / IP")}</label>
-          <${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
-          <${ListenHint} st=${lst} fallback=${turnDialFallback(node)}/></div>
+          <${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${srvSel} setSel=${setSrvSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
+          <${ListenHint} st=${lst} auto=${srvAuto && { host: srvHost }} fallback=${turnDialFallback(node)}/></div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst}/>
+      <${ListenNotice} st=${lst} auto=${srvAuto}/>
       <div class="row2">
         <div class="field"><label>${T("Listen port")}</label><input class=${pperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="51820"/>${pperr ? html`<div class="hint err">${pperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
         <div class="field"><label>${T("Internal WG port")}</label><input class=${wgperr ? "bad" : ""} value=${wgPort} onInput=${e => setWgPort(e.target.value)} placeholder="56001"/>${wgperr ? html`<div class="hint err">${wgperr}</div>` : html`<div class="hint">${T("Loopback userspace-WG port (server-internal)")}</div>`}</div>

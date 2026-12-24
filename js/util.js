@@ -99,6 +99,7 @@ export function ipOf(hostport) { if (!hostport) return ""; const s = String(host
 export const listenAddr = (host, port) => (port ? ((host ? host : "0.0.0.0") + ":" + port) : "\u2014");
 
 export function portOf(hostport) { if (!hostport) return ""; const s = String(hostport); const i = s.lastIndexOf(":"); return i < 0 ? "" : s.slice(i + 1); }
+export const HOST_AUTO = "__auto__";   // IpPicker's "Auto": the node's own address, whatever it is at the time
 export const ipPickerVal = (sel, custom) => sel === "__custom__" ? (custom || "").trim() : sel;
 // The addresses an IpPicker should offer for a node: whatever is already set, the node's configured
 // INGRESS host, then the addresses the box reports. The ingress host is the one an operator actually

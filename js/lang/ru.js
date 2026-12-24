@@ -2589,6 +2589,11 @@ export const STR = {
     "Нода прочитает ExecStart юнита (прослушивание, куда ведёт, ключ обёртки) на следующей синхронизации, и он появится здесь.",
   "Service unit path": "Путь к юниту службы",
   "What clients dial (over the VK relay)": "Куда звонят клиенты (через реле VK)",
+  "Clients dial `{v1}` now": "Сейчас клиенты подключаются к `{v1}`",
+  "When the node's address changes, the server and the subscription page follow. A link already added to an app has to be added again.":
+    "Сменится адрес ноды — сервер и страница подписки перейдут на новый сами. Ссылку, уже добавленную в приложение, нужно будет добавить заново.",
+  "This node has no address yet — set its ingress address in {v1}, or enter a host here.": "У этой ноды пока нет адреса — задайте адрес входа в разделе {v1} или введите хост здесь.",
+  "This node has no address yet — enter a host.": "У этой ноды пока нет адреса — введите хост.",
   "Listens on all addresses (0.0.0.0); clients dial `{v1}`.": "Слушает на всех адресах (0.0.0.0); клиенты подключаются к `{v1}`.",
   "Listens on all addresses (0.0.0.0), and clients have no host to dial — set the node's ingress address in {v1}.":
     "Слушает на всех адресах (0.0.0.0), а клиентам некуда подключаться — задайте адрес входа ноды в {v1}.",
@@ -5262,6 +5267,7 @@ export const STR = {
   // MRTT calls from the server (js/mrtt-calls.js, swg-panel-server _mcalls_*)
   "MRTT calls from the server are ready": "Звонки MRTT с сервера готовы",
   "MRTT calls from the server": "Звонки MRTT с сервера",
+  "Calls from the server: these devices need the new MRTT link": "Звонки с сервера: этим устройствам нужна новая ссылка MRTT",
   "Set up MRTT calls from the server": "Настроены звонки MRTT с сервера",
   "Removed MRTT calls from the server": "Выключены звонки MRTT с сервера",
   "Gave the VK account for MRTT calls": "Передан аккаунт VK для звонков MRTT",
@@ -6947,6 +6953,9 @@ export const STR = {
   "Installed turn-proxy": "Установлен turn-прокси",
   "Linked node": "Ноды связаны",
   "Ingress address followed the public IP": "Адрес входа перешёл на новый внешний IP",
+  "Servers on Auto moved to the node's address": "Серверы с хостом «Авто» перешли на адрес ноды",
+  "RAW-IP turned off: another server has it on this address": "RAW-IP выключен: на этом адресе он уже есть у другого сервера",
+  "this node has no address yet — set its ingress address, or enter a host": "у этой ноды пока нет адреса — задайте адрес входа или введите хост",
   "Moving turn-proxy to the ingress address": "Turn-прокси переносится на адрес входа",
   "Could not move turn-proxy to the ingress address": "Не удалось перенести turn-прокси на адрес входа",
   "Removed unused mesh links": "Неиспользуемые меш-линки удалены",

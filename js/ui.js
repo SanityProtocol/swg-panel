@@ -13,7 +13,7 @@
  * handles Esc/Enter/Tab. Without it a child sheet's Escape would close its parent too.
  */
 
-import { $, esc, tkey, ipOf, isPrivIp, fmtBytes, rateIn, niceScaleCeilIn, seen, panelNowS, isMobile } from "./util.js";
+import { $, esc, tkey, ipOf, isPrivIp, HOST_AUTO, fmtBytes, rateIn, niceScaleCeilIn, seen, panelNowS, isMobile } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { go } from "./router.js";
 import { lang, setLang, LANGS, nextLang, T, Tsplit, srvText, srvVars } from "./i18n.js";
@@ -1684,9 +1684,11 @@ export function CapList({ items, cap = 6, row }) {
 // dropdown of a node's known IPs + a trailing free-text "Custom IP / Host…". Shared by the interface
 // endpoint field and the turn-proxy listen-IP field so they look/behave identically. Parent owns the
 // sel/custom state; resolve the chosen value with ipPickerVal(sel, custom).
-export function IpPicker({ ips, sel, setSel, custom, setCustom, placeholder }) {
+// `auto` (a label) puts "Auto" first: the server follows the node's address (js/turn.js turnHostVal; the panel resolves it).
+export function IpPicker({ ips, sel, setSel, custom, setCustom, placeholder, auto }) {
   return html`<${Fragment}>
     <${Dropdown} value=${sel} onChange=${v => setSel(v)} options=${[
+      ...(auto ? [{ value: HOST_AUTO, label: auto }] : []),
       ...(ips || []).filter(ip => !isPrivIp(ip)).map(ip => ({ value: ip, label: ip })),
       { value: "__custom__", label: T("Custom IP / Host…") }]}/>
     ${sel === "__custom__" ? html`<input style="margin-top:6px" value=${custom} onInput=${e => setCustom(e.target.value)} placeholder=${placeholder || "203.0.113.7"} autocomplete="off"/>` : null}

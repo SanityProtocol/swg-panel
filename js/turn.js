@@ -14,7 +14,7 @@
 
 import { openLogs, TURN_SOURCES } from "./journal.js";   // a turn proxy's live logs
 import { T, Trich, Tsplit, plural, pluralWord, srvText } from "./i18n.js";
-import { esc, portOf, ipOf, ipChoices, ipPickerVal, seen, ago, dur, fmtBytes, isSelfContainedKind, isPrivIp, isMobile } from "./util.js";
+import { esc, portOf, ipOf, ipChoices, ipPickerVal, HOST_AUTO, seen, ago, dur, fmtBytes, isSelfContainedKind, isPrivIp, isMobile } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { pickThemed, toThemed } from "./theme.js";
 import {
@@ -147,6 +147,21 @@ export function turnDialFallback(node, fwdIface) {
   return (nrec.endpoint_host || "").trim() || pub;
 }
 
+// A turn server's "Auto" host: the node's ingress address, else its public IP, else its first address (a node with only LAN
+// ones) — swg-panel-server _auto_host, which decides; this is what the sheet shows. Never a bridge node's: those are the
+// container's. "" when the node has none to give.
+export function turnAutoHost(node) {
+  const nrec = (Store.nodes || []).find(n => n.id === node) || {};
+  const bridge = nrec.kind === "docker" && (nrec.net_mode || "host") === "bridge";
+  return turnDialFallback(node) || (bridge ? "" : (nrec.ips || []).find(_v4) || "");
+}
+export const turnHostVal = (node, sel, custom) => {
+  if (sel !== HOST_AUTO) return ipPickerVal(sel, custom);
+  const h = turnAutoHost(node);
+  return h.includes(":") && h[0] !== "[" ? "[" + h + "]" : h;   // an IPv6 address joins a port in brackets
+};
+export const turnAutoLabel = () => T("Auto (node's detected address)");
+
 // A custom Forwards-to (`127.0.0.1:<port>`) is still an interface of this node when the port is one, and so is the
 // Endpoint its links fall back to. "" when none — never undefined, which turnDialFallback reads as "not a vk-turn-proxy".
 const fwdByPort = (list, hp) => ((list || []).find(i => i.port && i.port === portOf(hp)) || {}).name || "";
@@ -154,7 +169,10 @@ const fwdByPort = (list, hp) => ((list || []).find(i => i.port && i.port === por
 const _toIngress = () => html`<button class="linkbtn" onClick=${() => goSettings("mesh")}>${T("Panel settings → Network")}</button>`;
 
 // The hint under the field: the field's own (what clients dial), or where the server listens when that is not the host.
-export function ListenHint({ st, hint, fallback }) {
+export function ListenHint({ st, hint, fallback, auto }) {
+  if (auto) return html`<div class="hint">${auto.host
+    ? Trich("Clients dial `{v1}` now", { v1: auto.host })
+    : Trich("This node has no address yet — set its ingress address in {v1}, or enter a host here.", { v1: _toIngress() })}</div>`;
   if (st.wild) return html`<div class="hint">${fallback
     ? Trich("Listens on all addresses (0.0.0.0); clients dial `{v1}`.", { v1: fallback })
     : Trich("Listens on all addresses (0.0.0.0), and clients have no host to dial — set the node's ingress address in {v1}.", { v1: _toIngress() })}</div>`;
@@ -163,7 +181,12 @@ export function ListenHint({ st, hint, fallback }) {
 }
 
 // The notice below the field's row, for the two cases that need more than a hint.
-export function ListenNotice({ st }) {
+export function ListenNotice({ st, auto }) {
+  const own = listenNoticeOf(st);
+  if (!auto) return own;
+  return html`<${Fragment}><div class="field" style="margin-top:-8px"><div class="hint">${T("When the node's address changes, the server and the subscription page follow. A link already added to an app has to be added again.")}</div></div>${own}<//>`;
+}
+function listenNoticeOf(st) {
   if (st.bridge) return html`<div class="notice" style="margin:-6px 0 16px"><${Ic} i="info"/><span>${Trich("Bridge node: the proxy binds `0.0.0.0` inside the container and this port is published, so enter the node's *public* IP/host (what clients dial) here.")}</span></div>`;
   if (st.old) return html`<div class="notice warn" style="margin:-6px 0 16px"><${Ic} i="warn"/><span>${Trich("Not an address of this node, and this node's version binds it as typed, so the server would fail with `bind: cannot assign requested address`. Update the node, or enter one of its own addresses.")}</span></div>`;
   if (st.stale) return html`<div class="notice warn" style="margin:-6px 0 16px"><${Ic} i="warn"/><span>${Trich("This server still binds the address as typed — it was set up before this node could listen on all addresses — so it cannot start. *Restart service* to apply it.")}</span></div>`;
@@ -587,7 +610,8 @@ export function TurnManageSheet({ node, tp }) {
   // 0.0.0.0 inside the netns, so binding "the public IP" works there despite it not being a local container address.
   const epIp = (() => { for (const b of Object.values(snap.interfaces || {})) { const ep = (b.meta || {}).endpoint || ""; if (ep) return ep.includes(":") ? ep.slice(0, ep.lastIndexOf(":")) : ep; } return ""; })();
   const ips = ipChoices(nrec, epIp);
-  const lInit = ips.includes(lh) ? lh : "__custom__";
+  const wasAuto = (nrec.turn_auto || []).includes(svc);
+  const lInit = wasAuto ? HOST_AUTO : ips.includes(lh) ? lh : "__custom__";
   const [lsel, setLsel] = useState(lInit);
   const [lcustom, setLcustom] = useState(lInit === "__custom__" ? lh : "");
   const [lport, setLport] = useState(lp);
@@ -622,7 +646,9 @@ export function TurnManageSheet({ node, tp }) {
   const roWhy = foRoWhy(node);
   const fail = t => { setBusy(false); setMsg({ k: "err", t }); };
   const isCustom = fwd === "__custom__";
-  const lhost = ipPickerVal(lsel, lcustom);
+  const isAuto = lsel === HOST_AUTO;
+  // still Auto: the saved address stands until the panel moves it, so an untouched sheet has nothing to save
+  const lhost = isAuto && wasAuto ? lh : turnHostVal(node, lsel, lcustom);
   // Where it listens for that host — the node's own answer for the saved one (tp.bind), a prediction for an edit.
   const [pin, setPin] = useState(tp.bind_ip || "");   // Listen on ("" = Auto)
   const lst = useListenState(node, lhost, lh, tp.bind, pin);
@@ -645,7 +671,7 @@ export function TurnManageSheet({ node, tp }) {
     toast(T("Turn-proxy {verb} requested — applies on the node's next sync.", { verb: shown }), "ok");
   };
   const save = async () => {
-    if (!lhost) return fail(T("Listen IP is required."));
+    if (!lhost) return fail(isAuto ? T("This node has no address yet — enter a host.") : T("Listen IP is required."));
     if (!/^\d+$/.test(lport.trim())) return fail(T("Listen port must be a number."));
     let connect;
     if (isCustom) { connect = custom.trim(); if (!/:\d+$/.test(connect)) return fail(T("Forward-to must be host:port.")); }
@@ -658,7 +684,7 @@ export function TurnManageSheet({ node, tp }) {
     const newListen = lhost + ":" + lport.trim();
     // title-only change → OPTIMISTIC: a cosmetic panel-side label, so close immediately + save in the background
     // (no status, no node round-trip, the proxy keeps running). Other field changes go the proper pending route.
-    const titleOnly = newListen === (tp.listen || "") && connect === (tp.connect || "") && params.trim() === origParams.trim() && pin === (tp.bind_ip || "");
+    const titleOnly = newListen === (tp.listen || "") && connect === (tp.connect || "") && params.trim() === origParams.trim() && pin === (tp.bind_ip || "") && isAuto === wasAuto;
     if (titleOnly) {
       if (title.trim() === (tp.title || "")) { closeModal(); return toast(T("No changes."), "ok"); }
       // sent before the sheet closes (q189 SPA-3): a refused title stays here, in the panel's words
@@ -669,7 +695,7 @@ export function TurnManageSheet({ node, tp }) {
       return;
     }
     setBusy(true); setMsg({ k: "work", t: T("saving…") });
-    const body = { node, service: svc, listen: newListen, connect, params: params.trim(), title: title.trim(),
+    const body = { node, service: svc, listen: newListen, host_auto: isAuto, connect, params: params.trim(), title: title.trim(),
                    ...(pin !== (tp.bind_ip || "") ? { bind_ip: pin } : {}) };
     const r = await api.turnManage(body);
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
@@ -687,6 +713,7 @@ export function TurnManageSheet({ node, tp }) {
     || _mConnect !== (tp.connect || "")
     || params.trim() !== origParams.trim()
     || pin !== (tp.bind_ip || "")
+    || isAuto !== wasAuto
     || title.trim() !== (tp.title || "");
   const gear = html`<button class="iconbtn sheet-verset" title=${T("Version, rollback & server defaults for {v1}", { v1: forkLabel(turnFork(svc)) })} onClick=${() => openServerDefaults(turnFork(svc))}><${Ic} i="gear"/></button>`;
   const extras = html`<${ProxyDropsHeader} node=${node} svc=${svc}/><${TurnIpsHeader} node=${node} svc=${svc}/>`;
@@ -728,12 +755,12 @@ export function TurnManageSheet({ node, tp }) {
     <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${title} onInput=${e => setTitle(e.target.value)} placeholder=${forkLabel(fork)} autocomplete="off"/></div>
     <div class="row2">
       <div class="field"><label>${T("Endpoint host / IP")}</label>
-        <${IpPicker} ips=${ips} sel=${lsel} setSel=${setLsel} custom=${lcustom} setCustom=${setLcustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
-        <${ListenHint} st=${lst} fallback=${turnDialFallback(node, isCustom ? fwdByPort(allIfaces, custom) : fwd)}/></div>
+        <${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${lsel} setSel=${setLsel} custom=${lcustom} setCustom=${setLcustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
+        <${ListenHint} st=${lst} auto=${isAuto && { host: lhost }} fallback=${turnDialFallback(node, isCustom ? fwdByPort(allIfaces, custom) : fwd)}/></div>
       <div class="field"><label>${T("Listen port")}</label><input class=${tperr ? "bad" : ""} value=${lport} onInput=${e => setLport(e.target.value)} placeholder="57000"/>${tperr ? html`<div class="hint err">${tperr}</div>` : null}</div>
     </div>
     <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-    <${ListenNotice} st=${lst}/>
+    <${ListenNotice} st=${lst} auto=${isAuto}/>
     <div class="field"><label>${T("Forwards to")}</label>
       <${Dropdown} className="selwrap" value=${fwd} onChange=${v => setFwd(v)} ariaLabel=${T("Forward to")}
         options=${[...ifaces.map(i => ({ value: i.name, label: i.name + " · 127.0.0.1:" + i.port })),
@@ -1937,7 +1964,7 @@ export function SetupTurnSheet({ node, forwardIface }) {
   const ifaces = allIfaces.filter(i => fits(fork, i));
   const hideAwg = !forkSupportsAwg(fork) && allIfaces.some(i => i.awg);
   const hideAwg3 = forkSupportsAwg(fork) && !forkSupportsAwg3(fork) && allIfaces.some(i => i.awg3);
-  const lInit = listenHostInit(epIp, ips, (nrec || {}).ips, isBridge);
+  const lInit = turnAutoHost(node) ? HOST_AUTO : listenHostInit(epIp, ips, (nrec || {}).ips, isBridge);   // nobody has chosen a host yet: Auto
   const [lsel, setLsel] = useState(lInit);
   const [lcustom, setLcustom] = useState(lInit === "__custom__" ? epIp : "");
   const [lport, setLport] = useState(String(suggestPort(node, "turn")));
@@ -1958,7 +1985,8 @@ export function SetupTurnSheet({ node, forwardIface }) {
   const fail = t => { setBusy(false); setMsg({ k: "err", t }); };
   const isCustom = fwd === "__custom__";
   const f = turnForkList().find(x => x.id === fork) || FORKS[0] || turnForkList()[0];
-  const lhost = ipPickerVal(lsel, lcustom);
+  const isAuto = lsel === HOST_AUTO;
+  const lhost = turnHostVal(node, lsel, lcustom);
   const [pin, setPin] = useState("");   // Listen on ("" = Auto)
   const lst = useListenState(node, lhost, "", "", pin);   // a new listener: predicted (useListenState checks the node's reported addresses)
   // WDTT (kind:"wdtt") owns its OWN built-in userspace-WG interface, so there's no Forwards-to. The internals
@@ -1995,10 +2023,10 @@ export function SetupTurnSheet({ node, forwardIface }) {
       closeModal(); await Store.poll();
       return toast(T("Turn-proxy adopt requested — the node reads it on its next sync."), "ok");
     }
-    if (!lhost) return fail(T("Listen IP is required."));
+    if (!lhost) return fail(isAuto ? T("This node has no address yet — enter a host.") : T("Listen IP is required."));
     if (!/^\d+$/.test(lport.trim())) return fail(T("Listen port must be a number."));
-    if (isCsqtt) return csqttSaveRef.current ? csqttSaveRef.current(lhost, lport.trim(), pin) : fail(T("csqtt fields aren't ready yet."));
-    if (isWdtt) return wdttSaveRef.current ? wdttSaveRef.current(lhost, lport.trim(), pin) : fail(T("WDTT fields aren't ready yet."));
+    if (isCsqtt) return csqttSaveRef.current ? csqttSaveRef.current(lhost, lport.trim(), pin, isAuto) : fail(T("csqtt fields aren't ready yet."));
+    if (isWdtt) return wdttSaveRef.current ? wdttSaveRef.current(lhost, lport.trim(), pin, isAuto) : fail(T("WDTT fields aren't ready yet."));
     let connect;
     if (isCustom) { connect = custom.trim(); if (!/:\d+$/.test(connect)) return fail(T("Forwards-to must be host:port.")); }
     else { connect = "127.0.0.1:" + ifaces.find(i => i.name === fwd).port; }
@@ -2011,7 +2039,7 @@ export function SetupTurnSheet({ node, forwardIface }) {
     Store.turnNew[_tkey] = { listen: lhost + ":" + lport.trim(), connect, title: title.trim(), at: Date.now() };
     closeModal(); Store.apply();
     const r = await api.turnInstall({ node, fork: f.id, owner: f.owner, wrap_flags: f.wrap,
-      listen: lhost + ":" + lport.trim(), connect, title: title.trim(), params: params.trim(), ...(pin ? { bind_ip: pin } : {}) });
+      listen: lhost + ":" + lport.trim(), host_auto: isAuto, connect, title: title.trim(), params: params.trim(), ...(pin ? { bind_ip: pin } : {}) });
     if (!r || !r.ok) { delete Store.turnNew[_tkey]; Store.apply(); return toast(srvText(r) || T("Turn-proxy install failed."), "err"); }
     const _real = (r.data && r.data.service) || svc;
     if (_real !== svc) { Store.turnNew[node + "|" + _real] = Store.turnNew[_tkey]; delete Store.turnNew[_tkey]; }
@@ -2042,12 +2070,12 @@ export function SetupTurnSheet({ node, forwardIface }) {
       </div>
       <div class="row2">
         <div class="field"><label>${T("Endpoint host / IP")}</label>
-          <${IpPicker} ips=${ips} sel=${lsel} setSel=${setLsel} custom=${lcustom} setCustom=${setLcustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
-          <${ListenHint} st=${lst} fallback=${turnDialFallback(node, isSelfContained ? undefined : (isCustom ? fwdByPort(allIfaces, custom) : fwd))}/></div>
+          <${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${lsel} setSel=${setLsel} custom=${lcustom} setCustom=${setLcustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
+          <${ListenHint} st=${lst} auto=${isAuto && { host: lhost }} fallback=${turnDialFallback(node, isSelfContained ? undefined : (isCustom ? fwdByPort(allIfaces, custom) : fwd))}/></div>
         <div class="field"><label>${T("Listen port")}</label><input class=${tsperr ? "bad" : ""} value=${lport} onInput=${e => setLport(e.target.value)} placeholder="56000"/>${tsperr ? html`<div class="hint err">${tsperr}</div>` : null}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst}/>
+      <${ListenNotice} st=${lst} auto=${isAuto}/>
       ${isCsqtt ? html`<${CsqttInstanceBody} node=${node} snap=${snap} saveRef=${csqttSaveRef} setBusy=${setBusy} setMsg=${setMsg} fail=${fail}/>`
        : isWdtt ? html`<${WdttInstanceBody} node=${node} snap=${snap} saveRef=${wdttSaveRef} setBusy=${setBusy} setMsg=${setMsg} fail=${fail}/>` : html`<${Fragment}>
       <div class="field"><label>${T("Forwards to")}</label>
@@ -2095,7 +2123,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
   const [wgPort, setWgPort] = useState(nextWgPort);
   const [adv, setAdv] = useState(false);
   const wgperr = portErrMsg(node, wgPort, []);   // live internal-WG-port collision check (new interface → no own port)
-  saveRef.current = async (lhost, lport, pin) => {
+  saveRef.current = async (lhost, lport, pin, auto) => {
     const _ne = turnIfaceNameError(node, iface, "wdtt"); if (_ne) return fail(_ne);
     if (!/^\d{1,3}(\.\d{1,3}){3}\/\d{1,2}$/.test(subnet.trim())) return fail(T("Subnet must be an IPv4 CIDR (e.g. 10.66.66.1/24)."));
     if (!/^\d+$/.test(String(wgPort).trim())) return fail(T("Internal WG port must be a number."));
@@ -2103,7 +2131,7 @@ export function WdttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail })
     if (lport && String(lport).trim() === String(wgPort).trim()) return fail(T("The DTLS listen port and internal WG port must differ."));
     setBusy(true); setMsg({ k: "work", t: T("creating WDTT server… (the node installs it on its next sync)") });
     const r = await api.wdttSet({ node, iface: iface.trim(), wg_addr: subnet.trim(),
-      listen: lhost + ":" + lport, wg_port: parseInt(String(wgPort).trim(), 10), max_passwords: 200, stopped: false, ...(pin ? { bind_ip: pin } : {}) });
+      listen: lhost + ":" + lport, host_auto: !!auto, wg_port: parseInt(String(wgPort).trim(), 10), max_passwords: 200, stopped: false, ...(pin ? { bind_ip: pin } : {}) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
     toast(T("WDTT server requested — the node installs it on its next sync. Add its devices on the Devices tab."), "ok");
@@ -2341,13 +2369,16 @@ export function WdttManageSheet({ node, w: w0 }) {
   // silently re-pin the bind to an address §1.5 had deliberately reset after a migration. It selects
   // Custom with the wildcard in the field, which is what the record actually says.
   const initHost = lhost || "";
-  const [hostSel, setHostSel] = useState(initHost ? (ips.includes(initHost) ? initHost : "__custom__") : (ips[0] || "__custom__"));
+  const wasAuto = !!cfg.host_auto;
+  const [hostSel, setHostSel] = useState(wasAuto ? HOST_AUTO : initHost ? (ips.includes(initHost) ? initHost : "__custom__") : (ips[0] || "__custom__"));
+  const isAuto = hostSel === HOST_AUTO;
   const [hostCustom, setHostCustom] = useState(initHost && !ips.includes(initHost) ? initHost : "");
+  const hostVal = isAuto && wasAuto ? lhost : turnHostVal(node, hostSel, hostCustom);   // still Auto: the saved address stands until the panel moves it
   // What clients dial; the node binds it when it lands on the box, else every address. The saved host is answered
   // by the node's own report (w.bind), an edit by a prediction checked against the node's reported addresses.
   const pinCur = cfg.bind_ip || w.bind_ip || "";
   const [pin, setPin] = useState(pinCur);   // Listen on ("" = Auto)
-  const lst = useListenState(node, ipPickerVal(hostSel, hostCustom), lhost, w.bind, pin);
+  const lst = useListenState(node, hostVal, lhost, w.bind, pin);
   const [port, setPort] = useState(lport || "");
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);   // sheetSend holds Save while it sends (q189 F22)
   // RAW-IP mode — a SECOND listener on the same server, capability-gated (qWDTT + ildarmaga) and off unless
@@ -2371,14 +2402,15 @@ export function WdttManageSheet({ node, w: w0 }) {
     : !/^\d+$/.test(wgIn.trim()) ? T("The internal WG port must be a number.")
     : wgIn.trim() === port.trim() ? T("The DTLS port and the internal WG port must differ.")
     : portErrMsg(node, wgIn, [wgCur, lport]);
-  const newListen = (ipPickerVal(hostSel, hostCustom).trim() || "0.0.0.0") + ":" + (port.trim() || "56000");
+  const newListen = (hostVal.trim() || "0.0.0.0") + ":" + (port.trim() || "56000");
   const endpointDirty = !!oldListen && newListen !== oldListen;
   const titleDirty = title.trim() !== (cfg.title || "").trim();
   const paramsDirty = params.trim() !== (cfg.params || "").trim();
   const rawWant = !!(rawOn && rawCapable);
   const rawDirty = rawWant !== !!rawCur;
+  const autoDirty = isAuto !== wasAuto;   // the same address, now followed (or no longer): nothing to re-issue
   const pinDirty = pin !== pinCur;   // a new bind, same links: no re-issue to confirm
-  const anyDirty = forkDirty || endpointDirty || titleDirty || paramsDirty || rawDirty || wgDirty || pinDirty;
+  const anyDirty = autoDirty || forkDirty || endpointDirty || titleDirty || paramsDirty || rawDirty || wgDirty || pinDirty;
   // live DTLS-port check: must differ from this instance's own internal WG port, and not collide with any other
   // port on the node (its own DTLS/WG ports don't count). Blocks Save so a clash never becomes a node "FAILED TO APPLY".
   const wperr = (port.trim() && Number(port) === Number(wgPort)) ? T("The DTLS port and the internal WG port must differ.")
@@ -2392,7 +2424,7 @@ export function WdttManageSheet({ node, w: w0 }) {
     // "Listen on" only when the pick changed, as TurnManageSheet does: the field is seeded from the node's report too, which
     // trails a save — resent with every params save, a stale report re-pinned a saved Auto (q189 SPA-7). Sent before the sheet
     // closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept.
-    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: newListen, wg_port: wgPort, fork: forkTo, ...(forkDirty ? { fork_switch: true } : {}), title: title.trim(), params: params.trim(), raw: rawWant, block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...egressBody(egressInit(cfg)) }),
+    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: newListen, host_auto: isAuto, wg_port: wgPort, fork: forkTo, ...(forkDirty ? { fork_switch: true } : {}), title: title.trim(), params: params.trim(), raw: rawWant, block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...egressBody(egressInit(cfg)) }),
       errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
@@ -2421,9 +2453,9 @@ export function WdttManageSheet({ node, w: w0 }) {
         body=${Trich("*{holder}* offers RAW-IP on this address today. The app dials one fixed port for every server, so an address can only run one raw listener — turning it on here turns it off on *{holder}*. Its devices keep their links and fall back to WireGuard mode. Servers on this node's other IPs are untouched.", { holder: rawHolder })} onConfirm=${doSave}/>`);
       return;
     }
-    if (forkDirty || paramsDirty || rawDirty || wgDirty || pinDirty) { doSave(); return; }   // fork / extra ExecStart flags / RAW listener / Listen on → the node rewrites the unit + restarts
+    if (forkDirty || paramsDirty || rawDirty || wgDirty || pinDirty || autoDirty) { doSave(); return; }   // fork / extra ExecStart flags / RAW listener / Listen on → the node rewrites the unit + restarts
     // title-only → a cosmetic panel-side label (no node restart, like a turn-proxy title), sent before the sheet closes (SPA-3)
-    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: oldListen, wg_port: wgPort, fork, title: title.trim(), params: params.trim(), raw: rawWant, block: cfg.block || [], ...egressBody(egressInit(cfg)) }),
+    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: oldListen, host_auto: !!cfg.host_auto, wg_port: wgPort, fork, title: title.trim(), params: params.trim(), raw: rawWant, block: cfg.block || [], ...egressBody(egressInit(cfg)) }),
       errMsg(setMsg), setBusy);
     if (!r.ok) return;
     pushOptTitle("w|" + node + "|" + iface, title.trim());   // reflect on the card instantly
@@ -2458,11 +2490,11 @@ export function WdttManageSheet({ node, w: w0 }) {
       ${roWhy ? null : html`<${WdttForkField} node=${node} sw=${sw} value=${forkTo} onChange=${v => setForkPick(v === sw.want ? null : v)}/>`}
       ${forkDirty ? null : html`<${WdttForkNotices} sw=${sw} ro=${!!roWhy}/>`}
       <div class="row2">
-        <div class="field"><label>${T("Endpoint host / IP")}</label><${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/><${ListenHint} st=${lst} fallback=${turnDialFallback(node)}/></div>
+        <div class="field"><label>${T("Endpoint host / IP")}</label><${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/><${ListenHint} st=${lst} auto=${isAuto && { host: hostVal }} fallback=${turnDialFallback(node)}/></div>
         <div class="field"><label>${T("Listen port")}</label><input class=${wperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="56000"/>${wperr ? html`<div class="hint err">${wperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst}/>
+      <${ListenNotice} st=${lst} auto=${isAuto}/>
       <div class="field"><label>${T("Forwards to")}</label><div class="ro-field ro-act"><span class="mono">${iface} · 127.0.0.1:${wgPort}</span> <span class="faint ro-note" title=${T("— self-contained (its own userspace-WireGuard)")}>${T("— self-contained (its own userspace-WireGuard)")}</span><button class="btn btn-mini" disabled=${blocked || awaiting || !!roWhy} title=${roWhy || T("Egress, routing & filters")} onClick=${() => pushModal(html`<${EditWdttSheet} node=${node} iface=${iface}/>`)}><${Ic} i="pencil"/> ${T("Edit interface")}</button></div></div>
       ${/* RAW-IP lives INSIDE Server parameters — it is an advanced server capability, not a first-class control.
             When it's on the accordion says so in its header, because the setting is otherwise invisible until opened. */ null}
@@ -2582,7 +2614,7 @@ export function EditWdttSheet({ node, iface }) {
   const doSave = async () => {
     // As the interface edit sheet: sent before the sheet closes (q189 SPA-3) — a refusal stays here, in the panel's words, with
     // every edit kept; once accepted the card flips to "applying" and the sheet closes. trackIfaceOps drives applying → applied.
-    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: oldListen, wg_port: wgPort.trim() || "56001", fork, block: blk, reach, ...dns.body, ...egressBody(eg) }),
+    const r = await sheetSend(() => api.wdttSet({ node, iface, listen: oldListen, host_auto: !!cfg.host_auto, wg_port: wgPort.trim() || "56001", fork, block: blk, reach, ...dns.body, ...egressBody(eg) }),
       errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() };
@@ -2856,11 +2888,11 @@ export function CsqttInstanceBody({ node, snap, saveRef, setBusy, setMsg, fail }
   const [adv, setAdv] = useState(false);
   const [guardNew, setGuardNew] = useState({ lock: true, dtls: true });   // a new server: both protections on (operator, 2026-12-15)
   const [line, setLine] = useState(CSQTT_CREATE_LINE);   // a new server is never 2.1 (item 28; the operator, 2026-12-15: «stop offering 2.1 for creation»)
-  saveRef.current = async (lhost, lport, pin) => {
+  saveRef.current = async (lhost, lport, pin, auto) => {
     const _ne = turnIfaceNameError(node, iface, "csqtt"); if (_ne) return fail(_ne);
     if (!/^\d{1,3}(\.\d{1,3}){3}\/24$/.test(subnet.trim())) return fail(T("Subnet must be an IPv4 /24 CIDR (e.g. 10.66.67.1/24)."));
     setBusy(true); setMsg({ k: "work", t: T("creating csqtt server… (the node installs it on its next sync)") });
-    const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), fork: csqttForkOfLine(line), line,
+    const r = await api.csqttSet({ node, iface: iface.trim(), tun_addr: subnet.trim(), listen: lhost + ":" + lport, host_auto: !!auto, max_passwords: 500, stopped: false, ...(pin ? { bind_ip: pin } : {}), fork: csqttForkOfLine(line), line,
       ...(csqttForkLine(csqttForkOfLine(line)) || (guardNew.lock && guardNew.dtls) ? {} : { ice_lock: guardNew.lock, dtls_only: guardNew.dtls }) });
     if (!r.ok) return fail(srvText(r) || T("Request failed."));
     closeModal(); Store.apply(); await Store.poll();
@@ -2950,27 +2982,31 @@ export function CsqttManageSheet({ node, c: c0 }) {
   // silently re-pin the bind to an address §1.5 had deliberately reset after a migration. It selects
   // Custom with the wildcard in the field, which is what the record actually says.
   const initHost = lhost || "";
-  const [hostSel, setHostSel] = useState(initHost ? (ips.includes(initHost) ? initHost : "__custom__") : (ips[0] || "__custom__"));
+  const wasAuto = !!cfg.host_auto;
+  const [hostSel, setHostSel] = useState(wasAuto ? HOST_AUTO : initHost ? (ips.includes(initHost) ? initHost : "__custom__") : (ips[0] || "__custom__"));
+  const isAuto = hostSel === HOST_AUTO;
   const [hostCustom, setHostCustom] = useState(initHost && !ips.includes(initHost) ? initHost : "");
+  const hostVal = isAuto && wasAuto ? lhost : turnHostVal(node, hostSel, hostCustom);   // still Auto: the saved address stands until the panel moves it
   const pinCur = cfg.bind_ip || c.bind_ip || "";
   const [pin, setPin] = useState(pinCur);   // Listen on ("" = Auto)
-  const lst = useListenState(node, ipPickerVal(hostSel, hostCustom), lhost, c.bind, pin);   // see WdttManageSheet
+  const lst = useListenState(node, hostVal, lhost, c.bind, pin);   // see WdttManageSheet
   const [port, setPort] = useState(lport || "");
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);   // sheetSend holds Save while it sends (q189 F22)
-  const newListen = (ipPickerVal(hostSel, hostCustom).trim() || "0.0.0.0") + ":" + (port.trim() || "46000");
+  const newListen = (hostVal.trim() || "0.0.0.0") + ":" + (port.trim() || "46000");
   const endpointDirty = !!oldListen && newListen !== oldListen;
   const titleDirty = title.trim() !== (cfg.title || "").trim();
   const paramsDirty = params.trim() !== (cfg.params || "").trim();
+  const autoDirty = isAuto !== wasAuto;   // the same address, now followed (or no longer): nothing to re-issue
   const pinDirty = pin !== pinCur;
   const { line, setLine, lineDirty } = useCsqttPick(cfg);   // the csqtt version — a switch, confirmed before it goes
   const sw = csqttSwitchState(node, iface);
   const g = useCsqttGuard(cfg);                              // the two protections and «Calls» (csqtt-guard.js)
   const gHere = csqttGuardShown(c);                         // a server that runs csqtt 2.6+
-  const anyDirty = endpointDirty || titleDirty || paramsDirty || pinDirty || lineDirty || (gHere && g.dirty);   // csqtt IS a raw-IP tunnel — no RAW toggle here
+  const anyDirty = autoDirty || endpointDirty || titleDirty || paramsDirty || pinDirty || lineDirty || (gHere && g.dirty);   // csqtt IS a raw-IP tunnel — no RAW toggle here
   const wperr = portErrMsg(node, port, [lport]);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
-    const r = await sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: newListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(gHere ? g.body : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
+    const r = await sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: newListen, host_auto: isAuto, title: title.trim(), params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(gHere ? g.body : {}), ...egressBody(egressInit(cfg)) }),   // Listen on: as WdttManageSheet's
       errMsg(setMsg), setBusy);
     if (!r.ok) return;
     Store.ifaceOp[node + "|" + iface] = { verb: "apply", phase: "busy", started: Date.now() }; Store.apply(); closeAllModals();
@@ -2989,8 +3025,8 @@ export function CsqttManageSheet({ node, c: c0 }) {
     if (lineDirty && askCsqttLine(sw, node, iface, cfg, line, endpointDirty ? () => { closeModal(); askEndpoint(); } : go)) return;
     if (endpointDirty) { askEndpoint(); return; }
     if (lineDirty) { doSave(); return; }
-    if (paramsDirty || pinDirty || (gHere && g.dirty)) { doSave(); return; }
-    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, title: title.trim(), params: params.trim(), block: cfg.block || [], ...egressBody(egressInit(cfg)) }),
+    if (paramsDirty || pinDirty || autoDirty || (gHere && g.dirty)) { doSave(); return; }
+    const r = await sheetSend(() => api.csqttSet({ node, iface, listen: oldListen, host_auto: !!cfg.host_auto, title: title.trim(), params: params.trim(), block: cfg.block || [], ...egressBody(egressInit(cfg)) }),
       errMsg(setMsg), setBusy);   // title-only, sent before the sheet closes (SPA-3)
     if (!r.ok) return;
     pushOptTitle("c|" + node + "|" + iface, title.trim());
@@ -3016,11 +3052,11 @@ export function CsqttManageSheet({ node, c: c0 }) {
     <div class="iface-intro" style="margin-top:10px"><div>${T("Changing the endpoint or port rewrites the unit's ExecStart on the node and restarts it — every device's link is re-issued.")}</div></div>
     <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${title} onInput=${e => setTitle(e.target.value)} placeholder=${iface} autocomplete="off"/></div>
     <div class="row2">
-      <div class="field"><label>${T("Endpoint host / IP")}</label><${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/><${ListenHint} st=${lst} fallback=${turnDialFallback(node)}/></div>
+      <div class="field"><label>${T("Endpoint host / IP")}</label><${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/><${ListenHint} st=${lst} auto=${isAuto && { host: hostVal }} fallback=${turnDialFallback(node)}/></div>
       <div class="field"><label>${T("Listen port")}</label><input class=${wperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="46000"/>${wperr ? html`<div class="hint err">${wperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
     </div>
     <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-    <${ListenNotice} st=${lst}/>
+    <${ListenNotice} st=${lst} auto=${isAuto}/>
     <${CsqttForkField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttVersionField} node=${node} value=${line} onChange=${setLine}/>
     <${CsqttLineNotices} sw=${sw} dirty=${lineDirty}/>
@@ -3262,7 +3298,7 @@ export function EditCsqttSheet({ node, iface, pick, gpick }) {
   const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
   const doSave = async () => {
     // sent before the sheet closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept
-    const r = await sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: oldListen, block: blk, reach, ...dns.body, ...egressBody(eg),
+    const r = await sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, listen: oldListen, host_auto: !!cfg.host_auto, block: blk, reach, ...dns.body, ...egressBody(eg),
       ...(onMrtt && !lineDirty && mcNow !== mcKey.current ? { mrtt_calls: mcBody(mc) } : {}),
       ...(lineDirty ? { line, fork: csqttForkOfLine(line) } : {}), ...(is25 && arNow !== arKey.current ? { app_routing: arBody(ar) } : {}),
       ...(is25 && axNow !== axKey.current ? { app_routing_except: arxSend(ax) } : {}), ...(gHere ? g.body : {}), ...(ownDirty ? own.body : {}), ...(csDirty ? cs.body : {}) }), errMsg(setMsg), setBusy);

@@ -45,6 +45,7 @@ Run: python3 tests/turn_bind_selftest.py         (0 = pass)
      --perturb-looping  a container in docker's restart back-off reads running again (FN-2(g)) — RED in [12].
      --perturb-names    csqtt's heal takes a name that lands on the box as bindable again (NR-5) — RED in [6].
      --perturb-decided  the bare heal skips a bind turn_bind decided earlier again (FN-2(h)) — RED in [9].
+     --perturb-kept     an address the box got after its list was read counts as not on the box again (1.8.14) — RED in [1].
 """
 import os, socket, sys, types
 
@@ -59,6 +60,7 @@ PERTURB_PERSIST = "--perturb-persist" in sys.argv[1:]
 PERTURB_LOOPING = "--perturb-looping" in sys.argv[1:]
 PERTURB_NAMES = "--perturb-names" in sys.argv[1:]
 PERTURB_DECIDED = "--perturb-decided" in sys.argv[1:]
+PERTURB_KEPT = "--perturb-kept" in sys.argv[1:]
 ANCHOR = '    mine = _local_v4()\n    if mine is None:\n        return s\n'
 SRCS = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in ("install-node.sh", "install-host.sh", "convert.sh", "install-docker.sh")}
 if PERTURB_DOCKER:   # the convert as it shipped: the bind read as the address clients dial, the pin never read
@@ -82,6 +84,7 @@ if PERTURB:
 for _flag, _old, _new in ((PERTURB_DN1, '        _bind_why = _dturn_bind_stale(svc, tp) if _ns_ok and _img_ok else ""', '        _bind_why = ""'),
                           (PERTURB_REPORT, '            if _DTURN_BINDS.get(t["service"]):\n                t["bind"] = _DTURN_BINDS[t["service"]]\n',
                            '            pass\n'),
+                          (PERTURB_KEPT, '        mine = _local_v4() or mine ', '        pass '),
                           (PERTURB_NAMES, '    if not names and not _IPV4_RE.match(host):\n        return False\n', ''),
                           (PERTURB_DECIDED, '            ok = _bind_works(str(t.get("bind") or listen), mine)\n',
                            '            if t.get("bind") and t.get("bind") != listen:\n                _TURN_BIND_HEALED.add(svc); continue\n'
@@ -126,6 +129,11 @@ for listen, want in (("192.168.88.10:56000", "192.168.88.10:56000"),     # a lit
     check("%r → %r" % (listen, want), got == want, got)
 check("resolve=False: a name binds every address without a lookup", N.turn_bind("nettop.lan:56000", resolve=False) == "0.0.0.0:56000",
       N.turn_bind("nettop.lan:56000", resolve=False))
+N.turn_bind("192.168.88.10:56000"); BOX.add("198.51.100.4")   # an address the box is given while its list is kept (30 s): Auto moves a server there at once
+check("an address the box got a moment ago → bound, not every address", N.turn_bind("198.51.100.4:56000") == "198.51.100.4:56000", N.turn_bind("198.51.100.4:56000"))
+BOX.add("198.51.100.5")
+check("…as a Listen on too", N.turn_bind(DDNS + ":56000", pin="198.51.100.5") == "198.51.100.5:56000", N.turn_bind(DDNS + ":56000", pin="198.51.100.5"))
+BOX.difference_update({"198.51.100.4", "198.51.100.5"})
 _save = N._local_addrs; N._local_addrs = lambda: None; N._LOCAL_V4["at"] = -1e9
 check("addresses unreadable → as given (what every node did before)", N.turn_bind(DDNS + ":56000") == DDNS + ":56000", N.turn_bind(DDNS + ":56000"))
 N._local_addrs = _save; N._LOCAL_V4["at"] = -1e9
@@ -487,7 +495,7 @@ if PERTURB_DN1 or PERTURB_REPORT or PERTURB_PERSIST or PERTURB_LOOPING:
     print("PERTURB OK — %d checks went red, all in [12]" % len(FAILS) if _ok else
           "PERTURB FAILED — " + ("also red before [12]: %s" % FAILS[:_F12] if _F12 else "nothing went red in [12]"))
     sys.exit(0 if _ok else 1)
-if PERTURB or PERTURB_DOCKER or PERTURB_NAMES or PERTURB_DECIDED:
+if PERTURB or PERTURB_DOCKER or PERTURB_NAMES or PERTURB_DECIDED or PERTURB_KEPT:
     print("PERTURB OK — %d checks went red" % len(FAILS) if FAILS else "PERTURB FAILED — nothing went red; this gate cannot see the regression")
     sys.exit(0 if FAILS else 1)
 print("ALL PASS" if not FAILS else "FAILED: %d — %s" % (len(FAILS), FAILS))

@@ -3395,6 +3395,9 @@ def turn_bind(listen, resolve=True, pin="", prev=""):
     if mine is None:
         return s
     pin = str(pin or "").strip()
+    if any(_IPV4_RE.match(a) and a not in mine for a in (host, pin)):
+        _LOCAL_V4["at"] = -1e9                         # the kept list may be older than the address: a server on Auto is moved to one
+        mine = _local_v4() or mine                     # within a sync of the box getting it (1.8.14) — read again before judging
     if pin and _IPV4_RE.match(pin) and pin in mine:
         return pin + ":" + port
     ip = _host_on_box(host, mine, resolve)

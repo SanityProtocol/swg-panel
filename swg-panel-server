@@ -11717,6 +11717,7 @@ def _wdtt_reply(roster, nodes, node_id, fallback_vk="", rid=None, snap=None):
         merged = dict(inst or {}); merged["iface"] = iface
         merged.pop("password", None)   # the owner password is node-owned — never ship it
         merged.pop("reach", None)      # device access is the panel's to plan (`dev_reach`) — a copy here is one nobody reads (§10.8 Round 9)
+        merged.pop("host_auto", None)  # the panel follows the node's address; the node gets the host in `listen`
         merged.pop("switch_from", None)   # the door's memory of what a switch left (a pick back restores it) — not the node's
         merged.pop("key_blob", None)   # the escrow blob lives in the store (dict(inst) copied it) — ship it ONLY as the HOLD signal below, so a fresh-recreate can actually suppress it
         merged["passwords"] = derived.get(iface) or {}   # authoritative: roster-derived, overriding any stale node-store copy
@@ -12148,6 +12149,25 @@ def _mcalls_moved(roster, before, after):
             "data": {"to": len(to), "off": len(off), "cut": len(cut), "names": [name(x) for x in (cut + to + off)[:6]]}}
 
 
+def _mcalls_addrs(node, snap):
+    """{MRTT server: the address its links carry} of a node whose links carry the server's calls — {} for any other. Taken before and
+    after a sync moves addresses by itself: nothing can be asked there, so the event names who needs the new link."""
+    if not mcalls_sa(node):
+        return {}
+    return {i: _mcalls_peer(node, i, snap) for i, v in (node.get("csqtt") or {}).items() if isinstance(v, dict) and v.get("line") == "mrtt"}
+
+
+def _mcalls_cut_names(roster, nodes, nid, was, snap):
+    """The devices with calls from the server whose link's address is no longer the one in `was` (_mcalls_addrs), for that event."""
+    now_ = _mcalls_addrs(nodes.get(nid), snap)
+    if all(was.get(i) == a for i, a in now_.items()):
+        return ""
+    after = _mcalls_linked(roster, nodes, nid)
+    d = (_mcalls_moved(roster, {k: (i, was.get(i) or a) for k, (i, a) in after.items()}, after) or {}).get("data") or {}
+    more = d.get("cut", 0) - len(d.get("names") or [])
+    return "; ".join(d.get("names") or []) + (" +%d" % more if more > 0 else "")
+
+
 def _mcalls_exp(p, u):
     return int(p.get("expiry") or 0) or int(u.get("expiry") or 0)
 
@@ -12385,6 +12405,7 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, sn
         merged.pop("password", None); merged.pop("web_pass", None)   # node-owned secrets
         merged.pop("reach", None)                                    # planned into `dev_reach`, never shipped here (§10.8 Round 9)
         merged.pop("mrtt_calls", None)                               # who gets their calls from the server: the panel's; the node has the grants
+        merged.pop("host_auto", None)                                # the panel's mark: the node gets the host in `listen`
         pws = merged["passwords"] = derived.get(iface) or {}         # authoritative: roster-derived
         if _owner:                                                   # `csqtt_devices` goes along for keys not here yet (a take-over)
             for _pw, _ub in _csqtt_unbinds_for(node_id, iface, _csqtt_row(snap, iface), pws).items():
@@ -19623,6 +19644,109 @@ def _ingress_follow(nid, node, snap):
     return old, pub, moved
 
 
+def _auto_host(node, snap, cur=""):
+    """The host an «Auto» turn server hands out and binds (1.8.14 card 6): the node's ingress address, else — none set — the
+    first public IPv4 it reports, else its first IPv4 (a node with only LAN addresses). With no ingress address set, `cur`
+    stays for as long as the box carries it. "" = nothing to give: a node that reports no address, or a bridge node, whose
+    addresses are its container's. THE one place this is decided: a server's `listen` always holds the answer, so every
+    reader (links, the subscription page, the app, a failover copy, an older node) reads it as an ordinary host."""
+    ep = (node.get("endpoint_host") or "").strip()
+    if ep:
+        return ep
+    snap = snap or {}
+    if snap.get("kind") == "docker" and (snap.get("net_mode") or "host") == "bridge":
+        return ""
+    ips = [ip for ip in (snap.get("node_ips") or []) if isinstance(ip, str) and _ip_literal(ip) and ":" not in ip]
+    return cur if cur and cur in ips else (_ingress_ip(snap) or (ips[0] if ips else ""))
+
+
+def _auto_listen(host, port):
+    """`listen` for an Auto host: an IPv6 address in brackets, or its last group would read as the port."""
+    return ("[%s]:%s" if ":" in host else "%s:%s") % (host, port)
+
+
+def _host_auto_door(node, snap, body, inst, was):
+    """A save's host choice, applied to `inst` (its `listen` already taken from the body). `host_auto` true: the panel names
+    the host and only the port is the body's — a sheet left open while the address moved cannot bring the old one back. False,
+    or a different host from a caller that does not know the key: that host is pinned. Returns an error dict or None."""
+    h, p = _hostport_split(str(inst.get("listen") or ""))
+    wh = _hostport_split(str((was or {}).get("listen") or ""))[0]
+    if body.get("host_auto"):
+        host = _auto_host(node, snap, wh if (was or {}).get("host_auto") else "")
+        if not host:
+            return perr("this node has no address yet — set its ingress address, or enter a host")
+        if p:
+            inst["listen"] = _auto_listen(host, p)
+        inst["host_auto"] = True
+    elif "host_auto" in body or h != wh:
+        inst.pop("host_auto", None)
+    return None
+
+
+def _turn_auto_set(node, svc, on):
+    """`turn_auto` — the vk-turn-proxies on Auto, by service name: the panel holds no record of a proxy to mark."""
+    have = [s for s in (node.get("turn_auto") or []) if s != svc] + ([svc] if on else [])
+    if have:
+        node["turn_auto"] = have
+    else:
+        node.pop("turn_auto", None)
+
+
+_AUTO_SEEN = {}              # nid → (the address waiting, syncs seen) — a node with no ingress address set; memory only
+
+
+def _auto_marked(node):
+    """The WDTT / csqtt records on Auto: [(kind, name, record)]."""
+    return [(k, n, i) for k in ("wdtt", "csqtt") for n, i in (node.get(k) or {}).items() if isinstance(i, dict) and i.get("host_auto")]
+
+
+def _auto_settled(nid, node, snap):
+    """May Auto servers move now? Asked ONCE a sync (it counts them), for the servers and the proxies alike. An ingress
+    address set is the operator's word, one _ingress_follow has already waited for, or the first public one the node has
+    reported (_node_sync_apply fills an empty one). With none, the address the node reports must be the same INGRESS_FOLLOW_SYNCS syncs in a row, as an Auto ingress's."""
+    if (node.get("endpoint_host") or "").strip():
+        _AUTO_SEEN.pop(nid, None)
+        return True
+    want = _auto_host(node, snap)
+    seen = _AUTO_SEEN.get(nid)
+    n = min(seen[1] + 1, INGRESS_FOLLOW_SYNCS) if want and seen and seen[0] == want else 1
+    _AUTO_SEEN[nid] = (want, n)
+    return bool(want) and n >= INGRESS_FOLLOW_SYNCS
+
+
+def _auto_follow(nodes, nid, node, snap, settled):
+    """THE WDTT / csqtt SERVERS ON AUTO FOLLOW THE NODE'S ADDRESS (1.8.14 card 6): each marked record whose host is not the
+    node's current one is rewritten, port and "Listen on" pin kept; the node restarts it once. RAW is one listener per address,
+    so a server arriving where another already has it gives its own up. A failover copy is never marked (FO_TURN_FOLLOW is an
+    allow-list). Returns (the host, [servers moved], [servers that gave RAW up]) or None. Called under _api_lock."""
+    if not settled:
+        return None
+    marked = _auto_marked(node)
+    to, moved, raw = "", [], []
+    for kind, name, inst in marked:
+        h, p = _hostport_split(str(inst.get("listen") or ""))
+        host = _auto_host(node, snap, h)
+        if not (host and p) or host == h:
+            continue
+        inst["listen"] = _auto_listen(host, p)
+        if kind == "wdtt" and inst.get("raw_port") and _wdtt_raw_holder(nodes, nid, _wdtt_listen_ip(inst), name):
+            for k in ("raw_port", "raw_iface", "raw_addr"):
+                inst.pop(k, None)
+            raw.append(str(name))
+        to = host
+        moved.append(str(name))
+    return (to, moved, raw) if moved else None
+
+
+def _auto_rehearse(nodes, nid, snap, **over):
+    """`nodes` with node `nid` as its csqtt servers on Auto will stand once they have followed its address (`over`: what a save
+    changes) — read by the question before that save; nothing here is stored."""
+    nd = dict(nodes[nid], **over)
+    nd.update(wdtt={}, csqtt={n: dict(i) for n, i in (nd.get("csqtt") or {}).items() if isinstance(i, dict)})
+    _auto_follow(nodes, nid, nd, snap, True)
+    return dict(nodes, **{nid: nd})
+
+
 INGRESS_PREV_KEEP = 8        # addresses an Auto ingress moved away from, kept for the proxies (newest first)
 INGRESS_TP_TRIES = 3         # asks per proxy and move before giving up (one event says so)
 _INGRESS_TP_TRIED = {}       # (nid, service) → (when last asked, how many times) for the CURRENT move — memory only;
@@ -19643,7 +19767,7 @@ def _ingress_prev(node):
     return [a.strip() for a in v if isinstance(a, str) and a.strip()]
 
 
-def _ingress_proxies(nid, node, snap):
+def _ingress_proxies(nid, node, snap, settled=False):
     """THE PROXIES FOLLOW AN AUTO MOVE (1.8.12 item 21 §21.2–21.3). A vk-turn-proxy is the node's — the panel stores nothing
     about it — so it moves by the Edit sheet's own `manage` request: each one the node reports with its listen host or its
     "Listen on" pin on the address Auto moved away from (`endpoint_host_prev`), while that address is still gone from the
@@ -19651,11 +19775,16 @@ def _ingress_proxies(nid, node, snap):
     stopped (the node answers `manage` with a restart), installing, mid-request or unreported at the move is moved when it
     is next seen fit. One that was asked and did not move (a `manage` that failed, or a reply the node never got) is asked
     again only after FO_TP_RETRY, the mirror pass's window, and at most INGRESS_TP_TRIES times per move — never a restart
-    a minute, never for ever. Returns (services asked, services given up on now)."""
+    a minute, never for ever. A proxy on Auto itself (`turn_auto`, 1.8.14 card 6) goes the same way whenever its host is not the
+    node's current one, however that address changed; not on a failover node, whose proxies are its primary's copies.
+    Returns (services asked, services given up on now)."""
     new = (node.get("endpoint_host") or "").strip()
     nips = snap.get("node_ips") or []
     gone = [a for a in _ingress_prev(node) if a not in nips and a != new]   # an address back on the box works as it is
-    if not (gone and new and node.get("endpoint_host_auto") and nips) or not _turn_can_manage(snap):
+    if not (new and node.get("endpoint_host_auto") and nips):
+        gone = []
+    auto = set(node.get("turn_auto") or []) if settled and not node.get("failover_of") else set()
+    if not (gone or auto) or not _turn_can_manage(snap):
         return [], []
     now_, out, quit_ = time.time(), [], []
     for tp in snap.get("turn_proxies") or []:
@@ -19663,7 +19792,10 @@ def _ingress_proxies(nid, node, snap):
             continue
         svc = str(tp.get("service") or "")
         h, p = _hostport_split(str(tp.get("listen") or ""))
-        mv_l, mv_pin = bool(h in gone and p), str(tp.get("bind_ip") or "").strip() in gone
+        to = _auto_host(node, snap, h) if svc in auto else new
+        if svc in auto and h == to:
+            _INGRESS_TP_TRIED.pop((nid, svc), None)   # it is there: the next change of address is a new question
+        mv_l, mv_pin = bool((h in gone or (svc in auto and to and h != to)) and p), str(tp.get("bind_ip") or "").strip() in gone
         if not (mv_l or mv_pin) or tp.get("stopped") or tp.get("installing") or not _TURN_SVC_RE.match(svc) \
                 or svc in (node.get("turn") or {}):
             continue
@@ -19678,7 +19810,7 @@ def _ingress_proxies(nid, node, snap):
             continue
         rq = {"action": "manage", "at": int(now_)}
         if mv_l:
-            rq["listen"] = "%s:%s" % (new, p)
+            rq["listen"] = _auto_listen(to, p)
         if mv_pin:
             rq["bind_ip"] = new
         node.setdefault("turn", {})[svc] = rq
@@ -30897,6 +31029,7 @@ def api(method, path, qs, body, deps):
                         "turn_order": c.get("turn_order") or [],
                         "endpoint_host": c.get("endpoint_host"), "created": c.get("created"),
                         **({"endpoint_host_auto": True} if c.get("endpoint_host_auto") else {}),   # item 21: Auto that follows
+                        **({"turn_auto": c["turn_auto"]} if c.get("turn_auto") else {}),   # the vk-turn-proxies on Auto (1.8.14 card 6)
                         "default_egress_ip": c.get("default_egress_ip") or "", "panel_ip": c.get("panel_ip") or "",
                         "default_exit": c.get("default_exit") or "",   # decision 4: the node's default way out
                         # D2 — the default made smart, and the exit IP of its "Forward to node" rules. ⚠️ PUBLISHED, or the
@@ -31221,7 +31354,7 @@ def api(method, path, qs, body, deps):
                         # key here, `diag_key`, is in every qWDTT link of that server (dk=): the SPA builds those links.
                         "wdtt_cfg": {ifn: {k: (reach_level(ov.get(k)) if k == "reach" else ov.get(k)) for k in ("wg_addr", "listen", "fork", "wg_port", "max_passwords",
                                                                    "stopped", "block", "p2p", "egress_mode", "egress_node",
-                                                                   "egress_ip", "wan_iface", "routing", "routing_exit_ips", "title", "params",
+                                                                   "egress_ip", "wan_iface", "routing", "routing_exit_ips", "host_auto", "title", "params",
                                                                    "raw_port", "raw_iface", "raw_addr", "exit_id", "reach", "dns", "dns_orig", "bind_ip",
                                                                    "diag_key") if k in ov}
                                      for ifn, ov in _w.items()},
@@ -31240,7 +31373,7 @@ def api(method, path, qs, body, deps):
                         # routing / filters. Config fields only — never the owner password / minted access passwords.
                         "csqtt_cfg": {ifn: {k: (reach_level(ov.get(k)) if k == "reach" else ov.get(k)) for k in ("listen", "tun_addr", "max_passwords", "stopped", "fork",
                                                                     "block", "p2p", "egress_mode", "egress_node", "egress_ip", "csqtt_devices", "strict_apps", "bind_devices", "client_set",
-                                                                    "wan_iface", "routing", "routing_exit_ips", "title", "params", "exit_id", "reach", "dns", "dns_orig", "bind_ip", "line",
+                                                                    "wan_iface", "routing", "routing_exit_ips", "host_auto", "title", "params", "exit_id", "reach", "dns", "dns_orig", "bind_ip", "line",
                                                                     "app_routing", "app_routing_except", "ice_lock", "dtls_only", "vk_calls", "prov", "mrtt_calls") if k in ov}
                                       for ifn, ov in _c.items()},
                         "csqtt_unbinds": _csqtt_unbinds_view(nid),   # bindings asked to be freed, not yet reported gone
@@ -35640,9 +35773,12 @@ def api(method, path, qs, body, deps):
             _mcr = roster_load(roster_path) if mcalls_sa(_nd) and not _nd.get("failover_of") and body.get("confirm_calls") is not True else None
             if _mcr:                                                  # a server with no address of its own is dialled by this one (a failover node: by its primary's)
                 _eh_to = _eh_in or (not _nd.get("endpoint_host_auto") and _ingress_ip((deps.get("node_snaps") or {}).get(nid))) or _nd.get("endpoint_host")
-                if _mvd := _mcalls_moved(_mcr, _mcalls_linked(_mcr, nodes, nid), _mcalls_linked(_mcr, dict(nodes, **{nid: dict(_nd, endpoint_host=_eh_to)}), nid)):
+                _sn = (deps.get("node_snaps") or {}).get(nid)          # …and so is one on Auto, from the next sync
+                if _mvd := _mcalls_moved(_mcr, _mcalls_linked(_mcr, _auto_rehearse(nodes, nid, _sn), nid), _mcalls_linked(_mcr, _auto_rehearse(nodes, nid, _sn, endpoint_host=_eh_to), nid)):
                     return 409, _mvd
             if _eh_in:
+                if _nd.get("turn_auto") and _eh_in != (_nd.get("endpoint_host") or "").strip():
+                    _ingress_forget(nid)                 # a new address: the proxies on Auto are asked afresh
                 _nd["endpoint_host"] = _eh_in
                 _nd.pop("endpoint_host_auto", None)
                 if _nd.pop("endpoint_host_prev", None) is not None:   # …and what Auto moved away from (§21.3)
@@ -37016,6 +37152,11 @@ def api(method, path, qs, body, deps):
         wrap_flags = (body.get("wrap_flags") or "").strip()
         if nid not in nodes:
             return 404, {"ok": False, "error": "unknown node", "code": "not_found"}
+        _ha = {"listen": listen}
+        _he = _host_auto_door(nodes[nid], (deps.get("node_snaps") or {}).get(nid), body, _ha, None)
+        if _he:
+            return 400, {"ok": False, **_he, "code": "bad_request"}
+        listen = _ha["listen"]
         # Defence-in-depth: refuse a turn-proxy for a node whose arch has NO server-linux-<arch> build — but ONLY
         # on an EXPLICIT signal from the node (turn_capable is False). Absent/unknown → let it through (the node's
         # own download is the real gate, and refusing on uncertainty could false-block a perfectly installable box).
@@ -37052,6 +37193,7 @@ def api(method, path, qs, body, deps):
             ireq["bind_ip"] = body["bind_ip"].strip()
         ireq["pin"] = turn_install_pin(deps, nid, fork, owner, nodes)   # checksum gate: the version + THIS node's-arch sha ride the FIRST sync
         nodes[nid].setdefault("turn", {})[svc] = ireq
+        _turn_auto_set(nodes[nid], svc, bool(_ha.get("host_auto")))
         nodes_save(deps["nodes_path"], nodes)
         ev_append(roster_path, "node", nid, "Installed turn-proxy", svc)
         return 200, {"ok": True, "data": {"node": nid, "service": svc}}
@@ -37064,8 +37206,19 @@ def api(method, path, qs, body, deps):
             return 404, {"ok": False, "error": "unknown node", "code": "not_found"}
         if not _TURN_SVC_RE.match(svc):                  # svc becomes a unit/path/subprocess component on the node
             return 400, {"ok": False, "error": "invalid service name", "code": "bad_request"}
+        _tauto = svc in (nodes[nid].get("turn_auto") or [])
         if path.endswith("/manage"):
             req = {"action": "manage", "at": now()}
+            _lnow = turn_listen_now(deps, nid, svc)
+            _ha = {"listen": (body.get("listen") or "").strip() or _lnow}
+            _he = _host_auto_door(nodes[nid], (deps.get("node_snaps") or {}).get(nid), body, _ha, {"listen": _lnow, "host_auto": _tauto})
+            if _he:
+                return 400, {"ok": False, **_he, "code": "bad_request"}
+            if body.get("host_auto"):
+                body = {**body, "listen": _ha["listen"]}
+                _tauto = True
+            elif "host_auto" in body or _hostport_split(_ha["listen"])[0] != _hostport_split(_lnow)[0]:
+                _tauto = False
             for k in ("listen", "connect"):
                 if (body.get(k) or "").strip():
                     if not valid_hostport(body[k].strip()):
@@ -37100,6 +37253,13 @@ def api(method, path, qs, body, deps):
                     return 400, {"ok": False, "error": "Listen on must be an IPv4 address of this node, or Auto", "code": "bad_request"}
                 req["bind_ip"] = (body.get("bind_ip") or "").strip()
             verb = "Editing turn-proxy"
+            _row = next((x for x in (((deps.get("node_snaps") or {}).get(nid) or {}).get("turn_proxies") or []) if isinstance(x, dict) and x.get("service") == svc), None)
+            if _row and _tauto != (svc in (nodes[nid].get("turn_auto") or [])) and svc not in (nodes[nid].get("turn") or {}) \
+                    and all(str(req[k] or "").strip() == str(_row.get(k) or "").strip() for k in ("listen", "connect", "params", "title", "bind_ip") if k in req):
+                _turn_auto_set(nodes[nid], svc, _tauto)      # only Auto turned on or off: the panel's mark, no restart of a serving proxy
+                nodes_save(deps["nodes_path"], nodes)
+                ev_append(roster_path, "node", nid, verb, svc)
+                return 200, {"ok": True, "data": {"node": nid, "service": svc}}
         elif path.endswith("/rotate"):
             req = {"action": "rotate", "at": now()}; verb = "Rotating turn-proxy key"
         elif path.endswith("/restart"):
@@ -37140,7 +37300,10 @@ def api(method, path, qs, body, deps):
                     threading.Thread(target=turn_pin_tag, args=(_owner, _cur, _node_arch(deps, nid)), daemon=True).start()
         else:
             req = {"action": "delete", "at": now()}; verb = "Deleting turn-proxy"
+            _tauto = False
         nodes[nid].setdefault("turn", {})[svc] = req
+        if _tauto != (svc in (nodes[nid].get("turn_auto") or [])):
+            _turn_auto_set(nodes[nid], svc, _tauto)
         nodes_save(deps["nodes_path"], nodes)
         ev_append(roster_path, "node", nid, verb, svc)
         return 200, {"ok": True, "data": {"node": nid, "service": svc}}
@@ -37172,6 +37335,9 @@ def api(method, path, qs, body, deps):
                 if not no_ctrl(v):
                     return 400, {"ok": False, "error": "control characters are not allowed", "code": "bad_request"}
                 inst[k] = v
+        _he = _host_auto_door(nodes[nid], (deps.get("node_snaps") or {}).get(nid), body, inst, _existing)
+        if _he:
+            return 400, {"ok": False, **_he, "code": "bad_request"}
         # FORK SWITCH (1.8.12 item 23): an existing server's fork moves ONLY on the switch path (`fork_switch`). Every save
         # of an older SPA sends `fork` — the one the server RUNS, read from its report — and taken as a change, a title
         # edit while a switch waits would switch it back. A switch keeps the users, links and apps (one wire for every
@@ -37715,6 +37881,9 @@ def api(method, path, qs, body, deps):
                 if not no_ctrl(v):
                     return 400, {"ok": False, "error": "control characters are not allowed", "code": "bad_request"}
                 inst[k] = v
+        _he = _host_auto_door(nodes[nid], (deps.get("node_snaps") or {}).get(nid), body, inst, (nodes[nid].get("csqtt") or {}).get(iface))
+        if _he:
+            return 400, {"ok": False, **_he, "code": "bad_request"}
         if "bind_ip" in body:                            # Listen on: an address of the box, or "" = Auto (the node decides)
             if not bind_ip_ok(body.get("bind_ip")):
                 return 400, {"ok": False, "error": "Listen on must be an IPv4 address of this node, or Auto", "code": "bad_request"}
@@ -39957,7 +40126,10 @@ def _app_csqtt_body(deps, nid, iface, host, port, subnet):
     cats = block_catalog(ps)                        # what /api/block-catalog serves as `categories` (it adds the lists' sizes, asked for nothing here)
     net = ipaddress.ip_network(subnet, strict=False)
     return {"node": nid, "iface": iface, "tun_addr": "%s/%d" % (net.network_address + 1, net.prefixlen),
-            "listen": host + ":" + str(port), "fork": _app_csqtt_fork(ps), "max_passwords": "500",
+            "listen": host + ":" + str(port),
+            # Auto when the app sends the node's own address — nobody chose it there either (the operator, 2026-12-24)
+            "host_auto": host == _auto_host((nodes_load(deps["nodes_path"]).get(nid) or {}), (deps.get("node_snaps") or {}).get(nid)),
+            "fork": _app_csqtt_fork(ps), "max_passwords": "500",
             "block": [c.get("id") for c in cats.values() if isinstance(c, dict) and c.get("default_on") and c.get("enabled") is not False
                       and (c.get("kind") == "mechanism" or nid in (c.get("enabled_nodes") or []))],
             "reach": (ps.get("interface_defaults") or {}).get("reach") or "user", "line": APP_LINE,
@@ -41554,9 +41726,12 @@ class Handler(BaseHTTPRequestHandler):
                 node["endpoint_host"] = _pub
                 with contextlib.suppress(Exception):
                     nodes_save(Handler.deps["nodes_path"], nodes)
+        _mca = _mcalls_addrs(node, snap)
         _moved = _ingress_follow(nid, node, snap)        # an Auto ingress follows the box's public IP (item 21)
-        _tq, _tquit = _ingress_proxies(nid, node, snap) if node.get("endpoint_host_prev") else ([], [])   # …and its proxies (§21.3)
-        if _moved or _tq or _tquit:
+        _aok = bool(node.get("turn_auto") or _auto_marked(node)) and _auto_settled(nid, node, snap)
+        _amv = _auto_follow(nodes, nid, node, snap, _aok)   # …and every server whose own host is Auto (1.8.14 card 6)
+        _tq, _tquit = _ingress_proxies(nid, node, snap, _aok) if node.get("endpoint_host_prev") or node.get("turn_auto") else ([], [])   # …and its proxies (§21.3)
+        if _moved or _amv or _tq or _tquit:
             with contextlib.suppress(Exception):
                 nodes_save(Handler.deps["nodes_path"], nodes)
             with contextlib.suppress(Exception):
@@ -41566,10 +41741,19 @@ class Handler(BaseHTTPRequestHandler):
                               node.get("name", nid), "%s → %s" % _moved[:2] + (" (%s)" % ", ".join(_all) if _all else ""))
                 elif _tq:                                # a proxy asked after the move (it was stopped or busy then)
                     ev_append(Handler.deps["roster_path"], "node", nid, "Moving turn-proxy to the ingress address",
-                              node.get("name", nid), "→ %s (%s)" % (node.get("endpoint_host"), ", ".join(_tq)))
+                              node.get("name", nid), "→ %s (%s)" % (node.get("endpoint_host") or _auto_host(node, snap), ", ".join(_tq)))
+                if _amv:
+                    ev_append(Handler.deps["roster_path"], "node", nid, "Servers on Auto moved to the node's address",
+                              node.get("name", nid), "→ %s (%s)" % (_amv[0], ", ".join(_amv[1])))
+                    if _amv[2]:
+                        ev_append(Handler.deps["roster_path"], "node", nid, "RAW-IP turned off: another server has it on this address",
+                                  node.get("name", nid), ", ".join(_amv[2]))
+                if _mca and (_mcn := _mcalls_cut_names(roster_load(Handler.deps["roster_path"]), nodes, nid, _mca, snap)):
+                    ev_append(Handler.deps["roster_path"], "node", nid, "Calls from the server: these devices need the new MRTT link",
+                              node.get("name", nid), _mcn)
                 if _tquit:                               # asked INGRESS_TP_TRIES times and still on the old address
                     ev_append(Handler.deps["roster_path"], "node", nid, "Could not move turn-proxy to the ingress address",
-                              node.get("name", nid), "→ %s (%s)" % (node.get("endpoint_host"), ", ".join(_tquit)))
+                              node.get("name", nid), "→ %s (%s)" % (node.get("endpoint_host") or _auto_host(node, snap), ", ".join(_tquit)))
         if node.pop("uninstalled", None) is not None:   # node is back (re-installed with the same token) → clear the grey "Uninstalled" tag
             nodes_save(Handler.deps["nodes_path"], nodes)
         # ACK the explicit WDTT removals: once the node stops reporting an instance it has done the delete, so the

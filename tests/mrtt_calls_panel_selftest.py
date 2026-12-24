@@ -11,6 +11,8 @@ HTTP, a node that syncs to it, swg-sub's functions in-process, the link builders
                certificate's; a later red check leaves the links alone, and the name is fixed; what is only under way is no alarm
   [5] ask      a save that moves devices is refused with the count and names until confirmed: the server's, its address, a device's, a
                group's members, a group's removal, the setup's removal; one that moves nobody is not asked
+  [5b] Auto    an MRTT server whose host is «Auto» (card 6): the node's address changed by a save asks, once; confirmed, the grants
+               name the new one from the next sync; moved by itself (nothing to ask), one event names who needs the new link
   [6] grants   every working password with the address its link names, whatever the device was given; blocked and expired ones without
   [7] account  relayed until the node reports its id, in memory only
   [8] builders the MRTT link and Rawline's profile with sa; without it byte for byte as before
@@ -57,6 +59,9 @@ PLANTS = {
     "alias-forgotten": ("[4]", "panel", ' or r.get("alias") is True)', ")"),
     "ask-address": ("[5]", "panel", '("mrtt_calls" in body or "listen" in body) and mcalls_sa(nodes[nid])', '("mrtt_calls" in body) and mcalls_sa(nodes[nid])'),
     "ask-host": ("[5]", "panel", "            if _mcr:   ", "            if False:   "),
+    "auto-unasked": ("[5b]", "panel", "    _auto_follow(nodes, nid, nd, snap, True)\n    return dict(nodes", "    return dict(nodes"),
+    "auto-asks-twice": ("[5b]", "panel", "_mcalls_linked(_mcr, _auto_rehearse(nodes, nid, _sn), nid), ", "_mcalls_linked(_mcr, nodes, nid), "),
+    "auto-silent": ("[5b]", "panel", "                if _mca and (_mcn := ", "                if False and (_mcn := "),
     "port-free": ("[3]", "panel", '        add(53, perr("MRTT calls from the server")) ', "        pass "),
     "ask-account": ("[9]", "panel", '        if give.get("remove") and body.get("confirm_calls") is not True: ', "        if False: "),
     "old-line-keeps": ("[11]", "panel", '        if inst.get("line") != "mrtt":\n            inst.pop("mrtt_calls", None) ', '        if inst.get("line") not in ("mrtt", "2.1", "", None):\n            inst.pop("mrtt_calls", None) '),
@@ -193,9 +198,9 @@ REPLY = {}                                                         # each node's
 REP = {"a": {}, "b": {}, "two": {}, "plain": {}, "old": None}      # each node's own report (None: a noded that cannot)
 
 
-def sync(n, runs=None):
+def sync(n, runs=None, ips=None):
     nd = json.load(open(NODES)).get(n) or {}
-    snap = {"generated_at": int(time.time()), "kind": "docker", "node_ips": ["203.0.113.%d" % (sorted(REP).index(n) + 1)], "interfaces": {},
+    snap = {"generated_at": int(time.time()), "kind": "docker", "node_ips": ips or ["203.0.113.%d" % (sorted(REP).index(n) + 1)], "interfaces": {},
             "csqtt_lines": ["2.1", "2.5", "mrtt"], "csqtt_gives": True,
             "csqtt": [{"iface": i, "line": runs or c.get("line"), "listen": c.get("listen"), "version": "2.6"} for i, c in (nd.get("csqtt") or {}).items()]}
     if REP[n] is not None:
@@ -385,6 +390,34 @@ try:
     check("confirmed: done, and the devices moved", g5[0] == 200 and sub_sa("p2") != "", g5)
     rm = req("/api/mrtt/calls", {"node": "a", "remove": True})
     check("the setup's removal: refused, still there", key(rm) == "mrtt_calls_move" and rm[1]["data"]["off"] == 4 and "mrtt_srv" in store()["a"], rm)
+
+    section("[5b] a host on Auto")
+    S(mrtt_calls={"def": "own", "except": [{"who": {"peers": ["p1"]}, "calls": "server"}]}, confirm_calls=True)
+    NEED = "Calls from the server: these devices need the new MRTT link"
+    evs = lambda: [e for e in (json.loads(x) for x in open(os.path.join(state, "events.jsonl"))) if e.get("verb") == NEED]
+    at = lambda: store()["a"]["csqtt"]["csqtt1"]["listen"]
+    gr = lambda r: (((r or {}).get("grants") or {}).get("pw-one") or {}).get("peer")
+    a1 = S(listen="0.0.0.0:46001", host_auto=True)
+    check("Auto picked, the address its links carry stays: not asked", a1[0] == 200 and at() == "a.example.com:46001" and store()["a"]["csqtt"]["csqtt1"].get("host_auto") is True, (a1, at()))
+    Ad = lambda h, **k: req("/api/nodes/update", dict({"id": "a", "endpoint_host": h}, **k))
+    a2 = Ad("other.example.com")
+    check("the node's address changed in Settings: asked with the one device it cuts, nothing saved", key(a2) == "mrtt_calls_move"
+          and [a2[1]["data"].get(k) for k in ("to", "off", "cut")] == [0, 0, 1] and store()["a"]["endpoint_host"] == "a.example.com", a2)
+    a3 = Ad("other.example.com", confirm_calls=True); a4 = Ad("other.example.com")
+    check("confirmed: saved; the same address once more before the node's next sync: not asked again", a3[0] == a4[0] == 200, (a3, a4))
+    was = sub_sa("p1"); w = sync("a")
+    check("the next sync: the record and the grant name the new address together, the link's sa is the same", at() == "other.example.com:46001"
+          and gr(w) == "other.example.com:46001" and was == sub_sa("p1") != "", (at(), gr(w)))
+    e1 = evs(); sync("a")
+    check("…one event names the device, and no more", len(e1) == len(evs()) == 1 and "Ann · phone pw-one" in str(e1) and "pw-two" not in str(e1), e1)
+    s_ = store(); s_["a"].update(endpoint_host="8.8.8.8", endpoint_host_auto=True); s_["a"]["csqtt"]["csqtt1"]["listen"] = "8.8.8.8:46001"; json.dump(s_, open(NODES, "w"))
+    w0 = [gr(sync("a", ips=["8.8.8.8"])), len(evs())]
+    for _i in range(P.INGRESS_FOLLOW_SYNCS):
+        w = sync("a", ips=["8.8.4.4"])
+    check("the box's address moved by itself: the grant follows, and the event says who needs the new link", w0 == ["8.8.8.8:46001", 1] and gr(w) == at() == "8.8.4.4:46001"
+          and len(evs()) == 2 and "Ann · phone pw-one" in str(evs()[-1]), (w0, gr(w), at(), evs()))
+    Ad("a.example.com", confirm_calls=True); S(listen="0.0.0.0:46001", host_auto=False, confirm_calls=True); sync("a")
+    check("Auto off again: its own host", at() == "0.0.0.0:46001" and "host_auto" not in store()["a"]["csqtt"]["csqtt1"], at())
 
     section("[6] the grants")
     S(mrtt_calls=None, confirm_calls=True)
