@@ -233,7 +233,7 @@ PERTURBATIONS = {
     "csqguard": ("js/turn.js", 'width=${720} dirtyRef=${dirtyRef} closeRef=${closeRef}\n', 'width=${720}\n'),
     "arpw": ("js/turn.js", "snap && !snap.csqtt_ar_pw ?", "snap && !snap.csqtt_arpw ?"),
     # [B17] (S13, the S7 backlog): the server sheet's click-only edits judged against the opened state; a no-op Own rule
-    "csqclick": ("js/turn.js", " || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);", " || (gHere && g.dirty);"),   # csqtt-26 added the guard's draft
+    "csqclick": ("js/turn.js", " || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty) ||", " || (gHere && g.dirty) ||"),   # csqtt-26 added the guard's draft
     "arxnoop": ("js/turn.js", "const key = JSON.stringify(arxEntry(sel, own, ar));", "const key = JSON.stringify([sel, own, own ? arBody(ar) : null]);"),
     # [B18]: the dial-in sheet offers "Connect from" (a source for an exit that dials nothing), as a dial-out one does
     "dialsrc": ("js/screen-settings.js", '      ${isDialin || isSocks || isMasque || fill ? null : html`<div class="field"><label>${T("Connect from")}</label>',

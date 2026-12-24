@@ -250,7 +250,7 @@ PLANTS = {   # (file, anchor, replacement)
         return "current" if bk == blessed else "stale"'''),
     "resync-unbuildable": ("panel", '            more = {"resync": True} if r["kind"].rebuildable(r["src"], ivk) else {}',
                       '            more = {"resync": True}'),
-    "fo-order": ("panel", ''',\n                  "iface_order", "turn_order")''', ''')'''),
+    "fo-order": ("panel", '''                  "iface_order", "turn_order")''', '''                  )'''),
     "ip-dial": ("panel", '''if _fo_dials_ip(_h) and (_h or isinstance(snaps[aid], dict)):''', '''if False:'''),
     "ip-dial-noreport": ("panel", '''if _fo_dials_ip(_h) and (_h or isinstance(snaps[aid], dict)):''', '''if _fo_dials_ip(_h):'''),
     "ip-dial-literal": ("panel", '''if _fo_dials_ip(_h) and (_h or isinstance(snaps[aid], dict)):''', '''if _fo_dials_ip(_h) and isinstance(snaps[aid], dict):'''),
