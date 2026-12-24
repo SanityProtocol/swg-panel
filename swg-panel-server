@@ -43732,6 +43732,7 @@ class Handler(BaseHTTPRequestHandler):
         _carry = node_networks(roster, _rid, snap)["carry"] if (_share_any or (_routes_any and _dr_on)) else {}
         _nshare = net_share_for_node(roster, _rid, _carry, snap) if _share_any else []
         _dreach = dev_reach_for_node(roster, node, _rid, snap, _carry, _promo) if _dr_on else {}
+        _fown = lambda: _fwd_own(Handler.deps, nodes, nid)      # the ports of swg on THIS box, a failover node's too: its own id, no roster
         # Bind the two self-contained desired sets once: the removal lists below subtract them, so an iface name the
         # operator has reused can never be sent as "remove this" and "run this" in the same reply.
         # The panel-wide fallback VK link, resolved HERE so both families authorise exactly what the operator's
@@ -43789,7 +43790,7 @@ class Handler(BaseHTTPRequestHandler):
                                 # DEVICE ACCESS: only while some interface here is not at Everyone and the node can enforce it (D1).
                                 **({"dev_reach": _dreach} if _dreach else {}),
                                 # OPEN PORTS: rows that lead to a device — only while there is one here, and to a node that can (D1).
-                                **({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, lambda: _fwd_own(Handler.deps, nodes, nid))) else {}),
+                                **({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, _fown)) else {}),
                                 # SPEED LIMITS (docs/LIMITS-PLAN.md §3.4): only while a limit lands on this node — none, no key.
                                 **({"limits": _lims} if (_lims := limits_for_node(roster, _rid, desired, snap)) else {}),
                                 "iface_vault_pub": _ivk_pub,     # operator vault public key — node seals its interface keys to it

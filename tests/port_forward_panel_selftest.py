@@ -48,7 +48,7 @@ PLANTS = {   # name: (old text, planted text)
     "wire-old":     ('    if not isinstance(nd, dict) or not nd.get("fwd"):\n        return []\n', ''),
     "wire-dup":     ('            if hit:\n                why = "dup:" + hit\n            else:', '            if False:\n                why = "dup:" + hit\n            else:'),
     "wire-cut":     ('        if not first:\n            why = "cut"\n', '        if not first:\n            ip = "10.9.0.2"\n'),
-    "wire-unsent":  ('**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, lambda: _fwd_own(Handler.deps, nodes, nid))) else {}),', ''),
+    "wire-unsent":  ('**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, _fown)) else {}),', ''),
     "view-stale":   ('            elif not fresh(nid):\n                e["st"] = "offline"\n', ''),
     "view-mirror":  ('            if m:\n                e["mirror"] = m\n', ''),
     "claim-none":   ('    for p, who in (() if skip == FWD_ROWS else _fwd_claims(deps, nodes, nid).items()):   # a port', '    for p, who in ():   # a port'),
@@ -180,7 +180,7 @@ def checks(src, ok):
     ok(judged(r) == [("p1", 8081, "cut"), ("p1", 8082, "cut"), ("p2", 8081, "")], "[3] a blocked device's ports close, and hold nothing (%s)" % judged(r))
     r["peers"]["p1"].pop("disabled"); r["peers"]["p1"]["routes"] = []
     ok(("p1", 8082, "not_carried") in judged(r) and len(wire(r)) == 1, "[3] an address no longer behind it closes (%s)" % judged(r))
-    call = '**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, lambda: _fwd_own(Handler.deps, nodes, nid))) else {}),'
+    call = '**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, _fown)) else {}),'
     ok(src.count(call) == 1, "[3] the key is in the sync reply only while there is a row")
     # [4]
     D, RP = world(P)
