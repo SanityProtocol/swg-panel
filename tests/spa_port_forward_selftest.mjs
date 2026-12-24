@@ -90,7 +90,7 @@ try {
   const keys = new Set([...ports.matchAll(/\bT\("((?:[^"\\]|\\.)+)"/g)].map(m => m[1]));
   const py = between(panel, "def _fwd_own(", "def _fwd_holder(") + between(panel, "def _fwd_claims(", "def _snap_local(") + between(panel, "def forward_clean(", "def _fwd_at(");
   for (const m of py.matchAll(/(?:perr\(|no\("\w+", |no\(k, |"error": )"((?:[^"\\]|\\.)+)"/g)) keys.add(m[1]);
-  for (const k of ["act|Opened a port", "act|Changed an open port", "act|Closed a port", "Open ports that close with this: {list}."]) keys.add(k);
+  for (const k of ["Opened a port", "Changed an open port", "Closed a port", "Open ports that close with this: {list}."]) keys.add(k);
   const missing = [...keys].filter(k => !RU[k]);
   check("a line for each of " + keys.size + " strings", keys.size > 60 && missing.length === 0, missing);
   const srv = [...keys].filter(k => /сервер/i.test(RU[k] || ""));

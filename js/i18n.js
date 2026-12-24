@@ -265,7 +265,6 @@ const shown = () => _shown || (_shown = {
   "Created peer": () => T("act|Created device"), "Created WDTT peer": () => T("act|Created WDTT device"),
   "Created csqtt peer": () => T("act|Created csqtt device"), "Deleted peer": () => T("act|Deleted device"),
   "Renamed peer": () => T("act|Renamed device"), "Edited peer config": () => T("act|Edited device config"),
-  "Opened a port": () => T("act|Opened a port"), "Changed an open port": () => T("act|Changed an open port"), "Closed a port": () => T("act|Closed a port"),
   "Assigned peer": () => T("act|Assigned device"), "Unassigned peer": () => T("act|Unassigned device"),
   "Adopted peer": () => T("act|Adopted device"), "Corrected peer address": () => T("act|Corrected device address"),
   "Rotated csqtt peer password": () => T("act|Rotated csqtt device password"),
