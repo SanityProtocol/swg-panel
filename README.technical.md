@@ -319,6 +319,17 @@ interface's subnet, so the node translates the clients of its other interfaces t
 (one `MASQUERADE` rule per network, `swg-net-snat:` in `nat POSTROUTING`); the device's own interface is not translated,
 and who may reach the network is decided before the translation.
 
+**A port of the server that leads to a device.** **Open ports**, in a WireGuard or AmneziaWG device's window, opens a TCP or
+UDP port of one of its nodes and sends each connection to the device, or to an address in a network behind it. The visitor
+needs no VPN; the port lets in the IPv4 addresses you list, or anyone. The node does it with one nft table, `ip swg_portfwd`
+(`nat` `dnat` and `masquerade`, one conntrack mark bit), and one `ip rule` at 6879 that sends the replies out by the main
+table. The visitor always appears as the node's address on the device's interface, so the answers come back through the
+tunnel whatever the device's config routes. A port that a program or a container on the node already holds stays theirs and
+is reported as taken. Closing a port, blocking the device or its expiry ends the connections open through it. The port opens
+on the node's default-route interface only: a client of the VPN does not reach it by the node's public address, and a
+hosting provider's own firewall has to be opened there. A failover node opens the same ports. One port a row, IPv4 only, up
+to 16 a device; a node in Docker without host networking, and one older than 1.8.14, cannot open any.
+
 **Who reaches a network.** Without a share, everyone on the node. With one, only the device's owner and the users
 and groups it names, each until a date or for good. The node enforces it with one nft table, `inet swg_share`, in
 prerouting; dates are kernel timeouts, so a grant lapses on time even with the panel unreachable. A node too old to

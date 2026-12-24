@@ -419,6 +419,7 @@ function reconcile(roster, stats, now, cfg) {
       unassigned: !user,
       sub_hide: Array.isArray(p.sub_hide) ? p.sub_hide : [],   // config kinds the operator keeps OFF this peer's subscription page
       routes: Array.isArray(p.routes) ? p.routes : [],         // networks behind this device (docs/NETWORKS-PLAN.md §6)
+      forwards: Array.isArray(p.forwards) ? p.forwards : [],   // ports of its nodes that lead here (docs/PORT-FORWARD)
       share: (p.share && typeof p.share === "object" && !Array.isArray(p.share)) ? p.share : null,   // who may reach them (§15); null = everyone on the node
       // ⚠️ CARRIED OR THE BROWSER HALF IS DEAD. This rebuild is a whitelist, exactly like peer_set's on the panel, and a
       // field it does not name simply does not exist in the SPA — every `peer.private` test read undefined, so the

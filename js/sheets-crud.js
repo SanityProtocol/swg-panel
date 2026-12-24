@@ -543,6 +543,9 @@ export function AddTargetSheet({ peer, back, child }) {
   const netDev = peer.title || ((peer.user_id && Store.user(peer.user_id)) || {}).name || T("This device");
   const netsAdded = nets.length > 0 && added.some(needsIp);
   const netsGone = nets.length ? removed.filter(t => !isSelfContainedKind(targetType(t))) : [];
+  // an open port goes with the device's last WireGuard / AmneziaWG connection on its server, and does not come back with it
+  const portsGone = (peer.forwards || []).filter(r => removed.some(t => t.node === r.node && !isSelfContainedKind(targetType(t)))
+    && !chosen.some(c => c.node === r.node && needsIp(c)));
   const limGone = removed.filter(t => limClean(t.limits));   // R7: a deployment's own limit goes with it; added back, it has none
 
   // a refusal as the operator reads it: which deployment, which change, and why
@@ -675,6 +678,7 @@ export function AddTargetSheet({ peer, back, child }) {
         ${limGone.length ? html`<div class="notice warn"><${Ic} i="gauge"/><span>${limGone.length === 1
             ? T("Removing {target} removes its own speed limit. Added again, it starts without one.", { target: limGone[0].iface + " · " + Store.nodeName(limGone[0].node) })
             : T("Removing {targets} removes their own speed limits. Added again, they start without one.", { targets: limGone.map(t => t.iface + " · " + Store.nodeName(t.node)).join(", ") })}</span></div>` : null}
+        ${portsGone.length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Open ports that close with this: {list}.", { list: portsGone.map(r => r.port + " · " + Store.nodeName(r.node)).join(", ") })}</span></div>` : null}
         ${netsAdded ? html`<div class="notice warn"><${Ic} i="network"/><span>${peer.share
             ? T("{device} carries {nets}. On a node you add, they're carried there too — for the same people as now.", { device: netDev, nets: nets.join(", ") })
             : T("{device} carries {nets}. On a node you add, they're carried there too, and every device on that node can reach them. Open Networks to limit who.", { device: netDev, nets: nets.join(", ") })}</span></div>` : null}
@@ -1235,6 +1239,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     </div>
     ${(hasKeyed && !loaded) ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>` : null}
     ${(hasKeyed && loaded && !editable) ? html`<${VaultUnlockPanel}/><div class="notice warn"><${Ic} i="warn"/><span>${T("The client's private key isn't available, so DNS / MTU / routing can't be rebuilt")}${Store.storeConfigs ? "" : T(" (enable store_configs, or edit right after creating)")}${T(". Title and address can still change.")}</span></div>` : null}
+    ${hasKeyed ? html`<${PortsField} pid=${peer.id}/>` : null}
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
 }
@@ -1780,9 +1785,8 @@ function netProbeRefused(b, node, addr) {
   }
 }
 
-function NetProbe({ pid, nid, node, nets, restricted }) {
-  const [addr, setAddr] = useState("");
-  const [port, setPort] = useState("");
+// One node's test for this device: armed, polled until it answers — the Networks window and an open port's both drive it.
+function useProbe(pid, nid) {
   const [test, setTest] = useState(null);       // the panel's view of the latest test on this node
   const [msg, setMsg] = useState(null);          // why a test was not armed, as lines
   const pending = !!test && test.state === "pending";
@@ -1808,11 +1812,11 @@ function NetProbe({ pid, nid, node, nets, restricted }) {
     }, 1500);
     return () => { ok = false; clearInterval(h); };
   }, [pending, test && test.id]);
-  const run = async () => {
-    const a = addr.trim();
+  const arm = async (a, port) => {
+    const node = Store.nodeName(nid);
     setMsg(null);
     try {
-      const r = await api.peerNetworkProbe({ peer_id: pid, node: nid, addr: a, ...(port.trim() ? { port: port.trim() } : {}) });
+      const r = await api.peerNetworkProbe({ peer_id: pid, node: nid, addr: a, ...(port ? { port } : {}) });
       if (r && r.ok) { setTest(r.data); return; }
       // ⚠️ A refused attempt clears the last answer. Left on screen, "nothing is at 192.168.50.99" sat directly above
       // "192.168.1.1 isn't in a network…" and read as the new address's result — seen in the real sheet, not predicted.
@@ -1820,6 +1824,14 @@ function NetProbe({ pid, nid, node, nets, restricted }) {
       setMsg(r && r.why ? netProbeRefused(r, node, a) : [srvText(r) || T("Couldn't start the test.")]);
     } catch (e) { setTest(null); setMsg([T("Couldn't start the test.")]); }
   };
+  return { test, pending, msg, arm };
+}
+
+function NetProbe({ pid, nid, node, nets, restricted }) {
+  const [addr, setAddr] = useState("");
+  const [port, setPort] = useState("");
+  const { test, pending, msg, arm } = useProbe(pid, nid);
+  const run = () => arm(addr.trim(), port.trim());
   // The sheet turns Enter into Save unless an input owns the key (data-enter="self"): here Enter runs the test.
   const key = e => { if (e.key === "Enter") { e.preventDefault(); if (!pending && addr.trim()) run(); } };
   const says = test && !pending ? netProbeSays(test, node) : null;
@@ -1838,6 +1850,167 @@ function NetProbe({ pid, nid, node, nets, restricted }) {
     ${says && says[2] ? html`<div class="netwhy">${says[2]}</div>` : null}
     ${msg ? msg.map(m => html`<div class="netwhy">${m}</div>`) : null}
   </div>`;
+}
+
+// ── OPEN PORTS (docs/PORT-FORWARD): a port of a server that leads to this device, or to an address in a network behind it ──
+// The rows come from /api/peers/forwards while a sheet that shows them is open, never on the 5 s poll. The server that does the
+// work is the one that says how a port stands, so the window stays open after «Open port» and shows its answer.
+function usePorts(pid, on) {
+  const [d, setD] = useState(null);
+  const load = async () => {
+    try { const r = await api.peerForwards({ peer_id: pid }); if (r && r.ok) setD(r.data); } catch (_) { /* the next tick asks again */ }
+  };
+  useEffect(() => { if (!on) return; load(); const h = setInterval(load, 3000); return () => clearInterval(h); }, [pid, on]);
+  return [d, load];
+}
+const portKey = r => r.node + "|" + r.port + "|" + r.proto;
+const PORT_PROTO = { tcp: "TCP", udp: "UDP", both: "TCP + UDP" };   // i18n-keys: protocol names
+const portTo = r => (r.to || T("this device")) + ":" + r.to_port;
+
+// What usually answers on this port of the computer — only the ones that are guessed at once they are open to everyone.
+export const portRisk = p => ({ 22: "SSH", 23: "Telnet", 139: T("shared folders"), 445: T("shared folders"), 1433: T("a database"), 3306: T("a database"),
+  5432: T("a database"), 6379: T("a database"), 27017: T("a database"), 3389: T("remote desktop"), 5900: T("remote desktop"),
+  21118: T("remote desktop") })[p] || "";
+
+// → [dot, sentence, amber?] for one row. «Open on this server»: a hosting firewall, or a forward someone made by hand there, is
+// out of the panel's sight — the hint in the window says to try it from outside.
+export function portSays(r) {
+  const o = { node: Store.nodeName(r.node), port: r.port, by: r.by || "", addr: r.to || "" };
+  const mir = (r.mirror || []).length ? " " + T("On the failover node {nodes} it is not open.", { nodes: namedFew(r.mirror.map(n => Store.nodeName(n))) }) : "";
+  switch (r.st) {
+    case "open": return r.src === "any" ? ["on", T("Open on the server to anyone on the internet.") + mir, true]
+      : ["on", T("Open on the server for {who}.", { who: namedFew(r.src || []) }) + mir, !!mir];
+    case "taken": return ["blocked", (r.by ? T("Closed: port {port} on {node} is used by {by}. Free it, or choose another port.", o)
+      : T("Closed: port {port} on {node} is used by another program. Free it, or choose another port.", o)) + mir, true];
+    case "failed": return ["blocked", T("Closed: {node} couldn't open it. Its log says why.", o) + mir, true];
+    case "cut": return ["off", T("Closed while the device is blocked or expired."), false];
+    case "not_carried": return ["blocked", T("Closed: this device doesn't carry {addr} on {node} now. See Networks.", o), true];
+    case "dup": return ["blocked", T("Closed: port {port} on {node} already leads to {by}.", o), true];
+    case "old": case "bridge": return ["blocked", portNodeWhy(r.st, o.node), true];
+    case "offline": return ["off", T("{node} isn't syncing, so how the port stands is unknown.", o), false];
+    default: return ["off", T("Opening: {node} picks it up in a few seconds.", o), false];
+  }
+}
+const portNodeWhy = (why, node) => why === "offline" ? T("{v1} hasn't reported to this panel yet. Try again once it's online.", { v1: node })
+  : why === "bridge" ? T("{v1} runs in Docker without host networking: Docker gives out its ports, so none can be opened from here.", { v1: node })
+  : why === "old" ? T("{v1} runs an older version that can't open ports. Update it.", { v1: node }) : "";
+
+// The section in Edit device, under its connections.
+function PortsField({ pid }) {
+  const [d] = usePorts(pid, true);
+  const rows = (d && d.rows) || [];
+  return html`<div class="field"><label>${T("Open ports")}</label>
+    ${rows.length ? html`<div class="ports">${rows.map(r => { const s = portSays(r); return html`<div class="portrow" key=${portKey(r)}>
+      <span class=${"condot " + s[0]}></span>
+      <div class="portway"><span style=${"color:" + (Store.nodeColor(r.node) || "var(--ink)")}>${Store.nodeName(r.node)}</span><span>${T("port {port}", { port: r.port })}</span><span class="faint">${PORT_PROTO[r.proto]}</span><${Ic} i="arrow"/><span class="mono">${portTo(r)}</span></div>
+      <button type="button" class="btn btn-ghost btn-mini" onClick=${() => openPort(pid, r)}>${T("Edit")}</button>
+      <div class=${"portsay" + (s[2] ? " warn" : "")}>${s[1]}</div></div>`; })}</div>` : null}
+    <button type="button" class="btn btn-ghost btn-mini" disabled=${!d} onClick=${() => openPort(pid, null)}><${Ic} i="plus"/> ${T("Open port")}</button>
+    <div class="hint">${T("A connection to a port of the server arrives at this device, or at an address in a network behind it. Whoever connects needs no VPN.")}</div></div>`;
+}
+
+function openPort(pid, row) { pushModal(html`<${PortSheet} pid=${pid} row=${row}/>`); }
+
+function PortSheet({ pid, row }) {
+  useStore();
+  const [d, load] = usePorts(pid, true);
+  const [was, setWas] = useState(row);                        // the stored row this window edits; null = a new one
+  const blank = { node: "", port: "", proto: "tcp", net: false, to: "", to_port: "", any: false, src: "" };
+  const from = r => r ? { node: r.node, port: String(r.port), proto: r.proto, net: !!r.to, to: r.to || "", to_port: String(r.to_port),
+    any: r.src === "any", src: Array.isArray(r.src) ? r.src.join(", ") : "" } : blank;
+  const [f, setF] = useState(() => from(row));
+  const [err, setErr] = useState(null);                       // {field, text}
+  const [busy, setBusy] = useState(false);
+  const dirtyRef = useRef(false), cleanRef = useRef(null), closeRef = useRef(null);
+  const set = o => { setErr(null); setF(x => ({ ...x, ...o })); };
+  const nodes = (d && d.nodes) || [];
+  const nid = f.node || ((nodes.find(n => !n.why) || nodes[0] || {}).node || "");
+  const here = nodes.find(n => n.node === nid) || { why: "", nets: [], ip: "", at: "" };
+  const name = Store.nodeName(nid);
+  const dirty = JSON.stringify(f) !== JSON.stringify(from(was));
+  dirtyRef.current = dirty;
+  const live = was && ((d && d.rows) || []).find(r => portKey(r) === portKey(was));
+  const says = live ? portSays(live) : null;
+  const risk = portRisk(+f.to_port);
+  const wasKey = was ? { node: was.node, port: was.port, proto: was.proto } : null;
+  const send = async () => {
+    setBusy(true); setErr(null);
+    const next = { node: nid, port: f.port.trim(), proto: f.proto, to: f.net ? f.to.trim() : "", to_port: f.to_port.trim(),
+      src: f.any ? "any" : f.src.split(/[\s,;]+/).filter(Boolean) };
+    if (f.net && !next.to) { setBusy(false); setErr({ field: "to", text: T("Enter the address of the computer behind this device.") }); return; }
+    try {
+      const r = await api.peerUpdate({ peer_id: pid, forward: { was: wasKey, row: next } });
+      const kept = r && r.ok && (((r.data || {}).forwards) || []).find(x => x.node === nid && x.port === +next.port && x.proto === next.proto);
+      if (kept) { setWas(kept); setF(from(kept)); if (cleanRef.current) cleanRef.current(); load(); Store.poll(); }
+      else setErr({ field: (r && r.field) || "", text: srvText(r) || T("The port wasn't saved.") });
+    } catch (_) { setErr({ field: "", text: T("The port wasn't saved.") }); }
+    finally { setBusy(false); }
+  };
+  const shut = () => pushModal(html`<${ConfirmSheet} title=${T("Close port {port}?", { port: was.port })} confirmLabel=${T("Close port")} danger=${true}
+    body=${T("Connections open through it now are cut within a few seconds.")}
+    onConfirm=${async () => {
+      const r = await api.peerUpdate({ peer_id: pid, forward: { was: wasKey, row: null } });
+      if (r && r.ok) { dirtyRef.current = false; toast(T("Port closed."), "ok"); closeModals(2); Store.poll(); }
+      else toast(srvText(r) || T("The port wasn't saved."), "err");
+    }}/>`);
+  const pick = (opts, on, fn, label) => html`<div class="dpsw netsw" role="radiogroup" aria-label=${label}>${opts.map(([k, w]) => html`<button type="button" role="radio"
+    aria-checked=${on === k} class=${on === k ? "on" : ""} onClick=${() => fn(k)}>${w}</button>`)}</div>`;
+  const bad = k => err && err.field === k ? " bad" : "";
+  const say = (...ks) => err && ks.includes(err.field) ? html`<div class="formmsg err portmsg">${err.text}</div>` : null;
+  return html`<${Sheet} title=${was ? T("Port {port} · {node}", { port: was.port, node: Store.nodeName(was.node) }) : T("Open port")} width=${620} dirtyRef=${dirtyRef} cleanRef=${cleanRef} closeRef=${closeRef}
+    subject=${{ kind: "peer", id: pid }}
+    foot=${html`<${Fragment}>${was ? html`<button class="btn btn-danger" disabled=${busy} onClick=${shut}>${T("Close port")}</button>` : null}<span class="grow"></span>
+      <button class="btn btn-ghost btn-dismiss" onClick=${() => (closeRef.current ? closeRef.current() : closeModal())}>${was && !dirty ? T("Close") : T("Cancel")}</button>
+      ${was && !dirty ? null : html`<button class="btn btn-primary" disabled=${busy || !d || !!here.why || !f.port.trim() || !f.to_port.trim()} onClick=${send}>${busy ? T("saving…") : was ? T("Save") : T("Open port")}</button>`}<//>`}>
+    ${says ? html`<div class=${"portlive" + (says[2] ? " warn" : "")}><span class=${"condot " + says[0]}></span><span>${says[1]}</span></div>` : null}
+    <div class="field portfield" data-tracked><label>${T("Port on the server")}</label>
+      ${nodes.length > 1 ? pick(nodes.map(n => [n.node, Store.nodeName(n.node)]), nid, k => set({ node: k }), T("Server")) : null}
+      <div class="portline"><span class="portat"><span style=${"color:" + (Store.nodeColor(nid) || "var(--ink)")}>${name}</span><span class="mono faint">${here.at}</span></span>
+        <input class=${"mono portnum" + bad("port")} value=${f.port} inputmode="numeric" placeholder="8081" aria-label=${T("Port on the server")} autofocus=${!was} onInput=${e => set({ port: e.target.value })}/>
+        ${pick([["tcp", "TCP"], ["udp", "UDP"], ["both", T("Both")]], f.proto, k => set({ proto: k }), T("Protocol"))}</div>
+      ${say("port", "node", "proto")}
+      ${here.why ? html`<div class="notice warn"><${Ic} i="warn"/><span>${portNodeWhy(here.why, name)}</span></div>` : null}</div>
+    <div class="field portfield" data-tracked><label>${T("Where it leads")}</label>
+      ${pick([[false, T("To this device")], [true, T("To an address behind it")]], f.net, k => set({ net: k }), T("Where it leads"))}
+      <div class="portline">${f.net ? html`<input class=${"mono" + bad("to")} value=${f.to} placeholder=${(here.nets[0] || "192.168.1.0/24").replace(/\.\d+\/\d+$/, ".10")} aria-label=${T("Address")} autocomplete="off" spellcheck="false" onInput=${e => set({ to: e.target.value })}/>`
+        : html`<span class="portat mono">${here.ip}</span>`}
+        <input class=${"mono portnum" + bad("to_port")} value=${f.to_port} inputmode="numeric" placeholder="80" aria-label=${T("Port on the computer")} onInput=${e => set({ to_port: e.target.value })}/></div>
+      ${say("to", "to_port")}
+      ${f.net ? html`<div class="hint">${d && !here.nets.length ? T("This device carries no network on {node}. Add one in Networks first.", { node: name })
+        : T("Give the computer this address for good in its router, or one day the port leads to another device.")}</div>` : null}</div>
+    <div class="field portfield" data-tracked><label>${T("Who may connect")}</label>
+      ${pick([[false, T("Only these addresses")], [true, T("Anyone on the internet")]], f.any, k => set({ any: k }), T("Who may connect"))}
+      ${f.any ? html`<div class="notice warn"><${Ic} i="warn"/><span>${risk ? html`<b>${T("Port {port} is usually {what}.", { port: f.to_port.trim(), what: risk })}</b> ` : null}${
+          T("Programs all over the internet look for open ports and guess passwords. Let in only the addresses you need; another port number on the server doesn't protect.")}</span></div>`
+        : html`<input class=${"mono" + bad("src")} value=${f.src} placeholder="198.51.100.7, 203.0.113.0/28" aria-label=${T("Only these addresses")} autocomplete="off" spellcheck="false" onInput=${e => set({ src: e.target.value })}/>
+          <div class="hint">${T("IPv4 addresses or networks, separated by commas: the public address of the place they connect from.")}</div>`}
+      ${say("src", "")}</div>
+    <div class="hint">${T("The computer sees the connection coming from the server, not the visitor's own address. If the hosting has a firewall of its own, open the port there too: the panel can't. IPv4 only.")}</div>
+    ${was && !dirty && live && live.st === "open" ? html`<${PortProbe} pid=${pid} row=${was} at=${here.at} ip=${here.ip} sub=${here.sub}/>` : null}
+  <//>`;
+}
+
+// «Test from the node» for one port: the same test as in Networks, to the row's own address and port. The node sends it from the
+// address a visitor's connection arrives from, so it proves the way from the server to the computer.
+function PortProbe({ pid, row, at, ip, sub }) {
+  const node = Store.nodeName(row.node), addr = row.to || ip, port = row.proto === "udp" ? null : row.to_port;
+  const { test, pending, msg, arm } = useProbe(pid, row.node);
+  const [how, setHow] = useState(false);
+  const mine = test && test.addr === addr && (test.port || null) === port ? test : null;
+  const v = mine && mine.state !== "pending" ? (mine.result || {}).verdict : "";
+  const o = { node, addr, port: port || "" };
+  const says = !v ? null
+    : v === "answered" ? ["on", port ? T("{addr}:{port} answered through {node}.", o) : T("{addr} answered a ping through {node}. A UDP port itself can't be tested.", o)]
+    : v === "refused_port" ? ["blocked", T("{node} reaches {addr}, but nothing there listens on port {port}. Start the program, or correct the port.", o)]
+    : v === "no_answer" && row.to ? ["blocked", T("{node} sent it through the device, which is connected, and {addr} didn't answer. Most often the router doesn't let connections from the tunnel into its network: a Keenetic needs a “Permit” rule for this connection.", o)]
+    : v === "no_answer" ? ["blocked", T("{node} reaches the device, but it didn't answer. A firewall on it may be blocking connections from the tunnel.", o)]
+    : netProbeSays(mine, node);
+  return html`<div class="field portfield" data-tracked><label>${T("Connection test")}</label><div class="netprobe">
+    <button type="button" class="btn btn-ghost" disabled=${pending} onClick=${() => arm(addr, port ? String(port) : "")}>${pending ? T("testing…") : T("Test from the node")}</button>
+    ${says ? html`<div class=${"netgw t-" + says[0]}><span class=${"condot " + says[0]}></span><span>${says[1]}</span></div>` : null}
+    ${msg ? msg.map(m => html`<div class="netwhy">${m}</div>`) : null}
+    ${row.to && says && says[0] !== "on" ? html`<${Disclosure} title=${T("Set up the device's side")} open=${how} onToggle=${() => setHow(x => !x)}><${NetSetup} sub=${sub || "<tunnel-subnet>"}/><//>` : null}
+    <div class="hint">${T("This tests the way from the server to the computer. To check the rest, connect to {at} from outside.", { at: (at || node) + ":" + row.port })}</div></div></div>`;
 }
 
 // ── the far side, per kind of device (docs/NETWORKS-PLAN.md §18) ────────────────────────────────────────────────────────

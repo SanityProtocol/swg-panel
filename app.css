@@ -3880,6 +3880,24 @@ a.tg:hover{filter:brightness(1.25)}
 .netsnip .nixblock{align-self:stretch;margin:0}
 .netgw{display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12.5px;color:var(--dim);margin:6px 0 2px}
 .netgw.on{color:var(--ink-2)}
+/* OPEN PORTS: a row a port — where it comes in, where it leads, and under it how it stands, in the server's own words. */
+.ports{margin-bottom:8px}
+.portrow{display:grid;grid-template-columns:10px minmax(0,1fr) auto;gap:3px 11px;align-items:center;padding:10px 0;border-top:1px solid var(--line)}
+.portrow:first-child{border-top:0;padding-top:2px}
+.portrow .condot,.portlive .condot{animation:none}
+.portway{display:flex;flex-wrap:wrap;align-items:center;gap:3px 9px;font-size:14px;min-width:0;overflow-wrap:anywhere}
+.portway svg{width:14px;height:14px;color:var(--faint);flex:none}
+.portsay{grid-column:2/4;font-size:12.5px;line-height:1.4;color:var(--ink-2)}
+.portsay.warn,.portlive.warn{color:var(--amber)}
+.portlive{display:flex;gap:9px;align-items:flex-start;font-size:13px;line-height:1.45;margin-bottom:14px}
+.portlive .condot{flex:none;margin-top:5px}
+.portline{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.portline .dpsw.netsw{margin:0;flex-wrap:nowrap}
+.portline>input{flex:1 1 12em;min-width:0;width:auto}
+.portline>input.portnum{flex:0 0 6.5em}
+.portat{flex:1 1 12em;min-width:0;display:flex;flex-wrap:wrap;gap:2px 9px;align-items:center;font-size:14px;overflow-wrap:anywhere}
+.portfield .formmsg.portmsg{font-family:var(--sans);margin-top:6px}
+.portfield .notice{margin-top:8px}
 /* P4 — the reachability test. The row is the field's own; the answer uses the gateway line's words and dots, but the
    dot is STILL: a test result is a moment, not a live link, and a pulse would say otherwise. */
 .netprobe{margin:10px 0 4px}
