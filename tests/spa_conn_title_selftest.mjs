@@ -59,7 +59,7 @@ let src = readFileSync(path.join(ROOT, "turn-artifacts.js"), "utf8");
 if (P.order) src = plant(src, 't = t.replace(/\\s+/g, " ").replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g, "")',
   't = t.replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g, "").replace(/\\s+/g, " ")', "order");
 if (P.cap) src = plant(src, "    var cp = Array.from(t);", "    var cp = t.split(\"\");", "cap");
-if (P.seal) src = plant(src, '        + (c.name ? "&name=" + csqttUrlEnc(c.name) : "");', '        + "";', "seal");
+if (P.seal) src = plant(src, 'var pName = c.name ? "&name=" + csqttUrlEnc(c.name) : "";', 'var pName = "";', "seal");
 if (P.turn) src = plant(src, 'fork, listen) || String(title || "");   // blank → the title', 'fork, listen);', "turn");
 if (P.rltag) src = plant(src, 'tag: String(c.name || "") || "MRTT " + String(c.host || ""),', 'tag: "MRTT " + String(c.host || ""),', "rltag");
 vm.runInThisContext(src, { filename: "turn-artifacts.js" });
@@ -142,10 +142,10 @@ const peer = { id: "p1", user_id: "u1", title: "Телефон", csqtt_password:
 let mod;
 if (P.helper) {
   // the helper's own module, planted, loaded from a copy next to it (its relative imports resolve the same)
-  const anchor = 'line: rb.line || "", version: rb.version || "", name: connTitleOf(peer, user, t) };';
+  const anchor = 'line: rb.line || "", version: rb.version || "", name: connTitleOf(peer, user, t),';
   const { writeFileSync, unlinkSync } = await import("node:fs");
   const tmp = path.join(ROOT, "js", "peer-ui.plant-conn-title.js");
-  writeFileSync(tmp, plant(pu, anchor, 'line: rb.line || "", version: rb.version || "" };', "helper"));
+  writeFileSync(tmp, plant(pu, anchor, 'line: rb.line || "", version: rb.version || "",', "helper"));
   try { mod = await import(new URL("file://" + tmp).href); } finally { unlinkSync(tmp); }
 } else mod = await spa("peer-ui.js");
 const t1 = { node: "n1", iface: "csqtt1" }, tw = { node: "n1", iface: "wdtt1" };

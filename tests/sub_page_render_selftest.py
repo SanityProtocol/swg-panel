@@ -647,9 +647,9 @@ if P_NETSROWS:
 if P_WGNOTE:
     perturbed_web('                 note: (t("dlNotesWg") || {})[id + "@" + os] || "" });', '                 });', "a WG / AWG card's own download note")
 if P_WGSCAN:
-    perturbed_web("if (appScans(wcid)) ctrl.zoomTail = wga.app; }", "ctrl.zoomTail = wga.app; }", "the zoom caption names only an app that scans")
+    perturbed_web('if (appScans(wcid) && wcid !== "defaultvpn") ctrl.zoomTail = wga.app; }', "ctrl.zoomTail = wga.app; }", "the zoom caption names only an app that scans")
 if P_WGZOOM:
-    perturbed_web("if (appScans(wcid)) ctrl.zoomTail = wga.app; }", "}", "the enlarged QR names the card's app")
+    perturbed_web('if (appScans(wcid) && wcid !== "defaultvpn") ctrl.zoomTail = wga.app; }', "}", "the enlarged QR names the card's app")
 if P_WGDL:
     perturbed_web('      if (wga) node.appendChild(getAppRow(wga));   // under the server/app name line', '      if (wga) node.appendChild(getAppRow(wgAppList(tgt.type)[0]));   //',
                   "the WG / AWG download row follows the pick")

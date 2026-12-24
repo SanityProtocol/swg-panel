@@ -9,8 +9,8 @@ from the panel. The panel over HTTP (a throwaway one), its functions and swg-nod
   [3] pool       the pool door takes all three kinds; each entry reads its `kind`; a new user gets N of EACH kind the pool
                  holds (the operator, 2026-12-16), fewer where it has fewer; a dead link is replaced by one of its kind;
                  «Add from pool» gives one, of the kind the user holds fewest of
-  [4] check      the alive check asks VK about VK links only: a run skips a Teams / Dion row, a row's Check answers
-                 "unknown" for one without asking (the operator: Teams/Dion checks → 1.8.14)
+  [4] check      the alive check asks VK Teams and Dion about their own links and never VK: a run skips a VK row, a row's Check
+                 answers "unknown" for one without asking (the operator, 1.8.14)
   [5] records    the servers' records (csqtt, WDTT, the one hash) read VK links only — a Teams code is no VK hash
   [6] doors      a device's own vk_hash (API doors) refuses a Teams / Dion link
   [7] gives      a csqtt 2.6 server's sign-in: taken by shape, held in memory only (never nodes.json, never /api/state),
@@ -47,8 +47,8 @@ PLANTS = {
                   "        e = _vk_pool_pick(ps, exclude_urls=links, counts=counts, kind=None)"),
     "add-kindless": ("[3]", "panel", "    return sorted(CALL_KINDS, key=lambda k: (have.count(k), CALL_KINDS.index(k)))",
                      "    return [min(CALL_KINDS, key=lambda k: (have.count(k), CALL_KINDS.index(k)))]"),
-    "check-teams": ("[4]", "panel", ' and _call_kind(e["url"]) == "vk" else "unknown"', ' else "unknown"'),
-    "run-teams": ("[4]", "panel", ' or _call_kind(url) != "vk":   # VK links only', ':   # VK links only'),
+    "check-vk": ("[4]", "panel", '    if kind not in CALL_CHECK_KINDS:\n        return "unknown"', '    if False:\n        return "unknown"'),
+    "run-vk": ("[4]", "panel", 'CALL_CHECK_KINDS = ("teams", "dion")', 'CALL_CHECK_KINDS = ("teams", "dion", "vk")'),
     "vkonly-off": ("[5]", "panel", '    return [x for x in (links or []) if _is_vk_link(x)]', '    return [x for x in (links or []) if isinstance(x, str)]'),
     "isvk-loose": ("[1]", "panel", "    return isinstance(s, str) and _VK_CALL_RE.match(_vk_link_norm(s)) is not None",
                    "    return isinstance(s, str) and bool(s)"),
@@ -72,7 +72,7 @@ PLANTS = {
                    '        vk = _vk_link_norm(fields.get("vk_link"))[:512]           # …in the list'),
     "js-wdtt-own": ("[9]", "js", '    [own].concat(vkList.map(stripVkUrl)).forEach(function (h) {',
                     '    (vkList.length ? [] : [own]).concat(vkList.map(stripVkUrl)).forEach(function (h) {'),
-    "js-wdtt-bad": ("[9]", "js", '    if (own.length < 16 || /[\\s,]/.test(own)) own = "";', '    if (false) own = "";'),
+    "js-wdtt-bad": ("[9]", "js", 'return h.length < 16 || /[\\s,]/.test(h) ? "" : h; }', 'return h; }'),
     "give-unrep": ("[7]", "panel", "    if _csqtt_line_of(inst) == CSQTT_GUARD_LINE and not row:", "    if False:"),
     "give-keepdel": ("[7]", "panel", "            _csqtt_gives_drop(nid, iface)          # card calls", "            pass          # card calls"),
     "hash-rule": ("[5]", "panel", "        if not h or not _VK_HASH_RE.fullmatch(h) or h in out:",
