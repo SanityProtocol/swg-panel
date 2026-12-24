@@ -7,6 +7,8 @@
 #   sudo bash -c "$(curl …)" -- docker host                         → explicit method + role (skips the prompts).
 #   sudo bash -c "$(curl …)" -- update                              → update an install in place.
 #   sudo bash -c "$(curl …)" -- uninstall                           → guided removal.
+#   sudo bash -c "$(curl …)" -- panel-address https://NEW [--pin <sha256>]  → this box's node syncs to its panel at a new
+#                                                                     address (the panel was restored on another server).
 #   (Not `curl … | sudo bash -s …`: sudo-rs, Ubuntu 26.04's sudo, runs a piped script in the background of the terminal,
 #   and its first question freezes it — see _swg_tty_fg below. Already root: drop the `sudo`.)
 #
@@ -218,6 +220,7 @@ ask_yn(){ local p="$1" d="$2" var="$3" v pr   # ask_yn <prompt> <y|n default> <v
   v="${v:-$d}"
   case "$v" in [Yy]*) printf -v "$var" yes;; *) printf -v "$var" no;; esac; _pnl; }
 
+PA_URL=""; PA_PIN=""   # panel-address: the new address, and the certificate's sha256 when no public CA vouches for it
 ACTION=""; METHOD="${METHOD:-}"; ROLE="${ROLE:-}"; ROLE_EXPLICIT=no; HAVE_KEY=no
 ON_CONFLICT="${SWG_ON_CONFLICT:-}"   # convert|keep|abort — the cross-method question's answer, for an unattended run
 PASS=()
@@ -225,7 +228,7 @@ PASS=()
 # does not read — so `-- uninstal`, or an `uninstall` that a phone's copy and paste had changed, ran a full install on
 # the box the operator was removing (client report 2026-11-07). A word right after a flag is that flag's value
 # (`-pass x`, `-domain x`): passed on as before. The switches below take none, so a word after one is a word.
-_bs_words="update uninstall docker bare-metal master host node recovery convert keep abort"
+_bs_words="update uninstall panel-address docker bare-metal master host node recovery convert keep abort"
 # A ref other than main rides INSIDE the command string a message hands back: sudo resets the environment, so SWG_REF in
 # front of it would be dropped, and the URL does not reach the script either — the dev bootstrap would run main's tree
 # (see _ref_from_url). One copy, for the refusal below and the terminal warning further down.
@@ -266,6 +269,8 @@ while [ $# -gt 0 ]; do
   case "$1" in
     update|uninstall)            ACTION="$1"; shift;;
     --update|--uninstall|-update|-uninstall) ACTION="${1##*-}"; shift;;   # the spelling people try first
+    panel-address)               ACTION=panel-address; PA_URL="${2:-}"; shift 2 || shift;;
+    -pin|--pin)                  PA_PIN="${2:-}"; shift 2 || shift;;
     recovery)                    ROLE=node; ROLE_EXPLICIT=yes; export SWG_RECOVER_MENU=1; shift;;   # open the leftover-identity menu directly (even on a box that still has a live node)
     docker)                      METHOD=docker; shift;;
     bare-metal|baremetal)        METHOD=baremetal; shift;;
@@ -308,6 +313,92 @@ if [ "$SWG_TTY" = /dev/null ] && { : </dev/tty; } 2>/dev/null; then
   warn "this terminal cannot be read: the script runs in its background, which \`curl … | sudo bash\` does under sudo-rs (Ubuntu 26.04's sudo). Questions take their defaults, and one that has none stops the run. To answer them, run instead:"
   echo "    $_bs_cmd" >&2
   export SWG_TTY_WARNED=1
+fi
+
+# ── panel-address: this box's node syncs to its panel at a new address ──
+# For a panel restored on another server: its nodes still call the old address, and nothing reaches in to tell them. The
+# token stays the node's own, and nothing is written unless the panel at the new address knows it (whoami), over a
+# connection checked by the pin or by the public CAs. Only then the daemon stops, the address is written where it is read
+# (bare metal: config.json; Docker and NixOS: the learned files, which docker/node-entrypoint.sh reads ahead of the
+# environment) and the daemon starts. Interfaces, peers and keys are not touched. Runs before the fetch: it needs no tree.
+_pa_put(){ local f="$1/$2"; if [ -n "$3" ]; then ( umask 077; printf '%s\n' "$3" > "$f.tmp" ) && mv -f "$f.tmp" "$f"; else rm -f "$f"; fi; }
+_pa_write(){   # _pa_write <state dir> — what _persist_panel_url and _persist_panel_auth of swg-noded write, less the token
+  mkdir -p "$1" && _pa_put "$1" panel-url "$PA_URL" && _pa_put "$1" panel-verify "$_pa_verify" \
+    && _pa_put "$1" panel-fp "$PA_PIN" && rm -f "$1/panel-url-cand"; }
+_pa_ask(){   # _pa_ask <token> — the new panel knows this node, or the run ends here
+  local out rc=0
+  out="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami" "$_pa_verify" "$PA_PIN" 15)" || rc=$?
+  case "$rc" in
+    0) case "$out" in *'"ok": true'*|*'"ok":true'*) return 0;; esac; die "$PA_URL answered, but not as a swg panel. Nothing was changed.";;
+    3) case "$out" in *401*|*403*) die "the panel at $PA_URL does not know this server. Restore the backup there first. If the server was added after that backup, add it on the panel's Nodes page and run the command it shows. Nothing was changed.";; esac
+       die "$PA_URL answered $out. Is it the panel's address, with its port and path? Nothing was changed.";;
+    4) die "$out. Copy the whole command from the panel's Backup page, with --pin if it has one. Nothing was changed.";;
+    *) die "no panel answers at $PA_URL ($out). Nothing was changed.";;
+  esac; }
+if [ "$ACTION" = panel-address ]; then
+  PA_URL="${PA_URL%/}"; PA_PIN="$(printf '%s' "$PA_PIN" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')"
+  [[ "$PA_URL" =~ ^https?://[A-Za-z0-9._-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ || "$PA_URL" =~ ^https?://\[[0-9A-Fa-f:]+\](:[0-9]{1,5})?(/[A-Za-z0-9._~/-]*)?$ ]] \
+    || die "panel-address needs the panel's address, for example: panel-address https://panel.example.org:8443 — nothing was changed."
+  [ -z "$PA_PIN" ] || [[ "$PA_PIN" =~ ^[0-9a-f]{64}$ ]] || die "--pin is not a whole sha256 (64 characters). Copy the whole command from the panel's Backup page. Nothing was changed."
+  _pa_verify=yes; [ -z "$PA_PIN" ] || _pa_verify=no
+  case "$PA_URL" in http://*) _pa_verify=no; PA_PIN=""; warn "$PA_URL is http:// — this node's key travels in clear.";; esac
+  if [ -e /etc/NIXOS ] || grep -qsE '^ID="?nixos"?[[:space:]]*$' /etc/os-release; then
+    echo "NixOS: set these lines in configuration.nix:"
+    echo "    services.swg-node.panelUrl = \"$PA_URL\";"
+    echo "    services.swg-node.verifyPanelTls = $([ "$_pa_verify" = yes ] && echo true || echo false);"
+    echo "    services.swg-node.panelTlsFingerprint = \"$PA_PIN\";"
+    echo "then run (the first removes what the node learned about the old address, which outranks these lines):"
+    echo "    sudo rm -f /var/lib/swg-noded/panel-{url,fp,verify,url-cand}"
+    echo "    sudo nixos-rebuild switch"
+    exit 0
+  fi
+  _pa_cfg="${SWG_AGENT_CONFIG:-/etc/swg-agent/config.json}"; _pa_dir="${SWG_DOCKER_DIR:-/opt/swg-panel-docker}"; _pa_state="${SWG_NODED_STATE:-/var/lib/swg-noded}"
+  _pa_btok=""; _pa_dtok=""; _pa_dock=no
+  if [ -f "$_pa_cfg" ]; then
+    command -v python3 >/dev/null 2>&1 || die "python3 is not on this box, and the node needs it. Nothing was changed."
+    _pa_btok="$(python3 -c 'import json,sys;print((json.load(open(sys.argv[1])).get("panel") or {}).get("token") or "")' "$_pa_cfg")" || die "$_pa_cfg does not read. Nothing was changed."
+  fi
+  if command -v docker >/dev/null 2>&1 && docker inspect swg-node >/dev/null 2>&1; then
+    _pa_dock=yes
+    _pa_dtok="$(head -n1 "$_pa_dir/data/node/panel-token" 2>/dev/null | tr -d '[:space:]' || true)"
+    [ -n "$_pa_dtok" ] || _pa_dtok="$(docker inspect swg-node --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^NODE_TOKEN=//p' | sed -n 1p)"
+    # a Docker box may have no python3 of its own; the node's image has
+    command -v python3 >/dev/null 2>&1 || python3(){ docker exec -i -e SWG_TOK -e SWG_BODY swg-node python3 "$@"; }
+  fi
+  [ -n "$_pa_btok$_pa_dtok" ] || die "there is no swg node on this box. Run the command on each server that carries connections. Nothing was changed."
+  if [ -n "$_pa_btok" ]; then _pa_ask "$_pa_btok"; fi       # every node on the box is known there before the first one changes
+  if [ -n "$_pa_dtok" ]; then _pa_ask "$_pa_dtok"; fi
+  _pa_bad=""
+  if [ -n "$_pa_btok" ]; then
+    systemctl stop swg-noded 2>/dev/null || true            # first: it writes this file too
+    python3 - "$_pa_cfg" "$PA_URL" "$_pa_verify" "$PA_PIN" <<'PACFG' && _pa_write "$_pa_state" || _pa_bad=1
+import json, os, sys
+path, url, verify, fp = sys.argv[1:5]
+with open(path) as f:
+    cfg = json.load(f)
+p = cfg.setdefault("panel", {})
+p["url"], p["verify"] = url, verify == "yes"
+p.pop("fingerprint", None)
+if fp:
+    p["fingerprint"] = fp
+st = os.stat(path)
+fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as f:
+    os.fchown(f.fileno(), st.st_uid, st.st_gid)
+    os.fchmod(f.fileno(), st.st_mode & 0o770)
+    json.dump(cfg, f, indent=2)
+os.replace(path + ".tmp", path)
+PACFG
+    systemctl start swg-noded || _pa_bad=1
+  fi
+  if [ -n "$_pa_dtok" ]; then
+    docker stop swg-node >/dev/null 2>&1 || true
+    _pa_write "$_pa_dir/data/node" || _pa_bad=1
+    docker start swg-node >/dev/null || _pa_bad=1
+  fi
+  [ -z "$_pa_bad" ] || die "the new address could not be written or the node did not start. Is the disk full? Run the same command again."
+  info "this server now syncs to $PA_URL. The panel shows it in a few seconds."
+  exit 0
 fi
 
 # ── refuse on a declaratively managed host, BEFORE the fetch ──
