@@ -399,6 +399,7 @@ export function CsqttAccounts({ node, iface, row, only, post, acct, line, label,
     let r = null;
     try { r = post ? await post({ node, ...body }) : await api.csqttAccount({ node, iface, kind, ...body }); } catch (_) { r = null; }
     setBusy(false);
+    if (r && r.cancelled) return;
     if (!r || !r.ok) { toast(srvText(r) || T("Couldn't send it"), "err"); return; }
     setOpen(""); setVal("");
     toast(body.remove ? T("The server will remove the account with the node's next sync.") : T("The account goes to the server with the node's next sync."), "ok");

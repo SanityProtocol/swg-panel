@@ -10572,6 +10572,7 @@ def _supervised_logs():
     for root in (WDTT_ROOT, CSQTT_ROOT):
         with contextlib.suppress(OSError):
             out += [os.path.join(root, name, "server.log") for name in os.listdir(root)]
+    out += [p for p in (_mcalls_path(u + ".log") for u in MCALLS_UNITS) if os.path.exists(p)]      # MRTT calls from the server
     with contextlib.suppress(OSError):                # …and each SOCKS5 exit's hev
         out += [os.path.join(EXIT_DIR, n) for n in os.listdir(EXIT_DIR) if n.startswith(("s5x-", "wgx-")) and n.endswith(".log")]
         # (…and each MASQUE exit's usque: the only `wgx-*.log` — a WireGuard exit logs nothing here)
@@ -22360,13 +22361,13 @@ def _handover_fork_dirs():
         insts = {}
         with contextlib.suppress(Exception):
             insts = load() or {}
-        for iface in insts:
+        for iface in [*insts, *([".calls"] if root == CSQTT_ROOT else [])]:      # …and MRTT's calls from the server, their VK account in it
             src, dst = os.path.join(other, iface), os.path.join(root, iface)
             if os.path.exists(dst) or not os.path.isdir(src):
                 continue
             with contextlib.suppress(Exception):
                 os.makedirs(root, exist_ok=True)
-                shutil.copytree(src, dst, symlinks=False, ignore=shutil.ignore_patterns("server", "*.log"))
+                shutil.copytree(src, dst, symlinks=False, ignore=shutil.ignore_patterns("server", "*.log", "*.pid"))
                 log(LOG_INFO, "handover: carried %s's state from %s into %s", iface, src, dst)
 
 
@@ -29092,8 +29093,8 @@ def _csqtt_procs():
 def _csqtt_is_server(fl):
     """Do these argv flags belong to a csqtt server? -tun-addr (a WDTT server uses -wg-addr and never -tun-addr) or a csqtt
     path in argv[0]."""
-    if (fl.get("iface") or "").strip() == MCALLS_TUN:
-        return False                     # the helper of MRTT calls (reconcile_mcalls): that program, serving no client
+    if (fl.get("iface") or "").strip() == MCALLS_TUN or os.path.basename(fl.get("_exe") or "") == "mdtt-server":
+        return False                     # the helper and the DNS tunnel of MRTT calls (reconcile_mcalls): they serve no client
     return bool((fl.get("tun-addr") or "").strip() or "csqtt" in (fl.get("_exe") or "").lower())
 
 
@@ -29340,7 +29341,7 @@ def _csqtt_drop_old_error(iface, inst, lines, errors):
     Kept: an error of this pass, a failed fetch that waits for its next try, a switch or a build that was undone."""
     if (iface in NODE_ERRORS and not inst.get("line_failed") and not (lines & set(_CSQTT_RUN_FAILED))
             and not any(e.startswith(iface + ": ") for e in errors)
-            and not any(k[0] in lines and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())
+            and not any(k[0] in lines and not str(k[1]).startswith("mdtt-") and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())
             and _csqtt_up_s(_csqtt_main_pid(iface)) >= 5):
         NODE_ERRORS.pop(iface, None)
 
@@ -29361,9 +29362,10 @@ MCALLS_MIN = (2, 6)         # the first MRTT with the grant path this stands on
 MCALLS_ACCOUNT = "a1"
 MCALLS_RESOLVERS = ("77.88.8.8", "8.8.8.8")                 # 77.88.8.8 is what the app itself falls back to
 MCALLS_CHECK_S, MCALLS_WAIT_S = 1800, 60                    # between checks; while the setup was never green (DNS only)
-_MCALLS_DOMAIN_RE = re.compile(r"(?=.{1,120}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z][a-z0-9-]{0,61}[a-z0-9]\Z")
-_MCALLS = {"st": None, "err": None, "procs": {}, "checks": {}, "thread": None, "wake": threading.Event(), "vk_due": True,
-           "up": {}, "dns_bad": 0, "ready": False, "ips": []}
+MCALLS_RUN = "/opt/swg-mrtt-dns"  # what the tunnel's own user reads: its program and two files, outside every directory that holds a password
+_MCALLS_DOMAIN_RE = re.compile(r"(?=.{1,120}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z]{2,63}\Z")      # the app's own rule
+_MCALLS = {"st": None, "err": None, "procs": {}, "checks": {}, "thread": None, "wake": threading.Event(), "vk_due": True, "up": {},
+           "dns_bad": 0, "vk_bad": 0, "ready": False, "ips": [], "stopped": False, "asked": None, "done": None}
 
 def _mcalls_path(*p): return "/".join((MCALLS_DIR,) + p)
 
@@ -29461,18 +29463,25 @@ def _mcalls_fetch_dns(ver):
     _mcalls_put(stamp, tag + "\n", 0o644)
     return ""
 
-def _mcalls_bind_ip(host):
+def _mcalls_bind_ip(host, had=""):
     """The address the tunnel listens on: the one this node's clients dial when it is on this box, else the default route's
-    (a box behind NAT). Never every address — 127.0.0.53 is the system resolver's."""
-    mine = _local_v4() or set()
-    ip = _host_on_box(host, mine, True) if host else ""
+    (a box behind NAT). Never every address — 127.0.0.53 is the system resolver's. A name that cannot be told right now moves
+    nothing: it keeps `had`, and is asked again in 5 minutes (as turn_bind)."""
+    mine = _local_v4()
+    if had and (mine is None or (had in mine and not _bind_ask_now("mrtt-calls"))):
+        return had
+    ip = _host_on_box(host, mine or set(), True) if host else ""
     if ip:
         return ip
+    if ip is None:
+        _bind_ask_later("mrtt-calls")
+        if had in (mine or ()):
+            return had
     m = re.search(r"\bsrc (\d+\.\d+\.\d+\.\d+)", run(["ip", "-4", "route", "get", "1.1.1.1"]).stdout or "")
     return m.group(1) if m else ""
 
 def _mcalls_busy(ip, port=53):
-    """None when ip:port can be bound, UDP and TCP; else who holds it ("" when the holder has no name to be seen here)."""
+    """None when ip:port can be bound, UDP and TCP; else the error to report: who holds it ("" = no name to be seen here), or why not."""
     for kind in (socket.SOCK_DGRAM, socket.SOCK_STREAM):
         s = socket.socket(socket.AF_INET, kind)
         try:
@@ -29481,14 +29490,14 @@ def _mcalls_busy(ip, port=53):
             s.bind((ip, port))
         except OSError as e:
             if e.errno != errno.EADDRINUSE:
-                return e.strerror or str(e)
+                return {"k": "bind", "v": e.strerror or str(e)}
             for ln in (run(["ss", "-H", "-lnptu", "sport = :%d" % port]).stdout or "").splitlines():
                 c = ln.split()
                 if len(c) > 4 and c[4].rsplit(":", 1)[0].split("%")[0] in (ip, "0.0.0.0", "*", "[::]"):
                     m = re.search(r'\(\("([^"]{1,40})"', ln)
                     if m:
-                        return m.group(1)
-            return ""
+                        return {"k": "port", "v": m.group(1)}
+            return {"k": "port", "v": ""}
         finally:
             s.close()
     return None
@@ -29513,7 +29522,7 @@ def _mcalls_argv(which, st):
         return ["setpriv", "--reuid", str(MCALLS_UID), "--regid", str(MCALLS_UID), "--clear-groups", "--no-new-privs",
                 # by name: with "-all" an older setpriv refuses to start on a kernel that knows more capabilities than it does
                 "--inh-caps=+net_bind_service", "--ambient-caps=+net_bind_service", "--bounding-set=-setuid,-setgid,-setpcap",
-                _mcalls_dns_bin(), "-config", _mcalls_path("dns", "server.toml"), "-nowait"]
+                MCALLS_RUN + "/mdtt-server", "-config", MCALLS_RUN + "/server.toml", "-nowait"]
     return [_csqtt_bin_shared("mrtt"), "--config-dir", _mcalls_path("store"), "--instance", MCALLS_TUN, "--no-nat",
             "--iface", MCALLS_TUN, "--tun-addr", MCALLS_NET, "--listen", "127.0.0.1:%d" % st["ports"][0],
             "--admin-listen", "127.0.0.1:%d" % st["ports"][1], "--admin-token-file", _mcalls_path("token"),
@@ -29525,7 +29534,7 @@ def _mcalls_toml(domains, ip, admin_port, port=53):
     """The tunnel's config, as the author's deploy.sh writes it. LOG_LEVEL stays WARN: at INFO it prints its key."""
     return ('DOMAIN = [%s]\nPROTOCOL_TYPE = "TCP"\nFORWARD_IP = "127.0.0.1"\nFORWARD_PORT = %d\nUDP_HOST = "%s"\nUDP_PORT = %d\n'
             'DNS_TCP = true\nDATA_ENCRYPTION_METHOD = 5\nENCRYPTION_KEY_FILE = "%s"\nLOG_LEVEL = "WARN"\n'
-            % (", ".join('"%s"' % d for d in domains), admin_port, ip, port, _mcalls_path("dns", "key")))
+            % (", ".join('"%s"' % d for d in domains), admin_port, ip, port, MCALLS_RUN + "/key"))
 
 def _mcalls_unit_text(which, st):
     head = ("[Unit]\nDescription=swg MRTT calls from the server — " + ("DNS tunnel" if which else "helper") + "\n"
@@ -29540,7 +29549,9 @@ def _mcalls_unit_text(which, st):
                 "PrivateTmp=yes\nPrivateDevices=yes\nMemoryMax=256M\n" + tail)
     return (head + "ExecStartPre=-/bin/sh -c 'ip link delete dev " + MCALLS_TUN + " 2>/dev/null || true'\nExecStart=" + ex
             + "\nAmbientCapabilities=CAP_NET_ADMIN\nCapabilityBoundingSet=CAP_NET_ADMIN\nDeviceAllow=/dev/net/tun rw\n"
-            "ReadWritePaths=" + MCALLS_DIR + "\nReadWritePaths=-/run/lock\n" + tail)
+            # MRTT hands every app the tunnel's name out of /etc/mdtt, and an app keeps it in place of ours: one that the author's own
+            # install left there would cut each device at its next start. Our name never changes, so there is nothing to hand out
+            "ReadWritePaths=" + MCALLS_DIR + "\nReadWritePaths=-/run/lock\nInaccessiblePaths=-/etc/mdtt\n" + tail)
 
 def _mcalls_stop(which):
     if NODE_KIND != "docker":
@@ -29553,7 +29564,8 @@ def _mcalls_stop(which):
             with open(pf) as f:
                 q = int(f.read().strip())
             with open("/proc/%d/cmdline" % q, "rb") as f:
-                pid = q if MCALLS_DIR.encode() + b"/" in f.read() else 0
+                cl = f.read()
+            pid = q if any(d.encode() + b"/" in cl for d in (MCALLS_DIR, MCALLS_RUN)) else 0
     if pid:
         with contextlib.suppress(OSError): os.kill(pid, signal.SIGTERM)
         for _ in range(30):
@@ -29584,7 +29596,7 @@ def _mcalls_start(which, st):
         with open(logp, "ab", buffering=0) as lf:
             p = subprocess.Popen(argv, stdout=lf, stderr=lf, stdin=subprocess.DEVNULL, close_fds=True)
     except Exception as e:
-        return ("did not start: " + str(e))[:160]
+        return str(e)[:160]
     _MCALLS["procs"][which] = p
     _mcalls_put(_mcalls_path(MCALLS_UNITS[which] + ".pid"), str(p.pid))
     return ""
@@ -29637,6 +29649,8 @@ def _mcalls_account(st, give):
             log(LOG_WARNING, "MRTT calls: the VK account was not taken (rc %s)", r.returncode)
     st["given"], st["given_err"] = gid, err
     _mcalls_save(st)
+    if not err:
+        _MCALLS["checks"].pop("vk", None)          # what VK said to the account before
     return not err
 
 def reconcile_mcalls(want):
@@ -29644,7 +29658,7 @@ def reconcile_mcalls(want):
     away. Else the setup. A failure is reported in the snapshot, never raised into the pass."""
     st = _mcalls_state()
     if isinstance(want, dict) and want.get("remove"):
-        if st:
+        if st or _MCALLS["err"] or os.path.isdir(MCALLS_DIR):
             _mcalls_remove()
         return
     if not isinstance(want, dict):
@@ -29659,8 +29673,10 @@ def reconcile_mcalls(want):
     ver = _mcalls_ver()
     if ver is None or ver < MCALLS_MIN or not os.path.exists(_csqtt_bin_shared("mrtt")):
         _MCALLS["err"] = {"k": "mrtt" if ver is None else "old", "v": _csqtt_installed_ver("mrtt")}
+        if st.get("conf"):                         # the helper that runs goes on meanwhile: who may ask it stays true
+            _mcalls_registry_write(want.get("grants"), st["probe"])
         return
-    for d, mode in ((MCALLS_DIR, 0o711), (_mcalls_path("store"), 0o700), (_mcalls_path("accounts"), 0o700), (_mcalls_path("dns"), 0o711)):
+    for d, mode in ((MCALLS_DIR, 0o700), (_mcalls_path("store"), 0o700), (_mcalls_path("accounts"), 0o700), (MCALLS_RUN, 0o711)):
         os.makedirs(d, exist_ok=True); os.chmod(d, mode)
     st = dict(st)
     st.setdefault("probe", secrets.token_hex(24)); st.setdefault("device", secrets.token_hex(16))
@@ -29674,7 +29690,7 @@ def reconcile_mcalls(want):
         if not st["ports"]:
             _MCALLS["err"] = {"k": "ports"}
             return
-    ip = _mcalls_bind_ip(conf["host"])
+    ip = _mcalls_bind_ip(conf["host"], st.get("bind") or "")
     if not ip:
         _MCALLS["err"] = {"k": "addr"}
         return
@@ -29683,32 +29699,29 @@ def reconcile_mcalls(want):
     b = _mcalls_put(_mcalls_path("key.pem"), conf["key"])
     inst = _csqtt_installed_ver("mrtt")
     helper = a or b or st.get("ran") != inst or not _mcalls_laid(0)
+    renamed = (st.get("conf") or conf)["domains"] != conf["domains"]
     st["conf"], st["bind"] = conf, ip
     _mcalls_save(st)
-    if isinstance(want.get("give"), dict):
-        helper = _mcalls_account(st, want["give"]) or helper
+    if renamed:                                    # a new dict, after the save: a check still under way writes what it found into the old one
+        _MCALLS["checks"], _MCALLS["dns_bad"] = {k: v for k, v in _MCALLS["checks"].items() if k in ("vk", "vk_at")}, 0
+    new = helper and st.get("ran") != ""           # "" = the same one, found down
+    if isinstance(want.get("give"), dict) and _mcalls_account(st, want["give"]):
+        helper = new = True
     err = _mcalls_fetch_dns(inst)
     if err and not os.access(_mcalls_dns_bin(), os.X_OK):
-        _MCALLS["err"] = {"k": "fetch", "v": err}
+        _MCALLS["err"] = {"k": "fetching" if err == MRTT_DL_BUSY else "fetch", "v": err}
         return
-    # The tunnel's own user walks these directories to its program and its two files: one made 0700 (a NixOS host makes the root
-    # so) gets the walk bit alone — nothing in it can be listed, and every secret file is 0600
-    p = os.path.dirname(_mcalls_dns_bin())
-    while p.startswith("/") and p != "/":
-        m = os.stat(p).st_mode & 0o7777
-        if not m & 0o001:
-            os.chmod(p, m | 0o011)
-        p = os.path.dirname(p)
-    c = _mcalls_put(_mcalls_path("dns", "key"), conf["dk"], 0o400, MCALLS_UID)
-    d = _mcalls_put(_mcalls_path("dns", "server.toml"), _mcalls_toml(conf["domains"], ip, st["ports"][1]), 0o444)
-    dns = c or d or st.get("dns_ran") != _mcalls_bin_id(_mcalls_dns_bin()) or not _mcalls_laid(1)
-    _mcalls_current(st, conf["domains"][0])
-    _mcalls_keep(st, helper, dns)
-    if want.get("check") != st.get("check"):
-        st["check"] = want.get("check"); _mcalls_save(st)
-        _MCALLS["vk_due"] = True; _MCALLS["wake"].set()
-    if helper or dns:
-        _MCALLS["vk_due"] = True; _MCALLS["wake"].set()
+    c = _mcalls_put(MCALLS_RUN + "/key", conf["dk"], 0o400, MCALLS_UID)
+    d = _mcalls_put(MCALLS_RUN + "/server.toml", _mcalls_toml(conf["domains"], ip, st["ports"][1]), 0o444)
+    _mcalls_keep(st, helper, c or d or st.get("dns_ran") != _mcalls_bin_id(_mcalls_dns_bin()) or not _mcalls_laid(1))
+    # VK is asked for a call only when what asks it changed, or did not answer. Never because a program was started again: one that
+    # keeps failing is tried over and over, and that many sign-ins would cost the account
+    if new or (helper and (_MCALLS["checks"].get("vk") or {}).get("k") == "helper"):
+        _MCALLS["vk_due"] = True
+    if want.get("check") and want["check"] != _MCALLS["asked"]:
+        _MCALLS["asked"] = want["check"]; _MCALLS["wake"].set()
+    if new or c or d:                              # …and a program that keeps failing is looked at once a minute, not at every restart
+        _MCALLS["wake"].set()
 
 def _mcalls_bin_id(p):
     try:
@@ -29716,21 +29729,6 @@ def _mcalls_bin_id(p):
         return "%d-%d" % (s.st_size, int(s.st_mtime))
     except OSError:
         return ""
-
-def _mcalls_current(st, domain):
-    """MRTT tells every app the tunnel's name from this fixed path of the author's, so a changed domain reaches phones by itself.
-    A file somebody else's MRTT install made is left alone."""
-    p, had = "/etc/mdtt/current", ""
-    with contextlib.suppress(OSError):
-        with open(p) as f:
-            had = f.read().strip()
-    if had == domain or (had and had != st.get("current")):
-        return
-    with contextlib.suppress(OSError):
-        os.makedirs("/etc/mdtt", exist_ok=True)
-        _mcalls_put(p, domain + "\n", 0o644)
-        st["current"] = domain
-        _mcalls_save(st)
 
 def _mcalls_keep(st, helper=False, dns=False):
     """Both programs run what the disk says: restart the one that changed, start the one that is not there."""
@@ -29742,45 +29740,53 @@ def _mcalls_keep(st, helper=False, dns=False):
         if e:
             _MCALLS["err"] = {"k": "helper", "v": e}
             return
+    t = _MCALLS["thread"]                          # before the port: the record and the account are checked while another program holds it
+    if t is None or not t.is_alive():
+        _MCALLS["thread"] = threading.Thread(target=_mcalls_check_loop, daemon=True, name="mrtt-calls")
+        _MCALLS["thread"].start()
     if dns or not _mcalls_laid(1) or (dock and not _mcalls_alive(1)):
-        _mcalls_stop(1)
-        who = _mcalls_busy(st["bind"])
-        if who is not None:
+        if not _MCALLS["stopped"]:                 # once, not at every sync the port stays taken
+            if _mcalls_laid(1):
+                _mcalls_stop(1)
+            _MCALLS["stopped"] = True
+        e = _mcalls_busy(st["bind"])
+        if e is not None:
             st["dns_ran"] = ""                     # asked again at the next sync: it starts once the port is free
             _mcalls_save(st)
-            _MCALLS["err"] = {"k": "port", "v": who}
+            _MCALLS["err"] = e
             return
-        e = _mcalls_start(1, st)
+        e = ""
+        try:
+            os.makedirs(MCALLS_RUN, exist_ok=True)
+            if _mcalls_bin_id(MCALLS_RUN + "/mdtt-server") != _mcalls_bin_id(_mcalls_dns_bin()):
+                shutil.copy2(_mcalls_dns_bin(), MCALLS_RUN + "/mdtt-server.tmp")
+                os.replace(MCALLS_RUN + "/mdtt-server.tmp", MCALLS_RUN + "/mdtt-server")
+        except OSError as x:
+            e = str(x)[:160]
+        e = e or _mcalls_start(1, st)
         st["dns_ran"] = "" if e else _mcalls_bin_id(_mcalls_dns_bin())
         _mcalls_save(st)
         if e:
             _MCALLS["err"] = {"k": "tunnel", "v": e}
             return
+        _MCALLS["stopped"] = False
     _MCALLS["err"] = None
-    t = _MCALLS["thread"]
-    if t is None or not t.is_alive():
-        _MCALLS["thread"] = threading.Thread(target=_mcalls_check_loop, daemon=True, name="mrtt-calls")
-        _MCALLS["thread"].start()
 
 def _mcalls_remove():
-    """Everything of the setup away: both programs, their units, the TUN, the VK account, the name file when it is ours."""
-    st = _mcalls_state()
+    """Everything of the setup away: both programs, their units, the TUN, the VK account."""
     for w in (1, 0):
-        _mcalls_stop(w)
+        if _mcalls_laid(w):
+            _mcalls_stop(w)
         if NODE_KIND != "docker":
             with contextlib.suppress(OSError): os.remove(turn_unit_dir() + "/" + MCALLS_UNITS[w] + ".service")
     if NODE_KIND != "docker":
         host_sh("systemctl daemon-reload")
     run(["ip", "link", "delete", "dev", MCALLS_TUN])
-    with contextlib.suppress(OSError):
-        with open("/etc/mdtt/current") as f:
-            ours = bool(st.get("current")) and f.read().strip() == st["current"]
-        if ours:
-            os.remove("/etc/mdtt/current"); os.rmdir("/etc/mdtt")
-    shutil.rmtree(MCALLS_DIR, ignore_errors=True)
+    for d in (MCALLS_DIR, MCALLS_RUN):
+        shutil.rmtree(d, ignore_errors=True)
     for p in (_mcalls_dns_bin(), os.path.dirname(_mcalls_dns_bin()) + "/mdtt.txt"):
         with contextlib.suppress(OSError): os.remove(p)
-    _MCALLS.update(st={}, err=None, checks={}, up={}, dns_bad=0)
+    _MCALLS.update(st={}, err=None, checks={}, up={}, dns_bad=0, vk_bad=0, vk_due=True, stopped=False)
     _MCALLS["wake"].set()                          # the check thread ends: there is no setup
     log(LOG_INFO, "MRTT calls from the server: removed")
 
@@ -29788,9 +29794,9 @@ def _mcalls_remove():
 def _dns_ask(server, name, qtype, rd=True, timeout=3.0):
     """One DNS question over UDP → (rcode, [(section, owner, type, value)]) for A, NS and CNAME records; None = no answer."""
     qid = os.urandom(2)
-    q = qid + (b"\x01\x00" if rd else b"\0\0") + b"\0\1\0\0\0\0\0\0" + b"".join(
-        bytes([len(x)]) + x.encode("ascii") for x in name.rstrip(".").split(".")) + b"\0" + struct.pack(">HH", qtype, 1)
-    try:
+    try:                                           # the name first: a node's own may be written in Cyrillic, or be no name at all
+        q = qid + (b"\x01\x00" if rd else b"\0\0") + b"\0\1\0\0\0\0\0\0" + b"".join(
+            bytes([len(x)]) + x for x in (p.encode("idna") for p in name.rstrip(".").split("."))) + b"\0" + struct.pack(">HH", qtype, 1)
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
             s.settimeout(timeout); s.connect((server, 53)); s.send(q)
             while True:
@@ -29845,8 +29851,9 @@ def _mcalls_check_record(domain, mine):
     for h in ns[:4]:
         for ip in [v for _s, _o, t, v in ((_mcalls_resolve(h, 1) or (0, ()))[1]) if t == 1][:2]:
             got = _dns_ask(ip, domain, 2, rd=False)
-            if got is not None:
+            if got is not None and got[0] in (0, 3):
                 break
+            got = None                              # refused or failed: not an answer about the name
         if got is not None:
             break
     if got is None:
@@ -29869,9 +29876,10 @@ def _mcalls_check_record(domain, mine):
             return {"s": "bad", "k": "elsewhere", "v": h, "ip": sorted(ips)[0]}
     return {"s": "bad", "k": "nohost", "v": sorted(hosts)[0]}
 
-def _mcalls_check_arrive(domain):
-    """A name nobody asked before, through a public resolver: only the tunnel itself can have answered it."""
-    for r in MCALLS_RESOLVERS:
+def _mcalls_check_arrive(domain, rec):
+    """A name nobody asked before, through a public resolver: only the tunnel itself can have answered it — once the parent zone hands
+    the name on. Without that record a zone with a wildcard, or a signed one, says «no error» to any name."""
+    for r in MCALLS_RESOLVERS if rec.get("k") != "none" else ():
         a = _dns_ask(r, "c" + secrets.token_hex(6) + "." + domain, 16, timeout=5.0)
         if a is not None and a[0] == 0:
             return {"s": "ok"}
@@ -29903,24 +29911,32 @@ def _mcalls_check_vk(st):
     return {"s": "bad", "k": "vk", "v": re.sub(r"[^a-z-]", "", r.headers.get("MRTT-VK-Stage") or "")[:24]}
 
 def _mcalls_check_once():
-    st, ck = _mcalls_state(), _MCALLS["checks"]
-    dom = st["conf"]["domains"][0]
+    ck, st, ask = _MCALLS["checks"], _mcalls_state(), _MCALLS["asked"]       # in this order: see `renamed` in reconcile_mcalls
+    dom, now_ = st["conf"]["domains"][0], ask != _MCALLS["done"]             # now_ = «Check now»: says what it finds, at once
     _MCALLS["up"] = {"helper": _mcalls_alive(0), "dns": _mcalls_alive(1)}
     if NODE_KIND != "docker":                       # one that is down is started by the next sync, which also says who holds port 53
         st.update({k: "" for k, u in (("ran", "helper"), ("dns_ran", "dns")) if not _MCALLS["up"][u]})
     # behind NAT none of its own addresses is the public one: the name the panel knows this node by leads here all the same
-    own = _mcalls_resolve(st["conf"]["host"], 1) if re.search(r"[a-z]", st["conf"]["host"], re.I) and ":" not in st["conf"]["host"] else None
-    ck["rec"] = _mcalls_check_record(dom, (_local_v4() or set()) | set(_MCALLS["ips"]) | {v for _s, _o, t, v in (own[1] if own else ()) if t == 1})
-    arr = _mcalls_check_arrive(dom)
-    # A setup that works is called broken only at the third miss in a row, a minute apart: one lost question is not an outage
+    host = st["conf"]["host"]
+    own = _mcalls_resolve(host, 1) if re.search(r"[^\W\d_]", host) and ":" not in host else None
+    rec = _mcalls_check_record(dom, (_local_v4() or set()) | set(_MCALLS["ips"]) | {v for _s, _o, t, v in (own[1] if own else ()) if t == 1})
+    ck["rec"] = dict(rec, alias=True) if own and any(t == 5 for _s, _o, t, _v in own[1]) else rec      # an alias cannot be the record's target
+    arr = _mcalls_check_arrive(dom, rec)
+    # What worked is called broken only at the third miss in a row, a minute apart: one lost question is not an outage
     _MCALLS["dns_bad"] = 0 if arr["s"] == "ok" else _MCALLS["dns_bad"] + 1
-    if arr["s"] == "ok" or not _MCALLS["ready"] or _MCALLS["dns_bad"] >= 3:
+    if arr["s"] == "ok" or now_ or not _MCALLS["ready"] or _MCALLS["dns_bad"] >= 3:
         ck["arr"] = arr
-    if _MCALLS["vk_due"] or time.time() - ck.get("vk_at", 0) >= MCALLS_CHECK_S - 5:
+    if now_ or _MCALLS["vk_due"] or time.time() - ck.get("vk_at", 0) >= MCALLS_CHECK_S - 5:
         _MCALLS["vk_due"] = False
         vk = _mcalls_check_vk(st)
         if vk is not None:
-            ck["vk"], ck["vk_at"] = vk, int(time.time())
+            _MCALLS["vk_bad"] = 0 if vk["s"] == "ok" else _MCALLS["vk_bad"] + 1
+            said = vk["s"] == "ok" or now_ or vk["k"] == "noacct" or (ck.get("vk") or {}).get("s") != "ok" or _MCALLS["vk_bad"] >= 3
+            if said:
+                ck["vk"] = vk
+            ck["vk_at"] = int(time.time())
+            # asked again in a minute: a miss not said yet, and a node that did not reach VK at all (no sign-in was refused there)
+            _MCALLS["vk_due"] = _MCALLS["vk_due"] or not said or vk.get("k") == "net"
     ck["at"] = int(time.time())
 
 def _mcalls_check_loop():
@@ -29929,12 +29945,18 @@ def _mcalls_check_loop():
         time.sleep(3)                               # woken because a program was just (re)started: it needs a moment
         if not _mcalls_state().get("conf"):
             return                                  # …or because the setup is gone
+        ask = _MCALLS["asked"]
         try:
             _mcalls_check_once()
         except Exception as e:
             log(LOG_WARNING, "MRTT calls: the check stopped: %s", str(e)[:160])
-        green = all((_MCALLS["checks"].get(k) or {}).get("s") == "ok" for k in ("arr", "vk"))
-        _MCALLS["wake"].wait(MCALLS_CHECK_S if _MCALLS["ready"] and not _MCALLS["dns_bad"] or green else MCALLS_WAIT_S)
+        _MCALLS["done"] = ask                       # …and only now the panel stops saying «being checked»
+        _MCALLS["wake"].wait(_mcalls_wait_s())
+
+def _mcalls_wait_s():
+    green = all((_MCALLS["checks"].get(k) or {}).get("s") == "ok" for k in ("arr", "vk"))
+    calm = not _MCALLS["dns_bad"] and not _MCALLS["vk_due"] and all(_MCALLS["up"].values())
+    return MCALLS_CHECK_S if calm and (_MCALLS["ready"] or green) else MCALLS_WAIT_S
 
 def mcalls_snapshot():
     """What the panel shows of it — {} = this noded can, nothing is set up. No key, no password, nothing of the sign-in."""
@@ -29950,7 +29972,7 @@ def mcalls_snapshot():
             **({"given": st["given"]} if st.get("given") else {}), **({"given_err": st["given_err"]} if st.get("given_err") else {}),
             **({"err": _MCALLS["err"]} if _MCALLS["err"] else {}), **({"up": dict(up)} if up else {}),
             **({"last": w} if (w := next((_mcalls_last_words(i) for i, k in enumerate(("helper", "dns")) if up and not up.get(k)), "")) else {}),
-            **{k: ck[k] for k in ("rec", "arr", "vk", "at", "vk_at") if k in ck}, **({"check": st["check"]} if st.get("check") else {})}
+            **{k: ck[k] for k in ("rec", "arr", "vk", "at", "vk_at") if k in ck}, **({"check": _MCALLS["done"]} if _MCALLS["done"] else {})}
 
 
 def reconcile_csqtt(want, remove=None):

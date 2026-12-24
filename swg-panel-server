@@ -2421,7 +2421,8 @@ def _mrtt_mirror_run(tag, job):
         job["done"].set()
     if not err:
         _turn_bins_prune_soon(MRTT_OWNER)
-    elif gone and tag == _mrtt_version():     # the version named to every node — never one only a hold names
+    elif gone and tag == _mrtt_version() and not _mrtt_mirrored(tag):   # the version named to every node — never one only a hold names, nor one
+        # whose servers are here and only its tunnel is missing: every MRTT server would move for one node's calls
         _mrtt_take_newest(tag)
 
 
@@ -11965,7 +11966,7 @@ def mcalls_sa(node):
 # ── end of the shared block ──
 
 
-_MCALLS_DOMAIN_RE = re.compile(r"(?=.{5,120}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z][a-z0-9-]{0,61}[a-z0-9]$")
+_MCALLS_DOMAIN_RE = re.compile(r"(?=.{5,120}\Z)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.){2,}[a-z]{2,63}\Z")      # the app's own rule: it drops .рф
 _MCALLS_GIVE = ".calls"                # the account's place in _CSQTT_GIVES: no server is named so
 _MCALLS_CHECK = {}                     # node id → the last «Check now», handed to the node until it answers with it
 
@@ -12008,8 +12009,9 @@ def _mcalls_green(rec, st):
 
 
 def _mcalls_absorb(nid, node, snap):
-    """The links take a domain once it has passed every check, and keep it through any later red one: a link that lost or changed its
-    `sa` is a new profile on the phone, and its user would have to choose it again. True when the record changed."""
+    """The links take the domain once it has passed every check, and keep it through any later red one: a link that lost or changed its
+    `sa` is a new profile on the phone, and its user would have to choose it again — so from then on the name is fixed, too (a phone
+    also follows a changed name by itself, before anybody knows that it works). True when the record changed."""
     rec, st = node.get("mrtt_srv"), _mcalls_report(snap)
     if not isinstance(rec, dict) or not st:
         return False
@@ -12050,16 +12052,19 @@ def _mcalls_devices(roster, nodes, nid):
 
 
 def _mcalls_linked(roster, nodes, only=None):
-    """{(node, device): iface} whose link carries the server's calls now — read before and after a save, the difference is who has to
-    refresh. Costs nothing in a fleet where no node has a live setup."""
-    return {(n, pid): pick for n, c in nodes.items() if (only is None or n == only) and isinstance(c, dict) and mcalls_sa(c)
+    """{(node, device): (iface, its address)} whose link carries the server's calls now — read before and after a save, the difference
+    is who has to take the new link. Costs nothing in a fleet where no node has a live setup."""
+    snaps = (Handler.deps or {}).get("node_snaps") or {}
+    return {(n, pid): (pick, _mcalls_peer(c, pick, snaps.get(n))) for n, c in nodes.items() if (only is None or n == only) and isinstance(c, dict) and mcalls_sa(c)
             for pid, _p, by, pick in _mcalls_devices(roster, nodes, n) if by[pick][0] == "server"}
 
 
 def _mcalls_moved(roster, before, after):
-    """The refusal that asks first: which devices a save moves, each way. None when it moves nobody."""
-    to, off = [k[1] for k in after if before.get(k) != after[k]], [k[1] for k in before if k not in after]
-    if not to and not off:
+    """The refusal that asks first: which devices a save moves, each way, and which it stops until they take the new link (`cut`: MRTT
+    gives a call only for the very address the link names). None when it moves nobody."""
+    to, off = [k[1] for k in after if k not in before], [k[1] for k in before if k not in after]
+    cut = [k[1] for k in after if k in before and before[k] != after[k]]
+    if not to and not off and not cut:
         return None
     peers, users = roster.get("peers") or {}, roster.get("users") or {}
 
@@ -12067,7 +12072,7 @@ def _mcalls_moved(roster, before, after):
         p = peers.get(pid) or {}
         return " · ".join(x for x in ((users.get(p.get("user_id")) or {}).get("name"), p.get("title")) if x) or pid
     return {"ok": False, **perr("This changes how devices get their calls"), "code": "mrtt_calls_move",
-            "data": {"to": len(to), "off": len(off), "names": [name(x) for x in (to + off)[:6]]}}
+            "data": {"to": len(to), "off": len(off), "cut": len(cut), "names": [name(x) for x in (cut + to + off)[:6]]}}
 
 
 def _mcalls_exp(p, u):
@@ -12090,11 +12095,15 @@ def _mcalls_reply(roster, nodes, nid, rid, snap):
     if not isinstance(rec, dict) or not (_mcalls_here(src) or any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or [])):
         # No setup, or its last MRTT server is gone (deleted, or on csqtt again and running it): nothing of it runs on there, the VK
         # account included. The record stays: links given before are good again when an MRTT server comes back.
+        _csqtt_gives_drop(nid, _MCALLS_GIVE)        # a sign-in not taken yet is not for a setup made later
         return {"remove": 1} if st else None
     users, now_ = roster.get("users") or {}, time.time()
     rsnap = snap if rid == nid else ((Handler.deps or {}).get("node_snaps") or {}).get(rid) or {}
     grants, at = {}, {}
-    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):
+    # …of a server that still runs MRTT too, while its switch to another line has not come through: its devices are connected there
+    run = {r.get("iface") for r in rsnap.get("csqtt") or [] if isinstance(r, dict) and r.get("line") == "mrtt"}
+    src = dict(src, csqtt={i: dict(v, line="mrtt") if i in run and isinstance(v, dict) else v for i, v in (src.get("csqtt") or {}).items()})
+    for _pid, p, _by, pick in _mcalls_devices(roster, dict(nodes, **{rid: src}), rid):
         u = users.get(p.get("user_id")) or {}
         if _mcalls_cut(p, u, now_):
             continue
@@ -12136,6 +12145,16 @@ def _mcalls_vk_why(v):
     return perr("VK did not give a call ({v1})", v1=stage or k or "?")
 
 
+def _mcalls_wait(rec, st):
+    """What is under way there, no fault of anybody's: a setup the node has not taken yet, a download. Or None."""
+    if st is None:
+        return None
+    k = (st.get("err") or {}).get("k")
+    if k == "fetching":
+        return perr("the node is downloading the DNS tunnel")
+    return perr("waiting for the node") if not k and (not st.get("on") or st.get("domain") != (rec.get("domains") or [""])[0]) else None
+
+
 def _mcalls_whys(rec, st, failover=False):
     """{row: what is wrong there, in plain words} for the setup's rows — node, port, vk, dns — the gravest first; {} = all is well. A
     failover node's domain leads to its primary until the switch, so there only what can be true before it is asked."""
@@ -12143,12 +12162,14 @@ def _mcalls_whys(rec, st, failover=False):
         return {"node": perr("update this node first")}
     e, up, out = st.get("err") or {}, st.get("up") or {}, {}
     k, v = e.get("k"), str(e.get("v") or "")
-    if not k and (not st.get("on") or st.get("domain") != (rec.get("domains") or [""])[0]):
-        return {"node": perr("waiting for the node")}
+    if _mcalls_wait(rec, st):
+        return {}
     if k in ("mrtt", "old"):
         out["node"] = perr("this needs MRTT 2.6 or newer — update MRTT on this node")
     elif k == "port":
         out["port"] = perr("port 53 is taken by {v1} on this node", v1=v) if v else perr("port 53 is taken on this node")
+    elif k == "bind":
+        out["port"] = perr("this node cannot listen on port 53: {v1}", v1=v)
     elif k == "fetch":
         out["node"] = perr("the DNS tunnel could not be downloaded: {v1}", v1=v)
     elif k in ("helper", "tunnel"):
@@ -12158,7 +12179,7 @@ def _mcalls_whys(rec, st, failover=False):
     elif up and not (up.get("helper") and up.get("dns")):
         out["node"] = perr("a program stopped: {v1}", v1=str(st["last"])) if st.get("last") else perr("a program stopped, the node starts it again")
     vk, rec_, arr = st.get("vk") or {}, st.get("rec") or {}, st.get("arr") or {}
-    if st.get("given_err"):
+    if st.get("given_err") and not (st.get("acct") and vk.get("s") == "ok"):      # beside an account that works it is a note (_mcalls_view)
         out["vk"] = perr("MRTT did not take this VK sign-in — try again")
     elif not st.get("acct"):
         out["vk"] = perr("no VK account yet")
@@ -12172,6 +12193,8 @@ def _mcalls_whys(rec, st, failover=False):
                       else perr("{v1} is an alias (CNAME), and a name server's name must not be one", v1=v) if k == "cname"
                       else perr("the NS record leads to {v1} ({v2}), not to this node", v1=v, v2=str(rec_.get("ip") or "")) if k == "elsewhere"
                       else perr("the NS record's name {v1} has no address", v1=v))
+    elif arr.get("s") == "bad" and rec_.get("s") != "ok":
+        out["dns"] = perr("the domain of {v1} does not exist, or its name servers do not answer: check how the name is written", v1=st.get("domain"))
     elif arr.get("s") == "bad":
         out["dns"] = perr("the record is right, but questions do not arrive: open port 53, UDP and TCP. After a new record, resolvers can take up to an hour")
     return out
@@ -12198,14 +12221,17 @@ def _mcalls_view(roster, nodes, nid, rid, snap):
         return {"can": st is not None} if mrtt else None
     fo = rid != nid
     whys = _mcalls_whys(rec, st, fo)
+    wait, r = _mcalls_wait(rec, st), (st or {}).get("rec") or {}
+    note = perr("MRTT did not take the new VK sign-in; the account before it goes on working") if (st or {}).get("given_err") and "vk" not in whys and not wait else None
     dev, users, now_ = _mcalls_devices(roster, nodes, rid), roster.get("users") or {}, time.time()
     rsnap = snap if not fo else ((Handler.deps or {}).get("node_snaps") or {}).get(rid) or {}
-    return {"can": st is not None, "domain": (rec.get("domains") or [""])[0], "live": rec.get("live") or "", "old": (rec.get("domains") or [])[1:],
+    return {"can": st is not None, "domain": (rec.get("domains") or [""])[0], "live": rec.get("live") or "",
             "sa": mcalls_sa(node), "peers": {i: _mcalls_peer(src, i, rsnap) for i in mrtt},
             "out": {pid: dict(by, **{"": pick}) for pid, _p, by, pick in dev},
             "n": sum(1 for _pid, p, by, pick in dev if by[pick][0] == "server" and not _mcalls_cut(p, users.get(p.get("user_id")) or {}, now_)), "acct": bool((st or {}).get("acct")),
-            "at": (st or {}).get("at") or 0, "checking": bool(_MCALLS_CHECK.get(nid)), **({"why": whys} if whys else {}),
-            "records": _mcalls_records(src, (rec.get("domains") or [""])[0], rsnap, ((st or {}).get("rec") or {}).get("k") == "cname"),
+            "at": (st or {}).get("at") or 0, "checking": bool(_MCALLS_CHECK.get(nid)) and "node" not in whys, **({"why": whys} if whys else {}),
+            **({"wait": wait} if wait else {}), **({"note": note} if note else {}),
+            "records": _mcalls_records(src, (rec.get("domains") or [""])[0], rsnap, r.get("k") == "cname" or r.get("alias") is True),
             "ok": {"port": bool(((st or {}).get("up") or {}).get("dns")) and "port" not in whys,
                    **{k: ((st or {}).get(k) or {}).get("s") == "ok" for k in ("arr", "vk")}}}
 
@@ -18918,6 +18944,8 @@ def _node_ports(deps, nodes, nid, skip_exits=False, skip=None):
         add(tail(c.get("listen")), ifn + " (csqtt)", ("csqtt", ifn))
     for ifn, c in ents(snap.get("csqtt")):
         add(tail(c.get("listen")), ifn + " (csqtt)", ("csqtt", ifn))
+    if isinstance(node.get("mrtt_srv"), dict) and _mcalls_here(node):
+        add(53, perr("MRTT calls from the server"))        # their DNS tunnel
     for lr in (node.get("links") or {}).values():
         add(lr.get("listen_port"), "a mesh link")
     for x in (snap.get("container_ifaces") or []):
@@ -35535,6 +35563,11 @@ def api(method, path, qs, body, deps):
             # follows it (_ingress_follow). A node with nothing stored keeps today's "" and fill-once: no flag, byte-identical.
             _eh_in = (body.get("endpoint_host") or "").strip()
             _nd = nodes[nid]
+            _mcr = roster_load(roster_path) if mcalls_sa(_nd) and not _nd.get("failover_of") and body.get("confirm_calls") is not True else None
+            if _mcr:                                                  # a server with no address of its own is dialled by this one (a failover node: by its primary's)
+                _eh_to = _eh_in or (not _nd.get("endpoint_host_auto") and _ingress_ip((deps.get("node_snaps") or {}).get(nid))) or _nd.get("endpoint_host")
+                if _mvd := _mcalls_moved(_mcr, _mcalls_linked(_mcr, nodes, nid), _mcalls_linked(_mcr, dict(nodes, **{nid: dict(_nd, endpoint_host=_eh_to)}), nid)):
+                    return 409, _mvd
             if _eh_in:
                 _nd["endpoint_host"] = _eh_in
                 _nd.pop("endpoint_host_auto", None)
@@ -37471,13 +37504,24 @@ def api(method, path, qs, body, deps):
             return 200, {"ok": True, "data": {"node": nid}}
         dom = str(body.get("domain") or "").strip().lower().rstrip(".")
         if not _MCALLS_DOMAIN_RE.match(dom):
-            return 400, {"ok": False, **perr("Enter a name of at least three parts, like t.example.com"), "code": "bad_request", "field": "domain"}
+            return 400, {"ok": False, **perr("Enter a name of at least three parts in Latin letters, like t.example.com. The MRTT app takes no domain like .рф"),
+                         "code": "bad_request", "field": "domain"}
+        if cur and cur.get("live") and dom != cur["live"]:
+            return 409, {"ok": False, **perr("The links already given carry {v1}, so it cannot change. For another name turn this off and set it up again.", v1=cur["live"]),
+                         "code": "name_fixed", "field": "domain"}
+        _acc = (deps.get("panel_settings") or {}).get("access") or {}
+        for _h in (_url_host(_CONFIRMED_URL or ""), _url_host(str((_acc.get("sub") or {}).get("url") or ""))):
+            _h = str(_h or "").strip().lower().rstrip(".")
+            if _h and (_h == dom or _h.endswith("." + dom)):
+                return 400, {"ok": False, **perr("{v1} is the address of this panel or its subscription page — use a name of its own, like t.{v2}", v1=_h, v2=dom),
+                             "code": "bad_request", "field": "domain"}
         if not _mcalls_here(nodes[nid]):
             return 400, {"ok": False, **perr("This node has no MRTT server"), "code": "bad_request"}
         if _mcalls_report((deps.get("node_snaps") or {}).get(nid)) is None:
             return 409, {"ok": False, **perr("Update this node first: its swg-noded cannot give calls yet."), "code": "node_update"}
         for _n, _c in nodes.items():
-            _eh = [str(x or "").strip().lower().rstrip(".") for x in [_c.get("endpoint_host")] + list(_c.get("endpoint_hosts") or [])]
+            _eh = [str(x or "").strip().lower().rstrip(".") for x in [_c.get("endpoint_host")] + list(_c.get("endpoint_hosts") or [])
+                   + [_fp_bind_host(str(s.get("listen") or "")) for k in ("csqtt", "wdtt") for s in (_c.get(k) or {}).values() if isinstance(s, dict)]]
             if any(h == dom or h.endswith("." + dom) for h in _eh if h):
                 # handing the zone of a server's own name to this tunnel would take that name away from everybody
                 return 400, {"ok": False, **perr("{v1} is the address of {v2} — use a name of its own, like t.{v1}", v1=dom, v2=_c.get("name") or _n),
@@ -37489,12 +37533,8 @@ def api(method, path, qs, body, deps):
                 return 400, {"ok": False, **perr("{v1} is already used by {v2}", v1=dom, v2=_c.get("name") or _n), "code": "bad_request", "field": "domain"}
         if cur and dom == (cur.get("domains") or [""])[0]:
             return 200, {"ok": True, "data": {"node": nid, "domain": dom}}
-        if cur:
-            _mro = roster_load(roster_path)
-            _lk = _mcalls_linked(_mro, nodes, nid) if body.get("confirm_calls") is not True else None
-            if _lk:                                          # their links take the new name when it has passed its checks
-                return 409, _mcalls_moved(_mro, {}, _lk)
-            rec = dict(cur, domains=[dom] + [d for d in cur.get("domains") or [] if d != dom][:6])
+        if cur:                                              # no link carries it yet: a mistyped name is corrected
+            rec = dict(cur, domains=[dom])
         else:
             try:
                 rec = dict({"domains": [dom], "live": ""}, **_mcalls_identity())
@@ -37515,6 +37555,10 @@ def api(method, path, qs, body, deps):
         if give is None:
             return 400, {"ok": False, "error": why, "code": "bad_request",
                          "field": "token" if str(body.get("token") or "").strip() and not body.get("cookies") else "cookies"}
+        if give.get("remove") and body.get("confirm_calls") is not True:       # without an account nobody with these calls connects
+            _mro = roster_load(roster_path)
+            if _mvd := _mcalls_moved(_mro, _mcalls_linked(_mro, nodes, nid), {}):
+                return 409, _mvd
         give["id"] = secrets.token_hex(8)
         with _CSQTT_GIVES_LOCK:
             _CSQTT_GIVES[(nid, _MCALLS_GIVE, "vk")] = give
@@ -37735,6 +37779,8 @@ def api(method, path, qs, body, deps):
         # one bit keyed to node_cfg["interfaces"] — a self-contained kind (WDTT and csqtt alike) doesn't get it.
         if "block" in body:
             inst["block"] = _validate_block(body.get("block"), deps.get("panel_settings"))
+        if inst.get("line") != "mrtt":
+            inst.pop("mrtt_calls", None)             # only MRTT has them
         if str(inst.get("line") or CSQTT_DEFAULT_LINE) == CSQTT_DEFAULT_LINE:
             inst.pop("app_routing", None)            # 2.1 has no App routing: a switch back drops the rule, never hides it
             inst.pop("app_routing_except", None)     # …nor its exceptions
@@ -37760,9 +37806,7 @@ def api(method, path, qs, body, deps):
                 _why = _csqtt_owner_why(nodes, deps.get("node_snaps"), nid, iface)
                 if _why:
                     return 409, {"ok": False, **_why, "code": "needs_261"}
-            if inst.get("line") != "mrtt":
-                inst.pop("mrtt_calls", None)         # only MRTT has them
-            elif "mrtt_calls" in body:               # who gets their calls from the server
+            if inst.get("line") == "mrtt" and "mrtt_calls" in body:      # who gets their calls from the server
                 _mc, _mce = _validate_mrtt_calls(body.get("mrtt_calls"), inst.get("mrtt_calls"), roster_load(roster_path),
                                                  bool(mcalls_sa(nodes[nid])))
                 if _mce:
@@ -37771,12 +37815,12 @@ def api(method, path, qs, body, deps):
                     inst["mrtt_calls"] = _mc
                 else:
                     inst.pop("mrtt_calls", None)
-                if mcalls_sa(nodes[nid]) and body.get("confirm_calls") is not True:
-                    _mro = roster_load(roster_path)
-                    _mvd = _mcalls_moved(_mro, _mcalls_linked(_mro, nodes, nid), _mcalls_linked(_mro, dict(nodes, **{
-                        nid: dict(nodes[nid], csqtt=dict(nodes[nid].get("csqtt") or {}, **{iface: inst}))}), nid))
-                    if _mvd:
-                        return 409, _mvd
+            if inst.get("line") == "mrtt" and ("mrtt_calls" in body or "listen" in body) and mcalls_sa(nodes[nid]) and body.get("confirm_calls") is not True:
+                _mro = roster_load(roster_path)
+                _mvd = _mcalls_moved(_mro, _mcalls_linked(_mro, nodes, nid), _mcalls_linked(_mro, dict(nodes, **{
+                    nid: dict(nodes[nid], csqtt=dict(nodes[nid].get("csqtt") or {}, **{iface: inst}))}), nid))
+                if _mvd:
+                    return 409, _mvd
             # MRTT's size cap (_mrtt_ar_wire_len), on a save that sets a rule or moves the server onto MRTT. Never on Stop,
             # Start or Restart, which post neither: a rule stored over the cap before this check must not block them.
             if inst.get("line") == "mrtt" and ("app_routing" in body or "app_routing_except" in body or _line_from != "mrtt"):

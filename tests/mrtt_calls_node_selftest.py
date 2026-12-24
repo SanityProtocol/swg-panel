@@ -10,7 +10,10 @@ place of systemd, the resolvers and MRTT itself. No root, no container, no netwo
   [4] account  taken once by its id, over stdin alone; a refusal is reported without MRTT's words; never in the snapshot
   [5] checks   the record at the parent's own server: none, an alias, elsewhere, this node, a node behind NAT; a working setup is
                called broken at the third miss, a new one at the first
-  [6] mirror   the panel hands out mdtt-X.Y from upstream's archive of that version, and nothing under an odd name
+  [6] mirror   the panel hands out mdtt-X.Y from upstream's archive of that version, and nothing under an odd name; a tunnel that is
+               gone upstream moves no MRTT server to another version
+  [7] docker   both logs are capped with the others'; a node that changes between bare metal and Docker keeps its account; an uninstall
+               stops each program by itself
 
 Run: python3 tests/mrtt_calls_node_selftest.py    (0 = pass)      --perturb <name> | all: each plant must turn its section red.
 """
@@ -28,11 +31,19 @@ PLANTS = {
     "tunnel-info": ("[2]", NODED, "LOG_LEVEL = \"WARN\"", "LOG_LEVEL = \"INFO\""),
     "tunnel-root": ("[2]", NODED, "        return [\"setpriv\", \"--reuid\", str(MCALLS_UID), ", "        return [\"setpriv\", \"--reuid\", \"0\", "),
     "bad-domain": ("[2]", NODED, "if not dom or not all(_MCALLS_DOMAIN_RE.match(d) for d in dom) or not re.fullmatch", "if not dom or not re.fullmatch"),
-    "silent-removes": ("[3]", NODED, "    if isinstance(want, dict) and want.get(\"remove\"):\n        if st:", "    if not isinstance(want, dict) or want.get(\"remove\"):\n        if st:"),
+    "silent-removes": ("[3]", NODED, "    if isinstance(want, dict) and want.get(\"remove\"):\n        if st or", "    if not isinstance(want, dict) or want.get(\"remove\"):\n        if st or"),
+    "tld": ("[2]", NODED, "[a-z0-9])?\\.){2,}[a-z]{2,63}\\Z\")      # the app's own rule", "[a-z0-9])?\\.){2,}[a-z0-9-]{2,63}\\Z\")      # the app's own rule"),
+    "author-name": ("[2]", NODED, "InaccessiblePaths=-/etc/mdtt\\n", ""),
+    "stop-always": ("[3]", NODED, "            _MCALLS[\"stopped\"] = True\n", ""),
+    "vk-each-sync": ("[3]", NODED, "    if new or (helper and (_MCALLS[\"checks\"].get(\"vk\") or {}).get(\"k\") == \"helper\"):", "    if True:"),
+    "bind-moves": ("[3]", NODED, "        if had in (mine or ()):\n            return had\n", ""),
+    "old-registry": ("[3]", NODED, "            _mcalls_registry_write(want.get(\"grants\"), st[\"probe\"])\n        return", "            pass\n        return"),
+    "busy-red": ("[3]", NODED, "{\"k\": \"fetching\" if err == MRTT_DL_BUSY else \"fetch\", \"v\": err}", "{\"k\": \"fetch\", \"v\": err}"),
+    "error-stays": ("[3]", NODED, "        if st or _MCALLS[\"err\"] or os.path.isdir(MCALLS_DIR):", "        if st:"),
     "restart-always": ("[3]", NODED, "    helper = a or b or st.get(\"ran\") != inst or not _mcalls_laid(0)", "    helper = True"),
     "old-mrtt": ("[3]", NODED, "MCALLS_MIN = (2, 6)", "MCALLS_MIN = (2, 5)"),
-    "port-forget": ("[3]", NODED, "            st[\"dns_ran\"] = \"\"                     # asked again", "            pass                     # asked again"),
-    "remove-keeps": ("[3]", NODED, "    shutil.rmtree(MCALLS_DIR, ignore_errors=True)\n    for p in (_mcalls_dns_bin()", "    for p in (_mcalls_dns_bin()"),
+    "port-forget": ("[3]", NODED, "            st[\"dns_ran\"] = \"\"                     # asked again", "            pass                                       # asked again"),
+    "remove-keeps": ("[3]", NODED, "        shutil.rmtree(d, ignore_errors=True)\n    for p in (_mcalls_dns_bin()", "        pass\n    for p in (_mcalls_dns_bin()"),
     "account-again": ("[4]", NODED, "    if not gid or gid == st.get(\"given\"):", "    if not gid:"),
     "account-argv": ("[4]", NODED, "_mcalls_path(\"account.key\"), \"--provider-import\", MCALLS_ACCOUNT], input_text=json.dumps(rec), timeout=30)",
                      "_mcalls_path(\"account.key\"), \"--provider-import\", MCALLS_ACCOUNT, json.dumps(rec)], input_text=json.dumps(rec), timeout=30)"),
@@ -41,6 +52,21 @@ PLANTS = {
     "stays-down": ("[5]", NODED, "if not _MCALLS[\"up\"][u]})", "if False})"),
     "alias": ("[5]", NODED, "        if a and any(t == 5 for _s, _o, t, _v in a[1]):", "        if False:"),
     "one-miss": ("[5]", NODED, "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 3:", "or not _MCALLS[\"ready\"] or _MCALLS[\"dns_bad\"] >= 1:"),
+    "slow-miss": ("[5]", NODED, "    calm = not _MCALLS[\"dns_bad\"] and not _MCALLS[\"vk_due\"] and all(", "    calm = all("),
+    "vk-one-miss": ("[5]", NODED, "or _MCALLS[\"vk_bad\"] >= 3\n", "or _MCALLS[\"vk_bad\"] >= 1\n"),
+    "wildcard": ("[5]", NODED, "    for r in MCALLS_RESOLVERS if rec.get(\"k\") != \"none\" else ():", "    for r in MCALLS_RESOLVERS:"),
+    "old-results": ("[5]", NODED, "    if renamed:  ", "    if False:  "),
+    "check-early": ("[5]", NODED, "({\"check\": _MCALLS[\"done\"]} if _MCALLS[\"done\"] else {})", "({\"check\": _MCALLS[\"asked\"]} if _MCALLS[\"asked\"] else {})"),
+    "check-waits": ("[5]", NODED, "    if arr[\"s\"] == \"ok\" or now_ or ", "    if arr[\"s\"] == \"ok\" or "),
+    "cyrillic": ("[5]", NODED, "(p.encode(\"idna\") for p in", "(p.encode(\"ascii\") for p in"),
+    "tunnel-inside": ("[2]", NODED, "                MCALLS_RUN + \"/mdtt-server\", \"-config\"", "                _mcalls_dns_bin(), \"-config\""),
+    "vk-each-restart": ("[5]", NODED, "    if new or (helper and (_MCALLS[\"checks\"].get(\"vk\") or {}).get(\"k\") == \"helper\"):", "    if helper:"),
+    "wake-down": ("[5]", NODED, "    if new or c or d: ", "    if helper or c or d or True: "),
+    "convert-forgets": ("[7]", NODED, "[*insts, *([\".calls\"] if root == CSQTT_ROOT else [])]", "insts"),
+    "uninstall-one": ("[7]", "uninstall.sh", "    run systemctl disable --now swg-mrtt-dns 2>/dev/null || true\n    run systemctl disable --now swg-mrtt-calls 2>/dev/null || true\n", "    run systemctl disable --now swg-mrtt-dns swg-mrtt-calls 2>/dev/null || true\n"),
+    "docker-logs": ("[7]", NODED, "    out += [p for p in (_mcalls_path(u + \".log\") for u in MCALLS_UNITS) if os.path.exists(p)]", "    _unused = [p for p in (_mcalls_path(u + \".log\") for u in MCALLS_UNITS) if os.path.exists(p)]"),
+    "own-tunnel": ("[7]", NODED, " or os.path.basename(fl.get(\"_exe\") or \"\") == \"mdtt-server\":", ":"),
+    "tunnel-moves-all": ("[6]", PANEL, "    elif gone and tag == _mrtt_version() and not _mrtt_mirrored(tag):", "    elif gone and tag == _mrtt_version():"),
     "mirror-name": ("[6]", PANEL, "    if not _MRTT_VER_RE.match(x):\n        return \"\", \"\"\n    p = _mdtt", "    p = _mdtt"),
     "mirror-server": ("[6]", PANEL, "**{\"mdtt-server-linux-\" + a: p for a, p in dtmps.items()}", "**{\"mdtt-client-linux-\" + a: p for a, p in dtmps.items()}"),
 }
@@ -97,16 +123,17 @@ MRTT = os.path.join(B, "mrtt-server")
 open(MRTT, "w").write("#!/bin/sh\necho \"$@\" > %s/argv\ncat > %s/stdin\n[ -e %s/refuse ] && { echo secret-words >&2; exit 3; }\n: > %s/csqtt/.calls/accounts/a1.enc\n" % ((TMP,) * 4))
 os.chmod(MRTT, 0o755)
 VER, CMDS, PORT, OWNED, FETCH = ["mrtt-2.6"], [], [None], [], [""]
-N.MCALLS_DIR = os.path.join(TMP, "csqtt", ".calls")
+N.MCALLS_DIR, N.MCALLS_RUN = os.path.join(TMP, "csqtt", ".calls"), os.path.join(TMP, "run")
+run_ = lambda p: os.path.join(N.MCALLS_RUN, p)
 N.NODE_KIND = "bare"
 N._csqtt_bin_shared = lambda line="": MRTT
 N._csqtt_installed_ver = lambda line="": VER[0]
 N.turn_unit_dir = lambda: UNITS
 N.host_sh = lambda c, *a, **k: (CMDS.append(c), subprocess.CompletedProcess(c, 0, "", ""))[1]
 N._local_v4 = lambda: {"10.0.0.5"}
-N._host_on_box = lambda h, mine, *a: "10.0.0.5" if h in ("10.0.0.5", "vpn.example.org") else ""
+DNS_UP = [True]
+N._host_on_box = lambda h, mine, *a: None if not DNS_UP[0] else "10.0.0.5" if h in ("10.0.0.5", "vpn.example.org") else ""
 N._mcalls_busy = lambda ip, port=53: PORT[0]
-N._mcalls_current = lambda st, d: None
 N._mcalls_check_loop = lambda: None
 N.os.chown = lambda p, u, g: OWNED.append((os.path.basename(p), u))
 _run = N.run
@@ -155,19 +182,22 @@ try:
 
     section("[2] the files")
     for nm, w in (("a domain with a quote in it", want(domains=['t.example.org"]\nX = ["y'])), ("a key that is not one", want(dk="zz")),
-                  ("no certificate", want(cert="x")), ("no grants", want(grants=None)), ("no domain", want(domains=[]))):
+                  ("no certificate", want(cert="x")), ("no grants", want(grants=None)), ("no domain", want(domains=[])),
+                  ("a name the MRTT app does not take", want(domains=["t.xn--e1afmkfd.xn--p1ai"]))):
         check("refused: " + nm, N._mcalls_clean(w) is None)
     check("two programs are started", sync(want()) == list(N.MCALLS_UNITS), CMDS)
     hu, du = (open(os.path.join(UNITS, u + ".service")).read() for u in N.MCALLS_UNITS)
     ex = next(x for x in hu.splitlines() if x.startswith("ExecStart=/")).split()
     lis = [ex[i + 1] for i, a in enumerate(ex) if a in ("--listen", "--admin-listen")]
     check("the helper listens on 127.0.0.1 only", len(lis) == 2 and all(x.startswith("127.0.0.1:") for x in lis), lis)
-    toml = open(path("dns", "server.toml")).read()
+    check("…and never sees a tunnel name the author's own install left (MRTT would hand it to every app)", "\nInaccessiblePaths=-/etc/mdtt\n" in hu, hu)
+    toml = open(run_("server.toml")).read()
     check("the tunnel listens on the node's one address, port 53", 'UDP_HOST = "10.0.0.5"' in toml and "UDP_PORT = 53" in toml, toml)
     check("…it does not log at the level that prints its key, nor is the key in its config", 'LOG_LEVEL = "WARN"' in toml and "ab" * 16 not in toml, toml)
     st1 = "exec setpriv --reuid %d --regid %d --clear-groups --no-new-privs --inh-caps=+net_bind_service --ambient-caps=+net_bind_service --bounding-set=-setuid,-setgid,-setpcap " % (N.MCALLS_UID, N.MCALLS_UID)
-    check("…it steps down to its own number with one capability before it starts, never by User= (systemd: 217/USER)", "\nExecStart=/bin/sh -c '" + st1 + N._mcalls_dns_bin() + " " in du and "\nUser=" not in du, du)
-    check("…and its key is that number's, 0400", ("key.tmp", N.MCALLS_UID) in OWNED and os.stat(path("dns", "key")).st_mode & 0o777 == 0o400, OWNED)
+    check("…it steps down to its own number with one capability before it starts, never by User= (systemd: 217/USER)", "\nExecStart=/bin/sh -c '" + st1 + run_("mdtt-server") + " " in du and "\nUser=" not in du, du)
+    check("…and its key is that number's, 0400", ("key.tmp", N.MCALLS_UID) in OWNED and os.stat(run_("key")).st_mode & 0o777 == 0o400, OWNED)
+    check("…its program and both files lie outside every directory that holds a password", run_("key") in toml and run_("server.toml") in du and TMP + "/csqtt" not in du and os.access(run_("mdtt-server"), os.X_OK), du)
     modes = {f: oct(os.stat(path(f)).st_mode & 0o777) for f in ("state.json", "key.pem", "token", "account.key", "registry.json")}
     check("every other secret is 0600", set(modes.values()) == {"0o600"}, modes)
 
@@ -175,14 +205,24 @@ try:
     check("the same setup again restarts nothing", sync(want()) == [], CMDS)
     check("nothing said: what runs goes on", sync(None) == [] and os.path.exists(path("state.json")), CMDS)
     check("a new grant restarts nothing", sync(want(grants=dict(G, pwx={"peer": "vpn.example.org:46001", "exp": 0}))) == [], CMDS)
-    check("a new domain restarts the tunnel alone", sync(want(domains=["u.example.org", "t.example.org"])) == [N.MCALLS_UNITS[1]], CMDS)
-    check("…which serves the old one too", '"u.example.org", "t.example.org"' in open(path("dns", "server.toml")).read())
-    VER[0] = "mrtt-2.5.2"; sync(want())
+    check("a new domain restarts the tunnel alone", sync(want(domains=["u.example.org"])) == [N.MCALLS_UNITS[1]], CMDS)
+    N._local_v4 = lambda: {"10.0.0.5", "10.0.0.6"}; DNS_UP[0] = False
+    N.run = lambda c, **k: _run(c, **k) if c[0] == MRTT else subprocess.CompletedProcess(c, 0, "1.1.1.1 dev x src 10.0.0.6 uid 0\n" if "route" in c else "", "")
+    check("a name that cannot be told right now moves the tunnel nowhere", sync(want(domains=["u.example.org"])) == [] and N.mcalls_snapshot()["bind"] == "10.0.0.5", N.mcalls_snapshot())
+    N._local_v4 = lambda: {"10.0.0.5"}; DNS_UP[0] = True; N._BIND_RETRY.clear()
+    VER[0] = "mrtt-2.5.2"; sync(want(grants={"pw-new": {"peer": "vpn.example.org:46001", "exp": 0}}))
     check("an MRTT older than 2.6 is named", (N.mcalls_snapshot().get("err") or {}).get("k") == "old", N.mcalls_snapshot())
-    VER[0] = "mrtt-2.6"; PORT[0] = "named"
-    r = sync(want())
+    check("…and who may ask the helper that still runs stays true", set(json.load(open(path("registry.json")))["grants"]) >= {tok("pw-new")} and tok("pw-one") not in json.load(open(path("registry.json")))["grants"])
+    VER[0] = "mrtt-2.6"
+    FETCH[0] = N.MRTT_DL_BUSY; os.rename(N._mcalls_dns_bin(), N._mcalls_dns_bin() + ".x"); sync(want())
+    check("a download under way is not a failed one", N.mcalls_snapshot()["err"]["k"] == "fetching", N.mcalls_snapshot())
+    FETCH[0] = ""; os.rename(N._mcalls_dns_bin() + ".x", N._mcalls_dns_bin()); sync(want())
+    PORT[0] = {"k": "port", "v": "named"}; os.utime(N._mcalls_dns_bin(), (1, 1)); N._MCALLS["vk_due"] = False
+    r = sync(want()); stops = [c for c in CMDS if "swg-mrtt-dns" in c]
     check("a taken port 53 is named with its holder, and the tunnel is not started", N.mcalls_snapshot().get("err") == {"k": "port", "v": "named"} and N.MCALLS_UNITS[1] not in r, (r, N.mcalls_snapshot()))
     check("…asked again at the next pass", sync(want()) == [] and N.mcalls_snapshot().get("err") == {"k": "port", "v": "named"}, N.mcalls_snapshot())
+    check("…its unit stopped once, not at every pass", len(stops) == 1 and not CMDS, (stops, CMDS))
+    check("…and VK is asked for no call because of it", N._MCALLS["vk_due"] is False)
     PORT[0] = None
     check("…and started once it is free", sync(want()) == [N.MCALLS_UNITS[1]] and "err" not in N.mcalls_snapshot(), (CMDS, N.mcalls_snapshot()))
 
@@ -213,6 +253,11 @@ try:
         if qtype == 2:
             return 0, [(1, name, 2, "ns.example.org")] if name == "example.org" else []
         return 0, HOSTS.get(name, [])
+    try:
+        odd = N._dns_ask("127.0.0.1", "vpn.пример.рф", 1, timeout=0.2)
+    except Exception as e:
+        odd = type(e).__name__
+    check("a node known by a Cyrillic name is asked about like any other", odd is None, odd)
     N._dns_ask = ask
     N._mcalls_alive = lambda w: True
     class Conn:                                       # the helper's answer: MRTT's word for any failure to get a token
@@ -240,25 +285,76 @@ try:
         ZONE[0] = list(hosts); N._mcalls_check_once()
         return N.mcalls_snapshot().get("rec") or {}
     check("no record", rec().get("k") == "none", rec())
+    check("…and a zone that answers any name (a wildcard, a signed one) does not pass for the tunnel", N.mcalls_snapshot()["arr"] == {"s": "bad", "k": "silent"}, N.mcalls_snapshot())
     check("a record that leads elsewhere, with where", (rec("other.example.org").get("k"), rec("other.example.org").get("ip")) == ("elsewhere", "192.0.2.9"))
     check("an alias", rec("alias.example.org").get("k") == "cname", rec("alias.example.org"))
     check("this node", rec("vpn.example.org").get("s") == "ok", rec("vpn.example.org"))
     HOSTS["vpn.example.org"] = [(1, "vpn.example.org", 1, "198.51.100.7")]
     check("this node behind NAT, by the name the panel knows it by", rec("vpn.example.org").get("s") == "ok", rec("vpn.example.org"))
-    N._MCALLS["ready"] = True; ARR[0] = False
-    got = [(N._mcalls_check_once(), N.mcalls_snapshot()["arr"]["s"])[1] for _ in range(3)]
-    check("a working setup is called broken at the third miss", got == ["ok", "ok", "bad"], got)
-    ARR[0] = True; N._mcalls_check_once(); N._MCALLS["ready"] = False; ARR[0] = False; N._mcalls_check_once()
+    check("a node's own name that is an alias is said, whatever the record", not rec("vpn.example.org").get("alias") and (HOSTS.update({"vpn.example.org": [(1, "vpn.example.org", 5, "h.example.org"), (1, "h.example.org", 1, "10.0.0.5")]}) or rec("other.example.org").get("alias") is True))
+    HOSTS["vpn.example.org"] = [(1, "vpn.example.org", 1, "10.0.0.5")]; rec("vpn.example.org")
+    N._MCALLS["ready"] = True; calm = N._mcalls_wait_s(); ARR[0] = False
+    got = [(N._mcalls_check_once(), N.mcalls_snapshot()["arr"]["s"], N._mcalls_wait_s())[1:] for _ in range(3)]
+    check("a working setup is called broken at the third miss, a minute apart", (calm, got) == (1800, [("ok", 60), ("ok", 60), ("bad", 60)]), (calm, got))
+    ARR[0] = True; N._mcalls_check_once(); ARR[0] = False
+    sync(want(check="c1", ready=True)); before = N.mcalls_snapshot().get("check"); N._mcalls_check_once()
+    check("«Check now»: not answered before its check, which says at once what it finds", before is None and N.mcalls_snapshot()["arr"]["s"] == "bad", (before, N.mcalls_snapshot()))
+    N._MCALLS["done"] = N._MCALLS["asked"]; ARR[0] = True; N._mcalls_check_once()
+    VK = [{"s": "ok"}]; N._mcalls_check_vk = lambda st: VK[0]
+    N._MCALLS["vk_due"] = True; N._mcalls_check_once(); VK[0] = {"s": "bad", "k": "vk", "v": "session"}; N._MCALLS["vk_due"] = True
+    got = [(N._mcalls_check_once(), N.mcalls_snapshot()["vk"]["s"], N._mcalls_wait_s())[1:] for _ in range(3)]
+    check("one refusal of VK is not a lost account: said at the third, then asked every half hour again", got == [("ok", 60), ("ok", 60), ("bad", 1800)], got)
+    VK[0] = {"s": "ok"}; N._MCALLS["vk_due"] = True; N._mcalls_check_once()
+    late, old = N._mcalls_check_arrive, []
+    def rename(*a):                                   # the domain is changed while its check is under way
+        old.append(sync(want(domains=["v.example.org"]))); return {"s": "ok"}
+    N._mcalls_check_arrive = rename; N._mcalls_check_once(); N._mcalls_check_arrive = late
+    check("what was found for one name is never told of another", "arr" not in N.mcalls_snapshot() and N.mcalls_snapshot()["domain"] == "v.example.org" and N.mcalls_snapshot()["vk"]["s"] == "ok", N.mcalls_snapshot())
+    sync(want()); ARR[0] = True; N._mcalls_check_once(); N._MCALLS["ready"] = False; ARR[0] = False; N._mcalls_check_once()
     check("a new one at the first", N.mcalls_snapshot()["arr"]["s"] == "bad")
     quiet = sync(want()); N._mcalls_alive = lambda w: w == 0; N._mcalls_check_once(); N._mcalls_alive = lambda w: True
-    got = [quiet, sync(want()), sync(want())]
+    N._MCALLS["wake"].clear(); got = [quiet, sync(want()), sync(want())]; woken = N._MCALLS["wake"].is_set()
     check("a program found down is started again at the next sync, once, and only that one", got == [[], ["swg-mrtt-dns"], []], got)
+    check("…and looked at a minute later, not at every restart", not woken and N._mcalls_wait_s() == 60, (woken, N._mcalls_wait_s()))
+    def again(vk):                                    # the helper found down and started again, with this as VK's last answer
+        N._mcalls_alive = lambda w: w == 1; N._mcalls_check_once(); N._mcalls_alive = lambda w: True
+        N._MCALLS["checks"]["vk"] = vk; N._MCALLS["vk_due"] = False; ran = sync(want()); return ran, N._MCALLS["vk_due"]
+    got = [again({"s": "ok"}), again({"s": "bad", "k": "vk"}), again({"s": "bad", "k": "helper"})]
+    check("a helper started again asks VK nothing, unless it was the one that did not answer", got == [(["swg-mrtt-calls"], False)] * 2 + [(["swg-mrtt-calls"], True)], got)
 
     section("[3] taken away")
     CMDS.clear(); N.reconcile_mcalls({"remove": 1})
     check("both programs are stopped and their units gone", all(any(u in c for c in CMDS) for u in N.MCALLS_UNITS) and not os.listdir(UNITS), (CMDS, os.listdir(UNITS)))
     check("nothing is left of it, the account included", not os.path.exists(N.MCALLS_DIR) and not os.path.exists(N._mcalls_dns_bin()) and N.mcalls_snapshot() == {}, N.mcalls_snapshot())
     check("the MRTT server's program stays", os.path.exists(MRTT))
+    VER[0] = "mrtt-2.5.2"; sync(want()); had = N.mcalls_snapshot(); VER[0] = "mrtt-2.6"; sync({"remove": 1})
+    check("an error of a setup that never stood goes with it", had.get("err") and N.mcalls_snapshot() == {}, (had, N.mcalls_snapshot()))
+
+    section("[7] docker")
+    N.NODE_KIND = "docker"; root = os.path.dirname(B); os.chmod(root, 0o700)
+    _start, N._mcalls_start = N._mcalls_start, lambda w, st: ""
+    sync(want())
+    check("the state directory stays closed", os.stat(root).st_mode & 0o777 == 0o700, oct(os.stat(root).st_mode))
+    N.CSQTT_ROOT = root; logs = [path(u + ".log") for u in N.MCALLS_UNITS]
+    for p in logs:
+        open(p, "w").close()
+    check("both logs are among those the node caps", set(logs) <= set(N._supervised_logs()), N._supervised_logs())
+    check("the tunnel is no foreign csqtt server", N._csqtt_is_server({"_exe": "/opt/swg-csqtt/.bin/mdtt-server"}) is False)
+    sync({"remove": 1}); check("nothing is left there either", not os.path.exists(N.MCALLS_RUN) and not os.path.exists(N.MCALLS_DIR))
+    CP, _isdir, _copy = [], os.path.isdir, shutil.copytree
+    N._csqtt_load = N._wdtt_load = lambda: {}
+    os.path.isdir, shutil.copytree = lambda p: p == "/opt/swg-csqtt/.calls" or _isdir(p), lambda s, d, **k: CP.append((s, d))
+    try:
+        N._handover_fork_dirs()
+    finally:
+        os.path.isdir, shutil.copytree = _isdir, _copy
+    check("a node put into Docker keeps its VK account", CP == [("/opt/swg-csqtt/.calls", os.path.join(root, ".calls"))], CP)
+    us = open(os.path.join(ROOT, "uninstall.sh"), encoding="utf-8").read()
+    if MODE and PLANTS[MODE][1] == "uninstall.sh":
+        assert us.count(PLANTS[MODE][2]) == 1, "plant anchor missing"; us = us.replace(*PLANTS[MODE][2:])
+    dis = [ln.split("--now ")[1].split(" 2>")[0] for ln in us.splitlines() if "disable --now swg-mrtt" in ln]
+    check("an uninstall stops each program by itself: systemctl refuses the pair when one was never laid", sorted(dis) == ["swg-mrtt-calls", "swg-mrtt-dns"], dis)
+    N.NODE_KIND, N._mcalls_start = "bare", _start
 
     section("[6] the panel's mirror")
     P = load("swgpanel_mcallsn", PANEL)
@@ -290,6 +386,12 @@ try:
         n = len(ASKED); P._mdtt_sum("mdtt-2.6", a)
         check("…downloaded once", len(ASKED) == n and n == 2, ASKED)
         check("nothing under an odd name", all(P._mdtt_sum(t, a) == ("", "") for t in ("mdtt-", "mdtt-x", "mdtt-2.6;id", "mdtt-2.6/x")) and len(ASKED) == n, ASKED)
+        for x in P.TURN_ARCHES:                       # mirrored before 1.8.14: the servers without the tunnel, and its author took the release away
+            os.path.exists(P._mdtt_store_path("mrtt-2.6", x)) and os.remove(P._mdtt_store_path("mrtt-2.6", x))
+        P.subprocess.run = lambda c, **k: subprocess.CompletedProcess(c, 22, "\n404", "") if c[0] == "curl" else _prun(c, **k)
+        TOOK = []; P._mrtt_version, P._mrtt_take_newest = lambda: "mrtt-2.6", TOOK.append
+        got = P._mdtt_sum("mdtt-2.6", a); time.sleep(0.3)
+        check("a tunnel gone upstream moves no MRTT server to another version", got == ("", "") and P._mrtt_mirrored("mrtt-2.6") and not TOOK, (got, TOOK))
     finally:
         P.subprocess.run = _prun
 finally:

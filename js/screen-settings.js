@@ -52,6 +52,7 @@ import {
 } from "./routing.js";
 import { awgFieldCheck } from "./mimic.js";   // a template value a dial-in exit can take: one every app reads
 import { AppCodeSheet } from "./sheets-crud.js";   // «Code for the app»: the same sheet «Add node» opens
+import { mcSend } from "./mrtt-calls.js";   // a changed address cuts the devices with calls from the server: asked first
 import { LogViewer } from "./journal.js";   // Settings → Logs, the live viewer (docs/LOGS-PLAN.md §5)
 import { classifyAll } from "./classify.js";   // the one grammar — CustomListSheet accepts what a rule accepts
 import { customCaps, customTargets, rulesToRows, rowsToRules, adoptRows, PORTS_MAX_TOKENS } from "./rulerows.js";   // what a list record holds — preact-free, so it is gated
@@ -2687,7 +2688,7 @@ export function PanelSettingsScreen() {
       // the ingress address only when this draft changed it (undefined is left out of the request): the draft is taken when
       // Settings opens, and "" on a node the sync has filled since is read as picking Auto (item 21)
       const ehSend = eq(e.endpoint_host, o.endpoint_host) ? undefined : (e.endpoint_host || "").trim();
-      const nr = await api.nodeUpdate({ id: n.id, routing_mode: e.routing_mode, ip_learning: e.ip_learning !== false, endpoint_host: ehSend,
+      const nr = await mcSend(async x => await api.nodeUpdate({ id: n.id, routing_mode: e.routing_mode, ip_learning: e.ip_learning !== false, endpoint_host: ehSend,
         dns_upstream: String(e.dns_upstream || "").split(/[\s,]+/).filter(Boolean),
         mesh_subnet: (e.mesh_subnet || "").trim() === dSub ? "" : (e.mesh_subnet || "").trim(),
         mesh_port: (e.mesh_port || "").trim() === dPort ? "" : (e.mesh_port || "").trim(),
@@ -2699,7 +2700,7 @@ export function PanelSettingsScreen() {
         p2p_portok: e.p2p_portok ?? null,   // the text as typed, so the panel names what it cannot take; [] = No exceptions; null = the fleet's
         mesh_egress_ip: e.mesh_egress_ip || "",
         endpoint_hosts: (e.endpoint_hosts || []).map(h => (h || "").trim()).filter(Boolean),
-        catalog_cats: e.catalog_cats || [], exits: e.exits || [], log_mb: +e.log_mb || 100 }, own);
+        catalog_cats: e.catalog_cats || [], exits: e.exits || [], log_mb: +e.log_mb || 100, ...x }, own), {});
       if (!nr.ok) nerr = srvText(nr) || (T("Couldn't save {v1}", { v1: n.name }));
       else reportDropped(nr);   // what the default list's save could not keep (§5.4) — never swallowed
     }

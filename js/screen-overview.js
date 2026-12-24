@@ -1516,7 +1516,7 @@ export function Overview() {
   const orphByIf = {};
   orphans.forEach(o => { const k = o.node + "|" + o.iface; (orphByIf[k] || (orphByIf[k] = { node: o.node, iface: o.iface, n: 0 })).n++; });
   const orphGroups = Object.values(orphByIf);
-  const mcRows = mcIssues();             // MRTT calls from the server: a node whose devices cannot connect
+  const mcRows = mcIssues(sel);          // MRTT calls from the server: a node whose devices cannot connect
   const svcIssues = serviceIssues();   // panel-host service health — one box, so shown regardless of the node filter (critical first)
 
   const recent = recentActivity();

@@ -1288,7 +1288,7 @@ stop_bare_csqtt(){
   for unit in $(ls "$sd"/swg-mrtt-calls.service "$sd"/swg-mrtt-dns.service 2>/dev/null || true); do
     systemctl disable --now "$(basename "$unit" .service)" >/dev/null 2>&1 || true
     ip link delete dev swgcalls >/dev/null 2>&1 || true
-    rm -f "$unit"; systemctl daemon-reload >/dev/null 2>&1 || true
+    rm -f "$unit"; rm -rf /opt/swg-mrtt-dns; systemctl daemon-reload >/dev/null 2>&1 || true
   done
   [ "$n" -gt 0 ] && { systemctl daemon-reload >/dev/null 2>&1 || true; echo "    stopped $n bare-metal csqtt server(s) — the container owns them now"; }
   return 0; }

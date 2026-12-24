@@ -81,7 +81,7 @@ PLANTS = {
     "goneslot":  ("first=not os.path.exists(binshared))", "first=True)"),
     "olderr":    ("            _csqtt_drop_old_error(iface, inst, {_line, _cur}, res[\"errors\"])\n", ""),
     "olderrmemo": (" and not (lines & set(_CSQTT_RUN_FAILED))\n", "\n"),
-    "olderrwait": ("            and not any(k[0] in lines and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())\n", ""),
+    "olderrwait": ("            and not any(k[0] in lines and not str(k[1]).startswith(\"mdtt-\") and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())\n", ""),
     "olderryoung": ("            and _csqtt_up_s(_csqtt_main_pid(iface)) >= 5):\n", "            and _csqtt_main_pid(iface)):\n"),
     "whyown":    ("            return _CSQTT_FETCH_WHY.get(_fk) or NODE_ERRORS.get(iface) or \"the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes\" % (_fk[1] or line)\n        _err =",
                   "            return NODE_ERRORS.get(iface) or \"the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes\" % (_fk[1] or line)\n        _err ="),

@@ -467,7 +467,7 @@ LOCAL_NODE = {"id", "name", "color", "endpoint_host", "endpoint_hosts", "default
               "log_mb", "relay", "fast_lane", "mesh_subnet", "mesh_port", "mesh_prefix", "iface_order", "turn_order",
               "ignore_ifaces", "links", "link_keep", "exits", "mesh_type", "mesh_awg", "mesh_mtu"}
 LOCAL_IFACE = {"endpoint_host", "drops_reset", "mesh_reset"}
-NOT_STORED = {"awg_gen", "routing_v"}            # an intent (a recreate) and a client version: never a record field
+NOT_STORED = {"awg_gen", "routing_v", "confirm_calls"}   # an intent (a recreate), a client version, the answer to a question: never a record field
 
 
 def door_keys(path, helpers=()):

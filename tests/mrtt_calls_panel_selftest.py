@@ -4,12 +4,13 @@ HTTP, a node that syncs to it, swg-sub's functions in-process, the link builders
   [1] twin     the shared block is the same text in swg-panel-server and swg-sub
   [2] who      a device's entry beats its user's, a user's a group's, the upper group wins, else the server's default; one grant a
                device a node; the device sheet's switch: one entry a value, out of any other, "" back to the server's answer
-  [3] setup    refused: no MRTT server, an older swg-noded, a name too short, a server's own name, another node's domain. Made: a key, a
-               certificate openssl reads, sent to its node only; /api/state holds neither key nor certificate
+  [3] setup    refused: no MRTT server, an older swg-noded, a name too short or one the MRTT app does not take, the name of a server, of
+               the subscription page or above them, another node's domain. A mistyped name is corrected. Made: a key, a certificate
+               openssl reads, sent to its node only; /api/state holds neither key nor certificate
   [4] links    nothing in a link before the first green report; then the same sa in the state view and in swg-sub, its pin the
-               certificate's; a later red check and a new domain not yet green leave the links alone
-  [5] ask      a save that moves devices is refused with the count and names until confirmed: the server's, a device's, a group's
-               members, a group's removal, the setup's removal; one that moves nobody is not asked
+               certificate's; a later red check leaves the links alone, and the name is fixed; what is only under way is no alarm
+  [5] ask      a save that moves devices is refused with the count and names until confirmed: the server's, its address, a device's, a
+               group's members, a group's removal, the setup's removal; one that moves nobody is not asked
   [6] grants   every working password with the address its link names, whatever the device was given; blocked and expired ones without
   [7] account  relayed until the node reports its id, in memory only
   [8] builders the MRTT link and Rawline's profile with sa; without it byte for byte as before
@@ -45,14 +46,29 @@ PLANTS = {
     "live-at-once": ("[4]", "panel", '    if rec.get("live") == dom or not _mcalls_green(rec, st):', '    if rec.get("live") == dom:'),
     "green-half": ("[4]", "panel", 'for k in ("arr", "vk")))\n\n\ndef _mcalls_absorb', 'for k in ("arr",)))\n\n\ndef _mcalls_absorb'),
     "pin-key": ("[4]", BOTH, "hashlib.sha256(ssl.PEM_cert_to_DER_cert(rec[\"cert\"])).digest()", "hashlib.sha256(rec[\"cert\"].encode()).digest()"),
-    "new-domain-at-once": ("[4]", BOTH, '"dns": rec["live"], "dk"', '"dns": rec["domains"][0], "dk"'),
-    "ask-server": ("[5]", "panel", '                if mcalls_sa(nodes[nid]) and body.get("confirm_calls") is not True:', "                if False:"),
+    "tld": ("[3]", "panel", "[a-z0-9])?\\.){2,}[a-z]{2,63}\\Z\")      # the app's own rule", "[a-z0-9])?\\.){2,}[a-z0-9-]{2,63}\\Z\")      # the app's own rule"),
+    "typo-kept": ("[3]", "panel", "            rec = dict(cur, domains=[dom])", "            rec = dict(cur, domains=[dom] + cur[\"domains\"])"),
+    "sub-name": ("[3]", "panel", '            if _h and (_h == dom or _h.endswith("." + dom)):', "            if False:"),
+    "listen-name": ("[3]", "panel", ' for k in ("csqtt", "wdtt") for s in (_c.get(k) or {}).values() if isinstance(s, dict)]]', " for k in () for s in ()]]"),
+    "name-changes": ("[4]", "panel", '        if cur and cur.get("live") and dom != cur["live"]:', "        if False:"),
+    "note-alarms": ("[4]", "panel", '    if st.get("given_err") and not (st.get("acct") and vk.get("s") == "ok"): ', '    if st.get("given_err"): '),
+    "wait-alarms": ("[4]", "panel", "    if _mcalls_wait(rec, st):\n        return {}\n", ""),
+    "no-such-domain": ("[4]", "panel", '    elif arr.get("s") == "bad" and rec_.get("s") != "ok":', "    elif False:"),
+    "alias-forgotten": ("[4]", "panel", ' or r.get("alias") is True)', ")"),
+    "ask-address": ("[5]", "panel", '("mrtt_calls" in body or "listen" in body) and mcalls_sa(nodes[nid])', '("mrtt_calls" in body) and mcalls_sa(nodes[nid])'),
+    "ask-host": ("[5]", "panel", "            if _mcr:   ", "            if False:   "),
+    "port-free": ("[3]", "panel", '        add(53, perr("MRTT calls from the server")) ', "        pass "),
+    "ask-account": ("[9]", "panel", '        if give.get("remove") and body.get("confirm_calls") is not True: ', "        if False: "),
+    "old-line-keeps": ("[11]", "panel", '        if inst.get("line") != "mrtt":\n            inst.pop("mrtt_calls", None) ', '        if inst.get("line") not in ("mrtt", "2.1", "", None):\n            inst.pop("mrtt_calls", None) '),
+    "running-no-grants": ("[11]", "panel", "    for _pid, p, _by, pick in _mcalls_devices(roster, dict(nodes, **{rid: src}), rid):\n", "    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):\n"),
+    "give-outlives": ("[11]", "panel", "        _csqtt_gives_drop(nid, _MCALLS_GIVE)        # a sign-in not taken", "        pass        # a sign-in not taken"),
+    "ask-server": ("[5]", "panel", 'mcalls_sa(nodes[nid]) and body.get("confirm_calls") is not True:\n                _mro', "False:\n                _mro"),
     "ask-group": ("[5]", "panel", '        _mcb = _mcalls_linked(roster, nodes) if "users" in fields and body.get("confirm_calls") is not True else None', "        _mcb = None"),
     "ask-groupdel": ("[5]", "panel", '        _mcb = _mcalls_linked(roster, nodes) if body.get("confirm_calls") is not True else None\n        name =', '        _mcb = None\n        name ='),
     "ask-remove": ("[5]", "panel", '            _mvd = _mcalls_moved(_mro, _mcalls_linked(_mro, nodes, nid), {}) if body.get("confirm_calls") is not True else None', "            _mvd = None"),
-    "ask-nobody": ("[5]", "panel", "    if not to and not off:\n        return None\n", ""),
-    "grant-chosen-only": ("[6]", "panel", "    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):\n",
-                          "    for _pid, p, _by, pick in _mcalls_devices(roster, nodes, rid):\n        if _by[pick][0] != \"server\":\n            continue\n"),
+    "ask-nobody": ("[5]", "panel", "    if not to and not off and not cut:\n        return None\n", ""),
+    "grant-chosen-only": ("[6]", "panel", "    for _pid, p, _by, pick in _mcalls_devices(roster, dict(nodes, **{rid: src}), rid):\n",
+                          "    for _pid, p, _by, pick in _mcalls_devices(roster, dict(nodes, **{rid: src}), rid):\n        if _by[pick][0] != \"server\":\n            continue\n"),
     "grant-expired": ("[6]", "panel", " or (exp and exp <= now_))\n", ")\n"),
     "who-to-node": ("[6]", "panel", '        merged.pop("mrtt_calls", None) ', '        pass '),
     "grant-host": ("[6]", "panel", '    host = _fp_bind_host(listen) or (node or {}).get("endpoint_host") or node_public_ip(snap)\n    port = listen.rsplit',
@@ -138,7 +154,7 @@ def nrec(n, **k):
 
 mrtt = lambda port, **k: dict({"iface": "", "listen": "0.0.0.0:%d" % port, "line": "mrtt", "fork": "mrtt", "tun_addr": "10.%d.67.1/24" % (port % 200)}, **k)
 json.dump({"a": nrec("a", csqtt={"csqtt1": mrtt(46001), "csqtt2": mrtt(46002)}), "b": nrec("b", failover_of="a"),
-           "old": nrec("old", csqtt={"csqtt1": mrtt(46003)}), "plain": nrec("plain"), "two": nrec("two", csqtt={"csqtt1": mrtt(46004)})}, open(NODES, "w"))
+           "old": nrec("old", csqtt={"csqtt1": mrtt(46003, listen="vpn.old.example.net:46003")}), "plain": nrec("plain"), "two": nrec("two", csqtt={"csqtt1": mrtt(46004)})}, open(NODES, "w"))
 peer = lambda uid, pw, ifs=("csqtt1",), node="a", **k: dict({"user_id": uid, "title": "phone " + pw, "csqtt_password": pw, "public_key": "",
                                                              "targets": [{"node": node, "iface": i, "type": "csqtt", "ip": ""} for i in ifs]}, **k)
 json.dump({"version": 1, "users": {"u1": {"name": "Ann"}, "u2": {"name": "Bob"}, "u3": {"name": "Cid", "disabled": True}},
@@ -146,6 +162,7 @@ json.dump({"version": 1, "users": {"u1": {"name": "Ann"}, "u2": {"name": "Bob"},
            "peers": {"p1": peer("u1", "pw-one"), "p2": peer("u2", "pw-two"), "p3": peer("u3", "pw-three"), "p4": peer("u2", "pw-four", expiry=1000),
                      "p5": peer("u2", "pw-five", ("csqtt1", "csqtt2")), "p9": peer("u2", "pw-nine", node="two")}}, open(USERS, "w"))
 fleet = os.path.join(TMP, "fleet.json")
+json.dump({"access": {"sub": {"url": "https://page.subs.example.net:8444"}}}, open(os.path.join(state, "panel-settings.json"), "w"))
 json.dump({"nodes_path": NODES, "roster_path": USERS, "stats_dir": stats, "panel_settings_path": os.path.join(state, "panel-settings.json")}, open(fleet, "w"))
 sys.path.insert(0, HERE)
 from _panel_up import start_panel  # noqa: E402
@@ -254,19 +271,25 @@ try:
         sync(n)
     D = "t.calls.example"
     r = [req("/api/mrtt/calls", {"node": n, "domain": d}) for n, d in (("nope", D), ("plain", D), ("old", D), ("a", "example.com"), ("a", "a.b.example.com/x"),
-                                                                      ("a", "a.example.com"), ("a", "sub_x.example.com"))]
-    check("refused: an unknown node, no MRTT server, an older swg-noded, a short name, junk, a server's own name, a bad label",
-          [(c, x.get("code")) for c, x in r] == [(404, "not_found"), (400, "bad_request"), (409, "node_update"), (400, "bad_request"), (400, "bad_request"), (400, "bad_request"), (400, "bad_request")], r)
+                                                                      ("a", "a.example.com"), ("a", "sub_x.example.com"), ("a", "t.xn--e1afmkfd.xn--p1ai"))]
+    check("refused: an unknown node, no MRTT server, an older swg-noded, a short name, junk, a server's own name, a bad label, a .рф name",
+          [(c, x.get("code")) for c, x in r] == [(404, "not_found"), (400, "bad_request"), (409, "node_update")] + [(400, "bad_request")] * 5, r)
+    r = [req("/api/mrtt/calls", {"node": "a", "domain": d}) for d in ("subs.example.net", "page.subs.example.net", "old.example.net")]
+    check("…and the name above the subscription page's, or above the one a server's links carry", [c for c, _x in r] == [400] * 3
+          and "subscription page" in str(r[0][1]) and "node-old" in str(r[2][1]), r)
     ev = view("two").get("mrtt_srv")
     check("before a setup: the state says only that the node can; one with no MRTT server says nothing; no reply key",
           ev == {"can": True} and "mrtt_srv" not in view("plain") and view("old").get("mrtt_srv") == {"can": False} and sync("a") is None, (ev, view("old").get("mrtt_srv")))
     nk = req("/api/csqtt/set", {"node": "a", "iface": "csqtt1", "mrtt_calls": {"def": "server"}})
     check("«from the server» is refused while nothing is set up", nk[0] == 400 and "Set up" in str(nk[1]), nk)
+    req("/api/mrtt/calls", {"node": "a", "domain": "t.cals.example"}); dk0 = (store()["a"].get("mrtt_srv") or {}).get("dk")
     code, r = req("/api/mrtt/calls", {"node": "a", "domain": " T.Calls.Example. "})
     rec = store()["a"].get("mrtt_srv") or {}
     x = subprocess.run(["openssl", "x509", "-noout", "-checkend", str(3600 * 24 * 3600)], input=rec.get("cert") or "", capture_output=True, text=True)
+    check("a mistyped name is corrected before it works: not kept, the same key", rec.get("domains") == [D] and rec.get("dk") == dk0, rec.get("domains"))
     check("made: the name in one form, a 32-digit key, a certificate good for ten years, no links yet", code == 200 and rec.get("domains") == [D]
           and re.fullmatch("[0-9a-f]{32}", rec.get("dk") or "") and x.returncode == 0 and rec.get("live") == "", (code, r, x.stderr))
+    check("port 53 of that node is spoken for", [bool(P._node_ports({"node_snaps": {}}, store(), n).get(53)) for n in ("a", "two")] == [True, False])
     other = req("/api/mrtt/calls", {"node": "two", "domain": D})
     check("one domain, one node", other[0] == 400 and "already used" in str(other[1]), other)
     want = sync("a") or {}
@@ -294,6 +317,11 @@ try:
     check("…a node whose name is an alias gets a name of its own for it too", [x[1] for x in r_] == ["A", "NS"] and r_[0][0] == r_[1][2] and r_[0][2] == "", r_)
     check("…with its public address when the panel knows it", P._mcalls_records({"endpoint_host": "a.example.com"}, D, {"node_ips": ["10.0.0.5", "8.8.4.4"]}, True)[0][2] == "8.8.4.4"
           and P._mcalls_records({"endpoint_host": "8.8.4.4"}, D, {})[0] == ["ns-" + D, "A", "8.8.4.4"])
+    REP["a"] = green(D, rec=dict(OKS, alias=True), arr={"s": "bad", "k": "silent"}); sync("a")
+    v = view("a")["mrtt_srv"]
+    check("…and keeps it once that pair of records works", v["records"] == r_ and "open port 53" in v["why"]["dns"]["error"], v)
+    REP["a"] = green(D, rec={"s": "?", "k": "parent"}, arr={"s": "bad", "k": "silent"}); sync("a")
+    check("a domain that does not exist is not called a right record", "does not exist" in view("a")["mrtt_srv"]["why"]["dns"]["error"], view("a")["mrtt_srv"].get("why"))
     REP["a"] = green(D); sync("a")
     v = view("a")["mrtt_srv"]
     pin = "sha256/" + base64.b64encode(hashlib.sha256(ssl.PEM_cert_to_DER_cert(rec["cert"])).digest()).decode()
@@ -315,13 +343,16 @@ try:
     check("…a node that cannot reach VK is not told to sign in again", any("cannot reach VK" in str(i) and "sign in" not in str(i) for i in view("a").get("issues") or []), view("a").get("issues"))
     REP["a"] = green(D); sync("a")
     check("…and green again: no issue", not any("MRTT" in str(i) for i in view("a").get("issues") or []))
-    a1 = req("/api/mrtt/calls", {"node": "a", "domain": "n.calls.example"})
-    a2 = req("/api/mrtt/calls", {"node": "a", "domain": "n.calls.example", "confirm_calls": True})
-    sync("a")
-    check("a new domain asks first; until it is green the links keep the old one, which stays served", key(a1) == "mrtt_calls_move" and a1[1]["data"]["to"] == 1
-          and a2[0] == 200 and sub_sa("p1") == panel_sa("p1") == was and store()["a"]["mrtt_srv"]["domains"] == ["n.calls.example", D], (a1, a2))
-    REP["a"] = green("n.calls.example"); sync("a")
-    check("…then they take it", '"dns":"n.calls.example"' in sub_sa("p1") and sub_sa("p1") == panel_sa("p1"), sub_sa("p1"))
+    a1 = req("/api/mrtt/calls", {"node": "a", "domain": "n.calls.example", "confirm_calls": True}); a2 = req("/api/mrtt/calls", {"node": "a", "domain": D})
+    check("the name links carry is fixed; the same one again is no change", key(a1) == "name_fixed" and a2[0] == 200 and store()["a"]["mrtt_srv"]["domains"] == [D], (a1, a2))
+    REP["a"] = green(D, given="g", given_err="import"); sync("a"); v = view("a")["mrtt_srv"]
+    check("a new sign-in refused beside an account that works: said there, no alarm", "goes on working" in (v.get("note") or {}).get("error", "") and "why" not in v, v)
+    REP["a"] = green(D, given="g", given_err="import", acct=False, vk={"s": "bad", "k": "noacct"}); sync("a"); v = view("a")["mrtt_srv"]
+    check("…with none that works it is the reason", "did not take" in ((v.get("why") or {}).get("vk") or {}).get("error", "") and "note" not in v, v)
+    for part, word in (({"err": {"k": "fetching", "v": "x"}}, "downloading"), ({"on": False}, "waiting")):
+        REP["a"] = green(D, **part); sync("a"); v = view("a")["mrtt_srv"]
+        check("under way, not broken: " + word, word in (v.get("wait") or {}).get("error", "") and "why" not in v and not any("MRTT" in str(i) for i in view("a").get("issues") or []), v)
+    REP["a"] = green(D); sync("a")
 
     section("[5] asked first")
     S = lambda **k: req("/api/csqtt/set", dict({"node": "a", "iface": "csqtt1"}, **k))
@@ -330,6 +361,12 @@ try:
           and m1[1]["data"]["off"] == 0 and "Bob · phone pw-two" in m1[1]["data"]["names"] and store()["a"]["csqtt"]["csqtt1"]["mrtt_calls"]["def"] == "own", m1)
     m2 = S(mrtt_calls={"def": "own", "except": [{"who": {"users": ["u1"]}, "calls": "server"}]})
     check("the same device by another road moves nobody: saved without a question", m2[0] == 200, m2)
+    m4 = S(listen="vpn2.example.com:46001"); m5 = S(listen="0.0.0.0:46001")
+    check("the server's address changed: asked, for MRTT refuses the old link's; nothing saved. The same address: not asked", key(m4) == "mrtt_calls_move"
+          and [m4[1]["data"].get(k) for k in ("to", "off", "cut")] == [0, 0, 1] and m5[0] == 200 and store()["a"]["csqtt"]["csqtt1"]["listen"] == "0.0.0.0:46001", (m4, m5))
+    h1, h2 = (req("/api/nodes/update", {"id": "a", "endpoint_host": h}) for h in ("other.example.com", "a.example.com"))
+    check("…and the node's own, which a server with none of its own is dialled by", key(h1) == "mrtt_calls_move" and h1[1]["data"]["cut"] == 1 and h2[0] == 200
+          and store()["a"]["endpoint_host"] == "a.example.com", (h1, h2))
     m3 = S(title="renamed")
     check("a save about something else is never asked", m3[0] == 200 and store()["a"]["csqtt"]["csqtt1"].get("mrtt_calls"), m3)
     Dv = lambda pid, calls, **k: req("/api/mrtt/calls/device", dict({"node": "a", "iface": "csqtt1", "peer": pid, "calls": calls}, **k))
@@ -371,7 +408,7 @@ try:
     check("given: in the node's reply, again until it is taken", code == 200 and gv.get("cookies") == "remixsid=SECRETCOOKIE" and ((sync("a") or {}).get("give") or {}).get("id") == gv.get("id"), (code, r))
     files = "".join(open(os.path.join(d, f), errors="replace").read() for d, _s, fs in os.walk(TMP) for f in fs if not f.startswith("swg-") and f != "turn-artifacts.js")
     check("…in no file, no state, no log", "SECRETCOOKIE" not in files and "SECRETCOOKIE" not in json.dumps(req("/api/state")[1]))
-    REP["a"] = green("n.calls.example", given=gv.get("id")); w = sync("a") or {}
+    REP["a"] = green(D, given=gv.get("id")); w = sync("a") or {}
     check("…taken: gone", "give" not in w and "give" not in (sync("a") or {}), w.get("give"))
 
     section("[8] the link builders")
@@ -392,8 +429,10 @@ try:
 
     section("[9] a failover node")
     S(mrtt_calls={"def": "server"}, confirm_calls=True)
+    am = A(remove=True)
+    check("the account's removal cuts these devices: asked first", key(am) == "mrtt_calls_move" and am[1]["data"]["off"] == 5 and "give" not in (sync("a") or {}), am)
     A(token="vk1.a." + "z" * 40)
-    REP["b"] = {"on": True, "domain": "n.calls.example", "acct": False, "up": {"helper": True, "dns": True}, "at": 1}
+    REP["b"] = {"on": True, "domain": D, "acct": False, "up": {"helper": True, "dns": True}, "at": 1}
     sync("b"); wb = sync("b") or {}
     sb = store()["b"].get("mrtt_srv")
     check("it follows the setup whole", sb == store()["a"]["mrtt_srv"] and wb.get("key") == sb["key"], str(sb)[:200])
@@ -415,15 +454,22 @@ try:
 
     section("[11] no MRTT server left")
     E = "e.calls.example"
-    req("/api/mrtt/calls", {"node": "a", "domain": E}); sync("b")
+    req("/api/mrtt/calls", {"node": "a", "domain": E}); fb = sync("b") or {}
+    check("set up again: a sign-in given before and never taken is not handed over", "domains" in fb and "give" not in fb, fb.get("give"))
     REP["a"] = green(E); sync("a"); REP["b"] = green(E); sync("b")
     S(mrtt_calls={"def": "server"}, confirm_calls=True)
     sa1, tk = sub_sa("p1"), {"node": "two", "domain": E}
+    nd = store()["a"]["csqtt"]["csqtt2"]; q = req("/api/csqtt/set", {"node": "a", "iface": "csqtt2", "mrtt_calls": {"def": "server"}, "confirm_calls": True})
+    q2 = req("/api/csqtt/set", {"node": "a", "iface": "csqtt2", "fork": "csqtt", "line": "2.1"})
+    check("a switch to 2.1 takes who gets them along: back on MRTT nobody moves unasked", q[0] == q2[0] == 200 and "mrtt_calls" not in store()["a"]["csqtt"]["csqtt2"]
+          and "line" not in store()["a"]["csqtt"]["csqtt2"], (q, q2, store()["a"]["csqtt"]["csqtt2"]))
+    s_ = store(); s_["a"]["csqtt"]["csqtt2"] = nd; json.dump(s_, open(NODES, "w"))
     check("set up again, and one server deleted of two: it goes on", E in sa1 and req("/api/csqtt/delete", {"node": "a", "iface": "csqtt2"})[0] == 200
           and "grants" in (sync("a") or {}) and key(req("/api/mrtt/calls", tk)) == "bad_request", sa1)
     nd = store(); mine = nd["a"]["csqtt"]["csqtt1"]; nd["a"]["csqtt"]["csqtt1"] = dict(mine, line="2.5", fork="csqtt"); json.dump(nd, open(NODES, "w"))
     w1, w2 = sync("a", runs="mrtt"), sync("a")
     check("the last one on csqtt again: all of it away, once it runs that and not before", "remove" not in (w1 or {}) and "domains" in (w1 or {}) and w2 == {"remove": 1}, (w1, w2))
+    check("…until then its devices keep their right to a call", "pw-one" in ((w1 or {}).get("grants") or {}), w1)
     fb = sync("b", runs="2.5"); REP["a"] = REP["b"] = {}
     check("…on the failover node too, and then nothing more is said", fb == {"remove": 1} and sync("a") is None and sync("b", runs="2.5") is None, fb)
     check("…no alarm for it", not any("MRTT" in str(i) for n in ("a", "b") for i in view(n).get("issues") or []))

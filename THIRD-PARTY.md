@@ -46,7 +46,9 @@ recipe and patch stay in [`forks/wdtt/xxcipherx/`](forks/wdtt/xxcipherx/).
 **GPL-3.0**) — is not in the table: since 1.8.12 we neither build nor publish it. Each panel downloads upstream's own
 release, `mrtt_server-v<version>.tar.gz`, checks it against the `.sha256` published beside it, and takes the server program
 out of it for its nodes; the panel's operator decides when it moves to a newer version. Upstream's release is that
-binary's source. Our earlier MRTT builds, which no panel release ever named, were withdrawn when 1.8.12 was published:
+binary's source. The same archive holds `mdtt-server`, the DNS tunnel a node runs only where its operator set up MRTT calls from the
+server: **MIT**, © 2026 Amin Mahmoudi, based on [MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN); its source and licence
+are in `mdtt/` of that repository. Our earlier MRTT builds, which no panel release ever named, were withdrawn when 1.8.12 was published:
 `csqtt-mrtt-1.0-1`, our Rust port of MRTT 1.0 (`17259c2`, **PolyForm Noncommercial 1.0.0**; its recipe and patch are in this repository's history at `forks/csqtt/mrtt/`, last at `7a867611`), and
 `csqtt-mrtt-1.8` / `csqtt-mrtt-1.9` (MRTT `273ae67` / `11ff7cb`, **GPL-3.0**, built unpatched by `forks/mrtt/build.sh`,
 in this repository's history, last at `ff11e610`).

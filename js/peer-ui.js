@@ -985,7 +985,7 @@ function UserGroupsField({ user }) {
     if (r && r.ok) { toast(ok, "ok"); Store.poll(); }
     else {
       if (gid) setPend(p => { const n = { ...p }; delete n[gid]; return n; });   // refused → put it back
-      toast(srvText(r) || T("The group wasn't saved."), "err");
+      if (!(r && r.cancelled)) toast(srvText(r) || T("The group wasn't saved."), "err");
     }
   };
   const add = v => {
@@ -1003,7 +1003,7 @@ function UserGroupsField({ user }) {
     openConfirm({ title: T("Remove {name} from the group", { name: user.name }), confirmLabel: T("Remove"), danger: true,
       body: T("They lose the networks shared with this group, unless they're shared with them another way: {devices}.",
               { devices: namedFew(shares.map(shareDeviceName)) }),
-      onConfirm: go });
+      onConfirm: () => { closeModal(); return go(); } });   // closed first: go may ask a question of its own (mcSend)
   };
   return html`<div class="field ugroups-field">
     <label>${T("Groups")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— members reach each other's devices, and a network can be shared with the group")}</span></label>
@@ -1272,7 +1272,7 @@ export function confirmDeleteGroup(g, inSheet) {
       try { r = await mcSend(b => api.groupDelete(b), { id: g.id }); } catch (e) { r = null; }
       // only a delete that happened closes the group window — a failed one keeps it, and whatever was being edited in it
       if (r && r.ok) { closeModals(inSheet ? 2 : 1); toast(T("Group deleted."), "ok"); Store.poll(); }
-      else { closeModal(); toast(srvText(r) || T("The group wasn't deleted."), "err"); Store.poll(); }
+      else { closeModal(); if (!(r && r.cancelled)) toast(srvText(r) || T("The group wasn't deleted."), "err"); Store.poll(); }
     } });
 }
 // A member's devices the rest of the group can reach: the number, and the devices on hover (the users grid's reach bubble idiom).

@@ -804,15 +804,13 @@ rm_node(){
   run sh -c 'for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" "swg-mqx-*.service" 2>/dev/null | awk "{print \$1}"); do systemctl stop "$u" >/dev/null 2>&1; systemctl reset-failed "$u" >/dev/null 2>&1; done; true'
   run systemctl stop swg-exit.slice 2>/dev/null || true
   # MRTT's calls from the server (1.8.14): two programs swg-noded alone feeds — a helper with one VK account and a DNS tunnel on
-  # port 53. They go with the node, the account too; the name file only when its content is ours (an MRTT of the author's has one).
+  # port 53. They go with the node, the account too. One command each: systemctl does nothing at all when one of several units does not exist.
   if [ -e "$SD/swg-mrtt-calls.service" ] || [ -e "$SD/swg-mrtt-dns.service" ] || [ -d "$CSQTT_DIR/.calls" ]; then
-    run systemctl disable --now swg-mrtt-dns swg-mrtt-calls 2>/dev/null || true
+    run systemctl disable --now swg-mrtt-dns 2>/dev/null || true
+    run systemctl disable --now swg-mrtt-calls 2>/dev/null || true
     rmrf "$SD/swg-mrtt-dns.service" "$SD/swg-mrtt-calls.service"
     command -v ip >/dev/null 2>&1 && run ip link delete dev swgcalls 2>/dev/null || true
-    if [ -s /etc/mdtt/current ] && grep -qF "\"current\": \"$(cat /etc/mdtt/current)\"" "$CSQTT_DIR/.calls/state.json" 2>/dev/null; then
-      rmrf /etc/mdtt/current; $DRYRUN || rmdir /etc/mdtt 2>/dev/null || true
-    fi
-    rmrf "$CSQTT_DIR/.calls"
+    rmrf "$CSQTT_DIR/.calls" /opt/swg-mrtt-dns
   fi
   docker_running swg-node || rm_smartdns_redirect   # its dnsmasq just went with it — see rm_smartdns_redirect
   run systemctl unmask dnsmasq 2>/dev/null || true   # install masked the distro dnsmasq (node ran its own); restore it

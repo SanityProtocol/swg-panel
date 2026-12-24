@@ -74,7 +74,7 @@ Mix freely: a Docker panel with bare-metal nodes, a bare-metal `master` plus ext
 | csqtt server | each node | same model on a raw-IP TUN datapath — one supervised process per csqtt interface |
 | `swg-sub` | host | the public, read-only subscription surface; its own process/user, panel state mounted `:ro` |
 | `users.json` | host | the **roster** — your peers (public key, IP, PSK, and which nodes each lives on) |
-| `nodes.json` | host | the **node store** — node names, endpoints, and enrollment-token hashes |
+| `nodes.json` | host | the **node store** — node names, endpoints, and enrollment-token hashes; with MRTT calls from the server set up, also the key pair of that service |
 
 You never edit `users.json` or `nodes.json` by hand — the UI does it.
 
@@ -366,7 +366,7 @@ cannot link.
 
 **Subscriptions (`swg-sub`)** — a separate, public-facing, **read-only** surface that serves each user a personal page at `https://sub.<domain>/<token>#<unlock-key>` with their config + QR for **every** node they're on: **WireGuard**, **AmneziaWG**, and each **TURN-PROXY fork** they're assigned (WINGS-N, hackdiaz, anton48, …), plus a FreeTurn VK-call-link field, protocol/relay badges, light/dark, RU/EN, and copy / download / share. **WDTT** peers appear in the same turn group with their import link (or QR, for the apps that scan one) and a per-OS **get the app** row resolved from the client you set as that fork's default. **Off by default** — enable it in **Settings → Subscriptions**.
 
-- **Key custody.** The per-user **unlock key rides in the URL `#fragment`** — never sent to the server. The panel stores only **ciphertext** (encrypted config blobs) plus a public token map (`subs/users.json` = `{token_sha}`); the SK-wrapped unlock keys sit in a separate `subs/escrow.json` the sub surface can't read. A compromise of the internet-facing page yields only ciphertext, never a private key (this is why plaintext `store_configs` was dropped).
+- **Key custody.** The per-user **unlock key rides in the URL `#fragment`** — never sent to the server. The panel stores only **ciphertext** (encrypted config blobs) plus a public token map (`subs/users.json` = `{token_sha}`); the SK-wrapped unlock keys sit in a separate `subs/escrow.json` the sub surface can't read. A compromise of the internet-facing page yields no device's private key, only ciphertext (this is why plaintext `store_configs` was dropped).
 - **Isolation.** `swg-sub` is its own process/container running as a dedicated low-privilege user: it mounts panel state `:ro` and **masks** every secret it must never open (`auth`, `panel-settings.json`, `subs/vault.json`, `subs/escrow.json`, the TLS key) with `/dev/null` + `tmpfs`. No login, write, or node code.
 - > **Upgrading a Docker panel from before 1.2.12-beta?** The `swg-sub` service entered `docker-compose.yml` in that release, and **an update never restages the compose file** — so an older Docker panel keeps a compose with no `swg-sub` and Settings → Subscriptions has nothing to bind. Re-run the Docker installer (it re-copies `docker-compose.yml`) or paste the `swg-sub` block in by hand. An update now *tells* you when your compose is older than the release and names what is missing. On bare-metal, `update.sh`'s `ensure_sub_server` installs it for you.
 

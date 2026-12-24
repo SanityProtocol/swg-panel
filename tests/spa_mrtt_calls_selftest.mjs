@@ -3,11 +3,12 @@
  * [1] the draft: what the server's sheet sends is what it was given — an absent setting is «own calls», the drawing ids stay home
  * [2] the question: only the panel's «this moves devices» opens one; «no» sends nothing, «yes» sends the same body once more, confirmed
  * [3] the Overview: a working setup that broke is critical, a failover node's is a warning and opens the primary's sheet; a setup
- *     still being made, or one nobody uses, is no line
+ *     still being made, or one nobody uses, is no line; another reason or more devices is a new line for whoever dismissed the first;
+ *     only the chosen nodes
  * [4] the doors (read as shipped): every save that can move devices goes through mcSend
  * [5] Russian: every string of the module has a Russian line
  *
- * Run: node tests/spa_mrtt_calls_selftest.mjs      --perturb ids|always|noask|sev|unused|door|ru
+ * Run: node tests/spa_mrtt_calls_selftest.mjs      --perturb ids|always|noask|sev|unused|key|filter|door|ru
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -22,7 +23,9 @@ const PLANTS = {
   always: [M, "  return yes ? call({ ...body, confirm_calls: true })", "  return true ? call({ ...body, confirm_calls: true })"],   // [2]
   noask: [M, 'if (!r || r.code !== "mrtt_calls_move") return r;', "return r;"],                                       // [2]
   sev: [M, 'sev: n.failover_of ? "warn" : "critical"', 'sev: "critical"'],                                            // [3]
-  unused: [M, "return v && v.live && v.n && ", "return v && v.live && "],                                             // [3]
+  unused: [M, " && v && v.live && v.n && ", " && v && v.live && "],                                                   // [3]
+  key: [M, '(y.error_key || y.error) + ":" + v.n', '""'],                                                             // [3]
+  filter: [M, "(!sel || sel.has(n.failover_of || n.id)) && ", "true && "],                                            // [3]
   door: ["js/peer-ui.js", "mcSend(b => api.groupDelete(b), { id: g.id })", "api.groupDelete({ id: g.id })"],          // [4]
   ru: ["js/lang/ru.js", '  "Name for the calls": ', '  "Name for the calls!": '],                                     // [5]
 };
@@ -72,6 +75,10 @@ Store.nodes = [{ id: "a", name: "a", mrtt_srv: { live: "t.x.y", n: 2, why } }, {
 const is = mc.mcIssues();
 check("one line for the broken one, one for its failover node, none for the rest", is.length === 2, is);
 check("critical, and a warning that opens the primary's sheet", (is[0] || {}).sev === "critical" && (is[1] || {}).sev === "warn" && (is[1] || {}).id === "a", is);
+const k1 = is[0].key; Store.nodes[0].mrtt_srv.n = 40; const k2 = mc.mcIssues()[0].key;
+Store.nodes[0].mrtt_srv.why = { vk: { error: "this node cannot reach VK" } }; const k3 = mc.mcIssues()[0].key;
+check("more devices, or another reason, is not the line dismissed before", new Set([k1, k2, k3]).size === 3, [k1, k2, k3]);
+check("only the chosen nodes", mc.mcIssues(new Set(["a"])).length === 2 && mc.mcIssues(new Set(["c"])).length === 0);
 
 console.log("[4] the doors");
 const T = read("js/turn.js"), PU = read("js/peer-ui.js");
