@@ -8424,6 +8424,8 @@ export const STR = {
   "No live links to check.": "Нет живых ссылок для проверки.",
   "Ask VK about every live link now — dead ones are skipped; check a dead one on its own row": "Спросить VK о каждой живой ссылке сейчас — мёртвые пропускаются; мёртвую проверьте в её строке",
   "vk|Check all": "Проверить все",
+  "vk|All": "Все",
+  "Show links of": "Показать ссылки",
   "Asking VK…": "Спрашиваю VK…",
   "VK answered: alive, {v1}": "VK ответил: ссылка жива, {v1}",
   "VK answered: this link no longer exists, {v1}": "VK ответил: этой ссылки больше нет, {v1}",

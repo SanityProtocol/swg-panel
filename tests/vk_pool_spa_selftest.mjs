@@ -5,6 +5,9 @@
 //   [3] a pool fetch in flight does not swallow a results fetch: each kind has its own
 //   [4] an answer is shown only on the row that still holds the URL it was about, and only for its hour
 //   [5] a row with no id yet is never "being asked" through the run's current link
+//   [6] the provider filter (1.8.14): it shows one provider's links, falls back to all when that provider's last link is gone,
+//       a pick returns to the first page, adding links returns to all, and the sheet's two "Remove …" buttons, which act on
+//       the whole pool, stand only under all
 // Run: node tests/vk_pool_spa_selftest.mjs            (exit 0 = all pass)
 //      node tests/vk_pool_spa_selftest.mjs --perturb  plants each defect in turn; every one must go RED
 import { readFileSync } from "fs";
@@ -16,6 +19,10 @@ const PLANTS = {
   "one-busy": ["  if (VKP.busy[k]) return Promise.resolve();", "  if (VKP.busy.pool || VKP.busy.res) return Promise.resolve();"],
   "any-url": ["if (r && r.url === e.url && panelNowS() - r.at < VK_CHECK_FRESH) return r.v;", "if (r && panelNowS() - r.at < VK_CHECK_FRESH) return r.v;"],
   "no-hour": ["if (r && r.url === e.url && panelNowS() - r.at < VK_CHECK_FRESH) return r.v;", "if (r && r.url === e.url) return r.v;"],
+  "filter-stuck": ['const kind = want && n[want] ? want : "";', "const kind = want;"],
+  "filter-page": ["pick: k => { setWant(k); setPage(0); }", "pick: k => { setWant(k); }"],
+  "filter-add": ['add: list => { setWant(""); P.addMany(list); }', "add: list => { P.addMany(list); }"],
+  "filter-remove": ["${P.pool.length && !F.kind ? html`<button class=\"btn btn-ghost btn-mini danger\"", "${P.pool.length ? html`<button class=\"btn btn-ghost btn-mini danger\""],
   "idless-busy": ["(e.id && ((Store.panelSettings || {}).vk_check || {}).cur === e.id)", "(((Store.panelSettings || {}).vk_check || {}).cur === e.id)"],
 };
 
@@ -67,6 +74,23 @@ async function run(src) {
   // [5]
   Store.panelSettings = { vk_check: { cur: undefined } };
   check("[5] a row with no id is not the run's current link", vkCheckTone(P, { url: "u9" }) === "", vkCheckTone(P, { url: "u9" }));
+  // [6]
+  const ff = src.match(/function useKindFilter\(P, setPage\) \{[\s\S]*?\n\}\n/);
+  let want = "", page = 3, added = null;
+  const V = "https://vk.ru/call/join/a", D = "https://dion.vc/event/b", X = "old";
+  const callKind = u => u === V ? "vk" : u === D ? "dion" : "";
+  const use = new Function("callKind", "useState", ff[0] + "return useKindFilter;")(callKind, () => [want, x => { want = x; }]);
+  const at = pool => use({ pool, addMany: l => { added = l; } }, p => { page = p; });
+  const pool = [{ url: V }, { url: D }, { url: X }], urls = f => f.pool.map(e => e.url).join(",");
+  check("[6] all: every row, one that is no call link too, and each provider's count", urls(at(pool)) === [V, D, X].join(",")
+    && JSON.stringify(at(pool).n) === '{"vk":1,"teams":0,"dion":1}', at(pool));
+  at(pool).pick("dion");
+  check("[6] a provider: its links only, from the first page", urls(at(pool)) === D && at(pool).kind === "dion" && page === 0, [at(pool), page]);
+  check("[6] …its last link gone: back to all", urls(at([pool[0], pool[2]])) === [V, X].join(",") && at([pool[0], pool[2]]).kind === "", at([pool[0], pool[2]]));
+  at(pool).add(["n"]);
+  check("[6] adding links goes back to all and adds them", want === "" && added && added[0] === "n", [want, added]);
+  check("[6] the sheet's «Remove dead» and «Remove all» stand only under all", src.includes("${deadN && !F.kind ? html`<button")
+    && src.includes("${P.pool.length && !F.kind ? html`<button class=\"btn btn-ghost btn-mini danger\""));
   return fails;
 }
 

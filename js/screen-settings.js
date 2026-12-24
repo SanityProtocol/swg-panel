@@ -359,20 +359,40 @@ function VkCheckLine({ P }) {
   </div>`;
 }
 
-// What the pool adds up to. "Used" is links with at least one holder — a pool with eight links and two in
+// The provider filter: a view only, each surface's own, like the sort. Back to all when the chosen provider's last link is
+// gone. A row that is no call link (an older build's) has no provider: it shows under all. The sheet's "Remove …" buttons act
+// on the whole pool, so they stand only under all.
+const VK_KINDS = ["vk", "teams", "dion"];
+function useKindFilter(P, setPage) {
+  const [want, setWant] = useState("");
+  const n = { vk: 0, teams: 0, dion: 0 };
+  P.pool.forEach(e => { const k = callKind(e.url); if (k) n[k]++; });
+  const kind = want && n[want] ? want : "";
+  return { n, kind, pool: kind ? P.pool.filter(e => callKind(e.url) === kind) : P.pool, pick: k => { setWant(k); setPage(0); },
+    add: list => { setWant(""); P.addMany(list); } };   // back to all: a VK link added under Dion would look lost
+}
+function VkKindFilter({ P, F }) {
+  const { n, pick, kind: on } = F, has = VK_KINDS.filter(k => n[k]);
+  if (has.length < 2) return null;                 // one provider: nothing to choose
+  const chip = (k, label, count) => html`<button class=${"seg vkf" + (k ? " k-" + k : "") + (on === k ? " on" : "")} aria-pressed=${on === k}
+    onClick=${() => pick(k)}>${label} <b>${count}</b></button>`;
+  return html`<div class="vkfilter" role="group" aria-label=${T("Show links of")}>
+    ${chip("", T("vk|All"), P.pool.length)}
+    ${has.map(k => chip(k, CALL_KIND_LABEL[k], n[k]))}
+  </div>`;
+}
+
+// What the rows shown add up to. "Used" is links with at least one holder — a pool with eight links and two in
 // use is a different situation from eight links evenly loaded, and the row-by-row counts do not say it.
-function VkPoolTotals({ P, big }) {
-  const total = P.pool.length;
+function VkPoolTotals({ P, pool, big }) {
+  const total = pool.length;
   if (!total) return null;
-  const urls = new Set(P.pool.map(e => e.url));
-  const used = P.pool.filter(e => P.holders(e.url) > 0).length;
+  const urls = new Set(pool.map(e => e.url));
+  const used = pool.filter(e => P.holders(e.url) > 0).length;
   const people = (Store.recon.users || []).filter(u => (u.vk_links || []).some(x => urls.has(x))).length;
-  const dead = P.pool.filter(e => e.dead).length;
-  const byKind = { vk: 0, teams: 0, dion: 0 }; P.pool.forEach(e => { const k = callKind(e.url); if (k) byKind[k]++; });
-  const mixed = byKind.teams || byKind.dion;   // a VK-only pool reads as before
+  const dead = pool.filter(e => e.dead).length;
   return html`<div class=${"vkpool-tot" + (big ? " big" : "")}>
     <span>${plural(total, "call link")}</span>
-    ${mixed ? html`<span class="vkpool-dot">·</span><span>${["vk", "teams", "dion"].filter(k => byKind[k]).map(k => CALL_KIND_LABEL[k] + " " + byKind[k]).join(", ")}</span>` : null}
     <span class="vkpool-dot">·</span>
     <span>${T("{v1} in use", { v1: String(used) })}</span>
     <span class="vkpool-dot">·</span>
@@ -430,7 +450,8 @@ function VkPoolSheet() {
   const [sort, setSort] = useState("added");
   const [desc, setDesc] = useState(true);
   const [page, setPage] = useState(0);
-  const rows = vkSorted(P, P.pool, sort, desc);
+  const F = useKindFilter(P, setPage);
+  const rows = vkSorted(P, F.pool, sort, desc);
   const pages = Math.max(1, Math.ceil(rows.length / VK_PAGE_SHEET));
   const pg = Math.min(page, pages - 1);
   const deadN = P.pool.filter(e => e.dead).length;
@@ -442,12 +463,12 @@ function VkPoolSheet() {
   return html`<${Sheet} title=${T("Shared call link pool")} width=${860} noGuard=${true} onClose=${closeModal}
     foot=${html`<${Fragment}>
       <${VkAddBtn} onClick=${() => setAddOpen(o => !o)}/>
-      ${deadN ? html`<button class="btn btn-ghost btn-mini" onClick=${() => openConfirm({
+      ${deadN && !F.kind ? html`<button class="btn btn-ghost btn-mini" onClick=${() => openConfirm({
           title: T("Remove every dead link?"), danger: true, confirmLabel: T("Remove them"),
           body: T("The {v1} in the pool marked dead will be removed, and anyone still holding one moves to a live link.", { v1: plural(deadN, "call link") }),
           onConfirm: () => { P.removeDead(); return true; } })}>
         <${Ic} i="trash"/> ${T("Remove dead ({v1})", { v1: String(deadN) })}</button>` : null}
-      ${P.pool.length ? html`<button class="btn btn-ghost btn-mini danger" onClick=${() => openConfirm({
+      ${P.pool.length && !F.kind ? html`<button class="btn btn-ghost btn-mini danger" onClick=${() => openConfirm({
           title: T("Remove every link in the pool?"), danger: true, requireType: T("REMOVE ALL"),
           confirmLabel: T("Remove them all"),
           // ⚠️ Says what actually happens, which is more than "they are deleted": there is nothing left to
@@ -462,11 +483,12 @@ function VkPoolSheet() {
       <span class="grow"></span>
       <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button></>`}>
     <${VkCheckLine} P=${P}/>
+    <${VkKindFilter} P=${P} F=${F}/>
     <${VkSortHead} sort=${sort} desc=${desc} setSort=${setSort} setDesc=${setDesc} withDate=${true}
-      left=${html`<${VkPoolTotals} P=${P} big=${true}/>`}/>
+      left=${html`<${VkPoolTotals} P=${P} pool=${F.pool} big=${true}/>`}/>
     ${P.pool.length ? html`<${VkPoolRows} P=${P} rows=${rows.slice(pg * VK_PAGE_SHEET, (pg + 1) * VK_PAGE_SHEET)} withDate=${true}/>`
       : html`<div class="vkpool-empty">${!P.loaded ? T("Loading…") : (vkPerUser() ? T("The pool is empty — add links and new users will get them automatically.") : T("The pool is empty."))}</div>`}
-    ${addOpen ? html`<${VkPasteBox} onAdd=${P.addMany} onClose=${() => setAddOpen(false)}/>` : null}
+    ${addOpen ? html`<${VkPasteBox} onAdd=${F.add} onClose=${() => setAddOpen(false)}/>` : null}
     <div class="vkpool-bar"><span></span><${VkPager} page=${pg} setPage=${setPage} pages=${pages}/><span></span></div>
   <//>`;
 }
@@ -509,7 +531,8 @@ function VkPoolEditor() {
   const [sort, setSort] = useState("");
   const [desc, setDesc] = useState(true);
   const [page, setPage] = useState(0);
-  const rows = vkSorted(P, P.pool, sort, desc);
+  const F = useKindFilter(P, setPage);
+  const rows = vkSorted(P, F.pool, sort, desc);
   const pages = Math.max(1, Math.ceil(rows.length / VK_PAGE_INLINE));
   const pg = Math.min(page, pages - 1);
   const liveLeft = P.pool.filter(e => !e.dead).length;
@@ -520,10 +543,11 @@ function VkPoolEditor() {
       : Trich("Links handed out to users, *least-used first* — from the pool in their *Manage* view. New users get none automatically while the setting below is 0.")}</p>
     <${VkPerUser}/>
     <${VkCheckLine} P=${P}/>
+    <${VkKindFilter} P=${P} F=${F}/>
     ${P.pool.length > 1
       ? html`<${VkSortHead} sort=${sort} desc=${desc} setSort=${setSort} setDesc=${setDesc}
-              left=${html`<${VkPoolTotals} P=${P}/>`}/>`
-      : html`<div class="vkpool-head"><${VkPoolTotals} P=${P}/></div>`}
+              left=${html`<${VkPoolTotals} P=${P} pool=${F.pool}/>`}/>`
+      : html`<div class="vkpool-head"><${VkPoolTotals} P=${P} pool=${F.pool}/></div>`}
     ${P.pool.length ? html`<${VkPoolRows} P=${P} rows=${rows.slice(pg * VK_PAGE_INLINE, (pg + 1) * VK_PAGE_INLINE)}/>`
       : html`<div class="vkpool-empty">${!P.loaded ? T("Loading…") : (vkPerUser() ? T("The pool is empty — add links and new users will get them automatically.") : T("The pool is empty."))}</div>`}
     ${/* _vk_user_sync drops a dead pool link from its holders even when nothing is left to replace it with, and a link
@@ -531,10 +555,10 @@ function VkPoolEditor() {
     ${P.pool.length && !liveLeft ? html`<div class="hint vk-warn">${vkPerUser()
       ? T("No live links left — anyone who held a pool link has lost it. A working link you add goes to new users; give it to the others with Add from pool in their Manage view.")
       : T("No live links left — anyone who held a pool link has lost it. Once you add a working link, give it to them with Add from pool in their Manage view.")}</div>` : null}
-    ${addOpen ? html`<${VkPasteBox} onAdd=${P.addMany} onClose=${() => setAddOpen(false)}/>` : null}
+    ${addOpen ? html`<${VkPasteBox} onAdd=${F.add} onClose=${() => setAddOpen(false)}/>` : null}
     <div class="vkpool-bar">
       <${VkAddBtn} onClick=${() => setAddOpen(o => !o)}/>
-      <${VkPager} page=${pg} setPage=${setPage} pages=${pages}/>
+      <span><${VkPager} page=${pg} setPage=${setPage} pages=${pages}/></span>
       ${P.pool.length > VK_PAGE_INLINE ? html`<button class="btn btn-ghost btn-mini" onClick=${() => openModal(html`<${VkPoolSheet}/>`)}>
         ${T("View all ({v1})", { v1: String(P.pool.length) })}</button>` : html`<span></span>`}
     </div>
