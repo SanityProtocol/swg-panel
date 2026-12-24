@@ -991,9 +991,9 @@ ensure_awg_datapath(){   # HEAL (install-if-missing) a WORKING AmneziaWG on a ba
   fi
 
   if [ "$_tools" = no ]; then
-    info "healing AmneziaWG (its tools are missing on this node — awg interfaces cannot be created or taken over)"
+    info "healing AmneziaWG: its tools are missing on this node, installing them"
   else
-    info "healing the AmneziaWG kernel module (not loadable on kernel $(uname -r) — awg interfaces can't come up)"
+    info "healing the AmneziaWG kernel module: building it for kernel $(uname -r), this can take a few minutes"
   fi
   # 1. package route: fastest where it works (Ubuntu with Launchpad reachable). Every step already tolerant. Ubuntu and the
   #    systems built on it only — the PPA publishes nothing else, and trying it elsewhere was all noise (lib/common.sh).
