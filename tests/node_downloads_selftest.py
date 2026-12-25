@@ -69,6 +69,8 @@ PLANTS = {
     "wearly":   ('                    if err and not _dl_busy(err):   # a failed fetch walks',
                  '                    if err:\n                        res["errors"].append(iface + ": " + err); continue\n                    if False:   # a failed fetch walks'),
     "wreconf":  ("    _err = _wdtt_have_bin(inst)                             # fork swap", '    _err = "" if os.path.exists(binshared) else "couldn\'t fetch"   # fork swap'),
+    "wblank":   ("    if not err and (ver or new):", "    if not err:"),
+    "wkeeps":   ("    if not err and (ver or new):", "    if not err and ver:"),
     "wstamp":   ("        _wdtt_write_ver(fork, ver)                            # stamp", "        pass                            # stamp"),
     "wrestart": ('                        have[iface] = dict(prev, restart=inst.get("restart"))\n', "                        pass\n"),
     "wnew":     ('            if prev and inst.get("restart") != prev.get("restart"):   # one not recorded', '            if inst.get("restart") != prev.get("restart"):   # one not recorded'),
@@ -368,6 +370,22 @@ try:
           and not res["errors"] and len(HITS) == n and N._wdtt_load()["w1"]["listen"].endswith(":56002"), (N._fetch_state(), res, HITS[n:]))
     N._CSQTT_FETCH_LATER.clear(); sync("wdtt", moved); ended(WSLOT); sync("wdtt", moved)
     check("…and moves after the next try", wpid("w1") not in (None, p1) and N._wdtt_load()["w1"]["listen"].endswith(":56004") and N._fetch_state() == {}, N._wdtt_load().get("w1"))
+    # a panel that names no version (an older one): its mirror gives the current build
+    def quiet(want, i):
+        """Four more passes: no request, no restart, nothing said."""
+        n, p = len(HITS), wpid(i); rs = [sync("wdtt", want)[1] for _ in range(4)]
+        return bool(p) and len(HITS) == n and wpid(i) == p and not any(r["errors"] or r["changed"] for r in rs) and N._fetch_state() == {}
+    shown = lambda i: next((r["version"] for r in N.wdtt_snapshot() if r["iface"] == i), None)
+    slot_gone(); MIRROR["wdtt"] = program("w2 of the mirror"); p1 = wpid("w1"); none = {"w1": wd("", 56006)}
+    sync("wdtt", none); ended(WSLOT); sync("wdtt", none)
+    check("no version named, a server that ran: its place is filled, it shows the version it had, and the next passes do nothing", wpid("w1") not in (None, p1)
+          and open(WSLOT, "rb").read() == MIRROR["wdtt"] and shown("w1") == "1.4.2" and quiet(none, "w1"), (shown("w1"), HITS, N.NODE_ERRORS))
+    N._wdtt_docker_stop("w1"); sync("wdtt", {}, ["w1"]); os.path.exists(WSLOT) and os.remove(WSLOT); N._wdtt_write_ver("amurcanov", "0.9"); fresh()
+    none = {"w1": wd("")}; sync("wdtt", none); ended(WSLOT); sync("wdtt", none)
+    check("…a new server: no version is shown, not one left from before, and the next passes do nothing", shown("w1") == "" and quiet(none, "w1"), (shown("w1"), HITS, N.NODE_ERRORS))
+    n, p1 = len(HITS), wpid("w1"); sync("wdtt", {"w1": wd("1.4.2")})
+    check("…named later, it is stamped with no download and no restart", shown("w1") == "1.4.2" and len(HITS) == n and wpid("w1") == p1, (shown("w1"), HITS[n:]))
+    MIRROR.pop("wdtt")
 
     fresh(); T9 = "wdtt-wdttplus-"; FILES[T9 + "1.0"] = program("plus"); PSLOT = N._wdtt_bin_shared("wdttplus")
     plus = lambda **kw: {"w5": wd("1.0", 56050, 75, fork="wdttplus", **kw)}

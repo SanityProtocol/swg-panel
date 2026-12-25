@@ -26478,8 +26478,9 @@ def _wdtt_adopt_seed(inst):
     _WDTT_HOSTPROC["at"] = 0.0
     return ""
 
-def _wdtt_have_bin(inst):
-    """As _csqtt_have_bin: the program of this server's fork is in its slot. '' when it is there, else what the server waits for."""
+def _wdtt_have_bin(inst, new=False):
+    """As _csqtt_have_bin: the program of this server's fork is in its slot. '' when it is there, else what the server waits for.
+    A panel that names no version gives its current build: a `new` server's stamp is empty then, one that ran keeps the one it had."""
     fork = _wdtt_fork(inst); binshared = _wdtt_bin_shared(fork); ver = (inst.get("ver") or "").strip()
     if os.path.exists(binshared):
         return ""
@@ -26491,7 +26492,7 @@ def _wdtt_have_bin(inst):
         _CSQTT_FETCH_LATER[key] = time.monotonic() + CSQTT_FETCH_RETRY_S
     if not err and not os.path.exists(binshared):
         return "WDTT binary missing after a reportedly successful fetch — check free space on " + os.path.dirname(binshared)
-    if not err:
+    if not err and (ver or new):
         _wdtt_write_ver(fork, ver)                            # stamp the build version for the version board + rollback
     return err
 
@@ -26514,7 +26515,7 @@ def _wdtt_install(inst):
     iface = inst["iface"]; cfgdir = _wdtt_dir(iface); svc = _wdtt_svc(iface)
     fork = _wdtt_fork(inst)
     binshared = _wdtt_bin_shared(fork); binp = cfgdir + "/server"
-    _err = _wdtt_have_bin(inst)
+    _err = _wdtt_have_bin(inst, new=True)
     if _err:
         return _err
     # Config-dir (symlink + env + desired.json + optional vault-restore key) — native os writes, both run-models.
