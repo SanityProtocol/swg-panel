@@ -17136,7 +17136,8 @@ def transfer_receive_links(esc, smap, arriving, subs, sent_at, nowv, landing=Tru
         if landing and cur.get("unlock_by_sk") and at > here and sha != held:
             links[uid] = ({"at": at, "sha": sha, "enabled": bool(sub.get("enabled")), "token_by_sk": ent.get("token_by_sk")}
                           if sha else {"at": at, "sha": ""})             # no link there any more: it was turned off
-        if sha and uid not in smap and at >= here:                       # …unless it was turned off here since
+        # …unless it was turned off here since. Not `here`: a push cut before the public map was written left its own time there.
+        if sha and uid not in smap and at >= _sub_link_at({"disabled_at": cur.get("disabled_at")}):
             smap[uid] = sub
     return out, links
 
@@ -44152,8 +44153,8 @@ class Handler(BaseHTTPRequestHandler):
             arriving, links = transfer_receive_links(esc, smap, b.get("escrow") if isinstance(b.get("escrow"), dict) else {},
                                                      b.get("sub_users"), b.get("at"), time.time(), landing=landing)
             esc = transfer_receive_escrow(esc, arriving, b.get("escrow_sealed"), src.get("url"), landing=landing, links=links)
-            save_sub_users(deps, smap)       # before the escrow, whose time says the link is here: a push cut between them is sent again
             save_sub_escrow(deps, esc)
+            save_sub_users(deps, smap)
 
             # ── 6. the sender's fingerprint, kept as a BASELINE of this node — so once the node reports
             #      here, this panel's own diff can be run against what the other panel served. Without it

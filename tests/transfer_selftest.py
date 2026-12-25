@@ -13,7 +13,7 @@ Hermetic: no network, no panel, no state dir. Run:  python3 tests/transfer_selft
        --perturb-homecoming --perturb-orphangc --perturb-blobpeers --perturb-settlecas --perturb-tokenrule
        --perturb-tokenkeep --perturb-quiet --perturb-summary --perturb-mintkeep --perturb-unverified
        --perturb-linkclock --perturb-linkover --perturb-linkoff --perturb-linkpush --perturb-linkstale --perturb-blobsfirst
-       --perturb-linkwaits --perturb-mapfirst
+       --perturb-linkwaits --perturb-mapfirst --perturb-linkcut
 """
 import base64, contextlib, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile
 
@@ -57,16 +57,18 @@ PLANTS = {
                    "⚠️ ...nor to a self-signed certificate"),
     "linkclock": ("ent[k] = min(int(nowv), int(ent[k]) + off)", "ent[k] = int(ent[k])",
                   "⚠️ the sender's clock an hour ahead"),
-    "linkover": ("        if sha and uid not in smap and at >= here:", "        if sha and at >= here:",
+    "linkover": ("        if sha and uid not in smap and at >= _sub", "        if sha and at >= _sub",
                  "⚠️ a newer link is only noted"),
-    "linkoff": ("        if sha and uid not in smap and at >= here:", "        if sha and uid not in smap:",
+    "linkoff": ('uid not in smap and at >= _sub_link_at({"disabled_at": cur.get("disabled_at")}):', "uid not in smap:",
                 "a link turned off here since does not come back"),
     "linkpush": ("        if landing and cur.get(", "        if cur.get(", "⚠️ a re-push notes no link"),
     "linkstale": ('        if link and int(link.get("at") or 0) > _sub_link_at(rec):\n', "        if link:\n",
                   "⚠️ a link changed here meanwhile stays"),
     "linkwaits": ("(kept or x.get(\"by_sk\") != arrived)", "x.get(\"by_sk\") != arrived", "⚠️ a slot taken over without its newer link"),
-    "mapfirst": ("            save_sub_users(deps, smap)       # before the escrow", "            # before the escrow", "the public links are written before the escrow"),
-    "blobsfirst": ("            save_sub_escrow(deps, esc)\n\n            # ── 6.", "\n            # ── 6.",
+    "linkcut": ('at >= _sub_link_at({"disabled_at": cur.get("disabled_at")}):', "at >= here:", "⚠️ a push cut before the public links were written"),
+    "mapfirst": ("            save_sub_escrow(deps, esc)\n            save_sub_users(deps, smap)\n",
+                 "            save_sub_users(deps, smap)\n            save_sub_escrow(deps, esc)\n", "the keys are written before the public links"),
+    "blobsfirst": ("            save_sub_escrow(deps, esc)\n            save_sub_users(deps, smap)\n", "",
                    "the configs are written before the keys that open them"),
 }
 _plant = next((a[len("--perturb-"):] for a in sys.argv[1:] if a.startswith("--perturb-")), None)
@@ -381,8 +383,8 @@ check("the push that lands the node keeps its sealed copies — onto a new node 
       "landing = fresh or homecoming\n" in _door and 'b.get("escrow_sealed"), src.get("url"), landing=landing, links=links)' in _door)
 check("the configs are written before the keys that open them (a browser between the two would forget the unassigned devices' key)",
       -1 < _door.find("save_sub_blobs(deps, uid, store)") < _door.find("save_sub_escrow(deps, esc)"))
-check("the public links are written before the escrow (a push cut between the two is sent again, and must still land the link)",
-      -1 < _door.find("save_sub_users(deps, smap)") < _door.find("save_sub_escrow(deps, esc)"))
+check("the keys are written before the public links (a user enabled with no key here would be given a new one by the browser)",
+      -1 < _door.find("save_sub_escrow(deps, esc)") < _door.find("save_sub_users(deps, smap)"))
 
 # ── the link of a user both panels know: the one changed last wins (card transfer-backlog)
 def links(esc, smap, arriving, subs, sent=1000, now=1000, landing=True):
@@ -420,6 +422,16 @@ e, m, ln = links({"u1": {"unlock_by_sk": "B1"}}, {}, _there(200), _H("H2"))
 check("a user with no link here gets the arriving one at once, and its token is noted", m == _H("H2") and ln.get("u1") == _L, (m, ln))
 e, m, ln = links({}, {}, _there(200), _H("H2"))
 check("a user new here: the link lands as before, nothing to note", m == _H("H2") and not ln and "link" not in e["u1"]["xfer"][0], (m, e))
+# the first push was cut after the escrow, before the public map; the second is a second quicker, so its times come out one earlier
+def cut(esc):
+    e1, _, _ = links(esc, {}, _there(200), _H("H2"), sent=999)
+    return links(e1, {}, _there(200), _H("H2"), sent=1000)
+e, m, ln = cut({})
+check("⚠️ a push cut before the public links were written, sent again, lands the link of a user new here",
+      m == _H("H2") and e["u1"]["unlock_by_sk"] == "A1" and e["u1"]["rotated"] == 201 and len(e["u1"]["xfer"]) == 1, (m, e))
+e, m, ln = cut({"u1": {"unlock_by_sk": "B1"}})
+check("⚠️ ...and of one this panel knew without a link, its token still noted for the browser",
+      m == _H("H2") and e["u1"]["unlock_by_sk"] == "B1" and (e["u1"]["xfer"][0].get("link") or {}).get("sha") == "H2", (m, e))
 check("⚠️ a re-push notes no link", not links(_here, _H("H1"), _there(200), _H("H2"), landing=False)[2])
 
 _D = tempfile.mkdtemp(prefix="swg-xfer-keys-")
