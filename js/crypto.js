@@ -229,7 +229,7 @@ export function lockVault() {
   subForget();
   try { localStorage.removeItem(_SK_PERSIST); } catch (_) {}
   try { for (const k in _healTried) delete _healTried[k]; } catch (_) {}
-  takeOver.left = []; takeOver.orphan = false; takeOver.from = [];   // nothing to tell with a locked vault
+  takeOver.left = []; takeOver.links = []; takeOver.orphan = false; takeOver.from = [];   // nothing to tell with a locked vault
   Store.configEpoch++; bus.emit();
   try { toast(T("Encryption Vault locked on this device."), "ok"); } catch (_) {}
 }
@@ -947,7 +947,9 @@ export async function sealUsersFor(vaultPub, uids) {
 // What the last pass could NOT take over — the screens read it: users whose key is still sealed by another panel, whether the
 // unassigned devices' configs are, and the panels named by those arrivals. Empty while the vault is locked (nothing to tell
 // with). `hidden`: the Users strip was put away for this page load.
-export const takeOver = { left: [], orphan: false, from: [], hidden: false };
+// `links`: users whose link was changed on the other panel after they came here, while that could not be opened here yet.
+export const takeOver = { left: [], links: [], orphan: false, from: [], hidden: false };
+export function linkElsewhere(uid) { return takeOver.links.includes(uid); }
 export function sealedElsewhere(uid) { return takeOver.left.includes(uid) || (uid === SUB_ORPHAN && takeOver.orphan); }
 // The panels to name: the arrivals' own, else every panel a node here came from.
 export function takeOverFrom() {
@@ -1013,6 +1015,17 @@ async function _reencryptOrphan(own, rec, keyBytes, userKey) {
   }
   return failed === 0;
 }
+// When a user's link last changed here: made, rotated or turned off. An arrival's link (`link`, transfer_receive_links on the
+// server) counts only while it is newer: one changed here since is the user's link, and the note is just forgotten.
+const _linkAt = rec => Math.max(+rec.rotated || 0, +rec.disabled_at || 0);
+const _liveLink = (rec, x) => x && x.link && typeof x.link === "object" && (+x.link.at || 0) > _linkAt(rec) ? x.link : null;
+// The token of an arrived link, "" when none of the two sources gives it: the pasted key on its wrap, or the sealed copy's. Taken
+// only when it IS the link the panel noted (its hash).
+async function _linkToken(link, pasted, sealedToken) {
+  const p = pasted && link.token_by_sk ? await _opens(pasted, link.token_by_sk) : null;
+  for (const t of [p ? new TextDecoder().decode(p) : "", sealedToken || ""]) if (t && await sha256hex(t) === link.sha) return t;
+  return "";
+}
 async function _settle(b) { try { const r = await api.subSettle(b); return !!(r && r.ok !== false); } catch (_) { return false; } }
 // A pass logs the users it takes over by name up to this many; the rest are one row (the activity log keeps EVENTS_CAP in all).
 const TAKE_LOG_NAMED = 10;
@@ -1038,8 +1051,8 @@ async function _takeOverPass(pastedB64) {
   const arrivedHere = (Store.nodes || []).some(n => n && n.transferred_from);
   let priv;
   const vaultPriv = async () => (priv !== undefined ? priv : (priv = await ivkVaultPriv().catch(() => null)));
-  const left = [], from = new Set();
-  let orphan = false, took = 0, opened = 0, named = 0, unnamed = 0;
+  const left = [], links = [], from = new Set();
+  let orphan = false, relinked = 0, took = 0, opened = 0, named = 0, unnamed = 0;
   const stays = (uid, x) => { if (uid === SUB_ORPHAN) orphan = true; else if (!left.includes(uid)) left.push(uid); if (x && x.from) from.add(x.from); };
   const settleSlot = async b => {
     const quiet = b.user_id !== SUB_ORPHAN && named >= TAKE_LOG_NAMED;
@@ -1068,9 +1081,10 @@ async function _takeOverPass(pastedB64) {
     // the orphan bucket's own key, once this vault holds it: now, or from its slot taken over below
     let ownKey = ownBytes && uid === SUB_ORPHAN ? await _importAes(ownBytes, ["encrypt", "decrypt"]) : null;
     const cands = [];
+    let owned = ownBytes;                                                // the user's unlock key, once this vault holds it
     if (!ownBytes && (slotX || arrivedHere)) cands.push({ by: rec.unlock_by_sk, slot: true, x: slotX });
     for (const x of xs) {
-      if (x.by_sk === rec.unlock_by_sk) { if (ownBytes) await _settle({ user_id: uid, arrived: x.by_sk }); }   // this vault's all along (a homecoming): forget the note
+      if (x.by_sk === rec.unlock_by_sk) { if (ownBytes && !_liveLink(rec, x)) await _settle({ user_id: uid, arrived: x.by_sk }); }   // this vault's all along (a homecoming): forget the note
       else if (uid === SUB_ORPHAN) cands.push({ by: x.by_sk, slot: false, x });
     }
     for (const c of cands) {
@@ -1088,30 +1102,58 @@ async function _takeOverPass(pastedB64) {
       // the link token by the same rule, on its own: re-wrapped only while this vault cannot open it — a link rotated here
       // since the transfer is this vault's already, and the older token must not come back over it (nor over one rotated
       // while this pass runs: the server replaces only the wrap examined here)
-      if (rec.token_by_sk && !(await _opens(sk, rec.token_by_sk))) {
+      const link = _liveLink(rec, c.x);                                  // …unless a link changed there since came with it
+      if (link) {
+        const t = link.sha ? await _linkToken(link, pasted, token) : "";
+        if (link.sha && !t) { stays(uid, c.x); continue; }
+        body.link = true;
+        if (t) body.token_by_sk = await subEnc(sk, new TextEncoder().encode(t));
+      } else if (rec.token_by_sk && !(await _opens(sk, rec.token_by_sk))) {
         const tb = pasted ? await _opens(pasted, rec.token_by_sk) : null;
         const t = tb ? new TextDecoder().decode(tb) : token;
         if (t) { body.token_by_sk = await subEnc(sk, new TextEncoder().encode(t)); body.token_arrived = rec.token_by_sk; }
       }
       if (await settleSlot(body)) {
-        took++;
+        took++; owned = key;
         const k = await _importAes(key, ["encrypt", "decrypt"]);
         if (uid === SUB_ORPHAN) ownKey = k; else ukeys.set(uid, k);
       }
       else stays(uid, c.x);
     }
+    // A link changed on the other panel, for a user whose key this vault holds already (a second node of theirs, or one that
+    // came home). ⚠️ Set only when the arrival holds this user's OWN unlock key: a node's token lets anyone push a link.
+    for (const x of uid === SUB_ORPHAN || !owned ? [] : xs) {
+      const link = _liveLink(rec, x);
+      if (!x.link || (x === slotX && !(ownBytes && link))) continue;     // with its slot, or forgotten, above
+      let u = x === slotX ? owned : null, token = "";
+      if (pasted) { const p = await _opens(pasted, u ? link && link.token_by_sk : x.by_sk); if (p) { opened++; u = u || p; } }
+      if (x.sealed) { const p = await vaultPriv(); const o = p && await _openArrival(p, uid, x.sealed); if (o) { u = u || o.u; token = o.t; } }
+      const body = { user_id: uid, arrived: x.by_sk };
+      if (link) {
+        if (!u) { links.push(uid); if (x.from) from.add(x.from); continue; }
+        if (b64(u) === b64(owned)) {
+          const t = link.sha ? await _linkToken(link, pasted, token) : "";
+          if (link.sha && !t) { links.push(uid); if (x.from) from.add(x.from); continue; }
+          body.link = true;
+          if (t) body.token_by_sk = await subEnc(sk, new TextEncoder().encode(t));
+        }
+      }
+      if (await _settle(body)) { if (body.link) relinked++; }            // no link in it: another key's, or an older link — only forgotten
+      else if (body.link) links.push(uid);
+    }
   }
   if (unnamed) { try { await api.subSettle({ summary: unnamed }); } catch (_) {} }
-  const was = JSON.stringify([takeOver.left, takeOver.orphan, takeOver.from]);
-  takeOver.left = left; takeOver.orphan = orphan; takeOver.from = [...from];
+  const was = JSON.stringify([takeOver.left, takeOver.links, takeOver.orphan, takeOver.from]);
+  takeOver.left = left; takeOver.links = links; takeOver.orphan = orphan; takeOver.from = [...from];
   if (took) {
     subUsersForget(); Store.configEpoch++;
     _blobEnsured.clear();                          // a device whose config could not be stored is tried again on its next open,
     subFlushPending().catch(() => {});             // and one made in this tab while its key was sealed elsewhere is stored now
   }
-  if (took || JSON.stringify([left, orphan, takeOver.from]) !== was) bus.emit();   // a heal pass that changed nothing re-renders nothing
+  if (relinked && !took) { subUsersForget(); Store.configEpoch++; }
+  if (took || relinked || JSON.stringify([left, links, orphan, takeOver.from]) !== was) bus.emit();   // a heal pass that changed nothing re-renders nothing
   if (took) { try { toast(T("Took over the encryption keys of {v1}.", { v1: plural(took, "user") }), "ok"); } catch (_) {} }
-  return { took, opened };
+  return { took: took + relinked, opened };
 }
 // Passes run one after another: the screen's paste waits for a background pass instead of racing it.
 let _takeChain = Promise.resolve();
@@ -1775,22 +1817,27 @@ export function TakeOverField({ onDone, from }) {
   <//>`;
 }
 function TakeOverSheet() {
-  const n = takeOverCount();
+  const n = takeOverCount(), links = !n && !takeOver.orphan && takeOver.links.length;   // only changed links: every key is this vault's
   return html`<${Sheet} title=${T("Take over keys from another panel")} width=${560} onClose=${closeModal}
     foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><//>`}>
-    <p class="hint" style="margin:0 0 12px">${n
+    <p class="hint" style="margin:0 0 12px">${links
+      ? T("Links changed on {v2}: {v1}. Paste that panel's encryption key once — this panel then goes by the links the users have now.", { v1: plural(links, "user"), v2: _fromText() })
+      : n
       ? T("Moved here by a transfer from {v2}: {v1}. Paste that panel's encryption key once — this panel re-seals their keys with its own vault.", { v1: plural(n, "user"), v2: _fromText() })
       : T("Unassigned devices came here by a transfer from {v1}. Paste that panel's encryption key once — this panel re-seals their configs with its own vault.", { v1: _fromText() })}</p>
     <${TakeOverField} onDone=${() => closeModal()}/>
-    <div class="notice ok" style="margin-top:12px"><${Ic} i="check"/><span>${T("The users' keys don't change — only what they're sealed with. Their links and configs stay as they are.")}</span></div>
+    <div class="notice ok" style="margin-top:12px"><${Ic} i="check"/><span>${links
+      ? T("The links the users have now will open here; the ones they replaced stop opening.")
+      : T("The users' keys don't change — only what they're sealed with. Their links and configs stay as they are.")}</span></div>
   <//>`;
 }
 export function KeysSealedBanner() {
-  const n = takeOverCount();
-  if (!subSKCached() || takeOver.hidden || !(n || takeOver.orphan)) return null;
+  const n = takeOverCount(), links = !n && !takeOver.orphan && takeOver.links.length;
+  if (!subSKCached() || takeOver.hidden || !(n || takeOver.orphan || links)) return null;
   return html`<div class="banner warn"><${Ic} i="warn"/><div class="banner-body">
-    <b>${n ? T("Encryption keys still sealed by another panel: {v1}.", { v1: plural(n, "user") }) : T("Unassigned devices' configs are still sealed by another panel.")}</b>
-    ${" "}${T("They came here by a transfer from {v1}. Until they are taken over, their stored configs don't open here and new devices' configs aren't stored. Nothing changes for the users themselves.", { v1: _fromText() })}
+    <b>${links ? T("Links changed on another panel: {v1}.", { v1: plural(links, "user") }) : n ? T("Encryption keys still sealed by another panel: {v1}.", { v1: plural(n, "user") }) : T("Unassigned devices' configs are still sealed by another panel.")}</b>
+    ${" "}${links ? T("The links of these users were changed or turned off on {v1}. This panel still goes by the old ones, so the links the users have now may not open here.", { v1: _fromText() })
+      : T("They came here by a transfer from {v1}. Until they are taken over, their stored configs don't open here and new devices' configs aren't stored. Nothing changes for the users themselves.", { v1: _fromText() })}
     <div class="chiprow" style="margin-top:9px">
       <button class="btn btn-primary btn-mini" onClick=${() => pushModal(html`<${TakeOverSheet}/>`)}>${T("Take over the keys…")}</button>
       <button class="btn btn-ghost btn-mini" onClick=${() => { takeOver.hidden = true; bus.emit(); }}>${T("Hide")}</button>

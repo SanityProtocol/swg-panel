@@ -25,6 +25,9 @@
  *      publish waits for a pass in flight; a device made for a moved user before the take-over is stored by it; a big pass
  *      logs ten users by name and the rest as one row, which opens Users; a vault with no key pair gets one at unlock, and
  *      one that has a pair is left alone; with config storage off nothing is taken over or announced
+ *  [8] a link changed on the other panel: set here when the arrival holds the user's own key (sealed copy, or the pasted key),
+ *      with the slot or beside this vault's own; forgotten when it holds another key or the link was changed here since;
+ *      turned off as it was there; with neither source the user is listed for the paste
  *
  * Run: node tests/spa_transfer_keys_selftest.mjs
  *      --perturb-ownguard  a slot B's own key opens is taken over too                     → RED [2]
@@ -49,6 +52,9 @@
  *      --perturb-mint      a vault with no key pair gets none at unlock                      → RED [7]
  *      --perturb-evclick   the big pass's one row reveals a user with no id                  → RED [7]
  *      --perturb-storeoff  a pass runs with config storage off, and announces sealed users  → RED [7]
+ *      --perturb-linkproof a changed link is set whatever key the arrival holds             → RED [8]
+ *      --perturb-linkhash  a token is taken without checking it is the link noted           → RED [8]
+ *      --perturb-linklate  a link older than the one here is still applied                  → RED [8]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -79,6 +85,9 @@ const PLANTS = {
   "--perturb-mint": ["crypto.js", "if (_subSK && v && v.data && v.data.exists && !v.data.ivk_pub) await api.post(", "if (false) await api.post("],
   "--perturb-evclick": ["views.js", 'if (item === "User") return gone || !e.id ? { href: "#/users" }', 'if (item === "User") return gone ? { href: "#/users" }'],
   "--perturb-storeoff": ["crypto.js", '  if (Store.storeMode !== "encrypted") return { took: 0, opened: 0 };\n', ""],
+  "--perturb-linkproof": ["crypto.js", "if (b64(u) === b64(owned)) {", "if (true) {"],
+  "--perturb-linkhash": ["crypto.js", "if (t && await sha256hex(t) === link.sha) return t;", "if (t) return t;"],
+  "--perturb-linklate": ["crypto.js", "(+x.link.at || 0) > _linkAt(rec) ? x.link : null", "true ? x.link : null"],
   "--perturb-oneread": ["crypto.js", "    const users = await subUsersMap();\n    if (users === SUB_USERS_UNREAD) return;",
                        "    const users = await subUsersMap(true);\n    if (users === SUB_USERS_UNREAD) return;"],
 };
@@ -120,7 +129,7 @@ const ivkPub = b64(new Uint8Array(await crypto.subtle.exportKey("raw", ivk.publi
 const ivkPriv = new Uint8Array(await crypto.subtle.exportKey("pkcs8", ivk.privateKey)).slice(-32);
 let VAULT = { exists: true };                       // a vault from before sk_verify: any key unlocks it — the stub only
 let ESC = {}, BLOBS = {};                          // escrow records as the panel serves them; peer id -> {sec, user_id}
-let blobFail = new Set(), SETTLED = [], QUIET = [], SUMMARY = [], BODIES = {};
+let blobFail = new Set(), SETTLED = [], QUIET = [], SUMMARY = [], BODIES = {}, LINKED = {};
 Object.assign(api, {
   subVault: async () => ({ ok: true, data: VAULT }),
   subUsers: async () => ({ ok: true, data: { users: JSON.parse(JSON.stringify(ESC)) } }),
@@ -136,9 +145,15 @@ Object.assign(api, {
     SETTLED.push(b.user_id); BODIES[b.user_id] = b; if (b.quiet) QUIET.push(b.user_id);
     const r = ESC[b.user_id]; if (!r || b.user_id.startsWith("_x_")) return { ok: false, code: "not_found" };
     // the token only beside the slot, in place of the wrap the browser examined
-    if (b.token_by_sk != null && (b.unlock_by_sk == null || !b.token_arrived || !r.token_by_sk)) return { ok: false, code: "bad_request" };
+    const link = b.link && ((r.xfer || []).find(x => x.by_sk === b.arrived) || {}).link;
+    if (link && link.sha && !b.token_by_sk) return { ok: false, code: "bad_request" };
+    if (!b.link && b.token_by_sk != null && (b.unlock_by_sk == null || !b.token_arrived || !r.token_by_sk)) return { ok: false, code: "bad_request" };
     if (b.unlock_by_sk != null) { if (r.unlock_by_sk !== b.arrived) return { ok: false, code: "changed" }; r.unlock_by_sk = b.unlock_by_sk; }
-    if (b.token_by_sk != null && r.token_by_sk === b.token_arrived) r.token_by_sk = b.token_by_sk;
+    if (!b.link && b.token_by_sk != null && r.token_by_sk === b.token_arrived) r.token_by_sk = b.token_by_sk;
+    if (link && link.at > Math.max(r.rotated || 0, r.disabled_at || 0)) {
+      if (link.sha) { r.token_by_sk = b.token_by_sk; r.rotated = link.at; } else { delete r.token_by_sk; r.disabled_at = link.at; }
+      LINKED[b.user_id] = link.sha;
+    }
     r.xfer = (r.xfer || []).filter(x => x.by_sk !== b.arrived); if (!r.xfer.length) delete r.xfer;
     return { ok: true };
   },
@@ -399,5 +414,45 @@ check("with config storage off a pass takes nothing over and announces no one as
 Store.storeMode = "encrypted";
 await C.subTakeOver();
 check("…and with it on, the same arrival is announced", C.sealedElsewhere("uO"), C.takeOver.left);
+
+console.log("\n[8] a link changed on the other panel after the user came here");
+const L = {}, LW = {}, sha = t => C.sha256hex(t);
+for (const u of ["k1", "k2", "k3", "k4", "k5", "k6", "k7", "k8"]) { L[u] = rnd(); LW[u] = await wA(L[u]); }
+const link = async (t, at = 200) => ({ at, sha: await sha(t), enabled: true, token_by_sk: await wA(enc.encode(t)) });
+const own = async (u, xfer, at = 100) => ({ unlock_by_sk: await wB(L[u]), token_by_sk: await wB(enc.encode("old-" + u)), rotated: at, xfer: [xfer] });
+const setup = async () => { ESC = {
+  k1: await own("k1", { ...await arr(LW.k1, await seal("k1", L.k1, "new-k1")), link: await link("new-k1") }),
+  k2: { unlock_by_sk: LW.k2, token_by_sk: await wA(enc.encode("old-k2")), rotated: 100,
+        xfer: [{ ...await arr(LW.k2, await seal("k2", L.k2, "new-k2")), link: await link("new-k2") }] },
+  k3: await own("k3", { ...await arr(LW.k3, await seal("k3", rnd(), "forged")), link: await link("forged") }),           // another key
+  k4: await own("k4", { ...await arr(LW.k4, await seal("k4", L.k4, "new-k4")), link: await link("new-k4") }, 300),       // changed here since
+  k5: await own("k5", { ...await arr(LW.k5, await seal("k5", L.k5)), link: { at: 200, sha: "" } }),                      // turned off there
+  k6: await own("k6", { ...await arr(LW.k6), link: await link("new-k6") }),                                              // no sealed copy
+  k7: await own("k7", { ...await arr(LW.k7, await seal("k7", L.k7, "not-the-noted-one")), link: await link("new-k7") }),
+}; BLOBS = {}; LINKED = {}; };
+Store.recon = { peers: [], users: [] };
+await setup();
+const tokenOf = async u => dec.decode(await opens(kB, (ESC[u] || {}).token_by_sk) || new Uint8Array());
+await C.subTakeOver();
+check("this vault's own slot: the changed link is set, its token under this vault's key, and the note goes",
+      await tokenOf("k1") === "new-k1" && LINKED.k1 === await sha("new-k1") && !ESC.k1.xfer && same(await opens(kB, ESC.k1.unlock_by_sk), L.k1), ESC.k1);
+check("…with its slot, when that is taken over in the same pass", await tokenOf("k2") === "new-k2" && LINKED.k2 === await sha("new-k2")
+      && same(await opens(kB, ESC.k2.unlock_by_sk), L.k2), ESC.k2);
+check("⚠️ an arrival that holds another key sets no link — only its note goes", await tokenOf("k3") === "old-k3" && !("k3" in LINKED) && !ESC.k3.xfer, ESC.k3);
+check("⚠️ a link changed here since stays", await tokenOf("k4") === "old-k4" && !("k4" in LINKED) && !ESC.k4.xfer, ESC.k4);
+check("a link turned off there goes off here", LINKED.k5 === "" && !ESC.k5.token_by_sk && !ESC.k5.xfer, ESC.k5);
+check("with no sealed copy, or one that is not the link noted, nothing is set and the user is listed for the paste — not as sealed",
+      await tokenOf("k6") === "old-k6" && await tokenOf("k7") === "old-k7" && C.takeOver.links.join() === "k6,k7" && C.linkElsewhere("k6")
+      && !C.sealedElsewhere("k6") && !C.takeOver.left.length, C.takeOver);
+const r8 = await C.subTakeOver(b64(SKA));
+check("…the sending panel's key pasted sets both", r8.opened === 2 && r8.took === 2 && await tokenOf("k6") === "new-k6"
+      && await tokenOf("k7") === "new-k7" && !C.takeOver.links.length, { r8, links: C.takeOver.links });
+// back home, never taken over there, the link changed there: the slot is this vault's own wrap, the token is under the other's key
+const s8h = await wB(L.k8);
+ESC = { k8: { unlock_by_sk: s8h, token_by_sk: await wB(enc.encode("old-k8")), rotated: 100, xfer: [{ ...await arr(s8h), link: await link("new-k8") }] } };
+await C.subTakeOver();
+check("home again under this vault's own wrap: the changed link waits for the paste", C.linkElsewhere("k8") && !!ESC.k8.xfer, ESC.k8);
+await C.subTakeOver(b64(SKA));
+check("…and is set by it", await tokenOf("k8") === "new-k8" && !ESC.k8.xfer && !C.takeOver.links.length, ESC.k8);
 
 done(!!PLANT, PLANT);

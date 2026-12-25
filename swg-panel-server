@@ -17096,7 +17096,52 @@ def transfer_bundle(deps, nodes, nid, plan, baseline=None, sealed=None):
             "baseline": baseline or None}
 
 
-def transfer_receive_escrow(esc, arriving, sealed, src_url, landing=True):
+def _sub_link_at(rec):
+    """When a user's subscription link last changed: made, rotated or turned off (escrow record). 0: never had one."""
+    return max([int(v) for v in ((rec or {}).get("rotated"), (rec or {}).get("disabled_at"))
+                if isinstance(v, (int, float)) and not isinstance(v, bool)] or [0])
+
+
+def transfer_receive_links(esc, smap, arriving, subs, sent_at, nowv, landing=True):
+    """The subscription links of a transfer bundle: which one a user keeps when both panels know them. Returns
+    (the arriving escrow records with their times on THIS panel's clock, {uid: link}); a user with no link here gets the
+    arriving one in `smap` at once.
+
+    THE LINK CHANGED LAST WINS. A user reaches a panel twice when their nodes move one at a time, or when a node comes home
+    (the panel that sent it keeps its users), and the link may have been changed or turned off on the other panel in between.
+    Keeping the one held here refused the link the user has and let the replaced one open again.
+    Both panels' times are compared, so the sender's are moved by the difference of the two clocks (`sent_at`, its clock at
+    the push) and never lie after now: whatever is changed here later is newer. A tie keeps ours; the same link is no news.
+
+    ⚠️ A newer link is only NOTED (transfer_receive_escrow), never put over one held here: whoever holds a node's token can
+    push, and would choose any user's link. This panel's browser sets it once the arrival proves it holds that user's own
+    unlock key (_takeOverPass), which neither the token nor a node gives."""
+    off = int(nowv) - int(sent_at) if isinstance(sent_at, (int, float)) and not isinstance(sent_at, bool) else 0
+    out, links = {}, {}
+    subs = subs if isinstance(subs, dict) else {}
+    for uid in sorted(k for k in set(arriving or {}) | set(subs) if isinstance(k, str)):
+        ent = (arriving or {}).get(uid)
+        if isinstance(ent, dict):
+            ent = dict(ent)
+            for k in ("rotated", "disabled_at"):
+                if isinstance(ent.get(k), (int, float)) and not isinstance(ent[k], bool):
+                    ent[k] = min(int(nowv), int(ent[k]) + off)
+            out[uid] = ent
+        else:
+            ent = {}
+        cur = esc.get(uid) if isinstance(esc.get(uid), dict) else {}
+        sub = subs.get(uid) if isinstance(subs.get(uid), dict) else {}
+        sha, held = str(sub.get("token_sha") or ""), str((smap.get(uid) or {}).get("token_sha") or "")
+        at, here = _sub_link_at(ent), _sub_link_at(cur)
+        if landing and cur.get("unlock_by_sk") and at > here and sha != held:
+            links[uid] = ({"at": at, "sha": sha, "enabled": bool(sub.get("enabled")), "token_by_sk": ent.get("token_by_sk")}
+                          if sha else {"at": at, "sha": ""})             # no link there any more: it was turned off
+        if sha and uid not in smap and at >= here:                       # …unless it was turned off here since
+            smap[uid] = sub
+    return out, links
+
+
+def transfer_receive_escrow(esc, arriving, sealed, src_url, landing=True, links=None):
     """Land a transfer bundle's escrow slots in this panel's escrow (docs/TRANSFER-KEYS-PLAN.md §4.2). Returns `esc`.
 
     `landing`: the push that lands the node, on a token this panel minted for the other panel's operator — onto a new node
@@ -17113,7 +17158,8 @@ def transfer_receive_escrow(esc, arriving, sealed, src_url, landing=True):
       - the orphan bucket with a key of its own here → the arriving key is noted beside it: the unassigned devices'
         configs that came with it are under that key, and get re-encrypted under this one at the take-over;
       - any other slot here → untouched. NEVER overwrite an unlock-key that exists: every blob under it is encrypted
-        with it (a homecoming is this case — the same key, under this panel's own wrap).
+        with it (a homecoming is this case — the same key, under this panel's own wrap). Noted only when the user's link
+        was changed on the other panel since (`links`, transfer_receive_links): the note carries that link.
     The sender's own `xfer` never counts: wraps from a third panel, boxes sealed to the sender's vault."""
     for uid, ent in sorted((arriving or {}).items()):
         if not isinstance(uid, str) or not isinstance(ent, dict):
@@ -17134,10 +17180,15 @@ def transfer_receive_escrow(esc, arriving, sealed, src_url, landing=True):
             continue
         xs = [x for x in (cur.get("xfer") or []) if isinstance(x, dict)]
         same = next((x for x in xs if x.get("by_sk") == by), None)
+        link = (links or {}).get(uid)
+        if link:
+            arr["link"] = link
         if same is not None:
             if box:
                 same["sealed"] = box
-        elif cur.get("unlock_by_sk") == by or uid == SUB_ORPHAN:
+            if link:
+                same["link"] = link
+        elif cur.get("unlock_by_sk") == by or uid == SUB_ORPHAN or link:
             xs.append(arr)
         else:
             continue
@@ -33696,6 +33747,9 @@ def api(method, path, qs, body, deps):
         # examined (compare-and-swap on `arrived`) and nothing else. No power an admin session lacks: /api/sub/user/rotate
         # replaces unlock_by_sk outright. Without `unlock_by_sk` it only forgets the arrival (its configs were re-encrypted
         # under this panel's own key, or it was this panel's key all along).
+        # `link`: the arrival carries a link changed on the other panel (transfer_receive_links) and the browser has opened it
+        # with this user's own unlock key — it becomes the user's link here (`token_by_sk`: its token under this vault's key),
+        # or the link is turned off as it was there. Only while it is still the newer one: a change made here meanwhile stays.
         # A pass that takes over many users logs the first ones by name (`quiet` after that) and the rest as ONE row: a node
         # of a thousand users would otherwise push the operator's whole history out of the log (EVENTS_CAP).
         if "summary" in body:
@@ -33715,8 +33769,12 @@ def api(method, path, qs, body, deps):
         unl, tbs, tarr = body.get("unlock_by_sk"), body.get("token_by_sk"), body.get("token_arrived")
         if unl is not None and (not isinstance(unl, str) or not unl):
             return 400, {"ok": False, "error": "unlock_by_sk must be a wrapped key", "code": "bad_request"}
+        note = next((x for x in (rec.get("xfer") or []) if isinstance(x, dict) and x.get("by_sk") == arrived), None) or {}
+        link = note.get("link") if body.get("link") and isinstance(note.get("link"), dict) else None
+        if link and link.get("sha") and not (isinstance(tbs, str) and tbs):
+            return 400, {"ok": False, "error": "a changed link needs its token_by_sk", "code": "bad_request"}
         # The link token only beside its slot, and in place of the exact wrap the browser examined (`token_arrived`).
-        if tbs is not None and (unl is None or not isinstance(tbs, str) or not tbs or not isinstance(tarr, str) or not tarr
+        if not body.get("link") and tbs is not None and (unl is None or not isinstance(tbs, str) or not tbs or not isinstance(tarr, str) or not tarr
                                 or not rec.get("token_by_sk")):
             return 400, {"ok": False, "error": "token_by_sk replaces a held one only", "code": "bad_request"}
         if unl is not None and rec.get("unlock_by_sk") != arrived:
@@ -33724,8 +33782,18 @@ def api(method, path, qs, body, deps):
         if unl is not None:
             rec["unlock_by_sk"] = unl
         # A link rotated here while the pass ran is this vault's own already: it stays, and the older token does not come back.
-        if tbs is not None and rec.get("token_by_sk") == tarr:
+        if not body.get("link") and tbs is not None and rec.get("token_by_sk") == tarr:
             rec["token_by_sk"] = tbs
+        if link and int(link.get("at") or 0) > _sub_link_at(rec):
+            users = load_sub_users(deps)
+            was = users.pop(uid, None)
+            rec.pop("token_by_sk", None); rec.pop("disabled_at", None)
+            if link.get("sha"):
+                users[uid] = {"token_sha": link["sha"], "enabled": bool((was or link).get("enabled"))}
+                rec["token_by_sk"], rec["rotated"] = tbs, link["at"]
+            else:
+                rec["disabled_at"] = link["at"]
+            save_sub_users(deps, users)
         xs = [x for x in (rec.get("xfer") or []) if isinstance(x, dict) and x.get("by_sk") != arrived]
         if xs:
             rec["xfer"] = xs
@@ -33803,7 +33871,8 @@ def api(method, path, qs, body, deps):
         # Only the subscription token is retired — a re-enable mints a fresh URL over the same blobs. Stamp
         # disabled_at so the UI can say "Subscription was disabled on <date>" (re-enable writes a fresh escrow → clears it).
         rec = escrow.get(uid)
-        if rec is not None and rec.get("token_by_sk"):   # only a record that HELD an active subscription token → retire it + stamp
+        if rec is not None and (rec.get("token_by_sk") or changed):   # only a record that HELD an active subscription token → retire it + stamp
+            # (or a live link whose token has not been taken over yet — transfer_receive_links: unstamped, it would come back)
             rec.pop("token_by_sk", None); rec["disabled_at"] = now(); escrow[uid] = rec; save_sub_escrow(deps, escrow); changed = True
             # (a config-store-only escrow with no token never had a subscription, so it's never mis-labelled
             # "disabled"; a re-disable finds no token → no-op, so the original disabled_at date is preserved.)
@@ -44067,20 +44136,21 @@ class Handler(BaseHTTPRequestHandler):
             #      URL keep opening is the PUBLIC token map plus the blobs — neither of which needs a key this
             #      panel does not have. NEVER overwrite an unlock-key that already exists: every blob under it is
             #      encrypted with it, the same rule /api/sub/escrow enforces.
-            esc = transfer_receive_escrow(load_sub_escrow(deps), b.get("escrow") if isinstance(b.get("escrow"), dict) else {},
-                                          b.get("escrow_sealed"), src.get("url"), landing=fresh or homecoming)
-            save_sub_escrow(deps, esc)
-            smap = load_sub_users(deps)
-            for uid, ent in sorted((b.get("sub_users") or {}).items()):
-                if uid not in smap:
-                    smap[uid] = ent
-            save_sub_users(deps, smap)
+            #      ⚠️ THE BLOBS ARE WRITTEN FIRST. A browser reads the escrow without this lock, and one that saw the
+            #      unassigned devices' key before their configs would find nothing to move and forget it for good.
             nb = 0
             for uid, ents in sorted((b.get("blobs") or {}).items()):
                 store = load_sub_blobs(deps, uid)
                 for pid, ent in ents.items():
                     store[pid] = ent; nb += 1
                 save_sub_blobs(deps, uid, store)
+            landing = fresh or homecoming
+            esc, smap = load_sub_escrow(deps), load_sub_users(deps)
+            arriving, links = transfer_receive_links(esc, smap, b.get("escrow") if isinstance(b.get("escrow"), dict) else {},
+                                                     b.get("sub_users"), b.get("at"), time.time(), landing=landing)
+            esc = transfer_receive_escrow(esc, arriving, b.get("escrow_sealed"), src.get("url"), landing=landing, links=links)
+            save_sub_escrow(deps, esc)
+            save_sub_users(deps, smap)
 
             # ── 6. the sender's fingerprint, kept as a BASELINE of this node — so once the node reports
             #      here, this panel's own diff can be run against what the other panel served. Without it

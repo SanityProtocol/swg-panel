@@ -3799,7 +3799,8 @@ a.tg:hover{filter:brightness(1.25)}
 /* fixed-width trailing button group → the VK input and the sub-link box line up to the SAME width, and every
    button (Save / Rotate / Disable) is the same size so Save sits right under Disable */
 .fieldbtns{flex:none;display:flex;gap:8px;justify-content:flex-end;align-items:center}
-.fbtn{width:100px;flex:none;justify-content:center;text-align:center;white-space:nowrap;padding-left:8px;padding-right:8px}   /* the 4 link-row buttons all one width; the input shrinks to fit */
+:root:lang(ru){--fbtn:120px}   /* «Отключить ссылку» does not fit in 100 */
+.fbtn{width:var(--fbtn,100px);flex:none;justify-content:center;text-align:center;white-space:nowrap;padding-left:8px;padding-right:8px}   /* the 4 link-row buttons all one width; the input shrinks to fit */
 .sublink-field{margin-bottom:14px}
 .sublink-field .sublink{margin:0}
 /* user-modal peer card: the whole card opens the peer modal (except the QR + action buttons).

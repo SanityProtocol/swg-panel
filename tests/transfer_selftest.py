@@ -12,6 +12,7 @@ Hermetic: no network, no panel, no state dir. Run:  python3 tests/transfer_selft
        --perturb-seals --perturb-travel --perturb-owntouch --perturb-orphanbeside --perturb-repushbox
        --perturb-homecoming --perturb-orphangc --perturb-blobpeers --perturb-settlecas --perturb-tokenrule
        --perturb-tokenkeep --perturb-quiet --perturb-summary --perturb-mintkeep --perturb-unverified
+       --perturb-linkclock --perturb-linkover --perturb-linkoff --perturb-linkpush --perturb-linkstale --perturb-blobsfirst
 """
 import base64, contextlib, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile
 
@@ -29,11 +30,11 @@ PLANTS = {
     "owntouch": ('        else:\n            continue\n        cur["xfer"] = xs\n',
                  '        else:\n            xs.append(arr)\n        cur["xfer"] = xs\n',
                  "⚠️ a user slot of this panel's own is NEVER touched"),
-    "orphanbeside": ('        elif cur.get("unlock_by_sk") == by or uid == SUB_ORPHAN:\n',
-                     '        elif cur.get("unlock_by_sk") == by:\n', "the orphan bucket with a key of its own keeps it"),
+    "orphanbeside": ('        elif cur.get("unlock_by_sk") == by or uid == SUB_ORPHAN or link:\n',
+                     '        elif cur.get("unlock_by_sk") == by or link:\n', "the orphan bucket with a key of its own keeps it"),
     "repushbox": ("if landing and isinstance(sealed, dict) else None", "if isinstance(sealed, dict) else None",
                   "⚠️ a re-push (whoever holds the node's token"),
-    "homecoming": ('src.get("url"), landing=fresh or homecoming)', 'src.get("url"), landing=fresh)',
+    "homecoming": ('            landing = fresh or homecoming\n', '            landing = fresh\n',
                    "the push that lands the node keeps its sealed copies"),
     "orphangc": ("must not drop it.\n        blobs = sub_gc_orphan(deps, roster) if uid == SUB_ORPHAN else sub_gc_user(deps, uid, roster)\n",
                  "must not drop it.\n        blobs = sub_gc_user(deps, uid, roster)\n", "⚠️ storing an unassigned device's config keeps"),
@@ -43,7 +44,7 @@ PLANTS = {
                   "the take-over replaces ONLY the exact wrap examined"),
     "tokenrule": (" or not isinstance(tarr, str) or not tarr\n", "\n",
                   "...and only in place of the wrap the browser examined"),
-    "tokenkeep": ('        if tbs is not None and rec.get("token_by_sk") == tarr:\n', "        if tbs is not None:\n",
+    "tokenkeep": ('        if not body.get("link") and tbs is not None and rec.get("token_by_sk") == tarr:\n', "        if tbs is not None:\n",
                   "⚠️ a link rotated here while the pass ran keeps its token"),
     "quiet": ('if unl is not None and not body.get("quiet") else None', "if unl is not None else None",
               "...and a `quiet` one writes no row"),
@@ -53,6 +54,17 @@ PLANTS = {
                  '            if True:\n                v["ivk_pub"] = pub', "⚠️ ...and a pair that exists is never replaced"),
     "unverified": ('            if not meta["verified"]:\n', "            if False:\n",
                    "⚠️ ...nor to a self-signed certificate"),
+    "linkclock": ("ent[k] = min(int(nowv), int(ent[k]) + off)", "ent[k] = int(ent[k])",
+                  "⚠️ the sender's clock an hour ahead"),
+    "linkover": ("        if sha and uid not in smap and at >= here:", "        if sha and at >= here:",
+                 "⚠️ a newer link is only noted"),
+    "linkoff": ("        if sha and uid not in smap and at >= here:", "        if sha and uid not in smap:",
+                "a link turned off here since does not come back"),
+    "linkpush": ("        if landing and cur.get(", "        if cur.get(", "⚠️ a re-push notes no link"),
+    "linkstale": ('        if link and int(link.get("at") or 0) > _sub_link_at(rec):\n', "        if link:\n",
+                  "⚠️ a link changed here meanwhile stays"),
+    "blobsfirst": ("            save_sub_escrow(deps, esc)\n            save_sub_users(deps, smap)\n", "",
+                   "the configs are written before the keys that open them"),
 }
 _plant = next((a[len("--perturb-"):] for a in sys.argv[1:] if a.startswith("--perturb-")), None)
 if _plant is not None:
@@ -363,7 +375,47 @@ _door = _SRC[_SRC.index("    def _node_transfer(self):"):]
 _door = _door[:_door.index("\n    def ", 10)]
 check("the push that lands the node keeps its sealed copies — onto a new node here, or one of ours coming home (whose users "
       "made on the other panel would otherwise need its key pasted here)",
-      'b.get("escrow_sealed"), src.get("url"), landing=fresh or homecoming)' in _door)
+      "landing = fresh or homecoming\n" in _door and 'b.get("escrow_sealed"), src.get("url"), landing=landing, links=links)' in _door)
+check("the configs are written before the keys that open them (a browser between the two would forget the unassigned devices' key)",
+      -1 < _door.find("save_sub_blobs(deps, uid, store)") < _door.find("save_sub_escrow(deps, esc)"))
+
+# ── the link of a user both panels know: the one changed last wins (card transfer-backlog)
+def links(esc, smap, arriving, subs, sent=1000, now=1000, landing=True):
+    esc, smap = json.loads(json.dumps(esc)), json.loads(json.dumps(smap))
+    arr, ln = S.transfer_receive_links(esc, smap, arriving, subs, sent, now, landing=landing)
+    return S.transfer_receive_escrow(esc, arr, {"u1": BOX}, "https://a.example", landing=landing, links=ln), smap, ln
+_H = lambda s, on=True: {"u1": {"token_sha": s, "enabled": on}}
+_here = {"u1": {"unlock_by_sk": "B1", "token_by_sk": "TB1", "rotated": 100}}
+_there = lambda at, **k: {"u1": {"unlock_by_sk": "A1", "token_by_sk": "TA2", "rotated": at, **k}}
+e, m, ln = links(_here, _H("H1"), _there(200), _H("H2"))
+_L = {"at": 200, "sha": "H2", "enabled": True, "token_by_sk": "TA2"}
+check("⚠️ a newer link is only noted, whatever it says — the one held here stays until this vault's browser proves the arrival",
+      m == _H("H1") and e["u1"]["unlock_by_sk"] == "B1" and e["u1"]["token_by_sk"] == "TB1"
+      and e["u1"]["xfer"] == [{"from": "https://a.example", "by_sk": "A1", "sealed": BOX, "link": _L}], (m, e))
+e, m, ln = links({"u1": {"unlock_by_sk": "A1", "token_by_sk": "TA1", "rotated": 100, "xfer": [{"from": "x", "by_sk": "A1"}]}},
+                 _H("H1"), _there(200), _H("H2"))
+check("...on the slot's own note too, while it is not taken over", len(e["u1"]["xfer"]) == 1
+      and e["u1"]["xfer"][0].get("link") == _L and m == _H("H1"), (m, e))
+check("an older link, one changed at the same second, and the same link are no news",
+      not links(_here, _H("H1"), _there(50), _H("H0"))[2] and not links(_here, _H("H1"), _there(100), _H("H2"))[2]
+      and not links(_here, _H("H1"), _there(200), _H("H1"))[2])
+# made at 3800 by a clock an hour ahead (sent at 4600 = 1000 here): it was changed at 200 here; ours, at 300, is the later one
+check("⚠️ the sender's clock an hour ahead brings no older link back", not links({"u1": {**_here["u1"], "rotated": 300}}, _H("H1"),
+      _there(3800), _H("H2"), sent=4600)[2])
+ln = links(_here, _H("H1"), _there(200 - 3600), _H("H2"), sent=1000 - 3600)[2]
+check("...and one an hour behind hides no newer one", (ln.get("u1") or {}).get("at") == 200, ln)
+ln = links(_here, _H("H1"), _there(9999), _H("H2"))[2]
+check("...no time lies after now: whatever is changed here later is newer", (ln.get("u1") or {}).get("at") == 1000, ln)
+_off = {"u1": {"unlock_by_sk": "A1", "rotated": 50, "disabled_at": 200}}
+ln = links(_here, _H("H1"), _off, {})[2]
+check("a link turned off there since is noted as off", ln == {"u1": {"at": 200, "sha": ""}}, ln)
+e, m, ln = links({"u1": {"unlock_by_sk": "B1", "rotated": 50, "disabled_at": 300}}, {}, _there(200), _H("H2"))
+check("a link turned off here since does not come back with the next node", m == {} and not ln, (m, ln))
+e, m, ln = links({"u1": {"unlock_by_sk": "B1"}}, {}, _there(200), _H("H2"))
+check("a user with no link here gets the arriving one at once, and its token is noted", m == _H("H2") and ln.get("u1") == _L, (m, ln))
+e, m, ln = links({}, {}, _there(200), _H("H2"))
+check("a user new here: the link lands as before, nothing to note", m == _H("H2") and not ln and "link" not in e["u1"]["xfer"][0], (m, e))
+check("⚠️ a re-push notes no link", not links(_here, _H("H1"), _there(200), _H("H2"), landing=False)[2])
 
 _D = tempfile.mkdtemp(prefix="swg-xfer-keys-")
 _deps = {"fleet": {}, "roster_path": os.path.join(_D, "users.json"), "nodes_path": os.path.join(_D, "nodes.json"),
@@ -441,6 +493,33 @@ check("a token is replaced only on a record that holds one (400, nothing written
       and S.load_sub_escrow(_deps)["u2"] == {"unlock_by_sk": "A2"}, (st, r))
 st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u2"})
 check("...and an arrival must be named", st == 400, (st, r))
+
+# the settle that sets a changed link
+def _relink(rec, sub, body):
+    S.save_sub_escrow(_deps, {**S.load_sub_escrow(_deps), "u1": rec}); S.save_sub_users(_deps, sub)
+    st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u1", "arrived": "A1", **body})
+    return st, S.load_sub_escrow(_deps)["u1"], S.load_sub_users(_deps)
+_note = lambda ln: [{"from": "https://a.example", "by_sk": "A1", "link": ln}]
+st, e, m = _relink({**_here["u1"], "xfer": _note(_L)}, _H("H1", False), {"link": True, "token_by_sk": "TB2"})
+check("a proved link becomes the user's: its hash, its token under this vault's key, its time; a blocked user's stays suspended",
+      st == 200 and e == {"unlock_by_sk": "B1", "token_by_sk": "TB2", "rotated": 200} and m == _H("H2", False), (st, e, m))
+st, e, m = _relink({"unlock_by_sk": "A1", "token_by_sk": "TA1", "rotated": 100, "xfer": _note(_L)}, _H("H1"),
+                   {"link": True, "unlock_by_sk": "B1", "token_by_sk": "TB2"})
+check("...together with its slot", st == 200 and e == {"unlock_by_sk": "B1", "token_by_sk": "TB2", "rotated": 200} and m == _H("H2"), (st, e, m))
+st, e, m = _relink({**_here["u1"], "xfer": _note({"at": 200, "sha": ""})}, _H("H1"), {"link": True})
+check("...a link turned off there goes off here", st == 200 and m == {} and "token_by_sk" not in e and e.get("disabled_at") == 200, (st, e, m))
+st, e, m = _relink({**_here["u1"], "rotated": 300, "xfer": _note(_L)}, _H("H3"), {"link": True, "token_by_sk": "TB2"})
+check("⚠️ a link changed here meanwhile stays, and the note goes", st == 200 and m == _H("H3")
+      and e == {"unlock_by_sk": "B1", "token_by_sk": "TB1", "rotated": 300}, (st, e, m))
+st, e, m = _relink({**_here["u1"], "xfer": _note(_L)}, _H("H1"), {"link": True})
+check("...a changed link without its token is refused (400, nothing written)", st == 400 and m == _H("H1") and e.get("xfer"), (st, e, m))
+S.save_sub_escrow(_deps, {**S.load_sub_escrow(_deps), "u1": {"unlock_by_sk": "B1", "xfer": _note(_L)}}); S.save_sub_users(_deps, _H("H2"))
+_clock, _deps["now"] = _deps["now"], lambda: 300        # after the link was noted, as it is in life
+_api("POST", "/api/sub/user/disable", {"user_id": "u1"})
+_deps["now"] = _clock
+st, r = _api("POST", "/api/sub/escrow/settle", {"user_id": "u1", "arrived": "A1", "link": True, "token_by_sk": "TB2"})
+check("a link turned off here before its token was taken over does not come back with it", st == 200 and S.load_sub_users(_deps) == {},
+      S.load_sub_users(_deps))
 
 # a vault with no key pair (made before 1.4.0, escrow never turned on) gets one at its browser's unlock; escrow stays as it is
 S.save_sub_vault(_deps, {"sk_by_pw": "W", "ivk_enabled": False})

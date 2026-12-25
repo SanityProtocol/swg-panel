@@ -33,7 +33,7 @@ import {
   subFeatureOn, subSKCached, subBaseUrl, subUsersMap, useSubRec, ensureVaultUnlocked, subUrlFor,
   subEnableUser, subRotateUser, subBackfillUser, subKeyB64, VaultPromptSheet, ensurePeerBlob,
   subPersistOn, subSetPersist, subUnlock, subRecover, subUsersForget, confWasUnreachable, confWasSealedOld,
-  sealedElsewhere, SUB_ORPHAN} from "./crypto.js";
+  sealedElsewhere, linkElsewhere, SUB_ORPHAN} from "./crypto.js";
 import {
   confirmDeletePeer, confirmUnassign, confirmBlockPeer, confirmUnblockPeer, confirmBlockUser,
   confirmUnblockUser, peerBlockBtn, userBlockBtn, rotateAllUserKeys, PeerStatusLine, SubStatusLine,
@@ -191,10 +191,10 @@ export function SubLinkActions({ user }) {
   const [optim, setOptim] = useState(false);   // optimistic "link building" state — enable runs in the background
   const base = subBaseUrl();
   useEffect(() => { let ok = true;
-    (async () => { if (rec && rec.enabled && subSKCached()) { try { const u = await subUrlFor(rec); if (ok) setUrl(u); } catch (_) { if (ok) setUrl(sealedElsewhere(user.id) ? false : null); } } else if (ok) setUrl(null); })();
+    (async () => { if (rec && rec.enabled && subSKCached()) { try { const u = await subUrlFor(rec); if (ok) setUrl(linkElsewhere(user.id) ? false : u); } catch (_) { if (ok) setUrl(sealedElsewhere(user.id) || linkElsewhere(user.id) ? false : null); } } else if (ok) setUrl(null); })();
     return () => { ok = false; }; },
     // the key and token too: a take-over re-wraps them after its epoch bump re-ran this with the record from before it
-    [rec && rec.enabled, rec && rec.unlock_by_sk, rec && rec.token_by_sk, sealedElsewhere(user.id), Store.configEpoch]);
+    [rec && rec.enabled, rec && rec.unlock_by_sk, rec && rec.token_by_sk, sealedElsewhere(user.id), linkElsewhere(user.id), Store.configEpoch]);
   if (!subFeatureOn() || !subSKCached() || rec === undefined) return null;   // locked → the unlock panel owns it
   const after = async () => { setOptim(false); subUsersForget(); Store.configEpoch++; bus.emit(); };   // clear the optimistic flag once the real record is (re)fetched — else a later disable stays stuck "building"
   const settingsLink = html`<a href="#/panel/settings" onClick=${() => closeAllModals()}>${T("Settings → Subscriptions")}</a>`;
@@ -226,7 +226,8 @@ export function SubLinkActions({ user }) {
     <label>${T("Subscription link")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— this user's shareable QR page")}</span></label>
     <div class="sublink sublink-row">
       ${url ? html`<${SubUrlBar} url=${url}/>` : url === false   /* its key came by a transfer and is not taken over yet: no link until then */
-        ? html`<div class="hint warn">${T("This user's key is still sealed by the panel they came from — take over its keys on the Users screen, and the link is built.")}</div>`
+        ? html`<div class="hint warn">${linkElsewhere(user.id) ? T("This user's link was changed on another panel. Take it over on the Users screen, or rotate the link here.")
+          : T("This user's key is still sealed by the panel they came from — take over its keys on the Users screen, and the link is built.")}</div>`
         : !base
         ? html`<div class="hint warn">${Trich("Set a public base URL in {v1} to build the link.", { v1: settingsLink })}</div>`
         : html`<div class="hint">${T("Building link…")}</div>`}

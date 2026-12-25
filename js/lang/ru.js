@@ -784,6 +784,15 @@ export const STR = {
   "The users' keys don't change — only what they're sealed with. Their links and configs stay as they are.":
     "Ключи пользователей не меняются — меняется только то, чем они запечатаны. Ссылки и конфиги у пользователей остаются прежними.",
   "Encryption keys still sealed by another panel: {v1}.": "Ключи шифрования всё ещё запечатаны другой панелью: {v1}.",
+  "Links changed on another panel: {v1}.": "Ссылки изменены на другой панели: {v1}.",
+  "The links of these users were changed or turned off on {v1}. This panel still goes by the old ones, so the links the users have now may not open here.":
+    "Ссылки этих пользователей изменили или отключили на стороне {v1}. Эта панель пока знает только прежние, поэтому нынешние ссылки пользователей могут здесь не открываться.",
+  "Links changed on {v2}: {v1}. Paste that panel's encryption key once — this panel then goes by the links the users have now.":
+    "Ссылки изменены на стороне {v2}: {v1}. Один раз вставьте ключ шифрования той панели — после этого здесь будут действовать нынешние ссылки пользователей.",
+  "The links the users have now will open here; the ones they replaced stop opening.":
+    "Нынешние ссылки пользователей будут открываться здесь, а прежние перестанут.",
+  "This user's link was changed on another panel. Take it over on the Users screen, or rotate the link here.":
+    "Ссылку этого пользователя изменили на другой панели. Примите её на экране «Пользователи» или смените ссылку здесь.",
   "Unassigned devices' configs are still sealed by another panel.": "Конфиги неназначенных устройств всё ещё запечатаны другой панелью.",
   "They came here by a transfer from {v1}. Until they are taken over, their stored configs don't open here and new devices' configs aren't stored. Nothing changes for the users themselves.":
     "Они пришли переносом с {v1}. Пока ключи не приняты, их сохранённые конфиги здесь не открываются, а конфиги новых устройств не сохраняются. У самих пользователей всё работает.",
