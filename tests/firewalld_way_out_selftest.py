@@ -28,12 +28,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else None
 NODE_PLANTS = {
-    "unsaved": ("    held = _fw_unsaved(parts, text) or _fw_foreign_ipt(parts[7:], devs)", "    held = _fw_foreign_ipt(parts[7:], devs)", "[5]"),
-    "foreign": ("    held = _fw_unsaved(parts, text) or _fw_foreign_ipt(parts[7:], devs)", "    held = _fw_unsaved(parts, text)", "[5]"),
+    "unsaved": ("    held = _fw_unsaved(parts + [r.stdout]) or _fw_foreign_ipt(parts[7:], devs)", "    held = _fw_foreign_ipt(parts[7:], devs)", "[5]"),
+    "foreign": ("    held = _fw_unsaved(parts + [r.stdout]) or _fw_foreign_ipt(parts[7:], devs)", "    held = _fw_unsaved(parts + [r.stdout])", "[5]"),
     "docker": (' or _FW_DOCKER.match(ln)', "", "[5]"),
     "mention": ('or _FW_DOCKER.match(ln)', 'or re.search("docker|br-", ln)', "[5]"),
     "ourdev": ('ln.startswith("-A FORWARD ") and ln.endswith(" -j ACCEPT") and any(', "any(", "[5]"),
     "moving": ("    for _z, i in sorted(ip - ir):", "    for _z, i in ():", "[5]"),
+    "keptset": ('    r = run(["nft", "-s", "list", "table", "inet", "firewalld"])     # read now', '    r = _nft_kept(["nft", "-s", "list", "table", "inet", "firewalld"])     # read now', "[5]"),
     "expire": ('        if "elements = " in body and', "        if False and", "[5]"),
     "deaf": ('"(%s) || exit 91\\necho; echo %s\\n"', '"(%s)\\necho; echo %s\\n"', "[5]"),
     "failback": ('"firewall-cmd --reload; rc=$?\\n"', '"firewall-cmd --reload || exit 1; rc=0\\n"', "[4]"),
@@ -204,7 +205,7 @@ def host_sh(cmd, *a, **k):
     return R(r.returncode, r.stdout, r.stderr)
 
 
-N.run, N.host_sh, N._nft_genid = run, host_sh, lambda: None
+N.run, N.host_sh, N._nft_genid = run, host_sh, lambda: W.get("gen")
 N.time = types.SimpleNamespace(**{k: getattr(N.time, k) for k in dir(N.time) if not k.startswith("__")})
 N.time.monotonic = lambda: CLOCK["t"]
 _ex = os.path.exists
@@ -314,6 +315,8 @@ check("[5] Docker's own rules, whole, and our hooks' accepts hold nothing back",
 check("[5] an interface saved in one zone and moved to another: not moved back by us", held(lambda s: (s["saved"]["zones"]["home"].update(ifs=["eth1"]), s["running"]["zones"]["public"].update(ifs=["eth1"]))), N._FW)
 fresh(); W["sets"] = "\tset banned {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\ttimeout 1h\n\t\telements = { 203.0.113.9 }\n\t}\n"; look()
 check("[5] bans that expire, which firewalld never lists", state()["reloads"] == 0 and (N._FW["err"] or {}).get("k") == "held" and "banned" in N._FW["err"]["why"], N._FW)
+W["gen"] = 7; look(); W["sets"] = ""; CLOCK["t"] += N.FW_RETRY_S + 1; look(); W["gen"] = None
+check("[5] …they expire, which no generation id tells: seen at the next try", state()["reloads"] == 1 and N._FW["err"] is None, N._FW)
 fresh(); W["sets"] = "\tset banned {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\ttimeout 1h\n\t}\n"; look()
 check("[5] …an empty one holds nothing back", state()["reloads"] == 1 and N._FW["err"] is None, N._FW)
 for q in ("--list-all-zones", "--permanent --list-all-zones", "--list-all-policies", "--permanent --list-all-policies", "--get-all-chains", "--get-all-rules",

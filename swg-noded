@@ -17011,8 +17011,8 @@ def _fw_blocks(text):
     return {n: sorted(v) for n, v in out.items()}, ifs
 
 
-def _fw_unsaved(parts, text):
-    """What of the owner's a reload would drop, in a few words, or "". parts: _FW_ASK's answers; text: firewalld's table."""
+def _fw_unsaved(parts):
+    """What of the owner's a reload would drop, in a few words, or "". parts: _FW_ASK's answers."""
     (zr, ir), (zp, ip) = _fw_blocks(parts[0]), _fw_blocks(parts[1])
     (pr, _k), (pp, _l) = _fw_blocks(parts[2]), _fw_blocks(parts[3])
     pr.pop(FW_POLICY, None); pp.pop(FW_POLICY, None)
@@ -17022,7 +17022,7 @@ def _fw_unsaved(parts, text):
                 return "%s %s is not saved" % (what, n)
     for _z, i in sorted(ip - ir):                              # saved in one zone, standing in another or in none
         return "the zone of %s is not saved" % i
-    for n, body in re.findall(r"^\tset (\S+) \{\n(.*?)^\t\}", text, re.S | re.M):     # firewalld lists no entry of a set with a timeout
+    for n, body in re.findall(r"^\tset (\S+) \{\n(.*?)^\t\}", parts[9], re.S | re.M):     # firewalld lists no entry of a set with a timeout
         if "elements = " in body and re.search(r"^\t\t(?:flags .*\btimeout|timeout )", body, re.M):
             return "the entries of ipset %s expire and are never saved" % n
     return "direct rules" if parts[4].strip() else ""
@@ -17035,7 +17035,7 @@ _FW_ASK = ("firewall-cmd --list-all-zones", "firewall-cmd --permanent --list-all
            "for q in chains rules passthroughs; do firewall-cmd --direct --get-all-$q || exit 1; done",
            _FW_IPSETS % ("", ""), _FW_IPSETS % ("--permanent", "--permanent"),
            "command -v iptables-save >/dev/null || exit 0; iptables-save",
-           "[ -e /proc/net/if_inet6 ] && command -v ip6tables-save >/dev/null || exit 0; ip6tables-save")
+           "[ -e /proc/net/if_inet6 ] && command -v ip6tables-save >/dev/null || exit 0; ip6tables-save")     # and [9], firewalld's table itself
 # The rules Docker writes, each in its whole form: it writes them again after a reload. What only mentions its devices is the owner's,
 # and so is what stands in DOCKER-USER: Docker brings back that chain, never the rules in it (measured, firewalld 1.1.1).
 _FW_BR = r"(?:docker\w*|br-[0-9a-f]{12})"
@@ -17082,7 +17082,7 @@ def _fw_sh(cmd, **k):
     return host_sh(_HOST_PATH_PREFIX + cmd, **k)
 
 
-def _fw_load(rules, devs, text):
+def _fw_load(rules, devs):
     """The policy is not in force: write it, and reload once if nothing of the owner's would go. → True when a reload was asked for,
     also one that failed (_FW["err"] says it): it may have emptied iptables all the same."""
     r = _fw_sh("command -v firewall-cmd >/dev/null || { echo no firewall-cmd; exit 90; }; firewall-cmd --version")
@@ -17105,7 +17105,11 @@ def _fw_load(rules, devs, text):
     if r.returncode != 0 or len(parts) != len(_FW_ASK) or not parts[0].strip() or not parts[1].strip():
         _fw_err("refused", _fw_said(r))
         return False
-    held = _fw_unsaved(parts, text) or _fw_foreign_ipt(parts[7:], devs)
+    r = run(["nft", "-s", "list", "table", "inet", "firewalld"])     # read now: an entry that expires does not move the generation id
+    if r.returncode != 0:
+        _fw_err("refused", _fw_said(r))
+        return False
+    held = _fw_unsaved(parts + [r.stdout]) or _fw_foreign_ipt(parts[7:], devs)
     if held:
         _fw_err("held", held, slow=True)
         return False
@@ -17153,7 +17157,7 @@ def reconcile_firewalld(node_cfg, reply):
         return False
     _FW.update(key=key, t=time.monotonic(), wait=min(FW_RETRY_S, 2 * _FW["wait"]) if same else FW_SOON_S)
     if have is None:
-        if not _fw_load(want, devs, r.stdout or ""):
+        if not _fw_load(want, devs):
             return False
         if _FW["err"]:
             return True
