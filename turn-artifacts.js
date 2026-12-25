@@ -449,16 +449,22 @@
   // server by its own next free name), while the JSON's `description` IS the name. amneziaVpnJson builds the object the
   // importer itself makes of a .conf (extractWireGuardConfig), value for value; every version read takes it (4.7.0.0 to
   // 5.1.1.10, and DefaultVPN's public source). No title → the bare .conf, byte for byte the link it was.
+  // Some AmneziaWG fields but not all nine of AV_AWG_NEEDS (an interface with fields set to none) → the bare .conf too: up to
+  // 5.0.0.5, and in DefaultVPN, the importer takes such a .conf as plain WireGuard, while an AmneziaWG container without
+  // one of the nine is refused at connect (4.8.21.0's Android code: "Parameter s1 is undefined"). Later versions take any
+  // field, but which version opens the link is not known here.
   // Two costs, known and accepted for every link (operator, 2026-12-25):
   //  · MTU: from 4.8.2 up to 5.1.0.6 (2026-11-02), and in DefaultVPN, a JSON config's MTU is overwritten with the app's
   //    default — 1280 on phones (ours too), 1376 on computers. 5.1.0.6 and later keep ours.
   //  · plain WireGuard: the import page's «Enable WireGuard obfuscation» checkbox shows for a bare .conf only.
+  var AV_AWG_NEEDS = ["Jc", "Jmin", "Jmax", "S1", "S2", "H1", "H2", "H3", "H4"];
   function amneziaVpnJson(conf, title) {
     var m = {};
     conf.split("\n").forEach(function (l) { var i = l.indexOf("="); if (i > 0) m[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
     var ep = String(m.Endpoint || "").match(/^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/);
     if (!ep || !m.PrivateKey || !m.Address || !m.PublicKey) return null;   // what the importer refuses too → the bare .conf, and the app says so itself
     var host = ep[1] || ep[2], isAwg = AWG_ORDER.some(function (k) { return m[k]; }), proto = isAwg ? "awg" : "wireguard";
+    if (isAwg && !AV_AWG_NEEDS.every(function (k) { return m[k]; })) return null;
     var last = { config: conf, hostName: host, port: parseInt(ep[3], 10), client_priv_key: m.PrivateKey, client_ip: m.Address, server_pub_key: m.PublicKey,
       allowed_ips: String(m.AllowedIPs || "").split(/\s*,\s*/).filter(Boolean) };
     if (m.PresharedKey) last.psk_key = m.PresharedKey;

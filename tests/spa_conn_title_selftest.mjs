@@ -29,7 +29,8 @@
  *       the save (a state build that read them first is kept as fresh), and the field would take the old title back
  *   [7] AmneziaVPN's and DefaultVPN's vpn:// link (1.8.14 card titles-awg): titled, the JSON config the app's own importer
  *       builds from the same .conf, field by field and type by type, with `description` = the title — WireGuard, AmneziaWG
- *       1.x, 1.5, 2.0 and 3.1, an IPv6 server; untitled, or a .conf the importer refuses, the bare .conf as before
+ *       1.x, 1.5, 2.0 and 3.1, an IPv6 server; untitled, a .conf the importer refuses, or an AmneziaWG one without one of the
+ *       nine fields an older AmneziaVPN needs, the bare .conf as before
  *   [8] the Settings example (source): the first device of ANY type, so a panel with only WireGuard has one
  *
  * Run: node tests/spa_conn_title_selftest.mjs
@@ -44,6 +45,7 @@
  *      --perturb-avtitle AmneziaVPN's link ignores the title — expects RED in [7]
  *      --perturb-avport  last_config's port is a string — expects RED in [7]
  *      --perturb-av31    the 3.x keys are left out of last_config — expects RED in [7]
+ *      --perturb-avpart  an incomplete AmneziaWG set gets the titled config too — expects RED in [7]
  *      --perturb-exturn  the example wants a csqtt or WDTT device again — expects RED in [8]
  */
 import { readFileSync } from "node:fs";
@@ -57,7 +59,7 @@ const P = { order: process.argv.includes("--perturb-order"), cap: process.argv.i
             turn: process.argv.includes("--perturb-turn"), reseed: process.argv.includes("--perturb-reseed"),
             poll: process.argv.includes("--perturb-poll"), rltag: process.argv.includes("--perturb-rltag"),
             avtitle: process.argv.includes("--perturb-avtitle"), avport: process.argv.includes("--perturb-avport"),
-            av31: process.argv.includes("--perturb-av31"), exturn: process.argv.includes("--perturb-exturn") };
+            av31: process.argv.includes("--perturb-av31"), avpart: process.argv.includes("--perturb-avpart"), exturn: process.argv.includes("--perturb-exturn") };
 const PERTURBED = Object.values(P).some(Boolean);
 const plant = (src, anchor, repl, what) => {
   // ⚠️ A plant whose anchor has drifted proves nothing and reports green.
@@ -75,6 +77,7 @@ if (P.rltag) src = plant(src, 'tag: String(c.name || "") || "MRTT " + String(c.h
 if (P.avtitle) src = plant(src, '(title && amneziaVpnJson(conf, String(title))) || conf', 'conf', "avtitle");
 if (P.avport) src = plant(src, 'port: parseInt(ep[3], 10), client_priv_key', 'port: ep[3], client_priv_key', "avport");
 if (P.av31) src = plant(src, 'AWG_ORDER.forEach(function (k) { if (m[k]) last[k] = m[k]; });', 'AWG_ORDER.slice(0, 16).forEach(function (k) { if (m[k]) last[k] = m[k]; });', "av31");
+if (P.avpart) src = plant(src, 'if (isAwg && !AV_AWG_NEEDS.every(function (k) { return m[k]; })) return null;', '', "avpart");
 vm.runInThisContext(src, { filename: "turn-artifacts.js" });
 const SWGTurn = globalThis.SWGTurn;
 const ct = SWGTurn.connTitle;
@@ -273,6 +276,14 @@ const o1d = parse(await avRaw(avConf(A20, { dns: "10.8.0.1" }), T1)) || {};
 check("one DNS address: neither dns1 nor dns2, as the importer (it wants two); the .conf inside still says it", o1d.description === T1 && !("dns1" in o1d) && !("dns2" in o1d), o1d);
 const bad = avConf(A20).replace(/^Endpoint = .*$/m, "Endpoint = "), quote = 'Мой "дом" \\ 1';
 check("a .conf the importer refuses goes bare, title or not", await avRaw(bad, T1) === bad);
+const without = (awg, ...ks) => Object.fromEntries(Object.entries(awg).filter(([k]) => !ks.includes(k)));
+for (const [label, awg] of [["only Jc, Jmin, Jmax", { Jc: "4", Jmin: "10", Jmax: "50" }], ["only I1", { I1: "<r 32>" }], ["2.0 without Jc, Jmin, Jmax", without(A20, "Jc", "Jmin", "Jmax")],
+    ...Object.keys(A1).map(k => ["3.1 without " + k, without(A31, k)]), ["1.x with an empty S1", { ...A1, S1: "" }]]) {
+  const c = avConf(awg);
+  check("an incomplete AmneziaWG set goes bare, title or not: " + label, await avRaw(c, T1) === c);
+}
+const Z = { ...A1, Jc: "0", S1: "0", S2: "0" }, cz = avConf(Z), [oz, lz] = split(parse(await avRaw(cz, T1)) || {}, "awg");
+check("a field that says 0 is there: titled, the 0 kept", same(oz, wantOuter("awg", "")) && same(lz, wantLast(cz, Z)), [oz, lz]);
 check("a title with quotes and a backslash arrives whole", (parse(await avRaw(avConf(A20), quote)) || {}).description === quote);
 
 console.log("\n[8] the Settings example (source)");
