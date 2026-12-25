@@ -669,9 +669,9 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
   WG Tunnel 5.6 or newer, FreeTurn 4.3, WINGS V 6.1, Rawline 1.2.1 and RawlineMobile 1.1.7 or newer. These cannot:
   the Google Play AmneziaWG, Keenetic and MikroTik routers — and Amnezia VPN 5.0.0.5 or older imports a 3.1 config without complaint and never
   connects. The server needs 3.1 too (its AmneziaWG kernel module, or `amneziawg-go` where there is none,
-  and its `awg` tools); on one that isn't, the switch is greyed out and says which part. The cost,
-  measured: +1–2 % CPU at the rates a VPS carries; a server that is already CPU-bound loses 7–20 % of its
-  throughput ceiling to the header masks, and no setting takes that back.
+  and its `awg` tools); on one that isn't, the switch is greyed out and says which part. 3.1
+  uses a little more CPU for its header masks, and on a server whose CPU is already full it lowers the top speed; no
+  setting takes that back.
 - **Blocking by site name, per mode.** **Hybrid SNI** and **Kernel SNI** refuse each connection to a blocked name and
   never block another site on its address. **Force-DNS** blocks by the address a name resolves to, so a blocked site
   that shares its address with an allowed one stays reachable. Domain **block lists** (ads, malware) run on Force-DNS
@@ -719,10 +719,9 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
   or a server added from another panel — because its replies couldn't be told apart. Rules toward that server are
   skipped for the interface, a forward to it is off (its traffic leaves by this server's own address), and the
   sending server's card names both sides; give one of them a different subnet.
-- **Torrents run fastest over TCP.** Through the tunnel a torrent client's default mix of µTP and TCP downloads at a
-  fraction of its TCP-only speed — measured on one server: 117 Mbit/s, against 369 with *Prefer TCP* and 540 with TCP
-  only — because other torrent clients send µTP in packets too large for the tunnel, which the server has to split, and no server
-  setting changes that. Where torrents get through, the subscription page shows a magnet beside the config's name; tap or
+- **Torrents run fastest over TCP.** Through the tunnel a torrent client's default mix of µTP and TCP downloads
+  several times slower than TCP only, because other torrent clients send µTP in packets too large for the tunnel, which
+  the server has to split, and no server setting changes that. Where torrents get through, the subscription page shows a magnet beside the config's name; tap or
   hover it for the setting to use: TCP only, or µTP-TCP mixed mode *Prefer TCP* (qBittorrent: *Options → Connection* /
   *Advanced*). Where torrents are blocked there is no magnet.
 - **Each WireGuard / AmneziaWG device has its own incoming torrent port.** Where torrents leave by the server's own
