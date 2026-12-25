@@ -74,7 +74,7 @@ PLANTS = {
     "groups": ("[8]", "noded", "COALESCE(p.device_limit, g.device_limit)", "p.device_limit"),
     "adoptnum": ("[8]", "noded", "        m = dict({\"devices\": inst.get(\"csqtt_devices\") or CSQTT_DEVICES_DEFAULT}, **", "        m = dict({}, **"),
     "adoptold": ("[8]", "panel", " or (_csqtt_owner_build(_cd.get(\"version\")) and not _csqtt_owner_build(_tv)):", ":"),
-    "mirror": ("[8]", "panel", "                        _n, _ok = _csqtt_count(_own2.get(_mk), _lo)", "                        _n, _ok = None, True"),
+    "mirror": ("[8]", "panel", "        n, ok = _csqtt_count(own.get(mk), lo)\n        if ok and n:\n            f[k] = n", "        n, ok = None, True\n        if ok and n:\n            f[k] = n"),
     "mirrorn": ("[8]", "panel", "devices=_rep.get(\"csqtt_devices\")", "devices=None"),
     "ownrep": ("[1]", "noded", "                    pwds[pw][\"own\"] = _own2", "                    pass"),
     "default": ("[4]", "panel", "insts[t[\"iface\"]].get(\"csqtt_devices\") or CSQTT_DEVICES_DEFAULT", "insts[t[\"iface\"]].get(\"csqtt_devices\") or 1"),

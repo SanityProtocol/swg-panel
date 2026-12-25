@@ -1090,6 +1090,8 @@ in
           # A directory needs a tmpfs to mask it; /dev/null only masks a file.
           "--tmpfs=/etc/swg-panel/tls"        # the PANEL's private key — never the internet-facing surface's
           "--tmpfs=/var/lib/swg-panel/configs"
+          "--tmpfs=/var/lib/swg-panel/backups"   # the nightly copies: the whole panel in one file
+          "--tmpfs=/var/lib/swg-panel/restore"   # a copy being looked at, and what was here before a restore
         ];
       };
     })

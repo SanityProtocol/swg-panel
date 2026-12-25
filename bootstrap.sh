@@ -333,9 +333,20 @@ _pa_exits(){   # _pa_exits <state dir> — "?exits=<id>:<device>:<provider>,…"
     f="${f##*/}"; [ -z "$d" ] || o="$o,${f%.json}:$d:${p:-warp}"
   done
   [ -z "$o" ] || printf '?exits=%s' "${o#,}"; }
+_pa_stored(){   # _pa_stored <state dir> — the certificate pin this node goes by now, or nothing
+  local p; p="$(head -n1 "$1/panel-fp" 2>/dev/null | tr -d '[:space:]' || true)"
+  [ -n "$p" ] || [ "$1" != "$_pa_state" ] || p="$(python3 -c 'import json,sys;print((json.load(open(sys.argv[1])).get("panel") or {}).get("fingerprint") or "")' "$_pa_cfg" 2>/dev/null || true)"
+  ! [[ "$p" =~ ^[0-9a-f]{64}$ ]] || printf '%s' "$p"; }
 _pa_ask(){   # _pa_ask <token> <state dir> — the new panel knows this node, or the run ends here
-  local out rc=0 x; x="$(_pa_exits "$2")"
+  local out rc=0 x o2 r2 c; x="$(_pa_exits "$2")"
   out="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$x" "$_pa_verify" "$PA_PIN" 15)" || rc=$?
+  if [ "$rc" = 4 ]; then   # a proxy in front of the panel shows a certificate of its own: a public one, or the one this node trusts already
+    for c in yes: "no:$(_pa_stored "$2")"; do
+      [ "$c" != no: ] || continue
+      r2=0; o2="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$x" "${c%%:*}" "${c#*:}" 15)" || r2=$?
+      if [ "$r2" != 4 ]; then rc=$r2; out="$o2"; _pa_verify="${c%%:*}"; PA_PIN="${c#*:}"; break; fi
+    done
+  fi
   case "$rc" in
     0) case "$out" in *'"ok": true'*|*'"ok":true'*) return 0;; esac; die "$PA_URL answered, but not as a swg panel. Nothing was changed.";;
     3) case "$out" in *401*|*403*) die "the panel at $PA_URL does not know this server. Restore the backup there first. If the server was added after that backup, add it on the panel's Nodes page and run the command it shows. Nothing was changed.";; esac
@@ -360,22 +371,25 @@ if [ "$ACTION" = panel-address ]; then
     echo "    sudo nixos-rebuild switch"
     exit 0
   fi
-  _pa_cfg="${SWG_AGENT_CONFIG:-/etc/swg-agent/config.json}"; _pa_dir="${SWG_DOCKER_DIR:-/opt/swg-panel-docker}"; _pa_state="${SWG_NODED_STATE:-/var/lib/swg-noded}"
-  _pa_btok=""; _pa_dtok=""; _pa_dock=no
+  _pa_cfg="${SWG_AGENT_CONFIG:-/etc/swg-agent/config.json}"; _pa_ddir=""; _pa_state="${SWG_NODED_STATE:-/var/lib/swg-noded}"
+  _pa_btok=""; _pa_dtok=""
   if [ -f "$_pa_cfg" ]; then
     command -v python3 >/dev/null 2>&1 || die "python3 is not on this box, and the node needs it. Nothing was changed."
     _pa_btok="$(python3 -c 'import json,sys;print((json.load(open(sys.argv[1])).get("panel") or {}).get("token") or "")' "$_pa_cfg")" || die "$_pa_cfg does not read. Nothing was changed."
   fi
   if command -v docker >/dev/null 2>&1 && docker inspect swg-node >/dev/null 2>&1; then
-    _pa_dock=yes
-    _pa_dtok="$(head -n1 "$_pa_dir/data/node/panel-token" 2>/dev/null | tr -d '[:space:]' || true)"
+    # where its state is on this box: the install folder is the owner's choice
+    _pa_ddir="$(docker inspect swg-node --format '{{range .Mounts}}{{if eq .Destination "/var/lib/swg-noded"}}{{.Source}}{{end}}{{end}}' | sed -n 1p)"
+    { [ -n "$_pa_ddir" ] && [ -d "$_pa_ddir" ]; } || die "the container swg-node keeps nothing on this box, so an address written for it would be lost. Nothing was changed."
+    _pa_dtok="$(head -n1 "$_pa_ddir/panel-token" 2>/dev/null | tr -d '[:space:]' || true)"
     [ -n "$_pa_dtok" ] || _pa_dtok="$(docker inspect swg-node --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^NODE_TOKEN=//p' | sed -n 1p)"
     # a Docker box may have no python3 of its own; the node's image has
     command -v python3 >/dev/null 2>&1 || python3(){ docker exec -i -e SWG_TOK -e SWG_BODY swg-node python3 "$@"; }
   fi
   [ -n "$_pa_btok$_pa_dtok" ] || die "there is no swg node on this box. Run the command on each server that carries connections. Nothing was changed."
   if [ -n "$_pa_btok" ]; then _pa_ask "$_pa_btok" "$_pa_state"; fi       # every node on the box is known there before the first one changes
-  if [ -n "$_pa_dtok" ]; then _pa_ask "$_pa_dtok" "$_pa_dir/data/node"; fi
+  if [ -n "$_pa_dtok" ]; then _pa_ask "$_pa_dtok" "$_pa_ddir"; fi
+  case " ${PASS[*]-} " in *" --dry-run "*) info "the panel at $PA_URL knows this server. A dry run: nothing was changed."; exit 0;; esac
   _pa_bad=""
   if [ -n "$_pa_btok" ]; then
     systemctl stop swg-noded 2>/dev/null || true            # first: it writes this file too
@@ -401,7 +415,7 @@ PACFG
   fi
   if [ -n "$_pa_dtok" ]; then
     docker stop swg-node >/dev/null 2>&1 || true
-    _pa_write "$_pa_dir/data/node" || _pa_bad=1
+    _pa_write "$_pa_ddir" || _pa_bad=1
     docker start swg-node >/dev/null || _pa_bad=1
   fi
   [ -z "$_pa_bad" ] || die "the new address could not be written or the node did not start. Is the disk full? Run the same command again."

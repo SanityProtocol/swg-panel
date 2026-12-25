@@ -1732,10 +1732,12 @@ PYENV
 # READ-ONLY — so on a FRESH install (files not yet written by the panel) docker can't create the mountpoint and
 # swg-sub dies with "read-only file system". Pre-create empty placeholders before `compose up`: the panel's load_json
 # treats an empty file as its default, and the entrypoint overwrites auth from PANEL_PASSWORD. Idempotent — an
-# existing install already has these files, so this is a no-op (backwards compatible). $1 = install dir.
+# existing install already has these files, so this is a no-op (backwards compatible). The folders it masks with a tmpfs
+# need the same. $1 = install dir.
 ensure_docker_mask_files(){
   local d="${1:-}" f; [ -n "$d" ] || return 0
-  mkdir -p "$d/data/etc" "$d/data/lib/subs" 2>/dev/null || true
+  mkdir -p "$d/data/etc" "$d/data/lib/subs" "$d/data/lib/configs" 2>/dev/null || true
+  for f in backups restore; do [ -d "$d/data/lib/$f" ] || mkdir -m 700 "$d/data/lib/$f" 2>/dev/null || true; done
   for f in data/etc/auth data/lib/panel-settings.json data/lib/subs/vault.json data/lib/subs/escrow.json; do
     [ -e "$d/$f" ] || : > "$d/$f" 2>/dev/null || true
   done

@@ -5,6 +5,9 @@ Runs bootstrap.sh itself against a panel stand-in on 127.0.0.1; systemctl, docke
 Run: python3 tests/panel_address_selftest.py     (0 = pass)
      --perturb       the panel is not asked first: a node is pointed at a panel that does not know it, red
      --perturb-pin   the learned pin is not written: a Docker node keeps the old panel's, red
+     --perturb-dir   the state folder is the default one, not the container's: written where nobody reads, red
+     --perturb-dry   a dry run goes on: red
+     --perturb-known the certificate this node trusts already is not tried: red
 """
 import hashlib, http.server, json, os, shutil, ssl, subprocess, sys, tempfile, threading
 
@@ -19,8 +22,11 @@ def check(name, ok, detail=""):
         FAILS.append(name)
 
 
-for flag, old, new in (("--perturb", '  local out rc=0 x; x="$(_pa_exits', '  return 0; local out rc=0 x; x="$(_pa_exits'),
-                       ("--perturb-pin", '&& _pa_put "$1" panel-fp "$PA_PIN" ', "")):
+for flag, old, new in (("--perturb", '  local out rc=0 x o2 r2 c; x="$(_pa_exits', '  return 0; local out rc=0 x o2 r2 c; x="$(_pa_exits'),
+                       ("--perturb-pin", '&& _pa_put "$1" panel-fp "$PA_PIN" ', ""),
+                       ("--perturb-dir", '_pa_ddir="$(docker inspect swg-node --format', '_pa_ddir="$SWG_T/state"; : "$(docker inspect swg-node --format'),
+                       ("--perturb-dry", '*" --dry-run "*) info', '*" --no-such "*) info'),
+                       ("--perturb-known", 'for c in yes: "no:$(_pa_stored "$2")"; do', "for c in yes:; do")):
     if flag in sys.argv:
         assert SRC.count(old) == 1, "anchor lost: " + flag
         SRC = SRC.replace(old, new)
@@ -40,7 +46,7 @@ stub("id", "echo 0")
 stub("systemctl", 'echo "systemctl $*" >> "$SWG_T/calls"')
 stub("docker", '''echo "docker $1 $2" >> "$SWG_T/calls"
 [ -e "$SWG_T/has-docker" ] || exit 1
-case "$1 $3" in "inspect --format") echo "PATH=/x"; echo "NODE_TOKEN=tok-docker";; esac; exit 0''')
+case "$1 $3 $4" in "inspect --format "*Mounts*) [ -e "$SWG_T/no-mount" ] || echo "$SWG_T/dock/data/node";; "inspect --format "*) echo "PATH=/x"; echo "NODE_TOKEN=tok-docker";; esac; exit 0''')
 for n in ("curl", "git"):
     stub(n, 'echo "FETCH" >> "$SWG_T/calls"; exit 1')
 ASKED = []
@@ -88,7 +94,8 @@ def box(bare="tok-bare", docker=False, learned=""):
 
 def run(*a):
     env = {k: v for k, v in os.environ.items() if k.lower() not in ("http_proxy", "https_proxy", "all_proxy")}
-    env.update(PATH=T + "/bin:" + os.environ["PATH"], SWG_T=T, SWG_AGENT_CONFIG=T + "/etc/config.json", SWG_NODED_STATE=T + "/state", SWG_DOCKER_DIR=T + "/dock")
+    env.update(PATH=T + "/bin:" + os.environ["PATH"], SWG_T=T, SWG_AGENT_CONFIG=T + "/etc/config.json", SWG_NODED_STATE=T + "/state")
+    env.pop("SWG_DOCKER_DIR", None)                        # the owner's own folder, which the command on the page does not name
     p = subprocess.run(["bash", boot, "panel-address", *a], env=env, capture_output=True, text=True, timeout=90, stdin=subprocess.DEVNULL, start_new_session=True)
     calls = open(T + "/calls").read() if os.path.exists(T + "/calls") else ""
     return p.returncode, p.stdout + p.stderr, calls
@@ -148,6 +155,15 @@ for name, prep, args, word in (
     rc, out, calls = run(*args)
     check("refused, nothing written or stopped: " + name, rc != 0 and word in out and snap() == was and " stop " not in calls, (rc, out, calls))
 
+box(bare="", docker=True); open(T + "/no-mount", "w").close(); was = snap()
+rc, out, calls = run(NEW, "--pin", pin); os.unlink(T + "/no-mount")
+check("Docker: a container that keeps nothing on this box is refused: the address would go into a folder nobody reads", rc != 0 and "keeps nothing" in out and snap() == was and " stop " not in calls, (rc, out, calls))
+box(); was = snap()
+rc, out, calls = run(NEW, "--pin", pin, "--dry-run")
+check("a dry run asks the panel and changes nothing", rc == 0 and "dry run" in out and snap() == was and " stop " not in calls, (rc, out, calls))
+box(); c = json.load(open(T + "/etc/config.json")); c["panel"]["fingerprint"] = pin; json.dump(c, open(T + "/etc/config.json", "w"))
+rc, out, calls = run(NEW, "--pin", "1" * 64); c = json.load(open(T + "/etc/config.json"))
+check("a proxy shows another certificate than the panel's own: the one this node trusts already is good", rc == 0 and c["panel"]["url"] == NEW and c["panel"]["fingerprint"] == pin, (rc, out, c))
 srv.shutdown()
 shutil.rmtree(T, ignore_errors=True)
 print("\n%s" % ("FAILED: " + ", ".join(FAILS) if FAILS else "ok"))

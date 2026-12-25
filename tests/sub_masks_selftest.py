@@ -1,0 +1,55 @@
+"""Self-test — what the subscription container must not see: every file and folder docker-compose.yml puts an empty mount over is
+made before the containers are (its state is mounted read-only, so Docker cannot make the place and it would not start), an install
+from before 1.8.14 gets the backups hidden at its next update, and the NixOS module hides the same.
+
+Run: python3 tests/sub_masks_selftest.py      (0 = pass)
+     --perturb       the folder of the nightly copies is not made: red
+     --perturb-old   the update leaves an older docker-compose.yml as it is: red
+"""
+import os, re, shutil, subprocess, sys, tempfile
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+R = lambda n: open(os.path.join(HERE, "..", n), encoding="utf-8").read()
+FAILS = []
+
+
+def check(name, ok, detail=""):
+    print(("  PASS " if ok else "  FAIL ") + name + (("  — " + str(detail)[:800]) if detail and not ok else ""))
+    if not ok:
+        FAILS.append(name)
+
+
+compose, lib, upd, nix = R("docker-compose.yml"), R("lib/common.sh"), R("update.sh"), R("nix/modules/panel.nix")
+if "--perturb" in sys.argv:
+    assert lib.count("for f in backups restore; do") == 1, "anchor lost"
+    lib = lib.replace("for f in backups restore; do", "for f in restore; do")
+if "--perturb-old" in sys.argv:
+    assert upd.count('for d in ("backups", "restore")]') == 1, "anchor lost"
+    upd = upd.replace('for d in ("backups", "restore")]', "for d in ()]")
+sub = compose[compose.index("\n  swg-sub:"):compose.index("\n  swg-node:")]
+files = re.findall(r"^\s+- /dev/null:(\S+):ro", sub, re.M)
+dirs = re.findall(r"^\s+- (/\S+)", sub[sub.index("    tmpfs:"):], re.M)
+check("the compose file hides the login, the settings, the vault, the stored configs and the backups",
+      {"/etc/swg-panel/auth", "/var/lib/swg-panel/panel-settings.json", "/var/lib/swg-panel/subs/vault.json", "/var/lib/swg-panel/subs/escrow.json"} <= set(files)
+      and {"/etc/swg-panel/tls", "/var/lib/swg-panel/configs", "/var/lib/swg-panel/backups", "/var/lib/swg-panel/restore"} == set(dirs), (files, dirs))
+check("the NixOS module hides the same", all('"--tmpfs=%s"' % d in nix for d in dirs) and all('"/dev/null:%s:ro"' % f in nix for f in files))
+T = tempfile.mkdtemp(prefix="swg-masks-")
+fn = re.search(r"^ensure_docker_mask_files\(\)\{.*?^\}", lib, re.S | re.M).group(0)
+subprocess.run(["bash", "-c", fn + '\nensure_docker_mask_files "$1"\nensure_docker_mask_files "$1"', "x", T], check=True)
+host = lambda p: T + p.replace("/etc/swg-panel", "/data/etc").replace("/var/lib/swg-panel", "/data/lib")
+left = [p for p in files if not os.path.isfile(host(p))] + [p for p in dirs if p != "/etc/swg-panel/tls" and not os.path.isdir(host(p))]
+check("each is made before the containers are", not left, left)
+check("the backups are the panel's alone", all(os.stat(host("/var/lib/swg-panel/" + d)).st_mode & 0o77 == 0 for d in ("backups", "restore") if os.path.isdir(host("/var/lib/swg-panel/" + d))))
+patch = re.search(r"<<'PYBAK'.*?\n(.*?)\nPYBAK", upd, re.S).group(1)
+old = "".join(l for l in compose.splitlines(True) if not re.match(r"\s+- /var/lib/swg-panel/(backups|restore)\b", l))
+p = T + "/docker-compose.yml"
+open(p, "w", encoding="utf-8").write(old)
+subprocess.run([sys.executable, "-", p], input=patch, text=True, check=True)
+bare = lambda t: [l.split("#")[0].rstrip() for l in t.splitlines()]
+check("an older compose file becomes the present one at an update, its other lines untouched", bare(open(p, encoding="utf-8").read()) == bare(compose) and old != compose)
+cond = upd[upd.rindex("  if ! $DRYRUN", 0, upd.index("PYBAK")):upd.index("python3 -", upd.index("  # 1d)"))]
+runs = lambda text: open(p, "w", encoding="utf-8").write(text) and subprocess.run(["bash", "-c", "DRYRUN=false; DOCKER_DIR=\"$1\"\n" + cond + "\n echo yes; fi", "x", T], capture_output=True, text=True).stdout.strip()
+check("it is done once", (runs(old), runs(compose)) == ("yes", ""), (runs(old), runs(compose)))
+shutil.rmtree(T, ignore_errors=True)
+print("\n%s" % ("FAILED: " + ", ".join(FAILS) if FAILS else "ok"))
+sys.exit(1 if FAILS else 0)

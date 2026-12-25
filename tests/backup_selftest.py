@@ -4,6 +4,7 @@ that a cut-off making leaves nothing behind. Drives the panel's own functions on
 Run: python3 tests/backup_selftest.py      (0 = pass)
      --perturb       the sum is not compared: a damaged file must then pass, and the gate go red
      --perturb-seen  a rebuild does not read what was kept of a node that has not reported
+     --perturb-vault a WARP account sealed for an earlier vault is promised back
      --perturb-size  an appended file is read to its end, not to the size it had at the moment of the copy
 """
 import gzip, hashlib, importlib.machinery, importlib.util, io, json, os, re, shutil, subprocess, sys, tarfile, tempfile, time
@@ -24,6 +25,7 @@ src = open(PANEL, encoding="utf-8").read()
 for flag, old, new in (
         ("--perturb", 'if not hmac.compare_digest(_backup_sum(f, line, key).encode(), str(head.get("sum")).encode()):', "if False:"),
         ("--perturb-seen", "snaps.get(nid) or load_json(os.path.join(_backup_state_dir(deps), \"nodes-seen.json\"), {}).get(nid) or {}", "snaps.get(nid) or {}"),
+        ("--perturb-vault", 'if _ivk_now_rb and (x.get("key_blob") or {}).get("vault") == _ivk_now_rb else "account"', 'if (x.get("key_blob") or {}).get("ct") else "account"'),
         ("--perturb-size", "got.append((arc, t, os.path.getsize(t)))", "got.append((arc, path, os.path.getsize(path)))")):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
@@ -98,8 +100,8 @@ vault = {"ivk_pub": "V", "ivk_enabled": True}
 P.save_sub_vault(deps, vault)
 X = lambda i, **k: dict({"id": i, "device": "d" + i, "label": "L" + i, "producer": "imported"}, **k)
 rec = {"name": "msk", "csqtt": {"csqtt1": {}}, "mrtt_srv": {"domains": ["d"]},
-       "exits": [X("1", provider="socks5", socks={"pass": "SECRETPW"}), X("2", provider="warp"), X("3", provider="warp-masque", key_blob={"ct": "x"}), X("4", producer="adopted"),
-                 X("5", provider="profile", kept="found"), X("6", provider="profile", profile={"private_key": "SECRETKEY"}), X("7", provider="socks5", kept="found")],
+       "exits": [X("1", provider="socks5", socks={"pass": "SECRETPW"}), X("2", provider="warp"), X("3", provider="warp-masque", key_blob={"ct": "x", "vault": "V"}), X("4", producer="adopted"),
+                 X("5", provider="profile", kept="found"), X("6", provider="profile", profile={"private_key": "SECRETKEY"}), X("7", provider="socks5", kept="found"), X("8", provider="warp", key_blob={"ct": "x", "vault": "OLD"})],
        "wdtt": {"wdtt1": {"listen": "192.0.2.1:56000", "key_blob": {"pub": "S", "ct": "x", "vault": "V"}}}}
 plan = P.rebuild_plan(deps, {"n1": rec}, "n1", {}, {})
 check("a rebuild with no report installs the call proxy again", [t["service"] for t in plan["turn"]] == [tp["service"]] and plan["turn"][0]["params"] == tp["params"], plan["turn"])
@@ -107,7 +109,7 @@ check("…and does not call a WDTT server lost whose key the vault has", plan["n
 pub = P.rebuild_public(plan)
 check("it names an interface and a server the panel holds no record of, with its number of devices",
       sorted((u["iface"], u["kind"], u.get("users")) for u in pub["unrestorable"]) == [("awg7", "unrecorded", None), ("csqtt9", "unrecorded_turn", 2)], pub["unrestorable"])
-check("it says of every exit what a new server has of it", [x["fate"] for x in pub["exits"]] == ["back", "account", "account_kept", "device", "gone", "back", "gone"], pub["exits"])
+check("it says of every exit what a new server has of it", [x["fate"] for x in pub["exits"]] == ["back", "account", "account_kept", "device", "gone", "back", "gone", "account"], pub["exits"])
 check("…without a password or a key", "SECRET" not in json.dumps(pub["exits"]))
 check("it names the sign-ins for calls a new server does not have", pub["signins"] == [{"iface": "csqtt1", "kind": "vk"}, {"iface": "", "kind": "vk"}], pub["signins"])
 for n in ("nodes-seen.json", "subs/vault.json"):

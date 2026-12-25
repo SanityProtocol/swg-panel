@@ -25,6 +25,7 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-key    a one-time field of a node's record is not among those a restore drops: red
      --perturb-address, --perturb-update, --perturb-transfer
                       a restore starts while one of these is under way: red
+     --perturb-app, --perturb-handed, --perturb-lone  a change from the app, a node handed over, or a post with its own lock is taken then: red
      --perturb-going  an owner's change is taken between the yes and the new start: red
 """
 import hashlib, http.cookiejar, importlib.machinery, importlib.util, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
@@ -48,13 +49,13 @@ for flag, old, new in (
         ("--perturb", "if os.path.lexists(live) and (os.path.lexists(s) or unit not in names):", "if os.path.lexists(live):"),
         ("--perturb-exit", "exits += [dict(x, enabled=False, kept=\"found\") for x in", "[dict(x, enabled=False) for x in"),
         ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass"),
-        ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict):", "    if True:"),
+        ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict) or nid not in op.get(\"nodes\", (nid,)):", "    if True:"),
         ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
         ("--perturb-mrtt", "if isinstance(cur, dict):\n                rec[\"mrtt_srv\"] = cur", "if False:\n                pass"),
         ("--perturb-ask", "if hold and nid not in (op.get(\"mrtt\") or ()) and nid not in (op.get(\"brought\") or ()):", "if False:"),
         ("--perturb-live", 'dom[0] if c.get("ready") is True else ""', '""'),
         ("--perturb-back", 'if op and nid not in op["back"] and nid in nodes', "if op and nid in nodes"),
-        ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred):", "not no_ctrl(cred):"),
+        ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred) or", "not no_ctrl(cred) or"),
         ("--perturb-bare", "and (not fo_exit_unfilled(x) or exit_kept_bare(x))", "and not fo_exit_unfilled(x)"),
         ("--perturb-pair", 'elif bx.get("kept") and (xid in a_ids or bx["kept"] != "listed"):', "elif False:"),
         ("--perturb-stop", '            and not r.get("stopped") and not r.get("down")\n', ""),
@@ -62,11 +63,14 @@ for flag, old, new in (
         ("--perturb-ports", 'row("ports", len(fa), len(fb), shut=[fn(a_ros, a_nodes, fa, k) for k in fa if k not in fb and k[0] in b_nodes],', 'row("ports", len(fa), len(fb), shut=[],'),
         ("--perturb-shut", "if isinstance(p, dict) and not dead(r, p)\n                for x in forward_rows(p)", "if isinstance(p, dict)\n                for x in forward_rows(p)"),
         ("--perturb-led", 'list) and nid not in (op.get("led") or ()) else []', "list) else []"),
-        ("--perturb-said", 'for k in ("offline_said", "turn_auto") if isinstance(have, dict) else ("offline_said",):', "for k in ():"),
+        ("--perturb-said", 'for k in ("offline_said", *_RESTORE_OWN) if isinstance(have, dict) else ("offline_said",):', "for k in ():"),
         ("--perturb-key", '"proc_status", "proc_at",', '"proc_status",'),
         ("--perturb-address", 'if _access_cooldown()[0] > 0 or st in ("issuing", "applying"):', "if False:"),
         ("--perturb-update", "if host_work(deps) in PROC_INPROGRESS:", "if False:"),
         ("--perturb-transfer", 'if isinstance(c, dict) and (c.get("transfer") or {}).get("state") == "pending":', "if False:"),
+        ("--perturb-app", 'try again in a minute") if _restore_going()', 'try again in a minute") if False'),
+        ("--perturb-handed", "            if _restore_going():                            # the other panel", "            if False:                            # the other panel"),
+        ("--perturb-lone", "(path in _SELF_LOCKING_POST and _restore_going()) or api(", "api("),
         ("--perturb-going", 'code, obj = _restore_going() or api("POST", path, {}, bodyobj, self.deps)', 'code, obj = api("POST", path, {}, bodyobj, self.deps)')):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
@@ -95,7 +99,7 @@ def state(d, after):
     ros = {"version": 1, "users": {"u1": {"name": "Anna"}, "u2": {"name": "Boris"}},
            "peers": {"p1": peer("phone", "u1", "K1" * 20, "10.8.0.2"), "p2": peer("laptop", "u2", "K2" * 20, "10.8.0.3"), "p3": peer("tv", "u2", "K3" * 20, "10.8.0.4")}}
     nodes = {"n1": {"id": "n1", "name": "msk", "token_sha": "old", "token_hash": "oldh", "ifaces": {"awg0": {"mtu": 1280, "_synced": {"mtu": 1280}}}, "restart": {"awg0": 5},
-                    "exits": [{"id": "x1", "name": "warp", "device": "wx1", "producer": "imported"}]},
+                    "exits": [{"id": "x1", "label": "warp", "device": "wx1", "producer": "imported"}]},
              "n2": {"id": "n2", "name": "hel", "token_sha": "h2", "token_hash": "h2h", "ifaces": {}}}
     ros["peers"]["p1"]["forwards"] = [port(8080), port(5000, proto="udp")]
     ros["peers"]["p2"]["forwards"] = [port(6000)]
@@ -108,7 +112,7 @@ def state(d, after):
         ros["peers"]["p2"]["disabled"] = True
         ros["peers"]["p4"] = peer("tablet", "u3", "K4" * 20, "10.8.0.5")
         nodes["n1"].update(token_sha="new", token_hash="newh")
-        nodes["n1"]["exits"].append({"id": "x2", "name": "warp2", "device": "wx2", "producer": "imported"})
+        nodes["n1"]["exits"].append({"id": "x2", "label": "warp2", "device": "wx2", "producer": "imported"})
         nodes["n3"] = {"id": "n3", "name": "ams", "token_sha": "h3", "token_hash": "h3h", "ifaces": {}}
         ros["peers"]["p1"]["forwards"] = [port(8080, 81), port(7000)]                      # one changed since, one opened, one closed
         ros["peers"]["p4"]["targets"].append({"node": "n3", "iface": "awg0", "ip": "10.8.0.5", "type": "awg"})
@@ -547,10 +551,10 @@ def code(fn):
 broken = os.path.join(T, "broken")
 S2 = os.path.join(T, "s2")
 state(S2, False)
-open(S2 + "/users.json", "w").write('{"users": {}}')
+open(S2 + "/users.json", "w").write('{"users": {}, "peers": []}')
 P.backup_make(deps_of(S2), broken)
 was = tree(S)
-check("a copy without devices' records is refused", code(lambda: P._restore_check(D, broken, "")) == "damaged")
+check("a copy whose devices are no list of ours is refused", code(lambda: P._restore_check(D, broken, "")) == "damaged")
 check("a wrong password is refused", code(lambda: P._restore_check(D, locked, "x" * 9)) == "password")
 check("a refusal changes nothing", tree(S) == was)
 check("only names of ours are unpacked", not any(P._RESTORE_NAME_RE.match(n) for n in ("../users.json", "/etc/passwd", "subs/blobs/../x.json", "session.key", "history/../a", "users.json\n")))
@@ -599,6 +603,8 @@ P._restore_shown, P._restore_ready = real
 # part 2: a running panel
 W = os.path.join(T, "web"); os.makedirs(W); open(W + "/index.html", "w").write("x")
 L = os.path.join(T, "live"); state(L, True); os.makedirs(T + "/stats")
+app = P.APP_TOKEN_PREFIX + "a" * 43
+ps = J(L + "/panel-settings.json"); ps.setdefault("api", {})["apps"] = [{"id": "app1", "label": "phone", "hash": P._app_token_hash(app), "created": 1}]; json.dump(ps, open(L + "/panel-settings.json", "w"))
 NL = J(L + "/nodes.json")
 for i in ("n1", "n2"):
     NL[i]["token_sha"] = hashlib.sha256(("tok-" + i).encode()).hexdigest()
@@ -636,6 +642,16 @@ def node(path, tok, body=None, **hd):
             return r.status
     except urllib.error.HTTPError as e:
         return e.code
+
+
+def said(path, tok, body):
+    """The word the panel refuses a request with that carries a token of its own."""
+    rq = urllib.request.Request("http://127.0.0.1:%d%s" % (port, path), data=json.dumps(body).encode(), headers={"Authorization": "Bearer " + tok})
+    try:
+        with urllib.request.build_opener(urllib.request.ProxyHandler({})).open(rq, timeout=20) as r:
+            return json.loads(r.read()).get("code") or ""
+    except urllib.error.HTTPError as e:
+        return json.loads(e.read() or b"{}").get("code") or ""
 
 
 def answer(tok, snap):
@@ -686,10 +702,13 @@ try:
     st, r = call("/api/backup/restore", {"id": rid, "hash": look["hash"], "password": "panel pass 1"})
     check("the running panel refuses while its server is being updated", st == 409 and r["code"] == "update" and not os.path.exists(L + "/restore/ready.json"), r)
     os.unlink(L + "/host_proc")
+    check("control: before the yes the app is heard", said("/api/app/v1/nothing", app, {}) not in ("restoring", "unauthorized", ""), said("/api/app/v1/nothing", app, {}))
     st, r = call("/api/backup/restore", {"id": rid, "hash": look["hash"], "password": "panel pass 1"})
     check("the yes is taken", st == 200, r)
     held = [call(p, {})[1].get("code") for p in ("/api/access/apply", "/api/host/update", "/api/nodes/transfer")]
     check("an address change, an update and a transfer that come before the new start are refused", held == ["restoring"] * 3, held)
+    held = [said("/api/app/v1/nothing", app, {}), said("/api/node/transfer", "tok-n2", {"v": 1, "from": {"node": "x"}, "node": {}}), call("/api/mrtt/update", {})[1].get("code")]
+    check("…so are a change from the app, a node handed over by another panel and a change that takes the lock by itself", held == ["restoring"] * 3, held)
     check("the same process serves the copy", until(lambda: J(L + "/users.json")["peers"].keys() == {"p1", "p2", "p3"} and call("/api/backup")[1]["data"]["last"]) and pr.poll() is None and pr.pid == pid,
           open(T + "/log").read()[-800:])
     last = call("/api/backup")[1]["data"]

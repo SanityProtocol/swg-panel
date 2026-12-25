@@ -4,7 +4,7 @@
  *   POST /api/backup/make           {password?, copy?} -> {id}; the panel makes the file, the browser saves it from a plain link
  *   GET  /api/backup/job?id=        {phase: making|ready|failed, name, size, err}
  *   GET  /api/backup/download/<id>  the file
- *   POST /api/backup/upload         the raw file · POST /api/backup/open {copy | undo: true}: start looking at a copy -> {id, enc, made, version}
+ *   POST /api/backup/upload?size=&at=&id=   the file in pieces -> {id, at}, after the last one as /open · POST /api/backup/open {copy | undo: true}: start looking at a copy -> {id, enc, made, version}
  *   POST /api/backup/check          {id, password?}, then GET /api/backup/look?id=: {phase, err, view: {rows, settings}, hash, vault}
  *   POST /api/backup/restore        {id, hash, password}: the panel starts again with the copy
  *   POST /api/backup/hide           {}: the notice of the last restore and its list of nodes go off the page
@@ -13,7 +13,7 @@
  */
 import { T, Trich, plural, srvText, locale } from "./i18n.js";
 import { Store, api, bus } from "./store.js";
-import { fmtBytes, url } from "./util.js";
+import { fmtBytes, url, panelNowS } from "./util.js";
 import { Ic, Sheet, pushModal, closeModal, copy as copyText } from "./ui.js";
 import { bootCmd } from "./sheets-crud.js";
 import { exitDefaultTitle } from "./routing.js";
@@ -32,7 +32,14 @@ async function load() {
   bus.emit();
 }
 
-const when = s => { try { return new Date(s * 1000).toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" }); } catch (_) { return ""; } };
+const when = s => { try { const d = new Date(s * 1000); return d.toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }); } catch (_) { return ""; } };
+/** A request that may be sent again: one that does not get through is, a few times, before it counts as failed. */
+async function firm(ask, left = 4) {
+  for (;;) {
+    try { return await ask(); } catch (e) { if (!left--) throw e; }
+    await new Promise(ok => setTimeout(ok, 1500));
+  }
+}
 const holds = c => plural(c.users || 0, "user") + ", " + plural(c.devices || 0, "device") + ", " + plural(c.nodes || 0, "node");
 
 // why a file was not made, by the panel's code
@@ -68,7 +75,7 @@ function SaveSheet({ copy }) {
       else for (;;) {
         await new Promise(ok => setTimeout(ok, 700));
         if (!alive.current) return;
-        const j = await api.get("/api/backup/job?id=" + r.data.id);
+        const j = await firm(() => api.get("/api/backup/job?id=" + r.data.id));
         const v = (j && j.data) || {};
         if (v.phase === "making") continue;                                   // i18n-keys: the panel's phase ids
         if (v.phase === "ready") {                                            // i18n-keys
@@ -96,7 +103,7 @@ function SaveSheet({ copy }) {
       foot=${html`<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button>
         <button class="btn btn-primary" disabled=${busy || short} onClick=${go}>${busy ? html`<span class="spin sm"></span> ${T("Making the file…")}` : T("Download")}</button>`}>
     <dl class="bk-in"><dt>${T("In the backup")}</dt><dd>${holds(c)}, ${T("subscriptions, routes, settings, traffic by day")}</dd>
-      <dt>${T("Not included")}</dt><dd>${T("the panel's sign-in and 2FA codes, the nodes' own keys (they stay on the nodes), detailed graphs older than {v1} days", { v1: days })}${
+      <dt>${T("Not included")}</dt><dd>${T("the panel's sign-in and 2FA codes, the nodes' own keys (they stay on the nodes), graphs of the nodes' load, detailed traffic graphs older than {v1} days, downloaded lists of sites (a new server downloads them again)", { v1: days })}${
         (Store.nodes || []).some(n => n.mrtt_srv) ? ", " + T("the VK account for MRTT calls (it stays on its node)") : ""}</dd></dl>
     <div role="radiogroup" aria-label=${T("Password on the file")}>
       ${opt(true, T("With a password"), T("Without the password nobody can open the backup, you included. A forgotten password cannot be recovered."))}
@@ -127,13 +134,16 @@ const refuse = (code, say) => (code === "product"
   }[code] || T("The restore failed. The panel's log says why."))) + " " + T("Nothing has changed.");   // i18n-keys: codes
 
 const ROWN = { users: () => T("Users"), devices: () => T("Devices"), nodes: () => T("Nodes"), servers: () => T("restore|Interfaces and servers"),
-               routes: () => T("restore|Routes"), exits: () => T("restore|Exits"), ports: () => T("Open ports") };
+               routes: () => T("restore|Routes"), exits: () => T("restore|Exits"), ports: () => T("Open ports"),
+               groups: () => T("Groups"), links: () => T("Subscription links") };
 // what each list of a row says, the loss first
-const LISTS = [["lost", "m", n => T("lose access: {v1}", { v1: n })], ["left", "w", n => T("keep running without this panel: {v1}", { v1: n })],
+const LISTS = [["lost", "m", n => T("lose access: {v1}", { v1: n })], ["gone", "m", n => T("will be gone: {v1}", { v1: n })], ["left", "w", n => T("keep running without this panel: {v1}", { v1: n })],
                ["off", "w", n => T("stay, switched off: {v1}", { v1: n })], ["kept", "", n => T("stay on their nodes: {v1}", { v1: n })],
+               ["remake", "w", n => T("have to be created again on the node's page, their devices may need new connections: {v1}", { v1: n })],
                ["shut", "w", n => T("will close: {v1}", { v1: n })], ["open", "w", n => T("will open: {v1}", { v1: n })],
+               ["stop", "m", n => T("will stop opening: {v1}", { v1: n })], ["work", "w", n => T("will open again: {v1}", { v1: n })],
                ["back", "p", n => T("come back: {v1}", { v1: n })], ["changed", "", n => T("change: {v1}", { v1: n })]];
-const NAMED = 3;
+const NAMED = 3, PIECE = 900 * 1024;                     // a proxy in front of the panel lets 1 MB through as it is installed
 
 function Change({ kind, list, say }) {
   const [open, setOpen] = useState(false);
@@ -174,7 +184,7 @@ function RestoreSheet({ start, sections }) {
       while (x && x.ok && x.data.phase === "checking") {        // i18n-keys: the panel's phase ids
         await new Promise(ok => setTimeout(ok, 700));
         if (!alive.current) return;
-        x = await api.get("/api/backup/look?id=" + id);
+        x = await firm(() => api.get("/api/backup/look?id=" + id));
       }
       if (!alive.current) return;
       if (!(x && x.ok)) return fail(x);
@@ -187,13 +197,19 @@ function RestoreSheet({ start, sections }) {
     if (!f) return;
     if (d.up_max && f.size > d.up_max) { setErr(refuse("too_large")); return; }
     begin(async () => {
-      const x = await fetch(url("/api/backup/upload"), { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f });
-      if (x.status === 401) { location.reload(); return null; }
-      return x.json();
+      for (let at = 0, id = ""; ;) {
+        const x = await firm(() => fetch(url("/api/backup/upload?size=" + f.size + "&at=" + at + "&id=" + id),
+          { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f.slice(at, at + PIECE) }));
+        if (x.status === 401) { location.reload(); return null; }
+        const v = await x.json();
+        if (!v.ok || v.data.at === undefined || !alive.current) return v;
+        ({ id, at } = v.data);
+      }
     });
   };
   const go = async () => {
     setBusy(true); setErr("");
+    let sure = true;                                          // the panel said yes; without its answer it may still have heard ours
     try {
       const x = await api.post("/api/backup/restore", { id: r.id, hash: r.hash, password: own });
       if (!(x && x.ok)) {
@@ -203,14 +219,18 @@ function RestoreSheet({ start, sections }) {
         else fail(x);
         return;
       }
-    } catch (_) { setBusy(false); fail(null); return; }
+    } catch (_) { sure = false; }
     setWait("going");
     const from = Date.now();
     let down = 0;                                             // since when nothing answers
     for (;;) {
       await new Promise(ok => setTimeout(ok, 1500));
       // the old process still knows this restore; the new one does not (404), or asks for a sign-in (401)
-      try { const h = await fetch(url("/api/backup/look?id=" + r.id), { cache: "no-store" }); down = 0; if (h.status === 404 || h.status === 401) { location.reload(); return; } }
+      try {
+        const h = await fetch(url("/api/backup/look?id=" + r.id), { cache: "no-store" }); down = 0;
+        if (h.status === 404 || h.status === 401) { location.reload(); return; }
+        if (!sure && h.ok && (await h.json()).data.phase === "shown") { setWait(""); fail(null); return; }   // i18n-keys: it never came to the panel
+      }
       catch (_) { down = down || Date.now(); }
       // the old certificate is back: the browser refuses every request until it has asked, and only a page load asks
       if (r.cert && down && Date.now() - down > 20000) { location.reload(); return; }
@@ -219,15 +239,15 @@ function RestoreSheet({ start, sections }) {
   };
 
   const v = r && r.phase === "shown" ? r.view : null;          // i18n-keys
-  const same = v && !v.settings.length && !v.rows.some(x => LISTS.some(([k]) => x[k]));
-  const loses = v && v.rows.some(x => x.lost);
+  const same = v && v.same, named = v && (v.settings.length || v.rows.some(x => LISTS.some(([k]) => x[k])));
+  const loses = v && v.rows.some(x => x.lost || x.stop);
   const title = start && start.undo ? T("Undo the restore") : T("Restore from a backup");
   if (wait) return html`<${Sheet} title=${title} noGuard onClose=${() => {}}>
     <div class="notice"><span class="spin sm"></span><span>${wait === "slow"                            // i18n-keys
       ? T("This takes longer than it should. If the panel cannot start with the backup, it puts everything back by itself. Leave this page open.")
       : T("The panel is starting again. This page opens by itself in a moment.")}</span></div>
   <//>`;
-  return html`<${Sheet} title=${title} width="680px" noGuard onClose=${closeModal}
+  return html`<${Sheet} title=${title} width=${680} noGuard onClose=${closeModal}
       foot=${html`<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${same ? T("Close") : T("Cancel")}</button>
         ${r && r.enc && !v && r.phase === "open" ? html`<button class="btn btn-primary" disabled=${busy || !pw} onClick=${() => check(r.id, pw)}>${T("Open")}</button>` : null}
         ${v && !same ? html`<button class=${"btn " + (loses ? "btn-danger" : "btn-primary")} disabled=${busy || (d.login && !own)} onClick=${go}>${busy ? html`<span class="spin sm"></span> ` : null}${start && start.undo ? T("Put it back") : T("Restore")}</button>` : null}`}>
@@ -245,6 +265,8 @@ function RestoreSheet({ start, sections }) {
           <td>${LISTS.filter(([k]) => x[k]).map(([k, kind, say]) => html`<${Change} key=${k} kind=${kind} list=${x[k]} say=${say}/>`)}</td></tr>`)}
         ${v.settings.length ? html`<tr><td>${T("Settings")}</td><td></td><td></td><td>${T("change: {v1}", { v1: v.settings.map(sections).join(", ") })}</td></tr>` : null}
       </tbody></table>
+      ${named ? null : html`<div class="notice"><${Ic} i="info"/><span>${T("Nothing with a name of its own changes, only smaller things do. The restore puts them back as in the backup.")}</span></div>`}
+      ${v.novault ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Encryption of saved configs was set up after this backup. Configs saved since then will be gone, and it has to be set up again.")}</span></div>` : null}
       ${r.vault ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("You will sign in again with this panel's password. Then the panel asks once for the old panel's password or the encryption key, to open the saved configs and subscription links.")}</span></div>` : null}
       ${r.cert ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("The old panel's certificate comes back too, so the nodes return by themselves. The browser will warn about it once, as it did on the old panel.")}</span></div>` : null}
       <p class="bk-p">${T("The panel starts again and is away for some seconds. Nobody is disconnected by that. The panel's sign-in stays as it is now.")}</p>
@@ -258,7 +280,7 @@ function RestoreSheet({ start, sections }) {
 // The same four cases, in the same words, as README.md / README.ru.md "Backups".
 const HELP = [
   [() => T("I broke something"), [
-    () => T("“Restore from a backup”, the last good copy."),
+    () => T("Under “Copies on this server” press “Restore” next to the last good copy. If you have the copy as a file, press “Restore from a backup”."),
     () => T("Look at what will change and press “Restore”."),
     () => T("Changed your mind: “Undo the restore”.")]],
   [() => T("The panel's server is gone, the new one has the same address"), [
@@ -289,7 +311,7 @@ function RestoreHelp() {
 /** After a restore: which nodes are back, the one command for the others, and the devices the copy did not have. */
 function AfterRestore({ o }) {
   const [open, setOpen] = useState(false);
-  const away = o.nodes.filter(n => !n.back).length, slow = Date.now() / 1000 - (o.at || 0) > 60;   // a minute to come back by themselves
+  const away = o.nodes.filter(n => !n.back).length, slow = panelNowS() - (o.at || 0) > 60;   // a minute to come back by themselves
   useEffect(() => { if (!away) return undefined; const t = setInterval(load, 5000); return () => clearInterval(t); }, [!away]);
   const cmd = bootCmd("panel-address " + o.url + (o.pin ? " --pin " + o.pin : ""));
   return html`${away && slow ? html`<div class="bk-sub">${T("Nodes back: {v1} of {v2}", { v1: o.nodes.length - away, v2: o.nodes.length })}</div>

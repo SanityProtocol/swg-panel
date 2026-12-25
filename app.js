@@ -226,7 +226,8 @@ const fixLabel = n => T("fix {count}", { count: plural(n, "issue") });
 
 // Two styled runs in one sentence: the command name (monospace, never translated) and "untouched" (bold).
 // Split twice on the same principle as Tsplit — the sentence stays one translatable unit.
-function relinkWhy() {
+function relinkWhy(why) {
+  if (why === "restore") return T("The panel was restored from a backup. Its saved configs, QR codes and subscription links open with the old panel's password or the encryption key.");   // i18n-keys: the panel's word
   const [a, rest] = Tsplit("Your password was changed with {cmd}, which runs on the server and can't reach your encryption key. Your stored configs, QR codes and subscription links are {safe} — the vault just needs reconnecting.", "cmd");
   const [b, c] = [rest.split("{safe}")[0], rest.split("{safe}").slice(1).join("{safe}")];
   return html`<${Fragment}>${a}<b class="mono">swg-passwd</b>${b}<b>${T("untouched")}</b>${c}<//>`;
@@ -475,7 +476,7 @@ function showLogin() { if (_loginShown) return; _loginShown = true; document.bod
 // Either the OLD panel password or the encryption key gets us back in, and the vault is then re-wrapped under
 // `panelPw` — which only exists here, before the post-login reload, hence asking on this screen.
 // Skippable: the vault stays locked and the usual unlock prompt appears on the next action that needs it.
-function VaultRelinkCard({ panelPw, onDone }) {
+function VaultRelinkCard({ panelPw, why, onDone }) {
   const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const ref = useRef(null);
   useEffect(() => { if (!isMobile() && ref.current) ref.current.focus(); }, []);   // a phone: no keyboard until a tap
@@ -499,7 +500,7 @@ function VaultRelinkCard({ panelPw, onDone }) {
   return html`<div class="login-wrap"><form class="login-card" onSubmit=${submit}>
     <div class="login-brand">${brandMark()}</div>
     <h2>${T("Reconnect your vault")}</h2>
-    <p class="muted" style="margin:-4px 0 12px">${relinkWhy()}</p>
+    <p class="muted" style="margin:-4px 0 12px">${relinkWhy(why)}</p>
     <div class="field"><label>${T("Old panel password, or your encryption key")}</label>
       <input ref=${ref} type="password" value=${pw} autocomplete="off" placeholder=${T("Password or encryption key")} onInput=${e => setPw(e.target.value)}/></div>
     <p class="muted" style="margin:-4px 0 12px">${T("The encryption key is the one shown when this panel set up encryption — you were asked to save it.")}</p>
@@ -550,7 +551,7 @@ function LoginScreen() {
         // re-connect prompt, where the OLD panel password or the encryption key gets us back in.
         if (r.data && r.data.vault_reset) {
           if (unlocked) { try { await subRewrap(p); sessionStorage.setItem("__vault_reconnected", "1"); } catch (_) {} }
-          else { setRelink(p); setBusy(false); return; }   // ask HERE — after the reload the new password is gone, and the re-wrap needs it
+          else { setRelink({ pw: p, why: r.data.vault_reset }); setBusy(false); return; }   // ask HERE — after the reload the new password is gone, and the re-wrap needs it
         }
         location.reload(); return;
       }
@@ -566,7 +567,7 @@ function LoginScreen() {
       setErr(srvText(r) || T("Login failed.")); setBusy(false);
     } catch (_) { setErr(T("Couldn't reach the panel.")); setBusy(false); }
   };
-  if (relink) return html`<${VaultRelinkCard} panelPw=${relink} onDone=${() => location.reload()}/>`;
+  if (relink) return html`<${VaultRelinkCard} panelPw=${relink.pw} why=${relink.why} onDone=${() => location.reload()}/>`;
   return html`<div class="login-wrap"><form class="login-card" onSubmit=${submit}>
     <div class="login-brand">${brandMark()}</div>
     <h2>${twofa ? T("Two-factor") : T("Sign in")}</h2>

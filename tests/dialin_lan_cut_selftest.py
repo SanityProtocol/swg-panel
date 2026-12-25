@@ -38,7 +38,7 @@ PLANT = next((a[len("--perturb-"):] for a in sys.argv if a.startswith("--perturb
 PLANTS = {
     # F1's bug itself: the devices learned AFTER the loop again, so a pass that raises leaves them unset (verify F15)
     "early": [('    _EXITS["dialin"] = _dialin_devices(want)\n    _slots = []', '    _slots = []'),
-              ('    _EXITS["list"] = out\n', '    _EXITS["list"] = out\n    _EXITS["dialin"] = _dialin_devices(want)\n')],
+              ('    _EXITS["list"], _EXITS["ran"] = out, True\n', '    _EXITS["list"], _EXITS["ran"] = out, True\n    _EXITS["dialin"] = _dialin_devices(want)\n')],
     "trigger": ('                                         _EXITS.get("dialin"),   # which devices are cut (review F2)', ''),
     "order": ('        for T, p in _cut:\n            run(["ip", "route", "replace", "prohibit", p, "table", T])\n        for e in fwd:',
               '        for e in fwd:'),

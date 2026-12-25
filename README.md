@@ -538,7 +538,7 @@ and keeps the last seven, but those are lost together with the server.
 
 **I broke something**
 
-1. "Restore from a backup", the last good copy.
+1. Under "Copies on this server" press "Restore" next to the last good copy. If you have the copy as a file, press "Restore from a backup".
 2. Look at what will change and press "Restore".
 3. Changed your mind: "Undo the restore".
 

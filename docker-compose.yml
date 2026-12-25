@@ -144,6 +144,8 @@ services:
     tmpfs:
       - /etc/swg-panel/tls        # the panel's TLS PRIVATE KEY — never hand it to the internet-facing surface
       - /var/lib/swg-panel/configs   # stored client configs (if store_configs is ever on)
+      - /var/lib/swg-panel/backups   # the nightly copies: the whole panel in one file
+      - /var/lib/swg-panel/restore   # a copy being looked at, and what was here before a restore
 
   swg-node:
     # Prebuilt image from GHCR. To build the userspace AmneziaWG datapath from source
