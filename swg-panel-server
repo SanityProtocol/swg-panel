@@ -32170,7 +32170,7 @@ def api(method, path, qs, body, deps):
             if _rest and (_hp.endswith("-failed") or _hp == "failed"): _hp_err = _rest[:4000]
             _hp_at = os.path.getmtime(_hpf)              # no timestamp in the file → use its mtime for the timeout
         _hquiet = host_quiet(_work_word(_hp, _hp_at))    # this host is being worked on: what its units do is that work
-        _hnodes = [snaps[i] for i in nodes if snap_is_local(snaps.get(i)) and now() - (seen.get(i) or 0) <= NODE_OFFLINE]   # the live nodes on it
+        _hnodes = [i for i in nodes if snap_is_local(snaps.get(i)) and now() - (seen.get(i) or 0) <= NODE_OFFLINE]   # the live nodes on it
         _mstat = _APPLY["status"] or {}
         _mgrace = int(_mstat.get("grace_until") or 0) > int(time.time())   # a just-confirmed move still gracing out (old address kept alive) → an instant undo is still possible
         _rview = roster_view(roster_path)                # the shared parse (P2): nodes_view's walk, and the roster's revision
@@ -32257,10 +32257,11 @@ def api(method, path, qs, body, deps):
             # signed out) with no way to connect it to a cause.
             "session_ephemeral": SESSION_KEY_EPHEMERAL,
             "sub_cert": sub_cert_health(),                           # subscription TLS: present + covers the domain (direct-TLS only; {} behind a proxy)
-            # …and whether it waits for a restart, until a node on it says so itself. "node": one is there and does not (a docker
-            # node that cannot see its host, an older swg-noded, another server of the same name)
+            # …and whether it waits for a restart, until a node on it says so itself, and never while that node is worked on or would
+            # lose an interface. "node": one is there and does not say it (a docker node that cannot see its host, an older
+            # swg-noded, another server of the same name)
             **({"host_reboot": {**_hrb, **({"node": True} if _hnodes else {})}} if not _hquiet
-               and not any(s.get("reboot") or _boot_unsafe(s) for s in _hnodes) and (_hrb := host_reboot()) else {}),
+               and not any(snaps[i].get("reboot") or _boot_unsafe(snaps[i]) or box_work(nodes[i], snaps[i], seen.get(i), None, now()) for i in _hnodes) and (_hrb := host_reboot()) else {}),
             "datapath": None if _hquiet else host_datapath_health(),                      # THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue when a local node uses awg
         }}
 

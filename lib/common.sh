@@ -656,6 +656,7 @@ exit 0
 EOF
 }
 _sum_restart(){   # <the node's method, or ""> — the summary's last line, only when the server waits for a restart
+  [ -z "${NO_RESTART_ADVICE:-}" ] || return 0   # update.sh: an interface would not come back after it, and the warning above says so
   local f k="" lead=recommended why drop="Connections drop for a minute or two:"
   f="$(sh -c "$(restart_facts_text)" 2>/dev/null || true)"
   case "$f" in kernel=*) k="${f#kernel=}";; system) :;; *) return 0;; esac

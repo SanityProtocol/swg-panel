@@ -1368,7 +1368,7 @@ for name, ic in (cfg.get("interfaces") or {}).items():
     # no template for this tool → `systemctl enable` would fail in exactly the silent way this function exists
     # to prevent. awg's is healed above; wg's ships with the distro's wireguard-tools.
     if ! systemctl cat "${tool}-quick@.service" >/dev/null 2>&1; then
-      $DRYRUN || warn "${tool}-quick@.service is missing — ${n} cannot be made to start at boot"
+      NO_RESTART_ADVICE=yes; $DRYRUN || warn "${tool}-quick@.service is missing — ${n} cannot be made to start at boot"
       continue
     fi
     if systemctl is-enabled --quiet "${tool}-quick@${n}" 2>/dev/null; then continue; fi
@@ -1380,7 +1380,7 @@ for name, ic in (cfg.get("interfaces") or {}).items():
       $DRYRUN || { ok "${tool}-quick@${n} will start at boot now (it would not have)"
                    note "$([ "$tool" = awg ] && echo AmneziaWG || echo WireGuard): ${n} set to start at boot"; }
     else
-      DID_FAIL=yes; warn "couldn't enable ${tool}-quick@${n} — it will not come back after a reboot"
+      DID_FAIL=yes; NO_RESTART_ADVICE=yes; warn "couldn't enable ${tool}-quick@${n} — it will not come back after a reboot"
     fi
   done <<< "$ifaces"
 }
