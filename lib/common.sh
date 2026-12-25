@@ -658,6 +658,18 @@ t=; while read -r a v _; do [ "$a" != btime ] || t="$v"; done < "$R/proc/stat"
 exit 0
 EOF
 }
+_sum_restart(){   # <the node's method, or ""> — the summary's last line, only when the server waits for a restart
+  local f k="" lead=recommended why drop="Connections drop for a minute or two:"
+  f="$(sh -c "$(restart_facts_text)" 2>/dev/null || true)"
+  case "$f" in kernel=*) k="${f#kernel=}";; system) :;; *) return 0;; esac
+  if [ -z "$k" ]; then why="system updates take effect after a restart."
+  else why="a newer system kernel ($k) is installed and takes effect after a restart."; fi
+  if [ "$1" = baremetal ] && [ -n "$k" ] && have awg && awg_reboot_kernel >/dev/null; then
+    if have amneziawg-go; then why="until then AmneziaWG runs slower: its module is ready only for the newer system kernel ($k)."
+    else lead=needed; why="AmneziaWG interfaces can't come up until then: their module is ready only for the newer system kernel ($k)."; fi
+  fi
+  [ -n "$1" ] || drop="The panel and subscriptions are away for a minute or two:"
+  printf '\n  %s   %s: %s\n            %s\n            %s\n' "$(b Restart)" "$lead" "$why" "$drop" "$(b 'sudo reboot')"; }
 print_summary(){   # <OP> [converted-parts: host|node|both]
   local op="$1" conv="${2:-}" det hm nm title hc=no nc=no printed=""
   det="$(_sum_detect)"; hm="${det%% *}"; nm="${det##* }"
@@ -667,6 +679,7 @@ print_summary(){   # <OP> [converted-parts: host|node|both]
   summary_title "$title"
   [ -n "$hm" ] && { summary_host_block "$hm" "$hc"; printed=1; }
   [ -n "$nm" ] && { [ -n "$printed" ] && echo; summary_node_block "$nm" "$nc"; }
+  _sum_restart "$nm"
   summary_end
 }
 

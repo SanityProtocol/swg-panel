@@ -11,6 +11,7 @@
   [5] host      the panel's own server: not beside a live node on it; a Docker panel asks its helper and reads an older helper's answer
                 as none; the question does not count as work
   [6] helper    swg-netctl-docker answers with its own copy, whatever the request carries
+  [7] terminal  the summary's last line: the reason and the command; nothing when nothing waits
 
 Run: python3 tests/restart_notice_selftest.py      (0 = pass)
      --perturb <name>   plants one regression and expects RED in its section (PLANTS below)
@@ -39,6 +40,8 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "twice":    ("[5]", P_, 'if not _hquiet and not any(snap_is_local(', 'if not _hquiet and not any(False and snap_is_local('),
     "asked":    ("[5]", P_, 'if verb != "reboot-facts":', 'if True:'),
     "runsit":   ("[6]", D_, '["/bin/sh", "-c", REBOOT_FACTS_SH]', '["/bin/sh", "-c", (args or [REBOOT_FACTS_SH])[0]]'),
+    "termalways": ("[7]", L_, 'system) :;; *) return 0;; esac', 'system) :;; esac'),
+    "termawg":  ("[7]", L_, 'else lead=needed;', 'else'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
 SECTION, FAILS = [""], []
@@ -229,6 +232,20 @@ try:
     check("the answer is the line", D._handle("reboot-facts", []) == (True, "kernel=" + NEW), D._handle("reboot-facts", []))
     check("what a request carries is never run", D._handle("reboot-facts", ["echo system"]) == (True, "kernel=" + NEW), D._handle("reboot-facts", ["echo system"]))
     os.environ["SWG_RB_ROOT"] = root(); check("nothing waits: an empty answer", D._handle("reboot-facts", []) == (True, ""))
+
+    section("[7] terminal")
+    def term(r, nm="baremetal", awg=False, go=False):
+        src = ('set -euo pipefail; . "$1" >/dev/null 2>&1; BOLD=; RESET=; have(){ case "$1" in awg) %s;; amneziawg-go) %s;; *) return 0;; esac; }; '
+               'awg_reboot_kernel(){ printf x; }; _sum_restart "$2"; echo END') % (("true" if awg else "false"), ("true" if go else "false"))
+        p = subprocess.run(["bash", "-c", src, "_", lib, nm], capture_output=True, text=True, env=dict(os.environ, SWG_RB_ROOT=r))
+        return " ".join(p.stdout.split()) + p.stderr
+    kr = root([NEW], "linux-base\n")
+    check("nothing waits: no line", term(root()) == "END", term(root()))
+    check("a kernel", term(kr) == "Restart recommended: a newer system kernel (%s) is installed and takes effect after a restart. Connections drop for a minute or two: sudo reboot END" % NEW, term(kr))
+    check("AmneziaWG slower", "recommended: until then AmneziaWG runs slower" in term(kr, awg=True, go=True), term(kr, awg=True, go=True))
+    check("AmneziaWG down", "needed: AmneziaWG interfaces can't come up until then" in term(kr, awg=True), term(kr, awg=True))
+    check("…a Docker node's is not the host's business", "a newer system kernel" in term(kr, "docker", awg=True), term(kr, "docker", awg=True))
+    got = term(root([], "libc6\n"), ""); check("a server with only the panel", "system updates take effect after a restart. The panel and subscriptions are away" in got, got)
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
