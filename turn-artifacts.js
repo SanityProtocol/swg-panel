@@ -444,9 +444,41 @@
   // so an AWG peer imports fully obfuscated; a plain WG peer imports as WireGuard. Qt qCompress = a 4-byte BIG-ENDIAN
   // uncompressed length prefixed to a standard zlib stream — CompressionStream("deflate") produces exactly that zlib
   // stream (RFC 1950), which Qt's qUncompress (zlib inflate) reads. Async (needs zlib), like wingsv://.
-  function amneziaVpnLink(baseConf) {
+  //
+  // WITH A TITLE the payload is the app's own JSON config instead: a .conf has no field for a name (the app then calls the
+  // server by its own next free name), while the JSON's `description` IS the name. amneziaVpnJson builds the object the
+  // importer itself makes of a .conf (extractWireGuardConfig), value for value; every version read takes it (4.7.0.0 to
+  // 5.1.1.10, and DefaultVPN's public source). No title → the bare .conf, byte for byte the link it was.
+  // Two costs, known and accepted for every link (operator, 2026-12-25):
+  //  · MTU: from 4.8.2 up to 5.1.0.6 (2026-11-02), and in DefaultVPN, a JSON config's MTU is overwritten with the app's
+  //    default — 1280 on phones (ours too), 1376 on computers. 5.1.0.6 and later keep ours.
+  //  · plain WireGuard: the import page's «Enable WireGuard obfuscation» checkbox shows for a bare .conf only.
+  function amneziaVpnJson(conf, title) {
+    var m = {};
+    conf.split("\n").forEach(function (l) { var i = l.indexOf("="); if (i > 0) m[l.slice(0, i).trim()] = l.slice(i + 1).trim(); });
+    var ep = String(m.Endpoint || "").match(/^(?:\[([^\]]+)\]|([^:]+)):(\d+)$/);
+    if (!ep || !m.PrivateKey || !m.Address || !m.PublicKey) return null;   // what the importer refuses too → the bare .conf, and the app says so itself
+    var host = ep[1] || ep[2], isAwg = AWG_ORDER.some(function (k) { return m[k]; }), proto = isAwg ? "awg" : "wireguard";
+    var last = { config: conf, hostName: host, port: parseInt(ep[3], 10), client_priv_key: m.PrivateKey, client_ip: m.Address, server_pub_key: m.PublicKey,
+      allowed_ips: String(m.AllowedIPs || "").split(/\s*,\s*/).filter(Boolean) };
+    if (m.PresharedKey) last.psk_key = m.PresharedKey;
+    if (m.MTU) last.mtu = m.MTU;
+    if (m.PersistentKeepalive) last.persistent_keep_alive = m.PersistentKeepalive;
+    AWG_ORDER.forEach(function (k) { if (m[k]) last[k] = m[k]; });
+    var srv = { last_config: JSON.stringify(last), isThirdPartyConfig: true, port: ep[3], transport_proto: "udp" };
+    // 4.8.12 to 5.0.0 write it beside an AmneziaWG config, for the version shown after the protocol's name; later ones work it out
+    var v = m.S3 && m.S4 ? "2" : !m.S3 && !m.S4 && (m.I1 || m.I2 || m.I3 || m.I4 || m.I5) ? "1.5" : "";
+    if (isAwg && v) srv.protocol_version = v;
+    var c = { container: "amnezia-" + proto }; c[proto] = srv;
+    var out = { containers: [c], defaultContainer: c.container, description: title, hostName: host };
+    var dns = conf.match(/DNS = (\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b).*(\b\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}\b)/);   // the importer's own pattern: two addresses or none
+    if (dns) { out.dns1 = dns[1]; out.dns2 = dns[2]; }
+    return JSON.stringify(out);
+  }
+  function amneziaVpnLink(baseConf, title) {
     if (typeof CompressionStream === "undefined") return Promise.reject(new Error("this browser can't build a vpn:// link (no CompressionStream) — scan the QR or import the .conf into Amnezia VPN instead"));
-    var data = new TextEncoder().encode(String(baseConf || ""));
+    var conf = String(baseConf || "");
+    var data = new TextEncoder().encode((title && amneziaVpnJson(conf, String(title))) || conf);
     var stream = new CompressionStream("deflate"); var w = stream.writable.getWriter(); w.write(data); w.close();
     return new Response(stream.readable).arrayBuffer().then(function (buf) {
       var comp = new Uint8Array(buf), n = data.length;

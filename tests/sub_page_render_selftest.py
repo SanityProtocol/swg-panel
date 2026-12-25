@@ -103,7 +103,7 @@ Fixture — node q-node, three deployments per device:
       rawline://add/ around the plain .conf, Rawline on Windows a JSON list holding it, WINGS V its own AmneziaWG profile
       link (type 3, backend 8, the whole .conf) under a note to delete an old profile first, WireGuard the .conf saved and
       its import steps; a pick the list doesn't hold falls back; the connection list reads "AmneziaWG · AmneziaVPN"; an iPhone
-      starts on DefaultVPN (1.8.14): Start copies the vpn:// link and opens its App Store page
+      starts on DefaultVPN (1.8.14): Start copies the vpn:// link, named by the title, and opens its App Store page
   The turn cards name their server's author beside the badge (operator, 2026-11-25), not the interface: [9] tells the
   AmneziaWG and WireGuard proxies apart by count — one hackdiaz card on iOS, where only the WireGuard one has an app.
 
@@ -1832,6 +1832,11 @@ try:
     _res, clip, _steps, navs = start_on(tab, "awg", "DefaultVPN")
     check("[19] …Start copies the vpn:// link and opens DefaultVPN's App Store page",
           [c[:6] for c in clip] == ["vpn://"] and navs == ["https://apps.apple.com/app/defaultvpn/id6744725017"], (clip, navs))
+    try:   # qCompress: four length bytes, then zlib
+        av = json.loads(zlib.decompress(base64.urlsafe_b64decode(clip[0][6:] + "=" * (-len(clip[0][6:]) % 4))[4:]))
+    except Exception as e:
+        av = {"error": repr(e)}
+    check("[19] …the link is named by the connection's title (1.8.14 card titles-awg)", av.get("description") == "laptop" and av.get("defaultContainer") == "amnezia-awg", av)
     tab.close()
     # the OS gate: Linux lists only what it has a link for — no AmneziaWG (no Linux app), no MCRF, no WINGS V
     tab, _r = render("u1", "linux", "en", size=DESK_COL)

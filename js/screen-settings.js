@@ -577,7 +577,8 @@ function VkPoolEditor() {
 // (`conn_title`; absent = "{device}", "" = no title). The choice shown is derived from it — the ready one whose template it
 // is, else «Custom…» — and picking «Custom…» keeps the text and opens the field, so a template that happens to equal a ready
 // one stays in the field while the operator edits it. The example runs the one maker (turn-artifacts.js connTitle) over
-// the first device with a csqtt or WDTT deployment, one line per such deployment: a device on two servers shows both.
+// the first device, one line per deployment: a device on two servers shows both. Every type counts — a WireGuard or
+// AmneziaWG link names itself too, in the apps that read a title (AmneziaVPN, DefaultVPN, Rawline, WINGS V).
 // labels as functions: T() runs after the language loads, and a literal T("…") is what the catalog audit reads
 const CONN_TITLE_READY = [["{device}", () => T("Device name")], ["{iface}", () => T("Interface name")], ["{device} · {iface}", () => T("Device · interface")]];
 const CONN_TITLE_TOKENS = [["{device}", () => T("Device")], ["{user}", () => T("User")], ["{iface}", () => T("Interface")], ["{node}", () => T("Server")]];
@@ -589,8 +590,7 @@ function ConnTitleField({ value, onChange }) {
     onChange(value.slice(0, s) + tok + value.slice(e));
     requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(s + tok.length, s + tok.length); } });
   };
-  const isTurn = d => d && (d.type === "csqtt" || d.type === "wdtt");
-  const ex = ((Store.recon || {}).peers || []).find(p => (p.targets || []).some(isTurn));
+  const ex = ((Store.recon || {}).peers || []).find(p => (p.targets || []).length);
   const make = d => (typeof SWGTurn !== "undefined" && SWGTurn.connTitle)
     ? SWGTurn.connTitle(value, { device: ex.title || "", user: ex.name || "", iface: d.iface || "", node: Store.nodeName(d.node) || "" }) : "";
   const who = ex ? (ex.title && ex.name ? ex.title + " (" + ex.name + ")" : ex.title || ex.name || T("val|Unassigned")) : "";
@@ -598,18 +598,18 @@ function ConnTitleField({ value, onChange }) {
     <div class="field ct-sel"><${Dropdown} value=${custom ? "custom" : value} ariaLabel=${T("Connection title")}
         onChange=${v => { if (v === "custom") return setCustom(true); setCustom(false); onChange(v); }}
         options=${[...CONN_TITLE_READY.map(([v, l]) => ({ value: v, label: l() })), { value: "custom", label: T("Custom…") }]}/>
-      <div class="hint">${T("Apps that can't read a title name the connection themselves.")}</div></div>
+      <div class="hint">${T("Apps that can't read a title, such as AmneziaWG and WireGuard, name the connection themselves.")}</div></div>
     ${custom ? html`<div class="field ct-field"><label>${T("Custom title")}</label>
       <input ref=${inRef} value=${value} maxlength="200" placeholder=${T("Empty — no title")} onInput=${e => onChange(e.target.value)}/>
       <div class="ct-chips">${CONN_TITLE_TOKENS.map(([tok, l]) => html`<button type="button" class="chip ct-chip" key=${tok} onClick=${() => insert(tok)}><${Ic} i="plus"/>${l()}<b>${tok}</b></button>`)}</div>
       <div class="hint">${T("Tap to insert. “Device” is the device's title, or its user's name when it has none. Longer than 40 characters is cut.")}</div></div>` : null}
     <div class="ct-prev">${ex ? html`<${Fragment}>
-      ${(ex.targets || []).filter(isTurn).map(d => { const t = make(d); return html`<div class="ct-row" key=${d.node + "|" + d.iface}>
+      ${ex.targets.map(d => { const t = make(d); return html`<div class="ct-row" key=${d.node + "|" + d.iface}>
         <span class="ct-k">${T("Example:")}</span>
         ${t ? html`<span class="ct-t">${T("“{v1}”", { v1: t })}</span>` : html`<span class="ct-none">${T("no title — the app names the connection as before")}</span>`}
         <span class="ct-where"><span style=${"color:" + Store.nodeColor(d.node)}>${Store.nodeName(d.node)}</span> · ${d.iface}</span></div>`; })}
-      <div class="ct-dev">${T("{v1} — the first device with csqtt or WDTT", { v1: who })}</div><//>`
-      : html`<div class="ct-dev">${T("No device with csqtt or WDTT yet — the example appears with the first one.")}</div>`}</div>`;
+      <div class="ct-dev">${T("{v1} — the first device", { v1: who })}</div><//>`
+      : html`<div class="ct-dev">${T("No devices yet — the example appears with the first one.")}</div>`}</div>`;
 }
 /** The mesh-mode choice as the operator reads it. `max` is the server's auto line (MESH_AUTO_FULL_MAX). */
 function meshModeLabel(v, max) {

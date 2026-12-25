@@ -2678,7 +2678,7 @@
                  if (appScans(wcid) && wcid !== "defaultvpn") ctrl.zoomTail = wga.app; }   // the enlarged QR names the app that scans it, as a turn card's does
       if (conf) { ctrl.payload = conf; ctrl.ready = true; ctrl.hasQR = true; ctrl.ext = "conf"; ctrl.view = "qr"; }
       // Start follows the card's app (item 24). Rawline: rawline://add/ around the .conf (one tap on every OS). AmneziaVPN:
-      // the vpn:// link (base64url(qCompress(.conf))), one tap on Android, pasted elsewhere; WINGS V: its own wingsv://
+      // the vpn:// link (its config, named by the connection's title), one tap on Android, pasted elsewhere; WINGS V: its own wingsv://
       // link — both built async, then the bar refreshes, and the third view shows the link they paste. An app with no link
       // of its own (AmneziaWG, WireGuard, MCRF): Start saves the .conf and shows how to import it.
       // Rawline names a .conf by its first «# Name = …» comment (SubscriptionParser.cpp, ProfileImport.kt): the connection's title
@@ -2687,7 +2687,7 @@
       if (conf && wcid === "rawline") { ctrl.openUri = appOpenUri("rawline", (connName ? "# Name = " + connName + "\n" : "") + conf); ctrl.noAutoFire = false; }
       else if (conf && (wcid === "amneziavpn" || wcid === "defaultvpn" || wcid === "wingsv")) {
         ctrl.linkView = true;
-        Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", connName) : SWGTurn.amneziaVpn(conf); })
+        Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", connName) : SWGTurn.amneziaVpn(conf, connName); })
           .then(function (link) { ctrl.openUri = link; if (ctrl.notify) ctrl.notify(); })
           .catch(function () {});   // no deep link (no CompressionStream) → QR + download + "Get the app" remain
       } else if (conf && wga) {
