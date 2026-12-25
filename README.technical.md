@@ -227,6 +227,13 @@ Against a **self-signed** panel the installer **auto-pins the cert on first cont
 
 **Ports to open on a node**, beyond those of the interfaces and servers you create on it: **UDP 42821–42899** if it runs a dial-in exit (the router connects in; the panel draws the port from this range unless you type one), and **TCP and UDP 20000–29999** if torrents leave by its own address (each WireGuard / AmneziaWG device's incoming torrent port is forwarded from there). A provider or host firewall that keeps them closed fails quietly: the router never connects, and no peer reaches a seeding device. On NixOS the dial-in range goes in `services.swg-node.udpPortRanges` ([NixOS README, step 6](nix/README.md#step-6--open-the-udp-ports)).
 
+**firewalld:** open these ports there yourself, the panel's own port and those of your interfaces and servers included
+(`firewall-cmd --permanent --add-port=51820/udp`, then `--reload`): the installer opens ports only in ufw. The devices' way out needs
+nothing from you: the node adds a firewalld policy of its own, `swg-fwd`, which lets its VPN subnets through and opens no port of the
+server. It needs firewalld 0.9 or newer. Loading it takes one firewalld reload, and the node skips that while firewalld or iptables holds
+rules a reload would drop; the server's page then says what to do. "Relay" stays off on a server with firewalld. Going back to a version
+before 1.8.14 leaves the policy in place; `firewall-cmd --permanent --delete-policy=swg-fwd` removes it at the next `--reload`.
+
 **Per-node actions:** **Edit** (endpoint/colour — the endpoint goes into client configs), **Rotate token** (the old one stops working immediately; re-enroll), **Remove** (revokes the token and unassigns the node).
 
 ## Failover nodes

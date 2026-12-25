@@ -13528,6 +13528,18 @@ def _node_issues(c, snap, ivk_pub="", capped=(), unplaced=None, reach=None, clas
                            "cut", v1=_w) if _k == "exception" else
                       perr("speed limit not applied on {v1}: {v2} — nothing is cut, traffic there runs unlimited",
                            v1=str(_k)[:32], v2=_w))
+    # FIREWALLD (docs/FIREWALLD-1814-DESIGN.md §6): its own table refuses the devices' way out and the node could not have it let
+    # them through. "May": where the server's card is in a zone that forwards, they get out without us, which the node can't tell.
+    _fe = snap.get("fw_err")
+    if isinstance(_fe, dict) and _fe.get("k") in ("old", "host", "held", "refused"):
+        _w = str(_fe.get("why") or "")[:160]
+        runs(perr("firewalld {v1} on this server is too old for swgPanel to let devices through — they may have no internet until "
+                  "it is 0.9 or newer", v1=_w) if _fe["k"] == "old" else
+             perr("firewalld on this server may leave devices without internet, and this container can't reach it — set "
+                  "TURN_MANAGE=panel by running the Docker installer again") if _fe["k"] == "host" else
+             perr("firewalld may leave devices without internet: swgPanel's rule is saved, but loading it now would drop rules that "
+                  "are not ({v1}). Save them, or restart the server", v1=_w) if _fe["k"] == "held" else
+             perr("firewalld may leave devices without internet: it did not take swgPanel's rule ({v1})", v1=_w))
     return issues
 
 # A DNS name as an operator may type it: labels of letters/digits/hyphens, at least one dot, or a bare

@@ -8671,6 +8671,14 @@ export const STR = {
   "speed limits: sharing a limit between its devices failed ({v1}) — every limit still holds, the shares may be uneven": "ограничения скорости: не удалось поделить ограничение между устройствами ({v1}) — каждое ограничение соблюдается, но доли могут быть неравными",
   "speed limits: the panel's last list was refused ({v1}) — the limits loaded before stay": "ограничения скорости: последний список от панели отклонён ({v1}) — действуют загруженные раньше",
   "speed limits: the node's limiter failed ({v1}) — its changes may not all be in force; nothing is cut": "ограничения скорости: сбой ограничителя на ноде ({v1}) — изменения могли примениться не полностью; никто не отключён",
+  "firewalld {v1} on this server is too old for swgPanel to let devices through — they may have no internet until it is 0.9 or newer":
+    "firewalld {v1} на этом сервере слишком старый, swgPanel не может пропустить через него устройства — у них может не быть интернета, пока не установлен 0.9 или новее",
+  "firewalld on this server may leave devices without internet, and this container can't reach it — set TURN_MANAGE=panel by running the Docker installer again":
+    "firewalld на этом сервере может оставить устройства без интернета, а из контейнера до него не достучаться — запустите установщик Docker ещё раз и задайте TURN_MANAGE=panel",
+  "firewalld may leave devices without internet: swgPanel's rule is saved, but loading it now would drop rules that are not ({v1}). Save them, or restart the server":
+    "firewalld может оставить устройства без интернета: правило swgPanel сохранено, но если загрузить его сейчас, пропадут несохранённые правила ({v1}). Сохраните их или перезагрузите сервер",
+  "firewalld may leave devices without internet: it did not take swgPanel's rule ({v1})":
+    "firewalld может оставить устройства без интернета: он не принял правило swgPanel ({v1})",
   "speed limits are not loaded yet ({v1}) — nothing is cut, traffic runs unlimited until they are": "ограничения скорости ещё не загружены ({v1}) — никто не отключён, трафик идёт без ограничения, пока их нет",
   "Enter a download or an upload limit, or choose No limit.": "Укажите ограничение на загрузку или отдачу либо выберите «Без ограничения».",
   "One budget for all of this person's devices on a server, shared between the ones in use. On two servers they can reach it on each.":

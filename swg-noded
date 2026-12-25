@@ -16923,6 +16923,222 @@ SWG_INET_CHAIN = "SWG_INET"      # our own chain, jumped from mangle FORWARD: co
 _INET = {"t": 0.0, "cum": None, "rate": {"up": 0.0, "down": 0.0}, "drate": {}}   # `drate` = the same rate split per EXIT DEVICE (§5.3)
 
 
+# ───────────────────────── firewalld: the devices' way out (docs/FIREWALLD-1814-DESIGN.md) ─────────────────────────
+# firewalld's nftables backend has a table of its own, and an accept in iptables' FORWARD (_ensure_tunnel_acl) does not end the
+# walk through it: with the server's card in no zone, or the zone's «forward» off, its last rule refuses every device's way out.
+# ⛔ Never written with nft: firewalld may own its table, and then nobody else can.
+#   the policy  FW_POLICY, ANY → ANY, two rich rules per subnet this node forwards. Priority +100: what the owner refuses in a
+#               policy of their own is refused first. The file under FW_DIR is the permanent copy; nft says what is in force.
+#   the zone    a policy is hooked nowhere while no zone is active, so each device of ours that is in NO zone is added to the
+#               default zone — where firewalld counts it already, so what it reaches on this server stays the same — at runtime
+#               only. One that somebody put into a zone is never moved.
+#   the reload  a new policy exists only after one, and a reload drops what the owner did not save (and, on 1.1 and 1.3.3, every
+#               iptables rule of the server): once, and only when nothing of theirs would go (_fw_unsaved, _fw_foreign_ipt).
+# With the iptables backend there is no such table: our accepts come first there, and nothing here runs.
+FW_POLICY = "swg-fwd"
+FW_DIR = "/etc/firewalld/policies"
+FW_RETRY_S = 600                        # the same state that did not yield is asked again this much later (rules saved since)
+_FW = {"on": False, "err": None, "key": None, "t": 0.0}
+_FW_CUT = "==swg=="
+
+
+def _fw_want(node_cfg, reply):
+    """({subnet}, {device}) this node forwards for: its client tunnels of every kind, the subnets it carries for other nodes,
+    the networks behind its devices. Nothing wider than a /8: an address list that means «everyone» would open the server."""
+    nets = [_iface_subnet(node_cfg, i) for i in (node_cfg.get("interfaces") or {})]
+    with contextlib.suppress(Exception):
+        for w in (_wdtt_load() or {}).values():
+            nets.append(_wdtt_subnet((w or {}).get("wg_addr") or ""))
+            raw = _wdtt_raw(w)
+            nets += [_wdtt_subnet(raw[2])] if raw else []
+    with contextlib.suppress(Exception):
+        nets += [_csqtt_subnet((c or {}).get("tun_addr") or "") for c in (_csqtt_load() or {}).values()]
+    cas, smart = reply.get("cascade"), reply.get("smart")
+    for v in (cas.values() if isinstance(cas, dict) else ()):
+        nets += [e.get("subnet") for e in v if isinstance(e, dict)] if isinstance(v, list) else []
+    arr = smart.get("arrivals") if isinstance(smart, dict) else None
+    nets += list(arr.get("subnets") or []) if isinstance(arr, dict) else []
+    nets += [p for p, _i in _NET["kept"]]
+    wide = lambda n: int(n.rsplit("/", 1)[1]) < 8               # judged one by one: merged first, it would swallow the others
+    return (set(_collapse4(n for x in nets if x for n in _collapse4([x]) if not wide(n))),
+            {d for d in _own_tunnel_devs(node_cfg) if _WANIF_RE.match(d)})
+
+
+def _fw_parse(text):
+    """firewalld's table as nft lists it → ({(saddr|daddr, subnet)} our policy accepts, or None when it is not loaded;
+    {every device that is in a zone; an owner's «wg+» reads as wg*})."""
+    m = re.search(r"chain filter_FWD_policy_%s_allow \{\n(.*?)\n?\t\}" % re.escape(FW_POLICY), text, re.S)
+    rules = None if m is None else {(d, str(ipaddress.ip_network(n, strict=False)))
+                                    for d, n in re.findall(r"\bip (saddr|daddr) ([0-9./]+) (?:counter )?accept", m.group(1))}
+    return rules, {d for ln in text.splitlines() if "iifname" in ln for d in re.findall(r'"([^"]+)"', ln)}
+
+
+def _fw_rich(rule):
+    return 'rule family="ipv4" %s address="%s" accept' % ("source" if rule[0] == "saddr" else "destination", rule[1])
+
+
+def _fw_xml(rules):
+    return ('<?xml version="1.0" encoding="utf-8"?>\n<policy priority="100" target="CONTINUE">\n  <short>swg</short>\n'
+            '  <description>swgPanel: the way out of its VPN devices. Written by swg-noded.</description>\n'
+            '  <ingress-zone name="ANY"/>\n  <egress-zone name="ANY"/>\n'
+            + "".join('  <rule family="ipv4"><%s address="%s"/><accept/></rule>\n'
+                      % ("source" if d == "saddr" else "destination", n) for d, n in sorted(rules)) + "</policy>\n")
+
+
+def _fw_save_sh(rules):
+    """The permanent copy, whole and by rename: firewalld reads it at its next start or reload."""
+    return ("umask 022; d=%s; mkdir -p $d && cat > $d/.%s.tmp <<'SWGFW'\n%sSWGFW\nmv -f $d/.%s.tmp $d/%s.xml"
+            % (FW_DIR, FW_POLICY, _fw_xml(rules), FW_POLICY, FW_POLICY))
+
+
+def _fw_blocks(text):
+    """firewall-cmd --list-all-zones / --list-all-policies → ({name: its settings}, {(zone, interface)}). Interfaces apart:
+    NetworkManager, Docker and this node add theirs at runtime, on every server."""
+    out, ifs, cur = {}, set(), None
+    for ln in text.splitlines():
+        if ln[:1] not in ("", " ", "\t"):
+            cur = ln.split(" (", 1)[0].strip()
+            out[cur] = []
+        elif cur is not None and ln.strip():
+            k, _, v = ln.strip().partition(": ")
+            if k.rstrip(":") == "interfaces":
+                ifs |= {(cur, i) for i in v.split()}
+            else:
+                out[cur].append(ln.strip() if k.startswith("rule") else k + " " + " ".join(sorted(v.split())))
+    return {n: sorted(v) for n, v in out.items()}, ifs
+
+
+def _fw_unsaved(parts):
+    """What of the owner's a reload would drop, in a few words, or "". parts: _FW_ASK's answers."""
+    (zr, _i), (zp, _j) = _fw_blocks(parts[0]), _fw_blocks(parts[1])
+    (pr, _k), (pp, _l) = _fw_blocks(parts[2]), _fw_blocks(parts[3])
+    pr.pop(FW_POLICY, None); pp.pop(FW_POLICY, None)
+    for what, r, p in (("zone", zr, zp), ("policy", pr, pp)):
+        for n in sorted(set(r) | set(p)):
+            if r.get(n) != p.get(n):
+                return "%s %s is not saved" % (what, n)
+    if parts[4].strip():
+        return "direct rules"
+    return "" if parts[5].strip() == parts[6].strip() else "an ipset is not saved"
+
+
+_FW_IPSETS = "for s in $(firewall-cmd %s --get-ipsets); do echo $s; firewall-cmd %s --ipset=$s --get-entries | sort; done"
+_FW_ASK = ("firewall-cmd --list-all-zones", "firewall-cmd --permanent --list-all-zones", "firewall-cmd --list-all-policies",
+           "firewall-cmd --permanent --list-all-policies",
+           "for q in chains rules passthroughs; do firewall-cmd --direct --get-all-$q; done",
+           _FW_IPSETS % ("", ""), _FW_IPSETS % ("--permanent", "--permanent"))
+
+
+def _fw_foreign_ipt(devs):
+    """The first iptables rule that is neither ours nor Docker's (Docker writes its own again after a reload), or "". What stands
+    in DOCKER-USER is the owner's: Docker brings back the chain, never the rules in it (measured, firewalld 1.1.1)."""
+    ours = re.compile(r"swg|DOCKER|docker|\bbr-[0-9a-f]{12}\b", re.I)
+    for prog in ("iptables-save", "ip6tables-save"):
+        out = run([prog]).stdout or ""
+        for ln in out.splitlines():
+            if ln.startswith("-A DOCKER-USER ") and ln != "-A DOCKER-USER -j RETURN" and "swg" not in ln:
+                return ln[:120]
+            # a port published on 127.0.0.1 (our own panel's is): Docker's guard for it, unnamed, known by its DNAT
+            m = re.match(r"-A PREROUTING -d (\S+) ! -i lo -p (\w+) .*--dport (\d+) -j DROP$", ln)
+            if m and re.search(r"^-A DOCKER -d %s .*-p %s .*--dport %s -j DNAT " % tuple(map(re.escape, m.groups())), out, re.M):
+                continue
+            if not ln.startswith("-A ") or ours.search(ln) or any(d in devs for d in re.findall(r" -[io] (\S+)", ln)):
+                continue
+            m = re.search(r" -s (\S+) -d (\S+) .*-j MASQUERADE$", ln)
+            if not (m and m.group(1) == m.group(2)):            # a published container reaching itself: Docker's, unnamed
+                return ln[:120]
+    return ""
+
+
+def _fw_err(k, why=""):
+    if (_FW["err"] or {}).get("k") != k:
+        log(LOG_WARNING, "firewalld: devices may have no way out — %s%s", k, " (%s)" % why if why else "")
+    _FW["err"] = {"k": k, "why": str(why)[:160]}
+
+
+def _fw_said(r):
+    return ((r.stderr or "").strip() or (r.stdout or "").strip() or "exit %d" % r.returncode).splitlines()[-1][:160]
+
+
+def _fw_load(rules, devs):
+    """The policy is not in force: write it, and reload once if nothing of the owner's would go. → True when it reloaded."""
+    r = host_sh("command -v firewall-cmd >/dev/null || { echo no firewall-cmd; exit 90; }; firewall-cmd --version")
+    if r.returncode == 126:
+        _fw_err("host")
+        return False
+    v = re.match(r"(\d+)\.(\d+)", (r.stdout or "").strip())
+    if r.returncode != 0 or not v:
+        _fw_err("refused", _fw_said(r))
+        return False
+    if (int(v.group(1)), int(v.group(2))) < (0, 9):             # policies are from 0.9
+        _fw_err("old", r.stdout.strip())
+        return False
+    r = host_sh(_fw_save_sh(rules))
+    if r.returncode != 0:
+        _fw_err("refused", _fw_said(r))
+        return False
+    r = host_sh((";\necho %s;\n" % _FW_CUT).join(_FW_ASK), read=True)
+    parts = (r.stdout or "").split(_FW_CUT + "\n")
+    if r.returncode != 0 or len(parts) != len(_FW_ASK) or not parts[0].strip() or not parts[1].strip():
+        _fw_err("refused", _fw_said(r))
+        return False
+    held = _fw_unsaved(parts) or _fw_foreign_ipt(devs)
+    if held:
+        _fw_err("held", held)
+        return False
+    back = sorted(_fw_blocks(parts[0])[1] - _fw_blocks(parts[1])[1])     # who stood in which zone at runtime: put back
+    r = host_sh("firewall-cmd --reload || exit 1\n" + "".join(
+        "firewall-cmd -q --zone=%s --add-interface=%s 2>/dev/null\n" % (shlex.quote(z), shlex.quote(i)) for z, i in back) + ":")
+    if r.returncode != 0:
+        _fw_err("refused", _fw_said(r))
+        return False
+    log(LOG_INFO, "firewalld: policy %s loaded (%d subnets)", FW_POLICY, len(rules) // 2)
+    return True
+
+
+def reconcile_firewalld(node_cfg, reply):
+    """One look per sync; nothing is started while the ruleset's generation id stands still (_nft_kept). → True when firewalld
+    was changed or found rewritten: a reload may have taken this server's iptables rules, so the routing pass runs now."""
+    r = _nft_kept(["nft", "-s", "list", "table", "inet", "firewalld"])
+    if r.returncode != 0:
+        _FW.update(on=False, err=None, key=None)
+        return False
+    _FW["on"] = True
+    nets, devs = _fw_want(node_cfg, reply)
+    want = {(d, n) for n in nets for d in ("saddr", "daddr")}
+    have, zoned = _fw_parse(r.stdout or "")
+    wild = tuple(z[:-1] for z in zoned if z.endswith("*"))
+    todo = sorted(d for d in devs - zoned if not d.startswith(wild) and os.path.exists("/sys/class/net/" + d))
+    if (have or set()) == want and not (want and todo):
+        _FW.update(err=None, key=None)
+        return False
+    key = hashlib.sha256(repr((sorted(want), todo, have and sorted(have))).encode()).hexdigest()
+    if key == _FW["key"] and time.monotonic() - _FW["t"] < FW_RETRY_S:
+        return False
+    _FW.update(key=key, t=time.monotonic())
+    if have is None:
+        if not _fw_load(want, devs):
+            return False
+    elif have != want:
+        sh = [_fw_save_sh(want)]
+        for opt, rules in (("add", want - have), ("remove", have - want)):
+            if rules:
+                sh.append("firewall-cmd -q --policy=%s %s" % (FW_POLICY, " ".join(
+                    shlex.quote("--%s-rich-rule=%s" % (opt, _fw_rich(x))) for x in sorted(rules))))
+        r = host_sh(" &&\n".join(sh))
+        if r.returncode != 0:
+            _fw_err("host" if r.returncode == 126 else "refused", _fw_said(r))
+            return False
+    if todo:
+        r = host_sh("e=0; for i in %s; do firewall-cmd -q --add-interface=$i || e=1; done; exit $e"
+                    % " ".join(shlex.quote(d) for d in todo))
+        if r.returncode != 0:
+            _fw_err("host" if r.returncode == 126 else "refused", _fw_said(r))
+            return True
+    _FW["err"] = None
+    return True
+
+
 # ───────────────────────── TCP-terminating relay: the WATCHDOG owns the divert ─────────────────────────
 # ⚠️ A DIVERT WHOSE RELAY IS NOT SERVING IS A BLACKHOLE, NOT A NO-OP. `tproxy` takes the packet out of the
 # forwarding path; if no socket receives it the traffic is simply gone. It cost the operator's live client
@@ -18077,6 +18293,10 @@ def reconcile_relay(plan, res, sync_ok=True, links=()):
             # the divert takes only what the kernel routes into a mesh link (`_relay_nft`); with none on this node there is
             # nothing it could take, and an empty set is not a rule nft will load
             ok, reason = False, "no mesh link on this node to relay into"
+        if ok and _FW["on"]:
+            # firewalld refuses in INPUT what the divert hands to the relay's socket: armed, it swallows connections for the two
+            # passes the watchdog needs to see it (the operator, 2026-12-25: relay stays off there)
+            ok, reason = False, "firewalld is running on this server and refuses relayed connections"
         if ok and iface in _unroutable:
             # ⚠️ RE-EVALUATED EVERY PASS, like every other reason. The leg comes back on its own the moment
             # the rule that outranked it is gone, and until then it is refused in the one place the panel
@@ -21890,6 +22110,8 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
         snap["block_err"] = _be
     if _LIMITS["err"]:                          # a limit refused or not loaded (docs/LIMITS-PLAN.md §3.1); absent when none
         snap["limit_err"] = dict(_LIMITS["err"])
+    if _FW["err"]:                              # firewalld refuses the devices' way out and could not be told; absent when none
+        snap["fw_err"] = dict(_FW["err"])
     try:                                        # after all three samplers (D1): a display figure must never stop a sync
         _stats_steer()
     except Exception as e:
@@ -31757,6 +31979,11 @@ def main():
                                         sort_keys=True, default=str)
                 _iface_churn = bool(_awg_loaded or cr["created"] or dl["deleted"] or ob["added"] or rs["restarted"]
                                     or sp["stopped"] or sa["started"] or ri["changed"] or wd["changed"] or cq["changed"])   # a WDTT/csqtt install/remove/change must trigger the egress reconcile (its subnet MASQUERADE) this cycle, not on the safety window
+                try:                                       # before the routing pass: a reload may have taken what that pass puts back
+                    if reconcile_firewalld(node_cfg, reply):
+                        _force_reverify(); last_route_sig = None
+                except Exception as e:
+                    log(LOG_WARNING, "firewalld: %s", str(e)[:200])
                 # For the reconcile line's LEVEL only — never the trigger below, which the reverify forces by clearing
                 # last_route_sig: the desired routing changed since the last COMPLETED pass applied it (last_desired_sig,
                 # which the reverify leaves alone). True once per start, for the first application.

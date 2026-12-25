@@ -1388,7 +1388,8 @@ unpark_kept_panel(){
   return 0; }
 _has_bare_netctl(){ ls $SD/swg-netctl.* >/dev/null 2>&1; }
 _has_docker_netctl(){ ls $SD/swg-netctl-docker.* >/dev/null 2>&1; }
-_has_leftovers(){ [ -d /etc/swg-sub ] || [ -d /opt/swg-sub ] || [ -e "$SD/swg-sub.service" ] || [ -d "$SD/swg-sub.service.d" ] \
+FW_POLICY_FILE=/etc/firewalld/policies/swg-fwd.xml   # swg-noded's (FW_DIR / FW_POLICY there)
+_has_leftovers(){ [ -e "$FW_POLICY_FILE" ] || [ -d /etc/swg-sub ] || [ -d /opt/swg-sub ] || [ -e "$SD/swg-sub.service" ] || [ -d "$SD/swg-sub.service.d" ] \
   || [ -d /var/www/wgstats ] || [ -e /usr/local/bin/swg-passwd ] || [ -e /usr/local/bin/swg-app-code ] \
   || ls "${UFW_APPS_DIR:-/etc/ufw/applications.d}"/swg-panel* >/dev/null 2>&1 \
   || [ -e "$SD/swg-relay.slice" ] || [ -e "$SD/swg-relay@.service" ] || [ -d /etc/swg-panel/relay ] \
@@ -1447,6 +1448,13 @@ EOS
 rm_node_netobjects(){
   info "Removing swg datapath objects (iptables/nft/ipset/policy-routing tagged swg-*)"
   local t chain l n
+  # firewalld's policy for the devices' way out (swg-noded, reconcile_firewalld): its rules leave the running firewall one by one, then
+  # the saved file. ⛔ No reload: it would drop what the owner did not save. The empty policy left in memory accepts nothing.
+  if [ -e "$FW_POLICY_FILE" ]; then
+    firewall-cmd --policy=swg-fwd --list-rich-rules 2>/dev/null | while IFS= read -r l; do
+      [ -n "$l" ] && run firewall-cmd -q --policy=swg-fwd --remove-rich-rule="$l" </dev/null; done || true
+    rmrf "$FW_POLICY_FILE"
+  fi
   if command -v iptables >/dev/null 2>&1; then
     for t in nat filter mangle; do
       for chain in $(iptables -t "$t" -S 2>/dev/null | sed -n 's/^-N \([A-Za-z0-9_-]*\).*/\1/p'; echo PREROUTING INPUT FORWARD OUTPUT POSTROUTING); do
