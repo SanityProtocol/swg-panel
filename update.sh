@@ -2646,5 +2646,6 @@ if [ "${#RESULTS[@]}" -gt 0 ]; then   # only ACTUAL changes — drop the invento
 fi
 [ "$DID_FAIL" = no ] && ! $DRYRUN && print_summary UPDATE   # then the unified per-server summary (same shape as install / convert)
 if $DRYRUN; then ok "DRY RUN done — nothing changed."; fi
+if [ "$DID_FAIL" = yes ] && ! $DRYRUN; then _det="$(_sum_detect)"; _sum_restart "${_det##* }"; fi   # no summary after a failure, but the restart may be what cures it
 if [ "$DID_FAIL" = yes ]; then exit 1; fi   # non-zero → the lc EXIT trap reports "update-failed" with the log tail
 exit 0   # all good — status 0 so the trap reports "updated" (or the uptodate handoff above stands)

@@ -7,7 +7,7 @@
  *  [4] places    a server's page, never beside the work's own line; the Overview; the AmneziaWG window gives the command
  *
  * Run: node tests/spa_restart_notice_selftest.mjs      --perturb <x> → RED:
- *     english unnamed samedrop allwarn unsure held beside overview empty window
+ *     english unnamed samedrop withnode allwarn unsure held beside overview empty window
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -19,7 +19,8 @@ const MODE = process.argv.includes("--perturb") ? process.argv[process.argv.inde
 const PLANTS = {   // name: [file, anchor, replacement]
   english: ["js/lang/ru.js", '  "System updates take effect after a restart.": "Обновления системы заработают после перезагрузки.",\n', ""],
   unnamed: ["js/ui.js", 'name ? T("On the server {v1}, run:", { v1: name }) :', "false ? null :"],
-  samedrop: ["js/ui.js", ': local ? T("Connections through this server and the panel', ': false ? T("Connections through this server and the panel'],
+  samedrop: ["js/ui.js", ': !name || local ? T("Connections through this server and the panel', ': !name ? T("Connections through this server and the panel'],
+  withnode: ["js/ui.js", 'const drop = !name && !r.node ?', 'const drop = !name ?'],
   allwarn: ["js/ui.js", '"rst" + (r.down ? " warn" : "")', '"rst warn"'],
   unsure: ["js/views.js", 'serviceIssues().some(i => i.kind === "disabled");', "false;"],
   held: ["js/views.js", "export const bootUnsure = () => Store.servicesHeld ||", "export const bootUnsure = () =>"],
@@ -54,6 +55,7 @@ is("the system", say(sys, "msk"), "Рекомендуется перезагру
 is("AmneziaWG slower", say(awg, "msk"), "Рекомендуется перезагрузить сервер. До этого AmneziaWG работает медленнее: его модуль готов только для нового ядра системы (" + K + ")." + DROP + RUN);
 is("AmneziaWG down", say(down, "msk"), "Нужно перезагрузить сервер. До этого интерфейсы AmneziaWG не поднимутся: их модуль готов только для нового ядра системы (" + K + ")." + DROP + RUN);
 is("the panel is on that server too", say(sys, "msk", true), "Рекомендуется перезагрузить сервер. Обновления системы заработают после перезагрузки. Соединения через этот сервер и панель прервутся на минуту-две." + RUN);
+is("the panel's own server, a node on it that does not say it", say({ ...sys, node: true }), "Рекомендуется перезагрузить сервер панели. Обновления системы заработают после перезагрузки. Соединения через этот сервер и панель прервутся на минуту-две. На сервере панели выполните: sudo reboot");
 is("the panel's own server", say(sys), "Рекомендуется перезагрузить сервер панели. Обновления системы заработают после перезагрузки. Панель и подписки будут недоступны минуту-две. На сервере панели выполните: sudo reboot");
 
 console.log("\n[2] level");

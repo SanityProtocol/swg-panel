@@ -459,21 +459,18 @@ if [ -e "$b" ] && [ -e "$c" ]; then             # NixOS: the system it booted ag
   done
   exit 0
 fi
-if [ -e "$m" ]; then                            # the system's own marker (Debian, Ubuntu); it lies in /run, so a restart removes it
-  [ -s "$m.pkgs" ] || { echo system; exit 0; }
-  k=; s=
+k=; s=; h="$ct"; t=
+if [ -s "$m.pkgs" ]; then                       # the system's own marker (Debian, Ubuntu); it lies in /run, so a restart removes it
   while read -r p || [ -n "$p" ]; do
     case "$p" in ""|amneziawg-dkms) :;; linux-*) k=1;; *) s=1;; esac   # that package asks for one after every build; loading its module does as well
   done < "$m.pkgs"
-  [ -z "$ct" ] || k=
-  if [ -n "$k" ] && newest ""; then echo "kernel=$new"; elif [ -n "$k$s" ]; then echo system; fi
-  exit 0
-fi
-# No marker. Where a hook writes one for a kernel, that is the answer; elsewhere: a newer kernel put there since this start.
-for h in unattended-upgrades update-notifier; do [ ! -e "$R/etc/kernel/postinst.d/$h" ] || exit 0; done
-[ -z "$ct" ] || exit 0
-t=; while read -r a v _; do [ "$a" != btime ] || t="$v"; done < "$R/proc/stat"
-[ -n "$t" ] && newest "$t" && echo "kernel=$new"
+elif [ -e "$m" ]; then s=1; fi
+[ -z "$ct" ] || k=
+if [ -n "$k" ]; then if newest ""; then echo "kernel=$new"; else echo system; fi; exit 0; fi
+# No kernel in it. Where a hook puts a kernel there, that is the answer; elsewhere: a newer kernel put there since this start.
+for p in unattended-upgrades update-notifier; do [ ! -e "$R/etc/kernel/postinst.d/$p" ] || h=1; done
+while read -r a v _; do [ "$a" != btime ] || t="$v"; done < "$R/proc/stat"
+if [ -z "$h" ] && [ -n "$t" ] && newest "$t"; then echo "kernel=$new"; elif [ -n "$s" ]; then echo system; fi
 exit 0
 '''
 REBOOT_EVERY = 300                      # bare metal: one short sh

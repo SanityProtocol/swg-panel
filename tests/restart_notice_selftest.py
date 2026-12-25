@@ -2,16 +2,16 @@
 """Self-test: the panel says when a server should be restarted (1.8.14 card 20, everything but the browser).
 
   [1] text      REBOOT_FACTS_SH run by a real sh in a made-up root: the marker (a kernel, a library, amneziawg-dkms alone, no list), a
-                system without a marker for kernels, a kernel put there before this start, Livepatch (hook, no marker), a container, NixOS
+                system where no hook lists a kernel, a kernel put there before this start, Livepatch (hook, no marker), a container, NixOS
   [2] copies    the same text, byte for byte, in the four programs
   [3] node      bare metal: one sh per five minutes; Docker: the first answer in the helper that reads os-release, the next after six
                 hours, none without the docker socket; the field only while there is something to say
   [4] page      reboot_of: which reason, calm or down; never beside "will not start after a reboot", never for a boot loader that keeps
                 the old kernel, never while the server is worked on or silent; a malformed report is no report
-  [5] host      the panel's own server: not beside a live node on it; a Docker panel asks its helper and reads an older helper's answer
-                as none; the question does not count as work
+  [5] host      the panel's own server: until a live node on it says so itself; a Docker panel asks its helper, again soon while there is
+                no answer (not installed yet, an older one); the question does not count as work
   [6] helper    swg-netctl-docker answers with its own copy, whatever the request carries
-  [7] terminal  the summary's last line: the reason and the command; nothing when nothing waits
+  [7] terminal  the summary's last line: the reason and the command; nothing when nothing waits; after a failed update without a summary too
 
 Run: python3 tests/restart_notice_selftest.py      (0 = pass)
      --perturb <name>   plants one regression and expects RED in its section (PLANTS below)
@@ -20,15 +20,16 @@ import contextlib, importlib.machinery, importlib.util, json, os, shutil, subpro
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
-N_, P_, D_, L_ = "swg-noded", "swg-panel-server", "docker/swg-netctl-docker", "lib/common.sh"
+N_, P_, D_, L_, U_ = "swg-noded", "swg-panel-server", "docker/swg-netctl-docker", "lib/common.sh", "update.sh"
 PLANTS = {   # name: (section, file, anchor, replacement)
     "dkms":     ("[1]", N_, '""|amneziawg-dkms) :;;', '"") :;;'),
-    "pinned":   ("[1]", N_, 'newest "$t" && echo', 'newest "" && echo'),
-    "livepatch": ("[1]", N_, "|| exit 0; done\n[ -z \"$ct\" ] || exit 0\nt=;", "|| :; done\n[ -z \"$ct\" ] || exit 0\nt=;"),
-    "ctkernel": ("[1]", N_, '  [ -z "$ct" ] || k=\n', ''),
+    "pinned":   ("[1]", N_, '&& newest "$t"; then', '&& newest ""; then'),
+    "livepatch": ("[1]", N_, 'postinst.d/$p" ] || h=1; done', 'postinst.d/$p" ] || :; done'),
+    "nohook":   ("[1]", N_, 'if [ -n "$k" ]; then if newest', 'if [ -n "$k$s" ]; then if newest'),
+    "ctkernel": ("[1]", N_, '\n[ -z "$ct" ] || k=\n', '\n'),
     "lexsort":  ("[1]", N_, 'new="$(printf \'%s\\n\' "$new" "$k" | sort -V | tail -n 1)"', 'new="$(printf \'%s\\n\' "$new" "$k" | sort | tail -n 1)"'),
     "nixsame":  ("[1]", N_, '"$(readlink -f "$b/$l")" != "$(readlink -f "$c/$l")"', '"$b/$l" != "$c/$l"'),
-    "copy":     ("[2]", D_, "# No marker. Where a hook", "# Where a hook"),
+    "copy":     ("[2]", D_, "# No kernel in it. Where a hook", "# Where a hook"),
     "always":   ("[3]", N_, 'or now - _REBOOT["at"] >= (', 'or 0 <= ('),
     "twohelp":  ("[3]", N_, '                    _REBOOT.update(at=time.monotonic(), v=_reboot_line(_rb))', '                    pass'),
     "nosock":   ("[3]", N_, 'if _host_sh_available() else None\n        if r is not None', 'if True else None\n        if r is not None'),
@@ -37,11 +38,16 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "alldown":  ("[4]", P_, '**({} if dp.get("fallback") else {"down": True})}', '"down": True}'),
     "working":  ("[4]", P_, '**({"reboot": _rbt} if online and not _work and', '**({"reboot": _rbt} if online and'),
     "stale":    ("[4]", P_, '**({"reboot": _rbt} if online and not _work and', '**({"reboot": _rbt} if not _work and'),
-    "twice":    ("[5]", P_, 'if not _hquiet and not any(snap_is_local(', 'if not _hquiet and not any(False and snap_is_local('),
+    "twice":    ("[5]", P_, 'not any(s.get("reboot") or _boot_unsafe(s)', 'not any(_boot_unsafe(s)'),
+    "silent":   ("[5]", P_, 'not any(s.get("reboot") or _boot_unsafe(s)', 'not any(True'),
+    "hostsafe": ("[5]", P_, 'not any(s.get("reboot") or _boot_unsafe(s)', 'not any(s.get("reboot")'),
+    "again":    ("[5]", P_, 'time.sleep(300 if 0 < tries <= 12', 'time.sleep(300 if False'),
+    "forever":  ("[5]", P_, 'time.sleep(300 if 0 < tries <= 12', 'time.sleep(300 if 0 < tries'),
     "asked":    ("[5]", P_, 'if verb != "reboot-facts":', 'if True:'),
     "runsit":   ("[6]", D_, '["/bin/sh", "-c", REBOOT_FACTS_SH]', '["/bin/sh", "-c", (args or [REBOOT_FACTS_SH])[0]]'),
     "termalways": ("[7]", L_, 'system) :;; *) return 0;; esac', 'system) :;; esac'),
     "termawg":  ("[7]", L_, 'else lead=needed;', 'else'),
+    "failed":   ("[7]", U_, '_det="$(_sum_detect)"; _sum_restart "${_det##* }"', ':'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
 SECTION, FAILS = [""], []
@@ -52,7 +58,7 @@ def check(name, cond, detail=""):
     if not cond:
         FAILS.append((SECTION[0], name))
 
-SRC = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in (N_, P_, D_, L_)}
+SRC = {f: open(os.path.join(ROOT, f), encoding="utf-8").read() for f in (N_, P_, D_, L_, U_)}
 for _n, (_s, _f, _o, _r) in PLANTS.items():
     if SRC[_f].count(_o) != 1:
         sys.exit("plant %s: its anchor is there %d times" % (_n, SRC[_f].count(_o)))
@@ -113,7 +119,11 @@ try:
             ("a library and a kernel: the kernel is named", root([NEW], "libc6\nlinux-base\n"), "kernel=" + NEW),
             ("the last line without its end", root([], "dbus"), "system"),
             ("a marker without a list", root([], ""), "system"),
-            ("amneziawg-dkms alone: loading its module does as well", root([NEW], "amneziawg-dkms\n"), ""),
+            ("amneziawg-dkms alone: loading its module does as well", root([], "amneziawg-dkms\n"), ""),
+            ("…beside a kernel that Livepatch covers", root([NEW], "amneziawg-dkms\n", "update-notifier"), ""),
+            ("…beside a new kernel where no hook lists one", root([NEW], "amneziawg-dkms\n"), "kernel=" + NEW),
+            ("a package that writes the marker itself, and a new kernel no hook lists", root([NEW], "dbus\n"), "kernel=" + NEW),
+            ("…where a hook would have listed it", root([NEW], "dbus\n", "update-notifier"), "system"),
             ("…with a library", root([], "amneziawg-dkms\nlibc6\n"), "system"),
             ("no hook, a kernel put there since the start", root([NEW]), "kernel=" + NEW),
             ("no hook, the kernel was there before the start: the boot loader keeps the old one", root([NEW], started=-1000), ""),
@@ -206,25 +216,32 @@ try:
     P.host_reboot = lambda *a: {"why": "system"}
     check("no node on the panel's server: the Overview's line", state(host="elsewhere")[0].get("host_reboot") == {"why": "system"})
     check("a live node on it says it on its own page", "host_reboot" not in state(host=HOSTN)[0])
+    check("…one that does not say it: the Overview does, with what drops", state(host=HOSTN, snap={})[0].get("host_reboot") == {"why": "system", "node": True}, state(host=HOSTN, snap={})[0].get("host_reboot"))
+    check("…unless its interface would not start again", "host_reboot" not in state(host=HOSTN, snap={"interfaces": {"awg1": {"boot_persist": False, "meta": {}, "peers": []}}})[0])
     check("…a silent one cannot", state(host=HOSTN, age=600)[0].get("host_reboot") == {"why": "system"})
     P = load("panel2", SRC[P_]); q = os.path.join(TMP, "lib", "netctl"); os.makedirs(q + "/queue"); os.makedirs(q + "/status")
     deps = {"nodes_path": os.path.join(TMP, "lib", "nodes.json")}
     class Stop(Exception): pass
-    def ask(answer):
+    def ask(answer, n=1):   # → what the panel knows, what it asked, the n waits
         def wait(deps, rid, timeout=0):
             req = json.load(open(os.path.join(q, "queue", rid + ".json"))); asked.append((req["verb"], req["args"])); return answer
-        def nap(s): raise Stop(s)
-        asked = []; P._netctl_wait = wait; real = P.time; P.IN_DOCKER = True
+        def nap(s):
+            gaps.append(s)
+            if len(gaps) == n: raise Stop()
+        gaps, asked = [], []; P._netctl_wait = wait; real = P.time; P.IN_DOCKER = True
         class TM: sleep = staticmethod(nap); time = staticmethod(real.time); monotonic = staticmethod(real.monotonic); time_ns = staticmethod(real.time_ns)
         P.time = TM
         try: P._host_reboot_loop(deps)
-        except Stop as e: gap = e.args[0]
+        except Stop: pass
         finally: P.time = real
-        return P.host_reboot(), asked, gap
-    got = ask((True, "kernel=" + NEW)); check("a Docker panel asks its helper, then six hours later", got == ({"why": "kernel", "kernel": NEW}, [("reboot-facts", [])], 21600), got)
+        return P.host_reboot(), asked, gaps
+    got = ask((True, "kernel=" + NEW)); check("a Docker panel asks its helper, then six hours later", got == ({"why": "kernel", "kernel": NEW}, [("reboot-facts", [])], [21600]), got)
+    check("…nothing waits is an answer too", ask((True, ""))[2] == [21600])
     check("…the question alone is not work on the server", P._NETCTL_ASKED[0] == 0.0, P._NETCTL_ASKED)
     check("…an older helper's sentence is no answer", ask((True, "no-op (reboot-facts handled in-container)"))[0] is None)
+    got = ask((True, "no-op (reboot-facts handled in-container)"), 14)[2]; check("…so it asks again, every five minutes for an hour", got == [300] * 12 + [21600] * 2, got)
     for f in os.listdir(q + "/queue"): os.unlink(q + "/queue/" + f)
+    os.rename(q + "/queue", q + "/later"); got = ask((True, "system")); check("…and when the helper is not installed yet", got[1:] == ([], [300]), got); os.rename(q + "/later", q + "/queue")
     check("…nobody took it: not left in the queue", ask((False, "timed out"))[0] is None and not os.listdir(q + "/queue"), os.listdir(q + "/queue"))
 
     section("[6] helper")
@@ -246,6 +263,12 @@ try:
     check("AmneziaWG down", "needed: AmneziaWG interfaces can't come up until then" in term(kr, awg=True), term(kr, awg=True))
     check("…a Docker node's is not the host's business", "a newer system kernel" in term(kr, "docker", awg=True), term(kr, "docker", awg=True))
     got = term(root([], "libc6\n"), ""); check("a server with only the panel", "system updates take effect after a restart. The panel and subscriptions are away" in got, got)
+    end = [l for l in SRC[U_].splitlines() if l.startswith('if [ "$DID_FAIL" = yes ]')]
+    def after(fail, dry="false"):
+        src = 'set -euo pipefail; _sum_detect(){ printf "%s %s" "" baremetal; }; _sum_restart(){ echo "SAID $1"; }; DID_FAIL=' + fail + "; DRYRUN=" + dry + "\n" + "\n".join(end)
+        p = subprocess.run(["bash", "-c", src], capture_output=True, text=True); return p.stdout.strip(), p.returncode
+    check("a failed update has no summary, and says it all the same", after("yes") == ("SAID baremetal", 1), after("yes"))
+    check("…a good one says it in its summary only", after("no") == ("", 0), after("no"))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 
