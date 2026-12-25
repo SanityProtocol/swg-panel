@@ -2468,7 +2468,9 @@ export function PanelSettingsScreen() {
       // by the server, so demanding one here would block the Save that creates it.
       const msg = ex.some(x => (x.producer || "adopted") !== "imported" && !String(x.device || "").trim())
         ? T("Choose a device for the new exit, or remove it.")
+        // (one found on its node after a restore, and still off, waits for its settings: that blocks no other save)
         : ex.some(x => x.producer === "imported" && x.provider === "profile"
+                       && !((n.exits || []).some(o => String(o.id) === String(x.id) && o.kept) && (x.enabled === false || n.failover_of))
                        && !String(x.profile_text || "").trim() && !(x.profile && x.profile.address))
         ? T("Paste a WireGuard profile for the new exit, or remove it.") : (exitWhy[n.id] || "");
       // Name the node when it is not the one on screen, or the Save button is disabled for a reason the

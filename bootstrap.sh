@@ -338,15 +338,15 @@ _pa_stored(){   # _pa_stored <state dir> — the certificate pin this node goes 
   [ -n "$p" ] || [ "$1" != "$_pa_state" ] || p="$(python3 -c 'import json,sys;print((json.load(open(sys.argv[1])).get("panel") or {}).get("fingerprint") or "")' "$_pa_cfg" 2>/dev/null || true)"
   ! [[ "$p" =~ ^[0-9a-f]{64}$ ]] || printf '%s' "$p"; }
 _pa_ask(){   # _pa_ask <token> <state dir> — the new panel knows this node, or the run ends here
-  local out rc=0 x o2 r2 c; x="$(_pa_exits "$2")"
-  out="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$x" "$_pa_verify" "$PA_PIN" 15)" || rc=$?
-  if [ "$rc" = 4 ]; then   # a proxy in front of the panel shows a certificate of its own: a public one, or the one this node trusts already
-    for c in yes: "no:$(_pa_stored "$2")"; do
-      [ "$c" != no: ] || continue
-      r2=0; o2="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$x" "${c%%:*}" "${c#*:}" 15)" || r2=$?
-      if [ "$r2" != 4 ]; then rc=$r2; out="$o2"; _pa_verify="${c%%:*}"; PA_PIN="${c#*:}"; break; fi
-    done
-  fi
+  local out="" rc=4 x o r n=0 c; x=""
+  case " ${PASS[*]-} " in *" --dry-run "*) ;; *) x="$(_pa_exits "$2")";; esac   # the panel records them
+  # after the certificate it was told: a proxy in front of the panel shows one of its own, a public one or the one this node trusts already
+  for c in "$_pa_verify:$PA_PIN" yes: "no:$(_pa_stored "$2")"; do
+    n=$((n + 1)); [ "$n" = 1 ] || [ "$c" != no: ] || continue
+    r=0; o="$(SWG_TOK="$1" panel_req GET "$PA_URL/api/node/whoami$x" "${c%%:*}" "${c#*:}" 15)" || r=$?
+    [ "$n" != 1 ] && [ "$r" = 4 ] || { rc=$r; out="$o"; }
+    [ "$r" = 4 ] || { _pa_verify="${c%%:*}"; PA_PIN="${c#*:}"; break; }
+  done
   case "$rc" in
     0) case "$out" in *'"ok": true'*|*'"ok":true'*) return 0;; esac; die "$PA_URL answered, but not as a swg panel. Nothing was changed.";;
     3) case "$out" in *401*|*403*) die "the panel at $PA_URL does not know this server. Restore the backup there first. If the server was added after that backup, add it on the panel's Nodes page and run the command it shows. Nothing was changed.";; esac
@@ -384,7 +384,8 @@ if [ "$ACTION" = panel-address ]; then
     _pa_dtok="$(head -n1 "$_pa_ddir/panel-token" 2>/dev/null | tr -d '[:space:]' || true)"
     [ -n "$_pa_dtok" ] || _pa_dtok="$(docker inspect swg-node --format '{{range .Config.Env}}{{println .}}{{end}}' | sed -n 's/^NODE_TOKEN=//p' | sed -n 1p)"
     # a Docker box may have no python3 of its own; the node's image has
-    command -v python3 >/dev/null 2>&1 || python3(){ docker exec -i -e SWG_TOK -e SWG_BODY swg-node python3 "$@"; }
+    command -v python3 >/dev/null 2>&1 || { docker start swg-node >/dev/null 2>&1 || die "the container swg-node does not start, and this command needs its python3. Nothing was changed."
+      python3(){ docker exec -i -e SWG_TOK -e SWG_BODY swg-node python3 "$@"; }; }
   fi
   [ -n "$_pa_btok$_pa_dtok" ] || die "there is no swg node on this box. Run the command on each server that carries connections. Nothing was changed."
   if [ -n "$_pa_btok" ]; then _pa_ask "$_pa_btok" "$_pa_state"; fi       # every node on the box is known there before the first one changes

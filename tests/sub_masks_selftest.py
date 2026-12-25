@@ -32,6 +32,9 @@ dirs = re.findall(r"^\s+- (/\S+)", sub[sub.index("    tmpfs:"):], re.M)
 check("the compose file hides the login, the settings, the vault, the stored configs and the backups",
       {"/etc/swg-panel/auth", "/var/lib/swg-panel/panel-settings.json", "/var/lib/swg-panel/subs/vault.json", "/var/lib/swg-panel/subs/escrow.json"} <= set(files)
       and {"/etc/swg-panel/tls", "/var/lib/swg-panel/configs", "/var/lib/swg-panel/backups", "/var/lib/swg-panel/restore"} == set(dirs), (files, dirs))
+check("the panel is told that its copies are hidden: it makes them only then", re.search(r'^\s+SWG_BACKUPS_HIDDEN: "1"', compose[:compose.index("\n  swg-sub:")], re.M)
+      and re.search(r'SWG_BACKUPS_HIDDEN = "1";', nix))
+check("the NixOS module makes each folder before the containers are", all('"d ${stateDir}/%s 0700 root root -"' % os.path.basename(d) in nix for d in dirs if d.startswith("/var/lib/swg-panel/")))
 check("the NixOS module hides the same", all('"--tmpfs=%s"' % d in nix for d in dirs) and all('"/dev/null:%s:ro"' % f in nix for f in files))
 T = tempfile.mkdtemp(prefix="swg-masks-")
 fn = re.search(r"^ensure_docker_mask_files\(\)\{.*?^\}", lib, re.S | re.M).group(0)
@@ -41,7 +44,7 @@ left = [p for p in files if not os.path.isfile(host(p))] + [p for p in dirs if p
 check("each is made before the containers are", not left, left)
 check("the backups are the panel's alone", all(os.stat(host("/var/lib/swg-panel/" + d)).st_mode & 0o77 == 0 for d in ("backups", "restore") if os.path.isdir(host("/var/lib/swg-panel/" + d))))
 patch = re.search(r"<<'PYBAK'.*?\n(.*?)\nPYBAK", upd, re.S).group(1)
-old = "".join(l for l in compose.splitlines(True) if not re.match(r"\s+- /var/lib/swg-panel/(backups|restore)\b", l))
+old = "".join(l for l in compose.splitlines(True) if not re.match(r"\s+(- /var/lib/swg-panel/(backups|restore)\b|SWG_BACKUPS_HIDDEN:)", l))
 p = T + "/docker-compose.yml"
 open(p, "w", encoding="utf-8").write(old)
 subprocess.run([sys.executable, "-", p], input=patch, text=True, check=True)

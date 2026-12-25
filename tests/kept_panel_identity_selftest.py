@@ -152,7 +152,7 @@ check("[1] the roster stays; stored client configs and .ssh do not",
       ex("/var/lib/swg-panel/users.json") and not ex("/var/lib/swg-panel/configs") and not ex("/var/lib/swg-panel/.ssh"), out)
 check("[1] the programs go", not ex("/opt/swg-panel") and not ex("/opt/swg-sub"), out)
 check("[1] the line names the login, certificate and address as kept",
-      "OK Kept /var/lib/swg-panel (users, peers, nodes) and /etc/swg-panel (its login, certificate and address)" in out, out)
+      "OK Kept /var/lib/swg-panel (users, peers, nodes, the nightly backups) and /etc/swg-panel (its login, certificate and address)" in out, out)
 
 print("\n[2] delete the data: everything goes")
 R, out = uninstall(delete=True)

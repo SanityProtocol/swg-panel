@@ -33,6 +33,8 @@ async function load() {
 }
 
 const when = s => { try { const d = new Date(s * 1000); return d.toLocaleString(locale(), { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit", ...(d.getFullYear() === new Date().getFullYear() ? {} : { year: "numeric" }) }); } catch (_) { return ""; } };
+/** The page anew, and on it this section again (app.js): what became of the restore is said here. */
+const reopen = () => { try { sessionStorage.setItem("__backup", "1"); } catch (_) {} location.reload(); };
 /** A request that may be sent again: one that does not get through is, a few times, before it counts as failed. */
 async function firm(ask, left = 4) {
   for (;;) {
@@ -198,10 +200,12 @@ function RestoreSheet({ start, sections }) {
     if (d.up_max && f.size > d.up_max) { setErr(refuse("too_large")); return; }
     begin(async () => {
       for (let at = 0, id = ""; ;) {
-        const x = await firm(() => fetch(url("/api/backup/upload?size=" + f.size + "&at=" + at + "&id=" + id),
-          { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f.slice(at, at + PIECE) }));
-        if (x.status === 401) { location.reload(); return null; }
-        const v = await x.json();
+        const v = await firm(async () => {                     // its answer too: a proxy in between has pages of its own
+          const x = await fetch(url("/api/backup/upload?size=" + f.size + "&at=" + at + "&id=" + id),
+            { method: "POST", headers: { "Content-Type": "application/octet-stream" }, body: f.slice(at, at + PIECE) });
+          return x.status === 401 ? null : x.json();
+        });
+        if (!v) { location.reload(); return null; }
         if (!v.ok || v.data.at === undefined || !alive.current) return v;
         ({ id, at } = v.data);
       }
@@ -228,12 +232,12 @@ function RestoreSheet({ start, sections }) {
       // the old process still knows this restore; the new one does not (404), or asks for a sign-in (401)
       try {
         const h = await fetch(url("/api/backup/look?id=" + r.id), { cache: "no-store" }); down = 0;
-        if (h.status === 404 || h.status === 401) { location.reload(); return; }
+        if (h.status === 404 || h.status === 401) { reopen(); return; }
         if (!sure && h.ok && (await h.json()).data.phase === "shown") { setWait(""); fail(null); return; }   // i18n-keys: it never came to the panel
       }
       catch (_) { down = down || Date.now(); }
       // the old certificate is back: the browser refuses every request until it has asked, and only a page load asks
-      if (r.cert && down && Date.now() - down > 20000) { location.reload(); return; }
+      if (r.cert && down && Date.now() - down > 20000) { reopen(); return; }
       if (Date.now() - from > 90000) setWait("slow");
     }
   };
@@ -250,7 +254,7 @@ function RestoreSheet({ start, sections }) {
   return html`<${Sheet} title=${title} width=${680} noGuard onClose=${closeModal}
       foot=${html`<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${same ? T("Close") : T("Cancel")}</button>
         ${r && r.enc && !v && r.phase === "open" ? html`<button class="btn btn-primary" disabled=${busy || !pw} onClick=${() => check(r.id, pw)}>${T("Open")}</button>` : null}
-        ${v && !same ? html`<button class=${"btn " + (loses ? "btn-danger" : "btn-primary")} disabled=${busy || (d.login && !own)} onClick=${go}>${busy ? html`<span class="spin sm"></span> ` : null}${start && start.undo ? T("Put it back") : T("Restore")}</button>` : null}`}>
+        ${v && !same ? html`<button class=${"btn " + (loses ? "btn-danger" : "btn-primary")} disabled=${busy || !BK.data || (d.login && !own)} onClick=${go}>${busy ? html`<span class="spin sm"></span> ` : null}${start && start.undo ? T("Put it back") : T("Restore")}</button>` : null}`}>
     ${!start && !v ? html`<p class="bk-p">${T("Choose the file. First you will see what will change; nothing changes until you press Restore.")}</p>
       <input ref=${file} type="file" hidden onChange=${e => { const f = e.target.files[0]; e.target.value = ""; pick(f); }}/>
       <div class="bk-act"><button class=${"btn " + (r ? "btn-ghost" : "btn-primary")} disabled=${busy} onClick=${() => file.current && file.current.click()}>${r ? T("Choose another file") : T("Choose a file")}</button></div>` : null}
@@ -261,13 +265,13 @@ function RestoreSheet({ start, sections }) {
         : Trich("Backup of *{v1}*, made by version {v2}. Nothing has changed yet.", { v1: when(r.made), v2: r.version })}</p>
       ${same ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("Everything is already as in the backup.")}</span></div>` : html`
       <table class="bk-tb"><thead><tr><th></th><th>${T("bk|Now")}</th><th>${T("In the backup")}</th><th>${T("What will happen")}</th></tr></thead><tbody>
-        ${v.rows.filter(x => x.now || x.copy).map(x => html`<tr key=${x.k}><td>${ROWN[x.k] ? ROWN[x.k]() : x.k}</td><td data-label=${T("bk|Now")}>${x.now}</td><td data-label=${T("In the backup")}>${x.copy}</td>
+        ${v.rows.filter(x => x.now || x.copy || LISTS.some(([k]) => x[k])).map(x => html`<tr key=${x.k}><td>${ROWN[x.k] ? ROWN[x.k]() : x.k}</td><td data-label=${T("bk|Now")}>${x.now}</td><td data-label=${T("In the backup")}>${x.copy}</td>
           <td>${LISTS.filter(([k]) => x[k]).map(([k, kind, say]) => html`<${Change} key=${k} kind=${kind} list=${x[k]} say=${say}/>`)}</td></tr>`)}
         ${v.settings.length ? html`<tr><td>${T("Settings")}</td><td></td><td></td><td>${T("change: {v1}", { v1: v.settings.map(sections).join(", ") })}</td></tr>` : null}
       </tbody></table>
       ${named ? null : html`<div class="notice"><${Ic} i="info"/><span>${T("Nothing with a name of its own changes, only smaller things do. The restore puts them back as in the backup.")}</span></div>`}
       ${v.novault ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Encryption of saved configs was set up after this backup. Configs saved since then will be gone, and it has to be set up again.")}</span></div>` : null}
-      ${r.vault ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("You will sign in again with this panel's password. Then the panel asks once for the old panel's password or the encryption key, to open the saved configs and subscription links.")}</span></div>` : null}
+      ${r.vault && !(start && start.undo) ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("You will sign in again with this panel's password. Then the panel asks once for the old panel's password or the encryption key, to open the saved configs and subscription links.")}</span></div>` : null}
       ${r.cert ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("The old panel's certificate comes back too, so the nodes return by themselves. The browser will warn about it once, as it did on the old panel.")}</span></div>` : null}
       <p class="bk-p">${T("The panel starts again and is away for some seconds. Nobody is disconnected by that. The panel's sign-in stays as it is now.")}</p>
       ${d.login ? html`<div class="field" style="margin:0"><label>${T("The panel's password")}</label>

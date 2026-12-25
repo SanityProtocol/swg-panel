@@ -712,6 +712,7 @@ function paintChrome() {
   // landed here right after a confirm (we reloaded to pick up the carried session) → open the settings screen
   // straight on Access & TLS, BEFORE it mounts and defaults to Display. (The outcome modal is shown by App.)
   try { if (sessionStorage.getItem("__apply_ok")) setPendingSection("access"); } catch (_) {}
+  try { if (sessionStorage.getItem("__backup")) { sessionStorage.removeItem("__backup"); setPendingSection("backup"); location.hash = "#/panel/settings"; } } catch (_) {}   // after a restore
   render(h(App), viewEl);
   if (isMobile()) { attachTitleTaps(); attachOutsideTapGuard(); attachSwipePeek(); attachTypingHold(); attachBubbleSwipe(); attachToastSwipe(); attachBackCloses(); attachViewportVars(); }   // a phone: a title= on a tap (hook 5); a tap outside a list only closes it
   // Tell the boot guard in index.html that the SPA is up. Set AFTER the first render, so it means

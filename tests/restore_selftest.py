@@ -52,17 +52,17 @@ for flag, old, new in (
         ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict) or nid not in op.get(\"nodes\", (nid,)):", "    if True:"),
         ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
         ("--perturb-mrtt", "if isinstance(cur, dict):\n                rec[\"mrtt_srv\"] = cur", "if False:\n                pass"),
-        ("--perturb-ask", "if hold and nid not in (op.get(\"mrtt\") or ()) and nid not in (op.get(\"brought\") or ()):", "if False:"),
+        ("--perturb-ask", "if hold and nid not in (op.get(\"led\") or ()) and nid not in (op.get(\"brought\") or ()):", "if False:"),
         ("--perturb-live", 'dom[0] if c.get("ready") is True else ""', '""'),
         ("--perturb-back", 'if op and nid not in op["back"] and nid in nodes', "if op and nid in nodes"),
-        ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, cred) or", "not no_ctrl(cred) or"),
+        ("--perturb-gone", "not no_ctrl(cred) or restore_agreed(deps, nid, ifn, cred) or", "not no_ctrl(cred) or"),
         ("--perturb-bare", "and (not fo_exit_unfilled(x) or exit_kept_bare(x))", "and not fo_exit_unfilled(x)"),
         ("--perturb-pair", 'elif bx.get("kept") and (xid in a_ids or bx["kept"] != "listed"):', "elif False:"),
         ("--perturb-stop", '            and not r.get("stopped") and not r.get("down")\n', ""),
         ("--perturb-wait", "            rec.pop(k, None)\n            left = {n: v for", "            left = {n: v for"),
         ("--perturb-ports", 'row("ports", len(fa), len(fb), shut=[fn(a_ros, a_nodes, fa, k) for k in fa if k not in fb and k[0] in b_nodes],', 'row("ports", len(fa), len(fb), shut=[],'),
         ("--perturb-shut", "if isinstance(p, dict) and not dead(r, p)\n                for x in forward_rows(p)", "if isinstance(p, dict)\n                for x in forward_rows(p)"),
-        ("--perturb-led", 'list) and nid not in (op.get("led") or ()) else []', "list) else []"),
+        ("--perturb-led", "list) and not led else []", "list) else []"),
         ("--perturb-said", 'for k in ("offline_said", *_RESTORE_OWN) if isinstance(have, dict) else ("offline_said",):', "for k in ():"),
         ("--perturb-key", '"proc_status", "proc_at",', '"proc_status",'),
         ("--perturb-address", 'if _access_cooldown()[0] > 0 or st in ("issuing", "applying"):', "if False:"),
@@ -100,7 +100,7 @@ def state(d, after):
            "peers": {"p1": peer("phone", "u1", "K1" * 20, "10.8.0.2"), "p2": peer("laptop", "u2", "K2" * 20, "10.8.0.3"), "p3": peer("tv", "u2", "K3" * 20, "10.8.0.4")}}
     nodes = {"n1": {"id": "n1", "name": "msk", "token_sha": "old", "token_hash": "oldh", "ifaces": {"awg0": {"mtu": 1280, "_synced": {"mtu": 1280}}}, "restart": {"awg0": 5},
                     "exits": [{"id": "x1", "label": "warp", "device": "wx1", "producer": "imported"}]},
-             "n2": {"id": "n2", "name": "hel", "token_sha": "h2", "token_hash": "h2h", "ifaces": {}}}
+             "n2": {"id": "n2", "name": "hel", "token_sha": hashlib.sha256(b"tok-n2").hexdigest(), "token_hash": "h2h", "ifaces": {}}}
     ros["peers"]["p1"]["forwards"] = [port(8080), port(5000, proto="udp")]
     ros["peers"]["p2"]["forwards"] = [port(6000)]
     nodes["n1"].update(offline_said=5, turn_auto=["vk-old"])
@@ -395,7 +395,7 @@ odd = sorted({k[0].split(".")[0] for k in P._FP_EXCLUDE} - set(P._RESTORE_DROP) 
 check("every one-time field of a node's record is dropped by a restore or kept on purpose", not odd, odd)
 STAY = {**dict.fromkeys(("usage.json", "serve.json", "release-cache.json", "turn-sums.json", "provider-status.json", "presence-index.json", "catalog-index.json"), "made again by the panel"),
         **dict.fromkeys(("panel-flip-pending.json", "panel-confirmed.json", "panel-access-undo.json"), "an address change of this box"),
-        **dict.fromkeys(("node.json", "peers.json"), "the archive of a node that was removed"), **dict.fromkeys(("last.json", "open.json", "old.json", "ready.json"), "of a restore itself"),
+        **dict.fromkeys(("node.json", "peers.json"), "the archive of a node that was removed"), **dict.fromkeys(("last.json", "open.json", "open.prev.json", "old.json", "ready.json"), "of a restore itself"),
         "2fa.json": "the sign-in is this box's", "offenders.json": "what this box counted", "diag.json": "a check of this box", "_log.json": "of the root helper", "manifest.json": "a part of the copy's own format"}
 used = set(re.findall(r'"([A-Za-z0-9_.-]+\.jsonl?)"', src))
 new = sorted(n for n in used - set(STAY) if not any(P._RESTORE_NAME_RE.match(d + n) for d in ("", "subs/", "history/")))
@@ -454,7 +454,7 @@ def box6(setup=None, mrtt=(), is_open=True):
     global D6
     shutil.rmtree(S6, ignore_errors=True); state(S6, False); os.makedirs(S6 + "/restore")
     if is_open:
-        json.dump({"at": 1, "gone": [], "done": {}, "found": [], "back": {}, "mrtt": list(mrtt)}, open(S6 + "/restore/open.json", "w"))
+        json.dump({"at": 1, "gone": [], "done": {}, "found": [], "back": {}, "led": list(mrtt)}, open(S6 + "/restore/open.json", "w"))
     n = J(S6 + "/nodes.json"); n["n1"].update({"mrtt_srv": setup} if setup else {}); json.dump(n, open(S6 + "/nodes.json", "w"))
     again6()
 def again6():
@@ -606,8 +606,8 @@ L = os.path.join(T, "live"); state(L, True); os.makedirs(T + "/stats")
 app = P.APP_TOKEN_PREFIX + "a" * 43
 ps = J(L + "/panel-settings.json"); ps.setdefault("api", {})["apps"] = [{"id": "app1", "label": "phone", "hash": P._app_token_hash(app), "created": 1}]; json.dump(ps, open(L + "/panel-settings.json", "w"))
 NL = J(L + "/nodes.json")
-for i in ("n1", "n2"):
-    NL[i]["token_sha"] = hashlib.sha256(("tok-" + i).encode()).hexdigest()
+NL["n1"]["token_sha"] = hashlib.sha256(b"tok-n1").hexdigest()
+NL.pop("n2")                                               # known to the copy alone: this panel has not led it, and learns from it what runs there
 json.dump(NL, open(L + "/nodes.json", "w"))
 s = socket.socket(); s.bind(("127.0.0.1", 0)); port = s.getsockname()[1]; s.close()
 s = socket.socket(); s.bind(("127.0.0.1", 0)); lport = s.getsockname()[1]; s.close()
@@ -686,7 +686,7 @@ def until(fn, secs=30):
 try:
     check("the panel starts", until(lambda: call("/api/login", {"username": "admin", "password": "panel pass 1"})[1].get("ok")), open(T + "/log").read()[-800:])
     was = kept()
-    check("whoami with exits writes nothing while no restore is open", node(WHO, "tok-n2") == 200 and kept() == was and was[1] is None, kept())
+    check("whoami with exits writes nothing while no restore is open", node(WHO, "tok-n1") == 200 and kept() == was and was[1] is None, kept())
     st, r = call("/api/backup/upload", raw=open(locked, "rb").read())
     check("an uploaded copy is recognised", st == 200 and r["data"]["enc"], r)
     rid = r["data"]["id"]
@@ -707,7 +707,7 @@ try:
     check("the yes is taken", st == 200, r)
     held = [call(p, {})[1].get("code") for p in ("/api/access/apply", "/api/host/update", "/api/nodes/transfer")]
     check("an address change, an update and a transfer that come before the new start are refused", held == ["restoring"] * 3, held)
-    held = [said("/api/app/v1/nothing", app, {}), said("/api/node/transfer", "tok-n2", {"v": 1, "from": {"node": "x"}, "node": {}}), call("/api/mrtt/update", {})[1].get("code")]
+    held = [said("/api/app/v1/nothing", app, {}), said("/api/node/transfer", "tok-n1", {"v": 1, "from": {"node": "x"}, "node": {}}), call("/api/mrtt/update", {})[1].get("code")]
     check("…so are a change from the app, a node handed over by another panel and a change that takes the lock by itself", held == ["restoring"] * 3, held)
     check("the same process serves the copy", until(lambda: J(L + "/users.json")["peers"].keys() == {"p1", "p2", "p3"} and call("/api/backup")[1]["data"]["last"]) and pr.poll() is None and pr.pid == pid,
           open(T + "/log").read()[-800:])

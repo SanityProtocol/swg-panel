@@ -22,11 +22,11 @@ def check(name, ok, detail=""):
         FAILS.append(name)
 
 
-for flag, old, new in (("--perturb", '  local out rc=0 x o2 r2 c; x="$(_pa_exits', '  return 0; local out rc=0 x o2 r2 c; x="$(_pa_exits'),
+for flag, old, new in (("--perturb", '  local out="" rc=4 x o r n=0 c; x=""', '  return 0; local out="" rc=4 x o r n=0 c; x=""'),
                        ("--perturb-pin", '&& _pa_put "$1" panel-fp "$PA_PIN" ', ""),
                        ("--perturb-dir", '_pa_ddir="$(docker inspect swg-node --format', '_pa_ddir="$SWG_T/state"; : "$(docker inspect swg-node --format'),
                        ("--perturb-dry", '*" --dry-run "*) info', '*" --no-such "*) info'),
-                       ("--perturb-known", 'for c in yes: "no:$(_pa_stored "$2")"; do', "for c in yes:; do")):
+                       ("--perturb-known", 'for c in "$_pa_verify:$PA_PIN" yes: "no:$(_pa_stored "$2")"; do', 'for c in "$_pa_verify:$PA_PIN" yes:; do')):
     if flag in sys.argv:
         assert SRC.count(old) == 1, "anchor lost: " + flag
         SRC = SRC.replace(old, new)

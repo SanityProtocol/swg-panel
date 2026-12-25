@@ -812,7 +812,7 @@ ProtectKernelTunables=true
 RestrictNamespaces=true
 RestrictSUIDSGID=true
 LockPersonality=true
-InaccessiblePaths=-${etc}/auth -${tls} -${st}/subs/vault.json -${st}/subs/escrow.json -${st}/panel-settings.json -${st}/configs
+InaccessiblePaths=-${etc}/auth -${tls} -${st}/subs/vault.json -${st}/subs/escrow.json -${st}/panel-settings.json -${st}/configs -${st}/backups -${st}/restore
 
 [Install]
 WantedBy=multi-user.target
@@ -2222,6 +2222,8 @@ import sys
 f=sys.argv[1]; o=[]
 for l in open(f).read().split("\n"):
     o.append(l)
+    if l.strip().startswith("PANEL_PASSWORD:"):              # the panel makes its nightly copies only where they are hidden
+        o.append(l[:len(l)-len(l.lstrip())] + 'SWG_BACKUPS_HIDDEN: "1"')
     if l.strip().split("#")[0].strip() == "- /var/lib/swg-panel/configs":
         o += [l[:len(l)-len(l.lstrip())] + "- /var/lib/swg-panel/" + d for d in ("backups", "restore")]
 open(f,"w").write("\n".join(o))

@@ -12670,7 +12670,7 @@ def _mcalls_reply(roster, nodes, nid, rid, snap):
     rec, src = node.get("mrtt_srv"), nodes.get(rid) or {}
     op = (Handler.deps or {}).get("restore_open")   # after a restore, until this node's setup is settled (restore_take_in)
     hold = bool(op and st.get("on") and nid in op.get("nodes", (nid,)) and "*mrtt" not in (op["done"].get(nid) or ()))
-    if hold and nid not in (op.get("mrtt") or ()) and nid not in (op.get("brought") or ()):
+    if hold and nid not in (op.get("led") or ()) and nid not in (op.get("brought") or ()):
         return {"ask": 1}
     if hold and not _mcalls_here(src) and not any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or []):
         return None                                 # its server is not in this report: what runs goes on
@@ -25855,7 +25855,7 @@ def _validate_exits(exits, c, mesh_prefix="swg_", link_ifaces=(), prev=(), nics=
                # falling back to direct silently egresses from the IP the operator was hiding (§5.2).
                "killswitch": e.get("killswitch", False) is True}
         # found on the node after a restore (restore_keep_exits) and still off: it needs no config to stay in the list
-        _bare = (known.get(eid) or {}).get("kept") if prod == "imported" and not out["enabled"] else None
+        _bare = (known.get(eid) or {}).get("kept") if prod == "imported" and (not out["enabled"] or c.get("failover_of") and fo_exit_unfilled(known.get(eid))) else None
         if _bare:
             out["kept"] = _bare
         if prod == "imported":
@@ -26060,7 +26060,8 @@ def _validate_exits(exits, c, mesh_prefix="swg_", link_ifaces=(), prev=(), nics=
         clean.append(out)
     # …and two dial-in exits of this list cannot share a port or an address — read from the NEW list, so removing one
     # and adding another in the same save is judged by what will exist.
-    _din = [x for x in clean if exit_is_dialin(x)]
+    # (one kept from before a restore and still off is not running; switched on, it is judged)
+    _din = [x for x in clean if exit_is_dialin(x) and not (x.get("kept") and not x.get("enabled"))]
     for i, a in enumerate(_din):
         for b in _din[:i]:
             if a["profile"]["listen_port"] == b["profile"]["listen_port"]:
@@ -42837,7 +42838,7 @@ class Handler(BaseHTTPRequestHandler):
                 _adopted, _bk = 0, None
                 for _pr in (_rep0.get("peers") or []):
                     _pk = str((_pr or {}).get("public_key") or "").strip()
-                    if not _pk or _pk in _owned or not no_ctrl(_pk) or restore_agreed(Handler.deps, _pk):
+                    if not _pk or _pk in _owned or not no_ctrl(_pk) or restore_agreed(Handler.deps, nid, _ifn, _pk):
                         continue
                     _pid = gen_id()
                     while _pid in (roster.get("peers") or {}):
@@ -43259,7 +43260,7 @@ class Handler(BaseHTTPRequestHandler):
                              if isinstance(pp, dict) and pp.get(_pwkey)}
                 _took = 0
                 for _pw, _pmeta in sorted((_rep.get("passwords") or {}).items()):
-                    if not _pw or _pw in _known_pw or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, _pw):
+                    if not _pw or _pw in _known_pw or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, nid, _tifn, _pw):
                         continue
                     _ppid = gen_id()
                     while _ppid in (roster.get("peers") or {}):
@@ -43307,7 +43308,7 @@ class Handler(BaseHTTPRequestHandler):
                               and any((t or {}).get("node") == nid and (t or {}).get("iface") == _wifn
                                       for t in (p.get("targets") or []))}
                     for _pw, _meta in _au.items():
-                        if not _pw or _pw in _known or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, _pw):
+                        if not _pw or _pw in _known or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, nid, _wifn, _pw):
                             continue
                         _meta = _meta if isinstance(_meta, dict) else {}
                         _pid = gen_id()
@@ -43465,7 +43466,7 @@ class Handler(BaseHTTPRequestHandler):
                                    for t in (p.get("targets") or []))}
                 _cimp = 0
                 for _pw, _meta in _cau.items():
-                    if not _pw or _pw in _cknown or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, _pw):
+                    if not _pw or _pw in _cknown or not no_ctrl(str(_pw)) or restore_agreed(Handler.deps, nid, _cifn, _pw):
                         continue
                     _meta = _meta if isinstance(_meta, dict) else {}
                     _pid = gen_id()
@@ -43879,7 +43880,7 @@ class Handler(BaseHTTPRequestHandler):
         # catalog list would reach the node with no list to pull and no set to fill, and route nothing, silently.
         _plan_cats = ({e["category"] for e in (my_plan.get("smart") or [])}
                       | {e["category"] for e in ((my_plan.get("arrivals") or {}).get("entries") or [])})
-        _list_manifest = {}
+        _list_manifest, _list_lacks = {}, False
         for _c in _plan_cats:
             _isblku = _c.startswith("blku:")                       # per-interface block UNION → its own tier, no provider gate (feeds pre-filtered)
             _isblk = _isblku or _c.startswith("blk:")              # block feed (blk:<provider>:<list>) → block-provider gate + its own tier
@@ -43926,8 +43927,12 @@ class Handler(BaseHTTPRequestHandler):
                 _mt = list_ensure(_c, _tier, force=_due) or _mt    # background (re)resolve; ships current (old) version until the new one lands
                 if _mt:
                     _ent[_tier] = _mt["v"]
+                else:
+                    _list_lacks = True
             if _ent:
                 _list_manifest[_c] = _ent
+        if _list_lacks and restore_lists_wait(Handler.deps, nid):
+            _list_manifest = {}
         # Per-category caps for the node. Curated cats come from the SMART_CAPS constant and are always right;
         # provider cats can only come from the catalog. With NO catalog a provider category's caps are "we could not
         # look them up", not "empty": the node CLEARS and replaces _CAT_CAPS from whatever arrives, so a lossy dict would
@@ -45169,7 +45174,7 @@ def backup_sources(deps, nowv=None):
     every("configs", cd, lambda n: re.match(r"^[0-9a-f]{64}\.conf\Z", n))
     since = time.strftime("fine-%Y-%m-%d.bin", time.localtime((nowv or time.time()) - LEDGER_KEEP_DAYS * 86400))
     every("history", os.path.join(os.path.dirname(deps["roster_path"]) or ".", "history"),
-          lambda n: n in ("index.json", "base.bin") or re.match(r"^day-\d{4}-\d{2}\.bin\Z", n)
+          lambda n: n in ("index.json", "base.bin", "diag.json") or re.match(r"^day-\d{4}-\d{2}\.bin\Z", n)
           or (re.match(r"^fine-\d{4}-\d{2}-\d{2}\.bin\Z", n) and n >= since))
     if TLS_CERT and TLS_KEY:
         out += [("tls/fullchain.pem", TLS_CERT), ("tls/key.pem", TLS_KEY)]
@@ -45195,11 +45200,11 @@ def nodes_seen_keep(deps):
             metas = {i: (v.get("meta") or {}) if isinstance(v, dict) else {} for i, v in s["interfaces"].items()}
             out[nid] = {"node_ips": s.get("node_ips") or [],
                         "interfaces": {i: {"meta": {k: m[k] for k in ("listen_port", "awg_params") if m.get(k)}} for i, m in metas.items()},
-                        "wdtt": [{**{k: w.get(k) or "" for k in ("iface", "server_pub")}, "users": len(w.get("passwords") or {})}
+                        "wdtt": [{**{k: w.get(k) or "" for k in ("iface", "server_pub")}, "users": len(w["passwords"]) if isinstance(w.get("passwords"), dict) else 0}
                                  for w in s.get("wdtt") or [] if isinstance(w, dict)],
-                        "csqtt": [{"iface": q.get("iface") or "", "users": len(q.get("passwords") or {}), "store": {k + "_account": {"state": "ok"} for k in _csqtt_signed_in(q)}}
+                        "csqtt": [{"iface": q.get("iface") or "", "users": len(q["passwords"]) if isinstance(q.get("passwords"), dict) else 0, "store": {k + "_account": {"state": "ok"} for k in _csqtt_signed_in(q)}}
                                   for q in s.get("csqtt") or [] if isinstance(q, dict)],
-                        "mrtt_calls": {"acct": bool((s.get("mrtt_calls") or {}).get("acct"))},
+                        "mrtt_calls": {"acct": bool(isinstance(c := s.get("mrtt_calls"), dict) and c.get("acct"))},
                         "turn_proxies": [{k: t[k] for k in ("service", "listen", "connect", "params", "title", "bind_ip") if t.get(k)}
                                          for t in s.get("turn_proxies") or [] if isinstance(t, dict)]}
         elif isinstance(was, dict) and was.get(nid):
@@ -45225,7 +45230,7 @@ def _backup_take(deps, into):
             for i, (arc, path) in enumerate(backup_sources(deps)):
                 t = os.path.join(into, str(i))
                 try:
-                    os.link(path, t)
+                    os.link(os.path.realpath(path), t)
                 except OSError:
                     shutil.copyfile(path, t)
                 got.append((arc, t, os.path.getsize(t)))
@@ -45287,12 +45292,14 @@ def _backup_write(dst, base, feed, password=""):
                 p = _backup_openssl(["-iter", str(BACKUP_ITER), "-salt"], password, stdin=subprocess.PIPE, stdout=f)
                 try:
                     feed(p.stdin)
+                except BrokenPipeError:                     # it ended early: its code says so, and mostly the disk is why
+                    pass
                 finally:
                     with contextlib.suppress(OSError):
                         p.stdin.close()
                     rc = p.wait()
                 if rc:
-                    raise BackupError("openssl", "openssl ended with %d" % rc)
+                    raise BackupError("disk" if shutil.disk_usage(os.path.dirname(dst)).free < 1 << 20 else "openssl", "openssl ended with %d" % rc)
             else:
                 feed(f)
                 f.flush()
@@ -45307,7 +45314,7 @@ def _backup_write(dst, base, feed, password=""):
         raise
 
 
-def backup_head(f):
+def backup_head(f, newer=False):
     """Line 1 of an open copy, as (line, dict); the file then stands at the body. Refuses what is not ours or is newer."""
     line = f.readline(BACKUP_HEAD_MAX)
     try:
@@ -45321,7 +45328,7 @@ def backup_head(f):
         raise BackupError("damaged")
     if not 0 < head["made"] < 1 << 33:
         raise BackupError("damaged")
-    if head["format"] > BACKUP_FORMAT or _ver_ahead(head["version"], VERSIONS.get("panel") or ""):
+    if head["format"] > BACKUP_FORMAT or not newer and _ver_ahead(head["version"], VERSIONS.get("panel") or ""):
         raise BackupError("newer", head["version"][:40])
     return line, head
 
@@ -45363,12 +45370,12 @@ def _backup_counts(files):
     return n
 
 
-def backup_make(deps, dst):
-    """A copy without a password at `dst`."""
+def backup_make(deps, dst, times=2):
+    """A copy without a password at `dst`. `times`: how often it lies on the disk by the end (a second time with a password)."""
     import tarfile, io
     d = _backup_dir(deps)
     need = sum(os.path.getsize(p) for _a, p in backup_sources(deps) if os.path.exists(p))
-    if shutil.disk_usage(d).free < 2 * need + BACKUP_SPARE:
+    if shutil.disk_usage(d).free < times * need + BACKUP_SPARE:
         raise BackupError("disk")
     into = os.path.join(d, ".take-" + uuid.uuid4().hex[:8])
     try:
@@ -45398,6 +45405,8 @@ def backup_make(deps, dst):
 def backup_lock_file(src, dst, password):
     """The copy `src` (no password) again at `dst`, with one."""
     with open(src, "rb") as f:
+        if shutil.disk_usage(os.path.dirname(dst)).free < os.path.getsize(src) + BACKUP_SPARE:
+            raise BackupError("disk")
         head = backup_verify(f)
         _backup_write(dst, head, lambda out: shutil.copyfileobj(f, out, 1 << 20), password)
 
@@ -45406,7 +45415,7 @@ def _backup_manifest(path):
     """manifest.json of a copy without a password: its first entry, so nothing else is unpacked."""
     import tarfile
     with open(path, "rb") as f:
-        backup_head(f)
+        backup_head(f, newer=True)                          # listed as it is; a restore says that the panel has to be updated first
         with gzip.GzipFile(fileobj=f) as gz, tarfile.open(fileobj=gz, mode="r|") as tar:
             ti = tar.next()
             if ti is None or ti.name != "manifest.json" or not ti.isfile() or ti.size > 64 * 1024 * 1024:
@@ -45442,15 +45451,19 @@ def backup_nightlies(deps):
 def _backup_night(deps, nowv):
     """Today's copy when it is due and missing; True when one was made."""
     lt = time.localtime(nowv)
-    if (lt.tm_hour, lt.tm_min) < BACKUP_AT or nowv - _BACKUP_NIGHT["at"] < BACKUP_RETRY_S:
+    if (lt.tm_hour, lt.tm_min) < BACKUP_AT or abs(nowv - _BACKUP_NIGHT["at"]) < BACKUP_RETRY_S:
         return False
     d = _backup_dir(deps)
     dst = os.path.join(d, time.strftime("nightly-%Y-%m-%d", lt) + BACKUP_EXT)
     if os.path.exists(dst) or not _BACKUP_BUSY.acquire(blocking=False):
         return False
     try:
-        backup_make(deps, dst)
-        for n in sorted((x for x in os.listdir(d) if _BACKUP_NIGHT_RE.match(x)), reverse=True)[BACKUP_KEEP:]:
+        if IN_DOCKER and not os.environ.get("SWG_BACKUPS_HIDDEN"):   # set beside the empty mounts in docker-compose.yml
+            raise BackupError("failed", "docker-compose.yml is from before 1.8.14 and lets the subscription container read these "
+                              "copies; run the swgPanel update command on this server once")
+        backup_make(deps, dst, times=1)
+        # (a name of a later day is from when the clock was ahead, and takes no place of these)
+        for n in sorted((x for x in os.listdir(d) if _BACKUP_NIGHT_RE.match(x) and x <= os.path.basename(dst)), reverse=True)[BACKUP_KEEP:]:
             with contextlib.suppress(OSError):
                 os.unlink(os.path.join(d, n))
         _BACKUP_NIGHT.update(err="", at=0)
@@ -45581,15 +45594,16 @@ RESTORE_FILES_MAX = 200_000
 RESTORE_NAMES = 200             # names of one kind the preview carries; the count is always whole
 _RESTORE_NAME_RE = re.compile(r"^(?:users\.json|nodes\.json|panel-settings\.json|" + "|".join(re.escape(n) for n in BACKUP_STATE_FILES)
                               + r"|subs/(?:vault|escrow|users)\.json|subs/blobs/[A-Za-z0-9_-]{1,80}\.json|configs/[0-9a-f]{64}\.conf"
-                              r"|history/(?:index\.json|base\.bin|day-\d{4}-\d{2}\.bin|fine-\d{4}-\d{2}-\d{2}\.bin)|tls/(?:fullchain|key)\.pem)\Z")
+                              r"|history/(?:(?:index|diag)\.json|base\.bin|day-\d{4}-\d{2}\.bin|fine-\d{4}-\d{2}-\d{2}\.bin)|tls/(?:fullchain|key)\.pem)\Z")
 # A node record's presses and bookkeeping that must not come back: carried out long ago, or about a moment that has passed.
 # Kept on purpose: create, delete, retire, wdtt_delete, csqtt_delete, which say what the node should have or not have.
 _RESTORE_DROP = ("iface_key", "onboard", "onboard_noted", "turn", "turn_onboard", "turn_restore", "restart", "iface_stop", "iface_start",
                  "update", "transfer", "xfer", "rebuild", "superseded_box", "uninstalled", "removing", "removing_at", "proc_status", "proc_at",
                  "adopt_container", "wdtt_restore", "wdtt_recreate", "awg_load", "cmd_errors", "snap_err")
 # What is this box's own word and not the copy's, on a node it leads already: which call proxies are on Auto and the counters of
-# "Restart" and "Reset routing" (a node acts when one changes, so an old number would press the button again)
-_RESTORE_OWN = ("turn_auto", "routing_reset", "routing_reset_learned")
+# "Restart" and "Reset routing" (a node acts when one changes, so an old number would press the button again), and what became of
+# its server: moved to another one (the way back to it), removed, given to another panel
+_RESTORE_OWN = ("turn_auto", "routing_reset", "routing_reset_learned", "superseded_box", "uninstalled", "transfer", "xfer")
 _RESTORE_SECTION = {**dict.fromkeys(("custom_lists", "custom_lists_enabled", "block_catalog", "block_allow"), "routing"),
                     **dict.fromkeys(("providers", "geo_update", "mirrors", "provider_colors", "p2p_portok"), "geo"),
                     **dict.fromkeys(("turn_enabled", "enabled_turn_forks", "wdtt_raw_default", "turn_fork_colors", "turn_client_settings",
@@ -45670,50 +45684,80 @@ def restore_at_start(deps):
     put = lambda n, v: atomic_write(os.path.join(rd, n), json.dumps(v) + "\n")
 
     def gone(n):
-        with contextlib.suppress(FileNotFoundError):
+        with contextlib.suppress(OSError):
             os.unlink(os.path.join(rd, n))
+    if IN_DOCKER:                                          # docker-compose.yml puts an empty mount over each in the subscription container
+        for d in (rd, os.path.join(_backup_state_dir(deps), "backups")):
+            with contextlib.suppress(OSError):
+                os.makedirs(d, mode=0o700, exist_ok=True)
     if not os.path.isdir(rd):
         return
     if isinstance(ready := j("ready.json"), dict) and ready.get("cert"):   # agreed to at a terminal, which does not know this panel's address
-        put("ready.json", {**ready, "cert": False})
+        with contextlib.suppress(OSError):
+            put("ready.json", {**ready, "cert": False})
         with contextlib.suppress(Exception, SystemExit):       # the present files may be what does not read
             dp = dict(deps, panel_settings=_ps_full(load_json(deps["panel_settings_path"], None) or {}))
             if _restore_cert_wanted(dp):
                 _restore_cert_place(dp)
         shutil.rmtree(os.path.join(rd, "cert"), ignore_errors=True)
     moved = lambda d: [u for u in _restore_units(deps) if u[0] not in (d.get("keep") or ())]
-    ready = j("ready.json")
-    if isinstance(ready, dict):
+    ready, n = j("ready.json"), j("trying")
+    if isinstance(ready, dict) and not isinstance(n, int):     # the first start with it: how to go back is on disk before anything moves
+        n = 0
+        try:
+            _restore_rm(os.path.join(rd, "old"))
+            put("old.json", {"at": ready.get("at"), "keep": ready.get("keep") or [],
+                             "names": sorted(u for u, live in moved(ready) if os.path.lexists(live))})
+            if os.path.exists(os.path.join(rd, "open.json")):  # what the restore before this one still waits for
+                os.replace(os.path.join(rd, "open.json"), os.path.join(rd, "open.prev.json"))
+            else:
+                gone("open.prev.json")
+            put("trying", n)
+        except OSError as e:
+            gone("ready.json")
+            log(LOG_ERR, "restore: not begun, nothing has changed (%s)", e)
+            ready = n = None
+    if isinstance(ready, dict) and n >= 2:
+        gone("ready.json")                                 # the swap itself has failed twice
+    elif isinstance(ready, dict):
+        with contextlib.suppress(OSError):
+            put("trying", n + 1)
+        n = None
         _restore_swap(moved(ready), os.path.join(rd, "new"), os.path.join(rd, "old"), ready.get("names") or [])
-        put("old.json", {"at": ready.get("at"), "keep": ready.get("keep") or [],
-                         "names": sorted(u for u, _l in _restore_units(deps) if os.path.lexists(os.path.join(rd, "old", u)))})
+        _restore_baks(deps)
         if ready.get("vault"):                             # the vault opens with another panel password than the sign-in: the
             os.makedirs(_sub_dir(deps), exist_ok=True)     # next sign-in asks for that one, as after swg-passwd
             atomic_write(os.path.join(_sub_dir(deps), "vault.reset"), "restore\n")
-        was = load_json(os.path.join(rd, "old", "users.json"), None) or {}   # who was here and is not in the copy: the owner has
-        led = load_json(os.path.join(rd, "old", "nodes.json"), None) or {}
-        ros, nds = (load_json(deps[k], None) or {} for k in ("roster_path", "nodes_path"))
-        gone_, had_ = _restore_creds(was, ros, nds)
-        put("open.json", {"at": ready.get("at"), "done": {}, "found": [], "back": {}, "nodes": sorted(nds),   # just agreed to it
-                          "led": sorted(led),                # the ports that close on these were shown to the owner
-                          # its MRTT calls were on this box too, and _restore_adapt has decided which setup stays
-                          "mrtt": sorted(i for i, c in led.items() if isinstance(c, dict) and isinstance(c.get("mrtt_srv"), dict)),
-                          "gone": gone_, "had": had_})
+        was, led = (_restore_json(os.path.join(rd, "old", x)) for x in ("users.json", "nodes.json"))   # who was here and is not in the
+        ros, nds = (_restore_json(deps[k]) for k in ("roster_path", "nodes_path"))                      # copy: the owner has just agreed
+        prev = _restore_json(os.path.join(rd, "open.prev.json"))
+        wait = _restore_awaited(prev)                      # a restore before this one, and these have not come back since
+        gone_ = _restore_creds(was, ros, nds)
+        put("open.json", {"at": ready.get("at"), "done": {}, "found": [], "moved": [], "back": {}, "nodes": sorted(nds),
+                          # what is on these the old panel had arranged, and the owner has seen what changes; "whole": its roster read
+                          "led": sorted(i for i in led if i not in wait), "whole": bool(was),
+                          "rebase": "history" not in (ready.get("keep") or ()),
+                          "fresh": bool(prev.get("fresh") and wait) or not _restore_same_box(
+                              deps, (was, led), [_restore_json(os.path.join(rd, "raw", x)) for x in ("users.json", "nodes.json")]),
+                          "gone": sorted({*gone_, *(prev.get("gone") or ())})})
         put("last.json", {"made": ready.get("made"), "at": ready.get("at"), "undo": bool(ready.get("undo")), "said": False})
-        put("trying", 0)
         gone("ready.json")
         log(LOG_NOTICE, "restore: the copy of %s is in place", time.strftime("%Y-%m-%d %H:%M", time.localtime(ready.get("made") or 0)))
-    n = j("trying")
     if isinstance(n, int):
         back = j("old.json")
         if n >= 2 and isinstance(back, dict):
             shutil.rmtree(os.path.join(rd, "bad"), ignore_errors=True) if n == 2 else None
-            put("trying", 3)                               # a cut in here goes on with the way back, never with a third try
+            with contextlib.suppress(OSError):             # a full disk stops no way back: that one is renames
+                put("trying", 3)                           # a cut in here goes on with it, never with a third try
             _restore_swap(moved(back), os.path.join(rd, "old"), os.path.join(rd, "bad"), back.get("names") or [])
             shutil.rmtree(os.path.join(rd, "bad"), ignore_errors=True)
-            last = j("last.json") or {}
-            put("last.json", {**last, "failed": True, "said": False})
+            _restore_baks(deps)
+            with contextlib.suppress(OSError):
+                put("last.json", {**({"made": ready.get("made"), "at": ready.get("at")} if isinstance(ready, dict) else j("last.json") or {}),
+                                  "failed": True, "said": False})
             gone("old.json"); gone("open.json"); gone("trying")
+            with contextlib.suppress(OSError):             # what an earlier restore still waits for goes on
+                os.replace(os.path.join(rd, "open.prev.json"), os.path.join(rd, "open.json"))
             log(LOG_ERR, "restore: the panel did not start with the copy twice, so everything is back as it was before")
         else:
             put("trying", n + 1)
@@ -45739,29 +45783,70 @@ def _restore_clear(deps):
             os.unlink(_restore_dir(deps, n))
 
 
+def _restore_json(p):
+    """The JSON object at `p`; {} for a file that is missing, does not read or holds something else."""
+    try:
+        d = load_json(p, None)
+    except ValueError:                                     # bytes that are no text
+        d = None
+    return d if isinstance(d, dict) else {}
+
+
+def _restore_baks(deps):
+    """The backups the stores recover from (load_critical) are of the files that are live now, not of those that went."""
+    for p in (deps["roster_path"], deps["nodes_path"], deps["panel_settings_path"]):
+        with contextlib.suppress(OSError, ValueError):
+            for b in _state_backups(p):
+                os.unlink(b)
+            if os.path.exists(p):
+                with open(p, encoding="utf-8") as f:
+                    text = f.read()
+                json.loads(text)
+                atomic_write(p + ".bak." + str(int(time.time())), text, mode=0o600)
+
+
+def _restore_awaited(op):
+    """The nodes of a restore (open.json) that this panel has never led: they were not here before it and have not come since."""
+    return set(op.get("nodes") or ()) - set(op.get("led") or ()) - set(op.get("back") or ())
+
+
 def _restore_creds(was, now, nodes):
-    """([gone], [had]) of the devices `was` had: gone, the owner has just agreed to lose it; had, it is in the copy too, with the
-    places the owner was shown. One that was only on nodes the copy does not know is neither: it goes on there."""
+    """The devices of `was` the owner has just agreed to lose. One that was only on nodes the copy does not know is not among them: it
+    goes on there."""
     cr = lambda r: {p[k]: p for p in (r.get("peers") or {}).values() if isinstance(p, dict) for k in _CREDS if p.get(k)}
     a, b = cr(was), cr(now)
     on = lambda p: not p.get("targets") or any(isinstance(t, dict) and t.get("node") in nodes for t in p["targets"])
-    return sorted(_restore_cred(c) for c, p in a.items() if c not in b and on(p)), sorted(_restore_cred(c) for c in a if c in b)
+    return sorted(_restore_cred(c) for c, p in a.items() if c not in b and on(p))
+
+
+def restore_rebase(deps):
+    """At every start until the nodes are back: after a restore of the traffic history the counters of the copy are not carried on
+    from. What went through since would all stand on today, against today's limits; each counter's next reading is its beginning."""
+    op = _restore_json(_restore_dir(deps, "open.json"))
+    if op.get("rebase"):
+        with LEDGER.lock:
+            for k in [k for k, v in LEDGER.recs.items() if v[2] <= (op.get("at") or 0)]:
+                del LEDGER.recs[k]
 
 
 def restore_served(deps):
     """The panel serves: the restore holds. Nothing in here may stop it from serving (a full disk)."""
     try:
         _restore_served(deps)
-        _restore_open(deps)                                 # from now on it hears of every device that goes (_restore_dropped)
+        with _api_lock:
+            _restore_open(deps)                             # from now on it hears of every device that goes (_restore_dropped)
     except Exception as e:
         log(LOG_WARNING, "restore: its last notes were not written (%s)", e)
 
 
 def _restore_served(deps):
-    with contextlib.suppress(Exception):
-        os.unlink(_restore_dir(deps, "trying"))
+    for n in ("trying", "open.prev.json"):
+        with contextlib.suppress(Exception):
+            os.unlink(_restore_dir(deps, n))
     last = load_json(_restore_dir(deps, "last.json"), None)
     if isinstance(last, dict) and not last.get("said"):
+        if IN_DOCKER and os.path.isdir(_restore_dir(deps, "old", "configs")):
+            _netctl_enqueue(deps, "restart", ["sub"])       # its empty mount went with the old folder: anew over the new one
         what = time.strftime("%Y-%m-%d %H:%M", time.localtime(last.get("made") or 0))
         ev_append(deps["roster_path"], "panel", "backup", "A restore did not start; everything was put back" if last.get("failed")
                   else "Undid a restore" if last.get("undo") else "Restored from a backup", what)
@@ -45842,8 +45927,12 @@ def _restore_now(deps):
     out = []
     for p in paths:
         try:
-            out += _restore_read((p,))
-        except (BackupError, ValueError, OSError):
+            d, = _restore_read((p,))
+            if not all(isinstance(v, dict) for v in (d.values() if p == deps["nodes_path"] else [d.get("users", {}), d.get("peers", {})]
+                                                     + list((d.get("peers") or {}).values()) + list((d.get("users") or {}).values()) if p == deps["roster_path"] else ())):
+                raise ValueError                            # it reads, but the panel cannot work with it
+            out.append(d)
+        except (BackupError, ValueError, OSError, AttributeError):
             lost.add(os.path.basename(p)); out.append({})
     return out
 
@@ -45858,6 +45947,36 @@ def _restore_keep(deps):
     return ["history"] if _ledger_index_ok(here) and _ledger_index_ok(there) and ids(here)[:len(there["slots"])] == ids(there) else []
 
 
+def _restore_same_box(deps, now, copy):
+    """Does the copy come from the panel that runs here? (roster, nodes) each. Not one node id alone: a server set up again gives
+    its own node the id it had, with a new token. Not while nodes of a first restore on a new box are still awaited either."""
+    op = _restore_json(_restore_dir(deps, "open.json"))
+    if op.get("fresh") and _restore_awaited(op):
+        return False
+    token = lambda c: isinstance(c, dict) and (c.get("token_sha") or c.get("token_hash"))
+    return bool(any(set(now[0].get(k) or {}) & set(copy[0].get(k) or {}) for k in ("users", "peers"))
+                or any(token(now[1][i]) and token(now[1][i]) == token(copy[1][i]) for i in set(now[1]) & set(copy[1])))
+
+
+def _restore_address_kept(deps, nid, rec, have):
+    """The node was moved to another server since the copy: the addresses of the old one, which it has no more, stay the present ones."""
+    snap = (deps.get("node_snaps") or {}).get(nid)
+    ips = {str(x.get("ip") if isinstance(x, dict) else x).split("/")[0] for x in (snap or {}).get("node_ips") or []}
+    if not ips:
+        return
+    gone = lambda v: _ip_literal(str(v or "")) and str(v) not in ips
+    for k in ("egress_ip", "default_egress_ip", "mesh_egress_ip"):
+        if gone(rec.get(k)):
+            rec.pop(k)
+            if have.get(k):
+                rec[k] = have[k]
+    if gone(rec.get("endpoint_host")) and str(have.get("endpoint_host") or "") in ips:
+        rec["endpoint_host"] = have["endpoint_host"]
+    for n, ov in (rec.get("ifaces") or {}).items():
+        if isinstance(ov, dict) and gone(ov.get("egress_ip")):
+            ov["egress_ip"] = ((have.get("ifaces") or {}).get(n) or {}).get("egress_ip") or ""
+
+
 def _restore_adapt(deps, raw, new):
     """raw/ -> new/ (hard links; what changes is written anew) for THIS box as it is now. (now, new stores, vault to reconnect)."""
     now = _restore_now(deps)
@@ -45869,6 +45988,7 @@ def _restore_adapt(deps, raw, new):
     for n in os.listdir(raw):
         if n != "tls":
             _restore_link_tree(os.path.join(raw, n), os.path.join(new, n))
+    same_box, wait = _restore_same_box(deps, now, (r_ros, r_nodes)), _restore_awaited(_restore_json(_restore_dir(deps, "open.json")))
     homes = {d: failover_rid(now[1], i) for i, c in now[1].items() if isinstance(c, dict) for d in (c.get("mrtt_srv") or {}).get("domains") or []}
     # each key a node has and the copy has not at that place is taken off by name: an interface taken over with peers of its own
     # keeps what it is merely not sent
@@ -45880,20 +46000,32 @@ def _restore_adapt(deps, raw, new):
     for nid, rec in list(r_nodes.items()):
         if not isinstance(rec, dict):
             continue
+        have = None if nid in wait else now[1].get(nid)     # as this panel leads it; an awaited one is not led yet
         for k in _RESTORE_DROP:
             rec.pop(k, None)
         for fam in ("ifaces", "wdtt", "csqtt"):
             for ov in (rec.get(fam) or {}).values():
                 if isinstance(ov, dict):
-                    for k in ("_synced", "_drift", "adopt_foreign"):
-                        ov.pop(k, None)
-        have = now[1].get(nid)
-        for fam in ("wdtt", "csqtt") if isinstance(have, dict) else ():
+                    ov.pop("_drift", None)
+                    if isinstance(have, dict):              # what goes back is ordered. On a node this panel never led it stays a
+                        ov.pop("_synced", None)             # question to the owner instead ("Restore" or "Adopt"): its users work with
+        for n, ov in list((rec.get("csqtt") or {}).items()):  # what runs there now
+            if isinstance(ov, dict) and ov.get("adopt_foreign"):   # a take-over under way in the copy: nothing of it was ours yet
+                cur = ((have or {}).get("csqtt") or {}).get(n)
+                rec["csqtt"].pop(n)
+                if isinstance(cur, dict) and not cur.get("adopt_foreign"):
+                    rec["csqtt"][n] = cur
+        for ov in (rec.get("wdtt") or {}).values():
+            if isinstance(ov, dict):
+                ov.pop("adopt_foreign", None)
+        for fam in ("wdtt", "csqtt"):
             for n, ov in (rec.get(fam) or {}).items():
                 if isinstance(ov, dict):
                     ov.pop("restart", None)
-                    if (cur := ((have.get(fam) or {}).get(n) or {}).get("restart")):
+                    if (cur := (((have or {}).get(fam) or {}).get(n) or {}).get("restart")):
                         ov["restart"] = cur
+        if isinstance(have, dict):
+            _restore_address_kept(deps, nid, rec, have)
         for k in ("offline_said", *_RESTORE_OWN) if isinstance(have, dict) else ("offline_said",):   # what its webhooks said last
             rec.pop(k, None)
             if isinstance(have, dict) and have.get(k):
@@ -45948,9 +46080,9 @@ def _restore_adapt(deps, raw, new):
             if now[2].get(k) is not None:
                 r_ps[k] = now[2][k]
         # a new box has none yet, and the links in people's hands name this one
-        if sub and not set(now[1]) & set(r_nodes) and not (((r_ps.get("access") or {}).get("sub") or {}).get("url")):
+        if sub and not same_box and not (((r_ps.get("access") or {}).get("sub") or {}).get("url")):
             r_ps["access"] = {**(r_ps.get("access") or {}), "sub": {**((r_ps.get("access") or {}).get("sub") or {}), "url": sub}}
-    if now[0].get("users") or now[0].get("peers") or set(now[1]) & set(r_nodes):   # its own list of tokens and apps: a revoked one stays revoked
+    if same_box and "panel-settings.json" not in (deps.get("restore_lost") or ()):   # its own tokens and apps: a revoked one stays revoked
         r_ps.pop("api", None)
         if isinstance(now[2].get("api"), dict):
             r_ps["api"] = now[2]["api"]
@@ -45974,7 +46106,21 @@ def _restore_adapt(deps, raw, new):
     return now, [r_ros, r_nodes, r_ps], bool(va) and va != vb
 
 
-_RESTORE_NODE = ("name", "endpoint_host", "failover_of") + tuple(k for k in FO_NODE_FOLLOW if k not in ("default_routing", "default_routing_exit_ips", "catalog_cats", "iface_order", "turn_order"))
+_RESTORE_NODE = (tuple(sorted(_FO_NODE_LOCAL - {"id"})) + ("failover_of", "egress_ip", "awg_gen")
+                 + tuple(k for k in FO_NODE_FOLLOW if k not in ("default_routing", "default_routing_exit_ips", "iface_order", "turn_order")))
+_RESTORE_CUTS = {"ifaces": ("listen_port", "awg_params", "public_key"), "wdtt": ("listen", "stopped"), "csqtt": ("listen", "line", "stopped")}
+
+
+def _vol_cuts(roster):
+    """The users and devices of `roster` whose own or group's volume limit cuts them by the traffic counted here until now."""
+    out, nowv = set(), int(time.time())
+    recs = _vol_records(roster) if LEDGER.on else []
+    snap = _vol_snap() if recs else None
+    for kind, rid, v, _name, members in recs:
+        dn, up = _vol_used(snap, kind, rid, members, _vol_base(_vol_period(v["period"], nowv)[0], snap[4], nowv))
+        if v["at"] == "cut" and (("c" in v and dn + up >= v["c"]) or ("d" in v and dn >= v["d"]) or ("u" in v and up >= v["u"])):
+            out |= {rid} if kind == "peer" else set(members)
+    return out
 
 
 def _restore_view(now, new, links=({}, {})):
@@ -45992,19 +46138,26 @@ def _restore_view(now, new, links=({}, {})):
         p = peers(r).get(pid) or {}
         o = (users(r).get(p.get("user_id")) or {}).get("name") or ""
         return " / ".join(x for x in (o, p.get("title") or "") if x) or (p.get("pubkey") or pid)[:12]
-    dead = lambda r, p: bool(p.get("disabled") or is_expired(p, t) or (users(r).get(p.get("user_id")) or {}).get("disabled")
-                             or is_expired(users(r).get(p.get("user_id")) or {}, t))
+    cuts = {id(a_ros): _vol_cuts(a_ros), id(b_ros): _vol_cuts(b_ros)}
+    shut = lambda r, i, x: bool(x.get("disabled") or 0 < int(x.get("expiry") or 0) <= t or i in cuts[id(r)])
+    dead = lambda r, p: shut(r, p.get("id"), p) or shut(r, p.get("user_id"), users(r).get(p.get("user_id")) or {})
+    # a server that goes back to another port, key or line, or stops: the connections people have now do not reach it
+    moved = {(i, n) for i, rec in b_nodes.items() for fam, ks in _RESTORE_CUTS.items() for n, ov in ((rec or {}).get(fam) or {}).items()
+             if isinstance(ov, dict) and isinstance(cur := ((a_nodes.get(i) or {}).get(fam) or {}).get(n), dict)
+             and any((ov.get(k) and not cur.get(k)) if k == "stopped" else (cur.get(k) or "") != (ov.get(k) or "") if k == "line"
+                     else cur.get(k) and ov.get(k) and cur[k] != ov[k] for k in ks)}
     at = lambda p: {(x.get("node"), x.get("iface")): str(x.get("ip") or "").split("/")[0] for x in (p.get("targets") or []) if isinstance(x, dict)}
 
     def lost(pid):
-        """The device works now and its config would not: gone, another key, shut in the copy, or a place or address it has not there."""
+        """The device works now and its config would not: gone, another key, shut in the copy, a place or address it has not there,
+        or its server is not reached in the same way."""
         p, q = peers(a_ros)[pid], peers(b_ros).get(pid)
         if dead(a_ros, p):
             return q is None
         if q is None or dead(b_ros, q) or any((p.get(k) or "") != (q.get(k) or "") for k in ("pubkey", "psk", "wdtt_password", "csqtt_password")):
             return True
         there = at(q)
-        return any(there.get(k) != ip for k, ip in at(p).items() if k[0] in b_nodes)
+        return any(there.get(k) != ip or k in moved for k, ip in at(p).items() if k[0] in b_nodes)
     rows = []
 
     def row(k, n_now, n_copy, **lists):
@@ -46023,7 +46176,9 @@ def _restore_view(now, new, links=({}, {})):
     pa, pb = peers(a_ros), peers(b_ros)
     left = {i for i in pa if i not in pb and at(pa[i]) and not any(n in b_nodes for n, _i in at(pa[i]))}
     gone = {i for i in pa if i not in left and lost(i)}
-    again = {i for i in pa if i in pb and dead(a_ros, pa[i]) and not dead(b_ros, pb[i])}   # shut since the copy: it would work again
+    other = lambda p, q: p.get("user_id") != q.get("user_id") and any((p.get(k) or "") != (q.get(k) or "") for k in ("pubkey", "psk", "wdtt_password", "csqtt_password"))
+    # shut since the copy, or given to somebody else with a new key: with the copy's it would work again for the one who had it
+    again = {i for i in pa if i in pb and not dead(b_ros, pb[i]) and (dead(a_ros, pa[i]) or other(pa[i], pb[i]))}
     row("devices", len(pa), len(pb), left=[who(a_ros, i) for i in left], lost=[who(a_ros, i) for i in gone], back=[who(b_ros, i) for i in pb if i not in pa or i in again],
         changed=[who(b_ros, i) for i in pb if i in pa and i not in gone and i not in again and pa[i] != pb[i]])
     row("nodes", len(a_nodes), len(b_nodes), left=[nm(a_nodes, i) for i in a_nodes if i not in b_nodes],
@@ -46042,7 +46197,7 @@ def _restore_view(now, new, links=({}, {})):
     row("servers", len(sa), len(sb), kept=[sn(a_nodes, k) for k in sa if k not in sb and k[0] in b_nodes], remake=[sn(b_nodes, k) for k in anew],
         back=[sn(b_nodes, k) for k in sb if k not in sa and k not in anew],
         changed=[sn(b_nodes, k) for k in sb if k in sa and slim(sa[k]) != slim(sb[k])])
-    rules = lambda ov: {k: ov.get(k) for k in ("routing", "egress_mode", "egress_node") if ov.get(k)}
+    rules = lambda ov: {k: ov.get(k) for k in ("routing", "egress_mode", "egress_node") if ov.get(k) and ov.get(k) != "direct"}
     count = lambda s, nodes: sum(len(ov.get("routing") or []) for ov in s.values()) + sum(len(r.get("default_routing") or []) for r in nodes.values() if isinstance(r, dict) and isinstance(r.get("default_routing"), list))
     row("routes", count(sa, a_nodes), count(sb, b_nodes), changed=sorted(
         {nm(b_nodes, k[0]) for k in sb if k in sa and rules(sa[k]) != rules(sb[k])}
@@ -46173,7 +46328,7 @@ def _restore_shown(deps):
     # "already as in the backup" only when that is so of everything, named above or not; traffic and the log of events aside
     slim = lambda v, no: {k: x for k, x in v.items() if k not in no} if isinstance(v, dict) else v
     bare = lambda nodes: {i: {k: {n: slim(ov, ("_synced", "_drift", "_lastcfg", "adopt_foreign")) for n, ov in v.items()} if k == "ifaces" and isinstance(v, dict) else v
-                              for k, v in slim(rec, _RESTORE_DROP).items() if v} for i, rec in nodes.items()}
+                              for k, v in slim(rec, _RESTORE_DROP).items() if v not in (None, "", {}, [])} for i, rec in nodes.items()}
     aside = {"history", "nodes.json", *BACKUP_STATE_FILES} - {"turn-holds.json"}
     view["same"] = not (view["settings"] or any(isinstance(v, dict) for r in view["rows"] for v in r.values())) and bare(now[1]) == bare(new[1]) and all(
         _restore_equal(live, _restore_dir(deps, "new", *u.split("/"))) for u, live in _restore_units(deps) if u not in aside)
@@ -46186,10 +46341,8 @@ def _restore_ready(deps, head, vault, undo, late=False):
     new = _restore_dir(deps, "new")
     keep = _restore_keep(deps)
     names = [u for u, _l in _restore_units(deps) if u not in keep and os.path.lexists(os.path.join(new, *u.split("/")))]
-    for n in ("trying", "old.json"):                        # before the folder: half of one is never offered as a way back
-        with contextlib.suppress(OSError):
-            os.unlink(_restore_dir(deps, n))
-    _restore_rm(_restore_dir(deps, "old"))
+    with contextlib.suppress(OSError):                      # old/ stays till the start that swaps (restore_at_start): a yes that cannot
+        os.unlink(_restore_dir(deps, "trying"))             # be written must not cost the way back
     shutil.rmtree(_restore_dir(deps, "cert"), ignore_errors=True)
     if (late and os.path.isdir(_restore_dir(deps, "raw", "tls"))) or _restore_cert_wanted(deps):
         _restore_link_tree(_restore_dir(deps, "raw", "tls"), _restore_dir(deps, "cert"))
@@ -46287,6 +46440,8 @@ def restore_upload(deps, b, size, at, uid):
     if size > RESTORE_UP_MAX:
         return 413, {"ok": False, "error": "the file is too large", "code": "too_large"}
     with _RESTORE_LOCK:
+        if uid and uid == _RESTORE_PART.get("whole") and at + len(b) == size and _RESTORE.get("src") == _restore_dir(deps, "up"):
+            return 200, {"ok": True, "data": _restore_public(_RESTORE)}   # the last piece again: its reply was lost
         if _RESTORE.get("phase") in ("checking", "going"):
             return 409, {"ok": False, "error": "a restore is under way", "code": "busy"}
         if not at and not uid:
@@ -46304,7 +46459,7 @@ def restore_upload(deps, b, size, at, uid):
             f.write(b)
         if at + len(b) < size:
             return 200, {"ok": True, "data": {"id": uid, "at": at + len(b)}}
-        _RESTORE_PART["id"] = ""
+        _RESTORE_PART.update(id="", whole=uid)
         os.replace(p, _restore_dir(deps, "up"))
     return restore_open(deps, _restore_dir(deps, "up"))
 
@@ -46371,13 +46526,13 @@ def _restore_going():
 
 def _restore_open(deps):
     """What is still open since the last restore, or None: {at, nodes: those of the copy, gone: [_restore_cred] the owner agreed to
-    lose or has removed since, had: [_restore_cred] whose places the owner was shown, done: {node: [server]}, found: [device],
+    lose or has removed since, led: the nodes whose devices the owner was shown, done: {node: [server]}, found: [device],
     back: {node: when}, hidden}. Read once, at the start (restore_served), then kept in deps; changed under _api_lock."""
     if "restore_open" not in deps:
         d = load_json(_restore_dir(deps, "open.json"), None)
         d = d if isinstance(d, dict) and isinstance(d.get("done"), dict) else None
         if d:
-            deps["restore_gone"], deps["restore_had"] = frozenset(d.get("gone") or ()), frozenset(d.get("had") or ())
+            deps["restore_gone"] = frozenset(d.get("gone") or ())
             deps["restore_creds"] = _roster_creds(roster_view(deps["roster_path"])[0] or {})
             _RESTORE_WATCH[:] = [deps]
         deps["restore_open"] = d
@@ -46407,10 +46562,16 @@ def _restore_dropped(deps, roster):
         atomic_write(_restore_dir(deps, "open.json"), json.dumps(op) + "\n")
 
 
-def restore_agreed(deps, *cred):
-    """The owner saw this device under "lose access" and pressed Restore, or has removed it (or this place of it) since: a node
-    still having it does not bring it back."""
-    return bool(_restore_open(deps)) and _restore_cred(*cred) in deps["restore_gone"]
+def restore_agreed(deps, nid, ifn, cred, *at):
+    """The owner saw this device under "lose access" and pressed Restore, or has removed it (or this place of it: `at`) since: a
+    node still having it does not bring it back. Asked of each server of a node of the copy until it has been told what it should
+    have, and an hour longer; after that what it has is what this panel gave it."""
+    op = _restore_open(deps)
+    if not op or nid not in op.get("nodes", (nid,)):
+        return False
+    if ifn in [d.partition(":")[2] for d in op["done"].get(nid) or () if d[0] != "*"] and time.time() - ((op.get("told") or {}).get(nid) or 0) > 3600:
+        return False
+    return _restore_cred(cred, *at) in deps["restore_gone"]
 
 
 def turn_user_fields(fam, nid, ifn, pw, meta):
@@ -46469,6 +46630,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
     if not op or not isinstance(snap.get("interfaces"), dict) or nid not in op.get("nodes", (nid,)):   # one added since: all it has is the owner's
         return roster, False
     node, rec = nodes[nid], nodes.get(rid) or {}
+    led = nid in (op.get("led") or ())                     # …and what is on it the restored panel had seen: the owner's list was whole
     done, was, found, moved, dirty, came = set(op["done"].get(nid) or ()), len(op["back"]), [], [], False, False
     op["back"].setdefault(nid, int(time.time()))
     turn = [(fam, str(r.get("iface") or ""), r) for fam in ("wdtt", "csqtt") for r in (snap.get(fam) or []) if isinstance(r, dict) and r.get("iface")]
@@ -46480,57 +46642,92 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
     # one the copy does not know: recorded further down this sync, which an older node's partial report is not (T-17)
     todo += [(fam, ifn, r) for fam, ifn, r in turn if ifn not in (rec.get(fam + "_delete") or {})
              and (ifn in (rec.get(fam) or {}) or (rid == nid and "max_passwords" in r and "params" in r))]
-    todo = [t for t in todo if (t[0] + ":" + t[1]) not in done]
-    if todo:
+    # its users come from its own list, with their names (the importers after this), as long as it hands one up
+    todo = [t for t in todo if (t[0] + ":" + t[1]) not in done and not (t[0] and t[2].get("adopt_users"))]
+    if not led and rid == nid:
+        # a call server this panel never led goes on as it runs, at its port, on its line, stopped or not: the copy's would be an order
+        for fam, ifn, rep in turn:
+            ov, k = (rec.get(fam) or {}).get(ifn), "*" + fam + ":" + ifn
+            if k in done or not isinstance(ov, dict) or "max_passwords" not in rep or "params" not in rep:
+                continue
+            line = str(rep.get("line") or "")
+            runs = {"listen": rep.get("listen") or ov.get("listen"), "stopped": True if rep.get("stopped") else None}
+            if fam == "csqtt":
+                runs["line"] = line if _CSQTT_LINE_RE.match(line) and line != CSQTT_DEFAULT_LINE else None
+            for a, v in runs.items():
+                if (ov.get(a) or None) != v:
+                    ov.pop(a, None)
+                    if v:
+                        ov[a] = v
+                    dirty = True
+            todo.append(("", k, None))
+    if todo and not (led and op.get("whole")):
         peers, book = roster.get("peers") or {}, None
-        known = {p[k]: i for i, p in peers.items() if isinstance(p, dict) for k in _CREDS if p.get(k)}
-        for fam, ifn, rep in todo:
+        known = {}
+        for i, p in peers.items():
+            for c in (p[k] for k in _CREDS if p.get(k)) if isinstance(p, dict) else ():
+                known.setdefault(c, []).append(i)
+        for fam, ifn, rep in [t for t in todo if t[2] is not None]:
             new, said = [], {}
             if fam:
                 pws = rep.get("passwords") if isinstance(rep.get("passwords"), dict) else {}
                 new = [(str(pw), turn_user_fields(fam, rid, ifn, str(pw), m)) for pw, m in sorted(pws.items()) if pw]
-                for _pw, f in new:
-                    f["title"] = ifn if f["title"] == "adopted" else f["title"]
+                for pw, f in new:                          # the node sends no names
+                    if f["title"] == "adopted":
+                        f["title"] = (ifn + " " + str((pws[pw] if isinstance(pws[pw], dict) else {}).get("ip") or "")).strip()[:60]
             elif not rep.get("onboarded"):                 # an add-only interface drops nothing it is merely not sent
                 kind, retired = iface_kind(deps, nodes, deps.get("node_snaps") or {}, nid, ifn), set((rec.get("retire") or {}).get(ifn) or ())
                 for p in rep.get("peers") or []:
                     pk = str((p or {}).get("public_key") or "").strip()
                     ip = str((p or {}).get("allowed_ips") or "").split(",")[0].split("/")[0].strip()
+                    ip = ip if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){3}", ip) else ""      # "(none)": a peer without an address
                     psk = str((p or {}).get("preshared_key") or "").strip()
                     if pk and pk not in retired:
                         new.append((pk, {"pubkey": pk, "psk": "" if psk in ("none", "(none)") else psk, "user_id": None,
                                          "title": (str(p.get("name") or "").strip() or ip or ifn)[:60],
                                          "targets": [{"node": rid, "iface": ifn, "type": kind, "ip": ip}]}))
                         said[pk] = [str(c).strip() for c in str(p.get("allowed_ips") or "").split(",")[1:] if str(c).strip()]
+            here = lambda i: next((t for t in peers[i].get("targets") or [] if isinstance(t, dict) and (t.get("node"), t.get("iface")) == (rid, ifn)), None)
+            pick = {c: next((i for i in known.get(c) or () if here(i)), (known.get(c) or [None])[0]) for c, _f in new}   # one password
+            own = {i for i in pick.values() if i}                                          # may be good on two servers, for two devices
             for cred, f in new:
-                pid, ip = known.get(cred), f["targets"][0]["ip"]
-                if not no_ctrl(cred) or restore_agreed(deps, cred) or restore_agreed(deps, cred, rid, ifn):
+                pid, ip = pick[cred], f["targets"][0]["ip"]
+                if not no_ctrl(cred) or restore_agreed(deps, nid, ifn, cred) or restore_agreed(deps, nid, ifn, cred, rid, ifn):
                     continue
+                chg = {}
                 if pid:
-                    # The copy knows the device, but not here or at another address, and nobody was shown that: it works here now
-                    here = [t for t in peers[pid].get("targets") or [] if isinstance(t, dict) and (t.get("node"), t.get("iface")) == (rid, ifn)]
-                    if _restore_cred(cred) in deps["restore_had"] or (here and (not ip or str(here[0].get("ip") or "").split("/")[0] == ip)):
+                    # The copy knows the device, but not here, at another address or with another pre-shared key, and nobody was
+                    # shown that: as it is on the node it works now
+                    at = here(pid)
+                    if not at:
+                        chg["targets"] = (peers[pid].get("targets") or []) + f["targets"]
+                    elif ip and str(at.get("ip") or "").split("/")[0] != ip:
+                        chg["targets"] = [dict(t, ip=ip) if t is at else t for t in peers[pid]["targets"]]
+                    if f["psk"] and f["psk"] != peers[pid].get("psk"):
+                        chg["psk"] = f["psk"]
+                    if not chg:
                         continue
+                holds = [i for i, q in peers.items() if ip and i != pid and i not in own and isinstance(q, dict)
+                         and any(isinstance(t, dict) and (t.get("node"), t.get("iface"), str(t.get("ip") or "").split("/")[0]) == (rid, ifn, ip)
+                                 for t in q.get("targets") or [])]
+                if nid != rid and set(holds) & {*op["found"], *(op.get("moved") or ()), *found, *moved}:
+                    continue                               # the primary has said who has this address; a failover node may be behind
                 roster = roster_own(deps["roster_path"], roster)
                 peers = roster["peers"]
                 book = p2p_book(roster) if book is None else book
-                for qid, q in list(peers.items()) if ip else ():
-                    # its address was given to this device since the copy: the one that works now keeps it
-                    left = [t for t in q.get("targets") or [] if not (t.get("node") == rid and t.get("iface") == ifn
-                                                                      and str(t.get("ip") or "").split("/")[0] == ip)]
-                    if qid != pid and len(left) != len(q.get("targets") or []):
-                        peer_set(roster, qid, {"targets": left}, int(time.time()), book=book)
-                        ev_append(deps["roster_path"], "peer", qid, "Its address belongs to a device found on the node", peer_label(roster, q), nid + "/" + ifn)
+                for qid in holds:                          # its address was given to this device since the copy: the one that works now keeps it
+                    q = peers[qid]
+                    peer_set(roster, qid, {"targets": [t for t in q["targets"] if (t.get("node"), t.get("iface")) != (rid, ifn)]}, int(time.time()), book=book)
+                    ev_append(deps["roster_path"], "peer", qid, "Its address belongs to a device found on the node", peer_label(roster, q), nid + "/" + ifn)
                 if pid:
-                    rest = [t for t in peers[pid].get("targets") or [] if not (isinstance(t, dict) and (t.get("node"), t.get("iface")) == (rid, ifn))]
-                    rec_p = peer_set(roster, pid, {"targets": rest + f["targets"]}, int(time.time()), book=book)
+                    rec_p = peer_set(roster, pid, chg, int(time.time()), book=book)
                     moved.append(pid)
                     ev_append(deps["roster_path"], "peer", pid, "Works on the node in another way than in the backup: kept so", peer_label(roster, rec_p), nid + "/" + ifn)
                     continue
                 pid = gen_id()
                 while pid in peers:
                     pid = gen_id()
-                known[cred] = pid
+                known.setdefault(cred, []).append(pid)
                 nets = said.get(cred) or []
                 if nets:                                   # networks behind it
                     ok, no = network_routes_clean(roster, f, nets, {rid: snap})
@@ -46541,13 +46738,13 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
         if found or moved:
             roster_save(deps["roster_path"], roster)
     if "*exits" not in done:                               # a failover node's own too: its accounts and configs are not the primary's
-        dirty = restore_keep_exits(node, (snap.get("exits") or []) + (snap.get("exits_kept") or []))
+        dirty = restore_keep_exits(node, (snap.get("exits") or []) + (snap.get("exits_kept") or [])) or dirty
         todo.append(("", "*exits", None))
     nports = len(op.get("ports") or [])
     if "*ports" not in done:
         # ports opened since the copy close with this very sync: the panel does not know where they led. Said on the page
         have = {(r["port"], x) for _i, _p, r in forwards_on(roster, rid) for x in _fwd_protos(r["proto"])}
-        said = v if isinstance(v := (snap.get("fwd") or {}).get("rows"), list) and nid not in (op.get("led") or ()) else []
+        said = v if isinstance(v := (snap.get("fwd") or {}).get("rows"), list) and not led else []
         for r in said:
             if isinstance(r, dict) and r.get("st") == "open" and type(r.get("port")) is int and any((r["port"], x) not in have for x in _fwd_protos(r.get("proto"))):
                 if [rid, r["port"]] not in op.setdefault("ports", []):
@@ -46559,11 +46756,11 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
         # lead before is asked for its own setup, at every sync until it has come (_mcalls_reply), and that one counts, not the
         # copy's: nobody was shown the difference. Settled when it is here AND a server of it has been seen; till then no "remove"
         brought = op.setdefault("brought", [])
-        got = restore_mrtt_conf(mconf) if st.get("on") and nid not in (op.get("mrtt") or ()) and nid not in brought else {}
+        got = restore_mrtt_conf(mconf) if st.get("on") and not led and nid not in brought else {}
         if got:
             live = (node.get("mrtt_srv") or {}).get("live")
             # a failover node's setup is its primary's, copied over at every sync: there too, unless that one has its own say
-            for t in (node,) if rid == nid or rid in brought or rid in (op.get("mrtt") or ()) else (node, rec):
+            for t in (node,) if rid == nid or rid in brought or rid in (op.get("led") or ()) else (node, rec):
                 t["mrtt_srv"] = dict(got, **({"live": live} if live == got["domains"][0] else {}))
             brought.append(nid)
             dirty = came = True
@@ -46572,17 +46769,28 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
                 if isinstance(r, dict) and failover_rid(nodes, o) not in (rid, *brought) and o not in brought and set(r.get("domains") or ()) & set(got["domains"]):
                     c.pop("mrtt_srv")
                     ev_append(deps["roster_path"], "node", o, "Its name for MRTT calls is on another node now", c.get("name") or o, got["domains"][0])
-        if got is not None and (not st.get("on") or _mcalls_here(rec) or any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or [])):
+        # (and where this panel led the node and it had no setup, there is none to wait for)
+        if got is not None and (led and not isinstance(node.get("mrtt_srv"), dict) or not st.get("on") or _mcalls_here(rec) or any(isinstance(r, dict) and r.get("line") == "mrtt" for r in snap.get("csqtt") or [])):
             todo.append(("", "*mrtt", None))
     if dirty:                                              # before the word that it is done: a crash between the two asks again
         nodes_save(deps["nodes_path"], nodes)
+    todo = [t for t in todo if not (t[0] and not t[2].get("passwords"))]   # one that names nobody may only be unable to read its list now
     if todo or came or len(op["back"]) != was:
         op["done"][nid] = sorted(done | {("" if ifn[0] == "*" else fam + ":") + ifn for fam, ifn, _r in todo})
+        op.setdefault("told", {})[nid] = int(time.time())
         op["found"] += found
+        op.setdefault("moved", []).extend(moved)
         if found or came or dirty or len(op.get("ports") or []) != nports:
             op.pop("hidden", None)                         # the owner put the notice away before this was known
         atomic_write(_restore_dir(deps, "open.json"), json.dumps(op) + "\n")
     return roster, dirty
+
+
+def restore_lists_wait(deps, nid):
+    """The first hour after a restore on a new box: a node deletes every site list that a manifest does not name, and this panel is
+    still downloading them. An empty manifest deletes nothing, so the node goes on with its own until all are here."""
+    op = _restore_open(deps)
+    return bool(op) and nid in op.get("nodes", (nid,)) and nid not in (op.get("led") or ()) and time.time() - (op.get("at") or 0) < 3600
 
 
 def restore_mrtt_settled(deps, nid):
@@ -46596,12 +46804,12 @@ def restore_mrtt_settled(deps, nid):
 def restore_open_view(deps):
     """For the page: the nodes and whether each has reported since the restore, and the devices found on them."""
     op = _restore_open(deps)
-    if not op or op.get("hidden"):
+    nodes = nodes_load(deps["nodes_path"])
+    if not op or (op.get("hidden") and not any(i in nodes and i not in op["back"] for i in op.get("nodes") or ())):   # hidden, once all are back
         return None
     roster = roster_view(deps["roster_path"])[0]
     peers = roster.get("peers") or {}
-    left = [peers[i] for i in op["found"] if i in peers and not peers[i].get("user_id")]
-    nodes = nodes_load(deps["nodes_path"])
+    left = [peers[i] for i in op["found"] if i in peers and not peers[i].get("user_id") and peers[i].get("targets")]
     nm = lambda i: str((nodes.get(i) or {}).get("name") or i)
     # who gets their calls from the server is on the panel alone: a copy older than that choice has none
     again = [nm(i) for i in op.get("brought") or [] if failover_rid(nodes, i) == i and _mcalls_here(nodes.get(i))
@@ -46687,18 +46895,23 @@ def restore_api_post(path, body, deps):
         with _RESTORE_LOCK:
             if r["phase"] != "shown":
                 return 409, {"ok": False, "error": "nothing to restore", "code": "busy"}
-            with _api_lock:
-                no = _restore_waits(deps)
-                if no:
-                    return 409, no
-                view, hs, vault = _restore_shown(deps)
-                if hs != body.get("hash"):
-                    r.update(view=view, hash=hs, vault=vault)
-                    return 409, {"ok": False, "error": "something changed meanwhile", "code": "changed", "data": _restore_public(r)}
-                _restore_ready(deps, r["head"], vault, r["undo"])
-                if vault:
-                    rotate_session_secret(deps["roster_path"])   # from the new start on: this one still answers the waiting page
-                r["phase"] = "going"
+            r["phase"], yes = "going", False                    # at once: a page whose request was cut off must not read "shown"
+            try:
+                with _api_lock:
+                    no = _restore_waits(deps)
+                    if no:
+                        return 409, no
+                    view, hs, vault = _restore_shown(deps)
+                    if hs != body.get("hash"):
+                        r.update(view=view, hash=hs, vault=vault, phase="shown")
+                        return 409, {"ok": False, "error": "something changed meanwhile", "code": "changed", "data": _restore_public(r)}
+                    _restore_ready(deps, r["head"], vault, r["undo"])
+                    yes = True
+                    if vault:
+                        rotate_session_secret(deps["roster_path"])   # from the new start on: this one still answers the waiting page
+            finally:
+                if not yes:
+                    r["phase"] = "shown"
         _RESTART.set()
         return 200, {"ok": True, "data": _restore_public(r)}
     return 404, {"ok": False, "error": "not found", "code": "not_found"}
@@ -46726,7 +46939,10 @@ def restore_cmd(argv):
     st = os.stat(sd)
     if os.geteuid() == 0 and st.st_uid and not IN_DOCKER:   # every file made here belongs to the panel's own account
         os.setgroups([st.st_gid]); os.setgid(st.st_gid); os.setuid(st.st_uid)
-    lk = os.open(os.path.join(sd, ".panel.lock"), os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    try:
+        lk = os.open(os.path.join(sd, ".panel.lock"), os.O_WRONLY | os.O_CREAT | os.O_CLOEXEC, 0o600)
+    except OSError as e:
+        raise SystemExit("cannot write in %s: %s. Run it as root." % (sd, e.strerror))
     try:
         fcntl.flock(lk, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except OSError:
@@ -46736,7 +46952,9 @@ def restore_cmd(argv):
     try:
         with contextlib.suppress(Exception):                # the present nodes.json may be what does not read
             no = _restore_waits(deps)
-            if no:
+            if no and no["code"] == "transfer":             # it may never end, and only a running panel can cancel it
+                print("  Note: %s (%s). That goes on." % (no["error"], no["say"]))
+            elif no:
                 raise SystemExit("Not now: %s." % no["error"])
         with f, os.fdopen(os.open(up, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as o:
             shutil.copyfileobj(f, o, 1 << 20)
@@ -46767,7 +46985,11 @@ def restore_cmd(argv):
         print("  Encryption of saved configs was set up after this backup: configs saved since then will be gone.")
     if vault:
         print("  You will sign in again with this panel's password; then the panel asks once for the old panel's password or the encryption key.")
-    if input("Restore? Type yes: ").strip().lower() != "yes":
+    try:
+        yes = input("Restore? Type yes: ")
+    except EOFError:                                       # no terminal to answer at
+        yes = ""
+    if yes.strip().lower() != "yes":
         _restore_clear(deps)
         raise SystemExit("Nothing has changed.")
     _restore_ready(deps, head, vault, False, late=True)
@@ -48437,6 +48659,7 @@ def main():
     # SIGTERM (systemctl stop/restart, update.sh, docker stop) writes its open state first: without it every graceful
     # restart moved the last partial bucket into the next one — and, near midnight, the day's tail into the next day.
     LEDGER.start(Handler.deps)
+    restore_rebase(Handler.deps)
     backup_init(Handler.deps)                          # the nightly copies, and what a cut-off making left behind
     # Volume limits (docs/LIMITS-PLAN.md §3.5): the first verdicts before the listener takes a sync — a restart must not let a
     # cut device back on for a tick — then every VOL_TICK_S.

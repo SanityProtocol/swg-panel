@@ -332,8 +332,8 @@ def d_panel_address(p, tok, d):
     """panel-address asks the panel at the new address with the node's own key, naming the exits made on the node."""
     v, fp = posture(p)
     wr(os.path.join(d, "exits", "0a1b2c3d.json"), json.dumps({"device": "wgx-0a1b2c3d", "provider": "warp"}))
-    return (PRE + fn("bootstrap.sh", "panel_req") + fn("bootstrap.sh", "_pa_exits") + fn("bootstrap.sh", "_pa_ask")
-            + 'PA_URL="%s"; _pa_verify="%s"; PA_PIN="%s"; _pa_ask "%s" "%s"\n' % (URL, v, fp, tok, d))
+    return (PRE + fn("bootstrap.sh", "panel_req") + fn("bootstrap.sh", "_pa_exits") + fn("bootstrap.sh", "_pa_stored") + fn("bootstrap.sh", "_pa_ask")
+            + '_pa_state=none; PA_URL="%s"; _pa_verify="%s"; PA_PIN="%s"; _pa_ask "%s" "%s"\n' % (URL, v, fp, tok, d))
 
 def d_node_rename(p, tok, d):
     v, fp = posture(p)

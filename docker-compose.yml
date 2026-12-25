@@ -55,6 +55,7 @@ services:
     environment:
       PANEL_USER: "${PANEL_USER:-admin}"
       PANEL_PASSWORD: "${PANEL_PASSWORD:?set PANEL_PASSWORD in .env}"
+      SWG_BACKUPS_HIDDEN: "1"             # the nightly copies are made only here, where swg-sub below has the empty mounts over them
       PANEL_DOMAIN: "${PANEL_DOMAIN:-localhost}"
       # The subscription page's own hostname. When set (and TLS is a real mode) the entrypoint issues swg-sub its
       # OWN cert for this name into ./data/sub-tls — the direct-TLS sub then serves HTTPS instead of 525'ing behind

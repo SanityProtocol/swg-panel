@@ -953,6 +953,9 @@ in
       systemd.tmpfiles.rules = [
         "d ${etcDir} 0755 root root -"
         "d ${stateDir} 0755 root root -"
+        "d ${stateDir}/configs 0700 root root -"   # swg-sub has an empty mount over each of these three, and its state is
+        "d ${stateDir}/backups 0700 root root -"   # read-only: a place that is not there yet keeps it from starting
+        "d ${stateDir}/restore 0700 root root -"
         "d ${cfg.statsDir} 0755 root root -"
         "d ${cfg.subTlsDir} 0755 root root -"
       ]
@@ -986,6 +989,7 @@ in
         environment = {
           PANEL_USER = cfg.user;
           PANEL_DOMAIN = cfg.domain;
+          SWG_BACKUPS_HIDDEN = "1";   # swg-sub below has empty mounts over the panel's nightly copies
           SUB_DOMAIN = subDomain;
           # ⚠️ This is the whole of "disable the bundled acme.sh" (D7): nothing in the image reaches
           # for a certificate, and security.acme owns them instead. But that is TWO cases, not one.

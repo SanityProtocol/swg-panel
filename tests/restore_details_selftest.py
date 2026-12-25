@@ -24,13 +24,13 @@ PLANTS = {
     "zone": ('    env.pop("TZ", None)', "    pass"),
     "empty": ("if not os.path.getsize(os.path.join(root, n)):", "if False:"),
     "nobody": ('more += [("users.json", r_ros)] if not r_ros else []', "more += []"),
-    "newer": ('if head["format"] > BACKUP_FORMAT or _ver_ahead(head["version"], VERSIONS.get("panel") or ""):', 'if head["format"] > BACKUP_FORMAT:'),
+    "newer": ('if head["format"] > BACKUP_FORMAT or not newer and _ver_ahead(head["version"], VERSIONS.get("panel") or ""):', 'if head["format"] > BACKUP_FORMAT:'),
     "killed": ("        if r.returncode < 0: ", "        if False: "),
     "history": ('return ["history"] if _ledger_index_ok(here)', "return [] if _ledger_index_ok(here)"),
-    "own": ('_RESTORE_OWN = ("turn_auto", "routing_reset", "routing_reset_learned")', '_RESTORE_OWN = ("turn_auto",)'),
+    "own": ('_RESTORE_OWN = ("turn_auto", "routing_reset", "routing_reset_learned", ', '_RESTORE_OWN = ("turn_auto", '),
     "press": ('                        ov["restart"] = cur', "                        pass"),
     "holds": ('if held[0] or held[1] else []', "if False else []"),
-    "suburl": ("        if sub and not set(now[1])", "        if False and not set(now[1])"),
+    "suburl": ("        if sub and not same_box", "        if False and not same_box"),
     "addonly": ("(off.get(nid) or {}).get(n, []))", "[])"),
     "filled": ('                    x["profile"] = own[x["id"]]["profile"]', "                    pass"),
     "unfilled": ('            have[xid]["kept"] = "listed" ', '            pass '),
@@ -44,10 +44,9 @@ PLANTS = {
     "nodeset": ("for k in _RESTORE_NODE)])", 'for k in ("name", "endpoint_host"))])'),
     "defaults": ("    a_ps, b_ps = _ps_full(a_ps), _ps_full(b_ps) ", "    pass "),
     "leftdev": ("left = {i for i in pa if i not in pb and at(pa[i])", "left = {i for i in pa if False and at(pa[i])"),
-    "place": ('_restore_cred(cred) in deps["restore_had"] or (here', 'True or (here'),
-    "had": ('if _restore_cred(cred) in deps["restore_had"] or (here', "if (here"),
+    "place": ('chg["targets"] = (peers[pid].get("targets") or []) + f["targets"]', 'chg["targets"] = f["targets"]'),
     "dropped": ("    if op and gone:", "    if False:"),
-    "moved": ("restore_agreed(deps, cred) or restore_agreed(deps, cred, rid, ifn):", "restore_agreed(deps, cred):"),
+    "moved": ("restore_agreed(deps, nid, ifn, cred) or restore_agreed(deps, nid, ifn, cred, rid, ifn):", "restore_agreed(deps, nid, ifn, cred):"),
     "added": (' or nid not in op.get("nodes", (nid,)):   # one added since', ":   # one added since"),
     "askadded": ('st.get("on") and nid in op.get("nodes", (nid,)) and', 'st.get("on") and'),
     "hidden": ('            op.pop("hidden", None) ', "            pass "),
@@ -287,7 +286,12 @@ P.Handler.deps = D
 sn = {"interfaces": {}, "mrtt_calls": {"on": True}, "csqtt": []}
 check("…and it is not asked for a setup of its own", P._mcalls_reply(P.roster_view(D["roster_path"])[0], nd, "n5", "n5", sn) != {"ask": 1})
 P.restore_api_post("/api/backup/hide", {}, D)
-check("“Hide” puts the notice away", P.restore_open_view(D) is None)
+check("“Hide” leaves the list of nodes, and the command for them, while one is still away", bool(P.restore_open_view(D)))
+report(D, rep(wg("K1", "10.8.0.2")))
+P.restore_api_post("/api/backup/hide", {}, D)
+check("…and puts the notice away once all are back", P.restore_open_view(D) is None)
+D = restored(base(), EMPTY); P.restore_api_post("/api/backup/hide", {}, D)
+nd = P.nodes_load(D["nodes_path"]); nd["n5"] = {"id": "n5", "name": "later", "ifaces": {"awg0": {}}}; P.nodes_save(D["nodes_path"], nd)
 report(D, rep(wg("K1", "10.8.0.2"), wg("K7", "10.8.0.77", ",192.168.5.0/24")))
 got = P.restore_open_view(D)
 check("…until a node brings something new", bool(got) and got["found"]["n"] == 1, got)

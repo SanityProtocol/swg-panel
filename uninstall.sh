@@ -454,9 +454,9 @@ rm_panel(){
     # finds its own login, certificate, address and node name and comes back as the same panel. Secrets that are not
     # its identity still go: stored client configs, the panel's ssh dir, the Cloudflare tokens in install.conf (the
     # Docker path strips the same from .env), and the ufw record whose rules were removed just above.
-    rmrf /var/lib/swg-panel/.ssh /var/lib/swg-panel/configs /etc/swg-panel/ufw-added
+    rmrf /var/lib/swg-panel/.ssh /var/lib/swg-panel/configs /var/lib/swg-panel/restore /etc/swg-panel/ufw-added
     [ -f /etc/swg-panel/install.conf ] && run sed -i -E 's/^(CF_TOKEN|CF_ORIGIN_TOKEN)=.*/\1=/' /etc/swg-panel/install.conf
-    _kept=""; [ -d /var/lib/swg-panel ] && _kept="/var/lib/swg-panel (users, peers, nodes)"
+    _kept=""; [ -d /var/lib/swg-panel ] && _kept="/var/lib/swg-panel (users, peers, nodes, the nightly backups)"
     [ -d /etc/swg-panel ] && _kept="${_kept:+$_kept and }/etc/swg-panel (its login, certificate and address)"
     [ -n "$_kept" ] && { ok "Kept $_kept — a re-install comes back as this same panel, and its nodes keep syncing"
                          KEPT_DATA+=("the panel's data — $_kept"); }   # …and the SUMMARY says so (a log's tail is read alone)

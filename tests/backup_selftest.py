@@ -41,10 +41,10 @@ S = os.path.join(T, "state")
 FILES = {"users.json": json.dumps({"users": {"u1": {}, "u2": {}}, "peers": {"p1": {}, "p2": {}, "p3": {}}}),
          "nodes.json": json.dumps({"n1": {"name": "msk", "create": {"awg9": {}}}}), "panel-settings.json": "{}",
          "events.jsonl": '{"eid":1}\n', "turn-ips.json": "{}", "subs/vault.json": '{"salt":"x"}', "subs/users.json": "{}",
-         "subs/blobs/u1.json": "{}", "history/index.json": "[]", "history/base.bin": "B" * 5000, "history/day-2026-12.bin": "D" * 100,
+         "subs/blobs/u1.json": "{}", "history/index.json": "[]", "history/diag.json": "{}", "history/base.bin": "B" * 5000, "history/day-2026-12.bin": "D" * 100,
          "history/" + time.strftime("fine-%Y-%m-%d.bin"): "F" * 50}
 NOT = {"session.key": "k", "2fa.json": "{}", "users.json.bak.1": "{}", "subs/serve.json": "{}", "subs/vault.reset": "", "history/base.bin.prev": "x",
-       "history/fine-2020-01-01.bin": "old", "history/diag.json": "{}", "netctl/queue/x": "x", "subs/blobs/evil.sh": "x"}
+       "history/fine-2020-01-01.bin": "old", "netctl/queue/x": "x", "subs/blobs/evil.sh": "x"}
 for n, t in {**FILES, **NOT}.items():
     os.makedirs(os.path.dirname(os.path.join(S, n)), exist_ok=True)
     open(os.path.join(S, n), "w").write(t)
