@@ -54,7 +54,7 @@ PLANTS = {
                  '    return ["CONNMARK", "--set-mark", T]'),
     "savemark": ("noded", '    return ["--nfmask", "%#010x" % RBL_KEEP, "--ctmask", "%#010x" % RBL_KEEP] if _RBL["mask"] else []',
                  '    return []'),
-    "uncat": ("noded", '    return ["and", "%#010x" % RBL_KEEP] if _RBL["mask"] else []', '    return []'),
+    "uncat": ("noded", '    return ["and", "%#010x" % keep] if keep != 0xffffffff else []', '    return []'),
     "sweep": ("noded", '_RBL = {"on": False, "mask": False, "nft": None, "rsig": None, "swept": False, "live": ()}',
               '_RBL = {"on": False, "mask": False, "nft": None, "rsig": None, "swept": True, "live": ()}'),
     "live": ("noded", "                _rbl_live.append(line)\n", "                pass\n"),

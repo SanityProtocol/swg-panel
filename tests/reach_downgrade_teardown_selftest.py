@@ -208,7 +208,9 @@ def fstart(able, installed="swg_portfwd"):
 check("⚠️ a build that cannot close them: the table goes, then the ip rule until there is none",
       fstart(False) == (0, ["delete table ip swg_portfwd", "ip rule del pref 6879", "ip rule del pref 6879"]), fstart(False))
 check("a build that can: nothing touched", fstart(True) == (0, []), fstart(True))
-check("no such table: nothing touched", fstart(False, "swg_reach") == (0, []), fstart(False, "swg_reach"))
+check("the table gone already: the ip rule goes all the same", [l for l in fstart(False, "")[1] if l.startswith("ip rule")] == ["ip rule del pref 6879"] * 2, fstart(False, ""))
+check("uninstall.sh closes them whatever it keeps, and a node converted to Docker leaves none behind",
+      all("nft delete table ip swg_portfwd" in t and "ip rule del pref 6879" in t for t in (uni[uni.find("\nrm_node(){"):], lib[lib.find("lc_teardown_baremetal(){"):lib.find("noded_portfwd_sweep_dropin(){")])), "")
 check("`def reconcile_portfwd` is defined at the start of a line in swg-noded", re.search(r"^def reconcile_portfwd\(", noded, re.M) is not None)
 
 print("\n[5] the capability it asks about is real")

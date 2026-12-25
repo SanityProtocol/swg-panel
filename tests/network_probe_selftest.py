@@ -50,8 +50,8 @@ N = load("swgnoded", NODED)
 
 if PERTURB:
     _chk = N.net_probe_check
-    def _waved(cfg, req, desired):
-        ref, ctx = _chk(cfg, req, desired)
+    def _waved(cfg, req, desired, fwd=None):
+        ref, ctx = _chk(cfg, req, desired, fwd)
         if ref is not None and ref.get("verdict") == "not_carried":
             return None, {"id": req.get("id"), "iface": req.get("iface"), "pubkey": req.get("pubkey"),
                           "addr": req.get("addr"), "port": req.get("port"), "prefix": "", "src": "10.8.0.1"}

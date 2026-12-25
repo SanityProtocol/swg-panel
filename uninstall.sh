@@ -797,6 +797,9 @@ rm_node(){
   rmrf $SD/"swg-relay@.service" $SD/swg-relay.slice /etc/swg-panel/relay
   rmrf /run/swg-relay-*.sock   # its status sockets: outside the unit's RuntimeDirectory, unlinked only at a relay's next start
   if [ -e $SD/swg-noded.service ]; then run systemctl disable --now swg-noded; fi
+  # The open ports, whatever is kept below: with swg-noded gone nothing could ever close them, and the sweep of the datapath is
+  # skipped when an interface stays. A connection already open lasts until it ends.
+  run sh -c 'nft delete table ip swg_portfwd >/dev/null 2>&1; while ip rule del pref 6879 2>/dev/null; do :; done; true'
   # The SOCKS5 exits' tunnels (hev-socks5-tunnel, swg-noded's own transient units in swg-exit.slice — SOCKS5-EXIT-PLAN
   # §6.4): after swg-noded, which would make them again. Their binary and configs go with /var/lib/swg-noded below; the
   # slice's CPU cap was --runtime and dies with it. (A Docker node's hev is a child of its container.) The MASQUE exits' usque

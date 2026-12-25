@@ -89,8 +89,8 @@ PLANTS = {   # name: (file, old text, planted text)
     "fail-twice":    ("node", '{k: now + P2PFWD_DRAIN_S for k in _P2PFWD["rows"] | cur}', '{k: now + P2PFWD_DRAIN_S for k in _P2PFWD["rows"]}'),
     "inforce-anydnat": ("node", 'r"\\bdnat (?:ip )?to |\\bdrop\\b" if not rows else r"\\bdnat (?:ip )?to "', 'r" drop" if not rows else r" dnat "'),
     "drain-none":    ("node", '        gone.update({k: now + P2PFWD_DRAIN_S for k in _P2PFWD["rows"] - cur})\n', ''),
-    "drain-pass":    ("node", '        L.append("    ct direction reply ct status dnat meta l4proto { tcp, udp } ip saddr . th sport @gone drop")',
-                      '        L.append("    ct direction reply ct status dnat meta l4proto { tcp, udp } ip saddr . th sport @gone counter")'),
+    "drain-pass":    ("node", 'ct status dnat ct mark and %#x == 0x0 meta l4proto { tcp, udp } ip saddr . th sport @gone drop" % PORTFWD_BIT)',
+                      'ct status dnat ct mark and %#x == 0x0 meta l4proto { tcp, udp } ip saddr . th sport @gone counter" % PORTFWD_BIT)'),
     "drain-stays":   ("node", '        gone = {k: t for k, t in _P2PFWD["gone"].items() if t > now and k not in cur}', '        gone = {k: t for k, t in _P2PFWD["gone"].items() if t > now}'),
     "fill-dup":      ("panel", "        clash = {n for n in ns - ys if v in on.get(n, ())} if ok else set()", "        clash = set()"),
     "fill-fleetwide": ("panel", "        clash = {n for n in ns - ys if v in on.get(n, ())} if ok else set()",
@@ -368,7 +368,7 @@ def node_checks(src, ok):
     m.NODE_NET = "host"
     # [2]
     d0, d1 = m._p2p_nft("direct", [], ["eth0"], [], True), m._p2p_nft("direct", [], ["eth0"], [], True, fwdin=True)
-    line = '    ct status dnat iifname { "eth0" } return'
+    line = '    ct status dnat ct mark and 0x20000000 == 0x0 iifname { "eth0" } return'      # (not an open port's: its Block holds)
     ok(line in d1 and line not in d0 and d1.replace(line + "\n", "") == d0,
        "[2] direct: the exemption only while devices are forwarded — otherwise today's text exactly")
     ok(line in d1 and d1.index(line) > d1.index("chain guard") and d1.index(line) == d1.index("    ct direction reply return", d1.index("chain guard")) + len("    ct direction reply return\n"),
