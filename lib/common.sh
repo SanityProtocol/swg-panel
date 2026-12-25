@@ -612,6 +612,52 @@ PY
   fi
   echo; node_reconfig_block "$([ "$m" = docker ] && echo docker || echo baremetal)" "$_SUM_DDIR"
 }
+restart_facts_text(){   # does this server wait for a restart? The text swg-noded, the panel and the Docker helper run too
+  cat <<'EOF'
+# Does this server wait for a restart? One line: "kernel=<the kernel it starts>" or "system"; nothing = no.
+# The same text, byte for byte, in lib/common.sh, swg-noded, swg-panel-server and docker/swg-netctl-docker.
+R="${SWG_RB_ROOT:-}"; m="$R/run/reboot-required"; cur=; ct=; new=
+{ read -r cur < "$R/proc/sys/kernel/osrelease"; } 2>/dev/null
+[ -e "$R/run/systemd/container" ] && ct=1       # a container of its own kind (LXC, OpenVZ): the kernel is its host's
+newest(){ # $new: the newest kernel with its image in /boot, when newer than the running one; $1: and put there since then
+  new=
+  for d in "$R"/lib/modules/*; do
+    k="${d##*/}"; f="$R/boot/vmlinuz-$k"; [ -e "$f" ] || continue
+    [ -z "$1" ] || [ "$(stat -c %Z "$f" 2>/dev/null || echo 0)" -ge "$1" ] || continue
+    new="$(printf '%s\n' "$new" "$k" | sort -V | tail -n 1)"
+  done
+  [ -n "$cur" ] && [ -n "$new" ] && [ "$new" != "$cur" ] && [ "$(printf '%s\n' "$cur" "$new" | sort -V | tail -n 1)" = "$new" ]
+}
+b="$R/run/booted-system"; c="$R/run/current-system"
+if [ -e "$b" ] && [ -e "$c" ]; then             # NixOS: the system it booted against the one it runs now
+  [ -z "$ct" ] || exit 0
+  for l in kernel kernel-modules; do
+    [ -e "$b/$l" ] && [ -e "$c/$l" ] && [ "$(readlink -f "$b/$l")" != "$(readlink -f "$c/$l")" ] || continue
+    for d in "$c"/kernel-modules/lib/modules/*; do
+      [ -e "$d" ] && [ "${d##*/}" != "$cur" ] && { echo "kernel=${d##*/}"; exit 0; }
+    done
+    echo system; exit 0
+  done
+  exit 0
+fi
+if [ -e "$m" ]; then                            # the system's own marker (Debian, Ubuntu); it lies in /run, so a restart removes it
+  [ -s "$m.pkgs" ] || { echo system; exit 0; }
+  k=; s=
+  while read -r p || [ -n "$p" ]; do
+    case "$p" in ""|amneziawg-dkms) :;; linux-*) k=1;; *) s=1;; esac   # that package asks for one after every build; loading its module does as well
+  done < "$m.pkgs"
+  [ -z "$ct" ] || k=
+  if [ -n "$k" ] && newest ""; then echo "kernel=$new"; elif [ -n "$k$s" ]; then echo system; fi
+  exit 0
+fi
+# No marker. Where a hook writes one for a kernel, that is the answer; elsewhere: a newer kernel put there since this start.
+for h in unattended-upgrades update-notifier; do [ ! -e "$R/etc/kernel/postinst.d/$h" ] || exit 0; done
+[ -z "$ct" ] || exit 0
+t=; while read -r a v _; do [ "$a" != btime ] || t="$v"; done < "$R/proc/stat"
+[ -n "$t" ] && newest "$t" && echo "kernel=$new"
+exit 0
+EOF
+}
 print_summary(){   # <OP> [converted-parts: host|node|both]
   local op="$1" conv="${2:-}" det hm nm title hc=no nc=no printed=""
   det="$(_sum_detect)"; hm="${det%% *}"; nm="${det##* }"

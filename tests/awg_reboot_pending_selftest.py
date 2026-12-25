@@ -318,7 +318,7 @@ m = re.search(r'else if \(dp\.why === "reboot" && dp\.kernel\) add\("awg", dp\.f
 check("views.js: why=reboot → its own issue, marked fix:false (no Run update, no Fix count)", bool(m))
 check("…asked before 'compile'", 0 < VS.index('dp.why === "reboot"') < VS.index('dp.why === "compile"'))
 check("the sheet: its own command line and foot for it",
-      'i.fix === false && i.kind === "reboot" ? html`<div class="svc-cmd"><code>uname -r</code> · <code>dkms status</code></div>`' in OV
+      'i.fix === false && i.kind === "reboot" ? html`<div class="svc-cmd"><code>sudo reboot</code></div>`' in OV
       and 'noUpdate && list.every(i => i.id === "subcert" || i.kind === "reboot") ? T("A reboot fixes this — the kernel module is built' in OV)
 keys = re.findall(r'T\(("[^"]*(?:ready for kernel|the reboot starts it)[^"]*")', VS + OV)
 keys += re.findall(r'(?:perr\(|if _dp\.get\("fallback"\) else\s+)("AmneziaWG: the kernel module is ready[^"]*")', PSRC)

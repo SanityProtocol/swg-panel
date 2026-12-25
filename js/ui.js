@@ -1186,6 +1186,23 @@ export function WorkNote({ ids }) {
   const at = (Store.nodes || []).filter(n => n.work && ids.includes(n.id)), lines = workLines(at);
   return lines.length ? html`<${Fragment}>${lines}<//>` : at.length ? html`<div class="hint">${workSays(at[0])}</div>` : null;
 }
+/* ── A server that waits for a restart (1.8.14) ──
+   One line with the reason and the command, until it has been restarted: calm when it is only recommended, a warning when
+   something does not work without it. r: the panel's word (reboot_of, host_reboot). name: the server; none = the panel's own
+   server with no node on it. local: the panel is on that server too. The panel only says it, there is no button. */
+export function RestartLine({ r, name, local }) {
+  const v = { v1: r.kernel };
+  const head = r.down ? T("This server must be restarted.") : name ? T("Restart recommended.") : T("A restart of the panel's server is recommended.");
+  const why = r.why === "awg" ? (r.down ? T("AmneziaWG interfaces can't come up until then: their module is ready only for the newer system kernel ({v1}).", v)
+      : T("Until then AmneziaWG runs slower: its module is ready only for the newer system kernel ({v1}).", v))
+    : r.why === "kernel" ? T("A newer system kernel ({v1}) is installed; it takes effect after a restart.", v) : T("System updates take effect after a restart.");
+  const drop = !name ? T("The panel and subscriptions are away for a minute or two.")
+    : local ? T("Connections through this server and the panel drop for a minute or two.") : T("Connections through this server drop for a minute or two.");
+  return html`<div class=${"rst" + (r.down ? " warn" : "")}>${r.down ? html`<${Ic} i="warn"/>` : html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/></svg>`}
+    <span><b>${head}</b> ${why} ${drop}</span>
+    <span class="rst-run">${name ? T("On the server {v1}, run:", { v1: name }) : T("On the panel's server, run:")}
+      <button class="rst-cmd" title=${T("Copy")} onClick=${() => copy("sudo reboot")}>sudo reboot <${Ic} i="copy"/></button></span></div>`;
+}
 export function dismissNodeProc(id) {   // optimistic: drop the tag NOW, clear on the server in the background; re-poll only if it fails
   const n = (Store.nodes || []).find(x => x.id === id);
   if (n) { n.proc_status = null; n.proc_err = null; bus.emit(); }
