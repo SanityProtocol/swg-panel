@@ -10,15 +10,16 @@ server's "program" is a shell script that really runs. Stubbed: the tunnel (lo),
 
   [1] update    csqtt: the pass returns at once, the old program runs on (same process, whole file), a user added meanwhile is
                 written, a Stop is obeyed; two servers of one line share ONE download; the swap comes when the file is in
-  [2] cut       a transfer cut half-way goes on where it stopped, in this walk and the next, after a mirror that failed too and after
-                503s, but not for ever; a failed one says why, the server runs on and its users are written; what another address or an earlier
+  [2] cut       a transfer cut half-way goes on where it stopped, in this walk and the next, after a mirror that failed too, after
+                503s (not for ever) and after any time without a network; a failed one says why, the server runs on and its users are written; what another address or an earlier
                 noded left is never gone on from
   [3] change    another version asked for in the middle: the first is never installed, the second is
   [4] deleted   the server removed in the middle: gone, nothing is installed for it
   [5] new       a new server says «downloading», starts by itself, and a Stop from while it waited is obeyed
   [6] WDTT      the same for an update, a switch, a new server and a failed download (its record is kept); one recreated after a wipe is no
-                longer held while it waits, only then; servers that share a failed download all say why, one with a reason of its own
-                keeps that beside it
+                longer held while it waits, only then; servers that share a failed download all say why, one that runs and has a reason of
+                its own keeps that beside it, a new one's earlier reason is over when its program comes; only a server that asked for
+                its program is named, whichever fork it asks for: never one that was refused, removed or switched back
   [7] take-over the foreign server is stopped only when the program that replaces it is here; a WDTT one is not looked at, nor its data
                 copied, before that
   [8] proxy     a new call proxy's request stays open while its program comes, then installs without the network
@@ -45,13 +46,32 @@ PLANTS = {
     "onepart":  ('    return tmp + (str(n) if n else "")\n', "    return tmp\n"),
     "busygone": (' and code[:1] == "4" and code != "429")', ")"),
     "refusedkept": (' or (r.returncode == 22 and code[:1] == "4" and code != "429"):', ":"),
-    "stuck":    (" or part[2] >= 3:", ":"),
-    "soongone": (" or part[2] >= 3:", " or part[2] >= 1:"),
+    "stuck":    (" or part[1] >= 3:", ":"),
+    "soongone": (" or part[1] >= 3:", " or part[1] >= 1:"),
+    "netcounts": ('    elif r.returncode == 22 and code[:1] == "5":', "    elif True:"),
+    "nogain":   ("    if size() > was:\n        part[1] = 0\n    elif", "    if"),
+    "no33":     ("if r.returncode in (33, 36) or (", "if r.returncode in (36,) or ("),
+    "no36":     ("if r.returncode in (33, 36) or (", "if r.returncode in (33,) or ("),
     "leftparts": ("        _dl_drop(tmp, n, len(urls))\n", ""),
     "held":     ('        if inst.get("await_restore") and iface not in waits:', '        if inst.get("await_restore"):'),
     "heldnot":  ('                        have[iface] = dict(prev, restart=inst.get("restart"))\n',
                  '                        have[iface] = dict(prev, restart=inst.get("restart")); have[iface].pop("await_restore", None)\n'),
-    "heldasks": (' and iface not in res.get("await", ()):', ":"),
+    "heldasks": ("                    _DL_ASKED.clear()            # it waits for the operator now", "                    pass            # it waits for the operator now"),
+    "wclear":   ("    for iface, req in want.items():\n        _DL_ASKED.clear()\n        try:\n            inst = dict(req or {}); inst[\"iface\"] = iface\n",
+                 "    for iface, req in want.items():\n        try:\n            inst = dict(req or {}); inst[\"iface\"] = iface\n"),
+    "cclear":   ("        _DL_ASKED.clear()\n        try:\n            if not _CSQTT_NAME_RE", "        try:\n            if not _CSQTT_NAME_RE"),
+    "waitnote": ("    _DL_ASKED.add((slot, key))\n    return True\n", "    return True\n"),
+    "asknote":  ("    _DL_ASKED.add((slot, key))\n    job, bg", "    job, bg"),
+    "wturn":    ('                    _DL_ASKED.add((_wdtt_bin_shared(_wfork), ("wdtt:" + _wfork, _want_ver)))   # one', "                    pass   # one"),
+    "cturn":    ("                    _DL_ASKED.add((_csqtt_bin_shared(_line), (_line, _want_ver)))", "                    pass"),
+    "wgone":    ('    _FETCH_WATCH["wdtt"] = {}\n', ""),
+    "cgone":    ('    _FETCH_WATCH["csqtt"] = {}\n', ""),
+    "winst":    ("_srv_err(res, iface, err, start=True); continue\n                if _cutf:", "_srv_err(res, iface, err); continue\n                if _cutf:"),
+    "wtake":    ("_srv_err(res, iface, aerr, start=True)", "_srv_err(res, iface, aerr)"),
+    "cinst":    ("_srv_err(res, iface, err, start=True); have[iface]", "_srv_err(res, iface, err); have[iface]"),
+    "ctake":    ("_srv_err(res, iface, _e, start=True)", "_srv_err(res, iface, _e)"),
+    "runstart": ("    elif start and _dl_busy(err):\n", "    elif _dl_busy(err):\n"),
+    "waitdrops": ("    elif start and _dl_busy(err):\n", "    elif start:\n"),
     "ownhides": ("                if bad[1] and bad[0] == key and bad[1] not in", "                if name not in NODE_ERRORS and bad[1] and bad[0] == key and bad[1] not in"),
     "dlerr":    ("    if not isinstance(err, DlWait):\n        res[", "    if True:\n        res["),
     "ownlost":  ("    if not isinstance(err, DlWait):\n        res[", "    if False:\n        res["),
@@ -59,7 +79,7 @@ PLANTS = {
     "prepfirst": ("    if not os.path.exists(_bs):\n        _e = \"\"\n        with contextlib.suppress(Exception):\n            _e = _wdtt_fetch_bin(_fk, inst, _bs)\n        if _dl_busy(_e):",
                   "    wdtt_foreign_probe(iface)\n    if not os.path.exists(_bs):\n        _e = \"\"\n        with contextlib.suppress(Exception):\n            _e = _wdtt_fetch_bin(_fk, inst, _bs)\n        if _dl_busy(_e):"),
     "oneshot":  ("    for n in range(4):\n", "    for n in range(1):\n"),
-    "anypart":  ("    if not part or part[0] != url or part[2] >= 3:", "    if part and part[2] >= 3:"),
+    "anypart":  ("    if not part or part[0] != url or part[1] >= 3:", "    if part and part[1] >= 3:"),
     "anyver":   ('    if t is not None and job["key"] == key:\n', "    if t is not None:\n"),
     "nowhy":    ("                if bad[1] and bad[0] == key and bad[1] not in", "                if False and bad[1] not in"),
     "keepfail": ("bad[1] not in (MRTT_GONE, TURN_KEEPS):", "bad[1] != MRTT_GONE:"),
@@ -108,6 +128,7 @@ FILES, MIRROR = {}, {}                            # tag -> bytes: what GitHub ha
 HITS = []                                         # ("gh" | "mirror", tag, the byte asked from)
 HOLD, CUT, SHORT = threading.Event(), [0], set()  # set = served whole; CUT: so many GitHub transfers stop half-way; SHORT: mirror files cut
 BUSY = [0]                                        # so many requests for the REST of a file get a 503
+DOWN, WHOLE = [0], [0]                            # so many requests are cut with no answer (no network) / answered with the whole file, never the rest
 HOLD.set()
 lsn = socket.socket(); lsn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); lsn.bind(("127.0.0.1", 0)); lsn.listen(32)
 BASE = "http://127.0.0.1:%d" % lsn.getsockname()[1]
@@ -122,6 +143,9 @@ def answer(c):
             body = (FILES if gh else MIRROR).get(tag)
             if body is None:
                 c.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return
+            if gh and DOWN[0]:
+                DOWN[0] -= 1; return
+            if gh and WHOLE[0]: WHOLE[0] -= 1; frm = 0
             if gh and frm and BUSY[0]:
                 BUSY[0] -= 1; c.sendall(b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return
             c.sendall(("HTTP/1.1 " + ("206 Partial Content\r\nContent-Range: bytes %d-%d/%d" % (frm, len(body) - 1, len(body)) if frm else "200 OK")
@@ -284,8 +308,24 @@ try:
     HITS.clear(); CUT[0] = 1; BUSY[0] = 99; oks = [N._dl_direct(urls[:1], d, "", "x")[0] for _ in range(5)]
     check("…an address that refuses every request for the rest: after 3 walks that brought nothing it starts anew", oks == [False] * 4 + [True]
           and asked("two-ways") == [0] + [size // 2] * 15 + [0], (oks, HITS, size))
-    BUSY[0] = 0; FILES.pop("two-ways")
-    open(d + ".x", "wb").write(b"half"); N._DL_PART[d + ".x"] = [urls[0], 0, 0]; N._dl_curl(urls[0], d + ".x")
+    HITS.clear(); BUSY[0] = 0; CUT[0] = 1; DOWN[0] = 0; real_run, N.run = N.run, lambda *a, **k: (real_run(*a, **k), DOWN.__setitem__(0, 99))[0]
+    oks = [N._dl_direct(urls[:1], d, "", "x")[0]]; N.run = real_run; oks += [N._dl_direct(urls[:1], d, "", "x")[0] for _ in range(6)]; DOWN[0] = 0
+    oks.append(N._dl_direct(urls[:1], d, "", "x")[0])
+    check("no network for seven walks: what is here stays, and it goes on from there", oks == [False] * 7 + [True] and asked("two-ways") == [0] + [size // 2] * 28, (oks, HITS, size))
+    HITS.clear(); CUT[0] = 1; walk5 = lambda: (BUSY.__setitem__(0, 4), N._dl_direct(urls[:1], d, "", "x")[0])[1]
+    BUSY[0] = 3; oks = [N._dl_direct(urls[:1], d, "", "x")[0], walk5(), walk5()]; CUT[0] = 1; BUSY[0] = 0; n = len(HITS)
+    real_run, N.run = N.run, lambda *a, **k: (real_run(*a, **k), BUSY.__setitem__(0, 3))[0]; oks.append(N._dl_direct(urls[:1], d, "", "x")[0]); N.run = real_run
+    oks += [walk5(), walk5()]; BUSY[0] = 0; oks.append(N._dl_direct(urls[:1], d, "", "x")[0])
+    check("…a walk that brings something starts the count of refusals anew", oks == [False] * 6 + [True] and HITS[-1][2] > size // 2 and HITS[n][2] == size // 2, (oks, HITS, size))
+    HITS.clear(); CUT[0] = 1; WHOLE[0] = 0; real_run, N.run = N.run, lambda *a, **k: (real_run(*a, **k), WHOLE.__setitem__(0, 1))[0]
+    ok1 = N._dl_direct(urls[:1], d, "", "x")[0]; N.run = real_run; WHOLE[0] = 0
+    check("…an address that cannot go on from the middle (curl 33): it starts anew at once", ok1 and asked("two-ways") == [0, size // 2, 0]
+          and open(d, "rb").read() == FILES["two-ways"], (HITS, size))
+    src_f = TMP + "/parts-src"; open(src_f, "wb").write(b"short"); open(d + ".x", "wb").write(b"longer than the file itself"); N._DL_PART[d + ".x"] = ["file://" + src_f, 0]
+    err = N._dl_curl("file://" + src_f, d + ".x")
+    check("…what is here is no part of that file (curl 36): the same", err == "" and open(d + ".x", "rb").read() == b"short", (err, os.listdir(TMP + "/parts")))
+    os.remove(d + ".x"); FILES.pop("two-ways")
+    open(d + ".x", "wb").write(b"half"); N._DL_PART[d + ".x"] = [urls[0], 0]; N._dl_curl(urls[0], d + ".x")
     check("…refused for good (404): nothing is kept", not os.path.exists(d + ".x"), os.listdir(TMP + "/parts"))
     CUT[0] = 0
 
@@ -304,6 +344,7 @@ try:
     sync("csqtt", one("2.5.0-10")); half_way("csqtt-2.5.0-10")
     dt, res = sync("csqtt", {}, ["c1"])
     check("it is gone at once", dt < SLOW and not pid("c1") and "c1" not in N._csqtt_load(), (dt, res))
+    check("…and named no longer, though the download still runs", N._fetch_state() == {}, N._fetch_state())
     ended(SLOT); sync("csqtt", {})
     check("…nothing takes the file, nothing is said of it", (not os.path.exists(SLOT) or open(SLOT, "rb").read() == had) and N._fetch_state() == {}, N._fetch_state())
 
@@ -312,7 +353,9 @@ try:
     STOPS = []; N._csqtt_stop_foreign = lambda iface, src_: (STOPS.append(iface), (True, ""))[1]
     N._csqtt_procs = lambda *a, **k: []
     take = {"c9": cq("2.5.0-11", 46090, 90, adopt_foreign=True, adopt_config_dir=TMP + "/theirs")}
+    N.NODE_ERRORS["c9"] = "couldn't stop the existing csqtt server (an earlier try)"
     dt, res = sync("csqtt", take)
+    check("a take-over that failed for a reason that is over: not said while its program comes", "c9" not in N.NODE_ERRORS, N.NODE_ERRORS)
     check("while the program comes down the other server is left running", dt < SLOW and not STOPS and not res["errors"] and N._fetch_state() == {"c9": ""} and "c9" not in N._csqtt_load(),
           (STOPS, N._fetch_state(), res))
     ended(SLOT); sync("csqtt", take)
@@ -357,7 +400,8 @@ try:
     def slot_gone():
         shutil.copy2(WSLOT, away); os.remove(link); os.symlink(away, link); os.remove(WSLOT); fresh()
     slot_gone(); HOLD.clear(); p1 = wpid("w1"); moved = {"w1": wd("1.4.2", 56002)}
-    dt, res = sync("wdtt", moved); half_way(T + "1.4.2"); dt2, res2 = sync("wdtt", moved)
+    N.NODE_ERRORS["w1"] = "a word of its own"; dt, res = sync("wdtt", moved); half_way(T + "1.4.2"); dt2, res2 = sync("wdtt", moved)
+    check("a server that runs keeps an error of its own while its program comes", N.NODE_ERRORS.pop("w1", "") == "a word of its own", N.NODE_ERRORS)
     check("a server that runs, its Listen changed and its program's place empty: no pass waits, no error, it runs on as it was", max(dt, dt2) < SLOW
           and not res["errors"] + res2["errors"] and wpid("w1") == p1 and N._fetch_state() == {"w1": ""} and N._wdtt_load()["w1"]["listen"].endswith(":56000"),
           (dt, dt2, res, res2, N._fetch_state(), N._wdtt_load().get("w1")))
@@ -416,12 +460,37 @@ try:
     sync("wdtt", three); b = N._fetch_state()
     check("two new servers wait for one download and it fails: each says why, and so does one added after it", a.get("n1") and a.get("n1") == a.get("n2")
           and [b.get(i) for i in three] == [a["n1"]] * 3 and len(asked(T9 + "9.9")) > 0, (a, b, N.NODE_ERRORS))
-    own = N.NODE_ERRORS["n1"] = "listen tcp :56200: bind: address already in use"; sync("wdtt", three)
-    check("one that has a reason of its own too: both are said, neither in the other's place", N.NODE_ERRORS == {"n1": own} and N._fetch_state() == b, (N.NODE_ERRORS, N._fetch_state()))
+    own = N.NODE_ERRORS["w1"] = "listen tcp :56200: bind: address already in use"; gone = {"w1": wd("9.9")}
+    fresh(); N.NODE_ERRORS["w1"] = own; sync("wdtt", gone); ended(WSLOT); sync("wdtt", gone); sync("wdtt", gone)
+    check("one that runs and has a reason of its own too: both are said, neither in the other's place", N.NODE_ERRORS == {"w1": own} and "404" in N._fetch_state().get("w1", ""), (N.NODE_ERRORS, N._fetch_state()))
+    fresh(); N._wdtt_foreign_pid = lambda i: 4242; two_new = {"r1": wd("7.7", 56210, 84, fork="wdttplus")}; sync("wdtt", two_new); said = dict(N.NODE_ERRORS)
+    N._wdtt_foreign_pid = lambda i: None; HOLD.clear(); FILES[T9 + "7.7"] = program("plus seven"); sync("wdtt", two_new)
+    check("a new server refused because another one runs there, and that one stopped: it downloads, and the old reason is over", "another WDTT server" in said.get("r1", "")
+          and "r1" not in N.NODE_ERRORS and N._fetch_state() == {"r1": ""}, (said, N.NODE_ERRORS, N._fetch_state()))
+    for order in ("r1", "r2"), ("r2", "r1"):
+        both = {i: dict(wd("7.7", 56210 + 2 * k, 84 + k, fork="wdttplus"), **({"wg_addr": "10.66.85.1/24; x"} if i == "r2" else {})) for k, i in enumerate(("r1", "r2"))}
+        sync("wdtt", {i: both[i] for i in order})
+        check("…one the node refuses is not named beside it, asked %s it" % ("after" if order[0] == "r1" else "before"), N._fetch_state() == {"r1": ""} and "refused" in N.NODE_ERRORS.get("r2", ""), (N._fetch_state(), N.NODE_ERRORS))
+    sync("wdtt", {})
+    check("…and none that is no longer asked for", N._fetch_state() == {}, N._fetch_state())
+    ended(PSLOT); N._DL_JOBS.clear(); sync("wdtt", {}, ["r1", "r2"])
+    fresh(); os.rename(SLOT, SLOT + ".away"); HOLD.clear(); FILES["csqtt-2.5.0-12"] = program("twelve")
+    for order in ("k1", "no/name"), ("no/name", "k1"):
+        sync("csqtt", {i: cq("2.5.0-12", 46070, 65) for i in order})
+        check("…a csqtt one the same, asked %s it" % ("after" if order[0] == "k1" else "before"), N._fetch_state() == {"k1": ""} and "no/name" in N.NODE_ERRORS, (N._fetch_state(), N.NODE_ERRORS))
+    ended(SLOT); N._DL_JOBS.clear(); sync("csqtt", {}, ["k1"]); os.rename(SLOT + ".away", SLOT)
+    fresh(); v = N._csqtt_installed_ver("2.5"); sync("csqtt", {"t1": cq(v, 46080, 63), "t2": cq(v, 46082, 64)}); HOLD.clear(); FILES["csqtt-2.1.9-1"] = program("line 2.1")
+    turn = []; real_sl, N._csqtt_switch_line = N._csqtt_switch_line, lambda inst, *a, **k: (turn.append(inst["iface"]), ("", False))[1] if inst["iface"] == "t1" else real_sl(inst, *a, **k)
+    to21 = {"t1": cq("2.1.9-1", 46080, 63, line="2.1", cur_ver=v), "t2": cq("2.1.9-1", 46082, 64, line="2.1", cur_ver=v)}
+    sync("csqtt", {"t2": to21["t2"]}); half_way("csqtt-2.1.9-1"); sync("csqtt", to21); N._csqtt_switch_line = real_sl
+    check("two csqtt switches in one pass: the second, whose turn is the next pass, is still named as downloading", turn == ["t1"] and N._fetch_state().get("t2") == "", (turn, N._fetch_state(), N.NODE_ERRORS))
+    ended(N._csqtt_bin_shared("2.1")); N._DL_JOBS.clear(); sync("csqtt", {}, ["t1", "t2"])
     fresh(); N.NODE_ERRORS["c6"] = own; six = {"c6": cq("2.5.0-none", 46060, 66)}; os.rename(SLOT, SLOT + ".away")
     sync("csqtt", six); a = N._fetch_state(); ended(SLOT); sync("csqtt", six); sync("csqtt", six)
-    check("…a csqtt one the same, while it downloads and when it failed", a.get("c6") == "" and "404" in N._fetch_state().get("c6", "")
-          and N.NODE_ERRORS == {"c6": own}, (a, N._fetch_state(), N.NODE_ERRORS))
+    check("a new csqtt one: what stopped it before is over when its program comes, and the failed download is said by itself", a.get("c6") == "" and "404" in N._fetch_state().get("c6", "")
+          and N.NODE_ERRORS == {}, (a, N._fetch_state(), N.NODE_ERRORS))
+    real_ok, N._turn_arch_ok = N._turn_arch_ok, lambda: False; fresh(); sync("csqtt", six); a = N.NODE_ERRORS.get("c6", ""); sync("csqtt", six); N._turn_arch_ok = real_ok
+    check("…a refusal of the node's own before the download is said as long as it lasts", "architecture" in a and N.NODE_ERRORS.get("c6") == a, (a, N.NODE_ERRORS))
     os.rename(SLOT + ".away", SLOT); sync("csqtt", {}, ["c6"])
     fresh(); FILES[T + "1.4.4"] = program("w4"); HOLD.clear(); N.NODE_ERRORS["w1"] = "couldn't write the diagnostics key: an old word"
     sync("wdtt", {"w1": wd("1.4.4")})
@@ -430,17 +499,36 @@ try:
     dt, res = sync("wdtt", {"w1": wd("1.1", fork="wdttplus")})
     check("…a switch to another fork the same: it downloads, the old one runs on, nothing is said as a failure", N._fetch_state().get("w1") == "" and wpid("w1") == p1
           and not res["errors"], (N._fetch_state(), res))
-    ended(PSLOT); sync("wdtt", {"w1": wd("1.4.4")}); os.path.exists(PSLOT) and os.remove(PSLOT); FILES[T9 + "1.0"] = program("plus"); N._DL_JOBS.clear()
+    sync("wdtt", {"w1": wd("1.4.4")})
+    check("…the switch taken back meanwhile: it is named no longer", N._fetch_state() == {}, N._fetch_state())
+    ended(PSLOT); N._DL_JOBS.clear(); os.path.exists(PSLOT) and os.remove(PSLOT); fresh()
+    turn = []; real_sw, N._wdtt_switch_fork = N._wdtt_switch_fork, lambda inst, *a, **k: (turn.append(inst["iface"]), ("", False))[1] if inst["iface"] == "w1" else real_sw(inst, *a, **k)
+    FILES[T + "1.4.5"] = FILES[T + "1.4.4"]; sync("wdtt", {"w1": wd("1.4.4"), "w2": wd("1.4.4", 56020, 72)}); HOLD.clear()
+    sync("wdtt", {"w1": wd("1.1", fork="wdttplus"), "w2": wd("1.1", 56020, 72, fork="wdttplus")})
+    check("two switches in one pass: the second waits its turn, and is still named as downloading", turn == ["w1"] and N._fetch_state().get("w2", "-") in ("", "-"), (turn, N._fetch_state()))
+    sync("wdtt", {"w2": wd("1.1", 56020, 72, fork="wdttplus")}); half_way(T9 + "1.1"); sync("wdtt", {"w1": wd("1.1", fork="wdttplus"), "w2": wd("1.1", 56020, 72, fork="wdttplus")})
+    check("…also in the pass the first one takes", turn == ["w1", "w1"] and N._fetch_state().get("w2") == "", (turn, N._fetch_state()))
+    N._wdtt_switch_fork = real_sw; ended(PSLOT); N._DL_JOBS.clear(); fresh(); sync("wdtt", {"w1": wd("1.4.4")}, ["w2"])
+    N._wdtt_docker_stop("w1"); shutil.rmtree(N._wdtt_dir("w1")); os.remove(WSLOT); HOLD.clear(); N._CSQTT_FETCH_LATER[("wdtt:wdttplus", "1.1")] = time.monotonic() + 600
+    back = {"w1": wd("1.1", fork="wdttplus", cur_ver="1.4.4")}; sync("wdtt", back); half_way(T + "1.4.4")
+    check("its files wiped while a switch waits: what it ran before comes again, and is named", N._fetch_state() == {"w1": ""} and len(asked(T + "1.4.4")) == 1, (N._fetch_state(), HITS, N.NODE_ERRORS))
+    ended(WSLOT); N._DL_JOBS.clear(); fresh(); sync("wdtt", {"w1": wd("1.4.4")}); ended(WSLOT); sync("wdtt", {"w1": wd("1.4.4")}); os.path.exists(PSLOT) and os.remove(PSLOT); FILES[T9 + "1.0"] = program("plus"); N._DL_JOBS.clear()
 
     fresh(); LOOKS = []; probe0, stage0 = N.wdtt_foreign_probe, N._wdtt_stage_foreign
     N.wdtt_foreign_probe = lambda i: (LOOKS.append("probe"), {"config_dir": TMP + "/theirs", "has_identity": False})[1]
     N._wdtt_stage_foreign = lambda *a, **k: (LOOKS.append("copy"), None)[1]
     HOLD.clear(); over = {"w6": wd("1.0", 56060, 76, fork="wdttplus", adopt_foreign=True)}
+    N.NODE_ERRORS["w6"] = "couldn't stop the existing WDTT server (an earlier try)"
     for _ in range(3): sync("wdtt", over)
+    check("a WDTT take-over: the reason of an earlier try is not said while its program comes", "w6" not in N.NODE_ERRORS and N._fetch_state().get("w6") == "", (N.NODE_ERRORS, N._fetch_state()))
     n = list(LOOKS); ended(PSLOT); sync("wdtt", over)
     check("a WDTT take-over: while its program downloads the other server is not looked at and nothing is copied, then it is, once",
           n == [] and LOOKS == ["probe", "copy"], (n, LOOKS, N.NODE_ERRORS))
-    N.wdtt_foreign_probe, N._wdtt_stage_foreign = probe0, stage0
+    sync("wdtt", {}, ["w6"]); os.remove(PSLOT); fresh(); lost = {"w6": wd("0.0-none", 56060, 76, fork="wdttplus", adopt_foreign=True)}
+    sync("wdtt", lost); ended(PSLOT); sync("wdtt", lost)
+    check("…one refused because its program cannot be had waits for the operator, not for the program", "refused" in N.NODE_ERRORS.get("w6", "") and seen("w6").get("await_restore") is True
+          and N._fetch_state() == {}, (N.NODE_ERRORS, seen("w6"), N._fetch_state()))
+    sync("wdtt", {}, ["w6"]); N.wdtt_foreign_probe, N._wdtt_stage_foreign = probe0, stage0
 
     section("[8] a new call proxy")
     fresh(); N._turn_bin_local = lambda svc: TMP + "/turn/.bin/" + N._turn_fork(svc) + "/server"; N._turn_bin_local_legacy = lambda svc: TMP + "/turn/old/" + svc
