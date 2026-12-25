@@ -121,6 +121,9 @@ const refuse = (code, say) => (code === "product"
     disk: T("The disk of the panel's server is too full to restore."),
     busy: T("A backup or a restore is under way. Try again in a minute."),
     gone: T("This copy is no longer there."),
+    address: T("The panel's address is being changed right now. Wait until that is done or cancel it, then restore."),
+    update: T("The panel's server is being updated or reinstalled right now. Try again when that is done."),
+    transfer: T("Node {v1} is being transferred to another panel. Wait until that is done or cancel the transfer, then restore.", { v1: say || "?" }),
   }[code] || T("The restore failed. The panel's log says why."))) + " " + T("Nothing has changed.");   // i18n-keys: codes
 
 const ROWN = { users: () => T("Users"), devices: () => T("Devices"), nodes: () => T("Nodes"), servers: () => T("restore|Interfaces and servers"),

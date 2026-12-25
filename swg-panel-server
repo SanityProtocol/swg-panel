@@ -45053,7 +45053,7 @@ class Handler(BaseHTTPRequestHandler):
                 code, obj = api("POST", path, {}, bodyobj, self.deps)
             else:
                 with _api_lock:                   # mutations are read-modify-write; serialize them
-                    code, obj = api("POST", path, {}, bodyobj, self.deps)
+                    code, obj = _restore_going() or api("POST", path, {}, bodyobj, self.deps)
         except Exception as e:
             code, obj = 500, {"ok": False, "error": str(e), "code": "internal"}
         if 200 <= code < 300 and path not in _READ_POST:
@@ -46100,6 +46100,29 @@ def _restore_cred(v):
     return hashlib.sha256(str(v).encode()).hexdigest()[:32]
 
 
+def _restore_waits(deps):
+    """Why a restore may not start now, as a reply, or None. Under _api_lock. Each of the three goes on after a restart by what
+    is in the files a restore replaces: an address change waits for its owner's yes, an update puts files in place and starts
+    the panel itself, and a node on its way to another panel would be this one's again."""
+    st = _SUBAPPLY["status"].get("state")
+    if _access_cooldown()[0] > 0 or st in ("issuing", "applying"):
+        return {"ok": False, "error": "the panel's address is being changed", "code": "address"}
+    if host_work(deps) in PROC_INPROGRESS:                  # not the two minutes after a good end
+        return {"ok": False, "error": "the panel's server is being updated or reinstalled", "code": "update"}
+    for nid, c in nodes_load(deps["nodes_path"]).items():
+        if isinstance(c, dict) and (c.get("transfer") or {}).get("state") == "pending":
+            return {"ok": False, "error": "a node is being transferred to another panel", "code": "transfer", "say": str(c.get("name") or nid)[:80]}
+    return None
+
+
+def _restore_going():
+    """The reply to an owner's change that comes between the yes and the new start, or None. Under _api_lock. It would be lost
+    with the files it was written into; an address change or an update would begin on a panel that is about to go."""
+    if _RESTORE.get("phase") != "going":
+        return None
+    return 409, {"ok": False, **perr("Not saved: the panel is being restored from a backup and is about to restart. Wait a minute, then try again."), "code": "restoring"}
+
+
 def _restore_open(deps):
     """What is still open since the last restore, or None: {at, gone: [_restore_cred] the owner agreed to lose, done:
     {node: [server]}, found: [device], back: {node: when}, hidden}. Read once, then kept in deps; changed under _api_lock."""
@@ -46351,6 +46374,9 @@ def restore_api_post(path, body, deps):
             if r["phase"] != "shown":
                 return 409, {"ok": False, "error": "nothing to restore", "code": "busy"}
             with _api_lock:
+                no = _restore_waits(deps)
+                if no:
+                    return 409, no
                 view, hs, vault = _restore_shown(deps)
                 if hs != body.get("hash"):
                     r.update(view=view, hash=hs, vault=vault)

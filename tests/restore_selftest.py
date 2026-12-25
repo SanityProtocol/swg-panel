@@ -17,6 +17,9 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-pair   a failover node's own exits are not kept: red
      --perturb-stop   a stopped interface's first report counts as its list of devices: red
      --perturb-wait   a removal that waited when the copy was made is sent again: red
+     --perturb-address, --perturb-update, --perturb-transfer
+                      a restore starts while one of these is under way: red
+     --perturb-going  an owner's change is taken between the yes and the new start: red
 """
 import hashlib, http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
@@ -49,7 +52,11 @@ for flag, old, new in (
         ("--perturb-bare", "and (not fo_exit_unfilled(x) or exit_kept_bare(x))", "and not fo_exit_unfilled(x)"),
         ("--perturb-pair", 'elif bx.get("kept") and (xid in a_ids or bx["kept"] != "listed"):', "elif False:"),
         ("--perturb-stop", '            and not r.get("stopped") and not r.get("down")\n', ""),
-        ("--perturb-wait", "            rec.pop(k, None)\n            left = {n: v for", "            left = {n: v for")):
+        ("--perturb-wait", "            rec.pop(k, None)\n            left = {n: v for", "            left = {n: v for"),
+        ("--perturb-address", 'if _access_cooldown()[0] > 0 or st in ("issuing", "applying"):', "if False:"),
+        ("--perturb-update", "if host_work(deps) in PROC_INPROGRESS:", "if False:"),
+        ("--perturb-transfer", 'if isinstance(c, dict) and (c.get("transfer") or {}).get("state") == "pending":', "if False:"),
+        ("--perturb-going", 'code, obj = _restore_going() or api("POST", path, {}, bodyobj, self.deps)', 'code, obj = api("POST", path, {}, bodyobj, self.deps)')):
     if flag in sys.argv:
         assert src.count(old) == 1, "anchor lost: " + flag
         src = src.replace(old, new)
@@ -457,6 +464,47 @@ check("a wrong password is refused", code(lambda: P._restore_check(D, locked, "x
 check("a refusal changes nothing", tree(S) == was)
 check("only names of ours are unpacked", not any(P._RESTORE_NAME_RE.match(n) for n in ("../users.json", "/etc/passwd", "subs/blobs/../x.json", "session.key", "history/../a", "users.json\n")))
 
+# a restore waits for an address change, an update of this server and a node on its way to another panel
+AS = os.path.join(T, "asked"); state(AS, True); DA = {**deps_of(AS), "auth": None, "host_proc_path": AS + "/host_proc"}
+shown, real = [], (P._restore_shown, P._restore_ready)
+P._restore_shown, P._restore_ready = lambda deps: ({}, "h", None), lambda *a: shown.append(1)
+
+
+def asked():
+    """(code of the reply, its words' variable) of the owner's yes now, and whether it was carried out."""
+    P._RESTORE.clear(); P._RESTORE.update(id="r", phase="shown", undo=False, head={}); shown.clear(); P._RESTART.clear()
+    st, r = P.restore_api_post("/api/backup/restore", {"id": "r", "hash": "h", "password": ""}, DA)
+    return st, r.get("code"), r.get("say"), bool(shown), P._RESTORE["phase"], P._RESTART.is_set()
+
+
+YES = (200, None, None, True, "going", True)
+NO = lambda why, say=None: (409, why, say, False, "shown", False)
+check("control: with nothing under way the yes is carried out", asked() == YES, asked())
+P._APPLY["pending"] = {"deadline": time.time() + 60}
+check("an address change under way: refused, nothing written, the list stays", asked() == NO("address"), asked())
+P._APPLY["pending"] = None
+P._CONSOLE["pending"] = {"deadline": time.time() + 60}
+check("…so is a change of the address of the owner's own page", asked() == NO("address"), asked())
+P._CONSOLE["pending"] = None
+was_sub, P._SUBAPPLY["status"] = P._SUBAPPLY["status"], {"state": "issuing"}
+check("…and one of the subscription page", asked() == NO("address"), asked())
+P._SUBAPPLY["status"] = was_sub
+for word, want in (("updating", NO("update")), ("reinstalling", NO("update")), ("converting-docker", NO("update")), ("updated", YES), ("update-failed", YES)):
+    open(AS + "/host_proc", "w").write(word + "\n")
+    check("this server says %s: %s" % (word, "refused" if want != YES else "carried out"), asked() == want, asked())
+open(AS + "/host_proc", "w").write("updating\n"); os.utime(AS + "/host_proc", (time.time() - 3600,) * 2)
+check("an update that went silent an hour ago holds nothing", asked() == YES, asked())
+os.unlink(AS + "/host_proc")
+XF = J(AS + "/nodes.json"); XF["n2"]["transfer"] = {"state": "pending", "at": int(time.time())}
+P.nodes_save(AS + "/nodes.json", XF)
+check("a node on its way to another panel: refused, and named", asked() == NO("transfer", XF["n2"]["name"]), asked())
+XF["n2"]["transfer"]["state"] = "done"; P.nodes_save(AS + "/nodes.json", XF)
+check("a transfer that is over holds nothing", asked() == YES, asked())
+check("while a restore is going an owner's change is refused in words", P._restore_going()[0] == 409 and P._restore_going()[1].get("error_key") and P._restore_going()[1]["code"] == "restoring", P._restore_going())
+P._RESTORE.clear(); P._RESTART.clear()
+check("…and only then", P._restore_going() is None)
+P._restore_shown, P._restore_ready = real
+
 # part 2: a running panel
 W = os.path.join(T, "web"); os.makedirs(W); open(W + "/index.html", "w").write("x")
 L = os.path.join(T, "live"); state(L, True); os.makedirs(T + "/stats")
@@ -472,6 +520,9 @@ env = {**os.environ, "SWG_PANEL_FLEET": T + "/fleet.json", "SWG_PANEL_WEB": W, "
        "SWG_PANEL_AUTH": T + "/auth", "SWG_PANEL_TLS_CERT": "", "SWG_PANEL_TLS_KEY": ""}
 env.pop("SWG_NO_REEXEC", None)
 out = open(T + "/log", "wb")
+slow = open(mod, encoding="utf-8").read()                    # the moment between the yes and the new start, long enough to ask in
+assert slow.count("    time.sleep(0.6)   ") == 1
+open(mod, "w", encoding="utf-8").write(slow.replace("    time.sleep(0.6)   ", "    time.sleep(3)   "))
 pr = subprocess.Popen([sys.executable, mod], env=env, stdout=out, stderr=out, stdin=subprocess.DEVNULL)
 op = urllib.request.build_opener(urllib.request.ProxyHandler({}), urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
 
@@ -540,8 +591,14 @@ try:
     st, r = call("/api/backup/restore", {"id": rid, "hash": "0" * 64, "password": "panel pass 1"})
     check("another list than the one shown is not carried out", st == 409 and r["code"] == "changed", r)
     pid = pr.pid
+    open(L + "/host_proc", "w").write("updating\n")
+    st, r = call("/api/backup/restore", {"id": rid, "hash": look["hash"], "password": "panel pass 1"})
+    check("the running panel refuses while its server is being updated", st == 409 and r["code"] == "update" and not os.path.exists(L + "/restore/ready.json"), r)
+    os.unlink(L + "/host_proc")
     st, r = call("/api/backup/restore", {"id": rid, "hash": look["hash"], "password": "panel pass 1"})
     check("the yes is taken", st == 200, r)
+    held = [call(p, {})[1].get("code") for p in ("/api/access/apply", "/api/host/update", "/api/nodes/transfer")]
+    check("an address change, an update and a transfer that come before the new start are refused", held == ["restoring"] * 3, held)
     check("the same process serves the copy", until(lambda: J(L + "/users.json")["peers"].keys() == {"p1", "p2", "p3"} and call("/api/backup")[1]["data"]["last"]) and pr.poll() is None and pr.pid == pid,
           open(T + "/log").read()[-800:])
     last = call("/api/backup")[1]["data"]
