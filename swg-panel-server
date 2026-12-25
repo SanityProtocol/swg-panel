@@ -743,7 +743,8 @@ SYNC_LOCK_WAIT = 10   # s a node sync waits for _api_lock before answering 503 �
 # background loop. Adding a path here is a promise it saves nothing — tests/rmw_lock_selftest.py runs each one without
 # the lock and checks both stores come out untouched.
 _LOCKLESS_POST = frozenset({"/api/update/check", "/api/turn/check-updates", "/api/catalog/refresh",
-                            "/api/integrations/webhook/test", "/api/nodes/transfer/preflight"})
+                            "/api/integrations/webhook/test", "/api/nodes/transfer/preflight", "/api/peers/forwards"})
+_READ_POST = frozenset({"/api/peers/forwards"})      # …asked every few seconds while a window is open, and changes nothing: /api/state's cache stays
 # POSTs that wait on the network and DO save: dispatched without _api_lock like the set above, but each handler takes
 # the lock itself around its reads and its write. Not _LOCKLESS_POST — that set's promise is that nothing is saved.
 _SELF_LOCKING_POST = frozenset({"/api/vk-pool/check", "/api/mrtt/update"})
@@ -9347,7 +9348,7 @@ def net_probe_refusal(roster, pid, nid, addr, port, snap, seen_age, stale_s):
         return "not_deployed", {}
     if not isinstance(snap, dict) or not snap or seen_age is None or seen_age > stale_s:
         return "node_offline", {}             # the request would never be collected
-    if any(not r.get("to") for r in forward_rows(p, nid)):             # the device itself — only where a port leads to it
+    if any(not r.get("to") or r["to"] == str(a) for r in forward_rows(p, nid)):             # the device itself — only where a port leads to it
         tg = next((t for t in p.get("targets") or [] if t.get("node") == nid and t.get("iface") and not _is_self_contained_target(t)
                    and str(t.get("ip") or "").split("/")[0] == str(a)), None)
         if tg:
@@ -9452,7 +9453,7 @@ def net_probe_status(pid, rid=None, now=None):
         return [net_probe_view(r, now) for r in sorted(recs, key=lambda r: r["node"])]
 
 
-# ── A PORT OF A NODE THAT LEADS TO A DEVICE (docs/PORT-FORWARD) ─────────────────────────────────────
+# ── A PORT OF A NODE THAT LEADS TO A DEVICE (docs/PORT-FORWARD-1814-DESIGN.md) ─────────────────────────────────────
 # `forwards` on a device: [{node, port, proto, to, to_port, src}] — a new connection from outside to that port of that node
 # goes to the device itself (`to` "") or to an address in a network behind it. `src` is a list of IPv4 networks, or "any":
 # always written, so nobody opens a port to the internet by leaving a field empty. The node does the work and says how each
@@ -9479,6 +9480,12 @@ def _fwd_nodes(p):
                               and t["node"] and t.get("iface") and not _is_self_contained_target(t)))
 
 
+def _fwd_own_ips(p, nid):
+    """{address: interface} — a device's own on node `nid`, in its own order: a port with no address of its own leads to the first."""
+    return {(t.get("ip") or "").split("/")[0]: t["iface"] for t in p.get("targets") or [] if isinstance(t, dict) and t.get("node") == nid
+            and t.get("iface") and not _is_self_contained_target(t)}
+
+
 def forwards_on(roster, nid):
     """[(pid, peer, row)] on node `nid` in the order that decides who keeps a port two devices name (a transfer or a take-over
     can put them side by side; no save can): the older device, then its id — as node_networks settles a network."""
@@ -9497,7 +9504,9 @@ def _fwd_own(deps, nodes, nid):
         return out
     acc = (deps.get("panel_settings") or {}).get("access") or {}
     pnl, con, page = acc.get("panel") or {}, _console_target(deps), _sub_bind_of(acc.get("sub"))
-    tcp = [("0.0.0.0", 80, perr("the panel")), (pnl.get("host"), pnl.get("port"), perr("the panel"))]
+    tcp = [(pnl.get("host"), pnl.get("port"), perr("the panel")), (NODE_HOST, NODE_PORT or "", perr("the panel"))]
+    if str((acc.get("tls") or {}).get("mode") or "") in ("", "letsencrypt", "letsencrypt-ip"):      # the ways that renew through port 80 ("": not known)
+        tcp.append(("0.0.0.0", 80, perr("the panel")))
     tcp += [(con[2], con[1], perr("the panel"))] if con else []
     if (panel_service_health().get("sub") or {"present": True})["present"]:      # {} in a container: compose always has it
         tcp.append((*page, perr("the subscription page")))
@@ -9516,7 +9525,8 @@ def forwards_judged(roster, nid, desired, own=dict):
     """[(pid, row, why, wire)] for node `nid`, from what it is SENT (`desired_for_node`'s own answer, never a second copy of its
     tests): `cut` the device is not served there now — blocked, expired, over its volume; `not_carried` the row's address is in
     no network the device carries there; `own` the port is a program's of ours (own() → `_fwd_own`, asked only where there is a
-    row); `dup:<pid>` another device keeps the port. "" → `wire`, the row as the node takes it."""
+    row); `dup:<pid>` another device keeps the port. "" → `wire`, the row as the node takes it; its `v` names what the row says, and
+    the node gives it back with how the row stands, so an answer about the row before an edit is never taken for this one's."""
     rows = forwards_on(roster, nid)
     if not rows:
         return []
@@ -9534,6 +9544,8 @@ def forwards_judged(roster, nid, desired, own=dict):
             why = "cut"
         elif not r.get("to"):
             ip = first[0].split("/")[0]
+        elif r["to"] in {e[0].split("/")[0] for e in ents.values()}:     # one of its own, chosen where it has two
+            ip = r["to"]
         elif _fwd_net(r["to"], [n for e in ents.values() for n in e[1:]]):
             ip = r["to"]
         else:
@@ -9546,8 +9558,10 @@ def forwards_judged(roster, nid, desired, own=dict):
                 why = "dup:" + hit
             else:
                 held.update({(x, r["port"]): pid for x in _fwd_protos(r["proto"])})
-        out.append((pid, r, why, None if why else {"port": r["port"], "proto": r["proto"], "ip": ip, "to_port": r["to_port"],
-                                                   "src": r["src"] if isinstance(r.get("src"), list) else "any" if r.get("src") == "any" else []}))
+        w = {"port": r["port"], "proto": r["proto"], "ip": ip, "to_port": r["to_port"],
+             "src": r["src"] if isinstance(r.get("src"), list) else "any" if r.get("src") == "any" else []}
+        w["v"] = hashlib.sha256(json.dumps(w, sort_keys=True).encode()).hexdigest()[:12]
+        out.append((pid, r, why, None if why else w))
     return out
 
 
@@ -9596,8 +9610,17 @@ def _fwd_why_text(why, name):
 
 
 def _snap_local(snap):
-    """This node is on the panel's own server."""
-    return bool(snap and snap.get("hostname") and snap.get("hostname") in (os.uname().nodename, os.environ.get("SWG_HOST_HOSTNAME")))
+    """This node is on the panel's own server: its name, and — a provider gives many servers the same one — an address of the node's
+    that is this machine's too (a socket binds to no other). In a container only the name can be compared."""
+    if not (snap and snap.get("hostname") and snap.get("hostname") in (os.uname().nodename, os.environ.get("SWG_HOST_HOSTNAME"))):
+        return False
+    ips = [ip for ip in snap.get("node_ips") or [] if isinstance(ip, str) and ":" not in ip]
+    def mine(ip):
+        with contextlib.suppress(OSError), socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.bind((ip, 0))
+            return True
+        return False
+    return IN_DOCKER or not ips or any(map(mine, ips))
 
 
 def forward_clean(raw, roster, nodes, deps, pid, was=None):
@@ -9626,7 +9649,7 @@ def forward_clean(raw, roster, nodes, deps, pid, was=None):
     if proto not in ("tcp", "udp", "both"):
         return no("proto", "Choose TCP, UDP or both.")
     to = str(raw.get("to") or "").strip()
-    if to:
+    if to and not (to in _fwd_own_ips(p, nid) or was and (was["node"], was.get("to")) == (nid, to)):   # (an address it has kept: judged when it was entered)
         net = _fwd_net(to, (node_networks(roster, nid, snap)["carry"].get(pid) or {}).get("nets") or [])
         if not net:
             return no("to", perr("{v1} isn't an IPv4 address in a network behind this device that {v2} carries.", v1=to[:64], v2=name))
@@ -9655,9 +9678,9 @@ def forward_clean(raw, roster, nodes, deps, pid, was=None):
         return no("port", "Port 53 can't be opened: an open one is used to attack other networks.")
     if (_pr := p2p_pool_refusal(port)):
         return no("port", _pr)
-    if port == 80 and proto != "udp" and _snap_local(snap):
-        return no("port", perr("Port 80 on {v1} is the panel's: its certificates are renewed through it.", v1=name))
     _h = _fwd_holder(_fwd_own(deps, nodes, nid), {"port": port, "proto": proto})
+    if _h and port == 80 and proto != "udp":
+        return no("port", perr("Port 80 on {v1} is the panel's: its certificates are renewed through it.", v1=name))
     if _h:
         return no("port", perr("Port {v1} on {v2} is used by {v3}. Choose another port.", v1=port, v2=name, v3=_h))
     mine = set(_fwd_protos(proto))
@@ -9669,13 +9692,15 @@ def forward_clean(raw, roster, nodes, deps, pid, was=None):
 
 def forward_save(roster, nodes, deps, pid, was, raw):
     """(the device's new list, None) or (None, error): one row added (`was` None), replaced, or closed (`raw` None). One row at a
-    time, found by node, port and protocol — two open windows cannot put an old list back over a new one."""
-    rows = forward_rows(roster["peers"][pid])
+    time, found by node, port and protocol; replaced only while it still says what `was` says, so a window left open cannot put an
+    old address back. Rows of a server the device has left go with the save."""
+    p = roster["peers"][pid]
+    rows = [r for r in forward_rows(p) if r["node"] in _fwd_nodes(p)]
     old = None
     if was is not None:
         was = was if isinstance(was, dict) else {}
         old = next((r for r in rows if (r["node"], r["port"], r["proto"]) == (was.get("node"), was.get("port"), was.get("proto"))), None)
-        if old is None:
+        if old is None or raw is not None and any(k in was and was[k] != old.get(k) for k in ("to", "to_port", "src")):
             return None, {"ok": False, "code": "stale", "error": "This port was changed or closed meanwhile. Open the device again to see the latest."}
     if raw is None:
         return [r for r in rows if r is not old], None
@@ -9699,14 +9724,15 @@ def _fwd_at(node, snap):
 
 def forward_view(roster, nodes, deps, pid):
     """What the window draws: the servers a port can be on, and each row with how it stands — the panel's own reason when it
-    holds the row back, else the node's report. `opening` until the node has said anything. A failover node opens the same
-    ports: one it could not is named beside the row (`mirror`)."""
+    holds the row back, else the node's report on this very row (`v`); `opening` until it has given one. A node that isn't syncing
+    keeps what it had, whatever the panel holds back since: `offline` comes first. A failover node opens the same ports by its own
+    judgement: named beside the row where it has not opened it (`mirror`), or has while the server itself has not (`mirror_open`)."""
     p, snaps, seen = roster["peers"][pid], deps.get("node_snaps") or {}, deps.get("node_seen") or {}
     now_, out = time.time(), {"nodes": [], "rows": []}
     fresh = lambda n: bool(seen.get(n)) and now_ - seen[n] <= NODE_OFFLINE
     rep = lambda n: v if isinstance(v := ((snaps.get(n) or {}).get("fwd") or {}).get("rows"), list) else []
-    said = lambda n, r: next((x for x in rep(n) if isinstance(x, dict)
-                              and (x.get("port"), x.get("proto")) == (r["port"], r["proto"])), None)
+    said = lambda n, w: next((x for x in rep(n) if w and isinstance(x, dict)
+                              and all(x.get(k) == w[k] for k in ("port", "proto", "v"))), None)
     for nid in _fwd_nodes(p):
         if nid not in nodes:
             continue
@@ -9719,27 +9745,28 @@ def forward_view(roster, nodes, deps, pid):
         mirrors, own = [b for b in failover_members(nodes) if failover_rid(nodes, b) == nid], {}
         if forward_rows(p, nid):
             own = {n: _fwd_own(deps, nodes, n) for n in [nid] + mirrors}
-        for qid, r, held, _w in (forwards_judged(roster, nid, desired_for_node(roster, nid, snap), lambda: own[nid]) if own else ()):
-            if qid != pid:
-                continue
-            e, got = {k: r.get(k) for k in ("node", "port", "proto", "to", "to_port", "src")}, said(nid, r)
+        judged = {n: [x for x in forwards_judged(roster, nid, desired_for_node(roster, nid, snaps.get(n) or {}), lambda: own[n]) if x[0] == pid] for n in own}
+        for i, (_q, r, held, w) in enumerate(judged.get(nid) or ()):
+            e, got = {k: r.get(k) for k in ("node", "port", "proto", "to", "to_port", "src")}, said(nid, w)
             if why:
                 e["st"] = why
+            elif not fresh(nid):
+                e["st"] = "offline"
             elif held.startswith("dup:"):
                 e.update(st="dup", by=peer_label(roster, roster["peers"].get(held[4:]) or {}))
             elif held == "own":
                 e.update(st="own", by=_fwd_holder(own[nid], r))
             elif held:
                 e["st"] = held
-            elif not fresh(nid):
-                e["st"] = "offline"
             else:
-                e["st"] = got.get("st") if got and got.get("st") in ("open", "taken", "failed") else "opening"
+                e["st"] = got.get("st") if got and got.get("st") in ("open", "taken", "failed", "down", "no_route") else "opening"
                 if got and isinstance(got.get("by"), str) and got["by"]:
                     e["by"] = got["by"][:32]
-            m = [b for b in mirrors if not held and (forward_node_why(snaps.get(b)) or _fwd_holder(own[b], r) or (said(b, r) or {}).get("st") in ("taken", "failed"))]
-            if m:
-                e["mirror"] = m
+            on = [b for b in mirrors if not forward_node_why(snaps.get(b)) and (said(b, judged[b][i][3]) or {}).get("st") == "open"]
+            if e["st"] in ("own", "taken", "failed", "down", "no_route"):
+                e["mirror_open"] = on
+            elif held != "cut" and len(on) < len(mirrors):
+                e["mirror"] = [b for b in mirrors if b not in on]
             out["rows"].append(e)
     return out
 
@@ -16590,18 +16617,20 @@ def failover_takeover(nodes, roster, aid, bid, cls, snaps):
         if not isinstance(p, dict):
             continue
         moved = False
+        went, at = set(), _fwd_own_ips(p, aid)
         for t in p.get("targets") or []:
             if (isinstance(t, dict) and t.get("node") == aid and t.get("iface") in hs and t["iface"] in srcs
                     and srcs[t["iface"]][0].target(t)):
                 t["node"] = bid
                 moved = True
+                went.add(t["iface"])
         if not moved:
             continue
         p["modified_at"] = now_
-        if aid not in _fwd_nodes(p):                  # its open ports go where it went (one B already has for it stays)
+        if forward_rows(p, aid):                      # an open port goes where the connection it leads to went (one B already has for it stays)
             _have = {(x, r["port"]) for r in forward_rows(p, bid) for x in _fwd_protos(r["proto"])}
             for r in forward_rows(p, aid):
-                if not _have & {(x, r["port"]) for x in _fwd_protos(r["proto"])}:
+                if at.get(r.get("to"), next(iter(at.values()), "")) in went and not _have & {(x, r["port"]) for x in _fwd_protos(r["proto"])}:
                     r["node"] = bid
         ys = _p2p_yields(p)
         if aid in ys:
@@ -35680,7 +35709,7 @@ def api(method, path, qs, body, deps):
         if "forwards" in changed:
             _r = _fb.get("was") if _fb.get("row") is None else _fb["row"]
             ev_append(roster_path, "peer", pid, "Closed a port" if _fb.get("row") is None else "Changed an open port" if _fb.get("was")
-                      else "Opened a port", peer_label(roster, p2), "%s · %s %s" % ((_r or {}).get("node"), str((_r or {}).get("port")).strip(), str((_r or {}).get("proto")).upper()))
+                      else "Opened a port", peer_label(roster, p2), "%s/%s %s" % ((_r or {}).get("node"), str((_r or {}).get("port")).strip(), " + ".join(x.upper() for x in _fwd_protos((_r or {}).get("proto") or ""))))
         if "router" in changed and bool(changed["router"]) != bool(p.get("router")):   # the torrent guard's reach changed
             ev_append(roster_path, "peer", pid, "Marked as a router" if changed["router"] else "Router mark removed",
                       peer_label(roster, p2))
@@ -35814,7 +35843,7 @@ def api(method, path, qs, body, deps):
                                       max(5, int((_adv.get("node_stale_ms") or 30000) / 1000)))
         if _st == 200:
             _d = _out["data"]
-            ev_append(roster_path, "peer", pid, "Tested a network", peer_label(roster, roster["peers"][pid]),
+            ev_append(roster_path, "peer", pid, "Tested an open port" if _d["addr"] in _fwd_own_ips(roster["peers"][pid], _d["node"]) else "Tested a network", peer_label(roster, roster["peers"][pid]),
                       "%s · %s/%s" % (_d["addr"] + (":%d" % _d["port"] if _d["port"] else ""), _d["node"], _d["iface"]))
         return _st, _out
 
@@ -44691,7 +44720,7 @@ class Handler(BaseHTTPRequestHandler):
                     code, obj = api("POST", path, {}, bodyobj, self.deps)
         except Exception as e:
             code, obj = 500, {"ok": False, "error": str(e), "code": "internal"}
-        if 200 <= code < 300:
+        if 200 <= code < 300 and path not in _READ_POST:
             _invalidate_state_cache()             # a successful mutation → next poll rebuilds immediately
         self._send(code, obj)
 

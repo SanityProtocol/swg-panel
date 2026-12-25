@@ -1173,6 +1173,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
           on its own would leave an operator guessing whether it hides the device or only its networks. */""}
     <div class="field"><label class="toggle-row" data-tracked><${Switch} on=${priv} onChange=${v => setPriv(v)}/><span>${T("Private")}</span></label>
       <div class="hint">${T("Only this user's own devices reach it and the networks behind it — not the people they share a group with, and not everyone on the node, whatever the interface allows.")}</div>
+      ${priv && (live.forwards || []).length ? html`<div class="notice warn portsnote"><${Ic} i="warn"/><span>${T("It has open ports, and those let others in all the same: {list}.", { list: namedFew(live.forwards.map(r => Store.nodeName(r.node) + " " + r.port)) })}</span></div>` : null}
       ${/* ⚠️ The switch promises "not everyone on the node, whatever the interface allows". On a node too old to enforce,
             or one not reporting now, that promise is not kept and NOTHING said so — and this file's own rule is that
             claiming isolation a box does not have is the one answer worse than no answer. */""}
@@ -1830,7 +1831,8 @@ function useProbe(pid, nid) {
 function NetProbe({ pid, nid, node, nets, restricted }) {
   const [addr, setAddr] = useState("");
   const [port, setPort] = useState("");
-  const { test, pending, msg, arm } = useProbe(pid, nid);
+  const { test: last, pending, msg, arm } = useProbe(pid, nid);
+  const test = last && !portOwn(pid, nid).some(a => a[0] === last.addr) ? last : null;     // an open port's test of the device itself is no answer about a network
   const run = () => arm(addr.trim(), port.trim());
   // The sheet turns Enter into Save unless an input owns the key (data-enter="self"): here Enter runs the test.
   const key = e => { if (e.key === "Enter") { e.preventDefault(); if (!pending && addr.trim()) run(); } };
@@ -1852,15 +1854,15 @@ function NetProbe({ pid, nid, node, nets, restricted }) {
   </div>`;
 }
 
-// ── OPEN PORTS (docs/PORT-FORWARD): a port of a server that leads to this device, or to an address in a network behind it ──
+// ── OPEN PORTS (docs/PORT-FORWARD-1814-DESIGN.md): a port of a server that leads to this device, or to an address in a network behind it ──
 // The rows come from /api/peers/forwards while a sheet that shows them is open, never on the 5 s poll. The server that does the
 // work is the one that says how a port stands, so the window stays open after «Open port» and shows its answer.
 function usePorts(pid, on) {
   const [d, setD] = useState(null);
   const load = async () => {
-    try { const r = await api.peerForwards({ peer_id: pid }); if (r && r.ok) setD(r.data); } catch (_) { /* the next tick asks again */ }
+    try { const r = await api.peerForwards({ peer_id: pid }); if (r && r.ok) { setD(r.data); return r.data; } } catch (_) { /* the next tick asks again */ }
   };
-  useEffect(() => { if (!on) return; load(); const h = setInterval(load, 3000); return () => clearInterval(h); }, [pid, on]);
+  useEffect(() => { if (!on) return; load(); const h = setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 3000); return () => clearInterval(h); }, [pid, on]);
   return [d, load];
 }
 const portKey = r => r.node + "|" + r.port + "|" + r.proto;
@@ -1872,6 +1874,10 @@ export const portRisk = p => ({ 22: "SSH", 23: "Telnet", 139: T("shared folders"
   5432: T("a database"), 6379: T("a database"), 27017: T("a database"), 3389: T("remote desktop"), 5900: T("remote desktop"),
   21118: T("remote desktop") })[p] || "";
 
+// The device's own addresses on a server, [[address, interface]] in its own order: with two, the window lets you choose which one a port leads to.
+const portOwn = (pid, node) => (((Store.peer(pid) || {}).targets) || []).filter(t => t.node === node && t.ip && !isSelfContainedKind(targetType(t)))
+  .map(t => [String(t.ip).split("/")[0], t.iface]);
+
 // → [dot, sentence, amber?] for one row. «Open on this server»: a hosting firewall, or a forward someone made by hand there, is
 // out of the panel's sight — the hint in the window says to try it from outside.
 // Programs of ours the node names by their file; the panel names the rest of ours itself (st "own").
@@ -1880,20 +1886,23 @@ const portOurs = by => ({ "swg-panel-server": T("the panel"), "swg-sub": T("the 
 export function portSays(r) {
   const ours = r.st === "own" || r.st === "taken" ? portOurs(r.by) : "";
   const o = { node: Store.nodeName(r.node), port: r.port, by: ours || (r.by && r.by.error ? srvText(r.by) : r.by) || "", addr: r.to || "" };
-  const mir = (r.mirror || []).length ? " " + T("On the failover node {nodes} it is not open.", { nodes: namedFew(r.mirror.map(n => Store.nodeName(n))) }) : "";
+  const mirs = (l, say) => (l || []).length ? " " + say(namedFew(l.map(n => Store.nodeName(n)))) : "";
+  const mir = mirs(r.mirror, nodes => T("On the failover node {nodes} it is not open.", { nodes })) + mirs(r.mirror_open, nodes => T("On the failover node {nodes} it is open.", { nodes }));
   switch (r.st) {
     case "open": return r.src === "any" ? ["on", T("Open on the server to anyone on the internet.") + mir, true]
       : ["on", T("Open on the server for {who}.", { who: namedFew(r.src || []) }) + mir, !!mir];
     case "own": case "taken": return ["blocked", (r.st === "own" || ours ? T("Closed: port {port} on {node} is used by {by}. Choose another port.", o)
-      : r.by ? T("Closed: port {port} on {node} is used by {by}. Free it, or choose another port.", o)
-      : T("Closed: port {port} on {node} is used by another program. Free it, or choose another port.", o)) + mir, true];
+      : r.by ? T("Closed: port {port} on {node} is used by {by}. Free it, and the port opens within a minute, or choose another.", o)
+      : T("Closed: port {port} on {node} is used by another program. Free it, and the port opens within a minute, or choose another.", o)) + mir, true];
     case "failed": return ["blocked", T("Closed: {node} couldn't open it. Its log says why.", o) + mir, true];
-    case "cut": return ["off", T("Closed while the device is blocked or expired."), false];
+    case "down": return ["blocked", T("Closed: the device's interface on {node} is not running.", o) + mir, true];
+    case "no_route": return ["blocked", T("Closed: {node} can't reach {addr} through this device now. See Networks.", o) + mir, true];
+    case "cut": return ["off", T("Closed while the device is blocked, expired or out of traffic."), false];
     case "not_carried": return ["blocked", T("Closed: this device doesn't carry {addr} on {node} now. See Networks.", o), true];
     case "dup": return ["blocked", T("Closed: port {port} on {node} already leads to {by}.", o), true];
     case "old": case "bridge": return ["blocked", portNodeWhy(r.st, o.node), true];
-    case "offline": return ["off", T("{node} isn't syncing, so how the port stands is unknown.", o), false];
-    default: return ["off", T("Opening: {node} picks it up in a few seconds.", o), false];
+    case "offline": return ["blocked", T("{node} isn't syncing: until it does, the port stays there as it was.", o) + mir, true];
+    default: return ["off", T("{node} picks this up in a few seconds.", o) + mir, false];
   }
 }
 const portNodeWhy = (why, node) => why === "offline" ? T("{v1} hasn't reported to this panel yet. Try again once it's online.", { v1: node })
@@ -1920,16 +1929,21 @@ function PortSheet({ pid, row }) {
   useStore();
   const [d, load] = usePorts(pid, true);
   const [was, setWas] = useState(row);                        // the stored row this window edits; null = a new one
-  const blank = { node: "", port: "", proto: "tcp", net: false, to: "", to_port: "", any: false, src: "" };
-  const from = r => r ? { node: r.node, port: String(r.port), proto: r.proto, net: !!r.to, to: r.to || "", to_port: String(r.to_port),
+  const blank = { node: "", port: "", proto: "tcp", net: false, own: "", to: "", to_port: "", any: false, src: "" };
+  const isOwn = r => !r.to || portOwn(pid, r.node).some(a => a[0] === r.to);
+  const from = r => r ? { node: r.node, port: String(r.port), proto: r.proto, net: !isOwn(r), own: isOwn(r) ? r.to || "" : "", to: isOwn(r) ? "" : r.to, to_port: String(r.to_port),
     any: r.src === "any", src: Array.isArray(r.src) ? r.src.join(", ") : "" } : blank;
   const [f, setF] = useState(() => from(row));
   const [err, setErr] = useState(null);                       // {field, text}
   const [busy, setBusy] = useState(false);
-  const dirtyRef = useRef(false), cleanRef = useRef(null), closeRef = useRef(null);
+  const [gone, setGone] = useState(false);                    // closed: this window goes, once the question above it has
+  useEffect(() => { if (!gone) return; dirtyRef.current = false; const h = setTimeout(closeModal, 50); return () => clearTimeout(h); }, [gone]);
+  const dirtyRef = useRef(false), cleanRef = useRef(null), closeRef = useRef(null), first = useRef("");
   const set = o => { setErr(null); setF(x => ({ ...x, ...o })); };
   const nodes = (d && d.nodes) || [];
-  const nid = f.node || ((nodes.find(n => !n.why) || nodes[0] || {}).node || "");
+  if (!first.current) first.current = (nodes.find(n => !n.why) || nodes[0] || {}).node || "";     // once: a later answer must not move the form to another server
+  const nid = f.node || first.current;
+  const owns = portOwn(pid, nid), own = owns.some(a => a[0] === f.own) ? f.own : (owns[0] || [""])[0];
   const here = nodes.find(n => n.node === nid) || { why: "", nets: [], ip: "", at: "" };
   const name = Store.nodeName(nid);
   const dirty = JSON.stringify(f) !== JSON.stringify(from(was));
@@ -1937,28 +1951,35 @@ function PortSheet({ pid, row }) {
   const live = was && ((d && d.rows) || []).find(r => portKey(r) === portKey(was));
   const says = live ? portSays(live) : null;
   const risk = portRisk(+f.to_port);
-  const wasKey = was ? { node: was.node, port: was.port, proto: was.proto } : null;
+  const wasKey = was ? { node: was.node, port: was.port, proto: was.proto, to: was.to || "", to_port: was.to_port, src: was.src } : null;   // the whole row: the panel refuses when it has changed since
   const send = async () => {
     setBusy(true); setErr(null);
-    const next = { node: nid, port: f.port.trim(), proto: f.proto, to: f.net ? f.to.trim() : "", to_port: f.to_port.trim(),
+    const next = { node: nid, port: f.port.trim(), proto: f.proto, to: f.net ? f.to.trim() : owns.length > 1 ? own : "", to_port: f.to_port.trim(),
       src: f.any ? "any" : f.src.split(/[\s,;]+/).filter(Boolean) };
     if (f.net && !next.to) { setBusy(false); setErr({ field: "to", text: T("Enter the address of the computer behind this device.") }); return; }
+    const mine = l => (l || []).find(x => x.node === nid && x.port === +next.port && x.proto === next.proto);
+    const saved = k => { setWas(k); setF(from(k)); if (cleanRef.current) cleanRef.current(); load(); Store.poll(); };
     try {
       const r = await api.peerUpdate({ peer_id: pid, forward: { was: wasKey, row: next } });
-      const kept = r && r.ok && (((r.data || {}).forwards) || []).find(x => x.node === nid && x.port === +next.port && x.proto === next.proto);
-      if (kept) { setWas(kept); setF(from(kept)); if (cleanRef.current) cleanRef.current(); load(); Store.poll(); }
+      const kept = r && r.ok && mine((r.data || {}).forwards);
+      if (kept) saved(kept);
       else setErr({ field: (r && r.field) || "", text: srvText(r) || T("The port wasn't saved.") });
-    } catch (_) { setErr({ field: "", text: T("The port wasn't saved.") }); }
+    } catch (_) {                                              // no answer: it may have been saved all the same
+      const k = mine((await load() || {}).rows);
+      if (k && (k.to || "") === next.to && k.to_port === +next.to_port && (k.src === "any") === f.any) saved(k);
+      else setErr({ field: "", text: T("The panel didn't answer. Check the connection and try again.") });
+    }
     finally { setBusy(false); }
   };
+  const away = !!live && live.st === "offline";
   const shut = () => pushModal(html`<${ConfirmSheet} title=${T("Close port {port}?", { port: was.port })} confirmLabel=${T("Close port")} danger=${true}
-    body=${T("Connections open through it now are cut within a few seconds.")}
+    body=${away ? T("{node} isn't syncing: the port closes there once it does.", { node: Store.nodeName(was.node) }) : T("Connections open through it now are cut within a few seconds.")}
     onConfirm=${async () => {
-      const r = await api.peerUpdate({ peer_id: pid, forward: { was: wasKey, row: null } });
-      if (r && r.ok) { dirtyRef.current = false; toast(T("Port closed."), "ok"); closeModals(2); Store.poll(); }
-      else toast(srvText(r) || T("The port wasn't saved."), "err");
+      let r; try { r = await api.peerUpdate({ peer_id: pid, forward: { was: wasKey, row: null } }); } catch (_) { r = null; }
+      if (r && r.ok) { toast(away ? T("The port closes once {node} syncs.", { node: Store.nodeName(was.node) }) : T("Port closed."), "ok"); setGone(true); Store.poll(); }
+      else toast(srvText(r) || T("The panel didn't answer. The port may still be open."), "err");
     }}/>`);
-  const pick = (opts, on, fn, label) => html`<div class="dpsw netsw" role="radiogroup" aria-label=${label}>${opts.map(([k, w]) => html`<button type="button" role="radio"
+  const pick = (opts, on, fn, label) => html`<div class="dpsw netsw" role="radiogroup" aria-label=${label}>${opts.map(([k, w]) => html`<button type="button" role="radio" disabled=${busy}
     aria-checked=${on === k} class=${on === k ? "on" : ""} onClick=${() => fn(k)}>${w}</button>`)}</div>`;
   const bad = k => err && err.field === k ? " bad" : "";
   const say = (...ks) => err && ks.includes(err.field) ? html`<div class="formmsg err portmsg">${err.text}</div>` : null;
@@ -1971,33 +1992,35 @@ function PortSheet({ pid, row }) {
     <div class="field portfield" data-tracked><label>${T("Port on the server")}</label>
       ${nodes.length > 1 ? pick(nodes.map(n => [n.node, Store.nodeName(n.node)]), nid, k => set({ node: k }), T("Node")) : null}
       <div class="portline"><span class="portat"><span style=${"color:" + (Store.nodeColor(nid) || "var(--ink)")}>${name}</span><span class="mono faint">${here.at}</span></span>
-        <input class=${"mono portnum" + bad("port")} value=${f.port} inputmode="numeric" placeholder="8081" aria-label=${T("Port on the server")} autofocus=${!was} onInput=${e => set({ port: e.target.value })}/>
+        <input disabled=${busy} class=${"mono portnum" + bad("port")} value=${f.port} inputmode="numeric" placeholder="8081" aria-label=${T("Port on the server")} autofocus=${!was} onInput=${e => set({ port: e.target.value })}/>
         ${pick([["tcp", "TCP"], ["udp", "UDP"], ["both", T("Both")]], f.proto, k => set({ proto: k }), T("Protocol"))}</div>
       ${say("port", "node", "proto")}
       ${here.why ? html`<div class="notice warn"><${Ic} i="warn"/><span>${portNodeWhy(here.why, name)}</span></div>` : null}</div>
     <div class="field portfield" data-tracked><label>${T("Where it leads")}</label>
       ${pick([[false, T("To this device")], [true, T("To an address behind it")]], f.net, k => set({ net: k }), T("Where it leads"))}
-      <div class="portline">${f.net ? html`<input class=${"mono" + bad("to")} value=${f.to} placeholder=${(here.nets[0] || "192.168.1.0/24").replace(/\.\d+\/\d+$/, ".10")} aria-label=${T("Address")} autocomplete="off" spellcheck="false" onInput=${e => set({ to: e.target.value })}/>`
+      <div class="portline">${f.net ? html`<input disabled=${busy} class=${"mono" + bad("to")} value=${f.to} placeholder=${(here.nets[0] || "192.168.1.0/24").replace(/\.\d+\/\d+$/, ".10")} aria-label=${T("Address")} autocomplete="off" spellcheck="false" onInput=${e => set({ to: e.target.value })}/>`
+        : owns.length > 1 ? pick(owns.map(a => [a[0], a[1] + " · " + a[0]]), own, k => set({ own: k }), T("Connection"))
         : html`<span class="portat mono">${here.ip}</span>`}
-        <input class=${"mono portnum" + bad("to_port")} value=${f.to_port} inputmode="numeric" placeholder="80" aria-label=${T("Port on the computer")} onInput=${e => set({ to_port: e.target.value })}/></div>
+        <input disabled=${busy} class=${"mono portnum" + bad("to_port")} value=${f.to_port} inputmode="numeric" placeholder="80" aria-label=${T("Port on the computer")} onInput=${e => set({ to_port: e.target.value })}/></div>
       ${say("to", "to_port")}
       ${f.net ? html`<div class="hint">${d && !here.nets.length ? T("This device carries no network on {node}. Add one in Networks first.", { node: name })
-        : T("Give the computer this address for good in its router, or one day the port leads to another device.")}</div>` : null}</div>
+        : T("Give the computer this address for good in its router, or one day the port leads to another device.")}</div>`
+        : owns.length > 1 ? html`<div class="hint">${T("This device has several connections to {node}. Choose the one it uses: the port leads to that one only.", { node: name })}</div>` : null}</div>
     <div class="field portfield" data-tracked><label>${T("Who may connect")}</label>
       ${pick([[false, T("Only these addresses")], [true, T("Anyone on the internet")]], f.any, k => set({ any: k }), T("Who may connect"))}
       ${f.any ? html`<div class="notice warn"><${Ic} i="warn"/><span>${risk ? html`<b>${T("Port {port} is usually {what}.", { port: f.to_port.trim(), what: risk })}</b> ` : null}${
           T("Programs all over the internet look for open ports and guess passwords. Let in only the addresses you need; another port number on the server doesn't protect.")}</span></div>`
-        : html`<input class=${"mono" + bad("src")} value=${f.src} placeholder="198.51.100.7, 203.0.113.0/28" aria-label=${T("Only these addresses")} autocomplete="off" spellcheck="false" onInput=${e => set({ src: e.target.value })}/>
+        : html`<input disabled=${busy} class=${"mono" + bad("src")} value=${f.src} placeholder="198.51.100.7, 203.0.113.0/28" aria-label=${T("Only these addresses")} autocomplete="off" spellcheck="false" onInput=${e => set({ src: e.target.value })}/>
           <div class="hint">${T("IPv4 addresses or networks, separated by commas: the public address of the place they connect from.")}</div>`}
       ${say("src", "")}</div>
     <div class="field"><div class="hint">${T("The computer sees the connection coming from the server, not the visitor's own address. If the hosting has a firewall of its own, open the port there too: the panel can't. IPv4 only.")}</div></div>
-    ${was && !dirty && live && live.st === "open" ? html`<${PortProbe} pid=${pid} row=${was} at=${here.at} ip=${here.ip} sub=${here.sub}/>` : null}
+    ${was && !dirty && live && live.st === "open" ? html`<${PortProbe} pid=${pid} row=${was} net=${!isOwn(was)} at=${here.at} ip=${here.ip} sub=${here.sub}/>` : null}
   <//>`;
 }
 
 // «Test from the node» for one port: the same test as in Networks, to the row's own address and port. The node sends it from the
 // address a visitor's connection arrives from, so it proves the way from the server to the computer.
-function PortProbe({ pid, row, at, ip, sub }) {
+function PortProbe({ pid, row, net, at, ip, sub }) {
   const node = Store.nodeName(row.node), addr = row.to || ip, port = row.proto === "udp" ? null : row.to_port;
   const { test, pending, msg, arm } = useProbe(pid, row.node);
   const [how, setHow] = useState(false);
@@ -2007,14 +2030,14 @@ function PortProbe({ pid, row, at, ip, sub }) {
   const says = !v ? null
     : v === "answered" ? ["on", port ? T("{addr}:{port} answered through {node}.", o) : T("{addr} answered a ping through {node}. A UDP port itself can't be tested.", o)]
     : v === "refused_port" ? ["blocked", T("{node} reaches {addr}, but nothing there listens on port {port}. Start the program, or correct the port.", o)]
-    : v === "no_answer" && row.to ? ["blocked", T("{node} sent it through the device, which is connected, and {addr} didn't answer. Most often the router doesn't let connections from the tunnel into its network: a Keenetic needs a “Permit” rule for this connection.", o)]
-    : v === "no_answer" ? ["blocked", T("{node} reaches the device, but it didn't answer. A firewall on it may be blocking connections from the tunnel.", o)]
+    : v === "no_answer" && net ? ["blocked", T("{node} sent it through the device, which is connected, and {addr} didn't answer. Most often the router doesn't let connections from the tunnel into its network: a Keenetic needs a “Permit” rule for this connection.", o)]
+    : v === "no_answer" ? ["blocked", T("{node} reaches the device, but it didn't answer. A firewall on it may be blocking connections from the tunnel, or AllowedIPs in its config leave out the tunnel's network {sub}.", { ...o, sub })]
     : netProbeSays(mine, node);
   return html`<div class="field portfield" data-tracked><label>${T("Connection test")}</label><div class="netprobe">
     <button type="button" class="btn btn-ghost" disabled=${pending} onClick=${() => arm(addr, port ? String(port) : "")}>${pending ? T("testing…") : T("Test from the node")}</button>
     ${says ? html`<div class=${"netgw t-" + says[0]}><span class=${"condot " + says[0]}></span><span>${says[1]}</span></div>` : null}
     ${msg ? msg.map(m => html`<div class="netwhy">${m}</div>`) : null}
-    ${row.to && says && says[0] !== "on" ? html`<${Disclosure} title=${T("Set up the device's side")} open=${how} onToggle=${() => setHow(x => !x)}><${NetSetup} sub=${sub || "<tunnel-subnet>"}/><//>` : null}
+    ${net && says && says[0] !== "on" ? html`<${Disclosure} title=${T("Set up the device's side")} open=${how} onToggle=${() => setHow(x => !x)}><${NetSetup} sub=${sub || "<tunnel-subnet>"}/><//>` : null}
     <div class="hint">${T("This tests the way from the server to the computer. To check the rest, connect to {at} from outside.", { at: (at || node) + ":" + row.port })}</div></div></div>`;
 }
 

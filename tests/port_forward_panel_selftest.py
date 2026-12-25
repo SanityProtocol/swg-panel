@@ -2,13 +2,15 @@
 """Self-test — a port of the server that leads to a device, or to an address in a network behind it (1.8.14): the panel's half.
 
   [1] the door, POST /api/peers/update {forward}: every refusal names its field; a row is added, changed, closed one at a time;
-      a stale window changes nothing; the same port on the other protocol, node or after a change is no clash with itself
+      a stale window changes nothing, one that has the row as it was before another's edit included; an address that stopped being
+      carried may stay through an edit; the same port on the other protocol, node or after a change is no clash with itself
   [2] peer_set keeps the rows through a save that says nothing of them; a row goes with the device's last keyed deployment on its
       node and does not come back with it
   [3] the sync reply: the row as the node takes it; nothing for a node that cannot (old, bridge) or has none; a blocked device,
-      a network no longer carried and a port two devices name are held back, the older device keeping it
-  [4] what the window shows, POST /api/peers/forwards: the node's own word, the panel's reason before it, a failover node's
-      failure beside it; it changes nothing
+      a network no longer carried and a port two devices name are held back, the older device keeping it; a device with two
+      connections there: the port leads to the one the row names, or to the first
+  [4] what the window shows, POST /api/peers/forwards: the node's own word on this very row, the panel's reason before it, and
+      «not syncing» before both; a failover node beside it, where it differs; it changes nothing, /api/state's cache included
   [5] a UDP row is a claim in _node_ports, a TCP row is not
   [6] a take-over moves the rows with the device; a Node Transfer carries that node's rows and no other's
   [7] the connection test takes the device's own address only where a port leads to it
@@ -41,22 +43,34 @@ PLANTS = {   # name: (old text, planted text)
     "own-away":     ('    if not _snap_local(snap):\n        return out\n', ''),
     "own-wire":     ('        if not why and _fwd_holder(own, r):\n            why = "own"\n', ''),
     "own-self":     ('(() if skip == FWD_ROWS else _fwd_claims(deps, nodes, nid).items())', '_fwd_claims(deps, nodes, nid).items()'),
-    "own-mirror":   ('or _fwd_holder(own[b], r) or (said', 'or (said'),
+    "own-mirror":   ('(said(b, judged[b][i][3]) or {})', '(said(b, judged[nid][i][3]) or {})'),
+    "own-sameip":   ('    return IN_DOCKER or not ips or any(map(mine, ips))', '    return True'),
+    "own-http":     ('in ("", "letsencrypt", "letsencrypt-ip"):', '!= "-":'),
+    "own-chosen":   ('        elif r["to"] in {e[0].split("/")[0] for e in ents.values()}:', '        elif False:'),
+    "to-chosen":    ('    if to and not (to in _fwd_own_ips(p, nid) or', '    if to and not ('),
+    "to-kept":      (' or was and (was["node"], was.get("to")) == (nid, to)):', '):'),
     "old-taken":    ("    why = forward_node_why(snap)\n    if why:\n        return no(", "    why = forward_node_why(snap)\n    if False:\n        return no("),
-    "stale-adds":   ("        if old is None:\n            return None, {\"ok\": False, \"code\": \"stale\"", "        if False:\n            return None, {\"ok\": False, \"code\": \"stale\""),
+    "stale-adds":   ('        if old is None or raw is not None and any(', '        if old is not None and raw is not None and any('),
+    "stale-over":   ('any(k in was and was[k] != old.get(k) for k in ("to", "to_port", "src"))', 'False'),
+    "save-left":    ('    rows = [r for r in forward_rows(p) if r["node"] in _fwd_nodes(p)]\n', '    rows = forward_rows(p)\n'),
     "no-cap":       ("    if old is None and len(rows) >= FWD_CAP:", "    if False:"),
     "wire-old":     ('    if not isinstance(nd, dict) or not nd.get("fwd"):\n        return []\n', ''),
     "wire-dup":     ('            if hit:\n                why = "dup:" + hit\n            else:', '            if False:\n                why = "dup:" + hit\n            else:'),
     "wire-cut":     ('        if not first:\n            why = "cut"\n', '        if not first:\n            ip = "10.9.0.2"\n'),
     "wire-unsent":  ('**({"fwd": _fwds} if (_fwds := forwards_for_node(roster, _rid, desired, snap, _fown)) else {}),', ''),
     "view-stale":   ('            elif not fresh(nid):\n                e["st"] = "offline"\n', ''),
-    "view-mirror":  ('            if m:\n                e["mirror"] = m\n', ''),
+    "view-late":    ('            elif not fresh(nid):\n                e["st"] = "offline"\n', '            elif not held and not fresh(nid):\n                e["st"] = "offline"\n'),
+    "view-oldword": ('all(x.get(k) == w[k] for k in ("port", "proto", "v"))', 'all(x.get(k) == w[k] for k in ("port", "proto"))'),
+    "view-mirror":  ('                e["mirror"] = [b for b in mirrors if b not in on]\n', '                pass\n'),
+    "view-mirror-open": ('                e["mirror_open"] = on\n', '                pass\n'),
+    "read-drops":   ('_READ_POST = frozenset({"/api/peers/forwards"})', '_READ_POST = frozenset()'),
     "claim-none":   ('    for p, who in (() if skip == FWD_ROWS else _fwd_claims(deps, nodes, nid).items()):   # a port', '    for p, who in ():   # a port'),
     "claim-tcp":    ('            if "udp" in _fwd_protos(r["proto"])}', '            }'),
     "over-left":    ('                    r["node"] = bid\n        ys = _p2p_yields(p)', '                    pass\n        ys = _p2p_yields(p)'),
+    "over-other":   ('if at.get(r.get("to"), next(iter(at.values()), "")) in went and not _have', 'if not _have'),
     "xfer-all":     ('        moved.pop("forwards", None)     # …and only this node\'s open ports\n', ''),
     "xfer-none":    ('            moved["forwards"] = forward_rows(p, nid)\n', '            pass\n'),
-    "probe-always": ('    if any(not r.get("to") for r in forward_rows(p, nid)):             # the device', '    if True:             # the device'),
+    "probe-always": ('    if any(not r.get("to") or r["to"] == str(a) for r in forward_rows(p, nid)):             # the device', '    if True:             # the device'),
 }
 
 _CODE = [None, None]
@@ -127,7 +141,7 @@ def checks(src, ok):
     rows = lambda pid="p1": R()["peers"][pid].get("forwards") or []
     # [1]
     for ch, field in (({"node": "n9"}, "node"), ({"port": 0}, "port"), ({"port": "80a"}, "port"), ({"port": 70000}, "port"), ({"to_port": ""}, "to_port"),
-                      ({"proto": "sctp"}, "proto"), ({"to": "192.168.77.5"}, "to"), ({"to": "192.168.10.0"}, "to"), ({"to": "192.168.10.255"}, "to"),
+                      ({"proto": "sctp"}, "proto"), ({"to": "192.168.77.5"}, "to"), ({"to": "10.9.0.3"}, "to"), ({"to": "10.7.0.2"}, "to"), ({"to": "192.168.10.0"}, "to"), ({"to": "192.168.10.255"}, "to"),
                       ({"to": "nas"}, "to"), ({"src": []}, "src"), ({"src": None}, "src"), ({"src": ["fd00::1"]}, "src"), ({"src": ["office"]}, "src"),
                       ({"port": 53}, "port"), ({"port": 51820, "proto": "udp"}, "port"),
                       ({"src": ["10.%d.0.0/24" % (2 * i) for i in range(P.FWD_SRC_CAP + 1)]}, "src")):
@@ -142,10 +156,14 @@ def checks(src, ok):
     want = dict(ROW, src=["192.0.2.9", "198.51.100.0/24"])
     ok(st == 200 and rows() == [want] and b["data"].get("forwards") == [want], "[1] opened: cleaned, stored, and in the answer (%s)" % rows())
     ok(put(dict(ROW, port=8082, to="192.168.10.12", src=["0.0.0.0/0"]))[0] == 200 and rows()[1]["src"] == "any", "[1] an address behind it; the whole internet is «any»")
+    ok(put(dict(ROW, port=8085, to="10.9.0.2"))[0] == 200 and rows()[2]["to"] == "10.9.0.2" and put(None, dict(WAS, port=8085))[0] == 200 and len(rows()) == 2,
+       "[1] one of the device's own addresses on that server, chosen by name")
     st, b = put(ROW, pid="p2")
     ok(st == 400 and b["field"] == "port" and "laptop" in b["error"], "[1] another device's port on that server is refused by its name (%s)" % b.get("error"))
     ok(put(dict(ROW, proto="udp"))[0] == 200 and put(dict(ROW, node="n2"))[0] == 200 and len(rows()) == 4, "[1] the other protocol and the other server are no clash")
     ok(put(dict(ROW, to_port=8080), WAS)[0] == 200 and [r["to_port"] for r in rows()] == [8080, 80, 80, 80], "[1] a change replaces its own row, in its place")
+    st, b = put(dict(ROW, to_port=9), dict(WAS, to="", to_port=80, src=["192.0.2.9/32"]))
+    ok(st == 400 and b["code"] == "stale" and rows()[0]["to_port"] == 8080, "[1] a window that has the row as it was before another's edit writes nothing (%s)" % b.get("error"))
     st, b = put(ROW, dict(WAS, port=9999))
     ok(st == 400 and b["code"] == "stale" and len(rows()) == 4, "[1] a row closed meanwhile: nothing is written (%s)" % b.get("error"))
     ok(put(None, dict(WAS, proto="udp"))[0] == 200 and len(rows()) == 3, "[1] closed: that row only")
@@ -153,9 +171,17 @@ def checks(src, ok):
         put(dict(ROW, port=9100 + i))
     st, b = put(dict(ROW, port=9200))
     ok(st == 400 and len(rows()) == P.FWD_CAP, "[1] at most %d on a device (%s)" % (P.FWD_CAP, b.get("error")))
+    r = R(); r["peers"]["p1"]["forwards"] = [dict(ROW, node="n9"), ROW]
+    got, err = P.forward_save(r, P.nodes_load(D["nodes_path"]), D, "p1", None, dict(ROW, port=8083))
+    ok(not err and [(x["node"], x["port"]) for x in got] == [("n1", 8081), ("n1", 8083)], "[1] forward_save itself leaves out a row of a server the device has left, before the cap counts (%s)" % (err or got))
     log = open(P.events_path(RP)).read()
     ok(all(w in log for w in ("Opened a port", "Changed an open port", "Closed a port")), "[1] each is in the activity log")
     # [2]
+    r = R(); r["peers"]["p1"]["routes"] = []; P.roster_save(RP, r)
+    w82 = next(x for x in rows() if x["port"] == 8082)
+    ok(put(dict(w82, src=["192.0.2.77"]), w82)[0] == 200 and put(dict(w82, port=8099))[0] == 400, "[1] an address no longer carried may stay through an edit, and not be entered anew")
+    r = R(); r["peers"]["p1"]["routes"] = ["192.168.10.0/24"]; r["peers"]["p1"]["forwards"].append(dict(ROW, node="n8")); P.roster_save(RP, r)
+    ok(put(None, dict(WAS, port=9100))[0] == 200 and "n8" not in {x["node"] for x in rows()}, "[1] a row of a server the device has left goes with the next save")
     n = len(rows())
     P.api("POST", "/api/peers/update", {}, {"peer_id": "p1", "title": "laptop 2"}, D)
     ok(len(rows()) == n, "[2] a rename keeps them")
@@ -169,9 +195,15 @@ def checks(src, ok):
     # [3]
     r = R(); r["peers"]["p1"]["forwards"] = [dict(ROW), dict(ROW, port=8082, to="192.168.10.12", src="any"), dict(ROW, node="n2")]
     s1 = D["node_snaps"]["n1"]
-    wire = lambda rr, s=s1: P.forwards_for_node(rr, "n1", P.desired_for_node(rr, "n1", s), s)
+    full = lambda rr, s=s1: P.forwards_for_node(rr, "n1", P.desired_for_node(rr, "n1", s), s)
+    wire = lambda rr, s=s1: [{k: v for k, v in x.items() if k != "v"} for x in full(rr, s)]
     ok(wire(r) == [{"port": 8081, "proto": "tcp", "ip": "10.9.0.2", "to_port": 80, "src": ["192.0.2.9"]},
                    {"port": 8082, "proto": "tcp", "ip": "192.168.10.12", "to_port": 80, "src": "any"}], "[3] this node's rows, as it takes them (%s)" % wire(r))
+    r2 = json.loads(json.dumps(r)); r2["peers"]["p1"]["forwards"][0]["src"] = ["192.0.2.10"]
+    ok(full(r)[0]["v"] != full(r2)[0]["v"] and full(r)[1]["v"] == full(r2)[1]["v"], "[3] a row's name changes with what it says, and only then")
+    s2 = snap(); s2["interfaces"]["wg1"] = {"meta": {"subnet": "10.8.0.0/24", "address": "10.8.0.1/24", "listen_port": 51821}, "peers": []}
+    r2["peers"]["p1"].update(targets=[TG("10.9.0.2"), TG("10.8.0.2", iface="wg1")], forwards=[dict(ROW), dict(ROW, port=8085, to="10.8.0.2")])
+    ok([x["ip"] for x in wire(r2, s2)] == ["10.9.0.2", "10.8.0.2"], "[3] two connections: the row's own address, or the first (%s)" % wire(r2, s2))
     ok(wire(r, dict(s1, net_deps={"panel": ""})) == [], "[3] nothing for a node that cannot")
     judged = lambda rr: [(p, x["port"], w) for p, x, w, _ in P.forwards_judged(rr, "n1", P.desired_for_node(rr, "n1", s1))]
     r["peers"]["p2"]["forwards"] = [dict(ROW)]
@@ -189,19 +221,36 @@ def checks(src, ok):
     before = open(RP).read(); v = view()
     ok([x["node"] for x in v["nodes"]] == ["n1", "n2"] and v["nodes"][0]["nets"] == ["192.168.10.0/24"] and v["nodes"][0]["ip"] == "10.9.0.2" and v["nodes"][0]["sub"] == "10.9.0.0/24"
        and v["rows"][0]["st"] == "opening" and open(RP).read() == before, "[4] the servers and their networks; «opening» until the node answers; read-only (%s)" % v)
-    said = lambda st, **kw: D["node_snaps"]["n1"].update(fwd={"at": "198.51.100.7", "rows": [dict({"port": 8081, "proto": "tcp", "st": st}, **kw)]})
+    name = lambda n="n1": next(w["v"] for _p, x, _h, w in P.forwards_judged(R(), "n1", P.desired_for_node(R(), "n1", D["node_snaps"][n])) if x["port"] == 8081)
+    said = lambda st, **kw: D["node_snaps"]["n1"].update(fwd={"at": "198.51.100.7", "rows": [dict({"port": 8081, "proto": "tcp", "v": name(), "st": st}, **kw)]})
     said("taken", by="nginx")
     ok((view()["rows"][0]["st"], view()["rows"][0].get("by")) == ("taken", "nginx"), "[4] the node's own word, and who holds the port")
     said("open")
     ok(view()["rows"][0]["st"] == "open", "[4] open")
+    for st in ("down", "no_route", "failed"):
+        said(st)
+        ok(view()["rows"][0]["st"] == st, "[4] …and «%s»" % st)
+    said("open", v="0" * 12)
+    ok(view()["rows"][0]["st"] == "opening", "[4] a word on the row before an edit is not one on this row")
+    said("open")
+    ok("/api/peers/forwards" in P._READ_POST and "/api/peers/forwards" in P._LOCKLESS_POST and "path not in _READ_POST:\n            _invalidate_state_cache()" in src,
+       "[4] asked every few seconds, it takes no lock and leaves /api/state's cache")
     D["node_seen"]["n1"] -= 3600
     ok(view()["rows"][0]["st"] == "offline", "[4] a node not syncing: unknown, not «open»")
+    r = R(); r["peers"]["p1"]["disabled"] = True; P.roster_save(RP, r)
+    ok(view()["rows"][0]["st"] == "offline", "[4] …and not «closed» for a device blocked since: the node has not heard of it")
     D["node_seen"]["n1"] += 3600
+    ok(view()["rows"][0]["st"] == "cut", "[4] …which it is once the node syncs")
+    r = R(); r["peers"]["p1"].pop("disabled"); P.roster_save(RP, r)
     D["node_snaps"]["n1"]["fwd"] = {"rows": "junk"}
     ok(view()["rows"][0]["st"] == "opening", "[4] a malformed report breaks nothing")
     said("open"); nodes = P.nodes_load(D["nodes_path"]); nodes["n3"] = {"id": "n3", "name": "n3", "ifaces": {}, "failover_of": "n1"}; P.nodes_save(D["nodes_path"], nodes)
-    D["node_snaps"]["n3"] = dict(snap(), fwd={"rows": [{"port": 8081, "proto": "tcp", "st": "taken"}]}); D["node_seen"]["n3"] = int(time.time())
+    D["node_snaps"]["n3"] = dict(snap(), fwd={"rows": [{"port": 8081, "proto": "tcp", "v": name(), "st": "taken"}]}); D["node_seen"]["n3"] = int(time.time())
     ok(view()["rows"][0].get("mirror") == ["n3"] and view()["rows"][0]["st"] == "open", "[4] a failover node that could not open it is named beside the row (%s)" % view()["rows"])
+    D["node_snaps"]["n3"]["fwd"]["rows"][0]["st"] = "open"
+    ok("mirror" not in view()["rows"][0], "[4] …and not once it has (%s)" % view()["rows"])
+    said("taken")
+    ok(view()["rows"][0].get("mirror_open") == ["n3"] and "mirror" not in view()["rows"][0], "[4] open on the failover node alone: said (%s)" % view()["rows"])
     # [5]
     D, RP = world(P)
     put(ROW); put(dict(ROW, port=9000, proto="udp"))
@@ -219,12 +268,16 @@ def checks(src, ok):
     plan = P.transfer_plan({"now": lambda: 0}, nn, "n2", {}, {}, r)
     ok("forwards" not in plan["peers"]["p1"], "[6] …and a node with none of its rows carries none (%s)" % plan["peers"]["p1"].get("forwards"))
     p = {"targets": [TG("10.9.0.2", "na")], "forwards": [dict(ROW, node="na"), dict(ROW, node="na", port=8082)], "id": "x", "pubkey": K("A")}
-    pair = {"na": {"id": "na", "name": "na", "ifaces": {"wg0": {}}}, "nb": {"id": "nb", "name": "nb", "ifaces": {"wg0": {}}, "failover_of": "na"}}
+    pair = lambda: {"na": {"id": "na", "name": "na", "ifaces": {"wg0": {}}}, "nb": {"id": "nb", "name": "nb", "ifaces": {"wg0": {}}, "failover_of": "na"}}   # a take-over empties it
     try:
-        P.failover_takeover(pair, {"users": {}, "peers": {"x": p}}, "na", "nb", (["wg0"], [], [], []), {})
+        P.failover_takeover(pair(), {"users": {}, "peers": {"x": p}}, "na", "nb", (["wg0"], [], [], []), {})
     except Exception as e:
         ok(False, "[6] take-over raised %r" % e)
     ok({x["node"] for x in p["forwards"]} == {"nb"}, "[6] a take-over moves the rows with the device (%s)" % p["forwards"])
+    p = {"targets": [TG("10.9.0.2", "na"), TG("10.8.0.2", "na", "wg1")], "id": "x", "pubkey": K("A"),
+         "forwards": [dict(ROW, node="na"), dict(ROW, node="na", port=8085, to="10.8.0.2")]}
+    P.failover_takeover(pair(), {"users": {}, "peers": {"x": p}}, "na", "nb", (["wg0"], [], [], []), {})
+    ok({x["port"]: x["node"] for x in p["forwards"]} == {8081: "nb", 8085: "na"}, "[6] …each with the connection it leads to (%s)" % p["forwards"])
     # [7]
     r = R(); now = 1e6
     probe = lambda pid, a, rr: P.net_probe_refusal(rr, pid, "n1", a, 80, D["node_snaps"]["n1"], 1, 30)
@@ -242,7 +295,12 @@ def checks(src, ok):
     ok(tcp() == {}, "[8] a node elsewhere has none of the panel's own ports (%s)" % tcp())
     ok(put(dict(ROW, port=8444))[0] == 200, "[8] …so the page's port can be opened there")
     D["node_snaps"]["n1"]["hostname"] = here
+    ok(tcp() == {}, "[8] …nor has one that only shares the panel's host name (%s)" % tcp())
+    D["node_snaps"]["n1"]["node_ips"] = ["127.0.0.1"]        # an address this machine has
     ok(tcp() == {80: "the panel", 2053: "the panel", 8444: "the subscription page"}, "[8] the panel's own server: its port, the page's, 80 — listening or not (%s)" % tcp())
+    D["panel_settings"]["access"]["tls"] = {"mode": "custom"}
+    ok(80 not in tcp(), "[8] a certificate that is not renewed through port 80 leaves it free")
+    D["panel_settings"]["access"].pop("tls")
     v = view()["rows"][0]
     ok(v["st"] == "own" and v["by"].get("error_key") == "the subscription page", "[8] a row already there closes, and says whose port it is (%s)" % v)
     sent = lambda: P.forwards_for_node(R(), "n1", P.desired_for_node(R(), "n1", D["node_snaps"]["n1"]), D["node_snaps"]["n1"], lambda: P._fwd_own(D, nn(), "n1"))
@@ -263,7 +321,8 @@ def checks(src, ok):
     ok((v["st"], v["by"]) == ("own", "wg7") and 9001 not in [x["port"] for x in sent()], "[8] an interface that came later has its port (%s)" % v)
     D["node_snaps"]["n1"]["hostname"] = "elsewhere"
     nodes = nn(); nodes["n3"] = {"id": "n3", "name": "n3", "ifaces": {}, "failover_of": "n1"}; P.nodes_save(D["nodes_path"], nodes)
-    D["node_snaps"]["n3"] = dict(snap(), hostname=here); D["node_seen"]["n3"] = int(time.time())
+    v3 = next(w["v"] for _p, x, _h, w in P.forwards_judged(R(), "n1", P.desired_for_node(R(), "n1", snap())) if (x["port"], x["proto"]) == (8444, "tcp"))
+    D["node_snaps"]["n3"] = dict(snap(), hostname=here, node_ips=["127.0.0.1"], fwd={"rows": [{"port": 8444, "proto": "tcp", "v": v3, "st": "open"}]}); D["node_seen"]["n3"] = int(time.time())
     v = next(x for x in view()["rows"] if (x["port"], x["proto"]) == (8444, "tcp"))
     ok(v["st"] == "opening" and v.get("mirror") == ["n3"], "[8] the page is on the failover node: open here, named there (%s)" % v)
 

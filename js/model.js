@@ -392,6 +392,8 @@ export function pendingCsqttPorts(node) {
   }
   return out;
 }
+// The UDP ports of this node that lead to a device, [[device, port]] — the server refuses them for a listener (its _fwd_claims).
+const openedPorts = node => ((Store.recon || {}).peers || []).flatMap(p => (p.forwards || []).filter(r => r.node === node && r.proto !== "tcp").map(r => [p, Number(r.port)]));
 export function suggestPort(node, kind, extra) {
   const snap = Store.stats[node] || {};
   const ifacePorts = Object.values(snap.interfaces || {}).map(b => Number((b.meta || {}).listen_port)).filter(Boolean)
@@ -403,7 +405,7 @@ export function suggestPort(node, kind, extra) {
   const wdttPorts = (snap.wdtt || []).flatMap(w => w ? [Number(String(w.listen || "").split(":").pop()), Number(w.wg_port)] : []).filter(Boolean);
   // csqtt instances (raw TUN) each claim ONE port — the DTLS listen — and, like WDTT, don't appear in snap.interfaces.
   const csqttPorts = (snap.csqtt || []).map(c => c ? Number(String(c.listen || "").split(":").pop()) : 0).filter(Boolean);
-  const used = new Set([...ifacePorts, ...turnPorts, ...wdttPorts, ...pendingWdttPorts(node), ...csqttPorts, ...pendingCsqttPorts(node), ...dialinPorts(node).map(x => x[1]), ...(extra || []).map(Number).filter(Boolean)]);   // extra = ports picked in-modal, not yet applied
+  const used = new Set([...ifacePorts, ...turnPorts, ...wdttPorts, ...pendingWdttPorts(node), ...csqttPorts, ...pendingCsqttPorts(node), ...dialinPorts(node).map(x => x[1]), ...openedPorts(node).map(x => x[1]), ...(extra || []).map(Number).filter(Boolean)]);   // extra = ports picked in-modal, not yet applied
   const mine = kind === "turn" ? turnPorts : ifacePorts;
   // Never hand out the UPSTREAM DEFAULTS. An unmanaged WDTT server binds 56000 (DTLS) + 56001 (internal WG) out
   // of the box and a stock WireGuard 51820, so suggesting one walks straight into a collision with something the
@@ -447,6 +449,8 @@ export function portHolder(node, port, own) {
   const skip = new Set((own || []).map(Number).filter(Boolean));
   if (skip.has(p)) return null;
   const snap = Store.stats[node] || {};
+  const led = openedPorts(node).find(x => x[1] === p);
+  if (led) return T("the port that leads to {v1}", { v1: led[0].title || T("Untitled") });
   for (const [ifn, b] of Object.entries(snap.interfaces || {})) if (Number((b.meta || {}).listen_port) === p) return ifn;
   for (const t of ((snap.turn_proxies) || [])) if (Number(portOf(t.listen)) === p) return (t.service || T("a turn-proxy"));
   for (const w of (snap.wdtt || [])) {

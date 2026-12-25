@@ -582,7 +582,8 @@ container → native switch, remove the relay containers too (see
 [Switching `delivery`](#switching-delivery-on-a-node-that-already-runs)).
 
 Going back to a build older than 1.8.9 leaves 1.8.9's torrent guard in force — its last policy goes on judging traffic,
-whatever the older build's card says — until a reboot or:
+whatever the older build's card says — and going back below 1.8.14 leaves the ports you opened to devices open to the
+internet, until a reboot or:
 
 ```bash
 sudo nft delete table inet swg_p2p; sudo ip rule del pref 6880 2>/dev/null
@@ -785,12 +786,13 @@ sudo rm -rf /var/log/journal/*.swg-node
 ```
 
 **What the kernel keeps until a reboot.** The rebuild stops the daemon, not what it set up: the tunnel interfaces, swg's
-nft tables (`inet swg_*` — the torrent guard and device access among them, still acting on traffic), its policy-routing
+nft tables (`swg_*` — the open ports, the torrent guard and device access among them, still acting on traffic), its policy-routing
 rules and tables, and its NAT rules stay — and NixOS turns `net.ipv4.ip_forward` back off, so an interface you keep
 stops carrying traffic. A reboot clears all of it; the tables can go now:
 
 ```bash
-for t in $(sudo nft list tables inet | awk '$3 ~ /^swg_/ {print $3}'); do sudo nft delete table inet "$t"; done
+sudo nft list tables | awk '$3 ~ /^swg_/ {print $2, $3}' | while read -r f t; do sudo nft delete table "$f" "$t"; done
+while sudo ip rule del pref 6879 2>/dev/null; do :; done   # the open ports' rule
 ```
 
 A container node can leave address-carrying husk interfaces behind — its userspace datapath devices

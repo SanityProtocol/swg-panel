@@ -16,7 +16,7 @@ import { T, Tsplit, plural, locale, srvText } from "./i18n.js";   // locale: dat
 import { tkey, seen, targetRole } from "./util.js";
 import { Store, api, useStore } from "./store.js";
 import { targetType, iTypeOf, ghostIface, ghostPeers, peerSubSources, subHidden, subHides, isSelfContainedTgt, awgDict3 } from "./model.js";
-import { searchMatch, revealAssignedPeer } from "./views.js";
+import { searchMatch, revealAssignedPeer, namedFew } from "./views.js";
 import { Ic, toast, mutate, openModal, pushModal, openConfirm, closeModal, closeAllModals, closeModals, Tag,
          Portal, useAnchoredList } from "./ui.js";
 import {
@@ -176,6 +176,14 @@ function _netsLost(peer, block) {
   return " " + (block ? T("{device} carries {nets} — everyone who reaches them through it loses access until it's unblocked.", v)
     : T("{device} carries {nets} — everyone who reaches them through it loses access.", v));
 }
+// …and its open ports. `keep`: a device handed on keeps them, and they lead to whoever holds it next.
+function _portsNamed(peers, how) {
+  const l = peers.map(p => (p && p.id && Store.peer(p.id)) || p || {}).flatMap(p => (p.forwards || []).map(r => Store.nodeName(r.node) + " " + r.port));
+  if (!l.length) return "";
+  const v = { list: namedFew(l) };
+  return " " + (how === "keep" ? T("Its open ports stay open and lead to this device whoever holds it: {list}.", v)
+    : how === "block" ? T("Open ports that stay closed until it's unblocked: {list}.", v) : T("Open ports that close with this: {list}.", v));
+}
 function _userNetsLost(user) {
   const gws = Store.peersOfUser(user.id).filter(p => (p.routes || []).length);
   return gws.length ? " " + T("Their devices that carry networks ({devices}) take them down too — everyone who reaches them through those devices loses access until the user is unblocked.",
@@ -186,7 +194,7 @@ function _userNetsLost(user) {
 // `back` = where Cancel returns to (e.g. the peer view it was launched from).
 export function confirmUnassign(peer, back) {
   openConfirm({ title: peer.name ? T("Unassign device · {name}", { name: peer.name }) : T("Unassign device"), confirmLabel: T("Unassign"), danger: true, back,
-    body: T("This revokes access immediately and is irreversible — the keys change, so re-assigning later means sending the user a brand-new QR / config to import.") + _netsLost(peer),
+    body: T("This revokes access immediately and is irreversible — the keys change, so re-assigning later means sending the user a brand-new QR / config to import.") + _netsLost(peer) + _portsNamed([peer], "keep"),
     onConfirm: () => mutate({ key: "peer:" + peer.id,
       patch: s => { const p = s.roster.peers[peer.id]; if (p) p.user_id = null; },
       call: () => api.peerUnassign({ peer_id: peer.id }),
@@ -195,7 +203,7 @@ export function confirmUnassign(peer, back) {
 // Confirmed delete (unassigned peers only). `back` = Cancel target.
 export function confirmDeletePeer(peer, back, closeOwner) {
   openConfirm({ title: T("Delete device"), confirmLabel: T("Delete"), danger: true, back,
-    body: T("This is irreversible — the device's key is removed from every interface it has a connection on.") + _netsLost(peer),
+    body: T("This is irreversible — the device's key is removed from every interface it has a connection on.") + _netsLost(peer) + _portsNamed([peer]),
     // `back` returns you where you came from, which is right for Cancel and wrong for a delete when the frame
     // you came from is a VIEW OF THIS PEER — it would return you to an editor for something that no longer
     // exists. But how far to close is the CALLER's fact, not this function's: deleting from the peer's own
@@ -428,7 +436,7 @@ export const now_s = () => Math.floor(Date.now() / 1000);
 const _peerName = p => p.title ? " · " + p.title : p.name ? " · " + p.name : "";
 export function confirmBlockPeer(peer, back) {
   openConfirm({ title: T("Block access") + _peerName(peer), confirmLabel: T("Block"), danger: true, back,
-    body: T("This removes the device from every server it has a connection on, cutting it off within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.") + _netsLost(peer, true),
+    body: T("This removes the device from every server it has a connection on, cutting it off within a sync. The keys are unchanged, so unblocking later restores the same config — no new QR needed.") + _netsLost(peer, true) + _portsNamed([peer], "block"),
     onConfirm: () => mutate({ key: "peer:" + peer.id,
       patch: s => { const p = s.roster.peers[peer.id]; if (p) p.disabled = true; },
       call: () => api.peerBlock({ peer_id: peer.id }) }) });
@@ -442,7 +450,7 @@ export function confirmUnblockPeer(peer, back) {
 }
 export function confirmBlockUser(user, back) {
   openConfirm({ title: T("Block access · {name}", { name: user.name || T("kind|user") }), confirmLabel: T("Block"), danger: true, back,
-    body: T("This blocks every device of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.") + _userNetsLost(user),
+    body: T("This blocks every device of this user and, if they have a subscription, disables its page — the link still resolves but shows “Subscription disabled”. Nothing is deleted: unblocking restores connectivity and the same subscription URL.") + _userNetsLost(user) + _portsNamed(Store.peersOfUser(user.id), "block"),
     onConfirm: () => mutate({ key: "user:" + user.id,
       patch: s => { const u = s.roster.users[user.id]; if (u) u.disabled = true; },
       call: () => api.userBlock({ user_id: user.id }) }) });
@@ -709,7 +717,7 @@ export function confirmReassign(peer, userId, back) {
     // name, then a bare English sentence — so a Russian operator read the irreversible part of an irreversible
     // action in English. Fragments cannot be translated anyway: the word order moves.
     body: T("Reassigning to {v1} rotates the device's keys. The current user loses access immediately and permanently — assigning them back later would still be a brand-new credential.", { v1: toName })
-          + " " + T("{v1} gets a fresh QR / config that must be re-distributed.", { v1: toName }),
+          + " " + T("{v1} gets a fresh QR / config that must be re-distributed.", { v1: toName }) + _portsNamed([peer], "keep"),
     onConfirm: () => assignPeerToUser(peer, userId),
   });
 }

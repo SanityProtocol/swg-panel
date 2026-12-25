@@ -3900,7 +3900,7 @@ a.tg:hover{filter:brightness(1.25)}
 .portat{flex:1 1 12em;min-width:0;display:flex;flex-wrap:wrap;gap:2px 9px;align-items:center;font-size:14px;overflow-wrap:anywhere;
   box-sizing:border-box;min-height:37px;padding:6px 12px;border:1px solid var(--line);border-radius:8px}
 .portfield .formmsg.portmsg{font-family:var(--sans);margin-top:6px}
-.portfield .notice{margin-top:8px}
+.portfield .notice,.portsnote{margin-top:8px}
 /* P4 — the reachability test. The row is the field's own; the answer uses the gateway line's words and dots, but the
    dot is STILL: a test result is a moment, not a live link, and a pulse would say otherwise. */
 .netprobe{margin:10px 0 4px}

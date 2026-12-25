@@ -1694,8 +1694,8 @@ export function evItem(e) {
 }
 export function evAction(e) {
   const v = (e.verb || "").toLowerCase();
-  if (/\b(deleted|removed|deleting|uninstalled|flagged)\b/.test(v)) return "Removed";
-  if (/\b(created|enrolled|installing|creating|onboarding|added|linked|adopted)\b/.test(v)) return "Added";
+  if (/\b(deleted|removed|deleting|uninstalled|flagged)\b|^closed a port$/.test(v)) return "Removed";
+  if (/\b(created|enrolled|installing|creating|onboarding|added|linked|adopted)\b|^opened a port$/.test(v)) return "Added";
   return "Changed";
 }
 // Where a feed/grid row navigates. Returns {href} for a plain link, {href,on} for a scripted reveal

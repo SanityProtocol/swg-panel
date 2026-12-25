@@ -511,6 +511,11 @@ Remove them on that server (a reboot clears them too):
 ```bash
 sudo nft delete table inet swg_reach; sudo nft delete table inet swg_share
 ```
+**Open ports on a Docker server stay open to the internet** after going back below 1.8.14: that version can't close them.
+Close them in the panel first, or run this on the server once the older version runs (a reboot does it too):
+```bash
+sudo nft delete table ip swg_portfwd; sudo ip rule del pref 6879
+```
 On NixOS there is a little more — see [Going back to an older build](nix/README.md#going-back-to-an-older-build).
 A server's own mesh AWG params are kept on its links since 1.8.9: an older panel shows none on the server's card, and a
 link it rebuilds gets the fleet's default. Each release's notes in the [changelog](CHANGELOG.md) say what else going back
