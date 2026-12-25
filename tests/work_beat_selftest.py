@@ -44,8 +44,6 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "refused":   ("[2]", "lib", '"3:HTTP 403") LC_REFUSED=1; break', '"3:HTTP 403") break'),
     "noalt":     ("[2]", "lib", ' _lc_beat_touch "${LC_FILE_ALT:-}" "$st"', ""),
     "anystate":  ("[3]", "panel", 'or state != (ps.get("state") or ("updating" if c.get("update") else "")):', "or not c:"),
-    "sincelost": ("[3]", "panel", 'ps["since"] = (work_since(nodes[nid]) if _proc_inprogress(_was.get("state")) or nodes[nid].get("update") else None) or ps["at"]', 'ps["since"] = ps["at"]'),
-    "sincekept": ("[3]", "panel", 'if _proc_inprogress(_was.get("state")) or nodes[nid].get("update") else None) or ps["at"]', 'if True else None) or ps["at"]'),
     "moveat":    ("[3]", "panel", '    c["proc_status"] = dict(ps, state=state, at=int(time.time()))\n    return True',
                   '    c["proc_status"] = dict(ps, state=state, at=int(time.time()))\n    if c.get("update"): c["update"]["at"] = int(time.time())\n    return True'),
     "reqclock":  ("[4]", "panel", '    return max((c.get("update") or {}).get("at") or 0, (ps.get("at") or 0) if ps.get("state") == "updating" else 0)',
@@ -223,11 +221,6 @@ try:
         at = ago(100); p.put(proc_status=None, update={"to": "9", "from": "t", "at": at}); p.beat("updating"); n = p.rec()
         check("a request nobody reported on is 'updating' from there on, and keeps its own at",
               (n.get("proc_status") or {}).get("state") == "updating" and n["update"]["at"] == at, n)
-        got = []
-        for what, st in (p.report, "updating"), (p.beat, "updating"), (p.report, "updated"): what(st); got.append(p.rec()["proc_status"].get("since"))
-        check("one piece of work keeps its beginning, through every report to its end", got == [at] * 3, (got, at))
-        p.put(proc_status={"state": "updated", "at": ago(900), "since": ago(1000)}, update=None); p.report("reinstalling"); n = p.rec()["proc_status"]
-        check("the next piece of work has its own", n["state"] == "reinstalling" and time.time() - n["since"] < 10, n)
 
         # ⛔ THE WORST THIS COULD DO: swg-noded runs an Update request whose `at` it has not run yet, in every version, so a
         # request that changed under a sign of life would be a second update on top of the first. What the node is SENT is compared.

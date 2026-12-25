@@ -38,6 +38,7 @@ const PLANTS = {   // name: [file, anchor, replacement]
   meshall: ["js/views.js", "const coming = eitherWork(nodeId, peer)", "const coming = true"],
   unsilence: ["js/screen-overview.js", "  if (Store.servicesHeld) return;", "  if (false) return;"],
   nullwell: ["js/store.js", "this.servicesHeld = d.panel_services === null;", "this.servicesHeld = false;"],
+  unlock: ["js/store.js", 'hooks.vaultKeyCached && hooks.vaultKeyCached() ? "|open" : ""', '""'],
   keyread: ["js/crypto.js", "(n.missing_ifaces || {})[ifn] || (n.work_keys || {})[ifn];", "(n.missing_ifaces || {})[ifn];"],
   settag: ["js/ui.js", "export const workRuns = n => inProc(workWord(n));", "export const workRuns = n => !!workWord(n);"],
 };
@@ -123,6 +124,7 @@ Store.servicesHeld = false; O.maybeAlertServices();
 check("a reading without the incident: it cleared, and so does its silence", kept === "[]", kept);
 check("null is no reading, an empty object is one", fs.readFileSync(path.join(dir, "js", "store.js"), "utf8").includes("this.servicesHeld = d.panel_services === null;"), null);
 
+check("unlocking the vault hands the waited-for keys over: the hand-over's signature has it", fs.readFileSync(path.join(dir, "js", "store.js"), "utf8").includes('hooks.vaultKeyCached && hooks.vaultKeyCached() ? "|open" : ""'), null);
 check("the key of an interface the node waits for is read while the server is worked on too", fs.readFileSync(path.join(dir, "js", "crypto.js"), "utf8").includes("(n.missing_ifaces || {})[ifn] || (n.work_keys || {})[ifn];"), null);
 
 const IS = fs.readFileSync(path.join(dir, "js", "iface.js"), "utf8");

@@ -53,11 +53,16 @@ PLANTS = {   # name: (section, anchor, replacement)
     "always":    ("[6]", '**({"work": _work, "work_ifaces":', '**({"work": _work}), **({"work_ifaces":'),
     "cards":     ("[3]", '**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(', '**_ghost_ifaces('),
     "hookloud":  ("[7]", "held = None if online else box_work(", "held = None and box_work("),
-    "hooklost":  ("[7]", "                        state[nid] = True\n", "                        pass\n"),
-    "hookold":   ("[7]", "and ls and since and ls >= since - NODE_OFFLINE:", "and ls:"),
-    "hookgrace": ("[7]", "and ls and since and ls >= since - NODE_OFFLINE:", "and ls and now - ls <= PROC_GRACE:"),
-    "sincebeat": ("[7]", 'return (c.get("proc_status") or {}).get("since") or', 'return (c.get("proc_status") or {}).get("at") or'),
-    "hookforget": ("[7]", "state[nid] = True\n                    continue\n", "state[nid] = True\n                    state[nid] = online; continue\n"),
+    "hooklost":  ("[7]", "                        state[nid] = not said\n", "                        pass\n"),
+    "hookold":   ("[7]", "                        state[nid] = not said\n", "                        state[nid] = True\n"),
+    "nomark":    ("[7]", "                    marks[nid] = not online\n", "                    pass\n"),
+    "flood":     ("[7]", "state.get(nid, online and not said)", "state.get(nid, not said)"),
+    "cameback":  ("[7]", "state.get(nid, online and not said)", "state.get(nid, online)"),
+    "markstart": ("[7]", 'if nid not in state and held != "starting":', "if nid not in state:"),
+    "markstay":  ("[7]", "_offline_said(deps, {n: False for n in nodes_load(deps[\"nodes_path\"])})", "pass"),
+    "marksave":  ("[7]", "            hit = True\n        if hit:\n            nodes_save(", "            hit = True\n        if True:\n            nodes_save("),
+    "ghostmark": ("[7]", "            if c is None or bool(", "            if c is None: c = nodes.setdefault(nid, {})\n            if bool("),
+    "hookforget": ("[7]", "state[nid] = not said\n                    continue\n", "state[nid] = not said\n                    state[nid] = online; continue\n"),
     "startnow":  ("[8]", '            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))', "            or False"),
     "startover": ("[8]", '            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))', "            or bool(box_work(node, snap, None, host_work(Handler.deps)))"),
 }
@@ -258,20 +263,24 @@ try:
             self.t += s
             if not self.steps: raise SystemExit
             self.steps.pop(0)(self.t)
-    def watch(steps, nodes, seen_ago, started=0.0):
-        """steps: one function(t, nodes, seen) after each pass (10 s apart). Returns [(event, node, seconds since the start)]."""
+    saves = []
+    def watch(steps, nodes, seen_ago, started=0.0, hooks=lambda s: True):
+        """steps: one function(t, nodes, seen) after each pass (10 s apart). Returns [(event, node, seconds since the start)].
+        `saves` holds the marks as each write of the node store left them; hooks(seconds): is a webhook there?"""
+        saves.clear()
         t0 = float(int(time.time())); sent = []
         dd = deps_of(P, "w", nodes, {n: {"hostname": n} for n in nodes}); dd["panel_settings"] = {"api": {"webhooks": [{"url": "http://x"}]}}
         dd["node_seen"] = {n: t0 - s for n, s in seen_ago.items()}
         def save(t, f):
             f(t, nodes, dd["node_seen"]); json.dump(nodes, open(dd["nodes_path"], "w"))
         clk = Clock(t0, [(lambda t, f=f: save(t, f)) for f in steps])
-        real, emit, load_, sett = P.time, P.webhook_emit, P.nodes_load, P._api_settings
+        real, emit, load_, sett, save_ = P.time, P.webhook_emit, P.nodes_load, P._api_settings, P.nodes_save
+        P.nodes_save = lambda p, n: saves.append({i: bool(c.get("offline_said")) for i, c in n.items()})
         P.time = types.SimpleNamespace(time=clk.time, sleep=clk.sleep); P.PANEL_STARTED = t0 + started if started else 0.0
-        P.webhook_emit = lambda d, ev, data: sent.append((ev, data["id"], int(clk.t - t0))); P.nodes_load = lambda p: nodes; P._api_settings = lambda d: d["panel_settings"]["api"]
+        P.webhook_emit = lambda d, ev, data: sent.append((ev, data["id"], int(clk.t - t0))); P.nodes_load = lambda p: nodes; P._api_settings = lambda d: d["panel_settings"]["api"] if hooks(clk.t - t0) else {}
         try: P._node_watch_loop(dd)
         except SystemExit: pass
-        finally: P.time, P.webhook_emit, P.nodes_load, P._api_settings, P.PANEL_STARTED = real, emit, load_, sett, 0.0
+        finally: P.time, P.webhook_emit, P.nodes_load, P._api_settings, P.nodes_save, P.PANEL_STARTED = real, emit, load_, sett, save_, 0.0
         return sent
     def alive(*ids): return lambda t, n, s: s.update({i: t for i in ids})
     def state(st, inner): return lambda t, n, s: (n["n1"].update(proc_status={"state": st, "at": int(t)}), inner(t, n, s))
@@ -279,6 +288,9 @@ try:
     ok2 = {"n1": 2, "n2": 2}
     got = watch([alive("n1", "n2")] + [alive("n2")] * 8, two(), ok2)
     check("a node that dies on its own: node.offline once", [g[:2] for g in got] == [("node.offline", "n1")], got)
+    check("…and that is written down, once", saves == [{"n1": True, "n2": False}], saves)
+    got = watch([alive("n2")] * 5 + [alive("n1", "n2")] * 3, two(), ok2)
+    check("…back again: node.online, the mark is gone", [g[:2] for g in got] == [("node.offline", "n1"), ("node.online", "n1")] and saves[1:] == [{"n1": False, "n2": False}], (got, saves))
     got = watch([state("updating", alive("n1", "n2"))] + [alive("n2")] * 8 + [state("updated", alive("n1", "n2"))] + [alive("n1", "n2")] * 16, two(), ok2)
     check("silent for 80 s of its update, back in time: no event at all", got == [], got)
     got = watch([state("updating", alive("n1", "n2"))] + [alive("n2")] * 4 + [state("updated", alive("n2"))] + [alive("n2")] * 20, two(), ok2)
@@ -292,17 +304,36 @@ try:
     got = watch([alive("n2")] * 16, two(), {"n1": 6, "n2": 6}, started=-3)
     check("a node that died while the panel restarted: its node.offline is not lost", [g[:2] for g in got] == [("node.offline", "n1")], got)
 
-    def state(st, inner, since=70): return lambda t, n, s, t0=int(time.time()): (n["n1"].update(proc_status={"state": st, "at": int(t), "since": t0 - since}), inner(t, n, s))
-    def busy(st, since=70): x = two(); x["n1"]["proc_status"] = {"state": st, "at": int(time.time()), "since": int(time.time()) - since}; return x
+    def busy(st, **kw): x = two(); x["n1"].update(kw, proc_status={"state": st, "at": int(time.time())}); return x
     got = watch([state("updating", alive("n2"))] * 3 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, busy("updating"), {"n1": 60, "n2": 2}, started=-5)
     check("silent during its update when the panel itself restarted, and never back: node.offline is not lost", [g[:2] for g in got] == [("node.offline", "n1")], got)
     got = watch([state("updating", alive("n1", "n2"))] * 3 + [state("updated", alive("n1", "n2"))] + [alive("n1", "n2")] * 14, busy("updating"), {"n1": 60, "n2": 2}, started=-5)
     check("…and back in time: no event", got == [], got)
     got = watch([state("updating", alive("n2"))] * 3 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, busy("updating"), {"n1": 90000, "n2": 2}, started=-5)
-    check("a node offline since yesterday is not announced again because someone tried to update it", got == [], got)
-
-    got = watch([state("updating", alive("n2"), 60)] * 3 + [state("update-failed", alive("n2"), 60)] + [alive("n2")] * 3, busy("updating", 60), {"n1": 120, "n2": 2}, started=-5)
-    check("a node that was offline a minute before its update began was announced then: not a second time", got == [], got)
+    check("(fixture) the same without a mark, offline since yesterday: nobody was told, so it is said", [g[:2] for g in got] == [("node.offline", "n1")], got)
+    for ago_, when in ((90000, "since yesterday"), (60, "for a minute")):
+        got = watch([state("updating", alive("n2"))] * 3 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, busy("updating", offline_said=1), {"n1": ago_, "n2": 2}, started=-5)
+        check("said to be offline %s, updated then, and the panel restarted: not said again" % when, got == [] and saves == [], (got, saves))
+    told = lambda: {"n1": {"id": "n1", "name": "n1", "offline_said": 1}, "n2": {"id": "n2", "name": "n2"}}
+    got = watch([alive("n1", "n2")] * 4, told(), ok2, started=-5)
+    check("said to be offline, back while the panel was away: node.online, once", [g[:2] for g in got] == [("node.online", "n1")] and saves == [{"n1": False, "n2": False}], (got, saves))
+    dead = {"n1": 90000, "n2": 2}
+    got = watch([alive("n2")] * 20, two(), dead, started=-5)
+    check("a panel that never wrote marks, a node offline since yesterday: nothing is sent, only written down", got == [] and saves == [{"n1": True, "n2": False}], (got, saves))
+    got = watch([alive("n2")] * 6, two(), dead)
+    check("…the same when that panel has been up for a while", got == [] and saves == [{"n1": True, "n2": False}], (got, saves))
+    got = watch([alive("n2")] * 6 + [state("updating", alive("n2"))] * 2 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, two(), dead)
+    check("…and an update tried on it later sends nothing either", got == [], got)
+    got = watch([lambda t, n, s: (n.pop("n1", None), s.update(n2=t))] + [alive("n2")] * 6, told(), dead)
+    check("a node deleted while it was said to be offline: no word, and no record made for it", got == [] and not any("n1" in s for s in saves), (got, saves))
+    dn = deps_of(P, "w", two(), {}); raw = open(dn["nodes_path"], "rb").read()
+    P._offline_said(dn, {"gone": True, "n1": False}); same = open(dn["nodes_path"], "rb").read() == raw
+    P._offline_said(dn, {"gone": True, "n1": True}); n = json.load(open(dn["nodes_path"]))
+    check("…nor when it was deleted a moment before the mark is written", same and sorted(n) == ["n1", "n2"] and n["n1"].get("offline_said") and "offline_said" not in n["n2"], n)
+    got = watch([alive("n1", "n2")] * 8, told(), ok2, hooks=lambda s: s >= 30)
+    check("no webhook left: nobody was told anything, and one added later starts from what is", got == [] and saves == [{"n1": False, "n2": False}], (got, saves))
+    got = watch([alive("n1", "n2")] * 8, two(), ok2, hooks=lambda s: False)
+    check("…without marks nothing is written", got == [] and saves == [], (got, saves))
 
     section("[8] start — the automatic start of a down interface")
     sys.path.insert(0, HERE)

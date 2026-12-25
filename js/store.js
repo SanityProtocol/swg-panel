@@ -439,7 +439,7 @@ export const Store = {
         for (const i of (n.awaiting_key || [])) heldList.push(n.id + "|" + i);
         for (const w of (((this.stats[n.id] || {}).wdtt) || [])) if (w && w.await_restore && w.iface) heldList.push(n.id + "|w:" + w.iface);
       }
-      const held = heldList.sort().join(",");
+      const held = heldList.sort().join(",") + (heldList.length && hooks.vaultKeyCached && hooks.vaultKeyCached() ? "|open" : "");   // unlocking the vault hands them over too
       if (held !== this._heldKey) { this._heldKey = held; if (heldList.length) hooks.ifaceKeyAutoRestore && hooks.ifaceKeyAutoRestore(); }
       // …and escrow the panel is holding but cannot classify. Keyed on the SET of unverified interfaces,
       // not on the ciphertext: an unstamped node re-seals every five seconds, so the blob changes

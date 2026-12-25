@@ -13406,9 +13406,6 @@ def proc_beat(c, state):
         return False
     c["proc_status"] = dict(ps, state=state, at=int(time.time()))
     return True
-def work_since(c):
-    """When the work on node `c` that its record speaks of began, or None: the signs of life move `at`, never this."""
-    return (c.get("proc_status") or {}).get("since") or (c.get("update") or {}).get("at")
 def update_heard(c):
     """When the panel last heard about node `c`'s Update request: the request itself, or the run's own reports."""
     ps = c.get("proc_status") or {}
@@ -13712,6 +13709,7 @@ _FP_EXCLUDE = (
     ("adopt_container",         "in-flight ack: take an interface over from a container"),
     ("proc_status",             "transient install/convert state with its own timeout"),
     ("proc_at",                 "…and its clock"),
+    ("offline_said",            "what this panel's webhooks last said of the node, not the node (_node_watch_loop)"),
     ("cmd_errors",              "last error text, cleared by the next successful pass"),
     ("onboard_noted",           "one-shot 'already said this' marker for an adoption note"),
     ("ignore_ifaces",           "operator dismissals of adoption candidates, meaningless once managed"),
@@ -39191,7 +39189,7 @@ def api(method, path, qs, body, deps):
                         if (_snaps.get(_nid) or {}).get("hostname") != _hn:
                             continue
                         if not PANEL_DECLARATIVE:
-                            _c["proc_status"] = {"state": "updating", "at": int(time.time()), "since": int(time.time())}; _hit = True
+                            _c["proc_status"] = {"state": "updating", "at": int(time.time())}; _hit = True
                         elif _proc_terminal((_c.get("proc_status") or {}).get("state")):
                             _c.pop("proc_status"); _hit = True
                     if _hit:
@@ -40877,46 +40875,71 @@ def webhook_emit(deps, event, data):
     threading.Thread(target=_deliver, daemon=True).start()
 
 
+def _offline_said(deps, marks):
+    """Write down what the webhooks have said of these nodes, {id: said offline?}, as one mark in each record."""
+    with _api_lock:
+        nodes = nodes_load(deps["nodes_path"]); hit = False
+        for nid, off in marks.items():
+            c = nodes.get(nid)                       # deleted meanwhile: its mark went with it
+            if c is None or bool(c.get("offline_said")) == off:
+                continue
+            if off: c["offline_said"] = int(time.time())
+            else:   c.pop("offline_said")
+            hit = True
+        if hit:
+            nodes_save(deps["nodes_path"], nodes)
+
+
 def _node_watch_loop(deps):
-    """Detect node online↔offline transitions (derived from sync staleness) and emit webhooks. Seeds
-    from the current state on the first pass so a panel restart doesn't replay a flood of transitions.
+    """Detect node online↔offline transitions (derived from sync staleness) and emit webhooks.
+
+    What was said last is written down in the node's record (`offline_said`), and a panel that starts reads it there: a node
+    said to be offline is not said to be so again, and one that came back while the panel was away is said to be online. A
+    node that is offline without that mark (a panel older than the mark, a node lost while the panel was away) is recorded
+    without a word, so an update to this version sends nothing for it.
 
     A node that goes silent while its box is being worked on (box_work) keeps the state it had: back in time, there was no
     transition; still silent when the quiet ends, node.offline goes out then. After the panel's own start a node is not
     judged until it has synced, or for WORK_SETTLE: it used to read offline there, and every restart of a panel that was
     away for over NODE_OFFLINE sent node.online for the whole fleet."""
     state = {}
-    first = True
+    idle = False
     while True:
         with contextlib.suppress(Exception):
             if not (_api_settings(deps).get("webhooks")):   # nothing subscribed → do no work at all (re-seed when one is added)
-                first = True; state.clear()
+                if not idle:                                # …and nobody was told anything any more
+                    state.clear()
+                    _offline_said(deps, {n: False for n in nodes_load(deps["nodes_path"])})
+                    idle = True
                 time.sleep(10)
                 continue
-            now = int(time.time())
+            idle = False
+            now = int(time.time()); news = []; marks = {}
             seen = deps.get("node_seen") or {}
             nodes = nodes_load(deps["nodes_path"])
             snaps = deps.get("node_snaps") or {}; hostw = host_work(deps)
             for nid in list(seen.keys()):
                 ls = seen.get(nid)
                 online = ls is not None and (now - ls) <= NODE_OFFLINE
-                held = None if online else box_work(nodes.get(nid) or {}, snaps.get(nid), ls, hostw)
+                rec = nodes.get(nid) or {}; said = bool(rec.get("offline_said"))
+                held = None if online else box_work(rec, snaps.get(nid), ls, hostw)
                 if held:
-                    # first seen by THIS process already silent, but online when the work on it began: it went silent during
-                    # that work, and the process that knew it online is gone (a master's update restarts the panel). One that
-                    # was offline before the work was announced then.
-                    since = work_since(nodes.get(nid) or {})
-                    if nid not in state and held != "starting" and ls and since and ls >= since - NODE_OFFLINE:
-                        state[nid] = True
+                    # first seen by THIS process already silent: the process that knew it is gone (a master's update restarts
+                    # the panel), and online is what was last said of it, unless its record says otherwise. Not "starting",
+                    # which is the panel's own absence.
+                    if nid not in state and held != "starting":
+                        state[nid] = not said
                     continue
-                prev = state.get(nid)
+                prev = state.get(nid, online and not said)
                 state[nid] = online
-                if first or prev is None or prev == online:
-                    continue
-                nm = (nodes.get(nid) or {}).get("name", nid)
-                webhook_emit(deps, "node.online" if online else "node.offline",
-                             {"id": nid, "name": nm, "last_seen": ls})
-            first = False
+                if nid in nodes and said == online:
+                    marks[nid] = not online
+                if prev != online:
+                    news.append(("node.online" if online else "node.offline", {"id": nid, "name": rec.get("name", nid), "last_seen": ls}))
+            if marks:                                       # one write for all of them, and only when something changed
+                with contextlib.suppress(Exception): _offline_said(deps, marks)
+            for ev, data in news:
+                webhook_emit(deps, ev, data)
         time.sleep(10)
 
 
@@ -43679,10 +43702,7 @@ class Handler(BaseHTTPRequestHandler):
             if _gone:
                 pass
             elif _proc_inprogress(state) or _proc_terminal(state):
-                _was = nodes[nid].get("proc_status") or {}
                 ps = {"state": state, "at": int(time.time())}
-                # one piece of work, however many reports it makes: its beginning goes with it to its end (work_since)
-                ps["since"] = (work_since(nodes[nid]) if _proc_inprogress(_was.get("state")) or nodes[nid].get("update") else None) or ps["at"]
                 if err and (state.endswith("-failed") or state == "failed"):
                     ps["err"] = err
                 nodes[nid]["proc_status"] = ps
