@@ -87,7 +87,7 @@ const PLANTS = {
   aronoff: ["turn.js", "  const arOn = csqttArDropAsk(cfg, CSQTT_DEFAULT_LINE);", "  const arOn = csqttArDropAsk({}, CSQTT_DEFAULT_LINE);"],
   cqadopt: ["screen-nodes.js", "            ${_cAdopting.has(ifn) ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}", "            ${false ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}"],
   cqtwice: ["screen-nodes.js", "\n                             && !(_cAdopting.has(ifn) && (nrec.csqtt_candidates || []).some(c => c && c.iface === ifn)))", ")"],
-  adopterr: ["iface.js", "    ${adopting && failErr   /*", "    ${false && failErr   /*"],
+  adopterr: ["iface.js", "    ${adopting && failErr && dl === undefined   /*", "    ${false   /*"],
   ifnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !dlWait && !!missing"],
   dlnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !adopting && !!missing"],
   dlgone: ["iface.js", "  const awaiting = !adopting && !dlWait && !nrec.work && (", "  const awaiting = !adopting && !nrec.work && ("],
@@ -364,10 +364,10 @@ check("[12] the server's page reads the csqtt take-over list (adopting wins over
       && ISRC.includes("const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);"));
 check("[12] …and a take-over's failed attempt is not \"never created\" with a live Remove", ISRC.includes("  const never = !adopting && !dlWait && !!missing && !!failErr"));
 check("[12] a new server whose program its node downloads (1.8.14 card 17; a 1.8.13 node says it of MRTT alone, by MRTT_DL_BUSY): «downloading», never «never created» with a live Remove, nor «gone from the box»",
-      ISRC.includes('const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface);')
+      ISRC.includes('const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface, active);')
       && ISRC.includes("const dlWait = !adopting && !active && dl !== undefined && (!w.await_restore ||")
       && ISRC.includes("  const never = !adopting && !dlWait && !!missing") && ISRC.includes("  const awaiting = !adopting && !dlWait && !nrec.work && (")
-      && ISRC.includes('${dlWait || (active && dl !== undefined) || (adopting && dl === "") ? html`<${FetchNote} f=${dl} fresh=${!active}/>`\n    : notStarted ? '));
+      && ISRC.includes('${dlWait || (active && dl !== undefined) || (adopting && dl !== undefined) ? html`<${FetchNote} f=${dl} fresh=${!active}/>`\n    : notStarted ? '));
 check("[12] …the node's words, the same constant (swg-noded MRTT_DL_BUSY = js/turn.js MRTT_DL_BUSY; tests/mrtt_upstream_node_selftest.py [1b] holds the two equal)",
       typeof TU.MRTT_DL_BUSY === "string" && TU.MRTT_DL_BUSY.startsWith("downloading MRTT from GitHub"));
 check("[12] …it says why it failed and how it ends, in the take-over notice itself (the node's error, the 5-minute give-up)",

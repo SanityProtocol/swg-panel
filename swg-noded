@@ -24247,7 +24247,7 @@ DL_BUSY = "downloading — it starts by itself when the download is done"
 TURN_KEEPS = "the panel's mirror did not have it"   # a new proxy's fork is here already: it runs that build
 DL_PAUSE_S = 3     # between the tries of one address
 _DL_JOBS = {}      # slot -> {"key", "thread", "err", "got", "failed": (key, why)}
-_DL_PART = {}      # an unfinished file -> the address it came from: only that one goes on, and only in this noded's life
+_DL_PART = {}      # an unfinished file, one for each address -> that address: only that one goes on, and only in this noded's life
 _FETCH_WATCH = {"csqtt": {}, "wdtt": {}, "turn": {}}   # what each reconciler's last pass waits for: server or proxy -> [(slot, key)]
 
 def _dl_busy(why):
@@ -24305,29 +24305,42 @@ def _dl_curl(url, tmp, *more):
         if n:
             time.sleep(DL_PAUSE_S)
         r = run(["curl", "-4", "-fsSL", "--connect-timeout", "20", "--max-time", "3600", "--speed-limit", "1000", "--speed-time", "60",
-                 *more, "-C", "-", url, "-o", tmp], timeout=3700)
+                 "-w", "%{http_code}", *more, "-C", "-", url, "-o", tmp], timeout=3700)
         if r.returncode == 0:
             _DL_PART.pop(tmp, None)
             return ""
-        if r.returncode in (22, 33, 36):      # refused, or it cannot go on from the middle there: from the start
+        busy = r.returncode == 22 and re.search(r"(429|5\d\d)$", (r.stdout or "").strip())   # it answers later: what is here stays
+        if r.returncode in (22, 33, 36) and not busy:   # refused, or it cannot go on from the middle there: from the start
             with contextlib.suppress(OSError): os.remove(tmp)
     return (r.stderr or "").strip().replace("\n", " ")[:120] or "curl exit %d" % r.returncode
+
+def _dl_part(tmp, n):
+    """The unfinished file of the n-th address: each has its own, so a mirror tried after GitHub does not cost what GitHub gave."""
+    return tmp + (str(n) if n else "")
+
+def _dl_drop(tmp, count):
+    """A download is in: what the other addresses left goes."""
+    for p in (_dl_part(tmp, n) for n in range(count)):
+        _DL_PART.pop(p, None)
+        with contextlib.suppress(OSError): os.remove(p)
 
 def _dl_direct(urls, dest, want, what):
     """The program → dest from the first of these addresses that serves it, checked against `want` when the panel sent a sum:
     (True, "") or (False, why)."""
     err, tmp = "", dest + ".dl"
-    for url in urls:
-        err = _dl_curl(url, tmp)
+    for n, url in enumerate(urls):
+        part = _dl_part(tmp, n)
+        err = _dl_curl(url, part)
         if err:
             continue
-        if not _turn_sha_ok(tmp, want):           # never chmod+exec bytes that don't match the panel's hash
-            with contextlib.suppress(OSError): os.remove(tmp)
+        if not _turn_sha_ok(part, want):          # never chmod+exec bytes that don't match the panel's hash
+            with contextlib.suppress(OSError): os.remove(part)
             return (False, "checksum mismatch — refusing to run an unverified " + what + " binary")
         try:
-            os.chmod(tmp, 0o755); os.replace(tmp, dest)
+            os.chmod(part, 0o755); os.replace(part, dest)
         except OSError as e:
             return (False, "could not put the new " + what + " binary in place: " + str(e))
+        _dl_drop(tmp, len(urls))
         return (True, "")
     return (False, "GitHub was unreachable from this node" + ((": " + err) if err else ""))
 
@@ -26205,6 +26218,20 @@ def _wdtt_adopt_seed(inst):
     # later and only on the install path, which several early returns skip.
     if not _WDTT_NAME_RE.match(iface or ""):
         return "refused: unsafe interface name"
+    # Its program first, as a csqtt take-over: every pass comes through here while it downloads, and the probe and the copy of
+    # the server's data below are a helper container each on Docker.
+    _want_fork = (inst.get("fork") or "").strip()
+    if _want_fork and _want_fork not in WDTT_FORK_OWNER:
+        return "refused: unknown WDTT fork '" + _want_fork + "' — the foreign server was left running"
+    _fk = _wdtt_fork(inst); _bs = _wdtt_bin_shared(_fk)
+    if not os.path.exists(_bs):
+        _e = ""
+        with contextlib.suppress(Exception):
+            _e = _wdtt_fetch_bin(_fk, inst, _bs)
+        if _dl_busy(_e):
+            return _e                                  # not a refusal: the take-over waits for its program
+        if not os.path.exists(_bs):
+            return "refused: " + (_e or ("no " + _fk + " build available for this node yet")) + " — the foreign server was left running"
     probe = wdtt_foreign_probe(iface)
     # A DORMANT install has no process and no interface — the operator supplied its config dir instead, and the
     # runtime parameters (ports, subnet) with it. Everything below is the same seeded create; there is simply
@@ -26261,18 +26288,6 @@ def _wdtt_adopt_seed(inst):
     # skipped the adopt branch entirely, and installed our unit on the same iface and ports as the live original.
     if not _wdtt_valid(dict(inst, iface=iface)):
         return "refused: bad/unsafe WDTT instance parameters — the foreign server was left running"
-    _want_fork = (inst.get("fork") or "").strip()
-    if _want_fork and _want_fork not in WDTT_FORK_OWNER:
-        return "refused: unknown WDTT fork '" + _want_fork + "' — the foreign server was left running"
-    _fk = _wdtt_fork(inst); _bs = _wdtt_bin_shared(_fk)
-    if not os.path.exists(_bs):
-        _e = ""
-        with contextlib.suppress(Exception):
-            _e = _wdtt_fetch_bin(_fk, inst, _bs)
-        if _dl_busy(_e):
-            return _e                                  # not a refusal: the take-over waits for its program
-        if not os.path.exists(_bs):
-            return "refused: " + (_e or ("no " + _fk + " build available for this node yet")) + " — the foreign server was left running"
     dst = _wdtt_dir(iface)
     # 1) copy-first: identity + password store + DTLS material into OUR config-dir (the foreign one keeps serving)
     try:
@@ -27311,6 +27326,7 @@ def reconcile_wdtt(want, remove=None):
                 if err:
                     if prev:                     # the Restart it answered is noted, or every pass would take it for a new one and fetch again
                         have[iface] = dict(prev, restart=inst.get("restart"))
+                        have[iface].pop("await_restore", None)   # Restore or Recreate was chosen: it waits for its program, not for the operator
                     res["errors"].append(iface + ": " + err); continue
                 if _cutf:
                     _wdtt_cut_clear(iface)
@@ -28403,8 +28419,9 @@ def _mrtt_release_dl(ver, arch, dest):
         os.makedirs(os.path.dirname(dest), exist_ok=True)
     except OSError as e:
         return (False, "mkdir: " + str(e))
-    err = ""
-    for pre in [""] + [p.rstrip("/") + "/" for p in (os.environ.get("SWG_TURN_MIRROR") or "").split()]:
+    err, pres = "", [""] + [p.rstrip("/") + "/" for p in (os.environ.get("SWG_TURN_MIRROR") or "").split()]
+    for n, pre in enumerate(pres):
+        part = _dl_part(arc, n)
         r = run(["curl", "-4", "-fsSL", "--connect-timeout", "20", "--max-time", "60", "--max-filesize", "4096", "--retry", "3",
                  "--retry-delay", "3", "--retry-all-errors", "-w", "\n%{http_code}", pre + base + ".sha256"], timeout=200)
         want = (r.stdout or "").split()[:1] if r.returncode == 0 else []
@@ -28414,20 +28431,21 @@ def _mrtt_release_dl(ver, arch, dest):
             err = ("no checksum for MRTT " + x + " there" if r.returncode in (0, 22)
                    else (r.stderr or "").strip().replace("\n", " ")[:120])
             continue
-        err = _dl_curl(pre + base, arc, "--max-filesize", str(MRTT_ARCHIVE_MAX))   # what a cut left stays: the next walk goes on from it
+        err = _dl_curl(pre + base, part, "--max-filesize", str(MRTT_ARCHIVE_MAX))   # what a cut left stays: the next walk goes on from it
         if err:
             continue
         try:
-            if os.path.getsize(arc) > MRTT_ARCHIVE_MAX or not _turn_sha_ok(arc, want[0].lower()):
+            if os.path.getsize(part) > MRTT_ARCHIVE_MAX or not _turn_sha_ok(part, want[0].lower()):
                 return (False, "checksum mismatch — refusing to run an unverified MRTT binary")
-            if _mrtt_take(arc, "mrtt-server-v" + x + "/" + prog + "-server-linux-", {arch: tmp}):
+            if _mrtt_take(part, "mrtt-server-v" + x + "/" + prog + "-server-linux-", {arch: tmp}):
                 return (False, "upstream's MRTT " + x + " archive holds no server for " + arch)
             os.chmod(tmp, 0o755); os.replace(tmp, dest)
         except Exception as e:
             return (False, "could not take the MRTT server out of upstream's archive: " + str(e)[:120])
         finally:
-            for p in (arc, tmp):
+            for p in (part, tmp):
                 with contextlib.suppress(OSError): os.remove(p)
+        _dl_drop(arc, len(pres))
         log(LOG_WARNING, "fetch: MRTT %s came from GitHub direct — the panel's mirror did not serve it", ver)
         return (True, "")
     return (False, "GitHub was unreachable from this node" + ((": " + err) if err else ""))

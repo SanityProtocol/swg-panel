@@ -45,10 +45,10 @@ NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
 PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else ""
 PLANTS = {
     "ours":      ('_mrtt_walk(ver, arch, tmp, first) if line == "mrtt"', '_mrtt_walk(ver, arch, tmp, first) if False'),
-    "unchecked": ("            if os.path.getsize(arc) > MRTT_ARCHIVE_MAX or not _turn_sha_ok(arc, want[0].lower()):",
-                  "            if os.path.getsize(arc) > MRTT_ARCHIVE_MAX:"),
-    "nomirror":  ('    for pre in [""] + [p.rstrip("/") + "/" for p in (os.environ.get("SWG_TURN_MIRROR") or "").split()]:',
-                  '    for pre in [""]:'),
+    "unchecked": ("            if os.path.getsize(part) > MRTT_ARCHIVE_MAX or not _turn_sha_ok(part, want[0].lower()):",
+                  "            if os.path.getsize(part) > MRTT_ARCHIVE_MAX:"),
+    "nomirror":  ('    err, pres = "", [""] + [p.rstrip("/") + "/" for p in (os.environ.get("SWG_TURN_MIRROR") or "").split()]',
+                  '    err, pres = "", [""]'),
     "inplace":   ('    arc, tmp = dest + ".arc.dl", dest + ".dl"   # beside it', '    arc, tmp = dest + ".arc.dl", dest   # beside it'),
     "norevert":  ("    why = _csqtt_verify_stable(judge)\n    if not why:", "    why = \"\"\n    if not why:"),
     "nolink":    ("        os.link(binshared, prevp); kept = True", "        kept = True"),

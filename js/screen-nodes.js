@@ -880,7 +880,7 @@ export function NodeDetail({ node: rawName }) {
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(w.iface);
           const it = ifReorder.item(w.iface);
           const badge = html`<span class="iftype wdtt">WDTT</span><span class="ifname">${w.iface}</span>`;
-          const wdl = wcfg.stopped || wwork ? undefined : fetchOf(nrec, w.iface);   // its tag and the fork's do not fit one line beside the name: the fork stays below, in Turn proxies
+          const wdl = wcfg.stopped || wwork ? undefined : fetchOf(nrec, w.iface, active);   // its tag and the fork's do not fit one line beside the name: the fork stays below, in Turn proxies
           return html`<a key=${"wdtt-if:" + w.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked || wwork ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(w.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_wop && _wop.phase === "busy")) ? badge
               : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${wdl === undefined ? html`<${ServerForkTag} kind="wdtt" node=${name} iface=${w.iface}/>` : null}${wwork
@@ -953,7 +953,7 @@ export function NodeDetail({ node: rawName }) {
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(c.iface);
           const it = ifReorder.item(c.iface);
           const badge = html`<span class="iftype csqtt">CSQTT</span><span class="ifname">${c.iface}</span>`;
-          const cdl = ccfg.stopped || cwork ? undefined : fetchOf(nrec, c.iface);
+          const cdl = ccfg.stopped || cwork ? undefined : fetchOf(nrec, c.iface, active);
           return html`<a key=${"csqtt-if:" + c.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked || cwork ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(c.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_cop && _cop.phase === "busy")) ? badge
               : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${cdl === undefined ? html`<${ServerForkTag} kind="csqtt" node=${name} iface=${c.iface}/>` : null}${cwork

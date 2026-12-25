@@ -1075,6 +1075,8 @@ export const STR = {
     "{i} перенят из контейнера {c} — импортировано: {n}. Тот контейнер остановлен и сам не поднимется; удалите его, когда убедитесь, что всё в порядке, или запустите снова, чтобы вернуться назад.",
   "Taking {i} over from container {c} did not finish within {m} min — the node never reported back. Nothing was taken over; check the node is online and try again.":
     "Перенять {i} из контейнера {c} не удалось за {m} мин — нода так и не ответила. Ничего не перенято; проверьте, что нода на связи, и попробуйте ещё раз.",
+  "The node could not download this server: {err}. The existing csqtt server on {i} keeps running, nothing was changed. Adopt it again later.":
+    "Нода не смогла скачать этот сервер: {err}. Прежний сервер csqtt на {i} работает дальше, ничего не изменилось. Примите его ещё раз позже.",
   "blank = random": "пусто = случайно",
   "AmneziaWG obfuscation": "Обфускация AmneziaWG",
   "settings|customised": "изменено",

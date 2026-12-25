@@ -869,7 +869,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   // A new server whose program its node downloads, or tries again to (1.8.14 card 17; a 1.8.13 node says it of MRTT alone, in
   // MRTT_DL_BUSY's fixed words): not «never created» and not «gone from the box» — it comes up by itself once the download is in.
   // …whether its node reports it yet or not (a server whose install waits IS reported, not up)
-  const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface);
+  const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface, active);
   const dlWait = !adopting && !active && dl !== undefined && (!w.await_restore || (nrec.wdtt_restoring || []).includes(iface));
   const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);   // while its box is worked on it is not gone, it is not back yet
   const stopped = !!cfg.stopped;
@@ -907,10 +907,10 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
       <div class="grow"></div>
     </div>
     ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node's copy: its controls are not there at all (operator, 2026-11-17: hidden reads cleaner than disabled) — this says why */""}
-    ${adopting && failErr   /* the attempt failed and the node retries: say why and how it ends — never "never created" or Remove here */
+    ${adopting && failErr && dl === undefined   /* the attempt failed and the node retries: say why and how it ends — never "never created" or Remove here */
       ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.", { err: failErr })}</span></div>`
       : adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and devices. Its controls stay disabled until that finishes.")}</span></div>` : null}
-    ${dlWait || (active && dl !== undefined) || (adopting && dl === "") ? html`<${FetchNote} f=${dl} fresh=${!active}/>`
+    ${dlWait || (active && dl !== undefined) || (adopting && dl !== undefined) ? html`<${FetchNote} f=${dl} fresh=${!active}/>`
     : notStarted ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node could not start this server: *{err}*", { err: notStarted })}</span></div>`
     : never ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.", { err: failErr })}
       ${roWhy ? null : html`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary danger" onClick=${() => openModal(isCsq ? html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>` : html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/> ${T("Remove this server")}</button></div>`}</span></div>`
