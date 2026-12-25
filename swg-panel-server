@@ -9526,7 +9526,7 @@ def _fwd_own(deps, nodes, nid):
     acc = (deps.get("panel_settings") or {}).get("access") or {}
     pnl, con, page = acc.get("panel") or {}, _console_target(deps), _sub_bind_of(acc.get("sub"))
     tcp = [(pnl.get("host"), pnl.get("port"), perr("the panel")), (NODE_HOST, NODE_PORT or "", perr("the panel"))]
-    if str((acc.get("tls") or {}).get("mode") or "") not in ("cf15", "selfsigned", "cloudflare"):      # (cloudflare: by DNS) every other certificate may be renewed through port 80, by us or by what issued it
+    if str((acc.get("tls") or {}).get("mode") or "") not in ("cf15", "selfsigned"):      # every other certificate may be renewed through port 80, by us or by what issued it: one of `cloudflare` too, when it was first made through it
         tcp.append(("0.0.0.0", 80, perr("the panel")))
     tcp += [(con[2], con[1], perr("the panel"))] if con else []
     if (panel_service_health().get("sub") or {"present": True})["present"]:      # {} in a container: compose always has it
@@ -9771,12 +9771,12 @@ def _fwd_miss(snap):
 
 def _fwd_at(node, snap):
     """The address to give a visitor: the node's own on its default route when the internet reaches it there, else the host its
-    clients dial, else its first public address. A port is open on the default route's device alone: never one of _fwd_miss."""
+    clients dial, else its first public address. A port is open on the default route's device alone."""
     at = str(((snap or {}).get("fwd") or {}).get("at") or "")
     with contextlib.suppress(ValueError):
         if ipaddress.ip_address(at).is_global:
             return at
-    return next((a for a in (str((node or {}).get("endpoint_host") or "").strip(), node_public_ip(snap)) if a and a not in _fwd_miss(snap)), at)
+    return str((node or {}).get("endpoint_host") or "").strip() or node_public_ip(snap) or at
 
 
 def forward_view(roster, nodes, deps, pid):

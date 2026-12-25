@@ -52,9 +52,9 @@ PLANTS = {   # name: (old text, planted text)
     "own-mirror":   ('                it = said(b, judged[b][i][3]) or {}\n', '                it = said(b, judged[nid][i][3]) or {}\n'),
     "own-mirror-says": ('                elif judged[b][i][2] or it.get("st"):', '                elif it.get("st"):'),
     "own-sameip":   ('    return IN_DOCKER or not ips or any(map(mine, ips))', '    return True'),
-    "own-http":     ('not in ("cf15", "selfsigned", "cloudflare"):', '!= "-":'),
-    "own-skip":     ('not in ("cf15", "selfsigned", "cloudflare"):', 'in ("", "letsencrypt", "letsencrypt-ip"):'),
-    "own-dns":      ('not in ("cf15", "selfsigned", "cloudflare"):', 'not in ("cf15", "selfsigned"):'),
+    "own-http":     ('not in ("cf15", "selfsigned"):', '!= "-":'),
+    "own-skip":     ('not in ("cf15", "selfsigned"):', 'in ("", "letsencrypt", "letsencrypt-ip"):'),
+    "own-dns":      ('not in ("cf15", "selfsigned"):', 'not in ("cf15", "selfsigned", "cloudflare"):'),
     "own-why":      ('port == 80 and _h == perr("the panel"):', 'port == 80 and _h:'),
     "own-chosen":   ('        return conns[via], ""\n', '        return next(iter(conns.values())), ""\n'),
     "to-chosen":    ('    if to in conns.values():                     # its own', '    if False:                     # its own'),
@@ -66,7 +66,6 @@ PLANTS = {   # name: (old text, planted text)
     "back-adopt":   ('            _fwd_back_log(roster_path, roster, pid, existing)\n', '            pass\n'),
     "back-any":     (' and via not in _fwd_conns(was, r["node"]):', ':'),
     "miss-unsaid":  ('"miss": _fwd_miss(snap), ', '"miss": [], '),
-    "miss-given":   (' if a and a not in _fwd_miss(snap)), at)', ' if a), at)'),
     "miss-junk":    ('    return [a for a in got if isinstance(a, str)][:8] if isinstance(got, list) else []\n', '    return got[:8] if got else []\n'),
     "conn-gone":    ('    if via and via not in conns:\n        return "", "no_conn"\n', '    if via not in conns:\n        via = ""\n'),
     "conn-any":     ('    if via and via not in conns:                 # before the next line: with one connection left, the port would lead to that one\n        return no("to", _FWD_STALE)\n', ''),
@@ -277,11 +276,11 @@ def checks(src, ok):
     at = lambda: (view()["nodes"][0]["at"], view()["nodes"][0]["miss"])
     D["node_snaps"]["n1"].update(node_ips=["10.0.0.2", "8.8.4.4"], fwd={"at": "10.0.0.2", "rows": []})
     ok(at() == ("8.8.4.4", []), "[4] behind a provider's NAT: the public address, nothing to say (%s)" % (at(),))
-    D["node_snaps"]["n1"]["fwd"]["miss"] = ["8.8.4.4"]
-    ok(at() == ("10.0.0.2", ["8.8.4.4"]), "[4] a public address the main card doesn't have: named as one that doesn't answer, never given to a visitor (%s)" % (at(),))
+    D["node_snaps"]["n1"]["fwd"].update(at="1.1.1.1", miss=["8.8.4.4"])
+    ok(at() == ("1.1.1.1", ["8.8.4.4"]), "[4] a public address the main card doesn't have: named as one that doesn't answer, never given to a visitor (%s)" % (at(),))
     for junk in ("8.8.4.4", 7, [7, None], {"a": 1}):
         D["node_snaps"]["n1"]["fwd"]["miss"] = junk
-        ok(at() == ("8.8.4.4", []), "[4] …a malformed one breaks nothing (%r)" % (junk,))
+        ok(at() == ("1.1.1.1", []), "[4] …a malformed one breaks nothing (%r)" % (junk,))
     D["node_snaps"]["n1"]["node_ips"] = ["192.0.2.1"]
     said("open"); nodes = P.nodes_load(D["nodes_path"]); nodes["n3"] = {"id": "n3", "name": "n3", "ifaces": {}, "failover_of": "n1"}; P.nodes_save(D["nodes_path"], nodes)
     D["node_snaps"]["n3"] = dict(snap(), fwd={"rows": [{"port": 8081, "proto": "tcp", "v": name(), "st": "taken"}]}); D["node_seen"]["n3"] = int(time.time())
@@ -344,7 +343,7 @@ def checks(src, ok):
     ok(tcp() == {80: "the panel", 2053: "the panel", 8444: "the subscription page"}, "[8] the panel's own server: its port, the page's, 80 — listening or not (%s)" % tcp())
     for mode in P.TLS_MODES:
         D["panel_settings"]["access"]["tls"] = {"mode": mode}
-        ok((80 in tcp()) == (mode not in ("cf15", "selfsigned", "cloudflare")), "[8] port 80 with the certificate mode «%s» (%s)" % (mode, tcp()))
+        ok((80 in tcp()) == (mode not in ("cf15", "selfsigned")), "[8] port 80 with the certificate mode «%s» (%s)" % (mode, tcp()))
     st, b = put(dict(ROW, port=80)); D["panel_settings"]["access"]["tls"] = {"mode": ""}; st2, b2 = put(dict(ROW, port=80))
     ok(st2 == 400 and "certificates" in b2["error"], "[8] …kept for the certificates it says so (%s)" % b2.get("error"))
     if st == 200:

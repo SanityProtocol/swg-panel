@@ -10153,9 +10153,17 @@ def _portfwd_here(wan):
     return [ip for dev, ip in _portfwd_addrs() if dev == wan]
 
 
+def _portfwd_public(here):
+    """The first address of the main card the internet knows, or ""."""
+    return next((a for a in here if ipaddress.ip_address(a).is_global), "")
+
+
 def _portfwd_miss(wan, here):
     """The node's public addresses that are not the main card's: on the loopback, a dummy device, a second card. No port answers there,
-    and the window says so. A tunnel's or a bridge's is no address a visitor uses."""
+    and the window says so. A tunnel's or a bridge's is no address a visitor uses. None while the main card has no public address: a
+    provider that translates may lead that very address to it."""
+    if not _portfwd_public(here):
+        return []
     return list(dict.fromkeys(ip for dev, ip in _portfwd_addrs() if dev != wan and ip not in here and not dev.startswith(_NODE_ADDR_SKIP)
                               and ipaddress.ip_address(ip).is_global))[:8]
 
@@ -10411,7 +10419,7 @@ def reconcile_portfwd(node_cfg, fwd, desired, res):
         elif _PORTFWD["table"] != "":
             _portfwd_off(res)
         _PORTFWD.update(held=held or {}, again=held is None or _PORTFWD["owed"])
-        at = next((a for a in here if not a.startswith("169.254.")), "")
+        at = _portfwd_public(here) or next((a for a in here if not a.startswith("169.254.")), "")
         miss = _portfwd_miss(wan, here)
         _PORTFWD["report"] = {"at": at, "rows": rep, **({"miss": miss} if miss else {})} if rep else None
     except Exception as e:
