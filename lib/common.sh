@@ -656,7 +656,6 @@ exit 0
 EOF
 }
 _sum_restart(){   # <the node's method, or ""> — the summary's last line, only when the server waits for a restart
-  [ -z "${NO_RESTART_ADVICE:-}" ] || return 0   # update.sh: an interface would not come back after it, and the warning above says so
   local f k="" lead=recommended why drop="Connections drop for a minute or two:"
   f="$(sh -c "$(restart_facts_text)" 2>/dev/null || true)"
   case "$f" in kernel=*) k="${f#kernel=}";; system) :;; *) return 0;; esac
@@ -667,6 +666,7 @@ _sum_restart(){   # <the node's method, or ""> — the summary's last line, only
     else lead=needed; why="AmneziaWG interfaces can't come up until then: their module is ready only for the newer system kernel ($k)."; fi
   fi
   [ -n "$1" ] || drop="The panel and subscriptions are away for a minute or two:"
+  [ -z "${STAYS_DOWN:-}" ] || drop="First see the warning above: ${STAYS_DOWN} would stay down after it. $drop"   # update.sh could not set it to start with the server
   printf '\n  %s   %s: %s\n            %s\n            %s\n' "$(b Restart)" "$lead" "$why" "$drop" "$(b 'sudo reboot')"; }
 print_summary(){   # <OP> [converted-parts: host|node|both]
   local op="$1" conv="${2:-}" det hm nm title hc=no nc=no printed=""

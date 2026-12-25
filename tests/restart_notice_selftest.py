@@ -12,7 +12,7 @@
                 no answer (not installed yet, an older one); the question does not count as work
   [6] helper    swg-netctl-docker answers with its own copy, whatever the request carries
   [7] terminal  the summary's last line: the reason and the command; nothing when nothing waits; after a failed update
-                without a summary too; never when an interface could not be set to start with the server
+                without a summary too; which interface would stay down after it
 
 Run: python3 tests/restart_notice_selftest.py      (0 = pass)
      --perturb <name>   plants one regression and expects RED in its section (PLANTS below)
@@ -39,18 +39,20 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "alldown":  ("[4]", P_, '**({} if dp.get("fallback") else {"down": True})}', '"down": True}'),
     "working":  ("[4]", P_, '**({"reboot": _rbt} if online and not _work and', '**({"reboot": _rbt} if online and'),
     "stale":    ("[4]", P_, '**({"reboot": _rbt} if online and not _work and', '**({"reboot": _rbt} if not _work and'),
-    "twice":    ("[5]", P_, 'any(snaps[i].get("reboot") or _boot_unsafe(', 'any(_boot_unsafe('),
-    "silent":   ("[5]", P_, 'any(snaps[i].get("reboot") or _boot_unsafe(', 'any(True or _boot_unsafe('),
-    "hostsafe": ("[5]", P_, ' or _boot_unsafe(snaps[i]) or box_work(', ' or box_work('),
-    "hostwork": ("[5]", P_, ' or box_work(nodes[i], snaps[i], seen.get(i), None, now()) for i in _hnodes)', ' for i in _hnodes)'),
+    "twice":    ("[5]", P_, 'any(n.get("reboot") or _boot_unsafe(', 'any(_boot_unsafe('),
+    "silent":   ("[5]", P_, 'any(n.get("reboot") or _boot_unsafe(', 'any(True or _boot_unsafe('),
+    "hostsafe": ("[5]", P_, ' or _boot_unsafe(snaps.get(n["id"]) or {}) for n in live)', ' for n in live)'),
+    "hostwork": ("[5]", P_, 'if any(n.get("work") for n in here) or ', 'if '),
+    "worklive": ("[5]", P_, 'any(n.get("work") for n in here)', 'any(n.get("work") for n in live)'),
+    "gone":     ("[5]", P_, '_boot_unsafe(snaps.get(n["id"]) or {})', '_boot_unsafe(snaps[n["id"]])'),
     "again":    ("[5]", P_, 'time.sleep(300 if 0 < tries <= 12', 'time.sleep(300 if False'),
     "forever":  ("[5]", P_, 'time.sleep(300 if 0 < tries <= 12', 'time.sleep(300 if 0 < tries'),
     "asked":    ("[5]", P_, 'if verb != "reboot-facts":', 'if True:'),
     "runsit":   ("[6]", D_, '["/bin/sh", "-c", REBOOT_FACTS_SH]', '["/bin/sh", "-c", (args or [REBOOT_FACTS_SH])[0]]'),
     "termalways": ("[7]", L_, 'system) :;; *) return 0;; esac', 'system) :;; esac'),
     "termawg":  ("[7]", L_, 'else lead=needed;', 'else'),
-    "advice":   ("[7]", L_, '  [ -z "${NO_RESTART_ADVICE:-}" ] || return 0', '  :'),
-    "noenable": ("[7]", U_, 'DID_FAIL=yes; NO_RESTART_ADVICE=yes; warn', 'DID_FAIL=yes; warn'),
+    "advice":   ("[7]", L_, '  [ -z "${STAYS_DOWN:-}" ] || drop=', '  : || drop='),
+    "noenable": ("[7]", U_, 'DID_FAIL=yes; STAYS_DOWN="${STAYS_DOWN:+$STAYS_DOWN, }$n"; warn', 'DID_FAIL=yes; warn'),
     "failed":   ("[7]", U_, '_det="$(_sum_detect)"; _sum_restart "${_det##* }"', ':'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
@@ -223,6 +225,11 @@ try:
     check("…one that does not say it: the Overview does, with what drops", state(host=HOSTN, snap={})[0].get("host_reboot") == {"why": "system", "node": True}, state(host=HOSTN, snap={})[0].get("host_reboot"))
     check("…unless its interface would not start again", "host_reboot" not in state(host=HOSTN, snap={"interfaces": {"awg1": {"boot_persist": False, "meta": {}, "peers": []}}})[0])
     check("…nor while only that node is worked on", "host_reboot" not in state(host=HOSTN, snap={}, proc_status={"state": "updating", "at": int(time.time())})[0])
+    check("…heard from or not", "host_reboot" not in state(host=HOSTN, age=120, snap={}, proc_status={"state": "updating", "at": int(time.time())})[0])
+    real = P.sub_cert_health; P.sub_cert_health = lambda *a: (P.Handler.deps["node_snaps"].clear(), {})[1]   # its node is removed while the answer is put together
+    try: got = state(host=HOSTN, snap={})[0].get("host_reboot")
+    except Exception as e: got = repr(e)
+    P.sub_cert_health = real; check("…one removed meanwhile spoils nothing", got == {"why": "system", "node": True}, got)
     check("…a silent one cannot", state(host=HOSTN, age=600)[0].get("host_reboot") == {"why": "system"})
     P = load("panel2", SRC[P_]); q = os.path.join(TMP, "lib", "netctl"); os.makedirs(q + "/queue"); os.makedirs(q + "/status")
     deps = {"nodes_path": os.path.join(TMP, "lib", "nodes.json")}
@@ -280,9 +287,10 @@ try:
                'run(){ "$@"; }; python3(){ echo "awg0 awg"; }; systemctl(){ case "$1" in cat) return %d;; is-enabled) return 1;; enable) return %d;; esac; }; ' % (cat, rc)
                + fn + '_enable_managed_ifaces; _sum_restart ""; echo "END $DID_FAIL"')
         p = subprocess.run(["bash", "-c", src, "_", lib], capture_output=True, text=True, env=dict(os.environ, SWG_RB_ROOT=kr)); return " ".join(p.stdout.split()) + p.stderr
-    check("an interface that could not be set to start with the server: no advice to restart it", enabling(1) == "END yes", enabling(1))
-    check("…nor when its unit is missing", enabling(0, 1) == "END no", enabling(0, 1))
-    check("…one that could: the line", enabling(0).startswith("Restart recommended: ") and enabling(0).endswith("END no"), enabling(0))
+    first = "First see the warning above: awg0 would stay down after it. "
+    check("an interface that could not be set to start with the server: the line says it would stay down", enabling(1).startswith("Restart recommended: ") and first in enabling(1) and enabling(1).endswith("END yes"), enabling(1))
+    check("…the same when its unit is missing", first in enabling(0, 1), enabling(0, 1))
+    check("…one that could: the line as always", enabling(0).startswith("Restart recommended: ") and "First" not in enabling(0) and enabling(0).endswith("END no"), enabling(0))
 finally:
     shutil.rmtree(TMP, ignore_errors=True)
 

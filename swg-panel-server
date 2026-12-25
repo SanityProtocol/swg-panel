@@ -13028,6 +13028,19 @@ def reboot_of(snap):
     return {"why": "kernel", "kernel": k}
 
 
+def host_reboot_line(cards, snaps):
+    """What the Overview says about a restart of the panel's own server (host_reboot), or None. It follows the finished cards of the
+    nodes on that server: one being worked on, heard from or not = nothing; one that says it itself = its page has it; one with an
+    interface that would not start again = that comes first. "node": one is there and does not say it (a docker node that cannot
+    see its host, an older swg-noded, another server of the same name), so connections drop too."""
+    here = [n for n in cards if snap_is_local(n)]
+    live = [n for n in here if n.get("status") == "online"]
+    if any(n.get("work") for n in here) or any(n.get("reboot") or _boot_unsafe(snaps.get(n["id"]) or {}) for n in live):
+        return None
+    rb = host_reboot()
+    return {**rb, **({"node": True} if live else {})} if rb else None
+
+
 # The blocking a node reports as not loaded (`block_err`, docs/PROTECTION-STATUS-1814-DESIGN.md): family → its mechanisms.
 _BLOCK_ERR_IDS = {"ports": ("smtp", "quic", "portscan"), "doh": ("doh",), "torrents": ("torrents",), "lists": ("lists",)}
 
@@ -32170,7 +32183,6 @@ def api(method, path, qs, body, deps):
             if _rest and (_hp.endswith("-failed") or _hp == "failed"): _hp_err = _rest[:4000]
             _hp_at = os.path.getmtime(_hpf)              # no timestamp in the file → use its mtime for the timeout
         _hquiet = host_quiet(_work_word(_hp, _hp_at))    # this host is being worked on: what its units do is that work
-        _hnodes = [i for i in nodes if snap_is_local(snaps.get(i)) and now() - (seen.get(i) or 0) <= NODE_OFFLINE]   # the live nodes on it
         _mstat = _APPLY["status"] or {}
         _mgrace = int(_mstat.get("grace_until") or 0) > int(time.time())   # a just-confirmed move still gracing out (old address kept alive) → an instant undo is still possible
         _rview = roster_view(roster_path)                # the shared parse (P2): nodes_view's walk, and the roster's revision
@@ -32179,7 +32191,7 @@ def api(method, path, qs, body, deps):
             "host_proc": _proc_view(_hp, _hp_at),        # this panel host is mid re-install (UI tag); times out → "failed" → clears
             "host_proc_err": _hp_err,                    # failed-state log tail for the appbar error popup
             "roster_rev": roster_bytes(roster_path, _rview)["rev"],   # the roster itself: GET /api/roster?rev= this (U1)
-            "nodes": nodes_view(_roster),                # fleet metadata + live counters
+            "nodes": (_cards := nodes_view(_roster)),    # fleet metadata + live counters
             "describe": describe_view(),                 # per-node interface meta for config building
             "snapshots": snaps,                          # raw observed state, keyed by node (reconcile input)
             # THIS PANEL'S CLOCK, so the browser can read every timestamp here on the clock that stamped it. The SPA
@@ -32257,11 +32269,7 @@ def api(method, path, qs, body, deps):
             # signed out) with no way to connect it to a cause.
             "session_ephemeral": SESSION_KEY_EPHEMERAL,
             "sub_cert": sub_cert_health(),                           # subscription TLS: present + covers the domain (direct-TLS only; {} behind a proxy)
-            # …and whether it waits for a restart, until a node on it says so itself, and never while that node is worked on or would
-            # lose an interface. "node": one is there and does not say it (a docker node that cannot see its host, an older
-            # swg-noded, another server of the same name)
-            **({"host_reboot": {**_hrb, **({"node": True} if _hnodes else {})}} if not _hquiet
-               and not any(snaps[i].get("reboot") or _boot_unsafe(snaps[i]) or box_work(nodes[i], snaps[i], seen.get(i), None, now()) for i in _hnodes) and (_hrb := host_reboot()) else {}),
+            **({"host_reboot": _hrb} if not _hquiet and (_hrb := host_reboot_line(_cards, snaps)) else {}),   # …and whether it waits for a restart
             "datapath": None if _hquiet else host_datapath_health(),                      # THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue when a local node uses awg
         }}
 
