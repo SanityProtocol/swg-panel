@@ -46457,7 +46457,8 @@ def restore_cmd(argv):
                          "newer": "The backup was made by a newer version (%s). Update the panel first." % e, "disk": "The disk is too full."}
                          .get(e.code, "The file is damaged or was not downloaded completely (%s)." % e))
     print("Backup of %s, made by version %s." % (time.strftime("%Y-%m-%d %H:%M", time.localtime(head["made"])), head["version"]))
-    say = {"lost": "lose access", "back": "come back", "changed": "change", "left": "keep running without this panel", "kept": "stay on their nodes", "off": "stay, switched off"}
+    say = {"lost": "lose access", "back": "come back", "changed": "change", "left": "keep running without this panel", "kept": "stay on their nodes", "off": "stay, switched off",
+           "shut": "will close", "open": "will open"}
     for r in view["rows"]:
         print("  %-8s now %d, in the backup %d" % (r["k"], r["now"], r["copy"]))
         for k, words in say.items():

@@ -129,7 +129,8 @@ _spa_keys = set(re.findall(r"([a-z][a-z0-9_]*):", _nf))
 # never edits them, so the draft deliberately does not carry them. `cfg_sig` in particular is DERIVED from
 # the rest of the record on every save (`exit_cfg_sig`), so a copy carried up from the browser could only
 # ever be stale or invented; the panel recomputes it and ignores whatever arrives.
-_owned = {"key_blob", "key_restore", "why_not", "live", "profile", "cfg_sig"}
+# `kept` (an exit found on a node after a restore) is taken from the panel's own record at every save (`known`), never from the body.
+_owned = {"key_blob", "key_restore", "why_not", "live", "profile", "cfg_sig", "kept"}
 _lost = (_srv_keys - _spa_keys - _owned)
 check("every operator-editable exit field survives the SPA's own rebuild",
       not _lost, "stored by the server, dropped by nFields: " + str(sorted(_lost)))

@@ -376,6 +376,13 @@ check("the page names the ports that closed because the copy has them not, and n
 r7 = P.roster_own(S3 + "/users.json", P.roster_view(S3 + "/users.json")[0]); r7["peers"]["p1"]["forwards"].append(port(7000)); P.roster_save(S3 + "/users.json", r7)
 check("…until it is open again", P.restore_open_view(D3)["ports"] == [], P.restore_open_view(D3)["ports"])
 
+# the page and the terminal say every list of the table: one that is missing there would be a change nobody is told of
+import inspect
+lists = set(re.findall(r"[ (,](\w+)=(?:\[|sorted\()", inspect.getsource(P._restore_view)))
+page_ = set(re.findall(r'\["(\w+)", "\w*", n => T\(', open(os.path.join(HERE, "..", "js", "backup.js"), encoding="utf-8").read()))
+term_ = set(re.findall(r'"(\w+)": "', re.search(r"say = \{(.*?)\}", inspect.getsource(P.restore_cmd), re.S).group(1)))
+check("every list of changes has its words on the page and in the terminal", {"shut", "open", "lost"} <= lists and lists == page_ == term_, (lists ^ page_, lists ^ term_))
+
 # every one-time field of a node's record, and every file of the panel's, has its answer here. A new one is red until somebody decided
 KEPT = {"token_hash": "this box's own is kept", "token_sha": "the same", "offline_said": "this box's own", "create": "still wanted", "delete": "only what waits now",
         "wdtt_delete": "the same", "csqtt_delete": "the same", "retire": "the same", "endpoint_host_prev": "where Auto came from", "fp": "baselines, taken anew",
