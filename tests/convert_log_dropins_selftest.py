@@ -66,7 +66,7 @@ def sandboxed(text, ur):
 
 def run(ur, body):
     sh = ('set -uo pipefail\nDRYRUN=false\nT=%s\n'
-          'systemctl(){ echo "SYSTEMCTL $*" >> "$T/calls"; return 0; }\nawg-quick(){ :; }\nwg-quick(){ :; }\nnginx(){ :; }\n'
+          'systemctl(){ echo "SYSTEMCTL $*" >> "$T/calls"; return 0; }\nawg-quick(){ :; }\nwg-quick(){ :; }\nnginx(){ :; }\nnft(){ :; }\nip(){ :; }\n'
           'seal_archive(){ :; }\n%s\n%s\n%s\n') % (os.path.dirname(ur), sandboxed(LIB, ur), sandboxed(RETIRE, ur), body)
     return subprocess.run(["bash", "-c", sh], capture_output=True, text=True)
 

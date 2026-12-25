@@ -872,12 +872,12 @@ lc_teardown_baremetal(){
   local u; for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" "swg-mqx-*.service" 2>/dev/null | awk '{print $1}'); do
     systemctl stop "$u" 2>/dev/null || true; systemctl reset-failed "$u" 2>/dev/null || true; done   # (callers run set -e: verify F47)
   systemctl stop swg-exit.slice 2>/dev/null || true
-  local f n s
+  local f n s i
   for f in /etc/amnezia/amneziawg/*.conf /etc/wireguard/*.conf; do [ -f "$f" ] || continue; n="$(basename "$f" .conf)"
     awg-quick down "$n" 2>/dev/null || wg-quick down "$n" 2>/dev/null || true
     systemctl disable "awg-quick@$n" 2>/dev/null || true; systemctl disable "wg-quick@$n" 2>/dev/null || true
     rm -f "$f"; done
-  nft delete table ip swg_portfwd 2>/dev/null || true; while ip rule del pref 6879 2>/dev/null; do :; done   # the open ports: a container on a bridge can't close them
+  nft delete table ip swg_portfwd 2>/dev/null || true; for i in 1 2 3 4; do ip rule del pref 6879 2>/dev/null || break; done   # the open ports: a container on a bridge can't close them
   for s in "$@"; do [ -n "$s" ] || continue; systemctl disable --now "$s" 2>/dev/null || true; rm -f "/etc/systemd/system/$s.service"; done   # migrated host turn-proxies only
   rm -rf /etc/systemd/system/swg-noded.service /etc/systemd/system/swg-noded.service.d
   swg_log_teardown swg-node swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service swg-mrtt-.service   # (see there)
@@ -3011,7 +3011,7 @@ noded_portfwd_sweep_dropin(){ # <noded dir> → the drop-in, on stdout
   cat <<EOF
 # written by swg-panel (lib/common.sh noded_portfwd_sweep_dropin) — rewritten on every update
 [Service]
-ExecStartPre=-/bin/sh -c 'grep -q "^def reconcile_portfwd" ${1}/swg-noded 2>/dev/null && exit 0; nft delete table ip swg_portfwd 2>/dev/null && echo "swg-noded: removed nft table ip swg_portfwd: this build cannot close the ports it opens"; while ip rule del pref 6879 2>/dev/null; do :; done; exit 0'
+ExecStartPre=-/bin/sh -c 'grep -q "^def reconcile_portfwd" ${1}/swg-noded 2>/dev/null && exit 0; nft delete table ip swg_portfwd 2>/dev/null && echo "swg-noded: removed nft table ip swg_portfwd: this build cannot close the ports it opens"; for i in 1 2 3 4; do ip rule del pref 6879 2>/dev/null || break; done; exit 0'
 EOF
 }
 _heal_noded_dropin(){ # <file> <its text> <what it is>

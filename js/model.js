@@ -393,7 +393,9 @@ export function pendingCsqttPorts(node) {
   return out;
 }
 // The UDP ports of this node that lead to a device, [[device, port]] — the server refuses them for a listener (its _fwd_claims).
-const openedPorts = node => ((Store.recon || {}).peers || []).flatMap(p => (p.forwards || []).filter(r => r.node === node && r.proto !== "tcp").map(r => [p, Number(r.port)]));
+// A device's open ports, as the panel counts them: a row of a server the device has left opens nothing and is in nobody's way.
+export const portsOf = p => ((p && p.forwards) || []).filter(r => (p.targets || []).some(t => t.node === r.node && t.iface && !isSelfContainedTgt(t)));
+const openedPorts = node => ((Store.recon || {}).peers || []).flatMap(p => portsOf(p).filter(r => r.node === node && r.proto !== "tcp").map(r => [p, Number(r.port)]));
 export function suggestPort(node, kind, extra) {
   const snap = Store.stats[node] || {};
   const ifacePorts = Object.values(snap.interfaces || {}).map(b => Number((b.meta || {}).listen_port)).filter(Boolean)

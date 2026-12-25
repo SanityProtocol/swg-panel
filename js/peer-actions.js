@@ -15,7 +15,7 @@
 import { T, Tsplit, plural, locale, srvText } from "./i18n.js";   // locale: dates in the panel's language, not the browser's
 import { tkey, seen, targetRole } from "./util.js";
 import { Store, api, useStore } from "./store.js";
-import { targetType, iTypeOf, ghostIface, ghostPeers, peerSubSources, subHidden, subHides, isSelfContainedTgt, awgDict3 } from "./model.js";
+import { targetType, iTypeOf, ghostIface, ghostPeers, peerSubSources, subHidden, subHides, isSelfContainedTgt, awgDict3, portsOf } from "./model.js";
 import { searchMatch, revealAssignedPeer, namedFew } from "./views.js";
 import { Ic, toast, mutate, openModal, pushModal, openConfirm, closeModal, closeAllModals, closeModals, Tag,
          Portal, useAnchoredList } from "./ui.js";
@@ -178,7 +178,7 @@ function _netsLost(peer, block) {
 }
 // …and its open ports. `keep`: a device handed on keeps them, and they lead to whoever holds it next.
 function _portsNamed(peers, how) {
-  const l = peers.map(p => (p && p.id && Store.peer(p.id)) || p || {}).flatMap(p => (p.forwards || []).map(r => Store.nodeName(r.node) + " " + r.port));
+  const l = peers.map(p => (p && p.id && Store.peer(p.id)) || p || {}).flatMap(p => portsOf(p).map(r => Store.nodeName(r.node) + " " + r.port));
   if (!l.length) return "";
   const v = { list: namedFew(l) };
   return " " + (how === "keep" ? T("Its open ports stay open and lead to this device whoever holds it: {list}.", v)

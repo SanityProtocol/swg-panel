@@ -137,7 +137,7 @@ REAL_RUN = N.run
 def spawn_with(fn):
     """The REAL run(), its spawn faked: swg-noded's own `subprocess` is replaced by one whose run() calls `fn`."""
     N.subprocess = types.SimpleNamespace(
-        run=lambda args, input=None, capture_output=True, text=True, timeout=None, env=None: fn(args, input, timeout, env),
+        run=lambda args, input=None, capture_output=True, text=True, errors=None, timeout=None, env=None: fn(args, input, timeout, env),
         CompletedProcess=subprocess.CompletedProcess, TimeoutExpired=subprocess.TimeoutExpired)
 
 

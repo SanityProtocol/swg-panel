@@ -10077,7 +10077,8 @@ def _ensure_p2pfwd(fwd, node_cfg, res):
 #
 # docs/PORT-FORWARD-1814-DESIGN.md: the panel names a port of this node, a device (or an address in a network the device carries) and who may
 # connect; a visitor needs no VPN. One table of its own, `ip swg_portfwd`, and one conntrack mark bit on its connections. Every
-# other packet of the node reads ONE rule of it, and a node that never had a row has no table, no ip rule and asks nothing.
+# other packet of the node reads ONE rule of it, and a node that never had a row has no table, no ip rule and asks twice an hour
+# whether one came back (a rule set saved while a port was open, loaded again by hand).
 # The visitor is always translated to this node's tunnel address: the device answers through its tunnel whatever its config routes.
 
 PORTFWD_TABLE = "swg_portfwd"
@@ -10085,9 +10086,10 @@ PORTFWD_BIT = 0x20000000        # its connections, in the ct mark; their replies
 PORTFWD_RULE_PRI = 6879         # that packet mark → main (the WAN). Its own priority: _p2p_rule deletes what it does not know at 6880
 PORTFWD_MAX = 512               # rows a node takes — the panel allows 16 a device
 # report: the snapshot's `fwd` · want: the panel sent rows · open: (proto, port) in force · held: the last answer on who holds which port ·
-# table: None = not known (a new process), "" = there is none, else the hash of the text in force · owed: a load changed the table and
+# here: the main card's addresses, as last read · said: the read that did not answer, logged once ·
+# table: None = not known (a new process, the half-hourly re-check), "" = there is none, else the hash of the text in force · owed: a load changed the table and
 # the connections it no longer means are not all gone · again: the last pass did not finish; the next sync runs it alone
-_PORTFWD = {"report": None, "want": False, "open": set(), "held": {}, "table": None, "owed": False, "again": False}
+_PORTFWD = {"report": None, "want": False, "open": set(), "held": {}, "here": [], "said": "", "table": None, "owed": False, "again": False}
 
 
 def _portfwd_take(node_cfg, fwd, desired, kept, refused):
@@ -10129,15 +10131,23 @@ def _portfwd_take(node_cfg, fwd, desired, kept, refused):
     return rows, bad
 
 
-def _portfwd_holders(wan):
-    """{(proto, port): who} — what already answers on this node's ports: a listening program ("" when it has no name, a kernel
-    tunnel) at an address a visitor from outside reaches, and a DNAT or REDIRECT in the iptables nat table, which comes before ours — a container published without a proxy
-    has no listener. Loopback alone does not count. A forward someone wrote natively in nft is not seen. None: not answered, which is
-    not «nobody» (no iptables here is)."""
+def _portfwd_here(wan):
+    """The addresses of the main card, read at every pass: a port is opened on these and no other (_portfwd_nft), and who holds it is
+    asked of the same ones (_portfwd_holders). By the card's own name, whatever that is."""
+    got = [ln.split() for ln in (_pass_cached("ip-4-addr", lambda: run(["ip", "-4", "-o", "addr", "show"])).stdout or "").splitlines()]
+    return [p[3].split("/")[0] for p in got if len(p) > 3 and p[2] == "inet" and p[1].split("@")[0] == wan]
+
+
+def _portfwd_holders(wan, here):
+    """{(proto, port): who} — what already answers on this node's ports at the addresses `here`: a listening program ("" when it has
+    no name, a kernel tunnel), and a DNAT or REDIRECT in the iptables nat table, which comes before ours — a container published
+    without a proxy has no listener. A program on another address alone does not count: the port is not opened there. A forward someone
+    wrote natively in nft is not seen, nor one in an iptables-save that fails (no iptables here is «nobody»). A str: what did not
+    answer in time, which is never «nobody»."""
     nat, socks = run(["iptables-save", "-t", "nat"]), run(["ss", "-Hlntup"])
-    if nat.returncode == 124 or socks.returncode != 0:
-        return None
-    out, here = {}, [a for d, a in _node_addrs() if d.split("@")[0] == wan]
+    if nat.returncode == 124 or socks.returncode != 0 or not here:
+        return "iptables-save" if nat.returncode == 124 else "ss" if here else "ip addr"
+    out = {}
     for ln in (nat.stdout or "").splitlines():
         m = re.match(r"-A (\S+) ", ln)
         if not m or m.group(1) == "OUTPUT" or not re.search(r" -j (?:DNAT|REDIRECT)(?: |$)", ln) or re.search(r" -d 127\.", ln):
@@ -10172,8 +10182,8 @@ def _portfwd_name(name, pid):
     return name
 
 
-def _portfwd_nft(rows, wan, mss):
-    """The whole table. nat: a new connection in by the WAN, to an address of this node, on an open port and from an allowed
+def _portfwd_nft(rows, wan, mss, here=()):
+    """The whole table. nat: a new connection in by the WAN, to one of its addresses (`here`), on an open port and from an allowed
     source, is marked and sent to the device (after Docker's own DNAT: the first binding wins, theirs stays theirs). old: every
     later packet of those connections, either way, is judged by the connection's own record — the port it came in on, who opened
     it, where it was sent. A row that no longer says so drops it: closed, led elsewhere, a source taken off. A reply takes main.
@@ -10199,7 +10209,7 @@ def _portfwd_nft(rows, wan, mss):
           "    ct mark and %#x != 0x0 jump old" % PORTFWD_BIT, "  }"]                      # (+7 is swg_p2pfwd's)
     if rows:
         L += ["  chain nat {", "    type nat hook prerouting priority dstnat + 5; policy accept;",
-              '    iifname "%s" fib daddr type local ip protocol . th dport vmap { %s }' % (wan, ", ".join("%s . %d : jump n%d" % (x, r["port"], i) for r, x, i in keys)), "  }",
+              '    iifname "%s" ip daddr { %s } ip protocol . th dport vmap { %s }' % (wan, ", ".join(sorted(set(here))), ", ".join("%s . %d : jump n%d" % (x, r["port"], i) for r, x, i in keys)), "  }",
               "  chain post {", "    type nat hook postrouting priority srcnat - 5; policy accept;",
               "    ct mark and %#x != 0x0 ct status dnat masquerade" % PORTFWD_BIT, "  }"]
     return "\n".join(L + ["}"]) + "\n"
@@ -10294,7 +10304,7 @@ def _portfwd_forget(rows):
     packet is then a new connection. → True when all of them are gone; one the fast lane holds is refused, and asked again."""
     by = {({"tcp": 6, "udp": 17}[x], r["port"]): (socket.inet_aton(r["ip"]), r["to_port"], r["src"] and [ipaddress.ip_network(n) for n in r["src"]])
           for r in rows for x in r["protos"]}
-    here = {socket.inet_aton(a) for _d, a in _node_addrs()}
+    here = {socket.inet_aton(a) for a in _PORTFWD["here"]}
     attr = lambda t, v: struct.pack("=HH", 4 + len(v), t) + v + b"\0" * (-len(v) % 4)
     def judge(msg, ours):
         first = next(_nl_attrs(msg, 0, len(msg)))                         # the original tuple comes first; the rest is read only where it matters
@@ -10342,8 +10352,14 @@ def reconcile_portfwd(node_cfg, fwd, desired, res):
                 return                                                    # nothing to open: asked again on the next full pass
             _PORTFWD["table"] = "" if there is False else "?"
         rows, bad = _portfwd_take(node_cfg, fwd, desired, set(_NET["kept"]), _NET["refused"])
-        wan, rep, keep = _detect_wan(), [{"port": p, "proto": x, "v": v, "st": st} for p, x, v, st in bad], []
-        held = _portfwd_holders(wan) if rows else {}
+        wan = _detect_wan()
+        _PORTFWD["here"] = here = _portfwd_here(wan) or _PORTFWD["here"]
+        rep, keep = [{"port": p, "proto": x, "v": v, "st": st} for p, x, v, st in bad], []
+        held = _portfwd_holders(wan, here) if rows else {}
+        mute, held = (held, None) if isinstance(held, str) else ("", held)
+        if mute and mute != _PORTFWD["said"]:
+            log(LOG_WARNING, "open ports: `%s` did not answer, so who uses the ports is not known: nothing new opens until it does", mute)
+        _PORTFWD["said"] = mute
         for r in rows:
             ks, by = [(x, r["port"]) for x in r["protos"]], None
             if held is None:
@@ -10359,7 +10375,7 @@ def reconcile_portfwd(node_cfg, fwd, desired, res):
             with contextlib.suppress(OSError, ValueError):
                 mtus.append(int(open("/sys/class/net/%s/mtu" % ifn).read()))
         keep.sort(key=lambda r: (r["port"], r["proto"]))
-        err = _portfwd_load(_portfwd_nft(keep, wan, max(536, min(mtus or [1280]) - 40)), sum(len(r["protos"]) for r in keep)) if keep else None
+        err = _portfwd_load(_portfwd_nft(keep, wan, max(536, min(mtus or [1280]) - 40), here), sum(len(r["protos"]) for r in keep)) if keep else None
         if err:                                                          # the table in force may still hold a row closed since
             res["errors"].append("open ports: nft refused the table: " + err)
             for x in rep:
@@ -10373,7 +10389,7 @@ def reconcile_portfwd(node_cfg, fwd, desired, res):
         elif _PORTFWD["table"] != "":
             _portfwd_off(res)
         _PORTFWD.update(held=held or {}, again=held is None or _PORTFWD["owed"])
-        at = next((a for d, a in _node_addrs() if d.split("@")[0] == wan and not a.startswith("169.254.")), "")
+        at = next((a for a in here if not a.startswith("169.254.")), "")
         _PORTFWD["report"] = {"at": at, "rows": rep} if rep else None
     except Exception as e:
         res["errors"].append("open ports: " + str(e)[:160])
@@ -31103,7 +31119,9 @@ ROUTING_RECONCILE_EVERY_S = 60
 # forced. Cheap (rebuilds rules/chains, not set contents), so a large fleet pays it only twice an hour.
 VERIFY_EVERY_S = 1800
 def _force_reverify():
-    """Drop the rebuild sig-markers so the next routing reconcile re-asserts the smart / count / DoH chains."""
+    """Drop the rebuild sig-markers so the next routing reconcile re-asserts the smart / count / DoH chains, and asks the kernel again
+    whether a table of open ports is there that nobody wants any more."""
+    _PORTFWD["table"] = _PORTFWD["table"] or None
     for fn in (".smart-sig", ".catcount-sig", ".doh.sig"):
         with contextlib.suppress(OSError):
             os.unlink(os.path.join(GEO_DIR, fn))

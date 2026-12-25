@@ -11,7 +11,7 @@ conntrack mark bit and one ip rule. A node without rows has none of the three an
   [3] _portfwd_holders — a listener by name, a container's DNAT, a hand-made REDIRECT; loopback, a tunnel's own address, another
       device's and another address's rules are not holders; a read that failed is «not known», never «nobody»
   [4] reconcile_portfwd — never a row: asked once, then not one command; a row: the load, the rule, the report; the same again: no
-      load; a table flushed in place is loaded again; a taken port is left out and names its holder; a UDP socket that appears on an
+      load; a table flushed in place is loaded again; the main card's address changed: a table with the new one; a taken port is left out and names its holder; a UDP socket that appears on an
       open port counts from the second pass; the last row gone: cut, cleared, deleted, the ip rule last, and all of it again while
       a record is left; a new process finds what an old one left; a refused load closes every port and says failed; who holds what
       not known: what is open stays, nothing new opens, a closed row closes; bridge-mode Docker: nothing
@@ -44,7 +44,13 @@ PLANTS = {   # name: (old text, planted text)
     "take-down":     ('"down" if ifn and _dev_link_state(ifn) != "up" else ""', '""'),
     "take-noroute":  ('        st = "no_route" if not ifn and any(ip in n for n in off) else', '        st ='),
     "take-twice":    (" or any((x, port) in seen for x in protos):     # nobody", ":     # nobody"),
-    "nft-anyaddr":   ("fib daddr type local ip protocol . th dport vmap", "ip protocol . th dport vmap"),
+    "nft-anyaddr":   ('_PORTFWD["here"] = here = _portfwd_here(wan) or', '_PORTFWD["here"] = here = [a for _d, a in _node_addrs()] or'),
+    "here-frozen":   ('here = _portfwd_here(wan) or _PORTFWD["here"]', 'here = _PORTFWD["here"] or _portfwd_here(wan)'),
+    "here-lost":     ('here = _portfwd_here(wan) or _PORTFWD["here"]', 'here = _portfwd_here(wan)'),
+    "here-skips":    ('    got = [ln.split() for ln in (_pass_cached("ip-4-addr"', '    return [a for d, a in _node_addrs() if d.split("@")[0] == wan]\n    got = [ln.split() for ln in (_pass_cached("ip-4-addr"'),
+    "asks-once":     ('    _PORTFWD["table"] = _PORTFWD["table"] or None\n', ''),
+    "mute-unsaid":   ('        if mute and mute != _PORTFWD["said"]:', '        if False:'),
+    "mute-loud":     ('        if mute and mute != _PORTFWD["said"]:', '        if mute:'),
     "nft-noclamp":   ('        L += ["  chain n%d {" % i] + [clamp] * ("tcp" in r["protos"])', '        L += ["  chain n%d {" % i]'),
     "nft-srcopen":   ('% (x, who and "ct original " + who, r["ip"], r["to_port"])', '% (x, "", r["ip"], r["to_port"])'),
     "nft-oldtarget": ('ct reply ip saddr %s ct reply proto-src %d accept" % (x, who and "ct original " + who, r["ip"], r["to_port"])', 'accept" % (x, who and "ct original " + who)'),
@@ -54,7 +60,7 @@ PLANTS = {   # name: (old text, planted text)
     "hold-loop":     (' and h in ("0.0.0.0", "*", "::", *here):', ' and h:'),
     "hold-nodocker": ('    for ln in (nat.stdout or "").splitlines():', "    for ln in ():"),
     "hold-proxy":    ('out.get((f[0], int(q))) or (_portfwd_name', '(_portfwd_name'),
-    "hold-unread":   ("    if nat.returncode == 124 or socks.returncode != 0:\n        return None\n", ""),
+    "hold-unread":   ("    if nat.returncode == 124 or socks.returncode != 0 or not here:", "    if False:"),
     "hold-otheraddr": (" or (to and not any(\n                    ipaddress.ip_address(a) in ipaddress.ip_network(to.group(1), strict=False) for a in here)):", ":"),
     "asks-always":   ('    if NODE_NET == "bridge" or not fwd and _PORTFWD["table"] == "":', '    if NODE_NET == "bridge":'),
     "bridge-opens":  ('    if NODE_NET == "bridge" or not fwd and _PORTFWD["table"] == "":', '    if not fwd and _PORTFWD["table"] == "":'),
@@ -96,6 +102,7 @@ class Box:
     def __init__(self):
         self.cmds, self.table, self.rules, self.refuse, self.ss, self.nat = [], None, [], False, "", ""
         self.ss_rc, self.links, self.forgot, self.clear = 0, {}, [], True
+        self.addr = ADDR
         self.late, self.mute = False, False                  # a load that goes in and runs out of time · an nft that answers no list
 
     def run(self, args, input_text=None, timeout=20):
@@ -121,7 +128,7 @@ class Box:
         elif a[:4] == ["ip", "route", "show", "default"]:
             out = "default via 192.0.2.254 dev eth0 proto static\n"
         elif a[:4] == ["ip", "-4", "-o", "addr"]:
-            out = ADDR
+            out = self.addr
         elif a[0] == "ss":
             out, rc = self.ss, self.ss_rc
         elif a[0] == "iptables-save":
@@ -177,7 +184,7 @@ table ip swg_portfwd {
   }
   chain nat {
     type nat hook prerouting priority dstnat + 5; policy accept;
-    iifname "eth0" fib daddr type local ip protocol . th dport vmap { tcp . 8081 : jump n0 }
+    iifname "eth0" ip daddr { 169.254.7.7, 192.0.2.1 } ip protocol . th dport vmap { tcp . 8081 : jump n0 }
   }
   chain post {
     type nat hook postrouting priority srcnat - 5; policy accept;
@@ -337,10 +344,11 @@ def checks(src, ok):
     ok([(r["ip"], r["proto"]) for r in got] == [("10.9.0.2", "tcp"), ("10.9.0.3", "udp")] and bad == [(8081, "both", "v8081", "failed")],
        "[1] a port named twice keeps its first row; the same number on the other protocol is its own (%s | %s)" % (got, bad))
     # [2]
-    one = m._portfwd_nft(take([row()])[0], "eth0", 1240)
+    HERE = ["192.0.2.1", "169.254.7.7"]
+    one = m._portfwd_nft(take([row()])[0], "eth0", 1240, HERE)
     squash = lambda t: re.sub(r"\s+", " ", t).strip()
     ok(squash(one) == squash(GOLD), "[2] one row: the table exactly\n%s" % ("" if squash(one) == squash(GOLD) else one))
-    two = m._portfwd_nft(take([row(proto="both", src="any"), row(8082, ip="192.168.10.12", src=("192.0.2.0/25", "192.0.2.128/25"))])[0], "eth0", 1240)
+    two = m._portfwd_nft(take([row(proto="both", src="any"), row(8082, ip="192.168.10.12", src=("192.0.2.0/25", "192.0.2.128/25"))])[0], "eth0", 1240, HERE)
     ok("chain e0 {\n    ct original protocol tcp ct reply ip saddr 10.9.0.2 ct reply proto-src 80 accept\n    ct original protocol udp ct reply" in two
        and "ct original protocol tcp ct original proto-dst vmap { 8081 : jump e0, 8082 : jump e1 }" in two and "ct original protocol udp ct original proto-dst vmap { 8081 : jump e0 }" in two and "tcp . 8081 : jump n0, udp . 8081 : jump n0, tcp . 8082 : jump n1" in two
        and "ct original protocol tcp ct original ip saddr { 192.0.2.0/24 } ct reply ip saddr 192.168.10.12" in two and "ip protocol udp dnat to 10.9.0.2:80" in two,
@@ -360,7 +368,8 @@ def checks(src, ok):
              "-A PREROUTING -d 10.0.0.1/255.0.255.0 -p tcp -m tcp --dport 7500 -j DNAT --to-destination 10.0.0.1\n"
              "-A PREROUTING -d 192.0.2.1/32 -p tcp -m multiport --dports 7400,7401 -j DNAT --to-destination 10.0.0.1\n")
     m._LOOP["n"] += 1
-    h = m._portfwd_holders("eth0")
+    ok(m._portfwd_here("eth0") == HERE[::-1] and m._portfwd_here("eth9") == [], "[3] the main card's addresses, a second one too, and no other card's (%s)" % m._portfwd_here("eth0"))
+    h = m._portfwd_holders("eth0", HERE)
     want = {("tcp", 80): "nginx", ("udp", 51820): "", ("tcp", 8443): "", ("tcp", 8094): "", ("tcp", 8080): "Docker", ("udp", 7000): "iptables", ("udp", 7001): "iptables",
             ("udp", 7002): "iptables", ("tcp", 7400): "iptables", ("tcp", 7401): "iptables"}
     prog = lambda *a: subprocess.Popen([sys.executable, "-c", "import sys, time; print(1, flush=True); time.sleep(60)", *a], stdout=subprocess.PIPE)
@@ -371,15 +380,16 @@ def checks(src, ok):
         names = [m._portfwd_name("python3", str(p_.pid)) for p_ in ps_] + [m._portfwd_name("nginx", "1"), m._portfwd_name("python3", None)]
         b.ss += 'tcp LISTEN 0 5 0.0.0.0:8444 0.0.0.0:* users:(("python3",pid=%d,fd=3))\n' % ps_[0].pid
         m._LOOP["n"] += 1
-        ok(names == ["swg-sub", "python3", "nginx", "python3"] and m._portfwd_holders("eth0").get(("tcp", 8444)) == "swg-sub",
+        ok(names == ["swg-sub", "python3", "nginx", "python3"] and m._portfwd_holders("eth0", HERE).get(("tcp", 8444)) == "swg-sub",
            "[3] a program of ours is named by its file, not «python3» (%s)" % names)
     finally:
         for p_ in ps_:
             p_.kill(); p_.wait()
     ok(h == want, "[3] who holds which port (%s)" % {k: (h.get(k), want.get(k)) for k in set(h) | set(want) if h.get(k) != want.get(k)})
     b.ss_rc = 1; m._LOOP["n"] += 1
-    ok(m._portfwd_holders("eth0") is None, "[3] ss did not answer: not known, which is not «nobody»")
+    ok(m._portfwd_holders("eth0", HERE) == "ss", "[3] ss did not answer: not known, which is not «nobody»")
     b.ss_rc = 0
+    ok(m._portfwd_holders("eth0", []) == "ip addr", "[3] …nor when the card's addresses could not be read")
     # [4]
     def go(rows, desired=DESIRED):
         m._LOOP["n"] += 1; b.cmds.clear(); b.forgot.clear(); res = {"changed": 0, "errors": []}
@@ -412,7 +422,20 @@ def checks(src, ok):
     go([row(), row(8082)])
     ok(states() == {8081: "open", 8082: "failed"} and "8081" in b.table and "8082" not in b.table and "8083" not in b.table and m._PORTFWD["again"],
        "[4] who holds what not known: the open one stays, nothing new opens, the closed one closes, and it is asked again (%s)" % states())
-    b.ss_rc = 0; go([row()]); b.clear = False
+    said = []; m.log = lambda prio, msg, *a: said.append(msg % a)
+    m._PORTFWD["said"] = ""; go([row(), row(8082)]); go([row(), row(8082)])
+    ok(len(said) == 1 and "`ss`" in said[0], "[4] …and the log names what did not answer, once (%s)" % said)
+    b.ss_rc = 0; go([row()])
+    b.addr = ADDR.replace("192.0.2.1/24", "192.0.2.77/24"); res, loads = go([row()])
+    ok(len(loads) == 1 and "192.0.2.77" in loads[0] and "192.0.2.1 " not in loads[0] and m._PORTFWD["report"]["at"] == "192.0.2.77", "[4] the server's address changed: the table with the new one, none for the old (%s)" % loads)
+    b.addr = ""; res, loads = go([row()])
+    ok(not loads and states() == {8081: "open"}, "[4] its addresses not readable for a moment: what is open stays (%s %s)" % (states(), res))
+    kept_ = m._PORTFWD["here"]; m._PORTFWD["here"] = []; res, loads = go([row(), row(8082)])
+    ok(not any("8082" in t for t in loads) and states()[8082] != "open" and m._PORTFWD["again"], "[4] …never known at all: nothing new opens, asked again (%s)" % states())
+    m._PORTFWD["here"] = kept_
+    b.addr = "2: wg-lan    inet 192.0.2.1/24 scope global wg-lan\n"
+    ok(m._PASS.clear() or m._portfwd_here("wg-lan") == ["192.0.2.1"], "[4] a main card with a tunnel's or a bridge's name counts")
+    b.addr = ADDR; go([row()]); b.clear = False
     res, loads = go(None)
     ok(len(loads) == 1 and "counter drop" in loads[0] and "dnat" not in loads[0] and b.table == loads[0] and b.rules and m._PORTFWD["again"] and m._PORTFWD["report"] is None,
        "[4] the last row gone, a connection's record left: cut by the empty table, which stays, and run again (%s)" % res)
@@ -433,7 +456,10 @@ def checks(src, ok):
     ok(states() == {8081: "open"}, "[4] …and opens them once it is taken")
     go(None); b.late = True; go([row()]); b.late = False
     ok(b.table is None and states() == {8081: "failed"}, "[4] a first load that ran out of time and went in all the same is taken away again, not left open (%s)" % states())
+    go(None); b.table = "table ip swg_portfwd {\n}\n"; go(None); m._force_reverify(); go(None)
+    ok(b.table is None, "[4] a closed table loaded again by hand goes at the half-hourly re-check")
     go(None)
+    ok(not b.cmds, "[4] …after which it is not one command again")
     m._PORTFWD.update(table=None); b.mute = True
     res, loads = go(None)
     ok(not res["errors"] and not loads and not m._PORTFWD["again"], "[4] nft does not answer on a node without a port: no error, no pass of its own (%s)" % res)

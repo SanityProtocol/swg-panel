@@ -366,7 +366,8 @@ print("[rmw] a lock-free POST writes neither store")
 # _LOCKLESS_POST runs without _api_lock — a promise that the handler saves nothing. Run each one, lock NOT held, with its
 # network stubbed: a 200 (it really reached its network call) and both stores byte-for-byte as they were.
 with P._api_lock:
-    P.nodes_save(NP, {"n1": {"name": "edge"}}); P.roster_save(RP, {"peers": {}, "users": {}})
+    P.nodes_save(NP, {"n1": {"name": "edge"}})
+    P.roster_save(RP, {"peers": {"p1": {"name": "pc", "pubkey": "k" * 43 + "=", "ip": "10.0.0.2", "if": "wg0", "nodes": ["n1"]}}, "users": {}})
 P._check_latest_remote = lambda budget=120: True
 P._check_turn_latest = lambda deps: True
 P.catalog_index = lambda force=False: {}
@@ -376,6 +377,7 @@ LDEPS = {"fleet": {}, "nodes_path": NP, "roster_path": RP, "node_snaps": {}, "no
          "panel_settings": {"api": {"webhooks": [{"id": "w1", "url": "https://hook.example/x"}]}}}
 BODIES = {"/api/turn/check-updates": {"forks": [{"id": "anton48", "owner": "anton48/vk-turn-proxy"}]},
           "/api/integrations/webhook/test": {"id": "w1"},
+          "/api/peers/forwards": {"peer_id": "p1"},
           "/api/nodes/transfer/preflight": {"node": "n1", "paste": "bash bootstrap.sh node -key " + "k" * 32
                                                                    + " -host https://far.example"}}
 for path in sorted(P._LOCKLESS_POST):
