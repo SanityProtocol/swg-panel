@@ -36,11 +36,13 @@ PLANTS = {   # name: (section, anchor, replacement)
     "loud":      ("[2]", "    runs = (lambda e: None) if work else issues.append", "    runs = issues.append"),
     "mute":      ("[2]", "    issues = []\n    runs = (lambda e: None) if work else issues.append", "    if work: return []\n    issues = []\n    runs = issues.append"),
     "askedauto": ("[2]", 'set(c.get("iface_start") or {}) - set(c.get("iface_autostart") or {})', 'set(c.get("iface_start") or {})'),
-    "missing":   ("[3]", 'if not _work or (m.get("key_blob") and', 'if True or (m.get("key_blob") and'),
-    "heldkey":   ("[3]", 'if not _work or (m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ()))', 'if not _work'),
+    "missing":   ("[3]", '"missing_ifaces": {} if _work else', '"missing_ifaces":'),
+    "heldkey":   ("[3]", 'if m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ())', 'if False'),
+    "allkeys":   ("[3]", 'if m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ())', 'if m.get("key_blob")'),
     "askcreate": ("[2]", 'for k in ("restart", "iface_stop") for i in', 'for k in ("restart", "iface_stop", "create", "delete") for i in'),
     "startfrac": ("[1]", "PANEL_STARTED = int(time.time())", "PANEL_STARTED = time.time()"),
-    "declnode":  ("[5]", "({} if PANEL_DECLARATIVE else nodes).items()", "nodes.items()"),
+    "declnode":  ("[5]", "                        if not PANEL_DECLARATIVE:\n", "                        if True:\n"),
+    "declold":   ("[5]", '                            _c.pop("proc_status"); _hit = True', "                            pass"),
     "repair":    ("[3]", '"repairable": not _work and bool(', '"repairable": bool('),
     "blockerr":  ("[3]", "if online and not _work else {}", "if online else {}"),
     "cmderr":    ("[3]", "{} if _proc_inprogress(_work) else (snap", "{} if _work else (snap"),
@@ -52,7 +54,9 @@ PLANTS = {   # name: (section, anchor, replacement)
     "cards":     ("[3]", '**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(', '**_ghost_ifaces('),
     "hookloud":  ("[7]", "held = None if online else box_work(", "held = None and box_work("),
     "hooklost":  ("[7]", "                        state[nid] = True\n", "                        pass\n"),
-    "hookold":   ("[7]", 'and ls and now - ls <= PROC_GRACE:\n                        state', 'and ls:\n                        state'),
+    "hookold":   ("[7]", "and ls and since and ls >= since - NODE_OFFLINE:", "and ls:"),
+    "hookgrace": ("[7]", "and ls and since and ls >= since - NODE_OFFLINE:", "and ls and now - ls <= PROC_GRACE:"),
+    "sincebeat": ("[7]", 'return (c.get("proc_status") or {}).get("since") or', 'return (c.get("proc_status") or {}).get("at") or'),
     "hookforget": ("[7]", "state[nid] = True\n                    continue\n", "state[nid] = True\n                    state[nid] = online; continue\n"),
     "startnow":  ("[8]", '            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))', "            or False"),
     "startover": ("[8]", '            or _proc_inprogress(box_work(node, snap, None, host_work(Handler.deps)))', "            or bool(box_work(node, snap, None, host_work(Handler.deps)))"),
@@ -193,10 +197,12 @@ try:
     ivk, P._current_ivk_pub = P._current_ivk_pub, lambda d: "VAULT"
     esc = mk(**ps("reinstalling", 5)); esc["n1"]["ifaces"]["awg3"].update(public_key="PUB", key_blob={"pub": "PUB", "vault": "VAULT", "ct": "x"})
     v = view(P, deps_of(P, "a", esc, snaps))["n1"]
-    check("an interface with a key in the vault, the node not waiting for it: held like the others", not v.get("missing_ifaces"), v.get("missing_ifaces"))
+    check("an interface with a key in the vault, the node not waiting for it: held like the others", not v["missing_ifaces"] and not v["work_keys"], (v["missing_ifaces"], v["work_keys"]))
     v = view(P, deps_of(P, "a", esc, {**snaps, "n1": sick("n1", ifaces_awaiting_key=["awg3"])}))["n1"]
-    check("the node waits for that key: the browser gets what it needs to hand it over, at once", list(v["missing_ifaces"]) == ["awg3"]
-          and v["missing_ifaces"]["awg3"].get("key_blob") and v["missing_ifaces"]["awg3"].get("key_source") == "vault" and "awg3" in v["work_ifaces"], v.get("missing_ifaces"))
+    check("the node waits for that key: the browser gets what it needs to hand it over, at once, and no screen a missing interface", list(v["work_keys"]) == ["awg3"]
+          and v["work_keys"]["awg3"].get("key_blob") and v["work_keys"]["awg3"].get("key_source") == "vault" and "awg3" in v["work_ifaces"] and not v["missing_ifaces"], (v["work_keys"], v["missing_ifaces"]))
+    esc["n1"].pop("proc_status"); v = view(P, deps_of(P, "a", esc, {**snaps, "n1": sick("n1", ifaces_awaiting_key=["awg3"])}))["n1"]
+    check("…at rest it is a missing interface again, and nothing else is published", "awg3" in v["missing_ifaces"] and "work_keys" not in v, v["missing_ifaces"])
     P._current_ivk_pub = ivk
 
     section("[4] exits — the nodes that go out through it")
@@ -226,11 +232,11 @@ try:
     P._NETCTL_ASKED[0] -= 61; check("…then both again", all(host_view())); P._NETCTL_ASKED[0] = 0.0
 
     P.UPDATE_TRIGGER = os.path.join(TMP, "trigger")
-    for decl, want in ((False, "updating"), (True, None)):
-        P.PANEL_DECLARATIVE = decl; nodes = mk(); d = deps_of(P, "u", nodes, lsn); P.Handler.deps = d
+    for decl, old, want in ((False, "", "updating"), (True, "", None), (True, "update-failed", None), (True, "updating", "updating")):
+        P.PANEL_DECLARATIVE = decl; nodes = mk(**(ps(old, 5) if old else {})); d = deps_of(P, "u", nodes, lsn); P.Handler.deps = d
         code, r = P.api("POST", "/api/host/update", {}, {}, d); assert code == 200, r
         got = (json.load(open(d["nodes_path"]))["n1"].get("proc_status") or {}).get("state")
-        check("Update pressed on a %s host: its own node is %s" % ("declarative" if decl else "plain", want or "left to the host's word (nothing would end its own)"), got == want, got)
+        check("Update pressed on a %s host, its own node %s: %s" % ("declarative" if decl else "plain", old or "at rest", want or "left to the host's word (nothing would end its own)"), got == want, got)
     P.PANEL_DECLARATIVE = False; P.UPDATE_TRIGGER = None
 
     section("[6] rest — nobody works on anything")
@@ -286,13 +292,17 @@ try:
     got = watch([alive("n2")] * 16, two(), {"n1": 6, "n2": 6}, started=-3)
     check("a node that died while the panel restarted: its node.offline is not lost", [g[:2] for g in got] == [("node.offline", "n1")], got)
 
-    def busy(st): x = two(); x["n1"]["proc_status"] = {"state": st, "at": int(time.time())}; return x
+    def state(st, inner, since=70): return lambda t, n, s, t0=int(time.time()): (n["n1"].update(proc_status={"state": st, "at": int(t), "since": t0 - since}), inner(t, n, s))
+    def busy(st, since=70): x = two(); x["n1"]["proc_status"] = {"state": st, "at": int(time.time()), "since": int(time.time()) - since}; return x
     got = watch([state("updating", alive("n2"))] * 3 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, busy("updating"), {"n1": 60, "n2": 2}, started=-5)
     check("silent during its update when the panel itself restarted, and never back: node.offline is not lost", [g[:2] for g in got] == [("node.offline", "n1")], got)
     got = watch([state("updating", alive("n1", "n2"))] * 3 + [state("updated", alive("n1", "n2"))] + [alive("n1", "n2")] * 14, busy("updating"), {"n1": 60, "n2": 2}, started=-5)
     check("…and back in time: no event", got == [], got)
     got = watch([state("updating", alive("n2"))] * 3 + [state("update-failed", alive("n2"))] + [alive("n2")] * 3, busy("updating"), {"n1": 90000, "n2": 2}, started=-5)
     check("a node offline since yesterday is not announced again because someone tried to update it", got == [], got)
+
+    got = watch([state("updating", alive("n2"), 60)] * 3 + [state("update-failed", alive("n2"), 60)] + [alive("n2")] * 3, busy("updating", 60), {"n1": 120, "n2": 2}, started=-5)
+    check("a node that was offline a minute before its update began was announced then: not a second time", got == [], got)
 
     section("[8] start — the automatic start of a down interface")
     sys.path.insert(0, HERE)

@@ -883,7 +883,7 @@ export async function ifaceKeyAutoRestore() {
         const k = n.id + "|" + ifn;
         if (_ikTried[k]) continue;               // one attempt per (node, iface) per session
         _ikTried[k] = 1;
-        const mi = (n.missing_ifaces || {})[ifn];
+        const mi = (n.missing_ifaces || {})[ifn] || (n.work_keys || {})[ifn];   // work_keys: the same record while the server is being worked on
         if (!mi || mi.key_source !== "vault" || !mi.key_blob) continue;
         try {
           const sealed = await ivkResealForNode(n.id, mi);

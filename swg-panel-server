@@ -13406,6 +13406,9 @@ def proc_beat(c, state):
         return False
     c["proc_status"] = dict(ps, state=state, at=int(time.time()))
     return True
+def work_since(c):
+    """When the work on node `c` that its record speaks of began, or None: the signs of life move `at`, never this."""
+    return (c.get("proc_status") or {}).get("since") or (c.get("update") or {}).get("at")
 def update_heard(c):
     """When the panel last heard about node `c`'s Update request: the request itself, or the run's own reports."""
     ps = c.get("proc_status") or {}
@@ -31228,10 +31231,14 @@ def api(method, path, qs, body, deps):
                         "proc_err_vars": (c.get("proc_status") or {}).get("err_vars") or None,
                         # the box is being worked on, or was a moment ago (box_work's word): only while it is, so a fleet at rest
                         # is published exactly as before. The screens say it in one calm line in place of the warnings.
-                        # With it, the interfaces the box does not report right now: their cards stay, as being worked on
+                        # With it, the interfaces the box does not report right now: their cards stay, as being worked on. And, for
+                        # those whose key the node waits for, what the browser that holds the vault needs to hand it over (js/crypto.js
+                        # ifaceKeyAutoRestore, one try): under a name of its own, so that no screen takes one for a missing interface
                         **({"work": _work, "work_ifaces": {
                               i: "" if "awg_params" not in g else "awg" if g["awg_params"] else "wg"
-                              for i, g in {**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(c, snap, _refmap.get(nid), online)}.items()}} if _work else {}),
+                              for i, g in {**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(c, snap, _refmap.get(nid), online)}.items()},
+                              "work_keys": {i: m for i, m in _missing_ifaces(c, snap, _ivk_now).items()
+                                            if m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ())}} if _work else {}),
                         "last_seen": ls,
                         "status": "online" if online else ("dangling" if ls is None else "offline"),
                         "peer_count": pc, "rx_speed": rx, "tx_speed": tx,
@@ -31434,10 +31441,7 @@ def api(method, path, qs, body, deps):
                                 and (any((e or {}).get("down") for e in (snap.get("interfaces") or {}).values())
                                      or any(tp.get("running") is False for tp in (snap.get("turn_proxies") or []))))),
                         "interfaces": list((snap.get("interfaces") or {}).keys()),
-                        # while its box is worked on: only those whose key the node waits for, or the browser that holds the
-                        # vault could not hand it over (js/crypto.js ifaceKeyAutoRestore, one try) and they would stay down
-                        "missing_ifaces": {i: m for i, m in _missing_ifaces(c, snap, _ivk_now).items()
-                                           if not _work or (m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ()))},   # user ifaces expected but gone (restore signal + last-known config)
+                        "missing_ifaces": {} if _work else _missing_ifaces(c, snap, _ivk_now),                  # user ifaces expected but gone (restore signal + last-known config)
                         # user ifaces the node DOES report but which aren't serving the blessed identity
                         # (down, or re-keyed). A separate list on purpose: a broken iface is ALSO in
                         # `describe`, so folding it into missing_ifaces renders it twice and moves the
@@ -39179,12 +39183,17 @@ def api(method, path, qs, body, deps):
                 # directly, NOT the `update` flag — the flag would trigger a SECOND, redundant node self-update.)
                 # ⚠️ NOT ON A DECLARATIVE HOST: its rebuild reports for the panel only (nix rebuild.nix, host_proc), so nothing
                 # would ever end the node's state and it would read "update failed". There the host's own word covers the node
-                # (box_work) and ends with it.
+                # (box_work) and ends with it. Only an end the node still shows is cleared, as for every other node that is asked
+                # to update (_cascade_node_updates): a failure from an earlier run would be said all through this one, and after it.
                 with contextlib.suppress(Exception):
                     _hn = os.uname().nodename; _snaps = deps.get("node_snaps") or {}; _hit = False
-                    for _nid, _c in ({} if PANEL_DECLARATIVE else nodes).items():
-                        if (_snaps.get(_nid) or {}).get("hostname") == _hn:
-                            _c["proc_status"] = {"state": "updating", "at": int(time.time())}; _hit = True
+                    for _nid, _c in nodes.items():
+                        if (_snaps.get(_nid) or {}).get("hostname") != _hn:
+                            continue
+                        if not PANEL_DECLARATIVE:
+                            _c["proc_status"] = {"state": "updating", "at": int(time.time()), "since": int(time.time())}; _hit = True
+                        elif _proc_terminal((_c.get("proc_status") or {}).get("state")):
+                            _c.pop("proc_status"); _hit = True
                     if _hit:
                         nodes_save(deps["nodes_path"], nodes)
                 # FAN OUT. Updating the panel means updating the deployment — a fleet left on the old
@@ -40893,10 +40902,11 @@ def _node_watch_loop(deps):
                 online = ls is not None and (now - ls) <= NODE_OFFLINE
                 held = None if online else box_work(nodes.get(nid) or {}, snaps.get(nid), ls, hostw)
                 if held:
-                    # first seen by THIS process already silent, and only just: it went silent during that work, and the
-                    # process that knew it online is gone (a master's update restarts the panel). Not one long offline, which
-                    # was said then; nor "starting", which is the panel's own absence.
-                    if nid not in state and held != "starting" and ls and now - ls <= PROC_GRACE:
+                    # first seen by THIS process already silent, but online when the work on it began: it went silent during
+                    # that work, and the process that knew it online is gone (a master's update restarts the panel). One that
+                    # was offline before the work was announced then.
+                    since = work_since(nodes.get(nid) or {})
+                    if nid not in state and held != "starting" and ls and since and ls >= since - NODE_OFFLINE:
                         state[nid] = True
                     continue
                 prev = state.get(nid)
@@ -43669,7 +43679,10 @@ class Handler(BaseHTTPRequestHandler):
             if _gone:
                 pass
             elif _proc_inprogress(state) or _proc_terminal(state):
+                _was = nodes[nid].get("proc_status") or {}
                 ps = {"state": state, "at": int(time.time())}
+                # one piece of work, however many reports it makes: its beginning goes with it to its end (work_since)
+                ps["since"] = (work_since(nodes[nid]) if _proc_inprogress(_was.get("state")) or nodes[nid].get("update") else None) or ps["at"]
                 if err and (state.endswith("-failed") or state == "failed"):
                     ps["err"] = err
                 nodes[nid]["proc_status"] = ps
