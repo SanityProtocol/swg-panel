@@ -45682,9 +45682,11 @@ def restore_at_start(deps):
             os.makedirs(_sub_dir(deps), exist_ok=True)     # next sign-in asks for that one, as after swg-passwd
             atomic_write(os.path.join(_sub_dir(deps), "vault.reset"), "restore\n")
         was = load_json(os.path.join(rd, "old", "users.json"), None) or {}   # who was here and is not in the copy: the owner has
+        led = load_json(os.path.join(rd, "old", "nodes.json"), None) or {}
         put("open.json", {"at": ready.get("at"), "done": {}, "found": [], "back": {},   # just agreed to it (restore_take_in)
+                          "led": sorted(led),                # the ports that close on these were shown to the owner
                           # its MRTT calls were on this box too, and _restore_adapt has decided which setup stays
-                          "mrtt": sorted(i for i, c in (load_json(os.path.join(rd, "old", "nodes.json"), None) or {}).items() if isinstance(c, dict) and isinstance(c.get("mrtt_srv"), dict)),
+                          "mrtt": sorted(i for i, c in led.items() if isinstance(c, dict) and isinstance(c.get("mrtt_srv"), dict)),
                           "gone": sorted({_restore_cred(p[k]) for p in (was.get("peers") or {}).values() if isinstance(p, dict)
                                           for k in ("pubkey", "wdtt_password", "csqtt_password") if p.get(k)})})
         put("last.json", {"made": ready.get("made"), "at": ready.get("at"), "undo": bool(ready.get("undo")), "said": False})
@@ -45806,6 +45808,11 @@ def _restore_adapt(deps, raw, new):
                     for k in ("_synced", "_drift", "adopt_foreign"):
                         ov.pop(k, None)
         have = now[1].get(nid)
+        # What this panel's webhooks said last is this box's own; so is which call proxies are on Auto: a restore changes no proxy
+        for k in ("offline_said", "turn_auto") if isinstance(have, dict) else ("offline_said",):
+            rec.pop(k, None)
+            if isinstance(have, dict) and have.get(k):
+                rec[k] = have[k]
         # Removals that were waiting for the node: the copy's are done or forgotten since, and its name may be another thing by
         # now, which the node would destroy with its key. Only what waits now, and only for a name the copy has not
         for k, fam in (("delete", "ifaces"), ("wdtt_delete", "wdtt"), ("csqtt_delete", "csqtt")):
@@ -45867,7 +45874,7 @@ def _restore_adapt(deps, raw, new):
 def _restore_view(now, new):
     """What would change, by name: {rows: [{k, now, copy, <list>: {n, names}}], settings: [section ids]}. The lists: lost (its
     access ends), back, changed, left (a node that goes on without this panel), kept (a server its node keeps, recorded anew),
-    off (an exit kept, switched off)."""
+    off (an exit kept, switched off), shut and open (ports of a node: closed by it, opened by it)."""
     (a_ros, a_nodes, a_ps), (b_ros, b_nodes, b_ps) = now, new
     t = time.time()
     users = lambda r: r.get("users") or {}
@@ -45932,6 +45939,15 @@ def _restore_view(now, new):
     on = lambda x: x.get("enabled") is not False
     row("exits", len(ea), len(eb), off=[en(b_nodes, eb, k) for k in eb if k in ea and on(ea[k]) and not on(eb[k])],
         back=[en(b_nodes, eb, k) for k in eb if k not in ea])
+
+    def ports(r):
+        """{(node, port, protocol): (device, row)} — the ports that are open: a device shut out has none."""
+        return {(x["node"], x["port"], x["proto"]): (i, x) for i, p in peers(r).items() if isinstance(p, dict) and not dead(r, p)
+                for x in forward_rows(p) if x["node"] in _fwd_nodes(p)}
+    fa, fb = ports(a_ros), ports(b_ros)
+    fn = lambda r, nodes, d, k: "%s %s (%s)" % (nm(nodes, k[0]), k[1], who(r, d[k][0]))
+    row("ports", len(fa), len(fb), shut=[fn(a_ros, a_nodes, fa, k) for k in fa if k not in fb and k[0] in b_nodes],
+        open=[fn(b_ros, b_nodes, fb, k) for k in fb if k not in fa], changed=[fn(b_ros, b_nodes, fb, k) for k in fb if k in fa and fa[k] != fb[k]])
     keys = {k for k in set(a_ps) | set(b_ps) if k not in _RESTORE_QUIET and a_ps.get(k) != b_ps.get(k)}
     return {"rows": rows, "settings": sorted({_RESTORE_SECTION.get(k, "display") for k in keys})}
 
@@ -46247,6 +46263,15 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
     if "*exits" not in done:                               # a failover node's own too: its accounts and configs are not the primary's
         dirty = restore_keep_exits(node, (snap.get("exits") or []) + (snap.get("exits_kept") or []))
         todo.append(("", "*exits", None))
+    if "*ports" not in done:
+        # ports opened since the copy close with this very sync: the panel does not know where they led. Said on the page
+        have = {(r["port"], x) for _i, _p, r in forwards_on(roster, rid) for x in _fwd_protos(r["proto"])}
+        said = v if isinstance(v := (snap.get("fwd") or {}).get("rows"), list) and nid not in (op.get("led") or ()) else []
+        for r in said:
+            if isinstance(r, dict) and r.get("st") == "open" and type(r.get("port")) is int and any((r["port"], x) not in have for x in _fwd_protos(r.get("proto"))):
+                if [rid, r["port"]] not in op.setdefault("ports", []):
+                    op["ports"].append([rid, r["port"]])
+        todo.append(("", "*ports", None))
     st = _mcalls_report(snap)
     if st is not None and "*mrtt" not in done:
         # MRTT calls: links in people's hands carry the node's key, and the VK account is on the node alone. A node this box did not
@@ -46288,7 +46313,8 @@ def restore_open_view(deps):
     op = _restore_open(deps)
     if not op or op.get("hidden"):
         return None
-    peers = roster_view(deps["roster_path"])[0].get("peers") or {}
+    roster = roster_view(deps["roster_path"])[0]
+    peers = roster.get("peers") or {}
     left = [peers[i] for i in op["found"] if i in peers and not peers[i].get("user_id")]
     nodes = nodes_load(deps["nodes_path"])
     nm = lambda i: str((nodes.get(i) or {}).get("name") or i)
@@ -46298,7 +46324,8 @@ def restore_open_view(deps):
     # exits found on the nodes and still off; `bare`: the panel has not its config, which the owner has to enter again
     exits = [{"node": nm(i), "label": x.get("label") or "", "provider": x.get("provider") or "warp", "bare": not x.get({"profile": "profile", "socks5": "socks"}.get(x.get("provider"), "id"))}
              for i, c in nodes.items() if isinstance(c, dict) and not c.get("failover_of") for x in c.get("exits") or [] if isinstance(x, dict) and x.get("kept") and x.get("enabled") is False]
-    return {"at": op.get("at"), "calls": sorted(again, key=str.lower), "exits": sorted(exits, key=lambda x: x["node"].lower()), "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes), key=lambda x: x["name"].lower()),
+    ports = ["%s %s" % (nm(i), n) for i, n in op.get("ports") or [] if i in nodes and not any(r["port"] == n for _i, _p, r in forwards_on(roster, i))]
+    return {"at": op.get("at"), "ports": sorted(ports, key=str.lower), "calls": sorted(again, key=str.lower), "exits": sorted(exits, key=lambda x: x["node"].lower()), "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes), key=lambda x: x["name"].lower()),
             "found": {"n": len(left), "names": [nm(((p.get("targets") or [{}])[0]).get("node")) + " / " + str(p.get("title") or "") for p in left[:RESTORE_NAMES]]},
             "url": _panel_public_url(deps), "pin": _app_cert_sha() if TLS_CERT and _cert_selfsigned(TLS_CERT) else ""}
 

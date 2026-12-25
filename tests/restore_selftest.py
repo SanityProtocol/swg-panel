@@ -17,11 +17,17 @@ Run: python3 tests/restore_selftest.py      (0 = pass)
      --perturb-pair   a failover node's own exits are not kept: red
      --perturb-stop   a stopped interface's first report counts as its list of devices: red
      --perturb-wait   a removal that waited when the copy was made is sent again: red
+     --make-sample    writes tests/fixtures/backup-1814*.swgbackup anew: only while 1.8.14 is not released
+     --perturb-ports  ports that would open or close are not named: red
+     --perturb-shut   a blocked device's port counts as open: red
+     --perturb-led    ports closed on a node the owner was shown are told a second time: red
+     --perturb-said   what the webhooks said last is taken from the copy: red
+     --perturb-key    a one-time field of a node's record is not among those a restore drops: red
      --perturb-address, --perturb-update, --perturb-transfer
                       a restore starts while one of these is under way: red
      --perturb-going  an owner's change is taken between the yes and the new start: red
 """
-import hashlib, http.cookiejar, importlib.machinery, importlib.util, json, os, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
+import hashlib, http.cookiejar, importlib.machinery, importlib.util, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 PANEL = os.path.abspath(os.environ.get("SWG_PANEL_SERVER") or os.path.join(HERE, "..", "swg-panel-server"))
@@ -53,6 +59,11 @@ for flag, old, new in (
         ("--perturb-pair", 'elif bx.get("kept") and (xid in a_ids or bx["kept"] != "listed"):', "elif False:"),
         ("--perturb-stop", '            and not r.get("stopped") and not r.get("down")\n', ""),
         ("--perturb-wait", "            rec.pop(k, None)\n            left = {n: v for", "            left = {n: v for"),
+        ("--perturb-ports", 'row("ports", len(fa), len(fb), shut=[fn(a_ros, a_nodes, fa, k) for k in fa if k not in fb and k[0] in b_nodes],', 'row("ports", len(fa), len(fb), shut=[],'),
+        ("--perturb-shut", "if isinstance(p, dict) and not dead(r, p)\n                for x in forward_rows(p)", "if isinstance(p, dict)\n                for x in forward_rows(p)"),
+        ("--perturb-led", 'list) and nid not in (op.get("led") or ()) else []', "list) else []"),
+        ("--perturb-said", 'for k in ("offline_said", "turn_auto") if isinstance(have, dict) else ("offline_said",):', "for k in ():"),
+        ("--perturb-key", '"proc_status", "proc_at",', '"proc_status",'),
         ("--perturb-address", 'if _access_cooldown()[0] > 0 or st in ("issuing", "applying"):', "if False:"),
         ("--perturb-update", "if host_work(deps) in PROC_INPROGRESS:", "if False:"),
         ("--perturb-transfer", 'if isinstance(c, dict) and (c.get("transfer") or {}).get("state") == "pending":', "if False:"),
@@ -75,6 +86,10 @@ def peer(name, uid, key, ip, node="n1", **kw):
     return {"title": name, "user_id": uid, "pubkey": key, "psk": "", "targets": [{"node": node, "iface": "awg0", "ip": ip, "type": "awg"}], **kw}
 
 
+def port(n, to_port=80, proto="tcp", node="n1"):
+    return {"node": node, "port": n, "proto": proto, "iface": "", "to": "", "to_port": to_port, "src": "any"}
+
+
 def state(d, after):
     """The panel at the time of the copy; `after`: as the owner went on working since."""
     ros = {"version": 1, "users": {"u1": {"name": "Anna"}, "u2": {"name": "Boris"}},
@@ -82,6 +97,9 @@ def state(d, after):
     nodes = {"n1": {"id": "n1", "name": "msk", "token_sha": "old", "token_hash": "oldh", "ifaces": {"awg0": {"mtu": 1280, "_synced": {"mtu": 1280}}}, "restart": {"awg0": 5},
                     "exits": [{"id": "x1", "name": "warp", "device": "wx1", "producer": "imported"}]},
              "n2": {"id": "n2", "name": "hel", "token_sha": "h2", "token_hash": "h2h", "ifaces": {}}}
+    ros["peers"]["p1"]["forwards"] = [port(8080), port(5000, proto="udp")]
+    ros["peers"]["p2"]["forwards"] = [port(6000)]
+    nodes["n1"].update(offline_said=5, turn_auto=["vk-old"])
     ps = {"access": {"panel": {"url": "https://old.example"}}, "api": {"token": "oldtoken"}, "expiry_warn_days": 3}
     if after:
         ros["users"]["u3"] = {"name": "Vera"}
@@ -92,6 +110,11 @@ def state(d, after):
         nodes["n1"].update(token_sha="new", token_hash="newh")
         nodes["n1"]["exits"].append({"id": "x2", "name": "warp2", "device": "wx2", "producer": "imported"})
         nodes["n3"] = {"id": "n3", "name": "ams", "token_sha": "h3", "token_hash": "h3h", "ifaces": {}}
+        ros["peers"]["p1"]["forwards"] = [port(8080, 81), port(7000)]                      # one changed since, one opened, one closed
+        ros["peers"]["p4"]["targets"].append({"node": "n3", "iface": "awg0", "ip": "10.8.0.5", "type": "awg"})
+        ros["peers"]["p4"]["forwards"] = [port(1111, node="n3")]
+        nodes["n1"].pop("offline_said"); nodes["n1"]["turn_auto"] = ["vk-new"]
+        nodes["n2"]["offline_said"] = 7
         ps.update(access={"panel": {"url": "https://new.example"}}, api={"token": "newtoken"}, expiry_warn_days=5)
     for n, v in {"users.json": ros, "nodes.json": nodes, "panel-settings.json": ps, "subs/vault.json": {"salt": "s"}, "subs/blobs/u1.json": {"c": 1},
                  **({"subs/blobs/u3.json": {"c": 3}, "turn-ips.json": {}} if after else {"turn-holds.json": {"n1|csqtt": {}}})}.items():
@@ -112,6 +135,42 @@ def tree(d):
                 out[os.path.relpath(os.path.join(root, n), d)] = open(os.path.join(root, n), "rb").read()
     return out
 
+
+# a copy of every part, made by 1.8.14 and kept in tests/fixtures, open and with a password. A later version opens it as it is: when
+# this goes red, the reader is wrong, never the file
+SAMPLE = [(os.path.join(HERE, "fixtures", n), pw) for n, pw in (("backup-1814.swgbackup", ""), ("backup-1814-password.swgbackup", PW))]
+PARTS = {"events.jsonl": '{"t": 1, "kind": "panel", "id": "x", "what": "Opened a port"}\n', "turn-roster.json": "{}", "mrtt-version.json": "{}", "turn-ips.json": "{}",
+         "nodes-seen.json": '{"n1": {"node_ips": ["192.0.2.1"], "interfaces": {}, "wdtt": [], "csqtt": [], "turn_proxies": []}}', "subs/escrow.json": "{}", "subs/users.json": "{}",
+         "configs/" + "ab" * 32 + ".conf": "[Interface]\n", "history/index.json": '{"slots": [{"pid": "p1", "owner": "u1", "name": "phone", "on": 1}]}', "history/base.bin": "B" * 64,
+         "history/day-2026-12.bin": "D" * 64}
+if "--make-sample" in sys.argv:
+    state(os.path.join(T, "m"), False)
+    for n, t in PARTS.items():
+        os.makedirs(os.path.dirname(os.path.join(T, "m", n)), exist_ok=True)
+        open(os.path.join(T, "m", n), "w").write(t)
+    P.backup_make(deps_of(os.path.join(T, "m")), SAMPLE[0][0] + ".new")
+    P.backup_lock_file(SAMPLE[0][0] + ".new", SAMPLE[1][0], SAMPLE[1][1])
+    os.rename(SAMPLE[0][0] + ".new", SAMPLE[0][0])
+    shutil.rmtree(T, ignore_errors=True)
+    sys.exit(0)
+for path, pw in SAMPLE:
+    d = os.path.join(T, "sample" + str(len(pw)))
+    os.makedirs(d)
+    for n, t in (("users.json", '{"version": 1, "users": {}, "peers": {}}'), ("nodes.json", "{}"), ("panel-settings.json", "{}")):
+        open(os.path.join(d, n), "w").write(t)
+    try:
+        P._restore_check(deps_of(d), path, pw)
+        v = {r["k"]: r for r in P._restore_shown(deps_of(d))[0]["rows"]}
+        P._restore_ready(deps_of(d), {"made": 1}, False, False)
+        P.restore_at_start(deps_of(d))
+        got, n = {k: b.decode() for k, b in tree(d).items()}, json.loads(tree(d)["nodes.json"])["n1"]
+        rows = [(r["port"], r["proto"], r["to_port"]) for p in json.loads(got["users.json"])["peers"].values() for r in p.get("forwards") or []]
+        ok = (all(got.get(k) == t for k, t in PARTS.items()) and {"subs/vault.json", "subs/blobs/u1.json", "turn-holds.json"} <= set(got)
+              and v["devices"]["back"]["names"] == ["Anna / phone", "Boris / laptop", "Boris / tv"] and v["ports"]["open"]["n"] == 3
+              and sorted(rows) == [(5000, "udp", 80), (6000, "tcp", 80), (8080, "tcp", 80)] and n["token_sha"] == "old" and "offline_said" not in n and n["turn_auto"] == ["vk-old"])
+    except Exception as e:
+        ok, got = False, repr(e)
+    check("the kept copy of 1.8.14 comes back whole on an empty panel" + (", with its password" if pw else ""), ok, got if isinstance(got, str) else sorted(got))
 
 S = os.path.join(T, "s")
 state(S, False)
@@ -138,10 +197,15 @@ check("who gets access again is named: the device deleted since, and the one blo
 check("neither is only a change", not set(names("devices", "changed") or ()) & {"Boris / laptop", "Boris / tv"}, row["devices"])
 check("a node connected since goes on without this panel", names("nodes", "left") == ["ams"], row["nodes"])
 check("an exit made since stays, switched off", names("exits", "off") == ["msk / warp2"], row["exits"])
+check("a port opened since is said to close; not one on a node that goes on without this panel", names("ports", "shut") == ["msk 7000 (Anna / phone)"], row["ports"])
+check("a port that would open again is named: closed since, or its device blocked since", names("ports", "open") == ["msk 5000 (Anna / phone)", "msk 6000 (Boris / laptop)"], row["ports"])
+check("a port that would lead elsewhere is a change", names("ports", "changed") == ["msk 8080 (Anna / phone)"] and (row["ports"]["now"], row["ports"]["copy"]) == (3, 3), row["ports"])
 check("the settings that change are named by section", view["settings"] == ["subs"], view["settings"])
 check("the same vault asks for nothing", vault is False)
 N = J(P._restore_dir(D, "new", "nodes.json"))
 check("the node's present token stays", N["n1"]["token_sha"] == "new")
+check("what the webhooks said last of a node stays this box's word", "offline_said" not in N["n1"] and N["n2"].get("offline_said") == 7, N)
+check("the call proxies on Auto stay the ones that are", N["n1"].get("turn_auto") == ["vk-new"], N["n1"])
 check("old presses do not come back", "restart" not in N["n1"] and "_synced" not in N["n1"]["ifaces"]["awg0"], N["n1"])
 check("the exit made since is listed and off", [(x["id"], x.get("enabled")) for x in N["n1"]["exits"]] == [("x1", None), ("x2", False)], N["n1"]["exits"])
 PS = J(P._restore_dir(D, "new", "panel-settings.json"))
@@ -242,12 +306,14 @@ S3 = os.path.join(T, "s3")
 state(S3, False)
 os.makedirs(S3 + "/restore")
 N3 = J(S3 + "/nodes.json"); N3["n1"].update(csqtt={"csqtt1": {"iface": "csqtt1"}}, retire={"awg0": ["KR" * 20]}); json.dump(N3, open(S3 + "/nodes.json", "w"))
-json.dump({"at": 1, "gone": [P._restore_cred("KG" * 20), P._restore_cred("pwgone")], "done": {}, "found": [], "back": {}}, open(S3 + "/restore/open.json", "w"))
+json.dump({"at": 1, "gone": [P._restore_cred("KG" * 20), P._restore_cred("pwgone")], "done": {}, "found": [], "back": {}, "led": ["n2"]}, open(S3 + "/restore/open.json", "w"))
 D3 = dict(deps_of(S3), node_snaps={}, panel_settings={}, nodes={})
 wg = lambda k, ip: {"public_key": k * 20, "allowed_ips": ip + "/32", "preshared_key": "none"}
 snap3 = {"interfaces": {"awg0": {"peers": [wg("K1", "10.8.0.2"), wg("KN", "10.8.0.9"), wg("KA", "10.8.0.4"), wg("KG", "10.8.0.10"), wg("KR", "10.8.0.11")]},
                         "awg7": {"onboarded": True, "peers": [wg("KO", "10.9.0.2")]}, "swg_x": {"peers": [wg("KM", "10.255.0.1")]}},
          "csqtt": [{"iface": "csqtt1", "passwords": {"pwnew": {"comment": "Vera phone"}, "pwgone": {}}}],
+         "fwd": {"at": "192.0.2.1", "rows": [{"port": 7000, "proto": "tcp", "v": "a", "st": "open"}, {"port": 8080, "proto": "tcp", "v": "b", "st": "open"},
+                                             {"port": 7002, "proto": "udp", "v": "c", "st": "taken"}, {"port": "x", "proto": "udp", "st": "open"}, None]},
          "exits": [], "exits_kept": [{"id": "0a1b2c3d", "device": "wgx-new", "provider": "warp"}, {"id": "../x", "device": "wgx-bad"}]}
 def first(nid="n1", rid="n1", snap=snap3):
     nodes = P.nodes_load(S3 + "/nodes.json")
@@ -303,8 +369,26 @@ on = pair(twice, [dict(own_a[0], enabled=True, profile={"private_key": "A"}), ow
 check("…used by the primary, the one without a config is still kept: the primary's key is never sent to it", P.exit_kept_bare(on[0]) and "profile" not in on[0] and on[0]["enabled"] is True, on)
 rel = {"a": {}, "b": {"failover_of": "a", "exits": on}}; P._fo_release_exits(rel, "b")
 check("…and when the pair is parted it stays, off", [(x["id"], x["enabled"]) for x in rel["b"].get("exits") or []] == [("bbbb0001", False), ("bbbb0003", False)], rel)
-xb = {x["id"]: x for x in first(nid="n2", rid="n1", snap={"interfaces": {}, "exits": [{"id": "cccc0001", "device": "wgx-cccc0001", "provider": "warp"}]})[1]["n2"].get("exits") or []}
+xb = {x["id"]: x for x in first(nid="n2", rid="n1", snap={"interfaces": {}, "fwd": {"rows": [{"port": 7001, "proto": "tcp", "st": "open"}]}, "exits": [{"id": "cccc0001", "device": "wgx-cccc0001", "provider": "warp"}]})[1]["n2"].get("exits") or []}
 check("a failover node's first report has its exits listed under it", xb.get("cccc0001", {}).get("kept") == "found", xb)
+check("the page names the ports that closed because the copy has them not, and none on a node whose ports the owner was shown", v3["ports"] == ["msk 7000"]
+      and P.restore_open_view(D3)["ports"] == ["msk 7000"], P.restore_open_view(D3)["ports"])
+r7 = P.roster_own(S3 + "/users.json", P.roster_view(S3 + "/users.json")[0]); r7["peers"]["p1"]["forwards"].append(port(7000)); P.roster_save(S3 + "/users.json", r7)
+check("…until it is open again", P.restore_open_view(D3)["ports"] == [], P.restore_open_view(D3)["ports"])
+
+# every one-time field of a node's record, and every file of the panel's, has its answer here. A new one is red until somebody decided
+KEPT = {"token_hash": "this box's own is kept", "token_sha": "the same", "offline_said": "this box's own", "create": "still wanted", "delete": "only what waits now",
+        "wdtt_delete": "the same", "csqtt_delete": "the same", "retire": "the same", "endpoint_host_prev": "where Auto came from", "fp": "baselines, taken anew",
+        "ignore_ifaces": "the owner's word", "exits": "key_restore*: dropped one by one", "ifaces": "_synced, _drift, adopt_foreign: the same", "wdtt": "the same", "csqtt": "the same"}
+odd = sorted({k[0].split(".")[0] for k in P._FP_EXCLUDE} - set(P._RESTORE_DROP) - set(KEPT))
+check("every one-time field of a node's record is dropped by a restore or kept on purpose", not odd, odd)
+STAY = {**dict.fromkeys(("usage.json", "serve.json", "release-cache.json", "turn-sums.json", "provider-status.json", "presence-index.json", "catalog-index.json"), "made again by the panel"),
+        **dict.fromkeys(("panel-flip-pending.json", "panel-confirmed.json", "panel-access-undo.json"), "an address change of this box"),
+        **dict.fromkeys(("node.json", "peers.json"), "the archive of a node that was removed"), **dict.fromkeys(("last.json", "open.json", "old.json", "ready.json"), "of a restore itself"),
+        "2fa.json": "the sign-in is this box's", "offenders.json": "what this box counted", "diag.json": "a check of this box", "_log.json": "of the root helper", "manifest.json": "a part of the copy's own format"}
+used = set(re.findall(r'"([A-Za-z0-9_.-]+\.jsonl?)"', src))
+new = sorted(n for n in used - set(STAY) if not any(P._RESTORE_NAME_RE.match(d + n) for d in ("", "subs/", "history/")))
+check("every file the panel names is in the copy or stays on the box on purpose", not new, new)
 halt = {"interfaces": {"awg5": {"peers": [], "stopped": True}, "awg6": {"peers": [], "down": "interface is not up"}}}
 run5 = {"interfaces": {"awg5": {"peers": [wg("K5", "10.5.0.2")]}, "awg6": {"peers": [wg("K6", "10.6.0.2")]}}}
 first(snap=halt); back5 = {p.get("pubkey") for p in first(snap=run5)[0]["peers"].values()}

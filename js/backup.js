@@ -127,10 +127,11 @@ const refuse = (code, say) => (code === "product"
   }[code] || T("The restore failed. The panel's log says why."))) + " " + T("Nothing has changed.");   // i18n-keys: codes
 
 const ROWN = { users: () => T("Users"), devices: () => T("Devices"), nodes: () => T("Nodes"), servers: () => T("restore|Interfaces and servers"),
-               routes: () => T("restore|Routes"), exits: () => T("restore|Exits") };
+               routes: () => T("restore|Routes"), exits: () => T("restore|Exits"), ports: () => T("Open ports") };
 // what each list of a row says, the loss first
 const LISTS = [["lost", "m", n => T("lose access: {v1}", { v1: n })], ["left", "w", n => T("keep running without this panel: {v1}", { v1: n })],
                ["off", "w", n => T("stay, switched off: {v1}", { v1: n })], ["kept", "", n => T("stay on their nodes: {v1}", { v1: n })],
+               ["shut", "w", n => T("will close: {v1}", { v1: n })], ["open", "w", n => T("will open: {v1}", { v1: n })],
                ["back", "p", n => T("come back: {v1}", { v1: n })], ["changed", "", n => T("change: {v1}", { v1: n })]];
 const NAMED = 3;
 
@@ -240,7 +241,7 @@ function RestoreSheet({ start, sections }) {
         : Trich("Backup of *{v1}*, made by version {v2}. Nothing has changed yet.", { v1: when(r.made), v2: r.version })}</p>
       ${same ? html`<div class="notice ok"><${Ic} i="check"/><span>${T("Everything is already as in the backup.")}</span></div>` : html`
       <table class="bk-tb"><thead><tr><th></th><th>${T("bk|Now")}</th><th>${T("In the backup")}</th><th>${T("What will happen")}</th></tr></thead><tbody>
-        ${v.rows.filter(x => x.now || x.copy).map(x => html`<tr key=${x.k}><td>${ROWN[x.k] ? ROWN[x.k]() : x.k}</td><td>${x.now}</td><td>${x.copy}</td>
+        ${v.rows.filter(x => x.now || x.copy).map(x => html`<tr key=${x.k}><td>${ROWN[x.k] ? ROWN[x.k]() : x.k}</td><td data-label=${T("bk|Now")}>${x.now}</td><td data-label=${T("In the backup")}>${x.copy}</td>
           <td>${LISTS.filter(([k]) => x[k]).map(([k, kind, say]) => html`<${Change} key=${k} kind=${kind} list=${x[k]} say=${say}/>`)}</td></tr>`)}
         ${v.settings.length ? html`<tr><td>${T("Settings")}</td><td></td><td></td><td>${T("change: {v1}", { v1: v.settings.map(sections).join(", ") })}</td></tr>` : null}
       </tbody></table>
@@ -299,6 +300,7 @@ function AfterRestore({ o }) {
     ${(o.calls || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("MRTT calls from the server: the backup does not know who gets them. Choose it again on {v1}.", { v1: o.calls.join(", ") })}</span></div>` : null}
     ${(o.exits || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("Exits found on the nodes that are not in the backup. They are switched off, you can switch them on in “WARP & exits”.")}
       ${o.exits.map((x, i) => html`<div key=${i} style="margin-top:4px">${x.node} / ${x.label || exitDefaultTitle(x)}${x.bare ? ": " + T("enter its settings again") : ""}</div>`)}</span></div>` : null}
+    ${(o.ports || []).length ? html`<div class="notice warn" style="margin-top:16px"><${Ic} i="warn"/><span>${T("Open ports that are not in the backup were closed: {v1}. If they are needed, open them again on their devices.", { v1: o.ports.join(", ") })}</span></div>` : null}
     ${o.found.n ? html`<div class="notice" style="margin-top:16px"><span>${T("Devices found on the nodes that are not in the backup: {v1}. They work and were added without a user.", { v1: o.found.n })}${" "}${open
       ? o.found.names.join(", ") : html`<button type="button" class="linkbtn" onClick=${() => setOpen(true)}>${T("Show")}</button>`}</span></div>` : null}`;
 }

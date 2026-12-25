@@ -22,7 +22,7 @@ panel at 127.0.0.1 whose certificate the test controls, per connection:
       skipped); a comment is a # that starts a word OUTSIDE quotes (a " #" inside a string hid a call); a trust
       assignment is one at a word's start outside quotes (a message naming LC_FP is not one), a literal "no pin / no
       verify" only where the same line points LC_URL at this box's own 127.0.0.1 panel, and never an `unset`
-  [1]–[14], [16], [17] one driver per site family, each under the four panels above
+  [1]–[14], [16]–[18] one driver per site family, each under the four panels above
   [15] a Docker node's re-install starts from the trust the node LEARNED (docker_node_panel: a transfer's or a re-point's
        URL, token, verify and pin), lifted and run — the pin it carries is the one ask_node_conn decides with
 
