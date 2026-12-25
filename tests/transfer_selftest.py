@@ -13,6 +13,7 @@ Hermetic: no network, no panel, no state dir. Run:  python3 tests/transfer_selft
        --perturb-homecoming --perturb-orphangc --perturb-blobpeers --perturb-settlecas --perturb-tokenrule
        --perturb-tokenkeep --perturb-quiet --perturb-summary --perturb-mintkeep --perturb-unverified
        --perturb-linkclock --perturb-linkover --perturb-linkoff --perturb-linkpush --perturb-linkstale --perturb-blobsfirst
+       --perturb-linkwaits --perturb-mapfirst
 """
 import base64, contextlib, importlib.machinery, importlib.util, json, os, subprocess, sys, tempfile
 
@@ -63,7 +64,9 @@ PLANTS = {
     "linkpush": ("        if landing and cur.get(", "        if cur.get(", "⚠️ a re-push notes no link"),
     "linkstale": ('        if link and int(link.get("at") or 0) > _sub_link_at(rec):\n', "        if link:\n",
                   "⚠️ a link changed here meanwhile stays"),
-    "blobsfirst": ("            save_sub_escrow(deps, esc)\n            save_sub_users(deps, smap)\n", "",
+    "linkwaits": ("(kept or x.get(\"by_sk\") != arrived)", "x.get(\"by_sk\") != arrived", "⚠️ a slot taken over without its newer link"),
+    "mapfirst": ("            save_sub_users(deps, smap)       # before the escrow", "            # before the escrow", "the public links are written before the escrow"),
+    "blobsfirst": ("            save_sub_escrow(deps, esc)\n\n            # ── 6.", "\n            # ── 6.",
                    "the configs are written before the keys that open them"),
 }
 _plant = next((a[len("--perturb-"):] for a in sys.argv[1:] if a.startswith("--perturb-")), None)
@@ -378,6 +381,8 @@ check("the push that lands the node keeps its sealed copies — onto a new node 
       "landing = fresh or homecoming\n" in _door and 'b.get("escrow_sealed"), src.get("url"), landing=landing, links=links)' in _door)
 check("the configs are written before the keys that open them (a browser between the two would forget the unassigned devices' key)",
       -1 < _door.find("save_sub_blobs(deps, uid, store)") < _door.find("save_sub_escrow(deps, esc)"))
+check("the public links are written before the escrow (a push cut between the two is sent again, and must still land the link)",
+      -1 < _door.find("save_sub_users(deps, smap)") < _door.find("save_sub_escrow(deps, esc)"))
 
 # ── the link of a user both panels know: the one changed last wins (card transfer-backlog)
 def links(esc, smap, arriving, subs, sent=1000, now=1000, landing=True):
@@ -513,6 +518,13 @@ check("⚠️ a link changed here meanwhile stays, and the note goes", st == 200
       and e == {"unlock_by_sk": "B1", "token_by_sk": "TB1", "rotated": 300}, (st, e, m))
 st, e, m = _relink({**_here["u1"], "xfer": _note(_L)}, _H("H1"), {"link": True})
 check("...a changed link without its token is refused (400, nothing written)", st == 400 and m == _H("H1") and e.get("xfer"), (st, e, m))
+st, e, m = _relink({"unlock_by_sk": "A1", "token_by_sk": "TA1", "rotated": 100, "xfer": _note(_L)}, _H("H1"),
+                   {"unlock_by_sk": "B1", "token_by_sk": "TB1", "token_arrived": "TA1"})
+check("⚠️ a slot taken over without its newer link keeps the note (nothing here opened that link: it waits for the paste)",
+      st == 200 and e == {"unlock_by_sk": "B1", "token_by_sk": "TB1", "rotated": 100, "xfer": _note(_L)} and m == _H("H1"), (st, e, m))
+st, e, m = _relink({"unlock_by_sk": "A1", "token_by_sk": "TA1", "rotated": 300, "xfer": _note(_L)}, _H("H3"),
+                   {"unlock_by_sk": "B1", "token_by_sk": "TB3", "token_arrived": "TA1"})
+check("...an older one's note goes with the slot", st == 200 and "xfer" not in e, (st, e, m))
 S.save_sub_escrow(_deps, {**S.load_sub_escrow(_deps), "u1": {"unlock_by_sk": "B1", "xfer": _note(_L)}}); S.save_sub_users(_deps, _H("H2"))
 _clock, _deps["now"] = _deps["now"], lambda: 300        # after the link was noted, as it is in life
 _api("POST", "/api/sub/user/disable", {"user_id": "u1"})

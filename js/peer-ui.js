@@ -31,7 +31,7 @@ import {
   QR, qrDataURL, qrZoom, copyQrImage, buildConf, parseFullConf, downloadConf, getConfig, configOverrides,
   anySessionConf, rerenderConf, effectiveClientParams, turnArtifact, turnClientsFor, turnClientSettingsFor,
   subFeatureOn, subSKCached, subBaseUrl, subUsersMap, useSubRec, ensureVaultUnlocked, subUrlFor,
-  subEnableUser, subRotateUser, subBackfillUser, subKeyB64, VaultPromptSheet, ensurePeerBlob,
+  subEnableUser, subRotateUser, subDisableUser, subBackfillUser, subKeyB64, VaultPromptSheet, ensurePeerBlob,
   subPersistOn, subSetPersist, subUnlock, subRecover, subUsersForget, confWasUnreachable, confWasSealedOld,
   sealedElsewhere, linkElsewhere, SUB_ORPHAN} from "./crypto.js";
 import {
@@ -216,7 +216,7 @@ export function SubLinkActions({ user }) {
     onConfirm: act(() => subRotateUser(user.id)) });
   const disable = () => confirm({ title: T("Disable subscription"), confirmLabel: T("Disable"), warn: true,
     body: T("This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their devices: existing connections keep working, and a config already scanned keeps working until you rekey or remove the device. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs."),
-    onConfirm: act(() => api.subUserDisable({ user_id: user.id })) });
+    onConfirm: act(() => subDisableUser(user.id)) });
   const enabled = !!(rec && rec.enabled) || optim;
   if (!enabled) return html`<div class="sublink sublink-off">
     <span class="sublink-off-msg">${T("No subscription link yet — enable one to share this user's QRs.")}</span>

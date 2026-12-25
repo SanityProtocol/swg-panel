@@ -27,7 +27,8 @@
  *      one that has a pair is left alone; with config storage off nothing is taken over or announced
  *  [8] a link changed on the other panel: set here when the arrival holds the user's own key (sealed copy, or the pasted key),
  *      with the slot or beside this vault's own; forgotten when it holds another key or the link was changed here since;
- *      turned off as it was there; with neither source the user is listed for the paste
+ *      turned off as it was there; with neither source the user is listed for the paste, the key taken over all the same;
+ *      a link changed here takes the user off that list
  *
  * Run: node tests/spa_transfer_keys_selftest.mjs
  *      --perturb-ownguard  a slot B's own key opens is taken over too                     → RED [2]
@@ -55,6 +56,8 @@
  *      --perturb-linkproof a changed link is set whatever key the arrival holds             → RED [8]
  *      --perturb-linkhash  a token is taken without checking it is the link noted           → RED [8]
  *      --perturb-linklate  a link older than the one here is still applied                  → RED [8]
+ *      --perturb-linkholds a newer link that cannot be opened holds back the user's key     → RED [8]
+ *      --perturb-linkrow   a link rotated here is still shown as changed elsewhere           → RED [8]
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -88,6 +91,8 @@ const PLANTS = {
   "--perturb-linkproof": ["crypto.js", "if (b64(u) === b64(owned)) {", "if (true) {"],
   "--perturb-linkhash": ["crypto.js", "if (t && await sha256hex(t) === link.sha) return t;", "if (t) return t;"],
   "--perturb-linklate": ["crypto.js", "(+x.link.at || 0) > _linkAt(rec) ? x.link : null", "true ? x.link : null"],
+  "--perturb-linkholds": ["crypto.js", "      if (link && !waits) {", "      if (waits) { stays(uid, c.x); continue; }\n      if (link) {"],
+  "--perturb-linkrow": ["crypto.js", "T(\"couldn't rotate the URL\"));\n  _linkIsHere(uid);", "T(\"couldn't rotate the URL\"));"],
   "--perturb-oneread": ["crypto.js", "    const users = await subUsersMap();\n    if (users === SUB_USERS_UNREAD) return;",
                        "    const users = await subUsersMap(true);\n    if (users === SUB_USERS_UNREAD) return;"],
 };
@@ -154,7 +159,9 @@ Object.assign(api, {
       if (link.sha) { r.token_by_sk = b.token_by_sk; r.rotated = link.at; } else { delete r.token_by_sk; r.disabled_at = link.at; }
       LINKED[b.user_id] = link.sha;
     }
-    r.xfer = (r.xfer || []).filter(x => x.by_sk !== b.arrived); if (!r.xfer.length) delete r.xfer;
+    const nl = ((r.xfer || []).find(x => x.by_sk === b.arrived) || {}).link;       // the slot without its newer link: the note stays
+    const kept = b.unlock_by_sk != null && !b.link && nl && nl.at > Math.max(r.rotated || 0, r.disabled_at || 0);
+    r.xfer = (r.xfer || []).filter(x => kept || x.by_sk !== b.arrived); if (!r.xfer.length) delete r.xfer;
     return { ok: true };
   },
 });
@@ -425,7 +432,7 @@ const setup = async () => { ESC = {
   k2: { unlock_by_sk: LW.k2, token_by_sk: await wA(enc.encode("old-k2")), rotated: 100,
         xfer: [{ ...await arr(LW.k2, await seal("k2", L.k2, "new-k2")), link: await link("new-k2") }] },
   k3: await own("k3", { ...await arr(LW.k3, await seal("k3", rnd(), "forged")), link: await link("forged") }),           // another key
-  k4: await own("k4", { ...await arr(LW.k4, await seal("k4", L.k4, "new-k4")), link: await link("new-k4") }, 300),       // changed here since
+  k4: await own("k4", { ...await arr(LW.k4), link: await link("new-k4") }, 300),       // changed here since: nothing to open or to paste
   k5: await own("k5", { ...await arr(LW.k5, await seal("k5", L.k5)), link: { at: 200, sha: "" } }),                      // turned off there
   k6: await own("k6", { ...await arr(LW.k6), link: await link("new-k6") }),                                              // no sealed copy
   k7: await own("k7", { ...await arr(LW.k7, await seal("k7", L.k7, "not-the-noted-one")), link: await link("new-k7") }),
@@ -439,7 +446,8 @@ check("this vault's own slot: the changed link is set, its token under this vaul
 check("…with its slot, when that is taken over in the same pass", await tokenOf("k2") === "new-k2" && LINKED.k2 === await sha("new-k2")
       && same(await opens(kB, ESC.k2.unlock_by_sk), L.k2), ESC.k2);
 check("⚠️ an arrival that holds another key sets no link — only its note goes", await tokenOf("k3") === "old-k3" && !("k3" in LINKED) && !ESC.k3.xfer, ESC.k3);
-check("⚠️ a link changed here since stays", await tokenOf("k4") === "old-k4" && !("k4" in LINKED) && !ESC.k4.xfer, ESC.k4);
+check("⚠️ a link changed here since stays, and nobody is asked for a key for the older one", await tokenOf("k4") === "old-k4" && !("k4" in LINKED)
+      && !ESC.k4.xfer && !C.linkElsewhere("k4"), ESC.k4);
 check("a link turned off there goes off here", LINKED.k5 === "" && !ESC.k5.token_by_sk && !ESC.k5.xfer, ESC.k5);
 check("with no sealed copy, or one that is not the link noted, nothing is set and the user is listed for the paste — not as sealed",
       await tokenOf("k6") === "old-k6" && await tokenOf("k7") === "old-k7" && C.takeOver.links.join() === "k6,k7" && C.linkElsewhere("k6")
@@ -454,5 +462,23 @@ await C.subTakeOver();
 check("home again under this vault's own wrap: the changed link waits for the paste", C.linkElsewhere("k8") && !!ESC.k8.xfer, ESC.k8);
 await C.subTakeOver(b64(SKA));
 check("…and is set by it", await tokenOf("k8") === "new-k8" && !ESC.k8.xfer && !C.takeOver.links.length, ESC.k8);
+
+// the key opens from the sealed copy, the newer link that came without one does not (its panel's vault was locked at the second transfer)
+L.k9 = rnd(); LW.k9 = await wA(L.k9);
+ESC = { k9: { unlock_by_sk: LW.k9, token_by_sk: await wA(enc.encode("old-k9")), rotated: 100,
+              xfer: [{ ...await arr(LW.k9, await seal("k9", L.k9, "old-k9")), link: await link("new-k9") }] } };
+await C.subTakeOver();
+check("⚠️ a newer link that cannot be opened does not hold back the user's key: the key is taken over, the link waits for the paste",
+      same(await opens(kB, ESC.k9.unlock_by_sk) || [], L.k9) && await tokenOf("k9") === "old-k9" && (ESC.k9.xfer || []).length === 1
+      && C.linkElsewhere("k9") && !C.sealedElsewhere("k9"), { esc: ESC.k9, t: C.takeOver });
+await C.subTakeOver(); check("…the next pass leaves it so", C.linkElsewhere("k9") && !!ESC.k9.xfer, C.takeOver);
+await C.subTakeOver(b64(SKA));
+check("…and the paste sets it", await tokenOf("k9") === "new-k9" && !ESC.k9.xfer && !C.takeOver.links.length, ESC.k9);
+
+// the link row's own advice: change the link here instead
+Object.assign(api, { subUserRotate: async () => ({ ok: true }), subUserEnable: async () => ({ ok: true }), subUserDisable: async () => ({ ok: true }) });
+C.takeOver.links = ["r1", "r2", "r3", "r4"];
+await C.subRotateUser("r1"); await C.subDisableUser("r2"); await C.subEnableUser("r3");
+check("⚠️ a link rotated, turned off or made here is no longer shown as changed elsewhere (the row shows the new link)", C.takeOver.links.join() === "r4", C.takeOver.links);
 
 done(!!PLANT, PLANT);

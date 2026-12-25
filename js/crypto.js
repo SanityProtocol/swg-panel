@@ -337,6 +337,7 @@ export async function subEnableUser(uid) {
     token_by_sk: await subEnc(sk, new TextEncoder().encode(token)),
   });
   if (!r || r.ok === false) throw new Error(srvText(r) || T("couldn't enable the subscription"));
+  _linkIsHere(uid);
   return { token, unlockKeyB64: b64url(unlockBytes) };
 }
 
@@ -359,8 +360,10 @@ export async function subRotateUser(uid) {
     token_by_sk: await subEnc(sk, new TextEncoder().encode(token)),
   });
   if (!r || r.ok === false) throw new Error(srvText(r) || T("couldn't rotate the URL"));
+  _linkIsHere(uid);
   return { token };
 }
+export async function subDisableUser(uid) { const r = await api.subUserDisable({ user_id: uid }); if (r && r.ok !== false) _linkIsHere(uid); return r; }
 
 // Recover ONLY the unlock-key (CryptoKey, encrypt+decrypt) from a user's escrow — works for a plain
 // encrypted-config user (no subscription token) as well as a subscribed one. Used to encrypt/decrypt blobs.
@@ -950,6 +953,7 @@ export async function sealUsersFor(vaultPub, uids) {
 // `links`: users whose link was changed on the other panel after they came here, while that could not be opened here yet.
 export const takeOver = { left: [], links: [], orphan: false, from: [], hidden: false };
 export function linkElsewhere(uid) { return takeOver.links.includes(uid); }
+const _linkIsHere = uid => { takeOver.links = takeOver.links.filter(u => u !== uid); };   // made, rotated or turned off here: the noted one is the older now
 export function sealedElsewhere(uid) { return takeOver.left.includes(uid) || (uid === SUB_ORPHAN && takeOver.orphan); }
 // The panels to name: the arrivals' own, else every panel a node here came from.
 export function takeOverFrom() {
@@ -1103,11 +1107,11 @@ async function _takeOverPass(pastedB64) {
       // since the transfer is this vault's already, and the older token must not come back over it (nor over one rotated
       // while this pass runs: the server replaces only the wrap examined here)
       const link = _liveLink(rec, c.x);                                  // …unless a link changed there since came with it
-      if (link) {
-        const t = link.sha ? await _linkToken(link, pasted, token) : "";
-        if (link.sha && !t) { stays(uid, c.x); continue; }
+      const lt = link && link.sha ? await _linkToken(link, pasted, token) : "";
+      const waits = !!(link && link.sha && !lt);                         // the key opens, that link does not: the key alone, the link for the paste
+      if (link && !waits) {
         body.link = true;
-        if (t) body.token_by_sk = await subEnc(sk, new TextEncoder().encode(t));
+        if (lt) body.token_by_sk = await subEnc(sk, new TextEncoder().encode(lt));
       } else if (rec.token_by_sk && !(await _opens(sk, rec.token_by_sk))) {
         const tb = pasted ? await _opens(pasted, rec.token_by_sk) : null;
         const t = tb ? new TextDecoder().decode(tb) : token;
@@ -1117,6 +1121,7 @@ async function _takeOverPass(pastedB64) {
         took++; owned = key;
         const k = await _importAes(key, ["encrypt", "decrypt"]);
         if (uid === SUB_ORPHAN) ownKey = k; else ukeys.set(uid, k);
+        if (waits) { links.push(uid); if (c.x.from) from.add(c.x.from); }
       }
       else stays(uid, c.x);
     }
