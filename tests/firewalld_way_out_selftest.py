@@ -28,17 +28,32 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else None
 NODE_PLANTS = {
-    "unsaved": ("    held = _fw_unsaved(parts) or _fw_foreign_ipt(devs)", "    held = _fw_foreign_ipt(devs)", "[5]"),
-    "foreign": ("    held = _fw_unsaved(parts) or _fw_foreign_ipt(devs)", "    held = _fw_unsaved(parts)", "[5]"),
-    "docker": ('re.compile(r"swg|DOCKER|docker|', 're.compile(r"swg|', "[5]"),
+    "unsaved": ("    held = _fw_unsaved(parts, text) or _fw_foreign_ipt(parts[7:], devs)", "    held = _fw_foreign_ipt(parts[7:], devs)", "[5]"),
+    "foreign": ("    held = _fw_unsaved(parts, text) or _fw_foreign_ipt(parts[7:], devs)", "    held = _fw_unsaved(parts, text)", "[5]"),
+    "docker": (' or _FW_DOCKER.match(ln)', "", "[5]"),
+    "mention": ('or _FW_DOCKER.match(ln)', 'or re.search("docker|br-", ln)', "[5]"),
+    "ourdev": ('ln.startswith("-A FORWARD ") and ln.endswith(" -j ACCEPT") and any(', "any(", "[5]"),
+    "moving": ("    for _z, i in sorted(ip - ir):", "    for _z, i in ():", "[5]"),
+    "expire": ('        if "elements = " in body and', "        if False and", "[5]"),
+    "deaf": ('"(%s) || exit 91\\necho; echo %s\\n"', '"(%s)\\necho; echo %s\\n"', "[5]"),
+    "failback": ('"firewall-cmd --reload; rc=$?\\n"', '"firewall-cmd --reload || exit 1; rc=0\\n"', "[4]"),
+    "failquiet": ('        if _FW["err"]:\n            return True\n', "", "[9]"),
+    "spent": ('    if have is None and _FW["spent"] == want:', "    if False:", "[9]"),
+    "blind": ("        if _nft_absent(r):\n            _FW.update(on=False", "        if True:\n            _FW.update(on=False", "[9]"),
+    "slowly": ("if same else FW_SOON_S)", "if same else FW_RETRY_S)", "[7]"),
+    "hammer": ("wait=min(FW_RETRY_S, 2 * _FW[\"wait\"]) if same else FW_SOON_S)", "wait=FW_SOON_S)", "[7]"),
+    "forget": ('    if not _NET["judged"]:  ', "    if False:  ", "[6]"),
+    "judge1": ('        _NET["kept"] = []\n        _NET["judged"] = True\n', '        _NET["kept"] = []\n', "[6]"),
+    "judge2": ('    _NET["kept"] = kept\n    _NET["judged"] = True  ', '    _NET["kept"] = kept\n    pass  ', "[6]"),
+    "path": ("    return host_sh(_HOST_PATH_PREFIX + cmd, **k)", "    return host_sh(cmd, **k)", "[9]"),
     "loguard": (' ! -i lo -p (\\w+)', ' ! -i nolo -p (\\w+)', "[5]"),
     "lofree": ("            if m and re.search(", "            if m or m and re.search(", "[5]"),
-    "dkuser": ('            if ln.startswith("-A DOCKER-USER ") and', "            if False and", "[5]"),
-    "noretry": ('and time.monotonic() - _FW["t"] < FW_RETRY_S', "", "[5]"),
-    "never": ('time.monotonic() - _FW["t"] < FW_RETRY_S', "True", "[5]"),
+    "dkuser": ('r"DOCKER(?!-USER )', 'r"DOCKER', "[5]"),
+    "noretry": ('and time.monotonic() - _FW["t"] < _FW["wait"]', "", "[5]"),
+    "never": ('time.monotonic() - _FW["t"] < _FW["wait"]', "True", "[5]"),
     "moved": ("devs - zoned if", "devs if", "[4]"),
     "wild": ("if not d.startswith(wild) and", "if", "[4]"),
-    "churn": ("have and sorted(have)", "r.stdout", "[5]"),
+    "churn": ("have and (todo, sorted(have))", "r.stdout", "[5]"),
     "notback": ("for z, i in back)", "for z, i in ())", "[4]"),
     "nosave": ("        sh = [_fw_save_sh(want)]\n", '        sh = [":"]\n', "[6]"),
     "stale": ('(("add", want - have), ("remove", have - want))', '(("add", want - have),)', "[6]"),
@@ -106,10 +121,14 @@ def saved_pol():
 def arg(k): return [x.split("=", 1)[1] for x in a if x.startswith(k + "=")]
 rich = lambda k, n: 'rule family="ipv4" %s address="%s" accept' % (k, n)
 if s.get("broken"): die("FirewallD is not running")
+if s.get("fail") and s["fail"] in " ".join(a): die("DBUS_ERROR: no reply")
 if "--version" in a: out(s["version"])
 perm = "--permanent" in a; side = s["saved" if perm else "running"]
 if "--reload" in a:
-    s["reloads"] += 1; s["running"] = json.loads(json.dumps(s["saved"])); s["running"]["pol"] = {**saved_pol(), **s["saved"]["pol"]}; s["direct"] = []; out("success")
+    s["reloads"] += 1; s["running"] = json.loads(json.dumps(s["saved"])); s["running"]["pol"] = {**saved_pol(), **s["saved"]["pol"]}; s["direct"] = []
+    if s.get("ignore"): s["running"]["pol"].pop("swg-fwd", None)
+    die("DBUS_ERROR: no reply") if s.get("badreload") else out("success")
+if "--get-policies" in a: out(" ".join(sorted(side["pol"])))
 if "--list-all-zones" in a:
     act = lambda z: "" if perm or not z["ifs"] else " (active)"
     out("\n\n".join("%s%s\n  target: default\n  interfaces: %s\n  ports: %s\n  rich rules: " % (n, act(z), " ".join(z["ifs"]), " ".join(z["ports"])) for n, z in sorted(side["zones"].items())))
@@ -118,7 +137,7 @@ if "--list-all-policies" in a:
     out("\n\n".join("%s\n  priority: 1\n  rich rules: \n%s" % (n, "\n".join("\t" + rich(*r) for r in rs)) for n, rs in sorted(pol.items())))
 if "--direct" in a: out("\n".join(s["direct"]) if "--get-all-rules" in a else "")
 if "--get-ipsets" in a: out(" ".join(side["ipsets"]))
-if "--get-entries" in a: out("\n".join(side["ipsets"][arg("--ipset")[0]]))
+if arg("--info-ipset"): out("%s\n  type: hash:ip\n  options: \n  entries: %s" % (arg("--info-ipset")[0], " ".join(side["ipsets"][arg("--info-ipset")[0]])))
 if arg("--policy"):
     n = arg("--policy")[0]
     if n not in side["pol"]: die("INVALID_POLICY: " + n)
@@ -138,6 +157,9 @@ if arg("--add-interface"):
 die("unrecognized " + " ".join(a))
 '''.replace("PY", sys.executable, 1).replace("STATE", STATE).replace("POLDIR", POLDIR)
 open(os.path.join(BIN, "firewall-cmd"), "w").write(FAKE); os.chmod(os.path.join(BIN, "firewall-cmd"), 0o755)
+IPT = os.path.join(TMP, "ipt")
+for _p, _c in (("iptables-save", "[ ! -e %s.bad ] || { echo cannot >&2; exit 4; }; cat %s" % (IPT, IPT)), ("ip6tables-save", ":")):
+    open(os.path.join(BIN, _p), "w").write("#!/bin/sh\n%s\n" % _c); os.chmod(os.path.join(BIN, _p), 0o755)
 
 
 def st(**kw):
@@ -147,7 +169,8 @@ def st(**kw):
 def fresh(version="2.1.1"):
     side = lambda: {"zones": {"public": {"ifs": [], "ports": ["22/tcp"]}, "home": {"ifs": [], "ports": []}}, "pol": {}, "ipsets": {}}
     json.dump({"version": version, "saved": side(), "running": side(), "direct": [], "default": "public", "reloads": 0, "log": []}, open(STATE, "w"))
-    subprocess.run(["rm", "-rf", POLDIR]); N._FW.update(on=False, err=None, key=None, t=0.0); W.update(table=True, host=True, ipt="")
+    subprocess.run(["rm", "-rf", POLDIR]); N._FW.update(on=False, err=None, key=None, t=0.0, wait=0, spent=None); W.update(table=True, host=True, ipt="", nft=None, sets=""); N._NET.update(judged=True, kept=[])
+    if _ex(IPT + ".bad"): os.remove(IPT + ".bad")
     CLOCK["t"] += 10000
 
 
@@ -155,7 +178,7 @@ def both(f):
     s = json.load(open(STATE)); f(s["saved"]); f(s["running"]); st(**s)
 
 
-W, CLOCK = {"table": True, "host": True, "ipt": ""}, {"t": 1000.0}
+W, CLOCK, CMDS = {"table": True, "host": True, "ipt": "", "nft": None, "sets": ""}, {"t": 1000.0}, []
 R = lambda rc=0, out="", err="": types.SimpleNamespace(returncode=rc, stdout=out, stderr=err)
 
 
@@ -164,18 +187,19 @@ def table():
     L += ['\t\tiifname "%s" goto filter_IN_%s' % (i.replace("+", "*"), n) for n, z in s["zones"].items() for i in z["ifs"]] + ["\t}"]
     for n, rs in s["pol"].items():
         L += ["\tchain filter_FWD_policy_%s_allow {" % n] + ["\t\tip %s %s accept" % ("saddr" if k == "source" else "daddr", x) for k, x in rs] + ["\t}", ""]
-    return "\n".join(L + ["}"])
+    return "\n".join(L[:1] + ([W["sets"]] if W["sets"] else []) + L[1:] + ["}"])
 
 
 def run(args, *a, **k):
     if args[0] == "nft":
-        return R(0, table()) if W["table"] else R(1, "", "Error: No such file or directory")
-    return R(0, W["ipt"]) if args[0] == "iptables-save" else R()
+        return W["nft"] or (R(0, table()) if W["table"] else R(1, "", "Error: No such file or directory"))
+    return R()
 
 
 def host_sh(cmd, *a, **k):
     if not W["host"]:
         return R(126, "", "host_sh unavailable: no docker socket mounted")
+    CMDS.append(cmd); open(IPT, "w").write(W["ipt"])
     r = subprocess.run(["sh", "-c", cmd], capture_output=True, text=True, env={"PATH": BIN + ":" + os.environ["PATH"]})
     return R(r.returncode, r.stdout, r.stderr)
 
@@ -224,9 +248,13 @@ check("[4] …which nobody was asked to move", not any("add-interface=wg0" in x 
 fresh(); both(lambda x: x["zones"]["home"].update(ifs=["wg+"])); look(); s = state()
 check("[4] the owner's «wg+» covers wg0: not moved", s["running"]["zones"]["home"]["ifs"] == ["wg+"] and "wg0" not in s["running"]["zones"]["public"]["ifs"], s["running"]["zones"])
 
+fresh(); s = state(); s["running"]["zones"]["home"]["ifs"] = ["lan0"]; s["badreload"] = 1; st(**s); got = look(); s = state()
+check("[4] a reload that says it failed: the owner's interface is put back, the routing pass asked for, the line said",
+      got is True and s["reloads"] == 1 and "lan0" in s["running"]["zones"]["home"]["ifs"] and (N._FW["err"] or {}).get("k") == "refused", (got, s, N._FW))
+
 print("[5] what a reload would drop")
 def held(f, ipt=""):
-    fresh(); s = state(); f(s); st(**s); W["ipt"] = ipt
+    fresh(); s = state(); f(s); st(**s); W["ipt"] = ipt.replace("^", "*filter\n-A ") + "\n"
     return look() is False and state()["reloads"] == 0 and (N._FW["err"] or {}).get("k") == "held" and bool(N._FW["err"]["why"])
 check("[5] an unsaved port", held(lambda s: s["running"]["zones"]["public"]["ports"].append("9999/tcp")), N._FW)
 check("[5] …the policy waits on disk", "10.8.0.0/24" in xml(), xml())
@@ -252,6 +280,48 @@ fresh(); W["ipt"] = LO + DNAT % 8088 + "*filter\n-A DOCKER-USER -j RETURN\n"
 check("[5] …nor does its guard for a port published on 127.0.0.1 (our own panel's), nor its RETURN in DOCKER-USER", look() is True and state()["reloads"] == 1, N._FW)
 check("[5] the same guard for a port that Docker does not publish is somebody's", held(lambda s: None, LO + DNAT % 9088), N._FW)
 check("[5] the owner's rule in DOCKER-USER: Docker would not bring it back", held(lambda s: None, "*filter\n-A DOCKER-USER -s 203.0.113.7/32 -j DROP\n"), N._FW)
+for rule in ("INPUT -i docker0 -p tcp -m tcp --dport 5432 -j DROP", "FORWARD -i docker0 -j DROP", "INPUT -i br-86a3245a0080 -j ACCEPT",
+             "INPUT -i wg0 -p tcp -m tcp --dport 22 -j DROP", "FORWARD -i wg0 -d 10.0.0.0/8 -j DROP", "INPUT -i wg0 -j ACCEPT"):
+    check("[5] the owner's, though it names Docker's device or ours: " + rule, held(lambda s: None, "^" + rule), N._FW)
+# every rule of three Docker versions as iptables-save printed or documents them: 29 (Alma 9 and Ubuntu, 12-25), 28, 20 to 27
+DK = """-A PREROUTING -d 172.18.0.2/32 ! -i br-86a3245a0080 -j DROP
+-A PREROUTING -d 172.17.0.2/32 ! -i docker0 -p tcp -m tcp --dport 80 -j DROP
+-A PREROUTING -m addrtype --dst-type LOCAL -j DOCKER
+-A OUTPUT ! -d 127.0.0.0/8 -m addrtype --dst-type LOCAL -j DOCKER
+-A POSTROUTING -s 172.18.0.0/16 ! -o br-86a3245a0080 -j MASQUERADE
+-A POSTROUTING -s 172.17.0.2/32 -d 172.17.0.2/32 -p tcp -m tcp --dport 80 -j MASQUERADE
+-A DOCKER ! -i br-86a3245a0080 -p tcp -m tcp --dport 2087 -j DNAT --to-destination 172.18.0.2:8443
+-A FORWARD -j DOCKER-USER
+-A FORWARD -j DOCKER-FORWARD
+-A DOCKER -d 172.18.0.3/32 ! -i br-86a3245a0080 -o br-86a3245a0080 -p tcp -m tcp --dport 8444 -j ACCEPT
+-A DOCKER-CT -o docker0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A DOCKER-FORWARD -i docker0 -j ACCEPT
+-A FORWARD -m set --match-set docker-ext-bridges-v4 dst -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -m set --match-set docker-ext-bridges-v4 dst -j DOCKER
+-A FORWARD -i docker0 -j ACCEPT
+-A FORWARD -j DOCKER-ISOLATION-STAGE-1
+-A FORWARD -o docker0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -o docker0 -j DOCKER
+-A FORWARD -i docker0 ! -o docker0 -j ACCEPT
+-A FORWARD -i docker0 -o docker0 -j ACCEPT
+-A DOCKER-ISOLATION-STAGE-2 -o docker0 -j DROP
+-A DOCKER-USER -j RETURN
+-A FORWARD -i eth0 -o wg0 -m state --state RELATED,ESTABLISHED -j ACCEPT
+-A FORWARD -i wg0 -o eth0 -j ACCEPT
+"""
+fresh(); W["ipt"] = DK; look()
+check("[5] Docker's own rules, whole, and our hooks' accepts hold nothing back", state()["reloads"] == 1 and N._FW["err"] is None, N._FW)
+check("[5] an interface saved in one zone and moved to another: not moved back by us", held(lambda s: (s["saved"]["zones"]["home"].update(ifs=["eth1"]), s["running"]["zones"]["public"].update(ifs=["eth1"]))), N._FW)
+fresh(); W["sets"] = "\tset banned {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\ttimeout 1h\n\t\telements = { 203.0.113.9 }\n\t}\n"; look()
+check("[5] bans that expire, which firewalld never lists", state()["reloads"] == 0 and (N._FW["err"] or {}).get("k") == "held" and "banned" in N._FW["err"]["why"], N._FW)
+fresh(); W["sets"] = "\tset banned {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\ttimeout 1h\n\t}\n"; look()
+check("[5] …an empty one holds nothing back", state()["reloads"] == 1 and N._FW["err"] is None, N._FW)
+for q in ("--list-all-zones", "--permanent --list-all-zones", "--list-all-policies", "--permanent --list-all-policies", "--get-all-chains", "--get-all-rules",
+          "--get-ipsets", "--info-ipset"):
+    fresh(); both(lambda s: s["ipsets"].update(own=["203.0.113.9"])); st(fail=q); look()
+    check("[5] a question that fails is no answer: " + q, state()["reloads"] == 0 and (N._FW["err"] or {}).get("k") == "refused", N._FW)
+fresh(); open(IPT + ".bad", "w").close(); look()
+check("[5] …iptables-save too", state()["reloads"] == 0 and (N._FW["err"] or {}).get("k") == "refused", N._FW)
 
 print("[6] a subnet comes and goes")
 fresh(); look(); st(log=[])
@@ -261,10 +331,29 @@ look()
 check("[6] …and goes with it", pol() == THREE and "10.44" not in xml(), pol())
 check("[6] …without a reload", state()["reloads"] == 1, state()["reloads"])
 
+fresh(); N._NET["kept"] = [("192.168.50.0/24", "wg0")]; look(); FOUR = pol(); N._NET.update(kept=[], judged=False); look()
+check("[6] a restarted node does not know its networks yet: none is taken out", "192.168.50.0/24" in FOUR and pol() == FOUR and "192.168.50.0/24" in xml(), (FOUR, pol()))
+N._NET["judged"] = True; look()
+check("[6] …once it knows, one that is gone goes", pol() == THREE and "192.168.50" not in xml(), pol())
+_nm, _nl, _nd = N._net_members, N._net_live_main, N._net_guard_deps
+for live in ({}, {"wg0": []}):
+    N._NET["judged"] = False; N._net_members, N._net_live_main, N._net_guard_deps = lambda *a: {}, lambda *a: live, lambda *a: {}
+    N.reconcile_net_routes(CFG, {}, {"changed": 0, "errors": []})
+    check("[6] …which the pass over the networks says (%s)" % ("routes to look at" if live else "none at all"), N._NET["judged"] is True, N._NET)
+N._net_members, N._net_live_main, N._net_guard_deps = _nm, _nl, _nd
+
 print("[7] the owner reloads")
 subprocess.run([os.path.join(BIN, "firewall-cmd"), "--reload"], stdout=subprocess.DEVNULL)
 check("[7] (fixture) our devices are out of the zone, the policy stands", not state()["running"]["zones"]["public"]["ifs"] and pol() == THREE)
 check("[7] added again, and the routing pass is asked for", look() is True and "wg0" in state()["running"]["zones"]["public"]["ifs"], state()["running"]["zones"])
+
+look(); s = state(); s["running"]["zones"]["public"]["ifs"] = []; s.update(fail="--add-interface", log=[]); st(**s); look(); st(fail=""); CLOCK["t"] += N.FW_SOON_S - 1; look()
+check("[7] one command fails: not asked again at once", not state()["running"]["zones"]["public"]["ifs"] and (N._FW["err"] or {}).get("k") == "refused", N._FW)
+CLOCK["t"] += 1; look()
+check("[7] …but half a minute later, not ten", "wg0" in state()["running"]["zones"]["public"]["ifs"] and N._FW["err"] is None, (N._FW, state()["log"]))
+look(); s = state(); s["running"]["zones"]["public"]["ifs"] = []; s.update(fail="--add-interface", log=[]); st(**s)
+for _ in range(720): look(); CLOCK["t"] += 5
+check("[7] …one that keeps failing is asked ever more rarely (an hour: under a dozen times)", 5 <= len([x for x in state()["log"] if "add-interface=wg0" in x]) <= 12, len(state()["log"]))
 
 print("[8] too wide")
 fresh(); look({"cascade": {"exit": [{"subnet": "0.0.0.0/0"}, {"subnet": "10.44.0.0/24"}, {"subnet": "64.0.0.0/2"}, {"subnet": "10.0.0.0/x"}, {"subnet": None}]}})
@@ -281,6 +370,13 @@ st(broken=0); CLOCK["t"] += N.FW_RETRY_S; look()
 check("[9] …cured: the line goes", N._FW["err"] is None and pol() == THREE, N._FW)
 fresh("0.8.2"); look(); W["table"] = False; look()
 check("[9] firewalld stopped: nothing to say", N._FW["err"] is None, N._FW)
+
+fresh(); st(ignore=1); look(); got = (N._FW["err"] or {}).get("k"); CLOCK["t"] += N.FW_RETRY_S * 3; look(); look()
+check("[9] a reload that did not bring the policy in: said, and not repeated", got == "refused" and state()["reloads"] == 1 and (N._FW["err"] or {}).get("k") == "refused", (state()["reloads"], N._FW))
+fresh(); look(); W["nft"] = R(124, "", "timeout"); look()
+check("[9] a table that cannot be read is not a table that is gone", N._FW["on"] is True and (N._FW["err"] or {}).get("k") == "refused", N._FW)
+W["nft"] = None; look(); check("[9] …read again: nothing to say", N._FW["err"] is None, N._FW)
+check("[9] every command finds the host's own programs, NixOS too", CMDS and all(c.startswith(N._HOST_PATH_PREFIX) for c in CMDS), [c[:60] for c in CMDS if not c.startswith(N._HOST_PATH_PREFIX)][:2])
 
 print("[10] the relay")
 armed = []

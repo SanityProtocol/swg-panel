@@ -1450,7 +1450,7 @@ rm_node_netobjects(){
   local t chain l n
   # firewalld's policy for the devices' way out (swg-noded, reconcile_firewalld): its rules leave the running firewall one by one, then
   # the saved file. ⛔ No reload: it would drop what the owner did not save. The empty policy left in memory accepts nothing.
-  if [ -e "$FW_POLICY_FILE" ]; then
+  if [ -e "${FW_POLICY_FILE:=/etc/firewalld/policies/swg-fwd.xml}" ]; then
     firewall-cmd --policy=swg-fwd --list-rich-rules 2>/dev/null | while IFS= read -r l; do
       [ -n "$l" ] && run firewall-cmd -q --policy=swg-fwd --remove-rich-rule="$l" </dev/null; done || true
     rmrf "$FW_POLICY_FILE"
