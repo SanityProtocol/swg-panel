@@ -21,7 +21,14 @@ const PLANTS = {
   oldnode: ["turn.js", "((nrec || {}).fetch || {})[key];", "((nrec || {}).fetch || {})[key] || \"\";"],
   cardtake: ["screen-nodes.js", "${taking && fetchOf(nrec, c.iface) !== undefined ? html`", "${false ? html`"],
   rowtake: ["screen-nodes.js", "${_cAdopting.has(ifn) && fetchOf(nrec, ifn) === undefined ? html`", "${_cAdopting.has(ifn) ? html`"],
-  timedout: ["ui.js", 'if (op.verb === "start" && (nrec.fetch || {})[iface] === "")', "if (false)"],
+  timedout: ["ui.js", 'if ((notup || !_wSnap) && op.verb !== "stop" && (nrec.fetch || {})[iface] !== undefined)', "if (false)"],
+  timedfail: ["ui.js", "(nrec.fetch || {})[iface] !== undefined) { delete", '(nrec.fetch || {})[iface] === "") { delete'],
+  opruns: ["ui.js", "if ((notup || !_wSnap) && op.verb", "if (op.verb"],
+  ownhid: ["turn.js", "    : own && fresh ? html`", "    : false ? html`"],
+  ownruns: ["turn.js", "    : own && fresh ? html`", "    : own ? html`"],
+  ownnone: ["turn.js", " own=${startErr(nrec, c.iface)}/>`", "/>`"],
+  undoneline: ["turn.js", "  const dl = cstopped ? undefined : fetchOf(nrec, c.iface);", "  const dl = cstopped ? undefined : fetchOf(nrec, c.iface); if (dl !== undefined) sw.failed = null;"],
+  heldwhy: ["iface.js", "(isCsq ? !awaiting : dlWait || !!w.await_restore)", "isCsq && !awaiting"],
 };
 const SRC = f => { let s = fs.readFileSync(path.join(ROOT, "js", f), "utf8");
   if (MODE && PLANTS[MODE][0] === f) { if (s.split(PLANTS[MODE][1]).length !== 2) throw new Error("plant anchor did not match exactly once — this run would measure nothing");
@@ -77,6 +84,13 @@ check("[2] a stopped one says stopped", !labels(W(1)).includes("downloading") &&
 check("[2] a csqtt server the same", labels(C()).includes("downloading") && !/\bdown\b/.test(C().props.class), [labels(C()), C().props.class]);
 N1.fetch.c1 = "no route"; N1.cmd_errors.c1 = "couldn't fetch the csqtt binary";
 check("[2] …and «download failed» when it failed, never «failed»", labels(C()).includes("download failed") && !labels(C()).includes("failed"), labels(C()));
+N1.cmd_errors.c1 = "address already in use"; Store.stats.n1.csqtt[0].active = "inactive";
+t = tags(C()).filter(x => /fail/.test(x.label));
+check("[2] one that is down for a reason of its own says that, once, whatever its download does", t.length === 1 && t[0].label === "failed" && t[0].msg === "address already in use", t);
+Store.stats.n1.csqtt[0].active = "active";
+{ const row = Store.stats.n1.csqtt[0], want = TU.csqttSwitchState("n1", "c1").want; row.line_failed = { line: want, why: "undone there" };
+  check("[2] a switch that was undone is said before a download", labels(C())[0] !== "download failed" && !labels(C()).includes("download failed"), [want, tags(C())]);
+  delete row.line_failed; }
 Store.ifaceGone["n1|w1"] = { at: Date.now() };
 check("[2] one being deleted says deleting", labels(W(0)).includes("deleting") && !labels(W(0)).includes("downloading"), labels(W(0)));
 delete Store.ifaceGone["n1|w1"];
@@ -101,7 +115,9 @@ delete Store.stats.n1.csqtt[0].ver_failed;
 
 // [4]
 const IS = SRC("iface.js"), NS = SRC("screen-nodes.js");
-check("[4] the server's page says it for a new server, one that runs, and a take-over", IS.includes('${dlWait || (active && dl !== undefined) || (adopting && dl !== undefined) ? html`<${FetchNote} f=${dl} fresh=${!active}/>`\n    : notStarted ?'));
+check("[4] the server's page says it for a new server, one that runs, and a take-over", IS.includes('${dl !== undefined ? html`<${FetchNote} f=${dl} fresh=${!active}/>`\n    : never ?'));
+check("[4] …beside the server's own error, never in its place; a wiped WDTT server that waits for Restore says its error too",
+  IS.includes("(isCsq ? !awaiting : dlWait || !!w.await_restore) ? startErr(nrec, iface)") && IS.indexOf("    ${notStarted ? html`") < IS.indexOf("    ${dl !== undefined ? html`<${FetchNote}") && IS.indexOf("    ${notStarted ? html`") > 0);
 const before = (s, a, b) => s.includes(a) && s.indexOf(b, s.indexOf(a)) > s.indexOf(a);
 check("[4] a new WDTT server the node does not report yet is no «not reported» card", before(NS, "if (dl !== undefined) return html", "const nerr = (nrec.cmd_errors || {})[ifn]"));
 check("[4] both server cards ask it before «running», «failed» and «starting»", before(NS, ": wdl !== undefined ? html`<${FetchTag} f=${wdl}", ": wcfg.stopped ?")
@@ -111,7 +127,7 @@ check("[4] …and leave the fork's tag out beside it: with both, the server's na
   && NS.includes('${cdl === undefined ? html`<${ServerForkTag} kind="csqtt"') && !/<\$\{ForkTag\}[^\n]*<\$\{FetchTag\}/.test(NS));
 
 check("[4] a csqtt server being taken over: its card says «downloading», or why it failed, not only «adopting»",
-  before(NS, '${taking && fetchOf(nrec, c.iface) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, c.iface)} fresh=${true}/>`', ": taking")
+  before(NS, '${taking && fetchOf(nrec, c.iface) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, c.iface)} fresh=${true} own=${startErr(nrec, c.iface)}/>`', ": taking")
   && before(NS, "${_cAdopting.has(ifn) && fetchOf(nrec, ifn) === undefined ? html`", ": fetchOf(nrec, ifn) !== undefined ? html`<${FetchTag}"));
 
 // [5]
@@ -119,4 +135,8 @@ N1.fetch = { c1: "" }; Store.stats.n1.csqtt[0].active = "inactive";
 Store.ifaceOp["n1|c1"] = { phase: "busy", verb: "start", started: Date.now() - 70000 };
 UI.trackIfaceOps();
 check("[5] Start on a server whose program is on its way ends without «timed out»", !Store.ifaceOp["n1|c1"], Store.ifaceOp["n1|c1"]);
+const pressed = (verb, f, active) => { N1.fetch = { c1: f }; Store.stats.n1.csqtt[0].active = active; Store.ifaceOp["n1|c1"] = { phase: "busy", verb, started: Date.now() - 1000 }; UI.trackIfaceOps();
+  const op = Store.ifaceOp["n1|c1"]; delete Store.ifaceOp["n1|c1"]; return op; };
+check("[5] …nor on one whose download failed: the card says that at once", !pressed("start", "no route", "inactive") && !pressed("restart", "no route", "inactive"));
+check("[5] …a server that runs keeps its Restart's own word", !!pressed("restart", "", "active"));
 done(MODE, MODE || "");

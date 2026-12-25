@@ -26,8 +26,7 @@ for k in [k for k in os.environ if k.lower().endswith("_proxy")]:
     os.environ.pop(k)                             # a desktop's proxy would stand between this and 127.0.0.1
 PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else ""
 PLANTS = {
-    "keeperr":  ('            snap["cmd_errors"].pop(k, None)\n', "            pass\n"),
-    "allerr":   ('            snap["cmd_errors"].pop(k, None)\n', '            snap["cmd_errors"].clear()\n'),
+    "hideerr":  ('        snap["fetch"] = {str(k): v[:300] for k', '        [snap["cmd_errors"].pop(k, None) for k in _f if isinstance(snap.get("cmd_errors"), dict)]\n        snap["fetch"] = {str(k): v[:300] for k'),
     "foprob":   (' or any((bsnap.get("fetch") or {}).values()):', ":"),
     "shape":    ("if isinstance(v, str)} if isinstance(_f, dict) else {}", "if isinstance(v, str)}"),
     "noapi":    ('(lambda f: {"fetch": f} if f else {})', "(lambda f: {})"),
@@ -103,9 +102,9 @@ try:
         return next(n for n in d["nodes"] if n["id"] == nid)
 
     section("[1] what is an error")
-    code, _ = sync("nnew", cmd_errors={"a": "downloading", "b": "no route", "c": "bad params"}, fetch={"a": "", "b": "no route"})
+    code, _ = sync("nnew", cmd_errors={"b": "address already in use", "c": "bad params"}, fetch={"a": "", "b": "no route"})
     n = shown("nnew")
-    check("what the node says of a download is in its own field alone; any other error stays", code == 200 and n["cmd_errors"] == {"c": "bad params"}, (code, n["cmd_errors"]))
+    check("a server's own error stays beside its download", code == 200 and n["cmd_errors"] == {"b": "address already in use", "c": "bad params"}, (code, n["cmd_errors"]))
     check("the screens get the field", n.get("fetch") == {"a": "", "b": "no route"}, n.get("fetch"))
     code, _ = sync("nnew", cmd_errors={"a": "x"}, fetch=["a"])
     check("a field of another shape is dropped, the snapshot taken", code == 200 and shown("nnew")["cmd_errors"] == {"a": "x"} and "fetch" not in shown("nnew"), code)
@@ -151,11 +150,11 @@ try:
     take = lambda net, ago=400: {"adopt_foreign": True, "adopt_at": int(time.time()) - ago, "listen": "0.0.0.0:460%02d" % net, "tun_addr": "10.66.%d.1/24" % net}
     WHY = "GitHub was unreachable from this node: curl: (28) timed out"
     put("nnew", csqtt={"c1": take(71), "c2": take(72)}); put("nold", csqtt={"c1": take(73)})
-    sync("nnew", fetch={"c1": "", "c2": WHY}, cmd_errors={"c2": "couldn't fetch the csqtt binary — " + WHY}); sync("nold")
+    sync("nnew", fetch={"c1": "", "c2": WHY}); sync("nold")
     kept = lambda nid, i: bool(((nodes()[nid].get("csqtt") or {}).get(i) or {}).get("adopt_foreign"))
     check("while its program downloads the panel does not give it up", kept("nnew", "c1"), nodes()["nnew"].get("csqtt"))
     check("…nor one whose download failed: the node tries it again 5 minutes later", kept("nnew", "c2"), nodes()["nnew"].get("csqtt"))
-    put("nnew", csqtt={"c2": take(72, 3700)}, proc_status={}); sync("nnew", fetch={"c2": WHY}, cmd_errors={"c2": "couldn't fetch the csqtt binary — " + WHY})
+    put("nnew", csqtt={"c2": take(72, 3700)}, proc_status={}); sync("nnew", fetch={"c2": WHY})
     ps = nodes()["nnew"].get("proc_status") or {}; said = ps.get("err", "")
     check("…after an hour it is given up, and says why, not «stop that server»", not kept("nnew", "c2") and WHY in said and "Stop it" not in said, (nodes()["nnew"].get("csqtt"), said))
     check("…in Russian too: its words are in the catalog", bool(ps.get("err_key")) and '"%s":' % ps["err_key"] in open(ROOT + "/js/lang/ru.js", encoding="utf-8").read(), ps)

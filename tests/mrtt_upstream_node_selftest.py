@@ -82,10 +82,11 @@ PLANTS = {
     "goneslot":  ("    first = not os.path.exists(binshared)\n", "    first = True\n"),
     "olderr":    ("            _csqtt_drop_old_error(iface, inst, {_line, _cur}, res[\"errors\"])\n", ""),
     "olderrmemo": (" and not (lines & set(_CSQTT_RUN_FAILED))\n", "\n"),
-    "olderrwait": ("            and not any(k[0] in lines and not str(k[1]).startswith(\"mdtt-\") and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())\n", ""),
+    "olderrwait": ("            and not any(k[0] in lines and not str(k[1]).startswith(\"mdtt-\") and time.monotonic() < t\n                        and _dl_why(_csqtt_bin_shared(k[0]), k) in (\"\", MRTT_GONE)\n                        for k, t in _CSQTT_FETCH_LATER.items())\n", ""),
+    "olderrdl":  ("                        and _dl_why(_csqtt_bin_shared(k[0]), k) in (\"\", MRTT_GONE)\n", ""),
+    "olderrgone": ("_dl_why(_csqtt_bin_shared(k[0]), k) in (\"\", MRTT_GONE)", "not _dl_why(_csqtt_bin_shared(k[0]), k)"),
     "olderryoung": ("            and _csqtt_up_s(_csqtt_main_pid(iface)) >= 5):\n", "            and _csqtt_main_pid(iface)):\n"),
-    "whyown":    ("        return _CSQTT_FETCH_WHY.get(_fk) or \"the csqtt %s", "        return \"the csqtt %s"),
-    "whyold":    ("        _CSQTT_FETCH_WHY[_fk] = _err\n", "        _CSQTT_FETCH_WHY.setdefault(_fk, _err)\n"),
+    "whyown":    ("    return why if why == MRTT_GONE else DlWait(why or", "    return DlWait(why or"),
     # 1.8.13 item 9b
     "inpass":    ('        job["thread"].start()\n    except Exception as e:', '        job["thread"].start(); job["thread"].join()\n    except Exception as e:'),
     "twice":     ("    if t is not None and t.is_alive():\n        return (None, busy)", "    if False:\n        return (None, busy)"),
@@ -93,7 +94,7 @@ PLANTS = {
     "sayagain":  ('        job.update(key=None, thread=None)     # taken or said, once', '        pass       # taken or said, once'),
     "deadtake":  ('        ok, why = False, "the download did not finish"', '        ok, why = True, "the download did not finish"'),
     "startraise": ("    except Exception as e:                    # no thread to be had", "    except ZeroDivisionError as e:                    # no thread to be had"),
-    "startkeep": ('        job.update(key=None, thread=None)\n        return (False, "could not start the download: "', '        return (False, "could not start the download: "'),
+    "startkeep": ('        job.update(key=None, thread=None)\n        return no("could not start the download: "', '        return no("could not start the download: "'),
     "noexcept":  ('        except Exception as e:\n            why = "the download stopped: " + str(e)[:120]\n', ""),
     "wrapped":   ("    if okd is None or why == MRTT_GONE: ", "    if why == MRTT_GONE: "),
 }
@@ -324,14 +325,14 @@ try:
     N._DL_JOBS.clear()
     # two new servers on one version: they share the wait, so they share its reason (review F1)
     two = lambda: [N._csqtt_install({"iface": i, "line": "mrtt", "fork": "mrtt", "ver": "mrtt-2.8"}) for i in ("csqtt1", "csqtt2")]
-    N._CSQTT_FETCH_LATER.clear(); GATE.clear(); N.run = gated_run; N._CSQTT_FETCH_WHY[("mrtt", "mrtt-2.8")] = "an older try's reason"
+    N._CSQTT_FETCH_LATER.clear(); GATE.clear(); N.run = gated_run
     e = two()
     check("two new servers, one download: both say it is downloading, neither that it failed, and neither waits 5 minutes for it",
           e == [N.MRTT_DL_BUSY] * 2 and not N._CSQTT_FETCH_LATER, (e, N._CSQTT_FETCH_LATER))
     N.NODE_ERRORS.update(csqtt1=e[0], csqtt2=e[1])   # as the main loop keeps them
     GATE.set(); ended(slot); N.run = fake_run
     e = two()
-    check("…it ends, the version removed and nothing newer to take: both say so", e == [N.MRTT_GONE] * 2, e)
+    check("…it ends, the version removed and nothing newer to take: both say so, as an error of their own", e == [N.MRTT_GONE] * 2 and not any(isinstance(x, N.DlWait) for x in e), e)
     N.NODE_ERRORS.clear(); N._CSQTT_FETCH_LATER.clear(); N._DL_JOBS.clear()
 
     print("\n[2] D6 a build that does not stay up — docker")
@@ -396,6 +397,11 @@ try:
     N.reconcile_csqtt(want)
     N.NODE_ERRORS["lo"] = "old"; N._CSQTT_FETCH_LATER[("mrtt", "mrtt-9.1")] = time.monotonic() + 60; N.reconcile_csqtt(want)
     check("an error is kept while a fetch of the server's line waits for its next try", N.NODE_ERRORS.get("lo") == "old", N.NODE_ERRORS)
+    lk = ("mrtt", "mrtt-9.1"); ls = N._csqtt_bin_shared("mrtt"); N._DL_JOBS[ls] = {"key": None, "thread": None, "err": "", "got": "", "failed": (lk, N.MRTT_GONE)}; N.reconcile_csqtt(want)
+    check("…also when that fetch found the version removed by its author", N.NODE_ERRORS.get("lo") == "old", N.NODE_ERRORS)
+    N._DL_JOBS[ls]["failed"] = (lk, "curl: (28) timed out"); N.reconcile_csqtt(want)
+    check("…a download that failed is no error of the server's: it keeps none (1.8.14 card 17)", "lo" not in N.NODE_ERRORS, N.NODE_ERRORS)
+    N._DL_JOBS.pop(ls); N.NODE_ERRORS["lo"] = "old"
     N._CSQTT_FETCH_LATER.clear(); young, N._csqtt_up_s = N._csqtt_up_s, lambda pid: 2.0 if pid else 0.0; N.reconcile_csqtt(want)
     check("…and until the server has been up 5 s", N.NODE_ERRORS.get("lo") == "old", N.NODE_ERRORS)
     N._csqtt_up_s = young; N.reconcile_csqtt(want)

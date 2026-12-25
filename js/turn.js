@@ -1596,14 +1596,16 @@ export const nodeErrText = e => e === MRTT_GONE ? T("The author of MRTT removed 
 // Why a server that should run does not, or "": the node's error for it — not while its node downloads MRTT, which ends by itself
 export const startErr = (nrec, iface) => { const e = ((nrec || {}).cmd_errors || {})[iface] || ""; return e === MRTT_DL_BUSY ? "" : nodeErrText(e); };
 // A program on its way to the node (1.8.14 card 17, swg-noded's `fetch`): undefined = none, "" = it downloads, else why the last
-// try failed. The node says it only when its program is what it waits for: one that is down for a reason of its own is not in it.
-// `key` = a server's interface or a proxy's service. `fresh` = a new one, which waits for it; one that runs goes on.
+// try failed. `key` = a server's interface or a proxy's service. `fresh` = a new one, which waits for it; one that runs goes on.
+// `own` = the server's own error, a fact beside it: a card has room for one tag, and one that is down for a reason of its own says that;
+// its page says both.
 export const fetchOf = (nrec, key) => ((nrec || {}).fetch || {})[key];
 const fetchText = (fresh, turn) => turn ? T("The node is downloading this proxy. It starts by itself when the download is done.")
   : fresh ? T("The node is downloading this server. It starts by itself when the download is done.")
   : T("The node is downloading the new version. Until then the server runs the old one and clients stay connected.");
-export function FetchTag({ f, fresh, turn }) {
+export function FetchTag({ f, fresh, turn, own }) {
   return f === undefined ? null
+    : own && fresh ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("tag|failed")} msg=${own} title=${T("Command failed on the node")}/>`
     : f === "" ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|downloading")} title=${fetchText(fresh, turn)}/>`
     : html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|download failed")} msg=${f} title=${T("The node tries again every 5 minutes")}/>`;
 }
@@ -2218,10 +2220,10 @@ export function WdttCard({ node, w, reorder }) {
     : _wopTag ? _wopTag
     : restoring ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label="restoring…" title=${T("Restoring the vaulted server identity")}/>`
     : awaiting ? html`<${StatusTag} cls="tg-busy del" icon="shield" label=${T("Restore")} title=${T("A vaulted identity exists — restore it to bring this server back with its original key")}/>`
-    : dl !== undefined ? html`<${FetchTag} f=${dl} fresh=${!active}/>`
-    : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: forkLabel(sw.want) })}/>`
     : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to {v1} failed", { v1: forkLabel(sw.want) })} msg=${sw.failed.why || ""}/>`
     : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run {v1} — update the node", { v1: forkLabel(sw.want) })}/>`
+    : dl !== undefined ? html`<${FetchTag} f=${dl} fresh=${!active} own=${startErr(nrec, w.iface)}/>`
+    : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: forkLabel(sw.want) })}/>`
     : active ? null   // healthy → no persistent tag (matches normal turn/interface cards; reuse the standard status vocabulary)
     // STOPPED BY THE OPERATOR is not a stage of starting. Without this branch the card fell through to
     // "starting" and sat there for good — beside its own Start button, which only appears when it is stopped.
@@ -2970,10 +2972,10 @@ export function CsqttCard({ node, c, reorder }) {
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : work ? work
     : _opTag ? _opTag
-    : dl !== undefined ? html`<${FetchTag} f=${dl} fresh=${!active}/>`
-    : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: csqttLineName(sw.want) })}/>`
     : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to {v1} failed", { v1: csqttLineName(sw.want) })} msg=${sw.failed.why || ""}/>`
     : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run {v1} — update the node", { v1: csqttLineName(sw.want) })}/>`
+    : dl !== undefined ? html`<${FetchTag} f=${dl} fresh=${!active} own=${startErr(nrec, c.iface)}/>`
+    : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: csqttLineName(sw.want) })}/>`
     : active ? null
     : cstopped ? html`<span class="tg-off" title=${T("Stopped from the panel — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
     : startErr(nrec, c.iface) ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("tag|failed")} msg=${startErr(nrec, c.iface)} title=${T("Command failed on the node")}/>`

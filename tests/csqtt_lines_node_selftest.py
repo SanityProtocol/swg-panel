@@ -92,12 +92,11 @@ PLANTS = {   # name: (section, anchor, replacement)
     "budget": (("[12]", "[22]", "[25]"), "                        _CSQTT_FETCH_LATER[(_line, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S", "                        pass"),
     "buildbackoff": ("[23]", "\n                        and time.monotonic() >= _CSQTT_FETCH_LATER.get((_cur, _run_ver), 0)):   # FN-2(c): as a switch waits", "):"),
     "dl-direct": ("[24]", 'err, tmp = "", dest + ".dl"', 'err, tmp = "", dest'),
-    "csq-install": ("[25]", '    if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n        return _CSQTT_FETCH_WHY.get(_fk) or', '    if False:\n        return _CSQTT_FETCH_WHY.get(_fk) or'),
-    "csq-switchwhy": ("[25]", "                        _CSQTT_FETCH_WHY[(_line, _want_ver)] = err\n", ""),
+    "csq-install": ("[25]", '    if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n        return _dl_later(binshared, _fk)', '    if False:\n        return _dl_later(binshared, _fk)'),
     "csq-reconf": ("[25]", "    _err = _csqtt_have_bin(inst)             # same-arch", "    _err = \"\"             # same-arch"),
     "csq-restart": ("[25]", '                    _CSQTT_FETCH_LATER.pop((_csqtt_line_of(inst), (inst.get("ver") or "").strip()), None)\n', "                    pass\n"),
-    "wdtt-install": ("[26]", '        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n            return _CSQTT_FETCH_WHY.get(_fk) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _want_ver or "current")', '        if False:\n            return _CSQTT_FETCH_WHY.get(_fk) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _want_ver or "current")'),
-    "wdtt-reconf": ("[26]", '        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n            return _CSQTT_FETCH_WHY.get(_fk) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _fk[1] or "current")', '        if False:\n            return _CSQTT_FETCH_WHY.get(_fk) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _fk[1] or "current")'),
+    "wdtt-install": ("[26]", '    if time.monotonic() < _CSQTT_FETCH_LATER.get(key, 0):\n        return _dl_later(binshared, key)', '    if False:\n        return _dl_later(binshared, key)'),
+    "wdtt-reconf": ("[26]", "    _err = _wdtt_have_bin(inst)                             # fork swap", '    _err = ""                             # fork swap'),
     "restartretry": ("[22]", "                    _CSQTT_FETCH_LATER.pop((_line, _want_ver), None)", "                    pass"),
     "starve": ("[12]", "                    # (line, build) is marked, so ten servers asking for one unfetchable build walk the mirrors once.\n                    _sw_pass[0] = _switched = (not err) or _memo", "                    # (line, build) is marked, so ten servers asking for one unfetchable build walk the mirrors once.\n                    _switched = (not err) or _memo; _sw_pass[0] = True"),
     "markerkeep": ("[20]", "                if not err and _cut:\n                    _csqtt_cut_clear(iface)", "                if _cut:\n                    _csqtt_cut_clear(iface)"),
@@ -639,15 +638,15 @@ try:
         sync(N.reconcile_csqtt, dict(w25(ver="2.5.0-9"), csqttnew2=want("csqttnew2", line="2.5", ver="2.5.0-9", listen="0.0.0.0:46026",
                                                                         tun_addr="10.66.26.1/24")))
         check("two new servers asking for one unfetchable build: one walk", len(FETCHED) == 1, FETCHED)
-        # the wait a failed SWITCH sets carries that switch's reason, never an earlier fetch's (1.8.14 mrtt-gone-release F5)
+        # the wait a failed SWITCH sets holds for a new server too; the reason is the download's own (1.8.14 card 17), never this server's error
         N._csqtt_relink(N._csqtt_dir("lo") + "/server", N._csqtt_bin_shared("2.1")); N._csqtt_write_ver("2.1.9-3", "2.1")
         record(lo=dict(rec_lo, line="2.1")); SWITCH_RESULT[0] = ("the switch's fetch failed", False)
-        del FETCHED[:], SWITCHES[:]; N._CSQTT_FETCH_LATER.clear(); N._CSQTT_FETCH_WHY[("2.5", "2.5.0-10")] = "an earlier fetch's reason"
+        del FETCHED[:], SWITCHES[:]; N._CSQTT_FETCH_LATER.clear()
         sync(N.reconcile_csqtt, {"lo": want("lo", line="2.5", ver="2.5.0-10"), "csqttnew3": want("csqttnew3", line="2.5", ver="2.5.0-10",
                                  listen="0.0.0.0:46027", tun_addr="10.66.27.1/24")})
-        check("a new server waiting on a failed switch's fetch is given that fetch's reason, not an earlier one's",
-              len(SWITCHES) == 1 and not FETCHED and N.NODE_ERRORS.get("csqttnew3") == "the switch's fetch failed", (SWITCHES, FETCHED, N.NODE_ERRORS))
-        SWITCH_RESULT[0] = ("", False); N._CSQTT_FETCH_LATER.clear(); N._CSQTT_FETCH_WHY.clear()
+        check("a new server waiting on a failed switch's fetch walks nothing, and that is no error of its own",
+              len(SWITCHES) == 1 and not FETCHED and "csqttnew3" not in N.NODE_ERRORS, (SWITCHES, FETCHED, N.NODE_ERRORS))
+        SWITCH_RESULT[0] = ("", False); N._CSQTT_FETCH_LATER.clear()
         # a present server whose line's binary is gone (its stamp left, its link on no slot this box knows — an arch move),
         # its env drifted: every sync reconfigures it, and the reconfigure's self-heal fetches
         _odd = os.path.join(TMP, "moved", "csqtt-server"); os.makedirs(os.path.dirname(_odd), exist_ok=True)

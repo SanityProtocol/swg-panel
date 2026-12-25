@@ -1740,7 +1740,6 @@ export function trackIfaceOps() {
     if (IFOP_PANEL.has(op.verb)) continue;   // panel-side: settled by its own handler, not by watching the node
     const cut = key.indexOf("|"); const node = key.slice(0, cut), iface = key.slice(cut + 1);
     const nrec = (Store.nodes || []).find(n => n.id === node) || {};
-    if (op.verb === "start" && (nrec.fetch || {})[iface] === "") { delete Store.ifaceOp[key]; continue; }   // its program is on its way: the card says so, never «timed out» (card 17)
     // WDTT lives in snap.wdtt, csqtt in snap.csqtt — not snap.interfaces. ⚠️ csqtt was read from snap.interfaces, where it is
     // not: nothing read as "up", so a Start said "Started" at once and the page offered Start again while the node was still
     // bringing it up (operator, 2026-10-29)
@@ -1750,6 +1749,8 @@ export function trackIfaceOps() {
       ? { down: _wSnap.active !== "active" && !_wSnap.stopped, stopped: !!_wSnap.stopped }   // active state from the WDTT readback
       : (((Store.stats[node] || {}).interfaces || {})[iface] || {});
     const down = !!istate.down, stopped = !!istate.stopped, notup = down || stopped;   // a stopped iface reports `stopped`, not `down`
+    // a server that is not up and waits for its program, or tries again to get it (card 17): the card says which, never «timed out»
+    if ((notup || !_wSnap) && op.verb !== "stop" && (nrec.fetch || {})[iface] !== undefined) { delete Store.ifaceOp[key]; continue; }
     const cerr = (nrec.cmd_errors || {})[iface];
     const starting = (nrec.starting || []).includes(iface);   // panel requests still queued (cleared once the snapshot reflects)
     const stopping = (nrec.stopping || []).includes(iface);

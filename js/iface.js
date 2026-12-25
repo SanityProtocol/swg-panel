@@ -870,7 +870,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   // MRTT_DL_BUSY's fixed words): not «never created» and not «gone from the box» — it comes up by itself once the download is in.
   // …whether its node reports it yet or not (a server whose install waits IS reported, not up)
   const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface);
-  const dlWait = !adopting && !active && dl !== undefined && (!w.await_restore || (nrec.wdtt_restoring || []).includes(iface));
+  const dlWait = !adopting && !active && dl !== undefined;
   const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);   // while its box is worked on it is not gone, it is not back yet
   const stopped = !!cfg.stopped;
   // The node REFUSED to install this one (no binary for the fork, bad params) — it never existed, so there is
@@ -881,7 +881,8 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   // csqtt derives every client credential from the panel-owned password — there is no server keypair to escrow,
   // so a missing csqtt server is never "restorable", only recreatable from panel state (which self-heals).
   const restorableK = !isCsq && !!((nrec.wdtt_vault || {})[iface]);
-  const notStarted = isCsq && !active && !stopped && !adopting && !awaiting && !never && !dlWait ? startErr(nrec, iface) : "";   // reported, not up, and the node said why
+  // reported, not up, and the node said why — beside a download too, and beside the choice a wiped server waits for: each is a fact of its own
+  const notStarted = !active && !stopped && !adopting && !never && (isCsq ? !awaiting : dlWait || !!w.await_restore) ? startErr(nrec, iface) : "";
   const notup = !active && !awaiting;   // stopped / starting → offer Start; else Stop + Restart
   const restoring = (nrec.wdtt_restoring || []).includes(iface);
   const restorable = restorableK;
@@ -910,8 +911,8 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
     ${adopting && failErr   /* the attempt failed and the node retries: say why and how it ends — never "never created" or Remove here */
       ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.", { err: failErr })}</span></div>`
       : adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and devices. Its controls stay disabled until that finishes.")}</span></div>` : null}
-    ${dlWait || (active && dl !== undefined) || (adopting && dl !== undefined) ? html`<${FetchNote} f=${dl} fresh=${!active}/>`
-    : notStarted ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node could not start this server: *{err}*", { err: notStarted })}</span></div>`
+    ${notStarted ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node could not start this server: *{err}*", { err: notStarted })}</span></div>` : null}
+    ${dl !== undefined ? html`<${FetchNote} f=${dl} fresh=${!active}/>`
     : never ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.", { err: failErr })}
       ${roWhy ? null : html`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary danger" onClick=${() => openModal(isCsq ? html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>` : html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/> ${T("Remove this server")}</button></div>`}</span></div>`
     : awaiting ? html`<div class="notice warn"><${Ic} i="shield"/><span>${missing ? T("This node isn't reporting this server — it's gone from the box (a rebuild, or a node running a build without WDTT support).") : T("This server was wiped.")} ${restorable

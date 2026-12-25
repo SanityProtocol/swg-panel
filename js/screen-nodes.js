@@ -629,7 +629,7 @@ export function NodeDetail({ node: rawName }) {
           const ifn0 = ifn;   // T-23: the card names the SERVER, not its fork's product name
           const dl = wc.stopped ? undefined : fetchOf(nrec, ifn);
           if (dl !== undefined) return html`<a class="ifcard down" key=${"wdtt-dl:" + ifn} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)}>
-            <div class="ifcard-top"><span class="iftype wdtt">WDTT</span><span class="ifname">${ifn}</span><span class="grow"></span><${FetchTag} f=${dl} fresh=${true}/></div>
+            <div class="ifcard-top"><span class="iftype wdtt">WDTT</span><span class="ifname">${ifn}</span><span class="grow"></span><${FetchTag} f=${dl} fresh=${true} own=${startErr(nrec, ifn)}/></div>
             <div class="ifcard-rows">
               <div class="ifrow"><span class="l">${T("Listen (local)")}</span><span class="r addr">${ifn}${dtls ? ":" + dtls : ""}</span></div>
               <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${wc.wg_addr || "—"}</span></div>
@@ -777,7 +777,7 @@ export function NodeDetail({ node: rawName }) {
           <div class="ifcard-top"><span class="iftype csqtt">CSQTT</span><span class="ifname">${c.iface}</span><span class="grow"></span>
             ${(taking || edBlocked) ? null : html`<button class="mi-restore" title=${T("Adopt this csqtt server — its devices are kept and imported")}
               onClick=${e => { e.preventDefault(); e.stopPropagation(); openModal(html`<${AdoptCsqttSheet} node=${name} c=${c}/>`); }}><${Ic} i="plus"/> ${T("Take over")}</button>`}
-            ${taking && fetchOf(nrec, c.iface) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, c.iface)} fresh=${true}/>`
+            ${taking && fetchOf(nrec, c.iface) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, c.iface)} fresh=${true} own=${startErr(nrec, c.iface)}/>`
               : taking
               ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("Taking it over — the node applies this on its next sync")}/>`
               : html`<span class=${"tg " + "tg-ign"} title=${c.container ? T("Another program owns this interface — it runs in its own container") : T("Another program is running this server — taking it over stops it first")}><${Ic} i="warn"/>${T("tag|alien")}</span>`}</div>
@@ -897,7 +897,7 @@ export function NodeDetail({ node: rawName }) {
                    all. Below it the label only appeared on `nixos`'s INACTIVE pair, where it replaced a
                    "starting" that would never end — true, but the smaller half of the same fact. */
                 : !(nrec.wdtt_cfg || {})[w.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "WDTT" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
-                : wdl !== undefined ? html`<${FetchTag} f=${wdl} fresh=${!active}/>`
+                : wdl !== undefined ? html`<${FetchTag} f=${wdl} fresh=${!active} own=${startErr(nrec, w.iface)}/>`
                 : active ? null
                 : wcfg.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
                 : html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|starting")}</span>`}</div>
@@ -927,7 +927,7 @@ export function NodeDetail({ node: rawName }) {
           <div class="ifcard-top"><span class="iftype csqtt">CSQTT</span><span class="ifname">${(cc.title || "").trim() || ifn}</span><span class="grow"></span>
             ${_cAdopting.has(ifn) && fetchOf(nrec, ifn) === undefined ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("The node applies the take-over on its next sync")}/>`
               : cc.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
-              : fetchOf(nrec, ifn) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, ifn)} fresh=${true}/>`
+              : fetchOf(nrec, ifn) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, ifn)} fresh=${true} own=${startErr(nrec, ifn)}/>`
               : html`<${StatusTag} cls="tg tg-pending" icon="clock" label="starting" title=${T("The node brings it up on its next sync")}/>`}</div>
           <div class="ifcard-rows">
             <div class="ifrow"><span class="l">${T("Listen (local)")}</span><span class="r addr">${ifn + (portOf(cc.listen) ? ":" + portOf(cc.listen) : "")}</span></div>
@@ -961,7 +961,7 @@ export function NodeDetail({ node: rawName }) {
                 ? cwork
                 : _copTag ? _copTag
                 : !(nrec.csqtt_cfg || {})[c.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "csqtt" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
-                : cdl !== undefined ? html`<${FetchTag} f=${cdl} fresh=${!active}/>`
+                : cdl !== undefined ? html`<${FetchTag} f=${cdl} fresh=${!active} own=${startErr(nrec, c.iface)}/>`
                 : active ? null
                 : ccfg.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
                 : startErr(nrec, c.iface) ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("tag|failed")} msg=${startErr(nrec, c.iface)} title=${T("Command failed on the node")}/>`

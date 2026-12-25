@@ -24541,13 +24541,10 @@ def _snap_sanitise(snap, nid=""):
             _SNAP_SAID.add((nid, field))
             log(LOG_WARNING, "node %s: snapshot field %r is %s, not %s — ignored", nid or "?", field, got, want)
     # The programs on their way to a node (1.8.14 card 17): server or proxy -> "" while one downloads, else why the last try failed.
-    # The node names one here only when its error, if it has one, speaks of that download (swg-noded _fetch_state). Those words are in
-    # cmd_errors for a 1.8.13 panel, and leave here: every reader below finds a download in `fetch` and any other error in cmd_errors.
+    # A server's own error stands beside it in cmd_errors: both hold, and neither is taken out for the other.
     _f = snap.get("fetch")
     if _f is not None:
-        snap["fetch"] = _f = {str(k): v[:300] for k, v in _f.items() if isinstance(v, str)} if isinstance(_f, dict) else {}
-        for k in (_f if isinstance(snap.get("cmd_errors"), dict) else ()):
-            snap["cmd_errors"].pop(k, None)
+        snap["fetch"] = {str(k): v[:300] for k, v in _f.items() if isinstance(v, str)} if isinstance(_f, dict) else {}
     for blk in (snap.get("interfaces") or {}).values():
         if blk.get("meta") and not isinstance(blk["meta"], dict):
             _said("interfaces.*.meta", type(blk.pop("meta")).__name__, "dict")

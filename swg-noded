@@ -24243,21 +24243,35 @@ def _turn_panel_fetch(owner, tag, arch, dest, want):
 # In the pass, a slow one held every sync: the node read offline, and a block or a new device waited for its end. One job for
 # each SLOT (the file a program lives in), so servers of one kind share a download: the pass starts it, goes on, and on a later
 # pass takes the finished file into the slot, where everything after that (stamp, restart, stay-up check) runs as before.
-DL_BUSY = "downloading — it starts by itself when the download is done"
+class DlWait(str):
+    """An answer about a program's download, under way or failed (it is tried again), and never about the server that waits for it.
+    A pass that gets one says nothing: the card has it from the download itself (_fetch_state), beside any error of the server's."""
+
+DL_BUSY = DlWait("downloading — it starts by itself when the download is done")
 TURN_KEEPS = "the panel's mirror did not have it"   # a new proxy's fork is here already: it runs that build
 DL_PAUSE_S = 3     # between the tries of one address
 _DL_JOBS = {}      # slot -> {"key", "thread", "err", "got", "failed": (key, why)}
-# …and the reasons of the failed ones are in _CSQTT_FETCH_WHY, by key: every server that waits for that program says the same
-_DL_PART = {}      # an unfinished file, one for each address -> that address: only that one goes on, and only in this noded's life
+_DL_PART = {}      # an unfinished file, one for each address -> [that address, its size when the last walk began, walks that brought nothing]
 _FETCH_WATCH = {"csqtt": {}, "wdtt": {}, "turn": {}}   # what each reconciler's last pass waits for: server or proxy -> [(slot, key)]
 
 def _dl_busy(why):
     """Is this answer «it is downloading», not a failure?"""
     return why in (DL_BUSY, MRTT_DL_BUSY)
 
-def _dl_said(error):
-    """Does this error of a server speak of a download, under way or failed, and not of the server itself?"""
-    return any(w and w in error for w in (DL_BUSY, MRTT_DL_BUSY, *_CSQTT_FETCH_WHY.values()))
+def _dl_why(slot, key):
+    """Why the last download of this program failed, "" when it did not."""
+    bad = (_DL_JOBS.get(slot) or {}).get("failed") or ("", "")
+    return bad[1] if bad[0] == key else ""
+
+def _dl_later(slot, key):
+    """What a pass gets between two tries of a failed download. A version its author removed is the server's own error: no try helps."""
+    why = _dl_why(slot, key)
+    return why if why == MRTT_GONE else DlWait(why or "the program could not be downloaded a moment ago — tried again within 5 minutes")
+
+def _srv_err(res, iface, err, head=""):
+    """A pass's error for this server. The answer of a download is none."""
+    if not isinstance(err, DlWait):
+        res["errors"].append(iface + ": " + head + err)
 
 def _dl_get(slot, key, walk, busy=DL_BUSY, first=False):
     """The program `key` names → `slot`, never waiting for the network: (True, <the version walk() says it took, "" = the asked
@@ -24266,21 +24280,25 @@ def _dl_get(slot, key, walk, busy=DL_BUSY, first=False):
     walk(tmp) does the whole way, mirror then GitHub, on the job's own thread → (True, version or "") | (False, why).
     `first`: no program is here yet, so another version than the asked one may be taken (MRTT, _mrtt_walk)."""
     job, bg = _DL_JOBS.setdefault(slot, {"key": None, "thread": None, "err": "", "got": "", "failed": None}), slot + ".bg"
+    def no(why):                              # every failure is kept here, for _fetch_state: nothing else tells of it
+        job["failed"] = (key, why)
+        if why != TURN_KEEPS:
+            log(LOG_WARNING, "fetch: %s: %s", slot, why)
+        return (False, why)
     t = job["thread"]
     if t is not None and t.is_alive():
         return (None, busy)                   # this program's, or another version's: it ends first
     if t is not None and job["key"] == key:
         job.update(key=None, thread=None)     # taken or said, once: a second caller finds the slot filled, or starts anew
         if job["err"]:
-            job["failed"] = (key, job["err"])
-            return (False, job["err"])
+            return no(job["err"])
         if job["got"] and not first:          # the newest came for an empty slot, and the slot was filled meanwhile
             with contextlib.suppress(OSError): os.remove(bg)
-            return (False, MRTT_GONE)
+            return no(MRTT_GONE)
         try:
             os.replace(bg, slot)
         except OSError as e:
-            return (False, "could not put the downloaded program in place: " + str(e)[:120])
+            return no("could not put the downloaded program in place: " + str(e)[:120])
         return (True, job["got"])
     def go():
         ok, why = False, "the download did not finish"   # a thread that dies is a failure, never a take of a .bg left before
@@ -24296,16 +24314,21 @@ def _dl_get(slot, key, walk, busy=DL_BUSY, first=False):
         job["thread"].start()
     except Exception as e:                    # no thread to be had: no job either (a job is a thread that ran) — said, tried again
         job.update(key=None, thread=None)
-        return (False, "could not start the download: " + str(e)[:120])
+        return no("could not start the download: " + str(e)[:120])
     return (None, busy)
 
 def _dl_curl(url, tmp, *more):
     """One address → tmp, for a download nothing waits on: "" or why not. No limit a slow line cannot meet — curl stops when it
     stays under 1,000 B/s for 60 s, or after an hour. A cut one goes on where it stopped: here up to 3 times, and on the next
     walk (the same address, this noded's life; a file a noded before this one left says nothing about its release)."""
-    if _DL_PART.get(tmp) != url:
+    part, size = _DL_PART.get(tmp), 0
+    with contextlib.suppress(OSError): size = os.path.getsize(tmp)
+    if part and part[0] == url:
+        part[2] = part[2] + 1 if size <= part[1] else 0
+        part[1] = size
+    if not part or part[0] != url or part[2] >= 3:   # three walks brought nothing: it may refuse only the REST of a file
         with contextlib.suppress(OSError): os.remove(tmp)
-    _DL_PART[tmp] = url
+        _DL_PART[tmp] = [url, 0, 0]
     for n in range(4):
         if n:
             time.sleep(DL_PAUSE_S)
@@ -24314,11 +24337,8 @@ def _dl_curl(url, tmp, *more):
         if r.returncode == 0:
             _DL_PART.pop(tmp, None)
             return ""
-        # 429, 5xx: it answers later, so what is here stays. A 5xx to a walk's last try too may be its answer to every request for
-        # the REST of a file: the next walk starts anew
-        code = (r.stdout or "").strip()[-3:]
-        later = r.returncode == 22 and (code == "429" or (code[:1] == "5" and n < 3))
-        if r.returncode in (22, 33, 36) and not later:   # refused, or it cannot go on from the middle there: from the start
+        code = (r.stdout or "").strip()[-3:]          # 429, 5xx: it answers later, so what is here stays
+        if r.returncode in (33, 36) or (r.returncode == 22 and code[:1] == "4" and code != "429"):   # it cannot go on from the middle, or refuses
             with contextlib.suppress(OSError): os.remove(tmp)
     return (r.stderr or "").strip().replace("\n", " ")[:120] or "curl exit %d" % r.returncode
 
@@ -24354,14 +24374,12 @@ def _dl_direct(urls, dest, want, what):
 
 def _fetch_state():
     """What the panel shows beside a server or a proxy whose program is on its way: name -> "" while it downloads (or waits to be
-    taken), or why the last try failed, until the next one. One whose error speaks of something else is not in it: that is its
-    reason, not the download. Only this place decides it — the panel and its pages read the field. A version its author removed has
-    words of its own (MRTT_GONE); a new proxy that runs what the node has (TURN_KEEPS) has not failed."""
+    taken), or why the last try failed, until the next one. From the downloads alone: a server's own error stands beside it in
+    NODE_ERRORS, and neither hides the other. A version its author removed is such an error (MRTT_GONE); a new proxy that runs what
+    the node has (TURN_KEEPS) has not failed."""
     out = {}
     for names in _FETCH_WATCH.values():
         for name, waits in names.items():
-            if name in NODE_ERRORS and not _dl_said(NODE_ERRORS[name]):
-                continue
             for slot, key in waits:
                 job = _DL_JOBS.get(slot) or {}
                 t, bad = job.get("thread"), job.get("failed") or (job.get("key"), job.get("err"))   # said by a pass, or not yet
@@ -24963,7 +24981,7 @@ def _turn_fetch(svc, req):
     key = ("turn:" + fork, owner + "@" + tag)
     _FETCH_WATCH["turn"][svc] = [(slot, key)]
     if time.monotonic() < _CSQTT_FETCH_LATER.get(key, 0):
-        return "" if here else _CSQTT_FETCH_WHY.get(key) or "the program could not be downloaded a moment ago — tried again within 5 minutes"
+        return "" if here else _dl_later(slot, key)
     def walk(tmp):
         t = tag or _turn_resolve_tag(owner)
         if _turn_panel_fetch(owner, t, arch, tmp, want):
@@ -24979,8 +24997,7 @@ def _turn_fetch(svc, req):
     if ok is None:
         return why
     _CSQTT_FETCH_LATER[key] = time.monotonic() + CSQTT_FETCH_RETRY_S
-    _CSQTT_FETCH_WHY[key] = why
-    return "" if here else why
+    return "" if here else DlWait(why)
 
 def _turn_install(svc, req, here=False):
     """Install a new turn-proxy: download the fork's prebuilt binary, write the systemd unit, enable
@@ -25085,12 +25102,7 @@ def apply_turn(turn, turn_onboard):
         try:
             act = req.get("action")
             if act == "install":              # its program first, beside the pass; the request stays open meanwhile (card 17)
-                err = _turn_fetch(svc, req)
-                if err:
-                    if _dl_busy(err):
-                        NODE_ERRORS.pop(svc, None)
-                    elif NODE_ERRORS.get(svc) != err:
-                        fail(svc, err)        # said once, kept until the next try
+                if _turn_fetch(svc, req):
                     continue
             if TURN_DOCKER:                                   # ── container model ──
                 if act == "install":
@@ -26052,9 +26064,9 @@ def _wdtt_fetch_bin(fork, inst, binshared, ver=None):
         return ""
     if okd is None:
         return why
-    return ("couldn't fetch the " + fork + " WDTT binary for " + arch + (" " + v if v else "")
-            + " — the panel's mirror had none, and " + why
-            + ". If GitHub is blocked here, set SWG_TURN_MIRROR on the panel to a proxy you trust.")
+    return DlWait("couldn't fetch the " + fork + " WDTT binary for " + arch + (" " + v if v else "")
+                  + " — the panel's mirror had none, and " + why
+                  + ". If GitHub is blocked here, set SWG_TURN_MIRROR on the panel to a proxy you trust.")
 
 def _wdtt_ver_path(fork):   # the installed build version, alongside the shared per-fork binary
     return os.path.dirname(_wdtt_bin_shared(fork)) + "/version.txt"
@@ -26466,6 +26478,23 @@ def _wdtt_adopt_seed(inst):
     _WDTT_HOSTPROC["at"] = 0.0
     return ""
 
+def _wdtt_have_bin(inst):
+    """As _csqtt_have_bin: the program of this server's fork is in its slot. '' when it is there, else what the server waits for."""
+    fork = _wdtt_fork(inst); binshared = _wdtt_bin_shared(fork); ver = (inst.get("ver") or "").strip()
+    if os.path.exists(binshared):
+        return ""
+    key = ("wdtt:" + fork, ver)                               # a failed fetch waits, as csqtt's (1.8.9 qualification NODED-3)
+    if time.monotonic() < _CSQTT_FETCH_LATER.get(key, 0):
+        return _dl_later(binshared, key)
+    err = _wdtt_fetch_bin(fork, inst, binshared, ver=ver)
+    if err and not _dl_busy(err):
+        _CSQTT_FETCH_LATER[key] = time.monotonic() + CSQTT_FETCH_RETRY_S
+    if not err and not os.path.exists(binshared):
+        return "WDTT binary missing after a reportedly successful fetch — check free space on " + os.path.dirname(binshared)
+    if not err:
+        _wdtt_write_ver(fork, ver)                            # stamp the build version for the version board + rollback
+    return err
+
 def _wdtt_install(inst):
     """Install a WDTT instance: place the binary (panel mirror, shared per-arch), lay down the config-dir (binary
     symlink + wdtt.env + desired.json + optional vault-restore key), then start it — bare-metal via a systemd unit,
@@ -26485,20 +26514,9 @@ def _wdtt_install(inst):
     iface = inst["iface"]; cfgdir = _wdtt_dir(iface); svc = _wdtt_svc(iface)
     fork = _wdtt_fork(inst)
     binshared = _wdtt_bin_shared(fork); binp = cfgdir + "/server"
-    _want_ver = (inst.get("ver") or "").strip()
-    if not os.path.exists(binshared):
-        _fk = ("wdtt:" + fork, _want_ver)                     # a failed fetch waits, as _csqtt_install's (1.8.9 qualification NODED-3)
-        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):
-            return _CSQTT_FETCH_WHY.get(_fk) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _want_ver or "current")
-        _e = _wdtt_fetch_bin(fork, inst, binshared, ver=_want_ver)
-        if _dl_busy(_e):
-            return _e
-        if _e:
-            _CSQTT_FETCH_LATER[_fk] = time.monotonic() + CSQTT_FETCH_RETRY_S; _CSQTT_FETCH_WHY[_fk] = _e
-            return _e
-        if not os.path.exists(binshared):
-            return "WDTT binary missing after a reportedly successful fetch — check free space on " + os.path.dirname(binshared)
-        _wdtt_write_ver(fork, _want_ver)                       # stamp the build version for the version board + rollback
+    _err = _wdtt_have_bin(inst)
+    if _err:
+        return _err
     # Config-dir (symlink + env + desired.json + optional vault-restore key) — native os writes, both run-models.
     # A vault restore lays down the ORIGINAL server keypair BEFORE first start so the instance comes back with its
     # blessed identity (WDTT reuses an existing wg-keys.dat rather than minting) — GETCONF'd clients keep working.
@@ -26597,18 +26615,9 @@ def _wdtt_reconfigure(inst):
     iface = inst["iface"]; cfgdir = _wdtt_dir(iface); svc = _wdtt_svc(iface)
     fork = _wdtt_fork(inst)
     binshared = _wdtt_bin_shared(fork); binp = cfgdir + "/server"
-    if not os.path.exists(binshared):                       # fork swap → fetch the new fork's binary from the mirror
-        _fk = ("wdtt:" + fork, (inst.get("ver") or "").strip())   # a failed fetch waits, as _csqtt_install's (NODED-3)
-        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):
-            return _CSQTT_FETCH_WHY.get(_fk) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _fk[1] or "current")
-        _e = _wdtt_fetch_bin(fork, inst, binshared)
-        if _dl_busy(_e):
-            return _e
-        if _e:
-            _CSQTT_FETCH_LATER[_fk] = time.monotonic() + CSQTT_FETCH_RETRY_S; _CSQTT_FETCH_WHY[_fk] = _e
-            return _e
-        if not os.path.exists(binshared):
-            return "WDTT binary missing after a reportedly successful fetch — check free space on " + os.path.dirname(binshared)
+    _err = _wdtt_have_bin(inst)                             # fork swap → fetch the new fork's binary from the mirror
+    if _err:
+        return _err
     # Rewrite the config-dir (symlink/env/desired) natively — wg-keys.dat is untouched (identity → pubkey stable), and
     # desired.json is rewritten with the SAME current password set (idempotent; matches the docker path). Partial write
     # raises before the restart, so a failed reconfigure never leaves a mismatched unit running.
@@ -27230,8 +27239,8 @@ def reconcile_wdtt(want, remove=None):
                 # that same data. Clients keep working (same server pubkey + passwords). Refuses if the identity
                 # can't be recovered rather than minting a fresh key and breaking every client.
                 aerr = _wdtt_adopt_seed(inst)
-                if _dl_busy(aerr):               # nothing done yet, so not recorded: the next pass asks again
-                    res["errors"].append(iface + ": " + aerr); continue
+                if _dl_busy(aerr):
+                    continue                     # nothing done yet, so not recorded: the next pass asks again
                 if aerr:
                     # HOLD, don't fall through. The refusal is only meaningful if it STICKS: the panel clears
                     # adopt_foreign once it has acked this instance, so the next sync would see an ordinary
@@ -27337,12 +27346,10 @@ def reconcile_wdtt(want, remove=None):
                 if err:
                     if prev:                     # the Restart it answered is noted, or every pass would take it for a new one and fetch again
                         have[iface] = dict(prev, restart=inst.get("restart"))
-                        if _dl_said(err):
-                            have[iface].pop("await_restore", None)   # Restore or Recreate was chosen: it waits for its program, not for the operator
-                    res["errors"].append(iface + ": " + err); continue
+                    _srv_err(res, iface, err); continue
                 if _cutf:
                     _wdtt_cut_clear(iface)
-                NODE_ERRORS.pop(iface, None)     # what it said while it waited for its program
+                NODE_ERRORS.pop(iface, None)
                 prev = dict(prev, stopped=False)   # the install started it: a Stop from while it waited is still to be done
                 res["changed"] += 1
             else:
@@ -27383,7 +27390,6 @@ def reconcile_wdtt(want, remove=None):
                     _sw_pass[0] = _switched = (not err) or _memo
                     if err and not _memo and not _dl_busy(err):
                         _CSQTT_FETCH_LATER[("wdtt:" + _wfork, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S
-                        _CSQTT_FETCH_WHY[("wdtt:" + _wfork, _want_ver)] = err
                     if not err:
                         NODE_ERRORS.pop(iface, None)
                         inst.clear(); inst.update(_tgt)
@@ -27395,8 +27401,7 @@ def reconcile_wdtt(want, remove=None):
                             inst["fork_failed"] = _WDTT_SWITCH_MEMO[iface] = {
                                 "fork": _wfork, "ver": _want_ver, "why": err[:200], "restart": inst.get("restart")}
                         # no `continue`: it still runs `_cur`, and its passwords and settings keep converging there
-                        if not _dl_busy(err):
-                            res["errors"].append(iface + ": couldn't switch to " + _wfork + ": " + err)
+                        _srv_err(res, iface, err, "couldn't switch to " + _wfork + ": ")
                 if (inst.get("fork") or "amurcanov") != _wfork:
                     # the build the panel names for what RUNS while a switch waits or failed — so it still gets its own
                     # fork's updates and rollbacks, and any fetch below fills the running fork's slot
@@ -27408,13 +27413,10 @@ def reconcile_wdtt(want, remove=None):
                     _wdtt_write_ver(_fk, _want_ver)           # first sync after upgrade: the running (unversioned) binary IS the current build → just stamp it, no re-fetch/restart
                 elif _want_ver and _want_ver != _inst_ver and time.monotonic() >= _CSQTT_FETCH_LATER.get(("wdtt:" + _fk, _want_ver), 0):
                     err = _wdtt_update_binary(inst, _want_ver, _wdtt_fork_ifaces(_fk, want))
-                    if _dl_busy(err) and (_wdtt_docker_alive(iface) if NODE_KIND == "docker" else _unit_active(_wdtt_svc(iface)) == "active"):
-                        NODE_ERRORS.pop(iface, None)   # it runs: an earlier pass's error is over (one of this pass is said again below)
                     # No `continue` after one: the server runs its old program, and its users, settings and Stop go on meanwhile.
                     if err and not _dl_busy(err):   # a failed fetch walks the mirrors again in 5 minutes, not every sync (FN-2(c), as csqtt's)
                         _CSQTT_FETCH_LATER[("wdtt:" + _fk, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S
-                        _CSQTT_FETCH_WHY[("wdtt:" + _fk, _want_ver)] = err
-                        res["errors"].append(iface + ": " + err)
+                        _srv_err(res, iface, err)
                     elif not err:
                         NODE_ERRORS.pop(iface, None)
                         res["changed"] += 1
@@ -27441,7 +27443,7 @@ def reconcile_wdtt(want, remove=None):
                         _wdtt_reset_devices(iface, _wdtt_fork(inst))
                     err = _wdtt_reconfigure(inst)
                     if err:
-                        res["errors"].append(iface + ": " + err); continue
+                        _srv_err(res, iface, err); continue
                     res["changed"] += 1
                 if _wdtt_desired_changed(iface, inst.get("passwords")):   # password set changed → desired.json + SIGHUP (no restart)
                     err = _wdtt_reconcile_desired(iface, inst.get("passwords"))
@@ -27480,7 +27482,7 @@ def reconcile_wdtt(want, remove=None):
         except Exception as e:
             res["errors"].append(iface + ": " + str(e))
     for iface, req in want.items():
-        if isinstance(req, dict):
+        if isinstance(req, dict) and iface not in res.get("await", ()):   # one held for the operator asks for no program
             asked = str(req.get("fork") or "amurcanov")
             runs = _wdtt_running_fork(iface) or asked
             _FETCH_WATCH["wdtt"][iface] = [(_wdtt_bin_shared(f), ("wdtt:" + f, v)) for f, v in
@@ -27781,9 +27783,10 @@ def wdtt_snapshot():
     _streams_prune(_WDTT_STREAMS, {_wdtt_dir(i) + "/streams.json" for i in (insts or {})})
     if not insts:
         return out
+    waits = _fetch_state()
     for iface, inst in insts.items():
         svc = _wdtt_svc(iface)
-        if inst.get("await_restore"):
+        if inst.get("await_restore") and iface not in waits:   # one that waits for its program: Restore or Recreate was chosen
             # Held after a wipe: a vaulted identity exists but the operator hasn't unlocked it, so nothing is
             # installed yet. Report it so the panel can offer the one-click restore instead of showing "dangling".
             out.append({"iface": iface, "service": svc, "active": "inactive", "listen": inst.get("listen", ""),
@@ -28394,7 +28397,7 @@ def _mrtt_take(arc, prefix, outs):
     return sorted(left)
 
 # MRTT's own words while it downloads (_dl_get): a 1.8.13 panel's server page knows these, and shows any others as an error.
-MRTT_DL_BUSY = "downloading MRTT from GitHub (the panel's mirror does not have it) — the server follows by itself when it is in"   # fixed words: the server page knows them
+MRTT_DL_BUSY = DlWait("downloading MRTT from GitHub (the panel's mirror does not have it) — the server follows by itself when it is in")   # fixed words: the server page knows them
 # …and when `ver` is removed and nothing else may be, or is to be, taken: fixed words too, the panel's screens translate them (js/turn.js MRTT_GONE)
 MRTT_GONE = ("The author of MRTT removed this version, so it can't be downloaded. Update MRTT in Settings → Turn proxies: press “Check for updates” at the bottom, "
              "then “update to …” in the ttrroyy row at the top. If this node is held on a version, pick another one with that row's gear.")
@@ -28504,9 +28507,9 @@ def _csqtt_fetch_bin(inst, binshared, line=CSQTT_DEFAULT_LINE):
         return ""
     if okd is None or why == MRTT_GONE:           # downloading in the background, or removed: its own words, not «couldn't fetch»
         return why
-    return ("couldn't fetch the csqtt binary for " + arch + (" " + ver if ver else "")
-            + " — the panel's mirror had none, and " + why
-            + ". If GitHub is blocked here, set SWG_TURN_MIRROR on the panel to a proxy you trust.")
+    return DlWait("couldn't fetch the csqtt binary for " + arch + (" " + ver if ver else "")
+                  + " — the panel's mirror had none, and " + why
+                  + ". If GitHub is blocked here, set SWG_TURN_MIRROR on the panel to a proxy you trust.")
 
 def _csqtt_panel_fetch(dest, want_sha, tag="csqtt"):
     """Fetch our patched csqtt server from the panel mirror (same /api/node/turn-binary transport, keyed by the
@@ -28990,15 +28993,13 @@ def _csqtt_have_bin(inst):
     if os.path.exists(binshared):
         return ""
     # A build whose fetch failed is walked again only after CSQTT_FETCH_RETRY_S, as a switch's (NR-4): a server whose binary
-    # neither the mirror nor GitHub serves walked them on every sync (1.8.9 qualification NODED-3). Meanwhile it repeats what
-    # the card already says — that walk's reason.
+    # neither the mirror nor GitHub serves walked them on every sync (1.8.9 qualification NODED-3).
     _fk = (line, (inst.get("ver") or "").strip())
     if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):
-        return _CSQTT_FETCH_WHY.get(_fk) or "the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes" % (_fk[1] or line)
+        return _dl_later(binshared, _fk)
     _err = _csqtt_fetch_bin(inst, binshared, line)    # panel mirror, then GitHub-direct + operator mirrors
     if _err and not _dl_busy(_err):
         _CSQTT_FETCH_LATER[_fk] = time.monotonic() + CSQTT_FETCH_RETRY_S
-        _CSQTT_FETCH_WHY[_fk] = _err
     if not _err and not os.path.exists(binshared):    # fetch reported success but wrote nothing → say so plainly
         return "csqtt binary missing after a reportedly successful fetch — check free space on " + os.path.dirname(binshared)
     return _err
@@ -29861,17 +29862,19 @@ _CSQTT_ADOPT_LATER = {}     # iface -> (monotonic time, error): a take-over whos
 CSQTT_ADOPT_RETRY_S = 60    # each try stops that server again — its clients reconnect — so at most once a minute, not every sync
 CSQTT_ADOPT_LOOK_S = 15     # docker: a host walk that still shows a foreign server is refreshed no oftener than this
 _CSQTT_FETCH_LATER = {}     # (line, build) — ("wdtt:<fork>", build) for WDTT — whose fetch failed -> monotonic time before which it is not walked again
-_CSQTT_FETCH_WHY = {}       # the same key -> why, as the server that asked was told: every other server waiting on it says the same
 CSQTT_FETCH_RETRY_S = 300   # a walk is the panel mirror, then GitHub and every mirror with curl's retries: ≈ 90 s blackholed
 
 
 def _csqtt_drop_old_error(iface, inst, lines, errors):
     """A csqtt server that runs (up 5 s or more) and has nothing left to say about itself keeps no old error: the panel asks for it
     on every sync, so the main loop's prune never drops one, and the panel's screens gave it as the reason at the next restart.
-    Kept: an error of this pass, a failed fetch that waits for its next try, a switch or a build that was undone."""
+    Kept: an error of this pass, one whose cause is tried again in 5 minutes, a switch or a build that was undone. A failed download is
+    no error of the server, and keeps none."""
     if (iface in NODE_ERRORS and not inst.get("line_failed") and not (lines & set(_CSQTT_RUN_FAILED))
             and not any(e.startswith(iface + ": ") for e in errors)
-            and not any(k[0] in lines and not str(k[1]).startswith("mdtt-") and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())
+            and not any(k[0] in lines and not str(k[1]).startswith("mdtt-") and time.monotonic() < t
+                        and _dl_why(_csqtt_bin_shared(k[0]), k) in ("", MRTT_GONE)
+                        for k, t in _CSQTT_FETCH_LATER.items())
             and _csqtt_up_s(_csqtt_main_pid(iface)) >= 5):
         NODE_ERRORS.pop(iface, None)
 
@@ -29982,14 +29985,13 @@ def _mcalls_fetch_dns(ver):
     if have == tag and os.access(binp, os.X_OK):
         return ""
     if time.monotonic() < _CSQTT_FETCH_LATER.get(("mrtt", tag), 0):
-        return _CSQTT_FETCH_WHY.get(("mrtt", tag)) or MRTT_DL_BUSY
+        return _dl_later(binp, ("mrtt", tag))
     arch = _turn_arch()
     ok, why = _dl_get(binp, ("mrtt", tag), lambda tmp: (True, "") if _csqtt_panel_fetch(tmp, "", tag) else _mrtt_release_dl(tag, arch, tmp), MRTT_DL_BUSY)
     if ok is None:
         return why
     if not ok:
         _CSQTT_FETCH_LATER[("mrtt", tag)] = time.monotonic() + CSQTT_FETCH_RETRY_S
-        _CSQTT_FETCH_WHY[("mrtt", tag)] = why
         return why
     os.chmod(binp, 0o755)
     _mcalls_put(stamp, tag + "\n", 0o644)
@@ -30655,10 +30657,7 @@ def reconcile_csqtt(want, remove=None):
             if inst.get("adopt_foreign") and not _csqtt_present(iface):
                 _e = _csqtt_have_bin(dict(inst, line=_line))   # its program first: the server taken over serves until it can be replaced
                 if _e:
-                    if _e == DL_BUSY:
-                        NODE_ERRORS.pop(iface, None)
-                    else:
-                        res["errors"].append(iface + ": " + _e)
+                    _srv_err(res, iface, _e)
                     if prev: have[iface] = inst
                     continue
                 _src = (inst.get("adopt_config_dir") or "").strip()
@@ -30729,16 +30728,11 @@ def reconcile_csqtt(want, remove=None):
                 err = _csqtt_install(inst)
                 if not err:
                     _CSQTT_ADOPT_LATER.pop(iface, None)
-                    NODE_ERRORS.pop(iface, None)      # what it said while it waited for its program
                     prev = dict(prev, stopped=False)  # the install started it: a Stop from while it waited is still to be done
                 if not err and _cut:
                     _csqtt_cut_clear(iface)
                 if err:
-                    if err == DL_BUSY:            # recorded, so reported: a 1.8.13 panel says «starting», where a word here would be a failure
-                        NODE_ERRORS.pop(iface, None)
-                    else:
-                        res["errors"].append(iface + ": " + err)
-                    have[iface] = inst; continue
+                    _srv_err(res, iface, err); have[iface] = inst; continue
                 res["changed"] += 1
             else:
                 # Panel-published build moved → swap the shared binary. Both _csqtt_fetch_bin call sites are
@@ -30785,7 +30779,6 @@ def reconcile_csqtt(want, remove=None):
                     _sw_pass[0] = _switched = (not err) or _memo
                     if err and not _memo and not _dl_busy(err):
                         _CSQTT_FETCH_LATER[(_line, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S
-                        _CSQTT_FETCH_WHY[(_line, _want_ver)] = err
                     if not err:
                         inst["line"] = _line; inst.pop("line_failed", None); _CSQTT_SWITCH_MEMO.pop(iface, None)
                         log(LOG_INFO, "csqtt %s: switched %s → %s (%s)", iface, _cur, _line, _want_ver)
@@ -30797,8 +30790,7 @@ def reconcile_csqtt(want, remove=None):
                         # No `continue`: the server still runs `_cur`, and its users, params and desired set
                         # must keep converging there while the switch waits (a fetch that keeps failing would
                         # otherwise freeze every password change on this server).
-                        if not _dl_busy(err):
-                            res["errors"].append(iface + ": couldn't switch to csqtt " + (_want_ver or _line) + ": " + err)   # the build: line 2.5 runs 2.6
+                        _srv_err(res, iface, err, "couldn't switch to csqtt " + (_want_ver or _line) + ": ")   # the build: line 2.5 runs 2.6
                 # The build the panel names for what RUNS: `ver` when no switch is pending, else `cur_ver` — so a server
                 # whose switch failed (memoed) or waits still gets its own line's updates and rollbacks meanwhile.
                 _run_ver = _want_ver if _line == _cur else (inst.get("cur_ver") or "").strip()
@@ -30815,8 +30807,7 @@ def reconcile_csqtt(want, remove=None):
                     # No `continue` after one: the server runs its old program, and its users, settings and Stop go on meanwhile.
                     if err and not _dl_busy(err):
                         _CSQTT_FETCH_LATER[(_cur, _run_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S
-                        _CSQTT_FETCH_WHY[(_cur, _run_ver)] = err
-                        res["errors"].append(iface + ": " + err)
+                        _srv_err(res, iface, err)
                     elif not err:
                         res["changed"] += 1
                 # NOTE the `have[iface] = inst` before each continue. Without it an error here DROPPED the
@@ -30837,7 +30828,7 @@ def reconcile_csqtt(want, remove=None):
                         or (not inst.get("stopped") and bind_heal_due("csqtt:" + iface, _csqtt_dir(iface) + "/csqtt.env", inst.get("listen") or "", names=False))):
                     err = _csqtt_reconfigure(inst)
                     if err:
-                        res["errors"].append(iface + ": " + err); have[iface] = inst; continue
+                        _srv_err(res, iface, err); have[iface] = inst; continue
                     res["changed"] += 1
                 _body = _csqtt_desired_body(inst)
                 if _csqtt_desired_changed(iface, _body) and _csqtt_desired_ok(iface, _body, _pw_seen):
