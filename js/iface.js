@@ -34,7 +34,7 @@ import { confirmRestoreInterface, confirmRestoreAllInterfaces, confirmRebuildInt
 import { TurnProxiesBlock, turnEnabled, WDTT_COLOR, wdttRestoreIdentity, wdttRecreateFresh,
          WdttDeleteSheet, openEditWdtt, CsqttDeleteSheet, openEditCsqtt, ForkTag, shownTitle,
          enabledTurnForks, useListenState, ListenHint, ListenNotice, ListenOnField, turnDialFallback, turnHostInit, turnHostVal, turnAutoLabel, CsqttVersionField, CSQTT_DEFAULT_LINE,
-         ServerForkTag, MRTT_DL_BUSY, nodeErrText, startErr, csqttForkLine, csqttForkOfLine, csqttLineName } from "./turn.js";
+         ServerForkTag, MRTT_DL_BUSY, fetchOf, FetchNote, nodeErrText, startErr, csqttForkLine, csqttForkOfLine, csqttLineName } from "./turn.js";
 import { PeerGrid, NodeRail } from "./grids.js";
 import { openCreatePeer } from "./sheets-crud.js";
 import { h, Fragment } from "preact";
@@ -866,10 +866,11 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   // exists to keep. `adopting` therefore wins over `missing`, and stands down every lifecycle control until
   // the node reports the result.
   const adopting = ((isCsq ? nrec.csqtt_adopting : nrec.wdtt_adopting) || []).includes(iface);   // a csqtt take-over too: same window
-  // A new MRTT server whose node is downloading MRTT itself (swg-noded's MRTT_DL_BUSY, its fixed words — 1.8.13 item 9b): not
-  // «never created» and not «gone from the box» — it comes up by itself once the download is in.
+  // A new server whose program its node downloads, or tries again to (1.8.14 card 17; a 1.8.13 node says it of MRTT alone, in
+  // MRTT_DL_BUSY's fixed words): not «never created» and not «gone from the box» — it comes up by itself once the download is in.
   // …whether its node reports it yet or not (a server whose install waits IS reported, not up)
-  const dlWait = isCsq && !adopting && !active && !cfg.stopped && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;
+  const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface);
+  const dlWait = !adopting && !active && dl !== undefined && (!w.await_restore || (nrec.wdtt_restoring || []).includes(iface));
   const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);   // while its box is worked on it is not gone, it is not back yet
   const stopped = !!cfg.stopped;
   // The node REFUSED to install this one (no binary for the fork, bad params) — it never existed, so there is
@@ -880,7 +881,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   // csqtt derives every client credential from the panel-owned password — there is no server keypair to escrow,
   // so a missing csqtt server is never "restorable", only recreatable from panel state (which self-heals).
   const restorableK = !isCsq && !!((nrec.wdtt_vault || {})[iface]);
-  const notStarted = isCsq && !active && !stopped && !adopting && !awaiting && !never ? startErr(nrec, iface) : "";   // reported, not up, and the node said why
+  const notStarted = isCsq && !active && !stopped && !adopting && !awaiting && !never && !dlWait ? startErr(nrec, iface) : "";   // reported, not up, and the node said why
   const notup = !active && !awaiting;   // stopped / starting → offer Start; else Stop + Restart
   const restoring = (nrec.wdtt_restoring || []).includes(iface);
   const restorable = restorableK;
@@ -902,14 +903,14 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
     <${NodeRail} active=${node}/>
     <div class="crumb"><a href="#/nodes">${T("col|Nodes")}</a><span class="sep">/</span><a href=${"#/node/" + encodeURIComponent(node)}>${dname}</a><span class="sep">/</span><b>${iface}</b></div>
     <div class="detail-head">
-      <div class="title"><h1>${iface}</h1><span class=${"iftype " + (isCsq ? "csqtt" : "wdtt")}>${kindLabel}</span><${ServerForkTag} kind=${kind} node=${node} iface=${iface}/>${adopting ? html`<span class="tg-busy"><${Ic} i="clock"/>${T("tag|adopting")}</span>` : awaiting ? html`<span class="nstat down"><${Ic} i="shield"/> ${missing ? T("tag|missing") : T("awaiting restore")}</span>` : (op && op.phase === "busy") ? html`<span class="tg-busy"><${Ic} i="clock"/>${ifopBusy(op.verb)}</span>` : stopped ? html`<span class="nstat stopped" title=${T("Stopped by you — Start it whenever you're ready")}><${Ic} i="stop"/> ${T("tag|stopped")}</span>` : active ? html`<span class="reporting">${T("tag|running")}</span>` : notStarted ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|failed")}</span>` : html`<span class="nstat stale"><${Ic} i="clock"/> ${T("tag|starting")}</span>`}<span class="when">${foCountTag(node, iface, "head", foC) || html`<${OnlinePeersTag} nodeId=${node} iface=${iface} total=${peers.length} orphans=${0}/>`}</span></div>
+      <div class="title"><h1>${iface}</h1><span class=${"iftype " + (isCsq ? "csqtt" : "wdtt")}>${kindLabel}</span><${ServerForkTag} kind=${kind} node=${node} iface=${iface}/>${adopting ? html`<span class="tg-busy"><${Ic} i="clock"/>${T("tag|adopting")}</span>` : awaiting ? html`<span class="nstat down"><${Ic} i="shield"/> ${missing ? T("tag|missing") : T("awaiting restore")}</span>` : (op && op.phase === "busy") ? html`<span class="tg-busy"><${Ic} i="clock"/>${ifopBusy(op.verb)}</span>` : stopped ? html`<span class="nstat stopped" title=${T("Stopped by you — Start it whenever you're ready")}><${Ic} i="stop"/> ${T("tag|stopped")}</span>` : active ? html`<span class="reporting">${T("tag|running")}</span>` : notStarted ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|failed")}</span>` : dlWait ? html`<span class="nstat stale"><${Ic} i=${dl ? "warn" : "clock"}/> ${dl ? T("tag|download failed") : T("tag|downloading")}</span>` : html`<span class="nstat stale"><${Ic} i="clock"/> ${T("tag|starting")}</span>`}<span class="when">${foCountTag(node, iface, "head", foC) || html`<${OnlinePeersTag} nodeId=${node} iface=${iface} total=${peers.length} orphans=${0}/>`}</span></div>
       <div class="grow"></div>
     </div>
     ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node's copy: its controls are not there at all (operator, 2026-11-17: hidden reads cleaner than disabled) — this says why */""}
     ${adopting && failErr   /* the attempt failed and the node retries: say why and how it ends — never "never created" or Remove here */
       ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.", { err: failErr })}</span></div>`
       : adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and devices. Its controls stay disabled until that finishes.")}</span></div>` : null}
-    ${dlWait ? html`<div class="notice"><${Ic} i="clock"/><span>${T("The node is downloading MRTT from GitHub (the panel does not have it). The server starts by itself when the download is done.")}</span></div>`
+    ${dlWait || (active && dl !== undefined) || (adopting && dl === "") ? html`<${FetchNote} f=${dl} fresh=${!active}/>`
     : notStarted ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node could not start this server: *{err}*", { err: notStarted })}</span></div>`
     : never ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.", { err: failErr })}
       ${roWhy ? null : html`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary danger" onClick=${() => openModal(isCsq ? html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>` : html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/> ${T("Remove this server")}</button></div>`}</span></div>`

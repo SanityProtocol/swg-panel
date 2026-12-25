@@ -9,11 +9,11 @@ stable verify can see here. The systemd shape is a fake systemctl that answers w
                    archive — its .sha256 checked, the ONE member for its arch taken out (755, beside the slot, renamed in),
                    the archive deleted, said in the log; GitHub silent → the SWG_TURN_MIRROR prefix; a checksum mismatch,
                    no .sha256, no member for this arch, a version that is not one → refused, the slot untouched; the
-                   archive's curl has a speed floor and one retry (each try ends; nothing waits on it — [1b]);
+                   archive's curl gives a slow line the time it needs and goes on where it was cut (1.8.14 card 17; nothing waits on it — [1b]);
                    _csqtt_fetch_bin goes there for the mrtt line only (2.5 keeps our release)
   [1b] 9b          (1.8.13 item 9b) the download runs in the BACKGROUND, never in the pass: the first call returns at once
                    with the fixed words and starts one thread; a call meanwhile — this version or another — starts none;
-                   every curl runs on that thread; when it ends the caller's _CSQTT_FETCH_LATER wait is dropped, the slot
+                   every curl runs on that thread; a server that waits for it sets no _CSQTT_FETCH_LATER wait, the slot
                    is untouched until the next call moves it in (bytes, 755, nothing beside it); a failed download is said
                    once, then the next call starts anew; a thread that dies of an exception, or one that could not start,
                    is a failure, never a take of a .bg left before; _csqtt_fetch_bin passes the words through; the server page knows the same words
@@ -44,7 +44,7 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
 PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else ""
 PLANTS = {
-    "ours":      ('first=not os.path.exists(binshared)) if line == "mrtt"', 'first=not os.path.exists(binshared)) if False'),
+    "ours":      ('_mrtt_walk(ver, arch, tmp, first) if line == "mrtt"', '_mrtt_walk(ver, arch, tmp, first) if False'),
     "unchecked": ("            if os.path.getsize(arc) > MRTT_ARCHIVE_MAX or not _turn_sha_ok(arc, want[0].lower()):",
                   "            if os.path.getsize(arc) > MRTT_ARCHIVE_MAX:"),
     "nomirror":  ('    for pre in [""] + [p.rstrip("/") + "/" for p in (os.environ.get("SWG_TURN_MIRROR") or "").split()]:',
@@ -54,8 +54,9 @@ PLANTS = {
     "nolink":    ("        os.link(binshared, prevp); kept = True", "        kept = True"),
     "anyjudge":  ('    judge = next((i for i in ifs if not (insts.get(i) or {}).get("stopped") and _csqtt_up_s(_csqtt_main_pid(i)) >= 5), "")',
                   '    judge = next((i for i in ifs if not (insts.get(i) or {}).get("stopped")), "")'),
-    "noslow":    ('"--speed-limit", "80000", "--speed-time", "60", "--retry", "1",', '"--retry", "3",'),
-    "lowfloor":  ('"--speed-limit", "80000",', '"--speed-limit", "65536",'),
+    "noslow":    ('"--speed-limit", "1000", "--speed-time", "60",', ''),
+    "highfloor": ('"--speed-limit", "1000",', '"--speed-limit", "80000",'),
+    "noresume":  ('*more, "-C", "-", url, "-o", tmp]', '*more, url, "-o", tmp]'),
     "young":     ("and _csqtt_up_s(_csqtt_main_pid(i)) >= 5), \"\")", "and _csqtt_main_pid(i)), \"\")"),
     "agefield":  ('        return up - int(st.rsplit(")", 1)[1].split()[19]) / os.sysconf("SC_CLK_TCK")',
                   '        return up - int(st.rsplit(")", 1)[1].split()[20]) / os.sysconf("SC_CLK_TCK")'),
@@ -72,28 +73,27 @@ PLANTS = {
     "keepprev":  ("    if not why:\n        with contextlib.suppress(OSError): os.remove(prevp)\n", "    if not why:\n"),
     # 1.8.14 mrtt-gone-release
     "goneany":   ('        if not pre and r.returncode == 22 and (r.stdout or "").split()[-1:] == ["404"]:', '        if not pre and r.returncode == 22:'),
-    "nonewest":  ("            if why == MRTT_GONE and first:", "            if False:"),
-    "overrun":   ("            if why == MRTT_GONE and first:", "            if why == MRTT_GONE:"),
-    "gonestamp": ("        _csqtt_write_ver(why or ver, line)        # MRTT says", "        _csqtt_write_ver(ver, line)        # MRTT says"),
-    "gonefilled": ('        if job["got"] != ver and not first:', '        if False:'),
-    "goneolder": ("                if new and num(new) > num(ver):", "                if new:"),
+    "nonewest":  ("    if why == MRTT_GONE and first:", "    if False:"),
+    "overrun":   ("    if why == MRTT_GONE and first:", "    if why == MRTT_GONE:"),
+    "gonestamp": ("        _csqtt_write_ver(why or ver, line)\n", "        _csqtt_write_ver(ver, line)\n"),
+    "gonefilled": ('        if job["got"] and not first:', '        if False:'),
+    "goneolder": ("        if new and num(new) > num(ver):", "        if new:"),
     "gonewords": ("    if okd is None or why == MRTT_GONE: ", "    if okd is None: "),
-    "goneslot":  ("first=not os.path.exists(binshared))", "first=True)"),
+    "goneslot":  ("    first = not os.path.exists(binshared)\n", "    first = True\n"),
     "olderr":    ("            _csqtt_drop_old_error(iface, inst, {_line, _cur}, res[\"errors\"])\n", ""),
     "olderrmemo": (" and not (lines & set(_CSQTT_RUN_FAILED))\n", "\n"),
     "olderrwait": ("            and not any(k[0] in lines and not str(k[1]).startswith(\"mdtt-\") and time.monotonic() < t for k, t in _CSQTT_FETCH_LATER.items())\n", ""),
     "olderryoung": ("            and _csqtt_up_s(_csqtt_main_pid(iface)) >= 5):\n", "            and _csqtt_main_pid(iface)):\n"),
-    "whyown":    ("            return _CSQTT_FETCH_WHY.get(_fk) or NODE_ERRORS.get(iface) or \"the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes\" % (_fk[1] or line)\n        _err =",
-                  "            return NODE_ERRORS.get(iface) or \"the csqtt %s binary could not be fetched a moment ago — tried again within 5 minutes\" % (_fk[1] or line)\n        _err ="),
-    "whyold":    ("            _CSQTT_FETCH_WHY[_fk] = _err\n", "            _CSQTT_FETCH_WHY.setdefault(_fk, _err)\n"),
+    "whyown":    ("        return _CSQTT_FETCH_WHY.get(_fk) or \"the csqtt %s", "        return \"the csqtt %s"),
+    "whyold":    ("        _CSQTT_FETCH_WHY[_fk] = _err\n", "        _CSQTT_FETCH_WHY.setdefault(_fk, _err)\n"),
     # 1.8.13 item 9b
-    "inpass":    ('        job["thread"].start()\n    except Exception as e:', '        job["thread"].run()\n    except Exception as e:'),
-    "twice":     ("    if t is not None and t.is_alive():\n        return (None, MRTT_DL_BUSY)", "    if False:\n        return (None, MRTT_DL_BUSY)"),
-    "nodrop":    ('            _CSQTT_FETCH_LATER.pop(("mrtt", ver), None)\n', ""),
-    "sayagain":  ('        job.update(ver="", thread=None)       # taken or said, once', '        pass       # taken or said, once'),
+    "inpass":    ('        job["thread"].start()\n    except Exception as e:', '        job["thread"].start(); job["thread"].join()\n    except Exception as e:'),
+    "twice":     ("    if t is not None and t.is_alive():\n        return (None, busy)", "    if False:\n        return (None, busy)"),
+    "busywait":  ("    if _err and not _dl_busy(_err):\n        _CSQTT_FETCH_LATER[_fk]", "    if _err:\n        _CSQTT_FETCH_LATER[_fk]"),
+    "sayagain":  ('        job.update(key=None, thread=None)     # taken or said, once', '        pass       # taken or said, once'),
     "deadtake":  ('        ok, why = False, "the download did not finish"', '        ok, why = True, "the download did not finish"'),
     "startraise": ("    except Exception as e:                    # no thread to be had", "    except ZeroDivisionError as e:                    # no thread to be had"),
-    "startkeep": ('        job.update(ver="", thread=None)\n        return (False, "could not start the MRTT download: "', '        return (False, "could not start the MRTT download: "'),
+    "startkeep": ('        job.update(key=None, thread=None)\n        return (False, "could not start the download: "', '        return (False, "could not start the download: "'),
     "noexcept":  ('        except Exception as e:\n            why = "the download stopped: " + str(e)[:120]\n', ""),
     "wrapped":   ("    if okd is None or why == MRTT_GONE: ", "    if why == MRTT_GONE: "),
 }
@@ -161,6 +161,14 @@ def fake_run(args, **kw):
     open(args[args.index("-o") + 1], "wb").write(rel["tgz"])
     return R(0)
 N.run = fake_run
+N.DL_PAUSE_S = 0                                 # between the tries of one address
+
+def mget(ver, slot, first=False):
+    """MRTT `ver` → slot as _csqtt_fetch_bin asks for it, past the mirror: (True, version or "") | (None, busy) | (False, why)."""
+    return N._dl_get(slot, ("mrtt", ver), lambda tmp: N._mrtt_walk(ver, "amd64", tmp, first), N.MRTT_DL_BUSY, first)
+def ended(slot):
+    t = (N._DL_JOBS.get(slot) or {}).get("thread")
+    if t: t.join(10)
 
 GOOD = "#!/bin/sh\ntrap '' HUP\nexec sleep 300\n"
 DIES = "#!/bin/sh\nsleep 2\nexit 2\n"            # as a build that exits on a flag it does not know, a beat after starting
@@ -178,9 +186,9 @@ try:
                          "https://github.com/ttrroyy/MRTT/releases/download/v2.3/mrtt_server-v2.3.tar.gz"], CURLS[-2:])
     check("…and said: it came from GitHub direct", any("came from GitHub direct" in l for l in LOG), LOG)
     a = ARGS[-1]
-    check("…the archive's curl stops on a link too slow to bring it in its 600 s (the floor at least v2.1's need, one retry)",
-          "--speed-limit" in a and int(a[a.index("--speed-limit") + 1]) * 600 >= 46974854 and "--speed-time" in a
-          and a[a.index("--max-time") + 1] == "600" and a[a.index("--retry") + 1] == "1", a)
+    check("…the archive's curl leaves a 20 KB/s line the time it needs (v2.1's 46,974,854 bytes), stops on a dead one, and goes on where it was cut",
+          int(a[a.index("--max-time") + 1]) * 20000 >= 46974854 and "--speed-limit" in a and int(a[a.index("--speed-limit") + 1]) <= 10000
+          and "--speed-time" in a and "-C" in a and a[a.index("-C") + 1] == "-", a)
     os.environ["SWG_TURN_MIRROR"] = "https://ghproxy.test/"
     DOWN.add("https://github.com/"); CURLS.clear(); os.remove(dest)
     ok, why = N._mrtt_release_dl("mrtt-2.3", "amd64", dest)
@@ -203,11 +211,11 @@ try:
     check("no temp file left by any of them", sorted(os.listdir(os.path.dirname(dest))) == ["csqtt-server"], os.listdir(os.path.dirname(dest)))
     SRC = []
     N._csqtt_panel_fetch = lambda *a, **k: False
-    real_mrtt, real_swg = N._mrtt_release_get, N._swg_release_get
-    N._mrtt_release_get = lambda *a, **k: SRC.append("upstream") or (True, "")
-    N._swg_release_get = lambda *a: SRC.append("ours") or (True, "")
-    N._csqtt_fetch_bin({"ver": "mrtt-2.3"}, dest, "mrtt"); N._csqtt_fetch_bin({"ver": "2.5.3"}, dest, "2.5")
-    N._mrtt_release_get, N._swg_release_get = real_mrtt, real_swg
+    real_mrtt, real_swg = N._mrtt_walk, N._swg_release_get
+    N._mrtt_walk = lambda *a, **k: SRC.append("upstream") or (False, "")
+    N._swg_release_get = lambda *a: SRC.append("ours") or (False, "")
+    N._csqtt_fetch_bin({"ver": "mrtt-2.3"}, dest, "mrtt"); ended(dest); N._csqtt_fetch_bin({"ver": "2.5.3"}, dest + "25", "2.5"); ended(dest + "25")
+    N._mrtt_walk, N._swg_release_get = real_mrtt, real_swg; N._DL_JOBS.clear()
     check("_csqtt_fetch_bin after the mirror: upstream for the mrtt line, our release for 2.5", SRC == ["upstream", "ours"], SRC)
 
     print("\n[1b] 9b the download in the background, never in the pass")
@@ -220,36 +228,34 @@ try:
         GATE.wait(10)
         return fake_run(args, **kw)
     N.run = gated_run
-    N._CSQTT_FETCH_LATER[("mrtt", "mrtt-2.7")] = time.monotonic() + 300   # the caller's wait, as a pass sets it after the call
-    t0 = time.monotonic(); ok, why = N._mrtt_release_get("mrtt-2.7", "amd64", dest); dt = time.monotonic() - t0
+    t0 = time.monotonic(); ok, why = mget("mrtt-2.7", dest); dt = time.monotonic() - t0
     check("the first call returns at once with the fixed words (None: downloading)", ok is None and why == N.MRTT_DL_BUSY and dt < 2, (ok, why, dt))
-    job = N._MRTT_DL["thread"]
-    ok2, _ = N._mrtt_release_get("mrtt-2.7", "amd64", dest)
-    ok3, _ = N._mrtt_release_get("mrtt-2.8", "amd64", dest)
+    job = N._DL_JOBS[dest]["thread"]
+    ok2, _ = mget("mrtt-2.7", dest)
+    ok3, _ = mget("mrtt-2.8", dest)
     check("…a call meanwhile, for this version or another, starts no second download",
-          ok2 is None and ok3 is None and N._MRTT_DL["thread"] is job and N._MRTT_DL["ver"] == "mrtt-2.7", N._MRTT_DL)
+          ok2 is None and ok3 is None and N._DL_JOBS[dest]["thread"] is job and N._DL_JOBS[dest]["key"] == ("mrtt", "mrtt-2.7"), N._DL_JOBS)
     GATE.set(); job.join(10)
     check("every curl ran on the download's own thread, none in the pass", ONMAIN and not any(ONMAIN), ONMAIN)
-    check("…when it ends, the caller's wait is dropped (the server is tried on the next pass)", ("mrtt", "mrtt-2.7") not in N._CSQTT_FETCH_LATER)
     check("…and the slot is untouched until a call takes it", not os.path.exists(dest), os.listdir(os.path.dirname(dest)))
     N.run = fake_run
-    ok, why = N._mrtt_release_get("mrtt-2.7", "amd64", dest)
+    ok, why = mget("mrtt-2.7", dest)
     check("the next call moves it into the slot: this arch's member, byte for byte, executable",
           ok is True and open(dest, "rb").read() == m7["mrtt-server-v2.7/mrtt-server-linux-amd64"] and os.stat(dest).st_mode & 0o777 == 0o755, (ok, why))
     check("…nothing left beside it", sorted(os.listdir(os.path.dirname(dest))) == ["csqtt-server"], os.listdir(os.path.dirname(dest)))
     old = open(dest, "rb").read()
     release("2.9", sha="ab" * 32 + "  mrtt_server-v2.9.tar.gz\n")
-    N._mrtt_release_get("mrtt-2.9", "amd64", dest); N._MRTT_DL["thread"].join(10)
-    ok, why = N._mrtt_release_get("mrtt-2.9", "amd64", dest)
+    mget("mrtt-2.9", dest); ended(dest)
+    ok, why = mget("mrtt-2.9", dest)
     check("a download that failed: said once, with its reason, the slot untouched", ok is False and "checksum mismatch" in why and open(dest, "rb").read() == old, (ok, why))
-    ok, why = N._mrtt_release_get("mrtt-2.9", "amd64", dest)
-    check("…and the next call starts a new one", ok is None and N._MRTT_DL["ver"] == "mrtt-2.9" and N._MRTT_DL["thread"] is not None, N._MRTT_DL)
-    N._MRTT_DL["thread"].join(10); N._mrtt_release_get("mrtt-2.9", "amd64", dest)   # said, cleared
+    ok, why = mget("mrtt-2.9", dest)
+    check("…and the next call starts a new one", ok is None and N._DL_JOBS[dest]["key"] == ("mrtt", "mrtt-2.9") and N._DL_JOBS[dest]["thread"] is not None, N._DL_JOBS)
+    ended(dest); mget("mrtt-2.9", dest)   # said, cleared
     open(dest + ".bg", "w").write("stale")       # left by an earlier download of this noded's life
     real_dl = N._mrtt_release_dl
     N._mrtt_release_dl = lambda *a: 1 / 0
-    N._mrtt_release_get("mrtt-2.7", "amd64", dest); N._MRTT_DL["thread"].join(10)
-    ok, why = N._mrtt_release_get("mrtt-2.7", "amd64", dest)
+    mget("mrtt-2.7", dest); ended(dest)
+    ok, why = mget("mrtt-2.7", dest)
     N._mrtt_release_dl = real_dl
     check("a download that dies of an exception is a failure that says so, never a take of a .bg left before",
           ok is False and "stopped" in why and open(dest, "rb").read() == old, (ok, why))
@@ -259,17 +265,15 @@ try:
         def is_alive(self): return False
     real_thread = N.threading.Thread
     N.threading.Thread = NoThread
-    ok, why = N._mrtt_release_get("mrtt-2.7", "amd64", dest)
+    ok, why = mget("mrtt-2.7", dest)
     N.threading.Thread = real_thread
-    ok2, why2 = N._mrtt_release_get("mrtt-2.7", "amd64", dest); N._MRTT_DL["thread"].join(10)
+    ok2, why2 = mget("mrtt-2.7", dest); ended(dest)
     check("a download that could not start: said, and never a take of a .bg left before (the next call starts one)",
           ok is False and "could not start" in why and ok2 is None and open(dest, "rb").read() == old, (ok, why, ok2))
-    N._mrtt_release_get("mrtt-2.7", "amd64", dest)   # the started one's result: taken or said, cleared
+    mget("mrtt-2.7", dest)   # the started one's result: taken or said, cleared
     with contextlib.suppress(OSError): os.remove(dest + ".bg")
-    real_get = N._mrtt_release_get
-    N._mrtt_release_get = lambda *a, **k: (None, N.MRTT_DL_BUSY)
-    e = N._csqtt_fetch_bin({"ver": "mrtt-2.7"}, dest, "mrtt")
-    N._mrtt_release_get = real_get
+    e = N._csqtt_fetch_bin({"ver": "mrtt-2.7"}, dest, "mrtt"); ended(dest); N._DL_JOBS.clear()
+    with contextlib.suppress(OSError): os.remove(dest + ".bg")
     check("_csqtt_fetch_bin says the download's own words, not «couldn't fetch … set SWG_TURN_MIRROR»", e == N.MRTT_DL_BUSY, e)
     TJS = open(os.path.join(ROOT, "js", "turn.js"), encoding="utf-8").read()
     check("the server page knows the same words, letter for letter (js/turn.js MRTT_DL_BUSY)",
@@ -279,9 +283,9 @@ try:
     REL.clear(); m6 = release("2.6"); LATEST[0] = "v2.6"
     def get(ver, slot, fill=None):
         """_csqtt_fetch_bin as two passes make it: the first starts the download, the second takes what it brought."""
-        N._MRTT_DL.update(ver="", thread=None, err="", got="")
+        N._DL_JOBS.clear()
         CURLS.clear(); e1 = N._csqtt_fetch_bin({"ver": ver}, slot, "mrtt")
-        if N._MRTT_DL["thread"]: N._MRTT_DL["thread"].join(10)
+        ended(slot)
         if fill: open(slot, "wb").write(fill)
         return e1, N._csqtt_fetch_bin({"ver": ver}, slot, "mrtt")
     slot = N._csqtt_bin_shared("mrtt"); os.makedirs(os.path.dirname(slot), exist_ok=True)
@@ -317,17 +321,18 @@ try:
     check("the fixed words blame neither the network nor SWG_TURN_MIRROR, and js/turn.js and js/lang/ru.js hold them letter for letter",
           "unreachable" not in N.MRTT_GONE and "SWG_TURN_MIRROR" not in N.MRTT_GONE and ('export const MRTT_GONE = "' + N.MRTT_GONE + '";') in TJS
           and ('  "' + N.MRTT_GONE + '": "') in open(os.path.join(ROOT, "js", "lang", "ru.js"), encoding="utf-8").read())
-    N._MRTT_DL.update(ver="", thread=None, err="", got="")
+    N._DL_JOBS.clear()
     # two new servers on one version: they share the wait, so they share its reason (review F1)
     two = lambda: [N._csqtt_install({"iface": i, "line": "mrtt", "fork": "mrtt", "ver": "mrtt-2.8"}) for i in ("csqtt1", "csqtt2")]
-    N._CSQTT_FETCH_LATER.clear(); GATE.clear(); N.run = gated_run
+    N._CSQTT_FETCH_LATER.clear(); GATE.clear(); N.run = gated_run; N._CSQTT_FETCH_WHY[("mrtt", "mrtt-2.8")] = "an older try's reason"
     e = two()
-    check("two new servers, one download: both say it is downloading, neither that it failed", e == [N.MRTT_DL_BUSY] * 2, e)
+    check("two new servers, one download: both say it is downloading, neither that it failed, and neither waits 5 minutes for it",
+          e == [N.MRTT_DL_BUSY] * 2 and not N._CSQTT_FETCH_LATER, (e, N._CSQTT_FETCH_LATER))
     N.NODE_ERRORS.update(csqtt1=e[0], csqtt2=e[1])   # as the main loop keeps them
-    GATE.set(); N._MRTT_DL["thread"].join(10); N.run = fake_run
+    GATE.set(); ended(slot); N.run = fake_run
     e = two()
     check("…it ends, the version removed and nothing newer to take: both say so", e == [N.MRTT_GONE] * 2, e)
-    N.NODE_ERRORS.clear(); N._CSQTT_FETCH_LATER.clear(); N._MRTT_DL.update(ver="", thread=None, err="", got="")
+    N.NODE_ERRORS.clear(); N._CSQTT_FETCH_LATER.clear(); N._DL_JOBS.clear()
 
     print("\n[2] D6 a build that does not stay up — docker")
     N.NODE_KIND = "docker"

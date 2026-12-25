@@ -33,7 +33,7 @@ import { orphCount, OnlinePeersTag, OnlineUsersTag, MeshStat, meshHealth, DropsP
          serviceIssues, recentActivity, evItem, evAction, evClick, evDecorate, dashState, DASH_RANGES, reachSkipText, reachStaleText,
          promotedAt, promotedBy, foCountTag } from "./views.js";
 import { TurnProxiesBlock, turnEnabled, WdttCard, WDTT_COLOR, ForkTag, ifaceTurnBadges, openEditWdtt, openEditCsqtt,
-         openSetupTurn, startErr, wdttRecreateFresh, wdttRestoreIdentity, WdttDeleteSheet, ServerForkTag, DeleteTurnSheet } from "./turn.js";
+         openSetupTurn, startErr, fetchOf, FetchTag, wdttRecreateFresh, wdttRestoreIdentity, WdttDeleteSheet, ServerForkTag, DeleteTurnSheet } from "./turn.js";
 import { PeerGrid, NodeRail, NodesRailPanel } from "./grids.js";
 import { IgnoredIfacesCard, openOnboardIface, openEditIface, openConnectionEdit, OrphanRow,
          AdoptIfaceSheet, AdoptDormantWdttSheet, AdoptCsqttSheet } from "./iface.js";
@@ -627,6 +627,13 @@ export function NodeDetail({ node: rawName }) {
           const fork = wc.fork || "amurcanov";
           const dtls = String(wc.listen || "").split(":").pop() || "";
           const ifn0 = ifn;   // T-23: the card names the SERVER, not its fork's product name
+          const dl = wc.stopped ? undefined : fetchOf(nrec, ifn);
+          if (dl !== undefined) return html`<a class="ifcard down" key=${"wdtt-dl:" + ifn} href=${"#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(ifn)}>
+            <div class="ifcard-top"><span class="iftype wdtt">WDTT</span><span class="ifname">${ifn}</span><span class="grow"></span><${FetchTag} f=${dl} fresh=${true}/></div>
+            <div class="ifcard-rows">
+              <div class="ifrow"><span class="l">${T("Listen (local)")}</span><span class="r addr">${ifn}${dtls ? ":" + dtls : ""}</span></div>
+              <div class="ifrow"><span class="l">${T("Subnet")}</span><span class="r addr">${wc.wg_addr || "—"}</span></div>
+            </div></a>`;
           // A server the node REFUSED to install (no binary for the fork, bad params) never existed, so the
           // "it vanished / its key is gone / recreate with a new identity" story is wrong AND its only actions
           // are impossible. Show what the node actually said, and offer the one thing that works: remove it.
@@ -873,9 +880,10 @@ export function NodeDetail({ node: rawName }) {
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(w.iface);
           const it = ifReorder.item(w.iface);
           const badge = html`<span class="iftype wdtt">WDTT</span><span class="ifname">${w.iface}</span>`;
+          const wdl = wcfg.stopped || wwork ? undefined : fetchOf(nrec, w.iface);   // its tag and the fork's do not fit one line beside the name: the fork stays below, in Turn proxies
           return html`<a key=${"wdtt-if:" + w.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked || wwork ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(w.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_wop && _wop.phase === "busy")) ? badge
-              : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="wdtt" node=${name} iface=${w.iface}/>${wwork
+              : html`<button class="ifc-edit" title=${T("Edit WDTT server · {v1}", { v1: w.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditWdtt(name, w.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${wdl === undefined ? html`<${ServerForkTag} kind="wdtt" node=${name} iface=${w.iface}/>` : null}${wwork
                 ? wwork
                 : _wopTag
                 ? _wopTag
@@ -888,6 +896,7 @@ export function NodeDetail({ node: rawName }) {
                    all. Below it the label only appeared on `nixos`'s INACTIVE pair, where it replaced a
                    "starting" that would never end — true, but the smaller half of the same fact. */
                 : !(nrec.wdtt_cfg || {})[w.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "WDTT" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
+                : wdl !== undefined ? html`<${FetchTag} f=${wdl} fresh=${!active}/>`
                 : active ? null
                 : wcfg.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
                 : html`<span class="tg tg-busy"><${Ic} i="clock"/>${T("tag|starting")}</span>`}</div>
@@ -917,6 +926,7 @@ export function NodeDetail({ node: rawName }) {
           <div class="ifcard-top"><span class="iftype csqtt">CSQTT</span><span class="ifname">${(cc.title || "").trim() || ifn}</span><span class="grow"></span>
             ${_cAdopting.has(ifn) ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("The node applies the take-over on its next sync")}/>`
               : cc.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
+              : fetchOf(nrec, ifn) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, ifn)} fresh=${true}/>`
               : html`<${StatusTag} cls="tg tg-pending" icon="clock" label="starting" title=${T("The node brings it up on its next sync")}/>`}</div>
           <div class="ifcard-rows">
             <div class="ifrow"><span class="l">${T("Listen (local)")}</span><span class="r addr">${ifn + (portOf(cc.listen) ? ":" + portOf(cc.listen) : "")}</span></div>
@@ -943,12 +953,14 @@ export function NodeDetail({ node: rawName }) {
           const href = "#/node/" + encodeURIComponent(name) + "/" + encodeURIComponent(c.iface);
           const it = ifReorder.item(c.iface);
           const badge = html`<span class="iftype csqtt">CSQTT</span><span class="ifname">${c.iface}</span>`;
+          const cdl = ccfg.stopped || cwork ? undefined : fetchOf(nrec, c.iface);
           return html`<a key=${"csqtt-if:" + c.iface} class=${"ifcard" + (idim ? " down" : "") + (edBlocked || cwork ? " locked" : "") + it.cls} href=${href} draggable=${false} data-rid=${it.rid}>
             <div class="ifcard-top">${ro ? null : html`<span class="drag-grip" title=${T("Drag to reorder")} onClick=${e => e.preventDefault()} ...${ifReorder.grip(c.iface)} dangerouslySetInnerHTML=${{ __html: GRIP_SVG }}></span>`}${(edBlocked || (_cop && _cop.phase === "busy")) ? badge
-              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span><${ServerForkTag} kind="csqtt" node=${name} iface=${c.iface}/>${cwork
+              : html`<button class="ifc-edit" title=${T("Edit csqtt server · {v1}", { v1: c.iface })} onClick=${e => { e.preventDefault(); e.stopPropagation(); openEditCsqtt(name, c.iface); }}>${badge}<span class="ifc-pic"><${Ic} i="pencil"/></span></button>`}<span class="grow"></span>${cdl === undefined ? html`<${ServerForkTag} kind="csqtt" node=${name} iface=${c.iface}/>` : null}${cwork
                 ? cwork
                 : _copTag ? _copTag
                 : !(nrec.csqtt_cfg || {})[c.iface] ? html`<span class="tg tg-pending" title=${T("This panel holds no record of this {v1} server, though the node still has it — so nothing starts it, its devices aren't in the roster, and a rebuild can't bring it back. Open it and Reclaim it to take it back, devices and all.", { v1: "csqtt" })}><${Ic} i="info"/>${T("tag|unclaimed")}</span>`
+                : cdl !== undefined ? html`<${FetchTag} f=${cdl} fresh=${!active}/>`
                 : active ? null
                 : ccfg.stopped ? html`<span class="tg-off" title=${T("Stopped by you — open to Start it")}><${Ic} i="stop"/>${T("tag|stopped")}</span>`
                 : startErr(nrec, c.iface) ? html`<${StatusTag} cls="tg-busy del" icon="warn" label=${T("tag|failed")} msg=${startErr(nrec, c.iface)} title=${T("Command failed on the node")}/>`

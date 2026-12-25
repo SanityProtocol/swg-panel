@@ -424,7 +424,7 @@ export function TurnProxiesBlock({ node, nrec, snap, metas, title, iface }) {
   const optSvcs = new Set(optTurns.map(o => o.svc));
   const optCard = (svc, d) => { const lp = portOf(d.connect); const fronted = Object.keys(metas).find(i => String((metas[i] || {}).listen_port) === lp); const ftype = (fronted && metas[fronted].awg_params && Object.keys(metas[fronted].awg_params).length) ? "awg" : "wg";
     return html`<div class="ifcard tp down" key=${"new:" + svc}>
-      <div class="ifcard-top"><span class=${"iftype turn tf-" + turnFork(svc)}>${T("val|turn")}</span><span class="ifname">${d.title || forkLabel(turnFork(svc))}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[svc]}/><${StatusTag} cls="tg-pending" icon="clock" label="pending" title=${T("Assigned — waiting for the node to pick it up and install it")}/>${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => { delete Store.turnNew[node + "|" + svc]; cancelTurn(node, { service: svc }); }}><${Ic} i="x"/></button>`}</div>
+      <div class="ifcard-top"><span class=${"iftype turn tf-" + turnFork(svc)}>${T("val|turn")}</span><span class="ifname">${d.title || forkLabel(turnFork(svc))}</span><span class="grow"></span>${fetchOf(nrec, svc) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, svc)} turn=${true}/>` : html`<${CmdErr} err=${(nrec.cmd_errors || {})[svc]}/><${StatusTag} cls="tg-pending" icon="clock" label="pending" title=${T("Assigned — waiting for the node to pick it up and install it")}/>`}${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => { delete Store.turnNew[node + "|" + svc]; cancelTurn(node, { service: svc }); }}><${Ic} i="x"/></button>`}</div>
       <div class="ifcard-rows">
         <div class="ifrow"><span class="l">${T("Turn-proxy fork")}</span><span class="r">${forkLabel(turnFork(svc))}</span></div>
         <div class="ifrow"><span class="l">${T("Listen")}</span><span class="r addr">${d.listen || "—"}</span></div>
@@ -463,7 +463,7 @@ export function TurnProxiesBlock({ node, nrec, snap, metas, title, iface }) {
           return tp ? html`<${TurnCard} key=${tp.service} node=${node} tp=${tp} nrec=${nrec} metas=${metas} showForwards=${true} reorder=${tReorder}/>` : null;
         })}
     ${optTurns.map(o => optCard(o.svc, o.d))}
-    ${!iface ? Object.entries(nrec.turn_pending || {}).filter(([s]) => !all.some(t => t.service === s) && !optSvcs.has(s)).map(([s, act]) => html`<div class="ifcard tp pending"><div class="ifcard-top"><span class="iftype turn">${T("val|turn")}</span><span class="ifname">${forkLabel(turnFork(s))}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[s]}/>${act === "delete" ? html`<span class="tg-busy del">${T("deleting…")}</span>` : html`<span class="tg tg-pending"><${Ic} i="clock"/>${T("tag|pending")}</span>`}${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => cancelTurn(node, { service: s })}><${Ic} i="x"/></button>`}</div></div>`) : null}
+    ${!iface ? Object.entries(nrec.turn_pending || {}).filter(([s]) => !all.some(t => t.service === s) && !optSvcs.has(s)).map(([s, act]) => html`<div class="ifcard tp pending"><div class="ifcard-top"><span class="iftype turn">${T("val|turn")}</span><span class="ifname">${forkLabel(turnFork(s))}</span><span class="grow"></span>${fetchOf(nrec, s) !== undefined ? null : html`<${CmdErr} err=${(nrec.cmd_errors || {})[s]}/>`}${act === "delete" ? html`<span class="tg-busy del">${T("deleting…")}</span>` : fetchOf(nrec, s) !== undefined ? html`<${FetchTag} f=${fetchOf(nrec, s)} turn=${true}/>` : html`<span class="tg tg-pending"><${Ic} i="clock"/>${T("tag|pending")}</span>`}${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => cancelTurn(node, { service: s })}><${Ic} i="x"/></button>`}</div></div>`) : null}
     ${!iface ? (nrec.turn_onboarding || []).map(p => html`<div class="ifcard tp pending"><div class="ifcard-top"><span class="iftype turn">${T("val|turn")}</span><span class="ifname">${T("adopting…")}</span><span class="grow"></span><${CmdErr} err=${(nrec.cmd_errors || {})[p]}/><span class="tg-busy">${T("adopting…")}</span>${roWhy ? null : html`<button class="xbtn" title=${T("Cancel this request")} onClick=${() => cancelTurn(node, { path: p })}><${Ic} i="x"/></button>`}</div><div class="ifcard-rows"><div class="ifrow"><span class="l faint" style="word-break:break-all">${p}</span></div></div></div>`) : null}
     </div>
   <//>`;
@@ -1595,6 +1595,24 @@ export const MRTT_GONE = "The author of MRTT removed this version, so it can't b
 export const nodeErrText = e => e === MRTT_GONE ? T("The author of MRTT removed this version, so it can't be downloaded. Update MRTT in Settings → Turn proxies: press “Check for updates” at the bottom, then “update to …” in the ttrroyy row at the top. If this node is held on a version, pick another one with that row's gear.") : e;
 // Why a server that should run does not, or "": the node's error for it — not while its node downloads MRTT, which ends by itself
 export const startErr = (nrec, iface) => { const e = ((nrec || {}).cmd_errors || {})[iface] || ""; return e === MRTT_DL_BUSY ? "" : nodeErrText(e); };
+// A program on its way to the node (1.8.14 card 17, swg-noded's `fetch`): undefined = none, "" = it downloads, else why the last
+// try failed. `key` = a server's interface or a proxy's service. `fresh` = a new one, which waits for it; one that runs goes on.
+export const fetchOf = (nrec, key) => ((nrec || {}).fetch || {})[key];
+const fetchText = (fresh, turn) => turn ? T("The node is downloading this proxy. It starts by itself when the download is done.")
+  : fresh ? T("The node is downloading this server. It starts by itself when the download is done.")
+  : T("The node is downloading the new version. Until then the server runs the old one and clients stay connected.");
+export function FetchTag({ f, fresh, turn }) {
+  return f === undefined ? null
+    : f === "" ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|downloading")} title=${fetchText(fresh, turn)}/>`
+    : html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|download failed")} msg=${f} title=${T("The node tries again every 5 minutes")}/>`;
+}
+export function FetchNote({ f, fresh }) {
+  f = f && f.replace(/[.\s]+$/, "");      // the sentence around it ends it
+  return f ? html`<div class="notice warn"><${Ic} i="warn"/><span>${fresh
+      ? Trich("The node could not download this server: *{err}*. It tries again every 5 minutes.", { err: f })
+      : Trich("The node could not download the new version: *{err}*. It tries again every 5 minutes.", { err: f })}</span></div>`
+    : html`<div class="notice"><${Ic} i="clock"/><span>${fetchText(fresh)}</span></div>`;
+}
 export function mrttRollbackNote(versions) {
   return (versions || []).some(v => String(v).startsWith("mrtt-") && verCmp(v, MRTT_DEVICE_KEYS) < 0)
     ? T("An MRTT version older than 2.1 turns away each device that first connected on 2.1 or newer (it counts as a second device on the password); they connect again once the server is back on 2.1 or newer.")
@@ -1781,7 +1799,10 @@ export function TurnUpdateSheet({ node }) {
   // Result still belongs in the row even when the button was hoisted — that is where you look to see which
   // node failed, and the footer has no room to say it.
   // An undone version outranks a click's result: an update the node then undid reads as what happened there, never «updated».
-  const act = (r, hoisted) => { const st = done[key(r)], vf = failedOf(r); return vf ? html`<span class="tf-chk"><${Ic} i="warn"/> ${verFailedText(vf, r.installed)}</span>`
+  // …and one whose program its node still downloads (card 17) is not «updated» yet.
+  const dlOf = r => r.kind === "turn" ? undefined : (r.ids || []).map(i => fetchOf((Store.nodes || []).find(n => n.id === r.node), i)).find(f => f !== undefined);
+  const act = (r, hoisted) => { const dl = dlOf(r); if (dl !== undefined && !failedOf(r)) return html`<${FetchTag} f=${dl}/>`;
+    const st = done[key(r)], vf = failedOf(r); return vf ? html`<span class="tf-chk"><${Ic} i="warn"/> ${verFailedText(vf, r.installed)}</span>`
     : st === "" ? html`<span class="tf-chk ok"><${Ic} i="check"/> ${T("updated")}</span>`
     : st ? html`<span class="tf-chk"><${Ic} i="warn"/> ${st}</span>`
     : hoisted ? null
@@ -2189,12 +2210,14 @@ export function WdttCard({ node, w, reorder }) {
   const deleting = !!Store.ifaceGone[node + "|" + w.iface];   // the SAME server is shown twice (interface card + here) — both must say it is going
   const adopting = (nrec.wdtt_adopting || []).includes(w.iface);   // take-over in flight — same reason as the interface card
   const sw = wdttSwitchState(node, w.iface);   // a fork switch the node has not made yet, or put back (item 23)
+  const dl = wstopped ? undefined : fetchOf(nrec, w.iface);
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : adopting ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("The node applies the take-over on its next sync")}/>`
     : work ? work
     : _wopTag ? _wopTag
     : restoring ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label="restoring…" title=${T("Restoring the vaulted server identity")}/>`
     : awaiting ? html`<${StatusTag} cls="tg-busy del" icon="shield" label=${T("Restore")} title=${T("A vaulted identity exists — restore it to bring this server back with its original key")}/>`
+    : dl !== undefined ? html`<${FetchTag} f=${dl} fresh=${!active}/>`
     : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: forkLabel(sw.want) })}/>`
     : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to {v1} failed", { v1: forkLabel(sw.want) })} msg=${sw.failed.why || ""}/>`
     : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run {v1} — update the node", { v1: forkLabel(sw.want) })}/>`
@@ -2942,9 +2965,11 @@ export function CsqttCard({ node, c, reorder }) {
   const deleting = !!Store.ifaceGone[node + "|" + c.iface];
   const cstopped = !!((nrec.csqtt_cfg || {})[c.iface] || {}).stopped;   // operator-stopped, same as the WDTT card
   const sw = csqttSwitchState(node, c.iface);
+  const dl = cstopped ? undefined : fetchOf(nrec, c.iface);
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : work ? work
     : _opTag ? _opTag
+    : dl !== undefined ? html`<${FetchTag} f=${dl} fresh=${!active}/>`
     : sw.switching ? html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|switching")} title=${T("Moving to {v1} on the node's next sync", { v1: csqttLineName(sw.want) })}/>`
     : sw.failed ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|switch failed")} title=${T("Switch to {v1} failed", { v1: csqttLineName(sw.want) })} msg=${sw.failed.why || ""}/>`
     : sw.blocked ? html`<${StatusTag} cls="tg tg-warn" icon="warn" label=${T("tag|update node")} title=${T("This node can't run {v1} — update the node", { v1: csqttLineName(sw.want) })}/>`

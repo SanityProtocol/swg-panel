@@ -375,6 +375,7 @@ try:
     N._csqtt_save = lambda insts: (saved.append(dict(insts)), True)[1]
     N._csqtt_present = lambda iface: False
     N._csqtt_install = lambda inst: (installs.append(inst["iface"]), "")[1]
+    N._csqtt_have_bin = lambda inst: ""            # its program is here: the wait for it is node_downloads_selftest's [7]
     N._csqtt_adopted_users = lambda *a, **k: {}
     N._csqtt_parent_of = lambda pid: "pid 77 `/root/loop.sh`"
     INST = {"line": "2.5", "listen": "0.0.0.0:46100", "tun_addr": "10.66.68.1/24", "password": "x"}

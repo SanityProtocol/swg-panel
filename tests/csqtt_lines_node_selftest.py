@@ -74,8 +74,8 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
 
 PLANTS = {   # name: (section, anchor, replacement)
-    "reconfigure": (("[5]", "[25]"), "    line = _csqtt_line_of(inst)\n    binshared = _csqtt_bin_shared(line)\n    if not os.path.exists(binshared):        # same-arch",
-                    "    line = _csqtt_line_of(inst)\n    binshared = _csqtt_bin_shared()\n    if not os.path.exists(binshared):        # same-arch"),
+    "reconfigure": ("[5]", "    binshared = _csqtt_bin_shared(line)\n    _err = _csqtt_have_bin(inst)             # same-arch",
+                    "    binshared = _csqtt_bin_shared()\n    _err = _csqtt_have_bin(inst)             # same-arch"),
     "absent": ("[6]", "            if not _line:\n                _line = _cur\n", "            if not _line:\n                _line = CSQTT_DEFAULT_LINE\n"),
     "stable": (("[3]", "[11]"), "    err = _csqtt_start_one(dict(inst, line=to)) or _csqtt_verify_stable(iface)\n",
                "    err = _csqtt_start_one(dict(inst, line=to)) or _csqtt_verify(iface)\n"),
@@ -92,9 +92,9 @@ PLANTS = {   # name: (section, anchor, replacement)
     "budget": (("[12]", "[22]", "[25]"), "                        _CSQTT_FETCH_LATER[(_line, _want_ver)] = time.monotonic() + CSQTT_FETCH_RETRY_S", "                        pass"),
     "buildbackoff": ("[23]", "\n                        and time.monotonic() >= _CSQTT_FETCH_LATER.get((_cur, _run_ver), 0)):   # FN-2(c): as a switch waits", "):"),
     "dl-direct": ("[24]", 'err, tmp = "", dest + ".dl"', 'err, tmp = "", dest'),
-    "csq-install": ("[25]", '        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n            return _CSQTT_FETCH_WHY.get(_fk) or', '        if False:\n            return _CSQTT_FETCH_WHY.get(_fk) or'),
+    "csq-install": ("[25]", '    if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n        return _CSQTT_FETCH_WHY.get(_fk) or', '    if False:\n        return _CSQTT_FETCH_WHY.get(_fk) or'),
     "csq-switchwhy": ("[25]", "                        _CSQTT_FETCH_WHY[(_line, _want_ver)] = err\n", ""),
-    "csq-reconf": ("[25]", "        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):   # a failed fetch waits, as _csqtt_install's (NODED-3)\n", "        if False:\n"),
+    "csq-reconf": ("[25]", "    _err = _csqtt_have_bin(inst)             # same-arch", "    _err = \"\"             # same-arch"),
     "csq-restart": ("[25]", '                    _CSQTT_FETCH_LATER.pop((_csqtt_line_of(inst), (inst.get("ver") or "").strip()), None)\n', "                    pass\n"),
     "wdtt-install": ("[26]", '        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _want_ver or "current")', '        if False:\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _want_ver or "current")'),
     "wdtt-reconf": ("[26]", '        if time.monotonic() < _CSQTT_FETCH_LATER.get(_fk, 0):\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _fk[1] or "current")', '        if False:\n            return NODE_ERRORS.get(iface) or "the %s WDTT %s binary could not be fetched a moment ago — tried again within 5 minutes" % (fork, _fk[1] or "current")'),
@@ -590,6 +590,9 @@ try:
         check("the new build lands while the old one runs (it was curl 23, ETXTBSY, said as \"GitHub unreachable\")",
               okd and hashlib.sha256(open(_dest, "rb").read()).hexdigest() == _want and _pr.poll() is None, (okd, why[:120]))
         check("…and nothing is left beside it", not os.path.exists(_dest + ".dl"), os.listdir(_d24))
+        okd, why = N._swg_release_get("csqtt-2.1.9-9", "amd64", _dest, "ab" * 32, "csqtt")
+        check("a build that is not the one the panel named never takes its place", not okd and "checksum mismatch" in why
+              and os.path.exists(_dest) and hashlib.sha256(open(_dest, "rb").read()).hexdigest() == _want, (okd, why[:120]))
     finally:
         _pr.kill(); N._turn_dl_urls = _urls
 

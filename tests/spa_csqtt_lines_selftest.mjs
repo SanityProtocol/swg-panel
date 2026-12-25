@@ -91,7 +91,7 @@ const PLANTS = {
   ifnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !dlWait && !!missing"],
   dlnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !adopting && !!missing"],
   dlgone: ["iface.js", "  const awaiting = !adopting && !dlWait && !nrec.work && (", "  const awaiting = !adopting && !nrec.work && ("],
-  dlwords: ["iface.js", "(nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;", "(nrec.cmd_errors || {})[iface] === \"downloading MRTT\";"],
+  dlwords: ["iface.js", "(nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ?", "(nrec.cmd_errors || {})[iface] === \"downloading MRTT\" ?"],
   errcard: ["screen-nodes.js", "                : startErr(nrec, c.iface) ? html`", "                : false ? html`"],
   errpage: ["iface.js", "    : notStarted ? html`", "    : false ? html`"],
   errhead: ["iface.js", " : notStarted ? html`<span class=\"nstat down\">", " : false ? html`<span class=\"nstat down\">"],
@@ -355,7 +355,7 @@ check("[11] the exceptions sit in the App routing fold, under the server's rule"
 // [12] a csqtt take-over in flight — read from the source (the node page and the server's page have hooks)
 const cm12 = NSRC.slice(NSRC.indexOf("const cmcard = (ifn, cc) =>"), NSRC.indexOf("const csqCard = c =>"));
 check("[12] the pending csqtt card says adopting during a take-over, ahead of stopped/starting",
-      /\$\{_cAdopting\.has\(ifn\) \? html`<\$\{StatusTag\} cls="tg-busy" icon="clock" label=\$\{T\("tag\|adopting"\)\}[^\n]*\n\s*: cc\.stopped \?[^\n]*\n\s*: html`<\$\{StatusTag\} cls="tg tg-pending" icon="clock" label="starting"/.test(cm12));
+      /\$\{_cAdopting\.has\(ifn\) \? html`<\$\{StatusTag\} cls="tg-busy" icon="clock" label=\$\{T\("tag\|adopting"\)\}[^\n]*\n\s*: cc\.stopped \?[^\n]*\n\s*: fetchOf\(nrec, ifn\) !== undefined \?[^\n]*\n\s*: html`<\$\{StatusTag\} cls="tg tg-pending" icon="clock" label="starting"/.test(cm12));
 check("[12] …and is skipped while the foreign server's own card still shows the take-over (one card per server)",
       cm12.includes(".filter(([ifn]) => !csqttIfaces.some(c => c.iface === ifn) && !pending.includes(ifn)\n                             && !(_cAdopting.has(ifn) && (nrec.csqtt_candidates || []).some(c => c && c.iface === ifn)))"));
 check("[12] …the set it reads is the panel's csqtt_adopting", NSRC.includes("const _cAdopting = new Set(nrec.csqtt_adopting || []);"));
@@ -363,10 +363,11 @@ check("[12] the server's page reads the csqtt take-over list (adopting wins over
       ISRC.includes("const adopting = ((isCsq ? nrec.csqtt_adopting : nrec.wdtt_adopting) || []).includes(iface);")
       && ISRC.includes("const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);"));
 check("[12] …and a take-over's failed attempt is not \"never created\" with a live Remove", ISRC.includes("  const never = !adopting && !dlWait && !!missing && !!failErr"));
-check("[12] a new MRTT server whose node downloads MRTT itself (1.8.13 item 9b): «downloading», never «never created» with a live Remove, nor «gone from the box»",
-      ISRC.includes("const dlWait = isCsq && !adopting && !active && !cfg.stopped && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;")
+check("[12] a new server whose program its node downloads (1.8.14 card 17; a 1.8.13 node says it of MRTT alone, by MRTT_DL_BUSY): «downloading», never «never created» with a live Remove, nor «gone from the box»",
+      ISRC.includes('const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface);')
+      && ISRC.includes("const dlWait = !adopting && !active && dl !== undefined && (!w.await_restore ||")
       && ISRC.includes("  const never = !adopting && !dlWait && !!missing") && ISRC.includes("  const awaiting = !adopting && !dlWait && !nrec.work && (")
-      && ISRC.includes('${dlWait ? html`<div class="notice"><${Ic} i="clock"/><span>${T("The node is downloading MRTT from GitHub (the panel does not have it). The server starts by itself when the download is done.")}</span></div>`\n    : notStarted ? '));
+      && ISRC.includes('${dlWait || (active && dl !== undefined) || (adopting && dl === "") ? html`<${FetchNote} f=${dl} fresh=${!active}/>`\n    : notStarted ? '));
 check("[12] …the node's words, the same constant (swg-noded MRTT_DL_BUSY = js/turn.js MRTT_DL_BUSY; tests/mrtt_upstream_node_selftest.py [1b] holds the two equal)",
       typeof TU.MRTT_DL_BUSY === "string" && TU.MRTT_DL_BUSY.startsWith("downloading MRTT from GitHub"));
 check("[12] …it says why it failed and how it ends, in the take-over notice itself (the node's error, the 5-minute give-up)",
@@ -380,9 +381,9 @@ check("[15] why a server does not start: the node's error as it wrote it, nothin
 check("[15] …the card says «failed» with it, after stopped and before starting",
       /ccfg\.stopped \?[^\n]*\n\s*: startErr\(nrec, c\.iface\) \? html`<\$\{StatusTag\}[^\n]*T\("tag\|failed"\)\} msg=\$\{startErr\(nrec, c\.iface\)\}[^\n]*\n\s*: html`<span class="tg tg-busy">/.test(NSRC));
 check("[15] …its second card, under Turn proxies, says it too", /: cstopped \?[^\n]*\n\s*: startErr\(nrec, c\.iface\) \? html`<\$\{StatusTag\}[^\n]*T\("tag\|failed"\)[^\n]*\n\s*: html`[^\n]*label="starting"/.test(TSRC));
-check("[15] …and the page's header, not «starting» beside the reason", ISRC.includes(' : notStarted ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|failed")}</span>` : html`<span class="nstat stale">'));
+check("[15] …and the page's header, not «starting» beside the reason", ISRC.includes(' : notStarted ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|failed")}</span>` : dlWait ? html`<span class="nstat stale">'));
 check("[15] …and the server's page says it, for a server that is reported, not up and not stopped",
-      ISRC.includes("const notStarted = isCsq && !active && !stopped && !adopting && !awaiting && !never ? startErr(nrec, iface)")
+      ISRC.includes("const notStarted = isCsq && !active && !stopped && !adopting && !awaiting && !never && !dlWait ? startErr(nrec, iface)")
       && ISRC.includes('    : notStarted ? html`<div class="notice warn">'));
 { const I18 = await import(pathToFileURL(path.join(ROOT, "js", "i18n.js")).href), RU = (await import(pathToFileURL(path.join(ROOT, "js", "lang", "ru.js")).href)).STR;
   check("[15] …the removed version's words are said in Russian", typeof RU[TU.MRTT_GONE] === "string" && /удалил/.test(RU[TU.MRTT_GONE]) && !!I18.T);

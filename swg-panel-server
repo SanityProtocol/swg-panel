@@ -24464,6 +24464,12 @@ def _json_int(s):
     return int(s)
 
 
+_FETCH_SEEN = {}   # (node, server or proxy) -> when its node last said that its program is on its way
+
+def _fetch_age(nid, name, at, now=None):
+    """Seconds a request has waited, not counting its program's download: it is timed from the end of that (1.8.14 card 17)."""
+    return int(now or time.time()) - max(int(at or 0), _FETCH_SEEN.get((nid, name), 0))
+
 def _snap_sanitise(snap, nid=""):
     """Clean the telemetry in `snap` IN PLACE and return a refusal reason for malformed state, or None. `nid` names
     the node in the one log line a dropped field gets.
@@ -24532,6 +24538,14 @@ def _snap_sanitise(snap, nid=""):
         if (nid, field) not in _SNAP_SAID:
             _SNAP_SAID.add((nid, field))
             log(LOG_WARNING, "node %s: snapshot field %r is %s, not %s — ignored", nid or "?", field, got, want)
+    # The programs on their way to a node (1.8.14 card 17): server or proxy -> "" while one downloads, else why the last try failed.
+    # A download that goes on is no error: its words also sit in cmd_errors, for a 1.8.13 panel, and leave here, before any reader.
+    _f = snap.get("fetch")
+    if _f is not None:
+        snap["fetch"] = _f = {str(k): v[:300] for k, v in _f.items() if isinstance(v, str)} if isinstance(_f, dict) else {}
+        for k in (_f if isinstance(snap.get("cmd_errors"), dict) else ()):
+            if not _f[k]:
+                snap["cmd_errors"].pop(k, None)
     for blk in (snap.get("interfaces") or {}).values():
         if blk.get("meta") and not isinstance(blk["meta"], dict):
             _said("interfaces.*.meta", type(blk.pop("meta")).__name__, "dict")
@@ -31838,6 +31852,8 @@ def api(method, path, qs, body, deps):
                         # request key -> last host->node command error. Held only while the work RUNS: after it the operator
                         # acts again, and an error of their own action must be seen
                         "cmd_errors": {} if _proc_inprogress(_work) else (snap.get("cmd_errors") or {}),
+                        # server or proxy -> "" = its program downloads, else why the last try failed: that one is held as cmd_errors is. Absent at rest
+                        **(lambda f: {"fetch": f} if f else {})({k: v for k, v in (snap.get("fetch") or {}).items() if not v or not _proc_inprogress(_work)}),
                         "cmd_progress": (snap.get("cmd_progress") or {}),           # request key -> transient "what's happening now" (yellow card note)
                         # Two shapes of the SAME list, the convention perr() already set: `issues` is the
                         # interpolated English exactly as before (logs, /api/v1, an older cached SPA build
@@ -40550,11 +40566,13 @@ def _app_csqtt_gate(deps, snaps, nid):
 def _app_server_view(rec, snap, iface):
     """One csqtt server as the app reads it. `state`, the first that holds: stopped (its record) · failed (the node's
     error for it, or its switch to the line asked failed; `reason` is the node's sentence) · running (the node reports
-    it active on the line asked) · starting."""
+    it active on the line asked) · starting. A new version that could not be downloaded is no failure of a server that runs."""
     row = _csqtt_row(snap, iface) or {}
     line = _csqtt_line_of(rec)
     lf = row.get("line_failed") if isinstance(row.get("line_failed"), dict) else {}
     errs = (snap or {}).get("cmd_errors")
+    if iface in ((snap or {}).get("fetch") or {}) and row.get("active") == "active":
+        errs = {}
     err = str((errs.get(iface) if isinstance(errs, dict) else "") or "") or (str(lf.get("why") or "failed") if lf.get("line") == line else "")
     if rec.get("stopped"):
         state = "stopped"
@@ -42358,6 +42376,9 @@ class Handler(BaseHTTPRequestHandler):
             node.pop("snap_err", None)                   # it is reporting properly again
             with contextlib.suppress(Exception):
                 nodes_save(Handler.deps["nodes_path"], nodes)
+        for _k, _why in (snap.get("fetch") or {}).items():
+            if not _why or _k in (node.get("turn") or {}):   # a proxy's failed download is tried again: its request stays open (it can be cancelled)
+                _FETCH_SEEN[(nid, _k)] = int(time.time())
         # (node_snaps / node_seen were stamped by _node_sync before the lock — liveness must not wait on it)
         net_probe_absorb(nid, snap)                     # NETWORKS P4: a reachability test's answer, when one rode this snapshot
         exit_test_absorb(nid, snap)                     # …and a SOCKS5 proxy test's
@@ -43171,7 +43192,7 @@ class Handler(BaseHTTPRequestHandler):
                     _aat = _ov.get("adopt_at") or 0
                     if not _aat:                    # requested before this version — start its clock now, don't
                         _ov["adopt_at"] = int(time.time()); _wdtt_dirty = True; continue   # strand it un-expiring
-                    if time.time() - _aat <= PROC_GRACE:
+                    if _fetch_age(nid, _ifn, _aat) <= PROC_GRACE:
                         continue
                     _ov.pop("adopt_foreign", None); _ov.pop("adopt_at", None); _wdtt_dirty = True
                     # A csqtt record exists only because of the take-over (the node never reported it — that clears the
@@ -43596,7 +43617,7 @@ class Handler(BaseHTTPRequestHandler):
                 if act == "delete":
                     done = svc not in tps
                 elif act == "install":              # clears once the new service shows up
-                    done = svc in tps or age > 240   # generous: download can take a couple minutes
+                    done = svc in tps or _fetch_age(nid, svc, req.get("at"), now_ts) > 240   # from the end of its download
                 elif act in ("manage", "restart"):
                     done = (tp and ("listen" not in req or tp.get("listen") == req["listen"])
                             and ("connect" not in req or tp.get("connect") == req["connect"]) and age > 5) or age > 60

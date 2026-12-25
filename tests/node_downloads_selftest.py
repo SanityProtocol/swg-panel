@@ -1,0 +1,360 @@
+#!/usr/bin/env python3
+"""Self-test — a slow program download no longer holds up a node (1.8.14 card 17, docs/NODE-DOWNLOADS-1814-DESIGN.md).
+
+A server's program used to be downloaded INSIDE the sync pass: on a slow line the node read offline, and a block or a new device
+waited for its end. Now it comes down beside the pass (swg-noded _dl_get) and is taken on a later one.
+
+REAL: swg-noded's reconcilers, its mirror fetch (_panel_get) and curl with its own flags, against a loopback server that is the
+panel's mirror and GitHub at once; it can hold a transfer half-way (a slow line), cut it there, and serve the rest (Range). A
+server's "program" is a shell script that really runs. Stubbed: the tunnel (lo), docker for a proxy, 3 s between curl's tries.
+
+  [1] update    csqtt: the pass returns at once, the old program runs on (same process, whole file), a user added meanwhile is
+                written, a Stop is obeyed; two servers of one line share ONE download; the swap comes when the file is in
+  [2] cut       a transfer cut half-way goes on where it stopped, in this walk and the next; a failed one says why, the server
+                runs on and its users are written; what another address or an earlier noded left is never gone on from
+  [3] change    another version asked for in the middle: the first is never installed, the second is
+  [4] deleted   the server removed in the middle: gone, nothing is installed for it
+  [5] new       a new server says «downloading», starts by itself, and a Stop from while it waited is obeyed
+  [6] WDTT      the same for an update, a new server and a failed download (its record is kept)
+  [7] take-over the foreign server is stopped only when the program that replaces it is here
+  [8] proxy     a new call proxy's request stays open while its program comes, then installs without the network
+  [9] mirror    the panel's file goes to the disk as it comes; one cut short is not used
+
+Run: python3 tests/node_downloads_selftest.py   (0 = pass; SWG_NODED=<file> runs another swg-noded)
+     --plant NAME    the defect it names, planted → RED  (names: see PLANTS)
+"""
+import contextlib, hashlib, importlib.machinery, importlib.util, json, os, shutil, socket, sys, tempfile, threading, time
+from urllib.parse import parse_qs, urlparse
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.abspath(os.path.join(HERE, ".."))
+NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
+for k in [k for k in os.environ if k.lower().endswith("_proxy")]:
+    os.environ.pop(k)                             # a desktop's proxy would stand between curl and 127.0.0.1
+PLANT = sys.argv[sys.argv.index("--plant") + 1] if "--plant" in sys.argv else ""
+PLANTS = {
+    "inpass":   ('        job["thread"].start()\n    except Exception as e:', '        job["thread"].run()\n    except Exception as e:'),
+    "early":    ('                    if err and not _dl_busy(err):\n                        _CSQTT_FETCH_LATER[(_cur, _run_ver)]',
+                 '                    if err:\n                        have[iface] = inst; continue\n                    if False:\n                        _CSQTT_FETCH_LATER[(_cur, _run_ver)]'),
+    "nofetch":  ('        snap["fetch"] = _fetch  ', '        pass  '),
+    "nocont":   ('*more, "-C", "-", url, "-o", tmp]', '*more, url, "-o", tmp]'),
+    "oneshot":  ("    for n in range(4):\n", "    for n in range(1):\n"),
+    "anypart":  ("    if _DL_PART.get(tmp) != url:\n", "    if False:\n"),
+    "anyver":   ('    if t is not None and job["key"] == key:\n', "    if t is not None:\n"),
+    "nowhy":    ("                if bad[1] and bad[0] == key and bad[1] not in", "                if False and bad[1] not in"),
+    "keepfail": ("bad[1] not in (MRTT_GONE, TURN_KEEPS):", "bad[1] != MRTT_GONE:"),
+    "whygap":   ("                if bad[1] and bad[0] == key and bad[1] not in (MRTT_GONE, TURN_KEEPS):", "                if bad[1] and bad[0] == key and bad[1] not in (MRTT_GONE, TURN_KEEPS) and time.monotonic() < _CSQTT_FETCH_LATER.get(key, 0):"),
+    "whylate":  ('job.get("failed") or (job.get("key"), job.get("err"))', 'job.get("failed") or (None, "")'),
+    "loststop": ("                    prev = dict(prev, stopped=False)  # the install started it", "                    pass  # the install started it"),
+    "wearly":   ('                    if err and not _dl_busy(err):   # a failed fetch walks',
+                 '                    if err:\n                        res["errors"].append(iface + ": " + err); continue\n                    if False:   # a failed fetch walks'),
+    "wrestart": ('                        have[iface] = dict(prev, restart=inst.get("restart"))\n', "                        pass\n"),
+    "wnew":     ('            if prev and inst.get("restart") != prev.get("restart"):   # one not recorded', '            if inst.get("restart") != prev.get("restart"):   # one not recorded'),
+    "cerr":     ('                    if err == DL_BUSY:            # recorded', '                    if False:            # recorded'),
+    "terr":     ("                    if _e == DL_BUSY:\n", "                    if False:\n"),
+    "stopfirst": ("                _e = _csqtt_have_bin(dict(inst, line=_line))   # its program first", '                _e = ""   # its program first'),
+    "closed":   ('                    if _dl_busy(err):\n                        NODE_ERRORS.pop(svc, None)\n', '                    if _dl_busy(err):\n                        good(svc, "ins:" + svc)\n'),
+    "proxybg":  ('    _FETCH_WATCH["turn"][svc] = [(slot, key)]\n', ""),
+    "short":    ("            if not n or (size and int(size) != n):", "            if not n:"),
+    "inmem":    ("        if to and resp.status == 200:", "        if False:"),
+}
+FAILS = []
+SLOW = 15        # seconds: a pass that waits for a held transfer takes 30 (HOLD), one that does not takes a few on a loaded box
+def section(s): print("\n" + s, flush=True)
+def check(name, ok, detail=""):
+    print(("  PASS " if ok else "  FAIL ") + name + (("  — " + str(detail)[:400]) if detail != "" and not ok else ""), flush=True)
+    if not ok:
+        FAILS.append(name)
+
+src = open(NODED, encoding="utf-8").read()
+if PLANT:
+    a, b = PLANTS[PLANT]
+    assert src.count(a) == 1, "plant anchor matched %d times — this run would measure nothing: %s" % (src.count(a), PLANT)
+    src = src.replace(a, b)
+TMP = tempfile.mkdtemp(prefix="node-downloads-")
+p = os.path.join(TMP, "swg-noded"); open(p, "w", encoding="utf-8").write(src)
+os.environ["SWG_NO_REEXEC"] = "1"
+ld = importlib.machinery.SourceFileLoader("swgnoded_downloads", p)
+N = importlib.util.module_from_spec(importlib.util.spec_from_loader(ld.name, ld))
+with contextlib.suppress(SystemExit):
+    ld.exec_module(N)
+sys.excepthook = sys.__excepthook__
+
+# ── the panel's mirror and GitHub, one loopback server ───────────────────────────────────────────────────────────────
+FILES, MIRROR = {}, {}                            # tag -> bytes: what GitHub has, what the panel's mirror has
+HITS = []                                         # ("gh" | "mirror", tag, the byte asked from)
+HOLD, CUT, SHORT = threading.Event(), [0], set()  # set = served whole; CUT: so many GitHub transfers stop half-way; SHORT: mirror files cut
+HOLD.set()
+lsn = socket.socket(); lsn.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1); lsn.bind(("127.0.0.1", 0)); lsn.listen(32)
+BASE = "http://127.0.0.1:%d" % lsn.getsockname()[1]
+def answer(c):
+    with c:
+        with contextlib.suppress(OSError):
+            head = c.recv(65536).decode("latin-1")
+            u = urlparse(head.split(" ", 2)[1]); gh = u.path.startswith("/gh/")
+            tag = u.path.rsplit("/", 1)[1] if gh else parse_qs(u.query)["tag"][0]
+            frm = next((int(l.split("=", 1)[1].split("-")[0]) for l in head.split("\r\n") if l.lower().startswith("range: bytes=")), 0)
+            HITS.append(("gh" if gh else "mirror", tag, frm))
+            body = (FILES if gh else MIRROR).get(tag)
+            if body is None:
+                c.sendall(b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"); return
+            c.sendall(("HTTP/1.1 " + ("206 Partial Content\r\nContent-Range: bytes %d-%d/%d" % (frm, len(body) - 1, len(body)) if frm else "200 OK")
+                       + "\r\nContent-Length: %d\r\nConnection: close\r\n\r\n" % (len(body) - frm)).encode())
+            rest = body[frm:]
+            half = rest[:len(rest) // 2]
+            c.sendall(half)
+            if (gh and CUT[0]) or (not gh and tag in SHORT):
+                if gh: CUT[0] -= 1
+                return
+            HOLD.wait(30)
+            c.sendall(rest[len(half):])
+def serve():
+    while True:
+        try: c, _ = lsn.accept()
+        except OSError: return
+        threading.Thread(target=answer, args=(c,), daemon=True).start()
+threading.Thread(target=serve, daemon=True).start()
+def program(ver):
+    return ("#!/bin/sh\ntrap '' HUP\nexec sleep 300\n# " + ver + "\n").encode() + b"#" * 60000 + b"\n"   # lives on, and reloads its users as a real one
+def asked(tag, where="gh"):
+    return [h[2] for h in HITS if h[0] == where and h[1] == tag]
+
+# ── the node's sandbox ───────────────────────────────────────────────────────────────────────────────────────────────
+N.log = lambda *a: None
+N.NODE_KIND = "docker"; N.TURN_DOCKER = True; N.TURN_MANAGE_ON = True
+N.DL_PAUSE_S = 0
+N._TURN_PANEL = {"url": BASE, "token": "t"}
+N._turn_arch = lambda: "amd64"; N._turn_arch_ok = lambda: True
+N._turn_dl_urls = lambda owner, arch, tag=None: [BASE + "/gh/" + (tag or "none")]
+N.CSQTT_ROOT = TMP + "/csqtt"; N.CSQTT_BIN_DIR = N.CSQTT_ROOT + "/.bin"; N.CSQTT_RECORD = TMP + "/csqtt.json"
+N.WDTT_ROOT = TMP + "/wdtt"; N.WDTT_BIN_DIR = N.WDTT_ROOT + "/.bin"; N.WDTT_RECORD = TMP + "/wdtt.json"
+class R: returncode, stdout, stderr = 0, "", ""
+def guard(cmd, *a, **k):
+    if "link" in str(cmd) and "del" in str(cmd):
+        raise AssertionError("the test reached a link delete: " + str(cmd))
+    return R()
+N.host_sh = guard
+N._csqtt_clear_stale_tun = lambda iface: None
+N.bind_heal_due = lambda *a, **k: False
+N._csqtt_scan_ok = lambda: True
+N._csqtt_foreign_pid = N._wdtt_foreign_pid = lambda iface: None
+N._csqtt_argv = lambda inst, binp: [binp, N._csqtt_dir(inst["iface"])]
+N._wdtt_argv = lambda inst, binp: [binp, N._wdtt_dir(inst["iface"])]
+N._csqtt_adopted_users = N._wdtt_adopted_users = lambda *a, **k: {}
+N._csqtt_env_drifted = N._wdtt_env_drifted = lambda *a, **k: False
+N._wdtt_takes_dns = lambda fork, force=False: None
+N._csqtt_verify_stable = lambda iface: ""         # its 5 s and the tunnel are mrtt_upstream_node's
+
+def sync(what, want, remove=None):
+    """One pass of a reconciler, each server's error put on its card as the main loop does: (seconds it took, the result)."""
+    t0 = time.monotonic(); res = (N.reconcile_csqtt if what == "csqtt" else N.reconcile_wdtt)(want, remove)
+    for e in res["errors"]:
+        k, _, m = e.partition(": "); N.NODE_ERRORS[k] = m or e
+    return time.monotonic() - t0, res
+def ended(slot):
+    HOLD.set(); t = (N._DL_JOBS.get(slot) or {}).get("thread")
+    if t: t.join(20)
+def fresh():
+    HOLD.set(); CUT[0] = 0; HITS.clear(); N._CSQTT_FETCH_LATER.clear(); N._CSQTT_FETCH_WHY.clear(); N.NODE_ERRORS.clear()
+def half_way(tag, where="gh"):
+    for _ in range(100):
+        if asked(tag, where): time.sleep(0.2); return True
+        time.sleep(0.05)
+    return False
+def users(kind, iface):
+    d = N._csqtt_dir(iface) if kind == "csqtt" else N._wdtt_dir(iface)
+    return open(d + "/desired.json").read()
+cq = lambda ver, port=46000, net=67, **kw: dict({"listen": "0.0.0.0:%d" % port, "tun_addr": "10.66.%d.1/24" % net, "passwords": {"pw1": {}},
+                                                  "line": "2.5", "ver": ver}, **kw)
+wd = lambda ver, port=56000, net=70, **kw: dict({"listen": "0.0.0.0:%d" % port, "wg_addr": "10.66.%d.1/24" % net, "wg_port": port + 1, "fork": "amurcanov",
+                                                  "ver": ver, "passwords": {"pw1": {}}}, **kw)
+SLOT, WSLOT = N._csqtt_bin_shared("2.5"), N._wdtt_bin_shared("amurcanov")
+pid, wpid = N._csqtt_docker_pid, N._wdtt_docker_pid
+
+try:
+    section("[5] a new server")
+    FILES["csqtt-2.5.0-1"] = program("one"); HOLD.clear()
+    dt, res = sync("csqtt", {"c1": cq("2.5.0-1")})
+    check("the pass does not wait for the download", dt < SLOW, dt)
+    check("…the snapshot's own field says it is downloading; it is no error, and it is recorded (a 1.8.13 panel reads «starting»)",
+          not res["errors"] and N._fetch_state() == {"c1": ""} and "c1" in N._csqtt_load(), (res, N._fetch_state()))
+    check("…no 5-minute wait is set for a download that goes on", not N._CSQTT_FETCH_LATER, N._CSQTT_FETCH_LATER)
+    half_way("csqtt-2.5.0-1")
+    check("…nothing in the program's place half-way", not os.path.exists(SLOT))
+    snap = N.build_snapshot({"node_id": "n", "interfaces": {}}, 180, {})
+    check("the snapshot carries it", snap.get("fetch") == {"c1": ""}, snap.get("fetch"))
+    sync("csqtt", {"c1": cq("2.5.0-1", stopped=True)})
+    ended(SLOT)
+    dt, res = sync("csqtt", {"c1": cq("2.5.0-1", stopped=True)})
+    check("it installs when the file is in, and a Stop pressed while it waited is obeyed", N._csqtt_present("c1") and not pid("c1")
+          and open(SLOT, "rb").read() == FILES["csqtt-2.5.0-1"], (N._csqtt_present("c1"), pid("c1")))
+    check("…nothing left on its card or in the snapshot", "c1" not in N.NODE_ERRORS and N._fetch_state() == {}, (N.NODE_ERRORS, N._fetch_state()))
+    sync("csqtt", {"c1": cq("2.5.0-1")})
+    check("…and it starts when it is started", bool(pid("c1")))
+
+    section("[1] an update of a server that runs")
+    fresh(); FILES["csqtt-2.5.0-2"] = program("two"); HOLD.clear()
+    two = lambda ver, **kw: {"c1": cq(ver, **kw), "c2": cq(ver, 46010, 68)}
+    sync("csqtt", two("2.5.0-1")); p1, p2 = pid("c1"), pid("c2"); old = open(SLOT, "rb").read()
+    dt, res = sync("csqtt", two("2.5.0-2"))
+    check("the pass does not wait, and it is no error", dt < SLOW and not res["errors"] and "c1" not in N.NODE_ERRORS, (dt, res))
+    check("both servers are named as downloading", N._fetch_state() == {"c1": "", "c2": ""}, N._fetch_state())
+    half_way("csqtt-2.5.0-2")
+    dt, res = sync("csqtt", {"c1": cq("2.5.0-2", passwords={"pw1": {}, "pw-new": {}}), "c2": cq("2.5.0-2", 46010, 68, stopped=True)})
+    check("a user added meanwhile is written in that pass", dt < SLOW and "pw-new" in users("csqtt", "c1"), (dt, users("csqtt", "c1")))
+    check("…a Stop of the other one is obeyed", not pid("c2"), pid("c2"))
+    check("…the first runs on, the same process on the same whole program", pid("c1") == p1 and open(SLOT, "rb").read() == old, (p1, pid("c1")))
+    check("two servers, one download", len(asked("csqtt-2.5.0-2")) == 1, HITS)
+    ended(SLOT)
+    dt, res = sync("csqtt", {"c1": cq("2.5.0-2", passwords={"pw1": {}, "pw-new": {}}), "c2": cq("2.5.0-2", 46010, 68, stopped=True)})
+    check("when it is in, the server runs the new one", open(SLOT, "rb").read() == FILES["csqtt-2.5.0-2"] and pid("c1") not in (None, p1)
+          and N._csqtt_installed_ver("2.5") == "2.5.0-2", (p1, pid("c1"), N._csqtt_installed_ver("2.5"), res))
+    check("…the stopped one stays stopped, nothing is left beside the program", not pid("c2") and N._fetch_state() == {}
+          and not [f for f in os.listdir(os.path.dirname(SLOT)) if f.endswith((".bg", ".dl", ".pdl", ".prev"))], os.listdir(os.path.dirname(SLOT)))
+
+    section("[2] a transfer that is cut")
+    one = lambda ver, **kw: {"c1": cq(ver, **kw)}
+    sync("csqtt", one("2.5.0-2"), ["c2"])
+    fresh(); FILES["csqtt-2.5.0-3"] = program("three"); size = len(FILES["csqtt-2.5.0-3"]); CUT[0] = 1
+    sync("csqtt", one("2.5.0-3")); ended(SLOT); sync("csqtt", one("2.5.0-3"))
+    check("cut once: it goes on from where it stopped, and the program is whole", asked("csqtt-2.5.0-3") == [0, size // 2]
+          and open(SLOT, "rb").read() == FILES["csqtt-2.5.0-3"], (HITS, size))
+    fresh(); FILES["csqtt-2.5.0-4"] = program("four"); size = len(FILES["csqtt-2.5.0-4"]); CUT[0] = 4; p1 = pid("c1"); had = open(SLOT, "rb").read()
+    sync("csqtt", one("2.5.0-4")); ended(SLOT); at_once = N._fetch_state().get("c1", "")
+    dt, res = sync("csqtt", one("2.5.0-4", passwords={"pw1": {}, "pw-late": {}}))
+    why = N._fetch_state().get("c1", "")
+    check("cut every time: it says why, once", bool(why) and "curl" in why and len(res["errors"]) == 1, (why, res))
+    check("…from the moment it failed, not a sync later", at_once == why, (at_once, why))
+    check("…the server runs on with the program it has, and its users are written", pid("c1") == p1 and open(SLOT, "rb").read() == had
+          and "pw-late" in users("csqtt", "c1"), (p1, pid("c1")))
+    n = len(HITS); sync("csqtt", one("2.5.0-4"))
+    check("…it is not asked for again before 5 minutes are over, and says why until then", len(HITS) == n and N._fetch_state().get("c1") == why, (HITS, N._fetch_state()))
+    N._CSQTT_FETCH_LATER.clear()                  # the 5 minutes are over
+    check("…and still says why until the next try has started", N._fetch_state().get("c1") == why, N._fetch_state())
+    sync("csqtt", one("2.5.0-4")); ended(SLOT); sync("csqtt", one("2.5.0-4"))
+    last = asked("csqtt-2.5.0-4")[-1]
+    check("…then it goes on from where the last one stopped", last > size // 2 and open(SLOT, "rb").read() == FILES["csqtt-2.5.0-4"], (HITS, size))
+    fresh(); FILES["csqtt-2.5.0-5"] = program("five"); FILES["csqtt-2.5.0-6"] = program("six"); CUT[0] = 4
+    sync("csqtt", one("2.5.0-5")); ended(SLOT); sync("csqtt", one("2.5.0-5"))
+    sync("csqtt", one("2.5.0-6")); ended(SLOT); sync("csqtt", one("2.5.0-6"))
+    check("half of ANOTHER version is not gone on from", asked("csqtt-2.5.0-6") == [0] and open(SLOT, "rb").read() == FILES["csqtt-2.5.0-6"], HITS)
+    fresh(); FILES["csqtt-2.5.0-7"] = program("seven"); open(SLOT + ".bg.dl", "wb").write(b"half a file of a noded before this one")
+    sync("csqtt", one("2.5.0-7")); ended(SLOT); sync("csqtt", one("2.5.0-7"))
+    check("…nor what a noded before this one left", asked("csqtt-2.5.0-7") == [0] and open(SLOT, "rb").read() == FILES["csqtt-2.5.0-7"], HITS)
+
+    section("[3] another version asked for in the middle")
+    fresh(); FILES["csqtt-2.5.0-8"] = program("eight"); FILES["csqtt-2.5.0-9"] = program("nine"); HOLD.clear(); had = open(SLOT, "rb").read()
+    sync("csqtt", one("2.5.0-8")); half_way("csqtt-2.5.0-8")
+    dt, res = sync("csqtt", one("2.5.0-9"))
+    check("the first ends before the second starts", dt < SLOW and not asked("csqtt-2.5.0-9") and N._fetch_state() == {"c1": ""}, HITS)
+    ended(SLOT); sync("csqtt", one("2.5.0-9"))
+    check("the first is not installed", open(SLOT, "rb").read() == had, N._csqtt_installed_ver("2.5"))
+    ended(SLOT); sync("csqtt", one("2.5.0-9"))
+    check("the second is", open(SLOT, "rb").read() == FILES["csqtt-2.5.0-9"] and N._csqtt_installed_ver("2.5") == "2.5.0-9", N._csqtt_installed_ver("2.5"))
+
+    section("[4] the server deleted in the middle")
+    fresh(); FILES["csqtt-2.5.0-10"] = program("ten"); HOLD.clear(); had = open(SLOT, "rb").read()
+    sync("csqtt", one("2.5.0-10")); half_way("csqtt-2.5.0-10")
+    dt, res = sync("csqtt", {}, ["c1"])
+    check("it is gone at once", dt < SLOW and not pid("c1") and "c1" not in N._csqtt_load(), (dt, res))
+    ended(SLOT); sync("csqtt", {})
+    check("…nothing takes the file, nothing is said of it", (not os.path.exists(SLOT) or open(SLOT, "rb").read() == had) and N._fetch_state() == {}, N._fetch_state())
+
+    section("[7] taking over a csqtt server")
+    fresh(); shutil.rmtree(N.CSQTT_BIN_DIR, ignore_errors=True); N._DL_JOBS.clear(); FILES["csqtt-2.5.0-11"] = program("eleven"); HOLD.clear()
+    STOPS = []; N._csqtt_stop_foreign = lambda iface, src_: (STOPS.append(iface), (True, ""))[1]
+    N._csqtt_procs = lambda *a, **k: []
+    take = {"c9": cq("2.5.0-11", 46090, 90, adopt_foreign=True, adopt_config_dir=TMP + "/theirs")}
+    dt, res = sync("csqtt", take)
+    check("while the program comes down the other server is left running", dt < SLOW and not STOPS and not res["errors"] and N._fetch_state() == {"c9": ""} and "c9" not in N._csqtt_load(),
+          (STOPS, N._fetch_state(), res))
+    ended(SLOT); sync("csqtt", take)
+    check("…then it is stopped and ours starts", STOPS == ["c9"] and bool(pid("c9")), (STOPS, pid("c9"), N.NODE_ERRORS))
+
+    section("[6] WDTT")
+    fresh(); T = "wdtt-amurcanov-"; FILES[T + "1.4.1"] = program("w1"); FILES[T + "1.4.2"] = program("w2"); FILES[T + "1.4.3"] = program("w3"); HOLD.clear()
+    dt, res = sync("wdtt", {"w1": wd("1.4.1")})
+    check("a new server: the pass does not wait, and it says it is downloading", dt < SLOW and N.NODE_ERRORS.get("w1") == N.DL_BUSY and N._fetch_state().get("w1") == "",
+          (dt, N.NODE_ERRORS, N._fetch_state()))
+    ended(WSLOT); sync("wdtt", {"w1": wd("1.4.1")})
+    check("…it starts when the file is in", bool(wpid("w1")) and "w1" not in N.NODE_ERRORS, (wpid("w1"), N.NODE_ERRORS))
+    HOLD.clear(); p1 = wpid("w1"); owner = N._wdtt_load()["w1"].get("password")
+    dt, res = sync("wdtt", {"w1": wd("1.4.2")}); half_way(T + "1.4.2")
+    dt2, res2 = sync("wdtt", {"w1": wd("1.4.2", passwords={"pw1": {}, "pw-new": {}})})
+    check("an update: no pass waits, no error, the old one runs on, a user added meanwhile is written",
+          dt < SLOW and dt2 < SLOW and not res["errors"] and not res2["errors"] and wpid("w1") == p1 and "pw-new" in users("wdtt", "w1") and N._fetch_state().get("w1") == "",
+          (dt, dt2, res, res2, users("wdtt", "w1")))
+    ended(WSLOT); sync("wdtt", {"w1": wd("1.4.2")})
+    check("…and the new one when it is in", open(WSLOT, "rb").read() == FILES[T + "1.4.2"] and wpid("w1") not in (None, p1), (p1, wpid("w1")))
+    CUT[0] = 4; p1 = wpid("w1")
+    sync("wdtt", {"w1": wd("1.4.3")}); ended(WSLOT)
+    dt, res = sync("wdtt", {"w1": wd("1.4.3", passwords={"pw1": {}, "pw-late": {}})})
+    check("a failed one: said, the server runs on and its users are written", "curl" in N._fetch_state().get("w1", "") and wpid("w1") == p1
+          and "pw-late" in users("wdtt", "w1"), (N._fetch_state(), users("wdtt", "w1")))
+    fresh(); N._wdtt_docker_stop("w1"); os.remove(N._wdtt_dir("w1") + "/server"); os.remove(WSLOT); HOLD.clear()
+    sync("wdtt", {"w1": wd("1.4.2")})
+    check("its program gone from the disk: while it comes again the record keeps the server's own password",
+          (N._wdtt_load().get("w1") or {}).get("password") == owner and bool(owner), N._wdtt_load().get("w1"))
+    ended(WSLOT); sync("wdtt", {"w1": wd("1.4.2")})
+    check("…and it runs again", bool(wpid("w1")), N.NODE_ERRORS)
+    fresh(); N._wdtt_docker_stop("w1"); os.remove(N._wdtt_dir("w1") + "/server"); os.remove(WSLOT); CUT[0] = 99
+    again = {"w1": wd("1.4.2", restart=7), "w9": wd("1.4.2", 56090, 79, restart=8)}   # one that ran, and one never recorded; Restart pressed on both
+    sync("wdtt", again); ended(WSLOT); sync("wdtt", again); n = len(HITS)
+    for _ in range(3): sync("wdtt", again); time.sleep(0.2)
+    check("a Restart asks again once, not at every pass after it failed", len(HITS) == n and n > 0, HITS[n:])
+    CUT[0] = 0; sync("wdtt", {"w1": wd("1.4.2", restart=9)}); ended(WSLOT); sync("wdtt", {"w1": wd("1.4.2", restart=9)})
+    check("…and the next Restart does", bool(wpid("w1")), N.NODE_ERRORS)
+
+    section("[8] a new call proxy")
+    fresh(); N._turn_bin_local = lambda svc: TMP + "/turn/.bin/" + N._turn_fork(svc) + "/server"; N._turn_bin_local_legacy = lambda svc: TMP + "/turn/old/" + svc
+    N.load_turn_proxies = lambda *a, **k: []; INST = []
+    N._dturn_install = lambda svc, req: (INST.append((svc, os.access(N._turn_bin_local(svc), os.X_OK))), ("", None))[1]
+    FILES["v9"] = program("proxy"); HOLD.clear(); S = "vk-turn-proxy-WINGS-N-56100"; TS = N._turn_bin_local(S)
+    rq = {S: {"action": "install", "owner": "WINGS-N/vk-turn-proxy", "listen": "0.0.0.0:56100", "connect": "127.0.0.1:51820", "pin": {"tag": "v9", "sums": {}}}}
+    t0 = time.monotonic(); res = N.apply_turn(rq, None); dt = time.monotonic() - t0
+    check("the pass does not wait; the request is neither done nor failed", dt < SLOW and res == {"done": [], "errors": []} and not INST and S not in N.NODE_ERRORS, (dt, res, INST))
+    check("…and the snapshot says it downloads", N._fetch_state().get(S) == "", N._fetch_state())
+    ended(TS); res = N.apply_turn(rq, None)
+    check("then it installs, its program there", INST == [(S, True)] and res["done"] == ["ins:" + S] and N._turn_version(S) == "v9", (INST, res, N._turn_version(S)))
+    n = len(HITS); S2 = "vk-turn-proxy-WINGS-N-56101"; res = N.apply_turn({S2: dict(rq[S], listen="0.0.0.0:56101")}, None)
+    check("a second one of that fork asks nobody", INST[-1] == (S2, True) and len(HITS) == n, (INST, HITS))
+    N.apply_turn({}, None)
+    check("…and a proxy no longer asked for is not named", S not in N._fetch_state(), N._fetch_state())
+
+    N.TURN_DOCKER = False; S3 = "vk-turn-proxy-WINGS-N-56102"; walks = []; real_get, N._dl_get, real_acc = N._dl_get, lambda slot, key, walk, **k: walks.append((slot, key, walk)) or (None, N.DL_BUSY), os.access
+    os.access = lambda p, m: True if p.startswith("/opt/vk-turn-proxy/") else real_acc(p, m)      # bare metal, this fork is here in another version
+    try: N._FETCH_WATCH["turn"] = {}; N._turn_fetch(S3, dict(rq[S], pin={"tag": "v10", "sums": {}}))
+    finally: os.access, N._dl_get, N.TURN_DOCKER = real_acc, real_get, True
+    slot, key, walk = walks[0]; no, why = walk(TMP + "/none"); th = threading.Thread(target=lambda: None); th.start(); th.join()
+    N._DL_JOBS[slot] = {"key": key, "thread": th, "err": why, "got": "", "failed": None}
+    check("one whose fork is here, the mirror without the newer build: it runs what is here, no failed download is shown", not no and why and not asked("v10") and S3 not in N._fetch_state(), (no, why, HITS[-2:], N._fetch_state()))
+    N._DL_JOBS.pop(slot); N._FETCH_WATCH["turn"] = {}
+
+    section("[9] the panel's mirror")
+    dest = TMP + "/m/server"; body = MIRROR["m1"] = os.urandom(3 << 20); SHORT.add("m2"); MIRROR["m2"] = body
+    sizes = []; real_open = open
+    HOLD.clear(); th = threading.Thread(target=lambda: sizes.append(N._turn_panel_fetch("o/r", "m1", "amd64", dest, hashlib.sha256(body).hexdigest())), daemon=True); th.start()
+    half_way("m1", "mirror"); time.sleep(0.3)
+    part = os.path.getsize(dest + ".pdl") if os.path.exists(dest + ".pdl") else -1
+    check("the file is on the disk as it comes, not whole in memory, and not in the program's place", part >= (1 << 20) and not os.path.exists(dest), part)
+    HOLD.set(); th.join(20)
+    check("…then it is there, whole and executable", sizes == [True] and open(dest, "rb").read() == body and os.access(dest, os.X_OK), sizes)
+    d2 = TMP + "/m/other"
+    check("one cut short is not used, nothing is left of it", N._turn_panel_fetch("o/r", "m2", "amd64", d2, "") is False and os.listdir(TMP + "/m") == ["server"], os.listdir(TMP + "/m"))
+except Exception as e:                            # a defect that raises is a check that could not pass: said as one
+    import traceback; traceback.print_exc()
+    check("the run reached its end", False, "%s: %s" % (type(e).__name__, e))
+finally:
+    HOLD.set()
+    for i in ("c1", "c2", "c9"):
+        with contextlib.suppress(Exception): N._csqtt_docker_stop(i)
+    for i in list(N._WDTT_PROCS):
+        with contextlib.suppress(Exception): N._wdtt_docker_stop(i)
+    lsn.close(); shutil.rmtree(TMP, ignore_errors=True)
+
+print()
+if FAILS:
+    print("FAIL (%d): %s" % (len(FAILS), "; ".join(FAILS)))
+    sys.exit(1)
+print("ALL PASS" + (" — but plant %r was planted and should have gone RED" % PLANT if PLANT else ""))
+sys.exit(2 if PLANT else 0)

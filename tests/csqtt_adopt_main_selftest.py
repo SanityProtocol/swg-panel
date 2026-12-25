@@ -104,6 +104,7 @@ def _install(inst):
     open(d + "/desired.json", "w").write(N._csqtt_desired_body(inst) + "\n")
     return ""
 N._csqtt_install = _install
+N._csqtt_have_bin = lambda inst: ""                # its program is here: the wait for it is node_downloads_selftest's [7]
 N._csqtt_present = lambda iface: os.path.isfile(N._csqtt_dir(iface) + "/desired.json")
 N.host_sh = lambda *a, **k: type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 
