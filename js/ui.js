@@ -1740,7 +1740,7 @@ export function trackIfaceOps() {
     if (IFOP_PANEL.has(op.verb)) continue;   // panel-side: settled by its own handler, not by watching the node
     const cut = key.indexOf("|"); const node = key.slice(0, cut), iface = key.slice(cut + 1);
     const nrec = (Store.nodes || []).find(n => n.id === node) || {};
-    if (op.verb === "start" && (nrec.fetch || {})[iface] === "" && !(nrec.cmd_errors || {})[iface]) { delete Store.ifaceOp[key]; continue; }   // its program is on its way: the card says so, never «timed out» (card 17)
+    if (op.verb === "start" && (nrec.fetch || {})[iface] === "") { delete Store.ifaceOp[key]; continue; }   // its program is on its way: the card says so, never «timed out» (card 17)
     // WDTT lives in snap.wdtt, csqtt in snap.csqtt — not snap.interfaces. ⚠️ csqtt was read from snap.interfaces, where it is
     // not: nothing read as "up", so a Start said "Started" at once and the page offered Start again while the node was still
     // bringing it up (operator, 2026-10-29)

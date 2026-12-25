@@ -16854,7 +16854,7 @@ def failover_view(nodes, roster, aid, bid, snaps, seen, idle, now=None, ivk=""):
     for k in _FO_KINDS:                                  # B's own WDTT / csqtt servers, unrecorded (T-18 is off on B): §12.3
         if isinstance(k, _FoServer):                     # says they are shown, never touched (card review F12)
             um |= {n for n in k.a_reports(bsnap) if n not in k.b(b) and n not in (b.get(k.fam + "_delete") or {})}
-    if bsnap.get("cmd_errors"):
+    if bsnap.get("cmd_errors") or any((bsnap.get("fetch") or {}).values()):   # …a download that failed too
         extra.append({"kind": "cmd_errors"})
     if um:
         extra.append({"kind": "unmanaged", "ifaces": sorted(um)})
@@ -24467,13 +24467,6 @@ def _json_int(s):
 _FETCH_SEEN = {}   # (node, server or proxy) -> when its node last said that its program is on its way
 
 TAKE_DL_S = 3600   # a csqtt take-over whose program does not come is tried this long: nothing is touched until it is here
-_DL_SAYS = re.compile(r"^downloading\b|couldn't (?:fetch|switch)\b|could not be fetched\b")   # a node's words about a download
-
-def _fetch_failed(snap, name):
-    """Why the last download for this server failed, when that is what the node's error for it says; "" when it says another."""
-    fetch, errs = ((snap or {}).get(k) for k in ("fetch", "cmd_errors"))
-    why = str((fetch.get(name) if isinstance(fetch, dict) else "") or "")
-    return why if why and why[:60] in str((errs.get(name) if isinstance(errs, dict) else "") or "") else ""
 
 def _fetch_age(nid, name, at, now=None):
     """Seconds a request has waited, not counting its program's download: it is timed from the end of that (1.8.14 card 17)."""
@@ -24548,14 +24541,13 @@ def _snap_sanitise(snap, nid=""):
             _SNAP_SAID.add((nid, field))
             log(LOG_WARNING, "node %s: snapshot field %r is %s, not %s — ignored", nid or "?", field, got, want)
     # The programs on their way to a node (1.8.14 card 17): server or proxy -> "" while one downloads, else why the last try failed.
-    # A download that goes on is no error: its words also sit in cmd_errors, for a 1.8.13 panel, and leave here, before any reader.
-    # Only its words: a server that is down for a reason of its own keeps that reason.
+    # The node names one here only when its error, if it has one, speaks of that download (swg-noded _fetch_state). Those words are in
+    # cmd_errors for a 1.8.13 panel, and leave here: every reader below finds a download in `fetch` and any other error in cmd_errors.
     _f = snap.get("fetch")
     if _f is not None:
         snap["fetch"] = _f = {str(k): v[:300] for k, v in _f.items() if isinstance(v, str)} if isinstance(_f, dict) else {}
         for k in (_f if isinstance(snap.get("cmd_errors"), dict) else ()):
-            if not _f[k] and _DL_SAYS.search(str(snap["cmd_errors"].get(k) or "")):
-                snap["cmd_errors"].pop(k, None)
+            snap["cmd_errors"].pop(k, None)
     for blk in (snap.get("interfaces") or {}).values():
         if blk.get("meta") and not isinstance(blk["meta"], dict):
             _said("interfaces.*.meta", type(blk.pop("meta")).__name__, "dict")
@@ -40576,14 +40568,12 @@ def _app_csqtt_gate(deps, snaps, nid):
 def _app_server_view(rec, snap, iface):
     """One csqtt server as the app reads it. `state`, the first that holds: stopped (its record) · failed (the node's
     error for it, or its switch to the line asked failed; `reason` is the node's sentence) · running (the node reports
-    it active on the line asked) · starting. A new version that could not be downloaded is no failure of a server that runs on the
-    line asked."""
+    it active on the line asked) · failed (what it waits for could not be downloaded) · starting."""
     row = _csqtt_row(snap, iface) or {}
     line = _csqtt_line_of(rec)
     lf = row.get("line_failed") if isinstance(row.get("line_failed"), dict) else {}
     errs = (snap or {}).get("cmd_errors")
-    if _fetch_failed(snap, iface) and row.get("active") == "active" and str(row.get("line") or CSQTT_DEFAULT_LINE) == line:
-        errs = {}
+    why = ((snap or {}).get("fetch") or {}).get(iface) or ""
     err = str((errs.get(iface) if isinstance(errs, dict) else "") or "") or (str(lf.get("why") or "failed") if lf.get("line") == line else "")
     if rec.get("stopped"):
         state = "stopped"
@@ -40591,6 +40581,8 @@ def _app_server_view(rec, snap, iface):
         state = "failed"
     elif row.get("active") == "active" and str(row.get("line") or CSQTT_DEFAULT_LINE) == line:
         state = "running"
+    elif why:
+        state, err = "failed", why
     else:
         state = "starting"
     return {"iface": iface, "port": _app_num(_port_of(str(rec.get("listen") or ""))), "line": line,
@@ -43205,7 +43197,7 @@ class Handler(BaseHTTPRequestHandler):
                     _aat = _ov.get("adopt_at") or 0
                     if not _aat:                    # requested before this version — start its clock now, don't
                         _ov["adopt_at"] = int(time.time()); _wdtt_dirty = True; continue   # strand it un-expiring
-                    _dlw = _fetch_failed(snap, _ifn) if _kind == "csqtt" else ""   # (a WDTT one is refused by the node at once)
+                    _dlw = (snap.get("fetch") or {}).get(_ifn) or "" if _kind == "csqtt" else ""   # (a WDTT one is refused by the node at once)
                     if _fetch_age(nid, _ifn, _aat) <= PROC_GRACE or (_dlw and time.time() - _aat <= TAKE_DL_S):
                         continue
                     _ov.pop("adopt_foreign", None); _ov.pop("adopt_at", None); _wdtt_dirty = True

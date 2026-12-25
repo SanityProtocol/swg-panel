@@ -1596,10 +1596,9 @@ export const nodeErrText = e => e === MRTT_GONE ? T("The author of MRTT removed 
 // Why a server that should run does not, or "": the node's error for it — not while its node downloads MRTT, which ends by itself
 export const startErr = (nrec, iface) => { const e = ((nrec || {}).cmd_errors || {})[iface] || ""; return e === MRTT_DL_BUSY ? "" : nodeErrText(e); };
 // A program on its way to the node (1.8.14 card 17, swg-noded's `fetch`): undefined = none, "" = it downloads, else why the last
-// try failed. `key` = a server's interface or a proxy's service. `fresh` = a new one, which waits for it; one that runs goes on.
-// One that is down for a reason of its own (the node's error is not the download's) says that reason: undefined, unless it `runs`.
-export const fetchOf = (nrec, key, runs) => { const f = ((nrec || {}).fetch || {})[key], e = ((nrec || {}).cmd_errors || {})[key];
-  return f === undefined || runs || !e || (f && String(e).includes(f.slice(0, 60))) ? f : undefined; };
+// try failed. The node says it only when its program is what it waits for: one that is down for a reason of its own is not in it.
+// `key` = a server's interface or a proxy's service. `fresh` = a new one, which waits for it; one that runs goes on.
+export const fetchOf = (nrec, key) => ((nrec || {}).fetch || {})[key];
 const fetchText = (fresh, turn) => turn ? T("The node is downloading this proxy. It starts by itself when the download is done.")
   : fresh ? T("The node is downloading this server. It starts by itself when the download is done.")
   : T("The node is downloading the new version. Until then the server runs the old one and clients stay connected.");
@@ -1802,7 +1801,7 @@ export function TurnUpdateSheet({ node }) {
   // node failed, and the footer has no room to say it.
   // An undone version outranks a click's result: an update the node then undid reads as what happened there, never «updated».
   // …and one whose program its node still downloads (card 17) is not «updated» yet.
-  const dlOf = r => r.kind === "turn" ? undefined : (r.ids || []).map(i => fetchOf((Store.nodes || []).find(n => n.id === r.node), i, true)).find(f => f !== undefined);
+  const dlOf = r => r.kind === "turn" ? undefined : (r.ids || []).map(i => fetchOf((Store.nodes || []).find(n => n.id === r.node), i)).find(f => f !== undefined);
   const act = (r, hoisted) => { const dl = dlOf(r); if (dl !== undefined && !failedOf(r)) return html`<${FetchTag} f=${dl}/>`;
     const st = done[key(r)], vf = failedOf(r); return vf ? html`<span class="tf-chk"><${Ic} i="warn"/> ${verFailedText(vf, r.installed)}</span>`
     : st === "" ? html`<span class="tf-chk ok"><${Ic} i="check"/> ${T("updated")}</span>`
@@ -2212,7 +2211,7 @@ export function WdttCard({ node, w, reorder }) {
   const deleting = !!Store.ifaceGone[node + "|" + w.iface];   // the SAME server is shown twice (interface card + here) — both must say it is going
   const adopting = (nrec.wdtt_adopting || []).includes(w.iface);   // take-over in flight — same reason as the interface card
   const sw = wdttSwitchState(node, w.iface);   // a fork switch the node has not made yet, or put back (item 23)
-  const dl = wstopped ? undefined : fetchOf(nrec, w.iface, active);
+  const dl = wstopped ? undefined : fetchOf(nrec, w.iface);
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : adopting ? html`<${StatusTag} cls="tg-busy" icon="clock" label=${T("tag|adopting")} title=${T("The node applies the take-over on its next sync")}/>`
     : work ? work
@@ -2967,7 +2966,7 @@ export function CsqttCard({ node, c, reorder }) {
   const deleting = !!Store.ifaceGone[node + "|" + c.iface];
   const cstopped = !!((nrec.csqtt_cfg || {})[c.iface] || {}).stopped;   // operator-stopped, same as the WDTT card
   const sw = csqttSwitchState(node, c.iface);
-  const dl = cstopped ? undefined : fetchOf(nrec, c.iface, active);
+  const dl = cstopped ? undefined : fetchOf(nrec, c.iface);
   const tag = deleting ? html`<${StatusTag} cls="tg-del" icon="clock" label="deleting" title=${T("The node tears it down on its next sync")}/>`
     : work ? work
     : _opTag ? _opTag

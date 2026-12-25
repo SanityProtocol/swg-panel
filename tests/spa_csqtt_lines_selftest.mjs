@@ -85,9 +85,9 @@ const PLANTS = {
   arondraft: ["turn.js", "  const arOn = csqttArDropAsk(cfg, CSQTT_DEFAULT_LINE);",
               "  const arOn = csqttArDropAsk((((Store.nodes || []).find(x => x.id === node) || {}).csqtt_cfg || {})[iface], CSQTT_DEFAULT_LINE);"],
   aronoff: ["turn.js", "  const arOn = csqttArDropAsk(cfg, CSQTT_DEFAULT_LINE);", "  const arOn = csqttArDropAsk({}, CSQTT_DEFAULT_LINE);"],
-  cqadopt: ["screen-nodes.js", "            ${_cAdopting.has(ifn) ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}", "            ${false ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}"],
+  cqadopt: ["screen-nodes.js", "            ${_cAdopting.has(ifn) && fetchOf(nrec, ifn) === undefined ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}", "            ${false ? html`<${StatusTag} cls=\"tg-busy\" icon=\"clock\" label=${T(\"tag|adopting\")}"],
   cqtwice: ["screen-nodes.js", "\n                             && !(_cAdopting.has(ifn) && (nrec.csqtt_candidates || []).some(c => c && c.iface === ifn)))", ")"],
-  adopterr: ["iface.js", "    ${adopting && failErr && dl === undefined   /*", "    ${false   /*"],
+  adopterr: ["iface.js", "    ${adopting && failErr   /*", "    ${false && failErr   /*"],
   ifnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !dlWait && !!missing"],
   dlnever: ["iface.js", "  const never = !adopting && !dlWait && !!missing", "  const never = !adopting && !!missing"],
   dlgone: ["iface.js", "  const awaiting = !adopting && !dlWait && !nrec.work && (", "  const awaiting = !adopting && !nrec.work && ("],
@@ -354,8 +354,8 @@ check("[11] the exceptions sit in the App routing fold, under the server's rule"
 
 // [12] a csqtt take-over in flight — read from the source (the node page and the server's page have hooks)
 const cm12 = NSRC.slice(NSRC.indexOf("const cmcard = (ifn, cc) =>"), NSRC.indexOf("const csqCard = c =>"));
-check("[12] the pending csqtt card says adopting during a take-over, ahead of stopped/starting",
-      /\$\{_cAdopting\.has\(ifn\) \? html`<\$\{StatusTag\} cls="tg-busy" icon="clock" label=\$\{T\("tag\|adopting"\)\}[^\n]*\n\s*: cc\.stopped \?[^\n]*\n\s*: fetchOf\(nrec, ifn\) !== undefined \?[^\n]*\n\s*: html`<\$\{StatusTag\} cls="tg tg-pending" icon="clock" label="starting"/.test(cm12));
+check("[12] the pending csqtt card says adopting during a take-over, ahead of stopped/starting, unless its program downloads",
+      /\$\{_cAdopting\.has\(ifn\) && fetchOf\(nrec, ifn\) === undefined \? html`<\$\{StatusTag\} cls="tg-busy" icon="clock" label=\$\{T\("tag\|adopting"\)\}[^\n]*\n\s*: cc\.stopped \?[^\n]*\n\s*: fetchOf\(nrec, ifn\) !== undefined \?[^\n]*\n\s*: html`<\$\{StatusTag\} cls="tg tg-pending" icon="clock" label="starting"/.test(cm12));
 check("[12] …and is skipped while the foreign server's own card still shows the take-over (one card per server)",
       cm12.includes(".filter(([ifn]) => !csqttIfaces.some(c => c.iface === ifn) && !pending.includes(ifn)\n                             && !(_cAdopting.has(ifn) && (nrec.csqtt_candidates || []).some(c => c && c.iface === ifn)))"));
 check("[12] …the set it reads is the panel's csqtt_adopting", NSRC.includes("const _cAdopting = new Set(nrec.csqtt_adopting || []);"));
@@ -364,7 +364,7 @@ check("[12] the server's page reads the csqtt take-over list (adopting wins over
       && ISRC.includes("const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);"));
 check("[12] …and a take-over's failed attempt is not \"never created\" with a live Remove", ISRC.includes("  const never = !adopting && !dlWait && !!missing && !!failErr"));
 check("[12] a new server whose program its node downloads (1.8.14 card 17; a 1.8.13 node says it of MRTT alone, by MRTT_DL_BUSY): «downloading», never «never created» with a live Remove, nor «gone from the box»",
-      ISRC.includes('const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface, active);')
+      ISRC.includes('const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface);')
       && ISRC.includes("const dlWait = !adopting && !active && dl !== undefined && (!w.await_restore ||")
       && ISRC.includes("  const never = !adopting && !dlWait && !!missing") && ISRC.includes("  const awaiting = !adopting && !dlWait && !nrec.work && (")
       && ISRC.includes('${dlWait || (active && dl !== undefined) || (adopting && dl !== undefined) ? html`<${FetchNote} f=${dl} fresh=${!active}/>`\n    : notStarted ? '));
