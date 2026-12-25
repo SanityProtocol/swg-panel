@@ -1150,6 +1150,8 @@ export const workRuns = n => inProc(workWord(n));
 // What a card on its page says meanwhile: the work's own word while it runs; "starting" for a service that is not back yet
 // in the first minutes after it. null: no work, the card says what it always says.
 export const workTag = n => workRuns(n) ? html`<${StatusTag} cls=${workWord(n).startsWith("converting") ? "tg-convert" : "tg-busy"} icon="clock" label=${procLabel(n.work)} title=${T("This server is being worked on. What runs on it comes back by itself.")}/>` : null;
+// …and as a sentence, where a window would say what the work itself causes. "": no work.
+export const workSays = n => workRuns(n) ? T("This server is being worked on. What runs on it comes back by itself.") : n && n.work ? T("Checking that everything is back.") : "";
 export const settleTag = () => html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|starting")} title=${T("Checking that everything is back.")}/>`;
 const WORK_SAYS = once(() => ({   // word: [one server, several]
   updating: [T("*{v1}* is being updated."), T("*{v1}* are being updated.")],
@@ -1178,6 +1180,11 @@ export function workLines(nodes) {
     const first = n.status === "dangling" && w === "reinstalling", k = first ? n.id : workKey(w);
     if (!by.has(k)) by.set(k, { w, first, names: [] }); by.get(k).names.push(n.name); }
   return [...by.entries()].sort((a, b) => inProc(b[1].w) - inProc(a[1].w)).map(([k, x]) => html`<${WorkLine} key=${"w" + k} ...${x}/>`);
+}
+// The same in a window, for the servers it is about; one the panel has just started to hear again has no line of its own.
+export function WorkNote({ ids }) {
+  const at = (Store.nodes || []).filter(n => n.work && ids.includes(n.id)), lines = workLines(at);
+  return lines.length ? html`<${Fragment}>${lines}<//>` : at.length ? html`<div class="hint">${workSays(at[0])}</div>` : null;
 }
 export function dismissNodeProc(id) {   // optimistic: drop the tag NOW, clear on the server in the background; re-poll only if it fails
   const n = (Store.nodes || []).find(x => x.id === id);

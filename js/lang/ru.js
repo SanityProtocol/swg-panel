@@ -469,6 +469,7 @@ export const STR = {
   "Closed: this device doesn't carry {addr} on {node} now. See Networks.": "Закрыт: адрес {addr} сейчас не идёт через это устройство на {node}. Смотрите «Сети».",
   "Closed: port {port} on {node} already leads to {by}.": "Закрыт: порт {port} на {node} уже ведёт на {by}.",
   "{node} isn't syncing: until it does, the port stays there as it was, unless the server was restarted.": "Нода {node} не на связи: пока она не вернётся, порт на ней остаётся как был, если сервер не перезапускали.",
+  "The port doesn't answer at {addrs}: it is open only on the addresses of the server's main network card.": "На {addrs} порт не отвечает: он открыт только на адресах основной сетевой карты ноды.",
   "The failover node {nodes} isn't syncing, so how the port stands there isn't known.": "Нода-зеркало {nodes} не на связи, поэтому неизвестно, открыт ли порт на ней.",
   "Closed: the connection this port led to was removed from {node}. Choose another one.": "Закрыт: подключение, на которое вёл порт, удалено с ноды {node}. Выберите другое.",
   "Closed: this entry is damaged. Close the port and open it again.": "Закрыт: запись повреждена. Закройте порт и откройте его заново.",

@@ -14,11 +14,12 @@
   [5] a UDP row is a claim in _node_ports, a TCP row is not
   [6] a take-over moves the rows with the device; a Node Transfer carries that node's rows and no other's
   [7] the connection test takes the device's own address only where a port leads to it
-  [8] ports of our own programs are never opened: the panel's, the page's, 80 but for the two certificates that need nothing there
+  [8] ports of our own programs are never opened: the panel's, the page's, 80 but for the three kinds of certificate that need nothing there
   [9] a port names the connection it leads to: it follows a new address, and closes and says so when that connection is removed; a
       device with one connection names none, and its port goes with it to another interface
   [10] a row that can't be read is left out alone: the node's sync answers 200 with its peers and the other ports, whatever is stored
   [11] a save sent again because its answer was lost is done, not refused, and written once
+  [12] a connection added back opens the port that names it, and Activity says so, at each of the three doors that add one
 
 Hermetic. Run: python3 tests/port_forward_panel_selftest.py     (0 = pass)
      --perturb   plant each defect in turn → every one must go RED (exit 0 when all are caught)
@@ -51,15 +52,24 @@ PLANTS = {   # name: (old text, planted text)
     "own-mirror":   ('                it = said(b, judged[b][i][3]) or {}\n', '                it = said(b, judged[nid][i][3]) or {}\n'),
     "own-mirror-says": ('                elif judged[b][i][2] or it.get("st"):', '                elif it.get("st"):'),
     "own-sameip":   ('    return IN_DOCKER or not ips or any(map(mine, ips))', '    return True'),
-    "own-http":     ('not in ("cf15", "selfsigned"):', '!= "-":'),
-    "own-skip":     ('not in ("cf15", "selfsigned"):', 'in ("", "letsencrypt", "letsencrypt-ip"):'),
+    "own-http":     ('not in ("cf15", "selfsigned", "cloudflare"):', '!= "-":'),
+    "own-skip":     ('not in ("cf15", "selfsigned", "cloudflare"):', 'in ("", "letsencrypt", "letsencrypt-ip"):'),
+    "own-dns":      ('not in ("cf15", "selfsigned", "cloudflare"):', 'not in ("cf15", "selfsigned"):'),
     "own-why":      ('port == 80 and _h == perr("the panel"):', 'port == 80 and _h:'),
     "own-chosen":   ('        return conns[via], ""\n', '        return next(iter(conns.values())), ""\n'),
     "to-chosen":    ('    if to in conns.values():                     # its own', '    if False:                     # its own'),
     "to-kept":      ('    if to and not (was and (was["node"], was.get("to")) == (nid, to)):', '    if to:'),
-    "conn-one":     ('    if to or len(conns) < 2:                     # only', '    if to:                     # only'),
+    "conn-one":     ('    if len(conns) < 2:                           # only', '    if False:                           # only'),
+    "conn-late":    ('    if to:\n        via = ""\n    if via and via not in conns:', '    if to or len(conns) < 2:\n        via = ""\n    if via and via not in conns:'),
+    "back-add":     ("                  f\"{target['node']}/{target['iface']}\")\n        _fwd_back_log(roster_path, roster, pid, p)\n", "                  f\"{target['node']}/{target['iface']}\")\n"),
+    "back-window":  ("f\"{t['node']}/{t['iface']}\")\n        _fwd_back_log(roster_path, roster, pid, p)\n", "f\"{t['node']}/{t['iface']}\")\n"),
+    "back-adopt":   ('            _fwd_back_log(roster_path, roster, pid, existing)\n', '            pass\n'),
+    "back-any":     (' and via not in _fwd_conns(was, r["node"]):', ':'),
+    "miss-unsaid":  ('"miss": _fwd_miss(snap), ', '"miss": [], '),
+    "miss-given":   (' if a and a not in _fwd_miss(snap)), at)', ' if a), at)'),
+    "miss-junk":    ('    return [a for a in got if isinstance(a, str)][:8] if isinstance(got, list) else []\n', '    return got[:8] if got else []\n'),
     "conn-gone":    ('    if via and via not in conns:\n        return "", "no_conn"\n', '    if via not in conns:\n        via = ""\n'),
-    "conn-any":     ('    if via and via not in conns:\n        return no("to", _FWD_STALE)\n', ''),
+    "conn-any":     ('    if via and via not in conns:                 # before the next line: with one connection left, the port would lead to that one\n        return no("to", _FWD_STALE)\n', ''),
     "conn-blank":   ('and isinstance(t.get("ip"), str) and t["ip"] and not _is_self', 'and isinstance(t.get("ip"), str) and not _is_self'),
     "conn-last":    ('            out.setdefault(t["iface"], t["ip"].split("/")[0])', '            out[t["iface"]] = t["ip"].split("/")[0]'),
     "row-stops":    ('        except Exception as e:\n            ip, why = "", "bad"\n', '        except ZeroDivisionError as e:\n            ip, why = "", "bad"\n'),
@@ -264,6 +274,15 @@ def checks(src, ok):
     r = R(); r["peers"]["p1"].pop("disabled"); P.roster_save(RP, r)
     D["node_snaps"]["n1"]["fwd"] = {"rows": "junk"}
     ok(view()["rows"][0]["st"] == "opening", "[4] a malformed report breaks nothing")
+    at = lambda: (view()["nodes"][0]["at"], view()["nodes"][0]["miss"])
+    D["node_snaps"]["n1"].update(node_ips=["10.0.0.2", "8.8.4.4"], fwd={"at": "10.0.0.2", "rows": []})
+    ok(at() == ("8.8.4.4", []), "[4] behind a provider's NAT: the public address, nothing to say (%s)" % (at(),))
+    D["node_snaps"]["n1"]["fwd"]["miss"] = ["8.8.4.4"]
+    ok(at() == ("10.0.0.2", ["8.8.4.4"]), "[4] a public address the main card doesn't have: named as one that doesn't answer, never given to a visitor (%s)" % (at(),))
+    for junk in ("8.8.4.4", 7, [7, None], {"a": 1}):
+        D["node_snaps"]["n1"]["fwd"]["miss"] = junk
+        ok(at() == ("8.8.4.4", []), "[4] …a malformed one breaks nothing (%r)" % (junk,))
+    D["node_snaps"]["n1"]["node_ips"] = ["192.0.2.1"]
     said("open"); nodes = P.nodes_load(D["nodes_path"]); nodes["n3"] = {"id": "n3", "name": "n3", "ifaces": {}, "failover_of": "n1"}; P.nodes_save(D["nodes_path"], nodes)
     D["node_snaps"]["n3"] = dict(snap(), fwd={"rows": [{"port": 8081, "proto": "tcp", "v": name(), "st": "taken"}]}); D["node_seen"]["n3"] = int(time.time())
     ok(view()["rows"][0].get("mirror") == ["n3"] and view()["rows"][0]["st"] == "open", "[4] a failover node that could not open it is named beside the row (%s)" % view()["rows"])
@@ -325,7 +344,7 @@ def checks(src, ok):
     ok(tcp() == {80: "the panel", 2053: "the panel", 8444: "the subscription page"}, "[8] the panel's own server: its port, the page's, 80 — listening or not (%s)" % tcp())
     for mode in P.TLS_MODES:
         D["panel_settings"]["access"]["tls"] = {"mode": mode}
-        ok((80 in tcp()) == (mode not in ("cf15", "selfsigned")), "[8] port 80 with the certificate mode «%s» (%s)" % (mode, tcp()))
+        ok((80 in tcp()) == (mode not in ("cf15", "selfsigned", "cloudflare")), "[8] port 80 with the certificate mode «%s» (%s)" % (mode, tcp()))
     st, b = put(dict(ROW, port=80)); D["panel_settings"]["access"]["tls"] = {"mode": ""}; st2, b2 = put(dict(ROW, port=80))
     ok(st2 == 400 and "certificates" in b2["error"], "[8] …kept for the certificates it says so (%s)" % b2.get("error"))
     if st == 200:
@@ -380,6 +399,11 @@ def checks(src, ok):
     ok(leads() == [(8081, "10.8.0.77")], "[9] its address changes: the port follows (%s)" % leads())
     targets(A0)
     ok(leads() == [] and sts() == {8081: "no_conn"}, "[9] the connection it names removed: closed, and said (%s %s)" % (leads(), sts()))
+    old = rows()[0]; kept = open(RP).read()
+    st, b = put(dict(old, src=["192.0.2.10"]), old)
+    ok(st == 400 and b.get("error") == P._FWD_STALE and open(RP).read() == kept, "[9] saved from a window that still shows it: refused, nothing written, not led to the connection that is left (%s %s)" % (b, rows()))
+    ok(put(dict(old, port=8087))[1].get("error") == P._FWD_STALE and len(rows()) == 1, "[9] …nor opened anew on it")
+    ok(put(dict(old, iface="", src=["192.0.2.10"]), old)[0] == 200 and leads() == [(8081, "10.9.0.2")], "[9] …until the operator chooses that one (%s)" % leads())
     r = R(); r["peers"]["p1"]["targets"] = [A0, A1, TG("10.8.0.3", iface="wg1")]
     ok(P._fwd_conns(r["peers"]["p1"], "n1") == {"wg0": "10.9.0.2", "wg1": "10.8.0.2"}, "[9] two on one interface (no save stores that): the first counts")
     r["peers"]["p1"]["targets"] = [TG(""), A1]; r["peers"]["p1"]["forwards"] = [dict(ROW), dict(ROW, port=8082, to="192.168.10.12", src="any")]; P.roster_save(RP, r)
@@ -417,6 +441,20 @@ def checks(src, ok):
     was = rows()[0]; new = dict(ROW, src=["192.0.2.10"])
     ok(put(new, was)[0] == 200 and put(new, was)[0] == 200 and rows()[0]["src"] == ["192.0.2.10"] and n() == 2, "[11] saved twice: done, not «changed meanwhile» (%s)" % n())
     ok(put(dict(new, to_port=9), was)[1].get("code") == "stale", "[11] another change on the old row still is")
+    # [12]
+    D, RP = world(P); two = snap(); two["interfaces"]["wg1"] = {"meta": {"subnet": "10.8.0.0/24", "address": "10.8.0.1/24", "listen_port": 51821}, "peers": []}; D["node_snaps"]["n1"] = two
+    api = lambda door, **kw: P.api("POST", "/api/peers/" + door, {}, dict({"peer_id": "p1"}, **kw), D)
+    log = lambda: [e["detail"] for e in map(json.loads, open(P.events_path(RP))) if e["verb"] == "Opened a port"]
+    W1 = {"node": "n1", "iface": "wg1", "ip": "10.8.0.9", "type": "wg"}; cut = lambda: api("remove-target", node="n1", iface="wg1")
+    api("add-target", target=dict(W1)); put(dict(ROW, iface="wg1", proto="both")); put(dict(ROW, port=8082, iface="wg0")); put(dict(ROW, port=8083, to="192.168.10.12"))
+    n = len(log()); ok(n == 3 and cut()[0] == 200 and sts()[8081] == "no_conn", "[12] three ports, the connection one of them names removed (%s %s)" % (log(), sts()))
+    for what, door in (("one connection added", lambda: api("add-target", target=dict(W1))), ("the connections window", lambda: api("targets", base=[{"node": t["node"], "iface": t["iface"]} for t in R()["peers"]["p1"]["targets"]], add=[dict(W1)])),
+                       ("a key taken over from the node", lambda: api("adopt", pubkey=K("A"), target=dict(W1)))):
+        st, b = door()
+        ok(st == 200 and sts()[8081] == "opening" and log()[n:] == ["n1/8081 TCP + UDP"], "[12] %s: open again, one line, for that port alone (%s %s %s)" % (what, st, b.get("error"), log()[n:]))
+        n = len(log()); ok(cut()[0] == 200 and len(log()) == n, "[12] …none when it is removed")
+    r = R(); r["peers"]["p1"]["forwards"][0]["iface"] = ["wg1"]; P.roster_save(RP, r)
+    ok(api("add-target", target=dict(W1))[0] == 200 and len(log()) == n, "[12] a row that can't be read stops no connection being added")
 
 
 def main():

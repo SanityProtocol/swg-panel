@@ -47,7 +47,13 @@ PLANTS = {   # name: (old text, planted text)
     "nft-anyaddr":   ('_PORTFWD["here"] = here = _portfwd_here(wan) or', '_PORTFWD["here"] = here = [a for _d, a in _node_addrs()] or'),
     "here-frozen":   ('here = _portfwd_here(wan) or _PORTFWD["here"]', 'here = _PORTFWD["here"] or _portfwd_here(wan)'),
     "here-lost":     ('here = _portfwd_here(wan) or _PORTFWD["here"]', 'here = _portfwd_here(wan)'),
-    "here-skips":    ('    got = [ln.split() for ln in (_pass_cached("ip-4-addr"', '    return [a for d, a in _node_addrs() if d.split("@")[0] == wan]\n    got = [ln.split() for ln in (_pass_cached("ip-4-addr"'),
+    "here-skips":    ('    return [ip for dev, ip in _portfwd_addrs() if dev == wan]', '    return [ip for dev, ip in _node_addrs() if dev.split("@")[0] == wan]'),
+    "miss-lo":       ('ip for dev, ip in _portfwd_addrs() if dev != wan and ip not in here', 'ip for dev, ip in _node_addrs() if dev != wan and ip not in here'),
+    "miss-main":     (' if dev != wan and ip not in here and not dev.startswith(_NODE_ADDR_SKIP)', ' if not dev.startswith(_NODE_ADDR_SKIP)'),
+    "miss-both":     (' if dev != wan and ip not in here and', ' if dev != wan and'),
+    "miss-tunnel":   (' and not dev.startswith(_NODE_ADDR_SKIP)\n', '\n'),
+    "miss-private":  ('                              and ipaddress.ip_address(ip).is_global))[:8]', '                              ))[:8]'),
+    "miss-unsent":   ('**({"miss": miss} if miss else {})', '**{}'),
     "asks-once":     ('    _PORTFWD["table"] = _PORTFWD["table"] or None\n', ''),
     "mute-unsaid":   ('        if mute and mute != _PORTFWD["said"]:', '        if False:'),
     "mute-loud":     ('        if mute and mute != _PORTFWD["said"]:', '        if mute:'),
@@ -435,6 +441,11 @@ def checks(src, ok):
     m._PORTFWD["here"] = kept_
     b.addr = "2: wg-lan    inet 192.0.2.1/24 scope global wg-lan\n"
     ok(m._PASS.clear() or m._portfwd_here("wg-lan") == ["192.0.2.1"], "[4] a main card with a tunnel's or a bridge's name counts")
+    b.addr = (ADDR + "1: lo    inet 127.0.0.1/8 scope host lo\n1: lo    inet 8.8.4.4/32 scope global lo\n4: dummy0    inet 8.8.8.8/32 scope global dummy0\n4: dummy0    inet 10.1.1.1/32 scope global dummy0\n"
+              "2: eth0    inet 1.1.1.1/32 scope global eth0\n4: dummy0    inet 1.1.1.1/32 scope global dummy0\n5: wgx    inet 9.9.9.9/32 scope global wgx\n5: docker0    inet 9.9.9.10/24 scope global docker0\n")
+    go([row()])
+    ok(m._PORTFWD["report"].get("miss") == ["8.8.4.4", "8.8.8.8"] and "8.8." not in b.table and "1.1.1.1" in b.table,
+       "[4] public addresses on the loopback and a dummy device: named, for no port is open there; not a private one, a tunnel's, a bridge's or the main card's (%s)" % m._PORTFWD["report"])
     b.addr = ADDR; go([row()]); b.clear = False
     res, loads = go(None)
     ok(len(loads) == 1 and "counter drop" in loads[0] and "dnat" not in loads[0] and b.table == loads[0] and b.rules and m._PORTFWD["again"] and m._PORTFWD["report"] is None,

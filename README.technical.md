@@ -334,8 +334,9 @@ device or its expiry ends the connections open through it. With an exit whose ki
 answer while that exit is down. **Private** doesn't close a device's open ports. A device handed to another user keeps them.
 After the server restarts, its ports open again once it has reached its panel; a device that was sending nothing at that
 moment can take about two minutes more to reconnect, and one without a keepalive is reached only once it sends something. The
-port opens on the node's default-route interface only: a client of the VPN does not reach it by the node's public address,
-and a hosting provider's own firewall has to be opened there. A failover node opens the same ports. One
+port opens on the node's default-route interface only, at that interface's own addresses: a client of the VPN does not reach
+it by the node's public address, a public address the node has elsewhere (on the loopback, a dummy interface or a second card)
+does not answer, and the window says so, and a hosting provider's own firewall has to be opened there. A failover node opens the same ports. One
 port a row, IPv4 only, up to 16 a device; a node in Docker without host networking, and one older than 1.8.14, cannot open
 any.
 

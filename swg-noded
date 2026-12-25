@@ -10141,11 +10141,23 @@ def _portfwd_take(node_cfg, fwd, desired, kept, refused):
     return rows, bad
 
 
+def _portfwd_addrs():
+    """[(device, address)] of every device, the loopback too."""
+    got = [ln.split() for ln in (_pass_cached("ip-4-addr", lambda: run(["ip", "-4", "-o", "addr", "show"])).stdout or "").splitlines()]
+    return [(p[1].split("@")[0], p[3].split("/")[0]) for p in got if len(p) > 3 and p[2] == "inet"]
+
+
 def _portfwd_here(wan):
     """The addresses of the main card, read at every pass: a port is opened on these and no other (_portfwd_nft), and who holds it is
     asked of the same ones (_portfwd_holders). By the card's own name, whatever that is."""
-    got = [ln.split() for ln in (_pass_cached("ip-4-addr", lambda: run(["ip", "-4", "-o", "addr", "show"])).stdout or "").splitlines()]
-    return [p[3].split("/")[0] for p in got if len(p) > 3 and p[2] == "inet" and p[1].split("@")[0] == wan]
+    return [ip for dev, ip in _portfwd_addrs() if dev == wan]
+
+
+def _portfwd_miss(wan, here):
+    """The node's public addresses that are not the main card's: on the loopback, a dummy device, a second card. No port answers there,
+    and the window says so. A tunnel's or a bridge's is no address a visitor uses."""
+    return list(dict.fromkeys(ip for dev, ip in _portfwd_addrs() if dev != wan and ip not in here and not dev.startswith(_NODE_ADDR_SKIP)
+                              and ipaddress.ip_address(ip).is_global))[:8]
 
 
 def _portfwd_holders(wan, here):
@@ -10400,7 +10412,8 @@ def reconcile_portfwd(node_cfg, fwd, desired, res):
             _portfwd_off(res)
         _PORTFWD.update(held=held or {}, again=held is None or _PORTFWD["owed"])
         at = next((a for a in here if not a.startswith("169.254.")), "")
-        _PORTFWD["report"] = {"at": at, "rows": rep} if rep else None
+        miss = _portfwd_miss(wan, here)
+        _PORTFWD["report"] = {"at": at, "rows": rep, **({"miss": miss} if miss else {})} if rep else None
     except Exception as e:
         res["errors"].append("open ports: " + str(e)[:160])
         _PORTFWD.update(again=True, report={"at": "", "rows": [{"port": e.get("port"), "proto": e.get("proto"), "v": e.get("v"), "st": "failed"} for e in fwd if isinstance(e, dict)]}
