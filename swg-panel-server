@@ -45941,8 +45941,7 @@ def _restore_keep(deps):
     """What of this box the copy does not replace. "history" when the traffic history here goes on from the copy's (the same devices in the
     same slots, then newer ones): it has all the copy's and what came since. The copy's own would put the traffic of the days since on
     today, against today's limits. "events.jsonl" when the copy is this panel's own: who did what since is still so."""
-    own = ["events.jsonl"] if _restore_same_box(deps, *([_restore_json(p) for p in q] for q in (
-        (deps["roster_path"], deps["nodes_path"]), (_restore_dir(deps, "raw", "users.json"), _restore_dir(deps, "raw", "nodes.json"))))) else []
+    own = ["events.jsonl"] if _restore_same_box(deps, _restore_now({**deps, "restore_lost": set()}), [_restore_json(_restore_dir(deps, "raw", n)) for n in ("users.json", "nodes.json")]) else []
     here = load_json(os.path.join(dict(_restore_units(deps))["history"], "index.json"), None)
     raw = _restore_dir(deps, "raw", "history")
     there = load_json(os.path.join(raw, "index.json"), None) if os.path.isdir(raw) else {"slots": []}
@@ -46535,7 +46534,9 @@ def _restore_waits(deps):
     for nid, c in nodes_load(deps["nodes_path"]).items():
         if isinstance(c, dict) and (c.get("transfer") or {}).get("state") == "pending":
             return {"ok": False, "error": "a node is being transferred to another panel", "code": "transfer", "say": str(c.get("name") or nid)[:80]}
-        if isinstance(c, dict) and (c.get("removing") or node_migrating(c, (deps.get("node_seen") or {}).get(nid))):
+        # a move's mark may stay in the record for good, and a dead node is not seen again: after a day it holds nothing back
+        moved = isinstance(c, dict) and time.time() - int((c.get("rebuild") or {}).get("at") or 0) < 86400
+        if isinstance(c, dict) and (c.get("removing") or moved and node_migrating(c, (deps.get("node_seen") or {}).get(nid))):
             return {"ok": False, "error": "a node is being moved to another server or removed", "code": "moving", "say": str(c.get("name") or nid)[:80]}
     return None
 

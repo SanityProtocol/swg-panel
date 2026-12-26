@@ -43,10 +43,12 @@ PLANTS = {
     "astray": ('ov.get("egress_mode") == "forward" and ov.get("egress_node") in b_nodes', "False"),
     "rekey": ('and not sb[k].get("key_blob")}', "and False}"),
     "events": ('own = ["events.jsonl"] if _restore_same_box(', "own = [] if _restore_same_box("),
-    "moving": ('if isinstance(c, dict) and (c.get("removing") or node_migrating(', "if False and (node_migrating("),
+    "moving": ('if isinstance(c, dict) and (c.get("removing") or moved and node_migrating(', "if False and (node_migrating("),
+    "dead": ('.get("at") or 0) < 86400', '.get("at") or 0) < 1e12'),
     "names2": ("for c, i in put.items() if nid == rid and runs & set(put) else ():", "for c, i in ():"),
     "justmade": ("if nid == rid and runs & set(put) else ():", "if nid == rid else ():"),
     "backshut": ("i in again or i not in pa and not dead(b_ros, pb[i])]", "i in again or i not in pa]"),
+    "nolist": ('_restore_same_box(deps, _restore_now({**deps, "restore_lost": set()}), [', "_restore_same_box(deps, [_restore_json(deps[k]) for k in ('roster_path', 'nodes_path')], ["),
     "handed": ('"iface_order", "turn_order", "stats_file")', '"iface_order", "turn_order")'),
     "handed2": ('if k != "p2p_port"}', "}"),
     "handed3": ('"groups", "p2p_next") and', '"groups") and'),
@@ -283,8 +285,10 @@ D = restored(base(events_jsonl=LOG("copy")), base(events_jsonl=LOG("now"))); evs
 check("this panel's own list of what was done goes on", '"now"' in evs and "Restored from a backup" in evs, evs)
 D = restored(base(events_jsonl=LOG("copy")), {**EMPTY, "events.jsonl": LOG("now")}); evs = open(os.path.join(os.path.dirname(D["roster_path"]), "events.jsonl")).read()
 check("…and a new server takes the copy's", '"copy"' in evs and '"now"' not in evs, evs)
-for name, rec, seen_, want in (("is on its way to another server", {"rebuild": {"at": 100}}, 50, "moving"), ("is being removed", {"removing": True}, 200, "moving"), ("has long come back from that", {"rebuild": {"at": 100}}, 200, None)):
-    D = deps_of(os.path.join(T, "w" + str(len(name)))); put(os.path.dirname(D["roster_path"]), base(nodes_json=NODE(**rec))); D["node_seen"] = {"n1": seen_}
+NOW = int(time.time())
+for name, rec, seen_, want in (("is on its way to another server", {"rebuild": {"at": NOW - 60}}, NOW - 90, "moving"), ("has come there and builds its interfaces", {"rebuild": {"at": NOW - 60}, "create": {"awg0": {}}}, NOW, "moving"),
+                               ("is being removed", {"removing": True}, NOW, "moving"), ("has come back from that", {"rebuild": {"at": NOW - 60}}, NOW, None), ("was moved long ago and is dead now", {"rebuild": {"at": NOW - 90000}}, 0, None)):
+    D = deps_of(os.path.join(T, "w" + name.replace(" ", "-"))); put(os.path.dirname(D["roster_path"]), base(nodes_json=NODE(**rec))); D["node_seen"] = {"n1": seen_}
     got = P._restore_waits(D); check("a restore while a node " + name + (" waits" if want else " starts"), (got or {}).get("code") == want and (got is None or got["say"] == "msk"), got)
 
 print("[7] the page's requests")
@@ -357,6 +361,8 @@ D, f = box(base(), base(nodes_json=NODE(name="ams", transfer={"state": "pending"
 got = cmd(D, f); check("a transfer that never ended does not stop it: it is mentioned, and stays", os.path.exists(rd(D, "ready.json")) and "ams" in str(got) and J(rd(D, "new/nodes.json"))["n1"]["transfer"] == {"state": "pending"}, got)
 D, f = box(base(), base(users_json={"users": {}, "peers": {"p1": 1}})); got = cmd(D, f)
 check("a present list that reads and still cannot be worked with counts as lost", os.path.exists(rd(D, "ready.json")), got)
+D, f = box(base(), base(users_json={"users": 7, "peers": {}})); got = cmd(D, f)
+check("…also where the lists themselves are none", os.path.exists(rd(D, "ready.json")), got)
 D, f = box(base(), base()); got = cmd(D, f, "")
 check("no terminal to answer at is a no, in one line", not os.path.exists(rd(D, "ready.json")) and "Traceback" not in str(got) and "Nothing has changed" in str(got), got)
 
