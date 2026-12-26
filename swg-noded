@@ -433,6 +433,73 @@ def _osrel_parse(txt):
     return d
 
 
+REBOOT_FACTS_SH = r'''# Does this server wait for a restart? One line: "kernel=<the kernel it starts>" or "system"; nothing = no.
+# The same text, byte for byte, in lib/common.sh, swg-noded, swg-panel-server and docker/swg-netctl-docker.
+R="${SWG_RB_ROOT:-}"; m="$R/run/reboot-required"; cur=; ct=; new=
+{ read -r cur < "$R/proc/sys/kernel/osrelease"; } 2>/dev/null
+[ -e "$R/run/systemd/container" ] && ct=1       # a container of its own kind (LXC, OpenVZ): the kernel is its host's
+newest(){ # $new: the newest kernel with its image in /boot, when newer than the running one; $1: and put there since then
+  new=
+  for d in "$R"/lib/modules/*; do
+    k="${d##*/}"; f="$R/boot/vmlinuz-$k"; [ -e "$f" ] || continue
+    [ -z "$1" ] || [ "$(stat -c %Z "$f" 2>/dev/null || echo 0)" -ge "$1" ] || continue
+    new="$(printf '%s\n' "$new" "$k" | sort -V | tail -n 1)"
+  done
+  [ -n "$cur" ] && [ -n "$new" ] && [ "$new" != "$cur" ] && [ "$(printf '%s\n' "$cur" "$new" | sort -V | tail -n 1)" = "$new" ]
+}
+b="$R/run/booted-system"; c="$R/run/current-system"
+if [ -e "$b" ] && [ -e "$c" ]; then             # NixOS: the system it booted against the one it runs now
+  [ -z "$ct" ] || exit 0
+  for l in kernel kernel-modules; do
+    [ -e "$b/$l" ] && [ -e "$c/$l" ] && [ "$(readlink -f "$b/$l")" != "$(readlink -f "$c/$l")" ] || continue
+    for d in "$c"/kernel-modules/lib/modules/*; do
+      [ -e "$d" ] && [ "${d##*/}" != "$cur" ] && { echo "kernel=${d##*/}"; exit 0; }
+    done
+    echo system; exit 0
+  done
+  exit 0
+fi
+k=; s=; h="$ct"; t=
+if [ -s "$m.pkgs" ]; then                       # the system's own marker (Debian, Ubuntu); it lies in /run, so a restart removes it
+  while read -r p || [ -n "$p" ]; do
+    case "$p" in ""|amneziawg-dkms) :;; linux-*) k=1;; *) s=1;; esac   # that package asks for one after every build; loading its module does as well
+  done < "$m.pkgs"
+elif [ -e "$m" ]; then s=1; fi
+[ -z "$ct" ] || k=
+if [ -n "$k" ]; then if newest ""; then echo "kernel=$new"; else echo system; fi; exit 0; fi
+# No kernel in it. Where a hook puts a kernel there, that is the answer; elsewhere: a newer kernel put there since this start.
+for p in unattended-upgrades update-notifier; do [ ! -e "$R/etc/kernel/postinst.d/$p" ] || h=1; done
+while read -r a v _; do [ "$a" != btime ] || t="$v"; done < "$R/proc/stat"
+if [ -z "$h" ] && [ -n "$t" ] && newest "$t"; then echo "kernel=$new"; elif [ -n "$s" ]; then echo system; fi
+exit 0
+'''
+REBOOT_EVERY = 300                      # bare metal: one short sh
+REBOOT_EVERY_DOCKER = 6 * 3600          # a docker node: a helper container on its host; the first answer comes with os-release
+_REBOOT = {"at": None, "v": None}
+
+
+def _reboot_line(out):
+    """What REBOOT_FACTS_SH printed: a kernel's name · "" for updates of the system · None for no restart, or no answer."""
+    ln = (out or "").strip()
+    m = re.fullmatch(r"kernel=([\w.+~-]{1,80})", ln)
+    return m.group(1) if m else "" if ln == "system" else None
+
+
+def reboot_facts(now=None):
+    """Does this node's server wait for a restart (docs/REBOOT-NOTICE-1814-PLAN.md)? {"kernel": name or ""}, or None. A docker
+    node without the docker socket cannot see its host, and says nothing."""
+    now = time.monotonic() if now is None else now
+    if _REBOOT["at"] is None or now - _REBOOT["at"] >= (REBOOT_EVERY_DOCKER if NODE_KIND == "docker" else REBOOT_EVERY):
+        _REBOOT.update(at=now, v=None)
+        if NODE_KIND != "docker":
+            r = run(["sh", "-c", REBOOT_FACTS_SH], read=True)
+        else:
+            r = host_sh(REBOOT_FACTS_SH, probe=True, read=True) if _host_sh_available() else None
+        if r is not None and r.returncode == 0:
+            _REBOOT["v"] = _reboot_line(r.stdout)
+    return None if _REBOOT["v"] is None else {"kernel": _REBOOT["v"]}
+
+
 def _platform_detect():
     """(id, {name, version, kernel}) for the HOST's OS — '' when it cannot be established honestly."""
     if _PLATFORM["done"]:
@@ -441,9 +508,13 @@ def _platform_detect():
     osr = {}
     with contextlib.suppress(Exception):
         if NODE_KIND == "docker":
-            r = host_sh("cat /etc/os-release 2>/dev/null || cat /usr/lib/os-release 2>/dev/null", probe=True)
-            if r.returncode == 0 and (r.stdout or "").strip():
-                osr = _osrel_parse(r.stdout)
+            # one helper container for both questions: reboot_facts asks again only hours later
+            r = host_sh("cat /etc/os-release 2>/dev/null || cat /usr/lib/os-release 2>/dev/null\necho '#swg-reboot'\n" + REBOOT_FACTS_SH, probe=True)
+            if r.returncode == 0:
+                _os, _sep, _rb = (r.stdout or "").partition("#swg-reboot")
+                osr = _osrel_parse(_os)
+                if _sep:
+                    _REBOOT.update(at=time.monotonic(), v=_reboot_line(_rb))
         else:
             for _p in ("/etc/os-release", "/usr/lib/os-release"):
                 if os.path.exists(_p):
@@ -10143,11 +10214,31 @@ def _portfwd_take(node_cfg, fwd, desired, kept, refused):
     return rows, bad
 
 
+def _portfwd_addrs():
+    """[(device, address)] of every device, the loopback too."""
+    got = [ln.split() for ln in (_pass_cached("ip-4-addr", lambda: run(["ip", "-4", "-o", "addr", "show"])).stdout or "").splitlines()]
+    return [(p[1].split("@")[0], p[3].split("/")[0]) for p in got if len(p) > 3 and p[2] == "inet"]
+
+
 def _portfwd_here(wan):
     """The addresses of the main card, read at every pass: a port is opened on these and no other (_portfwd_nft), and who holds it is
     asked of the same ones (_portfwd_holders). By the card's own name, whatever that is."""
-    got = [ln.split() for ln in (_pass_cached("ip-4-addr", lambda: run(["ip", "-4", "-o", "addr", "show"])).stdout or "").splitlines()]
-    return [p[3].split("/")[0] for p in got if len(p) > 3 and p[2] == "inet" and p[1].split("@")[0] == wan]
+    return [ip for dev, ip in _portfwd_addrs() if dev == wan]
+
+
+def _portfwd_public(here):
+    """The first address of the main card the internet knows, or ""."""
+    return next((a for a in here if ipaddress.ip_address(a).is_global), "")
+
+
+def _portfwd_miss(wan, here):
+    """The node's public addresses that are not the main card's: on the loopback, a dummy device, a second card. No port answers there,
+    and the window says so. A tunnel's or a bridge's is no address a visitor uses. None while the main card has no public address: a
+    provider that translates may lead that very address to it."""
+    if not _portfwd_public(here):
+        return []
+    return list(dict.fromkeys(ip for dev, ip in _portfwd_addrs() if dev != wan and ip not in here and not dev.startswith(_NODE_ADDR_SKIP)
+                              and ipaddress.ip_address(ip).is_global))[:8]
 
 
 def _portfwd_holders(wan, here):
@@ -10401,8 +10492,9 @@ def reconcile_portfwd(node_cfg, fwd, desired, res):
         elif _PORTFWD["table"] != "":
             _portfwd_off(res)
         _PORTFWD.update(held=held or {}, again=held is None or _PORTFWD["owed"])
-        at = next((a for a in here if not a.startswith("169.254.")), "")
-        _PORTFWD["report"] = {"at": at, "rows": rep} if rep else None
+        at = _portfwd_public(here) or next((a for a in here if not a.startswith("169.254.")), "")
+        miss = _portfwd_miss(wan, here)
+        _PORTFWD["report"] = {"at": at, "rows": rep, **({"miss": miss} if miss else {})} if rep else None
     except Exception as e:
         res["errors"].append("open ports: " + str(e)[:160])
         _PORTFWD.update(again=True, report={"at": "", "rows": [{"port": e.get("port"), "proto": e.get("proto"), "v": e.get("v"), "st": "failed"} for e in fwd if isinstance(e, dict)]}
@@ -22058,6 +22150,10 @@ def build_snapshot(node_cfg, online_max, last_samples, now=None):
         snap["platform"] = _pid
     if _pinfo:
         snap["platform_info"] = _pinfo                    # {name, version, kernel} — presentation only, like platform
+    with contextlib.suppress(Exception):
+        _rb = reboot_facts()                              # after _platform_detect: a docker node's first answer comes with it
+        if _rb:
+            snap["reboot"] = _rb                          # only while the server waits for a restart
     if NODE_DECLARATIVE:
         snap["declarative"] = True
     if NODE_RUNTIME:

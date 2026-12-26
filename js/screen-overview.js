@@ -26,7 +26,7 @@ import {
   rateCell, secTitle, toast, xferCell, tgt3,
   Ic,
   rate,
-  workRuns, workLines, procLabel,
+  workRuns, workLines, RestartLine, procLabel,
 } from "./ui.js";
 import {
   MultiRing, OnlineBlocks, RANGE_CAP, RANGE_WIN, axisCap, histTime, RankBars, RingLegend, ThroughputChart, TrendSpark,
@@ -35,7 +35,7 @@ import { RailCustom } from "./traffic-ui.js";
 import { panelToday, chartsFirstDay, trafficTotals, talkerGroups } from "./traffic.js";
 import {
   DASH_RANGES, OnlineUsersTag, onlinePeerRows, SVC_KINDWORD, dashKey, dashNodes, dashSave, dashState, isCustomKey, customKeyWindow, openLiveTab, rangeLabel, rangeWord, recentActivity,
-  revealOrphans, revealPeer, revealPeersFiltered, revealUser, serviceIssues, svcKey, svcSaveSilence,
+  revealOrphans, revealPeer, revealPeersFiltered, revealUser, serviceIssues, bootUnsure, svcKey, svcSaveSilence,
   svcSilence, svcSilencedSet,
 } from "./views.js";
 import {
@@ -1158,7 +1158,7 @@ export function ServiceIssueSheet({ issues }) {
           <span class=${"svc-tag " + i.sev}>${i.sev === "critical" ? T("sev|Critical") : T("sev|Warning")}</span></div>
         <div class="svc-msg">${i.msg}.</div>
         ${i.unit ? html`<div class="svc-cmd"><code>systemctl status ${i.unit}</code> · <code>${svcLogCmd(i.unit)}</code></div>`
-          : i.fix === false && i.kind === "reboot" ? html`<div class="svc-cmd"><code>uname -r</code> · <code>dkms status</code></div>`
+          : i.fix === false && i.kind === "reboot" ? html`<div class="svc-cmd"><code>sudo reboot</code></div>`
           : i.fix === false ? html`<div class="svc-cmd"><code>mokutil --sb-state</code> · <code>modprobe amneziawg</code></div>`
           : html`<div class="svc-cmd"><code>dkms status</code> · <code>modprobe amneziawg</code></div>`}
       </div>`)}
@@ -1462,7 +1462,8 @@ export function Overview() {
   const blockStats = useBlockStats(dKey);                       // Protection card feed (independent, supports live)
   // Fresh install (or every node removed) → there's no fleet to chart. Skip the whole dashboard and invite
   // the operator to add their first entry server. (After the two hooks above, so rules-of-hooks holds.)
-  if (fleet.length === 0) return html`<div class="screen"><div class="nonodes">
+  const rst = Store.hostReboot && !bootUnsure() ? html`<${RestartLine} r=${Store.hostReboot}/>` : null;   // the panel's own server, no node on it: calm, not counted either
+  if (fleet.length === 0) return html`<div class="screen">${rst}<div class="nonodes">
     <div class="nonodes-ic"><${Ic} i="server"/></div>
     <h2>${T("No nodes yet")}</h2>
     <p>${T("Add your first entry server to start adding devices. The panel stays the source of truth — each node syncs to it over outbound HTTPS.")}</p>
@@ -1779,12 +1780,12 @@ export function Overview() {
       const away = awaySet;
       const shown = rows.filter(r => !away.has(r[0])), set = rows.filter(r => away.has(r[0]));
       const works = workLines((Store.nodes || []).filter(n => sel.has(n.id)));   // the calm lines: not counted, not set aside, gone by themselves
-      const quiet = m && !shown.length && !works.length && set.length && attnQuiet();
+      const quiet = m && !shown.length && !works.length && !rst && set.length && attnQuiet();
       return html`
     ${quiet ? null : html`${secTitle(T("Needs attention"), shown.length ? plural(shown.length, "group") : null, undefined, "attention")}
     ${!shown.length && !works.length
       ? html`<div class="allclear"><${Ic} i="check"/><span>${set.length ? T("Nothing else needs attention — what you set aside is at the bottom.") : T("Every device is in place and reporting. No drift across the fleet.")}</span></div>`
-      : html`<div class="attn">${works}${shown.map(r => r[1])}</div>`}`}
+      : html`<div class="attn">${works}${shown.map(r => r[1])}</div>`}${rst}`}
     ${set.length ? html`${secTitle(T("Dismissed"), plural(set.length, "group"), undefined, "dismissed")}<div class="attn attn-away">${set.map(r => r[1])}</div>` : null}`;
     })()}
   </div>`;

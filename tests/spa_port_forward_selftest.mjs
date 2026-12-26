@@ -2,14 +2,14 @@
  *
  * [1] carried: reconcile.js keeps a device's `forwards` — the whitelist would drop it, and Peer targets could not say which ports close
  * [2] how a row stands: a sentence for every state the panel sends; «anyone» is never plain green; a node that cannot say reads as
- *     unknown, never as open; a failover node's failure is added
+ *     unknown, never as open; a failover node's failure is added; on a server being worked on, what the work causes is said as the work
  * [3] the ports named when they are open to everyone
  * [4] the doors (read as shipped): Edit device shows the section for a WireGuard / AmneziaWG device; the window sends one row with
  *     the row it replaces, keeps itself open after a save, and its fields are tracked; closing asks first; Peer targets names the
  *     ports a removed connection takes with it
  * [5] Russian: a line for every string of the screens and of the panel's answers, «нода» for the server
  *
- * Run: node tests/spa_port_forward_selftest.mjs     --perturb carry|anygreen|oursname|offopen|mirror|section|was|wholerow|gone|goneone|lost|leftserver|track|confirm|own|noanswer|firstnode|private|named
+ * Run: node tests/spa_port_forward_selftest.mjs     --perturb carry|anygreen|oursname|offopen|mirror|work|workall|workmirror|worknotice|workprivate|worknets|worknets2|workagain|miss|section|was|wholerow|gone|goneone|lost|leftserver|track|confirm|own|noanswer|firstnode|private|named
  */
 import fs from "node:fs";
 import os from "node:os";
@@ -24,7 +24,16 @@ const PLANTS = {   // name: [file, anchor, replacement]
   anygreen: [SC, 'T("Open on the server to anyone on the internet.") + mir, true]', 'T("Open on the server to anyone on the internet.") + mir, false]'],   // [2]
   oursname: [SC, 'const ours = r.st === "own" || r.st === "taken" ? portOurs(r.by) : "";', 'const ours = "";'],   // [2]
   offopen: [SC, 'case "offline": return ["blocked",', 'case "offline": return ["on",'],   // [2]
-  mirror: [SC, "const mirs = (l, say) => (l || []).length ?", "const mirs = (l, say) => false ?"],   // [2]
+  mirror: [SC, "const mirs = (l, say) => (l = (l || []).filter(n => !nodeWork(n))).length ?", "const mirs = (l, say) => false ?"],   // [2]
+  workmirror: [SC, "(l || []).filter(n => !nodeWork(n))", "(l || [])"],   // [2]
+  work: [SC, "  if (work) return [\"off\", work + mir, !!mir];\n", ""],   // [2]
+  workall: [SC, "const work = PORT_WORK.has(r.st) && ", "const work = "],   // [2]
+  worknotice: [SC, "here.why && here.why !== \"bridge\" && nodeWork(nid) ?", "false ?"],   // [4]
+  workprivate: [SC, "const workHides = u => u.why === \"old\" && !!nodeWork(u.node);", "const workHides = u => false;"],   // [4]
+  worknets: [SC, "x.can_share === false && !nodeWork(x.node)", "x.can_share === false"],   // [4]
+  worknets2: [SC, " && !(nodeWork(t.node) && NET_WORK_WHY.has(n.why))", ""],   // [4]
+  workagain: [SC, "shareDraftKey, rk, works]);", "shareDraftKey, rk]);"],   // [4]
+  miss: [SC, "(here.miss || []).length ?", "false ?"],   // [4]
   own: [SC, "iface: !f.net && owns.length > 1 ? own : \"\"", "iface: \"\""],   // [4]
   wholerow: [SC, "proto: was.proto, iface: was.iface || \"\", to: was.to || \"\", to_port: was.to_port, src: was.src }", "proto: was.proto }"],   // [4]
   noanswer: [SC, 'was ? T("The panel didn\'t answer, so this may not be saved. Press Save again.") : ', ""],   // [4]
@@ -85,6 +94,15 @@ try {
   check("one that isn't syncing: not known, never «open» or «not open»", ["open", "cut", "taken", "offline"].every(st => { const s = say(st, { mirror_off: ["n3"] }); return /n3 isn't syncing/.test(s[1]) && s[2] === true; }), say("open", { mirror_off: ["n3"] }));
   check("a server that isn't syncing is a warning, not a quiet «unknown»: what was open may still be", say("offline")[2] === true && say("offline")[0] === "blocked");
 
+  const { Store } = await spa("store.js");
+  const at = (id, work, f) => { const keep = Store.nodes; Store.nodes = [{ id, name: id, work }]; try { return f(); } finally { Store.nodes = keep; } };
+  const calm = ["offline", "old", "down", "no_route", "not_carried", "failed", "opening"], real = states.filter(st => !calm.includes(st));
+  check("a server being worked on: what the work causes is said as the work, calmly", calm.every(st => at("n1", "updating", () => { const s = say(st, { by: "nginx" }); return s[0] === "off" && s[2] === false && /being worked on/.test(s[1]); })), at("n1", "updating", () => calm.map(st => say(st))));
+  check("…just after it, that it is checked", calm.every(st => ["updated", "starting"].every(w => at("n1", w, () => /^Checking/.test(say(st)[1])))));
+  check("…anything else keeps its own sentence", at("n1", "updating", () => real.every(st => say(st, { by: "nginx" })[1] === all[states.indexOf(st)][1])));
+  check("…another server's work changes nothing", at("n2", "updating", () => calm.every(st => say(st, { by: "nginx" })[1] === all[states.indexOf(st)][1])));
+  check("a failover node being worked on is not named", at("n3", "updating", () => ["mirror", "mirror_off", "mirror_open"].every(k => say("open", { [k]: ["n3"] })[1] === say("open")[1])));
+
   console.log("\n[3] the ports named");
   check("remote desktop, SSH, shared folders, databases; not a web page", [3389, 5900, 21118, 22, 23, 139, 445, 1433, 3306, 5432, 6379, 27017].every(p => M.portRisk(p)) && !M.portRisk(80) && !M.portRisk(443));
 
@@ -105,6 +123,11 @@ try {
   const pa = source("js/peer-actions.js");
   check("deleting, blocking, unassigning and handing over a device name its ports", (pa.match(/_portsNamed\(\[peer\], "keep"\)/g) || []).length === 2 && pa.includes("_netsLost(peer) + _portsNamed([peer]),")
     && pa.includes('_portsNamed([peer], "block")') && pa.includes('_portsNamed(Store.peersOfUser(user.id), "block")'));
+  check("the window of a port: the work, not «older version» or «hasn't reported»; Docker's own reason stays", ports.includes('here.why && here.why !== "bridge" && nodeWork(nid) ? html`<${WorkNote} ids=${[nid]}/>`'));
+  check("a public address where the port doesn't answer is named", ports.includes('(here.miss || []).length ? html`<div class="hint">${T("The port doesn\'t answer at {addrs}:'));
+  check("«Private» and Networks do the same", src.includes('const workHides = u => u.why === "old" && !!nodeWork(u.node);') && src.includes("us.filter(u => !workHides(u)).map(") && src.includes("ids=${us.filter(workHides).map(u => u.node)}")
+    && src.includes("x.can_share === false && !nodeWork(x.node)") && src.includes("!(nodeWork(t.node) && NET_WORK_WHY.has(n.why))") && src.includes("<${WorkNote} ids=${[t.node]}/>"));
+  check("…and Networks asks again as the work ends", src.includes("}, [wantKey, pid, storedKey, shareDraftKey, rk, works]);"));
   check("closing a port asks first", ports.includes("disabled=${busy} onClick=${shut}>") && /const shut = \(\) => pushModal\(html`<\$\{ConfirmSheet\}/.test(ports));
   check("each group of fields is tracked", (ports.match(/<div class="field portfield" data-tracked>/g) || []).length === 4, (ports.match(/portfield" data-tracked/g) || []).length);
   check("the list is asked for only while a sheet shows it", ports.includes("return () => clearInterval(h);"));

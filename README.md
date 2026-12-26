@@ -473,6 +473,11 @@ While a server is updated, re-installed, moved to or from Docker, or uninstalled
 the warnings that work itself causes: services down, interfaces not up, devices missing. Two minutes after a good end anything
 still wrong is shown as usual. A failed update, a full disk and trouble on your other servers are shown at once.
 
+When a server waits for a restart, for example after the system installed a new kernel, its page says so in one line with the reason
+and the command, until it has been restarted. A server with only the panel has that line on the Overview. The panel never restarts
+a server itself. It says nothing for a Docker server whose node may not use Docker on its host, unless the panel runs there too: that
+node cannot see it.
+
 **Coming from 1.8.6?** A plain-WireGuard interface you **restored** under 1.8.6 came back as AmneziaWG.
 1.8.7 restores the right kind, but it can't tell such an interface from one that really is AmneziaWG, so it
 stays that way: its users need the **AmneziaWG** app with the config the panel shows now — or delete the

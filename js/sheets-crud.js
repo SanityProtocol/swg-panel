@@ -16,10 +16,10 @@ import { go } from "./router.js";
 import { useCsqttCaps, CsqttPeerCaps } from "./csqtt-owner.js";
 import { targetType, routerCapable, iTypeOf, kindOf, turnSeats, nodeStale, wdttOn, suggestIface, suggestSubnet, suggestPort,
          portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr, cidrNet, ghostIface,
-         turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy, portsOf } from "./model.js";
+         turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy, portsOf, nodeWork } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkLabel } from "./turn-catalog.js";
 import { exitDefaultTitle, exitOf } from "./routing.js";
-import { Ic, ICON, Tag, tgt3, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, Popover, CapList, capShown, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, ConfirmSheet, subjectBlocked, statusLabel, LogBody, RowError, useAnchoredList, goSettings, ThemedSwatch, modalDepth, rowSingle, rowDouble, rowNoSelect, rateCell, xferCell, gridStatusBadge, uncatPop, badgeWithReason, blockedReason, statusReason, dlul, typeToConfirm, closeModals, ListPager, LIST_PAGE, pageSlice } from "./ui.js";
+import { Ic, ICON, Tag, tgt3, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, Popover, CapList, capShown, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, ConfirmSheet, subjectBlocked, statusLabel, LogBody, RowError, useAnchoredList, goSettings, ThemedSwatch, modalDepth, rowSingle, rowDouble, rowNoSelect, rateCell, xferCell, gridStatusBadge, uncatPop, badgeWithReason, blockedReason, statusReason, dlul, typeToConfirm, closeModals, ListPager, LIST_PAGE, pageSlice, WorkNote, workSays } from "./ui.js";
 import {
   genKeys, genPSK, buildConf, parseFullConf, downloadConf, getConfig, configOverrides, clientConf, QR, qrDataURL,
   subFeatureOn, subPublishOrPrompt, ensureVaultUnlocked, subSKCached, VaultPromptSheet, ensurePeerBlob, sealUsersFor, SUB_ORPHAN,
@@ -1177,7 +1177,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       ${/* ⚠️ The switch promises "not everyone on the node, whatever the interface allows". On a node too old to enforce,
             or one not reporting now, that promise is not kept and NOTHING said so — and this file's own rule is that
             claiming isolation a box does not have is the one answer worse than no answer. */""}
-      ${(priv ? privateUnenforced(live || peer) : []).map(u => html`<div class="notice warn" key=${"nx" + u.node + (u.iface || "")}>
+      ${(us => html`${us.filter(u => !workHides(u)).map(u => html`<div class="notice warn" key=${"nx" + u.node + (u.iface || "")}>
         <${Ic} i="warn"/><span>${u.why === "old"
           ? T("Not enforced on {node} — it runs an older version, or hasn't reported yet. Devices there still reach this one.", { node: Store.nodeName(u.node) })
           : u.why === "no_user"
@@ -1185,7 +1185,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
           : u.why === "raw"
           ? T("Not enforced over RAW for {iface} on {node} — this server build can't prove which device connected over RAW, so while this one connects over RAW every device there still reaches it.", { iface: u.iface, node: Store.nodeName(u.node) })
           : T("Not enforced for {iface} on {node} — this server build can't prove which address the device has, so every device there still reaches it.",
-              { iface: u.iface, node: Store.nodeName(u.node) })}</span></div>`)}
+              { iface: u.iface, node: Store.nodeName(u.node) })}</span></div>`)}<${WorkNote} ids=${us.filter(workHides).map(u => u.node)}/>`)(priv ? privateUnenforced(live || peer) : [])}
       ${/* ⚠️ THE DIRECTION THAT OPENS SOMETHING. Turning Private OFF hands the device back to whatever its stored share
             says — and for a device that never had one that means everyone on the node, which is invisible from here.
             The ON direction got a warning because consent belongs to the person clicking; so does this one. */""}
@@ -1265,6 +1265,9 @@ const v4Range = s => {                                        // "a.b.c.d[/n]" �
 };
 const homeClash = list => list.filter(p => { const r = v4Range(p);
   return r && HOME_RANGES.some(h => { const q = v4Range(h); return r[0] <= q[1] && q[0] <= r[1]; }); });
+// "Runs an older version, or hasn't reported" about a server being worked on is that work, not a reason to act on: WorkNote says it.
+const workHides = u => u.why === "old" && !!nodeWork(u.node);
+const NET_WORK_WHY = new Set(["node_too_old", "no_snapshot", "panel_unknown", "resolver_unknown"]);
 const netPeerName = id => {
   const q = Store.peer(id);
   return q ? ([q.name, q.title].filter(Boolean).join(" / ") || T("an unnamed device")) : T("another device");
@@ -1640,6 +1643,7 @@ function NetworksSheet({ pid }) {
   const shareStoredKey = stored.length ? shareKey(shareOf(peer.share)) : "";
   const shareDirty = want.length > 0 && shareDraftKey !== shareStoredKey;
   const nodes = [...new Set((peer.targets || []).filter(t => !isSelfContainedKind(targetType(t))).map(t => Store.nodeName(t.node)))];
+  const works = (peer.targets || []).map(t => nodeWork(t.node)).join();      // the report is asked again as the work on a server ends
   const reqKey = wantKey + "|" + shareDraftKey;                // the draft a report answers — anything else on screen is stale
   useEffect(() => {
     if (!want.length && !stored.length) { setRep(null); return; }
@@ -1654,7 +1658,7 @@ function NetworksSheet({ pid }) {
       }
     }, 350);
     return () => { ok = false; clearTimeout(h); };
-  }, [wantKey, pid, storedKey, shareDraftKey, rk]);
+  }, [wantKey, pid, storedKey, shareDraftKey, rk, works]);
   const refusals = (rep && rep.refusals) || [];
   // Compared NORMALISED: the operator types `172.30.9.9`, the roster stores `172.30.9.9/32`.
   const normKey = (rep && rep.routes && rep._for === wantKey) ? rep.routes.join(",") : wantKey;
@@ -1670,7 +1674,7 @@ function NetworksSheet({ pid }) {
   // access yet" gate does not apply — and for an unassigned private device it fired on every render, greying out Save
   // with its explanation hidden inside the control the private guard replaces. The guard states that case itself now.
   const nobody = want.length > 0 && !owner && !peer.private && share.mode === "chosen" && !draftReaches(Object.keys(share.users), share.groups);
-  const noShare = ((rep && rep.targets) || []).filter(x => x.can_share === false).map(x => Store.nodeName(x.node));
+  const noShare = ((rep && rep.targets) || []).filter(x => x.can_share === false && !nodeWork(x.node)).map(x => Store.nodeName(x.node));
   const clash = homeClash(want);
   const checking = (want.length > 0 || stored.length > 0) && (!rep || rep._key !== reqKey);
   const name = peer.title || (owner ? owner.name : T("Unassigned device"));
@@ -1884,12 +1888,17 @@ const portOwn = (pid, node) => (((Store.peer(pid) || {}).targets) || []).filter(
 // Programs of ours the node names by their file; the panel names the rest of ours itself (st "own").
 const portOurs = by => ({ "swg-panel-server": T("the panel"), "swg-sub": T("the subscription page"), "swg-relay": T("the relay") })[by] || "";
 
+// What the work on a server causes by itself (an update, a re-install…): said as that, in place of the warning.
+const PORT_WORK = new Set(["offline", "old", "down", "no_route", "not_carried", "failed", "opening"]);
+
 export function portSays(r) {
   const ours = r.st === "own" || r.st === "taken" ? portOurs(r.by) : "";
   const o = { node: Store.nodeName(r.node), port: r.port, by: ours || (r.by && r.by.error ? srvText(r.by) : r.by) || "", addr: r.to || "" };
-  const mirs = (l, say) => (l || []).length ? " " + say(namedFew(l.map(n => Store.nodeName(n)))) : "";
+  const mirs = (l, say) => (l = (l || []).filter(n => !nodeWork(n))).length ? " " + say(namedFew(l.map(n => Store.nodeName(n)))) : "";
   const mir = mirs(r.mirror, nodes => T("On the failover node {nodes} it is not open.", { nodes })) + mirs(r.mirror_open, nodes => T("On the failover node {nodes} it is open.", { nodes }))
     + mirs(r.mirror_off, nodes => T("The failover node {nodes} isn't syncing, so how the port stands there isn't known.", { nodes }));
+  const work = PORT_WORK.has(r.st) && workSays((Store.nodes || []).find(n => n.id === r.node));
+  if (work) return ["off", work + mir, !!mir];
   switch (r.st) {
     case "open": return r.src === "any" ? ["on", T("Open on the server to anyone on the internet.") + mir, true]
       : ["on", T("Open on the server for {who}.", { who: namedFew(r.src || []) }) + mir, !!mir];
@@ -1998,7 +2007,8 @@ function PortSheet({ pid, row }) {
         <input disabled=${busy} class=${"mono portnum" + bad("port")} value=${f.port} inputmode="numeric" placeholder="8081" aria-label=${T("Port on the server")} autofocus=${!was} onInput=${e => set({ port: e.target.value })}/>
         ${pick([["tcp", "TCP"], ["udp", "UDP"], ["both", T("Both")]], f.proto, k => set({ proto: k }), T("Protocol"))}</div>
       ${say("port", "node", "proto")}
-      ${here.why ? html`<div class="notice warn"><${Ic} i="warn"/><span>${portNodeWhy(here.why, name)}</span></div>` : null}</div>
+      ${here.why && here.why !== "bridge" && nodeWork(nid) ? html`<${WorkNote} ids=${[nid]}/>` : here.why ? html`<div class="notice warn"><${Ic} i="warn"/><span>${portNodeWhy(here.why, name)}</span></div>`
+        : (here.miss || []).length ? html`<div class="hint">${T("The port doesn't answer at {addrs}: it is open only on the addresses of the server's main network card.", { addrs: namedFew(here.miss) })}</div>` : null}</div>
     <div class="field portfield" data-tracked><label>${T("Where it leads")}</label>
       ${pick([[false, T("To this device")], [true, T("To an address behind it")]], f.net, k => set({ net: k }), T("Where it leads"))}
       <div class="portline">${f.net ? html`<input disabled=${busy} class=${"mono" + bad("to")} value=${f.to} placeholder=${(here.nets[0] || "192.168.1.0/24").replace(/\.\d+\/\d+$/, ".10")} aria-label=${T("Address")} autocomplete="off" spellcheck="false" onInput=${e => set({ to: e.target.value })}/>`
@@ -2214,7 +2224,8 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
           the identical sentence twice, under a warning that had already said it. */""}
     ${/* `share_unsupported` is left to the warning at "Who can reach these networks", which names the node and the way out;
           repeated here it was the same news twice in one window. */""}
-    ${[...new Set(t.networks.filter(n => n.state !== "active" && n.state !== "pending" && n.why !== "share_unsupported")
+    <${WorkNote} ids=${[t.node]}/>
+    ${[...new Set(t.networks.filter(n => n.state !== "active" && n.state !== "pending" && n.why !== "share_unsupported" && !(nodeWork(t.node) && NET_WORK_WHY.has(n.why)))
         .map(n => netWhy(n, node)))].map(s => html`<div class="netwhy">${s}</div>`)}
     ${/* NETWORKS §17 F1: the device is blocked or expired, so its networks go nowhere — and the people who used them are
           not told by anything on their side. Said here, where the block is visible, with the list one click away. */""}

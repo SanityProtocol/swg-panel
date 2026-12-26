@@ -335,15 +335,16 @@ table. The visitor always appears as the node's address on the device's interfac
 tunnel as long as the device's config routes that interface's own network (its `AllowedIPs`). A port that a program or a
 container on the node already holds stays theirs and is reported as taken; once it is free, the port opens within a minute. A
 forward written by hand in nftables or firewalld is not noticed. Ports of swgPanel itself can't be opened at all, whether
-their program is running or not: the panel's own, the subscription page's, port 80 where the panel's certificate is renewed
-through it, UDP ports of interfaces and of turn and csqtt servers, 20000–29999 (torrents) and 53. Where nginx or another
+their program is running or not: the panel's own, the subscription page's, port 80 unless the panel's certificate is
+self-signed or Cloudflare's own 15-year one, UDP ports of interfaces and of turn and csqtt servers, 20000–29999 (torrents) and 53. Where nginx or another
 proxy stands in front of the panel, its port is reported as taken like any other program's. Closing a port, blocking the
 device or its expiry ends the connections open through it. With an exit whose kill switch is on, an interface's ports don't
 answer while that exit is down. **Private** doesn't close a device's open ports. A device handed to another user keeps them.
 After the server restarts, its ports open again once it has reached its panel; a device that was sending nothing at that
 moment can take about two minutes more to reconnect, and one without a keepalive is reached only once it sends something. The
-port opens on the node's default-route interface only: a client of the VPN does not reach it by the node's public address,
-and a hosting provider's own firewall has to be opened there. A failover node opens the same ports. One
+port opens on the node's default-route interface only, at that interface's own addresses: a client of the VPN does not reach
+it by the node's public address, a public address the node has elsewhere (on the loopback, a dummy interface or a second card)
+does not answer, and the window says so where that interface has a public address itself, and a hosting provider's own firewall has to be opened there. A failover node opens the same ports. One
 port a row, IPv4 only, up to 16 a device; a node in Docker without host networking, and one older than 1.8.14, cannot open
 any.
 

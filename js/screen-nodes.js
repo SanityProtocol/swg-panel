@@ -23,14 +23,14 @@ import {
   dismissNodeProc, dismissHostProc, statusLabel, LogBody, logRaw, useReorder, GRIP_SVG,
   orderById, rowSingle, rowDouble, rowNoSelect, RowError, goSettings, ifaceReady, ifaceWasBusy, ifaceFlash, adoptSeen,
   trackIfaceOps, StoreOffBanner, ifaceColor, meshGenColor, meshGenLabel, dlul, ifopBusy, applyThemeMode, paintThemeBtn,
-  rate, awgSwitchTag, rateCell, workRuns, workTag, settleTag, WorkLine, procLabel,
+  rate, awgSwitchTag, rateCell, workRuns, workTag, settleTag, WorkLine, RestartLine, procLabel,
 } from "./ui.js";
 import { T, Trich, Tsplit, plural, pluralWord, srvText, srvVars } from "./i18n.js";
 import { Sparkline, MiniArea, MultiRing, RingLegend, TrendArea, TrendSpark, RankBars, RangeTabs,
          RangedHistory, ThroughputChart, OnlineBlocks, cpuColor, histTime, ChartHover, IfaceThroughput,
          RANGE_CAP, axisCap, lossColorMesh } from "./charts.js";
 import { orphCount, OnlinePeersTag, OnlineUsersTag, MeshStat, meshHealth, DropsPop, DropsFigure, dropsEnough, LossPop, onlineUserRows, onlinePeerRows,
-         serviceIssues, recentActivity, evItem, evAction, evClick, evDecorate, dashState, DASH_RANGES, reachSkipText, reachStaleText,
+         serviceIssues, bootUnsure, recentActivity, evItem, evAction, evClick, evDecorate, dashState, DASH_RANGES, reachSkipText, reachStaleText,
          promotedAt, promotedBy, foCountTag } from "./views.js";
 import { TurnProxiesBlock, turnEnabled, WdttCard, WDTT_COLOR, ForkTag, ifaceTurnBadges, openEditWdtt, openEditCsqtt,
          openSetupTurn, startErr, fetchOf, FetchTag, wdttRecreateFresh, wdttRestoreIdentity, WdttDeleteSheet, ServerForkTag, DeleteTurnSheet } from "./turn.js";
@@ -387,7 +387,8 @@ export function NodeDetail({ node: rawName }) {
     </div>
     ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node: its controls are hidden (verify F2 of fo-hide-serving) — this says why, once */""}
 
-    ${workWord(nrec) ? html`<${WorkLine} w=${nrec.work} names=${[dname]} first=${nrec.status === "dangling"}/>` : null}
+    ${workWord(nrec) ? html`<${WorkLine} w=${nrec.work} names=${[dname]} first=${nrec.status === "dangling"}/>`
+      : nrec.reboot && !(nrec.local && bootUnsure()) ? html`<${RestartLine} r=${nrec.reboot} name=${dname} local=${nrec.local}/>` : null}
 
     ${!snap ? html`<div class="node-nodata"><${Ic} i="activity"/><p>${T("This node isn't sending any data right now")}</p></div>
       ${/* a failover node never installed still needs its Detach, which lives on this panel */""}

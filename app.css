@@ -613,7 +613,19 @@ html[lang=en] .prot-cat-nm{text-transform:capitalize}
 .calm.ok svg{color:var(--online)}
 .calm.bare{padding:0;border:0;background:none;gap:9px;font-size:13px}
 .calmspin{animation:spin 2.4s linear infinite;transform-box:view-box;transform-origin:center}
-.detail-head + .calm{margin-bottom:16px}
+.detail-head + .calm,.detail-head + .rst{margin-bottom:16px}
+/* a server that waits for a restart (ui.js RestartLine): as quiet as .calm; .warn only when something does not work without it */
+.rst{display:grid;grid-template-columns:auto 1fr;gap:0 12px;padding:12px 14px;background:var(--surface);border:1px solid var(--line);border-radius:var(--r-sm);color:var(--dim);font-size:13.5px;line-height:1.45}
+.rst b{color:var(--ink);font-weight:600}
+.rst>svg,.rst>.ic{color:var(--ready);margin-top:2px;align-self:start}
+.rst-run{grid-column:2;display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:8px}
+.rst-cmd{display:inline-flex;align-items:center;gap:9px;padding:6px 10px;border-radius:7px;background:var(--surface-2);border:1px solid var(--line-solid);font-family:var(--mono);font-size:12.5px;color:var(--ink);white-space:nowrap;cursor:pointer}
+.rst-cmd:hover{border-color:var(--brand)}
+.rst-cmd svg{color:var(--faint)}
+.rst.warn{border-color:color-mix(in srgb,var(--partial) 38%,var(--line));background:color-mix(in srgb,var(--partial) 6%,var(--surface))}
+.rst.warn>svg,.rst.warn>.ic{color:var(--partial)}
+.attn + .rst,.allclear + .rst{margin-top:8px}
+@media (max-width:640px){.rst-cmd{padding:9px 12px}}
 .dot.working{background:var(--ready)}
 .allclear{display:flex;align-items:center;gap:10px;padding:18px;color:var(--dim);font-size:13px;
   background:var(--surface);border:1px dashed var(--line-solid);border-radius:var(--r)}

@@ -1150,6 +1150,8 @@ export const workRuns = n => inProc(workWord(n));
 // What a card on its page says meanwhile: the work's own word while it runs; "starting" for a service that is not back yet
 // in the first minutes after it. null: no work, the card says what it always says.
 export const workTag = n => workRuns(n) ? html`<${StatusTag} cls=${workWord(n).startsWith("converting") ? "tg-convert" : "tg-busy"} icon="clock" label=${procLabel(n.work)} title=${T("This server is being worked on. What runs on it comes back by itself.")}/>` : null;
+// …and as a sentence, where a window would say what the work itself causes. "": no work.
+export const workSays = n => workRuns(n) ? T("This server is being worked on. What runs on it comes back by itself.") : n && n.work ? T("Checking that everything is back.") : "";
 export const settleTag = () => html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|starting")} title=${T("Checking that everything is back.")}/>`;
 const WORK_SAYS = once(() => ({   // word: [one server, several]
   updating: [T("*{v1}* is being updated."), T("*{v1}* are being updated.")],
@@ -1178,6 +1180,28 @@ export function workLines(nodes) {
     const first = n.status === "dangling" && w === "reinstalling", k = first ? n.id : workKey(w);
     if (!by.has(k)) by.set(k, { w, first, names: [] }); by.get(k).names.push(n.name); }
   return [...by.entries()].sort((a, b) => inProc(b[1].w) - inProc(a[1].w)).map(([k, x]) => html`<${WorkLine} key=${"w" + k} ...${x}/>`);
+}
+// The same in a window, for the servers it is about; one the panel has just started to hear again has no line of its own.
+export function WorkNote({ ids }) {
+  const at = (Store.nodes || []).filter(n => n.work && ids.includes(n.id)), lines = workLines(at);
+  return lines.length ? html`<${Fragment}>${lines}<//>` : at.length ? html`<div class="hint">${workSays(at[0])}</div>` : null;
+}
+/* ── A server that waits for a restart (1.8.14) ──
+   One line with the reason and the command, until it has been restarted: calm when it is only recommended, a warning when
+   something does not work without it. r: the panel's word (reboot_of, host_reboot). name: the server; none = the panel's own
+   server (r.node: a node is on it, and does not say it itself). local: the panel is on that server too. The panel only says it, there is no button. */
+export function RestartLine({ r, name, local }) {
+  const v = { v1: r.kernel };
+  const head = r.down ? T("This server must be restarted.") : name ? T("Restart recommended.") : T("A restart of the panel's server is recommended.");
+  const why = r.why === "awg" ? (r.down ? T("AmneziaWG interfaces can't come up until then: their module is ready only for the newer system kernel ({v1}).", v)
+      : T("Until then AmneziaWG runs slower: its module is ready only for the newer system kernel ({v1}).", v))
+    : r.why === "kernel" ? T("A newer system kernel ({v1}) is installed; it takes effect after a restart.", v) : T("System updates take effect after a restart.");
+  const drop = !name && !r.node ? T("The panel and subscriptions are away for a minute or two.")
+    : !name || local ? T("Connections through this server and the panel drop for a minute or two.") : T("Connections through this server drop for a minute or two.");
+  return html`<div class=${"rst" + (r.down ? " warn" : "")}>${r.down ? html`<${Ic} i="warn"/>` : html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/></svg>`}
+    <span><b>${head}</b> ${why} ${drop}</span>
+    <span class="rst-run">${name ? T("On the server {v1}, run:", { v1: name }) : T("On the panel's server, run:")}
+      <button class="rst-cmd" title=${T("Copy")} onClick=${() => copy("sudo reboot")}>sudo reboot <${Ic} i="copy"/></button></span></div>`;
 }
 export function dismissNodeProc(id) {   // optimistic: drop the tag NOW, clear on the server in the background; re-poll only if it fails
   const n = (Store.nodes || []).find(x => x.id === id);

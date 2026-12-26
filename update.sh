@@ -1368,7 +1368,7 @@ for name, ic in (cfg.get("interfaces") or {}).items():
     # no template for this tool → `systemctl enable` would fail in exactly the silent way this function exists
     # to prevent. awg's is healed above; wg's ships with the distro's wireguard-tools.
     if ! systemctl cat "${tool}-quick@.service" >/dev/null 2>&1; then
-      $DRYRUN || warn "${tool}-quick@.service is missing — ${n} cannot be made to start at boot"
+      STAYS_DOWN="${STAYS_DOWN:+$STAYS_DOWN, }$n"; $DRYRUN || warn "${tool}-quick@.service is missing — ${n} cannot be made to start at boot"
       continue
     fi
     if systemctl is-enabled --quiet "${tool}-quick@${n}" 2>/dev/null; then continue; fi
@@ -1380,7 +1380,7 @@ for name, ic in (cfg.get("interfaces") or {}).items():
       $DRYRUN || { ok "${tool}-quick@${n} will start at boot now (it would not have)"
                    note "$([ "$tool" = awg ] && echo AmneziaWG || echo WireGuard): ${n} set to start at boot"; }
     else
-      DID_FAIL=yes; warn "couldn't enable ${tool}-quick@${n} — it will not come back after a reboot"
+      DID_FAIL=yes; STAYS_DOWN="${STAYS_DOWN:+$STAYS_DOWN, }$n"; warn "couldn't enable ${tool}-quick@${n} — it will not come back after a reboot"
     fi
   done <<< "$ifaces"
 }
@@ -2646,5 +2646,6 @@ if [ "${#RESULTS[@]}" -gt 0 ]; then   # only ACTUAL changes — drop the invento
 fi
 [ "$DID_FAIL" = no ] && ! $DRYRUN && print_summary UPDATE   # then the unified per-server summary (same shape as install / convert)
 if $DRYRUN; then ok "DRY RUN done — nothing changed."; fi
+if [ "$DID_FAIL" = yes ] && ! $DRYRUN; then _det="$(_sum_detect)"; _sum_restart "${_det##* }"; fi   # no summary after a failure, but the restart may be what cures it
 if [ "$DID_FAIL" = yes ]; then exit 1; fi   # non-zero → the lc EXIT trap reports "update-failed" with the log tail
 exit 0   # all good — status 0 so the trap reports "updated" (or the uptodate handoff above stands)

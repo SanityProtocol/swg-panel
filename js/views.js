@@ -1849,6 +1849,9 @@ export function serviceIssues() {
   out.sort((a, b) => (b.sev === "critical") - (a.sev === "critical"));
   return out;
 }
+// One of the panel's own services would not start again after a reboot, or there is no reading now: no advice to restart the
+// server then (ui.js RestartLine). The service's own line says what to repair first.
+export const bootUnsure = () => Store.servicesHeld || serviceIssues().some(i => i.kind === "disabled");
 // Per-incident "Silence" — a localStorage set of "<id>:<kind>" keys the operator has hushed. Only the
 // on-load MODAL respects it; the needs-attention ROW always shows. Auto-pruned to currently-live incidents,
 // so a service that recovers then breaks again re-alerts.

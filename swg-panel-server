@@ -1041,6 +1041,89 @@ def host_datapath_health(ttl=20):
     return out
 
 
+# ── does this server wait for a restart? (docs/REBOOT-NOTICE-1814-PLAN.md) ──
+REBOOT_FACTS_SH = r'''# Does this server wait for a restart? One line: "kernel=<the kernel it starts>" or "system"; nothing = no.
+# The same text, byte for byte, in lib/common.sh, swg-noded, swg-panel-server and docker/swg-netctl-docker.
+R="${SWG_RB_ROOT:-}"; m="$R/run/reboot-required"; cur=; ct=; new=
+{ read -r cur < "$R/proc/sys/kernel/osrelease"; } 2>/dev/null
+[ -e "$R/run/systemd/container" ] && ct=1       # a container of its own kind (LXC, OpenVZ): the kernel is its host's
+newest(){ # $new: the newest kernel with its image in /boot, when newer than the running one; $1: and put there since then
+  new=
+  for d in "$R"/lib/modules/*; do
+    k="${d##*/}"; f="$R/boot/vmlinuz-$k"; [ -e "$f" ] || continue
+    [ -z "$1" ] || [ "$(stat -c %Z "$f" 2>/dev/null || echo 0)" -ge "$1" ] || continue
+    new="$(printf '%s\n' "$new" "$k" | sort -V | tail -n 1)"
+  done
+  [ -n "$cur" ] && [ -n "$new" ] && [ "$new" != "$cur" ] && [ "$(printf '%s\n' "$cur" "$new" | sort -V | tail -n 1)" = "$new" ]
+}
+b="$R/run/booted-system"; c="$R/run/current-system"
+if [ -e "$b" ] && [ -e "$c" ]; then             # NixOS: the system it booted against the one it runs now
+  [ -z "$ct" ] || exit 0
+  for l in kernel kernel-modules; do
+    [ -e "$b/$l" ] && [ -e "$c/$l" ] && [ "$(readlink -f "$b/$l")" != "$(readlink -f "$c/$l")" ] || continue
+    for d in "$c"/kernel-modules/lib/modules/*; do
+      [ -e "$d" ] && [ "${d##*/}" != "$cur" ] && { echo "kernel=${d##*/}"; exit 0; }
+    done
+    echo system; exit 0
+  done
+  exit 0
+fi
+k=; s=; h="$ct"; t=
+if [ -s "$m.pkgs" ]; then                       # the system's own marker (Debian, Ubuntu); it lies in /run, so a restart removes it
+  while read -r p || [ -n "$p" ]; do
+    case "$p" in ""|amneziawg-dkms) :;; linux-*) k=1;; *) s=1;; esac   # that package asks for one after every build; loading its module does as well
+  done < "$m.pkgs"
+elif [ -e "$m" ]; then s=1; fi
+[ -z "$ct" ] || k=
+if [ -n "$k" ]; then if newest ""; then echo "kernel=$new"; else echo system; fi; exit 0; fi
+# No kernel in it. Where a hook puts a kernel there, that is the answer; elsewhere: a newer kernel put there since this start.
+for p in unattended-upgrades update-notifier; do [ ! -e "$R/etc/kernel/postinst.d/$p" ] || h=1; done
+while read -r a v _; do [ "$a" != btime ] || t="$v"; done < "$R/proc/stat"
+if [ -z "$h" ] && [ -n "$t" ] && newest "$t"; then echo "kernel=$new"; elif [ -n "$s" ]; then echo system; fi
+exit 0
+'''
+_HOST_REBOOT = {"at": None, "v": None}
+
+
+def _reboot_line(out):
+    """What REBOOT_FACTS_SH printed: a kernel's name · "" for updates of the system · None for no restart, or no answer (an
+    older Docker helper answers the question with a "no-op" sentence)."""
+    ln = (out or "").strip()
+    if ln.startswith("kernel=") and _KREL_RE.fullmatch(ln[7:]):
+        return ln[7:]
+    return "" if ln == "system" else None
+
+
+def host_reboot(ttl=300):
+    """The panel's own server: {"why", "kernel"?} while it waits for a restart, else None. In a container the host's root helper
+    answers instead, a few times a day (_host_reboot_loop)."""
+    now = time.monotonic()
+    if not IN_DOCKER and (_HOST_REBOOT["at"] is None or now - _HOST_REBOOT["at"] >= ttl):
+        _HOST_REBOOT["at"] = now; v = None
+        with contextlib.suppress(Exception):
+            r = subprocess.run(["/bin/sh", "-c", REBOOT_FACTS_SH], capture_output=True, text=True, timeout=10)
+            v = _reboot_line(r.stdout) if r.returncode == 0 else None
+        _HOST_REBOOT["v"] = v
+    k = _HOST_REBOOT["v"]
+    return None if k is None else {"why": "kernel", "kernel": k} if k else {"why": "system"}
+
+
+def _host_reboot_loop(deps):
+    """A Docker panel asks swg-netctl-docker, at its start (a restart of the server is one) and every six hours. The helper runs
+    its own copy of the text: root never runs what the panel hands it. An install starts the panel before the helper is there, and
+    an older helper does not know the question: with no answer it asks again every five minutes, for an hour."""
+    tries = 0
+    while True:
+        rid = _netctl_enqueue(deps, "reboot-facts", [])
+        ok, msg = _netctl_wait(deps, rid) if rid else (False, "")
+        _HOST_REBOOT["v"] = _reboot_line(msg) if ok else None
+        if rid and not ok:                                # nobody took it: not left to pile up in the queue
+            with contextlib.suppress(OSError):
+                os.unlink(os.path.join(os.path.dirname(deps.get("nodes_path") or ".") or ".", "netctl", "queue", rid + ".json"))
+        tries = 0 if ok and (not msg or _HOST_REBOOT["v"] is not None) else tries + 1
+        time.sleep(300 if 0 < tries <= 12 else 6 * 3600)
+
+
 VERSIONS = _detect_versions()
 
 def _vtuple(v):
@@ -5691,8 +5774,9 @@ def peer_set(roster, pid, fields, now, book=None):
         v = fields.get(k, p.get(k))
         if v:
             rec[k] = v
-    # forwards: ports of a node that lead here. One goes with the deployment it is on — and does not come back by itself when
-    # the device is put on that node again: a port opens only because someone opened it.
+    # forwards: ports of a node that lead here. One goes with the device's last deployment on that node, and does not come back
+    # when the device is put there again. One whose named connection alone was removed stays in the list, closed, and opens again
+    # when a connection of that name is added to the device: said in Activity (_fwd_back_log).
     _fw = forward_rows({"forwards": fields.get("forwards", p.get("forwards"))})
     if _fw:
         _on = set(_fwd_nodes(rec)) if "forwards" in fields else set(_fwd_nodes(rec)) & set(_fwd_nodes(p))
@@ -9498,6 +9582,21 @@ def forwards_on(roster, nid):
     return [(pid, p, r) for _c, pid, p in sorted(got, key=lambda x: x[:2]) if nid in _fwd_nodes(p) for r in forward_rows(p, nid)]
 
 
+def _fwd_at_text(r):
+    """«node/port PROTOCOLS» of a row or of what a window sent, for Activity."""
+    r = r or {}
+    return "%s/%s %s" % (r.get("node"), str(r.get("port")).strip(), " + ".join(x.upper() for x in _fwd_protos(r.get("proto") or "")))
+
+
+def _fwd_back_log(path, roster, pid, was):
+    """A connection was added to the device (`was`: its record before): a port that names it opens again, and Activity says so."""
+    p = roster["peers"][pid]
+    for r in forward_rows(p):
+        via = r.get("iface")
+        if via and isinstance(via, str) and via in _fwd_conns(p, r["node"]) and via not in _fwd_conns(was, r["node"]):
+            ev_append(path, "peer", pid, "Opened a port", peer_label(roster, p), _fwd_at_text(r))
+
+
 def _fwd_own(deps, nodes, nid):
     """{(proto, port): who} — the ports of a node that belong to swg itself, whether its program listens now or not. The node sees
     a listener only once it is there, and ours can come up after the node opened its rows (a reboot; swg-sub waits ~90 s for its
@@ -9510,7 +9609,7 @@ def _fwd_own(deps, nodes, nid):
     acc = (deps.get("panel_settings") or {}).get("access") or {}
     pnl, con, page = acc.get("panel") or {}, _console_target(deps), _sub_bind_of(acc.get("sub"))
     tcp = [(pnl.get("host"), pnl.get("port"), perr("the panel")), (NODE_HOST, NODE_PORT or "", perr("the panel"))]
-    if str((acc.get("tls") or {}).get("mode") or "") not in ("cf15", "selfsigned"):      # every other certificate may be renewed through port 80, by us or by what issued it
+    if str((acc.get("tls") or {}).get("mode") or "") not in ("cf15", "selfsigned"):      # every other certificate may be renewed through port 80, by us or by what issued it: one of `cloudflare` too, when it was first made through it
         tcp.append(("0.0.0.0", 80, perr("the panel")))
     tcp += [(con[2], con[1], perr("the panel"))] if con else []
     if (panel_service_health().get("sub") or {"present": True})["present"]:      # {} in a container: compose always has it
@@ -9669,10 +9768,12 @@ def forward_clean(raw, roster, nodes, deps, pid, was=None):
     to, conns, via = str(raw.get("to") or "").strip(), _fwd_conns(p, nid), str(raw.get("iface") or "")
     if to in conns.values():                     # its own address: the connection that has it now
         to, via = "", next(i for i, a in conns.items() if a == to)
-    if to or len(conns) < 2:                     # only a device with two connections there has one to name
+    if to:
         via = ""
-    if via and via not in conns:
+    if via and via not in conns:                 # before the next line: with one connection left, the port would lead to that one
         return no("to", _FWD_STALE)
+    if len(conns) < 2:                           # only a device with two connections there has one to name
+        via = ""
     if to and not (was and (was["node"], was.get("to")) == (nid, to)):   # (an address it has kept: judged when it was entered)
         net = _fwd_net(to, (node_networks(roster, nid, snap)["carry"].get(pid) or {}).get("nets") or [])
         if not net:
@@ -9745,6 +9846,12 @@ def forward_save(roster, nodes, deps, pid, was, raw):
     return ([row if r is old else r for r in rows] if old is not None else rows + [row]), None
 
 
+def _fwd_miss(snap):
+    """The node's public addresses its ports are not open on: not its main card's (swg-noded _portfwd_miss)."""
+    got = ((snap or {}).get("fwd") or {}).get("miss")
+    return [a for a in got if isinstance(a, str)][:8] if isinstance(got, list) else []
+
+
 def _fwd_at(node, snap):
     """The address to give a visitor: the node's own on its default route when the internet reaches it there, else the host its
     clients dial, else its first public address. A port is open on the default route's device alone."""
@@ -9774,7 +9881,7 @@ def forward_view(roster, nodes, deps, pid):
         nets = (node_networks(roster, nid, snap)["carry"].get(pid) or {}).get("nets") or [] if snap and p.get("routes") else []
         conns = [[i, a, str((((snap.get("interfaces") or {}).get(i) or {}).get("meta") or {}).get("subnet") or "")] for i, a in _fwd_conns(p, nid).items()]
         why = forward_node_why(snap)
-        out["nodes"].append({"node": nid, "why": why, "at": _fwd_at(nodes[nid], snap), "nets": nets, "conns": conns})
+        out["nodes"].append({"node": nid, "why": why, "at": _fwd_at(nodes[nid], snap), "miss": _fwd_miss(snap), "nets": nets, "conns": conns})
         mirrors, own = [b for b in failover_members(nodes) if failover_rid(nodes, b) == nid], {}
         if forward_rows(p, nid):
             own = {n: _fwd_own(deps, nodes, n) for n in [nid] + mirrors}
@@ -12892,6 +12999,46 @@ def _awg_datapath(snap):
         us = awg.get("userspace")
         awg = dict(awg, userspace=[u for u in us if isinstance(u, str) and u] if isinstance(us, list) else [])
     return awg
+
+
+def _boot_unsafe(snap):
+    """An interface of this node would not start again after a restart of its server."""
+    ifs = snap.get("interfaces")
+    return any(isinstance(e, dict) and e.get("boot_persist") is False and not e.get("down") and not e.get("stopped")
+               for e in (ifs.values() if isinstance(ifs, dict) else ()))
+
+
+def reboot_of(snap):
+    """What a node's page says about a restart of its server: {"why": "awg" | "kernel" | "system", "kernel"?, "down"?}, or None.
+    "awg": the AmneziaWG module waits for that kernel ("down": with no fallback, so no awg interface can come up). Both
+    reports must agree on it: a server whose boot loader keeps the old kernel says why = reboot after every restart.
+    None while an interface would not start again: its own line says to repair that first (_node_issues), and a restart now
+    would take the interface down for good."""
+    rb = snap.get("reboot") if isinstance(snap, dict) else None
+    if not isinstance(rb, dict):
+        return None
+    if _boot_unsafe(snap):
+        return None
+    k = rb.get("kernel")
+    if not (isinstance(k, str) and _KREL_RE.fullmatch(k)):
+        return {"why": "system"}
+    dp = _awg_datapath(snap)
+    if dp.get("needed") and not dp.get("ok") and _awg_reboot_why(dp):
+        return {"why": "awg", "kernel": _awg_reboot_why(dp), **({} if dp.get("fallback") else {"down": True})}
+    return {"why": "kernel", "kernel": k}
+
+
+def host_reboot_line(cards, snaps):
+    """What the Overview says about a restart of the panel's own server (host_reboot), or None. It follows the finished cards of the
+    nodes on that server: one being worked on, heard from or not = nothing; one that says it itself = its page has it; one with an
+    interface that would not start again = that comes first. "node": one is there and does not say it (a docker node that cannot
+    see its host, an older swg-noded, another server of the same name), so connections drop too."""
+    here = [n for n in cards if snap_is_local(n)]
+    live = [n for n in here if n.get("status") == "online"]
+    if any(n.get("work") for n in here) or any(n.get("reboot") or _boot_unsafe(snaps.get(n["id"]) or {}) for n in live):
+        return None
+    rb = host_reboot()
+    return {**rb, **({"node": True} if live else {})} if rb else None
 
 
 # The blocking a node reports as not loaded (`block_err`, docs/PROTECTION-STATUS-1814-DESIGN.md): family → its mechanisms.
@@ -31700,6 +31847,8 @@ def api(method, path, qs, body, deps):
                               for i, g in {**_missing_ifaces(c, snap, _ivk_now), **_ghost_ifaces(c, snap, _refmap.get(nid), online)}.items()},
                               "work_keys": {i: m for i, m in _missing_ifaces(c, snap, _ivk_now).items()
                                             if m.get("key_blob") and i in (snap.get("ifaces_awaiting_key") or ())}} if _work else {}),
+                        # its server waits for a restart: never beside the work's own word, and only from a node that reports
+                        **({"reboot": _rbt} if online and not _work and (_rbt := reboot_of(snap)) else {}),
                         "last_seen": ls,
                         "status": "online" if online else ("dangling" if ls is None else "offline"),
                         "peer_count": pc, "rx_speed": rx, "tx_speed": tx,
@@ -32054,7 +32203,7 @@ def api(method, path, qs, body, deps):
             "host_proc": _proc_view(_hp, _hp_at),        # this panel host is mid re-install (UI tag); times out → "failed" → clears
             "host_proc_err": _hp_err,                    # failed-state log tail for the appbar error popup
             "roster_rev": roster_bytes(roster_path, _rview)["rev"],   # the roster itself: GET /api/roster?rev= this (U1)
-            "nodes": nodes_view(_roster),                # fleet metadata + live counters
+            "nodes": (_cards := nodes_view(_roster)),    # fleet metadata + live counters
             "describe": describe_view(),                 # per-node interface meta for config building
             "snapshots": snaps,                          # raw observed state, keyed by node (reconcile input)
             # THIS PANEL'S CLOCK, so the browser can read every timestamp here on the clock that stamped it. The SPA
@@ -32132,6 +32281,7 @@ def api(method, path, qs, body, deps):
             # signed out) with no way to connect it to a cause.
             "session_ephemeral": SESSION_KEY_EPHEMERAL,
             "sub_cert": sub_cert_health(),                           # subscription TLS: present + covers the domain (direct-TLS only; {} behind a proxy)
+            **({"host_reboot": _hrb} if not _hquiet and (_hrb := host_reboot_line(_cards, snaps)) else {}),   # …and whether it waits for a restart
             "datapath": None if _hquiet else host_datapath_health(),                      # THIS host's kernel datapath health (awg module loadable?) → healable "Fix" issue when a local node uses awg
         }}
 
@@ -35520,6 +35670,7 @@ def api(method, path, qs, body, deps):
         roster_save(roster_path, roster)
         ev_append(roster_path, "peer", pid, "Added deployment", peer_label(roster, p2),
                   f"{target['node']}/{target['iface']}")
+        _fwd_back_log(roster_path, roster, pid, p)
         # same key as the peer's other deployments → its existing blob already covers this target; no write.
         return 200, {"ok": True, "data": p2}
 
@@ -35644,6 +35795,7 @@ def api(method, path, qs, body, deps):
         label = peer_label(roster, p2)
         for t in adds:
             ev_append(roster_path, "peer", pid, "Added deployment", label, f"{t['node']}/{t['iface']}")
+        _fwd_back_log(roster_path, roster, pid, p)
         for (n, i), ip in edits.items():
             ev_append(roster_path, "peer", pid, "Changed address", label, f"{n}/{i} → {ip}")
         for x in lists["remove"]:
@@ -35777,7 +35929,7 @@ def api(method, path, qs, body, deps):
         if "forwards" in changed and _fw != forward_rows(p):       # (a save sent again changed nothing)
             _r = _fb.get("was") if _fb.get("row") is None else _fb["row"]
             ev_append(roster_path, "peer", pid, "Closed a port" if _fb.get("row") is None else "Changed an open port" if _fb.get("was")
-                      else "Opened a port", peer_label(roster, p2), "%s/%s %s" % ((_r or {}).get("node"), str((_r or {}).get("port")).strip(), " + ".join(x.upper() for x in _fwd_protos((_r or {}).get("proto") or ""))))
+                      else "Opened a port", peer_label(roster, p2), _fwd_at_text(_r))
         if "router" in changed and bool(changed["router"]) != bool(p.get("router")):   # the torrent guard's reach changed
             ev_append(roster_path, "peer", pid, "Marked as a router" if changed["router"] else "Router mark removed",
                       peer_label(roster, p2))
@@ -36112,6 +36264,8 @@ def api(method, path, qs, body, deps):
         roster_save(roster_path, roster)
         ev_append(roster_path, "peer", pid, "Adopted peer", peer_label(roster, roster["peers"][pid]),
                   f"{target['node']}/{target['iface']}")
+        if existing:
+            _fwd_back_log(roster_path, roster, pid, existing)
         return 200, {"ok": True, "data": roster["peers"][pid]}
 
     if method == "POST" and path == "/api/peers/correct":
@@ -45615,7 +45769,8 @@ def _netctl_enqueue(deps, verb, args):
         with open(tmp, "w") as f:
             json.dump({"id": rid, "verb": verb, "args": [str(a) for a in args], "nonce": rid}, f)
         os.replace(tmp, os.path.join(qdir, rid + ".json"))
-        _NETCTL_ASKED[0] = time.time()
+        if verb != "reboot-facts":                       # that one only reads: nothing restarts because of it
+            _NETCTL_ASKED[0] = time.time()
         return rid
     return None
 
@@ -46654,6 +46809,8 @@ def main():
     threading.Thread(target=_node_watch_loop, args=(Handler.deps,), daemon=True).start()   # node online/offline → webhooks
     threading.Thread(target=_vk_check_loop, args=(Handler.deps,), name="vk-check", daemon=True).start()   # the VK pool's alive check
     threading.Thread(target=_catalog_refresh_loop, daemon=True).start()
+    if IN_DOCKER and not PANEL_DECLARATIVE:
+        threading.Thread(target=_host_reboot_loop, args=(Handler.deps,), name="host-reboot", daemon=True).start()
     _raise_fd_limit()
     threading.Thread(target=_fd_watchdog_loop, daemon=True).start()   # name the fd hog BEFORE the wall, not after   # keep the routing catalog warm OFF the node-sync request path
     auth_note = ("" if Handler.deps["auth"]
