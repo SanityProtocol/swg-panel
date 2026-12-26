@@ -69,7 +69,7 @@ PLANTS = {
     "listed": ("        backup_head(f, newer=True)", "        backup_head(f)"),
     "shape": ('"users": len(q["passwords"]) if isinstance(q.get("passwords"), dict) else 0', '"users": len(q.get("passwords") or {})'),
     "link": ("os.link(os.path.realpath(path), t)", "os.link(path, t)"),
-    "transfer": ('if no and no["code"] == "transfer":', "if False:"),
+    "transfer": ('if no and no.get("say"):', "if False:"),
     "odd": ("                raise ValueError                            # it reads", "                pass                            # it reads"),
     "answer": ("    except EOFError:", "    except ZeroDivisionError:"),
 }

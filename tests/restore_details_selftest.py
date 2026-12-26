@@ -26,7 +26,7 @@ PLANTS = {
     "nobody": ('more += [("users.json", r_ros)] if not r_ros else []', "more += []"),
     "newer": ('if head["format"] > BACKUP_FORMAT or not newer and _ver_ahead(head["version"], VERSIONS.get("panel") or ""):', 'if head["format"] > BACKUP_FORMAT:'),
     "killed": ("        if r.returncode < 0: ", "        if False: "),
-    "history": ('return ["history"] if _ledger_index_ok(here)', "return [] if _ledger_index_ok(here)"),
+    "history": ('return own + (["history"] if _ledger_index_ok(here)', "return own + ([] if _ledger_index_ok(here)"),
     "own": ('_RESTORE_OWN = ("turn_auto", "routing_reset", "routing_reset_learned", ', '_RESTORE_OWN = ("turn_auto", '),
     "press": ('                        ov["restart"] = cur', "                        pass"),
     "holds": ('if held[0] or held[1] else []', "if False else []"),

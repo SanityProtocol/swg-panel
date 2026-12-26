@@ -50,7 +50,7 @@ for flag, old, new in (
         ("--perturb-exit", "exits += [dict(x, enabled=False, kept=\"found\") for x in", "[dict(x, enabled=False) for x in"),
         ("--perturb-token", "if have.get(k):\n                    rec[k] = have[k]", "if have.get(k):\n                    pass"),
         ("--perturb-take", "    if not op or not isinstance(snap.get(\"interfaces\"), dict) or nid not in op.get(\"nodes\", (nid,)):", "    if True:"),
-        ("--perturb-again", "if i not in pa or i in again],", "if i not in pa],"),
+        ("--perturb-again", "if i in again or i not in pa and", "if i not in pa and"),
         ("--perturb-mrtt", "if isinstance(cur, dict):\n                rec[\"mrtt_srv\"] = cur", "if False:\n                pass"),
         ("--perturb-ask", "if hold and nid not in (op.get(\"led\") or ()) and nid not in (op.get(\"brought\") or ()):", "if False:"),
         ("--perturb-live", 'dom[0] if c.get("ready") is True else ""', '""'),
