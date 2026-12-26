@@ -33,7 +33,8 @@ NODE_PLANTS = {
     "docker": (' or _FW_DOCKER.match(ln)', "", "[5]"),
     "mention": ('or _FW_DOCKER.match(ln)', 'or re.search("docker|br-", ln)', "[5]"),
     "ourdev": ('ln.startswith("-A FORWARD ") and ln.endswith(" -j ACCEPT") and any(', "any(", "[5]"),
-    "moving": ("    for _z, i in sorted(ip - ir):", "    for _z, i in ():", "[5]"),
+    "moving": ("--zone=%s --change-interface=%s", "--zone=%s --add-interface=%s", "[4]"),
+    "snat": ("(?:MASQUERADE|SNAT --to-source", "(?:MASQUERADE|NOSNAT --to-source", "[5]"),
     "keptset": ('    r = run(["nft", "-s", "list", "table", "inet", "firewalld"])     # read now', '    r = _nft_kept(["nft", "-s", "list", "table", "inet", "firewalld"])     # read now', "[5]"),
     "expire": ('        if "elements = " in body and', "        if False and", "[5]"),
     "deaf": ('"(%s) || exit 91\\necho; echo %s\\n"', '"(%s)\\necho; echo %s\\n"', "[5]"),
@@ -148,6 +149,10 @@ if arg("--policy"):
             r = list(re.search(r'(source|destination) address="([^"]+)"', t).groups())
             side["pol"][n] = [x for x in side["pol"][n] if list(x) != r] + ([r] if v == "add" else [])
     out("")
+if arg("--change-interface"):
+    for n, x in side["zones"].items():
+        x["ifs"] = [i for i in x["ifs"] if i not in arg("--change-interface")] + (arg("--change-interface") if n == arg("--zone")[0] else [])
+    out("")
 if arg("--add-interface"):
     z = (arg("--zone") or [s["default"]])[0]
     for i in arg("--add-interface"):
@@ -253,6 +258,10 @@ fresh(); s = state(); s["running"]["zones"]["home"]["ifs"] = ["lan0"]; s["badrel
 check("[4] a reload that says it failed: the owner's interface is put back, the routing pass asked for, the line said",
       got is True and s["reloads"] == 1 and "lan0" in s["running"]["zones"]["home"]["ifs"] and (N._FW["err"] or {}).get("k") == "refused", (got, s, N._FW))
 
+fresh(); s = state(); s["saved"]["zones"]["home"]["ifs"] = ["eth1", "eth2"]; s["running"]["zones"]["public"]["ifs"] = ["eth1"]; st(**s); look(); s = state()
+check("[4] saved in one zone, standing in another or, being down, in none (NetworkManager does both): no reason to hold, and it stands where it stood",
+      s["reloads"] == 1 and N._FW["err"] is None and "eth1" in s["running"]["zones"]["public"]["ifs"] and "eth1" not in s["running"]["zones"]["home"]["ifs"], (s["running"]["zones"], N._FW))
+
 print("[5] what a reload would drop")
 def held(f, ipt=""):
     fresh(); s = state(); f(s); st(**s); W["ipt"] = ipt.replace("^", "*filter\n-A ") + "\n"
@@ -282,7 +291,8 @@ check("[5] …nor does its guard for a port published on 127.0.0.1 (our own pane
 check("[5] the same guard for a port that Docker does not publish is somebody's", held(lambda s: None, LO + DNAT % 9088), N._FW)
 check("[5] the owner's rule in DOCKER-USER: Docker would not bring it back", held(lambda s: None, "*filter\n-A DOCKER-USER -s 203.0.113.7/32 -j DROP\n"), N._FW)
 for rule in ("INPUT -i docker0 -p tcp -m tcp --dport 5432 -j DROP", "FORWARD -i docker0 -j DROP", "INPUT -i br-86a3245a0080 -j ACCEPT",
-             "INPUT -i wg0 -p tcp -m tcp --dport 22 -j DROP", "FORWARD -i wg0 -d 10.0.0.0/8 -j DROP", "INPUT -i wg0 -j ACCEPT"):
+             "INPUT -i wg0 -p tcp -m tcp --dport 22 -j DROP", "FORWARD -i wg0 -d 10.0.0.0/8 -j DROP", "INPUT -i wg0 -j ACCEPT",
+             "POSTROUTING -s 172.17.0.0/16 -o eth0 -j SNAT --to-source 203.0.113.9"):
     check("[5] the owner's, though it names Docker's device or ours: " + rule, held(lambda s: None, "^" + rule), N._FW)
 # every rule of three Docker versions as iptables-save printed or documents them: 29 (Alma 9 and Ubuntu, 12-25), 28, 20 to 27
 DK = """-A PREROUTING -d 172.18.0.2/32 ! -i br-86a3245a0080 -j DROP
@@ -291,6 +301,8 @@ DK = """-A PREROUTING -d 172.18.0.2/32 ! -i br-86a3245a0080 -j DROP
 -A OUTPUT ! -d 127.0.0.0/8 -m addrtype --dst-type LOCAL -j DOCKER
 -A POSTROUTING -s 172.18.0.0/16 ! -o br-86a3245a0080 -j MASQUERADE
 -A POSTROUTING -s 172.17.0.2/32 -d 172.17.0.2/32 -p tcp -m tcp --dport 80 -j MASQUERADE
+-A POSTROUTING -s 172.19.0.0/16 ! -o br-2663bedc32fa -j SNAT --to-source 127.0.0.9
+-A POSTROUTING -o br-2663bedc32fa -m addrtype --src-type LOCAL -j SNAT --to-source 127.0.0.9
 -A DOCKER ! -i br-86a3245a0080 -p tcp -m tcp --dport 2087 -j DNAT --to-destination 172.18.0.2:8443
 -A FORWARD -j DOCKER-USER
 -A FORWARD -j DOCKER-FORWARD
@@ -312,7 +324,6 @@ DK = """-A PREROUTING -d 172.18.0.2/32 ! -i br-86a3245a0080 -j DROP
 """
 fresh(); W["ipt"] = DK; look()
 check("[5] Docker's own rules, whole, and our hooks' accepts hold nothing back", state()["reloads"] == 1 and N._FW["err"] is None, N._FW)
-check("[5] an interface saved in one zone and moved to another: not moved back by us", held(lambda s: (s["saved"]["zones"]["home"].update(ifs=["eth1"]), s["running"]["zones"]["public"].update(ifs=["eth1"]))), N._FW)
 fresh(); W["sets"] = "\tset banned {\n\t\ttype ipv4_addr\n\t\tflags interval,timeout\n\t\ttimeout 1h\n\t\telements = { 203.0.113.9 }\n\t}\n"; look()
 check("[5] bans that expire, which firewalld never lists", state()["reloads"] == 0 and (N._FW["err"] or {}).get("k") == "held" and "banned" in N._FW["err"]["why"], N._FW)
 W["gen"] = 7; look(); W["sets"] = ""; CLOCK["t"] += N.FW_RETRY_S + 1; look(); W["gen"] = None
