@@ -17013,12 +17013,15 @@ def _fw_blocks(text):
 
 def _fw_unsaved(parts):
     """What of the owner's a reload would drop, in a few words, or "". parts: _FW_ASK's answers."""
-    zr, zp, pr, pp, sr, sp = (_fw_blocks(parts[i])[0] for i in (0, 1, 2, 3, 5, 6))     # which zone an interface is in, a reload keeps
+    (zr, ir), (zp, ip) = _fw_blocks(parts[0]), _fw_blocks(parts[1])
+    (pr, _k), (pp, _l) = _fw_blocks(parts[2]), _fw_blocks(parts[3])
     pr.pop(FW_POLICY, None); pp.pop(FW_POLICY, None)
-    for what, r, p in (("zone", zr, zp), ("policy", pr, pp), ("ipset", sr, sp)):
+    for what, r, p in (("zone", zr, zp), ("policy", pr, pp), ("ipset", _fw_blocks(parts[5])[0], _fw_blocks(parts[6])[0])):
         for n in sorted(set(r) | set(p)):
             if r.get(n) != p.get(n):
                 return "%s %s is not saved" % (what, n)
+    for _z, i in sorted(ip - ir):                              # saved in one zone, standing in another or in none
+        return "the zone of %s is not saved" % i
     for n, body in re.findall(r"^\tset (\S+) \{\n(.*?)^\t\}", parts[9], re.S | re.M):     # firewalld lists no entry of a set with a timeout
         if "elements = " in body and re.search(r"^\t\t(?:flags .*\btimeout|timeout )", body, re.M):
             return "the entries of ipset %s expire and are never saved" % n
@@ -17040,7 +17043,7 @@ _FW_DOCKER = re.compile(r"-A (?:%s)$" % "|".join((
     r"DOCKER(?!-USER )[\w-]* .*", r"DOCKER-USER -j RETURN", r"(?:FORWARD|PREROUTING|OUTPUT) .*-j DOCKER[\w-]*",
     r"FORWARD (?:-o BR|-m set --match-set docker-ext-bridges-v[46] dst) -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
     r"FORWARD -i BR(?: (?:! )?-o BR)? -j ACCEPT", r"FORWARD -i BR -o BR -j DROP",
-    r"POSTROUTING (?:-s \S+ ! -o BR|-o BR -m addrtype --src-type LOCAL) -j (?:MASQUERADE|SNAT --to-source \S+)",     # SNAT: a network's own outgoing address
+    r"POSTROUTING -s \S+ ! -o BR -j MASQUERADE", r"POSTROUTING -o BR -m addrtype --src-type LOCAL -j MASQUERADE",
     r"POSTROUTING -s (\S+) -d \1 .*-j MASQUERADE",                             # a published container reaching itself
     r"PREROUTING -d \S+ ! -i BR (?:-p \w+ -m \w+ --dport \d+ )?-j DROP")).replace("BR", _FW_BR))
 
@@ -17110,10 +17113,10 @@ def _fw_load(rules, devs):
     if held:
         _fw_err("held", held, slow=True)
         return False
-    back = sorted(_fw_blocks(parts[0])[1] - _fw_blocks(parts[1])[1])     # who stood in a zone at runtime only: put back (firewalld does it too, unless its reload broke off)
+    back = sorted(_fw_blocks(parts[0])[1] - _fw_blocks(parts[1])[1])     # who stood in a zone at runtime only: put back, whatever the reload said
     _FW["err"] = None
     r = _fw_sh("firewall-cmd --reload; rc=$?\n" + "".join(
-        "firewall-cmd -q --zone=%s --change-interface=%s 2>/dev/null\n" % (shlex.quote(z), shlex.quote(i)) for z, i in back)
+        "firewall-cmd -q --zone=%s --add-interface=%s 2>/dev/null\n" % (shlex.quote(z), shlex.quote(i)) for z, i in back)
         + "[ $rc = 0 ] || exit $rc\nfirewall-cmd --get-policies | grep -qw %s || exit 92" % FW_POLICY)
     if r.returncode == 92:                                       # the same reload again would bring the same
         _FW["spent"] = rules
