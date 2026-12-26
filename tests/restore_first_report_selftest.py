@@ -18,7 +18,10 @@ PLANTS = {
     "baks": ("            for b in _state_backups(p):\n                os.unlink(b)\n            if os.path", "            if os.path"),
     "wayback": ('    with contextlib.suppress(OSError):                      # old/ stays', '    _restore_rm(_restore_dir(deps, "old"))\n    with contextlib.suppress(OSError):                      # old/ stays'),
     "prev": ('os.replace(os.path.join(rd, "open.prev.json"), os.path.join(rd, "open.json"))', "pass"),
-    "awaited": ('return set(op.get("nodes") or ()) - set(op.get("led") or ()) - set(op.get("back") or ())', "return set()"),
+    "awaited": ('return (set(op.get("nodes") or ()) - set(op.get("led") or ()) - set(op.get("back") or ())) & set(', "return set() & set("),
+    "removed": (" & set(nodes or op.get(\"nodes\") or ())", ""),
+    "taken": (' and not restore_agreed(deps, nid, ifn, cred, "psk"):', ":"),
+    "atstart": ('d if _restore_sound(x, d) else {} for x in', "d for x in"),
     "hour": ('if d[0] != "*"] and time.time()', 'if d[0] != "*"] and 0 * time.time()'),
     "unseen": ('    if todo and not (led and op.get("whole")):', "    if todo:"),
     "late": ("if nid != rid and set(holds) &", "if False and set(holds) &"),
@@ -28,7 +31,7 @@ PLANTS = {
     "nobody": ('todo = [t for t in todo if not (t[0] and not t[2].get("passwords"))]', "todo = list(todo)"),
     "password": ("next((i for i in known.get(c) or () if here(i)), (known.get(c) or [None])[0])", "(known.get(c) or [None])[-1]"),
     "place": ("[dict(t, ip=ip) if t is at else t for t in peers[pid][\"targets\"]]", '[t for t in peers[pid]["targets"] if t is not at] + f["targets"]'),
-    "psk": ('if f["psk"] and f["psk"] != peers[pid].get("psk"):', "if False:"),
+    "psk": ('if f["psk"] and f["psk"] != peers[pid].get("psk") and', "if False and"),
     "address": (r'ip = ip if re.fullmatch(r"[0-9]{1,3}(\.[0-9]{1,3}){3}", ip) else ""', "ip = ip"),
     "swapped": ("and i != pid and i not in own and", "and i != pid and"),
     "counters": ('    if op.get("rebase"):', "    if False:"),
@@ -87,6 +90,13 @@ EMPTY = {"users.json": {}, "nodes.json": {}, "panel-settings.json": {}}
 rd = lambda D, n: P._restore_dir(D, *n.split("/"))
 peers = lambda D: {p["pubkey"][:2] or p.get("csqtt_password"): p for p in J(D["roster_path"])["peers"].values()}
 op = lambda D: P._restore_json(rd(D, "open.json"))
+
+
+def own(D, fn):
+    """The owner changes the roster on the restored panel."""
+    r = P.roster_own(D["roster_path"], P.roster_view(D["roster_path"])[0])
+    fn(r)
+    P.roster_save(D["roster_path"], r)
 
 
 def armed(copy, live):
@@ -164,6 +174,17 @@ FO = {"n1": {"id": "n1", "name": "msk", "ifaces": {"awg0": {}}}, "n2": {"id": "n
 D = restored(base(nodes_json=FO, users_json=ROS({})), EMPTY)
 report(D, rep(wg("K3", "10.8.0.3"))); got = report(D, rep(wg("K4", "10.8.0.3")), "n2", "n1")
 check("a failover node that is behind does not take an address from the device its primary named", got == {"K3": {"n1/awg0": "10.8.0.3"}}, got)
+
+D = restored(base(nodes_json=TWO), EMPTY)
+own(D, lambda r: P.unassign_peer(next(iter(r["peers"].values())), False, "", 5)); mine = peers(D)["K1"]["psk"]
+got = report(D, rep({**wg("K1", "10.8.0.2"), "preshared_key": "OLD"}))
+check("a device taken from its user after the restore stays taken: a node that comes later does not bring its old key back", mine and peers(D)["K1"]["psk"] == mine, peers(D)["K1"])
+D = restored(base(nodes_json=TWO), EMPTY); report(D, rep(wg("K1", "10.8.0.2")))
+nd = P.nodes_load(D["nodes_path"]); del nd["n2"]; P.nodes_save(D["nodes_path"], nd)
+P.backup_make(D, T + "/ownnight"); P._restore_check(D, T + "/ownnight", ""); v_ = P._restore_shown(D)[0]
+check("a node removed for good is not waited for: this panel's own copy is its own again", v_["own"] is True, v_.get("own"))
+P._restore_ready(D, {"made": 3}, False, False); P._RESTORE_WATCH.clear(); swap(D)
+check("…also at the start that puts it in place", op(D).get("fresh") is False, op(D))
 
 print("[4] a node that comes to a new box goes on as it runs")
 IF = {"n1": {"id": "n1", "name": "msk", "ifaces": {"awg0": {"listen_port": 51820, "_synced": {"listen_port": 51820}, "_drift": {"mtu": 1}}}}}
@@ -363,6 +384,13 @@ D, f = box(base(), base(users_json={"users": {}, "peers": {"p1": 1}})); got = cm
 check("a present list that reads and still cannot be worked with counts as lost", os.path.exists(rd(D, "ready.json")), got)
 D, f = box(base(), base(users_json={"users": 7, "peers": {}})); got = cmd(D, f)
 check("…also where the lists themselves are none", os.path.exists(rd(D, "ready.json")), got)
+for bad in ({"users": 7, "peers": {}}, {"users": {}, "peers": ["x"]}, {"users": {}, "peers": {"p1": 1}}):
+    D, f = box(base(), base(users_json=bad)); cmd(D, f); P._RESTORE_WATCH.clear()
+    try:
+        P.restore_at_start(D); P.restore_served(D); got = report(D, rep(wg("K1", "10.8.0.2"), wg("K6", "10.8.0.6")))
+    except Exception as e:
+        got = repr(e)
+    check("…and the start after it goes through, with what the nodes have that nobody was shown: %s" % json.dumps(bad), isinstance(got, dict) and set(got) == {"K1", "K6"}, got)
 D, f = box(base(), base()); got = cmd(D, f, "")
 check("no terminal to answer at is a no, in one line", not os.path.exists(rd(D, "ready.json")) and "Traceback" not in str(got) and "Nothing has changed" in str(got), got)
 

@@ -38,6 +38,7 @@ Run: python3 tests/kept_panel_identity_selftest.py        (0 = pass)
      --perturb   the shipped uninstall (always deletes /etc/swg-panel) and a re-install that reads no kept store → RED
      --perturb-domain   the renewal's name from an nginx vhost only again → RED on [7]
      --perturb-dropin   the panel's drop-in directory removed whole on keep again → RED on [8]
+     --perturb-restore   the note of the nodes a restore still waits for goes with the rest of it → RED on [1]
      --perturb-node-dropin   the node's drop-in directory removed whole on keep again (the shipped behaviour) → RED on [9]
 """
 import hashlib, json, os, re, shutil, socket, subprocess, sys, tempfile
@@ -72,6 +73,8 @@ if PERTURB:
     H = plant(H, 'elif [ -f "$STATE_DIR/panel-settings.json" ] || [ -f "$STATE_DIR/nodes.json" ]; then\n',
               'elif false; then\n')
     H = plant(H, 'run chown root:swg "$ETC_DIR/install.conf" 2>/dev/null || true   # a KEPT one comes back root:root (uninstall) — the group a fresh one gets\n', "")
+if "--perturb-restore" in sys.argv:
+    U = plant(U, 'case "$_rf" in */open.json) ;; *) rmrf "$_rf";; esac', 'rmrf "$_rf"')
 if PERTURB_DOMAIN:
     U = plant(U, '''  { [ -n "$d" ] && [ "$d" != "_" ]; } || \\\n''', '''  true || \\\n''')
 if PERTURB_DROPIN:
@@ -121,6 +124,8 @@ def uninstall(delete, domain="192.168.77.1", nginx=None, acme=(), dropins=None):
     put("/etc/swg-panel/fleet.json", "{}\n"); put("/etc/swg-panel/ufw-added", "2087/tcp\n")
     put("/etc/swg-sub/tls/fullchain.pem", "SUBCERT\n")
     put("/var/lib/swg-panel/users.json", "{}\n"); put("/var/lib/swg-panel/configs/a.conf", "PrivateKey = x\n")
+    for n in ("open.json", "old.json", "old/users.json", "raw/nodes.json", "up"):
+        put("/var/lib/swg-panel/restore/" + n, "{}\n")
     put("/var/lib/swg-panel/.ssh/id", "k\n"); put("/opt/swg-panel/swg-panel-server", "x\n"); put("/opt/swg-sub/swg-sub", "x\n")
     body = fn(U, "_panel_domain") + fn(U, "rm_panel")
     for m in MAPPED:
@@ -150,6 +155,8 @@ check("[1] …the ufw record goes with the rules it named (closed above: the por
 check("[1] the subscription page's certificate stays", ex("/etc/swg-sub/tls/fullchain.pem"), out)
 check("[1] the roster stays; stored client configs and .ssh do not",
       ex("/var/lib/swg-panel/users.json") and not ex("/var/lib/swg-panel/configs") and not ex("/var/lib/swg-panel/.ssh"), out)
+check("[1] of a restore only the note of the nodes it still waits for stays: without it a node that comes later loses devices",
+      os.listdir(R + "/var/lib/swg-panel/restore") == ["open.json"] if ex("/var/lib/swg-panel/restore") else False, out)
 check("[1] the programs go", not ex("/opt/swg-panel") and not ex("/opt/swg-sub"), out)
 check("[1] the line names the login, certificate and address as kept",
       "OK Kept /var/lib/swg-panel (users, peers, nodes, the nightly backups) and /etc/swg-panel (its login, certificate and address)" in out, out)

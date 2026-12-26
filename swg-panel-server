@@ -45728,10 +45728,11 @@ def restore_at_start(deps):
         if ready.get("vault"):                             # the vault opens with another panel password than the sign-in: the
             os.makedirs(_sub_dir(deps), exist_ok=True)     # next sign-in asks for that one, as after swg-passwd
             atomic_write(os.path.join(_sub_dir(deps), "vault.reset"), "restore\n")
-        was, led = (_restore_json(os.path.join(rd, "old", x)) for x in ("users.json", "nodes.json"))   # who was here and is not in the
+        was, led = (d if _restore_sound(x, d) else {} for x in ("users.json", "nodes.json")        # who was here and is not in the
+                    for d in (_restore_json(os.path.join(rd, "old", x)),))
         ros, nds = (_restore_json(deps[k]) for k in ("roster_path", "nodes_path"))                      # copy: the owner has just agreed
         prev = _restore_json(os.path.join(rd, "open.prev.json"))
-        wait = _restore_awaited(prev)                      # a restore before this one, and these have not come back since
+        wait = _restore_awaited(prev, led)                 # a restore before this one, and these have not come back since
         gone_ = _restore_creds(was, ros, nds)
         put("open.json", {"at": ready.get("at"), "done": {}, "found": [], "moved": [], "back": {}, "nodes": sorted(nds),
                           # what is on these the old panel had arranged, and the owner has seen what changes; "whole": its roster read
@@ -45805,9 +45806,16 @@ def _restore_baks(deps):
                 atomic_write(p + ".bak." + str(int(time.time())), text, mode=0o600)
 
 
-def _restore_awaited(op):
-    """The nodes of a restore (open.json) that this panel has never led: they were not here before it and have not come since."""
-    return set(op.get("nodes") or ()) - set(op.get("led") or ()) - set(op.get("back") or ())
+def _restore_awaited(op, nodes):
+    """The nodes of a restore (open.json) that this panel has never led: they were not here before it and have not come since. One
+    that was removed (it is not in `nodes`, the store; an empty store is one that was lost) is waited for no more."""
+    return (set(op.get("nodes") or ()) - set(op.get("led") or ()) - set(op.get("back") or ())) & set(nodes or op.get("nodes") or ())
+
+
+def _restore_sound(name, d):
+    """Can the panel work with this store? One that reads and has another shape counts as lost, at the terminal and at the start."""
+    groups = [d] if name == "nodes.json" else [d.get(k, {}) for k in ("users", "peers")] if name == "users.json" else []
+    return all(isinstance(g, dict) and all(isinstance(v, dict) for v in g.values()) for g in groups)
 
 
 def _restore_creds(was, now, nodes):
@@ -45928,8 +45936,7 @@ def _restore_now(deps):
     for p in paths:
         try:
             d, = _restore_read((p,))
-            if not all(isinstance(v, dict) for v in (d.values() if p == deps["nodes_path"] else [d.get("users", {}), d.get("peers", {})]
-                                                     + list((d.get("peers") or {}).values()) + list((d.get("users") or {}).values()) if p == deps["roster_path"] else ())):
+            if not _restore_sound(("users.json", "nodes.json", "")[paths.index(p)], d):
                 raise ValueError                            # it reads, but the panel cannot work with it
             out.append(d)
         except (BackupError, ValueError, OSError, AttributeError):
@@ -45953,7 +45960,7 @@ def _restore_same_box(deps, now, copy):
     """Does the copy come from the panel that runs here? (roster, nodes) each. Not one node id alone: a server set up again gives
     its own node the id it had, with a new token. Not while nodes of a first restore on a new box are still awaited either."""
     op = _restore_json(_restore_dir(deps, "open.json"))
-    if op.get("fresh") and _restore_awaited(op):
+    if op.get("fresh") and _restore_awaited(op, now[1]):
         return False
     token = lambda c: isinstance(c, dict) and (c.get("token_sha") or c.get("token_hash"))
     return bool(any(set(now[0].get(k) or {}) & set(copy[0].get(k) or {}) for k in ("users", "peers"))
@@ -45990,7 +45997,7 @@ def _restore_adapt(deps, raw, new):
     for n in os.listdir(raw):
         if n != "tls":
             _restore_link_tree(os.path.join(raw, n), os.path.join(new, n))
-    same_box, wait = _restore_same_box(deps, now, (r_ros, r_nodes)), _restore_awaited(_restore_json(_restore_dir(deps, "open.json")))
+    same_box, wait = _restore_same_box(deps, now, (r_ros, r_nodes)), _restore_awaited(_restore_json(_restore_dir(deps, "open.json")), now[1])
     homes = {d: failover_rid(now[1], i) for i, c in now[1].items() if isinstance(c, dict) for d in (c.get("mrtt_srv") or {}).get("domains") or []}
     # each key a node has and the copy has not at that place is taken off by name: an interface taken over with peers of its own
     # keeps what it is merely not sent
@@ -46565,11 +46572,11 @@ def _restore_open(deps):
 
 
 def _roster_creds(roster):
-    """{a device's key or password: "", (it, node, interface): its address there} of the whole roster."""
+    """{a device's key or password: "", (it, node, interface): its address there, (it, "psk"): its pre-shared key} of the whole roster."""
     out = {}
     for p in (roster.get("peers") or {}).values():
         for c in (p[k] for k in _CREDS if p.get(k)) if isinstance(p, dict) else ():
-            out[c] = ""
+            out[c], out[(c, "psk")] = "", p.get("psk") or ""      # unassign_peer takes a device from its user by that key alone
             out.update({(c, t.get("node"), t.get("iface")): t.get("ip") or "" for t in p.get("targets") or [] if isinstance(t, dict)})
     return out
 
@@ -46742,7 +46749,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
                         chg["targets"] = (peers[pid].get("targets") or []) + f["targets"]
                     elif ip and str(at.get("ip") or "").split("/")[0] != ip:
                         chg["targets"] = [dict(t, ip=ip) if t is at else t for t in peers[pid]["targets"]]
-                    if f["psk"] and f["psk"] != peers[pid].get("psk"):
+                    if f["psk"] and f["psk"] != peers[pid].get("psk") and not restore_agreed(deps, nid, ifn, cred, "psk"):
                         chg["psk"] = f["psk"]
                     if not chg:
                         continue

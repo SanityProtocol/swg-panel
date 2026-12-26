@@ -5,6 +5,7 @@ from before 1.8.14 gets the backups hidden at its next update, and the NixOS mod
 Run: python3 tests/sub_masks_selftest.py      (0 = pass)
      --perturb       the folder of the nightly copies is not made: red
      --perturb-old   the update leaves an older docker-compose.yml as it is: red
+     --perturb-told  the panel is told only where there were folders to hide: red
 """
 import os, re, shutil, subprocess, sys, tempfile
 
@@ -26,6 +27,9 @@ if "--perturb" in sys.argv:
 if "--perturb-old" in sys.argv:
     assert upd.count('for d in ("backups", "restore")]') == 1, "anchor lost"
     upd = upd.replace('for d in ("backups", "restore")]', "for d in ()]")
+if "--perturb-told" in sys.argv:
+    assert upd.count(""" || ! grep -q ':/var/lib/swg-panel:ro' """) == 1, "anchor lost"
+    upd = upd.replace(""" || ! grep -q ':/var/lib/swg-panel:ro' "$DOCKER_DIR/docker-compose.yml"; }""", "; }")
 sub = compose[compose.index("\n  swg-sub:"):compose.index("\n  swg-node:")]
 files = re.findall(r"^\s+- /dev/null:(\S+):ro", sub, re.M)
 dirs = re.findall(r"^\s+- (/\S+)", sub[sub.index("    tmpfs:"):], re.M)
@@ -43,16 +47,27 @@ host = lambda p: T + p.replace("/etc/swg-panel", "/data/etc").replace("/var/lib/
 left = [p for p in files if not os.path.isfile(host(p))] + [p for p in dirs if p != "/etc/swg-panel/tls" and not os.path.isdir(host(p))]
 check("each is made before the containers are", not left, left)
 check("the backups are the panel's alone", all(os.stat(host("/var/lib/swg-panel/" + d)).st_mode & 0o77 == 0 for d in ("backups", "restore") if os.path.isdir(host("/var/lib/swg-panel/" + d))))
-patch = re.search(r"<<'PYBAK'.*?\n(.*?)\nPYBAK", upd, re.S).group(1)
+step = upd[upd.index("  # 1d)"):upd.index("  # 2) The operator console's own port")]
 old = "".join(l for l in compose.splitlines(True) if not re.match(r"\s+(- /var/lib/swg-panel/(backups|restore)\b|SWG_BACKUPS_HIDDEN:)", l))
 p = T + "/docker-compose.yml"
-open(p, "w", encoding="utf-8").write(old)
-subprocess.run([sys.executable, "-", p], input=patch, text=True, check=True)
+
+
+def update(text):
+    """The update's step 1d on a compose file: (the file after it, what it said)."""
+    open(p, "w", encoding="utf-8").write(text)
+    r = subprocess.run(["bash", "-c", 'DRYRUN=false; DOCKER_DIR="$1"; note(){ echo "$*"; }\n' + step, "x", T], capture_output=True, text=True)
+    return open(p, encoding="utf-8").read(), r.stdout + r.stderr
+
+
+now, said = update(old)
 bare = lambda t: [l.split("#")[0].rstrip() for l in t.splitlines()]
-check("an older compose file becomes the present one at an update, its other lines untouched", bare(open(p, encoding="utf-8").read()) == bare(compose) and old != compose)
-cond = upd[upd.rindex("  if ! $DRYRUN", 0, upd.index("PYBAK")):upd.index("python3 -", upd.index("  # 1d)"))]
-runs = lambda text: open(p, "w", encoding="utf-8").write(text) and subprocess.run(["bash", "-c", "DRYRUN=false; DOCKER_DIR=\"$1\"\n" + cond + "\n echo yes; fi", "x", T], capture_output=True, text=True).stdout.strip()
-check("it is done once", (runs(old), runs(compose)) == ("yes", ""), (runs(old), runs(compose)))
+check("an older compose file becomes the present one at an update, its other lines untouched", bare(now) == bare(compose) and old != compose, said)
+check("it is done once", update(now) == (now, ""), update(now)[1])
+nosub = old[:old.index("\n  swg-sub:")] + old[old.index("\n  swg-node:"):]
+one, said = update(nosub)
+check("a panel without the subscription container makes its nightly copies too", one.count('SWG_BACKUPS_HIDDEN: "1"') == 1 and update(one) == (one, ""), said)
+seen = old.replace("      - /var/lib/swg-panel/configs", "      - /var/lib/swg-panel/confs")
+check("one whose subscription container would still read them does not", seen != old and update(seen) == (seen, ""), update(seen)[1])
 shutil.rmtree(T, ignore_errors=True)
 print("\n%s" % ("FAILED: " + ", ".join(FAILS) if FAILS else "ok"))
 sys.exit(1 if FAILS else 0)

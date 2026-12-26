@@ -2222,12 +2222,24 @@ import sys
 f=sys.argv[1]; o=[]
 for l in open(f).read().split("\n"):
     o.append(l)
-    if l.strip().startswith("PANEL_PASSWORD:"):              # the panel makes its nightly copies only where they are hidden
-        o.append(l[:len(l)-len(l.lstrip())] + 'SWG_BACKUPS_HIDDEN: "1"')
     if l.strip().split("#")[0].strip() == "- /var/lib/swg-panel/configs":
         o += [l[:len(l)-len(l.lstrip())] + "- /var/lib/swg-panel/" + d for d in ("backups", "restore")]
 open(f,"w").write("\n".join(o))
 PYBAK
+  fi
+  #    …and the panel makes its nightly copies only where it is told that nobody else sees them: they are hidden, or no
+  #    subscription container is there (a file from before it had one, or an owner who took it out).
+  if ! $DRYRUN && [ -f "$DOCKER_DIR/docker-compose.yml" ] && ! grep -q 'SWG_BACKUPS_HIDDEN' "$DOCKER_DIR/docker-compose.yml" \
+     && { grep -q '^ *- /var/lib/swg-panel/backups' "$DOCKER_DIR/docker-compose.yml" || ! grep -q ':/var/lib/swg-panel:ro' "$DOCKER_DIR/docker-compose.yml"; }; then
+    python3 - "$DOCKER_DIR/docker-compose.yml" <<'PYNIG' && note "docker-compose.yml: added SWG_BACKUPS_HIDDEN (the panel's nightly backups)"
+import sys
+f=sys.argv[1]; o=[]
+for l in open(f).read().split("\n"):
+    o.append(l)
+    if l.strip().startswith("PANEL_PASSWORD:"):
+        o.append(l[:len(l)-len(l.lstrip())] + 'SWG_BACKUPS_HIDDEN: "1"')
+open(f,"w").write("\n".join(o))
+PYNIG
   fi
   # 2) The operator console's own port. Shipped in 1.8.3 as three lines — a ports publish plus two env keys —
   #    and, being NEW compose content rather than a changed value, it reached only fresh installs. Every panel
