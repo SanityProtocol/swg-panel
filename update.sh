@@ -2230,7 +2230,7 @@ PYBAK
   #    …and the panel makes its nightly copies only where it is told that nobody else sees them: they are hidden, or no
   #    subscription container is there (a file from before it had one, or an owner who took it out).
   if ! $DRYRUN && [ -f "$DOCKER_DIR/docker-compose.yml" ] && ! grep -q 'SWG_BACKUPS_HIDDEN' "$DOCKER_DIR/docker-compose.yml" \
-     && { grep -q '^ *- /var/lib/swg-panel/backups' "$DOCKER_DIR/docker-compose.yml" || ! grep -q ':/var/lib/swg-panel:ro' "$DOCKER_DIR/docker-compose.yml"; }; then
+     && { grep -q '^ *- /var/lib/swg-panel/backups' "$DOCKER_DIR/docker-compose.yml" || ! grep -qE '^ *swg-sub:|^[^#]*swg-panel/swg-sub' "$DOCKER_DIR/docker-compose.yml"; }; then
     python3 - "$DOCKER_DIR/docker-compose.yml" <<'PYNIG' && note "docker-compose.yml: added SWG_BACKUPS_HIDDEN (the panel's nightly backups)"
 import sys
 f=sys.argv[1]; o=[]

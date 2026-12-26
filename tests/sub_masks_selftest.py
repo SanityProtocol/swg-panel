@@ -5,6 +5,7 @@ from before 1.8.14 gets the backups hidden at its next update, and the NixOS mod
 Run: python3 tests/sub_masks_selftest.py      (0 = pass)
      --perturb       the folder of the nightly copies is not made: red
      --perturb-old   the update leaves an older docker-compose.yml as it is: red
+     --perturb-form  a subscription container is known by how its folder is mounted: red
      --perturb-told  the panel is told only where there were folders to hide: red
 """
 import os, re, shutil, subprocess, sys, tempfile
@@ -28,8 +29,11 @@ if "--perturb-old" in sys.argv:
     assert upd.count('for d in ("backups", "restore")]') == 1, "anchor lost"
     upd = upd.replace('for d in ("backups", "restore")]', "for d in ()]")
 if "--perturb-told" in sys.argv:
-    assert upd.count(""" || ! grep -q ':/var/lib/swg-panel:ro' """) == 1, "anchor lost"
-    upd = upd.replace(""" || ! grep -q ':/var/lib/swg-panel:ro' "$DOCKER_DIR/docker-compose.yml"; }""", "; }")
+    assert upd.count(""" || ! grep -qE '^ *swg-sub:|^[^#]*swg-panel/swg-sub' """) == 1, "anchor lost"
+    upd = upd.replace(""" || ! grep -qE '^ *swg-sub:|^[^#]*swg-panel/swg-sub' "$DOCKER_DIR/docker-compose.yml"; }""", "; }")
+if "--perturb-form" in sys.argv:
+    assert upd.count("! grep -qE '^ *swg-sub:|^[^#]*swg-panel/swg-sub' ") == 1, "anchor lost"
+    upd = upd.replace("! grep -qE '^ *swg-sub:|^[^#]*swg-panel/swg-sub' ", "! grep -q ':/var/lib/swg-panel:ro' ")
 sub = compose[compose.index("\n  swg-sub:"):compose.index("\n  swg-node:")]
 files = re.findall(r"^\s+- /dev/null:(\S+):ro", sub, re.M)
 dirs = re.findall(r"^\s+- (/\S+)", sub[sub.index("    tmpfs:"):], re.M)
@@ -68,6 +72,8 @@ one, said = update(nosub)
 check("a panel without the subscription container makes its nightly copies too", one.count('SWG_BACKUPS_HIDDEN: "1"') == 1 and update(one) == (one, ""), said)
 seen = old.replace("      - /var/lib/swg-panel/configs", "      - /var/lib/swg-panel/confs")
 check("one whose subscription container would still read them does not", seen != old and update(seen) == (seen, ""), update(seen)[1])
+other = [seen.replace("- ./data/lib:/var/lib/swg-panel:ro", "- ./data/lib:/var/lib/swg-panel" + s) for s in ("", ":z,ro")] + [seen.replace("\n  swg-sub:", "\n  subs:")]
+check("…however its folder is mounted and whatever it is called", all(t != seen and update(t) == (t, "") for t in other), [update(t)[1] for t in other])
 shutil.rmtree(T, ignore_errors=True)
 print("\n%s" % ("FAILED: " + ", ".join(FAILS) if FAILS else "ok"))
 sys.exit(1 if FAILS else 0)
