@@ -17115,8 +17115,10 @@ def _fw_load(rules, devs):
         return False
     back = sorted(_fw_blocks(parts[0])[1] - _fw_blocks(parts[1])[1])     # who stood in a zone at runtime only: put back, whatever the reload said
     _FW["err"] = None
-    r = _fw_sh("firewall-cmd --reload; rc=$?\n" + "".join(
-        "firewall-cmd -q --zone=%s --add-interface=%s 2>/dev/null\n" % (shlex.quote(z), shlex.quote(i)) for z, i in back)
+    # firewalld itself gives NetworkManager's cards their own zone again at a reload, the default one as a rule. A card that somebody
+    # had put elsewhere is moved back; one that stood in the default zone is only added, so it stays where a new default takes it.
+    r = _fw_sh("d=$(firewall-cmd --get-default-zone)\nfirewall-cmd --reload; rc=$?\n" + "".join(
+        '[ "$d" = {0} ] && o=add || o=change\nfirewall-cmd -q --zone={0} --$o-interface={1} 2>/dev/null\n'.format(shlex.quote(z), shlex.quote(i)) for z, i in back)
         + "[ $rc = 0 ] || exit $rc\nfirewall-cmd --get-policies | grep -qw %s || exit 92" % FW_POLICY)
     if r.returncode == 92:                                       # the same reload again would bring the same
         _FW["spent"] = rules

@@ -37,7 +37,9 @@ NODE_PLANTS = {
     "keptset": ('    r = run(["nft", "-s", "list", "table", "inet", "firewalld"])     # read now', '    r = _nft_kept(["nft", "-s", "list", "table", "inet", "firewalld"])     # read now', "[5]"),
     "expire": ('        if "elements = " in body and', "        if False and", "[5]"),
     "deaf": ('"(%s) || exit 91\\necho; echo %s\\n"', '"(%s)\\necho; echo %s\\n"', "[5]"),
-    "failback": ('"firewall-cmd --reload; rc=$?\\n"', '"firewall-cmd --reload || exit 1; rc=0\\n"', "[4]"),
+    "failback": ('firewall-cmd --reload; rc=$?\\n"', 'firewall-cmd --reload || exit 1; rc=0\\n"', "[4]"),
+    "nmback": ("&& o=add || o=change", "&& o=add || o=add", "[4]"),
+    "nmdefault": ("&& o=add || o=change", "&& o=change || o=change", "[4]"),
     "failquiet": ('        if _FW["err"]:\n            return True\n', "", "[9]"),
     "spent": ('    if have is None and _FW["spent"] == want:', "    if False:", "[9]"),
     "blind": ("        if _nft_absent(r):\n            _FW.update(on=False", "        if True:\n            _FW.update(on=False", "[9]"),
@@ -128,7 +130,10 @@ perm = "--permanent" in a; side = s["saved" if perm else "running"]
 if "--reload" in a:
     s["reloads"] += 1; s["running"] = json.loads(json.dumps(s["saved"])); s["running"]["pol"] = {**saved_pol(), **s["saved"]["pol"]}; s["direct"] = []
     if s.get("ignore"): s["running"]["pol"].pop("swg-fwd", None)
+    s["default"] = s.get("newdefault") or s["default"]
+    for i in s.get("nm", []): s["running"]["zones"][s["default"]]["ifs"].append(i)       # as firewalld does for the cards of NetworkManager
     die("DBUS_ERROR: no reply") if s.get("badreload") else out("success")
+if "--get-default-zone" in a: out(s["default"])
 if "--get-policies" in a: out(" ".join(sorted(side["pol"])))
 if "--list-all-zones" in a:
     act = lambda z: "" if perm or not z["ifs"] else " (active)"
@@ -147,6 +152,10 @@ if arg("--policy"):
         for t in arg(k):
             r = list(re.search(r'(source|destination) address="([^"]+)"', t).groups())
             side["pol"][n] = [x for x in side["pol"][n] if list(x) != r] + ([r] if v == "add" else [])
+    out("")
+if arg("--change-interface"):
+    for n, x in side["zones"].items():
+        x["ifs"] = [i for i in x["ifs"] if i not in arg("--change-interface")] + (arg("--change-interface") if n == arg("--zone")[0] else [])
     out("")
 if arg("--add-interface"):
     z = (arg("--zone") or [s["default"]])[0]
@@ -252,6 +261,12 @@ check("[4] the owner's «wg+» covers wg0: not moved", s["running"]["zones"]["ho
 fresh(); s = state(); s["running"]["zones"]["home"]["ifs"] = ["lan0"]; s["badreload"] = 1; st(**s); got = look(); s = state()
 check("[4] a reload that says it failed: the owner's interface is put back, the routing pass asked for, the line said",
       got is True and s["reloads"] == 1 and "lan0" in s["running"]["zones"]["home"]["ifs"] and (N._FW["err"] or {}).get("k") == "refused", (got, s, N._FW))
+
+fresh(); s = state(); s["running"]["zones"]["home"]["ifs"] = ["lan0"]; s["nm"] = ["lan0"]; st(**s); look(); z = state()["running"]["zones"]
+check("[4] a card of NetworkManager's that the owner had put into home, unsaved: there again, though the reload gave it to the default zone",
+      state()["reloads"] == 1 and "lan0" in z["home"]["ifs"] and "lan0" not in z["public"]["ifs"], z)
+fresh(); s = state(); s["running"]["zones"]["public"]["ifs"] = ["lan0"]; s["nm"] = ["lan0"]; s["newdefault"] = "home"; st(**s); look(); z = state()["running"]["zones"]
+check("[4] …one that only follows the default zone goes with a new default", state()["reloads"] == 1 and "lan0" in z["home"]["ifs"] and "lan0" not in z["public"]["ifs"], z)
 
 print("[5] what a reload would drop")
 def held(f, ipt=""):
