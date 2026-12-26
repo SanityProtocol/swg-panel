@@ -40,9 +40,21 @@ PLANTS = {
     "port": (" or k in moved for k, ip", " for k, ip"),
     "holder": ('p.get("user_id") != q.get("user_id") and any(', "False and any("),
     "limits": ("or i in cuts[id(r)])", ")"),
+    "astray": ('ov.get("egress_mode") == "forward" and ov.get("egress_node") in b_nodes', "False"),
+    "rekey": ('and not sb[k].get("key_blob")}', "and False}"),
+    "events": ('own = ["events.jsonl"] if _restore_same_box(', "own = [] if _restore_same_box("),
+    "moving": ('if isinstance(c, dict) and (c.get("removing") or node_migrating(', "if False and (node_migrating("),
+    "names2": ("for c, i in put.items() if nid == rid and runs & set(put) else ():", "for c, i in ():"),
+    "justmade": ("if nid == rid and runs & set(put) else ():", "if nid == rid else ():"),
+    "backshut": ("i in again or i not in pa and not dead(b_ros, pb[i])]", "i in again or i not in pa]"),
+    "handed": ('"iface_order", "turn_order", "stats_file")', '"iface_order", "turn_order")'),
+    "handed2": ('if k != "p2p_port"}', "}"),
+    "handed3": ('"groups", "p2p_next") and', '"groups") and'),
     "zero": ('if v not in (None, "", {}, [])}', "if v}"),
     "direct": (' and ov.get(k) != "direct"}', "}"),
-    "node": ("tuple(sorted(_FO_NODE_LOCAL - {\"id\"}))", '("name", "endpoint_host")'),
+    "node": ("plain(a_nodes[i]) != plain(b_nodes[i])])", 'any(a_nodes[i].get(k) != b_nodes[i].get(k) for k in _FO_NODE_LOCAL)])'),
+    "asked": ("_fp_prune(rec, _FP_EXCLUDE_PATS)[0].items()", "rec.items()"),
+    "more": (' for k in keys} | more)}', ' for k in keys})}'),
     "lists": ("        if _list_lacks and restore_lists_wait(Handler.deps, nid):", "        if False:"),
     "dialin": ('and not (x.get("kept") and not x.get("enabled"))]', "]"),
     "filled": ('or c.get("failover_of") and fo_exit_unfilled(known.get(eid)))', ")"),
@@ -208,6 +220,8 @@ check("an old press of “Restart” is not carried out once more on a new serve
 _r, _v, new, D = look(base(nodes_json=NODE(csqtt={"csqtt1": {"adopt_foreign": 1}})), EMPTY)
 check("a take-over under way in the copy is no server of ours", new("nodes.json")["n1"]["csqtt"] == {}, new("nodes.json"))
 
+X = lambda i, **kw: {"id": i, "label": i, "producer": "imported", "provider": "profile", "enabled": True, "device": "wgx-" + i, **kw}
+
 print("[6] what the owner is told before the yes")
 sv = lambda **kw: NODE(ifaces={"awg0": kw})
 r, v, new, D = look(base(nodes_json=sv(listen_port=51820)), base(nodes_json=sv(listen_port=443)))
@@ -223,12 +237,55 @@ r, v, new, D = look(base(users_json=vol(50)), base(users_json=vol(200)))
 check("a user the copy's lower traffic limit cuts at once is named", r["devices"].get("lost") == ["Anna / k1"], r)
 r, v, new, D = look(base(nodes_json=NODE(fast_lane=0)), base())
 check("a setting that is off in the copy and at its default now is a difference", v["same"] is False and r["nodes"].get("changed") == ["msk"], (r, v["same"]))
-r, v, new, D = look(base(nodes_json=NODE(no_row_names_this=0)), base())
+r, v, new, D = look(base(nodes_json=NODE(iface_order=0)), base())
 check("…and one no row names still keeps the page from saying that nothing is different", v["same"] is False and not any(r.values()), (r, v["same"]))
+# the guard of the one rule: a record is compared whole, so a field nobody has thought of here has its row the day it is made
+NEW = {"a_field_of_tomorrow": "x"}
+U1 = {"u1": {"name": "Anna"}}
+for what, then, k, want in (("a node", {"nodes_json": NODE(**NEW)}, "nodes", ["msk"]), ("an interface", {"nodes_json": NODE(ifaces={"awg0": NEW})}, "servers", ["msk/awg0"]),
+                            ("a call server", {"nodes_json": NODE(csqtt={"csqtt1": NEW})}, "servers", ["msk/csqtt1"]), ("an exit", {"nodes_json": NODE(exits=[{**X("aaaa0001"), **NEW}])}, "exits", ["msk / aaaa0001"]),
+                            ("a user", {"users_json": ROS({}, users={"u1": {"name": "Anna", **NEW}})}, "users", ["Anna"]), ("a device", {"users_json": ROS({"p1": dev("K1", **NEW)})}, "devices", ["k1"]),
+                            ("a group", {"users_json": ROS({}, groups={"g1": {"name": "Friends", **NEW}})}, "groups", ["Friends"])):
+    now_ = json.loads(json.dumps(then).replace(', "a_field_of_tomorrow": "x"', "").replace('"a_field_of_tomorrow": "x"', ""))
+    r, v, new, D = look(base(**then), base(**now_))
+    check("a new field of " + what + " has its row", r[k].get("changed") == want and not v["same"], (r, v["same"]))
+r, v, new, D = look(base(panel_settings_json=NEW), base())
+check("…and one of the settings is a change of the settings", v["settings"] == ["display"], v["settings"])
+r, v, new, D = look(base(users_json=ROS({}, messages={"m1": {"text": "hello"}})), base(users_json=ROS({}, messages={"m1": {"text": "corrected"}})))
+check("a message to users that goes back is named beside the settings", v["settings"] == ["messages"] and not v["same"], v)
+r, v, new, D = look(base(nodes_json=NODE(offline_said=1, ignore_ifaces=["x"], fp={"a": 1})), base(nodes_json=NODE()))
+check("what is no setting of a node is no change of it", not r["nodes"], r["nodes"])
+r, v, new, D = look(base(), base(users_json=ROS({"p1": dev("K1", "10.8.0.2", user="u1", p2p_port=20000)}, p2p_next=20001), nodes_json={"n1": {**base()["nodes.json"]["n1"], "stats_file": "stats-n1.json"}}))
+check("…nor what the panel hands out by itself, as an update does to every record", not any(r.values()) and not v["settings"], (r, v["settings"]))
 r, v, new, D = look(base(nodes_json=sv(egress_mode="direct")), base(nodes_json=sv()))
 check("traffic that leaves directly, said or not, is no change of routes", "changed" not in r["routes"], r["routes"])
 r, v, new, D = look(base(nodes_json=NODE(default_egress_ip="203.0.113.9")), base())
 check("another address for a node's traffic is a change of the node", r["nodes"].get("changed") == ["msk"], r["nodes"])
+
+W1 = {"wdtt1": {"iface": "wdtt1", "listen": "0.0.0.0:7000"}}
+for name, rec, want in (("comes back, but with a new key", W1, {"rekey": ["msk/wdtt1"]}), ("whose key is in the vault just comes back", {"wdtt1": {**W1["wdtt1"], "key_blob": {"ct": "x"}}}, {"back": ["msk/wdtt1"]})):
+    r, v, new, D = look(base(nodes_json=NODE(wdtt=rec)), base())
+    check("a WDTT server deleted since the copy " + name, r["servers"] == want, r["servers"])
+r, v, new, D = look(base(), base(nodes_json={**base()["nodes.json"], "n3": {"id": "n3", "name": "ams", "ifaces": {"awg0": {"egress_mode": "forward", "egress_node": "n1"}}}}))
+check("a node made since that leaves by another one is named as losing that way", r["nodes"] == {"left": ["ams"], "astray": ["ams"]}, r["nodes"])
+r, v, new, D = look(base(users_json=ROS({"p1": dev("K1", "10.8.0.2", user="u1", disabled=True), "p2": dev("K2", "10.8.0.3")})), EMPTY)
+check("on a new server a device that is blocked in the copy is not said to come back", r["devices"] == {"back": ["k2"]} and v["own"] is False, (r["devices"], v["own"]))
+D = restored(base(users_json=ROS({"p1": dev("K1", "10.8.0.2", user="u1"), "p2": dev("K2", "10.8.0.3", disabled=True), "p3": dev("K3", "10.8.0.4")})), EMPTY)
+report(D, {"interfaces": {"awg0": {"peers": []}}}); v = P.restore_open_view(D)
+check("a server that was only just made again has nobody yet: nobody is named", (v["again"], v["cut"]) == ([], []), v)
+D = restored(base(users_json=ROS({"p1": dev("K1", "10.8.0.2", user="u1"), "p2": dev("K2", "10.8.0.3", disabled=True), "p3": dev("K3", "10.8.0.4")})), EMPTY)
+report(D, rep(wg("K2", "10.8.0.3"), wg("K3", "10.8.0.4"))); v = P.restore_open_view(D)
+check("who was blocked since the copy and works again is named, and who worked and is cut", (v["again"], v["cut"]) == (["Anna / k1"], ["k2"]), v)
+ros = J(D["roster_path"]); [p_.update(disabled=True) for p_ in ros["peers"].values() if p_["pubkey"][:2] == "K1"]; P.roster_save(D["roster_path"], ros)
+check("…until the owner has blocked them again", P.restore_open_view(D)["again"] == [], P.restore_open_view(D)["again"])
+LOG = lambda who: ('{"eid":1,"who":"%s"}\n' % who).encode()
+D = restored(base(events_jsonl=LOG("copy")), base(events_jsonl=LOG("now"))); evs = open(os.path.join(os.path.dirname(D["roster_path"]), "events.jsonl")).read()
+check("this panel's own list of what was done goes on", '"now"' in evs and "Restored from a backup" in evs, evs)
+D = restored(base(events_jsonl=LOG("copy")), {**EMPTY, "events.jsonl": LOG("now")}); evs = open(os.path.join(os.path.dirname(D["roster_path"]), "events.jsonl")).read()
+check("…and a new server takes the copy's", '"copy"' in evs and '"now"' not in evs, evs)
+for name, rec, seen_, want in (("is on its way to another server", {"rebuild": {"at": 100}}, 50, "moving"), ("is being removed", {"removing": True}, 200, "moving"), ("has long come back from that", {"rebuild": {"at": 100}}, 200, None)):
+    D = deps_of(os.path.join(T, "w" + str(len(name)))); put(os.path.dirname(D["roster_path"]), base(nodes_json=NODE(**rec))); D["node_seen"] = {"n1": seen_}
+    got = P._restore_waits(D); check("a restore while a node " + name + (" waits" if want else " starts"), (got or {}).get("code") == want and (got is None or got["say"] == "msk"), got)
 
 print("[7] the page's requests")
 D, f = box(base(), base()); data = open(f, "rb").read(); P._RESTORE.clear(); P._RESTORE_PART.update(id="", whole="")
@@ -242,7 +299,6 @@ shown_, P._restore_shown = P._restore_shown, lambda deps: (seen.append(P._RESTOR
 got = P.restore_api_post("/api/backup/restore", {"id": "r", "hash": "other"}, D); P._restore_shown = shown_
 check("while a yes is being carried out nobody reads “shown”, and a refusal gives the list back", seen == ["going"] and got[0] == 409 and P._RESTORE["phase"] == "shown", (seen, got, P._RESTORE.get("phase")))
 P._RESTORE.clear()
-X = lambda i, **kw: {"id": i, "label": i, "producer": "imported", "provider": "profile", "enabled": True, "device": "wgx-" + i, **kw}
 fo = {"id": "n2", "name": "hel", "failover_of": "n1", "exits": [X("aaaa0001", kept="listed"), X("aaaa0002", kept="listed")]}
 got, err = P._validate_exits([X("aaaa0001"), X("aaaa0002")], fo, prev=fo["exits"])
 check("a failover node's exits still without their settings stay marked when its list is saved: the node keeps their keys", [x.get("kept") for x in got or []] == ["listed"] * 2, (got, err))

@@ -2912,7 +2912,7 @@ const sectionLabel = k => ({
   display: T("Display"), security: T("Authentication"), access: T("Panel access"), configs: T("Client configs"),
   subs: T("Subscriptions"), backup: T("sec|Backup"), mesh: T("Network"), links: T("Mesh"), exits: T("WARP & exits"), defaults: T("Interfaces"),
   turn: T("Turn proxies"), routing: T("Routing & Blocking"), geo: T("Geo data providers"),
-  integrations: T("Integrations"), logs: T("Logs"),
+  integrations: T("Integrations"), logs: T("Logs"), messages: T("Messages"),   // (the last is no section: the list before a restore names it here)
 }[k] || k);   // i18n-keys
   // per-node context: the node whose mode/lists/mesh/egress we're editing — defaults to the first node (no "default")
   const [selNode, setSelNode] = useState(() => ((Store.nodes || [])[0] || {}).id || "");

@@ -553,7 +553,7 @@ and keeps the last seven, but those are lost together with the server.
 **The new panel has another address**
 
 1. The same, but without the domain.
-2. After the restore, the Backup page shows one ready command with a "Copy" button. Run it on each node.
+2. A minute after the restore, the Backup page shows one ready command with a "Copy" button. Run it on each node.
 3. Users' connections lead to the nodes and go on working. Only subscription links have to be given out again, if they led
    to the old address.
 
@@ -585,12 +585,16 @@ sudo docker run --rm -it --volumes-from swg-panel -v /root/restore.swgbackup:/ba
 sudo docker start swg-panel
 ```
 
+On NixOS neither of the two exists. There, move everything out of `/var/lib/swg-panel` into another folder and restart the server: the
+panel starts empty, with the sign-in it had, and you restore on its page.
+
 **A panel older than 1.8.14** has no Backup page. Update it first, or copy two folders by hand: `/var/lib/swg-panel` and
 `/etc/swg-panel` (with Docker, the install folder's `data`). They hold keys and passwords: keep them private. Without
 `/etc/swg-panel/tls` a self-signed certificate is not the one your nodes trust, and they do not come back by themselves.
 
 **Nodes older than 1.8.14** come back too. Do not restart them while the panel is away: an older one that starts again before it
-has reached the restored panel drops an exit you added after the backup. The `panel-address` command takes care of this itself.
+has reached the restored panel drops an exit you added after the backup. The `panel-address` command takes care of this itself, except on
+NixOS: there, create such an exit again.
 
 ### Recover / reinstall without losing anything
 

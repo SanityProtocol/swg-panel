@@ -31857,9 +31857,7 @@ def api(method, path, qs, body, deps):
                         # the creates: `last_seen < rebuild.at` is "no box has synced since we armed", and a
                         # pending `create` is "the one that did has not finished". Neither alone is enough —
                         # the first misses the converging phase, the second the waiting one.
-                        "migrating": bool((c.get("rebuild") or {}).get("at")) and
-                                     (int(seen.get(nid) or 0) < int((c.get("rebuild") or {}).get("at") or 0)
-                                      or bool(c.get("create"))),
+                        "migrating": node_migrating(c, seen.get(nid)),
                         # T-10: the same shape for a transfer in flight or completed — the row has to say
                         # that this node is on its way to (or now lives on) another panel. NEVER the token:
                         # that is a working node credential for someone else's fleet, and it is dropped from
@@ -45541,6 +45539,8 @@ def backup_api_get(path, qs, deps):
         last, old = (load_json(_restore_dir(deps, n), None) for n in ("last.json", "old.json"))
         return 200, {"ok": True, "data": {"copies": backup_nightlies(deps), "keep": BACKUP_KEEP, "night_err": _BACKUP_NIGHT["err"],
                                           "pw_min": BACKUP_PW_MIN, "days": LEDGER_KEEP_DAYS, "up_max": RESTORE_UP_MAX, "login": bool(deps.get("auth")),
+                                          "keys": any(isinstance(ov, dict) and ov.get("key_blob") for c in nodes_load(deps["nodes_path"]).values() if isinstance(c, dict)
+                                                       for fam in ("ifaces", "wdtt") for ov in (c.get(fam) or {}).values()),
                                           "last": last if isinstance(last, dict) and not last.get("hidden") else None, "open": restore_open_view(deps),
                                           "undo": old.get("at") if isinstance(old, dict) else None}}
     if path == "/api/backup/look":                       # the restore being looked at
@@ -45938,13 +45938,16 @@ def _restore_now(deps):
 
 
 def _restore_keep(deps):
-    """["history"] when the traffic history here goes on from the copy's (the same devices in the same slots, then newer ones): it
-    has all the copy's and what came since. The copy's own would put the traffic of the days since on today, against today's limits."""
+    """What of this box the copy does not replace. "history" when the traffic history here goes on from the copy's (the same devices in the
+    same slots, then newer ones): it has all the copy's and what came since. The copy's own would put the traffic of the days since on
+    today, against today's limits. "events.jsonl" when the copy is this panel's own: who did what since is still so."""
+    own = ["events.jsonl"] if _restore_same_box(deps, *([_restore_json(p) for p in q] for q in (
+        (deps["roster_path"], deps["nodes_path"]), (_restore_dir(deps, "raw", "users.json"), _restore_dir(deps, "raw", "nodes.json"))))) else []
     here = load_json(os.path.join(dict(_restore_units(deps))["history"], "index.json"), None)
     raw = _restore_dir(deps, "raw", "history")
     there = load_json(os.path.join(raw, "index.json"), None) if os.path.isdir(raw) else {"slots": []}
     ids = lambda d: [(s["pid"], s.get("since")) for s in d["slots"]]
-    return ["history"] if _ledger_index_ok(here) and _ledger_index_ok(there) and ids(here)[:len(there["slots"])] == ids(there) else []
+    return own + (["history"] if _ledger_index_ok(here) and _ledger_index_ok(there) and ids(here)[:len(there["slots"])] == ids(there) else [])
 
 
 def _restore_same_box(deps, now, copy):
@@ -46106,8 +46109,9 @@ def _restore_adapt(deps, raw, new):
     return now, [r_ros, r_nodes, r_ps], bool(va) and va != vb
 
 
-_RESTORE_NODE = (tuple(sorted(_FO_NODE_LOCAL - {"id"})) + ("failover_of", "egress_ip", "awg_gen")
-                 + tuple(k for k in FO_NODE_FOLLOW if k not in ("default_routing", "default_routing_exit_ips", "iface_order", "turn_order")))
+# A node's record is compared WHOLE, less what is no setting (_FP_EXCLUDE), what a restore leaves out or keeps, and what has a row of its own
+# or none on purpose: the links follow the routes, the order is only the screen's, the status file's name is the panel's. A field nobody has listed anywhere shows as the node's change
+_RESTORE_ROWED = ("ifaces", "wdtt", "csqtt", "exits", "links", "default_routing", "default_routing_exit_ips", "iface_order", "turn_order", "stats_file")
 _RESTORE_CUTS = {"ifaces": ("listen_port", "awg_params", "public_key"), "wdtt": ("listen", "stopped"), "csqtt": ("listen", "line", "stopped")}
 
 
@@ -46126,7 +46130,8 @@ def _vol_cuts(roster):
 def _restore_view(now, new, links=({}, {})):
     """What would change, by name: {rows: [{k, now, copy, <list>: {n, names}}], settings: [section ids]}. The lists: lost (its
     access ends), back, changed, left (a node that goes on without this panel, and the devices only it has), kept (a server its
-    node keeps, recorded anew), remake (an interface its node has deleted: the owner has to create it there again), off (an exit
+    node keeps, recorded anew), remake (an interface its node has deleted: the owner has to create it there again), rekey (a WDTT server
+    that comes back with a new key), astray (a node that goes on and loses its way out, which was another node), off (an exit
     kept, switched off), shut and open (ports of a node: closed by it, opened by it), stop and work (subscription links that end,
     and older ones that open again), gone (a group). `links`: subs/users.json now and in the copy."""
     (a_ros, a_nodes, a_ps), (b_ros, b_nodes, b_ps) = now, new
@@ -46179,11 +46184,16 @@ def _restore_view(now, new, links=({}, {})):
     other = lambda p, q: p.get("user_id") != q.get("user_id") and any((p.get(k) or "") != (q.get(k) or "") for k in ("pubkey", "psk", "wdtt_password", "csqtt_password"))
     # shut since the copy, or given to somebody else with a new key: with the copy's it would work again for the one who had it
     again = {i for i in pa if i in pb and not dead(b_ros, pb[i]) and (dead(a_ros, pa[i]) or other(pa[i], pb[i]))}
-    row("devices", len(pa), len(pb), left=[who(a_ros, i) for i in left], lost=[who(a_ros, i) for i in gone], back=[who(b_ros, i) for i in pb if i not in pa or i in again],
-        changed=[who(b_ros, i) for i in pb if i in pa and i not in gone and i not in again and pa[i] != pb[i]])
+    slim_p = lambda p: {k: v for k, v in p.items() if k != "p2p_port"}   # handed out by the panel, to an older copy's devices too
+    row("devices", len(pa), len(pb), left=[who(a_ros, i) for i in left], lost=[who(a_ros, i) for i in gone], back=[who(b_ros, i) for i in pb if i in again or i not in pa and not dead(b_ros, pb[i])],
+        changed=[who(b_ros, i) for i in pb if i in pa and i not in gone and i not in again and slim_p(pa[i]) != slim_p(pb[i])])
+    plain = lambda rec: {k: v for k, v in _fp_prune(rec, _FP_EXCLUDE_PATS)[0].items()
+                         if k not in _RESTORE_DROP + _RESTORE_OWN + _RESTORE_ROWED and v not in (None, "", {}, [])}
     row("nodes", len(a_nodes), len(b_nodes), left=[nm(a_nodes, i) for i in a_nodes if i not in b_nodes],
+        astray=[nm(a_nodes, i) for i in a_nodes if i not in b_nodes and any(
+            isinstance(ov, dict) and ov.get("egress_mode") == "forward" and ov.get("egress_node") in b_nodes for fam in ("ifaces", "wdtt", "csqtt") for ov in (a_nodes[i].get(fam) or {}).values())],
         back=[nm(b_nodes, i) for i in b_nodes if i not in a_nodes],
-        changed=[nm(b_nodes, i) for i in b_nodes if i in a_nodes and any(a_nodes[i].get(k) != b_nodes[i].get(k) for k in _RESTORE_NODE)])
+        changed=[nm(b_nodes, i) for i in b_nodes if i in a_nodes and plain(a_nodes[i]) != plain(b_nodes[i])])
     quiet = {"_synced", "_drift", "_lastcfg", "key_blob", "key_blob_prev", "adopt_at", "adopt_foreign", "routing", "default_routing", "egress_mode", "egress_node"}
 
     def servers(nodes):
@@ -46194,8 +46204,10 @@ def _restore_view(now, new, links=({}, {})):
     slim = lambda ov: {k: v for k, v in ov.items() if k not in quiet}
     # an interface deleted since: its node keeps neither it nor its key, and makes one only when it is told to
     anew = {k for k in sb if k not in sa and k[1] == "ifaces" and k[0] in a_nodes and k[2] not in (a_nodes[k[0]].get("delete") or {}) and k[2] not in (b_nodes[k[0]].get("create") or {})}
+    # a WDTT server deleted since comes back by itself, with a new key where the vault has not the old one
+    fresh = {k for k in sb if k not in sa and k[1] == "wdtt" and k[0] in a_nodes and k[2] not in (a_nodes[k[0]].get("wdtt_delete") or {}) and not sb[k].get("key_blob")}
     row("servers", len(sa), len(sb), kept=[sn(a_nodes, k) for k in sa if k not in sb and k[0] in b_nodes], remake=[sn(b_nodes, k) for k in anew],
-        back=[sn(b_nodes, k) for k in sb if k not in sa and k not in anew],
+        rekey=[sn(b_nodes, k) for k in fresh], back=[sn(b_nodes, k) for k in sb if k not in sa and k not in anew and k not in fresh],
         changed=[sn(b_nodes, k) for k in sb if k in sa and slim(sa[k]) != slim(sb[k])])
     rules = lambda ov: {k: ov.get(k) for k in ("routing", "egress_mode", "egress_node") if ov.get(k) and ov.get(k) != "direct"}
     count = lambda s, nodes: sum(len(ov.get("routing") or []) for ov in s.values()) + sum(len(r.get("default_routing") or []) for r in nodes.values() if isinstance(r, dict) and isinstance(r.get("default_routing"), list))
@@ -46221,10 +46233,12 @@ def _restore_view(now, new, links=({}, {})):
     row("ports", len(fa), len(fb), shut=[fn(a_ros, a_nodes, fa, k) for k in fa if k not in fb and k[0] in b_nodes],
         open=[fn(b_ros, b_nodes, fb, k) for k in fb if k not in fa], changed=[fn(b_ros, b_nodes, fb, k) for k in fb if k in fa and fa[k] != fb[k]])
     la, lb = ({i: v["token_sha"] for i, v in d.items() if isinstance(v, dict) and v.get("enabled") and v.get("token_sha")} if isinstance(d, dict) else {} for d in links)
-    row("links", len(la), len(lb), stop=[nm(ua, i) for i in la if la[i] != lb.get(i)], work=[nm(ub, i) for i in lb if lb[i] != la.get(i)])
+    row("links", len(la), len(lb), stop=[nm(ua, i) for i in la if i not in lb], work=[nm(ub, i) for i in lb if i not in la],
+        swap=[nm(ub, i) for i in lb if i in la and lb[i] != la[i]])
     a_ps, b_ps = _ps_full(a_ps), _ps_full(b_ps)             # what counts: a setting never touched is its default on both sides
     keys = {k for k in set(a_ps) | set(b_ps) if k not in _RESTORE_QUIET and a_ps.get(k) != b_ps.get(k)}
-    return {"rows": rows, "settings": sorted({_RESTORE_SECTION.get(k, "display") for k in keys})}
+    more = {k for k in set(a_ros) | set(b_ros) if k not in ("version", "users", "peers", "groups", "p2p_next") and (a_ros.get(k) or None) != (b_ros.get(k) or None)}   # messages
+    return {"rows": rows, "settings": sorted({_RESTORE_SECTION.get(k, "display") for k in keys} | more)}
 
 
 def _restore_try(deps, new):
@@ -46332,6 +46346,7 @@ def _restore_shown(deps):
     aside = {"history", "nodes.json", *BACKUP_STATE_FILES} - {"turn-holds.json"}
     view["same"] = not (view["settings"] or any(isinstance(v, dict) for r in view["rows"] for v in r.values())) and bare(now[1]) == bare(new[1]) and all(
         _restore_equal(live, _restore_dir(deps, "new", *u.split("/"))) for u, live in _restore_units(deps) if u not in aside)
+    view["own"] = _restore_same_box(deps, now, [_restore_json(_restore_dir(deps, "raw", n)) for n in ("users.json", "nodes.json")])
     view["novault"] = bool(load_json(os.path.join(_sub_dir(deps), "vault.json"), None)) and not load_json(_restore_dir(deps, "new", "subs", "vault.json"), None)
     return view, hashlib.sha256(json.dumps([view, vault], sort_keys=True).encode()).hexdigest(), vault
 
@@ -46501,10 +46516,17 @@ def _restore_cred(*v):
     return hashlib.sha256("\0".join(map(str, v)).encode()).hexdigest()[:32]
 
 
+def node_migrating(c, seen):
+    """Between "Restore or migrate" and the end of it: the new box has not synced since, or has not built its interfaces yet."""
+    at = int((c.get("rebuild") or {}).get("at") or 0)
+    return bool(at) and (int(seen or 0) < at or bool(c.get("create")))
+
+
 def _restore_waits(deps):
-    """Why a restore may not start now, as a reply, or None. Under _api_lock. Each of the three goes on after a restart by what
+    """Why a restore may not start now, as a reply, or None. Under _api_lock. Each of these goes on after a restart by what
     is in the files a restore replaces: an address change waits for its owner's yes, an update puts files in place and starts
-    the panel itself, and a node on its way to another panel would be this one's again."""
+    the panel itself, a node on its way to another panel would be this one's again, and one on its way to another server or out of
+    the panel would forget that."""
     st = _SUBAPPLY["status"].get("state")
     if _access_cooldown()[0] > 0 or st in ("issuing", "applying"):
         return {"ok": False, "error": "the panel's address is being changed", "code": "address"}
@@ -46513,6 +46535,8 @@ def _restore_waits(deps):
     for nid, c in nodes_load(deps["nodes_path"]).items():
         if isinstance(c, dict) and (c.get("transfer") or {}).get("state") == "pending":
             return {"ok": False, "error": "a node is being transferred to another panel", "code": "transfer", "say": str(c.get("name") or nid)[:80]}
+        if isinstance(c, dict) and (c.get("removing") or node_migrating(c, (deps.get("node_seen") or {}).get(nid))):
+            return {"ok": False, "error": "a node is being moved to another server or removed", "code": "moving", "say": str(c.get("name") or nid)[:80]}
     return None
 
 
@@ -46572,6 +46596,12 @@ def restore_agreed(deps, nid, ifn, cred, *at):
     if ifn in [d.partition(":")[2] for d in op["done"].get(nid) or () if d[0] != "*"] and time.time() - ((op.get("told") or {}).get(nid) or 0) > 3600:
         return False
     return _restore_cred(cred, *at) in deps["restore_gone"]
+
+
+def _restore_shut(roster, p):
+    """Is this device blocked or past its term, itself or its user?"""
+    u, t = (roster.get("users") or {}).get(p.get("user_id")) or {}, time.time()
+    return bool(p.get("disabled") or u.get("disabled") or is_expired(p, t) or is_expired(u, t))
 
 
 def turn_user_fields(fam, nid, ifn, pw, meta):
@@ -46661,6 +46691,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
                         ov[a] = v
                     dirty = True
             todo.append(("", k, None))
+    nshut = len([*(op.get("again") or ()), *(op.get("cut") or ())])
     if todo and not (led and op.get("whole")):
         peers, book = roster.get("peers") or {}, None
         known = {}
@@ -46689,6 +46720,13 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
                         said[pk] = [str(c).strip() for c in str(p.get("allowed_ips") or "").split(",")[1:] if str(c).strip()]
             here = lambda i: next((t for t in peers[i].get("targets") or [] if isinstance(t, dict) and (t.get("node"), t.get("iface")) == (rid, ifn)), None)
             pick = {c: next((i for i in known.get(c) or () if here(i)), (known.get(c) or [None])[0]) for c, _f in new}   # one password
+            # In the copy and on this server, but not as it is there now: blocked or removed since the copy (it works again), or let in since
+            # (it is cut). The copy counts, and the page names them. A server that knows none of them was only just made again
+            runs = {c for c, f in new if not f.get("disabled") and not is_expired(f, time.time())}
+            put = {c: i for c, ids in known.items() for i in ids if here(i)}
+            for c, i in put.items() if nid == rid and runs & set(put) else ():
+                if (c in runs) == _restore_shut(roster, peers[i]):
+                    op.setdefault("cut" if c in runs else "again", []).append(i)
             own = {i for i in pick.values() if i}                                          # may be good on two servers, for two devices
             for cred, f in new:
                 pid, ip = pick[cred], f["targets"][0]["ip"]
@@ -46780,7 +46818,7 @@ def restore_take_in(deps, nodes, nid, rid, snap, roster, mconf=None):
         op.setdefault("told", {})[nid] = int(time.time())
         op["found"] += found
         op.setdefault("moved", []).extend(moved)
-        if found or came or dirty or len(op.get("ports") or []) != nports:
+        if found or came or dirty or len(op.get("ports") or []) != nports or len([*(op.get("again") or ()), *(op.get("cut") or ())]) != nshut:
             op.pop("hidden", None)                         # the owner put the notice away before this was known
         atomic_write(_restore_dir(deps, "open.json"), json.dumps(op) + "\n")
     return roster, dirty
@@ -46818,8 +46856,10 @@ def restore_open_view(deps):
     exits = [{"node": nm(i), "label": x.get("label") or "", "provider": x.get("provider") or "warp", "bare": not x.get({"profile": "profile", "socks5": "socks"}.get(x.get("provider"), "id"))}
              for i, c in nodes.items() if isinstance(c, dict) for x in c.get("exits") or [] if isinstance(x, dict) and x.get("kept")
              and (exit_kept_bare(x) if c.get("failover_of") else x.get("enabled") is False)]
+    own = lambda p: " / ".join(x for x in (((roster.get("users") or {}).get(p.get("user_id")) or {}).get("name"), p.get("title")) if x)
+    shut = lambda k, off: sorted({own(peers[i]) for i in op.get(k) or () if i in peers and _restore_shut(roster, peers[i]) == off}, key=str.lower)[:RESTORE_NAMES]
     ports = ["%s %s" % (nm(i), n) for i, n in op.get("ports") or [] if i in nodes and not any(r["port"] == n for _i, _p, r in forwards_on(roster, i))]
-    return {"at": op.get("at"), "ports": sorted(ports, key=str.lower), "calls": sorted(again, key=str.lower), "exits": sorted(exits, key=lambda x: x["node"].lower()),
+    return {"at": op.get("at"), "again": shut("again", False), "cut": shut("cut", True), "ports": sorted(ports, key=str.lower), "calls": sorted(again, key=str.lower), "exits": sorted(exits, key=lambda x: x["node"].lower()),
             "nodes": sorted(({"name": nm(i), "back": i in op["back"]} for i in nodes if i in op.get("nodes", nodes)), key=lambda x: x["name"].lower()),
             "found": {"n": len(left), "names": [nm(((p.get("targets") or [{}])[0]).get("node")) + " / " + str(p.get("title") or "") for p in left[:RESTORE_NAMES]]},
             "url": _panel_public_url(deps), "pin": _app_cert_sha() if TLS_CERT and _cert_selfsigned(TLS_CERT) else ""}
@@ -46952,8 +46992,8 @@ def restore_cmd(argv):
     try:
         with contextlib.suppress(Exception):                # the present nodes.json may be what does not read
             no = _restore_waits(deps)
-            if no and no["code"] == "transfer":             # it may never end, and only a running panel can cancel it
-                print("  Note: %s (%s). That goes on." % (no["error"], no["say"]))
+            if no and no.get("say"):                        # these may never end, and only a running panel can cancel them
+                print("  Note: %s (%s). %s" % (no["error"], no["say"], "That goes on." if no["code"] == "transfer" else "Begin that again after the restore."))
             elif no:
                 raise SystemExit("Not now: %s." % no["error"])
         with f, os.fdopen(os.open(up, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as o:
@@ -46973,7 +47013,7 @@ def restore_cmd(argv):
     if deps["restore_lost"]:
         print("  %s of this panel cannot be read and counts as empty below." % ", ".join(sorted(deps["restore_lost"])))
     say = {"lost": "lose access", "back": "come back", "changed": "change", "left": "keep running without this panel", "kept": "stay on their nodes", "off": "stay, switched off",
-           "remake": "have to be created again on their node", "shut": "will close", "open": "will open", "stop": "stop opening", "work": "open again", "gone": "will be gone"}
+           "remake": "have to be created again on their node", "rekey": "come back, but their users need new connections", "astray": "lose their way out through another node", "shut": "will close", "open": "will open", "stop": "stop opening", "work": "open again", "swap": "get their earlier link back, the present one stops opening", "gone": "will be gone"}
     for r in view["rows"]:
         print("  %-8s now %d, in the backup %d" % (r["k"], r["now"], r["copy"]))
         for k, words in say.items():
