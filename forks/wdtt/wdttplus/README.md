@@ -11,7 +11,8 @@ tunnel are off under our flags.
 | | |
 |---|---|
 | upstream commit | `d5b1048bf8adceb173bd6bbd6f4b042714a55055` (tag `v22` «TARVIS v22», 2026-12-06; upstream's head on 2026-12-10) |
-| our build label | **22-1**: v22 plus this patch — the 20-1 patch hand-ported, and two hunks for what v21 changed under the node (below). Local Go 1.27.1 build: amd64 `85c50306…`, arm64 `28d48851…` (a second build from a fresh clone gives the same bytes). `wdtt-wdttplus-20-1` (v20 `d450e132`; amd64 `29d9b791…`, arm64 `0448de1e…`) stays as its rollback target. |
+| our build label | **22-3**: 22-2 + networks behind a peer (`networks.json`, below); 22-2 = 22-1 + live streams (`streams.json`, below). `wdtt-wdttplus-22-2` is its rollback target. |
+| 22-1 | v22 plus this patch — the 20-1 patch hand-ported, and two hunks for what v21 changed under the node (below). Local Go 1.27.1 build: amd64 `85c50306…`, arm64 `28d48851…` (a second build from a fresh clone gives the same bytes). `wdtt-wdttplus-20-1` (v20 `d450e132`; amd64 `29d9b791…`, arm64 `0448de1e…`) stays as its rollback target. |
 | note | `wdttServerVersion` is `"22"` at this tag, so `--version` prints `22` |
 
 Tags move; the commit is the pin. Earlier pins: v20 `d450e132`, v18 `b3935b94`, v15 `3038b8dd`. Since v21 upstream also
@@ -86,7 +87,7 @@ Needs Go ≥ 1.26 (upstream `go.mod` since v21: `go 1.26.0`, `toolchain go1.26.1
 (`golang:1.27.1-bookworm`; `go version` on the 18-2, 20-1 and 22-1 binaries says so; locally `GOTOOLCHAIN=go1.27.1`). The
 build is reproducible: one image gives the same binary from a fresh clone as from a local tree.
 
-## What the patch adds (`wdtt-wdttplus.patch`: `server.go`, `server_nat.go` and two test files)
+## What the patch adds (`wdtt-wdttplus.patch`: `server.go`, `server_nat.go`, `server_runtime.go`, `wg_backend.go`, `swgpanel_networks.go`, `swgpanel_streams.go` and four test files)
 
 | change | effect |
 |---|---|
@@ -110,6 +111,47 @@ The node runs it as (`swg-noded` `_wdtt_unit_text` / `_wdtt_argv`):
 wdtt-server -iface wdtt0 -wg-addr 10.66.66.1/24 -listen 0.0.0.0:56000 -wg-port 56001 -config-dir <dir> \
   -desired <dir>/desired.json -no-nat -password <owner> -max-passwords <n> -fixed-config -no-panel
 ```
+
+### Live streams — `streams.json` (22-2)
+
+Under `-desired` the server keeps `<config-dir>/streams.json`: `{"<password>": <live streams>}`, `{}` when nobody is on.
+A stream is one DTLS session in its proxy loop; it is live while its last inbound packet (keepalives included) is under
+30 s old. Counted every 5 s; the file (0600, written to `streams.json.tmp` and renamed) is rewritten when a count moves and
+at least once a minute, so its age tells the node the server is current. swg-noded believes it only while the unit runs and
+the file is under 90 s old, and shows a password's count only if its store lists that password. A stand-alone server
+(no `-desired`) writes nothing. Code: `swgpanel_streams.go` (the other three WDTT forks' patches carry the same writer with a registry
+of its own; do not copy theirs over this one: here the worker leases are the registry); per packet, the
+read loop's existing `time.Now()` is compared with the stream's last second and an atomic store happens once a second — no
+lock, no syscall, nothing on the downlink. Ages run on the monotonic clock. Test: `TestStreamsJSON` (live, silent > 30 s,
+closed, heartbeat, write-if-changed, not written without `-desired`).
+
+- A stream here is a worker lease (`accessWorkerLease`): every DTLS session is admitted with one under its access identity
+  (named by its WRAP key, `wrappedIdentity`) and releases it on exit, so the leases are the registry and the identity's
+  password names the stream. A **retired** lease (a replaced transport generation, its connection being closed) is not
+  counted. The client→WG loop stamps the lease at its top. Extra test: `TestStreamsRetiredLease`.
+- Rig (2026-12-16, local Go 1.27.1 build amd64 `e437cbea…`, arm64 `9ee568d7…`): `.campaign/rigs/streams-live.sh` with the
+  qWDTT client — 3 + 2 streams, a frozen device gone at 31 s, a revoke closes its streams within 12 s (that client: the server answers
+  the TARVIS app's one-byte keepalive before it checks access, so an idle worker of it closes only at its next other packet), the file rewritten
+  once a minute when nothing moves, no file without `-desired`; `keyless-wdttplus.sh t` as on the published 22-1.
+
+## Networks behind a peer — `networks.json` (`22-3`)
+
+Under `-desired -fixed-config` a password in `desired.json` may have `nets`: up to the panel's limit of IPv4 networks its device, a router, leads
+to («Сети» in the panel). The server lets their addresses in from that device and sends what goes to them to it. It keeps
+`<config-dir>/networks.json`: `{"<password>": {"held": ["192.168.1.0/24"]}}`, `{}` without any, looked at every 5 s and written when it changed or is
+gone (0600, written to `networks.json.tmp` and renamed). The node routes only what stands in it, and no file means a server that cannot. A
+stand-alone server (no `-desired`) writes nothing. Code: `swgpanel_networks.go` (the same functions in the ildarmaga, TARVIS and qWDTT patches).
+
+- The device's WireGuard peer gets its networks as further `allowed_ip` lines. `replace_allowed_ips` goes with them only when a network was taken
+  away, so an unrelated change of `desired.json` never leaves the peer without its address for a moment.
+- A password switched off in `desired.json` has no networks. The networks are IPv4 only.
+- The kernel WireGuard backend (`wg_backend.go`) kept one `allowed_ip` of a request; it now hands all of them to `wg set`, joined by commas.
+- This server gives a peer its addresses at GETCONF alone. A change of `nets` goes to the peers that are there at once (`netsPeers`, at the end of
+  `reconcileDesired`), without waiting for the device to connect anew.
+- One peer is given its addresses at a time (`netsSet`), so a connection that began before a change never puts the older networks on top. What
+  WireGuard refused is given again at the next change or connection.
+- Tests: `TestNetsAllowed`, `TestNetsFile`, `TestNetsKernelPeer`, `TestNetsOneAtATime`.
+- `22-2` is its rollback target: without the file the node routes no networks to its devices, and everything else works as before.
 
 ## Validation: 22-1 (rigs, 2026-12-10)
 

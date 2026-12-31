@@ -86,6 +86,16 @@ if [ "${_pv:-}" = yes ] && [ -z "${_pf:-}" ] && [ -n "$TLS_FINGERPRINT" ]; then
   log "panel pin: this node verifies its panel through its CA since it was transferred — the configured pin $(printf %.16s "$TLS_FINGERPRINT")… (the previous panel's) is not used"
   TLS_FINGERPRINT=""
 fi
+# NixOS: the pin in configuration.nix names a certificate a public CA issued, and swg-noded let it go while it still matched
+# (_let_go_ca_pin: the CA re-issues it, and a pin would stop the node there). Only THAT pin, and never to "verify nothing";
+# a different one set since is used as it is.
+if [ "${SWG_NODE_PLATFORM:-}" = nixos ] && [ -n "${TLS_FINGERPRINT:-}" ] && [ -f /var/lib/swg-noded/panel-pin-ca ]; then
+  _pc="$(head -n1 /var/lib/swg-noded/panel-pin-ca 2>/dev/null | tr -d '[:space:]')"
+  if [ -n "$_pc" ] && [ "$_pc" = "$(printf %s "$TLS_FINGERPRINT" | tr -d ':[:space:]' | tr '[:upper:]' '[:lower:]')" ]; then
+    log "panel TLS: verifying the panel through its CA — the configured pin $(printf %.16s "$_pc")… names a certificate a public CA issued, which changes at every renewal"
+    TLS_FINGERPRINT=""; TLS_VERIFY=yes
+  fi
+fi
 # First boot seeds the NODE_IFACES bootstrap; after that, ./data/node-confs is the SINGLE source of
 # truth — a bootstrap interface deleted from the panel must NOT be regenerated on the next reboot.
 BOOT_MARKER=/var/lib/swg-noded/.bootstrapped   # persisted with ./data/node

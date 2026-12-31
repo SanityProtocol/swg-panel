@@ -16,9 +16,12 @@ import { esc, tkey, dur, ago, seen, fmtBytes, ipOf, portOf, orderedTargets, isPr
          useStableOrder, isSelfContainedKind, isMobile } from "./util.js";
 import { openGroupView } from "./sheets-crud.js";   // a cycle (sheets-crud imports this module): used only on a click, after both have loaded
 import { Store, api, bus, useStore } from "./store.js";
-import { targetType, iTypeOf, kindOf, nodeStale, ghostIface, turnProxiesFor, tgtXfer, isSelfContainedTgt, peerUncategorised } from "./model.js";
+import { targetType, iTypeOf, kindOf, nodeStale, ghostIface, turnProxiesFor, tgtXfer, tgtSeenAge, isSelfContainedTgt, peerUncategorised } from "./model.js";
 import { go } from "./router.js";
 import { turnFork, turnColor, turnClientColor, turnClientAuthor, turnForkList, forkLabel } from "./turn-catalog.js";
+import { csqttGuarded } from "./csqtt-guard.js";
+import { CallMakeButton, CallMakeLine, rowsBeforeSave, rowsJoined } from "./call-make.js";   // a user's «Create link»
+import { McDeviceField, mcSend } from "./mrtt-calls.js";   // MRTT calls from the server: a device's switch, and the question before a move
 import {
   Ic, ICON, Tag, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow,
   Popover, CapList, useCapped, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, closeModals, openConfirm,
@@ -29,9 +32,9 @@ import {
   QR, qrDataURL, qrZoom, copyQrImage, buildConf, parseFullConf, downloadConf, getConfig, configOverrides,
   anySessionConf, rerenderConf, effectiveClientParams, turnArtifact, turnClientsFor, turnClientSettingsFor,
   subFeatureOn, subSKCached, subBaseUrl, subUsersMap, useSubRec, ensureVaultUnlocked, subUrlFor,
-  subEnableUser, subRotateUser, subBackfillUser, subKeyB64, VaultPromptSheet, ensurePeerBlob,
+  subEnableUser, subRotateUser, subDisableUser, subBackfillUser, subKeyB64, VaultPromptSheet, ensurePeerBlob,
   subPersistOn, subSetPersist, subUnlock, subRecover, subUsersForget, confWasUnreachable, confWasSealedOld,
-  sealedElsewhere, SUB_ORPHAN} from "./crypto.js";
+  sealedElsewhere, linkElsewhere, SUB_ORPHAN} from "./crypto.js";
 import {
   confirmDeletePeer, confirmUnassign, confirmBlockPeer, confirmUnblockPeer, confirmBlockUser,
   confirmUnblockUser, peerBlockBtn, userBlockBtn, rotateAllUserKeys, PeerStatusLine, SubStatusLine,
@@ -189,10 +192,10 @@ export function SubLinkActions({ user }) {
   const [optim, setOptim] = useState(false);   // optimistic "link building" state — enable runs in the background
   const base = subBaseUrl();
   useEffect(() => { let ok = true;
-    (async () => { if (rec && rec.enabled && subSKCached()) { try { const u = await subUrlFor(rec); if (ok) setUrl(u); } catch (_) { if (ok) setUrl(sealedElsewhere(user.id) ? false : null); } } else if (ok) setUrl(null); })();
+    (async () => { if (rec && rec.enabled && subSKCached()) { try { const u = await subUrlFor(rec); if (ok) setUrl(linkElsewhere(user.id) ? false : u); } catch (_) { if (ok) setUrl(sealedElsewhere(user.id) || linkElsewhere(user.id) ? false : null); } } else if (ok) setUrl(null); })();
     return () => { ok = false; }; },
     // the key and token too: a take-over re-wraps them after its epoch bump re-ran this with the record from before it
-    [rec && rec.enabled, rec && rec.unlock_by_sk, rec && rec.token_by_sk, sealedElsewhere(user.id), Store.configEpoch]);
+    [rec && rec.enabled, rec && rec.unlock_by_sk, rec && rec.token_by_sk, sealedElsewhere(user.id), linkElsewhere(user.id), Store.configEpoch]);
   if (!subFeatureOn() || !subSKCached() || rec === undefined) return null;   // locked → the unlock panel owns it
   const after = async () => { setOptim(false); subUsersForget(); Store.configEpoch++; bus.emit(); };   // clear the optimistic flag once the real record is (re)fetched — else a later disable stays stuck "building"
   const settingsLink = html`<a href="#/panel/settings" onClick=${() => closeAllModals()}>${T("Settings → Subscriptions")}</a>`;
@@ -214,7 +217,7 @@ export function SubLinkActions({ user }) {
     onConfirm: act(() => subRotateUser(user.id)) });
   const disable = () => confirm({ title: T("Disable subscription"), confirmLabel: T("Disable"), warn: true,
     body: T("This only turns off this user's subscription LINK — the page stops resolving. It does NOT disconnect their devices: existing connections keep working, and a config already scanned keeps working until you rekey or remove the device. To actually cut this user's access, use Block instead. Re-enabling later issues a fresh link over the same configs."),
-    onConfirm: act(() => api.subUserDisable({ user_id: user.id })) });
+    onConfirm: act(() => subDisableUser(user.id)) });
   const enabled = !!(rec && rec.enabled) || optim;
   if (!enabled) return html`<div class="sublink sublink-off">
     <span class="sublink-off-msg">${T("No subscription link yet — enable one to share this user's QRs.")}</span>
@@ -224,7 +227,8 @@ export function SubLinkActions({ user }) {
     <label>${T("Subscription link")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— this user's shareable QR page")}</span></label>
     <div class="sublink sublink-row">
       ${url ? html`<${SubUrlBar} url=${url}/>` : url === false   /* its key came by a transfer and is not taken over yet: no link until then */
-        ? html`<div class="hint warn">${T("This user's key is still sealed by the panel they came from — take over its keys on the Users screen, and the link is built.")}</div>`
+        ? html`<div class="hint warn">${linkElsewhere(user.id) ? T("This user's link was changed on another panel. Take it over on the Users screen, or rotate the link here.")
+          : T("This user's key is still sealed by the panel they came from — take over its keys on the Users screen, and the link is built.")}</div>`
         : !base
         ? html`<div class="hint warn">${Trich("Set a public base URL in {v1} to build the link.", { v1: settingsLink })}</div>`
         : html`<div class="hint">${T("Building link…")}</div>`}
@@ -309,7 +313,7 @@ export function userVkLinks(user) {
 // a link without it. Says so at the moment a config is generated, which is the only moment anyone would act.
 // Note `user` is also null when peer.user_id does not resolve, which is the same situation from here.
 export function vkOwnHash(peer, user) {
-  if (((peer || {}).vk_hash || "").trim()) return true;
+  if (SWGTurn.wdttOwnHash((peer || {}).vk_hash)) return true;   // only one the link carries: a hash it leaves out leaves the fallback there
   const own = (user && Array.isArray(user.vk_links) && user.vk_links.length) ? user.vk_links
             : (user && (user.vk_link || "").trim() ? [user.vk_link] : []);
   return own.some(s => callKind((s || "").trim()) === "vk");   // a Teams link or a Dion room is no VK hash (review F4)
@@ -333,7 +337,7 @@ export function targetsWarnVk(targets) {
 }
 function csqttCardNeedsVk(t) {
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
-  const ca = cardApp(csqttRunFork(rb), rb.line || "");
+  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));
   const cid = (ca && ca.entry.cid) || "";
   const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
   if (!cid || typeof SWGTurn === "undefined") return false;
@@ -388,9 +392,8 @@ export function VkLinkField({ user, warn }) {
   const add = async () => {
     if (!dirty || invalid || empty) return;
     setBusy(true);
-    const existing = (lu.vk_links && lu.vk_links.length ? lu.vk_links : (lu.vk_link ? [lu.vk_link] : []));
-    const ordered = [v, ...existing.filter(u => u !== v)];   // the typed link becomes primary; existing links are kept (dedup) → the count grows
-    const r = await api.userUpdate({ id: user.id, vk_links: ordered, vk_link: v });
+    // only the typed link: the panel puts it first in the list IT holds, so a room that came since the last poll stays
+    const r = await api.userUpdate({ id: user.id, vk_link: v });
     setBusy(false);
     if (!r || !r.ok) { flashStatus("failed"); toast(srvText(r) || T("Couldn't add the link"), "err"); return; }
     setSaved(v);                                  // dirty=false → button disables; the live count reflects the new list on the next poll
@@ -423,8 +426,9 @@ export function VkLinkField({ user, warn }) {
 // FreeTurn passes them all. Reordered so the primary is first on save (vk_links[0] = primary; vk_link mirrors it).
 export function VkLinksSheet({ user }) {
   useStore();   // re-render on each poll so a link just taken from the pool shows as a POOL link, not a personal one
-  const lu = (Store.recon.users || []).find(x => x.id === user.id) || user;   // live user — the modal's `user` prop is a stale snapshot
-  const start = (lu.vk_links && lu.vk_links.length ? lu.vk_links : (lu.vk_link ? [lu.vk_link] : [])).slice();
+  const live = () => (Store.recon.users || []).find(x => x.id === user.id) || user;   // live user — the modal's `user` prop is a stale snapshot
+  const held = u => (u.vk_links && u.vk_links.length ? u.vk_links : (u.vk_link ? [u.vk_link] : [])).slice();
+  const lu = live(), start = held(lu);
   // Which of this user's links came from the shared pool. Keyed by URL (provenance is stored pool-id → URL),
   // so a link the operator retypes by hand stops reading as a pool link — which is exactly right: once it no
   // longer matches the pool entry, the pool no longer owns it and won't rewrite it under them.
@@ -436,6 +440,9 @@ export function VkLinksSheet({ user }) {
   const seeded = useRef(start);
   const [adding, setAdding] = useState(false);
   const [primary, setPrimary] = useState(0);
+  // A link made for this user is saved at once and comes with a poll: it joins the rows, unsaved edits stay.
+  useEffect(() => { const more = rowsJoined(rows, seeded.current, start);
+    if (more) { seeded.current = start; setRows(more); Store.configEpoch++; bus.emit(); } }, [JSON.stringify(start)]);
   const [busy, setBusy] = useState(false);
   const setUrl = (i, v) => setRows(rs => rs.map((r, j) => j === i ? { url: v } : r));
   const addRow = () => setRows(rs => [...rs, { url: "" }]);
@@ -463,16 +470,21 @@ export function VkLinksSheet({ user }) {
   };
   const dirty = JSON.stringify(norm.filter(Boolean)) !== JSON.stringify(start);
   const persist = async (close) => {
-    if (JSON.stringify(start) !== JSON.stringify(seeded.current)) {
-      seeded.current = start;
-      setRows(start.length ? start.map(u => ({ url: u })) : [{ url: "" }]); setPrimary(0);
+    setBusy(true);
+    const [rs, was] = await rowsBeforeSave(user.id, rows, seeded.current, () => held(live()));
+    setBusy(false);
+    if (rs !== rows) { seeded.current = was; setRows(rs); }
+    const cur = held(live());
+    if (JSON.stringify(cur) !== JSON.stringify(was)) {
+      seeded.current = cur;
+      setRows(cur.length ? cur.map(u => ({ url: u })) : [{ url: "" }]); setPrimary(0);
       toast(T("This user's links changed while the sheet was open — check them and save again."), "err");
       return false;
     }
-    const clean = norm.filter(Boolean);
+    const urls = rs.map(r => normVkLink(r.url)), clean = urls.filter(Boolean);
     if (clean.some(u => !callKind(u))) { toast(T("One of the links isn't a call link."), "err"); return false; }
     const uniq = [...new Set(clean)];
-    const primUrl = norm[primary];                                    // move the chosen primary to the front
+    const primUrl = urls[primary];                                    // move the chosen primary to the front
     const ordered = primUrl && uniq.includes(primUrl) ? [primUrl, ...uniq.filter(u => u !== primUrl)] : uniq;
     setBusy(true);
     const r = await api.userUpdate({ id: user.id, vk_links: ordered });
@@ -485,12 +497,13 @@ export function VkLinksSheet({ user }) {
     return true;
   };
   const save = () => persist(true);
-  return html`<${Sheet} title=${html`${T("Call links")} <span class="faint" style="text-transform:none;letter-spacing:0">— ${user.name}</span>`} width=${600} onClose=${closeModal}
+  return html`<${Sheet} title=${html`${T("Call links")} <span class="faint" style="text-transform:none;letter-spacing:0">— ${user.name}</span>`} width=${760} onClose=${closeModal}
     foot=${html`<${Fragment}><button class="btn btn-ghost" onClick=${addRow}><${Ic} i="plus"/> ${T("Add link")}</button>
+      <${CallMakeButton} uid=${user.id} disabled=${adding || busy}/>
       <button class="btn btn-ghost" disabled=${adding || busy || !poolLeft} onClick=${addFromPool}
         title=${poolLeft ? T("Give this user one more link from the shared pool") : T("No unused link left in the shared pool")}>
         <${Ic} i="users"/> ${adding ? T("Adding…") : T("Add from pool")}</button>
-      <span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button>
+      <span class="grow vklinks-brk"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button>
       <button class="btn btn-primary" disabled=${busy || bad} onClick=${save}>${busy ? T("Saving…") : T("Save")}</button></>`}>
     <div class="iface-intro" style="margin-top:2px"><div>${vkLinksIntro()}</div></div>
     <div class="vklinks-grid">
@@ -513,6 +526,7 @@ export function VkLinksSheet({ user }) {
           <button class="iconbtn" title=${T("Remove this link")} onClick=${() => delRow(i)}><${Ic} i="trash"/></button>
         </div>`; })}
     </div>
+    <${CallMakeLine} uid=${user.id}/>
     ${bad ? html`<div class="hint err">${T("Every link must be a call link: VK (https://vk.ru/call/join/…), VK Teams (https://calls.myteam.mail.ru/join/…) or Dion (https://dion.vc/event/…)")}</div>` : null}
     ${/* Apps genuinely differ — the vkturnproxy link carries every link, the wdtt:// one takes 4 and csqtt 6,
           and single-link apps take only the primary. So this says the ORDER matters rather than naming a cap
@@ -784,7 +798,6 @@ export function TurnConfigSheet({ peer, t, conf }) {
             autostart: !!((((cmap[c.id] || {}).platforms || {})[curOs] || {}).autostart) }; })}
         onChange=${id => setSelClient(m => ({ ...m, [okey]: Math.max(0, clients.findIndex(c => c.id === id)) }))}/></div>` : null}
     </div>` : null}
-    ${!vk ? html`<div class="notice warn"><${Ic} i="warn"/><span>${noVkSet(() => closeAllModals())}</span></div>` : null}
     <${TurnCfgItem} key=${cur.service + "|" + (client ? client.encoder : "") + "|" + curOs + "|" + ctitle} conf=${conf} tp=${cur} vk=${vk} vkLinks=${vkLinks} names=${names} client=${client} os=${curOs} title=${ctitle}/>
   </div>`;
 }
@@ -809,7 +822,8 @@ export function TurnCfgItem({ conf, tp, vk, vkLinks, names, client, os, title })
   useEffect(() => { if (view === "text") autoGrow(taRef.current); }, [text, view]);   // dynamic height to fit wrapped content, no scroll
   const ready = text != null;
   const qrView = a.qr && view === "qr";
-  return html`<div class="turncfg-item">
+  // the chosen app's own word (vkMissing), as the user's page reads it: Rawline needs no call link, FreeTurn takes a Teams one too
+  return html`${a.vkMissing ? html`<div class="notice warn"><${Ic} i="warn"/><span>${noVkSet(() => closeAllModals())}</span></div>` : null}<div class="turncfg-item">
     <div class="turncfg-head"><span class="tcf-label">${artLabel(a)}</span></div>
     ${a.hint ? html`<div class="hint" style="margin:2px 0 6px">${T(a.hint, a.hintArgs)}</div>` : null}
     ${err ? html`<div class="hint err">${err}</div>`
@@ -983,25 +997,25 @@ function UserGroupsField({ user }) {
     if (r && r.ok) { toast(ok, "ok"); Store.poll(); }
     else {
       if (gid) setPend(p => { const n = { ...p }; delete n[gid]; return n; });   // refused → put it back
-      toast(srvText(r) || T("The group wasn't saved."), "err");
+      if (!(r && r.cancelled)) toast(srvText(r) || T("The group wasn't saved."), "err");
     }
   };
   const add = v => {
     if (v === "__new") { openCreateGroup([user.id]); return; }
     const g = Store.group(v);
-    if (g) write(() => api.groupUpdate({ id: v, add: [user.id] }), T("{name} is now in {group}.", { name: user.name, group: g.name }), v, "in");
+    if (g) write(() => mcSend(b => api.groupUpdate(b), { id: v, add: [user.id] }), T("{name} is now in {group}.", { name: user.name, group: g.name }), v, "in");
   };
   // ⚠️ Taking someone OUT takes away what the group grants, so a group that grants networks asks first — the same sentence the
   // group's own delete uses, because it is the same loss. A group that grants nothing just goes.
   const drop = g => {
-    const go = () => write(() => api.groupUpdate({ id: g.id, remove: [user.id] }),
+    const go = () => write(() => mcSend(b => api.groupUpdate(b), { id: g.id, remove: [user.id] }),
       T("{name} is no longer in {group}.", { name: user.name, group: g.name }), g.id, "out");
     const shares = groupShares(g.id);
     if (!shares.length) return go();
     openConfirm({ title: T("Remove {name} from the group", { name: user.name }), confirmLabel: T("Remove"), danger: true,
       body: T("They lose the networks shared with this group, unless they're shared with them another way: {devices}.",
               { devices: namedFew(shares.map(shareDeviceName)) }),
-      onConfirm: go });
+      onConfirm: () => { closeModal(); return go(); } });   // closed first: go may ask a question of its own (mcSend)
   };
   return html`<div class="field ugroups-field">
     <label>${T("Groups")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— members reach each other's devices, and a network can be shared with the group")}</span></label>
@@ -1267,10 +1281,10 @@ export function confirmDeleteGroup(g, inSheet) {
       { devices: namedFew(shares.map(shareDeviceName)) }) : ""),
     onConfirm: async () => {
       let r = null;
-      try { r = await api.groupDelete({ id: g.id }); } catch (e) { r = null; }
+      try { r = await mcSend(b => api.groupDelete(b), { id: g.id }); } catch (e) { r = null; }
       // only a delete that happened closes the group window — a failed one keeps it, and whatever was being edited in it
       if (r && r.ok) { closeModals(inSheet ? 2 : 1); toast(T("Group deleted."), "ok"); Store.poll(); }
-      else { closeModal(); toast(srvText(r) || T("The group wasn't deleted."), "err"); Store.poll(); }
+      else { closeModal(); if (!(r && r.cancelled)) toast(srvText(r) || T("The group wasn't deleted."), "err"); Store.poll(); }
     } });
 }
 // A member's devices the rest of the group can reach: the number, and the devices on hover (the users grid's reach bubble idiom).
@@ -1338,7 +1352,7 @@ function GroupSheet({ gid, seed }) {
     setBusy(true); setErr("");
     let r = null;
     try {
-      r = gid ? await api.groupUpdate({ id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })
+      r = gid ? await mcSend(b => api.groupUpdate(b), { id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })
               : await api.groupCreate({ name: nm, users: list });
     } catch (e) { r = null; }
     setBusy(false);
@@ -1551,8 +1565,12 @@ export function csqttArtInput(peer, t) {
   const host = (_lh && _lh !== "0.0.0.0" ? _lh : "") || (nrec.endpoint_host || "").trim() || _pub;   // bind wins (see above); never 0.0.0.0 — a dead link
   const port = String(rb.listen || "").split(":").pop() || "46000";
   // Raw VK inputs — csqttArtifact strips/dedupes them into the iPhone import's vkLink, the one csqtt link that carries them (one place, shared with the sub page).
+  // MRTT calls from the server: the panel says whose link carries them, and the address that link must name (the grant's own)
+  const ms = nrec.mrtt_srv || {}, mo = ms.sa && (ms.out || {})[peer.id], mp = ms.peers && ms.peers[t.iface];
+  const mrttSa = rb.line === "mrtt" && mp && mo && mo[""] === t.iface && mo[t.iface] && mo[t.iface][0] === "server";
   const st = rb.store || {};   // a csqtt 2.6 server's own (card calls): its way, its kept VK Teams links, its Dion room, its provider
-  return { host, port, password: peer.csqtt_password || "", vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) || [],
+  return { host: mrttSa ? mp.slice(0, mp.lastIndexOf(":")) : host, port: mrttSa ? mp.slice(mp.lastIndexOf(":") + 1) : port,
+           ...(mrttSa ? { sa: ms.sa } : {}), password: peer.csqtt_password || "", vk_hash: peer.vk_hash || "", vk_links: userVkLinks(user) || [],
            line: rb.line || "", version: rb.version || "", name: connTitleOf(peer, user, t),
            calls: st.vk_calls || "", srv_teams: st.teams_links || [], srv_dion: st.dion_room || "", prov: st.prov || "" };   // the line the server RUNS: 2.5 takes a sealed link (+ a QR), 2.1 the plain one; its build names MCRF's generation
 }
@@ -1592,7 +1610,7 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
   const inp = csqttArtInput(peer, t);
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
   const clientIds = csqttClientIds(rb);   // the apps of the server's fork and line (Alternatives shows them when there are several)
-  const ca = cardApp(csqttRunFork(rb), rb.line || "");   // the app the user's page hands out on Android (item 5)
+  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));   // the app the user's page hands out on Android (item 5)
   const dc = useCsqttCfg(inp, (ca && ca.entry.cid) || clientIds[0] || "csqttapp", ca && ca.os);
   // A csqtt:// link carries the user's VK hashes again (card calls); the app that cannot take a link without one (MCRF) says so.
   const vkNote = dc.art && dc.art.vkMissing ? html`<div class="hint vk-note">${peer.user_id == null
@@ -1619,6 +1637,7 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
     </div>
     ${uri ? html`<${CardAppLine} ca=${ca} cl=${dc.cl} qr=${dc.qr}/>` : null}
     ${uri ? vkNote : null}
+    ${bare || rb.line !== "mrtt" ? null : html`<${McDeviceField} peer=${peer} t=${t}/>`}
     ${uri ? html`<div class="acts">
       <button class="btn btn-mini" onClick=${() => copy(uri, T("csqtt link copied"))}><${Ic} i="copy"/> ${T("Copy")}</button>
       ${clientIds.length > 1 ? html`<button class="btn btn-mini" onClick=${() => pushModal(html`<${WdttConfigSheet} peer=${peer} t=${t} kind="csqtt"/>`)}><${Ic} i="dots"/> ${T("Alternatives")}</button>` : null}
@@ -1636,10 +1655,12 @@ export function wdttClientIds(fork) {
 // The apps a csqtt server can be reached with: its fork's, minus those of another csqtt line — 2.1 and 2.5 do not speak
 // to each other (csqtt_lines in the catalog; absent = 2.1 only). A server with no line — a node that reports none, or no
 // report yet — is a 2.1 one, as the link builder (csqttArtInput) and the sub page read it, so an app without 2.1 (Rawline)
-// is not offered there: listing it would hand out a 2.1 link it cannot use.
+// is not offered there: listing it would hand out a 2.1 link it cannot use. One with both protections on: the apps it is
+// offered with (csqtt_guarded).
 export function csqttClientIds(rb) {
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
-  return wdttClientIds(csqttRunFork(rb)).filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1"));
+  return wdttClientIds(csqttRunFork(rb)).filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1")
+    && (!csqttGuarded(rb) || cmap[cid].csqtt_guarded) && (csqttGuarded(rb) !== "word" || cmap[cid].csqtt_word));
 }
 // The csqtt fork whose apps a server's devices use: the one of the line it RUNS, as the user's page reads it (sub.js
 // csqttRunFork, line for line). During a switch, or after one the node undid, the snapshot row names the fork the record
@@ -1753,7 +1774,7 @@ export function WdttConfigSheet({ peer, t, kind }) {
   // OS and app (cardApp takes the first OS with an app, as this list does).
   const line = cs ? (rb.line || "") : "";
   const ordered = o => {
-    const es = appEntries(fork, line, o), k = defaultAppKey(fork, line, o, es), d = es.find(en => en.key === k);
+    const es = appEntries(fork, line, o, cs && csqttGuarded(rb)), k = defaultAppKey(fork, line, o, es), d = es.find(en => en.key === k);
     return [...new Set((d ? [d] : []).concat(es).map(en => en.cid))].filter(id => cmap[id]).map(id => ({ id, ...cmap[id] }));
   };
   const osList = _OS_TABS.map(([o]) => o).filter(o => ordered(o).length);
@@ -1820,7 +1841,6 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
   const ft = (Store.recon.peers.find(p => p.id === peer.id) || {}).targets;
   const lt = (ft && ft.find(d => d.node === t.node && d.iface === t.iface)) || t;
   const col = Store.nodeColor(t.node);
-  const obs = lt.observed;
   const tps = turnProxiesFor(t.node, t.iface);
   const dnode = Store.nodeName(t.node);
   // zoom caption: username + title (or "Unassigned"), then the server name (in its colour) + iface tag
@@ -1864,7 +1884,7 @@ export function TargetCardWg({ peer: peerProp, t, bare, primary, head }) {
             : T("Config shown right after creation, or enable store_configs to keep it.")}</div>`}
       ${bare ? null : html`<div class="dmeta">
         <div class="row"><span class="k">${T("row|address")}</span><span class="vv">${t.ip || "—"}</span></div>
-        <div class="row"><span class="k">${T("row|handshake")}</span><span class="vv">${obs ? seen(obs.handshake_age) : "—"}</span></div>
+        <div class="row"><span class="k">${T("row|handshake")}</span><span class="vv">${seen(tgtSeenAge(lt))}</span></div>
         <div class="row"><span class="k">${T("row|rate")}</span><span class="vv">${(() => { const xf = tgtXfer(t); return xf ? rateCell(xf.rx_speed, xf.tx_speed) : "—"; })()}</span></div>
         <div class="row"><span class="k">${T("row|transport")}</span><span class="vv">${lt.viaTurn ? html`${T("via")} <span class="tg tg-turn" style=${"--tfc:" + turnColor(turnFork(lt.viaTurn))}>${forkLabel(turnFork(lt.viaTurn))}</span>` : (lt.via === "direct" ? T("tag|direct") : "—")}</span></div>
         ${tps.map(tp => html`<div class="row"><span class="k">${T("turn-proxy")}</span><span class="vv">${tp.listen || "—"}

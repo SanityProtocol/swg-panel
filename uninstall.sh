@@ -114,12 +114,12 @@ hand_ids_to_root(){
 # /etc/ufw/user.rules (only purge deletes them), swg's among them.
 UFW_APPS_DIR=/etc/ufw/applications.d   # where ufw reads app profiles (swg's: one file each)
 ufw_forget_named(){ local p port d="${UFW_APPS_DIR:-/etc/ufw/applications.d}"
-  for p in swg-panel swg-panel-acme swg-panel-web; do
+  for p in swg-panel swg-panel-sub swg-panel-acme swg-panel-web; do
     port="$(sed -n 's/^ports=//p' "$d/$p" 2>/dev/null | sed -n 1p)"
     if command -v ufw >/dev/null 2>&1 && ufw show added 2>/dev/null | grep -cx "ufw allow $p" >/dev/null; then
       if run sh -c "ufw delete allow '$p' >/dev/null 2>&1"; then
         info "  removed swg's ufw rule $p${port:+ ($port)}"
-        [ "$p" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
+        [ "${p%-sub}" = swg-panel ] || [ -z "$port" ] || info "    if another program here serves :${port%/*}, it needs a rule of its own: ufw allow $port"
       else warn "  could not remove swg's ufw rule $p — its profile stays for: ufw delete allow $p"; continue; fi
     fi
     [ -e "$d/$p" ] && run rm -f "$d/$p"
@@ -287,6 +287,53 @@ DOMAIN="$(_panel_domain)"
 # ───────────────────────── removal actions ─────────────────────────
 REMOVED_PANEL=false; REMOVED_NODE=false
 
+# acme.sh itself, with the panel's data: ONLY one swg put on this box (its mark) that nothing else uses.
+# Every doubt keeps it, and says why — taking it away would stop, or delete, somebody else's certificates. Kept: no mark
+# (each install before 1.8.14, or acme.sh was there first); an entry that does not install into the panel's or the
+# subscription page's certificate files, and those only; certificates kept outside its directory; its path named by
+# anything in /etc (a web server, a timer, a symlink) or by a crontab line that is not its own renewal. swg's own helper
+# unit names it too and is not asked: it is gone by now, except in a dry run, which would then promise to keep acme.sh.
+# ⚠️ Never `acme.sh --uninstall`: it goes by the first "acme.sh --cron" line in the crontab, whoever's that is, and
+# removes the acme.sh THAT line names.
+ACME_MARK=.installed-by-swg-panel   # TWIN of lib/common.sh's (this file does not source it)
+_acme_entry_ours(){ local d="${1%/}" n c k t some=no
+  n="$(basename "$d")"; c="$d/${n%_ecc}.conf"; [ -f "$c" ] || return 1
+  for k in Le_RealFullChainPath Le_RealCertPath Le_RealKeyPath Le_RealCACertPath; do
+    t="$(sed -n "s/^$k='\{0,1\}\([^']*\).*/\1/p" "$c" | sed -n 1p)"; [ -n "$t" ] || continue
+    case "$(realpath -m -- "$t" 2>/dev/null || printf '%s' "$t")" in
+      "$(realpath -m /etc/swg-panel/tls)"/*|"$(realpath -m /etc/swg-sub/tls)"/*) some=yes;; *) return 1;; esac
+  done; [ "$some" = yes ]; }
+rm_own_acme(){
+  local s="${ACME_HOME:-/root/.acme.sh}" why="" d f x tab="" own
+  [ -x "$s/acme.sh" ] || return 0
+  own="acme.sh --cron --home \"$s\""                  # its renewal line, as acme.sh writes it
+  tab="$(crontab -l 2>/dev/null || true)"
+  if [ -L "$s" ] || [ ! -f "$s/$ACME_MARK" ]; then why="nothing records that swg installed it"
+  elif grep -qs '^CERT_HOME=' "$s/account.conf"; then why="it keeps certificates in another directory"
+  else
+    for d in "$s"/*/; do
+      case "$(basename "$d")" in ca|deploy|dnsapi|notify|tmp|'*') continue;; esac
+      _acme_entry_ours "$d" || { why="it holds $(basename "$d"), which is not the panel's certificate"; break; }
+    done
+    if [ -z "$why" ]; then
+      f="$({ grep -rIlF --exclude-dir=swg-panel --exclude-dir=swg-sub --exclude=swg-netctl.service --exclude-dir=swg-netctl.service.d -- "$s" /etc 2>/dev/null || true; find /etc -lname "$s*" 2>/dev/null || true; } | sed -n 1p)"
+      if [ -n "$f" ]; then why="$f uses it"
+      elif x="$(printf '%s\n' "$tab" | grep -F -- "$s" | grep -vF -- "$own > /dev/null")" && [ -n "$x" ]; then why="another line in root's crontab uses it"; fi
+    fi
+  fi
+  if [ -n "$why" ]; then info "Kept acme.sh ($s) — $why"; KEPT_DATA+=("acme.sh — $s ($why)"); return 0; fi
+  info "Removing acme.sh ($s) and its daily renewal — swg installed it for the panel's certificate, and nothing else uses it"
+  if printf '%s\n' "$tab" | grep -cF -- "$own" >/dev/null; then
+    if $DRYRUN; then echo "    [dry] take acme.sh's renewal line out of root's crontab"
+    else { printf '%s\n' "$tab" | grep -vF -- "$own" || true; } | crontab - || warn "couldn't take acme.sh's renewal line out of root's crontab — remove it with crontab -e"; fi
+  fi
+  for f in /root/.profile /root/.bashrc /root/.bash_profile /root/.zshrc /root/.cshrc /root/.tcshrc; do
+    [ -f "$f" ] && grep -qF -e "\"$s/acme.sh.env\"" -e "\"$s/acme.sh.csh\"" "$f" || continue
+    run sed -i --follow-symlinks -E "\#^(\\.|source) \"${s//./\\.}/acme\\.sh\\.(env|csh)\"\$#d" "$f"
+  done
+  rmrf "$s"
+}
+
 rm_panel(){
   info "Removing swg-panel (control panel)"
   # ASKED FIRST: what "keep the data" keeps decides the acme renewal and /etc/swg-panel below, not only the roster.
@@ -392,6 +439,7 @@ rm_panel(){
       fi
     done
   fi
+  [ "$PANEL_DATA_DEL" = yes ] && rm_own_acme   # kept data keeps its certificate, and so its renewer
   ufw_forget_named                     # swg's named rules close with the panel, kept data or not — by name, exactly ours
   ufw_forget /etc/swg-panel/ufw-added   # …and the record an installer from before the named rules wrote
   # /usr/local/bin/swg-passwd is the panel's login-reset helper (install-host.sh) — it outlived every uninstall.
@@ -407,8 +455,11 @@ rm_panel(){
     # its identity still go: stored client configs, the panel's ssh dir, the Cloudflare tokens in install.conf (the
     # Docker path strips the same from .env), and the ufw record whose rules were removed just above.
     rmrf /var/lib/swg-panel/.ssh /var/lib/swg-panel/configs /etc/swg-panel/ufw-added
+    # …and of a restore all but its note of the nodes it still waits for (no key in it): a node that comes after the
+    # re-install would otherwise lose what it got since the backup.
+    for _rf in /var/lib/swg-panel/restore/*; do case "$_rf" in */open.json) ;; *) rmrf "$_rf";; esac; done
     [ -f /etc/swg-panel/install.conf ] && run sed -i -E 's/^(CF_TOKEN|CF_ORIGIN_TOKEN)=.*/\1=/' /etc/swg-panel/install.conf
-    _kept=""; [ -d /var/lib/swg-panel ] && _kept="/var/lib/swg-panel (users, peers, nodes)"
+    _kept=""; [ -d /var/lib/swg-panel ] && _kept="/var/lib/swg-panel (users, peers, nodes, the nightly backups)"
     [ -d /etc/swg-panel ] && _kept="${_kept:+$_kept and }/etc/swg-panel (its login, certificate and address)"
     [ -n "$_kept" ] && { ok "Kept $_kept — a re-install comes back as this same panel, and its nodes keep syncing"
                          KEPT_DATA+=("the panel's data — $_kept"); }   # …and the SUMMARY says so (a log's tail is read alone)
@@ -652,10 +703,10 @@ capture_adopted(){ local _n
 # The node unit's drop-ins go with the unit — but on "keep the data" (rm_panel sets KEEP_OWN_DROPINS=yes: a master whose
 # panel keeps its data comes back as itself) an operator's own drop-ins for swg-noded stay, as the panel's do (c752293).
 # SWG_TURN_MIRROR — the proxy for the turn downloads, which matters where GitHub is blocked — went with every such
-# uninstall (1.8.8 qualification, round 8). Ours goes: 10-swg-reach-sweep.conf (a re-install writes it again).
+# uninstall (1.8.8 qualification, round 8). Ours go: the two downgrade sweeps (a re-install writes them again).
 _node_dropins_away(){ local d="$SD/swg-noded.service.d" mine=""
-  [ "${KEEP_OWN_DROPINS:-no}" = yes ] && mine="$(ls -A "$d" 2>/dev/null | grep -vxE '10-swg-reach-sweep.conf|swg-ns.conf' | tr '\n' ' ' || true)"
-  if [ -n "$mine" ]; then rmrf "$d/10-swg-reach-sweep.conf" "$d/swg-ns.conf"; info "  Kept your own drop-in(s) for the node — $d: ${mine% } (a re-install picks them up)"
+  [ "${KEEP_OWN_DROPINS:-no}" = yes ] && mine="$(ls -A "$d" 2>/dev/null | grep -vxE '10-swg-reach-sweep.conf|11-swg-portfwd-sweep.conf|swg-ns.conf' | tr '\n' ' ' || true)"
+  if [ -n "$mine" ]; then rmrf "$d/10-swg-reach-sweep.conf" "$d/11-swg-portfwd-sweep.conf" "$d/swg-ns.conf"; info "  Kept your own drop-in(s) for the node — $d: ${mine% } (a re-install picks them up)"
   else rmrf "$d"; fi; }
 # swg's own journal (docs/LOGS-PLAN.md §2, §18): the namespace drop-ins of the units this component removes (ours, under
 # /etc; swg-noded's, beside the units it writes — /etc, or /run where units cannot persist) and the size file under /run;
@@ -674,7 +725,7 @@ rm_log_ns(){   # <namespace> <unit or unit prefix>...
   return 0
 }
 # …and at the END of the run, once NOTHING of swg's is left on the box (1.8.9 qualification L8-a, L8-c): every swg-ns /
-# swg-log / swg-journal drop-in left anywhere (the Docker removal path never ran rm_log_ns, and a converted box carries the
+# swg-log / swg-journal / swg-early drop-in left anywhere (the Docker removal path never ran rm_log_ns, and a converted box carries the
 # other method's) and every swg-restart.conf (swg-noded's systemd < 254 back-off, D12-1; journald@swg-node's restart from
 # swg-noded and journald@swg-panel's from swg-netctl under /run — kept while anything of swg's runs: a kept turn proxy still
 # logs into its journald), empty swg drop-in dirs, swg-logs. The
@@ -701,7 +752,7 @@ _data_kept(){ [ "${KEEP_OWN_DROPINS:-no}" = yes ] || [ "${DOCKER_DATA_DEL:-}" = 
   [ -d /var/lib/swg-panel ] || [ -n "$(ls -A /etc/swg-panel 2>/dev/null | grep -vx relay)" ] || [ -d "$DOCKER_DIR/data" ]; }
 rm_log_journals(){ local f d ns u mid had=""
   _swg_left && return 0
-  for f in "$SD"/*.d/swg-ns.conf "$SD"/*.d/swg-log.conf "$SD"/*.d/swg-journal.conf "$SD"/*.d/swg-restart.conf \
+  for f in "$SD"/systemd-journald*@swg-*.socket.d/swg-early.conf "$SD"/*.d/swg-ns.conf "$SD"/*.d/swg-log.conf "$SD"/*.d/swg-journal.conf "$SD"/*.d/swg-restart.conf \
            /run/systemd/system/*.d/swg-ns.conf /run/systemd/system/*.d/swg-log.conf /run/systemd/system/*.d/swg-journal.conf \
            /run/systemd/system/*.d/swg-restart.conf; do
     [ -e "$f" ] || continue; rmrf "$f"; [ -z "$(ls -A "${f%/*}" 2>/dev/null)" ] && run rmdir "${f%/*}"; done
@@ -749,16 +800,30 @@ rm_node(){
   rmrf $SD/"swg-relay@.service" $SD/swg-relay.slice /etc/swg-panel/relay
   rmrf /run/swg-relay-*.sock   # its status sockets: outside the unit's RuntimeDirectory, unlinked only at a relay's next start
   if [ -e $SD/swg-noded.service ]; then run systemctl disable --now swg-noded; fi
+  # The open ports, whatever is kept below: with swg-noded gone nothing could ever close them, and the sweep of the datapath is
+  # skipped when an interface stays. A connection already open lasts until it ends.
+  run sh -c 'nft delete table ip swg_grp >/dev/null 2>&1; nft delete table ip swg_portfwd >/dev/null 2>&1; for i in 1 2 3 4; do ip rule del pref 6879 2>/dev/null || break; done; true'
+  # The way of csqtt's DNS questions to its server (1.8.14), and the firewall rule that lets them in: swg-noded alone tends both.
+  run sh -c 'nft delete table ip swg_dns >/dev/null 2>&1; for i in 1 2 3 4; do iptables -D INPUT -p udp --dport 5453 -m conntrack --ctstate DNAT -m comment --comment swg-dns -j ACCEPT 2>/dev/null || break; done; true'
   # The SOCKS5 exits' tunnels (hev-socks5-tunnel, swg-noded's own transient units in swg-exit.slice — SOCKS5-EXIT-PLAN
   # §6.4): after swg-noded, which would make them again. Their binary and configs go with /var/lib/swg-noded below; the
   # slice's CPU cap was --runtime and dies with it. (A Docker node's hev is a child of its container.) The MASQUE exits' usque
   # (swg-mqx-*, WARP-MASQUE-PLAN §4.9) the same way.
   run sh -c 'for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" "swg-mqx-*.service" 2>/dev/null | awk "{print \$1}"); do systemctl stop "$u" >/dev/null 2>&1; systemctl reset-failed "$u" >/dev/null 2>&1; done; true'
   run systemctl stop swg-exit.slice 2>/dev/null || true
+  # MRTT's calls from the server (1.8.14): two programs swg-noded alone feeds — a helper with one VK account and a DNS tunnel on
+  # port 53. They go with the node, the account too. One command each: systemctl does nothing at all when one of several units does not exist.
+  if [ -e "$SD/swg-mrtt-calls.service" ] || [ -e "$SD/swg-mrtt-dns.service" ] || [ -d "$CSQTT_DIR/.calls" ]; then
+    run systemctl disable --now swg-mrtt-dns 2>/dev/null || true
+    run systemctl disable --now swg-mrtt-calls 2>/dev/null || true
+    rmrf "$SD/swg-mrtt-dns.service" "$SD/swg-mrtt-calls.service"
+    command -v ip >/dev/null 2>&1 && run ip link delete dev swgcalls 2>/dev/null || true
+    rmrf "$CSQTT_DIR/.calls" /opt/swg-mrtt-dns
+  fi
   docker_running swg-node || rm_smartdns_redirect   # its dnsmasq just went with it — see rm_smartdns_redirect
   run systemctl unmask dnsmasq 2>/dev/null || true   # install masked the distro dnsmasq (node ran its own); restore it
   rmrf $SD/swg-noded.service; _node_dropins_away; run systemctl daemon-reload
-  rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service
+  rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service swg-mrtt-.service
   run systemctl daemon-reload   # the prefix drop-ins rm_log_ns took off units that may still be loaded
   # An interface TAKEN OVER from somebody else's container came with a promise: their server keeps serving, just
   # from here instead. Uninstalling ends that — we delete the interface further down — and the container it came
@@ -1254,6 +1319,9 @@ rm_leftovers(){
   if ! docker_running swg-panel; then
     for _uf in "$DOCKER_DIR/data/etc/ufw-added" /etc/swg-panel.converted-*/ufw-added; do [ -f "$_uf" ] && ufw_forget "$_uf"; done
     ufw_forget_named   # …and swg's named rules: a bare panel converted to Docker leaves them, and offers no rm_panel
+    # …and the acme.sh swg installed for that bare panel (its certificates went into the Docker data at the convert). Not
+    # while a bare panel's own are still here: an earlier uninstall kept them with the data, and acme.sh renews them.
+    [ ! -d /etc/swg-panel/tls ] && [ -f "${ACME_HOME:-/root/.acme.sh}/$ACME_MARK" ] && rm_own_acme
   fi
   # ⚠️ AND THE RELAY UNITS, for the box the FIX CANNOT REACH. `rm_node` learned to remove swg-relay.slice,
   # but `rm_node` only runs when a node component is still detected — so a box uninstalled by an older
@@ -1325,7 +1393,8 @@ unpark_kept_panel(){
   return 0; }
 _has_bare_netctl(){ ls $SD/swg-netctl.* >/dev/null 2>&1; }
 _has_docker_netctl(){ ls $SD/swg-netctl-docker.* >/dev/null 2>&1; }
-_has_leftovers(){ [ -d /etc/swg-sub ] || [ -d /opt/swg-sub ] || [ -e "$SD/swg-sub.service" ] || [ -d "$SD/swg-sub.service.d" ] \
+FW_POLICY_FILE=/etc/firewalld/policies/swg-fwd.xml   # swg-noded's (FW_DIR / FW_POLICY there)
+_has_leftovers(){ [ -e "$FW_POLICY_FILE" ] || [ -d /etc/swg-sub ] || [ -d /opt/swg-sub ] || [ -e "$SD/swg-sub.service" ] || [ -d "$SD/swg-sub.service.d" ] \
   || [ -d /var/www/wgstats ] || [ -e /usr/local/bin/swg-passwd ] || [ -e /usr/local/bin/swg-app-code ] \
   || ls "${UFW_APPS_DIR:-/etc/ufw/applications.d}"/swg-panel* >/dev/null 2>&1 \
   || [ -e "$SD/swg-relay.slice" ] || [ -e "$SD/swg-relay@.service" ] || [ -d /etc/swg-panel/relay ] \
@@ -1384,6 +1453,13 @@ EOS
 rm_node_netobjects(){
   info "Removing swg datapath objects (iptables/nft/ipset/policy-routing tagged swg-*)"
   local t chain l n
+  # firewalld's policy for the devices' way out (swg-noded, reconcile_firewalld): its rules leave the running firewall one by one, then
+  # the saved file. ⛔ No reload: it would drop what the owner did not save. The empty policy left in memory accepts nothing.
+  if [ -e "${FW_POLICY_FILE:=/etc/firewalld/policies/swg-fwd.xml}" ]; then
+    firewall-cmd --policy=swg-fwd --list-rich-rules 2>/dev/null | while IFS= read -r l; do
+      [ -n "$l" ] && run firewall-cmd -q --policy=swg-fwd --remove-rich-rule="$l" </dev/null; done || true
+    rmrf "$FW_POLICY_FILE"
+  fi
   if command -v iptables >/dev/null 2>&1; then
     for t in nat filter mangle; do
       for chain in $(iptables -t "$t" -S 2>/dev/null | sed -n 's/^-N \([A-Za-z0-9_-]*\).*/\1/p'; echo PREROUTING INPUT FORWARD OUTPUT POSTROUTING); do
@@ -1437,12 +1513,20 @@ rm_node_netobjects(){
     # read swg-noded; derived there as BASE − (MAX − BASE) − 11, so a change to the table band moves it. …And 6880, the torrent
     # policy's rule (P2P_RULE_PRI: `fwmark 0x40000000 lookup main` under Direct) — a rule only, too (1.8.9 qualification NR-6).
     # …And 6870, a SOCKS5 exit's partial arrivals' DNS bypass (S5X_ARR_DNS_PRI: `from S ipproto udp dport 53 lookup main`).
-    # …And 6995, return by link's rules (RBL_PRI, FAILOVER-PLAN §14.7, a far node of a failover pair).
-    for n in $(ip rule show 2>/dev/null | sed -n 's/^\([0-9]\+\):.*/\1/p' | awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'); do
+    # …And 6879, the open ports' rule (PORTFWD_RULE_PRI: a reply of a connection that came in by one goes out by main).
+    for n in $(ip rule show 2>/dev/null | sed -n 's/^\([0-9]\+\):.*/\1/p' | awk '$1==6870 || $1==6879 || $1==6880 || ($1>=6890 && $1<=6989)'); do
       run ip rule del pref "$n"
     done
-    # Return by link's tables, 7101..7355 (RBL_RT_BASE + label), outside the band flushed above: each one with a route.
-    for t in $(ip -4 route show table all 2>/dev/null | sed -n 's/.* table \([0-9]\+\).*/\1/p' | sort -u | awk '$1>=7101 && $1<=7355'); do
+    # …And return by link's rules (6995: RBL_PRI, FAILOVER-PLAN §14.7, a far node of a failover pair) and an exit's way back (6996,
+    # 6997: BACK_STOP_PRI, BACK_PRI). By their words, not by their number: a rule the owner added without one stands right there.
+    ip rule show 2>/dev/null | sed -n -e 's/ \[detached\]//' -e 's/[[:space:]]*$//' \
+        -e '/^6995:.* fwmark 0x[0-9a-f]*\/0xff0000 lookup 7[1-3][0-9][0-9]$/p' \
+        -e '/^6996:.* iif [^ ]* lookup 7[4-9][0-9][0-9]$/p' -e '/^6997:.*from all lookup 7100$/p' | while IFS=: read -r n _words; do
+      run ip rule del pref "$n" $_words
+    done
+    # Return by link's tables, 7101..7355 (RBL_RT_BASE + label), and the way back's, 7100 and 7400..7999 (BACK_RT, BACK_STOP_RT),
+    # outside the band flushed above: each one with a route.
+    for t in $(ip -4 route show table all 2>/dev/null | sed -n 's/.* table \([0-9]\+\).*/\1/p' | sort -u | awk '($1>=7100 && $1<=7355) || ($1>=7400 && $1<=7999)'); do
       run ip route flush table "$t"
     done
   fi

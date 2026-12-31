@@ -3,6 +3,66 @@
 All notable user-facing changes to **swgPanel**. This file starts at `1.3.11-beta`;
 earlier releases predate the changelog — see the git history. · Русский: [CHANGELOG.ru.md](CHANGELOG.ru.md)
 
+## [1.8.14-beta] — 2026-12-31
+
+### Added
+
+- **Backup and restore from the panel** (Settings → Backup): one file with everything the panel knows, and a copy
+  every night. Before a restore you see what will change, and you can undo it.
+- **Exit groups.** Several servers under one name, chosen wherever you choose a server: the first that works, all of
+  them evenly, or the fastest. One that stops answering is replaced within about a minute.
+- **Open ports.** A port of a server can lead to a device, or to a computer in a network behind it, for people without
+  the VPN.
+- **A csqtt server's owner decides how its links and apps are used** (csqtt 2.6.1): devices and streams per link, only
+  new apps, links bound to their devices, and settings fixed for everyone.
+- **Create link** makes VK Teams call links, and VK or Dion ones through a csqtt 2.6.1 server with an account there.
+  The pool now checks VK Teams and Dion links; VK ones only through such a server.
+- **Networks behind csqtt and WDTT devices,** not only WireGuard ones: with csqtt 2.6.1 and csq-socks 1.3.0 on an
+  OpenWrt router, or a qWDTT, TARVIS or ildarmaga server.
+- **Calls from the server work where a network lets only DNS through** (csqtt 2.6.1, UDP port 53 open); an MRTT server
+  can make the calls for its devices too.
+- **"Auto" host for turn servers:** the node's own address, followed when it changes.
+- **The panel says when a server needs a restart or its blocking did not load.** WDTT cards show each device's
+  streams, and the CSQTT app can restart and delete a server.
+
+### Changed
+
+- **Changing the panel's address can no longer lock you out:** the new one is saved only once you have opened it.
+- **All settings of a csqtt server are in one window.** "DTLS check" and "DTLS only" are now "Only apps that pass the
+  check" and "No WRAP connections".
+- **Backup exits and kill-switches work while the panel is unreachable.**
+- **No false alarms while a server is updated, re-installed or moved,** starting with the next update.
+- **A slow download no longer holds up a node:** it stays online and its servers run the old version meanwhile.
+- **Client apps.** On an iPhone, DefaultVPN is offered first for WireGuard and AmneziaWG. Rawline (1.2.5) and
+  RawlineMobile (1.2.6) connect through VK Teams without a VK account; update older ones first.
+- **Taking over a csqtt 2.6 server keeps its settings,** and a 2.6 server is no longer offered csqtt 2.1.
+
+### Fixed
+
+- **A panel behind nginx or Caddy no longer opens to the network** when you change its internal port: see Upgrading.
+- **A new MRTT server installs again,** also after its author deletes the version the panel asked for.
+- **The Users list shows when each device was last online,** csqtt and WDTT ones included.
+- **SMTP, QUIC and port-scan blocking loads again** on servers with an older nftables and a newer kernel.
+- **Servers with firewalld:** devices without internet, and a panel or node that stayed stopped after a reboot.
+- **Taking over somebody's WDTT server can't give it a new key any more,** which cut off all its clients.
+- **Also:** a subscription link changed during a move between panels, NixOS servers after a certificate renewal, the
+  subscription page on NixOS with Docker, a Docker install that hung, and a panel password left in the container's
+  environment.
+
+### Upgrading
+
+- **Update the nodes too:** most of this release needs it.
+- **csqtt 2.6 servers move to 2.6.1 by themselves, and each link then works on up to 3 devices at once instead of 1.**
+  To keep 1, set "Connections at once" in the server's window.
+- **WDTT servers update and restart once: on ildarmaga and TARVIS each device needs the VPN turned off and on.** MRTT
+  servers move to 2.6. Servers you hold on a version stay.
+- A panel behind your own nginx or Caddy may have been left open on its port without encryption. If so, Overview shows a
+  warning with a button.
+- **A NixOS server that already stopped syncing** ("tls fingerprint mismatch") needs two lines removed: see
+  nix/README.
+- **Going back to 1.8.13:** close open ports first, on Docker and NixOS they stay open. csqtt returns to one device a
+  link, and an exit group becomes its first server. The rest is in the README.
+
 ## [1.8.13-beta] — 2026-12-17
 
 ### Added

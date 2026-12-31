@@ -51,7 +51,7 @@ check("…and shows Forward as the standing mode", /T\("Forward"\)/.test(blkEarl
 console.log("\n[2] ⚠️ …and the reason is the RIGHT one of three");
 const blk = blkEarly;
 check("1 · the far end forwards to us → the choice is on their side",
-      /datapath is chosen there/.test(blk) && /e\.via === node/.test(blk),
+      /datapath is chosen there/.test(blk) && /\[e\.via\]\)\.includes\(node\)/.test(blk),
       "the peer's own eligibility is what says the traffic comes from them");
 check("2 · smart cascade here, no leg planned → say so, and when it will resolve",
       /smartCarried\.length/.test(blk) && /worked out this link's routes yet/.test(blk)
@@ -98,7 +98,7 @@ console.log("\n[3] the far-end answer reads the peer's OWN eligibility, not a gu
 // same lookup twice, because a second copy is one more thing that can drift from the first.
 check("it reads the peer record resolved at the top of the sheet", /\(\(prec\.relay \|\| \{\}\)\.eligibility\)/.test(blk));
 check("…and that record is the peer, resolved once", /const prec = \(Store\.nodes \|\| \[\]\)\.find\(n => n\.id === peer\)/.test(src));
-check("…and filters that peer's eligibility by THIS node", /\.filter\(\(\[, e\]\) => e\.via === node\)/.test(blk));
+check("…and filters that peer's eligibility by THIS node", /\.filter\(\(\[, e\]\) => \(e\.vias \|\| \[e\.via\]\)\.includes\(node\)\)/.test(blk));
 
 console.log("\n[4] …and every sentence is translated");
 const ru = fs.readFileSync(path.join(ROOT, "js", "lang", "ru.js"), "utf8");

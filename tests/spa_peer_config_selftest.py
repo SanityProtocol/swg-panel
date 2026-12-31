@@ -94,7 +94,7 @@ PERTURBS = {
     "write": [("js/crypto.js", _MISS, _MISSW)],
     "read": [("js/crypto.js", _MK, _READ)],
     "ver": [("js/crypto.js", 'const _NOCONF_V = "3";', 'const _NOCONF_V = "2";')],
-    "hit": [("js/crypto.js", "const hit = () => { _configMiss.delete(mk); if (peer) subNoConfClear(peer.id); };", "const hit = () => { _configMiss.delete(mk); };")],
+    "hit": [("js/crypto.js", "const hit = () => { _configMiss.delete(mk); _confSealed.delete(mk); if (peer) subNoConfClear(peer.id); };", "const hit = () => { _configMiss.delete(mk); _confSealed.delete(mk); };")],
     "banner": [("js/sheets-crud.js", _DOOR, '${false ? html`<div class="notice warn">')],
     # Two defences since followIps: the guard, and an untouched field following the live address (a csqtt one has no input,
     # so it always follows). Either alone keeps the read-back from counting as an edit — the plant takes both.
@@ -728,7 +728,7 @@ try:
         m = formmsg_done()
         tab.ev("window.fetch = window.__fetch; 1")
         k1 = roster()[pid].get("pubkey")
-        check("[13] the answer lost: an error shown, while the panel took it", bool(k1) and "Failed to fetch" in m, [m, roster()[pid]])
+        check("[13] the answer lost: an error shown, while the panel took it", bool(k1) and "No connection to the panel" in m, [m, roster()[pid]])
         watch_toasts()
         tab.ev(ACT + ".click()")
         until("window.__toasts.some(t => t.startsWith('Connections updated'))", 10, "the second Deploy")

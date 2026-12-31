@@ -44,7 +44,7 @@ PLANTS = [
     ("need-pin", '            if mesh_link_extras(lr):\n                want(nid, peer)',      # the settings that act (f17cc1d)
      '            if False and mesh_link_extras(lr):\n                want(nid, peer)',
      "a relay-configured link is kept past the grace"),
-    ("need-legs", '            want(nid, str((lg or {}).get("peer") or ""))', '            pass',
+    ("need-legs", '                want(nid, str(p or ""))', '                pass',
      "a pair only the last plan names is kept past the grace"),
     ("anchored-mode", '    if deps is not None and mesh_mode_effective(deps, nodes) == "demand":', '    if False:',
      "the node door counts the links a node anchors in the mode in force"),

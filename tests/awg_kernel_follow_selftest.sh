@@ -17,7 +17,7 @@ set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
 FAILS=0; check(){ if [ "$2" = 0 ]; then echo "  PASS $1"; else echo "  FAIL $1 ${3:-}"; FAILS=$((FAILS+1)); fi; }
 grab(){ awk -v f="$1" '$0 ~ "^"f"\\(\\)\\{" {p=1} p {print} p && /^}$/ {exit}' "$ROOT/lib/common.sh"; }
-src="$(grab awg_headers_meta; grab ensure_awg_headers_follow; grab awg_dkms_build_all_kernels; grab awg_dkms_drop_unowned)"
+src="$(grab awg_headers_meta; grab ensure_awg_headers_follow; grab awg_dkms_build_all_kernels; grab awg_dkms_build_for; grab awg_dkms_drop_unowned)"
 src="${src//\/boot\//$T/boot/}"; src="${src//\/lib\/modules/$T/modules}"; src="${src//\/usr\/src\//$T/src/}"; src="${src//\/var\/lib\/dkms/$T/dkms}"
 # ⚠️ EACH PLANT MUST CHANGE WHAT IT PLANTS INTO — one whose anchor is gone plants nothing and would read green (round 10)
 _planted(){ [ "$1" != "$2" ] || { echo "  STALE PERTURBATION — $3: its anchor is missing, nothing was planted, this run would FALSE-PASS"; exit 3; }; }
@@ -132,7 +132,8 @@ g8="$(grab awg_tools_drive_3x; grab awg_tools_old_why; grab awg_dkms_register_so
 [ "${1:-}" = "--perturb" ] && { _b="$g8"; g8="$(printf '%s\n' "$g8" | grep -v 'awg_tools_drive_3x || return 3\|awg_tools_drive_3x || { warn')"; _planted "$_b" "$g8" "both 3.x gates"; }   # perturbation: both gates gone
 eval "$g8"
 # the record of a module that did not compile (lib/common.sh awg_fail_*): kept in T; upstream's head never asked (no network)
-eval "$(grab awg_fail_get; grab awg_fail_note; grab awg_src_retry_due; grab awg_mod_built)"; AWG_MOD_FAILED="$T/awg-module-failed"
+eval "$(grep -E '^_awg_kbuild\(\)' "$ROOT/lib/common.sh"; grab _awg_ko_for; grab awg_next_kernel; grab _awg_build_kernel; grab awg_ready_next; grab awg_fail_get; grab awg_fail_note; grab awg_src_retry_due; grab awg_mod_built)"; AWG_MOD_FAILED="$T/awg-module-failed"
+export SWG_LIB_MODULES="$T/no-kernels"   # not this workstation's: it may have a newer kernel with the module
 awg_module_head(){ :; }
 for g in 2 3; do mkdir -p "$T/awg$g"
   printf '#!/bin/sh\n# %s\necho "amneziawg-tools v%s - https://amnezia.org"\n' "$([ $g = 3 ] && echo 'HeaderProtectionKey RandomTrailers' || echo 'Jc Jmin H1 I1')" "$([ $g = 3 ] && echo 3.1.20260812 || echo 1.0.20260618-2)" > "$T/awg$g/awg"
@@ -165,5 +166,5 @@ check "[8] update.sh gives register_source's rc 3 its own note; the userspace ad
 check "[8] the headers line promises a module rebuild only where a DKMS tree exists (none: nothing rebuilds it — measured)" "$(printf '%s' "$u" | grep -q '$(\[ -n "$(dkms status amneziawg 2>/dev/null)" \] && echo " — the module is rebuilt when a new kernel arrives")' && [ "$(printf '%s' "$u" | grep -c 'the module is rebuilt when a new kernel arrives')" = 1 ]; echo $?)"
 # …and only where this kernel's headers are missing: on a box that has them (Ubuntu 26.04, 7.0.0-38) the module failed for
 # another reason, said by awg_build_from_source, and "install matching linux-headers" was advice that could not help
-check "[8] both installers offer the headers advice only to tools that can drive the module" "$(for f in install-node.sh install-host.sh; do grep -qF "have apt-get && awg_tools_drive_3x && ! [ -e \"/lib/modules/\$(uname -r)/build\" ] && printf ' %s' 'Installing matching linux-headers" "$ROOT/$f" || exit 1; done; echo 0)"
+check "[8] both installers offer the headers advice only to tools that can drive the module" "$(for f in install-node.sh install-host.sh; do grep -q '^    awg_userspace_warn$' "$ROOT/$f" || exit 1; done; grep -qF "have apt-get && awg_tools_drive_3x && ! [ -e \"/lib/modules/\$(uname -r)/build\" ] && printf ' %s' 'Installing matching linux-headers" "$ROOT/lib/common.sh" || exit 1; echo 0)"
 echo; [ "$FAILS" = 0 ] && echo "GREEN — 0 failed" || echo "RED — $FAILS failed"; [ "$FAILS" = 0 ]

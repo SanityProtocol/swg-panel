@@ -54,7 +54,7 @@ const isLegacy = r => !!(r && (r.match || r.tlds));          // a `tld` rule: sh
 // ⚠️ …AND WHOM IT IS FOR. Two runs with different selections must never merge, or the second is re-emitted with the
 // first one's people (ROUTING-PEERS-MESH-PLAN T13). Appended only when a rule has one, so every other key is unchanged.
 const rowKey = r => [r.action || "exit",
-                     r.action === "exit" ? (r.node || "") : r.action === "dev" ? (r.exit_id || "") : "",
+                     r.action === "exit" ? (r.group ? "grp:" + r.group : r.node || "") : r.action === "dev" ? (r.exit_id || "") : "",
                      ruleOn(r) ? 1 : 0].join("|") + (r.who ? "|" + JSON.stringify(canonWho(r.who)) : "")
                      // …AND ITS AUDIENCE, on a node's default list (D9): a rule for this node's own clients and one for traffic
                      // cascaded in are two rows, or the second is re-emitted with the first one's audience (T13). Appended only
@@ -231,6 +231,7 @@ export function rulesToRows(rules) {
     if (last && !last.locked && last._key === key) { last.badges.push(...badgesOf(rule)); continue; }
     rows.push({ _gid: newGid(), _key: key, enabled: ruleOn(rule), action: rule.action || "exit",
                 node: rule.action === "exit" ? (rule.node || "") : "",
+                ...(rule.action === "exit" && rule.group != null ? { group: rule.group } : {}),
                 exit_id: rule.action === "dev" ? (rule.exit_id || "") : "", badges: badgesOf(rule),
                 ...(rule.who && typeof rule.who === "object" ? { who: canonWho(rule.who) } : {}),
                 ...(portsOf(rule) ? { ports: portsOf(rule) } : {}),
@@ -250,6 +251,8 @@ export function rowsToRules(rows, catchAll) {
     if (!badges.length) continue;
     const base = { enabled: row.enabled !== false, action: row.action || "exit" };
     if (base.action === "exit") base.node = row.node || "";
+    // an exit group (`node` beside it is the group's first, derived by the panel); a rule without one names none
+    if (base.action === "exit" && row.group) base.group = row.group;
     if (base.action === "dev") base.exit_id = row.exit_id || "";
     // the guarded shape: off to every older reader, the switch and the people in `who`
     if (row.who) { base.who = { on: base.enabled, ...canonWho(row.who) }; base.enabled = false; }

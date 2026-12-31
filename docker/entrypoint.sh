@@ -204,7 +204,7 @@ else:
         sys.stderr.write("%s (code %s)\n" % (_e.get("message", "?"), _e.get("code", "?")))
     sys.exit(1)
 PY
-)" 2>"$_scferr" && [ -n "$cert" ] && { mkdir -p "$SUB_TLS_DIR"; printf '%s\n' "$cert" > "$SC"; ( umask 077; : >> "$SK" ); chmod 600 "$SK"; printf '%s\n' "$key" > "$SK"; log "swg-sub: Cloudflare Origin cert for $SUB_DOMAIN installed (15y)"; } \
+)" 2>"$_scferr" && [ -n "$cert" ] && { mkdir -p "$SUB_TLS_DIR"; printf '%s\n' "$cert" > "$SC"; ( umask 077; : >> "$SK" ); chmod 640 "$SK"; printf '%s\n' "$key" > "$SK"; log "swg-sub: Cloudflare Origin cert for $SUB_DOMAIN installed (15y)"; } \
         || { log "WARNING: swg-sub cf15 cert for $SUB_DOMAIN failed — Cloudflare's response:"
              while IFS= read -r _l; do [ -n "$_l" ] && log "  [cf] $_l"; done < "$_scferr"
              sub_selfsigned; }
@@ -212,7 +212,9 @@ PY
     *) sub_selfsigned ;;
   esac; fi
   [ -n "${SUB_HOST_SURE:-}" ] && [ -s "$SC" ] && ! cert_is_selfsigned "$SC" && cert_covers_host "$SC" "$SUB_DOMAIN" && sub_prune_stale
-  [ -f "$SK" ] && chmod 600 "$SK" 2>/dev/null || true
+  # its group's too, as on bare metal: swg-sub gives up root in its container and loads each renewal itself. acme.sh writes into the
+  # file that is there and leaves its mode
+  [ -f "$SK" ] && chmod 640 "$SK" 2>/dev/null || true
   return 0; }
 # Runtime subcommand (panel-managed): re-issue swg-sub's cert for a specific domain, then exit — no panel bootstrap.
 if [ "${1:-}" = "sub-cert" ]; then
@@ -530,7 +532,7 @@ sub_follow_panel(){ local d f dl
       && return 0
   done      # (review F3: the two overwrote each other on alternate renewals) — for the sub's host now, not one it had
   cmp -s "$SWG_PANEL_TLS_KEY" "$SK" || { [ -n "$d" ] && cert_covers_host "$SWG_PANEL_TLS_CERT" "$d"; } || return 0
-  cp "$SWG_PANEL_TLS_KEY" "$SK.new" && chmod 600 "$SK.new" && cp "$SWG_PANEL_TLS_CERT" "$SC.new" \
+  cp "$SWG_PANEL_TLS_KEY" "$SK.new" && chmod 640 "$SK.new" && cp "$SWG_PANEL_TLS_CERT" "$SC.new" \
     && mv -f "$SK.new" "$SK" && mv -f "$SC.new" "$SC" \
     && log "swg-sub: the panel's certificate changed — the subscription page's copy follows it" \
     || log "WARNING: could not copy the panel's renewed certificate for the subscription page"

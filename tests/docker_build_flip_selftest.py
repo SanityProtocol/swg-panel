@@ -26,6 +26,7 @@ because it is the reason the pull hazard is a stray command and not the normal p
 Run: python3 tests/docker_build_flip_selftest.py    (0 = pass)
      --perturb        comments the image lines out again and expects the naming checks to go red.
      --perturb-tag    drops the --build tag pin and expects the masquerade check to go red.
+     --perturb-list   drops one program from the staged files and expects the build-context check to go red.
 """
 import os, re, subprocess, sys, tempfile
 
@@ -33,6 +34,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 PERTURB = "--perturb" in sys.argv
 PERTURB_TAG = "--perturb-tag" in sys.argv
+PERTURB_LIST = "--perturb-list" in sys.argv
 
 FAILS = []
 def check(name, ok, detail=""):
@@ -133,13 +135,27 @@ check("…and a pin in .env counts as a pin",
 check("…and .env.example still documents it as an .env line",
       "SWG_IMAGE_TAG=" in open(os.path.join(ROOT, ".env.example"), encoding="utf-8").read())
 
+print("\n[7] …and every file the two Dockerfiles copy is staged for the build")
+# the installer's own staging lines, run on this tree: a program a Dockerfile copies and the list lacks fails every --build install
+_st = re.search(r"^if \$BUILD; then\n(  for f in Dockerfile [\s\S]*?)\n  # flip compose", inst, re.M)
+check("the staging was found in install-docker.sh", bool(_st), "it moved or was renamed — this check is blind")
+if _st:
+    body = _st.group(1).replace(" swg-relay ", " ") if PERTURB_LIST else _st.group(1)
+    with tempfile.TemporaryDirectory() as td:
+        os.makedirs(td + "/i")
+        r = subprocess.run(["bash", "-c", 'SRC=$1; PREFIX=$2; INSTALL_DIR=/i; eval "$(grep "^SUB_WEB=" "$SRC/lib/common.sh")"\n' + body, "_", ROOT, td], capture_output=True, text=True)
+        need = sorted({s.rstrip("/") for f in ("Dockerfile", "Dockerfile.node") for l in open(os.path.join(ROOT, f), encoding="utf-8").read().replace("\\\n", " ").splitlines()
+                       if re.match(r"\s*(COPY|ADD)\s", l) and "--from=" not in l for s in [w for w in l.split()[1:] if not w.startswith("--")][:-1]})
+        miss = [s for s in need if not os.path.exists(os.path.join(td, "i", s))]
+        check("every COPY source of both Dockerfiles is in the build context", len(need) >= 15 and not miss, (miss, len(need), r.stderr[:120]))
+
 print()
-if PERTURB or PERTURB_TAG:
+if PERTURB or PERTURB_TAG or PERTURB_LIST:
     # ⚠️ NAME THE WHOLE FAMILY, NOT ONE STRING. Commenting `image:` out makes the node service carry no
     # image at all, so the SAME-name comparison never runs — it is skipped, not failed. A reporter that
     # looked only for that one check read "the regression was restored and every check still passed" while
     # two checks were sitting red on the screen above it. [[harness-cannot-report-green]]
-    want = ("`image:` line SURVIVES", "still names an image", "SAME name") if PERTURB else ("pins SWG_IMAGE_TAG",)
+    want = ("`image:` line SURVIVES", "still names an image", "SAME name") if PERTURB else ("pins SWG_IMAGE_TAG",) if PERTURB_TAG else ("in the build context",)
     hit = [f for f in FAILS if any(w in f for w in want)]
     print(("PERTURB OK — %d checks went red, and they include the one that matters: %s"
            % (len(FAILS), "; ".join(hit)[:200])) if hit

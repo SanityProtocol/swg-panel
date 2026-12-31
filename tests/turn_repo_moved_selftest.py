@@ -72,7 +72,7 @@ check("[2] _turn_dl_urls builds every GitHub URL from the new repo",
 # GitHub — and both must name the new repo. The fetch helpers themselves run for real.
 mirror, gh = [], []
 N._TURN_PANEL = {"url": "https://panel.test", "token": "t"}
-N._panel_get = lambda url, token, panel, timeout=None: (mirror.append(url), (404, b"", None))[1]
+N._panel_get = lambda url, token, panel, timeout=None, to="": (mirror.append(url), (404, b"", None))[1]
 def run(cmd, timeout=None, **k):
     gh.extend(a for a in cmd if isinstance(a, str) and a.startswith("https://"))
     if "-o" in cmd:
@@ -100,8 +100,11 @@ asks("[4] _dturn_force_download asks the panel mirror, then GitHub, for the new 
 
 sh = []
 N.host_sh = lambda cmd, timeout=None: (sh.append(cmd), types.SimpleNamespace(returncode=1, stdout="", stderr="stub"))[1]
+_mk = os.makedirs                                      # the mirror's file goes to /opt as it comes: no such directory is made here
+os.makedirs = lambda p, *a, **k: None if str(p).startswith("/opt/") else _mk(p, *a, **k)
 N._turn_install("vk-turn-proxy-samosvalishe-56102", {"owner": OLD, "listen": "0.0.0.0:56102", "connect": "127.0.0.1:51820",
                                                      "params": "-obf-profile rtpopus -obf-key " + "a" * 64, "pin": PIN})
+os.makedirs = _mk
 cmd = next((c for c in sh if "/releases/" in c), "")   # the install script (an earlier call probes the unit dir)
 check("[5] _turn_install asks the panel mirror and GitHub for the new repo",
       "github.com/" + NEW + "/releases/" in cmd and len(mirror) == 1 and "owner=" + Q_NEW + "&" in mirror[0], (mirror, cmd[:200]))

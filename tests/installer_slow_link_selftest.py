@@ -220,13 +220,13 @@ for f, src in (("install-node.sh", node), ("install-host.sh", host)):
           "S=0" in r.stdout and "TOOLS2=yes" in r.stdout and calls.count("PPA") == 2, (r.stdout, calls))
     shutil.rmtree(T + "/f21", ignore_errors=True); os.makedirs(T + "/f21"); open(T + "/f21/tools", "w").close()
     r = sh(STUB.replace('modprobe(){ [ -e "$T/f21/tools" ]; }', 'modprobe(){ return 1; }')
-           .replace('touch "$T/f21/tools"; }', 'return 1; }') + fn + 'ensure_wg_tools awg && echo R=0 || echo R=$?\n')
+           .replace('touch "$T/f21/tools"; }', 'return 1; }') + "awg_ready_next(){ return 1; }\n" + grab(lib, "awg_userspace_warn") + fn + 'ensure_wg_tools awg && echo R=0 || echo R=$?\n')
     check("%s: CONTROL — the tools there, no module: the userspace datapath, a success, said as such" % f,
           "R=0" in r.stdout and "SLOWER userspace datapath" in r.stdout, r.stdout + r.stderr)
 
 print("\n[4] a module that does not build says why")
 body = grab(lib, "awg_build_from_source")
-check("the failure path warns with a line from the build log", 'warn "the AmneziaWG kernel module did not build for $(uname -r): ${_why:-' in body, "")
+check("the failure path warns with a line from the build log", 'warn "the AmneziaWG kernel module did not build for ${_bk:-$(uname -r)}: ${_why:-' in body, "")
 check("…before the work dir (and its log) is deleted", body.find("did not build for") < body.rfind('rm -rf "$w"'), "")
 
 print("")

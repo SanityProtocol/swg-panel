@@ -9,8 +9,8 @@ from the panel. The panel over HTTP (a throwaway one), its functions and swg-nod
   [3] pool       the pool door takes all three kinds; each entry reads its `kind`; a new user gets N of EACH kind the pool
                  holds (the operator, 2026-12-16), fewer where it has fewer; a dead link is replaced by one of its kind;
                  «Add from pool» gives one, of the kind the user holds fewest of
-  [4] check      the alive check asks VK about VK links only: a run skips a Teams / Dion row, a row's Check answers
-                 "unknown" for one without asking (the operator: Teams/Dion checks → 1.8.14)
+  [4] check      the alive check asks VK Teams and Dion about their own links and never VK: a run skips a VK row, a row's Check
+                 answers "unknown" for one without asking (the operator, 1.8.14)
   [5] records    the servers' records (csqtt, WDTT, the one hash) read VK links only — a Teams code is no VK hash
   [6] doors      a device's own vk_hash (API doors) refuses a Teams / Dion link
   [7] gives      a csqtt 2.6 server's sign-in: taken by shape, held in memory only (never nodes.json, never /api/state),
@@ -22,11 +22,14 @@ from the panel. The panel over HTTP (a throwaway one), its functions and swg-nod
                  dion / prov (the server's own first), MCRF warns with no VK link; the iPhone takes Teams links first;
                  FreeTurn one Teams link alone; the free-turn CLI -provider workspace; WDTT VK only
   [10] sub       swg-sub hands the sub page a csqtt 2.6 server's way, links, room and provider (no secret)
+  [11] make      a Dion room (and a VK link: only of a server that says it makes them) asked of a csqtt 2.6.1 server with an account (1.8.14 card 23): the wish rides the reply until the store
+                 answers its id, the room goes to the pool or to the user it was asked for, a refusal is said; an older node, a
+                 server without an account or build, a full user are refused before anything is asked; a wish nobody takes ends
 
 Run: python3 tests/calls_selftest.py              (0 = pass)
      --perturb <name>   plant one defect (PLANTS) → its section must go RED; --perturb all runs each in turn.
 """
-import importlib.machinery, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile, time
+import importlib.machinery, importlib.util, json, os, shutil, sqlite3, subprocess, sys, tempfile, time, threading
 import urllib.error, urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -47,8 +50,8 @@ PLANTS = {
                   "        e = _vk_pool_pick(ps, exclude_urls=links, counts=counts, kind=None)"),
     "add-kindless": ("[3]", "panel", "    return sorted(CALL_KINDS, key=lambda k: (have.count(k), CALL_KINDS.index(k)))",
                      "    return [min(CALL_KINDS, key=lambda k: (have.count(k), CALL_KINDS.index(k)))]"),
-    "check-teams": ("[4]", "panel", ' and _call_kind(e["url"]) == "vk" else "unknown"', ' else "unknown"'),
-    "run-teams": ("[4]", "panel", ' or _call_kind(url) != "vk":   # VK links only', ':   # VK links only'),
+    "check-vk": ("[4]", "panel", '    if kind not in CALL_CHECK_KINDS:\n        return "unknown"', '    if False:\n        return "unknown"'),
+    "run-vk": ("[4]", "panel", 'CALL_CHECK_KINDS = ("teams", "dion")', 'CALL_CHECK_KINDS = ("teams", "dion", "vk")'),
     "vkonly-off": ("[5]", "panel", '    return [x for x in (links or []) if _is_vk_link(x)]', '    return [x for x in (links or []) if isinstance(x, str)]'),
     "isvk-loose": ("[1]", "panel", "    return isinstance(s, str) and _VK_CALL_RE.match(_vk_link_norm(s)) is not None",
                    "    return isinstance(s, str) and bool(s)"),
@@ -72,7 +75,7 @@ PLANTS = {
                    '        vk = _vk_link_norm(fields.get("vk_link"))[:512]           # …in the list'),
     "js-wdtt-own": ("[9]", "js", '    [own].concat(vkList.map(stripVkUrl)).forEach(function (h) {',
                     '    (vkList.length ? [] : [own]).concat(vkList.map(stripVkUrl)).forEach(function (h) {'),
-    "js-wdtt-bad": ("[9]", "js", '    if (own.length < 16 || /[\\s,]/.test(own)) own = "";', '    if (false) own = "";'),
+    "js-wdtt-bad": ("[9]", "js", 'return h.length < 16 || /[\\s,]/.test(h) ? "" : h; }', 'return h; }'),
     "give-unrep": ("[7]", "panel", "    if _csqtt_line_of(inst) == CSQTT_GUARD_LINE and not row:", "    if False:"),
     "give-keepdel": ("[7]", "panel", "            _csqtt_gives_drop(nid, iface)          # card calls", "            pass          # card calls"),
     "hash-rule": ("[5]", "panel", "        if not h or not _VK_HASH_RE.fullmatch(h) or h in out:",
@@ -100,6 +103,39 @@ PLANTS = {
     "js-wdtt-kind": ("[9]", "js", '    var vkList = linksOf(w.vk_links, "vk"), teamsList = linksOf(w.vk_links, "teams");',
                      '    var vkList = linksOf(w.vk_links, "vk").concat(linksOf(w.vk_links, "teams")), teamsList = linksOf(w.vk_links, "teams");'),
     "sub-store": ("[10]", "sub", '                        "tstore": _running_store(snap),', '                        "tstore": {},'),
+    "make-restoring": ("[11]", "panel", "        no = _restore_going()                 # said yes", "        no = None                 # said yes"),
+    "make-oldnode": ("[11]", "panel", '    if _csqtt_gives_ver(snap) < 2:\n        return "node_update"', '    if False:\n        return "node_update"'),
+    "make-anyid": ("[11]", "panel", 'got.get("id") != w["id"] or not', 'False or not'),
+    "make-stopped": ("[11]", "panel", ' and _keyless_runs(row) else "offline"', ' else "offline"'),
+    "make-forever": ("[11]", "panel", '        if w and _call_wish_state(w) == "making":\n            return {"make_link"', '        if w:\n            return {"make_link"'),
+    "make-stuck": ("[11]", "panel", '    return w.get("err") or (', '    return {"wait": "making"}.get(w.get("err"), w.get("err")) or ('),   # Dion's «wait» read as «still being made»
+    "make-user-pool": ("[11]", "panel", 'err = "" if _call_link_add(deps, url, w["uid"]) else "no_user"', 'err = "" if _call_link_add(deps, url, "") else "no_user"'),
+    "make-full": ("[11]", "panel", "    if sum(_call_kind(x) == kind for x in links) >= VK_POOL_PER_USER_MAX:", "    if False:"),
+    "make-norev": ("[11]", "panel", '"dead": False, "added": int(time.time())}]\n        ps["vk_pool_rev"] = int(ps.get("vk_pool_rev") or 0) + 1', '"dead": False, "added": int(time.time())}]'),
+    "make-record": ("[11]", "noded", '_CSQTT_GIVES = ("vk_account", "dion_account", "make_link")', '_CSQTT_GIVES = ("vk_account", "dion_account")'),
+    "make-vk-unsaid": ("[11]", "panel", '    if kind == "vk" and not acct.get(word):', '    if False:'),
+    "make-vk-dropped": ("[11]", "noded", '"checked", "captcha",\n                       "makes", "checks")', '"checked", "captcha", "checks")'),
+    "make-vk-kind": ("[11]", "panel", '            return {"make_link": {"id": w["id"], "kind": w["kind"]}}', '            return {"make_link": {"id": w["id"], "kind": "dion"}}'),
+    "make-vk-other": ("[11]", "panel", '        if _call_kind(url) == w["kind"]:', '        if _call_kind(url) == "dion":'),
+    "make-vk-words": ("[11]", "panel", '"kind", "account", "confirm")', '"kind")'),
+    "ask-unsaid": ("[11]", "panel", '    if kind == "vk" and not acct.get(word):', '    if kind == "vk" and not acct.get("makes"):'),
+    "ask-dropped": ("[11]", "noded", '"makes", "checks")', '"makes")'),
+    "ask-nostates": ("[11]", "noded", '("id", "url", "err", "states")', '("id", "url", "err")'),
+    "ask-once": ("[11]", "panel", '    dead = [u for u in links if said[u] == "dead"]', '    dead = []'),
+    "ask-first": ("[11]", "panel", '        if w and _call_wish_state(w) == "making":\n            return {"make_link"', '        if w and not _CALL_CHECKS and _call_wish_state(w) == "making":\n            return {"make_link"'),
+    "ask-again-made": ("[11]", "panel", '        if w and _call_wish_state(w) == "making":\n            return {"make_link"', '        if w and w.get("err") != "account":\n            return {"make_link"'),
+    "ask-row-late": ("[11]", "panel", 'key=lambda x: (not x[1]["row"], x[1]["at"])', 'key=lambda x: x[1]["at"]'),
+    "ask-one-each": ("[4]", "panel", 'now_url.get(e) == u][:VK_ASK_MANY]', 'now_url.get(e) == u][:1]'),
+    "ask-cut": ("[4]", "panel", 'cut if at.get(u, 0) >= asked else "unknown"', '"unknown"'),
+    "ask-nolinks": ("[11]", "noded", 'if isinstance(g.get("links"), list):', 'if False:'),
+    "ask-halfchar": ("[11]", "noded", '[u if isinstance(u, str) and _utf8_ok(u) else "" for u in g["links"]]', 'g["links"]'),
+    "ask-row-long": ("[11]", "panel", '"SWG_PANEL_VK_ASK_ROW", 55)', '"SWG_PANEL_VK_ASK_ROW", 75)'),
+    "ask-cut-again": ("[4]", "panel", '    return {**said, **(_vk_ask(deps, dead, row, end) if dead else {})}',
+                      '    return {**said, **({u: v if v in ("alive", "dead") else "unknown" for u, v in _vk_ask(deps, dead, row, end).items()} if dead else {})}'),
+    "ask-row-alone": ("[11]", "panel", 'for i, x in _CALL_CHECKS.items() if row and x["row"]', 'for i, x in _CALL_CHECKS.items() if False and x["row"]'),
+    "ask-row-late-in": ("[11]", "panel", 'x["srv"] == srv and not x["sent"]', 'x["srv"] == srv'),
+    "ask-nocheck": ("[4]", "panel", '    return CALL_CHECK_KINDS + (("vk",) if _vk_checker(deps) else ())', '    return CALL_CHECK_KINDS'),
+    "make-unread": ("[11]", "noded", '            out["made_link"] = {', '            _ = {'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv[:-1] else ""
 
@@ -286,17 +322,54 @@ try:
 
     section("[4] the alive check")
     asked = []
-    P._vk_verdict = lambda h: asked.append(h) or "alive"
+    P._call_ask = lambda kind, key, fresh=False: asked.append((kind, key)) or "alive"
     out = P._vk_check_one({"panel_settings": {"vk_pool": []}, "roster_path": os.path.join(state, "users.json")},
-                          {"id": "t1", "url": TE[0], "dead": False})
-    check("a row's Check of a VK Teams link answers «unknown» and asks VK nothing", out.get("verdict") == "unknown" and not asked, (out, asked))
+                          {"id": "v1", "url": VK[0], "dead": False})
+    check("a row's Check of a VK link answers «unknown» and asks nothing (1.8.14: VK tells a guest nothing)", out.get("verdict") == "unknown" and not asked, (out, asked))
     ps_run = {"vk_pool": [{"id": "v1", "url": VK[0], "dead": False, "added": 1}, {"id": "t1", "url": TE[0], "dead": False, "added": 1},
                           {"id": "d1", "url": DI[0], "dead": False, "added": 1}], "vk_pool_rev": 1, "vk_check_auto": True}
     deps_run = {"panel_settings": ps_run, "roster_path": os.path.join(TMP, "run-users.json"), "panel_settings_path": os.path.join(TMP, "run-ps.json")}
     open(deps_run["roster_path"], "w").write('{"users": {}, "peers": {}}')
     asked.clear()
     P._vk_check_run(deps_run, True)
-    check("a run asks VK about the VK link only (Teams and Dion rows skipped)", asked == [VK[0].rsplit("/", 1)[-1]], asked)
+    check("a run asks each link's own provider about its code or slug: VK Teams and Dion, never VK",
+          asked == [("teams", TE[0].rsplit("/", 1)[-1]), ("dion", DI[0].rsplit("/", 1)[-1])], asked)
+
+    real_ = P._vk_checker
+    seven = ["https://vk.ru/call/join/seven-links-%02d-abcdef" % i for i in range(7)]
+    def vk_run(states, why=("",), auto=True):
+        """A run over seven VK links and one Dion room: `states` = what each wish is answered, `why` how each was cut."""
+        said_, on = [], [True]
+        def server_():                                    # a csqtt server's half: each wish answered once, in letters
+            last = ""
+            while on[0]:
+                w_ = P._call_wish_for("nA", "csqtt1").get("make_link")
+                if w_ and w_["id"] != last:
+                    i, last = len(said_), w_["id"]
+                    said_.append(len(w_["links"]))
+                    a_ = {"id": last, "states": states[i] if i < len(states) else "a" * len(w_["links"]), "err": why[i] if i < len(why) else ""}
+                    P._call_wishes_absorb({}, "nA", {"csqtt": [{"iface": "csqtt1", "store": {"made_link": a_}}]})
+                time.sleep(0.05)
+        P._vk_checker = lambda deps: ("nA", "csqtt1")
+        threading.Thread(target=server_, daemon=True).start()
+        ps_ = {"vk_pool": [{"id": "s%d" % i, "url": u, "dead": False, "added": 1} for i, u in enumerate(seven)]
+               + [{"id": "d1", "url": DI[0], "dead": False, "added": 1}], "vk_pool_rev": 1}
+        try:
+            P._vk_check_run(dict(deps_run, panel_settings=ps_), True)
+        finally:
+            P._vk_checker, on[0] = real_, False
+        return said_, [e["id"] for e in ps_["vk_pool"] if e.get("dead")], {k: v for k, v in ps_["call_check"].items() if k != "at"}
+    r_all, r_dead = vk_run([]), vk_run(["adaaa", "d"])
+    check("a run with a csqtt server that can ask: seven VK links in wishes of five and two; a dead one is asked about once more, then marked",
+          r_all == ([5, 2], [], {}) and r_dead == ([5, 1, 2], ["s1"], {}), (r_all, r_dead))
+    r_rev, r_cut = vk_run(["adaaa", "a"]), vk_run(["aduuu", "d"], ("wait",))
+    check("…alive the second time: not marked; cut short by VK: what it said counts, its part ends there and the next run goes on from there",
+          r_rev == ([5, 1, 2], [], {}) and r_cut == ([5, 1], ["s1"], {"stop": {"vk": "limited"}, "next": {"vk": "s2"}}), (r_rev, r_cut))
+    r_late = vk_run(["adaaa", ""], ("", "wait")), vk_run([""], ("account",))
+    check("…cut short while a dead one was asked about again: that one is not marked and the next run starts at it; no answer from the account ends VK's part",
+          r_late == (([5, 1], [], {"stop": {"vk": "limited"}, "next": {"vk": "s1"}}), ([5], [], {"stop": {"vk": "failed"}, "next": {"vk": "s0"}})), r_late)
+    r_most = vk_run(["ddddd", "ddddd"])
+    check("…most of them dead at once: none is marked", r_most[1] == [] and r_most[2].get("stop") == {"vk": "suspect"}, r_most)
 
     section("[5] the servers' records")
     pr_, ur_ = {"vk_hash": ""}, {"vk_links": [TE[0], VK[0], DI[0]], "vk_link": TE[0]}
@@ -318,12 +391,14 @@ try:
     VER = {"n26": "2.6.0", "nold": "2.5.3"}
     STORE = {}
     OLDNODE = [False]                    # a node whose swg-noded predates card calls: no `csqtt_gives` in its snapshot
+    ACTIVE = ["active"]
+    GIVES = [1]                          # …and what a newer one hands on: 2 = a wish for a link too (card 23)
 
     def snap(nid):
         nd = json.load(open(NODES))[nid]
         return {"hostname": nid, "generated_at": int(time.time()), "noded_version": "t", "interfaces": {}, "csqtt_lines": ["2.1", "2.5", "mrtt"],
-                "csqtt_switches": 1, "node_ips": ["203.0.113.7"], **({} if OLDNODE[0] else {"csqtt_gives": 1}),
-                "csqtt": [{"iface": i, "kind": "csqtt", "fork": "csqtt", "active": "active", "max_passwords": 500, "params": "",
+                "csqtt_switches": 1, "node_ips": ["203.0.113.7"], **({} if OLDNODE[0] else {"csqtt_gives": GIVES[0]}),
+                "csqtt": [{"iface": i, "kind": "csqtt", "fork": "csqtt", "active": ACTIVE[0], "max_passwords": 500, "params": "",
                            "listen": r_.get("listen"), "tun_addr": r_.get("tun_addr"),
                            "line": r_.get("line") or "2.1", "version": VER[nid], **({"store": STORE[(nid, i)]} if (nid, i) in STORE else {})}
                           for i, r_ in (nd.get("csqtt") or {}).items()]}
@@ -547,6 +622,225 @@ console.log(JSON.stringify(out));
     src_sub = open(FILES["sub"], encoding="utf-8").read() if not MODE else open(os.path.join(TMP, "swg-sub"), encoding="utf-8").read()
     check("…through describe() into the csqtt target (`store`)", '"tstore": _running_store(snap),' in src_sub
           and '"store": (nd.get("tstore") or {}).get(t.get("iface")) or {},' in src_sub)
+
+    section("[11] make")
+    ask = lambda **k: req("/api/calls/make", dict({"kind": "dion", "node": "n26", "iface": "csqtt1"}, **k))
+    rooms = lambda: (next((x for x in req("/api/state")[1]["data"]["nodes"] if x["id"] == "n26"), {}).get("call_rooms") or {}).get("csqtt1")
+    pool_ = lambda: req("/api/vk-pool")[1]["data"]
+    key = ("n26", "csqtt1")
+    VER["n26"], GIVES[0], acct_ = "2.6.0", 2, {"dion_account": {"state": "ok"}}
+    STORE[key] = dict(acct_); sync("n26")
+    a26, v26 = ask(), rooms()
+    VER["n26"] = "2.6.1"; STORE[key] = {}; sync("n26")
+    a_no, v_no = ask(), rooms()
+    STORE[key] = dict(acct_); GIVES[0] = 1; sync("n26")
+    a_old, v_old = ask(), rooms()
+    rep_o = sync("n26").get("csqtt1") or {}
+    GIVES[0] = 2; sync("n26")
+    check("refused before anything is asked: a 2.6.0 server, one with no Dion account (neither is offered), a node that would keep the "
+          "wish in its record (offered with its reason)",
+          [(a[0], a[1].get("code")) for a in (a26, a_no, a_old)] == [(409, "version"), (409, "account"), (409, "node_update")]
+          and v26 is None and v_no is None and v_old == {"why": "node_update"} and "make_link" not in rep_o, (a26, a_no, a_old, v26, v_no, v_old))
+    ACTIVE[0] = "failed"; sync("n26")
+    a_down, v_down = ask(), rooms()
+    ACTIVE[0] = "active"; sync("n26")
+    check("…and a server that does not run, though its store is still reported (offered as offline)",
+          (a_down[0], a_down[1].get("code")) == (409, "offline") and v_down == {"why": "offline"} and rooms() == {"why": ""}, (a_down, v_down, rooms()))
+    r0 = pool_()
+    code, r = ask()
+    w1 = (sync("n26").get("csqtt1") or {}).get("make_link") or {}
+    STORE[key] = dict(acct_, made_link={"id": "another", "url": DJ + "not-ours"})
+    w2 = (sync("n26").get("csqtt1") or {}).get("make_link")
+    check("the wish rides the node's reply, the same one every time, while the store answers another id; the screen says so",
+          code == 200 and w1.get("kind") == "dion" and len(w1.get("id") or "") == 16 and w1 == w2 and rooms() == {"why": "", "wish": "making", "uid": ""}
+          and pool_()["pool"] == r0["pool"], (code, r, w1, w2, rooms()))
+    check("…a second one for the same server is refused meanwhile", (lambda a: (a[0], a[1].get("code")))(ask()) == (409, "busy"))
+    STORE[key] = dict(acct_, made_link={"id": w1.get("id")})
+    check("…asked and not answered yet: it stays", (sync("n26").get("csqtt1") or {}).get("make_link") == w1)
+    STORE[key] = dict(acct_, made_link={"id": w1.get("id"), "url": DJ + "made-one"})
+    rep = sync("n26").get("csqtt1") or {}
+    r1 = pool_()
+    check("the room comes with a sync: at the end of the pool, its rev moved (an open editor is refused), the wish gone",
+          "make_link" not in rep and [e["url"] for e in r1["pool"]] == [e["url"] for e in r0["pool"]] + [DJ + "made-one"]
+          and r1["pool"][-1]["dead"] is False and r1["rev"] == r0["rev"] + 1 and rooms() == {"why": ""}, (rep.get("make_link"), r0, r1, rooms()))
+    sync("n26")
+    check("…once, though the store goes on saying it", len(pool_()["pool"]) == len(r1["pool"]))
+    was_ = roster()["users"][uid]["vk_links"]
+    ask(user=uid)
+    w3 = (sync("n26").get("csqtt1") or {}).get("make_link") or {}
+    STORE[key] = dict(acct_, made_link={"id": w3.get("id"), "url": DJ + "made-two"})
+    sync("n26")
+    check("a room asked for one user goes to that user, not to the pool", roster()["users"][uid]["vk_links"] == was_ + [DJ + "made-two"]
+          and len(pool_()["pool"]) == len(r1["pool"]), roster()["users"][uid]["vk_links"])
+    req("/api/users/update", {"id": uid, "vk_link": VK[5]})
+    check("«Add link» sends the typed link alone: first in the list the panel holds, a room its browser has not seen stays",
+          roster()["users"][uid]["vk_links"] == [VK[5]] + was_ + [DJ + "made-two"], roster()["users"][uid]["vk_links"])
+    req("/api/users/update", {"id": uid, "vk_links": [DJ + "full-%02d" % i for i in range(16)]})
+    a_full, a_none = ask(user=uid), ask(user="nobody")
+    check("a user with 16 rooms already, and no user, are refused before a room is made", (a_full[0], a_full[1].get("code")) == (409, "full")
+          and a_none[0] == 404 and "make_link" not in (sync("n26").get("csqtt1") or {}), (a_full, a_none))
+    raw = {"dion_account": {"state": "ok"}, "vk_account": {"state": "ok", "makes": 1}}
+    db.execute("DELETE FROM meta WHERE key = 'vk_account'")
+    db.execute("INSERT INTO meta VALUES ('vk_account', ?)", (json.dumps(raw["vk_account"]),))
+    via = dict(raw, vk_account=N._csqtt_store_meta(db).get("vk_account"))       # as the node reports it
+    STORE[key] = {"dion_account": {"state": "ok"}, "vk_account": {"state": "ok"}}; sync("n26")
+    a_mute, v_mute = ask(kind="vk"), rooms()
+    STORE[key] = {"vk_account": dict(via["vk_account"], state="failed")}; sync("n26")
+    a_bad, v_bad = ask(kind="vk"), rooms()
+    STORE[key] = {"vk_account": via["vk_account"]}; sync("n26")
+    a_dion, v_only = ask(), rooms()
+    check("a VK link: a server with a VK account that does not say it can make one is not offered for it, nor one whose account does not work; "
+          "one that says it is, a Dion account or not",
+          [(a[0], a[1].get("code")) for a in (a_mute, a_bad, a_dion)] == [(409, "version"), (409, "account"), (409, "account")]
+          and v_mute == {"why": ""} and v_bad is None and v_only == {"why": "account", "vk": ""}, (a_mute, a_bad, a_dion, v_mute, v_bad, v_only))
+    STORE[key] = dict(via); sync("n26")
+    made_vk = "https://vk.ru/call/join/made-by-the-server"
+    r2, a_vk = pool_(), ask(kind="vk")
+    w5, v_vk, a_two = (sync("n26").get("csqtt1") or {}).get("make_link") or {}, rooms(), ask()
+    STORE[key] = dict(via, made_link={"id": w5.get("id"), "url": made_vk})
+    sync("n26")
+    r3 = pool_()
+    check("…its wish says vk, holds the server for Dion's too, and the link goes to the end of the pool", a_vk[0] == 200 and w5.get("kind") == "vk"
+          and v_vk == {"why": "", "vk": "", "wish": "making", "uid": "", "kind": "vk"} and (a_two[0], a_two[1].get("code")) == (409, "busy")
+          and [e["url"] for e in r3["pool"]] == [e["url"] for e in r2["pool"]] + [made_vk] and rooms() == {"why": "", "vk": ""}, (a_vk, w5, v_vk, a_two, r2, r3, rooms()))
+    said = []
+    for err in ({"err": "account"}, {"err": "confirm"}, {"url": DJ + "not-vk"}):
+        ask(kind="vk")
+        w6 = (sync("n26").get("csqtt1") or {}).get("make_link") or {}
+        STORE[key] = dict(via, made_link=dict(err, id=w6.get("id"))); sync("n26")
+        said.append(((rooms() or {}).get("wish"), (rooms() or {}).get("kind")))
+    check("…VK's own two refusals are said as they are, and a link of another kind is no answer to it",
+          said == [("account", "vk"), ("confirm", "vk"), ("refused", "vk")] and pool_()["pool"] == r3["pool"], (said, pool_()["pool"]))
+    def wished():
+        """The next wish that rides this server's reply, {} when none comes within 4 s."""
+        for _ in range(40):
+            w_ = (sync("n26").get("csqtt1") or {}).get("make_link")
+            if w_:
+                return w_
+            time.sleep(0.1)
+        return {}
+
+    def pressed(url_):
+        """A row's Check in a thread of its own → (thread, {"r": its answer})."""
+        eid_, box_ = next(e["id"] for e in pool_()["pool"] if e["url"] == url_), {}
+        th_ = threading.Thread(target=lambda: box_.update(r=req("/api/vk-pool/check", {"id": eid_})[1].get("data") or {}))
+        th_.start()
+        return th_, box_
+
+    def answered(w_, **a_):
+        STORE[key] = dict(viac, made_link=dict(a_, id=w_.get("id"))); sync("n26")
+
+    STORE[key] = dict(via); sync("n26")
+    th, box = pressed(made_vk); th.join(20)
+    v_none = rooms()
+    db.execute("DELETE FROM meta WHERE key IN ('vk_account', 'made_link')")
+    db.executemany("INSERT INTO meta VALUES (?, ?)", [("vk_account", json.dumps(dict(raw["vk_account"], checks=1))), ("made_link", '{"id": "c1", "states": "adu", "err": "wait"}')])
+    rep_ = N._csqtt_store_meta(db)
+    db.execute("DELETE FROM meta WHERE key = 'made_link'")
+    check("the check of VK links: a server that does not say it can is not asked; the node hands up that it can, and its answer by letters",
+          box.get("r", {}).get("verdict") == "unknown" and "check" not in v_none and (rep_.get("vk_account") or {}).get("checks") == 1
+          and rep_.get("made_link") == {"id": "c1", "states": "adu", "err": "wait"}, (box, v_none, rep_))
+    viac = dict(raw, vk_account={"state": "ok", "makes": 1, "checks": 1})
+    STORE[key] = dict(viac); sync("n26")
+    v_can = rooms()
+    th, box = pressed(made_vk); w7 = wished(); answered(w7, states="d"); w8 = wished(); answered(w8, states="d"); th.join(20)
+    dead_ = next(e for e in pool_()["pool"] if e["url"] == made_vk)
+    check("…one that says so is: a row's Check sends the link, a dead answer is asked for twice and marks it", v_can.get("check") == 1
+          and w7.get("kind") == w8.get("kind") == "vk-check" and w7.get("links") == w8.get("links") == [made_vk] and w7["id"] != w8["id"]
+          and box.get("r", {}).get("marked") is True and dead_.get("dead_by") == "check", (v_can, w7, w8, box, dead_))
+    th, box = pressed(made_vk); w9 = wished(); answered(w9, states="a"); th.join(20)
+    th, box2 = pressed(made_vk); w10 = wished(); answered(w10, err="wait"); th.join(20)
+    th, box3 = pressed(made_vk); w11 = wished(); answered(w11, err="confirm"); th.join(20)
+    check("…a live answer brings it back; VK's limit is said as one, another refusal is no clear answer, and neither marks it",
+          box.get("r", {}).get("revived") is True and box2.get("r", {}).get("verdict") == "limited" and box3.get("r", {}).get("verdict") == "unknown"
+          and not next(e for e in pool_()["pool"] if e["url"] == made_vk)["dead"], (box, box2, box3))
+    th, box = pressed(made_vk); w12 = wished()
+    made_ = ask(kind="vk"); w13 = wished()
+    answered(w13, err="account"); w14 = wished(); v_said = rooms()
+    answered(w14, states="a"); th.join(20)
+    w15 = (sync("n26").get("csqtt1") or {}).get("make_link")
+    check("…a link being made goes before a check, the check comes back after it, what became of the link stays said, and the link is never asked for again",
+          made_[0] == 200 and w12.get("kind") == "vk-check" and w13.get("kind") == "vk" and w14 == w12 and v_said.get("wish") == "account"
+          and v_said.get("kind") == "vk" and box.get("r", {}).get("verdict") == "alive" and w15 is None, (w12, made_, w13, w14, v_said, box, w15))
+    P._CALL_CHECKS.update(run={"srv": ("nA", "csqtt1"), "links": ["r"], "row": False, "sent": False, "at": time.time() - 9},
+                          row={"srv": ("nA", "csqtt1"), "links": ["p"], "row": True, "sent": False, "at": time.time()})
+    first_ = P._call_wish_for("nA", "csqtt1")
+    P._csqtt_gives_drop("nA", "csqtt1")
+    check("…a row's before a run's; a deleted server's are forgotten", first_ == {"make_link": {"id": "row", "kind": "vk-check", "links": ["p"]}}
+          and not P._CALL_CHECKS, (first_, P._CALL_CHECKS))
+    # what a real server wrote to its store for such wishes (tests/fixtures/csqtt_vk_check.json: csqtt dev fa9840c, its own check code, VK
+    # alone a stand-in), read by the node and said by the panel; the wish's id alone is put in
+    real_ck = json.load(open(os.path.join(ROOT, "tests", "fixtures", "csqtt_vk_check.json"), encoding="utf-8"))["cases"]
+
+    def stored(case_, id_):
+        db.execute("DELETE FROM meta WHERE key IN ('vk_account', 'made_link')")
+        db.executemany("INSERT INTO meta VALUES (?, ?)", [(k_, v_.replace('"id":"%s"' % case_["wish"]["id"], '"id":"%s"' % id_)) for k_, v_ in case_["meta"]])
+        STORE[key] = N._csqtt_store_meta(db)
+
+    got_, sent_ = [], []
+    for c_ in real_ck:
+        box, w_, real_pick = {}, {}, P._vk_checker          # two links in one wish are a run's: the panel's functions in this process
+        P._vk_checker = lambda deps: ("nA", "csqtt1")
+        th = threading.Thread(target=lambda: box.update(r=P._vk_ask({}, c_["wish"]["links"], len(c_["wish"]["links"]) == 1, time.monotonic() + 10)))
+        th.start()
+        while not w_ and th.is_alive():
+            w_ = P._call_wish_for("nA", "csqtt1").get("make_link") or {}
+        stored(c_, w_.get("id")); P._call_wishes_absorb({}, "nA", {"csqtt": [{"iface": "csqtt1", "store": STORE[key]}]}); th.join(20)
+        P._vk_checker = real_pick
+        file_ = json.loads(N._csqtt_desired_body({"iface": "csqtt1", "line": "2.5", "passwords": {}, "make_link": w_})).get("make_link")
+        sent_.append(dict(file_, id="") == dict(c_["wish"], id="")); got_.append(list(box["r"].values()))
+    check("…the node writes the panel's wish to the server's file as a real csqtt server took it, and its own answers read: no account, alive and dead, alive, cut short, VK's pause",
+          all(sent_) and got_ == [["unknown"], ["alive", "dead"], ["alive"], ["dead", "limited"], ["limited"]],
+          (sent_, got_, real_ck))
+    STORE[key] = dict(viac); sync("n26")
+    th, box = pressed(made_vk); stored(real_ck[2], wished().get("id")); sync("n26"); th.join(20)
+    v_real = rooms()
+    th, box2 = pressed(made_vk); stored(real_ck[4], wished().get("id")); sync("n26"); th.join(20)
+    check("…at a row's Check too, and the server's own account row offers the check", box.get("r", {}).get("verdict") == "alive"
+          and box2.get("r", {}).get("verdict") == "limited" and (v_real or {}).get("check") == 1, (box, box2, v_real))
+    db.execute("DELETE FROM meta WHERE key = 'made_link'")
+    half_ = N._csqtt_desired_body({"iface": "csqtt1", "line": "2.5", "passwords": {}, "make_link": {"id": "h", "kind": "vk-check", "links": ["a?" + chr(0xD83D), "b"]}})
+    check("…a link cut inside a character keeps its place and never reaches the server's file, which would be refused whole; a row answers before nginx gives up",
+          json.loads(half_).get("make_link") == {"id": "h", "kind": "vk-check", "links": ["", "b"]} and P.VK_ASK_ROW < 60, (half_, P.VK_ASK_ROW))
+    STORE[key] = dict(viac); sync("n26")
+    P._vk_checker, rows_ = (lambda deps: ("nA", "csqtt1")), {}
+    def row_(u):
+        t_ = threading.Thread(target=lambda: rows_.update(P._vk_ask({}, [u], True, time.monotonic() + 10))); t_.start(); return t_
+    def says_(w_, s_): P._call_wishes_absorb({}, "nA", {"csqtt": [{"iface": "csqtt1", "store": {"made_link": {"id": w_.get("id"), "states": s_}}}]})
+    ts_ = [row_("r1")]; time.sleep(0.2); wa = P._call_wish_for("nA", "csqtt1")["make_link"]; wa = dict(wa, links=list(wa["links"]))
+    ts_ += [row_("r2")]; time.sleep(0.2); ts_ += [row_("r3")]; time.sleep(0.2); wa2 = P._call_wish_for("nA", "csqtt1")["make_link"]
+    says_(wa, "a"); wb = P._call_wish_for("nA", "csqtt1").get("make_link") or {}; says_(wb, "da"); [t_.join(20) for t_ in ts_]
+    P._vk_checker = real_
+    check("…rows pressed while another is under way share the next wish, and each gets its own answer", wa["links"] == wa2["links"] == ["r1"]
+          and wb.get("links") == ["r2", "r3"] and rows_ == {"r1": "alive", "r2": "dead", "r3": "alive"} and not P._CALL_CHECKS, (wa, wa2, wb, rows_, P._CALL_CHECKS))
+    said = []
+    for err in ("sign_in", "wait", "a word of a later server"):
+        ask()
+        w4 = (sync("n26").get("csqtt1") or {}).get("make_link") or {}
+        STORE[key] = dict(acct_, made_link={"id": w4.get("id"), "err": err})
+        said.append(("make_link" in (sync("n26").get("csqtt1") or {}), (rooms() or {}).get("wish")))
+    check("a refusal ends the wish and is said, a word this panel does not know as «refused»; the next press goes through",
+          said == [(False, "sign_in"), (False, "wait"), (False, "refused")] and ask()[0] == 200, said)
+    P._CALL_WISHES[("nA", "csqtt1")] = {"id": "w", "kind": "dion", "uid": "", "at": time.time() - P.CALL_WISH_WAIT + 30}
+    fresh = P._call_wish_for("nA", "csqtt1")
+    P._CALL_WISHES[("nA", "csqtt1")]["at"] -= 60
+    late = (P._call_wish_for("nA", "csqtt1"), P._call_wish_state(P._CALL_WISHES[("nA", "csqtt1")]))
+    P._csqtt_gives_drop("nA", "csqtt1")
+    check("a wish nobody takes within CALL_WISH_WAIT is sent no more and reads «late»; a deleted server's is forgotten",
+          fresh == {"make_link": {"id": "w", "kind": "dion"}} and late == ({}, "late") and ("nA", "csqtt1") not in P._CALL_WISHES, (fresh, late))
+    hold_ = P._call_paced
+    P._call_paced = lambda f: (P._RESTORE.__setitem__("phase", "going"), (TE[0], ""))[1]      # an owner says yes to a restore while VK is asked
+    dp_ = {"roster_path": os.path.join(TMP, "r-users.json"), "panel_settings": {}, "panel_settings_path": os.path.join(TMP, "r-ps.json")}
+    a_rst = P._call_make(dp_, {"kind": "teams"})
+    P._call_paced = hold_; P._RESTORE.pop("phase", None)
+    check("a restore said yes to while VK was asked: refused with the panel's own words, the link is written nowhere",
+          (a_rst[0], a_rst[1].get("code")) == (409, "restoring") and not dp_["panel_settings"] and not os.path.exists(dp_["panel_settings_path"]), (a_rst, dp_))
+    wi = {"iface": "csqtt1", "line": "2.5", "passwords": {}, "make_link": {"id": "w1", "kind": "dion"}}
+    N._csqtt_save({"csqtt1": wi})
+    db.execute("INSERT INTO meta VALUES ('made_link', ?)", (json.dumps({"id": "w1", "url": DJ + "made-one", "more": 1}),))
+    check("the node: the wish is in desired.json and never in its record; the store's answer is in its report",
+          json.loads(N._csqtt_desired_body(wi)).get("make_link") == {"id": "w1", "kind": "dion"} and "make_link" not in open(N.CSQTT_RECORD).read()
+          and N._csqtt_store_meta(db).get("made_link") == {"id": "w1", "url": DJ + "made-one"}, N._csqtt_store_meta(db).get("made_link"))
 except Exception as exc:          # a crash is its section's FAIL: the verdict below still runs
     import traceback
     traceback.print_exc()

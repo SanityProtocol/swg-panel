@@ -32,7 +32,7 @@ today csqtt-2.5.1) — until then a stand-in line played 2.5 — and the node's 
   [13] app routing  /api/csqtt/set on a 2.5 server stores the validated rule (normalised), refuses a bad one leaving the
                  stored rule, removes it on an all-defaults one; a switch to 2.1 drops it and a 2.1 server stores none
   S13a (2026-10-28):
-  [14] 2.5.3     the 2.5 line lists 2.6.0 first (1.8.13), then 2.5.3, 2.5.1-2 and 2.5.1 for a rollback, 2.5.2 not at all; a 2.5
+  [14] 2.5.3     the 2.5 line lists 2.6.1 first (1.8.14), then 2.6.0, 2.5.3, 2.5.1-2 and 2.5.1 for a rollback, 2.5.2 not at all; a 2.5
                  server with no hold, on a node that does not write 2.6's protections, is asked for 2.5.3, a hold on 2.5.1-2 takes it back there, and 2.1's reply is as before
   [15] address   2.5.3 does not start on a host number in .2–.250: a 2.5 server stored on one (typed, switched from 2.1,
                  already there) is SENT .1 of its /24 and keeps its record as typed (operator, 2026-10-29); .0 .1 .251 are sent
@@ -92,7 +92,8 @@ PLANTS = {
     "arclear": ("[13]", "                else:\n                    inst.pop(\"app_routing\", None)\n", "                else:\n                    pass\n"),
     "ar21": ("[13]", "            inst.pop(\"app_routing\", None)            # 2.1 has no App routing", "            pass                                     # 2.1 has no App routing"),
     "list253": (("[3]", "[14]", "[16]"), "(\"2.6.0\", \"csqtt-2.6.0\"), (\"2.5.3\", \"csqtt-2.5.3\"), ", "(\"2.6.0\", \"csqtt-2.6.0\"), "),
-    "list260": (("[14]", "[18]"), "\"2.5\": [(\"2.6.0\", \"csqtt-2.6.0\"), ", "\"2.5\": ["),
+    "list26x": (("[14]", "[18]"), "\"2.5\": [(\"2.6.1\", \"csqtt-2.6.1\"), (\"2.6.0\", \"csqtt-2.6.0\"), ", "\"2.5\": ["),
+    "list261": ("[14]", "\"2.5\": [(\"2.6.1\", \"csqtt-2.6.1\"), ", "\"2.5\": ["),
     "linename": ("[18]", "    return \"MRTT\" if line == \"mrtt\" else \"csqtt \" + _csqtt_line_names().get(line, str(line))", "    return \"MRTT\" if line == \"mrtt\" else \"csqtt \" + str(line)"),
     "listroll": ("[14]", "(\"2.5.3\", \"csqtt-2.5.3\"), (\"2.5.1-2\", \"csqtt-2.5.1-2\"), ", "(\"2.5.3\", \"csqtt-2.5.3\"), "),
     "tunbad": (("[15]", "[16]"), "    if len(octs) == 4 and octs[3].isdigit() and 2 <= int(octs[3]) <= 250:", "    if False:"),
@@ -372,8 +373,8 @@ try:
 
     section("[14] csqtt 2.5.3 on the 2.5 line")
     vs = [v for v, _ in P.CSQTT_LINES["2.5"]]
-    check("2.6.0 first, then 2.5.3; 2.5.1-2 and 2.5.1 kept for a rollback", vs == ["2.6.0", "2.5.3", "2.5.1-2", "2.5.1"], vs)
-    check("2.6.0 resolves to its release", P._csqtt_tag_for("2.6.0") == "csqtt-2.6.0", P._csqtt_tag_for("2.6.0"))
+    check("2.6.1 first, then 2.6.0 and 2.5.3; 2.5.1-2 and 2.5.1 kept for a rollback", vs == ["2.6.1", "2.6.0", "2.5.3", "2.5.1-2", "2.5.1"], vs)
+    check("2.6.1 and 2.6.0 resolve to their releases", [P._csqtt_tag_for(v) for v in ("2.6.1", "2.6.0")] == ["csqtt-2.6.1", "csqtt-2.6.0"], vs)
     check("2.5.2 is not listed (2.5.3 is the same server)", "2.5.2" not in vs, vs)
     check("2.5.3 resolves to its release", P._csqtt_tag_for("2.5.3") == "csqtt-2.5.3", P._csqtt_tag_for("2.5.3"))
     put_csqtt("nnew", "csqtt30", dict(C1, tun_addr="10.66.130.1/24", listen="0.0.0.0:46300", line="2.5"))

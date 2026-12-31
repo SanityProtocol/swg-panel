@@ -1,0 +1,102 @@
+{
+ "about": "The rows `vk_account` and `made_link` as a csqtt server wrote them to its store for the panel's wish to check VK links: csqtt dev fa9840c, its own code from desired.json's wish to csqtt.db; VK alone was the server's own test stand-in. Links and accounts are invented.",
+ "cases": [
+  {
+   "meta": [
+    [
+     "made_link",
+     "{\"id\":\"c0\",\"err\":\"account\"}"
+    ],
+    [
+     "vk_account",
+     "{\"checks\":1,\"guests\":\"ok\",\"makes\":1,\"state\":\"none\"}"
+    ]
+   ],
+   "wish": {
+    "id": "c0",
+    "kind": "vk-check",
+    "links": [
+     "https://vk.ru/call/join/made-by-the-server"
+    ]
+   }
+  },
+  {
+   "meta": [
+    [
+     "made_link",
+     "{\"id\":\"c1\",\"states\":\"ad\"}"
+    ],
+    [
+     "vk_account",
+     "{\"checks\":1,\"guests\":\"ok\",\"makes\":1,\"state\":\"ok\",\"user_id\":\"777\"}"
+    ]
+   ],
+   "wish": {
+    "id": "c1",
+    "kind": "vk-check",
+    "links": [
+     "https://vk.ru/call/join/made-by-the-server",
+     "https://vk.ru/call/join/invented-0123456789"
+    ]
+   }
+  },
+  {
+   "meta": [
+    [
+     "made_link",
+     "{\"id\":\"c2\",\"states\":\"a\"}"
+    ],
+    [
+     "vk_account",
+     "{\"checks\":1,\"guests\":\"ok\",\"makes\":1,\"state\":\"ok\",\"user_id\":\"777\"}"
+    ]
+   ],
+   "wish": {
+    "id": "c2",
+    "kind": "vk-check",
+    "links": [
+     "https://vk.ru/call/join/made-by-the-server"
+    ]
+   }
+  },
+  {
+   "meta": [
+    [
+     "made_link",
+     "{\"id\":\"c3\",\"states\":\"du\",\"err\":\"wait\"}"
+    ],
+    [
+     "vk_account",
+     "{\"checks\":1,\"guests\":\"ok\",\"makes\":1,\"state\":\"ok\",\"user_id\":\"777\"}"
+    ]
+   ],
+   "wish": {
+    "id": "c3",
+    "kind": "vk-check",
+    "links": [
+     "https://vk.ru/call/join/made-by-the-server",
+     "https://vk.ru/call/join/invented-0123456789"
+    ]
+   }
+  },
+  {
+   "meta": [
+    [
+     "made_link",
+     "{\"id\":\"c4\",\"err\":\"wait\"}"
+    ],
+    [
+     "vk_account",
+     "{\"checks\":1,\"guests\":\"ok\",\"makes\":1,\"state\":\"ok\",\"user_id\":\"777\"}"
+    ]
+   ],
+   "wish": {
+    "id": "c4",
+    "kind": "vk-check",
+    "links": [
+     "https://vk.ru/call/join/made-by-the-server"
+    ]
+   }
+  }
+ ]
+}

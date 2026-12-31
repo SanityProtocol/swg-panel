@@ -17,9 +17,11 @@ refuses to mint a login from one, and a re-install with no login to keep generat
       as before; a login file that exists → untouched
   [8] install-docker.sh: a login file that is GONE is a new login even when the certificate is reused (REUSE_TLS) — the
       summary shows it and it leaves .env; a login file that exists is kept (round 9b, the recovery re-install)
+  [9] install-docker.sh: a PANEL_PASSWORD that came in exported reaches the first start as it is, and not the container
+      re-created once .env has let it go (1.8.14)
 
 Run: python3 tests/docker_env_password_selftest.py          (0 = pass)
-     --perturb   six plants (no forget after the install; a verification that always passes, or passes with no login
+     --perturb   eight plants (the export kept, or dropped before the first start; no forget after the install; a verification that always passes, or passes with no login
                  file; the entrypoint mints from a placeholder; a placeholder kept as the password; a lost login file under a
                  reused certificate not called a new login) — each turns its own check red
 """
@@ -44,6 +46,8 @@ PLANTS = [
      "[8] a login file that is GONE is a new login even when the certificate is reused"),
     ("keep-placeholder", "IDOCK", '  [ "$KEEP_AUTH" != yes ] && docker_pw_placeholder "$PANEL_PASSWORD" && PANEL_PASSWORD="$(rand_pw)"\n', "\n",
      "[5] a placeholder with no login kept → a NEW password"),
+    ("exported", "IDOCK", "  export -n PANEL_PASSWORD\n", "", "[9] an EXPORTED PANEL_PASSWORD is not handed to the container re-created without it"),
+    ("too-early", "IDOCK", 'PANEL_USER="${PANEL_USER:-admin}"\n', 'export -n PANEL_PASSWORD\nPANEL_USER="${PANEL_USER:-admin}"\n', "[9] …and stays in the environment until then"),
 ]
 if "--perturb" in sys.argv:
     bad = 0
@@ -131,6 +135,19 @@ i_fg = IDOCK.find('  docker_env_forget_password "$INSTALL_DIR" 90\n', i_fg) if i
 i_sum = IDOCK.find('\nprint_summary "$(')
 check("[4] install-docker.sh forgets it after compose up, for a login this run applied, before the summary",
       0 < i_up < i_fg < i_sum, (i_up, i_fg, i_sum))
+
+# [9] the block that lets the password go, run with it EXPORTED and a compose that prints what it is handed
+i9 = IDOCK.index('if [ "${NEW_LOGIN:-no}" = yes ] && ! $DRYRUN; then\n  _pw_was='); j9 = IDOCK.index("\nfi\n", i9) + 4
+d9 = tempfile.mkdtemp(); ODD = "Pa$word1 #x"
+open(d9 + "/.env", "w").write("PANEL_PASSWORD=" + ODD + "\n"); open(d9 + "/compose", "w").write('echo "UP [${PANEL_PASSWORD-none}]" >> "%s/ups"\n' % d9)
+r9 = subprocess.run(["bash", "-c", 'info(){ :; }; warn(){ echo "WARN $*"; }; docker_env_forget_password(){ echo "PANEL_PASSWORD=(preserved)" > "$1/.env"; }\n'
+                     'DRYRUN=false; NEW_LOGIN=yes; PROFILE=host; INSTALL_DIR=%s; COMPOSE="bash %s/compose"\n%s\necho "SHELL=$PANEL_PASSWORD"' % (d9, d9, IDOCK[i9:j9])],
+                    env=dict(os.environ, PANEL_PASSWORD=ODD), capture_output=True, text=True, timeout=60)
+ups9 = open(d9 + "/ups").read() if os.path.exists(d9 + "/ups") else ""
+check("[9] an EXPORTED PANEL_PASSWORD is not handed to the container re-created without it (compose takes the environment over .env)",
+      ups9 == "UP [none]\n" and r9.stdout == "SHELL=" + ODD + "\n", (ups9, r9.stdout, r9.stderr))
+_exp = [m.start() for m in re.finditer(r"^\s*(?:export -n|declare \+x|unset) PANEL_PASSWORD", IDOCK, re.M)]
+check("[9] …and stays in the environment until then: compose reads a $ or a # in .env's line its own way", len(_exp) == 1 and i9 < _exp[0] < j9, _exp)
 
 m = re.search(r'\n  \[ -z "\$PANEL_PASSWORD" \] && PANEL_PASSWORD="\$\(rand_pw\)".*?\n(.*?)\n  return 0', IDOCK, re.S)
 tail = (m.group(0) if m else "").replace("\n  return 0", "")

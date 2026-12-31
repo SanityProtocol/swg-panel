@@ -17,11 +17,19 @@ gone now — the panel judges, the sheet reports.
       a ReferenceError, so a valid title, ExecStart-params or listen-port Save made no POST, said nothing and stored nothing):
       a title with a control character is sent, refused, and the sheet stays with the panel's sentence and the edit; valid
       ExecStart params are sent, stored, and the sheet closes — no page exception on either
+  [6] the csqtt manage sheet on a server whose devices use MRTT calls from the server: a new port asks a second time (the panel's
+      409 mrtt_calls_move). «No» stores nothing and lands on the sheet with the port as typed; so does a refusal after «yes»;
+      «yes» sends it confirmed and the panel stores it. The first question is gone as soon as the save is sent, so nothing pressed
+      while the panel thinks can close the sheet. The interface sheet's version question goes the same way
+  [7] a turn server's host can be «Auto» (1.8.14): first in the list and chosen when a server is created, with the address it gives
+      now and the sentence about a change; on the manage sheets choosing it stores the mark, a title edit keeps it, an address of
+      one's own takes it off — WDTT, csqtt and a vk-turn-proxy
 
 Needs google-chrome (or $CHROME). A missing browser is a FAIL, never a skip.
 Run: python3 tests/spa_sheet_refusal_selftest.py      (0 = pass)
      --perturb-<name>  serves a copy of the SPA with one fix undone and expects RED: iface-close | link-close | err-slot |
-                       wdtt-busy | csqtt-busy
+                       wdtt-busy | csqtt-busy | calls-unasked | question-stays | question-stays-edit | auto-last |
+                       auto-unchosen | auto-unsaved | auto-title | auto-silent | auto-fixed | auto-lan
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -62,7 +70,18 @@ PERTURBATIONS = {   # the served SPA with one fix undone
     "wdtt-busy": ("js/turn.js", "  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);   // sheetSend holds Save while it sends (q189 F22)\n"
                                 "  // RAW-IP mode", "  const [msg, setMsg] = useState(null); const busy = false;\n  // RAW-IP mode"),
     "csqtt-busy": ("js/turn.js", "  const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);   // sheetSend holds Save while it sends (q189 F22)\n"
-                                 "  const newListen = (ipPickerVal(", "  const [msg, setMsg] = useState(null); const busy = false;\n  const newListen = (ipPickerVal("),
+                                 "\n  // ── Server ──", "  const [msg, setMsg] = useState(null); const busy = false;\n\n  // ── Server ──"),
+    "calls-unasked": ("js/turn.js", "mcSend(b => api.csqttSet(b), { node, iface, ...body })", "(b => api.csqttSet(b))({ node, iface, ...body })"),
+    "question-stays": ("js/turn.js", "const go = () => { closeModal(); return doSave(); };", "const go = () => doSave();"),
+    # 1.8.14, «Auto»: last in the list; not chosen on a new server; chosen, but Save sends the title alone; lost by a title edit; no word about a change
+    "auto-last": ("js/ui.js", "      ...(auto ? [{ value: HOST_AUTO, label: auto }] : []),\n      ...(ips || []).filter(ip => !isPrivIp(ip)).map(ip => ({ value: ip, label: ip })),\n",
+                  "      ...(ips || []).filter(ip => !isPrivIp(ip)).map(ip => ({ value: ip, label: ip })),\n      ...(auto ? [{ value: HOST_AUTO, label: auto }] : []),\n"),
+    "auto-unchosen": ("js/iface.js", 'turnHostInit(node, (nrec.endpoint_hosts || [])[0])', 'ips[0]'),
+    "auto-unsaved": ("js/turn.js", "...(!has || endpointDirty || autoDirty ? {", "...(!has || endpointDirty ? {"),
+    "auto-title": ("js/turn.js", "host_auto: !!cfg.host_auto, wg_port: wgPort, fork, title:", "host_auto: false, wg_port: wgPort, fork, title:"),
+    "auto-lan": ("js/turn.js", "(turnDialFallback(node) || !named ||", "(true || !named ||"),
+    "auto-fixed": ("js/turn.js", "_v4(at) && !n.endpoint_host_auto &&", "false && !n.endpoint_host_auto &&"),
+    "auto-silent": ("js/turn.js", "  if (!auto) return own;\n", "  return own;\n"),
 }
 WEB = ROOT
 if PERTURB:
@@ -92,11 +111,11 @@ SENDS = {   # the sheet → its send, which must go through sheetSend
     "mesh-link sheet": ("iface.js", "sheetSend(() => api.connectionUpdate({"),
     "turn-proxy sheet (title)": ("turn.js", "sheetSend(() => api.turnTitle({"),
     "WDTT sheets (manage, title, edit)": ("turn.js", "sheetSend(() => api.wdttSet({"),
-    "csqtt sheets (manage, title, edit)": ("turn.js", "sheetSend(() => api.csqttSet({"),
+    "csqtt server's window, MRTT calls' question inside the send": ("turn.js", "sheetSend(() => mcSend(b => api.csqttSet(b), { node, iface, ...body })"),
     "user editor": ("peer-ui.js", "sheetSend(() => api.userUpdate({"),
     "node settings sheet": ("sheets-crud.js", "sheetSend(() => api.nodeUpdate({"),
 }
-WANT = {"WDTT sheets (manage, title, edit)": 3, "csqtt sheets (manage, title, edit)": 3}
+WANT = {"WDTT sheets (manage, title, edit)": 3, "csqtt sheets (manage, title)": 1}
 for name, (f, needle) in SENDS.items():
     check("[4] %s sends through sheetSend (%d×)" % (name, WANT.get(name, 1)), SRC[f].count(needle) == WANT.get(name, 1), SRC[f].count(needle))
 OLD = [   # the shapes that closed first
@@ -330,8 +349,8 @@ try:
             const b = save(); const enabled = !!b && !b.disabled; if (enabled) b.click();
             await settled();
             sh = sheet();
-            const ti = sh && fieldRx(sh, /^Title/), pa = sh && fieldRx(sh, /ExecStart/);
-            return { enabled, open: !!sh && /proxy/.test((sh.querySelector('h3') || {}).textContent || ''),
+            const ti = sh && fieldRx(sh, /^Title/), pa = sh && fieldRx(sh, /ExecStart|Extra flags/);
+            return { enabled, open: !!sh && /proxy|^csqtt1|^gate/.test((sh.querySelector('h3') || {}).textContent || ''),
                      msg: sh ? [...sh.querySelectorAll('.formmsg.err')].map(e => e.textContent.trim()) : [],
                      title: ti ? ti.querySelector('input').value : null, params: pa ? (pa.querySelector('input, textarea') || {}).value : null,
                      posts: calls.filter(c => c.method === 'POST').map(c => [c.url.replace(/^.*?(\/api\/)/, '/api/'), c.status]) };
@@ -341,7 +360,7 @@ try:
                for e in br.events[n0:] if e.get("method") == "Runtime.exceptionThrown" and e.get("sessionId") == tab.s]
         return o, exc
     SET_TITLE = "const t = fieldRx(sh, /^Title/); typeInto(t.querySelector('input'), 'gate\\u0001title');"
-    SET_PARAMS = ("disc(/Server parameters/); await sleep(500); sh = sheet(); const p = fieldRx(sh, /ExecStart/); "
+    SET_PARAMS = ("const adv = sheet().querySelector('.gs-i[data-g=\"adv\"]'); if (adv) adv.click(); else disc(/Server parameters/); await sleep(500); sh = sheet(); const p = fieldRx(sh, /ExecStart|Extra flags/); "
                   "const pi = p.querySelector('input, textarea'); const d = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(pi), 'value'); "
                   "d.set.call(pi, '-v'); pi.dispatchEvent(new Event('input', { bubbles: true }));")
     def s5():
@@ -361,6 +380,155 @@ try:
                   [o.get("open"), nodes()[A["id"]][key][iface].get("params"), exc])
             close_all(t5)
     guarded("[5]", s5)
+    # ── [6] a new port on a server whose devices use MRTT calls from the server ─────────────────────────────────────
+    print("\n[6] the csqtt manage sheet: the port of a server whose links carry calls from the server")
+    def s6():
+        EXTRA.update(csqtt_lines=["2.1", "2.5"]); sync()
+        t6 = open_app("en")
+        def port_round(port, answer, then=0):
+            """Type a port, Save, «Apply change», then `answer` the second question. The panel's 409 is given here (what makes it
+            is tests/mrtt_calls_panel_selftest.py's); a confirmed send goes to the real panel, or is refused with `then`."""
+            n0 = len(br.events)
+            o = t6.ev("(async () => {" + HELP + r"""
+              const top = () => [...document.querySelectorAll('.overlay.show .sheet')].pop();      // questions stand over the sheet
+              const press = () => top().querySelector('.sheet-foot .btn-primary').click();
+              const sent = []; const of = window.fetch, js = (o, s) => new Response(JSON.stringify(o), { status: s, headers: { 'Content-Type': 'application/json' } });
+              window.fetch = function (u, opt) {
+                if (!/\/api\/csqtt\/set/.test(String(u))) return of.apply(this, arguments);
+                const b = JSON.parse(opt.body); sent.push([b.listen, b.confirm_calls === true]);
+                if (b.confirm_calls !== true) return sleep(1500).then(() => js({ ok: false, error: 'This changes how devices get their calls', code: 'mrtt_calls_move', data: { to: 0, off: 0, cut: 2, names: ['Anna / phone', 'Oleg / phone'] } }, 409));
+                return %d ? Promise.resolve(js({ ok: false, error: 'refused for the test' }, 400)) : of.apply(this, arguments); };
+              const head = () => ((top() || document).querySelector('h3') || {}).textContent || '';
+              const until = async re => { for (let i = 0; i < 100 && !re.test(head()); i++) await sleep(100); await sleep(700); return head(); };
+              try {
+                document.querySelector('.ifcard.tp[data-rid="csqtt:csqtt1"]').click(); await until(/^csqtt1/);
+                typeInto(field(top(), 'Listen port').querySelector('input'), %s); await sleep(300);
+                press(); const q1 = await until(/endpoint or port/);
+                press(); await sleep(700); const during = head(), sv = top() && top().querySelector('.sheet-foot .btn-primary'), held = !!sv && sv.disabled;
+                if (/endpoint or port/.test(during)) top().querySelector('.sheet-foot .btn-dismiss').click();      // pressed while the panel thinks
+                const q2 = await until(/Save the change/), says = top() ? top().textContent : '';
+                if (/Save the change/.test(q2)) { if (%s) press(); else top().querySelector('.sheet-foot .btn-dismiss').click(); }
+                for (let i = 0; i < 60; i++) { await sleep(150); if (!top() || (/^csqtt1/.test(head()) && top().querySelector('.formmsg.err'))) break; }
+                const sh = top(), f = sh && field(sh, 'Listen port');
+                return { q1, during, held, q2, names: /Anna \/ phone; Oleg \/ phone/.test(says), sent, now: head(), open: !!sh, port: f ? f.querySelector('input').value : null,
+                         msg: sh ? [...sh.querySelectorAll('.formmsg.err')].map(e => e.textContent.trim()) : [] };
+              } finally { window.fetch = of; }
+            })()""" % (then, json.dumps(port), json.dumps(answer)), timeout=60)
+            exc = [e for e in br.events[n0:] if e.get("method") == "Runtime.exceptionThrown" and e.get("sessionId") == t6.s]
+            return o, len(exc)
+        was = nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"]; new = was.rsplit(":", 1)[0] + ":56012"
+        o, exc = port_round("56012", False)
+        check("[6] the second question comes, with who is meant", "Save the change?" in o.get("q2", "") and o.get("names") is True and not exc, [o, exc])
+        check("[6] …the first is gone while the save is under way, and the sheet's Save is held", "endpoint" in o.get("q1", "") and "csqtt1" in o.get("during", "") and o.get("held") is True, o)
+        check("[6] «no» sends nothing more and stores nothing", o.get("sent") == [[new, False]] and nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"] == was, o)
+        check("[6] …and lands on the sheet, the port as typed", "csqtt1" in o.get("now", "") and o.get("port") == "56012" and o.get("msg") == ["Nothing was changed."], o)
+        close_all(t6)
+        o, exc = port_round("56012", True, 400)
+        check("[6] a refusal after «yes» lands on the sheet too", "csqtt1" in o.get("now", "") and o.get("port") == "56012" and o.get("msg") == ["refused for the test"] and not exc, [o, exc])
+        close_all(t6)
+        o, exc = port_round("56012", True)
+        check("[6] «yes» sends it confirmed, the panel stores it and every window closes", o.get("sent") == [[new, False], [new, True]]
+              and o.get("open") is False and nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"] == new and not exc, [o, nodes()[A["id"]]["csqtt"]["csqtt1"]["listen"], exc])
+        close_all(t6)
+        o = t6.ev("(async () => {" + HELP + r"""
+          const U = await %s('ui'), Tn = await %s('turn'), { h } = await import('preact');
+          const top = () => [...document.querySelectorAll('.overlay.show .sheet')].pop(), head = () => ((top() || document).querySelector('h3') || {}).textContent || '';
+          const until = async re => { for (let i = 0; i < 100 && !re.test(head()); i++) await sleep(100); await sleep(700); return head(); };
+          const press = () => top().querySelector('.sheet-foot .btn-primary').click();
+          let sent = 0; const of = window.fetch;
+          window.fetch = function (u) { if (!/\/api\/csqtt\/set/.test(String(u))) return of.apply(this, arguments);
+            sent++; return Promise.resolve(new Response(JSON.stringify({ ok: false, error: 'This changes how devices get their calls', code: 'mrtt_calls_move', data: { to: 0, off: 0, cut: 2, names: [] } }), { status: 409, headers: { 'Content-Type': 'application/json' } })); };
+          try {
+            U.openModal(h(Tn.CsqttServerSheet, { node: %s, iface: 'csqtt1' })); await until(/^csqtt1/);
+            field(top(), 'Version').querySelector('.ddbtn').click(); await sleep(400);
+            [...document.querySelectorAll('.ddpop .ddopt')].find(b => !/2\.1/.test(b.textContent)).click(); await sleep(400);
+            press(); const q1 = await until(/^Switch to/);
+            press(); const q2 = await until(/Save the change/);
+            if (/Save the change/.test(q2)) top().querySelector('.sheet-foot .btn-dismiss').click();
+            await sleep(900);
+            return { q1, q2, sent, now: head(), msg: top() ? [...top().querySelectorAll('.formmsg.err')].map(e => e.textContent.trim()) : [] };
+          } finally { window.fetch = of; }
+        })()""" % (MOD, MOD, json.dumps(A["id"])), timeout=60)
+        check("[6] «no» after the version's question lands on the window, not under that question", "Switch to" in o.get("q1", "") and "Save the change?" in o.get("q2", "")
+              and o.get("sent") == 1 and "csqtt1" in o.get("now", "") and o.get("msg") == ["Nothing was changed."], o)
+        close_all(t6)
+    guarded("[6]", s6)
+    # ── [7] «Auto» as a turn server's host ──────────────────────────────────────────────────────────────────────────
+    print("\n[7] a turn server's host on «Auto»")
+    def s7():
+        PX, IP, AUTO, SAYS = "vk-turn-proxy-samosvalishe-56100", "203.0.113.10", "Auto (node's detected address)", "When the node's address changes"
+        EXTRA.update(turn_manage=True, turn_proxies=[{"service": PX, "fork": "samosvalishe", "owner": "samosvalishe/free-turn-proxy", "listen": IP + ":56100",
+                                                     "connect": "127.0.0.1:51820", "params": "", "title": "", "active": "active", "running": True, "managed": True}])
+        sync(); t7 = open_app("en"); shots = os.environ.get("SPA_SHOTS")
+        PICK = HELP + """
+          const top = () => [...document.querySelectorAll('.overlay.show .sheet')].pop();
+          const host = () => field(top(), 'Endpoint host / IP') || field(top(), 'Endpoint host');
+          // Until it is drawn, 20 s at most: a loaded machine draws later than any fixed wait.
+          const drawn = async ok => { for (let i = 0; i < 200; i++) { try { if (ok()) break; } catch (e) {} await sleep(100); } await sleep(100); };
+          const chip = t => [...top().querySelectorAll('.chip')].find(b => b.textContent.trim() === t);
+          const opts = () => [...document.querySelectorAll('.ddpop .ddopt')];
+          const list = async () => { host().querySelector('.ddbtn').click(); await drawn(() => opts().length); return opts(); };
+          const shows = () => host().querySelector('.ddlbl').textContent;"""
+        def shot(name):
+            if shots:
+                open(os.path.join(shots, name + ".png"), "wb").write(base64.b64decode(br.send("Page.captureScreenshot", {"format": "png"}, session=t7.s)["data"]))
+        def js(body, timeout=60):
+            return t7.ev("(async () => {" + PICK + "const U = await %s('ui'), S = await %s('store'), Tn = await %s('turn'), If = await %s('iface'), { h } = await import('preact'); const NID = %s;"
+                         % (MOD, MOD, MOD, MOD, json.dumps(A["id"])) + body + "})()", timeout=timeout)
+        # the page may have read the state of a snapshot built before the EXTRA above
+        js("""for (let i = 0; i < 80 && !(S.Store.nodes.find(x => x.id === NID) || {}).turn_manage; i++) { await S.Store.poll(); await sleep(150); } return 1;""")
+        o = js("""U.openModal(h(If.LoadIfaceSheet, { node: NID })); await drawn(() => chip('CSQTT'));
+          chip('CSQTT').click(); await sleep(500); await drawn(() => shows());
+          return { now: shows(), fixed: top().textContent.includes("This node's address is fixed in its settings"), says: top().textContent.includes(%s) };""" % json.dumps(SAYS))
+        check("[7] a node whose address is fixed: «Auto» says so instead of promising to follow the box", o == {"now": AUTO, "fixed": True, "says": False}, o)
+        close_all(t7)
+        o = js("""const on = (ips, named, ep) => { S.Store.nodes.push({ id: 'zz', ips, endpoint_host: ep || '' }); S.Store.stats.zz = { node_ips: ips };
+            try { return Tn.turnHostInit('zz', named); } finally { S.Store.nodes.pop(); delete S.Store.stats.zz; } };
+          const LAN = ['192.168.1.10'], NAME = 'home.example.net';
+          return [on(LAN, NAME), on(LAN, LAN[0]), on(LAN, '__custom__'), on(LAN, NAME, 'vpn.example.com'), on(['203.0.113.9'], '203.0.113.9'), on([], NAME), on([], '')];""")
+        AU = "__auto__"                                 # util.js HOST_AUTO
+        check("[7] behind NAT with no ingress address a new server starts on the node's public name; with nothing better, or an address to follow, on «Auto»",
+              o == ["home.example.net", AU, AU, AU, AU, "home.example.net", "__custom__"], [o, AU])
+        must(call("POST", "/api/nodes/update", {"id": A["id"], "endpoint_host": ""}), "the node on Auto"); sync()
+        js("""for (let i = 0; i < 80; i++) { await S.Store.poll(); if ((S.Store.nodes.find(x => x.id === NID) || {}).endpoint_host_auto) break; await sleep(150); } return 1;""")
+        for kind, opened, chip in (("WDTT", "If.LoadIfaceSheet", "WDTT"), ("csqtt", "If.LoadIfaceSheet", "CSQTT"), ("proxy", "Tn.SetupTurnSheet", "")):
+            o = js("""U.openModal(h(%s, { node: NID })); const t = %s; await drawn(() => t ? chip(t) : shows());
+              if (t) { chip(t).click(); await sleep(500); await drawn(() => shows()); }
+              const now = shows(), hint = host().textContent, says = top().textContent.includes(%s), l = (await list()).map(b => b.textContent.trim());
+              return { now, l, hint: hint.includes('Clients dial ' + %s + ' now'), says };""" % (opened, json.dumps(chip), json.dumps(SAYS), json.dumps(IP)))
+            check("[7] a new %s: «Auto» is chosen and first, then the node's own addresses" % kind, o.get("now") == AUTO and o.get("l", [""])[0] == AUTO and IP in o.get("l", []), o)
+            check("[7] …with the address clients dial now, and what a change of it means", o.get("hint") is True and o.get("says") is True, o)
+            close_all(t7)
+        rec = {"WDTT": lambda: nodes()[A["id"]]["wdtt"]["wdtt1"], "csqtt": lambda: nodes()[A["id"]]["csqtt"]["csqtt1"], "proxy": lambda: nodes()[A["id"]]}
+        marked = lambda k: PX in (rec[k]().get("turn_auto") or []) if k == "proxy" else rec[k]().get("host_auto") is True
+        SHEET = {"WDTT": "h(Tn.WdttManageSheet, { node: NID, w: S.Store.stats[NID].wdtt[0] })", "csqtt": "h(Tn.CsqttServerSheet, { node: NID, iface: 'csqtt1' })",
+                 "proxy": "h(Tn.TurnManageSheet, { node: NID, tp: S.Store.stats[NID].turn_proxies[0] })"}
+        KNOWN = {"WDTT": "((n.wdtt_cfg || {}).wdtt1 || {}).host_auto", "csqtt": "((n.csqtt_cfg || {}).csqtt1 || {}).host_auto", "proxy": "(n.turn_auto || []).includes(%s)" % json.dumps(PX)}
+        def edit_round(kind, want, pick="", title=None):
+            """Open the manage sheet once the page knows whether the server is on Auto (want), pick a host or type a title, Save."""
+            return js("""for (let i = 0; i < 80; i++) { await S.Store.poll(); const n = S.Store.nodes.find(x => x.id === NID); if (!!(%s) === %s) break; await sleep(150); }
+              U.openModal(%s); await drawn(() => shows()); await sleep(500);
+              const now = shows(), says = top().textContent.includes(%s), pick = %s, title = %s;
+              if (pick) { (await list()).find(b => b.textContent.trim() === pick).click(); await drawn(() => shows() === pick); }
+              if (title !== null) { typeInto([...top().querySelectorAll('.field')].find(f => /^Title/.test((f.querySelector('label') || {}).textContent || '')).querySelector('input'), title); await sleep(200); }
+              return { now, says, after: top().textContent.includes(%s) };"""
+                      % (KNOWN[kind], json.dumps(want), SHEET[kind], json.dumps(SAYS), json.dumps(pick), json.dumps(title), json.dumps(SAYS)))
+        def saved():
+            return js("""save().click(); await settled(); return top() ? [top().querySelector('h3').textContent, ...[...top().querySelectorAll('.formmsg.err')].map(e => e.textContent.trim())] : [];""")
+        for kind in ("WDTT", "csqtt", "proxy"):
+            host0 = "" if kind == "proxy" else rec[kind]()["listen"]
+            o = edit_round(kind, False, pick=AUTO); shot("manage-%s-auto" % kind); left = saved()
+            check("[7] %s: it opens on its own address; «Auto» chosen → the sentence comes, Save stores the mark" % kind,
+                  o.get("now") == IP and o.get("says") is False and o.get("after") is True and left == [] and marked(kind), [o, left, marked(kind)])
+            close_all(t7)
+            o = edit_round(kind, True, title="renamed"); left = saved()
+            check("[7] …it opens on «Auto»; a title edit keeps it", o.get("now") == AUTO and o.get("says") is True and left == [] and marked(kind), [o, left, marked(kind)])
+            close_all(t7)
+            o = edit_round(kind, True, pick=IP); left = saved()
+            check("[7] …its own address takes it off, and clients dial the same one", o.get("now") == AUTO and left == [] and not marked(kind)
+                  and (kind == "proxy" or rec[kind]()["listen"] == host0), [o, left, marked(kind), host0])
+            close_all(t7)
+    guarded("[7]", s7)
 finally:
     stop.set()
     if br:

@@ -89,7 +89,7 @@ console.log("\n[4] the picker keeps the stored value visible, rather than render
 const js = fs.readFileSync(SRC, "utf8");
 // (a third argument, `adv`, adds "Advanced…" to a list — a rule row's since §7.1, the catch-all's since P2 — and changes nothing here)
 check("`destOpts` is told which value the control is holding",
-      /const destOpts = \(withDefault, held(, adv)?\) =>/.test(js));
+      /const destOpts = \(withDefault, held(, (adv|more))?\) =>/.test(js));
 /* ⚠️ THE FOUR CALL SITES OF THE RULE EDITOR MUST STAY IDENTICAL, and this file is where that is enforced
    because it is the one that already reads routing.js as text. `RoutingRules` is rendered by the interface
    create sheet, the interface edit sheet, the WDTT sheet and the csqtt sheet; each passes the rows, the

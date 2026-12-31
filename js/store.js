@@ -17,7 +17,7 @@
  * rather than treating an expired session as an empty response.
  */
 
-import { url, clock, panelNow, esc } from "./util.js";
+import { url, clock, panelNow, esc, workWord } from "./util.js";
 import { T, lang } from "./i18n.js";
 import { pickThemed, NODE_COLOR_DEFAULT } from "./theme.js";
 import { reconcile } from "../reconcile.js";
@@ -52,7 +52,10 @@ async function _fetch(u, opts, ms) {
   const t = setTimeout(() => ac.abort(), ms || REQ_TIMEOUT);   // `ms`: the one call that legitimately outlasts it (docker-confirm)
   const o = { ...(opts || {}), signal: ac.signal, headers: { ...((opts || {}).headers || {}), "X-SWG-Lang": lang() } };
   try { return await fetch(u, o); }
-  catch (e) { if (e && e.name === "AbortError") throw new Error(T("the panel didn't respond in time")); throw e; }
+  catch (e) { if (e && e.name === "AbortError") throw new Error(T("the panel didn't respond in time"));
+    // no HTTP answer at all: fetch throws a TypeError with the browser's own words («NetworkError when attempting to fetch resource.»)
+    if (e && e.name === "TypeError") throw new Error(T("No connection to the panel. Check the network and try again."));
+    throw e; }
   finally { clearTimeout(t); }
 }
 // A range key as a query: a named range, or a custom window's key "custom:YYYYMMDD-YYYYMMDD" (views.js dashKey) → its
@@ -131,11 +134,13 @@ export const api = {
   exitEscrowForget(node, id) { return this.post("/api/exit/escrow/forget", { node, id }); },
   connectionUpdate(b) { return this.post("/api/connection/update", b); },
   panelSettings(b) { return this.post("/api/panel/settings", b); },
+  exitGroup(b) { return this.post("/api/exit-groups", b); },   // {group} saves one exit group, {delete: id} removes it
   vkPool(pool, rev) { return this.post("/api/vk-pool", { pool, rev, pool_v: 2 }); },   // pool_v: built from GET /api/vk-pool, not the poll (a pre-S12b tab is refused)     // save the whole shared VK pool (cascades to holders server-side; rev guards a stale overwrite)
   vkPoolPerUser(n) { return this.post("/api/vk-pool/per-user", { n }); },   // how many pool links a NEW user gets
+  callMake(b) { return this.post("/api/calls/make", b); },   // a new link: VK Teams' comes with the answer, a Dion room with a later poll (js/call-make.js)
   vkPoolGet() { return this.get("/api/vk-pool"); },                        // the pool itself + the check's answers (the poll carries only its rev and a live count)
   vkPoolResults() { return this.get("/api/vk-pool/results"); },            // the check's answers alone, while a run is going
-  vkCheck(id) { return this.post("/api/vk-pool/check", id ? { id } : {}); },   // ask VK about one link (any, dead included), or start "Check all"
+  vkCheck(id) { return this.post("/api/vk-pool/check", id ? { id } : {}); },   // check one link (VK Teams or Dion, dead included), or start "Check all"
   vkCheckAuto(on) { return this.post("/api/vk-pool/check-auto", { on }); },    // the every-6-hours switch
   userVkPoolAdd(id) { return this.post("/api/user/vk-pool-add", { id }); },  // give this user one more link from the pool
   subVault() { return this.get("/api/sub/vault"); },
@@ -212,6 +217,7 @@ export const api = {
   peerNetworks(b) { return this.post("/api/peers/networks", b); },   // {peer_id, routes?} — routes = a draft, judged and reported, never saved
   routingWho(b) { return this.post("/api/routing/who", b); },   // {node, iface, rows:[who]} — what each per-person selection covers there
   userNetworks(b) { return this.post("/api/users/networks", b); },   // {user_id} — what that user's devices can reach; on demand, never per poll
+  peerForwards(b) { return this.post("/api/peers/forwards", b); },   // {peer_id} — its open ports and how each stands, asked while a window shows them
   peerNetworkProbe(b) { return this.post("/api/peers/networks/probe", b); },   // {peer_id, node, addr, port?} arms one reachability test from that node · {peer_id, id} reads it · {peer_id} lists this peer's
   exitTest(b) { return this.post("/api/exit/test", b); },   // {node, exit_id?, socks_text, socks_pass} tests a SOCKS5 proxy from that node · {node, id} reads it
   peerUpdateTarget(b) { return this.post("/api/peers/update-target", b); },
@@ -262,11 +268,16 @@ export const api = {
   csqttVersion(b) { return this.post("/api/csqtt/version", b); },            // roll a node's csqtt to a build (ver) or release the hold (ver="")
   mrttUpdate() { return this.post("/api/mrtt/update", {}); },               // MRTT: upstream's newest becomes the panel's version — every MRTT server not held follows (1.8.12 item 33)
   csqttSet(b) { return this.post("/api/csqtt/set", b); },                    // create/update a csqtt instance on a node (declarative)
+  csqttDnsCheck(b) { return this.post("/api/csqtt/dns-check", b); },          // its calls through DNS: the node looks once
+  mrttCalls(b) { return this.post("/api/mrtt/calls", b); },                    // MRTT calls from the server: a node's setup
+  mrttCallsAccount(b) { return this.post("/api/mrtt/calls/account", b); },     // …its VK account (relayed once, kept nowhere)
+  mrttCallsDevice(b) { return this.post("/api/mrtt/calls/device", b); },       // …and one device's own answer
   csqttAccount(b) { return this.post("/api/csqtt/account", b); },            // card calls: give a csqtt 2.6 server its VK / Dion sign-in (relayed once, kept nowhere)
   containerAdopt(b) { return this.post("/api/container/adopt", b); },   // take a wg/awg server over from another container (Amnezia)
   csqttAdopt(b) { return this.post("/api/csqtt/adopt", b); },                // adopt a FOREIGN csqtt server (its users come across)
   csqttDelete(b) { return this.post("/api/csqtt/delete", b); },              // remove a csqtt instance
   csqttPeerCreate(b) { return this.post("/api/csqtt-peer/create", b); },     // keyless csqtt peer (mints the access password). UNUSED by the SPA — see wdttPeerCreate above.
+  csqttPeerUnbind(b) { return this.post("/api/csqtt-peer/unbind", b); },     // free one bound device's place on one server (csqtt 2.6.1)
   csqttPeerRotate(b) { return this.post("/api/csqtt-peer/rotate", b); },     // rotate a csqtt peer's password (revoke the old link)
   rosterCheck() { return this.get("/api/turn/roster-check"); },              // client-app schema drift vs upstream GitHub (P1 ack-only clients)
   rosterAck(client) { return this.post("/api/turn/roster-ack", { client }); },   // acknowledge a client's current upstream as the baseline
@@ -318,7 +329,9 @@ export const Store = {
     // Poll every 5s, but SKIP while the tab is HIDDEN — a background tab needs no live data, and each poll
     // makes the (often 1-CPU) panel rebuild the /api/state bundle. Resume with an immediate poll the moment
     // the operator returns, so they never look at stale numbers.
-    setInterval(() => { if (document.visibilityState !== "hidden") this.poll().catch(() => {}); }, 5000);
+    setInterval(() => { if (document.visibilityState === "hidden") return;
+      if (++this.missed > 3) bus.emit();                // nothing answers here: a tab whose panel moved says where to (app.js AddrDead)
+      this.poll().catch(() => {}); }, 5000);
     document.addEventListener("visibilitychange", () => { if (document.visibilityState === "visible") this.poll().catch(() => {}); });
   },
   // /api/state bundles nodes (incl. health_history) + per-node interface meta + raw snapshots, and NAMES the roster's
@@ -327,6 +340,7 @@ export const Store = {
   // reconcile.js.
   _server: { roster: { version: 1, users: {}, peers: {} }, nodes: [] },   // pristine, last fetched
   _rosterRev: null,                                                        // the revision _server.roster is
+  missed: 0,                                                               // polls in a row that brought nothing
   _pollSeq: 0, _pollApplied: 0,                                            // polls started / the last one applied
   async poll() {
     const seq = ++this._pollSeq;
@@ -347,7 +361,7 @@ export const Store = {
       roster = r.data; rev = r.rev;
     }
     if (seq < this._pollApplied) return;
-    if (s && s.ok) this._pollApplied = seq;
+    if (s && s.ok) { this._pollApplied = seq; this.missed = 0; }
     if (roster) this._rosterRev = rev;
     this._server = { roster: roster || this._server.roster, nodes: d.nodes || [] };
     this.describe = d.describe || {};
@@ -375,6 +389,8 @@ export const Store = {
     this.configsPlaintext = d.configs_plaintext || 0;
     this.panelSettings = d.panel_settings || this.panelSettings || {};
     this.subCert = d.sub_cert || {};              // subscription TLS health; {} behind a reverse proxy (admin's own)
+    this.servicesHeld = d.panel_services === null;   // the panel's own box is being worked on: no reading, which is not "all well" (maybeAlertServices)
+    this.hostReboot = d.host_reboot || null;      // the panel's own server waits for a restart, and no live node on it says so (ui.js RestartLine)
     this.panelServices = d.panel_services || {};   // THIS host's own swg units (active/enabled/present) → service-health needs-attention. {} on docker/older panels
     // Non-empty = the panel could not persist its session-signing secret, so every operator is signed
     // out on each restart. "" on a healthy panel and on older ones that do not report it.
@@ -386,9 +402,13 @@ export const Store = {
     this.csqttLines = d.csqtt_lines || this.csqttLines || [];   // ["2.1", "2.5"] csqtt versions on offer (docs/CSQTT-LINES-PLAN.md) — one entry = no Version control (unless a server runs another)
     this.panelPublicUrl = d.panel_public_url || this.panelPublicUrl || "";   // CONFIRMED canonical address → flag a tab on an old panel address
     this.panelMigrateRevertable = !!d.panel_migrate_revertable;   // a still-gracing panel-controlled move → the ribbon offers an instant "cancel the move" (server auto-clears at grace end)
-    this.panelMigratePrev = d.panel_migrate_prev || null;         // the OLD address to cancel back to (only while revertable)
     this.accessCooldown = d.access_cooldown || { secs: 0, reason: "" };   // one-at-a-time: while a change verifies/graces, Access&TLS disables Save + shows the cooldown
-    this.dockerAwaiting = d.docker_awaiting || null;   // a docker restart-safe recreate awaiting a reachability confirm → a global effect auto-commits (reaching /api/state here IS the proof)
+    if (s && s.ok) {      // an address change that is not finished (its times on this browser's clock), and why the last one did not happen
+      const c = d.access_pending, now = Date.now();
+      this.accessPending = c ? { ...c, until: c.left ? now + c.left * 1000 : 0, armed: c.arm ? now + c.arm * 1000 : 0 } : null;
+      this.accessLast = d.access_last || null;
+      this.openPort = d.open_port || 0;      // the panel's own port open past the owner's proxy (Overview)
+    }
     hooks.forkColors && hooks.forkColors();   // keep every .tf-<fork> tag/badge in sync with the picker override
     hooks.themeColors && hooks.themeColors();  // keep wg/awg/blocked/faulty colours + the --brand theme in sync with the pickers
     this.smartCaps = d.smart_caps || this.smartCaps || {};   // per-category {ip,host} → [IP]/[Host] grouping + kernel-mode greying
@@ -431,7 +451,7 @@ export const Store = {
         for (const i of (n.awaiting_key || [])) heldList.push(n.id + "|" + i);
         for (const w of (((this.stats[n.id] || {}).wdtt) || [])) if (w && w.await_restore && w.iface) heldList.push(n.id + "|w:" + w.iface);
       }
-      const held = heldList.sort().join(",");
+      const held = heldList.sort().join(",") + (heldList.length && hooks.vaultKeyCached && hooks.vaultKeyCached() ? "|open" : "");   // unlocking the vault hands them over too
       if (held !== this._heldKey) { this._heldKey = held; if (heldList.length) hooks.ifaceKeyAutoRestore && hooks.ifaceKeyAutoRestore(); }
       // …and escrow the panel is holding but cannot classify. Keyed on the SET of unverified interfaces,
       // not on the ciphertext: an unstamped node re-seals every five seconds, so the blob changes
@@ -477,9 +497,10 @@ export const Store = {
     const nodeSeen = {}; for (const n of (this.nodes || [])) if (n && n.last_seen != null) nodeSeen[n.id] = n.last_seen;
     // Failover pairs {primary: failover node} (docs/FAILOVER-PLAN.md §4.6) — empty with none, so reconcile runs as before.
     const mirrors = {}; for (const n of (this.nodes || [])) if (n && n.failover_of) mirrors[n.failover_of] = n.id;
+    const work = {}; for (const n of (this.nodes || [])) if (workWord(n)) work[n.id] = n.work;   // servers being worked on: their devices are waiting, not missing
     this.foIds = new Set(Object.values(mirrors));   // the failover nodes: read-only copies, nobody's target or way out (isMirror)
     this.recon = reconcile(this.roster, this.stats, panelNow(), { retiring, systemIfaces, nodeSeen, rotating: new Set(Object.keys(this.rotating)),
-      vol: this.vol, mirrors,
+      vol: this.vol, mirrors, work,
       probSince: this._probSince,
       ...(_adv.churn_gap_s ? { churnGapS: _adv.churn_gap_s } : {}), ...(_adv.churn_min ? { churnMin: _adv.churn_min } : {}),
       // Both detectors raise the SAME badge ("restricted") from different evidence, and each stays

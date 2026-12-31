@@ -30,12 +30,14 @@ Run: python3 tests/log_ns_probe_selftest.py        (0 = pass)
      --perturb-noded   swg-noded ignores the installs' answer (the template alone again) → RED on [4]
      --perturb-netctl  swg-netctl ignores it → RED on [5]
      --perturb-clear   a refusal removes nothing (lib, noded) → RED on [1] [2] [4]
+     --perturb-early   the drop-ins that keep the log's sockets out of the boot's circle are not written → RED on [1] [2]
+     --perturb-earlyset  the installers don't write them → RED on [3]
 """
 import json, os, re, shutil, subprocess, sys, tempfile, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.environ.get("SWG_SRC_ROOT") or os.path.abspath(os.path.join(HERE, ".."))
-FLAGS = {f: f in sys.argv[1:] for f in ("--perturb-lib", "--perturb-noded", "--perturb-netctl", "--perturb-clear")}
+FLAGS = {f: f in sys.argv[1:] for f in ("--perturb-lib", "--perturb-noded", "--perturb-netctl", "--perturb-clear", "--perturb-early", "--perturb-earlyset")}
 rd = lambda f: open(os.path.join(ROOT, f), encoding="utf-8").read()
 FAILS = []
 SEC = [""]
@@ -92,6 +94,9 @@ def calls():
     return open(os.path.join(T, "calls")).read()
 def dropins(sr):
     return sorted(os.path.relpath(os.path.join(dp, f), sr) for dp, _d, fs in os.walk(sr) for f in fs if f == "swg-ns.conf")
+EARLY = ["etc/systemd/system/%s@%s.socket.d/swg-early.conf" % (u, ns) for ns in ("swg-node", "swg-panel") for u in ("systemd-journald-varlink", "systemd-journald")]
+def early(sr):
+    return sorted(p for p in EARLY if os.path.exists(os.path.join(sr, p)))
 def sandboxed(text, sr):
     for a in ("/etc/systemd/system", "/run/systemd/system", "/usr/lib/systemd/system", "/etc/machine-id", "/var/log/journal",
               "/run/log/journal"):
@@ -99,13 +104,14 @@ def sandboxed(text, sr):
     return re.sub(r"(?<![\w/.-])/lib/systemd/system", sr + "/lib/systemd/system", text)
 
 # ── the lib functions, as bash defines them ──────────────────────────────────────────────────────────────────────────
-LIBF = ["swg_log_ns_ok", "_swg_log_ns_run_probe", "swg_log_ns_clear", "swg_log_ns_text", "swg_log_ns_heal"]
-r = subprocess.run(["bash", "-c", 'source "$1" >/dev/null 2>&1; for f in "${@:2}"; do declare -f "$f"; done; echo "SWG_LOG_NS_DROPIN=$SWG_LOG_NS_DROPIN"',
+LIBF = ["swg_log_ns_ok", "_swg_log_ns_run_probe", "swg_log_ns_clear", "swg_log_ns_text", "swg_log_ns_heal", "swg_log_ns_early_text", "swg_log_ns_early_files", "swg_log_ns_early_clear"]
+r = subprocess.run(["bash", "-c", 'source "$1" >/dev/null 2>&1; for f in "${@:2}"; do declare -f "$f"; done; echo "SWG_LOG_NS_DROPIN=$SWG_LOG_NS_DROPIN SWG_LOG_NS_EARLY=$SWG_LOG_NS_EARLY"',
                     "_", os.path.join(ROOT, "lib/common.sh")] + LIBF, capture_output=True, text=True)
 LIB = r.stdout
 LIB = LIB.replace('[ "$(id -u)" != 0 ]', 'false')          # the gate is not root: the probe path must run
 LIB = plant(LIB, '    [ -n "$t" ] || return 1;\n', '    [ -n "$t" ] || return 1;\n    return 0;\n', "--perturb-lib")
 LIB = plant(LIB, '    swg_log_ns_ok || { \n        swg_log_ns_clear;\n        return 0\n    };\n', '    swg_log_ns_ok || return 0;\n', "--perturb-clear")
+LIB = plant(LIB, '[ -z "$have" ] || swg_log_ns_early_files "$ns"', ':', "--perturb-early")
 def lib_sh(sr, body, env=""):
     sh = ('set -uo pipefail\nhave(){ command -v "$1" >/dev/null 2>&1; }\nnote(){ echo "NOTE $*"; }\nwarn(){ echo "WARN $*"; }\n'
           'ok(){ echo "OK $*"; }\nDRYRUN=false\nSWG_LOG_NS_PROBE=%s/run/swg-log-ns\n%s\n%s\n%s\n') % (sr, env, sandboxed(LIB, sr), body)
@@ -120,9 +126,12 @@ put(sr, "etc/systemd/system/swg-panel-server.service.d/swg-ns.conf", "[Service]\
 put(sr, "etc/systemd/system/swg-panel-server.service.d/my-own.conf", "[Service]\nEnvironment=X=1\n")
 put(sr, "etc/systemd/system/swg-noded.service.d/swg-ns.conf", "[Service]\nLogNamespace=swg-node\n")
 put(sr, "run/systemd/system/vk-turn-proxy-.service.d/swg-ns.conf", "[Service]\nLogNamespace=swg-node\n")
+for p in EARLY:
+    put(sr, p)
 r = lib_sh(sr, 'swg_log_ns_heal swg-panel swg-panel-server.service swg-sub.service; echo "CHANGED=$SWG_LOG_NS_CHANGED CLEARED=${SWG_LOG_NS_CLEARED:-}"')
 check("refused: no drop-in written, every swg-ns.conf there was removed (in /etc and /run)",
       dropins(sr) == [] and "CHANGED=0" in r.stdout, (dropins(sr), r.stdout + r.stderr))
+check("…the sockets' drop-ins go too, with their directories", early(sr) == [] and not any(d.endswith(".socket.d") for d in os.listdir(os.path.join(sr, "etc/systemd/system"))), early(sr))
 check("…an operator's own drop-in beside them stays", os.path.exists(os.path.join(sr, "etc/systemd/system/swg-panel-server.service.d/my-own.conf")))
 check("…counted (SWG_LOG_NS_CLEARED=3) for the caller", "CLEARED=3" in r.stdout, r.stdout)
 check("…the answer is kept (refused) for the boot", open(os.path.join(sr, "run/swg-log-ns")).read().strip() == "refused"
@@ -141,6 +150,10 @@ r = lib_sh(sr, 'swg_log_ns_heal swg-panel swg-panel-server.service swg-sub.servi
 check("CONTROL ok: the drop-ins are written as before",
       dropins(sr) == ["etc/systemd/system/swg-panel-server.service.d/swg-ns.conf", "etc/systemd/system/swg-sub.service.d/swg-ns.conf"]
       and "CHANGED=2" in r.stdout, (dropins(sr), r.stdout + r.stderr))
+check("…with the two that keep the sockets of THIS journal out of the boot's circle (cloud-init, firewalld)", early(sr) == EARLY[2:]
+      and all(open(os.path.join(sr, p)).read() == "[Unit]\nDefaultDependencies=no\nBefore=shutdown.target\nConflicts=shutdown.target\n" for p in early(sr)), early(sr))
+r = lib_sh(sr, 'swg_log_ns_heal swg-panel swg-panel-server.service swg-sub.service; swg_log_ns_heal swg-node swg-noded.service; echo "NEW=$SWG_LOG_NS_CHANGED $SWG_LOG_NS_EARLY_NEW"', env="PROBE_RC=0; export PROBE_RC")
+check("…a second run writes nothing, and nothing for a part that is not on this box", "NEW=0 0" in r.stdout and not any("swg-node" in p for p in early(sr)), (r.stdout, early(sr)))
 sr = sandbox("lib-notemplate", template=False)
 r = lib_sh(sr, 'swg_log_ns_ok && echo YES || echo NO')
 check("no namespace template: no, and no unit started", "NO" in r.stdout and "SYSTEMD-RUN" not in calls(), r.stdout + calls())
@@ -167,12 +180,21 @@ check("…the panel the drop-in had failed is restarted; the oneshot netctl is o
 check("…and it is said (a warning, an update note)", "WARN this box cannot run a unit in a journal namespace" in r.stdout
       and "DID_UPDATE=yes" in r.stdout, r.stdout + r.stderr)
 
+sr = sandbox("upd-ok"); put(sr, "etc/systemd/system/swg-panel-server.service", "[Service]\n"); put(sr, "etc/systemd/system/swg-panel-server.service.d/swg-ns.conf", "[Service]\nLogNamespace=swg-panel\n")
+r = lib_sh(sr, 'SRC=%s/none; DID_UPDATE=no\n%s\nensure_log_ns swg-panel swg-panel-server.service\necho "DID_UPDATE=$DID_UPDATE"\n' % (sr, ELN), env="PROBE_RC=0; export PROBE_RC")
+c = calls()
+check("a box that logs there already gets the sockets' drop-ins: written, systemd reloads, nothing restarted, and it is said", early(sr) == EARLY[2:]
+      and "SYSTEMCTL daemon-reload" in c and "restart" not in c and "NOTE swg's logs: a reboot" in r.stdout and "DID_UPDATE=yes" in r.stdout and "OK swg's logs now go" not in r.stdout, (early(sr), c[-300:], r.stdout + r.stderr))
+
 section("[3]", "the installers")
 for f, n in (("install-host.sh", 5), ("install-node.sh", 1)):
     s = rd(f)
     sites = re.findall(r"if swg_log_ns_ok; then swg_log_ns_text swg-(?:node|panel) \| writef [^\n]*", s)
     check("%s: all %d drop-in sites clear them where the probe refuses" % (f, n),
           len(sites) == n and all(x.endswith("; else swg_log_ns_clear; fi") for x in sites), sites)
+    es = plant(s, 'swg_log_ns_early_files swg-node)', 'true)', "--perturb-earlyset")
+    e = re.findall(r"if swg_log_ns_ok; then for _f in \$\(swg_log_ns_early_files (swg-\w+)\); do swg_log_ns_early_text \| writef \"\$_f\" 644; done; fi", es)
+    check("%s: the sockets' drop-ins beside them, for each journal it sets up" % f, sorted(e) == (["swg-node", "swg-panel"] if n == 5 else ["swg-node"]), e)
 
 
 section("[4]", "swg-noded")
@@ -196,7 +218,7 @@ def noded(v, sr):
     N.run = lambda cmd, *a, **k: log.append(" ".join(cmd)) or subprocess.CompletedProcess(cmd, 0, "", "")
     return N, log
 sr = sandbox("noded-refused")
-for u in ("swg-relay@.service", "vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service"):
+for u in ("swg-relay@.service", "vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service", "swg-mrtt-.service"):
     put(sr, "etc/systemd/system/%s.d/swg-ns.conf" % u, "[Service]\nLogNamespace=swg-node\n")
 JDR = "etc/systemd/system/systemd-journald@swg-node.service.d/swg-restart.conf"
 put(sr, JDR, "[Service]\nRestart=on-failure\nRestartSec=0\n")
@@ -214,11 +236,11 @@ check("…and the daemon starts no unit of its own to ask", not any(l.startswith
 sr = sandbox("noded-ok")
 N, log = noded("ok", sr)
 N._log_ns_dropins()
-check("CONTROL ok: the four prefix drop-ins are written as before", len(dropins(sr)) == 4 and N.log_ns_ok() is True, (dropins(sr), log))
+check("CONTROL ok: the five prefix drop-ins are written as before", len(dropins(sr)) == 5 and N.log_ns_ok() is True, (dropins(sr), log))
 sr = sandbox("noded-none")
 N, log = noded(None, sr)
 N._log_ns_dropins()
-check("no answer (NixOS: no installer ever asked): the template decides, as before IN-11", len(dropins(sr)) == 4
+check("no answer (NixOS: no installer ever asked): the template decides, as before IN-11", len(dropins(sr)) == 5
       and N.log_ns_ok() is True and not any(l.startswith("systemd-run") for l in log), (dropins(sr), log))
 
 section("[5]", "swg-netctl")
@@ -263,7 +285,7 @@ shutil.rmtree(T, ignore_errors=True)
 print("")
 if any(FLAGS.values()):
     named = {"--perturb-lib": ("[1]", "[2]"), "--perturb-noded": ("[4]",), "--perturb-netctl": ("[5]",),
-             "--perturb-clear": ("[1]", "[2]", "[4]")}
+             "--perturb-clear": ("[1]", "[2]", "[4]"), "--perturb-early": ("[1]", "[2]"), "--perturb-earlyset": ("[3]",)}
     want = tuple(t for f, v in FLAGS.items() if v for t in named[f])
     stray = [f for f in FAILS if not f.startswith(want)]
     print("perturb: %s" % ("NOT CAUGHT" if not FAILS else "ALSO red elsewhere: %s" % stray if stray

@@ -46,6 +46,7 @@
 #      --perturb-bind    PID-less rows skipped and PID 1's mounts not read again; expects RED on [22].
 set -u
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"; T="$(mktemp -d)"; trap 'rm -rf "$T"' EXIT
+export SWG_LIB_MODULES="$T/libmod"   # lib/common.sh's functions: the sandbox's kernels, not this workstation's
 FAILS=0; check(){ if [ "$2" = 0 ]; then echo "  PASS $1"; else echo "  FAIL $1 ${3:-}"; FAILS=$((FAILS+1)); fi; }
 fn="$(grep -E '^(pkg_installed|pkg_candidate)\(\)\{.*\}' "$ROOT/update.sh"     # one-liners
       for f in awg_kdevs awg_kdevs_elsewhere awg_src_refresh ensure_awg_pkg_follow; do awk -v f="$f" '$0 ~ "^"f"\\(\\)\\{" {p=1} p {print} p && /^}$/ {exit}' "$ROOT/update.sh"; done)"
@@ -54,7 +55,7 @@ fn="${fn//\/etc\/apt\/sources.list.d/$T/sld}"; fn="${fn//\/sys\/module\/amneziaw
 fn="${fn//\/lib\/modules/$T/libmod}"; fn="${fn//\/proc\//$T/proc/}"
 # The give-up record it asks (lib/common.sh, as bash defines it) — real, against a record in the sandbox; the compat fix, the
 # dpkg recovery and the give-up itself are stubs that leave a trace (each is driven in its own gate).
-libfn="$(bash -c 'source "$1" >/dev/null 2>&1; declare -f awg_fail_get awg_pkg_retry_due awg_blacklisted' _ "$ROOT/lib/common.sh")"
+libfn="$(bash -c 'source "$1" >/dev/null 2>&1; declare -f _awg_build_kernel awg_next_kernel _awg_kbuild awg_fail_get awg_pkg_retry_due awg_blacklisted' _ "$ROOT/lib/common.sh")"
 printf '%s\n' "$libfn" | grep -q '^awg_pkg_retry_due ()' || { echo "  FAIL awg_pkg_retry_due not found in lib/common.sh"; exit 1; }
 _planted(){ [ "$1" != "$2" ] || { echo "  STALE PERTURBATION — $3: its anchor is missing, nothing was planted, this run would FALSE-PASS"; exit 3; }; }
 if [ "${1:-}" = "--perturb" ]; then

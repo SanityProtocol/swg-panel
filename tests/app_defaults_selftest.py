@@ -295,7 +295,7 @@ check("[2] the body: the panel's default access level, direct routing, 500 passw
 # the sheet's own call and its untouched state, pinned: a key or a default it changes turns this red, and the panel's copy is then looked at
 m = re.search(r"r = await api\.csqttSet\(\{(.*?)\}\);\n", IFACE, re.S)
 call = " ".join(m.group(1).split()) if m else ""
-PIN = ('node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"), fork: cfork, max_passwords: maxPw.trim() || "500", '
+PIN = ('node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"), host_auto: srvAuto, fork: cfork, max_passwords: maxPw.trim() || "500", '
        'block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...(csqttForkLine(cfork) ? { line: csqttForkLine(cfork) } : cline !== CSQTT_CREATE_LINE ? { line: cline } : {}), '
        # csqtt-26: the protections ride only when one is turned off — untouched, the panel's create turns both on, as the door's
        '...(!csqttForkLine(cfork) && !(cguard.lock && cguard.dtls) ? { ice_lock: cguard.lock, dtls_only: cguard.dtls } : {}), ...egressBody(eg) ')
@@ -304,7 +304,7 @@ state = ['const [maxPw, setMaxPw] = useState("500");', 'const [cfork, setCfork] 
          "const [blk, setBlk] = useState(() => defaultBlockFor(node));", "const [pin, setPin] = useState(\"\");",
          "const [cline, setCline] = useState(CSQTT_CREATE_LINE);", "const [cguard, setCguard] = useState({ lock: true, dtls: true });"]
 CREATE_LINE = 'export const CSQTT_CREATE_LINE = "2.5";'   # the sheet's untouched Version (js/turn-catalog.js): the app's line
-keys = {"node", "iface", "tun_addr", "listen", "fork", "max_passwords", "block", "reach", "line"} | set(s1["egress"])
+keys = {"node", "iface", "tun_addr", "listen", "host_auto", "fork", "max_passwords", "block", "reach", "line"} | set(s1["egress"])
 CAT = open(os.path.join(ROOT, "js", "turn-catalog.js"), encoding="utf-8").read()
 check("[2] the body has the sheet's keys, and the line", call + " " == PIN and all(x in IFACE for x in state) and set(b1) == keys and b1["line"] == "2.5"
       and CREATE_LINE in CAT, (call, [x for x in state if x not in IFACE], sorted(set(b1) ^ keys), CREATE_LINE in CAT))

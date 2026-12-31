@@ -67,8 +67,8 @@ if "--perturb-ours" in sys.argv:
 if "--perturb-record" in sys.argv:
     PSRC = plant(PSRC, '        if run and (run["host"], run["port"]) != want:\n            _record_sub_bind(', '        if False:\n            _record_sub_bind(')
 if "--perturb-order" in sys.argv:
-    PSRC = plant(PSRC, 'rid = "acc-%013x%04x-%s" % (time.time_ns() // 1000, next(_NETCTL_SEQ) & 0xffff, secrets.token_hex(4))',
-                 'rid = "acc-" + secrets.token_hex(6)')
+    PSRC = plant(PSRC, 'return "acc-%013x%04x-%s" % (time.time_ns() // 1000, next(_NETCTL_SEQ) & 0xffff, secrets.token_hex(4))',
+                 'return "acc-" + secrets.token_hex(6)')
 if "--perturb-wording" in sys.argv:
     PSRC = plant(PSRC, '                why = ("an earlier panel\'s start wrote it — or it was chosen in Settings under a release before 1.8.8, "\n'
                        '                       "which kept no record of that choice")\n',
@@ -82,9 +82,9 @@ seg = {n.name: ast.get_source_segment(PSRC, n) for n in mod.body if isinstance(n
 def assign(name):
     return next(ast.get_source_segment(PSRC, n) for n in mod.body if isinstance(n, ast.Assign)
                 and any(isinstance(t, ast.Name) and t.id == name for t in n.targets))
-LIFT = "\n".join(assign(n) for n in ("PANEL_SETTINGS_DEFAULTS", "_NETCTL_SEQ", "SUB_UNIT_FILE", "SUB_DROPIN_FILE",
+LIFT = "\n".join(assign(n) for n in ("PANEL_SETTINGS_DEFAULTS", "_NETCTL_SEQ", "_NETCTL_ASKED", "SUB_UNIT_FILE", "SUB_DROPIN_FILE",
                                       "_NETCTL_DROPIN_MARK")) + "\n\n" + "\n\n".join(
-    seg[n] for n in ("_is_loopback", "_netctl_enqueue", "_sub_bind_of", "_sub_bind_in", "_sub_bind_chosen",
+    seg[n] for n in ("_is_loopback", "_netctl_rid", "_netctl_enqueue", "_sub_bind_of", "_sub_bind_in", "_sub_bind_chosen",
                      "_note_sub_bind_choice", "_sub_url_port", "_sub_url_on_port", "_record_sub_bind", "_flag_sub_url_port",
                      "_reconcile_sub_listen_at_boot"))
 
@@ -238,8 +238,8 @@ exec(compile(assign("PANEL_SETTINGS_DEFAULTS").replace("VK_POOL_PER_USER_DEFAULT
 s1 = {}; ns11["_note_sub_bind_choice"]({"sub": {"host": "127.0.0.1", "port": 8444}}, {"sub": {"url": "x", "host": "127.0.0.1", "port": 8444}}, s1)
 s2 = {}; ns11["_note_sub_bind_choice"]({"sub": {"host": "127.0.0.1", "port": 8444}}, {"sub": {"host": "0.0.0.0", "port": 8444}}, s2)
 check("[11] a save that MOVES the address is the operator's; one that leaves it is not", s1 == {} and s2 == {"sub_bind_by": "operator"}, (s1, s2))
-check("[11] …and the settings save calls it before it stores the new access block",
-      '            _note_sub_bind_choice(cur.get("access"), _acc_clean, cur)   # a MOVED subscription address is the operator\'s\n            cur["access"] = _acc_clean\n' in PSRC)
+check("[11] …and both writers of a subscription address call it before they store it", all(
+    0 < seg[f].find("_note_sub_bind_choice(") < seg[f].find("_acc_save(deps, ps)", seg[f].find("_note_sub_bind_choice(")) for f in ("_acc_commit", "_sub_apply")))
 
 r, log, sv, live, serve = run_case(unit=("127.0.0.1", "8444"), dropin=("0.0.0.0", "8444"), queue=False)
 check("[12] no queue yet → 'could not be put back', never 'it is back on'", "could not be put back" in log and "it is back on" not in log, log)
@@ -251,7 +251,7 @@ check("[13] swg-sub not installed / declarative → nothing", ok13)
 import itertools, secrets, time
 ns = {"os": os, "json": json, "contextlib": contextlib, "itertools": itertools, "secrets": secrets, "time": time,
       "PANEL_DECLARATIVE": False, "NETCTL_LIFECYCLE_VERBS": frozenset(("restart", "reload"))}
-exec(compile(assign("_NETCTL_SEQ") + "\n\n" + seg["_netctl_enqueue"], "x", "exec"), ns)
+exec(compile(assign("_NETCTL_SEQ") + "\n\n" + assign("_NETCTL_ASKED") + "\n\n" + seg["_netctl_rid"] + "\n\n" + seg["_netctl_enqueue"], "x", "exec"), ns)
 d = tempfile.mkdtemp(); os.makedirs(os.path.join(d, "netctl", "queue"))
 made = [ns["_netctl_enqueue"]({"nodes_path": os.path.join(d, "nodes.json")}, "restart", ["sub"]) for _ in range(50)]
 ran = [n[:-5] for n in sorted(os.listdir(os.path.join(d, "netctl", "queue")))]

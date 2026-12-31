@@ -32,6 +32,7 @@ Run: python3 tests/uninstall_journals_selftest.py        (0 = pass)
      --perturb-left   a kept swg component does not hold the teardown back → RED on [4]
      --perturb-restart  swg-noded's swg-restart.conf (systemd < 254's back-off, D12-1) is left → RED on [1] [2] [3]
      --perturb-probe  the journal-namespace probe's kept answer (/var/lib/swg-log-ns, IN-11) is left → RED on [1] [2] [3]
+     --perturb-early  the drop-ins of the log's sockets (swg-early.conf) are left → RED on [1] [2] [3]
      --perturb-runrestart  a swg-restart.conf under /run (journald@swg-panel's, from swg-netctl) is left → RED on [2]
 """
 import os, re, shutil, subprocess, sys, tempfile
@@ -40,7 +41,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
 SRC = open(os.environ.get("SWG_UNINSTALL") or os.path.join(ROOT, "uninstall.sh"), encoding="utf-8").read()
 FLAGS = {f: f in sys.argv[1:] for f in ("--perturb-ns", "--perturb-stop", "--perturb-keep", "--perturb-left", "--perturb-restart",
-                                       "--perturb-probe", "--perturb-runrestart")}
+                                       "--perturb-probe", "--perturb-runrestart", "--perturb-early")}
 PERTURBED = any(FLAGS.values())
 
 FAILS = []
@@ -61,6 +62,7 @@ for flag, old, new in (("--perturb-ns", '      [ -n "$mid" ] && rmrf "/var/log/j
                        ("--perturb-left", '_swg_left(){ local f\n', '_swg_left(){ local f; return 1\n'),
                        ("--perturb-restart", ' "$SD"/*.d/swg-restart.conf \\\n', ' \\\n'),
                        ("--perturb-probe", ' /var/lib/swg-log-ns /var/lib/swg-log-ns.lock   #', '   #'),
+                       ("--perturb-early", '"$SD"/systemd-journald*@swg-*.socket.d/swg-early.conf ', ''),
                        ("--perturb-runrestart", ' \\\n           /run/systemd/system/*.d/swg-restart.conf; do', '; do')):
     if FLAGS[flag]:
         assert FN.count(old) == 1, "perturbation anchor missing — would FALSE-PASS: " + old.strip()[:60]
@@ -121,17 +123,19 @@ JD = lambda ns: ("systemd-journald@%s.service" % ns, "systemd-journald@%s.socket
 MAIN = {"etc/machine-id": "MID\n", "var/log/journal/MID/system.journal": "MAIN", "var/log/journal/MID/user-1000.journal": "MAIN"}
 NODE_TRACES = {"etc/systemd/system/swg-noded.service.d/swg-ns.conf": "x", "etc/systemd/system/vk-turn-proxy-.service.d/swg-ns.conf": "x",
                "etc/systemd/system/swg-relay@.service.d/swg-ns.conf": "x", "etc/systemd/system/swg-wdtt-.service.d/swg-ns.conf": "x",
-               "etc/systemd/system/swg-csqtt-.service.d/swg-ns.conf": "x",
+               "etc/systemd/system/swg-csqtt-.service.d/swg-ns.conf": "x", "etc/systemd/system/swg-mrtt-.service.d/swg-ns.conf": "x",
                # the flat restart back-off swg-noded writes on systemd < 254 (1.8.9 qualification D12-1) — two of its three families
                "etc/systemd/system/vk-turn-proxy-.service.d/swg-restart.conf": "x", "etc/systemd/system/swg-csqtt-.service.d/swg-restart.conf": "x",
                # journald@swg-node's own restart, from swg-noded beside the units (msk-forge 2026-12-02)
                "etc/systemd/system/systemd-journald@swg-node.service.d/swg-restart.conf": "x",
+               # what keeps the two sockets out of the boot's circle (lib/common.sh, 2026-12-26)
+               "etc/systemd/system/systemd-journald@swg-node.socket.d/swg-early.conf": "x", "etc/systemd/system/systemd-journald-varlink@swg-node.socket.d/swg-early.conf": "x",
                "run/systemd/system/vk-turn-proxy-.service.d/swg-log.conf": "x", "run/systemd/system/awg-quick@awg0.service.d/swg-log.conf": "x",
                "run/systemd/journald@swg-node.conf.d/swg.conf": "x", "var/log/journal/MID.swg-node/system.journal": "HISTORY",
                "usr/local/bin/swg-logs": "x",
                # the journal-namespace probe's answer the installers keep (1.8.9 qualification IN-11), and a lock beside it
                "var/lib/swg-log-ns": "ok\n", "var/lib/swg-log-ns.lock": ""}
-RM_NODE = 'rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service\n'
+RM_NODE = 'rm_log_ns swg-node swg-noded.service swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service swg-mrtt-.service\n'
 RM_PANEL = 'rm_log_ns swg-panel swg-panel-server.service swg-sub.service swg-netctl.service swg-update.service\n'
 swg_left = lambda ur: [p for p in left(ur) if not p.startswith(("etc/machine-id", "var/log/journal/MID/"))]
 
@@ -220,6 +224,8 @@ if PERTURBED:
             "--perturb-keep": ("a bare master", "a Docker install"), "--perturb-left": ("its journal, the drop-ins",),
             "--perturb-restart": ("every swg-ns / swg-log drop-in", "the four bare-era", "…swg-logs and both namespaces' journald@ config",
                                   "a bare master", "a Docker install"),
+            "--perturb-early": ("every swg-ns / swg-log drop-in", "the four bare-era", "…swg-logs and both namespaces' journald@ config",
+                                "a bare master", "a Docker install"),
             "--perturb-probe": ("every swg-ns / swg-log drop-in", "the namespace probe's", "a bare master that keeps the panel's data: the namespace",
                                 "a Docker install whose data dir is kept: the namespace"),
             "--perturb-runrestart": ("the four bare-era", "…swg-logs and both namespaces' journald@ config")}

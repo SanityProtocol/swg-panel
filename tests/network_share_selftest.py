@@ -297,7 +297,7 @@ check("each grant with its devices here — a keyless one named", sh.get("grants
       {"user_id": "anna", "until": 0, "owner": True, "devices": 1, "keyless": 0, "keyless_why": {}},
       {"user_id": "boris", "until": NOW + DAY, "owner": False, "devices": 2, "keyless": 1, "keyless_why": {"not_reported": 1}}], sh.get("grants"))
 check("who it cuts off on the node (a blocked user is nobody)", sh.get("cut_off") == {"peers": 1, "users": 1, "providers": []}, sh.get("cut_off"))
-check("what the node says about enforcing it", sh.get("node") == {"ok": True, "peers": [K("O")]}, sh.get("node"))
+check("what the node says about enforcing it (not whom it names: a csqtt device is named there by its password)", sh.get("node") == {"ok": True}, sh.get("node"))
 repn = P.network_report(RN, "office", {"n1": SNAP})
 check("an open provider: the whole node, as before, and no share block",
       next(e for e in repn["targets"] if e["node"] == "n1")["audience"] == {"peers": 5, "users": 3}
@@ -504,7 +504,8 @@ N._resolvers = lambda: (["198.51.100.53"], True)
 check("net_deps carries share: 1", N.net_deps().get("share") == 1, N.net_deps())
 _nsrc = open(NODED).read()
 check("the sync loop hands `reconcile` what reconcile_net_share returns, after net_filter_desired",
-      "r = reconcile(node_cfg, reconcile_net_share(node_cfg, net_filter_desired(node_cfg, reply[\"desired\"])," in _nsrc)
+      "_nacl = reconcile_net_share(_ncfg, net_filter_desired(_ncfg, _ndes), reply.get(\"net_share\"), _shr)" in _nsrc
+      and "r = reconcile(node_cfg, _nacl if _nacl is reply[\"desired\"] else {i: _nacl[i] for i in reply[\"desired\"]}," in _nsrc)
 _bs = inspect.getsource(N.build_snapshot)
 check("the snapshot adds `net_share` only under a status", 'if _SHARE["status"]:' in _bs and 'snap["net_share"] = dict(_SHARE["status"])' in _bs
       and _bs.count('"net_share"') == 1)
@@ -572,9 +573,10 @@ for fork, paths in P.KEYLESS_SHARE_BUILDS.items():
     lines = ([P.CSQTT_LINES[l] for l in ([P._csqtt_fork_line(fork)] if P._csqtt_fork_line(fork) else P._csqtt_version_lines())]
              if ck else [P.WDTT_BUILDS.get(fork) or [("", "")]])
     if ck and P._csqtt_fork_line(fork) == "mrtt":
-        # MRTT (1.8.12 item 33) runs upstream's binary — nothing of ours is published; its entry is the base the build card rigged,
-        # the version a panel that never updated runs (newer ones vouch by rule, keyless_share_capable)
-        lines = [[(P.MRTT_BASE, "")]]
+        # MRTT (1.8.12 item 33) runs upstream's binary — nothing of ours is published; its entry is the first version the rig
+        # proved, and every newer one vouches by rule (keyless_share_capable) — the base a fresh panel installs among them
+        check("mrtt: the version a fresh panel installs (%s) is vouched" % P.MRTT_BASE, P.keyless_share_capable("mrtt", "raw", P.MRTT_BASE))
+        lines = [[(P.MRTT_REACH_FROM, "")]]
     published = {v for _b in lines for v, _t in _b}
     for path, vers in paths.items():
         check("%s %s: a known path, every version published %s" % (fork, path, list(vers)),

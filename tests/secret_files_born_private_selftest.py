@@ -74,9 +74,10 @@ PLANTS = {
                   'with os.fdopen(fd, "w") as f:\n    f.write("\\n".join(lines))\n',
                   'with open(tmp, "w") as f:\n    f.write("\\n".join(lines))\nos.chmod(tmp, 0o600)\n', "[4] docker_env_forget_password"),
     "docker-nodes": ("install-docker.sh",
-                     'fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.fchmod(fd, 0o600)   # 0600 before its first byte\n'
+                     'fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.fchmod(fd, 0o640)   # before its first byte; its group reads it: swg-sub is not root\n'
                      'with os.fdopen(fd, "w") as f: json.dump(nodes, f, indent=2)',
-                     'with open(path, "w") as f: json.dump(nodes, f, indent=2)\nos.chmod(path, 0o600)', "[4] install-docker.sh"),
+                     'with open(path, "w") as f: json.dump(nodes, f, indent=2)\nos.chmod(path, 0o640)', "[4] install-docker.sh"),
+    "docker-nodes-shut": ("install-docker.sh", 'os.fchmod(fd, 0o640)   # before its first byte; its group', 'os.fchmod(fd, 0o600)   # before its first byte; its group', "[4] install-docker.sh"),
     "update-seed": ("update.sh",
                     'fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)   # 0600 from its first byte, as its other writers',
                     'fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)   # 0600 from its first byte, as its other writers',
@@ -126,7 +127,7 @@ PLANTS = {
     "netctl-cf15": ("swg-netctl",
                     '    with os.fdopen(os.open(svc["key"], os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "wb") as f:',
                     '    with open(svc["key"], "wb") as f:', "[4] swg-netctl, a new Cloudflare Origin key"),
-    "entry-cf15-sub": ("docker/entrypoint.sh", '( umask 077; : >> "$SK" ); chmod 600 "$SK"; ', "", "[6] docker/entrypoint.sh, swg-sub's"),
+    "entry-cf15-sub": ("docker/entrypoint.sh", '( umask 077; : >> "$SK" ); chmod 640 "$SK"; ', "", "[6] docker/entrypoint.sh, swg-sub's"),
     "entry-cf15-panel": ("docker/entrypoint.sh", '( umask 077; : >> "$SWG_PANEL_TLS_KEY" ); chmod 600 "$SWG_PANEL_TLS_KEY"; ', "",
                          "[6] docker/entrypoint.sh, the panel's"),
     "scan": ("install-docker.sh", '  printf \'reset\\n\' > "$s/vault.reset" 2>/dev/null && chmod 640 "$s/vault.reset" 2>/dev/null || true',
@@ -426,8 +427,8 @@ for case in ("new", "there, 0644"):
     if case != "new":
         put(np_, "{}", 0o644)
     r = py(DN, log, args=(np_, "local", "#3b82f6", ""), SWG_TOK="tok-secret")
-    check("[4] install-docker.sh, a master's nodes.json (%s): 0600 from its first byte" % case,
-          r.returncode == 0 and first(log, np_) == [0o600] and mode(np_) == 0o600 and "local" in json.load(open(np_)),
+    check("[4] install-docker.sh, a master's nodes.json (%s): 0640 from its first byte, swg-sub's group reads it and nobody else" % case,
+          r.returncode == 0 and first(log, np_) == [0o640] and mode(np_) == 0o640 and "local" in json.load(open(np_)),
           (r.returncode, r.stderr[-300:], births(log), oct(mode(np_) or 0)))
 
 ACC = heredoc(U, 'python3 - "$ps" <<\'PYACC\'', "PYACC")
@@ -549,10 +550,10 @@ check("[6] install-node.sh: …and that statement is the one that writes it",
 made_private_first(fn(D, "migrate_baremetal_ifaces"), "grep -viE '^[[:space:]]*Post(Up|Down)[[:space:]]*=' \"$src\" > \"$dest\"",
                    "$dest", "install-docker.sh, a bare interface's conf for the container")
 made_private_first(C, 'cat > "$DOCKER_DIR/.env" <<EOF', "$DOCKER_DIR/.env", "convert.sh's .env")
-for who, var in (("swg-sub's", "$SK"), ("the panel's", "$SWG_PANEL_TLS_KEY")):
+for who, var, md in (("swg-sub's", "$SK", "640"), ("the panel's", "$SWG_PANEL_TLS_KEY", "600")):        # swg-sub reads its own as root's group
     w = "printf '%%s\\n' \"$key\" > \"%s\"" % var
-    check("[6] docker/entrypoint.sh, %s Cloudflare Origin key: 0600 before it is written (a first cf15 start, ./data/etc/tls)" % who,
-          E.count(w) == 1 and E.count('( umask 077; : >> "%s" ); chmod 600 "%s"; %s' % (var, var, w)) == 1, (E.count(w), who))
+    check("[6] docker/entrypoint.sh, %s Cloudflare Origin key: 0%s before it is written (a first cf15 start, ./data/etc/tls)" % (who, md),
+          E.count(w) == 1 and E.count('( umask 077; : >> "%s" ); chmod %s "%s"; %s' % (var, md, var, w)) == 1, (E.count(w), who))
 
 # ── [7] the source, scanned ────────────────────────────────────────────────────────────────────────────────────────────
 print("\n[7] no writer makes its file private within three lines AFTER writing it (a nearby guard; the far ones are [3]–[6]'s)")

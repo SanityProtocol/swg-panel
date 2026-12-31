@@ -86,8 +86,8 @@ PLANTS = {
                        '               && chmod 600 "$park/$u.service.d/$(basename "$f")" && parked=yes ;;\n', '      FILE)  : ;;\n'),
     "--perturb-own-park": ('        if name != "50-swg-from-docker.conf":\n            print("FILE\\t%s\\t%s" % (unit, f))',
                            '        if True:\n            print("FILE\\t%s\\t%s" % (unit, f))'),
-    "--perturb-logs": ('OURS = {"swg-panel-server": {"zz-swg-update.conf"} | LOGS, "swg-noded": {"10-swg-reach-sweep.conf"} | LOGS}',
-                       'OURS = {"swg-panel-server": {"zz-swg-update.conf"}, "swg-noded": {"10-swg-reach-sweep.conf"}}'),
+    "--perturb-logs": ('OURS = {"swg-panel-server": {"zz-swg-update.conf"} | LOGS, "swg-noded": {"10-swg-reach-sweep.conf", "11-swg-portfwd-sweep.conf"} | LOGS}',
+                       'OURS = {"swg-panel-server": {"zz-swg-update.conf"}, "swg-noded": {"10-swg-reach-sweep.conf", "11-swg-portfwd-sweep.conf"}}'),
 }
 DOCKER_PLANTS = {
     "--perturb-docker-carry": ('if [ -n "${SWG_CARRY_ENV:-}" ] && [ -s "$SWG_CARRY_ENV" ]; then\n', 'if false; then\n'),
@@ -283,6 +283,7 @@ check("[5b] %% is read as % (a specifier escape in a unit); an empty Environment
 MIR = "https://ghproxy.example/ https://mirror2.example/gh/"
 r, carried, park, sd = dropins("c", {"swg-noded.service.d/mirror.conf": "[Service]\nEnvironment=\"SWG_TURN_MIRROR=%s\"\n" % MIR,
                                      "swg-noded.service.d/10-swg-reach-sweep.conf": "[Service]\nExecStartPre=/x\n",
+                                     "swg-noded.service.d/11-swg-portfwd-sweep.conf": "[Service]\nExecStartPre=/x\n",
                                      "swg-panel-server.service.d/zz-swg-update.conf": "[Service]\nEnvironment=SWG_UPDATE_TRIGGER=/y\n",
                                      "swg-panel-server.service.d/50-swg-from-docker.conf": "[Service]\nEnvironment=\"SWG_LATEST_URL=%s\"\n" % URLD},
                                "swg-panel-server", "swg-noded")

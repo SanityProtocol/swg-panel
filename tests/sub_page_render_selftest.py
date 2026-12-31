@@ -68,8 +68,8 @@ Fixture — node q-node, three deployments per device:
       is not handed the CLI release's Android binary (another repository's app keeps its own versioning)
   [16] Rawline opens in one tap everywhere (1.8.12 item 10; operator, 2026-11-24: deep links, not instructions): with no default
       saved, hackdiaz on Linux hands out Rawline; on the desktop the first Start asks Open / Get, and once it is known
-      installed Start opens rawline://add/ with the desktop's form (a JSON list holding the freeturn:// link); RawlineMobile
-      on Android is fired at once with the app's form (the plain link) — never the import steps
+      installed Start opens rawline://add/ with its own FreeTurn profile, in VK Teams mode (1.8.14: a link asks for a VK
+      account); RawlineMobile on Android is fired at once with the same — never the import steps
   [17] the MRTT line (1.8.12 item 10): Eve's MRTT server gets the MRTT app on Android (chip MRTT, tag by ttrroyy; its own
        default — the fork's key "mrtt" — picks the app or hides it per OS, csqtt's "none" does not; Start fires an mrtt:// link
       MRTT's own decoder opens), nothing on Linux or iOS (Rawline left MRTT with 1.3, item 29 — a saved Rawline choice falls
@@ -102,7 +102,8 @@ Fixture — node q-node, three deployments per device:
       without AmneziaWG, MCRF or WINGS V; a pick names the app's own download row and drives Start — RawlineMobile
       rawline://add/ around the plain .conf, Rawline on Windows a JSON list holding it, WINGS V its own AmneziaWG profile
       link (type 3, backend 8, the whole .conf) under a note to delete an old profile first, WireGuard the .conf saved and
-      its import steps; a pick the list doesn't hold falls back; the connection list reads "AmneziaWG · AmneziaVPN"
+      its import steps; a pick the list doesn't hold falls back; the connection list reads "AmneziaWG · AmneziaVPN"; an iPhone
+      starts on DefaultVPN (1.8.14): Start copies the vpn:// link, named by the title, and opens its App Store page
   The turn cards name their server's author beside the badge (operator, 2026-11-25), not the interface: [9] tells the
   AmneziaWG and WireGuard proxies apart by count — one hackdiaz card on iOS, where only the WireGuard one has an app.
 
@@ -129,6 +130,8 @@ Run: python3 tests/sub_page_render_selftest.py        (0 = pass)
      --perturb-ownline    serves a sub.js that offers the CSQTT app of the other line when no release of the server's is out → RED on [11]
      --perturb-chipline   serves a sub.js whose csqtt card no longer names the server's version → RED on [11]
      --perturb-title      serves a sub.js whose links carry no connection title → RED on [22] and [19]'s Rawline .conf
+     --perturb-rlwrap     serves a sub.js that wraps Rawline's own profile link a second time → RED on [16]
+     --perturb-dvfirst    serves a sub.js that offers AmneziaVPN before DefaultVPN on an iPhone → RED on [19]
      --perturb-turtlespan serves a sub.js whose turtle is the old span with a title again → RED on [12]
      --perturb-scrollclose serves a sub.js whose bubble closes on its own scroll → RED on [12]
      --perturb-overscroll serves a sub.css whose bubble passes a fling at its end on to the page → RED on [12]
@@ -285,6 +288,8 @@ P_LIVECLEAR = "--perturb-liveclear" in sys.argv
 P_WGZOOM = "--perturb-wgzoom" in sys.argv
 P_WGSCAN = "--perturb-wgscan" in sys.argv
 P_TITLE = "--perturb-title" in sys.argv
+P_RLWRAP = "--perturb-rlwrap" in sys.argv
+P_DVFIRST = "--perturb-dvfirst" in sys.argv
 PERTURB = (P_VOLLINE or P_VOLDAY or P_VOLDEV or P_P2PALL or P_P2PPORT or P_SUBPORT or P_PICKMARK or P_PICKSHORT or P_SCROLLCLOSE or P_OVERSCROLL or P_TURTLESPAN or P_MACOS or P_WDTTNOAPP or P_BY or P_AUTO or P_TABS or P_COPY or P_NETSW or P_FORKNAME or P_XXSUB or P_PIN or P_AWGAPP or P_HIDDENMAP or P_GUARD
            or P_LINE or P_OWNLINE or P_CHIPLINE or P_CSQRANK or P_CSQSTEPS or P_LL25 or P_LLFIRE or P_LL21 or P_LINE25 or P_LINEMRTT or P_MRTTBY or P_RUNFORK or P_CSQWARN or P_CSQNOWARN
            or P_PICKRANK or P_CLIPHONE or P_PICKCLONE or P_PICKJUMP or P_STALEPICK or P_DUPPORT or P_STALEOFFER
@@ -292,7 +297,7 @@ PERTURB = (P_VOLLINE or P_VOLDAY or P_VOLDEV or P_P2PALL or P_P2PPORT or P_SUBPO
            or P_WGSTART or P_WGLIST or P_WGCOLLAPSE or P_WSVNOTE or P_WGDL or P_WGNOTE or P_WGZOOM or P_WGSCAN
            or P_LAYWIDE or P_LAYPHONE or P_NAVGO or P_ONECARD or P_PCDL or P_SIDETEXT or P_MODAL or P_STARTORB or P_PCGRID
            or P_NAVNETS or P_LAYNAV or P_DLLABEL or P_DLGNAME or P_ZOOMFOCUS or P_NETSROWS
-           or P_NAVREBUILD or P_DLGLEVEL or P_BACKNAME or P_BACKDIR or P_BACKVIS or P_CONFNAME or P_LIVEPRE or P_LIVECLEAR or P_TITLE)
+           or P_NAVREBUILD or P_DLGLEVEL or P_BACKNAME or P_BACKDIR or P_BACKVIS or P_CONFNAME or P_LIVEPRE or P_LIVECLEAR or P_TITLE or P_RLWRAP or P_DVFIRST)
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -506,7 +511,7 @@ if P_VOLDAY:
 if P_VOLDEV:
     perturbed_web('var volCut = expired && peer.vol_back != null;', 'var volCut = false;', "a device's own volume cut")
 if P_MACOS:
-    perturbed_web('if (!turnGetApp(csqttRunFork(tt.csqtt), (tt.csqtt || {}).version, false, (tt.csqtt || {}).line)) return;', "", "the csqtt client-for-this-OS guard")
+    perturbed_web('if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;', "", "the csqtt client-for-this-OS guard")
 if P_WDTTNOAPP:
     perturbed_web('if (!turnGetApp(((tt.wdtt || {}).fork) || "amurcanov", (tt.wdtt || {}).version)) return;',
                   'if ((((_lastData && _lastData.turn_client_default) || {})[((tt.wdtt || {}).fork) || "amurcanov"] || {})[subOs()] === "none") return;',
@@ -536,7 +541,7 @@ if P_LINE25:
     perturbed_web('    if (mode === "default" && forkId === "csqtt" && line && line !== "2.1") {',
                   '    if (mode === "default" && forkId === "csqtt" && line === "mrtt") {', "the 2.5 line's own default")
 if P_LINEMRTT:
-    perturbed_web('        var cga = turnGetApp(cfk, cd.version, false, cd.line);', '        var cga = turnGetApp("csqtt", cd.version, false, cd.line);', "the MRTT fork's own apps and defaults")
+    perturbed_web('        var cga = turnGetApp(cfk, cd.version, false, cd.line, "", cguard);', '        var cga = turnGetApp("csqtt", cd.version, false, cd.line, "", cguard);', "the MRTT fork's own apps and defaults")
 if P_RUNFORK:
     perturbed_web('        var cfk = csqttRunFork(cd);', '        var cfk = cd.fork || "csqtt";', "the fork the server runs, not its record's")
 if P_CSQWARN:
@@ -642,9 +647,9 @@ if P_NETSROWS:
 if P_WGNOTE:
     perturbed_web('                 note: (t("dlNotesWg") || {})[id + "@" + os] || "" });', '                 });', "a WG / AWG card's own download note")
 if P_WGSCAN:
-    perturbed_web("if (appScans(wcid)) ctrl.zoomTail = wga.app; }", "ctrl.zoomTail = wga.app; }", "the zoom caption names only an app that scans")
+    perturbed_web('if (appScans(wcid) && wcid !== "defaultvpn") ctrl.zoomTail = wga.app; }', "ctrl.zoomTail = wga.app; }", "the zoom caption names only an app that scans")
 if P_WGZOOM:
-    perturbed_web("if (appScans(wcid)) ctrl.zoomTail = wga.app; }", "}", "the enlarged QR names the card's app")
+    perturbed_web('if (appScans(wcid) && wcid !== "defaultvpn") ctrl.zoomTail = wga.app; }', "}", "the enlarged QR names the card's app")
 if P_WGDL:
     perturbed_web('      if (wga) node.appendChild(getAppRow(wga));   // under the server/app name line', '      if (wga) node.appendChild(getAppRow(wgAppList(tgt.type)[0]));   //',
                   "the WG / AWG download row follows the pick")
@@ -660,6 +665,10 @@ if P_P2PALL:
     perturbed_web("      var srv = it.tgt.p2p && cc.el", "      var srv = true && cc.el", "the torrent marker only where torrents are allowed")
 if P_CHIPLINE:
     perturbed_web('"CSQTT " + ((cd.line === "2.5" && verXY(cd.version)) || cd.line || "2.1")', '"CSQTT"', "the csqtt chip's server version")
+if P_RLWRAP:
+    perturbed_web('    if (/^rawline:\\/\\//i.test(link)) return link;\n', '', "Rawline's own profile goes as it is")
+if P_DVFIRST:
+    perturbed_web('awg: ["defaultvpn", "amneziavpn",', 'awg: ["amneziavpn", "defaultvpn",', "DefaultVPN first on an iPhone")
 if P_TITLE:
     perturbed_web("    var connName = SWGTurn.connTitle(", "    var connName = \"\" && SWGTurn.connTitle(", "the connection's title in every link")
 if P_TABS:
@@ -1071,26 +1080,32 @@ try:
             return base64.urlsafe_b64decode(u.split("rawline://add/", 1)[1] + "==").decode()
         except Exception:
             return ""
-    pl = rl_payload(next((u for u in navs if u.startswith("rawline://add/")), ""))
-    check("[16] …once it is known installed, Start opens rawline://add/ holding a JSON list with the freeturn:// link (the desktop's form)",
-          not steps and pl.startswith('["freeturn://') and json.loads(pl)[0].startswith("freeturn://"), (steps, navs, pl[:60]))
+    def rl_profile(us):   # the app's own profile a rawline://add/ link holds, {} where it is not one
+        try:
+            pj = json.loads(rl_payload(next((u for u in us if u.startswith("rawline://add/")), "")))
+        except ValueError:
+            pj = None
+        return pj if isinstance(pj, dict) else {}
+    pj = rl_profile(navs)
+    check("[16] …once it is known installed, Start opens rawline://add/ holding its FreeTurn profile, in VK Teams mode",
+          not steps and pj.get("type") == "freeturn" and pj.get("prefer_teams") is True and "[Interface]" in (pj.get("wg_config") or ""), (steps, navs, sorted(pj)))
     tab.close()
     serve["turn_client_default"] = dict(keep_default, samosvalishe={"android": "rawline"})   # RawlineMobile picked for hackdiaz on Android
     J("subs/serve.json", serve)
     tab, _ = render("u1", "android", "en")
     res, clip, steps, navs = start_on(tab, "turn", "hackdiaz · RawlineMobile")
-    pl = rl_payload(next((u for u in navs if u.startswith("rawline://add/")), ""))
-    check("[16] RawlineMobile on Android: Start fires rawline://add/ holding the plain freeturn:// link (the app's form), no steps",
-          res == "clicked" and not steps and pl.startswith("freeturn://"), (res, steps, navs[:2], pl[:60]))
+    pj = rl_profile(navs)
+    check("[16] RawlineMobile on Android: Start fires the same rawline://add/ profile, no steps",
+          res == "clicked" and not steps and pj.get("type") == "freeturn" and pj.get("prefer_teams") is True, (res, steps, navs[:2], sorted(pj)))
     tab.close()
     serve["turn_client_default"] = {"csqtt@2.5": {"android": "rawline"}}
     J("subs/serve.json", serve)
     tab, _ = render("u4", "android", "en")
     res, clip, steps, navs = start_on_role(tab, "CSQTT 2.5")
-    pl = rl_payload(next((u for u in navs if u.startswith("rawline://add/")), ""))
-    check("[16] RawlineMobile on a csqtt 2.5 server: it opens rawline://add/ with the sealed link, and the clipboard keeps the plain sealed link (every app reads it)",
-          pl.startswith("csqtt://") and not pl.startswith("csqtt://connect") and pl in clip and not any(x.startswith("rawline:") for x in clip),
-          (res, [x[:30] for x in clip], [u[:30] for u in navs], pl[:40]))
+    pj = rl_profile(navs)
+    check("[16] RawlineMobile on a csqtt 2.5 server: it opens rawline://add/ with its csqtt profile, in VK Teams mode and with no call of its own, and the clipboard keeps that link",
+          pj.get("type") == "csqtt" and pj.get("prefer_teams") is True and "hashes" not in pj and any(x in navs for x in clip if x.startswith("rawline://add/")),
+          (res, [x[:30] for x in clip], [u[:30] for u in navs], sorted(pj)))
     tab.close()
     serve["turn_client_default"] = {"csqtt@2.5": {"linux": "rawline"}}
     J("subs/serve.json", serve)
@@ -1098,9 +1113,8 @@ try:
     tab.ev("localStorage.removeItem('swgsub-hasapp-rawline'), 1")
     res, clip, steps, navs = start_on_role(tab, "CSQTT 2.5")
     asked = tab.ev("!!document.querySelector('.start-choice')")
-    check("[16] Rawline on a desktop csqtt 2.5 server: the first Start asks Open / Get and copies the plain sealed link, firing nothing",
-          asked and not steps and not navs and any(x.startswith("csqtt://") and not x.startswith("csqtt://connect") for x in clip)
-          and not any(x.startswith("rawline:") for x in clip), (res, asked, [x[:30] for x in clip], navs[:2]))
+    check("[16] Rawline on a desktop csqtt 2.5 server: the first Start asks Open / Get and copies the link with its csqtt profile, firing nothing",
+          asked and not steps and not navs and rl_profile(clip).get("type") == "csqtt", (res, asked, [x[:30] for x in clip], navs[:2]))
     tab.close()
     serve["turn_client_default"] = keep_default
     J("subs/serve.json", serve)
@@ -1807,6 +1821,22 @@ try:
     check("[19] Start with WireGuard: 'Config file saved' and its import steps, no scheme fired",
           done == "Config file saved" and len(steps) == 3 and steps[0] == "1. Open WireGuard" and steps[2].endswith(".conf in Downloads, then connect")
           and not [u for u in navs if "://" in u and not u.startswith("http")], (done, steps, navs))
+    tab.close()
+    # the iPhone (1.8.14): DefaultVPN, the Amnezia app Russia's App Store has; the enlarged QR does not name it (that it scans one is not known)
+    tab, r4 = render("u1", "ios", "en", phone=True)
+    rows = wsheet(tab, "awg")
+    check("[19] iPhone, AmneziaWG: DefaultVPN first and Recommended, then AmneziaVPN and AmneziaWG", wcell(r4, "awg").get("tag") == "AmneziaWG · DefaultVPN by Amnezia"
+          and isinstance(rows, list) and [x[0] for x in rows] == ["DefaultVPN by Amnezia Paste the link in the app Recommended", "AmneziaVPN Paste the link in the app",
+                                                                  "AmneziaWG Import the config file in the app"], (wcell(r4, "awg"), rows))
+    tab.ev("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape'})); true")
+    _res, clip, _steps, navs = start_on(tab, "awg", "DefaultVPN")
+    check("[19] …Start copies the vpn:// link and opens DefaultVPN's App Store page",
+          [c[:6] for c in clip] == ["vpn://"] and navs == ["https://apps.apple.com/app/defaultvpn/id6744725017"], (clip, navs))
+    try:   # qCompress: four length bytes, then zlib
+        av = json.loads(zlib.decompress(base64.urlsafe_b64decode(clip[0][6:] + "=" * (-len(clip[0][6:]) % 4))[4:]))
+    except Exception as e:
+        av = {"error": repr(e)}
+    check("[19] …the link is named by the connection's title (1.8.14 card titles-awg)", av.get("description") == "laptop" and av.get("defaultContainer") == "amnezia-awg", av)
     tab.close()
     # the OS gate: Linux lists only what it has a link for — no AmneziaWG (no Linux app), no MCRF, no WINGS V
     tab, _r = render("u1", "linux", "en", size=DESK_COL)

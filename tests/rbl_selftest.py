@@ -13,7 +13,7 @@ A node without one must render exactly what the build before F2 rendered: that i
       the reply restore in prerouting and output, bad input refused
   [4] `_rbl_apply`: the rules, tables and nft it runs; steady passes run nothing new; a route the kernel dropped comes back;
       off sweeps once and then never; a table whose load or removal failed is not lost
-  [5] a `to: false` record signs its backstop and nothing else; one SNAT rule per subnet; the masks stay once set; the
+  [5] a `to: false` record refuses and has no route; one SNAT rule per subnet; the masks stay once set; the
       lowering is the pass's last step
   [6] swg-relay: a member's half of the ephemeral range, the two halves disjoint and covering it; never left
 
@@ -31,7 +31,7 @@ Run: python3 tests/rbl_selftest.py (0 = pass)
        orphan       a refused load forgets the table: a turn-off leaves it loaded
        first-only   only a connection's first packet is labelled (one that moved to the other member keeps the old link)
        env          every relay env file carries RELAY_HALF (every node's relays restart)
-       to-sig       a `to: false` record still signs its `to S` rule (the band rebuilds every pass)
+       to-sig       a `to: false` record still gets a route (two members, one subnet)
        snat         both records of a pair's subnet reconcile one SNAT tag (a duplicate, or a flip every pass)
        sticky       a turn-off unmasks the restores while labelled connections live on
        early        the labels are lowered before the pass renders the masked writers
@@ -54,7 +54,7 @@ PLANTS = {
                  '    return ["CONNMARK", "--set-mark", T]'),
     "savemark": ("noded", '    return ["--nfmask", "%#010x" % RBL_KEEP, "--ctmask", "%#010x" % RBL_KEEP] if _RBL["mask"] else []',
                  '    return []'),
-    "uncat": ("noded", '    return ["and", "%#010x" % RBL_KEEP] if _RBL["mask"] else []', '    return []'),
+    "uncat": ("noded", '    return ["and", "%#010x" % keep] if keep != 0xffffffff else []', '    return []'),
     "sweep": ("noded", '_RBL = {"on": False, "mask": False, "nft": None, "rsig": None, "swept": False, "live": ()}',
               '_RBL = {"on": False, "mask": False, "nft": None, "rsig": None, "swept": True, "live": ()}'),
     "live": ("noded", "                _rbl_live.append(line)\n", "                pass\n"),
@@ -69,9 +69,7 @@ PLANTS = {
     "early": ("noded", "    # IPTABLES (SNAT / FORWARD accept / MSS clamp) — always reconciled by tag (cheap, no-churn).\n",
               "    _rbl_apply(_rbl_lab, lambda d: _lst.get(d) or _dev_seen(d), res)\n"
               "    # IPTABLES (SNAT / FORWARD accept / MSS clamp) — always reconciled by tag (cheap, no-churn).\n"),
-    "to-sig": ("noded", '''        if e.get("to") is False:                       # returns by link only: no `to S` rule, no route (§14.7)
-            continue
-''', ""),
+    "to-sig": ("noded", 'if e.get("to") is not False and not e.get("_noroute"):   # withheld', 'if not e.get("_noroute"):   # withheld'),
     "half": ("relay", "    return (lo, mid - 1) if half == 1 else (mid, hi)", "    return (lo, mid) if half == 1 else (mid, hi)"),
     "fallback": ("relay", "            up.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n            up.bind((self.bind, self._pick()))\n",
                  "            up.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)\n            up.bind((self.bind, 0))\n"),
@@ -138,7 +136,7 @@ def sec1():
     check("[1] the relay's container spec", N._relay_docker_spec("awg0", e, 0.5) == R._relay_docker_spec("awg0", e, 0.5))
     ex = [{"subnet": "10.8.0.0/24", "via_iface": "swg_a", "table": 7001, "egress_ip": "", "wan_iface": ""}]
     fw = [{"subnet": "10.7.0.0/24", "via_iface": "swg_b", "table": 7002}]
-    check("[1] the policy-routing drift signature", N._cascade_want_sig(fw, ex) == R._cascade_want_sig(fw, ex))
+    check("[1] the policy-routing drift signature", N._cascade_want_sig(fw, []) == R._cascade_want_sig(fw, []))
     check("[1] Kernel SNI's CONNMARK, its --save-mark, the smart restore and the uncategorised test",
           N._rbl_connmark("7001") == ["CONNMARK", "--set-mark", "7001"] and N._rbl_savemask() == []
           and N._rbl_restore() == ["ct", "mark"] and N._rbl_uncat() == [])
@@ -209,7 +207,7 @@ class Run:
         if a[:3] == ["ip", "rule", "show"]:
             out = self.rules
         elif a[:3] == ["ip", "rule", "del"]:
-            ls = [l for l in self.rules.splitlines() if l.startswith(a[4] + ":")]
+            ls = [l for l in self.rules.splitlines() if l == "%s:\tfrom all %s" % (a[-1], " ".join(a[3:-2]))]      # by all its words
             if ls:
                 self.rules = "\n".join(l for l in self.rules.splitlines() if l != ls[0]) + "\n"
             else:
@@ -270,9 +268,16 @@ def sec4():
         first = [c[:4] for c in r.calls]
         a_pass(r, {})
         check("[4] off after a restart out of it (its rule still there): one sweep — later passes run nothing",
-              ["nft", "delete", "table", "ip"] in first and ["ip", "rule", "del", "pref"] in first and r.calls == []
+              ["nft", "delete", "table", "ip"] in first and ["ip", "rule", "del", "fwmark"] in first and r.calls == []
               and not r.rules.strip() and not r.routes, (first, r.calls, r.rules, r.routes))
-        rb = Run("0:\tfrom all lookup local\n6995:\tfrom all fwmark 0x60000/0xff0000 lookup 7106\n7001:\tfrom 10.8.0.0/24 lookup 7001\n")
+        N._RBL.update(RBL0)
+        own = "6995:\tfrom 203.0.113.7 lookup 200\n"            # the owner's rule, added without a number: the kernel put it here
+        o = Run(own); a_pass(o, {}); alone = list(o.calls)
+        a_pass(o, L2); on = o.rules; a_pass(o, {"swg_a": 6, "swg_b": 8}); a_pass(o, {})
+        check("[4] the owner's own rule at 6995 is nobody's leftover: it outlives a start, a set-up, a change and a turn-off",
+              alone == [] and own in on and on.count("6995:") == 3 and o.rules == own, (alone, on, o.rules))
+        N._RBL.update(RBL0)
+        rb = Run("0:\tfrom all lookup local\n" + own + "6995:\tfrom all fwmark 0x60000/0xff0000 lookup 7106\n7001:\tfrom 10.8.0.0/24 lookup 7001\n")
         N.run = rb; _p = N._live_band_prios(); _l1 = N._RBL["live"]
         N.run = Run("0:\tfrom all lookup local\n"); N._live_band_prios(); _l0 = N._RBL["live"]
         check("[4] the band read notes our rule at 6995 (and only it), and never counts it in the band",
@@ -327,17 +332,18 @@ def sec5():
     print("[5] a record that returns by link only; the pass around it")
     ex = [{"subnet": "10.8.0.0/24", "via_iface": "swg_b", "table": 7001, "ret": 7, "to": False},
           {"subnet": "10.8.0.0/24", "via_iface": "swg_a", "table": 7001, "ret": 6}]
-    sig = N._cascade_want_sig([], ex)
-    check("[5] its backstop is signed, its `to S` rule and route are not; the other member's are",
-          "R|backstop|10.8.0.0/24|swg_b|7001" in sig and "T|7001|10.8.0.0/24|swg_b|" not in sig
-          and "R|to|10.8.0.0/24|7001" in sig and "T|7001|10.8.0.0/24|swg_a|" in sig, sorted(sig))
-    order = sorted(ex[::-1], key=lambda e: e.get("to") is not False)
-    check("[5] lowered first, so its backstop precedes the other member's `to S` at the same priority",
-          order[0]["via_iface"] == "swg_b")
     _s = src("swg-noded", PLANT)
-    check("[5] reconcile_cascade sorts it first and installs no `to S` for it",
-          "    exit_ = sorted(exit_, key=lambda e: e.get(\"to\") is not False)\n" in _s
-          and "            if _to:\n                run([\"ip\", \"rule\", \"add\", \"to\", S, \"lookup\", T, \"priority\", T])" in _s)
+    _run, calls = N.run, []
+    try:
+        N.run = lambda a, **k: calls.append(a[1:]) or subprocess.CompletedProcess(a, 0, "", "")
+        N._BACK["live"] = ()
+        N._exit_back(ex, {"changed": 0, "errors": []})
+    finally:
+        N.run = _run
+    check("[5] both members' legs refuse what comes back over them",
+          len({c[-1] for c in calls if c[:4] == ["route", "replace", "prohibit", "10.8.0.0/24"]}) == 2, calls)
+    check("[5] …and the one route of the subnet is the serving member's",
+          [c for c in calls if c[:3] == ["route", "replace", "10.8.0.0/24"]] == [["route", "replace", "10.8.0.0/24", "dev", "swg_a", "table", "7100"]], calls)
     # one SNAT rule per subnet, the serving member's (F14)
     _run, _rec = N.run, N._snat_reconcile_rule
     seen = []

@@ -3,8 +3,8 @@
 fork, not a version of csqtt") that the node runs as its fixed line `mrtt`: upstream's Go server, unpatched, its own app.
 
   [1] the panel: the fork mrtt (kind csqtt, label ttrroyy) runs the line mrtt — no build list of ours since 1.8.12 item 33:
-      its version is the panel's (MRTT_BASE, mrtt-2.1, until an Update stores another), 2.5's address pool; the Version
-      control offers 2.1 and 2.5 only; the share table vouches for the rigged base and every newer version, not our old
+      its version is the panel's (MRTT_BASE, mrtt-2.6, until an Update stores another), 2.5's address pool; the Version
+      control offers 2.1 and 2.5 only; the share table vouches for the first rigged version (2.1) and every newer one, the base among them, not our old
       1.9 (upstream's 1.9 bytes were never rigged) nor 1.0-1; its catalog DNS is MRTT's own 8.8.8.8
   [2] the node: it knows the fork and the line, gives it its own binary slot and its own store dir (<cfgdir>/mrtt); the
       report reads 1.3's passwords.json there — a device's raw_ip as the password's address — and says 1.3 stores no DNS,
@@ -79,8 +79,8 @@ PLANTS = {
     "--perturb-21unit": ("swg-noded", '+ (" ".join(_csqtt_mrtt_args("${SWG_IFACE}", dns)) + "\\n" if mrtt else "$SWG_PARAMS\\n") +',
                          '+ (" ".join(_csqtt_mrtt_args("${SWG_IFACE}", dns if mrtt else "")) + " $SWG_PARAMS\\n") +'),
     "--perturb-mrttparams": ("swg-noded", 'params = (inst.get("params") or "").strip() if line != "mrtt" else ""', 'params = (inst.get("params") or "").strip()'),
-    "--perturb-spaflags": ("js/turn.js", '${line === "mrtt" ? null : html`<${Disclosure} title=${T("Server parameters")}',
-                           '${false ? null : html`<${Disclosure} title=${T("Server parameters")}'),
+    "--perturb-spaflags": ("js/turn.js", '${onMrtt ? null : html`<div class="field"><label>${T("Extra flags")}',
+                           '${false ? null : html`<div class="field"><label>${T("Extra flags")}'),
     "--perturb-signin": ("js/turn.js", 'T("MRTT: needs an MRTT app on every device — the MRTT app',
                          'T("MRTT: needs an MRTT app on every device, signed in to VK or MAX — the MRTT app'),
     "--perturb-lay": ("swg-noded", '    pre = _csqtt_lay(inst)                         # the line it starts on', '    pre = ""                         # the line it starts on'),
@@ -137,12 +137,12 @@ check("MRTT is a csqtt fork of ttrroyy's that runs the line mrtt", mf.get("kind"
       and P._csqtt_fork_line("mrtt") == "mrtt" and P._csqtt_fork_line("csqtt") == "", {k: mf.get(k) for k in ("kind", "label", "line")})
 check("…the Version control offers 2.1 and 2.5 only", list(P.CSQTT_LINES)[-1] == "mrtt" and P._csqtt_version_lines() == ["2.1", "2.5"],
       (list(P.CSQTT_LINES), P._csqtt_version_lines()))
-check("…no build list of ours (item 33): its version is the panel's, MRTT_BASE mrtt-2.1 until an Update stores another",
+check("…no build list of ours (item 33): its version is the panel's, MRTT_BASE mrtt-2.6 until an Update stores another",
       P.CSQTT_LINES["mrtt"] == [] and P._csqtt_tag_for("mrtt-1.9") == ""
-      and P._csqtt_current_version("mrtt") == P.MRTT_BASE == "mrtt-2.1", (P.CSQTT_LINES.get("mrtt"), P._csqtt_current_version("mrtt")))
+      and P._csqtt_current_version("mrtt") == P.MRTT_BASE == "mrtt-2.6", (P.CSQTT_LINES.get("mrtt"), P._csqtt_current_version("mrtt")))
 check("its pool is 2.5's", P.turn_cap("csqtt", {"line": "mrtt"}) == P.turn_cap("csqtt", {"line": "2.5"}) == 248)
-check("the share table vouches for the rigged base and every newer version — not 1.9 (upstream's bytes never rigged), 1.8 or 1.0-1",
-      P.KEYLESS_SHARE_BUILDS["mrtt"]["raw"] == (P.MRTT_BASE,) and P.keyless_share_capable("mrtt", "raw", "mrtt-2.1")
+check("the share table vouches for the first rigged version (2.1) and every newer one, the base among them — not 1.9 (upstream's bytes never rigged), 1.8 or 1.0-1",
+      P.KEYLESS_SHARE_BUILDS["mrtt"]["raw"] == (P.MRTT_REACH_FROM,) and P.keyless_share_capable("mrtt", "raw", P.MRTT_BASE) and P.keyless_share_capable("mrtt", "raw", "mrtt-2.1")
       and P.keyless_share_capable("mrtt", "raw", "mrtt-2.2") and P.keyless_share_capable("mrtt", "raw", "mrtt-3.0")
       and not P.keyless_share_capable("mrtt", "raw", "mrtt-1.9") and not P.keyless_share_capable("mrtt", "raw", "mrtt-1.8")
       and not P.keyless_share_capable("mrtt", "raw", "mrtt-1.0-1"), P.KEYLESS_SHARE_BUILDS.get("mrtt"))
@@ -253,8 +253,10 @@ try:
           open(cfg + "/desired.json").read() == "THIS PASS\n")
     check("a build update (1.0-1 → 1.3) restarts each server on its line under the line's unit, written first; one with no record as before",
           e == "" and open(N._csqtt_unit_path("m13")).read() == N._csqtt_unit_of(dict(rec, line="mrtt"))
-          and any(c.startswith("systemctl daemon-reload; systemctl restart swg-csqtt-m13") for c in SH)
-          and any(c.startswith("systemctl restart swg-csqtt-m99") for c in SH), (e, SH))
+          and [next((k for k, c in enumerate(SH) if c.startswith("systemctl stop swg-csqtt-" + i)), 99)
+               < next(k for k, c in enumerate(SH) if "systemctl start swg-csqtt-" + i in c) for i in ("m13", "m99")] == [True, True]   # stopped first
+          and any(c.startswith("systemctl daemon-reload; systemctl start swg-csqtt-m13") for c in SH)
+          and any(c.startswith("systemctl start swg-csqtt-m99") for c in SH), (e, SH))
     rs = dict(rec, line="mrtt", fork="mrtt", stopped=True)
     open(N._csqtt_unit_path("m13"), "w").write(N._csqtt_unit_of(dict(rs, line="2.5")))   # a stopped server switched: its unit still 2.5's
     SH.clear(); e1 = N._csqtt_reconfigure(rs)
@@ -398,10 +400,10 @@ tj, ru, pu = source("js/turn.js"), source("js/lang/ru.js"), source("js/peer-ui.j
 fields = tj[tj.index("function AppRoutingFields("):tj.index("// App routing EXCEPTIONS")]
 check("the template toggle renders only with `tpl`, and the summary counts the built-in list only with it",
       '${tpl && a.domains_mode === "direct" ? html`' in fields and 'if (tpl && a.domains_mode === "direct" && a.template_domains) on.push(T("built-in list"));' in tj)
-check("…the server sheet gives `tpl` from the line it will run (MRTT: off), to its fields, summary and exceptions",
-      'const onMrtt = (lineDirty ? line : cfg.line) === "mrtt";' in tj and "const arTpl = !onMrtt;" in tj and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl}/>' in tj
+check("…the server's window gives `tpl` from the line it will run (MRTT: off), to its fields, menu line and exceptions",
+      "const want = lineDirty ? line : cfg.line;" in tj and 'const onMrtt = want === "mrtt", is25 = csqttArLine(want), arTpl = !onMrtt;' in tj and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${arTpl} why=${arWhy(node, iface, arTpl)}/>' in tj
       and '<${ArExceptions} node=${node} iface=${iface} value=${ax} onChange=${setAx} tpl=${arTpl}/>' in tj
-      and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl}/>' in tj and "arSummary(ar, arTpl)" in tj)
+      and '<${AppRoutingFields} value=${ar} onChange=${setAr} tpl=${tpl} why=${arWhy(node, iface, tpl)}/>' in tj and "arOn(ar, arTpl)" in tj)
 mr = re.findall(r'T\("((?:[^"\\]|\\.)*MRTT app[^"]*)"', tj)
 need = [s for s in mr if "needs an MRTT app" in s]
 check("the MRTT texts ask for no VK or MAX sign-in (the 1.6+ app takes its TURN through VK Teams with none); those that say what a device needs name Rawline beside it",
@@ -409,9 +411,9 @@ check("the MRTT texts ask for no VK or MAX sign-in (the 1.6+ app takes its TURN 
 check("…each in Russian too, none with a sign-in", all(('"%s":' % s) in ru for s in mr) and "со входом в VK или MAX" not in ru
       and "войдите в приложении в VK или MAX" not in ru
       and '"Open the mrtt:// link in the MRTT app, or scan the QR.":\n    "Откройте ссылку mrtt:// в приложении MRTT или отсканируйте QR.",' in ru)
-check("an MRTT server shows no extra-flags fold, and its Client DNS hint reads no flags (MRTT takes none)",
-      '${line === "mrtt" ? null : html`<${Disclosure} title=${T("Server parameters")}' in tj
-      and 'params=${onMrtt ? "" : cfg.params || ""}/>' in tj)
+check("an MRTT server shows no extra flags, and its Client DNS hint reads no flags (MRTT takes none)",
+      '${onMrtt ? null : html`<div class="field"><label>${T("Extra flags")}' in tj
+      and 'params=${onMrtt ? "" : params} ' in tj)
 card = pu[pu.index("export function TargetCardCsqtt("):pu.index("// The clients a WDTT fork can drive")]
 # card calls (1.8.13): the note is back, and only where the link's app reports one missing — an MRTT link never does (its app
 # takes its TURN itself), MCRF's csqtt link does when the user has no VK link (turn-artifacts.js csqttArtifact's vkMissing)

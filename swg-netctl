@@ -460,6 +460,7 @@ def _acme_install(email):
                      % (int(time.monotonic() - started), ACME_INSTALL_BUDGET, _acme_manual(email)))
     # A fresh root-only directory: get.acme.sh's installOnline downloads its tarball to the CWD and unpacks it there —
     # under this unit that is / — and the script itself must not sit anywhere the panel can write.
+    fresh = not os.path.lexists(ACME_HOME)          # a store that was there already is somebody's: never marked as ours
     tmp = os.path.join(tempfile.gettempdir(), "swg-acme-XXXXXX") if DRYRUN else tempfile.mkdtemp(prefix="swg-acme-")
     # HOME: the unit has none, and acme.sh installs into "$HOME/.acme.sh" unless LE_WORKING_DIR says otherwise — both set,
     # so the program lands in the store every other call pins with --home (and its profile line in root's, as the installer's).
@@ -479,6 +480,9 @@ def _acme_install(email):
     if not acme:
         raise Reject("acme.sh is not installed, and its installer did not install it (%s) — does this box reach GitHub? %s"
                      % (_last_line(out) or "rc %d" % rc, _acme_manual(email)))
+    if fresh and not DRYRUN and os.path.isfile(os.path.join(ACME_HOME, "acme.sh")):
+        with contextlib.suppress(OSError):          # TWIN of lib/common.sh ACME_MARK: a full uninstall may take acme.sh away again
+            open(os.path.join(ACME_HOME, ".installed-by-swg-panel"), "w").close()
     # ensure_acme_cron's second half: the installer registers the daily renewal itself where crontab exists; this makes
     # sure (acme.sh skips an entry already there), and says so when it could not — the certificate would not renew.
     run(acme_argv(acme, "--install-cronjob"), env=env, timeout=30)
@@ -950,6 +954,71 @@ def _ufw_profile(name, ports, title):
         _ufw("reload", timeout=60)
 
 
+def _unit_listens(unit, port, free=False):
+    """Does the unit's own main process listen on this TCP port? free: a port nobody listens on will do as well."""
+    pid, held, taken = run(["systemctl", "show", "-p", "MainPID", "--value", unit], timeout=15)[1].strip(), set(), False
+    with contextlib.suppress(OSError):
+        for fd in os.listdir("/proc/%s/fd" % pid) if pid.isdigit() and pid != "0" else ():
+            with contextlib.suppress(OSError):
+                held.add(os.readlink("/proc/%s/fd/%s" % (pid, fd)))
+    for table in ("tcp", "tcp6"):
+        with contextlib.suppress(OSError):
+            with open("/proc/net/" + table) as f:
+                for c in (l.split() for l in f):
+                    if len(c) > 9 and c[3] == "0A" and c[1].endswith(":%04X" % port):
+                        if "socket:[%s]" % c[9] in held:
+                            return True
+                        taken = True
+    return free and not taken
+
+
+def do_ufw_ports(service, ports, how=""):
+    """swg's OWN ufw rule for the panel (the profile swg-panel) or the subscription page (swg-panel-sub) follows its port:
+    "8443,9443" while an address change is tried, "9443" after it, "none" behind a proxy. Only a rule that is there is
+    moved: an owner who deleted it wants the port their own way. The page's alone is also made here ("open"), when
+    subscriptions are turned on. An older installer's plain rule for the panel, named in ufw-added, counts as ours and
+    becomes the named one. ⚠️ ONLY A PORT THE SERVICE ITSELF LISTENS ON (for the page also one that is free): the request comes from the panel's user, and a
+    panel somebody broke into must not open a database's port to the internet."""
+    panel = v_service(service) == "panel"
+    if how and (panel or how != "open"):
+        raise Reject("only the subscription page's rule is made here")
+    want = [] if ports == "none" else sorted({v_port(p) for p in ports.split(",")})
+    if DRYRUN or not shutil.which("ufw"):
+        return "no ufw to change here"
+    name, record = "swg-panel" if panel else "swg-panel-sub", os.path.join(ETC_DIR, "ufw-added")
+    rules, lines = _ufw("show", "added")[1].splitlines(), []
+    with contextlib.suppress(OSError):
+        with open(record) as f:
+            lines = f.read().split() if panel else []
+    old = [r for r in lines if re.fullmatch(r"[0-9]+/tcp", r) and r != "80/tcp" and "ufw allow " + r in rules]
+    ours, has = "ufw allow " + name in rules, ""
+    if ours:
+        with contextlib.suppress(OSError), open(os.path.join(UFW_DIR, "applications.d", name)) as f:
+            has = "".join(re.findall(r"(?m)^ports=([0-9,]+)/tcp$", f.read()))
+    if want and (ours or old or how):
+        for p in want:
+            # one the rule already lets in opens nothing new: a proxy's, on this server, beside the port the panel moves to
+            if str(p) not in has.split(",") and not _unit_listens(SERVICES[service]["unit"], p, free=not panel):     # swg-sub waits ~90 s for a certificate first
+                raise Reject("%s does not listen on port %d — ufw is left as it is" % (SERVICES[service]["unit"], p))
+        _ufw_profile(name, ",".join(map(str, want)) + "/tcp", "swg-panel" if panel else "swg-panel subscription page")
+        rc, out = (0, "") if ours else _ufw("allow", name)
+    else:
+        rc, out = _ufw("delete", "allow", name) if ours else (0, "")
+        if not rc:                                            # a profile without a rule opens nothing: it is only a leftover
+            with contextlib.suppress(FileNotFoundError):
+                os.unlink(os.path.join(UFW_DIR, "applications.d", name))
+    if rc:
+        raise Reject("ufw refused: %s" % out.strip()[-200:])
+    done = [r for r in old if not _ufw("delete", "allow", r)[0]]
+    if done:
+        with open(record, "w") as f:
+            f.write("".join(l + "\n" for l in lines if l not in done))
+    if not (ours or old or how):
+        return "swg has no ufw rule %s — nothing opened" % name
+    log(LOG_NOTICE, "swg's ufw rule %s: %s", name, ",".join(map(str, want)) or "removed")
+    return "ufw rule %s: %s" % (name, ports)
+
+
 def _ufw_open_http01():
     """⚠️ THE CA'S HTTP-01 CHECK AND EVERY RENEWAL COME IN ON :80, which an active ufw drops: the order fails with no word
     about the firewall, and acme.sh's renewals fail the same way (backlog B11, alb-onyx 2026-11-30). Opened as swg's OWN
@@ -1113,7 +1182,9 @@ def _issue_cf15(svc, domains, creds):
         f.write(key)
 
 
-def do_issue_cert(service, domain, reload="reload"):
+def do_issue_cert(service, domain, reload="reload", tls_type=""):
+    # tls_type: the TLS type to order in, sent by the panel. An address change's type reaches the settings only once it is
+    # confirmed. Without it: the settings, then install.conf. The credentials are always read here, never sent.
     # reload="noreload" is used by the panel's live-apply: the new cert must NOT be reloaded into the
     # EXISTING listener (which is still serving the old cert to Cloudflare/clients during the dual-listen
     # window). Only the new listener loads it, at bind time. Renewals use "reload" (SIGHUP, zero-downtime).
@@ -1132,7 +1203,7 @@ def do_issue_cert(service, domain, reload="reload"):
     if reload not in ("reload", "noreload"):
         raise Reject("bad reload flag %r" % (reload,))
     creds = _load_access_tls()
-    mode = creds["mode"] or "letsencrypt"
+    mode = tls_type or creds["mode"] or "letsencrypt"
     # ⚠️ A NAME UNDER `letsencrypt-ip` IS ORDERED AS `letsencrypt`: the same CA, the same HTTP-01 challenge. A panel by
     # IP keeps that type until its move to a domain is CONFIRMED (never at the save: a move that fails must have
     # nothing to put back), and its subscription page may sit on a name of its own. The refusal below answered both,
@@ -1319,13 +1390,15 @@ def _copy_pair(svc, c, k, host):
     _place_pair(svc, c, k)
 
 
-def do_adopt_cert(service, cert_src, key_src, reload="reload"):
+def do_adopt_cert(service, cert_src, key_src, reload="reload", host=""):
+    # host: the name the certificate must cover, sent for the same reason; without it the service's name in the settings.
+    # Either comes from the panel's user, who owns that settings file
     svc = SERVICES[v_service(service)]
     if reload not in ("reload", "noreload"):
         raise Reject("bad reload flag %r" % (reload,))
     c = _v_srcpath(cert_src, "certificate")
     k = _v_srcpath(key_src, "private key")
-    _check_pair(c, k, _service_host(service))   # the host is read HERE, from settings — never from the request
+    _check_pair(c, k, host or _service_host(service))
     # ⚠️ The raise sits OUTSIDE the suppress: Reject is an Exception, so raised inside it was swallowed and an
     # expired certificate was installed without a word.
     left = None
@@ -1650,14 +1723,15 @@ VERBS = {
     "persist-url": (do_persist_url, 5),   # keep install.conf's URL+serve/TLS current after a confirmed migration
     "set-cert-env": (do_set_cert_env, 2),       # panel direct-TLS on|off (the durable half of a reverse-proxy↔TLS flip)
     "set-local-port": (do_set_local_port, 2),   # panel internal loopback-HTTP port (co-located nodes, direct-TLS)
-    "issue-cert": (do_issue_cert, (2, 3)),      # optional 3rd arg: reload | noreload (live-apply uses noreload)
+    "issue-cert": (do_issue_cert, (2, 4)),      # optional: reload | noreload (live-apply uses noreload), the TLS type
     "drop-cert": (do_drop_cert, 2),
-    "adopt-cert": (do_adopt_cert, (3, 4)),
+    "adopt-cert": (do_adopt_cert, (3, 5)),      # optional: reload | noreload, the name it must cover
     "sync-acme": (do_sync_acme, 1),              # install acme.sh's renewed cert, whoever owns the entry's target
     "renew-acme": (do_renew_acme, 1),            # the operator's "Renew now": acme --renew (never --force), then sync-acme
     "backup-cert": (do_backup_cert, 1),
     "restore-cert": (do_restore_cert, 1),
     "clear-backup": (do_clear_backup, 1),
+    "ufw-ports": (do_ufw_ports, (2, 3)),
     "restart": (do_restart, 1),
     "reload": (do_reload, 1),
 }

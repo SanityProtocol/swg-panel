@@ -13,10 +13,10 @@
  * handles Esc/Enter/Tab. Without it a child sheet's Escape would close its parent too.
  */
 
-import { $, esc, tkey, ipOf, isPrivIp, fmtBytes, rateIn, niceScaleCeilIn, seen, panelNowS, isMobile } from "./util.js";
+import { $, esc, tkey, ipOf, isPrivIp, HOST_AUTO, fmtBytes, rateIn, niceScaleCeilIn, seen, panelNowS, isMobile, workWord } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { go } from "./router.js";
-import { lang, setLang, LANGS, nextLang, T, Tsplit, srvText, srvVars } from "./i18n.js";
+import { lang, setLang, LANGS, nextLang, T, Tsplit, Trich, srvText, srvVars } from "./i18n.js";
 import { IFACE_COLOR_DEFAULTS, THEME_COLOR_DEFAULT, THEME_COLOR_LIGHT_DEFAULT, THEME_MODES,
          clampBrand, hexLum, pickThemed, resolvedTheme, themeMode } from "./theme.js";
 import { targetType, peerUncategorised, awgGen, awgGenPending, nodeStale, tip3 } from "./model.js";
@@ -619,6 +619,7 @@ const STATUS_WORDS = once(() => ({
   dangling: T("status|Dangling"), broken: T("status|Broken"), faulty: T("status|Faulty"),
   blocked: T("status|Blocked"), restricted: T("status|Restricted"), expired: T("status|Expired"),
   expiring: T("status|Expiring"), blocking: T("status|Blocking"), unknown: T("status|Unknown"),
+  working: T("status|Server is being updated"),
   unassigned: T("status|Unassigned"), orphan: T("status|Orphan"), removing: T("status|Removing"), empty: T("status|Empty"),
 }));
 // badges show a capitalised label (Online / Dangling / Broken …); an unlisted status falls back to its key
@@ -629,9 +630,11 @@ export const statusLabel = s => { const k = STATUS_LABEL[s] || s || ""; return S
 // there), so both paths exist: a pending value the screen picks up on mount, and a setter the mounted
 // screen registers. It lives here rather than in the router because opening Settings from inside a modal
 // has to close the modal stack first, and that stack is this module's.
-let _pendingSection = null, _pendingTurnIps = false, _setSection = () => {};
+let _pendingSection = null, _pendingTurnIps = false, _pendingLocal = false, _setSection = () => {};
 export function goSettings(section) { _pendingSection = section; closeAllModals(); go("#/panel/settings"); }
 export function goSettingsTurnIps() { _pendingSection = "turn"; _pendingTurnIps = true; closeAllModals(); go("#/panel/settings"); }
+export function goSettingsLocalIp() { _pendingSection = "access"; _pendingLocal = true; closeAllModals(); go("#/panel/settings"); }   // …with 127.0.0.1 in "Listen IP", not saved
+export const takePendingLocal = () => { const v = _pendingLocal; _pendingLocal = false; return v; };
 export const setPendingSection = s => { _pendingSection = s; };
 export const takePendingSection = () => { const s = _pendingSection; _pendingSection = null; return s; };
 export const takePendingTurnIps = () => { const v = _pendingTurnIps; _pendingTurnIps = false; return v; };
@@ -751,7 +754,8 @@ function attachSheetSwipe(root, canSwipe, wantsGuard, close) {
   return () => { root.removeEventListener("touchstart", onStart); root.removeEventListener("touchmove", onMove); root.removeEventListener("touchend", onEnd);
     root.removeEventListener("touchcancel", onCancel); };   // all four (F43)
 }
-export function Sheet({ title, children, foot, onClose, width, headExtra, dirtyRef, closeRef, cleanRef, onBack, noGuard, noSwipe, subject, err }) {
+// `step`: a screen inside the sheet (group-sheet.js) — a phone's Back leaves it first; the X, Esc and the swipe still close the sheet.
+export function Sheet({ title, children, foot, onClose, width, headExtra, dirtyRef, closeRef, cleanRef, onBack, noGuard, noSwipe, subject, err, step }) {
   useStore();                                    // track live block/unblock while the modal is open
   onClose = onClose || closeModal;
   const blocked = subjectBlocked(subject);
@@ -779,6 +783,7 @@ export function Sheet({ title, children, foot, onClose, width, headExtra, dirtyR
   // `back` (turn configs → back to QR) closed everything on Esc while ✕/backdrop/Back (recreated each render)
   // correctly went back. Route Esc through the live tryClose instead.
   const tryCloseRef = useRef(tryClose); tryCloseRef.current = tryClose;
+  const stepRef = useRef(step); stepRef.current = step;
   const noGuardRef = useRef(noGuard); noGuardRef.current = noGuard;   // read live (the Sheet instance is reused across openModal)
   const noSwipeRef = useRef(noSwipe); noSwipeRef.current = noSwipe;
   const wantsGuardRef = useRef(wantsGuard); wantsGuardRef.current = wantsGuard;
@@ -800,7 +805,7 @@ export function Sheet({ title, children, foot, onClose, width, headExtra, dirtyR
     // A phone never focuses a field by itself (operator, 2026-10-29): that raises the on-screen keyboard over a sheet the
     // operator opened to read. The field is one tap away.
     if (first && !isMobile()) setTimeout(() => { try { first.focus(); } catch (_) {} }, 0);
-    const tok = { close: () => tryCloseRef.current() }; _sheetStack.push(tok);   // only the TOP stacked Sheet reacts to Esc/Enter/Tab; a phone's Back closes it through `close`
+    const tok = { close: () => (stepRef.current ? stepRef.current() : tryCloseRef.current()) }; _sheetStack.push(tok);   // only the TOP stacked Sheet reacts to Esc/Enter/Tab; a phone's Back closes it through `close`
     const onKey = e => {
       if (_qrZoomOpen()) return;   // a QR enlargement is open — let it handle Esc (collapse it, keep the modal)
       if (_sheetStack[_sheetStack.length - 1] !== tok) return;   // a child modal is on top — defer to it
@@ -832,7 +837,7 @@ export function Sheet({ title, children, foot, onClose, width, headExtra, dirtyR
         return;
       }
       if (e.key === "Tab") {                                   // focus trap
-        const f = fields().concat(Array.from(root.querySelectorAll("button"))).filter(el => !el.disabled && el.offsetParent !== null);
+        const f = Array.from(root.querySelectorAll("input,textarea,select,button")).filter(el => !el.disabled && el.offsetParent !== null);   // as they stand on the page
         if (!f.length) return;
         const first = f[0], last = f[f.length - 1];
         if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
@@ -899,7 +904,10 @@ export function ConfirmSheet({ title, body, note, log, confirmLabel, busyLabel, 
   const canToggle = isLog && logRaw(log) !== logRendered(log);   // only offer raw/rendered when they differ (ANSI present)
   const typeOk = !requireType || typed.trim() === requireType;   // type-to-confirm gate for destructive actions
   const go = async () => { if (busy || !typeOk) return; if (!onConfirm) return back(); setBusy(true); const seq = _modalSeq;
-    try { await onConfirm(); } finally { if (_modalSeq === seq) closeModal(); } };   // skip close if onConfirm opened another modal (no flicker)
+    try { await onConfirm(); } finally { if (_modalSeq === seq) closeModal(); else setTimeout(() => setBusy(false), 500); } };
+  // onConfirm opened another modal: nothing to close (no flicker) — but this sheet may BE that modal (closed and pushed again in one
+  // step, Preact keeps the instance) or wait under it, so its button works again. Half a second later: the second click of a double
+  // click lands on the same place, and must not answer a question nobody has read
   const tone = danger || warn;
   return html`<${Sheet} title=${title} onClose=${back}
     foot=${html`<${Fragment}>
@@ -926,7 +934,8 @@ let _qrZoomOpen = () => false;
 export const setQrZoomProbe = fn => { _qrZoomOpen = fn; };
 
 // App registers how a modal stack actually renders (see the header note).
-export const setModalRenderer = fn => { _setStack = fn; };
+// It registers in an effect, after the first paint: a sheet somebody opened in between is drawn now, not lost.
+export const setModalRenderer = fn => { _setStack = fn; if (_stack.length) fn(_stack); };
 // How deep the modal stack is. Openers ask this to decide "replace the top" vs "stack a child", and the
 // service-issue alert uses it to avoid popping over a modal the operator already has open.
 export const modalDepth = () => _stack.length;
@@ -1095,9 +1104,9 @@ export function opTag(key) {
   if (op.phase === "fail") return html`<${StatusTag} cls="tg-busy del" icon="warn" label=${ifopFail(op.verb)} msg=${op.err || T("the change failed on the node")} title=${T("Save failed on the node")}/>`;
   return null;
 }
-export const STATUS_RANK = { disabled: -1, expired: -1, blocking: -1, dangling: 0, broken: 0, blocked: 1, faulty: 1, partial: 1, pending: 2, creating: 2, rotating: 2, restoring: 2, expiring: 4, unknown: 3, unassigned: 4, online: 5, ready: 6 };
+export const STATUS_RANK = { disabled: -1, expired: -1, blocking: -1, dangling: 0, broken: 0, blocked: 1, faulty: 1, partial: 1, pending: 2, creating: 2, rotating: 2, restoring: 2, expiring: 4, unknown: 3, working: 3, unassigned: 4, online: 5, ready: 6 };
 export const STATUS_ICON = { online: "check", ready: "clock", partial: "warn", pending: "clock", creating: "clock", rotating: "refresh",
-  blocked: "warn", faulty: "warn", dangling: "err", broken: "warn", unknown: "info", unassigned: "user", orphan: "link", removing: "trash", empty: "info",
+  blocked: "warn", faulty: "warn", dangling: "err", broken: "warn", unknown: "info", working: "clock", unassigned: "user", orphan: "link", removing: "trash", empty: "info",
   disabled: "off", blocking: "off", restoring: "refresh", expired: "warn", expiring: "warn" };
 
 // a node/panel host that's mid re-install or method conversion (signalled before it goes down)
@@ -1138,6 +1147,65 @@ export function procTag(state, onX, err, fresh) {
     return html`<span class=${"nstat procfail" + (open ? " tg-click" : "")} onClick=${open}><${Ic} i="warn"/> ${lbl}${xbtn}</span>`;
   }
   return html`<span class=${"nstat " + procInClass(state)}><${Ic} i="clock"/> ${lbl}</span>`;   // in-progress (colour by op)
+}
+/* ── A server being worked on (1.8.14) ──
+   One calm line in place of the warnings the work itself causes; the server holds those back (box_work). */
+export const workRuns = n => inProc(workWord(n));
+// What a card on its page says meanwhile: the work's own word while it runs; "starting" for a service that is not back yet
+// in the first minutes after it. null: no work, the card says what it always says.
+export const workTag = n => workRuns(n) ? html`<${StatusTag} cls=${workWord(n).startsWith("converting") ? "tg-convert" : "tg-busy"} icon="clock" label=${procLabel(n.work)} title=${T("This server is being worked on. What runs on it comes back by itself.")}/>` : null;
+// …and as a sentence, where a window would say what the work itself causes. "": no work.
+export const workSays = n => workRuns(n) ? T("This server is being worked on. What runs on it comes back by itself.") : n && n.work ? T("Checking that everything is back.") : "";
+export const settleTag = () => html`<${StatusTag} cls="tg tg-pending" icon="clock" label=${T("tag|starting")} title=${T("Checking that everything is back.")}/>`;
+const WORK_SAYS = once(() => ({   // word: [one server, several]
+  updating: [T("*{v1}* is being updated."), T("*{v1}* are being updated.")],
+  reinstalling: [T("*{v1}* is being re-installed."), T("*{v1}* are being re-installed.")],
+  "converting-docker": [T("*{v1}* is moving to Docker."), T("*{v1}* are moving to Docker.")],
+  "converting-bare": [T("*{v1}* is moving out of Docker."), T("*{v1}* are moving out of Docker.")],
+  uninstalling: [T("*{v1}* is being uninstalled."), T("*{v1}* are being uninstalled.")],
+  updated: [T("*{v1}* is updated."), T("*{v1}* are updated.")],
+  reinstalled: [T("*{v1}* is re-installed."), T("*{v1}* are re-installed.")],
+  "converted-docker": [T("*{v1}* has moved to Docker."), T("*{v1}* have moved to Docker.")],
+  "converted-bare": [T("*{v1}* has moved out of Docker."), T("*{v1}* have moved out of Docker.")] }));
+const workKey = w => w === "reinstalled-updated" ? "reinstalled" : w;
+// What to expect: a short break while it runs, a check after it. An uninstall and a first install promise nothing.
+const workTail = (w, many, first) => !inProc(w) ? T("Checking that everything is back.") : w === "uninstalling" || first ? ""
+  : many ? T("Connections through these servers may drop for a moment.") : T("Connections through this server may drop for a moment.");
+export function WorkLine({ w, names, first, bare }) {
+  const k = WORK_SAYS()[workKey(w)], tail = workTail(w, names && names.length > 1, first);
+  if (!k || (bare && !tail)) return null;
+  return html`<div class=${"calm" + (inProc(w) ? "" : " ok") + (bare ? " bare" : "")}>${inProc(w) ? html`<svg class="calmspin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 4v4h-4"/></svg>` : html`<${Ic} i="check"/>`}<span>${bare ? null
+    : first ? Trich("*{v1}* is being installed.", { v1: names[0] }) : Trich(k[names.length > 1 ? 1 : 0], { v1: names.join(", ") })}${!bare && tail ? " " : ""}${tail}</span></div>`;
+}
+// The Overview's lines: servers doing the same share one; what runs goes first.
+export function workLines(nodes) {
+  const by = new Map();
+  for (const n of nodes) { const w = workWord(n); if (!w || (n.status === "dangling" && !inProc(w))) continue;
+    const first = n.status === "dangling" && w === "reinstalling", k = first ? n.id : workKey(w);
+    if (!by.has(k)) by.set(k, { w, first, names: [] }); by.get(k).names.push(n.name); }
+  return [...by.entries()].sort((a, b) => inProc(b[1].w) - inProc(a[1].w)).map(([k, x]) => html`<${WorkLine} key=${"w" + k} ...${x}/>`);
+}
+// The same in a window, for the servers it is about; one the panel has just started to hear again has no line of its own.
+export function WorkNote({ ids }) {
+  const at = (Store.nodes || []).filter(n => n.work && ids.includes(n.id)), lines = workLines(at);
+  return lines.length ? html`<${Fragment}>${lines}<//>` : at.length ? html`<div class="hint">${workSays(at[0])}</div>` : null;
+}
+/* ── A server that waits for a restart (1.8.14) ──
+   One line with the reason and the command, until it has been restarted: calm when it is only recommended, a warning when
+   something does not work without it. r: the panel's word (reboot_of, host_reboot). name: the server; none = the panel's own
+   server (r.node: a node is on it, and does not say it itself). local: the panel is on that server too. The panel only says it, there is no button. */
+export function RestartLine({ r, name, local }) {
+  const v = { v1: r.kernel };
+  const head = r.down ? T("This server must be restarted.") : name ? T("Restart recommended.") : T("A restart of the panel's server is recommended.");
+  const why = r.why === "awg" ? (r.down ? T("AmneziaWG interfaces can't come up until then: their module is ready only for the newer system kernel ({v1}).", v)
+      : T("Until then AmneziaWG runs slower: its module is ready only for the newer system kernel ({v1}).", v))
+    : r.why === "kernel" ? T("A newer system kernel ({v1}) is installed; it takes effect after a restart.", v) : T("System updates take effect after a restart.");
+  const drop = !name && !r.node ? T("The panel and subscriptions are away for a minute or two.")
+    : !name || local ? T("Connections through this server and the panel drop for a minute or two.") : T("Connections through this server drop for a minute or two.");
+  return html`<div class=${"rst" + (r.down ? " warn" : "")}>${r.down ? html`<${Ic} i="warn"/>` : html`<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 7a8 8 0 1 0 11.4 0"/></svg>`}
+    <span><b>${head}</b> ${why} ${drop}</span>
+    <span class="rst-run">${name ? T("On the server {v1}, run:", { v1: name }) : T("On the panel's server, run:")}
+      <button class="rst-cmd" title=${T("Copy")} onClick=${() => copy("sudo reboot")}>sudo reboot <${Ic} i="copy"/></button></span></div>`;
 }
 export function dismissNodeProc(id) {   // optimistic: drop the tag NOW, clear on the server in the background; re-poll only if it fails
   const n = (Store.nodes || []).find(x => x.id === id);
@@ -1486,7 +1554,7 @@ export function usePopup({ keep = null, drop = "auto", onClose, disabled = false
   // on <body> in the middle of a form. Guarded: a choice may unmount this very control.
   const shut = () => { setOpen(false); setPos(null); };   // the position goes in the same update: a reopened list never paints a frame at its last place
   const close = back => { shut(); kbd.current = null;
-    if (back && ref.current) { const b = ref.current.querySelector("button"); if (b) b.focus(); } };
+    if (back && ref.current) { const b = ref.current.matches("button") ? ref.current : ref.current.querySelector("button"); if (b) b.focus(); } };
   const rowEls = () => (popRef.current ? [...popRef.current.querySelectorAll(rows)] : []);
   const focusAt = el => { if (!el) return; el.focus(); el.scrollIntoView({ block: "nearest" }); };
   const moveTo = i => { const els = rowEls(); if (els.length) focusAt(els[Math.max(0, Math.min(els.length - 1, i))]); };
@@ -1680,9 +1748,11 @@ export function CapList({ items, cap = 6, row }) {
 // dropdown of a node's known IPs + a trailing free-text "Custom IP / Host…". Shared by the interface
 // endpoint field and the turn-proxy listen-IP field so they look/behave identically. Parent owns the
 // sel/custom state; resolve the chosen value with ipPickerVal(sel, custom).
-export function IpPicker({ ips, sel, setSel, custom, setCustom, placeholder }) {
+// `auto` (a label) puts "Auto" first: the server follows the node's address (js/turn.js turnHostVal; the panel resolves it).
+export function IpPicker({ ips, sel, setSel, custom, setCustom, placeholder, auto }) {
   return html`<${Fragment}>
     <${Dropdown} value=${sel} onChange=${v => setSel(v)} options=${[
+      ...(auto ? [{ value: HOST_AUTO, label: auto }] : []),
       ...(ips || []).filter(ip => !isPrivIp(ip)).map(ip => ({ value: ip, label: ip })),
       { value: "__custom__", label: T("Custom IP / Host…") }]}/>
     ${sel === "__custom__" ? html`<input style="margin-top:6px" value=${custom} onInput=${e => setCustom(e.target.value)} placeholder=${placeholder || "203.0.113.7"} autocomplete="off"/>` : null}
@@ -1707,6 +1777,8 @@ export function trackIfaceOps() {
       ? { down: _wSnap.active !== "active" && !_wSnap.stopped, stopped: !!_wSnap.stopped }   // active state from the WDTT readback
       : (((Store.stats[node] || {}).interfaces || {})[iface] || {});
     const down = !!istate.down, stopped = !!istate.stopped, notup = down || stopped;   // a stopped iface reports `stopped`, not `down`
+    // a server that is not up and waits for its program, or tries again to get it (card 17): the card says which, never «timed out»
+    if ((notup || !_wSnap) && op.verb !== "stop" && (nrec.fetch || {})[iface] !== undefined) { delete Store.ifaceOp[key]; continue; }
     const cerr = (nrec.cmd_errors || {})[iface];
     const starting = (nrec.starting || []).includes(iface);   // panel requests still queued (cleared once the snapshot reflects)
     const stopping = (nrec.stopping || []).includes(iface);

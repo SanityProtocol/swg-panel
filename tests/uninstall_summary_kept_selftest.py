@@ -170,7 +170,7 @@ SPAN = SPAN[:SPAN.rfind("\n  fi\n")] if SPAN else ""
 SPAN = SPAN.replace("/var/lib/swg-panel", SB + "/lib").replace("/etc/swg-panel", SB + "/etc")
 fresh("lib", "etc")
 rc, keep, data, out = bash(SPAN + "\n")
-both = data == ["the panel's data — %s/lib (users, peers, nodes) and %s/etc (its login, certificate and address)" % (SB, SB)] and keep == []
+both = data == ["the panel's data — %s/lib (users, peers, nodes, the nightly backups) and %s/etc (its login, certificate and address)" % (SB, SB)] and keep == []
 fresh()
 rc2, keep2, data2, out2 = bash(SPAN + "\n")
 check(C3, bool(SPAN) and rc == 0 and both and rc2 == 0 and data2 == [], (data, data2, out[-300:]))

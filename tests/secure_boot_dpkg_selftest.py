@@ -136,7 +136,7 @@ r = subprocess.run(["bash", "-c", STUBS.replace(KERN, "7.0.0-40-generic") + LIB 
 check("…and not for another kernel", "NOT" in r.stdout, r.stdout + r.stderr)
 
 print("\n[3] awg_build_from_source, driven")
-SRC = grab("lib/common.sh", "awg_build_from_source", "awg_fail_get", "awg_fail_note", "awg_src_retry_due", "_awg_kbuild")
+SRC = grab("lib/common.sh", "awg_build_from_source", "_awg_build_kernel", "awg_next_kernel", "awg_fail_get", "awg_fail_note", "awg_src_retry_due", "_awg_kbuild")
 def build(modprobe_err):
     body = ('awg_tools_drive_3x(){ return 0; }\nawg_tools_old_why(){ :; }\ndepmod(){ :; }\nensure_awg_headers_follow(){ :; }\n'
             'have(){ case "$1" in git|make|awg|awg-quick|dkms|modprobe) return 0;; *) command -v "$1" >/dev/null 2>&1;; esac; }\n'

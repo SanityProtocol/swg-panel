@@ -22,7 +22,7 @@ panel at 127.0.0.1 whose certificate the test controls, per connection:
       skipped); a comment is a # that starts a word OUTSIDE quotes (a " #" inside a string hid a call); a trust
       assignment is one at a word's start outside quotes (a message naming LC_FP is not one), a literal "no pin / no
       verify" only where the same line points LC_URL at this box's own 127.0.0.1 panel, and never an `unset`
-  [1]–[14] one driver per site family, each under the four panels above
+  [1]–[14], [16]–[18] one driver per site family, each under the four panels above
   [15] a Docker node's re-install starts from the trust the node LEARNED (docker_node_panel: a transfer's or a re-point's
        URL, token, verify and pin), lifted and run — the pin it carries is the one ask_node_conn decides with
 
@@ -328,6 +328,13 @@ def d_bootstrap_docker(p, tok, d):
     return (PRE + fn("bootstrap.sh", "panel_req") + fn("bootstrap.sh", "_fmt_epoch") + fn("bootstrap.sh", "_salv_created")
             + fn("bootstrap.sh", "_salv_trust") + fn("bootstrap.sh", "_salv_block") + '_salv_block 1 "%s" "%s" "%s/.env"\n' % (tok, URL, d))
 
+def d_panel_address(p, tok, d):
+    """panel-address asks the panel at the new address with the node's own key, naming the exits made on the node."""
+    v, fp = posture(p)
+    wr(os.path.join(d, "exits", "0a1b2c3d.json"), json.dumps({"device": "wgx-0a1b2c3d", "provider": "warp"}))
+    return (PRE + fn("bootstrap.sh", "panel_req") + fn("bootstrap.sh", "_pa_exits") + fn("bootstrap.sh", "_pa_stored") + fn("bootstrap.sh", "_pa_ask")
+            + '_pa_state=none; PA_URL="%s"; _pa_verify="%s"; PA_PIN="%s"; _pa_ask "%s" "%s"\n' % (URL, v, fp, tok, d))
+
 def d_node_rename(p, tok, d):
     v, fp = posture(p)
     blk = block("install-node.sh", 'NODE_NAME="${NODE_NAME:-$(hostname -s 2>/dev/null || hostname)}"', '\nstep "Datapath tooling"\n', False)
@@ -401,6 +408,14 @@ def d_update_bare(p, tok, d):
     lt = swap(lt, "/etc/swg-agent/config.json", cfg, lt.count("/etc/swg-agent/config.json"))
     return (PRE + LIB() + fn("update.sh", "lc_emit_upd") + 'NODE_ONLY=true; DOCKER_DIR="%s/none"\n' % d + lt + "lc_targets\nlc_emit_upd updating\n")
 
+def d_beat(p, tok, d):
+    """The sign of life (1.8.14 card 14): the loop's own calls, with the trust the run's first report went out with. Two of
+    them, no waiting; waited for, so the panel has heard them when the script ends."""
+    v, fp = posture(p)
+    return (PRE + LIB() + fn("lib/common.sh", "_lc_inprogress") + fn("lib/common.sh", "_lc_beat_touch") + fn("lib/common.sh", "lc_beat_stop")
+            + fn("lib/common.sh", "lc_beat_start") + 'LC_URL="%s"; LC_TOKEN="%s"; LC_VERIFY="%s"; LC_FP="%s"\n' % (URL, tok, v, fp)
+            + 'LC_OP=update; LC_EMIT=lc_emit_post; LC_BEAT=""; LC_BEAT_S=0; LC_BEAT_MAX=2; lc_beat_start; wait "$LC_BEAT"\n')
+
 def d_update_docker(p, tok, d):
     _docker_env(d, tok, p, "PANEL_PORT=2087\n")
     lt = fn("update.sh", "lc_targets")
@@ -424,7 +439,7 @@ DRIVERS = [
     ("[2] uninstall.sh: a Docker node's \"uninstalling\" and sign-off (_docker_node_panel → _proc_post, _goodbye_post)",
      d_uninstall_docker, ["POST /api/node/proc-status", "POST /api/node/goodbye"], [("uninstall.sh", "/api/node/proc-status")], []),
     ("[3] bootstrap.sh: the salvage menu's whoami for a bare identity (_salv_trust → _salv_block)", d_bootstrap_bare,
-     ["GET /api/node/whoami"], [("bootstrap.sh", "/api/node/whoami")], []),
+     ["GET /api/node/whoami"], [("bootstrap.sh", "/api/node/whoami#2")], []),
     ("[4] bootstrap.sh: …and for a Docker .env identity", d_bootstrap_docker, ["GET /api/node/whoami"], [], []),
     ("[5] install-node.sh: a re-install's whoami and rename", d_node_rename, ["GET /api/node/whoami", "POST /api/node/rename"],
      [("install-node.sh", "/api/node/whoami"), ("install-node.sh", "/api/node/rename")], []),
@@ -453,6 +468,10 @@ DRIVERS = [
      [("update.sh", 'LC_VERIFY="$DNP_VERIFY"'), ("update.sh", 'LC_FP="$DNP_FP"')]),
     ("[16] lib/common.sh: an installer's first-sync check (node_first_sync → _node_last_seen: a baseline, then two reads)", d_first_sync,
      ["GET /api/node/whoami"] * 3, [("lib/common.sh", "/api/node/whoami")], []),
+    ("[17] lib/common.sh: the sign of life of a run that is still going (lc_beat_start)", d_beat,
+     ["POST /api/node/proc-beat"] * 2, [("lib/common.sh", "/api/node/proc-beat")], []),
+    ("[18] bootstrap.sh: panel-address asks the panel at its new address (_pa_ask)", d_panel_address,
+     ["GET /api/node/whoami"], [("bootstrap.sh", "/api/node/whoami#1")], []),
 ]
 
 # ── [0] the census ────────────────────────────────────────────────────────────────────────────────────────────────────

@@ -25,7 +25,7 @@ Panel (the real /api/nodes/update door and the real _node_sync_apply, on a temp 
   [4] no public address reported (NAT, or the node said nothing) → nothing moves, never to ""; a carrier-NAT /
       Tailscale address (100.64.0.0/10) is never taken — not at the pick, not on a follow (review F2/F4)
   [5] an IP or a hostname picked → the flag cleared, nothing follows
-  [6] a node never on Auto: "" on an empty record stays "" with no flag (today's fill-once)
+  [6] a node with no address: "" on an empty record stays "" with no flag; the first public address reported puts it on Auto
   [7] /api/nodes publishes the flag only when set
   [8] the stale-IP Issues line: unchanged — it fires for a pinned gone address
 SPA (source, as shipped):
@@ -57,9 +57,8 @@ for _v in ("http_proxy", "https_proxy", "HTTP_PROXY", "HTTPS_PROXY", "all_proxy"
 # (file, anchor, replacement) — each must match exactly once, or the run would FALSE-PASS
 PLANTS = {
     "--perturb-flag": ("P", '                _nd["endpoint_host_auto"] = True\n', "                pass\n"),
-    "--perturb-resolve": ("P", '                _nd["endpoint_host"] = (_ingress_ip((deps.get("node_snaps") or {}).get(nid))\n'
-                               '                                        or (_nd.get("endpoint_host") or "").strip())',
-                          '                _nd["endpoint_host"] = (_nd.get("endpoint_host") or "").strip()'),
+    "--perturb-resolve": ("P", '                _nd["endpoint_host"] = _ingress_ip((deps.get("node_snaps") or {}).get(nid)) or _eh_was\n',
+                          '                _nd["endpoint_host"] = _eh_was\n'),
     "--perturb-already": ("P", '            elif _nd.get("endpoint_host_auto"):\n                pass',
                           '            elif False:\n                pass'),
     "--perturb-count": ("P", "INGRESS_FOLLOW_SYNCS = 6 ", "INGRESS_FOLLOW_SYNCS = 1 "),
@@ -82,11 +81,11 @@ PLANTS = {
     "--perturb-installing": ("P", " or tp.get(\"installing\") or ", " or "),
     "--perturb-pinonly": ("P", "        if not (mv_l or mv_pin) or tp.get(", "        if not mv_l or tp.get("),
     "--perturb-evnames": ("P", ' + (" (%s)" % ", ".join(_all) if _all else ""))', ")"),
-    "--perturb-later": ("P", '        _tq, _tquit = _ingress_proxies(nid, node, snap) if node.get("endpoint_host_prev") else ([], [])',
+    "--perturb-later": ("P", '        _tq, _tquit = _ingress_proxies(nid, node, snap, _aok) if node.get("endpoint_host_prev") or node.get("turn_auto") else ([], [])',
                         "        _tq, _tquit = [], []"),
     "--perturb-retry": ("P", "        if now_ - at < FO_TP_RETRY:\n            continue\n", ""),
     "--perturb-prevback": ("P", "if a not in nips and a != new]", "if a != new]"),
-    "--perturb-nonips": ("P", 'node.get("endpoint_host_auto") and nips) or not', 'node.get("endpoint_host_auto")) or not'),
+    "--perturb-nonips": ("P", 'node.get("endpoint_host_auto") and nips):\n        gone = []', 'node.get("endpoint_host_auto")):\n        gone = []'),
     "--perturb-prevlist": ("P", ' + [a for a in _ingress_prev(node) if a not in (old, pub)][:INGRESS_PREV_KEEP - 1]', ""),
     "--perturb-cap": ("P", "        if n >= INGRESS_TP_TRIES:", "        if False:"),
     "--perturb-forget": ("P", "[:INGRESS_PREV_KEEP - 1]\n    _ingress_forget(nid)\n", "[:INGRESS_PREV_KEEP - 1]\n"),
@@ -95,7 +94,7 @@ PLANTS = {
     "--perturb-fpx": ("P", '    ("endpoint_host_prev",      "Auto', '    ("endpoint_host_prev_x",    "Auto'),
     "--perturb-quitev": ("P", '                    ev_append(Handler.deps["roster_path"], "node", nid, "Could not move turn-proxy to the ingress address",',
                          '                    (lambda *a, **k: None)(Handler.deps["roster_path"], "node", nid, "Could not move turn-proxy to the ingress address",'),
-    "--perturb-evaddr": ("P", '"→ %s (%s)" % (node.get("endpoint_host"), ", ".join(_tq)))', '", ".join(_tq))'),
+    "--perturb-evaddr": ("P", '"→ %s (%s)" % (node.get("endpoint_host") or _auto_host(node, snap), ", ".join(_tq)))', '", ".join(_tq))'),
     "--perturb-pending": ("P", '                req["listen"] = "%s:%s" % (pub, p)\n', "                pass\n"),
     "--perturb-prevpin": ("P", '                if _nd.pop("endpoint_host_prev", None) is not None:', '                if _nd.get("endpoint_host_prev") is None:'),
     "--perturb-laterev": ("P", '                    ev_append(Handler.deps["roster_path"], "node", nid, "Moving turn-proxy to the ingress address",',
@@ -451,10 +450,10 @@ mod_for(deps)
 save(deps, "")
 check("\"\" on an empty record stays \"\" with no flag", rec(deps).get("endpoint_host") == "" and "endpoint_host_auto" not in rec(deps), rec(deps))
 sync(deps, [A1])
-check("the first sync fills it once, as before", rec(deps).get("endpoint_host") == A1 and "endpoint_host_auto" not in rec(deps), rec(deps))
+check("the first sync fills it, and puts the node on Auto: nobody typed that address (1.8.14)", rec(deps).get("endpoint_host") == A1 and rec(deps).get("endpoint_host_auto") is True, rec(deps))
 for _ in range(N + 2):
     sync(deps, [B1])
-check("then it is an ordinary stored address: it does not follow", rec(deps).get("endpoint_host") == A1 and not follows(deps), rec(deps))
+check("then it follows the box, once", rec(deps).get("endpoint_host") == B1 and len(follows(deps)) == 1, rec(deps))
 
 print("[7] /api/nodes publishes the flag only when set")
 def _pub_row(deps):

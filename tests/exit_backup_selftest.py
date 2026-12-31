@@ -56,12 +56,12 @@ PLANTS = {
                         "        for mid, md in reversed(ms):\n            if md != own[\"dev\"]"),
     "--perturb-anystate": ("N", "if md != own[\"dev\"] and not _dev_is_ether(md) and _devexit_state(md) == \"up\":",
                            "if md != own[\"dev\"] and not _dev_is_ether(md):"),
-    "--perturb-delfirst": ("N", "            elif (m[1], m[2]) not in _took:", "            elif True:"),
-    "--perturb-snat": ("N", "xmembers=sorted({md for _o, ms in _xb.values() for _m, md in ms}))", "xmembers=())"),
-    "--perturb-s5x": ("N", "    _s5x_rules(_dxs if _via else devexit, nets, res)", "    _s5x_rules(devexit, nets, res)"),
-    "--perturb-cutrepair": ("N", "    if _drift and all(_rt(m) or _ct(m) or _um(m) for m in _miss + _xtra):",
-                            "    if _drift and all(_rt(m) or _um(m) for m in _miss + _xtra):"),
-    "--perturb-cutorder": ("N", "        for m in sorted(_miss, key=lambda m: (not _ct(m), m)):", "        for m in sorted(_miss, key=lambda m: (_ct(m), m)):"),
+    "--perturb-delfirst": ("N", "            elif (m[1], m[2]) not in _took and not (m[2] == \"default\" and m[1] in _hands):", "            elif True:"),
+    "--perturb-snat": ("N", "xmembers=sorted({md for _o, ms in _xb.values() for _m, md in ms})", "xmembers=()"),
+    "--perturb-s5x": ("N", "    _s5x_rules((_dxs if _via else devexit) + _gs5x, nets, res)", "    _s5x_rules(devexit + _gs5x, nets, res)"),
+    "--perturb-cutrepair": ("N", "    if _drift and all(_rt(m) or _ct(m) or _um(m) or _fm(m) or _sm(m) or _gp(m) or _ox(m) for m in _miss + _xtra):",
+                            "    if _drift and all(_rt(m) or _um(m) or _fm(m) or _sm(m) or _gp(m) or _ox(m) for m in _miss + _xtra):"),
+    "--perturb-cutorder": ("N", "key=lambda m: (not (_ct(m) or _gp(m)), _fm(m) or _sm(m), m)):", "key=lambda m: (_ct(m) or _gp(m), _fm(m) or _sm(m), m)):"),
     "--perturb-p2pfixed": ("N", "                xdevs=_xbackup_devs(plan.get(\"xbackup\")))",
                            "                xdevs={T: [d] for T, d in _via.items()})"),
     "--perturb-count": ("N", "    _EXIT_VIA[\"devs\"] = set(_via.values())", "    _EXIT_VIA[\"devs\"] = set()"),
@@ -183,8 +183,9 @@ class Kernel:
                 k.rules.append((pri, "from", a[a.index("from") + 1], T))
             return _R()
         if a[:3] == ["ip", "rule", "del"]:
-            pref = int(a[a.index("pref") + 1])
-            hit = [r for r in k.rules if r[0] == pref]
+            pref = int(a[a.index("pref" if "pref" in a else "priority") + 1])
+            hit = [r for r in k.rules if r[0] == pref and ("from" not in a or r[1:3] == ("from", a[a.index("from") + 1]))
+                   and ("fwmark" not in a or r[1:3] == ("fwmark", int(a[a.index("fwmark") + 1], 0)))]
             if not hit:
                 return _R("", 2)
             k.rules.remove(hit[0])
@@ -199,6 +200,8 @@ class Kernel:
             body = a[3:a.index("table")]
             if body[0] == "prohibit":
                 line = " ".join(body)
+                if line == "prohibit default":                        # …without a metric it takes the default's place
+                    rt[:] = [r for r in rt if not (r.split()[0] == "default" and "metric" not in r)]
                 if line not in rt:
                     rt.append(line)
                 return _R()
@@ -207,7 +210,7 @@ class Kernel:
             if dev and not k.up(dev):
                 return _R("", 2)                                      # ENETDOWN / ENODEV: the route is NOT created
             via = body[body.index("via") + 1] if "via" in body else ""
-            rt[:] = [r for r in rt if not (r.split()[0] == dst and "metric" not in r)]
+            rt[:] = [r for r in rt if not (r.split()[0] == dst and "metric" not in r) and r != "prohibit " + dst]
             rt.append("%s %sdev %s scope link" % (dst, ("via %s " % via) if via else "", dev))
             return _R()
         if a[:4] == ["ip", "route", "del", "prohibit"] and "table" in a:   # a dial-in cut's `prohibit <p>`
@@ -345,7 +348,7 @@ check("`exit_via` empties, and no backup is counted", N._EXIT_VIA["m"] == {} and
       and not N._EXIT_VIA["devs"], N._EXIT_VIA)
 _SRC_N = open(NODED_SRC, encoding="utf-8").read()
 check("the internet lane counts the backup carrying, not every backup (the main loop's reconcile_inet_chain)",
-      '| set(_EXIT_VIA["devs"]))' in _SRC_N and "_xbackup_devs((reply.get(\"cascade\")" not in _SRC_N)
+      '| set(_EXIT_VIA["devs"]))' in _SRC_N[_SRC_N.index("\ndef main():"):] and "_xbackup_devs((reply.get(\"cascade\")" not in _SRC_N)
 
 print("[6] no `xbackup` → exactly today")
 K6 = Kernel({})

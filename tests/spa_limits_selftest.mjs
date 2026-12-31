@@ -277,7 +277,7 @@ print(json.dumps([m._node_issues({}, {"limit_err": {"awg0": "tc: no", "caps": "r
   check("the deployment's gauge is not the gear (a gate waits for .topt-gear as the sign a config loaded)", !/class=\$\{"[^"]*topt-gear/.test(lj));
   has("Peer targets: R7, a removed row's own limit is named", sc, "  const limGone = removed.filter(t => limClean(t.limits));");
   check("…and its notice is drawn", sc.includes("${limGone.length ? html`<div class=\"notice warn\">"));
-  check("noded says it loads limits", fs.readFileSync(path.join(ROOT, "swg-noded"), "utf8").includes('"reach": 2, "limits": 1}'));
+  check("noded says it loads limits", fs.readFileSync(path.join(ROOT, "swg-noded"), "utf8").includes('"reach": 2, "limits": 1, '));
 
   console.log("\n[8] volume limits");
   const vd = d => L.volFromDraft({ mode: "du", d: "", u: "", c: "", period: "m", at: "cut", ...d });

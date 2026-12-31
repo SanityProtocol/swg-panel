@@ -24,6 +24,10 @@ export const panelNow = () => Date.now() - clock.skewMs;         // ms, on the p
 export const panelNowS = () => Math.floor(panelNow() / 1000);    // epoch seconds, as the panel stamps them
 
 // ───────────────────────── tiny helpers ─────────────────────────
+// The work on a node's box that a screen may name: `work` on its record is the panel's one answer (box_work: updating,
+// re-installing, converting, or done a moment ago). "starting" is the PANEL's own start, with the node not heard from yet:
+// quiet too, but nothing is being done to the box, so nothing says it is.
+export const workWord = n => (n && n.work && n.work !== "starting") ? n.work : "";
 // The phone UI is on (docs/MOBILE-PLAN.md). index.html's inline bootstrap decides it once, before first paint, and marks
 // <html data-ui="m">; this only reads that mark, so the decision is never taken twice. Changing it reloads the page.
 export const isMobile = () => document.documentElement.dataset.ui === "m";
@@ -99,6 +103,7 @@ export function ipOf(hostport) { if (!hostport) return ""; const s = String(host
 export const listenAddr = (host, port) => (port ? ((host ? host : "0.0.0.0") + ":" + port) : "\u2014");
 
 export function portOf(hostport) { if (!hostport) return ""; const s = String(hostport); const i = s.lastIndexOf(":"); return i < 0 ? "" : s.slice(i + 1); }
+export const HOST_AUTO = "__auto__";   // IpPicker's "Auto": the node's own address, whatever it is at the time
 export const ipPickerVal = (sel, custom) => sel === "__custom__" ? (custom || "").trim() : sel;
 // The addresses an IpPicker should offer for a node: whatever is already set, the node's configured
 // INGRESS host, then the addresses the box reports. The ingress host is the one an operator actually

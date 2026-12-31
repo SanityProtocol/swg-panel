@@ -19,13 +19,13 @@ let sett = fs.readFileSync(path.join(ROOT, "js", "screen-settings.js"), "utf8");
 const srv = fs.readFileSync(path.join(ROOT, "swg-panel-server"), "utf8");
 if (PERTURB) {
   // ⚠️ ASSERT THE ANCHOR: a replace that finds nothing plants nothing, and the run would read green (round 10)
-  if (!sett.includes('{ nonce: dockerRestart.nonce }, 240000)')) {
+  if (!sett.includes('post("docker-confirm", 240000)')) {
     console.log("perturbation anchor missing in js/screen-settings.js — this run would FALSE-PASS"); process.exit(3);
   }
-  sett = sett.replace('{ nonce: dockerRestart.nonce }, 240000)', "{ nonce: dockerRestart.nonce })");
+  sett = sett.replace('post("docker-confirm", 240000)', 'post("docker-confirm")');
 }
-const wait = +((/_netctl_wait\(deps, rid, timeout=(\d+)\)/.exec(srv.slice(srv.indexOf('path == "/api/access/docker-confirm"'))) || [])[1] || 0);
-const ask = +((/api\.post\("\/api\/access\/docker-confirm", \{ nonce: dockerRestart\.nonce \}, (\d+)\)/.exec(sett) || [])[1] || 0);
+const wait = +((/_netctl_wait\(deps, _netctl_enqueue\(deps, "dryrun", [^\n]*timeout=(\d+)\)/.exec(srv.slice(srv.indexOf('def _acc_restart('))) || [])[1] || 0);
+const ask = +((/post\("docker-confirm", (\d+)\)/.exec(sett) || [])[1] || 0);
 const dflt = +((/export const REQ_TIMEOUT = (\d+);/.exec(store) || [])[1] || 0);
 console.log("[the wait each side keeps]");
 check("the server's dry-run wait is read (seconds)", wait > 0, wait);

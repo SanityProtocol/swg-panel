@@ -295,15 +295,16 @@ N._csqtt_write_ver = lambda v, line=N.CSQTT_DEFAULT_LINE: None     # the old ari
 N._csqtt_verify = lambda i: (_ver.append(i), "")[1]
 N._csqtt_load = lambda: {"csqtt1": {"stopped": True}, "csqtt2": {}}
 _e = N._csqtt_update_binary({"iface": "csqtt1"}, "2.1.9-4", ["csqtt1", "csqtt2"])
-_rs = [c for c in _cmds if "systemctl restart" in c]
+_rs = [c for c in _cmds if "systemctl start " in c]      # a swap is a stop, then a start (the held networks go between)
 check("csqtt: the stopped instance is NOT restarted", not any(N._csqtt_svc("csqtt1") in c for c in _rs), _rs)
-check("csqtt: the running one IS restarted onto the new binary", any(N._csqtt_svc("csqtt2") in c for c in _rs), _rs)
+_swap = lambda svc: [c.split()[1] for c in _cmds if svc in c and c.startswith(("systemctl stop ", "systemctl start "))]
+check("csqtt: the running one IS restarted onto the new binary: stopped first, a start alone does nothing to it", _swap(N._csqtt_svc("csqtt2")) == ["stop", "start"], _cmds)
 check("csqtt: a stopped primary is not verified (nothing was started) and the swap reports no error",
       _ver == [] and _e == "", (_ver, _e))
 _cmds.clear(); _ver.clear()
 N._csqtt_load = lambda: {"csqtt1": {}, "csqtt2": {"stopped": True}}
 _e = N._csqtt_update_binary({"iface": "csqtt1"}, "2.1.9-4", ["csqtt1", "csqtt2"])
-_rs = [c for c in _cmds if "systemctl restart" in c]
+_rs = [c for c in _cmds if "systemctl start " in c]      # a swap is a stop, then a start (the held networks go between)
 check("csqtt: a running primary is restarted and verified; the stopped sibling is left down",
       any(N._csqtt_svc("csqtt1") in c for c in _rs) and not any(N._csqtt_svc("csqtt2") in c for c in _rs)
       and _ver == ["csqtt1"], (_rs, _ver))
@@ -316,9 +317,9 @@ N._wdtt_verify = lambda svc: (_ver.append(svc), "")[1]
 N._wdtt_takes_dns = lambda fork, force=False: None
 N._wdtt_load = lambda: {"wdtt1": {"stopped": True, "fork": "qwdtt"}, "wdtt2": {"fork": "qwdtt"}}
 _e = N._wdtt_update_binary({"iface": "wdtt1", "fork": "qwdtt"}, "1.4.3-4", ["wdtt1", "wdtt2"])
-_rs = [c for c in _cmds if "systemctl restart" in c]
+_rs = [c for c in _cmds if "systemctl start " in c]      # a swap is a stop, then a start (the held networks go between)
 check("wdtt twin: the stopped instance is NOT restarted, the running one is",
-      not any(N._wdtt_svc("wdtt1") in c for c in _rs) and any(N._wdtt_svc("wdtt2") in c for c in _rs), _rs)
+      not any(N._wdtt_svc("wdtt1") in c for c in _rs) and _swap(N._wdtt_svc("wdtt2")) == ["stop", "start"], _cmds)
 for _k, _v in _sv.items():
     setattr(N, _k, _v)
 

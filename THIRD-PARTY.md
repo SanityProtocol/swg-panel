@@ -23,14 +23,14 @@ recipe and the patch are in this repository, so any release can be reproduced an
 
 | Server | Upstream | Licence | Pinned commit | Our patch + recipe | Release |
 |---|---|---|---|---|---|
-| WDTT (original) | [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) | **GPL-3.0** | `51057cc` (v1.2.4) | [`forks/wdtt/`](forks/wdtt/) | `wdtt-amurcanov-1.2.4-3` |
-| WDTT — ildarmaga | [ildarmaga/wdtt](https://github.com/ildarmaga/wdtt) | **GPL-3.0** ‡ | `ef697994` (v1.5.0 ‡) | [`forks/wdtt/ildarmaga/`](forks/wdtt/ildarmaga/) | `wdtt-ildarmaga-1.5.0-4` |
-| TARVIS (ex WDTT-Plus) | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d5b1048b` (v22) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-22-1` |
-| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `81179e54` (v1.5.1) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.5.1-1` |
+| WDTT (original) | [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) | **GPL-3.0** | `51057cc` (v1.2.4) | [`forks/wdtt/`](forks/wdtt/) | `wdtt-amurcanov-1.2.4-4` |
+| WDTT — ildarmaga | [ildarmaga/wdtt](https://github.com/ildarmaga/wdtt) | **GPL-3.0** ‡ | `ef697994` (v1.5.0 ‡) | [`forks/wdtt/ildarmaga/`](forks/wdtt/ildarmaga/) | `wdtt-ildarmaga-1.5.0-6` |
+| TARVIS (ex WDTT-Plus) | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d5b1048b` (v22) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-22-3` |
+| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `81179e54` (v1.5.1) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.5.1-3` |
 | csqtt | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) | **PolyForm Noncommercial 1.0.0** | `446293aa` (v2.1.9) | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.1.9-4` |
 | csqtt 2.5 | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) (amurcanov's csqtt 2.5) | **PolyForm Noncommercial 1.0.0** | `001caa4` | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.5.3` ¶ |
-| csqtt 2.6 (our continuation of amurcanov's csqtt) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.0 | [`forks/csqtt/2.6/`](forks/csqtt/2.6/) (no patch) | `csqtt-2.6.0` ¶ |
-| csqtt Android app 2.6 (the same source, `app/`) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.0 | in its repository (`ci/`) | — (its own repository's `v2.6.0`) ¶ |
+| csqtt 2.6 (our continuation of amurcanov's csqtt) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.1 | [`forks/csqtt/2.6/`](forks/csqtt/2.6/) (no patch) | `csqtt-2.6.1` ¶ |
+| csqtt Android app 2.6 (the same source, `app/`) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.1 | in its repository (`ci/`) | — (its own repository's `v2.6.1`) ¶ |
 | csqtt Android app 2.5 (our build of amurcanov's app) | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) `app/` | **PolyForm Noncommercial 1.0.0** | `001caa4` | in the release: `csqtt-app-2.5.3.patch`, `Dockerfile.android`, `build-apk.sh` | `csqtt-app-2.5.3` ¶ |
 | csqtt Android app 2.1.9 (amurcanov's APKs, unmodified) | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) v2.1.9 | **PolyForm Noncommercial 1.0.0** | v2.1.9 | — (a mirror: his signed APKs, digests checked) | `csqtt-app-2.1.9` ¶ |
 | amneziawg-go (userspace AmneziaWG datapath — bare-metal nodes' fallback) | [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) | MIT | `b5928efb` (v3.1.20260828) § | [`forks/amneziawg-go/`](forks/amneziawg-go/) | `amneziawg-go-3.1.20260828` § |
@@ -46,7 +46,9 @@ recipe and patch stay in [`forks/wdtt/xxcipherx/`](forks/wdtt/xxcipherx/).
 **GPL-3.0**) — is not in the table: since 1.8.12 we neither build nor publish it. Each panel downloads upstream's own
 release, `mrtt_server-v<version>.tar.gz`, checks it against the `.sha256` published beside it, and takes the server program
 out of it for its nodes; the panel's operator decides when it moves to a newer version. Upstream's release is that
-binary's source. Our earlier MRTT builds, which no panel release ever named, were withdrawn when 1.8.12 was published:
+binary's source. The same archive holds `mdtt-server`, the DNS tunnel a node runs only where its operator set up MRTT calls from the
+server: **MIT**, © 2026 Amin Mahmoudi, based on [MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN); its source and licence
+are in `mdtt/` of that repository. Our earlier MRTT builds, which no panel release ever named, were withdrawn when 1.8.12 was published:
 `csqtt-mrtt-1.0-1`, our Rust port of MRTT 1.0 (`17259c2`, **PolyForm Noncommercial 1.0.0**; its recipe and patch are in this repository's history at `forks/csqtt/mrtt/`, last at `7a867611`), and
 `csqtt-mrtt-1.8` / `csqtt-mrtt-1.9` (MRTT `273ae67` / `11ff7cb`, **GPL-3.0**, built unpatched by `forks/mrtt/build.sh`,
 in this repository's history, last at `ff11e610`).
@@ -80,10 +82,10 @@ repository Afteroid/csqttr carries it at `001caa4` (its `main`, with the swg-pan
 label — `forks/csqtt/2.5/csqtt-swgpanel-2.5.3.patch`, built by `forks/csqtt/2.5/build.sh`; its release holds the source
 archive. 2.5.1-2 stays on offer for a rollback. The Android app subscription pages hand out for 2.5 is `csqtt-app-2.5.3`,
 built the same way on `001caa4`: its release holds the patch against `001caa4`, `Dockerfile.android` and `build-apk.sh`.
-**csqtt 2.6.0**, the server the panel runs since 1.8.13, is built from our own repository,
+**csqtt 2.6.1**, the server the panel runs since 1.8.14, is built from our own repository,
 [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt), which carries amurcanov's csqtt on under his licence and
-notices; `forks/csqtt/2.6/build.sh` builds it and refuses a result that is not, byte for byte, the server the 2.6.0 app
-carries. The licences of every library in it are in that repository's `app/src/main/assets/THIRD-PARTY.txt`, and inside the
+notices; `forks/csqtt/2.6/build.sh` builds it and refuses a result that is not, byte for byte, the server the 2.6.1 app
+carries. 2.6.0 stays on offer for a rollback. The licences of every library in it are in that repository's `app/src/main/assets/THIRD-PARTY.txt`, and inside the
 server itself. Subscription pages hand out the 2.6 app from that repository's releases.
 
 ### Source for the GPL binaries

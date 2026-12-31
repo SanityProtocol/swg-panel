@@ -955,7 +955,7 @@ check("even the enqueue failing ENDS the job (every step is inside the try)", Q[
 
 # review 2026-09-25 #6 — the REAL helper queue: a request still RUNNING when the pickup window ends is not withdrawn
 _wcode = "\n\n".join(ast.get_source_segment(PSRC, n) for n in _mod.body
-                     if isinstance(n, ast.FunctionDef) and n.name in ("_renew_await", "_netctl_wait"))
+                     if isinstance(n, ast.FunctionDef) and n.name in ("_renew_await", "_netctl_wait", "_netctl_answer_path"))
 W = {"os": os, "json": json, "time": time, "contextlib": contextlib, "_RENEW_PICKUP_S": 1, "_RENEW_ANSWER_S": 20}
 W.update(LOGNS)
 exec(compile(_wcode, "swg-panel-server(extract)", "exec"), W)
@@ -1056,7 +1056,8 @@ Q["_RENEW_JOB"].update(state="done")
 check("…and allowed again the moment it ends", Q["_renew_refusal"]() is None)
 check("the gate sits on all three address-change doors", all(
     PSRC.count('    if method == "POST" and path == "%s":\n        if _renew_refusal():' % p_) == 1
-    for p_ in ("/api/access/apply", "/api/access/apply-sub", "/api/access/console-apply")))
+    for p_ in ("/api/access/apply-sub", "/api/access/console-apply"))
+    and "    if _renew_refusal():" in ast.get_source_segment(PSRC, next(n for n in _mod.body if isinstance(n, ast.FunctionDef) and n.name == "_acc_apply")))
 check("…and the address-change cooldown itself is untouched (Save's lock is what it was)", "renewing" not in
       ast.get_source_segment(PSRC, next(n for n in _mod.body if isinstance(n, ast.FunctionDef) and n.name == "_access_cooldown")))
 
@@ -1076,7 +1077,7 @@ F = {"os": os, "json": json, "contextlib": contextlib, "Handler": _H, "IN_DOCKER
      "_ACME_FOLLOW_MODES": ("letsencrypt", "letsencrypt-ip", "cloudflare"), "_ACME_FOLLOW_RIDS": [],
      "_ACME_FOLLOW": {"state": "current", "owner": "other", "install_path": "/root/cert/ip/fullchain.pem"},
      "MANAGED_CERT": NEW[0], "SUB_CERT_PATH": "/nonexistent/fullchain.pem", "_sub_tls_mode": lambda m: m,
-     "_netctl_enqueue": lambda deps, verb, args: "rf"}
+     "_netctl_enqueue": lambda deps, verb, args: "rf", "_acc_trying_cert": lambda: False}
 F.update(LOGNS)
 exec(compile(_code4, "swg-panel-server(extract)", "exec"), F)
 for label, reply in (("an 'address change in flight' skip", (True, json.dumps({"state": "skipped", "transient": True}))),

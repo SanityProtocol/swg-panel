@@ -17,7 +17,7 @@
  *  [7] textarea  the text box is the panel's themed `textarea.ta` (the operator, 2026-12-16: «should not be white in dark mode»);
  *                the messages tab has its selected look (review F7) and the tablist's name says «messages» only when it is there (F18)
  *
- * Run: node tests/spa_messages_selftest.mjs     --perturb <reachgroup|reachserver|mirror|ackrev|blocked|offonly|ctrl|ta|len|ws|offblocked|broken>
+ * Run: node tests/spa_messages_selftest.mjs     --perturb <reachgroup|reachserver|mirror|ackrev|blocked|offonly|ctrl|ta|len|ws|offblocked|broken|undone>
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -41,6 +41,7 @@ const PLANTS = {
   offblocked: ["messages.js", "      if (idx.takes.has(sid)) taken = true;\n      sids.push(sid);",
                "      if (idx.takes.has(sid)) { taken = true; on.add(sid); } else off.add(sid);\n      sids.push(sid);"],
   broken: ["messages.js", "export const msgHasBroken = t => /[\\ud800-\\udfff]/u.test(t);", "export const msgHasBroken = t => /[\\ud800-\\udfff]/.test(t);"],
+  undone: ["messages.js", "      if (r.version && !csqttAtLeast26(r.version)) continue;", ""],
   len: ["messages.js", "export const msgTextLen = t => [...t].length;", "export const msgTextLen = t => t.length;"],
   ws: ["messages.js", ".replace(/[\\t\\n\\v\\f\\r \\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]+$/u, \"\")",
        ".replace(/[\\s\\u0085]+$/u, \"\")"],
@@ -99,6 +100,8 @@ try {
   check("[3] an ack counts at the rev its server holds; a server holding no such message lends none",
         (X.acked.get("pw1") || new Set()).has("m1:2") && (X.acked.get("pw2") || new Set()).has("m1:2") && !X.acked.has("pw4"),
         Object.fromEntries([...X.acked].map(([k, v]) => [k, [...v]])));
+  const U = M.msgIndex({ A: { csqtt: [{ ...stats.A.csqtt[0], version: "2.5.3-1" }] }, C: { csqtt: [{ ...stats.C.csqtt[0], version: "2.6.0" }] } }, nodes);
+  check("[3] a server undone to 2.5 takes none, though its store kept 2.6's table; one on 2.6 does", !U.takes.has("A|csqtt0") && U.takes.has("C|csqtt0") && !U.acked.has("pw1"), [...U.takes]);
   check("[3] the servers an addressee can name: every csqtt server, a failover node's copies left out",
         JSON.stringify(M.msgServerIds(nodes, new Set(["B"]))) === '["A|csqtt0","A|csqtt1","C|csqtt0"]', M.msgServerIds(nodes, new Set(["B"])));
 

@@ -12,6 +12,7 @@
 
 import { isWdttIface, isCsqttIface, isSelfContainedIface, portOf } from "./util.js";
 import { Store } from "./store.js";
+import { targetSeenAge } from "../reconcile.js";
 import { T } from "./i18n.js";
 import { portsClean, portsToks, portsSpans } from "./rulerows.js";   // the port rules' grammar — the never-cut list reads it too
 
@@ -251,6 +252,10 @@ export function turnSeats(node, iface) {
 // a node is "stale" when its last snapshot is older than the staleness window (reconcile.js) — we can't
 // trust any live state then, so cross-reference badges grey out (don't claim "active" on a node gone dark).
 export function nodeStale(node) { return Store.recon.nodeStatus[node] !== "live"; }
+// The panel's word for work on this node's box, "starting" included; "" when there is none (util.js workWord names it).
+export const nodeWork = id => ((Store.nodes || []).find(n => n.id === id) || {}).work || "";
+// One end of a mesh link, or of a failover pair, is being worked on: what is not up is on its way, not lost.
+export const eitherWork = (a, b) => !!(nodeWork(a) || nodeWork(b));
 
 // ONE verdict for a node, read by the list row and by its own page — they used to compute it differently and could
 // therefore contradict each other: the row took the server's `status` (a fixed 30 s against the panel's receipt
@@ -286,8 +291,9 @@ export function lastHeard(nrec, snap) {
 // the routing rules say. The node deliberately no longer BLOCKS it for that (dropping DoT black-holed every
 // lookup and killed such clients outright), which makes saying so the entire remedy. It is a property of the
 // PEER, not of the node, which is why it reads here and not in the node's health roll-up.
+/** Every address a deployment holds: its own, and one for each further phone of a csqtt key (2.6.1). */
+export const tgtIps = t => [(t && t.ip) || "", ...((t && t.extra_ips) || [])].map(a => String(a).split("/")[0]).filter(Boolean);
 export function peerUncategorised(t) {
-  const ip = String((t && t.ip) || "").split("/")[0];
   // Store.nodes, NOT Store.node(): the latter reads Store.fleet, which is a deliberately slim
   // {id,name,color,transport} projection — `doh_peers` is not in it, so this silently answered
   // "no" for every peer and the badge could never appear anywhere. Full records live on Store.nodes.
@@ -295,7 +301,7 @@ export function peerUncategorised(t) {
   // PRESENCE, not the count. The value is an attempt counter and the entry self-expires, so being in the map
   // at all is the signal — `!!map[ip]` would read a zero-count entry as "not on encrypted DNS", which is the
   // one case where the node is telling us the opposite.
-  return !!ip && Object.prototype.hasOwnProperty.call(nrec.doh_peers || {}, ip);
+  return tgtIps(t).some(ip => Object.prototype.hasOwnProperty.call(nrec.doh_peers || {}, ip));
 }
 export function ifaceNotUp(node, ifn) { const s = (((Store.stats[node] || {}).interfaces) || {})[ifn] || {}; return !!s.down || !!s.stopped; }  // down OR stopped → grey chips
 // A turn-proxy's health, for EVERY surface that shows one — read through these two and nowhere else.
@@ -386,6 +392,10 @@ export function pendingCsqttPorts(node) {
   }
   return out;
 }
+// The UDP ports of this node that lead to a device, [[device, port]] — the server refuses them for a listener (its _fwd_claims).
+// A device's open ports, as the panel counts them: a row of a server the device has left opens nothing and is in nobody's way.
+export const portsOf = p => ((p && p.forwards) || []).filter(r => (p.targets || []).some(t => t.node === r.node && t.iface));
+const openedPorts = node => ((Store.recon || {}).peers || []).flatMap(p => portsOf(p).filter(r => r.node === node && r.proto !== "tcp").map(r => [p, Number(r.port)]));
 export function suggestPort(node, kind, extra) {
   const snap = Store.stats[node] || {};
   const ifacePorts = Object.values(snap.interfaces || {}).map(b => Number((b.meta || {}).listen_port)).filter(Boolean)
@@ -397,7 +407,7 @@ export function suggestPort(node, kind, extra) {
   const wdttPorts = (snap.wdtt || []).flatMap(w => w ? [Number(String(w.listen || "").split(":").pop()), Number(w.wg_port)] : []).filter(Boolean);
   // csqtt instances (raw TUN) each claim ONE port — the DTLS listen — and, like WDTT, don't appear in snap.interfaces.
   const csqttPorts = (snap.csqtt || []).map(c => c ? Number(String(c.listen || "").split(":").pop()) : 0).filter(Boolean);
-  const used = new Set([...ifacePorts, ...turnPorts, ...wdttPorts, ...pendingWdttPorts(node), ...csqttPorts, ...pendingCsqttPorts(node), ...dialinPorts(node).map(x => x[1]), ...(extra || []).map(Number).filter(Boolean)]);   // extra = ports picked in-modal, not yet applied
+  const used = new Set([...ifacePorts, ...turnPorts, ...wdttPorts, ...pendingWdttPorts(node), ...csqttPorts, ...pendingCsqttPorts(node), ...dialinPorts(node).map(x => x[1]), ...openedPorts(node).map(x => x[1]), ...(extra || []).map(Number).filter(Boolean)]);   // extra = ports picked in-modal, not yet applied
   const mine = kind === "turn" ? turnPorts : ifacePorts;
   // Never hand out the UPSTREAM DEFAULTS. An unmanaged WDTT server binds 56000 (DTLS) + 56001 (internal WG) out
   // of the box and a stock WireGuard 51820, so suggesting one walks straight into a collision with something the
@@ -441,6 +451,8 @@ export function portHolder(node, port, own) {
   const skip = new Set((own || []).map(Number).filter(Boolean));
   if (skip.has(p)) return null;
   const snap = Store.stats[node] || {};
+  const led = openedPorts(node).find(x => x[1] === p);
+  if (led) return T("the port that leads to {v1}", { v1: led[0].title || T("Untitled") });
   for (const [ifn, b] of Object.entries(snap.interfaces || {})) if (Number((b.meta || {}).listen_port) === p) return ifn;
   for (const t of ((snap.turn_proxies) || [])) if (Number(portOf(t.listen)) === p) return (t.service || T("a turn-proxy"));
   for (const w of (snap.wdtt || [])) {
@@ -641,10 +653,9 @@ export const subHides = (peer, src) => subHidden(peer).includes(src);
 // not depend on which kind of server it lives on. Deliberately NOT merged into `observed`: that record also
 // means "there is a WireGuard peer here" (handshake age, endpoint, faulty detection), which stays false.
 export const tgtXfer = t => (t && (t.observed || t.kwXfer)) || null;
-// "Online" for a deployment. wg/awg = the wire handshake age. A keyless server has no handshake, so its
-// liveness IS a byte delta over the last poll — the honest age for that is "just now" while it's flowing,
-// and unknown otherwise (nothing remembers when a keyless peer was last seen).
-export const tgtSeenAge = t => (t && t.observed) ? t.observed.handshake_age : ((t && t.kwXfer && t.online) ? 0 : null);
+// "Online" for a deployment: how long ago its node last saw it. reconcile.js owns the rule (targetSeenAge), because a
+// peer's own «last seen» is folded there — this is that one reader under the name the screens use.
+export const tgtSeenAge = targetSeenAge;
 
 // The primary a failover node copies (docs/FAILOVER-PLAN.md §4.7), or "" for any other node.
 export const foSrcOf = id => Store.isMirror(id) ? (((Store.nodes || []).find(x => x.id === id) || {}).failover_of || "") : "";

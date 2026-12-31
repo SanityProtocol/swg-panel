@@ -154,9 +154,7 @@ function _parseAddr(rawUrl) {
   if (!host || host === "0.0.0.0") return null;
   return { host, scheme, port: _effPort(scheme, u.port), base: (u.pathname || "").replace(/\/+$/, "") };
 }
-function oldAddrCurrent() {   // → the current canonical addr {host,scheme,port,base,label} if THIS tab is on a different one, else null
-  const c = _parseAddr(Store.panelPublicUrl); if (!c) return null;
-  const scheme = location.protocol.replace(":", "");
+function hereIs(c) {          // is THIS tab on that address (host + port + mount PATH)?
   // ⚠️ `/panel/index.html` IS `/panel/`. The mount base never includes a file name, so comparing it against
   // the raw pathname made the SPA's own entry file read as a DIFFERENT address: open the panel at
   // `https://host:2087/index.html` — a bookmark, a hand-typed URL, a proxy that does not rewrite — and the
@@ -164,6 +162,10 @@ function oldAddrCurrent() {   // → the current canonical addr {host,scheme,por
   // they were already on. Observed on swgt while loading `/index.html?cb=…`. Drop the entry file before
   // comparing; a real subpath mount ("/swg") is unaffected because it has no file name to strip.
   const hereBase = location.pathname.replace(/\/index\.html?$/i, "/").replace(/\/+$/, "");
+  return location.hostname === c.host && _effPort(location.protocol.replace(":", ""), location.port) === c.port && hereBase === c.base;
+}
+function oldAddrCurrent() {   // → the current canonical addr {host,scheme,port,base,label} if THIS tab is on a different one, else null
+  const c = _parseAddr(Store.panelPublicUrl); if (!c) return null;
   // ⚠️ THE CONSOLE ADDRESS IS NOT A STALE ONE. With private access on, the panel's public url is
   // deliberately NOT where the console lives — that address answers node routes and 404s these pages —
   // so a tab on the console differs from `panelPublicUrl` by design, on every load, for as long as the
@@ -173,8 +175,8 @@ function oldAddrCurrent() {   // → the current canonical addr {host,scheme,por
   const _acc = (Store.panelSettings || {}).access || {};
   const _cw = _acc.console_wired || null;
   const _cport = String((_cw && _cw.port) || ((_acc.console || {}).mode === "own" ? (_acc.console || {}).port : "") || "");
-  if (_cport && _effPort(scheme, location.port) === _cport) return null;   // this IS the console door
-  if (location.hostname === c.host && _effPort(scheme, location.port) === c.port && hereBase === c.base) return null;   // on the current address (host + port + mount PATH)
+  if (_cport && _effPort(location.protocol.replace(":", ""), location.port) === _cport) return null;   // this IS the console door
+  if (hereIs(c)) return null;
   const showPort = !((c.scheme === "https" && c.port === "443") || (c.scheme === "http" && c.port === "80"));
   return { ...c, label: c.scheme + "://" + c.host + (showPort ? ":" + c.port : "") + c.base };
 }
@@ -196,20 +198,27 @@ function OldAddrRibbon() {
   //   • confirm fails / can't validate (CF/nginx/unreachable) → blessed never moved → the new tab differs from
   //     blessed and points back home; the panel is exactly where it was.
   // No countdown, no "will stop working" — those were guesses about the future; the browser already knows the truth.
-  const c = oldAddrCurrent();
+  // While a change is not finished the bar says that instead, on every screen but the one with its card: a change behind a
+  // proxy waits as long as it takes, and this is how a forgotten one is found again.
+  const pend = Store.accessPending, c = pend ? null : oldAddrCurrent();
+  const [onCard, setOnCard] = useState(false);
+  const bar = c || (pend && !pend.page_only && !onCard);
   const ref = useRef(null);
   useEffect(() => {
-    document.body.classList.toggle("has-oldaddr", !!c);
-    if (c && ref.current) document.body.style.setProperty("--oldaddr-h", ref.current.offsetHeight + "px");
+    const card = !!document.querySelector(".addrmove"); if (card !== onCard) setOnCard(card);
+    document.body.classList.toggle("has-oldaddr", !!bar);
+    if (bar && ref.current) document.body.style.setProperty("--oldaddr-h", ref.current.offsetHeight + "px");
     return () => document.body.classList.remove("has-oldaddr");
   });
-  if (!c) return null;
+  if (!bar) return null;
+  if (pend) return html`<div class="addr-old-ribbon pend" ref=${ref} role="status"><span>${T("The change of the panel's address is not finished")}</span>
+    <button class="btn btn-mini" onClick=${() => { setPendingSection("access"); if (location.hash === "#/panel/settings") gotoSettingsSection("access"); else location.hash = "#/panel/settings"; }}>${T("Open")}</button></div>`;
   // "Cancel the move" is ORTHOGONAL to visibility — it never decides whether the ribbon shows. It appears only while
   // the panel still allows an instant undo (a panel-controlled move whose old address is still served); the server
   // clears that the moment the grace ends. Clicking it moves blessed back → this tab matches again → ribbon vanishes.
-  const canRevert = Store.panelMigrateRevertable && Store.panelMigratePrev;
+  const canRevert = Store.panelMigrateRevertable;
   const revertMove = async () => {
-    const r = await api.post("/api/access/cancel", Store.panelMigratePrev).catch(() => null);
+    const r = await api.post("/api/access/cancel", {}).catch(() => null);
     if (r && r.ok) { toast(T("Move cancelled — the panel stays on this address."), "ok"); await Store.poll(); }
     else toast(srvText(r) || T("Couldn't cancel the move."), "err");
   };
@@ -220,13 +229,29 @@ function OldAddrRibbon() {
   </div>`;
 }
 
+// A tab whose address has stopped answering, once the panel had told it the other one: that address, instead of a screen that
+// goes on trying. A container answers on one address only, so its restart onto the new one ends here too. Only a tab that saw a
+// change: one opened by the server's IP or through a tunnel is on "another" address for good, and a reboot moves nothing.
+let sawMove = false;
+function AddrDead() {
+  useStore();
+  if (Store.accessPending) sawMove = true;
+  const c = Store.accessPending, moving = c && c.step === "restart" && c.url_moved && !hereIs(_parseAddr(c.url) || {});
+  const to = Store.missed > 3 ? (moving ? { href: c.open || c.url, label: c.url } : c || !sawMove ? null : (o => o && { href: o.label, label: o.label })(oldAddrCurrent())) : null;
+  if (!to) return null;
+  return html`<div class="addrdead"><div class="addrmove good" role="alert"><h3><span>${T("The panel is at another address now")}</span></h3>
+    <p>${T("This address no longer answers. Sign in at the new one: {v1}", { v1: to.label })}${moving ? " " + T("It can take a few minutes to start there.") : ""}</p>
+    <div class="acts"><a class="btn btn-primary" href=${to.href}>${T("Go there")}</a></div></div></div>`;
+}
+
 // The new address is a LINK inside the sentence — translate whole, split on the marker (see Tsplit).
 // "fix 3 issues" — a counted noun, so the count and the word travel together through plural().
 const fixLabel = n => T("fix {count}", { count: plural(n, "issue") });
 
 // Two styled runs in one sentence: the command name (monospace, never translated) and "untouched" (bold).
 // Split twice on the same principle as Tsplit — the sentence stays one translatable unit.
-function relinkWhy() {
+function relinkWhy(why) {
+  if (why === "restore") return T("The panel was restored from a backup. Its saved configs, QR codes and subscription links open with the old panel's password or the encryption key.");   // i18n-keys: the panel's word
   const [a, rest] = Tsplit("Your password was changed with {cmd}, which runs on the server and can't reach your encryption key. Your stored configs, QR codes and subscription links are {safe} — the vault just needs reconnecting.", "cmd");
   const [b, c] = [rest.split("{safe}")[0], rest.split("{safe}").slice(1).join("{safe}")];
   return html`<${Fragment}>${a}<b class="mono">swg-passwd</b>${b}<b>${T("untouched")}</b>${c}<//>`;
@@ -272,17 +297,17 @@ function App() {
         body=${((fail && fail !== "1" && fail) || T("The confirmation didn’t match a pending change.")) + T(" The panel kept its current address.")}/>`);
     }, 0);
   }, []);
-  // Docker restart-safe change, step 3 (reachability commit) — GLOBAL so it fires on ANY screen, not only when the
-  // Access & TLS card is open. The new container came up "awaiting reachability"; this browser reaching /api/state
-  // here IS the proof the new address answers through the proxy (nodes dial the same url the same way), so commit —
-  // which clears the marker and stands the server's auto-revert timer down. A guard ref makes it fire once per nonce.
-  const committedNonce = useRef("");
+  // A signed-in tab that is ON the new address is the proof the panel waits for, however it got there; so is any tab once a
+  // container is back on an address that did not change, and one on the public address of a proxy whose port only closes to the outside (by name: the saved
+  // address may still carry the inner port; a tunnel proves nothing about the proxy). On any screen; the panel checks it again (_acc_proof).
+  const proved = useRef("");
   useEffect(() => {
-    const a = Store.dockerAwaiting;
-    if (a && a.nonce && committedNonce.current !== a.nonce) {
-      committedNonce.current = a.nonce;
-      api.post("/api/access/docker-commit", { nonce: a.nonce }).then(() => Store.poll && Store.poll()).catch(() => { committedNonce.current = ""; });
-    }
+    const c = Store.accessPending, key = c && c.nonce + c.state;
+    if (!c || c.tunnel || proved.current === key || !["confirm", "proxy", "ready"].includes(c.state)) return;
+    if (!(c.url_moved ? hereIs(_parseAddr(c.url) || {}) : c.form === "docker" || (c.beside && (_parseAddr(c.url) || {}).host === location.hostname))) return;
+    proved.current = key;
+    // a kept connection of the proxy's can still lead to the old listener: asked again at the next poll
+    api.post("/api/access/confirm", { nonce: c.nonce }).then(r => { if (c.beside && r && r.ok === false) proved.current = ""; else return Store.poll(); }).catch(() => { proved.current = ""; });
   });
   useEffect(() => {
     const onHash = () => {
@@ -456,6 +481,7 @@ function App() {
   return html`<${Fragment}>
     ${h(LogOverlay)}
     ${h(OldAddrRibbon)}
+    ${h(AddrDead)}
     ${h(route.fn, params)}
     ${modalStack}
   <//>`;
@@ -475,7 +501,7 @@ function showLogin() { if (_loginShown) return; _loginShown = true; document.bod
 // Either the OLD panel password or the encryption key gets us back in, and the vault is then re-wrapped under
 // `panelPw` — which only exists here, before the post-login reload, hence asking on this screen.
 // Skippable: the vault stays locked and the usual unlock prompt appears on the next action that needs it.
-function VaultRelinkCard({ panelPw, onDone }) {
+function VaultRelinkCard({ panelPw, why, onDone }) {
   const [pw, setPw] = useState(""); const [busy, setBusy] = useState(false); const [err, setErr] = useState("");
   const ref = useRef(null);
   useEffect(() => { if (!isMobile() && ref.current) ref.current.focus(); }, []);   // a phone: no keyboard until a tap
@@ -499,7 +525,7 @@ function VaultRelinkCard({ panelPw, onDone }) {
   return html`<div class="login-wrap"><form class="login-card" onSubmit=${submit}>
     <div class="login-brand">${brandMark()}</div>
     <h2>${T("Reconnect your vault")}</h2>
-    <p class="muted" style="margin:-4px 0 12px">${relinkWhy()}</p>
+    <p class="muted" style="margin:-4px 0 12px">${relinkWhy(why)}</p>
     <div class="field"><label>${T("Old panel password, or your encryption key")}</label>
       <input ref=${ref} type="password" value=${pw} autocomplete="off" placeholder=${T("Password or encryption key")} onInput=${e => setPw(e.target.value)}/></div>
     <p class="muted" style="margin:-4px 0 12px">${T("The encryption key is the one shown when this panel set up encryption — you were asked to save it.")}</p>
@@ -550,7 +576,7 @@ function LoginScreen() {
         // re-connect prompt, where the OLD panel password or the encryption key gets us back in.
         if (r.data && r.data.vault_reset) {
           if (unlocked) { try { await subRewrap(p); sessionStorage.setItem("__vault_reconnected", "1"); } catch (_) {} }
-          else { setRelink(p); setBusy(false); return; }   // ask HERE — after the reload the new password is gone, and the re-wrap needs it
+          else { setRelink({ pw: p, why: r.data.vault_reset }); setBusy(false); return; }   // ask HERE — after the reload the new password is gone, and the re-wrap needs it
         }
         location.reload(); return;
       }
@@ -566,7 +592,7 @@ function LoginScreen() {
       setErr(srvText(r) || T("Login failed.")); setBusy(false);
     } catch (_) { setErr(T("Couldn't reach the panel.")); setBusy(false); }
   };
-  if (relink) return html`<${VaultRelinkCard} panelPw=${relink} onDone=${() => location.reload()}/>`;
+  if (relink) return html`<${VaultRelinkCard} panelPw=${relink.pw} why=${relink.why} onDone=${() => location.reload()}/>`;
   return html`<div class="login-wrap"><form class="login-card" onSubmit=${submit}>
     <div class="login-brand">${brandMark()}</div>
     <h2>${twofa ? T("Two-factor") : T("Sign in")}</h2>
@@ -643,25 +669,23 @@ viewEl.innerHTML = `<div class="loading"><span class="spin"></span>${T("connecti
 // otherwise 401 Store.init() → login screen → App (and its confirm handler) never mounts. On success we reload
 // to pick up the fresh session cookie; the "confirmed" note shows after, in App (the `__apply_ok` branch).
 async function maybeConfirmApply() {
-  // ?__applyurl=<nonce> — a reverse-proxy DOMAIN/URL swap confirm: we were opened on the NEW url, so this request
-  // arrives THROUGH the proxy on the new host, which is the panel's proof the proxy routes it here. ?__apply=<nonce>
-  // is the direct/rebind confirm (new listener). Both are nonce-authorized (not a session) and carry our login onto
-  // this address, so they MUST run before anything auth-gated (a domain change lands where our cookie doesn't cover).
-  const mu = /[?&]__applyurl=([A-Za-z0-9]+)/.exec(location.search);
+  // ?__apply=<nonce> — we were opened on the NEW address, so this request arrives on it, which is the panel's proof.
   // ?__applyconsole=<nonce> — the OPERATOR CONSOLE moving to its own address. We were opened on the new
   // console listener, and arriving here at all is the panel's proof the operator can reach it — which is
   // why the panel's own address only drops to a node-only door once this lands. Same nonce authorization
   // and the same reason it must run pre-auth, only more so: the console door is a different ORIGIN, so a
   // session cookie provably cannot reach it and we would otherwise stare at a login while the timer ran out.
   const mc = /[?&]__applyconsole=([A-Za-z0-9]+)/.exec(location.search);
-  const m = mu || mc || /[?&]__apply=([A-Za-z0-9]+)/.exec(location.search);
+  const m = mc || /[?&]__apply=([A-Za-z0-9]+)/.exec(location.search);
   if (!m) return false;
   // strip the query so a reload can't re-fire, and land on Access & TLS — presetting the hash HERE (before the
   // reload) means App's outcome effect doesn't have to change it, so the hashchange handler can't wipe the modal.
   history.replaceState(null, "", location.pathname + "#/panel/settings");
   let r = null;
-  const endpoint = mu ? "/api/access/confirm-url" : (mc ? "/api/access/console-confirm" : "/api/access/confirm");
-  try { r = await api.post(endpoint, { nonce: m[1] }); } catch (_) { r = null; }   // never throws us to login: confirm is pre-auth
+  for (const end = Date.now() + 300000; ; await new Promise(res => setTimeout(res, 2000))) {
+    try { r = await api.post(mc ? "/api/access/console-confirm" : "/api/access/confirm", { nonce: m[1] }); } catch (_) { r = null; }   // never throws us to login: confirm is pre-auth
+    if (!r || r.code !== "not_ready" || Date.now() > end) break;      // a container answers a little before its restart is through
+  }
   if (r && r.ok) { try { sessionStorage.setItem("__apply_ok", mc ? "console" : "1"); } catch (_) {} location.reload(); return true; }
   try { sessionStorage.setItem("__apply_fail", srvText(r) || "1"); } catch (_) {}   // shown by App once it mounts (if we're authed here)
   return false;
@@ -711,6 +735,7 @@ function paintChrome() {
   // landed here right after a confirm (we reloaded to pick up the carried session) → open the settings screen
   // straight on Access & TLS, BEFORE it mounts and defaults to Display. (The outcome modal is shown by App.)
   try { if (sessionStorage.getItem("__apply_ok")) setPendingSection("access"); } catch (_) {}
+  try { if (sessionStorage.getItem("__backup")) { sessionStorage.removeItem("__backup"); setPendingSection("backup"); location.hash = "#/panel/settings"; } } catch (_) {}   // after a restore
   render(h(App), viewEl);
   if (isMobile()) { attachTitleTaps(); attachOutsideTapGuard(); attachSwipePeek(); attachTypingHold(); attachBubbleSwipe(); attachToastSwipe(); attachBackCloses(); attachViewportVars(); }   // a phone: a title= on a tap (hook 5); a tap outside a list only closes it
   // Tell the boot guard in index.html that the SPA is up. Set AFTER the first render, so it means

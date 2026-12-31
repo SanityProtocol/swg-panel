@@ -1,8 +1,76 @@
 diff --git a/db.go b/db.go
-index fda0d9a..6bcdeb6 100644
+index fda0d9a..bc2c46a 100644
 --- a/db.go
 +++ b/db.go
-@@ -313,7 +313,7 @@ func getNextIP() string {
+@@ -81,6 +81,7 @@ func stripVkUrl(url string) string {
+ type wrapKeyEntry struct {
+ 	id  string
+ 	key []byte
++	pw  string // swg-panel: the password the key is derived from, so a stream can be counted under it (streams.json)
+ }
+ 
+ type wrapKeyStore struct {
+@@ -129,7 +130,7 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
+ 		if err != nil {
+ 			return err
+ 		}
+-		next = append(next, wrapKeyEntry{id: "main", key: key})
++		next = append(next, wrapKeyEntry{id: "main", key: key, pw: mainPassword})
+ 		seen["main"] = struct{}{}
+ 	}
+ 
+@@ -148,7 +149,7 @@ func (s *wrapKeyStore) SetPasswords(mainPassword string, generated []string) err
+ 			}
+ 			return err
+ 		}
+-		next = append(next, wrapKeyEntry{id: id, key: key})
++		next = append(next, wrapKeyEntry{id: id, key: key, pw: password})
+ 		seen[id] = struct{}{}
+ 	}
+ 
+@@ -180,7 +181,7 @@ func (s *wrapKeyStore) AddPassword(password string) error {
+ 			return nil
+ 		}
+ 	}
+-	s.entries = append(s.entries, wrapKeyEntry{id: id, key: key})
++	s.entries = append(s.entries, wrapKeyEntry{id: id, key: key, pw: password})
+ 	return nil
+ }
+ 
+@@ -211,22 +212,28 @@ func (s *wrapKeyStore) Count() int {
+ }
+ 
+ func (s *wrapKeyStore) Unwrap(raw, dst []byte) ([]byte, int, error) {
++	key, _, m, err := s.unwrapPw(raw, dst)
++	return key, m, err
++}
++
++// unwrapPw is Unwrap that also names the key's password (swg-panel: streams.json).
++func (s *wrapKeyStore) unwrapPw(raw, dst []byte) ([]byte, string, int, error) {
+ 	if !obfsIsRTPPacket(raw) {
+-		return nil, 0, errors.New("wrap: non-obfs packet")
++		return nil, "", 0, errors.New("wrap: non-obfs packet")
+ 	}
+ 
+ 	s.mu.RLock()
+ 	defer s.mu.RUnlock()
+ 	if len(s.entries) == 0 {
+-		return nil, 0, errors.New("wrap: no active keys")
++		return nil, "", 0, errors.New("wrap: no active keys")
+ 	}
+ 	for _, entry := range s.entries {
+ 		m, err := obfsUnwrapPacket(entry.key, raw, dst)
+ 		if err == nil {
+-			return append([]byte(nil), entry.key...), m, nil
++			return append([]byte(nil), entry.key...), entry.pw, m, nil
+ 		}
+ 	}
+-	return nil, 0, errors.New("wrap: auth failed")
++	return nil, "", 0, errors.New("wrap: auth failed")
+ }
+ 
+ func refreshWrapKeysFromDBLocked() error {
+@@ -313,7 +320,7 @@ func getNextIP() string {
  		used[dev.IP] = true
  	}
  	for i := 2; i <= 250; i++ {
@@ -11,7 +79,7 @@ index fda0d9a..6bcdeb6 100644
  		if !used[ip] {
  			return ip
  		}
-@@ -321,6 +321,132 @@ func getNextIP() string {
+@@ -321,6 +328,132 @@ func getNextIP() string {
  	return ""
  }
  
@@ -234,7 +302,7 @@ index 0000000..1cd933b
 +	}
 +}
 diff --git a/main.go b/main.go
-index 44d4f1d..4489a27 100644
+index 44d4f1d..8147f68 100644
 --- a/main.go
 +++ b/main.go
 @@ -1,5 +1,3 @@
@@ -353,7 +421,7 @@ index 44d4f1d..4489a27 100644
  	initDB(*configDir, *mainPass, *adminID, *botToken)
  
  	keys, err := loadOrGenerateKeys(*configDir)
-@@ -57,29 +116,71 @@ func main() {
+@@ -57,29 +116,72 @@ func main() {
  		log.Fatalf("[WG] Ключи: %v", err)
  	}
  
@@ -419,6 +487,7 @@ index 44d4f1d..4489a27 100644
  
  	go statsLoop(ctx, *configDir)
 -	go expiredPasswordJanitor(ctx, wgDev)
++	go streamsLoop(ctx, desiredFile, *configDir, streamCounts) // swg-panel: streams.json, under -desired only
 +	if desiredFile == "" {
 +		go expiredPasswordJanitor(ctx, wgDev)
 +	}
@@ -434,7 +503,7 @@ index 44d4f1d..4489a27 100644
  
  	wrapListener, err := listenWrapped(addr, serverWrapKeys)
 diff --git a/net.go b/net.go
-index 1f4c62b..aa46752 100644
+index 1f4c62b..7ac6063 100644
 --- a/net.go
 +++ b/net.go
 @@ -173,6 +173,18 @@ func b64ToHex(s string) (string, error) {
@@ -531,6 +600,431 @@ index 1f4c62b..aa46752 100644
  				} else {
  					dev = nil
  				}
+@@ -532,6 +566,10 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 	}
+ 	atomic.AddInt64(&totalBytesFromClient, int64(len(firstPacket)))
+ 
++	// swg-panel: this stream counts under its WRAP key's password while it proxies (streams.json).
++	live := streamEnter(wrapPassword(clientConn.RemoteAddr()))
++	defer streamLeave(live)
++
+ 	pctx, pcancel := context.WithCancel(ctx)
+ 	defer pcancel()
+ 
+@@ -625,6 +663,7 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 			default:
+ 				// Вызываем дедлайн только раз в 15 секунд, а не на каждый пакет
+ 				now := time.Now()
++				live.lastIn.stamp(now)
+ 				if now.Sub(lastDeadlineUpdate) > 15*time.Second {
+ 					clientConn.SetReadDeadline(now.Add(30 * time.Minute))
+ 					lastDeadlineUpdate = now
+diff --git a/obfs.go b/obfs.go
+index f8e527c..93c16fb 100644
+--- a/obfs.go
++++ b/obfs.go
+@@ -271,6 +271,25 @@ type wrapPacketConn struct {
+ 	rxMu  sync.Mutex
+ 	txMu  sync.Mutex
+ 	txBuf []byte
++
++	pw      string // swg-panel: the selected key's password, and the address it is listed under in wrapSessions
++	addrKey string
++	closed  bool // under rxMu: a conn closed before its key was selected is never listed
++}
++
++// wrapSessions: swg-panel. The wrapped conn of each remote address, listed when its key is selected and dropped on
++// Close, so handleConn can name the password its stream runs under (streams.json). A DTLS conn's RemoteAddr is the
++// address its wrapped conn was accepted for (wdttplus keeps the same map: wrappedIdentity).
++var wrapSessions sync.Map
++
++func wrapPassword(addr net.Addr) string {
++	if addr == nil {
++		return ""
++	}
++	if v, ok := wrapSessions.Load(addr.String()); ok {
++		return v.(*wrapPacketConn).pw
++	}
++	return ""
+ }
+ 
+ func (c *wrapPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+@@ -315,7 +334,7 @@ func (c *wrapPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+ 		return m, addr, nil
+ 	}
+ 
+-	key, m, uErr := c.keys.Unwrap(raw, p)
++	key, pw, m, uErr := c.keys.unwrapPw(raw, p)
+ 	if uErr != nil {
+ 		if atomic.CompareAndSwapInt32(&c.authLog, 0, 1) {
+ 			log.Printf("[WRAP] Отказ: RTP AEAD auth failed from %s (keys=%d)", addr.String(), c.keys.Count())
+@@ -334,6 +353,10 @@ func (c *wrapPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+ 		c.obfsCfg.PayloadType = raw[1] & 0x7F
+ 	}
+ 	c.obfsWrite = NewObfsState()
++	if !c.closed {
++		c.pw, c.addrKey = pw, addr.String()
++		wrapSessions.Store(c.addrKey, c)
++	}
+ 	atomic.StoreInt32(&c.selected, 1)
+ 	if atomic.CompareAndSwapInt32(&c.authLog, 0, 1) {
+ 		log.Printf("[WRAP] OK: ключ выбран для %s (keys=%d), PT=%d", addr.String(), c.keys.Count(), c.obfsCfg.PayloadType)
+@@ -362,7 +385,16 @@ func (c *wrapPacketConn) WriteTo(p []byte, addr net.Addr) (int, error) {
+ 	return len(p), nil
+ }
+ 
+-func (c *wrapPacketConn) Close() error                       { return c.inner.Close() }
++func (c *wrapPacketConn) Close() error {
++	c.rxMu.Lock()
++	c.closed = true
++	if c.addrKey != "" {
++		wrapSessions.CompareAndDelete(c.addrKey, c)
++	}
++	c.rxMu.Unlock()
++	return c.inner.Close()
++}
++
+ func (c *wrapPacketConn) LocalAddr() net.Addr                { return c.inner.LocalAddr() }
+ func (c *wrapPacketConn) SetDeadline(t time.Time) error      { return c.inner.SetDeadline(t) }
+ func (c *wrapPacketConn) SetReadDeadline(t time.Time) error  { return c.inner.SetReadDeadline(t) }
+diff --git a/swgpanel_streams.go b/swgpanel_streams.go
+new file mode 100644
+index 0000000..34e2fc4
+--- /dev/null
++++ b/swgpanel_streams.go
+@@ -0,0 +1,141 @@
++package main
++
++// swg-panel: live streams for the panel (1.8.13). Under -desired the server keeps <config-dir>/streams.json:
++// {"<password>": <live streams>}, `{}` when nobody is on. A stream is one DTLS session in its proxy loop, and it is
++// live while its last inbound packet (keepalives included) is under 30 s old. Counted every 5 s; the file is
++// rewritten when a count moves and at least once a minute, so its mtime says the server is current (the node
++// believes it only while the unit runs and the file is under 90 s old — swg-noded `_streams_by_password`). Mode 0600:
++// it names passwords, as the store beside it does. A stand-alone server (no -desired) writes nothing.
++
++import (
++	"context"
++	"encoding/json"
++	"log"
++	"maps"
++	"os"
++	"path/filepath"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	streamLiveSec    = 30 // s: a stream is live while its last inbound packet is younger than this
++	streamsEvery     = 5 * time.Second
++	streamsHeartbeat = 60 // s: rewritten at least this often
++)
++
++// Seconds here are counted on the monotonic clock from streamsEpoch, so a wall-clock step neither keeps a dead stream
++// live nor pauses the heartbeat. The epoch is an hour back: second 0 (a stream never stamped) is never live.
++var streamsEpoch = time.Now().Add(-time.Hour)
++
++func streamsSec(t time.Time) int64 { return int64(t.Sub(streamsEpoch) / time.Second) }
++
++// lastIn is a stream's last inbound second. Its read loop stamps it with the time the loop already takes, and stores
++// only when the second changes (sec is the loop's own copy), so a packet costs one compare: no lock, no syscall.
++type lastIn struct {
++	at  atomic.Int64
++	sec int64
++}
++
++func (l *lastIn) stamp(now time.Time) {
++	if t := streamsSec(now); t != l.sec {
++		l.sec = t
++		l.at.Store(t)
++	}
++}
++
++func (l *lastIn) live(now int64) bool { return now-l.at.Load() < streamLiveSec }
++
++type streamsWriter struct {
++	path   string
++	count  func(now int64) map[string]int
++	last   map[string]int // what the file holds; nil until the first write
++	at     int64          // when it was written
++	failed bool
++}
++
++func (w *streamsWriter) step(now int64) {
++	m := w.count(now)
++	if w.last != nil && maps.Equal(m, w.last) && now-w.at < streamsHeartbeat {
++		return
++	}
++	if err := writeStreams(w.path, m); err != nil {
++		if !w.failed {
++			log.Printf("[STREAMS] %v", err)
++		}
++		w.failed = true
++		return
++	}
++	w.last, w.at, w.failed = m, now, false
++}
++
++func writeStreams(path string, m map[string]int) error {
++	b, err := json.Marshal(m)
++	if err != nil {
++		return err
++	}
++	tmp := path + ".tmp"
++	_ = os.Remove(tmp) // a fresh file, so 0600 holds whatever an old one had
++	if err := os.WriteFile(tmp, b, 0600); err != nil {
++		return err
++	}
++	return os.Rename(tmp, path)
++}
++
++// streamsLoop writes streams.json until ctx ends — only under -desired (desired is its path).
++func streamsLoop(ctx context.Context, desired, configDir string, count func(now int64) map[string]int) {
++	if desired == "" {
++		return
++	}
++	w := &streamsWriter{path: filepath.Join(configDir, "streams.json"), count: count}
++	t := time.NewTicker(streamsEvery)
++	defer t.Stop()
++	for {
++		w.step(streamsSec(time.Now()))
++		select {
++		case <-ctx.Done():
++			return
++		case <-t.C:
++		}
++	}
++}
++
++// liveStream is one stream in the registry below: this server keeps no per-stream object of its own. A stream enters
++// where its proxy loop starts and leaves when the loop ends.
++type liveStream struct {
++	pw     string
++	lastIn lastIn
++}
++
++var liveStreams = struct {
++	sync.Mutex
++	m map[*liveStream]struct{}
++}{m: make(map[*liveStream]struct{})}
++
++func streamEnter(pw string) *liveStream {
++	s := &liveStream{pw: pw}
++	liveStreams.Lock()
++	liveStreams.m[s] = struct{}{}
++	liveStreams.Unlock()
++	return s
++}
++
++func streamLeave(s *liveStream) {
++	liveStreams.Lock()
++	delete(liveStreams.m, s)
++	liveStreams.Unlock()
++}
++
++// streamCounts is streams.json's body: live streams per password.
++func streamCounts(now int64) map[string]int {
++	out := make(map[string]int)
++	liveStreams.Lock()
++	for s := range liveStreams.m {
++		if s.pw != "" && s.lastIn.live(now) {
++			out[s.pw]++
++		}
++	}
++	liveStreams.Unlock()
++	return out
++}
+diff --git a/swgpanel_streams_test.go b/swgpanel_streams_test.go
+new file mode 100644
+index 0000000..9161389
+--- /dev/null
++++ b/swgpanel_streams_test.go
+@@ -0,0 +1,185 @@
++package main
++
++import (
++	"context"
++	"encoding/json"
++	"maps"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++// swg-panel: streams.json (1.8.13). The cases the node's reader relies on: a live stream counts under its password,
++// one silent for 30 s does not, a closed one is gone, the file is rewritten when a count moves and once a minute
++// anyway (and only then), and nothing is written without -desired. openTestStream (below) opens a stream the way this
++// server's datapath does and hands back its read loop's stamp and its close.
++func TestStreamsJSON(t *testing.T) {
++	base := time.Now() // stamps carry its monotonic reading, as a read loop's time.Now() does
++	const t0 = int64(0)
++	at := func(s int64) time.Time { return base.Add(time.Duration(s) * time.Second) }
++	want := func(t *testing.T, s int64, exp map[string]int) {
++		t.Helper()
++		if got := streamCounts(streamsSec(at(s))); !maps.Equal(got, exp) {
++			t.Fatalf("streamCounts(t0%+d) = %v, want %v", s-t0, got, exp)
++		}
++	}
++	read := func(t *testing.T, path string) map[string]int {
++		t.Helper()
++		b, err := os.ReadFile(path)
++		if err != nil {
++			t.Fatalf("read %s: %v", path, err)
++		}
++		var m map[string]int
++		if err := json.Unmarshal(b, &m); err != nil || m == nil {
++			t.Fatalf("%s is not a JSON object: %q (%v)", path, b, err)
++		}
++		return m
++	}
++
++	t.Run("live", func(t *testing.T) {
++		a1, close1 := openTestStream(t, "pw-a")
++		defer close1()
++		a2, close2 := openTestStream(t, "pw-a")
++		defer close2()
++		b1, close3 := openTestStream(t, "pw-b")
++		defer close3()
++		_, close4 := openTestStream(t, "pw-c") // its read loop has not stamped it yet: not live
++		defer close4()
++		a1(at(t0))
++		a2(at(t0 + 20))
++		b1(at(t0 + 29))
++		want(t, t0+29, map[string]int{"pw-a": 2, "pw-b": 1})
++	})
++	t.Run("silent > 30 s", func(t *testing.T) {
++		a, done := openTestStream(t, "pw-a")
++		defer done()
++		a(at(t0))
++		want(t, t0+29, map[string]int{"pw-a": 1})
++		want(t, t0+30, map[string]int{})
++		a(at(t0 + 40)) // a keepalive: live again
++		want(t, t0+40, map[string]int{"pw-a": 1})
++	})
++	t.Run("closed", func(t *testing.T) {
++		a, done := openTestStream(t, "pw-a")
++		a(at(t0))
++		want(t, t0, map[string]int{"pw-a": 1})
++		done()
++		want(t, t0, map[string]int{})
++	})
++	t.Run("heartbeat", func(t *testing.T) {
++		path := filepath.Join(t.TempDir(), "streams.json")
++		w := &streamsWriter{path: path, count: func(int64) map[string]int { return map[string]int{"pw-a": 1} }}
++		w.step(t0)
++		if m := read(t, path); !maps.Equal(m, map[string]int{"pw-a": 1}) {
++			t.Fatalf("first write = %v", m)
++		}
++		if err := os.Remove(path); err != nil {
++			t.Fatal(err)
++		}
++		for s := t0 + 5; s < t0+streamsHeartbeat; s += 5 {
++			w.step(s) // unchanged and under a minute: not rewritten
++		}
++		if _, err := os.Stat(path); !os.IsNotExist(err) {
++			t.Fatalf("rewritten within a minute with nothing changed (stat: %v)", err)
++		}
++		w.step(t0 + streamsHeartbeat)
++		if m := read(t, path); !maps.Equal(m, map[string]int{"pw-a": 1}) {
++			t.Fatalf("heartbeat write = %v", m)
++		}
++	})
++	t.Run("write-if-changed", func(t *testing.T) {
++		dir := t.TempDir()
++		path := filepath.Join(dir, "streams.json")
++		cur := map[string]int{}
++		w := &streamsWriter{path: path, count: func(int64) map[string]int { return maps.Clone(cur) }}
++		w.step(t0)
++		if b, _ := os.ReadFile(path); string(b) != "{}" {
++			t.Fatalf("nobody on: %q, want {}", b)
++		}
++		cur["pw-a"] = 2
++		w.step(t0 + 5)
++		if m := read(t, path); !maps.Equal(m, cur) {
++			t.Fatalf("after a count moved: %v, want %v", m, cur)
++		}
++		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0600 {
++			t.Fatalf("mode: %v (%v), want 0600", st.Mode().Perm(), err)
++		}
++		if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
++			t.Fatalf("streams.json.tmp left behind (stat: %v)", err)
++		}
++		delete(cur, "pw-a")
++		w.step(t0 + 10)
++		if b, _ := os.ReadFile(path); string(b) != "{}" {
++			t.Fatalf("after the last stream left: %q, want {}", b)
++		}
++	})
++	t.Run("not written without -desired", func(t *testing.T) {
++		dir := t.TempDir()
++		path := filepath.Join(dir, "streams.json")
++		stopped, stop := context.WithCancel(context.Background())
++		stop()
++		streamsLoop(stopped, "", dir, streamCounts) // a stand-alone server: returns, and wrote nothing on the way
++		ctx, cancel := context.WithCancel(context.Background())
++		defer cancel()
++		if _, err := os.Stat(path); !os.IsNotExist(err) {
++			t.Fatalf("written without -desired (stat: %v)", err)
++		}
++		done := make(chan struct{})
++		go func() { streamsLoop(ctx, filepath.Join(dir, "desired.json"), dir, streamCounts); close(done) }()
++		for i := 0; ; i++ { // under -desired the first write comes at start, not after a tick
++			if _, err := os.Stat(path); err == nil {
++				break
++			}
++			if i == 200 {
++				t.Fatal("no streams.json 2 s after start under -desired")
++			}
++			time.Sleep(10 * time.Millisecond)
++		}
++		cancel()
++		<-done
++	})
++}
++
++func openTestStream(t *testing.T, pw string) (func(time.Time), func()) {
++	s := streamEnter(pw)
++	return s.lastIn.stamp, func() { streamLeave(s) }
++}
++
++// A stream's password is its WRAP key's (the client sends GETCONF on one worker only): the wrapped conn lists its
++// address with the password the selected key derives from, and drops it on Close; a stream nobody names is not counted.
++func TestStreamsWrapPassword(t *testing.T) {
++	ks := newWrapKeyStore()
++	if err := ks.SetPasswords("main-pw", []string{"gen-a"}); err != nil {
++		t.Fatalf("SetPasswords: %v", err)
++	}
++	for _, pw := range []string{"main-pw", "gen-a"} {
++		clientRaw, serverRaw := newFakePair()
++		server := &wrapPacketConn{inner: serverRaw, keys: ks}
++		aead, _ := getAEAD(testKey(t, pw))
++		cfg, state := NewObfsConfig(), NewObfsState()
++		payload := randPayload(t, 64)
++		dst := make([]byte, obfsWrapWireLen(len(payload), cfg))
++		n, err := obfsWrapPacketInto(dst, aead, payload, cfg, state)
++		if err != nil {
++			t.Fatal(err)
++		}
++		clientRaw.WriteTo(dst[:n], clientRaw.remote)
++		if _, _, err := server.ReadFrom(make([]byte, 2048)); err != nil {
++			t.Fatalf("%s: ReadFrom: %v", pw, err)
++		}
++		if got := wrapPassword(serverRaw.remote); got != pw {
++			t.Fatalf("wrapPassword = %q, want %q", got, pw)
++		}
++		server.Close()
++		if got := wrapPassword(serverRaw.remote); got != "" {
++			t.Fatalf("after Close: wrapPassword = %q, want none", got)
++		}
++	}
++	s := streamEnter("") // no wrapped conn named it
++	defer streamLeave(s)
++	s.lastIn.stamp(time.Now())
++	if got := streamCounts(streamsSec(time.Now())); len(got) != 0 {
++		t.Fatalf("an unnamed stream was counted: %v", got)
++	}
++}
 diff --git a/types.go b/types.go
 index 6ee1971..5b8ce5d 100644
 --- a/types.go

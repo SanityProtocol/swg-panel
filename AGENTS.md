@@ -146,7 +146,10 @@ A node's own health is local: `systemctl is-active swg-noded` (bare-metal / nati
   desync, every sync 401s, and no configuration reaches any node.
 - **Never expect a node to reconcile from a failed sync.** A network error, a `401`, or a TLS-pin failure
   *skips* the pass by design, so a panel outage cannot wipe a node's peers. Absence of change after a
-  failed sync is correct behaviour, not a stuck node.
+  failed sync is correct behaviour, not a stuck node. One exception: when the panel gives no word at all (not a `401`,
+  not a pin or certificate failure), the node goes on judging its **exits** by the last plan and moves their traffic to a
+  backup and back — never peers or interfaces, and only while its own way out reaches one of 8.8.8.8, 9.9.9.9 and
+  77.88.8.8 on port 443. An **exit group** moves without that last condition: its own check allows for a silent internet.
 - **Never re-mint a token for a box that already has one.** A re-enrolled node appears as a *second* node
   and strips the first. Reuse the token the box holds.
 - **Never put secrets on a command line** where they land in `ps` or shell history. The installers read

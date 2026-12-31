@@ -42,6 +42,6 @@ for (const [p, base] of [["/other", ""], ["/swg/index.html", ""], ["/indexing", 
 
 console.log("\n[3] …and the ribbon still has the rest of its guards");
 check("the console door is still exempt", /this IS the console door/.test(src));
-check("…and host and port are still compared", /location\.hostname === c\.host/.test(src) && /_effPort\(scheme, location\.port\) === c\.port/.test(src));
+check("…and host and port are still compared", /location\.hostname === c\.host/.test(src) && /_effPort\(location\.protocol\.replace\(":", ""\), location\.port\) === c\.port/.test(src));
 
 done(PERTURB, "the raw pathname compared again");

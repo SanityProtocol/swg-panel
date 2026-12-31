@@ -92,8 +92,8 @@ PLANTS = {
     "--perturb-restoreonce": ('    if relay and relay == rec.get("restore_ref"):\n        return rec, str(', '    if False:\n        return rec, str('),  # [8]
     "--perturb-relay": ('    if relay and relay == rec.get("restore_ref"):', '    if rec.get("restore_ref"):'),                         # [8]
     "--perturb-usqwait": ('    if not _ub[0]:\n        return rec, "waits for the MASQUE', '    if False:\n        return rec, "waits for the MASQUE'),  # [8]
-    "--perturb-keyedpass": ('if not _keyed and rec.get("priv") and _warp_reenrol_due', 'if rec.get("priv") and _warp_reenrol_due'),  # [8]
-    "--perturb-blobwait": ('if not _keyed and rec.get("priv") and _warp_reenrol_due', 'if not (_blob_err or _keyed) and rec.get("priv") and _warp_reenrol_due'),  # [8]
+    "--perturb-keyedpass": ('if not held and not _keyed and rec.get("priv") and _warp_reenrol_due', 'if not held and rec.get("priv") and _warp_reenrol_due'),  # [8]
+    "--perturb-blobwait": ('if not held and not _keyed and rec.get("priv") and _warp_reenrol_due', 'if not held and not (_blob_err or _keyed) and rec.get("priv") and _warp_reenrol_due'),  # [8]
     "--perturb-regfails": ('    if now < float(rec.get("reg_next") or 0):\n        return False                      # a switch waiting',
                            '    if False:\n        return False                      # a switch waiting'),                              # [9]
     "--perturb-regstale": ('    if now < float(rec.get("reg_next") or 0):\n        return False                      # a switch waiting',
@@ -110,7 +110,7 @@ PLANTS = {
     "--perturb-900": ('now - st["since"] >= WARP_REENROL_AFTER_S) or st', 'now - st["since"] >= 0) or st'),
     "--perturb-reenok": ('WARP_REENROL_AFTER_S) or st.get("ok_since") is not None:', 'WARP_REENROL_AFTER_S):'),                 # [9]
     "--perturb-reenprobe": (' and dev not in _reen]', ']'),                                                                     # [9]
-    "--perturb-licrefused": ('lic != rec.get("licence_applied") and not rec.get("refused"):', 'lic != rec.get("licence_applied"):'),  # [9]                             # [9]
+    "--perturb-licrefused": ('lic != rec.get("licence_applied") and not rec.get("refused") and not held:', 'lic != rec.get("licence_applied") and not held:'),  # [9]                             # [9]
     "--perturb-6h": ("    return dict(rec, reenrol_next=time.time() + WARP_REENROL_BACKOFF_S)", "    return dict(rec, reenrol_next=0)"),  # [9]
     "--perturb-spacing": (' or now - _WARP_REENROL["at"] < WARP_REENROL_SPACING_S:', ':'),                                   # [9]
     "--perturb-401": ("        if code in (1012, 1006):\n            return None, False, WARP_REFUSED, True",

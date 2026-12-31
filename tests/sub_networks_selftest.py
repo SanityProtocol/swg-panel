@@ -16,6 +16,7 @@
 
 Hermetic. Run: python3 tests/sub_networks_selftest.py            (0 = pass)
      --perturb          makes every network open (share_grants → None) and expects RED on [2] and [6].
+     --perturb-keyless  leaves csqtt / WDTT providers out, as before 1.8.14 and expects RED on [6].
      --perturb-groups   has swg-sub's share_grants ignore group grants and expects RED on [7] and [9].
 """
 import ast, importlib.machinery, importlib.util, os, re, sys
@@ -26,6 +27,7 @@ SUB = os.environ.get("SWG_SUB") or os.path.join(ROOT, "swg-sub")
 PANEL = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-server")
 PERTURB = "--perturb" in sys.argv
 PERTURB_GROUPS = "--perturb-groups" in sys.argv
+PERTURB_KEYLESS = "--perturb-keyless" in sys.argv
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -47,6 +49,9 @@ P = load("swgpanel", PANEL)
 _real_grants = S.share_grants
 if PERTURB:
     S.share_grants = lambda p, users, nowv, groups: None
+if PERTURB_KEYLESS:
+    _provides = S._net_provides
+    S._net_provides = lambda *a: next((x for x in [_provides(*a)] if x and not x[0]), None)
 if PERTURB_GROUPS:
     S.share_grants = lambda p, users, nowv, groups: _real_grants(p, users, nowv, None)
 
@@ -122,6 +127,17 @@ check("the earlier provider is the one the node routes: its owner sees it via th
 check("…and Bob, not granted on THAT provider, sees nothing — the open later one is never judged", nets(R, "u2") == [], nets(R, "u2"))
 check("…and it matches the panel's own pick", list(P.node_networks(R, "n1", {"interfaces": {}, "node_ips": [], "net_deps": {
       "panel": "", "resolvers": [], "resolvers_known": True, "share": 1}})["carry"]) == ["gw2"])
+
+KL = {"n1": dict(DESC["n1"], net_held={("csqtt", "csqtt0"): {"cpw": {"192.168.50.0/24"}}})}
+CS = {"csqtt_password": "cpw", "targets": [{"node": "n1", "iface": "csqtt0", "type": "csqtt"}]}
+R = roster(gw=CS)
+check("a network behind a csqtt router whose server holds it: listed", nets(R, "u2", KL) == ROW(True), nets(R, "u2", KL))
+check("…and not while the server does not hold it", nets(R, "u2") == [], nets(R, "u2"))
+R = roster(gw=dict(CS, share={"users": {}}), gw2={"id": "gw2", "user_id": "u3", "created_at": 50, "title": "carol's box", "targets": [T("10.8.0.30")],
+           "routes": ["192.168.50.0/24"], "share": {"users": {"u2": 0}}})
+check("an older csqtt device beside a WireGuard one: the WireGuard one provides, as on the panel", nets(R, "u2", KL) == ROW(True, "carol's box"), nets(R, "u2", KL))
+check("what the servers hold, read from the snapshot; junk is skipped", S._net_held({"csqtt": [{"iface": "csqtt0", "nets": {"cpw": {"held": ["192.168.50.0/24", 7]}, "x": 3}}, 5],
+      "wdtt": "junk"}) == {("csqtt", "csqtt0"): {"cpw": {"192.168.50.0/24"}}})
 
 print("\n[7] parity with swg-panel-server")
 USERS = roster()["users"]

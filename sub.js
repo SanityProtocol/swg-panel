@@ -48,7 +48,7 @@
       dlOpenPage: "Open {host}({app}) downloads page", dlLatest: "Latest release · {ver}", dlPinned: "Release {ver} · matches this server",
       start: "Start", startOpen: "Start — opens {app}", startGet: "Start — installs {app} if you don't have it",
       startHow: "Open the app, or install it?", startOpenApp: "Open {app}", startHaveIt: "I already have it", startGetApp: "Get {app}", startNeedIt: "Install it",
-      vpnCopied: "Link copied — paste it into Amnezia VPN",
+      vpnCopied: "Link copied — paste it into {app}",
       cmdCopied: "Command copied", vkCopied: "VK link copied — paste it in the app",
       pasteStep1: "1. Open ", pasteStep2: "2. Paste the copied connection link", pasteStep3: "3. Click ",
       pasteConnect: "Connect", pasteDownload: "Download the app here", amneziaDownloads: "AmneziaVPN downloads",
@@ -65,9 +65,12 @@
       csqSocksSteps: { linux:   ["1. Download *csq-socks* and open a *terminal* where it was saved", "2. Install it: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Run csq-socks set, paste the copied link and press Enter", "4. Run csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or csq-socks tun to send all traffic through the tunnel"],
                        windows: ["1. Download *csq-socks* and unpack the zip", "2. Open *PowerShell* in that folder", "3. Run .\\csq-socks set, paste the copied link and press Enter", "4. Run .\\csq-socks up for a SOCKS5 proxy on 127.0.0.1:1089, or .\\csq-socks tun from an administrator PowerShell to send all traffic through the tunnel"] },
       laluneSteps25: ["1. Open *{app}*", "2. Add a profile and choose the *CSQTTR* protocol", "3. *Paste* the copied link", "4. Save, then connect"],
-      // Rawline / RawlineMobile on a csqtt 2.5 / 2.6 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes)
-      rawlineNote25: "On a {srv} server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app.",
+      // Rawline / RawlineMobile on a csqtt 2.5 / 2.6 server: its download bubble's caveat (their 2.5.0 client lacks our small-UDP fixes) and
+      // the first version that takes VK Teams on csqtt: an older one has no call of its own in our link (turn-artifacts.js) and wants an account
+      rawlineNote25: "On a {srv} server, uploads of many small packets (QUIC, a VPN inside the VPN) are slower in {app} than in the CSQTT app. Version {ver} or newer connects without a VK account; an older one asks you to sign in to VK, so update it first.",
       // VK TURN Proxy (iPhone) on a csqtt 2.5 / 2.6 server: an older build adds it as a 2.1 one, which does not connect
+      // a csqtt 2.6 server with both protections on: no app of this OS gets in
+      guardNoApp: "There is no app for {os} that connects to this server yet. Open this page on another device.",
       iosNote25: "A {srv} server needs {app} build 486 or newer. If yours is older, update it in TestFlight before you open the link.",
       // a note in an app's download bubble, by catalog id
       dlNotes: { "mcrf@android": "Needs Android 10 or newer. On first start MCRF downloads its engines (the CSQTT / WDTT one is about 11 MB) — allow it." },
@@ -140,7 +143,7 @@
       dlOpenPage: "Открыть страницу загрузок {host}({app})", dlLatest: "Последняя версия · {ver}", dlPinned: "Версия {ver} · как у этого сервера",
       start: "Старт", startOpen: "Старт — откроет {app}", startGet: "Старт — установит {app}, если его нет",
       startHow: "Открыть приложение или установить?", startOpenApp: "Открыть {app}", startHaveIt: "Уже установлено", startGetApp: "Установить {app}", startNeedIt: "Установить",
-      vpnCopied: "Ссылка скопирована — вставьте её в Amnezia VPN",
+      vpnCopied: "Ссылка скопирована — вставьте её в {app}",
       cmdCopied: "Команда скопирована", vkCopied: "Ссылка VK скопирована — вставьте её в приложении",
       pasteStep1: "1. Откройте ", pasteStep2: "2. Вставьте скопированную ссылку", pasteStep3: "3. Нажмите ",
       pasteConnect: "Подключиться", pasteDownload: "Скачать приложение здесь", amneziaDownloads: "Загрузки AmneziaVPN",
@@ -156,7 +159,8 @@
       csqSocksSteps: { linux:   ["1. Скачайте *csq-socks* и откройте *терминал* в папке, куда он сохранился", "2. Установите его: tar xzf csq-socks.tar.gz && sudo ./csq-socks/install.sh", "3. Выполните csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или csq-socks tun, чтобы весь трафик шёл через туннель"],
                        windows: ["1. Скачайте *csq-socks* и распакуйте архив", "2. Откройте *PowerShell* в этой папке", "3. Выполните .\\csq-socks set, вставьте скопированную ссылку и нажмите Enter", "4. Выполните .\\csq-socks up — SOCKS5-прокси на 127.0.0.1:1089, или .\\csq-socks tun в PowerShell от имени администратора, чтобы весь трафик шёл через туннель"] },
       laluneSteps25: ["1. Откройте *{app}*", "2. Добавьте профиль и выберите протокол *CSQTTR*", "3. *Вставьте* скопированную ссылку", "4. Сохраните и подключитесь"],
-      rawlineNote25: "На сервере {srv} отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT.",
+      rawlineNote25: "На сервере {srv} отдача множества мелких пакетов (QUIC, VPN внутри VPN) в {app} медленнее, чем в приложении CSQTT. Версия {ver} и новее подключается без аккаунта VK; более старая попросит войти в VK, поэтому сначала обновите её.",
+      guardNoApp: "Приложения для {os}, которое подключается к этому серверу, пока нет. Откройте эту страницу на другом устройстве.",
       iosNote25: "Серверу {srv} нужна сборка {app} 486 или новее. Если ваша старее, обновите её в TestFlight и только потом открывайте ссылку.",
       dlNotes: { "mcrf@android": "Нужен Android 10 или новее. При первом запуске MCRF скачивает свои движки (для CSQTT / WDTT — около 11 МБ) — разрешите это." },
       dlNotesWg: { "mcrf@android": "Нужен Android 10 или новее." },
@@ -302,9 +306,10 @@
   // `mode` (item 24): none = what the card hands out — the visitor's own pick (appPick) while it is still in the list, else
   // the operator's default; "default" = the operator's default alone (card ranking: a pick never moves a card); "all" = every
   // app this OS can use for the server, in the picker's order, each with its compat class (`cls`).
-  function turnGetApp(forkId, ver, awg, line, mode) {
+  // `guard` — a csqtt 2.6 server with both protections on (swg-sub, store.guard): only the apps it is offered with; "word": one that takes only new apps or binds.
+  function turnGetApp(forkId, ver, awg, line, mode, guard) {
     if (!mode) {
-      var lst = turnAppList(forkId, ver, awg, line), pk = appPick(appScope(forkId, line));
+      var lst = turnAppList(forkId, ver, awg, line, guard), pk = appPick(appScope(forkId, line));
       for (var pi = 0; pk && pi < lst.length; pi++) if (lst[pi].cid === pk) return lst[pi];
       return lst[0] || null;   // a stale pick (line switched, app retired) falls back silently; the key stays
     }
@@ -330,6 +335,8 @@
       var lineGate = !!line && forkId === "csqtt";
       // a node that reports no line runs 2.1, so an app without 2.1 (Rawline) is not offered there either
       if (forkId === "csqtt" && (cl.csqtt_lines || ["2.1"]).indexOf(line || "2.1") < 0) return null;   // this app speaks another csqtt line
+      if (forkId === "csqtt" && guard && !cl.csqtt_guarded) return null;   // …or the server doesn't answer it
+      if (forkId === "csqtt" && guard === "word" && !cl.csqtt_word) return null;   // …or refuses it: it takes only new apps, or binds
       links = pinned(links);
       // The server's own app follows the server through its release pin. With no release of this server's line yet, the
       // fallback is the latest release — the OTHER line's app, which cannot connect: offer nothing rather than it.
@@ -416,10 +423,15 @@
   function appIsCli(cid) { var cl = (((_lastData && _lastData.turn_catalog) || {}).clients || {})[cid] || {}; return cid === "sidecar" || cl.encoder === "sidecar" || !!cl.cli; }
   // The list: the operator's default first, then every other app this OS can use for the server. A slow (plain) app is left
   // out unless it IS the default, and so is a command-line client on a phone (Termux only in practice; operator, 2026-11-25).
-  function turnAppList(forkId, ver, awg, line) {
-    var def = turnGetApp(forkId, ver, awg, line, "default"); if (!def) return [];
+  // Does the catalog have an app for this OS that a csqtt server of `line` with both protections on answers?
+  function turnGuardApp(line, guard) {
+    var cs = ((_lastData && _lastData.turn_catalog) || {}).clients || {}, os = subOs();
+    return Object.keys(cs).some(function (id) { return cs[id].csqtt_guarded && (guard !== "word" || cs[id].csqtt_word) && (cs[id].platforms || {})[os] && (cs[id].csqtt_lines || ["2.1"]).indexOf(line || "2.1") >= 0; });
+  }
+  function turnAppList(forkId, ver, awg, line, guard) {
+    var def = turnGetApp(forkId, ver, awg, line, "default", guard); if (!def) return [];
     var out = [def], phone = subOs() === "android" || subOs() === "ios";
-    turnGetApp(forkId, ver, awg, line, "all").forEach(function (r) {
+    turnGetApp(forkId, ver, awg, line, "all", guard).forEach(function (r) {
       if (r.cid !== def.cid && r.cls !== "plain" && !(phone && appIsCli(r.cid))) out.push(r);
     });
     return out;
@@ -684,6 +696,8 @@
       ios: "https://apps.apple.com/app/amneziavpn/id1600529900",
       macos: "https://apps.apple.com/app/amneziavpn/id1600529900",   // Apple-Silicon Macs run the iOS app from the App Store (same id) → "just tap open"
       windows: "https://amnezia.org/en/downloads", linux: "https://amnezia.org/en/downloads" },   // Win/Linux = .exe/.tar via the downloads page (no store)
+    // Amnezia's second iPhone app: the same vpn:// key, and in the App Stores AmneziaVPN is missing from (Russia's, 2026-12-24)
+    defaultvpn: { name: "DefaultVPN", author: "Amnezia", ios: "https://apps.apple.com/app/defaultvpn/id6744725017" },
     amneziawg: { name: "AmneziaWG", page: "https://github.com/amnezia-vpn/amneziawg-windows-client/releases",
       android: "https://play.google.com/store/apps/details?id=org.amnezia.awg",
       ios: "https://apps.apple.com/app/amneziawg/id6478942365", macos: "https://apps.apple.com/app/amneziawg/id6478942365",   // one App Store listing runs on iPhone/iPad + Mac
@@ -702,8 +716,12 @@
       macos: "https://github.com/ttrroyy/Rawline/releases", linux: "https://github.com/ttrroyy/Rawline/releases" },
     wingsv: { name: "WINGS V", author: "WINGS-N", oneTap: ["android"], android: "https://github.com/WINGS-N/WINGSV/releases" }
   };
-  // AmneziaVPN stays first, the default of every WG / AWG card (no operator choice); Rawline after MCRF (operator 2026-11-25)
-  var WG_ORDER = { awg: ["amneziavpn", "amneziawg", "mcrf", "rawline", "wingsv"], wg: ["amneziavpn", "amneziawg", "wireguard", "mcrf", "rawline", "wingsv"] };
+  // The first an OS has is its default on every WG / AWG card (no operator choice): AmneziaVPN, on the iPhone DefaultVPN.
+  // Rawline after MCRF (operator 2026-11-25)
+  var WG_ORDER = { awg: ["defaultvpn", "amneziavpn", "amneziawg", "mcrf", "rawline", "wingsv"], wg: ["defaultvpn", "amneziavpn", "amneziawg", "wireguard", "mcrf", "rawline", "wingsv"] };
+  // The apps not known to read an AmneziaWG 3.1 config: DefaultVPN's public source stops at 2.0's keys.
+  var WG_NO_31 = { defaultvpn: 1 };
+  function isAwg31(awg) { return !!awg && awg.HeaderProtectionKey != null && String(awg.HeaderProtectionKey).trim() !== ""; }
   // Real Safari on iOS/iPadOS specifically — the ONLY browser that pops a modal "Safari cannot open the page because
   // the address is invalid" when an unregistered custom scheme (e.g. vkturnproxy://) is fired. Chrome/Firefox/Edge on
   // iOS fail silently, so they keep the auto-fire + fallback. Best-effort (Brave / SFSafariViewController can slip in).
@@ -713,27 +731,28 @@
     return ios && /Version\/\d/.test(ua) && /Safari\//.test(ua) &&
       !/CriOS|FxiOS|EdgiOS|OPiOS|OPT\/|DuckDuckGo|GSA\/|YaBrowser|FBAN|FBAV|FB_IAB|Instagram|Line\/|SnapChat|Twitter/.test(ua);
   }
-  // Item 24 — the WG / AWG apps this OS can use, in WG_ORDER: AmneziaVPN first, the default. Each is shaped like a turn app
+  // Item 24 — the WG / AWG apps this OS can use, in WG_ORDER: the first is the default. Each is shaped like a turn app
   // record (turnGetApp's build), so the badge, the list, the download row and Start read both the same way; the panel's
   // wg_catalog adds the resolved release (its files, the direct installer) where the app has a releases page for this OS.
-  function wgAppList(type) {
+  function wgAppList(type, awg) {
     var os = subOs(), cat = (_lastData && _lastData.wg_catalog) || {}, out = [];
     WG_ORDER[type === "awg" ? "awg" : "wg"].forEach(function (id) {
       var app = WG_CLIENTS[id], plat = ((cat[id] || {}).platforms || {})[os] || {};
+      if (WG_NO_31[id] && isAwg31(awg)) return;
       if (!app || !app[os]) return;                                    // nothing for this OS (AmneziaWG on Linux, WINGS V off Android)
       var one = (app.oneTap || []).indexOf(os) >= 0, store = plat.store || "";
       var page = plat.page || plat.github || store || plat.url || app.page || app[os], file = plat.url || store || app[os];
       var files = (plat.assets && plat.assets.length) ? plat.assets : urlFileName(file) ? [{ name: urlFileName(file), url: file }] : [];   // WireGuard's one installer
       out.push({ cid: id, app: (app.names || {})[os] || app.name, author: app.author || "", platform: os, autostart: one,
                  store: store, page: page, file: file, fileName: urlFileName(file), tag: plat.tag || "", assets: files,
-                 how: t(one ? "apOneTap" : id === "amneziavpn" ? "apPaste" : "apFile"),
+                 how: t(one ? "apOneTap" : id === "amneziavpn" || id === "defaultvpn" ? "apPaste" : "apFile"),
                  note: (t("dlNotesWg") || {})[id + "@" + os] || "" });   // its own note, never a turn card's (MCRF's engines)
     });
     return out;
   }
   // The visitor's pick (scope wg / awg) while this OS still lists it, else the default — the same rule as turnGetApp
-  function wgGetApp(type) {
-    var lst = wgAppList(type), pk = appPick(type);
+  function wgGetApp(type, awg) {
+    var lst = wgAppList(type, awg), pk = appPick(type);
     for (var i = 0; pk && i < lst.length; i++) if (lst[i].cid === pk) return lst[i];
     return lst[0] || null;
   }
@@ -1452,11 +1471,11 @@
     document.removeEventListener("keydown", _liKey, true);
   }
   function _liKey(e) { if (e.key === "Escape") dismissHints(); }
-  // What Start hands the resolved app. Rawline and RawlineMobile register rawline://, and rawline://add/<base64url> imports
-  // any link they read: the desktop takes a JSON document there (an array of link strings — Rawline SubscriptionParser.cpp
-  // Parser::json), RawlineMobile any text (ProfileImport.kt document(), which rejects a string inside an array). So their
-  // csqtt 2.5, WDTT and FreeTurn links all open the app in one tap; the QR and the shown link stay the plain one.
-  // An MRTT server's link for Rawline already IS its rawline://add/ profile (turn-artifacts.js): it goes as it is.
+  // What Start hands the resolved app. Rawline and RawlineMobile register rawline://, and rawline://add/<base64url> imports a
+  // profile (a JSON object) or any link they read: the desktop takes the link inside a JSON array (Rawline
+  // SubscriptionParser.cpp Parser::json), RawlineMobile as text (ProfileImport.kt document(), which rejects a string inside an
+  // array). Every relay link of theirs is a rawline://add/ profile already (turn-artifacts.js, 1.8.14; MRTT's since 1.8.13)
+  // and goes as it is; a WireGuard / AmneziaWG .conf is wrapped here.
   // La Lune's Android app takes only lalune://<base64url of the link> (since 1.1.6-d339e03; it reads the line from the link
   // itself) — a scheme no other app takes, so it opens La Lune with no chooser.
   // 1.8.13 item 8: csqtt:// and wdtt:// are each taken by several Android apps (the CSQTT app, FOCSQ, MCRF, RawlineMobile;
@@ -1742,7 +1761,7 @@
     if (o.dns && o.dns.length) L.push("DNS = " + o.dns.join(", "));
     L.push("MTU = " + (o.mtu || 1280));
     var awg = o.awg_params || {}, from = AWG_ORDER.indexOf("HeaderProtectionKey");
-    var g31 = awg.HeaderProtectionKey != null && String(awg.HeaderProtectionKey).trim() !== "";
+    var g31 = isAwg31(awg);
     for (var i = 0; i < AWG_ORDER.length; i++) {
       var k = AWG_ORDER[i];
       if (awg[k] == null || (i >= from && (!g31 || k === "DisableCookies"))) continue;
@@ -2267,11 +2286,11 @@
     if (mode !== "turn") {   // WG/AWG cells get a protocol badge (like the turn app badge) + Primary/Backup when there's >1 deployment
       // "AmneziaWG · AmneziaVPN": the protocol, then the card's app (item 24) — the visitor's pick, else AmneziaVPN; the
       // protocol stays on the card here and drops where the app repeats it ("WireGuard", not "WireGuard · WireGuard")
-      var ic0 = ifaceColor(tgt.type), wproto = tgt.type === "awg" ? t("awg") : t("wg"), wga = wgGetApp(tgt.type);
+      var ic0 = ifaceColor(tgt.type), wproto = tgt.type === "awg" ? t("awg") : t("wg"), wga = wgGetApp(tgt.type, tgt.awg);
       var ib = wga ? appBadge(wproto, ic0, wga.app, wga.author, ic0) : appBadge("", "", wproto, "", ic0);
       var ibk = ib.querySelector(".scell-tag-kind"); if (ibk) ibk.classList.add("scell-tag-kind-on");
       srvRow.appendChild(ib);
-      if (wga) wireAppChip(ib, appListInfo(tgt.type, wproto, wgAppList(tgt.type), wga));
+      if (wga) wireAppChip(ib, appListInfo(tgt.type, wproto, wgAppList(tgt.type, tgt.awg), wga));
       if (multi) {
         var rl0 = tgt.primary || "";
         var isBk0 = rl0 === "backup";
@@ -2407,14 +2426,16 @@
         var cd = it.csqtt, cfc = ifaceColor("csqtt");
         // raw VK inputs → csqttArtifact combines/strips/dedupes them for the links that carry them (same one place the operator app uses)
         var cfk = csqttRunFork(cd);   // the server's csqtt fork — amurcanov's, or MRTT (ttrroyy's): its own apps, defaults and name
-        var cga = turnGetApp(cfk, cd.version, false, cd.line);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
+        var cguard = (cd.store || {}).guard || false;
+        var cga = turnGetApp(cfk, cd.version, false, cd.line, "", cguard);   // the operator's per-OS default csqtt client (CSQTT) → download / Start (this server's release)
         // …and its encoder: on iOS that is anton48's VK TURN Proxy, which is handed its own vkturnproxy:// link —
         // it reads a csqtt:// one too, but keeps only the first VK call link of it.
         var cst = cd.store || {};   // a csqtt 2.6 server's own (card calls): its way, VK Teams links, Dion room, provider — swg-sub from the snapshot
         var cart = SWGTurn.csqttArtifact({ host: cd.endpoint_host, port: cd.port, password: cd.password,
           vk_hash: cd.vk_hash, vk_links: (_lastData && _lastData.vk_links) || [], version: cd.version, name: connName,
+          sa: cd.sa || "",   // MRTT calls from the server (swg-sub mcalls_sa), for a device that has them
           calls: cst.vk_calls || "", srv_teams: cst.teams_links || [], srv_dion: cst.dion_room || "", prov: cst.prov || "" },
-          cga && cga.enc, cd.line, cga && cga.cid);   // 2.5 → the sealed link + a QR; our app's link (cid) also the server's own
+          cga && cga.enc, cd.line, cga ? cga.cid : cguard ? "csqttapp" : null);   // (none resolved on a protected server: ours, turnGuardApp) 2.5 → the sealed link + a QR; our app's link (cid) also the server's own
         // Badge: the app and its author (item 24) in the csqtt FORK colour; the role chip below keeps the iface colour. Behind it,
         // the apps of this server's fork and line for the visitor to choose from.
         var cffork = forkColor(cfk);   // the csqtt FORK colour (catalog key), distinct from the iface colour cfc
@@ -2431,8 +2452,10 @@
         if (!cBackup) crole.style.color = cfc;
         srvRow.appendChild(crole);
         // the app list names the server the way this chip does ("CSQTT 2.6", "MRTT")
-        wireAppChip(ctag, appListInfo(appScope(cfk, cd.line), crole.lastChild.textContent, turnAppList(cfk, cd.version, false, cd.line), cga));
+        wireAppChip(ctag, appListInfo(appScope(cfk, cd.line), crole.lastChild.textContent, turnAppList(cfk, cd.version, false, cd.line, cguard), cga));
         ctrl.forkId = cfk; ctrl.app = (cga && (cga.productName || cga.app)) || "CSQTT"; ctrl.zoomTail = ctrl.app;
+        // no app of this OS gets into a protected server: the card says so where its QR would be, and has no link to hand out
+        if (it.noApp) { ctrl.noApp = true; reason = t("guardNoApp").replace("{os}", platLbl(subOs())); draw(); return { el: cell, ctrl: ctrl }; }
         if (cart.vkMissing) {                                                  // card calls: an app that will not take the link without a VK one (MCRF)
           var cvkw = el("div", "scell-vk scell-vkwarn");
           cvkw.appendChild(el("div", "scell-vkwarn-t", t("vkMissingT")));
@@ -2447,7 +2470,7 @@
           var cshown = {}; for (var ck in cga) cshown[ck] = cga[ck];
           if (cver) cshown.app = cga.app + " " + cver[1];
           var note25 = cd.line !== "2.5" ? "" : cga.cid === "rawline" ? "rawlineNote25" : cga.cid === "vkturnproxy" ? "iosNote25" : "";
-          if (note25) cshown.note = t(note25).replace("{srv}", csqttSrvName(cd)).replace("{app}", cga.app);
+          if (note25) cshown.note = t(note25).replace("{srv}", csqttSrvName(cd)).replace("{app}", cga.app).replace("{ver}", subOs() === "android" ? "1.2.6" : "1.2.5");
           node.appendChild(getAppRow(cshown));
         }
         ctrl.cliApp = false; ctrl.vktgz = false;         // csqtt client is an app, never a CLI/VKTGZ flow
@@ -2652,19 +2675,19 @@
       var wcid = wga ? wga.cid : "";
       if (wga) { ctrl.dlAppUrl = wga.file; ctrl.dlAppFile = wga.fileName; ctrl.dlAppPage = wga.page;   // Start-button download-fallback (the card's app)
                  ctrl.app = ctrl.dlAppName = wcid === "amneziavpn" ? AMNEZIA_VPN.name : wga.app;   // the ask reads "Open/Get Amnezia VPN"
-                 if (appScans(wcid)) ctrl.zoomTail = wga.app; }   // the enlarged QR names the app that scans it, as a turn card's does
+                 if (appScans(wcid) && wcid !== "defaultvpn") ctrl.zoomTail = wga.app; }   // the enlarged QR names the app that scans it, as a turn card's does
       if (conf) { ctrl.payload = conf; ctrl.ready = true; ctrl.hasQR = true; ctrl.ext = "conf"; ctrl.view = "qr"; }
       // Start follows the card's app (item 24). Rawline: rawline://add/ around the .conf (one tap on every OS). AmneziaVPN:
-      // the vpn:// link (base64url(qCompress(.conf))), one tap on Android, pasted elsewhere; WINGS V: its own wingsv://
+      // the vpn:// link (its config, named by the connection's title), one tap on Android, pasted elsewhere; WINGS V: its own wingsv://
       // link — both built async, then the bar refreshes, and the third view shows the link they paste. An app with no link
       // of its own (AmneziaWG, WireGuard, MCRF): Start saves the .conf and shows how to import it.
       // Rawline names a .conf by its first «# Name = …» comment (SubscriptionParser.cpp, ProfileImport.kt): the connection's title
       // rides there, in Start's link only — the QR and the download stay the plain .conf (MCRF refuses one that does not open
       // with [Interface]). connTitle has squeezed every line break, so the title cannot leave its line.
       if (conf && wcid === "rawline") { ctrl.openUri = appOpenUri("rawline", (connName ? "# Name = " + connName + "\n" : "") + conf); ctrl.noAutoFire = false; }
-      else if (conf && (wcid === "amneziavpn" || wcid === "wingsv")) {
+      else if (conf && (wcid === "amneziavpn" || wcid === "defaultvpn" || wcid === "wingsv")) {
         ctrl.linkView = true;
-        Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", connName) : SWGTurn.amneziaVpn(conf); })
+        Promise.resolve().then(function () { return wcid === "wingsv" ? SWGTurn.wingsvDirect(conf, tgt.type === "awg", connName) : SWGTurn.amneziaVpn(conf, connName); })
           .then(function (link) { ctrl.openUri = link; if (ctrl.notify) ctrl.notify(); })
           .catch(function () {});   // no deep link (no CompressionStream) → QR + download + "Get the app" remain
       } else if (conf && wga) {
@@ -2769,8 +2792,12 @@
           // A csqtt link on macOS named an app that does not exist there — "amurcanov · CSQTT", a link and nothing to
           // open it with. turnGetApp also answers "none" (the operator's "don't offer on this OS") with nothing, so that
           // choice keeps hiding it too.
-          if (!turnGetApp(csqttRunFork(tt.csqtt), (tt.csqtt || {}).version, false, (tt.csqtt || {}).line)) return;
-          items.push({ tgt: tt, csqtt: tt.csqtt || {} }); return;
+          // Only where the server's protections shut out every app of this OS does the card stay, to say so (macOS).
+          var cq = tt.csqtt || {}, cqf = csqttRunFork(cq), cqg = (cq.store || {}).guard || false;
+          var noApp = !turnGetApp(cqf, cq.version, false, cq.line, "", cqg);
+          if (noApp && !(cqg && turnGetApp(cqf, cq.version, false, cq.line))) return;
+          // (our CSQTT app whose release the panel hasn't resolved is no such case: the card keeps its link, without a download)
+          items.push({ tgt: tt, csqtt: cq, noApp: noApp && !turnGuardApp(cq.line, cqg) }); return;
         }
         var seen = {}, tps = [], isAwg = (tt.type === "awg");
         // Keyed on the PROXY, not its fork. Two samosvalishe relays fronting one interface are two servers the
@@ -3054,7 +3081,7 @@
       var appNm = c.app || c.dlAppName || t("turnApp");
       var st = t(c.openUri ? "startOpen" : c.confStart ? "startConf" : "startGet").replace("{app}", appNm);
       startB.title = st; startB.setAttribute("aria-label", t("start") + " · " + st);
-      startLbl.textContent = st;
+      startLbl.textContent = st; startLbl.style.visibility = c.noApp ? "hidden" : "";
       for (var i = 0; i < dotEls.length; i++) dotEls[i].className = "pdot" + (i === curIdx ? " on" : "");
       if (sL) { sL.style.opacity = (curIdx <= 0) ? "0" : ""; sR.style.opacity = (curIdx >= items.length - 1) ? "0" : ""; }
       scheduleVH();
@@ -3135,7 +3162,7 @@
     function startCopyOpen(c) {
       if (navigator.clipboard) navigator.clipboard.writeText(c.openUri).catch(function () {});   // initiate copy in the gesture
       var os = subOs();
-      if (os === "ios" || os === "macos") { showToast(t("vpnCopied")); if (c.dlAppUrl) setTimeout(function () { window.location.href = c.dlAppUrl; }, 1400); return; }   // copy → "Copied" → open the App Store (install / open, then paste the link)
+      if (os === "ios" || os === "macos") { showToast(t("vpnCopied").replace("{app}", c.app || AMNEZIA_VPN.name)); if (c.dlAppUrl) setTimeout(function () { window.location.href = c.dlAppUrl; }, 1400); return; }   // copy → "Copied" → open the App Store (install / open, then paste the link)
       showPasteHint(c);                                                                           // Windows/Linux (+ anything else): the link is copied → "paste it into AmneziaVPN" steps + downloads
     }
     startB.onclick = function () {
@@ -3168,7 +3195,7 @@
       // freeturn/samosvalishe: the app imports the config via its scheme but CAN'T auto-receive the VK call link →
       // copy the primary VK link so the user can paste it, THEN fire the scheme (below) as usual.
       if (c.vkPrimary) { if (navigator.clipboard) navigator.clipboard.writeText(c.vkPrimary).catch(function () {}); showToast(t("vkCopied")); }
-      else if (c.copyOnOpen && navigator.clipboard) navigator.clipboard.writeText(c.payload || c.openUri).catch(function () {});   // csqtt: the link survives an install detour (the plain link: every app reads it, not only Rawline its rawline:// form)
+      else if (c.copyOnOpen && navigator.clipboard) navigator.clipboard.writeText(c.payload || c.openUri).catch(function () {});   // csqtt: the link survives an install detour
       // Safari-on-iOS (+ in-app webviews it can't be told apart from): firing an unregistered scheme pops an
       // un-suppressable "address is invalid" modal, so ASK — Open (deliberate) fires the scheme with NO fallback,
       // Get goes to the store. Every OTHER browser fails silently → keep the clean auto-fire + fallback.

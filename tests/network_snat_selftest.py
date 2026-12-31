@@ -39,7 +39,7 @@ def check(name, cond, detail=""):
         FAILS.append(name)
 
 src = open(NODED, encoding="utf-8").read()
-CALL = "                    reconcile_net_snat(node_cfg, _nets, nr)"
+CALL = "                    reconcile_net_snat(_ncfg, _nets, nr)"
 INS = '''        a = run(["iptables", "-t", "nat", "-I", "POSTROUTING", "1", "!", "-s", sub, "-d", prefix, "-o", iface,'''
 assert src.count(CALL) == 1 and src.count(INS) == 1, "an anchor moved — this run would FALSE-PASS"
 if PERTURB:
@@ -198,9 +198,9 @@ check("no rule and no insert for it", not ours(fake) and not any("-I" in c for c
 
 print("\n[7] the routing pass calls it right after the routes it follows")
 live = open(NODED, encoding="utf-8").read()
-i = live.find("_nets = reconcile_net_routes(node_cfg, reply[\"desired\"], nr)")
+i = live.find("_nets = reconcile_net_routes(_ncfg, _ndes, nr)")
 nxt = live[i:i + 400].splitlines()[1] if i >= 0 else ""
-check("the line after the routes is the translation", "reconcile_net_snat(node_cfg, _nets, nr)" in nxt, nxt)
+check("the line after the routes is the translation", "reconcile_net_snat(_ncfg, _nets, nr)" in nxt, nxt)
 
 print("\n[8] a rule that would not go keeps the reconciler looking")
 fake = fresh([LEFT])

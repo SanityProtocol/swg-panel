@@ -27,6 +27,11 @@
  *       characters, so the typed text can differ from what was kept, and the section would stay "unsaved" for ever. It is
  *       read from the save's OWN reply, never from the poll after it: that poll can still carry the settings from before
  *       the save (a state build that read them first is kept as fresh), and the field would take the old title back
+ *   [7] AmneziaVPN's and DefaultVPN's vpn:// link (1.8.14 card titles-awg): titled, the JSON config the app's own importer
+ *       builds from the same .conf, field by field and type by type, with `description` = the title — WireGuard, AmneziaWG
+ *       1.x, 1.5, 2.0 and 3.1, an IPv6 server; untitled, a .conf the importer refuses, or an AmneziaWG one without one of the
+ *       nine fields an older AmneziaVPN needs, the bare .conf as before
+ *   [8] the Settings example (source): the first device of ANY type, so a panel with only WireGuard has one
  *
  * Run: node tests/spa_conn_title_selftest.mjs
  *      --perturb-order   drops control characters BEFORE squeezing whitespace — expects RED in [1]
@@ -37,6 +42,11 @@
  *      --perturb-rltag   Rawline's MRTT profile names itself «MRTT <host>» whatever the title — expects RED in [5]
  *      --perturb-reseed  Settings does not read the stored template back after a save — expects RED in [6]
  *      --perturb-poll    …reads it from the poll after the save instead of the save's reply — expects RED in [6]
+ *      --perturb-avtitle AmneziaVPN's link ignores the title — expects RED in [7]
+ *      --perturb-avport  last_config's port is a string — expects RED in [7]
+ *      --perturb-av31    the 3.x keys are left out of last_config — expects RED in [7]
+ *      --perturb-avpart  an incomplete AmneziaWG set gets the titled config too — expects RED in [7]
+ *      --perturb-exturn  the example wants a csqtt or WDTT device again — expects RED in [8]
  */
 import { readFileSync } from "node:fs";
 import { createHash, createDecipheriv } from "node:crypto";
@@ -47,7 +57,9 @@ import { spa, check, done, ROOT } from "./spa_env.mjs";
 const P = { order: process.argv.includes("--perturb-order"), cap: process.argv.includes("--perturb-cap"),
             seal: process.argv.includes("--perturb-seal"), helper: process.argv.includes("--perturb-helper"),
             turn: process.argv.includes("--perturb-turn"), reseed: process.argv.includes("--perturb-reseed"),
-            poll: process.argv.includes("--perturb-poll"), rltag: process.argv.includes("--perturb-rltag") };
+            poll: process.argv.includes("--perturb-poll"), rltag: process.argv.includes("--perturb-rltag"),
+            avtitle: process.argv.includes("--perturb-avtitle"), avport: process.argv.includes("--perturb-avport"),
+            av31: process.argv.includes("--perturb-av31"), avpart: process.argv.includes("--perturb-avpart"), exturn: process.argv.includes("--perturb-exturn") };
 const PERTURBED = Object.values(P).some(Boolean);
 const plant = (src, anchor, repl, what) => {
   // ⚠️ A plant whose anchor has drifted proves nothing and reports green.
@@ -59,9 +71,13 @@ let src = readFileSync(path.join(ROOT, "turn-artifacts.js"), "utf8");
 if (P.order) src = plant(src, 't = t.replace(/\\s+/g, " ").replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g, "")',
   't = t.replace(/[\\u0000-\\u001f\\u007f-\\u009f]/g, "").replace(/\\s+/g, " ")', "order");
 if (P.cap) src = plant(src, "    var cp = Array.from(t);", "    var cp = t.split(\"\");", "cap");
-if (P.seal) src = plant(src, '        + (c.name ? "&name=" + csqttUrlEnc(c.name) : "");', '        + "";', "seal");
+if (P.seal) src = plant(src, 'var pName = c.name ? "&name=" + csqttUrlEnc(c.name) : "";', 'var pName = "";', "seal");
 if (P.turn) src = plant(src, 'fork, listen) || String(title || "");   // blank → the title', 'fork, listen);', "turn");
 if (P.rltag) src = plant(src, 'tag: String(c.name || "") || "MRTT " + String(c.host || ""),', 'tag: "MRTT " + String(c.host || ""),', "rltag");
+if (P.avtitle) src = plant(src, '(title && amneziaVpnJson(conf, String(title))) || conf', 'conf', "avtitle");
+if (P.avport) src = plant(src, 'port: parseInt(ep[3], 10), client_priv_key', 'port: ep[3], client_priv_key', "avport");
+if (P.av31) src = plant(src, 'AWG_ORDER.forEach(function (k) { if (m[k]) last[k] = m[k]; });', 'AWG_ORDER.slice(0, 16).forEach(function (k) { if (m[k]) last[k] = m[k]; });', "av31");
+if (P.avpart) src = plant(src, 'if (isAwg && !AV_AWG_NEEDS.every(function (k) { return m[k]; })) return null;', '', "avpart");
 vm.runInThisContext(src, { filename: "turn-artifacts.js" });
 const SWGTurn = globalThis.SWGTurn;
 const ct = SWGTurn.connTitle;
@@ -142,10 +158,10 @@ const peer = { id: "p1", user_id: "u1", title: "Телефон", csqtt_password:
 let mod;
 if (P.helper) {
   // the helper's own module, planted, loaded from a copy next to it (its relative imports resolve the same)
-  const anchor = 'line: rb.line || "", version: rb.version || "", name: connTitleOf(peer, user, t) };';
+  const anchor = 'line: rb.line || "", version: rb.version || "", name: connTitleOf(peer, user, t),';
   const { writeFileSync, unlinkSync } = await import("node:fs");
   const tmp = path.join(ROOT, "js", "peer-ui.plant-conn-title.js");
-  writeFileSync(tmp, plant(pu, anchor, 'line: rb.line || "", version: rb.version || "" };', "helper"));
+  writeFileSync(tmp, plant(pu, anchor, 'line: rb.line || "", version: rb.version || "",', "helper"));
   try { mod = await import(new URL("file://" + tmp).href); } finally { unlinkSync(tmp); }
 } else mod = await spa("peer-ui.js");
 const t1 = { node: "n1", iface: "csqtt1" }, tw = { node: "n1", iface: "wdtt1" };
@@ -175,7 +191,8 @@ const ft = a => JSON.parse(Buffer.from(a.text.slice("freeturn://".length), "base
 check("FreeTurn: blank server name → the title", ft(art(TPF, "freeturn", {}, T1)).name === T1, ft(art(TPF, "freeturn", {}, T1)).name);
 check("…its own server name wins", ft(art(TPF, "freeturn", { serverName: "Own" }, T1)).name === "Own");
 check("…no title: byte for byte as before", art(TPF, "freeturn", {}, "").text === art(TPF, "freeturn", {}).text && !("name" in ft(art(TPF, "freeturn", {}))));
-check("Rawline (its freeturn:// link): the title", ft(art(TPF, "rawline", {}, T1)).name === T1);
+const rlp = a => JSON.parse(Buffer.from(a.text.slice("rawline://add/".length), "base64url").toString("utf8"));
+check("Rawline (its FreeTurn profile): the title", rlp(art(TPF, "rawline", {}, T1)).name === T1 && !("name" in rlp(art(TPF, "rawline", {}))));
 const vk = async a => JSON.parse(gunzipSync(Buffer.from((await a.buildAsync()).slice("VKTGZ:".length), "base64")).toString("utf8"));
 const TPM = { service: "vk-turn-proxy-MYSOREZ-56007", listen: "203.0.113.7:56007", connect: "127.0.0.1:51820", wrap_key: "" };
 check("vktgz: the profile's name is the title", (await vk(art(TPM, "vktgz", {}, T1))).name === T1);
@@ -189,12 +206,13 @@ const wt1 = await wturn(art(TPW, "wingsv", {}, T1)), wt0 = await wturn(art(TPW, 
 check("WINGS V: its VK TURN profile's Turn.title (field 23) is the title", wt1[23] && Buffer.from(wt1[23]).toString("utf8") === T1, wt1[23] && Buffer.from(wt1[23]).toString("utf8"));
 check("…none: no field 23", !(23 in wt0));
 const W2 = { password: "pw", endpoint_host: "5.6.7.8", dtls_port: "56000", wg_port: "56001", tun_port: "9000", vk_hash: "H" };
-const rw = SWGTurn.wdttArtifact({ ...W2, name: T1 }, "rawline").text;
-check("Rawline's colon wdtt:// link: #<title>, escaped", rw === SWGTurn.wdttArtifact(W2, "rawline").text + "#" + encodeURIComponent(T1), rw);
+const rw = rlp(SWGTurn.wdttArtifact({ ...W2, name: T1 }, "rawline"));
+check("Rawline's WDTT profile: its tag is the title; none: no tag", rw.tag === T1 && !("tag" in rlp(SWGTurn.wdttArtifact(W2, "rawline"))), rw);
+const rc = rlp(SWGTurn.csqttArtifact({ ...INP, name: T1 }, "rawline", "2.5"));
+check("Rawline's csqtt profile: the same", rc.tag === T1 && !("tag" in rlp(SWGTurn.csqttArtifact(INP, "rawline", "2.5"))), rc);
 check("…the same link for the WDTT app keeps no fragment", !SWGTurn.wdttArtifact({ ...W2, name: T1 }, "wdtt").text.includes("#"));
 // Rawline on an MRTT server gets its own profile (rawline://add/ + JSON, 1.8.13 card apps), named as its mrtt:// import
 // names one: the link's name, else «MRTT <host>» (Rawline mrtt.cpp, RawlineMobile Mrtt.kt)
-const rlp = a => JSON.parse(Buffer.from(a.text.slice("rawline://add/".length), "base64url").toString("utf8"));
 const rl1 = rlp(SWGTurn.csqttArtifact({ ...INP, name: T1 }, "rawline", "mrtt")), rl0 = rlp(SWGTurn.csqttArtifact(INP, "rawline", "mrtt"));
 check("Rawline's MRTT profile: its tag is the title", rl1.tag === T1, rl1);
 check("…none: «MRTT <host>», and nothing else in the profile moves", rl0.tag === "MRTT 1.2.3.4"
@@ -206,6 +224,7 @@ let ss = readFileSync(path.join(ROOT, "js/screen-settings.js"), "utf8");
 if (P.reseed) ss = plant(ss, RESEED, "", "reseed");
 if (P.poll) ss = plant(plant(ss, RESEED, "", "poll"), "    await Store.poll();\n    // Re-seed the scan-guard allowlist",
   "    await Store.poll();\n    setConnTpl(connOf(Store.panelSettings || {}));\n    // Re-seed the scan-guard allowlist", "poll");
+if (P.exturn) ss = plant(ss, 'find(p => (p.targets || []).length)', 'find(p => (p.targets || []).some(d => d.type === "csqtt" || d.type === "wdtt"))', "exturn");
 check("the field starts from the stored template, absent → the maker's own default",
   ss.includes('  const connOf = s => s.conn_title == null ? (typeof SWGTurn !== "undefined" ? SWGTurn.connTitleDefault : "") : s.conn_title;')
   && ss.includes("  const connSaved = connOf(ps);\n  const [connTpl, setConnTpl] = useState(connSaved);"));
@@ -218,5 +237,57 @@ check("…from the save's own reply, never from a poll (the poll after a save ca
   (ss.match(/setConnTpl\(/g) || []).length === 1 && saveBody.indexOf("setConnTpl(") > -1
     && saveBody.indexOf("setConnTpl(") < saveBody.indexOf("await Store.poll()"),
   (ss.match(/setConnTpl\(/g) || []).length + " setConnTpl call(s); in save() at " + saveBody.indexOf("setConnTpl(") + ", its first poll at " + saveBody.indexOf("await Store.poll()"));
+
+console.log("\n[7] AmneziaVPN and DefaultVPN: the vpn:// link");
+const K = { priv: "cGFuZWwtdGVzdC1wcml2YXRlLWtleS0wMDAwMDAwMDA=", pub: "c2VydmVyLXB1YmxpYy1rZXktMDAwMDAwMDAwMDAwMDA=",
+            psk: "cHNrLXBzay1wc2stcHNrLXBzay1wc2stcHNrLTAwMDA=", hpk: "aGVhZGVyLXByb3RlY3Rpb24ta2V5LTAwMDAwMDAwMDA=" };
+const avConf = (awg, o = {}) => "[Interface]\nPrivateKey = " + K.priv + "\nAddress = 10.8.0.5/32, fd00::5/128\nDNS = " + (o.dns || "1.1.1.1, 9.9.9.9") + "\nMTU = 1280\n"
+  + Object.entries(awg).map(([k, v]) => k + " = " + v + "\n").join("") + "\n[Peer]\nPublicKey = " + K.pub + "\nPresharedKey = " + K.psk
+  + "\nAllowedIPs = 0.0.0.0/0, ::/0\nEndpoint = " + (o.ep || "203.0.113.7:51820") + "\nPersistentKeepalive = 25\n";
+const A1 = { Jc: "4", Jmin: "10", Jmax: "50", S1: "30", S2: "40", H1: "5", H2: "6", H3: "7", H4: "8" };
+const A20 = { ...A1, S3: "20", S4: "15", H1: "100-200", H2: "300-400", H3: "500-600", H4: "700-800", I1: "<b 0xc6000000><r 16>", I2: "<r 40>", I3: "<r 41>", I4: "<r 42>", I5: "<t>" };
+const A31 = { ...A20, HeaderProtectionKey: K.hpk, RandomTrailers: "1", ContentPaddingAddition: "10-100", RekeyAfterTime: "100-120", RekeyTimeout: "3-7",
+  RejectAfterTime: "160-180", KeepaliveTimeout: "8-12", MaxHandshakeAttempts: "15-20", DisableCookies: "1" };
+const avRaw = async (conf, title) => inflateSync(Buffer.from((await SWGTurn.amneziaVpn(conf, title)).slice("vpn://".length), "base64url").subarray(4)).toString("utf8");
+const parse = s => { try { return JSON.parse(s); } catch (_e) { return null; } };
+// What AmneziaVPN's own importer makes of the same .conf (extractWireGuardConfig, client/core/controllers/selfhosted/
+// importController.cpp, 5.1.1.10; protocol_version: 4.8.12.9 – 5.0.0.5), written out by hand — names, nesting and TYPES. Key
+// order is not part of it (Qt sorts), so both sides are compared sorted; last_config is itself a JSON string.
+const sorted = v => Array.isArray(v) ? v.map(sorted) : v && typeof v === "object" ? Object.fromEntries(Object.keys(v).sort().map(k => [k, sorted(v[k])])) : v;
+const same = (a, b) => JSON.stringify(sorted(a)) === JSON.stringify(sorted(b));
+const wantLast = (conf, awg, host = "203.0.113.7", port = 51820) => ({ config: conf, hostName: host, port, client_priv_key: K.priv, client_ip: "10.8.0.5/32, fd00::5/128",
+  psk_key: K.psk, server_pub_key: K.pub, mtu: "1280", persistent_keep_alive: "25", allowed_ips: ["0.0.0.0/0", "::/0"], ...awg });
+const wantOuter = (proto, ver, host = "203.0.113.7", port = "51820") => ({ containers: [{ container: "amnezia-" + proto,
+    [proto]: { isThirdPartyConfig: true, port, transport_proto: "udp", ...(ver ? { protocol_version: ver } : {}) } }],
+  defaultContainer: "amnezia-" + proto, description: T1, dns1: "1.1.1.1", dns2: "9.9.9.9", hostName: host });
+const split = (o, proto) => { const c = JSON.parse(JSON.stringify(o)), p = ((c.containers || [])[0] || {})[proto] || {}, last = typeof p.last_config === "string" ? parse(p.last_config) : null;
+  delete p.last_config; return [c, last]; };
+for (const [label, awg, proto, ver] of [["WireGuard", {}, "wireguard", ""], ["AmneziaWG 1.x", A1, "awg", ""], ["AmneziaWG 1.5", { ...A1, I1: "<r 32>" }, "awg", "1.5"],
+                                        ["AmneziaWG 2.0", A20, "awg", "2"], ["AmneziaWG 3.1", A31, "awg", "2"]]) {
+  const conf = avConf(awg), o = parse(await avRaw(conf, T1));
+  const [outer, last] = o ? split(o, proto) : [null, null];
+  check(label + ": the object the app's importer builds, its description the title", same(outer, wantOuter(proto, ver)), outer);
+  check(label + ": last_config, every key and type", same(last, wantLast(conf, awg)), last);
+  check(label + ", no title (absent or \"\"): the bare .conf, byte for byte", await avRaw(conf) === conf && await avRaw(conf, "") === conf);
+}
+const c6 = avConf(A20, { ep: "[2001:db8::7]:443" }), [o6, l6] = split(parse(await avRaw(c6, T1)) || {}, "awg");
+check("an IPv6 server: its address without brackets, as QUrl gives it", same(o6, wantOuter("awg", "2", "2001:db8::7", "443")) && same(l6, wantLast(c6, A20, "2001:db8::7", 443)), [o6, l6]);
+const o1d = parse(await avRaw(avConf(A20, { dns: "10.8.0.1" }), T1)) || {};
+check("one DNS address: neither dns1 nor dns2, as the importer (it wants two); the .conf inside still says it", o1d.description === T1 && !("dns1" in o1d) && !("dns2" in o1d), o1d);
+const bad = avConf(A20).replace(/^Endpoint = .*$/m, "Endpoint = "), quote = 'Мой "дом" \\ 1';
+check("a .conf the importer refuses goes bare, title or not", await avRaw(bad, T1) === bad);
+const without = (awg, ...ks) => Object.fromEntries(Object.entries(awg).filter(([k]) => !ks.includes(k)));
+for (const [label, awg] of [["only Jc, Jmin, Jmax", { Jc: "4", Jmin: "10", Jmax: "50" }], ["only I1", { I1: "<r 32>" }], ["2.0 without Jc, Jmin, Jmax", without(A20, "Jc", "Jmin", "Jmax")],
+    ...Object.keys(A1).map(k => ["3.1 without " + k, without(A31, k)]), ["1.x with an empty S1", { ...A1, S1: "" }]]) {
+  const c = avConf(awg);
+  check("an incomplete AmneziaWG set goes bare, title or not: " + label, await avRaw(c, T1) === c);
+}
+const Z = { ...A1, Jc: "0", S1: "0", S2: "0" }, cz = avConf(Z), [oz, lz] = split(parse(await avRaw(cz, T1)) || {}, "awg");
+check("a field that says 0 is there: titled, the 0 kept", same(oz, wantOuter("awg", "")) && same(lz, wantLast(cz, Z)), [oz, lz]);
+check("a title with quotes and a backslash arrives whole", (parse(await avRaw(avConf(A20), quote)) || {}).description === quote);
+
+console.log("\n[8] the Settings example (source)");
+check("the example is the first device of any type, a line for each of its deployments (a panel with WireGuard only has one too)",
+  ss.includes("const ex = ((Store.recon || {}).peers || []).find(p => (p.targets || []).length);") && ss.includes("${ex.targets.map(d =>"));
 
 done(PERTURBED, Object.keys(P).filter(k => P[k]).join(","));

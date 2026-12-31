@@ -21,9 +21,10 @@
  * [5] The turn sheet's Download, clicked (verify F9 F12: its handler used `t`, its CALLER's variable, and threw ReferenceError
  *     on the click while [4]'s text check passed): the real TurnCfgItem with a sidecar's and a link's artifact, its own
  *     onClick run, the saved name read back — no error, the names turnFileName gives, a Primary and a Backup apart (F15).
+ * [7] The same sheet's «No VK call link set» goes by the chosen app: with no link, FreeTurn's says it, Rawline's does not.
  *
  * Run: node tests/spa_conf_names_selftest.mjs
- *      --perturb <nocut | nosum | nooctet | notag | wgsite | turnsite | txtoct | turnscope | notwin | liveport>
+ *      --perturb <nocut | nosum | nooctet | notag | wgsite | turnsite | txtoct | turnscope | notwin | liveport | vknote>
  */
 import fs from "node:fs";
 import vm from "node:vm";
@@ -46,6 +47,7 @@ const PLANTS = {   // [anchor, what it becomes]
   turnsite: ["downloadConf(text, turnFileName(a, tp, names), a.ext)", "downloadConf(text, names.base, a.ext)"],
   turnscope: ["downloadConf(text, turnFileName(a, tp, names), a.ext)",           // round 2's bug: the caller's `t` in the handler
               "downloadConf(text, turnFileName(a, tp, { ...names, ip: t.ip }), a.ext)"],
+  vknote: ["html`${a.vkMissing ? html", "html`${!vk ? html"],               // the notice from the user's links, not from the chosen app
   txtoct: ['"-" + node + (oct ? "-" + oct : "");', '"-" + node;'],
 };
 if (MODE && !PLANTS[MODE]) { console.log("unknown perturbation " + MODE); process.exit(2); }
@@ -168,5 +170,16 @@ check("[5] …the same device's Backup on fra-edge-02 (same octet, same port) do
 const tx = clickDownload({ service: "vk-turn-proxy-samosvalishe-56005", listen: "0.0.0.0:56005", wrap_key: "k".repeat(64) }, undefined, N1);
 check("[5] a link's Download (a text file), clicked: no error, named confBase · fork · port",
       tx.buttons === 1 && !tx.error && tx.names.length === 1 && tx.names[0].startsWith(N1.base + "-") && /-56005\.\w+$/.test(tx.names[0]), tx);
+
+// [7] the sheet's notice about a missing call link
+const warned = (enc, vkLinks) => {
+  const props = { conf: CONF, tp: { service: "free-turn-56009", listen: "0.0.0.0:56009", wrap_key: "ab".repeat(32), params: "-obf-profile rtpopus" }, vk: "", vkLinks, names: N1, client: { encoder: enc }, os: "android" };
+  if (options.__r) options.__r({ __c: { setState() {}, props } });
+  const find = v => !!v && typeof v === "object" && (Array.isArray(v) ? v.some(find) : !!v.props && (v.props.class === "notice warn" || find(v.props.children)));
+  return find(M.TurnCfgItem(props));
+};
+const vkn = [warned("freeturn", []), warned("rawline", []), warned("freeturn", ["https://calls.myteam.mail.ru/join/AbCdEfGhIjKlMnOp12"])];
+check("[7] no call link: FreeTurn's config says so, Rawline's (VK Teams, no link needed) and FreeTurn's with a Teams link do not",
+      vkn.join() === "true,false,false", vkn);
 
 done(MODE, MODE || "");

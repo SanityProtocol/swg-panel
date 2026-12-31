@@ -376,8 +376,8 @@ carry_env_to_dropin(){ # <.env> <unit> <KEY | UNITKEY=ENVKEY/default/check…> �
 # (SWG_CARRY_ENV → install-docker.sh), the console's SWG_PANEL_CONSOLE_PORT / _HOST as the installer's CONSOLE_PORT /
 # CONSOLE_BIND. Anything else — another variable, another directive — is NAMED, and every such file is kept as it was in
 # /etc/swg-panel-dropins.converted-<ts> (uninstall.sh counts /etc/swg-panel*.converted-* among the convert backups).
-# Ours are not read: zz-swg-update.conf (the Update trigger; Docker has its own) and 10-swg-reach-sweep.conf (the node's
-# downgrade sweep). 50-swg-from-docker.conf (an earlier Docker → bare convert's) IS read — it holds the operator's values —
+# Ours are not read: zz-swg-update.conf (the Update trigger; Docker has its own) and 10-swg-reach-sweep.conf / 11-swg-portfwd-sweep.conf (the
+# node's downgrade sweeps). 50-swg-from-docker.conf (an earlier Docker → bare convert's) IS read — it holds the operator's values —
 # but never parked: it is our own file, and every Docker → bare → Docker trip parked it in a directory of its own (1.8.8
 # qualification, round 8); its values reach the .env, and the Docker install it came from keeps them too.
 # carry_dropins_to_env <carry-file> <unit…> — sets DROPIN_GIVE (assignments for install-docker.sh's env), says it in one line
@@ -388,7 +388,7 @@ carry_dropins_to_env(){
   out="$(python3 - "$@" <<'PY' 2>/dev/null || true
 import glob, os, re, shlex, sys
 LOGS = {"swg-ns.conf", "swg-journal.conf", "swg-log.conf"}   # swg's own (1.8.9) — not the operator's to be told about (IN-20)
-OURS = {"swg-panel-server": {"zz-swg-update.conf"} | LOGS, "swg-noded": {"10-swg-reach-sweep.conf"} | LOGS}
+OURS = {"swg-panel-server": {"zz-swg-update.conf"} | LOGS, "swg-noded": {"10-swg-reach-sweep.conf", "11-swg-portfwd-sweep.conf"} | LOGS}
 # the Docker .env key each variable arrives through: carried as it is (C), or given to the installer as its own (G)
 MAP = {"swg-panel-server": {"SWG_LATEST_URL": ("SWG_LATEST_URL", "C"), "SWG_PANEL_CONSOLE_PORT": ("CONSOLE_PORT", "G"),
                             "SWG_PANEL_CONSOLE_HOST": ("CONSOLE_BIND", "G")},
@@ -541,7 +541,7 @@ PY
   # panel HEADER status: converting → converted-docker (+ convert-aborted/-failed on a bad exit). The bare panel
   # serves /var/lib/swg-panel/host_proc now (and it gets staged into the container); we repoint LC_FILE at the
   # container's host_proc after the switch so the success/failure terminal lands where the docker panel reads it.
-  LC_FILE=/var/lib/swg-panel/host_proc
+  LC_FILE=/var/lib/swg-panel/host_proc; LC_FILE_ALT="$DOCKER_DIR/data/lib/host_proc"   # both kept fresh while it runs
   if [ "$ROLE" = master ] && [ -n "$NTOK" ]; then   # MASTER: status on BOTH the panel header (file) AND the local node tile (POST to the loopback panel)
     LC_URL="https://127.0.0.1:$PPORT"; LC_TOKEN="$NTOK"; LC_VERIFY=no; LC_FP=""   # loopback: this box's own panel
     lc_init convert-docker lc_emit_hostnode
@@ -556,6 +556,7 @@ PY
   # 1) COPY-FIRST: stage the panel state while the bare panel is STILL UP + serving every node
   mkdir -p "$DOCKER_DIR"/data/lib "$DOCKER_DIR"/data/etc "$DOCKER_DIR"/data/stats
   [ -d "$STATE" ] && cp -a "$STATE/." "$DOCKER_DIR/data/lib/"   2>/dev/null || true   # roster, nodes.json, configs
+  rm -f "$DOCKER_DIR/data/lib/panel-access-pending.json"   # an address change still being tried ends here: the converted panel is on the settings
   [ -d "$ETC" ]   && cp -a "$ETC/."   "$DOCKER_DIR/data/etc/"   2>/dev/null || true   # fleet.json, auth, tls/
   [ -d "$STATS" ] && cp -a "$STATS/." "$DOCKER_DIR/data/stats/" 2>/dev/null || true   # status snapshots + health-*.rrd graph history
   _rrd_src=$(find "$STATS" -maxdepth 1 -name 'health-*.rrd' 2>/dev/null | wc -l | tr -d ' ' || true); _rrd_dst=$(find "$DOCKER_DIR/data/stats" -maxdepth 1 -name 'health-*.rrd' 2>/dev/null | wc -l | tr -d ' ' || true)   # || true: $STATS may be absent (find exits nonzero); wc still prints 0
@@ -563,6 +564,7 @@ PY
   # carry the acme.sh renewal state (bare keeps it in /root/.acme.sh; the container reads data/etc/acme) and
   # point its stored reload command at the container (kill -HUP 1) instead of the systemd unit, so renewals reload.
   for _ah in /root/.acme.sh "${HOME:-/root}/.acme.sh"; do [ -d "$_ah" ] && { mkdir -p "$DOCKER_DIR/data/etc/acme"; cp -a "$_ah/." "$DOCKER_DIR/data/etc/acme/" 2>/dev/null || true; break; }; done
+  rm -f "$DOCKER_DIR/data/etc/acme/$ACME_MARK"   # it speaks of THIS box's /root/.acme.sh: a convert back must not mark one that is somebody else's
   find "$DOCKER_DIR/data/etc/acme" -name '*.conf' -exec sed -i "s#^Le_ReloadCmd=.*#Le_ReloadCmd='kill -HUP 1'#" {} + 2>/dev/null || true
   # ...and its LOG_FILE, which is an ABSOLUTE path to the home it was written on. Left alone, every acme run
   # in the container writes to a directory that does not exist there and each one prints a shell error per
@@ -718,7 +720,7 @@ if { [ "$ROLE" = host ] || [ "$ROLE" = master ]; } && [ "$FROM" = docker ] && [ 
   # host_proc (the docker panel header already shows it above; install-host serves this file after the switch) AND,
   # for a master, the local-node tile — NOW, right after the proceed-confirm. install-host runs with SWG_LC_PARENT=1
   # so it does NOT emit its own terminal; convert.sh's EXIT trap emits converted/aborted/failed at the very end.
-  LC_FILE="$STATE/host_proc"
+  LC_FILE="$STATE/host_proc"; LC_FILE_ALT="$DOCKER_DIR/data/lib/host_proc"   # both kept fresh while it runs
   if [ "$ROLE" = master ] && [ -n "$NTOK" ]; then LC_URL="https://127.0.0.1:$PPORT"; LC_TOKEN="$NTOK"; LC_VERIFY=no; LC_FP=""; lc_init convert-bare lc_emit_hostnode
   else lc_init convert-bare lc_emit_file; fi
 
@@ -747,10 +749,9 @@ if { [ "$ROLE" = host ] || [ "$ROLE" = master ]; } && [ "$FROM" = docker ] && [ 
   [ "${_rrd_src:-0}" -gt 0 ] && [ "${_rrd_dst:-0}" -lt "${_rrd_src:-0}" ] && warn "health graphs: transferred ${_rrd_dst:-0}/${_rrd_src} rrd file(s) — some node-health history may be missing"
   # GUARD: never proceed (and let install-host seed a blank panel) if the login + node store didn't come across.
   { [ -s "$ETC/auth" ] && [ -f "$STATE/nodes.json" ]; } || die "couldn't stage the panel state (login/nodes missing) — aborting to avoid data loss. The docker panel is untouched; check 'docker exec swg-panel ls -la /var/lib/swg-panel /etc/swg-panel'."
-  # Stash the JUST-STAGED settings + blessed url NOW, while they're known-good — install-host's cert reloadcmd can
+  # Stash the JUST-STAGED settings NOW, while they're known-good — install-host's cert reloadcmd can
   # transiently (re)start the panel mid-install and reset them (see §2c, restored right before the switch).
   [ -f "$STATE/panel-settings.json" ]  && cp -a "$STATE/panel-settings.json"  "$STATE/.panel-settings.preconvert"  2>/dev/null || true
-  [ -f "$STATE/panel-confirmed.json" ] && cp -a "$STATE/panel-confirmed.json" "$STATE/.panel-confirmed.preconvert" 2>/dev/null || true
   # carry the acme renewal state back to the host (/root/.acme.sh) + repoint its reload cmd at the systemd unit
   if [ -d "$ETC/acme" ]; then
     mkdir -p /root/.acme.sh; cp -a "$ETC/acme/." /root/.acme.sh/ 2>/dev/null || true
@@ -823,7 +824,7 @@ EOF
   #     once and reconciles the staged panel-settings/blessed against a not-yet-final state — which can leave the bare
   #     panel booting on a blank url / wrong TLS mode (UI shows selfsigned / no address / subs off though it serves the
   #     real cert). We stashed the good copies right after staging (below §1); put them back so the real start reads the
-  #     preserved access + subs + blessed url intact. (Bare-metal only; the bare->docker block uses .env.)
+  #     preserved access + subs intact. (Bare-metal only; the bare->docker block uses .env.)
   _owner="$(stat -c '%U:%G' "$STATE" 2>/dev/null || echo root:root)"
   # The staged copy came out of the CONTAINER, where the panel runs as root — so every file it brought over is
   # root-owned, while the bare-metal panel runs as an unprivileged service user. It then can't read its own roster
@@ -835,7 +836,9 @@ EOF
   chmod 600 "$STATE"/users.json "$STATE"/nodes.json 2>/dev/null || true      # roster + node tokens stay owner-only
   [ -d "$STATE/configs" ] && chmod 700 "$STATE/configs" 2>/dev/null || true  # stored client configs
   [ -f "$STATE/.panel-settings.preconvert" ]  && { mv -f "$STATE/.panel-settings.preconvert"  "$STATE/panel-settings.json";  chown "$_owner" "$STATE/panel-settings.json"  2>/dev/null || true; }
-  [ -f "$STATE/.panel-confirmed.preconvert" ] && { mv -f "$STATE/.panel-confirmed.preconvert" "$STATE/panel-confirmed.json"; chown "$_owner" "$STATE/panel-confirmed.json" 2>/dev/null || true; }
+  # …and nothing else names an address: the confirmed record is made anew from those settings (the container's own may name an
+  # address its restart was only trying), and a change still being tried ends here
+  rm -f "$STATE/panel-confirmed.json" "$STATE/panel-access-pending.json"
 
   # 3) THE ATOMIC SWITCH — only NOW stop the docker panel and start the bare one. Downtime is just this stop+start
   #    (~1-3s), not the whole install above. Same URL/port ⇒ nodes stay connected. A master keeps its docker NODE

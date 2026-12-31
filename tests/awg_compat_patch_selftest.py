@@ -76,7 +76,7 @@ OLD_BLOCK = ("#if LINUX_VERSION_CODE < KERNEL_VERSION(7, 1, 5)\n"
              "#endif\n")
 COMPAT = "/* upstream compat.h, abridged */\n#endif\n\n" + OLD_BLOCK + "\n#if LINUX_VERSION_CODE < KERNEL_VERSION(6, 18, 0)\n#define WQ_PERCPU 0\n#endif\n"
 T = tempfile.mkdtemp(prefix="awgcompat-")
-FUNCS = grab_all("awg_compat_patch", "awg_compat_patch_installed", "awg_dpkg_recover", "awg_fail_get", "awg_fail_note",
+FUNCS = grab_all("awg_compat_patch", "awg_compat_patch_installed", "awg_dpkg_recover", "_awg_build_kernel", "awg_next_kernel", "awg_fail_get", "awg_fail_note",
                  "awg_pkg_retry_due", "awg_mod_built", "_awg_kbuild", "awg_dkms_compile_failed", "awg_dkms_give_up",
                  "awg_ppa_module_install", "awg_dkms_reinstall", "awg_mod_key_rejected")
 STUBS = 'have(){ command -v "$1" >/dev/null 2>&1; }\nDRYRUN=false\ninfo(){ echo "INFO $*"; }\nwarn(){ echo "WARN $*"; }\n'

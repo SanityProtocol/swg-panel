@@ -165,12 +165,12 @@ PLANTS = {   # (file, anchor, replacement)
     "ex-p2p": ("panel", '    out |= {str(p.get("exit_id") or "") for p in _ps', '    out |= {"" for p in _ps'),
     "ex-row": ("panel", '            st, why, more = "problem", "exit_unfilled",', '            continue; st, why, more = "problem", "exit_unfilled",'),
     "ex-door": ("panel", "    if set(old) != set(newm) or len(newm) != len(new):\n        return False", "    return True"),
-    "ex-tolerate": ("panel", '                elif c.get("failover_of"):\n                    # a failover node', '                elif False:\n                    # a failover node'),
-    "ex-wire": ("panel", "and not fo_exit_unfilled(x)    # a failover node's exit to fill", "and True    # a failover node's exit to fill"),
+    "ex-tolerate": ("panel", '                elif c.get("failover_of") or _bare:\n                    # a failover node', '                elif _bare:\n                    # a failover node'),
+    "ex-wire": ("panel", "and (not fo_exit_unfilled(x) or exit_kept_bare(x))    # a failover node's exit to fill", "and True    # a failover node's exit to fill"),
     "ex-escrow": ("panel", "        nx.update({k: bx[k] for k in _EXIT_ESCROW_KEYS if k in bx})", "        pass"),
     "ex-park": ("panel", '            px = {**bx, "enabled": False}', '            px = dict(bx)'),
     "ex-orphan": ("panel", 'and bx.get("profile") and xid in a_ids:', 'and bx.get("profile"):'),
-    "ex-release": ("panel", "    xs = [x for x in (b.get(\"exits\") or []) if not fo_exit_unfilled(x)]", "    xs = list(b.get(\"exits\") or [])"),
+    "ex-release": ("panel", "    xs = [x for x in (b.get(\"exits\") or []) if not fo_exit_unfilled(x) or x.get(\"kept\")]", "    xs = list(b.get(\"exits\") or [])"),
     "ex-resolve": ("panel", 'or _x.get("enabled") is False or fo_exit_unfilled(_x):', 'or _x.get("enabled") is False:'),
     "ex-preflight": ("panel", "    _fo_mirror_exits(a, _s)\n", ""),
     "ex-escrow-kind": ("panel", 'if nx.get("provider", "warp") in WARP_PROVIDERS and bx.get("provider", "warp") in WARP_PROVIDERS:', 'if True:'),
@@ -207,7 +207,7 @@ PLANTS = {   # (file, anchor, replacement)
                    '''key=lambda kv: (kv[0] not in idle, _pos[failover_rid(nodes, kv[0])])'''),
     "clash": ("panel", '''        if nid in idle:
             return
-        slot(nid).setdefault("_clash", {})''', '''        slot(nid).setdefault("_clash", {})'''),
+        c, e = slot(nid).setdefault("_clash", {}),''', '''        c, e = slot(nid).setdefault("_clash", {}),'''),
     "mesh-all": ("panel", '''        if _fo:
             _fneed = mesh_need(nodes, deps)''', '''        if False:
             _fneed = mesh_need(nodes, deps)'''),
@@ -250,7 +250,7 @@ PLANTS = {   # (file, anchor, replacement)
         return "current" if bk == blessed else "stale"'''),
     "resync-unbuildable": ("panel", '            more = {"resync": True} if r["kind"].rebuildable(r["src"], ivk) else {}',
                       '            more = {"resync": True}'),
-    "fo-order": ("panel", ''',\n                  "iface_order", "turn_order")''', ''')'''),
+    "fo-order": ("panel", '''                  "iface_order", "turn_order")''', '''                  )'''),
     "ip-dial": ("panel", '''if _fo_dials_ip(_h) and (_h or isinstance(snaps[aid], dict)):''', '''if False:'''),
     "ip-dial-noreport": ("panel", '''if _fo_dials_ip(_h) and (_h or isinstance(snaps[aid], dict)):''', '''if _fo_dials_ip(_h):'''),
     "ip-dial-literal": ("panel", '''if _fo_dials_ip(_h) and (_h or isinstance(snaps[aid], dict)):''', '''if _fo_dials_ip(_h) and isinstance(snaps[aid], dict):'''),
@@ -467,7 +467,7 @@ LOCAL_NODE = {"id", "name", "color", "endpoint_host", "endpoint_hosts", "default
               "log_mb", "relay", "fast_lane", "mesh_subnet", "mesh_port", "mesh_prefix", "iface_order", "turn_order",
               "ignore_ifaces", "links", "link_keep", "exits", "mesh_type", "mesh_awg", "mesh_mtu"}
 LOCAL_IFACE = {"endpoint_host", "drops_reset", "mesh_reset"}
-NOT_STORED = {"awg_gen", "routing_v"}            # an intent (a recreate) and a client version: never a record field
+NOT_STORED = {"awg_gen", "routing_v", "confirm_calls"}   # an intent (a recreate), a client version, the answer to a question: never a record field
 
 
 def door_keys(path, helpers=()):
@@ -615,7 +615,9 @@ def sec2():
 RID_FUNCS = {"desired_for_node", "who_plan_for_node", "_peers_on", "dev_reach_promotes", "node_networks", "net_share_for_node",
              "dev_reach_for_node", "cut_off_for_node", "limits_for_node", "_resolve_iface_blocks", "p2p_routers_cached",
              "p2p_fwd_for_node"}
-OWN_ID_ROSTER = {"peer_set", "ev_append", "_wdtt_reply", "_csqtt_reply"}   # the imports (off on B) and B's own turn instances
+OWN_ID_ROSTER = {"peer_set", "ev_append", "_wdtt_reply", "_csqtt_reply", "_mcalls_reply", "restore_take_in"}   # the imports (off on B) and
+#                                    B's own turn instances; MRTT calls and a restore's first report take both ids: the node's own
+#                                    report, exits and account, its primary's devices (`_rid`)
 
 
 def sync_calls():

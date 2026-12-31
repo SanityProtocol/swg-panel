@@ -30,10 +30,8 @@ PERTURB = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv e
 SPA_PLANTS = {   # (anchor in js/turn.js, what it was before q189 SPA-7)
     "wdtt": ("raw: rawWant, block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...egressBody(egressInit(cfg)) })",
              "raw: rawWant, block: cfg.block || [], bind_ip: pin, ...egressBody(egressInit(cfg)) })"),
-    # csqtt's anchor stops at the line branch's opening brace: what a line change carries (the fork since the MRTT fork,
-    # c8ac7e89) is not this plant's business; CsqttManageSheet's endpoint save is the only one with pinDirty before it
-    "csqtt": ("params: params.trim(), block: cfg.block || [], ...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? {",
-              "params: params.trim(), block: cfg.block || [], bind_ip: pin, ...(lineDirty ? {"),
+    # csqtt's anchor stops at the line branch's opening brace: what a line change carries is not this plant's business
+    "csqtt": ("...(pinDirty ? { bind_ip: pin } : {}), ...(lineDirty ? {", "bind_ip: pin, ...(lineDirty ? {"),
 }
 FAILS = []
 def check(name, cond, detail=""):
@@ -134,13 +132,13 @@ try:
     def sheet(name):
         i = spa.index("export function %s(" % name)
         return spa[i:spa.index("\nexport function ", i + 10)]
-    for nm, call in (("WdttManageSheet", "api.wdttSet({"), ("CsqttManageSheet", "api.csqttSet({")):
+    for nm, call in (("WdttManageSheet", "api.wdttSet({"), ("CsqttServerSheet", "const body = {")):
         body = sheet(nm)
         save = body[body.index(call):]
-        save = save[:save.index("\n")]
+        save = save[:save.index("\n" if nm != "CsqttServerSheet" else "\n  const keys")]
         check("%s: its save carries bind_ip only when the pick changed (pinDirty), never the seeded value as such" % nm,
-              "...(pinDirty ? { bind_ip: pin } : {})" in save and "bind_ip: pin," not in save, save[:240])
-        check("%s: …and pinDirty is the pick against what the sheet opened with" % nm, "const pinDirty = pin !== pinCur;" in body)
+              "...(pinDirty ? { bind_ip: pin } : {})" in save and "bind_ip: pin," not in save, save[:600])
+        check("%s: …and pinDirty is the pick against what the sheet opened with" % nm, "pinDirty = pin !== pinCur;" in body)
     tp = sheet("TurnManageSheet")
     check("the reference: TurnManageSheet sends it only on a change too", "...(pin !== (tp.bind_ip || \"\") ? { bind_ip: pin } : {})" in tp)
 finally:

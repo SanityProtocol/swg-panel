@@ -60,7 +60,8 @@ ALLOWED_CHUNKS = {
         "turn",                                           # "turn ×2" — a node page's interface summary on a phone (S13)
     },
     "commands, paths and files the operator types or greps": {
-        "docker compose up -d", "systemctl status", "dkms status", "modprobe amneziawg", "mokutil --sb-state", "uname -r",
+        "docker compose up -d", "systemctl status", "dkms status", "modprobe amneziawg", "mokutil --sb-state", "sudo reboot",
+        "sudo apt update && sudo apt upgrade", "sudo ufw allow", "/tcp",      # …and the port between the two
         "swg-passwd", "swg-noded", "swg-node → ports:", "wg-keys.dat",
         "ssh_user", "server_ip", "GET", "/metrics", "/api/v1/health", "/api/v1/servers", "/api/v1/servers/{id}/peers",
         "/api/v1/peers", "/api/v1/summary",
@@ -73,7 +74,7 @@ ALLOWED_CHUNKS = {
     },
 }
 ALLOWED_VALUES = {
-    "type chips and product names": {"wg", "wg?", "awg", "awg?", "wdtt", "csqtt", "WDTT", "turn", "t", "raw TUN", "CLI",
+    "type chips and product names": {"wg", "wg?", "awg", "awg?", "wdtt", "WDTT", "turn", "t", "CLI",
                                      "awg 3.1"},   # the phone's interface summary chip (S13)
     "values handed to a function, not rendered by the template": {
         "user",                                             # a noun for plural() / pluralWord()

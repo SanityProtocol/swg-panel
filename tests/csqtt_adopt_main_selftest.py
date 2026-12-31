@@ -31,9 +31,9 @@ NODED = os.environ.get("SWG_NODED") or os.path.join(ROOT, "swg-noded")
 PLANTS = {   # name: (sections, anchor, replacement)
     "mainread": (("[1]", "[2]"), "                if _m and str(_m[0] or \"\").strip() not in out:\n", "                if False:\n"),
     "legacy": ("[4]", "            if src is not data and str(data.get(\"main_password\") or \"\").strip() not in out:", "            if False:"),
-    "ours": ("[5]", '                _pre = {k: v for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()\n'
+    "ours": ("[5]", '                        for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()\n'
                     '                        if not (v or {}).get("main")}\n',
-             "                _pre = _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst)))\n"),
+             "                        for k, v in _csqtt_adopted_users(_csqtt_store_dir(_csqtt_dir(iface), _csqtt_line_of(inst))).items()}\n"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
 SECTION = [""]
@@ -104,6 +104,7 @@ def _install(inst):
     open(d + "/desired.json", "w").write(N._csqtt_desired_body(inst) + "\n")
     return ""
 N._csqtt_install = _install
+N._csqtt_have_bin = lambda inst: ""                # its program is here: the wait for it is node_downloads_selftest's [7]
 N._csqtt_present = lambda iface: os.path.isfile(N._csqtt_dir(iface) + "/desired.json")
 N.host_sh = lambda *a, **k: type("R", (), {"returncode": 0, "stdout": "", "stderr": ""})()
 

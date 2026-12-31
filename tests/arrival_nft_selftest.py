@@ -62,7 +62,7 @@ PLANTS = {
             '''            _add("iifname", "@lg", "ip", "saddr", "@ar", "jump", "sa")'''),
     "cc": ('''        subnets = _collapse4(e["subnet"] for e in smart_e)        # every client subnet under smart routing (incl catch-all)''',
            '''        subnets = _collapse4([e["subnet"] for e in smart_e] + list((arr or {}).get("subnets") or ()))'''),
-    "og": ('''                gd = ["iifname", "!=", '"%s"' % g] if a == "exit" and g else []   # the ORIGIN GUARD (see aw)''',
+    "og": ('''                gd = _arr_guard(g) if a == "exit" else []      # the ORIGIN GUARD (see aw)''',
            '''                gd = []'''),
     "lg": ('''    _arr = ({"subnets": arr_subs, "entries": arr_e, "legs": list(_relay_links(node_cfg)),''',
            '''    _arr = ({"subnets": arr_subs, "entries": arr_e, "legs": [n for n in (node_cfg.get("interfaces") or {}) if n.startswith("swg_")],'''),
@@ -73,7 +73,7 @@ PLANTS = {
              '''        _gone_ax = [c for c in _here_ax if arr and c not in _want_ax]'''),
     "t34": ('''    for c in sorted({e["category"] for e in arr_r}):
         rules.append(["-A", CHAIN, *_asrc, "-m", "set", "--match-set", _xts_setname(c), "dst", "-j", "RETURN"])''', ''),   # arr_r: 498e465
-    "kog": ('''        gd = ["!", "-i", e["via_iface"]]''', '''        gd = []'''),
+    "kog": ('''                else [["!", "-i", e["via_iface"]]])''', '''                else [[]])'''),
     "rf": ("""            if sn not in have_sets or _ARR_SETS.get(sn) != msig or (mem and not _t["counts"].get(sn, 0)):""",
            """            if sn not in have_sets or _ARR_SETS.get(sn) != msig:"""),
     "ash": ("""                for c2 in [c] + ash_of.get(i, []):""", """                for c2 in [c]:"""),

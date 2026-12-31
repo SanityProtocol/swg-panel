@@ -582,11 +582,16 @@ container → native switch, remove the relay containers too (see
 [Switching `delivery`](#switching-delivery-on-a-node-that-already-runs)).
 
 Going back to a build older than 1.8.9 leaves 1.8.9's torrent guard in force — its last policy goes on judging traffic,
-whatever the older build's card says — until a reboot or:
+whatever the older build's card says — and going back below 1.8.14 leaves the ports you opened to devices open to the
+internet, and on a server others exit through its newer routing rules in front of the older build's, until a reboot or:
 
 ```bash
 sudo nft delete table inet swg_p2p; sudo ip rule del pref 6880 2>/dev/null
 sudo nft delete table ip swg_p2pfwd 2>/dev/null   # from 1.8.11: the devices' incoming torrent ports
+sudo nft delete table ip swg_portfwd 2>/dev/null; sudo ip rule del pref 6879 2>/dev/null   # from 1.8.14: the open ports
+sudo nft delete table ip swg_grp 2>/dev/null   # from 1.8.14: exit groups that share devices evenly
+sudo nft delete table ip swg_dns 2>/dev/null; sudo iptables -D INPUT -p udp --dport 5453 -m conntrack --ctstate DNAT -m comment --comment swg-dns -j ACCEPT 2>/dev/null   # from 1.8.14: csqtt's calls through DNS (left in place they lead nowhere)
+for p in 6996 6997; do while sudo ip rule del pref $p 2>/dev/null; do :; done; done   # from 1.8.14: a server others exit through
 ```
 
 ---
@@ -641,6 +646,13 @@ sudo ./nix/adopt.sh --to native        # what is here, what carries, the config 
 ```
 
 Add `--token-out /etc/swg-secrets/node-token` to have it write the existing token out for you.
+
+A node that had the panel's certificate pinned keeps the pin only while no public CA vouches for that
+certificate. One from Let's Encrypt is re-issued every few months, which a pin cannot survive, so a node that
+is pinned to such a certificate already switches to verifying it through its CA while the pin still matches
+(1.8.14 and later; its log says so). One that has stopped syncing ("tls fingerprint mismatch" in its log) does
+not switch by itself: remove `panelTlsFingerprint` and `verifyPanelTls = false` from `services.swg-node`, run
+`nixos-rebuild switch`, and on the native arm `systemctl restart swg-noded`.
 
 #### Step 2 — carry, if the route needs one
 
@@ -777,12 +789,13 @@ sudo rm -rf /var/log/journal/*.swg-node
 ```
 
 **What the kernel keeps until a reboot.** The rebuild stops the daemon, not what it set up: the tunnel interfaces, swg's
-nft tables (`inet swg_*` — the torrent guard and device access among them, still acting on traffic), its policy-routing
+nft tables (`swg_*` — the open ports, the torrent guard and device access among them, still acting on traffic), its policy-routing
 rules and tables, and its NAT rules stay — and NixOS turns `net.ipv4.ip_forward` back off, so an interface you keep
 stops carrying traffic. A reboot clears all of it; the tables can go now:
 
 ```bash
-for t in $(sudo nft list tables inet | awk '$3 ~ /^swg_/ {print $3}'); do sudo nft delete table inet "$t"; done
+sudo nft list tables | awk '$3 ~ /^swg_/ {print $2, $3}' | while read -r f t; do sudo nft delete table "$f" "$t"; done
+while sudo ip rule del pref 6879 2>/dev/null; do :; done   # the open ports' rule
 ```
 
 A container node can leave address-carrying husk interfaces behind — its userspace datapath devices

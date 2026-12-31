@@ -224,14 +224,15 @@ Object.assign(api, {
 });
 const rk = await C.genKeys(), nk = await C.genKeys();
 const SK = Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString("base64");
-const tick = () => new Promise(ok => setTimeout(ok, 50));
+// what an unlock sets going is awaited by its effect, at most 5 s: 50 ms alone were too short on a busy machine (29 December 2026)
+const tick = async (done = () => true) => { for (let i = 0; i < 100; i++) { await new Promise(ok => setTimeout(ok, 50)); if (done()) return; } };
 Store.storeMode = "off";
 check("the store off: nothing kept, nothing sent", await C.exitKeepRouter("n1", "aabbccdd", rk.pub, rk.priv, nk.pub, nk.priv) === false && !SENT.length);
 Store.storeMode = "encrypted";
 const locked = await C.exitKeepRouter("n1", "aabbccdd", rk.pub, rk.priv, nk.pub, nk.priv);
 check("a locked vault: not kept, and says so by a sentinel a language switch cannot break (s9d F10)",
       locked === C.EXIT_KEEP_LOCKED && !SENT.length && C.exitKeepState("n1", "aabbccdd") === "queued", String(locked));
-await C.subUnlockWithKey(SK); await tick();
+await C.subUnlockWithKey(SK); await tick(() => SENT.length && C.exitKeepState("n1", "aabbccdd") === null);
 check("…and unlocking later in the same tab keeps it after all, as a skipped peer's config", SENT.length === 1, SENT);
 check("…and the open sheet can read that it is kept now (s9d F11)", C.exitKeepState("n1", "aabbccdd") === null);
 check("…in the node's bucket, against the router's public key and the node key's digest", !!ESC["_x_n1"] && SENT.length === 1
@@ -300,10 +301,10 @@ const rk2 = await C.genKeys(), okPost = api.subExitBlob;
 await C.exitKeepRouter("n1", "eeff0011", rk2.pub, rk2.priv, nk.pub, nk.priv);
 let fails = 0;
 api.subExitBlob = async () => { fails++; return { ok: false, error: "panel busy" }; };
-await C.subUnlockWithKey(SK); await tick();
+await C.subUnlockWithKey(SK); await tick(() => fails);
 api.subExitBlob = okPost;
 const sent0 = SENT.length;
-C.subForget(); await C.subUnlockWithKey(SK); await tick();
+C.subForget(); await C.subUnlockWithKey(SK); await tick(() => SENT.length > sent0);
 check("a queued keep whose flush failed is kept on the next unlock, not lost", fails === 1 && SENT.length === sent0 + 1
       && SENT[SENT.length - 1].exit === "eeff0011" && SENT[SENT.length - 1].pub === rk2.pub, { fails, sent: SENT.length - sent0 });
 // …its failure is said while it waits (s9c F60), and a refusal for good is not re-posted on every unlock (s9c F57)
@@ -311,11 +312,11 @@ C.subForget();
 const rk3 = await C.genKeys();
 await C.exitKeepRouter("n1", "22334455", rk3.pub, rk3.priv, nk.pub, nk.priv);
 api.subExitBlob = async () => ({ ok: false, error: "panel busy" });
-await C.subUnlockWithKey(SK); await tick();
+await C.subUnlockWithKey(SK); await tick(() => C.exitKeepState("n1", "22334455") === "panel busy");
 check("…a failed flush leaves its reason for the open sheet", C.exitKeepState("n1", "22334455") === "panel busy", C.exitKeepState("n1", "22334455"));
 let posts = 0;
 api.subExitBlob = async () => { posts++; return { ok: false, code: "stale", error: "the exit's router key has changed since this config was made" }; };
-C.subForget(); await C.subUnlockWithKey(SK); await tick();
+C.subForget(); await C.subUnlockWithKey(SK); await tick(() => posts && /changed since/.test(String(C.exitKeepState("n1", "22334455"))));
 C.subForget(); await C.subUnlockWithKey(SK); await tick();
 api.subExitBlob = okPost;
 check("a keep the panel refuses for good (stale) is dropped, not re-posted on every unlock, and still says why",
@@ -328,7 +329,7 @@ C.subUsersForget();                                                     // the u
 let p7 = 0;
 api.subExitBlob = async b => { p7++; return okPost(b); };
 await C.exitKeepRouter("n7", "77777777", rk3.pub, rk3.priv, nk.pub, nk.priv);
-await C.subUnlockWithKey(SK); await tick();
+await C.subUnlockWithKey(SK); await tick(() => /previous encryption key/.test(String(C.exitKeepState("n7", "77777777"))));
 C.subForget(); await C.subUnlockWithKey(SK); await tick();
 api.subExitBlob = okPost;
 check("…a queued keep whose bucket is sealed: the sheet reads why, never \"queued\", and nothing is posted",

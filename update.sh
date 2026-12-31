@@ -511,8 +511,11 @@ EOF
   chown "$usr:swg" "$trig" 2>/dev/null || true; chmod 660 "$trig" 2>/dev/null || true   # ALWAYS re-assert ownership so the panel can write it even if a convert/older root process left it root-owned
   # point the (already-installed) panel at the trigger via a drop-in — don't edit the main unit
   install -d /etc/systemd/system/swg-panel-server.service.d
-  printf '[Service]\nEnvironment=SWG_UPDATE_TRIGGER=%s\n' "$trig" \
-    > /etc/systemd/system/swg-panel-server.service.d/zz-swg-update.conf
+  # …and give it the right to ports below 1024, as a new install's unit does: one put behind a proxy or on a high port had none,
+  # so a move to its own TLS on 443 was refused. Not where the owner bounded its rights: a unit asking for more does not start.
+  { printf '[Service]\nEnvironment=SWG_UPDATE_TRIGGER=%s\n' "$trig"
+    systemctl cat swg-panel-server.service 2>/dev/null | grep -c '^CapabilityBoundingSet=' >/dev/null || echo 'AmbientCapabilities=CAP_NET_BIND_SERVICE'
+  } > /etc/systemd/system/swg-panel-server.service.d/zz-swg-update.conf
   touch /var/lib/swg-update.stamp   # stamp AFTER the trigger so THIS update (its trigger is now older) doesn't re-fire
   systemctl daemon-reload
   systemctl disable --now swg-update.path >/dev/null 2>&1 || true
@@ -750,13 +753,23 @@ ensure_sub_server(){   # HEAL (install-if-missing) the swg-sub subscription surf
   local st="${STATE_DIR:-/var/lib/swg-panel}" etc="${ETC_DIR:-/etc/swg-panel}" tls="${TLS_DIR:-/etc/swg-panel/tls}"
   local subusr="${SUB_USER:-swgsub}" subport="${SUB_PORT:-8444}" subbind="${SUB_BIND:-0.0.0.0}"
   local unit=/etc/systemd/system/swg-sub.service
-  # fully present? leave every file exactly as-is; only make sure a RUNNING one is enabled for reboot, then stop.
+  # fully present? leave every file as it is, but for one line (below); make sure a RUNNING one is enabled for reboot, then stop.
   # ⚠️ A swg-sub THE OPERATOR DISABLED AND STOPPED STAYS SO. This enabled it whenever it was not enabled, so an update
   # undid `systemctl disable --now swg-sub` for the next boot (1.8.8 qualification, round 12, F93 on q5: left stopped by
   # the update, but enabled). Enabled here only when it RUNS off the boot list (an older path started it that way).
   if [ -f "$SUB_DIR/swg-sub" ] && id "$subusr" >/dev/null 2>&1 && [ -f "$unit" ]; then
     if ! $DRYRUN && ! systemctl is-enabled --quiet swg-sub 2>/dev/null && systemctl is-active --quiet swg-sub 2>/dev/null; then
       systemctl enable --quiet swg-sub 2>/dev/null || true
+    fi
+    # The one line of an existing unit that is changed: the installer's own list of what swg-sub must not see gets what came
+    # after it (1.8.14: the backups, and what a restore works with). An owner's own line, or none, stays as it is.
+    if ! $DRYRUN && grep -q "^InaccessiblePaths=.*-${st}/configs" "$unit"; then
+      local f redo=no
+      ensure_sub_mask_dirs "$st" && redo=yes
+      for f in backups restore; do
+        grep -q "^InaccessiblePaths=.*-${st}/$f" "$unit" || { sed -i "s|^InaccessiblePaths=.*-${st}/configs.*|& -${st}/$f|" "$unit"; redo=yes; }
+      done
+      [ "$redo" = no ] || { systemctl daemon-reload; systemctl try-restart swg-sub 2>/dev/null || true; }   # try-: a stopped one stays stopped
     fi
     return 0
   fi
@@ -774,6 +787,7 @@ ensure_sub_server(){   # HEAL (install-if-missing) the swg-sub subscription surf
   fi
   # swg-sub's OWN TLS dir — its cert lives here (never the panel's key). Root writes it, group swg reads.
   [ -d /etc/swg-sub/tls ] || { mkdir -p /etc/swg-sub/tls; chown root:swg /etc/swg-sub/tls 2>/dev/null || true; chmod 750 /etc/swg-sub/tls; }
+  ensure_sub_mask_dirs "$st" || true
   if [ ! -f "$unit" ]; then                # unit missing → write it (a separate FILE, so it never disturbs
     local subextra=""                      # the panel's set-listen 10-access drop-in). This is the only
     [ "$subport" -lt 1024 ] 2>/dev/null && subextra="AmbientCapabilities=CAP_NET_BIND_SERVICE
@@ -812,7 +826,7 @@ ProtectKernelTunables=true
 RestrictNamespaces=true
 RestrictSUIDSGID=true
 LockPersonality=true
-InaccessiblePaths=-${etc}/auth -${tls} -${st}/subs/vault.json -${st}/subs/escrow.json -${st}/panel-settings.json -${st}/configs
+InaccessiblePaths=-${etc}/auth -${tls} -${st}/subs/vault.json -${st}/subs/escrow.json -${st}/panel-settings.json -${st}/configs -${st}/backups -${st}/restore
 
 [Install]
 WantedBy=multi-user.target
@@ -978,22 +992,23 @@ ensure_awg_datapath(){   # HEAL (install-if-missing) a WORKING AmneziaWG on a ba
   # of lists refreshed in this run (F10) — the heal builds the module for it now, no reboot needed. A module recorded as not
   # compiling on the running kernel leaves the reboot as the only fix, headers or not (F9).
   local _rk="" _hc=""
-  if [ "$_tools" = yes ] && have amneziawg-go && _rk="$(awg_reboot_kernel)" \
+  if [ "$_tools" = yes ] && have amneziawg-go && { _rk="$(awg_reboot_kernel)" || _rk="$(awg_ready_next)"; } \
      && { awg_build_failed_here || { apt_refresh; _hc="$(pkg_candidate "linux-headers-$(uname -r)")"; [ -z "$_hc" ] || [ "$_hc" = "(none)" ]; }; }; then
+    awg_reboot_kernel >/dev/null || { note "$(awg_next_missing "$_rk")"; return 0; }   # that kernel itself is not installed yet
     note "AmneziaWG: the kernel module is ready for kernel $_rk, installed but not running yet — reboot this server to start it; awg interfaces stay on the userspace datapath until then (nothing to build for $(uname -r))"
     return 0
   fi
   # Nothing new to try: the module did not compile on this kernel, and neither the package nor upstream has moved since.
   # Said in one line — every update used to "heal" it again: minutes of compiling, a broken dpkg, "healed" each time.
   if [ "$_tools" = yes ] && have amneziawg-go && awg_nothing_new; then
-    note "AmneziaWG: userspace datapath — the kernel module does not compile on $(uname -r) yet; tried again when a new kernel or a newer AmneziaWG build arrives"
+    note "AmneziaWG: userspace datapath — the kernel module does not compile on $(_awg_build_kernel) yet; tried again when a new kernel or a newer AmneziaWG build arrives"
     return 0
   fi
 
   if [ "$_tools" = no ]; then
-    info "healing AmneziaWG (its tools are missing on this node — awg interfaces cannot be created or taken over)"
+    info "healing AmneziaWG: its tools are missing on this node, installing them"
   else
-    info "healing the AmneziaWG kernel module (not loadable on kernel $(uname -r) — awg interfaces can't come up)"
+    info "healing the AmneziaWG kernel module: building it for kernel $(uname -r), this can take a few minutes"
   fi
   # 1. package route: fastest where it works (Ubuntu with Launchpad reachable). Every step already tolerant. Ubuntu and the
   #    systems built on it only — the PPA publishes nothing else, and trying it elsewhere was all noise (lib/common.sh).
@@ -1028,11 +1043,15 @@ ensure_awg_datapath(){   # HEAL (install-if-missing) a WORKING AmneziaWG on a ba
   if modprobe amneziawg 2>/dev/null; then
     DID_UPDATE=yes; ok "AmneziaWG healed — kernel datapath, awg interfaces can come up now"
     note "AmneziaWG: kernel module ready for $(uname -r)"
+  elif have awg && have awg-quick && have amneziawg-go && _rk="$(awg_reboot_kernel)"; then   # built for the kernel a restart starts
+    DID_UPDATE=yes; note "AmneziaWG: the kernel module for $_rk is ready. Restart this server to switch to it; until then AmneziaWG runs slower."
+  elif have awg && have awg-quick && have amneziawg-go && _rk="$(awg_ready_next)"; then
+    DID_UPDATE=yes; note "$(awg_next_missing "$_rk")"
   elif have awg && have awg-quick && have amneziawg-go && [ "${AWG_GAVE_UP:-}" = transient ]; then   # nothing healed (above)
     DID_UPDATE=yes; note "AmneziaWG: the kernel module's package is removed for now — its build did not finish on this box; the next update tries again"
   elif have awg && have awg-quick && have amneziawg-go; then
     DID_UPDATE=yes; ok "AmneziaWG healed — running the slower USERSPACE datapath (no loadable kernel module)"
-    note "AmneziaWG: userspace (amneziawg-go); $(if awg_key_refused_here; then echo "Secure Boot refuses the kernel module until its signing key is enrolled — see the steps above"; elif awg_fail_get pkg >/dev/null || awg_fail_get src >/dev/null; then echo "the kernel module does not compile on $(uname -r) yet — tried again when a new kernel or a newer AmneziaWG build arrives"; elif awg_tools_drive_3x; then echo 'install matching linux-headers for the faster kernel module'; else awg_tools_old_why; fi)"
+    note "AmneziaWG: userspace (amneziawg-go); $(if awg_key_refused_here; then echo "Secure Boot refuses the kernel module until its signing key is enrolled — see the steps above"; elif awg_fail_get pkg >/dev/null || awg_fail_get src >/dev/null; then echo "the kernel module does not compile on $(_awg_build_kernel) yet — tried again when a new kernel or a newer AmneziaWG build arrives"; elif awg_tools_drive_3x; then echo 'install matching linux-headers for the faster kernel module'; else awg_tools_old_why; fi)"
   elif have awg && have awg-quick; then
     DID_FAIL=yes; warn "AmneziaWG tools are installed but its kernel module will not load on $(uname -r), and the userspace datapath could not be built — awg interfaces cannot come up"
   else
@@ -1368,7 +1387,7 @@ for name, ic in (cfg.get("interfaces") or {}).items():
     # no template for this tool → `systemctl enable` would fail in exactly the silent way this function exists
     # to prevent. awg's is healed above; wg's ships with the distro's wireguard-tools.
     if ! systemctl cat "${tool}-quick@.service" >/dev/null 2>&1; then
-      $DRYRUN || warn "${tool}-quick@.service is missing — ${n} cannot be made to start at boot"
+      STAYS_DOWN="${STAYS_DOWN:+$STAYS_DOWN, }$n"; $DRYRUN || warn "${tool}-quick@.service is missing — ${n} cannot be made to start at boot"
       continue
     fi
     if systemctl is-enabled --quiet "${tool}-quick@${n}" 2>/dev/null; then continue; fi
@@ -1380,7 +1399,7 @@ for name, ic in (cfg.get("interfaces") or {}).items():
       $DRYRUN || { ok "${tool}-quick@${n} will start at boot now (it would not have)"
                    note "$([ "$tool" = awg ] && echo AmneziaWG || echo WireGuard): ${n} set to start at boot"; }
     else
-      DID_FAIL=yes; warn "couldn't enable ${tool}-quick@${n} — it will not come back after a reboot"
+      DID_FAIL=yes; STAYS_DOWN="${STAYS_DOWN:+$STAYS_DOWN, }$n"; warn "couldn't enable ${tool}-quick@${n} — it will not come back after a reboot"
     fi
   done <<< "$ifaces"
 }
@@ -1494,7 +1513,10 @@ ensure_acme_client(){   # HEAL (install-if-missing) the ACME client on a bare-me
   # line made one up in its place (review F1). The value goes unquoted into `sh -c`: the other reason it is judged.
   local ACME_EMAIL=""; acme_email_take "$(sed -n 's/^ACME_EMAIL=//p' "$conf" 2>/dev/null | sed -n 1p)"
   info "Installing acme.sh (TLS mode $mode needs it; renewals and address changes were failing without it)"
-  sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}" >/dev/null 2>&1 || true
+  # HOME and the store as install-host.sh ensure_acme gives them: a one-click update runs from a unit that has no HOME
+  local _fresh=no; [ -e /root/.acme.sh ] || [ -L /root/.acme.sh ] || _fresh=yes
+  HOME=/root LE_WORKING_DIR=/root/.acme.sh sh -c "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}" >/dev/null 2>&1 || true
+  [ "$_fresh" = no ] || acme_mark_ours /root/.acme.sh
   [ -x /root/.acme.sh/acme.sh ] && { DID_UPDATE=yes; note "acme.sh: installed (TLS mode $mode needs it)"; ok "acme.sh installed"; } \
     || warn "couldn't install acme.sh — renewals and address changes will keep failing until it is"
   return 0; }
@@ -1666,7 +1688,7 @@ acc  = d.setdefault("access", {}); pan = acc.setdefault("panel", {}); tls = acc.
 changed = []
 if not (pan.get("url") or "").strip() and dom:          # ONLY when empty — never override the operator's value
     host = dom if "://" in dom else "https://" + dom
-    if port and port not in ("443", "80") and ":" not in host.split("://", 1)[1]:
+    if os.environ.get("PROXIED") != "yes" and port and port not in ("443", "80") and ":" not in host.split("://", 1)[1]:
         host += ":" + port
     pan["url"] = host + (base or ""); changed.append("public URL")
 if (not (tls.get("mode") or "").strip() and (os.environ.get("TLS_MODE") or "").strip()
@@ -1927,6 +1949,10 @@ ensure_log_ns(){   # <namespace> <unit>... — swg's own journal (lib/common.sh)
     DID_UPDATE=yes; note "swg's logs: ${*:2} → the $1 journal (read with swg-logs)"
     ok "swg's logs now go to the $1 journal, held to its budget — \`journalctl -u\` shows only systemd's lines; read them with \`swg-logs\`"
   fi
+  if [ "${SWG_LOG_NS_EARLY_NEW:-0}" -gt 0 ]; then
+    systemctl daemon-reload || true
+    DID_UPDATE=yes; note "swg's logs: a reboot no longer leaves the services that write to the $1 journal stopped"
+  fi
   if [ -f "$SRC/swg-logs" ] && ! cmp -s "$SRC/swg-logs" /usr/local/bin/swg-logs 2>/dev/null; then
     install -m755 "$SRC/swg-logs" /usr/local/bin/swg-logs || warn "couldn't install /usr/local/bin/swg-logs"
   fi
@@ -2073,7 +2099,7 @@ if [ -f "$NODED_DIR/swg-noded" ] || [ -f "$AGENT_DIR/swg-agent" ]; then
   ensure_noded_unit      # HEAL: recreate the swg-noded unit if it's gone (config.json is preserved)
   if log_ns_build "$NODED_DIR/swg-noded"; then ensure_log_ns swg-node swg-noded.service; fi   # HEAL, as for the panel
   ensure_noded_no_nnp    # MIGRATE: retract NoNewPrivileges — it blocked the AppArmor transition wg-quick/awg-quick need
-  ensure_noded_reach_sweep "$NODED_DIR"   # HEAL: the drop-in that sweeps the device-access tables when an OLDER swg-noded starts
+  ensure_noded_reach_sweep "$NODED_DIR"   # HEAL: the drop-ins that sweep the device-access tables and the open ports when an OLDER swg-noded starts
   ensure_wg_apparmor     # HEAL: the confined wg CLI reaches the UAPI sockets (wdtt / csqtt / awg-userspace); wg-quick reads the exits' .conf (25.04+)
   ensure_awg_datapath    # HEAL: install AmneziaWG if missing, rebuild its module, else userspace
   ensure_awg_pkg_follow  # FOLLOW: the amnezia packages to the PPA's build (module + tools); load it only where nothing uses it
@@ -2210,6 +2236,35 @@ open(f,"w").write("\n".join(o))
 PYRES
     fi ;;
   esac
+  # 1d) swg-sub must not read the panel's backups: every key of the fleet in one file. New compose content, so an install
+  #    from before 1.8.14 gets it here. ensure_docker_mask_files makes the two folders before the containers are.
+  if ! $DRYRUN && grep -q '^ *- /var/lib/swg-panel/configs' "$DOCKER_DIR/docker-compose.yml" 2>/dev/null \
+     && ! grep -q '^ *- /var/lib/swg-panel/backups' "$DOCKER_DIR/docker-compose.yml" 2>/dev/null; then
+    python3 - "$DOCKER_DIR/docker-compose.yml" <<'PYBAK' && note "docker-compose.yml: the subscription container no longer sees the panel's backups"
+import sys
+f=sys.argv[1]; o=[]
+for l in open(f).read().split("\n"):
+    o.append(l)
+    if l.strip().split("#")[0].strip() == "- /var/lib/swg-panel/configs":
+        o += [l[:len(l)-len(l.lstrip())] + "- /var/lib/swg-panel/" + d for d in ("backups", "restore")]
+open(f,"w").write("\n".join(o))
+PYBAK
+  fi
+  #    …and the panel makes its nightly copies only where it is told that nobody else sees them: they are hidden, or no other
+  #    container has the panel's folder (a file from before there was one for subscriptions, or an owner who took it out): one
+  #    line of the file mounts it, the panel's own, and none runs swg-sub, which may have it in a way no line shows.
+  if ! $DRYRUN && [ -f "$DOCKER_DIR/docker-compose.yml" ] && ! grep -q 'SWG_BACKUPS_HIDDEN' "$DOCKER_DIR/docker-compose.yml" \
+     && { grep -q '^ *- /var/lib/swg-panel/backups' "$DOCKER_DIR/docker-compose.yml" || { [ "$(grep -cE '^[^#]*[: "'"'"']/var/lib/swg-panel/?([]:"'"'"' ,}]|$)' "$DOCKER_DIR/docker-compose.yml")" = 1 ] && ! grep -qE '^[^#]*swg-sub([^/a-z-]|$)' "$DOCKER_DIR/docker-compose.yml"; }; }; then
+    python3 - "$DOCKER_DIR/docker-compose.yml" <<'PYNIG' && note "docker-compose.yml: added SWG_BACKUPS_HIDDEN (the panel's nightly backups)"
+import sys
+f=sys.argv[1]; o=[]
+for l in open(f).read().split("\n"):
+    o.append(l)
+    if l.strip().startswith("PANEL_PASSWORD:"):
+        o.append(l[:len(l)-len(l.lstrip())] + 'SWG_BACKUPS_HIDDEN: "1"')
+open(f,"w").write("\n".join(o))
+PYNIG
+  fi
   # 2) The operator console's own port. Shipped in 1.8.3 as three lines — a ports publish plus two env keys —
   #    and, being NEW compose content rather than a changed value, it reached only fresh installs. Every panel
   #    installed before then has been told at each update that its file is behind and to restage, for a feature
@@ -2594,7 +2649,7 @@ turn_check_one(){   # <key> <dir/ holding server+version.txt+repo.txt> <fork|ins
     [ -n "$arch" ] || { warn "no turn-proxy build for $(uname -m) — forks publish amd64/arm64 only; skipping"; return; }
     url="https://github.com/$owner/releases/latest/download/server-linux-$arch"
     info "updating turn-proxy $key ($owner)"
-    if run curl -fsSL "$url" -o "${d}server.new" && run chmod +x "${d}server.new" && run mv "${d}server.new" "${d}server"; then
+    if run curl -fsSL --connect-timeout 20 --speed-limit 1024 --speed-time 60 "$url" -o "${d}server.new" && run chmod +x "${d}server.new" && run mv "${d}server.new" "${d}server"; then
       $DRYRUN || printf '%s\n' "$latest" > "${d}version.txt"
       # restart the RUNNING instance(s) to pick up the new binary — try-restart never STARTS a stopped one
       if [ "$mode" = fork ]; then
@@ -2643,5 +2698,6 @@ if [ "${#RESULTS[@]}" -gt 0 ]; then   # only ACTUAL changes — drop the invento
 fi
 [ "$DID_FAIL" = no ] && ! $DRYRUN && print_summary UPDATE   # then the unified per-server summary (same shape as install / convert)
 if $DRYRUN; then ok "DRY RUN done — nothing changed."; fi
+if [ "$DID_FAIL" = yes ] && ! $DRYRUN; then _det="$(_sum_detect)"; _sum_restart "${_det##* }"; fi   # no summary after a failure, but the restart may be what cures it
 if [ "$DID_FAIL" = yes ]; then exit 1; fi   # non-zero → the lc EXIT trap reports "update-failed" with the log tail
 exit 0   # all good — status 0 so the trap reports "updated" (or the uptodate handoff above stands)

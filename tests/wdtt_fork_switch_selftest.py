@@ -79,7 +79,7 @@ PLANTS = {   # name: (file, section, anchor, replacement)
     "memo": ("n", "[3]", "                inst[\"fork_failed\"] = _ff    # would not run here", "                pass    # would not run here"),
     "cut": ("n", "[4]", "    _cur = _cutf or _wdtt_running_fork(iface) or", "    _cutf = \"\"\n            _cur = _wdtt_running_fork(iface) or"),
     "recfork": ("n", ("[3]", "[5]"), "                if (inst.get(\"fork\") or \"amurcanov\") != _cur:\n                    inst[\"fork\"] = _cur      # what runs", "                if False:\n                    inst[\"fork\"] = _cur      # what runs"),
-    "onepass": ("n", "[5]", "                        _sw_pass[0] or time.monotonic() < _CSQTT_FETCH_LATER.get((\"wdtt:\" + _wfork, _want_ver), 0)):", "                        time.monotonic() < _CSQTT_FETCH_LATER.get((\"wdtt:\" + _wfork, _want_ver), 0)):"),
+    "onepass": ("n", "[5]", "                        _sw_pass[0] or _dl_waits(_wdtt_bin_shared(_wfork), (\"wdtt:\" + _wfork, _want_ver))):", "                        _dl_waits(_wdtt_bin_shared(_wfork), (\"wdtt:\" + _wfork, _want_ver))):"),
     "restartonce": ("n", "[5]", "                elif not _switched and (_drifted or _wdtt_params_changed(prev, inst)", "                elif (_drifted or _wdtt_params_changed(prev, inst)"),
     "unknown": ("n", "[5]", "            _wfork = (inst.get(\"fork\") or \"amurcanov\").strip()", "            _wfork = _wdtt_fork(inst)"),
     "ifaces": ("n", "[5]", "if (_wdtt_running_fork(i) or _wdtt_fork(inst)) == fork]", "if _wdtt_fork(inst) == fork]"),

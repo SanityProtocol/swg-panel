@@ -1,5 +1,5 @@
 diff --git a/server.go b/server.go
-index b3baa96..95e5e3b 100644
+index b3baa96..8d929fb 100644
 --- a/server.go
 +++ b/server.go
 @@ -49,14 +49,25 @@ import (
@@ -56,6 +56,15 @@ index b3baa96..95e5e3b 100644
  		if !used[ip] {
  			return ip
  		}
+@@ -852,7 +869,7 @@ func upsertPeerInWG(wgDev wgDevice, dev *ClientDevice) {
+ 	if err != nil {
+ 		return
+ 	}
+-	wgDev.IpcSet(fmt.Sprintf("public_key=%s\nallowed_ip=%s/32\n", pubHex, dev.IP))
++	netsSet(dev.DeviceID, dev.IP, func(allowed string) error { return wgDev.IpcSet(fmt.Sprintf("public_key=%s\n%s", pubHex, allowed)) })
+ }
+ 
+ func cleanupExpiredPasswordsLocked(wgDev wgDevice) int {
 @@ -1557,7 +1574,25 @@ func main() {
  	wgBackendFlag := flag.String("wg-backend", "auto", "WireGuard backend: auto, kernel или userspace")
  	networkCleanupFlag := flag.Bool("network-cleanup", false, "восстановить только подтверждённые сетевые изменения остановленного WDTT")
@@ -123,9 +132,12 @@ index b3baa96..95e5e3b 100644
  	defer func() {
  		wgDev.Close()
  		if state, err := readServerNetworkLease(*configDir); err != nil {
-@@ -1682,9 +1737,13 @@ func main() {
+@@ -1681,10 +1736,16 @@ func main() {
+ 	}()
  
  	go statsLoop(ctx, *configDir)
++	go streamsLoop(ctx, desiredFile, *configDir, streamCounts) // swg-panel: streams.json, under -desired only
++	go netsLoop(ctx, desiredFile, *configDir, nil)             // swg-panel: networks.json
  	go systemMetricsLoop(ctx)
 -	go expiredPasswordJanitor(ctx, wgDev)
 -	storedBotToken, storedAdminID := botRuntimeCredentials()
@@ -140,7 +152,7 @@ index b3baa96..95e5e3b 100644
  
  	addr, _ := net.ResolveUDPAddr("udp", *listen)
  	cert, _ := selfsign.GenerateSelfSigned()
-@@ -1889,6 +1948,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -1889,6 +1950,9 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  		isMainPass := password != "" && password == db.MainPassword
  		entry, isGenPass := db.Passwords[password]
  		valid := isMainPass || (isGenPass && !isPasswordExpired(entry))
@@ -150,7 +162,20 @@ index b3baa96..95e5e3b 100644
  
  		if valid && isGenPass && entry.IsDeactivated {
  			clientConn.Write([]byte("DENIED:deactivated"))
-@@ -2302,6 +2364,14 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+@@ -2254,7 +2318,11 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
+ 				return
+ 			default:
+ 			}
+-			clientConn.SetReadDeadline(time.Now().Add(dtlsClientIdleTimeout))
++			now := time.Now()
++			if workerLease != nil {
++				workerLease.lastIn.stamp(now) // swg-panel: streams.json
++			}
++			clientConn.SetReadDeadline(now.Add(dtlsClientIdleTimeout))
+ 			nn, err := clientConn.Read(*b)
+ 			if err != nil {
+ 				return
+@@ -2302,6 +2370,14 @@ func handleConn(ctx context.Context, clientConn net.Conn, wgEndpoint string, wgD
  					framed = true
  				}
  			}
@@ -165,7 +190,7 @@ index b3baa96..95e5e3b 100644
  			if requestID, ok := parseUpdateMetadataRequest((*b)[:nn]); ok {
  				if err := writeClientPacket([]byte(updateMetadataResponsePrefix + requestID + "|ACK|")); err != nil {
  					return
-@@ -4503,3 +4573,236 @@ func fileExists(path string) bool {
+@@ -4503,3 +4579,238 @@ func fileExists(path string) bool {
  	_, err := os.Stat(path)
  	return err == nil
  }
@@ -226,6 +251,7 @@ index b3baa96..95e5e3b 100644
 +		log.Printf("[DESIRED] parse: %v", err)
 +		return
 +	}
++	netsRead(data)
 +	dbMutex.Lock()
 +	changed := false
 +	for pw, d := range want.Passwords {
@@ -291,6 +317,7 @@ index b3baa96..95e5e3b 100644
 +	if err := refreshWrapKeysFromDBLocked(); err != nil {
 +		log.Printf("[DESIRED] wrap keys: %v", err)
 +	}
++	netsPeers(wgDev)
 +	dbMutex.Unlock()
 +	syncPersistedPeersToWG(wgDev)
 +}
@@ -417,6 +444,18 @@ index c9ca31d..8ce82ac 100644
  	natType = "NAT не настроен"
  	system := localServerNetwork()
  	external, err := system.defaultInterface()
+diff --git a/server_runtime.go b/server_runtime.go
+index a776825..82bca47 100644
+--- a/server_runtime.go
++++ b/server_runtime.go
+@@ -188,6 +188,7 @@ type accessWorkerLease struct {
+ 	runtime    *accessRuntime
+ 	connection net.Conn
+ 	session    string
++	lastIn     lastIn // swg-panel: the stream's last inbound second, stamped by its read loop (streams.json)
+ }
+ 
+ type accessRuntimeRegistry struct {
 diff --git a/swgpanel_fixed_test.go b/swgpanel_fixed_test.go
 new file mode 100644
 index 0000000..f9a3106
@@ -553,3 +592,637 @@ index 0000000..860edcf
 +		t.Fatal("without -desired an empty main_password must still refuse to start")
 +	}
 +}
+diff --git a/swgpanel_networks.go b/swgpanel_networks.go
+new file mode 100644
+index 0000000..7da05de
+--- /dev/null
++++ b/swgpanel_networks.go
+@@ -0,0 +1,169 @@
++package main
++
++// swg-panel: the networks behind a device («Сети», 1.8.14). Under -desired -fixed-config a password may have `nets`: ["192.168.1.0/24", …],
++// the networks its device (a router) leads to. The server lets their addresses in from that device and sends what goes to them to it.
++// <config-dir>/networks.json tells the node what is held: {"<password>": {"held": ["192.168.1.0/24"], "dev": "wg" | "raw"}}, `{}` without any.
++// The node routes only what stands there, and no file means a server that cannot (swg-noded _net_held). "dev" is there where the server has two
++// tunnels: the one the device is on now. Mode 0600: it names passwords.
++
++import (
++	"bytes"
++	"context"
++	"encoding/json"
++	"log"
++	"net/netip"
++	"os"
++	"path/filepath"
++	"strings"
++	"sync"
++	"sync/atomic"
++	"time"
++)
++
++var (
++	netsNamed atomic.Pointer[map[string][]netip.Prefix] // by password; never changed once it is here
++	netsCame  = make(chan struct{}, 1)
++	netsSetMu sync.Mutex
++	netsGiven = struct {
++		sync.Mutex
++		m map[string]string // device key → what its WireGuard peer was last given beside its own address ("" nothing); no key: no peer yet
++	}{m: map[string]string{}}
++)
++
++// netsRead takes the networks out of a desired.json.
++func netsRead(desired []byte) {
++	var f struct {
++		Passwords map[string]struct {
++			Nets          []string `json:"nets"`
++			IsDeactivated bool     `json:"is_deactivated"`
++		} `json:"passwords"`
++	}
++	if json.Unmarshal(desired, &f) != nil {
++		return // its other reader says so; what was named stays
++	}
++	m := map[string][]netip.Prefix{}
++	for pw, e := range f.Passwords {
++		for _, s := range e.Nets {
++			if n, err := netip.ParsePrefix(s); err == nil && n.Addr().Is4() && n.Bits() > 0 && pw != "" && !e.IsDeactivated && fixedConfig {
++				m[pw] = append(m[pw], n.Masked())
++			}
++		}
++	}
++	netsNamed.Store(&m)
++	select {
++	case netsCame <- struct{}{}:
++	default:
++	}
++}
++
++func netsAll() map[string][]netip.Prefix {
++	if m := netsNamed.Load(); m != nil {
++		return *m
++	}
++	return nil
++}
++
++// netsOf: the networks of a -fixed-config device ("pw:<password>")
++func netsOf(key string) []netip.Prefix {
++	pw, ok := strings.CutPrefix(key, "pw:")
++	if !ok {
++		return nil
++	}
++	return netsAll()[pw]
++}
++
++func netsLines(key string) (nets string) {
++	for _, n := range netsOf(key) {
++		nets += "allowed_ip=" + n.String() + "\n"
++	}
++	return
++}
++
++// netsPeers gives a device that has a peer the networks it has now: this server gives a peer nothing between two GETCONF, and a phone that
++// stays connected asks for none. The caller holds dbMutex.
++func netsPeers(wgDev wgDevice) {
++	for key, dev := range db.Devices {
++		netsGiven.Lock()
++		was, here := netsGiven.m[key]
++		netsGiven.Unlock()
++		if here && was != netsLines(key) {
++			upsertPeerInWG(wgDev, dev)
++		}
++	}
++}
++
++// netsSet gives a peer its addresses, one at a time: a connection that began before a change of the networks must not put the older ones on top.
++// What WireGuard refused is not given: netsPeers tries again, and the lines replace whatever the peer has.
++func netsSet(key, ip string, set func(allowed string) error) {
++	netsSetMu.Lock()
++	defer netsSetMu.Unlock()
++	if err := set(netsAllowed(key, ip)); err != nil {
++		log.Printf("[NETS] %v", err)
++		netsGiven.Lock()
++		netsGiven.m[key] = "refused"
++		netsGiven.Unlock()
++	}
++}
++
++// netsAllowed is a WireGuard peer's allowed_ip lines. Replaced only when a network was taken away: the peer has no address for that moment.
++func netsAllowed(key, ip string) string {
++	nets := netsLines(key)
++	netsGiven.Lock()
++	was := netsGiven.m[key]
++	netsGiven.m[key] = nets
++	netsGiven.Unlock()
++	replace := ""
++	if was != "" && was != nets {
++		replace = "replace_allowed_ips=true\n"
++	}
++	return replace + "allowed_ip=" + ip + "/32\n" + nets
++}
++
++type netHeld struct {
++	Held []string `json:"held"`
++	Dev  string   `json:"dev,omitempty"`
++}
++
++// netsLoop keeps networks.json until ctx ends, only under -desired. dev: which tunnel a password's device is on ("" unknown); nil: there is one.
++func netsLoop(ctx context.Context, desired, configDir string, dev func(password string) string) {
++	if desired == "" {
++		return
++	}
++	path, last, failed := filepath.Join(configDir, "networks.json"), []byte(nil), false
++	t := time.NewTicker(5 * time.Second)
++	defer t.Stop()
++	for {
++		m := map[string]netHeld{}
++		for pw, nets := range netsAll() {
++			h := netHeld{}
++			for _, n := range nets {
++				h.Held = append(h.Held, n.String())
++			}
++			if dev != nil {
++				h.Dev = dev(pw)
++			}
++			m[pw] = h
++		}
++		b, _ := json.Marshal(m)
++		if _, err := os.Stat(path); err != nil || !bytes.Equal(b, last) {
++			tmp := path + ".tmp"
++			_ = os.Remove(tmp) // a fresh file, so 0600 holds whatever an old one had
++			err := os.WriteFile(tmp, b, 0600)
++			if err == nil {
++				err = os.Rename(tmp, path)
++			}
++			if err != nil && !failed {
++				log.Printf("[NETS] %v", err)
++			}
++			if failed = err != nil; !failed {
++				last = b
++			}
++		}
++		select {
++		case <-ctx.Done():
++			return
++		case <-t.C:
++		case <-netsCame:
++		}
++	}
++}
+diff --git a/swgpanel_networks_test.go b/swgpanel_networks_test.go
+new file mode 100644
+index 0000000..d240418
+--- /dev/null
++++ b/swgpanel_networks_test.go
+@@ -0,0 +1,140 @@
++package main
++
++import (
++	"context"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++func netsTest(t *testing.T, desired string) {
++	was := fixedConfig
++	fixedConfig = true
++	netsRead([]byte(desired))
++	t.Cleanup(func() { fixedConfig = was; netsNamed.Store(nil); clear(netsGiven.m) })
++}
++
++func TestNetsAllowed(t *testing.T) {
++	netsTest(t, `{"passwords": {"a": {"nets": ["192.168.1.7/24", "fd00::/64", "x", "0.0.0.0/0", "10.9.0.0/16"]}, "off": {"is_deactivated": true, "nets": ["192.168.2.0/24"]}, "none": {}}}`)
++	const own, one, two = "allowed_ip=10.66.66.2/32\n", "allowed_ip=192.168.1.0/24\n", "allowed_ip=10.9.0.0/16\n"
++	is := func(what, key, want string) {
++		t.Helper()
++		if got := netsAllowed(key, "10.66.66.2"); got != want {
++			t.Errorf("%s: %q, want %q", what, got, want)
++		}
++	}
++	is("its networks", "pw:a", own+one+two)
++	is("again", "pw:a", own+one+two)
++	is("cut off", "pw:off", own)
++	is("without any", "pw:none", own)
++	is("the owner's device", "a", own)
++	netsRead([]byte(`{"passwords": {"a": {"nets": ["192.168.1.0/24"]}}}`))
++	is("one taken away", "pw:a", "replace_allowed_ips=true\n"+own+one)
++	is("and again", "pw:a", own+one)
++	netsRead([]byte("{"))
++	is("a file half written", "pw:a", own+one)
++	netsRead([]byte("{}"))
++	is("the last taken away", "pw:a", "replace_allowed_ips=true\n"+own)
++	is("and no more", "pw:a", own)
++	fixedConfig = false
++	netsRead([]byte(`{"passwords": {"a": {"nets": ["192.168.1.0/24"]}}}`))
++	is("without -fixed-config a device is not its password", "pw:a", own)
++}
++
++func TestNetsFile(t *testing.T) {
++	netsTest(t, "{}")
++	dir := t.TempDir()
++	ctx, cancel := context.WithCancel(context.Background())
++	defer cancel()
++	path := filepath.Join(dir, "networks.json")
++	is := func(what, want string) {
++		t.Helper()
++		var b []byte
++		for i := 0; i < 200; i++ {
++			if b, _ = os.ReadFile(path); string(b) == want {
++				if s, _ := os.Stat(path); s.Mode().Perm() != 0600 {
++					t.Error(what, s.Mode())
++				}
++				return
++			}
++			time.Sleep(10 * time.Millisecond)
++		}
++		t.Errorf("%s: %s, want %s", what, b, want)
++	}
++	go netsLoop(ctx, "", t.TempDir(), nil)
++	go netsLoop(ctx, "desired.json", dir, func(string) string { return "raw" })
++	is("at its start", "{}")
++	netsRead([]byte(`{"passwords": {"a": {"nets": ["192.168.1.0/24"]}}}`))
++	is("held", `{"a":{"held":["192.168.1.0/24"],"dev":"raw"}}`)
++	netsRead([]byte("{}"))
++	is("let go", "{}")
++}
++
++// the kernel's WireGuard is given all of them in one call, which replaces what it had
++func TestNetsKernelPeer(t *testing.T) {
++	dir := t.TempDir()
++	os.WriteFile(filepath.Join(dir, "wg"), []byte("#!/bin/sh\necho \"$@\" > "+dir+"/said\n"), 0755)
++	t.Setenv("PATH", dir+":"+os.Getenv("PATH"))
++	netsTest(t, `{"passwords": {"a": {"nets": ["192.168.1.0/24", "10.9.0.0/16"]}}}`)
++	key := "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA="
++	upsertPeerInWG(&kernelWGDevice{iface: "wdtt9"}, &ClientDevice{DeviceID: "pw:a", IP: "10.66.66.2", PubKey: key})
++	said := func() string {
++		b, _ := os.ReadFile(dir + "/said")
++		os.Remove(dir + "/said")
++		return string(b)
++	}
++	if s := said(); s != "set wdtt9 peer "+key+" allowed-ips 10.66.66.2/32,192.168.1.0/24,10.9.0.0/16\n" {
++		t.Error(s)
++	}
++	// changed while the device is on, and a device this run has not seen yet
++	defer func(was *Database) { db = was }(db)
++	db = &Database{Devices: map[string]*ClientDevice{"pw:a": {DeviceID: "pw:a", IP: "10.66.66.2", PubKey: key}, "pw:b": {DeviceID: "pw:b", IP: "10.66.66.3", PubKey: key}}}
++	netsPeers(&kernelWGDevice{iface: "wdtt9"})
++	if s := said(); s != "" {
++		t.Error("nothing changed:", s)
++	}
++	netsRead([]byte(`{"passwords": {"a": {"nets": ["10.9.0.0/16"]}, "b": {"nets": ["192.168.1.0/24"]}}}`))
++	netsPeers(&kernelWGDevice{iface: "wdtt9"})
++	if s := said(); s != "set wdtt9 peer "+key+" allowed-ips 10.66.66.2/32,10.9.0.0/16\n" {
++		t.Error(s)
++	}
++	// WireGuard refused: given again, whole
++	ok, _ := os.ReadFile(dir + "/wg")
++	os.WriteFile(filepath.Join(dir, "wg"), []byte("#!/bin/sh\nexit 1\n"), 0755)
++	netsRead([]byte(`{"passwords": {"a": {"nets": ["192.168.1.0/24"]}}}`))
++	netsPeers(&kernelWGDevice{iface: "wdtt9"})
++	os.WriteFile(filepath.Join(dir, "wg"), ok, 0755)
++	netsPeers(&kernelWGDevice{iface: "wdtt9"})
++	if s := said(); s != "set wdtt9 peer "+key+" allowed-ips 10.66.66.2/32,192.168.1.0/24\n" {
++		t.Errorf("after a refusal: %q", s)
++	}
++	netsPeers(&kernelWGDevice{iface: "wdtt9"})
++	if s := said(); s != "" {
++		t.Error("given, nothing changed:", s)
++	}
++}
++
++// a change that comes while a connection gives its peer the older networks: the newer ones go last
++func TestNetsOneAtATime(t *testing.T) {
++	netsTest(t, `{"passwords": {"a": {"nets": ["192.168.1.0/24"]}}}`)
++	in, on, last := make(chan bool), make(chan bool), ""
++	done := make(chan bool)
++	go func() {
++		netsSet("pw:a", "10.66.66.2", func(s string) error { in <- true; <-on; last = s; return nil })
++		done <- true
++	}()
++	<-in
++	netsRead([]byte(`{"passwords": {"a": {"nets": ["10.9.0.0/16"]}}}`))
++	go func() {
++		netsSet("pw:a", "10.66.66.2", func(s string) error { last = s; return nil })
++		done <- true
++	}()
++	time.Sleep(50 * time.Millisecond)
++	close(on)
++	<-done
++	<-done
++	if last != "replace_allowed_ips=true\nallowed_ip=10.66.66.2/32\nallowed_ip=10.9.0.0/16\n" {
++		t.Errorf("%q", last)
++	}
++}
+diff --git a/swgpanel_streams.go b/swgpanel_streams.go
+new file mode 100644
+index 0000000..8e6426d
+--- /dev/null
++++ b/swgpanel_streams.go
+@@ -0,0 +1,117 @@
++package main
++
++// swg-panel: live streams for the panel (1.8.13). Under -desired the server keeps <config-dir>/streams.json:
++// {"<password>": <live streams>}, `{}` when nobody is on. A stream is one DTLS session in its proxy loop, and it is
++// live while its last inbound packet (keepalives included) is under 30 s old. Counted every 5 s; the file is
++// rewritten when a count moves and at least once a minute, so its mtime says the server is current (the node
++// believes it only while the unit runs and the file is under 90 s old — swg-noded `_streams_by_password`). Mode 0600:
++// it names passwords, as the store beside it does. A stand-alone server (no -desired) writes nothing.
++
++import (
++	"context"
++	"encoding/json"
++	"log"
++	"maps"
++	"os"
++	"path/filepath"
++	"sync/atomic"
++	"time"
++)
++
++const (
++	streamLiveSec    = 30 // s: a stream is live while its last inbound packet is younger than this
++	streamsEvery     = 5 * time.Second
++	streamsHeartbeat = 60 // s: rewritten at least this often
++)
++
++// Seconds here are counted on the monotonic clock from streamsEpoch, so a wall-clock step neither keeps a dead stream
++// live nor pauses the heartbeat. The epoch is an hour back: second 0 (a stream never stamped) is never live.
++var streamsEpoch = time.Now().Add(-time.Hour)
++
++func streamsSec(t time.Time) int64 { return int64(t.Sub(streamsEpoch) / time.Second) }
++
++// lastIn is a stream's last inbound second. Its read loop stamps it with the time the loop already takes, and stores
++// only when the second changes (sec is the loop's own copy), so a packet costs one compare: no lock, no syscall.
++type lastIn struct {
++	at  atomic.Int64
++	sec int64
++}
++
++func (l *lastIn) stamp(now time.Time) {
++	if t := streamsSec(now); t != l.sec {
++		l.sec = t
++		l.at.Store(t)
++	}
++}
++
++func (l *lastIn) live(now int64) bool { return now-l.at.Load() < streamLiveSec }
++
++type streamsWriter struct {
++	path   string
++	count  func(now int64) map[string]int
++	last   map[string]int // what the file holds; nil until the first write
++	at     int64          // when it was written
++	failed bool
++}
++
++func (w *streamsWriter) step(now int64) {
++	m := w.count(now)
++	if w.last != nil && maps.Equal(m, w.last) && now-w.at < streamsHeartbeat {
++		return
++	}
++	if err := writeStreams(w.path, m); err != nil {
++		if !w.failed {
++			log.Printf("[STREAMS] %v", err)
++		}
++		w.failed = true
++		return
++	}
++	w.last, w.at, w.failed = m, now, false
++}
++
++func writeStreams(path string, m map[string]int) error {
++	b, err := json.Marshal(m)
++	if err != nil {
++		return err
++	}
++	tmp := path + ".tmp"
++	_ = os.Remove(tmp) // a fresh file, so 0600 holds whatever an old one had
++	if err := os.WriteFile(tmp, b, 0600); err != nil {
++		return err
++	}
++	return os.Rename(tmp, path)
++}
++
++// streamsLoop writes streams.json until ctx ends — only under -desired (desired is its path).
++func streamsLoop(ctx context.Context, desired, configDir string, count func(now int64) map[string]int) {
++	if desired == "" {
++		return
++	}
++	w := &streamsWriter{path: filepath.Join(configDir, "streams.json"), count: count}
++	t := time.NewTicker(streamsEvery)
++	defer t.Stop()
++	for {
++		w.step(streamsSec(time.Now()))
++		select {
++		case <-ctx.Done():
++			return
++		case <-t.C:
++		}
++	}
++}
++
++// streamCounts is streams.json's body: live streams per password, one per worker lease (a DTLS session admitted for
++// an access identity). A retired lease belongs to a replaced transport generation, whose connection is being closed.
++func streamCounts(now int64) map[string]int {
++	out := make(map[string]int)
++	accessRuntimes.mu.Lock()
++	for _, item := range accessRuntimes.items {
++		for w := range item.workers {
++			if item.identity.password != "" && !w.retired.Load() && w.lastIn.live(now) {
++				out[item.identity.password]++
++			}
++		}
++	}
++	accessRuntimes.mu.Unlock()
++	return out
++}
+diff --git a/swgpanel_streams_test.go b/swgpanel_streams_test.go
+new file mode 100644
+index 0000000..5ad269f
+--- /dev/null
++++ b/swgpanel_streams_test.go
+@@ -0,0 +1,170 @@
++package main
++
++import (
++	"context"
++	"encoding/json"
++	"maps"
++	"os"
++	"path/filepath"
++	"testing"
++	"time"
++)
++
++// swg-panel: streams.json (1.8.13). The cases the node's reader relies on: a live stream counts under its password,
++// one silent for 30 s does not, a closed one is gone, the file is rewritten when a count moves and once a minute
++// anyway (and only then), and nothing is written without -desired. openTestStream (below) opens a stream the way this
++// server's datapath does and hands back its read loop's stamp and its close.
++func TestStreamsJSON(t *testing.T) {
++	base := time.Now() // stamps carry its monotonic reading, as a read loop's time.Now() does
++	const t0 = int64(0)
++	at := func(s int64) time.Time { return base.Add(time.Duration(s) * time.Second) }
++	want := func(t *testing.T, s int64, exp map[string]int) {
++		t.Helper()
++		if got := streamCounts(streamsSec(at(s))); !maps.Equal(got, exp) {
++			t.Fatalf("streamCounts(t0%+d) = %v, want %v", s-t0, got, exp)
++		}
++	}
++	read := func(t *testing.T, path string) map[string]int {
++		t.Helper()
++		b, err := os.ReadFile(path)
++		if err != nil {
++			t.Fatalf("read %s: %v", path, err)
++		}
++		var m map[string]int
++		if err := json.Unmarshal(b, &m); err != nil || m == nil {
++			t.Fatalf("%s is not a JSON object: %q (%v)", path, b, err)
++		}
++		return m
++	}
++
++	t.Run("live", func(t *testing.T) {
++		a1, close1 := openTestStream(t, "pw-a")
++		defer close1()
++		a2, close2 := openTestStream(t, "pw-a")
++		defer close2()
++		b1, close3 := openTestStream(t, "pw-b")
++		defer close3()
++		_, close4 := openTestStream(t, "pw-c") // its read loop has not stamped it yet: not live
++		defer close4()
++		a1(at(t0))
++		a2(at(t0 + 20))
++		b1(at(t0 + 29))
++		want(t, t0+29, map[string]int{"pw-a": 2, "pw-b": 1})
++	})
++	t.Run("silent > 30 s", func(t *testing.T) {
++		a, done := openTestStream(t, "pw-a")
++		defer done()
++		a(at(t0))
++		want(t, t0+29, map[string]int{"pw-a": 1})
++		want(t, t0+30, map[string]int{})
++		a(at(t0 + 40)) // a keepalive: live again
++		want(t, t0+40, map[string]int{"pw-a": 1})
++	})
++	t.Run("closed", func(t *testing.T) {
++		a, done := openTestStream(t, "pw-a")
++		a(at(t0))
++		want(t, t0, map[string]int{"pw-a": 1})
++		done()
++		want(t, t0, map[string]int{})
++	})
++	t.Run("heartbeat", func(t *testing.T) {
++		path := filepath.Join(t.TempDir(), "streams.json")
++		w := &streamsWriter{path: path, count: func(int64) map[string]int { return map[string]int{"pw-a": 1} }}
++		w.step(t0)
++		if m := read(t, path); !maps.Equal(m, map[string]int{"pw-a": 1}) {
++			t.Fatalf("first write = %v", m)
++		}
++		if err := os.Remove(path); err != nil {
++			t.Fatal(err)
++		}
++		for s := t0 + 5; s < t0+streamsHeartbeat; s += 5 {
++			w.step(s) // unchanged and under a minute: not rewritten
++		}
++		if _, err := os.Stat(path); !os.IsNotExist(err) {
++			t.Fatalf("rewritten within a minute with nothing changed (stat: %v)", err)
++		}
++		w.step(t0 + streamsHeartbeat)
++		if m := read(t, path); !maps.Equal(m, map[string]int{"pw-a": 1}) {
++			t.Fatalf("heartbeat write = %v", m)
++		}
++	})
++	t.Run("write-if-changed", func(t *testing.T) {
++		dir := t.TempDir()
++		path := filepath.Join(dir, "streams.json")
++		cur := map[string]int{}
++		w := &streamsWriter{path: path, count: func(int64) map[string]int { return maps.Clone(cur) }}
++		w.step(t0)
++		if b, _ := os.ReadFile(path); string(b) != "{}" {
++			t.Fatalf("nobody on: %q, want {}", b)
++		}
++		cur["pw-a"] = 2
++		w.step(t0 + 5)
++		if m := read(t, path); !maps.Equal(m, cur) {
++			t.Fatalf("after a count moved: %v, want %v", m, cur)
++		}
++		if st, err := os.Stat(path); err != nil || st.Mode().Perm() != 0600 {
++			t.Fatalf("mode: %v (%v), want 0600", st.Mode().Perm(), err)
++		}
++		if _, err := os.Stat(path + ".tmp"); !os.IsNotExist(err) {
++			t.Fatalf("streams.json.tmp left behind (stat: %v)", err)
++		}
++		delete(cur, "pw-a")
++		w.step(t0 + 10)
++		if b, _ := os.ReadFile(path); string(b) != "{}" {
++			t.Fatalf("after the last stream left: %q, want {}", b)
++		}
++	})
++	t.Run("not written without -desired", func(t *testing.T) {
++		dir := t.TempDir()
++		path := filepath.Join(dir, "streams.json")
++		stopped, stop := context.WithCancel(context.Background())
++		stop()
++		streamsLoop(stopped, "", dir, streamCounts) // a stand-alone server: returns, and wrote nothing on the way
++		ctx, cancel := context.WithCancel(context.Background())
++		defer cancel()
++		if _, err := os.Stat(path); !os.IsNotExist(err) {
++			t.Fatalf("written without -desired (stat: %v)", err)
++		}
++		done := make(chan struct{})
++		go func() { streamsLoop(ctx, filepath.Join(dir, "desired.json"), dir, streamCounts); close(done) }()
++		for i := 0; ; i++ { // under -desired the first write comes at start, not after a tick
++			if _, err := os.Stat(path); err == nil {
++				break
++			}
++			if i == 200 {
++				t.Fatal("no streams.json 2 s after start under -desired")
++			}
++			time.Sleep(10 * time.Millisecond)
++		}
++		cancel()
++		<-done
++	})
++}
++
++// A stream here is a worker lease of an access identity (the password's runtime).
++func openTestStream(t *testing.T, pw string) (func(time.Time), func()) {
++	_, lease, release, ok := acquireAccessWorkerSession(accessIdentity{id: "streams-test:" + pw, password: pw}, nil)
++	if !ok || lease == nil {
++		t.Fatalf("acquireAccessWorkerSession(%q) refused", pw)
++	}
++	return lease.lastIn.stamp, release
++}
++
++// A lease retired by a newer transport generation is being closed: it no longer counts, even while its last packet is
++// recent.
++func TestStreamsRetiredLease(t *testing.T) {
++	_, lease, release, ok := acquireAccessWorkerSession(accessIdentity{id: "streams-test:retired", password: "pw-r"}, nil)
++	if !ok {
++		t.Fatal("refused")
++	}
++	defer release()
++	now := time.Now()
++	lease.lastIn.stamp(now)
++	if got := streamCounts(streamsSec(now)); got["pw-r"] != 1 {
++		t.Fatalf("live lease: %v", got)
++	}
++	lease.retired.Store(true)
++	if got := streamCounts(streamsSec(now)); got["pw-r"] != 0 {
++		t.Fatalf("retired lease still counted: %v", got)
++	}
++}
+diff --git a/wg_backend.go b/wg_backend.go
+index 01c510b..bce7394 100644
+--- a/wg_backend.go
++++ b/wg_backend.go
+@@ -43,6 +43,9 @@ func (d *kernelWGDevice) IpcSet(configuration string) error {
+ 	values := make(map[string]string)
+ 	for _, line := range strings.Split(configuration, "\n") {
+ 		key, value, ok := strings.Cut(strings.TrimSpace(line), "=")
++		if ok && key == "allowed_ip" && values[key] != "" {
++			value = values[key] + "," + value // swg-panel: a device with networks has several
++		}
+ 		if ok {
+ 			values[key] = value
+ 		}

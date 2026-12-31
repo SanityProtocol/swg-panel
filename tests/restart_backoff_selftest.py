@@ -43,7 +43,7 @@ def run(cmd, **k):
     CALLS.append(" ".join(cmd))
     return subprocess.CompletedProcess(cmd, 0, VER[0] if cmd[:2] == ["systemctl", "--version"] else "", "")
 N.run = run
-FAM = ("vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service")
+FAM = ("vk-turn-proxy-.service", "swg-wdtt-.service", "swg-csqtt-.service", "swg-mrtt-.service")
 drop = lambda u: os.path.join(N.UNIT_DIR_PERSIST, u + ".d", "swg-restart.conf")
 reloads = lambda: sum(1 for c in CALLS if c == "systemctl daemon-reload")
 

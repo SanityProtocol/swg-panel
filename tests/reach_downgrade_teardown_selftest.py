@@ -22,12 +22,16 @@ never touches `swg-noded.service.d/`).
       · no nft on the box             → exit 0, nothing attempted
       · every outcome exits 0, and the line carries `-`, so a sweep can never keep swg-noded from starting
   [3] ensure_noded_reach_sweep: writes beside an existing unit only; rewrites stale content; idempotent; a dry run writes nothing
-  [4] the capability the drop-in greps for is really defined in swg-noded — a rename would make EVERY start sweep
+  [4] the open ports (1.8.14) have a drop-in of their own: written, healed and removed beside the first; an older build's start
+      takes the table and its ip rule, a capable one's nothing
+  [5] the capability the drop-in greps for is really defined in swg-noded — a rename would make EVERY start sweep
 
 Run: python3 tests/reach_downgrade_teardown_selftest.py     (0 = pass)
      --perturb            every build looks capable, so the sweep never runs     → RED on [2]
      --perturb-escape     `$t` instead of `$$t` (systemd expands it to nothing)  → RED on [2]
      --perturb-uninstall  uninstall leaves the drop-in directory behind          → RED on [1]
+     --perturb-wayback    an exit's rules for the way back stay                  → RED on [4]
+     --perturb-waywords   …and the owner's own rule at the same number goes too → RED on [4]
      --perturb-heal       update.sh no longer heals the drop-in                   → RED on [1]
 """
 import os, re, shlex, shutil, subprocess, sys, tempfile
@@ -58,6 +62,8 @@ PLANTS = {
     # (the drop-ins went into _node_dropins_away in 41e23b8 — the old anchor matched nothing from then on: round 10)
     "uninstall": ("uni", "rmrf $SD/swg-noded.service; _node_dropins_away; run systemctl daemon-reload",
                   "rmrf $SD/swg-noded.service; run systemctl daemon-reload"),
+    "wayback": ("lib", 'in 6996*" iif "', 'in 9996*" iif "'),
+    "waywords": ("lib", '6996*" iif "*" lookup 7"[4-9][0-9][0-9]*|', '6996*|'),
     "heal": ("upd", '  ensure_noded_reach_sweep "$NODED_DIR"', "  :"),
 }
 if MODE:
@@ -107,7 +113,7 @@ check("…as `/bin/sh -c <script>`", cmd[:2] == ["/bin/sh", "-c"] and len(cmd) =
 
 TOOLS = T + "/tools"
 os.makedirs(TOOLS)
-for tool in ("grep", "cat", "sh"):
+for tool in ("grep", "cat", "sh", "sed"):
     p = shutil.which(tool)
     if p:
         os.symlink(p, os.path.join(TOOLS, tool))
@@ -179,7 +185,41 @@ open(DROP, "w").write("[Service]\nExecStartPre=/bin/true\n")
 s3 = heal()
 check("stale content is rewritten", open(DROP).read() == rendered and "daemon-reload" in s3, s3)
 
-print("\n[4] the capability it asks about is real")
+print("\n[4] the open ports' sweep (1.8.14): a file of its own, which an older update.sh never heals back")
+pf = subprocess.run(["bash", "-c", '. "$1" >/dev/null 2>&1; noded_portfwd_sweep_dropin /opt/swg-noded', "x", LIB], capture_output=True, text=True).stdout
+FDROP = SD + "/swg-noded.service.d/11-swg-portfwd-sweep.conf"
+check("the heal wrote it beside the other", os.path.exists(FDROP) and open(FDROP).read() == pf and pf.count("ExecStartPre=-") == 1, pf[:200])
+for label, text in (("install-node.sh", inode), ("install-host.sh (master)", ihost)):
+    check("%s writes it" % label, 'noded_portfwd_sweep_dropin "$NODED_DIR" | writef "/etc/systemd/system/$NODED_PORTFWD_SWEEP_DROPIN" 644' in text)
+check("uninstall.sh takes it, and the ip rule", 'rmrf "$d/10-swg-reach-sweep.conf" "$d/11-swg-portfwd-sweep.conf"' in _nda and "$1==6879" in uni)
+open(FAKE + "/ip", "w").write('#!/bin/sh\n[ "$2" = show ] && { printf "0:\\tfrom all lookup local\\n6995:\\tx\\n6996:\\tfrom 203.0.113.8 lookup 200\\n6996:\\tfrom all iif a lookup 7400\\n6996:\\tfrom all iif b [detached] lookup 7401 \\n6997:\\tfrom all lookup 7100\\n6997:\\tfrom 203.0.113.9 lookup 200\\n7000:\\tx\\n"; exit 0; }\n'
+                             'echo "ip $*" >> "$LOG"\ncase "$4" in 699?) exit 0;; esac\n[ -e "$LOG.rule" ] || exit 2\nrm "$LOG.rule"\n')
+os.chmod(FAKE + "/ip", 0o755)
+if not os.path.exists(TOOLS + "/rm"):
+    os.symlink(shutil.which("rm"), TOOLS + "/rm")
+
+
+def fstart(able, installed="swg_portfwd"):
+    open(OPT + "/swg-noded", "w").write("def reconcile_portfwd(a):\n    pass\n" if able else "def reconcile(x):\n    pass\n")
+    log = T + "/pf.log"
+    open(log, "w").close(); open(log + ".rule", "w").close()
+    val_ = next((l for l in pf.splitlines() if l.startswith("ExecStartPre=")), "")[len("ExecStartPre="):].lstrip("-")
+    c = shlex.split(val_)
+    r = subprocess.run(["/bin/sh", "-c", c[2].replace("$$", "$").replace("/opt/swg-noded/swg-noded", OPT + "/swg-noded")], capture_output=True, text=True,
+                       env={"PATH": FAKE + ":" + TOOLS, "INSTALLED": installed, "LOG": log})
+    return r.returncode, [l.strip() for l in open(log) if "list" not in l]
+
+
+WAY = ["ip rule del pref 6996 from all iif a lookup 7400", "ip rule del pref 6996 from all iif b lookup 7401", "ip rule del pref 6997 from all lookup 7100"]      # (the owner's own at those numbers stay)
+check("⚠️ a build that cannot close them: the table goes, then the ip rule until there is none; an exit's way back, as many as there are",
+      fstart(False) == (0, ["delete table ip swg_portfwd", "delete table ip swg_grp", "ip rule del pref 6879", "ip rule del pref 6879"] + WAY), fstart(False))
+check("a build that can: nothing touched", fstart(True) == (0, []), fstart(True))
+check("the table gone already: the ip rule goes all the same", [l for l in fstart(False, "")[1] if l.startswith("ip rule")] == ["ip rule del pref 6879"] * 2 + WAY, fstart(False, ""))
+check("uninstall.sh closes them whatever it keeps, and a node converted to Docker leaves none behind",
+      all("nft delete table ip swg_portfwd" in t and "nft delete table ip swg_grp" in t and "ip rule del pref 6879" in t for t in (uni[uni.find("\nrm_node(){"):], lib[lib.find("\nlc_teardown_baremetal(){"):lib.find("\n}\n", lib.find("\nlc_teardown_baremetal(){"))])), "")
+check("`def reconcile_portfwd` is defined at the start of a line in swg-noded", re.search(r"^def reconcile_portfwd\(", noded, re.M) is not None)
+
+print("\n[5] the capability it asks about is real")
 check("`def _reach_drop_table` is defined at the start of a line in swg-noded", re.search(r"^def _reach_drop_table\(", noded, re.M) is not None)
 
 print("\n%s — %d failed" % ("RED" if FAILS else "GREEN", len(FAILS)))

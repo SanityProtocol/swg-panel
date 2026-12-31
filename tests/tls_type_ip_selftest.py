@@ -51,7 +51,7 @@ SUBRULE = '    if mode == "letsencrypt-ip" and _ph and not _is_ip(_ph) and _sh a
 EMAIL = '    email = (str((tin["email"] if "email" in tin else tcur.get("email")) or "")).strip()[:200]\n'
 TO_NAME = '    if was == "letsencrypt-ip" and host and not _is_ip(host):\n'
 TO_IP = '    elif was == "letsencrypt" and host and _is_ip(host) and _cert_ip_only(TLS_CERT) and _cert_is_letsencrypt(TLS_CERT):\n'
-AT_CONFIRM = '    _followed = None\n    with contextlib.suppress(Exception):\n        _followed = _tls_type_follow_address(deps)\n'
+AT_CONFIRM = '        with contextlib.suppress(Exception):\n            moved = _tls_type_follow_address({**deps, "panel_settings": ps})\n'
 PLANTS = [
     ("ip", IP_LINES, "", "[2] Let's Encrypt's certificate by IP reads letsencrypt-ip"),
     ("ip-token", IP_LINES, IP_LINES.replace("(TLS_CERT):", '(TLS_CERT) and not str(tls.get("cf_token") or "").strip():'),
@@ -85,10 +85,10 @@ PLANTS = [
     ("to-ip", TO_IP, "    elif False:\n", "[7] letsencrypt on an address, over Let's Encrypt's certificate by IP, becomes letsencrypt-ip"),
     ("to-ip-any", TO_IP, '    elif was == "letsencrypt" and host and _is_ip(host):\n',
      "[7] …over any other certificate it is a change that did not finish, and is left alone"),
-    ("confirm", AT_CONFIRM, "    _followed = None\n", "[7] a confirmed move to a name changes the type, and saves it, before the type is recorded"),
-    ("confirm-late", AT_CONFIRM, "    _write_bless(deps)\n" + AT_CONFIRM,
+    ("confirm", AT_CONFIRM, "        with contextlib.suppress(Exception):\n            moved = None\n", "[7] a confirmed move to a name changes the type, and saves it, before the type is recorded"),
+    ("confirm-late", AT_CONFIRM, "        _write_bless(deps)\n" + AT_CONFIRM,
      "[7] a confirmed move to a name changes the type, and saves it, before the type is recorded"),
-    ("confirm-fatal", AT_CONFIRM, "    _followed = _tls_type_follow_address(deps)\n",
+    ("confirm-fatal", AT_CONFIRM, '        if True:\n            moved = _tls_type_follow_address({**deps, "panel_settings": ps})\n',
      "[7] a fault while the type is put in step never stops the confirm"),
     ("boot", "        followed = _tls_type_follow_address(deps)\n", "        pass\n",
      "[5] a panel by IP installed before 1.8.12 is healed at start"),
@@ -351,8 +351,9 @@ check("[7] every other pairing is left as it is", all(g[0] is None for g in got)
 
 
 def confirm(mode, url, cert):
+    """The commit of a proved change to `url`."""
     t = tempfile.mkdtemp(prefix="confirm-", dir=SB)
-    deps = {"panel_settings": {"access": {"panel": {"url": url, "host": "0.0.0.0", "port": 443}, "tls": {"mode": mode}}},
+    deps = {"panel_settings": {"access": {"panel": {"url": IP_URL, "host": "0.0.0.0", "port": 443}, "tls": {"mode": mode}, "sub": {}}},
             "panel_settings_path": os.path.join(t, "panel-settings.json"), "nodes_path": os.path.join(t, "nodes.json")}
     M.TLS_CERT = cert; M.IN_DOCKER = False
     seen = []
@@ -366,7 +367,10 @@ def confirm(mode, url, cert):
     buf = io.StringIO()
     try:
         with contextlib.redirect_stdout(buf):
-            M._confirm_panel_url(deps)
+            want = {"panel": {"url": url, "host": "0.0.0.0", "port": 443}, "tls": {"mode": mode}}
+            pend = {"nonce": "n", "at": 0, "form": "url", "step": "try", "want": want, "names": [], "d": M._acc_plan(deps, want)}
+            M._APPLY["pending"] = pend
+            M._acc_commit(deps, pend, boot=True)
     finally:
         M._write_bless, M._persist_install_conf = real
     return seen, buf.getvalue()
@@ -386,15 +390,15 @@ def _boom(deps):
 M._tls_type_follow_address = _boom
 try:
     seen, said = confirm("letsencrypt-ip", NAME_URL, BY_NAME)
-    ok = seen == [("bless", "letsencrypt-ip", None), ("install.conf", "letsencrypt-ip", None)]
+    ok = seen == [("bless", "letsencrypt-ip", "letsencrypt-ip"), ("install.conf", "letsencrypt-ip", "letsencrypt-ip")]
 except RuntimeError as e:
     ok, seen = False, "the confirm died: %s" % e
 finally:
     M._tls_type_follow_address = _real_follow
 check("[7] a fault while the type is put in step never stops the confirm", ok, seen)
 seen, said = confirm("letsencrypt-ip", "https://203.0.113.77:8443", BY_IP)
-check("[7] a confirmed change that stays on the IP leaves the type, writes no settings and says nothing",
-      seen == [("bless", "letsencrypt-ip", None), ("install.conf", "letsencrypt-ip", None)] and "TLS type" not in said, (seen, said))
+check("[7] a confirmed change that stays on the IP leaves the type, and says nothing of it",
+      seen == [("bless", "letsencrypt-ip", "letsencrypt-ip"), ("install.conf", "letsencrypt-ip", "letsencrypt-ip")] and "TLS type" not in said, (seen, said))
 
 print("\n" + ("ALL PASS" if not FAILS else "FAILED: %d\n  " % len(FAILS) + "\n  ".join(FAILS)))
 sys.exit(1 if FAILS else 0)

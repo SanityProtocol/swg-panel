@@ -257,7 +257,7 @@ check("sample_exit hands back a copy, not the live cache", N.sample_exit().get("
 # ── 6. the two seams — the thing three reviews missed last time ───────────────────────────────────────
 print("\n[6] seams: the value is computed, and something CARRIES it")
 src = inspect.getsource(N)
-calls = [n for n in ast.walk(ast.parse(src))
+calls = [n for n in ast.walk(ast.parse(inspect.getsource(N.main)))     # (a held step has a call of its own: exit_away)
          if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "reconcile_inet_chain"]
 check("the sync loop calls reconcile_inet_chain", len(calls) == 1, len(calls))
 arg = ast.dump(calls[0].args[1]) if calls and len(calls[0].args) > 1 else ""

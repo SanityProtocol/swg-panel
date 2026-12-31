@@ -369,7 +369,7 @@ class Relay:
             if self.bind:
                 # ⚠️ TERMINATING TCP RE-ORIGINATES FROM THE NODE, AND THE EXIT NODE'S SNAT IS KEYED ON THE
                 # CLIENT SUBNET. Left unbound, the upstream leaves with the mesh /31 source, which matches
-                # no `swg-fwd-snat:<subnet>` rule at the exit and no `ip rule to <subnet>` for the reply —
+                # no `swg-fwd-snat:<subnet>` rule at the exit and no way back there for the reply —
                 # the connection simply never comes back. Binding to the accelerated interface's own gateway
                 # address puts the relay inside the subnet the exit already routes and SNATs for, and the
                 # existing `from <subnet> lookup <table>` rule then picks the mesh leg with no mark at all.
@@ -385,7 +385,9 @@ class Relay:
                 try: up.setsockopt(socket.IPPROTO_TCP, TCP_MAXSEG, self.mss)
                 except OSError: pass
             if self.mark:
-                up.setsockopt(socket.SOL_SOCKET, SO_MARK, self.mark)
+                # an exit group's (swg-noded GRP_RELAY_BIT): the device's last 8 bits choose the node where the group is spread
+                dev = int(cli.getpeername()[0].rsplit(".", 1)[1]) if self.mark & 0x10000000 else 0
+                up.setsockopt(socket.SOL_SOCKET, SO_MARK, self.mark | dev)
             if self.cc:
                 try: up.setsockopt(socket.IPPROTO_TCP, TCP_CONGESTION, self.cc.encode())
                 except OSError: pass          # kernel without that CC: carry on rather than drop the connection

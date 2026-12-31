@@ -80,7 +80,8 @@ PLANTS = {   # name: (file, old text, planted text)
     "no-post":       ("node", '              "    oifname { %s } meta l4proto { tcp, udp } snat to ip saddr . th sport map @out" % devs, "  }"]',
                       '              "    oifname { %s } meta l4proto { tcp, udp } counter" % devs, "  }"]'),
     "rep-prio":      ("node", '"    type filter hook prerouting priority mangle + 7; policy accept;"]', '"    type filter hook prerouting priority mangle + 6; policy accept;"]'),
-    "prio-first":    ("node", '"    type nat hook prerouting priority dstnat + 5; policy accept;",', '"    type nat hook prerouting priority dstnat - 5; policy accept;",'),
+    "prio-first":    ("node", '"  chain pre {", "    type nat hook prerouting priority dstnat + 5; policy accept;",',
+                      '"  chain pre {", "    type nat hook prerouting priority dstnat - 5; policy accept;",'),
     "map-type":      ("node", '"  map in { typeof ip daddr . th dport : ip daddr; elements', '"  map in { type ipv4_addr . inet_service : ipv4_addr; elements'),
     "state-unread":  ("node", '        if not _P2PFWD["read"]:                               # once a process', '        if False:                               # once a process'),
     "state-failforget": ("node", '                _p2pfwd_keep(statef, (), {**gone, **{k: now + P2PFWD_DRAIN_S for k in _P2PFWD["rows"] | cur}})',
@@ -88,8 +89,8 @@ PLANTS = {   # name: (file, old text, planted text)
     "fail-twice":    ("node", '{k: now + P2PFWD_DRAIN_S for k in _P2PFWD["rows"] | cur}', '{k: now + P2PFWD_DRAIN_S for k in _P2PFWD["rows"]}'),
     "inforce-anydnat": ("node", 'r"\\bdnat (?:ip )?to |\\bdrop\\b" if not rows else r"\\bdnat (?:ip )?to "', 'r" drop" if not rows else r" dnat "'),
     "drain-none":    ("node", '        gone.update({k: now + P2PFWD_DRAIN_S for k in _P2PFWD["rows"] - cur})\n', ''),
-    "drain-pass":    ("node", '        L.append("    ct direction reply ct status dnat meta l4proto { tcp, udp } ip saddr . th sport @gone drop")',
-                      '        L.append("    ct direction reply ct status dnat meta l4proto { tcp, udp } ip saddr . th sport @gone counter")'),
+    "drain-pass":    ("node", 'ct status dnat ct mark and %#x == 0x0 meta l4proto { tcp, udp } ip saddr . th sport @gone drop" % PORTFWD_BIT)',
+                      'ct status dnat ct mark and %#x == 0x0 meta l4proto { tcp, udp } ip saddr . th sport @gone counter" % PORTFWD_BIT)'),
     "drain-stays":   ("node", '        gone = {k: t for k, t in _P2PFWD["gone"].items() if t > now and k not in cur}', '        gone = {k: t for k, t in _P2PFWD["gone"].items() if t > now}'),
     "fill-dup":      ("panel", "        clash = {n for n in ns - ys if v in on.get(n, ())} if ok else set()", "        clash = set()"),
     "fill-fleetwide": ("panel", "        clash = {n for n in ns - ys if v in on.get(n, ())} if ok else set()",
@@ -160,7 +161,7 @@ PLANTS = {   # name: (file, old text, planted text)
     "xfer-yieldport": ("panel", '            moved.pop("p2p_port", None) # its port here is another device', '            pass # its port here is another device'),
     "xfer-staleyield": ("panel", '        if type(p.get("p2p_port")) is int and owner.get(p["p2p_port"]) != (nid in _p2p_yields(p), pid):',
                         '        if nid in _p2p_yields(p):'),
-    "xfer-clash":    ("panel", 'if k not in ("targets", "p2p_port", "p2p_yield")}', 'if k not in ("targets", "p2p_port")}'),
+    "xfer-clash":    ("panel", 'if k not in ("targets", "p2p_port", "p2p_yield", "forwards")}', 'if k not in ("targets", "p2p_port", "forwards")}'),
     "xfer-merge":    ("panel", '**{k: cur_p[k] for k in ("p2p_port", "p2p_yield") if k in cur_p}}', '**{k: cur_p[k] for k in ("p2p_port",) if k in cur_p}}'),
     "sub-noyield":   ("sub", '    if _p2p_lost(peers, pid, port, tg.get("node"), tg.get("node") in _p2p_yields(p)):', '    if False:'),
     "sub-pidonly":   ("sub", "    return any((nid in _p2p_yields(q), qid) < (mine, pid) for qid, q in (peers or {}).items()",
@@ -367,7 +368,7 @@ def node_checks(src, ok):
     m.NODE_NET = "host"
     # [2]
     d0, d1 = m._p2p_nft("direct", [], ["eth0"], [], True), m._p2p_nft("direct", [], ["eth0"], [], True, fwdin=True)
-    line = '    ct status dnat iifname { "eth0" } return'
+    line = '    ct status dnat ct mark and 0x20000000 == 0x0 iifname { "eth0" } return'      # (not an open port's: its Block holds)
     ok(line in d1 and line not in d0 and d1.replace(line + "\n", "") == d0,
        "[2] direct: the exemption only while devices are forwarded — otherwise today's text exactly")
     ok(line in d1 and d1.index(line) > d1.index("chain guard") and d1.index(line) == d1.index("    ct direction reply return", d1.index("chain guard")) + len("    ct direction reply return\n"),
@@ -812,7 +813,7 @@ def unit_checks(src, ok):
        "freed on n1; of two devices sharing a port put on n1, the second clashes with the first) (%s %s)"
        % (rb["peers"]["imp000"].get("p2p_port"), [rb["peers"][e]["p2p_port"] for e in ("e1", "e2")]))
     ok(tb < 1.0, "[7] K2: 300 devices imported past the wrap with a book: no pass over 10,000 devices each (%.2f s)" % tb)
-    ok('moved.pop("p2p_yield", None)' in src and 'if k not in ("targets", "p2p_port", "p2p_yield")}' in src
+    ok('moved.pop("p2p_yield", None)' in src and 'if k not in ("targets", "p2p_port", "p2p_yield", "forwards")}' in src
        and '**{k: cur_p[k] for k in ("p2p_port", "p2p_yield") if k in cur_p}}' in src
        and src.count("book=_bk)") == 2,
        "[7] K2: p2p_yield is this panel's own — out of the transfer bundle and of its collision test, ours kept on a merge; "

@@ -24,7 +24,7 @@ systemctl, rmrf) — nothing on this machine is touched.
 Run: python3 tests/uninstall_residue_selftest.py      (0 = pass)
      --perturb          re-plants all seven shipped behaviours at once → RED (at least one FAIL per item)
      --perturb-record   ufw_forget keeps its record again → [3] RED
-     --perturb-rbl      the sweep leaves return by link's rule (6995) and table (7101..7355) → [1] RED
+     --perturb-rbl      the sweep leaves return by link's rule (6995) and table (7101..7355), and the way back's → [1] RED
 """
 import os, re, subprocess, sys, tempfile
 
@@ -47,7 +47,7 @@ def plant(src, a, b):
     return src.replace(a, b)
 
 if PERTURB:
-    U = plant(U, "awk '$1==6870 || $1==6880 || ($1>=6890 && $1<=6989) || $1==6995'", "awk '$1>=1 && $1<=0'")      # [1]
+    U = plant(U, "awk '$1==6870 || $1==6879 || $1==6880 || ($1>=6890 && $1<=6989)'", "awk '$1>=1 && $1<=0'")      # [1]
     U = plant(U, " /var/www/acme /usr/local/bin/swg-passwd /usr/local/bin/swg-app-code\n",
               " /var/www/acme /usr/local/bin/swg-app-code\n")    # [2] (3016459 moved its comment up; 0ff2b514 added swg-app-code)
     U = plant(U, '      case "$r" in [0-9]*/tcp) ;; *) continue;; esac', '      case "$r" in *) continue;; esac')   # [3]
@@ -57,8 +57,8 @@ if PERTURB:
     U = plant(U, "  for _d in /etc/amnezia/amneziawg /etc/amnezia /etc/wireguard /var/www; do\n", "  for _d in; do\n")  # [6]
     U = plant(U, '  if [ "${KEPT_DATAPATH:-false}" = true ]; then\n', '  if [ "${#DID_KEEP[@]}" -gt 0 ]; then\n')  # [7]
 if PERTURB_RBL:
-    U = plant(U, "awk '$1>=7101 && $1<=7355'", "awk '$1>=1 && $1<=0'")
-    U = plant(U, " || $1==6995'", "'")
+    U = plant(U, "awk '($1>=7100 && $1<=7355) || ($1>=7400 && $1<=7999)'", "awk '$1>=1 && $1<=0'")
+    U = plant(U, "ip rule show 2>/dev/null | sed -n -e", "true | sed -n -e")
 if PERTURB_RECORD:
     U = plant(U, """    if ! $DRYRUN; then
       if [ -n "$left" ]; then printf '%s' "$left" > "$f" 2>/dev/null || true; else rm -f "$f" 2>/dev/null || true; fi
@@ -101,13 +101,16 @@ rules = ("0:\tfrom all lookup local\n5000:\tfrom all lookup main\n6880:\tfrom al
          "6890:\tfrom all fwmark 0x1aea lookup 7000\n"
          "6891:\tfrom 10.18.0.1 fwmark 0x1aeb lookup 7001\n6990:\tfrom all fwmark 0x9c40 lookup 6990\n"
          "6995:\tfrom all fwmark 0x60000/0xff0000 lookup 7106\n"
+         "6995:\tfrom 203.0.113.7 lookup 200\n6996:\tfrom 203.0.113.8 lookup 200\n6997:\tfrom 203.0.113.9 lookup 200\n"      # the owner's own
+         "6996:\tfrom all iif swg_a lookup 7400\n6996:\tfrom all iif swg_b [detached] lookup 7401 \n6997:\tfrom all lookup 7100\n"
          "7000:\tfrom 10.8.0.0/24 lookup 7000\n32766:\tfrom all lookup main")
 out, calls, _ = bash(PRE + "rmrf(){ :; }\n" + fn(U, "rm_node_netobjects") + "rm_node_netobjects\n",
-                     {"ip": 'case "$1 $2" in "rule show") printf "%s\\n" "' + rules.replace("\t", "\\t") + '";; '
+                     {"ip": 'case "$1 $2" in "rule show") printf "%b\\n" "' + rules.replace("\t", "\\t") + '";; '
                             '"-4 route") printf "default dev swg_a table 7106 scope link\\n10.8.0.0/24 dev ac table 7001\\n'
+                            '10.9.0.0/24 dev swg_a table 7100 scope link\\nprohibit 10.9.0.0/24 table 7400 \\nprohibit 10.10.0.0/24 table 7401 \\n10.11.0.0/24 dev x table 7399\\n'
                             'default via 1.2.3.4 dev eth0 table 100\\n";; esac; exit 0',
                       "iptables": "exit 0", "nft": "exit 0", "ipset": "exit 0"})
-dels = re.findall(r"^ip rule del pref (\d+)$", calls, re.M)
+dels = re.findall(r"^ip rule del pref (\d+)\b", calls, re.M)
 flush = re.findall(r"^ip route flush table (\d+)$", calls, re.M)
 check("6890 and 6891 (the upstream band) are deleted", "6890" in dels and "6891" in dels, calls)
 check("…and 6880, the torrent policy's rule under Direct (1.8.9 qualification NR-6) — main is never flushed",
@@ -116,6 +119,10 @@ check("…and no `table 6890`/`6891` is flushed — those priorities name no tab
 check("the table band is still swept as before (7000: rule + table)", "7000" in dels and "7000" in flush, calls)
 check("…and return by link's rule at 6995 and its table 7106 (FAILOVER-PLAN §14.7) — never another table (100)",
       "6995" in dels and "7106" in flush and "100" not in flush and "6995" not in flush, (dels, flush))
+check("…and the way back of an exit: every leg's rule, the common one, and their tables",
+      dels.count("6996") == 2 and dels.count("6997") == 1 and {"7100", "7400", "7401"} <= set(flush) and "7399" not in flush, (dels, flush))
+check("…each by its words: the owner's own rules at those numbers stay", sorted(re.findall(r"^ip rule del pref (699\d .*)$", calls, re.M)) == [
+      "6995 from all fwmark 0x60000/0xff0000 lookup 7106", "6996 from all iif swg_a lookup 7400", "6996 from all iif swg_b lookup 7401", "6997 from all lookup 7100"], calls)
 check("nobody else's rule is touched (0, 5000, 32766), nor the relay's 6990 (rm_node owns it)",
       not ({"0", "5000", "32766", "6990"} & set(dels)), dels)
 

@@ -42,6 +42,8 @@ export function turnLabel(service, port) {   // just the fork name — the port 
 export function turnFork(svc) { return turnLabel(svc, ""); }
 // The csqtt version a server runs when its record or report names none (docs/CSQTT-LINES-PLAN.md). Here, not in turn.js, so
 // ui.js (below turn.js) reads the same constant; turn.js re-exports it.
+// The WDTT forks whose server can carry the networks behind a device (KEYLESS_NET_FORKS, the panel's); of csqtt, the 2.5/2.6 line
+export const NET_FORKS = ["qwdtt", "wdttplus", "ildarmaga"];
 export const CSQTT_DEFAULT_LINE = "2.1";
 // The version a NEW csqtt server is created on (the create sheet's own default and list: 2.1 is not offered for a new
 // server). Not the read default above: a record with no line stays 2.1. The panel's twin is APP_LINE (/api/csqtt/set).

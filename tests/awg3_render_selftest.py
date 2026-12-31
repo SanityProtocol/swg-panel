@@ -165,7 +165,7 @@ function grab(head) {
   for (let k = j; k < subSrc.length; k++) { if (subSrc[k] === open) d++; else if (subSrc[k] === close && --d === 0) return subSrc.slice(i, k + 1) + ";\n"; }
   throw new Error("sub.js: unbalanced " + head);
 }
-const SUB = new Function(grab("var AWG_ORDER = [") + grab("function guardAllowed(") + grab("function buildConf(") +
+const SUB = new Function(grab("var AWG_ORDER = [") + grab("function guardAllowed(") + grab("function isAwg31(") + grab("function buildConf(") +
                          grab("function confFor(") + "return { buildConf, confFor };")();
 vm.runInThisContext(fs.readFileSync(R + "/turn-artifacts.js", "utf8"));
 const TA = globalThis.SWGTurn;

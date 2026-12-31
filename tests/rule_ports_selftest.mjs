@@ -9,7 +9,7 @@
  *      reorder only for the same category and people, a narrower name on equal ports covering on the name engines, a Hybrid
  *      Block taking no learned address;
  *  [5] the engine matrix on the chip (portsNote, the interface's SMTP/QUIC switches included), the 0.0.0.0/0 Block notice
- *      (per person too), and `routing_v: 3` on every save.
+ *      (per person too), and `routing_v: 4` on every save (4: exit groups).
  *
  * Run: node tests/rule_ports_selftest.mjs
  *      --perturb guard   rowsToRules leaves `who.on` live beside ports — expects red in [2]
@@ -162,6 +162,6 @@ check("a Block to 0.0.0.0/0 for chosen people below a name row for everyone is s
       R.allBlockPreemptsNames("sni", [names, kidsBlk]) === 1
       && R.allBlockPreemptsNames("sni", [{ ...names, who: { users: ["mum"], groups: [], peers: [] } }, kidsBlk]) === -1);
 const body = R.egressBody({ mode: "smart", rows: [], catchAll: null });
-check("every smart save says `routing_v: 3`", body.routing_v === 3, body);
+check("every smart save says `routing_v: 4`", body.routing_v === 4, body);
 
 done(!!PERTURB, PERTURB);

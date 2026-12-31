@@ -255,11 +255,11 @@ in
 
     verifyPanelTls = mkOption {
       type = types.bool; default = true;
-      description = "Verify the panel's certificate. Turn off only for a self-signed panel, and pin its fingerprint instead.";
+      description = "Verify the panel's certificate. Turn off only for a self-signed panel, and pin its fingerprint instead. Leave it on for a certificate a public CA (Let's Encrypt) issued.";
     };
     panelTlsFingerprint = mkOption {
       type = types.str; default = "";
-      description = "sha256 of the panel's certificate. Pinning this makes a self-signed panel MITM-resistant.";
+      description = "sha256 of the panel's certificate. Pinning this makes a self-signed panel MITM-resistant. Leave it empty for a certificate a public CA issued: it is re-issued every few months, so the node lets go of such a pin (while it still matches) and verifies the certificate through its CA.";
     };
 
     turnManage = mkOption {
@@ -597,6 +597,12 @@ in
       networking.firewall.allowedUDPPortRanges = cfg.udpPortRanges;
     })
 
+    # csqtt's calls through DNS: swg-noded leads such a question from port 53 to an inner port, and in an iptables firewall lets it
+    # in itself. A firewall written in nftables drops it in a table of its own, so the way in is declared: only what was led there.
+    (mkIf config.networking.nftables.enable {
+      networking.firewall.extraInputRules = "udp dport 5453 ct status dnat accept";
+    })
+
     (mkIf (cfg.delivery == "container") {
       virtualisation.oci-containers.backend = cfg.backend;
 
@@ -845,7 +851,7 @@ in
           # CHILD of swg-noded (no host unit, dies with the container), and bare metal has
           # uninstall.sh, which removes them by name. Here the reaper IS the removal path.
           for u in $(${pkgs.systemd}/bin/systemctl list-units --all --no-legend \
-                     'vk-turn-proxy-*.service' 'swg-wdtt-*.service' 'swg-csqtt-*.service' \
+                     'vk-turn-proxy-*.service' 'swg-wdtt-*.service' 'swg-csqtt-*.service' 'swg-mrtt-*.service' \
                      2>/dev/null | ${pkgs.gawk}/bin/awk '{print $1}'); do
             ${pkgs.systemd}/bin/systemctl disable --now "$u" >/dev/null 2>&1 || true
           done

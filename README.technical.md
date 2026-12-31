@@ -1,13 +1,13 @@
 <p align="center"><a href="README.md">English</a> · <a href="README.ru.md">Русский</a> · <b>Technical (EN)</b> · <a href="README.technical.ru.md">Техническое (RU)</a></p>
 
-<p align="center"><code>1.8.13-beta</code></p>
+<p align="center"><code>1.8.14-beta</code></p>
 
 <!-- WHATS-NEW:START -->
-> **What's new in 1.8.13-beta** — [full changelog](CHANGELOG.md)
-> - **csqtt 2.6, with scanner protection.** csqtt 2.5 servers move to 2.6 by themselves and subscription pages hand out its app; a new server answers only apps that pass its check, and on servers you already have the protection is off until you turn it on.
-> - **Messages to your users.** Send one once — to everyone, or to chosen servers, groups, users and devices — and the csqtt 2.6 app shows it.
-> - **VK Teams and Dion call links.** The shared pool and each user take them beside VK ones, and a csqtt 2.6 server can have its own VK and Dion accounts.
-> - **Stored configs after a Transfer, names for connections.** The new panel opens the moved users' stored configs and stores new ones, and a connection added from a link or a QR code is named after the device.
+> **What's new in 1.8.14-beta** — [full changelog](CHANGELOG.md)
+> - **Backup and restore.** One file with everything the panel knows, a copy every night, and a list of what will change before you restore.
+> - **Exit groups and open ports.** Several servers under one name, where a dead one is replaced by itself; and a server's port that leads to a device or to a computer behind it.
+> - **csqtt 2.6.1.** How many devices may use a link, which apps may connect and what those apps do, all in one window. Existing links go from 1 to 3 devices.
+> - **Call links made by the panel.** Create link makes VK Teams links, and VK or Dion ones through a csqtt server with an account there.
 <!-- WHATS-NEW:END -->
 
 ---
@@ -22,7 +22,7 @@ Multi-hop in mind (edge entry → distant exit), and built to scale — from a c
 
 - **Panel** (control plane) — serves the web UI, its own TLS + login, and a node-sync API. It owns the roster (your peers) and the node store. Pure Python, no database.
 - **Node** (entry server) — runs `swg-noded`, which every few seconds posts a snapshot of its interface to the panel, receives the peers it *should* have, and reconciles locally through `swg-agent` (adding/removing peers on the live wg/awg interface). Outbound HTTPS only.
-- **Declarative** — you change peers in the panel; nodes converge. A node that misses a beat self-heals on the next sync, and a transient panel outage never wipes a node's peers (a node only reconciles on a valid reply).
+- **Declarative** — you change peers in the panel; nodes converge. A node that misses a beat self-heals on the next sync, and a transient panel outage never wipes a node's peers (a node only reconciles on a valid reply; its exits alone go on being judged by the last one).
 - **WDTT** — a third server type, run by the node as a supervised process per interface: it owns its own tunnel (so it is *not* a front for a wg/awg interface the way a turn-proxy is) and authenticates users by **password** rather than a keypair. The panel owns the password set and writes it declaratively; the server reconciles on SIGHUP/mtime **without dropping live tunnels**. Binaries are our own patched builds of five upstream forks, versioned and rollback-able per instance.
 - **csqtt** — a fourth server type. Self-contained like WDTT (its own tunnel, panel-owned passwords), but on a **raw-IP TUN** datapath instead of WireGuard. Same lifecycle: create it as an interface, adopt one the box already runs, assign peers. Its dataplane is `io_uring`, so a **Docker** node needs `SWG_NODE_SECCOMP=unconfined` or the server dies the instant it starts. csqtt is **noncommercial-only** — see [THIRD-PARTY.md](THIRD-PARTY.md).
 - **Adoption** — anything the node finds that the panel didn't create (a wg/awg interface, a running or stopped WDTT install, a csqtt server) is reported as a **candidate**, not touched. You adopt it in place — same keys, port, subnet and peers, WDTT password store included — or ignore it, and ignored ones are remembered.
@@ -74,7 +74,7 @@ Mix freely: a Docker panel with bare-metal nodes, a bare-metal `master` plus ext
 | csqtt server | each node | same model on a raw-IP TUN datapath — one supervised process per csqtt interface |
 | `swg-sub` | host | the public, read-only subscription surface; its own process/user, panel state mounted `:ro` |
 | `users.json` | host | the **roster** — your peers (public key, IP, PSK, and which nodes each lives on) |
-| `nodes.json` | host | the **node store** — node names, endpoints, and enrollment-token hashes |
+| `nodes.json` | host | the **node store** — node names, endpoints, and enrollment-token hashes; with MRTT calls from the server set up, also the key pair of that service |
 
 You never edit `users.json` or `nodes.json` by hand — the UI does it.
 
@@ -161,9 +161,9 @@ sudo bash -c "$(curl -fsSL https://raw.githubusercontent.com/SanityProtocol/swg-
 | Node · 2 | **Datapath tooling** | *(master)* no prompt. Installs nftables + dnsmasq (smart routing / Force-DNS), the AmneziaWG tools **and** the DKMS kernel module — plus the kernel's headers metapackage, so the module is rebuilt whenever a new kernel is installed — the pinned userspace **`amneziawg-go`** that `awg-quick` falls back to if a boot ever finds no module, and plain WireGuard — so the panel can create either type immediately — then detects the interfaces already on the box and hands them to the panel as adoption candidates. |
 
 **TLS:**
-- **letsencrypt** (default) — real cert via `acme.sh` (HTTP-01 standalone for `internal`/`caddy`, webroot behind `nginx`); needs port 80 reachable, as `letsencrypt-ip` does. With ufw on a bare-metal server, swg opens the ports it needs as ufw rules of its own: `swg-panel` (the panel's port), `swg-panel-acme` (80/tcp — the installer, and the panel when it orders a certificate later), `swg-panel-web` (443/tcp behind nginx or Caddy). Uninstalling removes exactly those, by name; a rule of yours for the same port stays. swg adds its rule again whenever it opens the port (a re-install, a certificate the panel orders), and a re-install with another serve or TLS mode leaves the earlier mode's rule until uninstall (`ufw delete allow <name>` removes one). To restrict such a port yourself (443 to Cloudflare's addresses, say), put your allows and a deny for the rest above swg's rule (`ufw insert <n> …`; `ufw status numbered` shows the order): ufw applies the first rule that matches, so swg's is never reached. Two ports are not opened in ufw yet; with ufw active, allow them yourself (`ufw allow <port>/tcp`). A panel port changed in Settings → Panel access: before you change it. The subscription page's port (8444 by default): when you turn subscriptions on — and only while the page listens on an address other than 127.0.0.1 (the panel serving itself, or a Listen IP set in Settings → Panel access → Subscription address); behind nginx, Caddy or your own proxy it listens on 127.0.0.1 and needs no rule.
+- **letsencrypt** (default) — real cert via `acme.sh` (HTTP-01 standalone for `internal`/`caddy`, webroot behind `nginx`); needs port 80 reachable, as `letsencrypt-ip` does. With ufw on a bare-metal server, swg opens the ports it needs as ufw rules of its own: `swg-panel` (the panel's port), `swg-panel-acme` (80/tcp — the installer, and the panel when it orders a certificate later), `swg-panel-web` (443/tcp behind nginx or Caddy). Uninstalling removes exactly those, by name; a rule of yours for the same port stays. swg adds its rule again whenever it opens the port (a re-install, a certificate the panel orders), and a re-install with another serve or TLS mode leaves the earlier mode's rule until uninstall (`ufw delete allow <name>` removes one). To restrict such a port yourself (443 to Cloudflare's addresses, say), put your allows and a deny for the rest above swg's rule (`ufw insert <n> …`; `ufw status numbered` shows the order): ufw applies the first rule that matches, so swg's is never reached. The first rule follows the panel: change its port in Settings → Panel access, and swg lets the new port in and shuts the old one when the panel stops answering there. If you removed the rule `swg-panel`, swg opens nothing, and the page shows the command to run. The subscription page's port (8444 by default) gets a rule of its own, `swg-panel-sub`, when you turn subscriptions on; it follows the page's port and goes when you turn them off or uninstall. An update alone opens nothing: with subscriptions turned on before, turn them off and on once, or allow the port yourself (`ufw allow <port>/tcp`). So also after you take the page from behind a proxy to its own certificate. Behind nginx, Caddy or your own proxy the page needs no rule; if you make it listen on an outside address there, allow that port yourself. The same goes for the panel behind a proxy on another machine: swg does not open its plain HTTP port, allow it for the proxy's address alone (`ufw allow from <proxy address> to any port <port> proto tcp`). Only an install without a certificate (serve mode `internal`, TLS `none`) opens that port to everyone: close it first (`ufw delete allow swg-panel`). An update moves none of these rules.
 - **letsencrypt-ip** — real cert for a **public IP**, no domain needed. Short-lived (**~6 days**); `acme.sh` renews it daily, so a renewal outage of about a week expires it. Offered only when the panel URL is a public IP.
-- **Sharing acme.sh with another panel** (e.g. 3x-ui on the same box): acme.sh keeps one install target per address or domain, and the other panel's certificate menu takes it over. The panel does not depend on it — every 6 hours it takes the current certificate straight from acme.sh's entry when it is newer than the one it serves (behind the installer's nginx/caddy too, which it reloads), and says under **Settings → Panel access → Certificate** that another program renews it. Bare metal only; a Docker panel has its own acme.sh.
+- **Sharing acme.sh with another panel** (e.g. 3x-ui on the same box): acme.sh keeps one install target per address or domain, and the other panel's certificate menu takes it over. The panel does not depend on it — every 6 hours it takes the current certificate straight from acme.sh's entry when it is newer than the one it serves (behind the installer's nginx/caddy too, which it reloads), and says under **Settings → Panel access → Certificate** that another program renews it. Bare metal only; a Docker panel has its own acme.sh. A full uninstall (with the panel's data) also removes acme.sh when swg installed it (1.8.14 and later) and nothing else on the box uses it; otherwise it is kept, and the uninstaller says why.
 - **Renew now** — when the certificate is expired, overdue or its renewal is failing, **Settings → Panel access → Certificate** offers **Renew now**: it runs acme.sh's own renewal (never forced — a certificate that is not due is reported as such) and shows acme.sh's error when it fails, instead of the silence of its cron job. Bare metal only.
 - **cloudflare** — real cert via DNS-01; **never uses port 80**. The token needs `Zone:DNS:Edit` + `Zone:Read`.
 - **cf15** — Cloudflare **Origin** certificate, **15 years**, issued via the CF API (needs an **API token** with `Zone` → `SSL and Certificates` → `Edit`; the legacy Origin CA Key is deprecated). ⚠️ Only trusted **behind Cloudflare's proxy** (orange cloud) — a direct hit to the origin shows an untrusted cert. No renewal needed for 15 years.
@@ -226,6 +226,21 @@ Nodes are managed entirely from the UI — the installer no longer asks about th
 Against a **self-signed** panel the installer **auto-pins the cert on first contact** (trust-on-first-use): the node stores its sha256 and checks it on every handshake, before the token is sent — so a man-in-the-middle can't impersonate the panel even without a CA. A **real-CA** panel is verified against the system trust store instead. Override with `TLS_VERIFY=yes|no` or an explicit `TLS_FINGERPRINT=<sha256-hex>`. If the panel later moves (host/port), a node **auto-re-points** to the new address — but only when it still presents the pinned/trusted cert. An **expired** real-CA certificate is never pinned as if it were self-signed (the node keeps verifying it and syncs once the panel is renewed). A pin that stops matching fails closed — the node cannot tell a renewed certificate from an impersonator's — and its log says what to do. **A re-install never takes a changed certificate on its own:** it decides whom the node trusts *before* it sends the node's token anywhere or changes anything — at a terminal it asks (Enter keeps the old pin), unattended it refuses; either way a refused run **stops there**, the box exactly as it was and serving its peers, the token sent nowhere. Accept the new certificate by answering `y`, or with `TLS_FINGERPRINT=<its sha256>` (`TLS_VERIFY=yes` when a public CA vouches for it — such a certificate is then verified, not pinned, since its CA re-issues it every few months). Every installer, updater, converter and uninstaller call that carries the node token checks the panel on the very connection it sends on — the pin, or the CA — exactly as the node does.
 
 **Ports to open on a node**, beyond those of the interfaces and servers you create on it: **UDP 42821–42899** if it runs a dial-in exit (the router connects in; the panel draws the port from this range unless you type one), and **TCP and UDP 20000–29999** if torrents leave by its own address (each WireGuard / AmneziaWG device's incoming torrent port is forwarded from there). A provider or host firewall that keeps them closed fails quietly: the router never connects, and no peer reaches a seeding device. On NixOS the dial-in range goes in `services.swg-node.udpPortRanges` ([NixOS README, step 6](nix/README.md#step-6--open-the-udp-ports)).
+
+A csqtt server (2.6.1 and newer) whose devices get their call **From the server** also takes that request through DNS, for a network
+that lets nothing else through: open **UDP 53** at the hosting provider. The server's window says whether requests arrive, and
+**Backup way through DNS** there switches it off. Port 53 stays whose it is: one nft table of the node's own, `ip swg_dns`, leads only the
+names of such a request (below `_acme-challenge.<the address with dashes>.sslip.io`) to UDP 5453, where csqtt listens, and one iptables rule lets
+in what the table led there. MRTT's DNS tunnel, or a DNS server of yours, keeps running on port 53. Whoever runs the network's DNS sees the
+server's address in the name, and so does `sslip.io`, the public service that leads such a name to the server. On a Docker node with bridge networking publish the port at the server's own address, `<server address>:53:53/udp`: without the address it collides with the host's own resolver, and the container does not start. A firewall you wrote yourself in nftables needs one rule more in its input chain: `udp dport 5453 ct status dnat accept`.
+
+**firewalld:** open these ports there yourself, the panel's own port, those of your interfaces and servers, and with
+several servers those of the links between them (UDP from 9999 up, one a link) included
+(`firewall-cmd --permanent --add-port=51820/udp`, then `--reload`): the installer opens ports only in ufw. The devices' way out needs
+nothing from you: the node adds a firewalld policy of its own, `swg-fwd`, which lets its VPN subnets through and opens no port of the
+server. It needs firewalld 0.9 or newer. Loading it takes one firewalld reload, and the node skips that while firewalld or iptables holds
+rules a reload would drop; the server's page then says what to do. "Relay" stays off on a server with firewalld. Going back to a version
+before 1.8.14 leaves the policy in place; `firewall-cmd --permanent --delete-policy=swg-fwd` removes it at the next `--reload`.
 
 **Per-node actions:** **Edit** (endpoint/colour — the endpoint goes into client configs), **Rotate token** (the old one stops working immediately; re-enroll), **Remove** (revokes the token and unassigns the node).
 
@@ -310,7 +325,7 @@ behind a router, a home network behind a Raspberry Pi. The panel lowers them ont
 to as extra `allowed_ips` members after the peer's own `/32`. The node refuses a prefix that overlaps its own
 addresses, an interface or mesh subnet, or the path to its gateway, the panel and its resolvers — checked from its
 own kernel, and taken back if a route it installed moved any of them — and a node that does not report those
-dependencies is sent no network at all. An accepted network is routed into the tunnel and added to every forward,
+dependencies is sent no network at all. The panel refuses one that overlaps a tunnel subnet of another node: the rule for that subnet would win. An accepted network is routed into the tunnel and added to every forward,
 smart-routing and kill-switch table, so clients reach it whatever their interface's egress. One device carries a
 given prefix per node (the earliest-created wins; the other is shown as inert with the reason), and a blocked or
 expired device carries nothing. **Test** asks the node to probe an address on the network through the device. On a
@@ -319,12 +334,46 @@ interface's subnet, so the node translates the clients of its other interfaces t
 (one `MASQUERADE` rule per network, `swg-net-snat:` in `nat POSTROUTING`); the device's own interface is not translated,
 and who may reach the network is decided before the translation.
 
+**Behind a csqtt or WDTT device** the same window works, when its server carries networks: csqtt 2.6.1, and swgPanel's own builds of qWDTT
+(1.5.1-3), TARVIS (22-3) and ildarmaga (1.5.0-6, WireGuard only) or newer. MRTT, amurcanov and xxCipherX cannot. There is no `allowed_ips` to add to:
+the node gives the server the networks it has accepted, the server says in `networks.json` beside its store which it holds, and only those are
+routed. csqtt also says which router carries them. A phone never does; csq-socks 1.3.0 on an OpenWrt router does once its owner has allowed it with
+`csq-socks set -networks on`, and it then opens exactly the networks named here. On an older server or node the networks are kept and the window
+says what to update. A network that a WireGuard device lists too stays with the WireGuard device, whichever is older. A route added by hand
+into the tunnel of such a server, to a network no device carries, is removed: name the network in the device's window instead.
+
+**A port of the server that leads to a device.** **Open ports**, in a device's window, opens a TCP or
+UDP port of one of its nodes and sends each connection to the device, or to an address in a network behind it. The visitor
+needs no VPN; the port lets in the IPv4 addresses you list, or anyone. The node does it with one nft table, `ip swg_portfwd`
+(`nat` `dnat` and `masquerade`, one conntrack mark bit), and one `ip rule` at 6879 that sends the replies out by the main
+table. The visitor always appears as the node's address on the device's interface, so the answers come back through the
+tunnel as long as the device's config routes that interface's own network (its `AllowedIPs`). A csqtt or WDTT device gets its
+address from its server when it connects, and its port opens then; when one link is on several devices, the port leads to the
+one that has that address. A port that a program or a
+container on the node already holds stays theirs and is reported as taken; once it is free, the port opens within a minute. A
+forward written by hand in nftables or firewalld is not noticed. Ports of swgPanel itself can't be opened at all, whether
+their program is running or not: the panel's own, the subscription page's, port 80 unless the panel's certificate is
+self-signed or Cloudflare's own 15-year one, UDP ports of interfaces and of turn and csqtt servers, 20000–29999 (torrents) and 53. Where nginx or another
+proxy stands in front of the panel, its port is reported as taken like any other program's. Closing a port, blocking the
+device or its expiry ends the connections open through it. With an exit whose kill switch is on, an interface's ports don't
+answer while that exit is down. **Private** doesn't close a device's open ports. A device handed to another user keeps them.
+After the server restarts, its ports open again once it has reached its panel; a device that was sending nothing at that
+moment can take about two minutes more to reconnect, and one without a keepalive is reached only once it sends something. The
+port opens on the node's default-route interface only, at that interface's own addresses: a client of the VPN does not reach
+it by the node's public address, and an address the node has elsewhere (on the loopback, a dummy interface or a second card) does
+not answer. Where clients dial one on a second card, the window gives the default-route interface's address instead and names the
+other as not answering; it does not look up a host name, and an address on the loopback it names only where the default-route
+interface has a public one itself. A hosting provider's own firewall has to be opened there. A failover node opens the same ports. One
+port a row, IPv4 only, up to 16 a device; a node in Docker without host networking, and one older than 1.8.14, cannot open
+any.
+
 **Who reaches a network.** Without a share, everyone on the node. With one, only the device's owner and the users
 and groups it names, each until a date or for good. The node enforces it with one nft table, `inet swg_share`, in
 prerouting; dates are kernel timeouts, so a grant lapses on time even with the panel unreachable. A node too old to
 enforce a share carries that network for nobody. A WDTT or csqtt deployment counts as a source only where the build
-the node **reports** is listed in `KEYLESS_SHARE_BUILDS` for that path — it must drop a spoofed source, keep one
-address per password and cut a revoked password's live session.
+the node **reports** is listed in `KEYLESS_SHARE_BUILDS` for that path — it must drop a spoofed source, keep each
+address with one password at a time and report it with that password, and cut a revoked password's live session. The networks
+behind such a device count on every build that carries them: it takes them only from the device they belong to.
 
 **A node's own local network.** A client's traffic to the private network a node sits on (RFC 1918 or CGNAT) leaves
 by the node's own card, so clients reach it by default. The node's page shows it; closing it loads `inet swg_lan`, a drop
@@ -346,7 +395,8 @@ only ever receive per-device elements.
 
 **Forward or Relay on a smart-routing leg.** Relay eligibility is decided per (interface, leg): a whole-interface
 cascade is one instance, `<iface>`, and each peer node a smart-routing interface sends destinations to is another,
-`<iface>.<peer>`, whose divert matches that leg's routing mark. The divert takes only a new TCP connection whose
+`<iface>.<peer>`, whose divert matches that leg's routing mark. An exit group is one instance too, `<iface>.<group id>`,
+relayed when any of its members' links is on Relay. The divert takes only a new TCP connection whose
 destination the kernel routes into a mesh link, and a watchdog removes it whenever the relay cannot be proven to be
 accepting what it is handed. Every relay on a node shares one CPU-capped slice.
 
@@ -366,7 +416,7 @@ cannot link.
 
 **Subscriptions (`swg-sub`)** — a separate, public-facing, **read-only** surface that serves each user a personal page at `https://sub.<domain>/<token>#<unlock-key>` with their config + QR for **every** node they're on: **WireGuard**, **AmneziaWG**, and each **TURN-PROXY fork** they're assigned (WINGS-N, hackdiaz, anton48, …), plus a FreeTurn VK-call-link field, protocol/relay badges, light/dark, RU/EN, and copy / download / share. **WDTT** peers appear in the same turn group with their import link (or QR, for the apps that scan one) and a per-OS **get the app** row resolved from the client you set as that fork's default. **Off by default** — enable it in **Settings → Subscriptions**.
 
-- **Key custody.** The per-user **unlock key rides in the URL `#fragment`** — never sent to the server. The panel stores only **ciphertext** (encrypted config blobs) plus a public token map (`subs/users.json` = `{token_sha}`); the SK-wrapped unlock keys sit in a separate `subs/escrow.json` the sub surface can't read. A compromise of the internet-facing page yields only ciphertext, never a private key (this is why plaintext `store_configs` was dropped).
+- **Key custody.** The per-user **unlock key rides in the URL `#fragment`** — never sent to the server. The panel stores only **ciphertext** (encrypted config blobs) plus a public token map (`subs/users.json` = `{token_sha}`); the SK-wrapped unlock keys sit in a separate `subs/escrow.json` the sub surface can't read. A compromise of the internet-facing page yields no device's private key, only ciphertext (this is why plaintext `store_configs` was dropped).
 - **Isolation.** `swg-sub` is its own process/container running as a dedicated low-privilege user: it mounts panel state `:ro` and **masks** every secret it must never open (`auth`, `panel-settings.json`, `subs/vault.json`, `subs/escrow.json`, the TLS key) with `/dev/null` + `tmpfs`. No login, write, or node code.
 - > **Upgrading a Docker panel from before 1.2.12-beta?** The `swg-sub` service entered `docker-compose.yml` in that release, and **an update never restages the compose file** — so an older Docker panel keeps a compose with no `swg-sub` and Settings → Subscriptions has nothing to bind. Re-run the Docker installer (it re-copies `docker-compose.yml`) or paste the `swg-sub` block in by hand. An update now *tells* you when your compose is older than the release and names what is missing. On bare-metal, `update.sh`'s `ensure_sub_server` installs it for you.
 
@@ -498,7 +548,7 @@ A node can serve several interfaces — list them all under `interfaces`; each p
 - **Logs over a time range:** Settings → Logs → *Time range…* makes one file of the viewer's servers, sources and levels over the last 15 min to 7 days or a custom window — merged by time, a header saying what is missing and why, keys and tokens masked by default. Each server reads its share (50 MB divided between them; over it, the newest part) once, at low priority, only when asked.
 - **Rotate a node's token:** Nodes → ⋯ → Rotate token, then re-run the install command (or update the node's `config.json`).
 - **Remove a node:** Nodes → Remove. Stop `swg-noded` on the box itself to take it offline.
-- **Back up:** `users.json` + `nodes.json` (under `/var/lib/swg-panel`) are the whole state — copy the directory somewhere off-box and you can rebuild the panel anywhere.
+- **Back up:** Settings → Backup saves one file with the panel's whole state (roster, nodes, settings, subscriptions, the encrypted vault, saved configs, traffic history), with a password on it by default; the panel also keeps its last seven nightly copies on its own disk. `users.json` + `nodes.json` alone are not enough. Restoring, on the page or from a terminal (`swg-panel-server restore <file>`), and moving nodes to a new panel address (`bootstrap.sh panel-address <url>`): [README → Backups](README.md#backups).
 - **Automatic backups + self-repair:** every write to a critical state file (`users.json`, `nodes.json`, `panel-settings.json`) also drops a timestamped copy beside it — `users.json.bak.<epoch>` — and prunes to the **last 8**. On startup the loader validates each primary and, if one is corrupt/empty (bad shutdown, full disk), **automatically restores the newest good backup** — no operator action. So a backup exists after *every change*, not on a schedule. With **no** good backup the panel does not start over such a file and never writes it: `systemctl status swg-panel-server` (Docker: `docker logs swg-panel`) names the file and the fix, and the panel starts once it is fixed. (Off-box copies are still recommended for whole-host loss.)
 - **Update:** `sudo bash -c "$(curl -fsSL …/bootstrap.sh)" -- update` (or `./update.sh`). Pulls the latest code, auto-detects what's installed (bare-metal panel/node and/or Docker), refreshes the binaries/SPA, and restarts — config + state are preserved. `--dry-run` previews, `-y`/`--yes` takes every available upgrade unprompted, `-f`/`--force` re-applies components already on the latest version. The installed version is stamped in each component's `VERSION` file (repo: [`VERSION`](VERSION)).
 - **Re-install keeps data:** re-running *any* installer on a box detects the existing install and preserves everything (login, cert, roster, nodes, node token, interfaces, turn-proxies), offering current values as defaults — safe after an interrupted run or to change an option. To start clean, uninstall first.
@@ -517,7 +567,7 @@ A **read-only** REST + Prometheus surface plus outbound **webhooks**, for wiring
 
 Enable it in **Settings → Integrations**: mint a token (shown once), optionally add webhooks.
 
-**The CSQTT app** is added there too (**Apps**), with a one-time code: **Nodes → Add node → Code for the app**, or `sudo swg-app-code` on the panel's own server (Docker: `docker exec swg-panel swg-app-code`). It gets an access of its own, not an API token: it can add a node, create a CSQTT server on it and make its own device there, and nothing else; the External API switch does not affect it, and **Revoke** ends it. Its routes: [API.md](API.md#the-csqtt-apps-api).
+**The CSQTT app** is added there too (**Apps**), with a one-time code: **Nodes → Add node → Code for the app**, or `sudo swg-app-code` on the panel's own server (Docker: `docker exec swg-panel swg-app-code`). It gets an access of its own, not an API token: it can add a node, create, restart and delete a CSQTT server on it, make its own device there and hand that server its VK or Dion sign-in, and nothing else; the External API switch does not affect it, and **Revoke** ends it. Its routes: [API.md](API.md#the-csqtt-apps-api).
 
 **Authentication.** Every endpoint except the liveness probes needs a token, sent one of three ways:
 
@@ -678,6 +728,7 @@ Note that **csqtt is noncommercial-only** — commercial use needs a separate li
 - [StevenBlack](https://github.com/StevenBlack/hosts)
 - [Peter Lowe](https://pgl.yoyo.org/adservers/)
 - [1Hosts](https://github.com/badmojr/1Hosts)
+- [CERT Polska](https://cert.pl/en/warning-list/)
 - [Phishing Army](https://phishing.army)
 
 And, of course, [WireGuard](https://www.wireguard.com/) and [AmneziaWG](https://github.com/amnezia-vpn/amneziawg-go).

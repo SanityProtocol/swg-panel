@@ -11,13 +11,17 @@ import { T, Trich, Tsplit, plural, srvText, locale } from "./i18n.js";
 import { esc, tkey, V, BASE, seen, panelNow, panelNowS, clock, configErrors, orderedTargets, isPrimaryTarget, useStableOrder,
          isSelfContainedKind, ipOf, portOf, ipPickerVal, isMobile } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
+import { nodeWork } from "./model.js";               // what a node is busy with: its own two lines, apart from the long lists below
+import { WorkNote, workSays } from "./ui.js";
 import { NODE_COLOR_DEFAULT, NODE_CREATE_DEFAULT, toThemed } from "./theme.js";
 import { go } from "./router.js";
+import { useCsqttCaps, CsqttPeerCaps } from "./csqtt-owner.js";
 import { targetType, routerCapable, iTypeOf, kindOf, turnSeats, nodeStale, wdttOn, suggestIface, suggestSubnet, suggestPort,
          portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr, cidrNet, ghostIface,
-         turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy } from "./model.js";
-import { turnFork, turnColor, turnForkList, forkLabel } from "./turn-catalog.js";
-import { exitDefaultTitle, exitOf } from "./routing.js";
+         turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy, portsOf, tgtIps } from "./model.js";
+import { turnFork, turnColor, turnForkList, forkLabel, NET_FORKS } from "./turn-catalog.js";
+import { exitDefaultTitle, exitLabel, exitOf } from "./routing.js";
+import { exitGroups, groupBlocks, groupMembers, groupUses } from "./exitgroups.js";
 import { Ic, ICON, Tag, tgt3, Panel, Badge, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, Popover, CapList, capShown, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, openChildOrRoot, ConfirmSheet, subjectBlocked, statusLabel, LogBody, RowError, useAnchoredList, goSettings, ThemedSwatch, modalDepth, rowSingle, rowDouble, rowNoSelect, rateCell, xferCell, gridStatusBadge, uncatPop, badgeWithReason, blockedReason, statusReason, dlul, typeToConfirm, closeModals, ListPager, LIST_PAGE, pageSlice } from "./ui.js";
 import {
   genKeys, genPSK, buildConf, parseFullConf, downloadConf, getConfig, configOverrides, clientConf, QR, qrDataURL,
@@ -164,14 +168,17 @@ export function allTargets() {
   // one is inert: no password is ever shipped, while the deployment reports Ready because a keyless target
   // has no wg peer to observe. Offering it was offering a dead end. Such an instance has to be adopted
   // first; the panel's map is also populated the moment one is created, so nothing legitimate is lost.
+  // `coming` = one still being taken over (offeredTargets).
   for (const n of (Store.nodes || [])) {
-    for (const iface of Object.keys(n.wdtt_cfg || {}))
-      if (!out.some(t => t.node === n.id && t.iface === iface)) out.push({ node: n.id, iface });
-    for (const iface of Object.keys(n.csqtt_cfg || {}))
-      if (!out.some(t => t.node === n.id && t.iface === iface)) out.push({ node: n.id, iface });
+    const coming = [...(n.wdtt_adopting || []), ...(n.csqtt_adopting || [])];
+    for (const iface of [...Object.keys(n.wdtt_cfg || {}), ...Object.keys(n.csqtt_cfg || {})])
+      if (!out.some(t => t.node === n.id && t.iface === iface)) out.push({ node: n.id, iface, ...(coming.includes(iface) ? { coming: true } : {}) });
   }
   return out;
 }
+// What the picker lists. A server still being taken over is no new choice: a take-over given up drops the server, and a device made
+// on it meanwhile would stay in the roster and come up on whatever server takes the name next. A device that is on it keeps its row.
+export const offeredTargets = (all, initial) => all.filter(t => !t.coming || (initial || []).some(i => i.node === t.node && i.iface === t.iface));
 
 // A deployment row's node name ends in an ellipsis when long (app.css .targetopt .nm): its full name as a tooltip then,
 // and only then — asked on hover, when the browser has laid it out.
@@ -251,8 +258,9 @@ export function TargetPicker({ prefill, exclude, onChange, initial, pubPeer }) {
   const all = useMemo(allTargets, [Store.describe, Store.stats]);
   // locked: launched from one interface — show only that target, no toggling, just the IP.
   const locked = !!(prefill && prefill.lock && prefill.node && prefill.iface);
-  const baseAll = locked ? all.filter(t => t.node === prefill.node && t.iface === prefill.iface)
-    : (exclude ? all.filter(t => !exclude.has(tkey(t.node, t.iface))) : all);
+  const offered = offeredTargets(all, initial);
+  const baseAll = locked ? offered.filter(t => t.node === prefill.node && t.iface === prefill.iface)
+    : (exclude ? offered.filter(t => !exclude.has(tkey(t.node, t.iface))) : offered);
   // existing deployments whose interface the node no longer reports (dangling/missing) — still list them so the
   // operator can UNCHECK to drop them; otherwise a dangling deployment is stuck on the peer with no way to remove it.
   const missingExisting = (!locked && initial) ? initial.filter(t => !baseAll.some(a => a.node === t.node && a.iface === t.iface))
@@ -285,6 +293,7 @@ export function TargetPicker({ prefill, exclude, onChange, initial, pubPeer }) {
   useEffect(() => {                                  // preselect from prefill once targets are known
     if (!targets.length || Object.keys(sel).length || (initial && initial.length)) return;
     if (prefill && prefill.node && prefill.iface) {
+      if (all.some(t => t.coming && t.node === prefill.node && t.iface === prefill.iface)) return;   // not listed, so not picked unseen
       if (iTypeOf(prefill.node, prefill.iface) === "wdtt") setSel({ [tkey(prefill.node, prefill.iface)]: { node: prefill.node, iface: prefill.iface, ip: "", wdtt: true } });   // WDTT: select without allocating an address
       else if (iTypeOf(prefill.node, prefill.iface) === "csqtt") setSel({ [tkey(prefill.node, prefill.iface)]: { node: prefill.node, iface: prefill.iface, ip: "", csqtt: true } });
       else allocIp(prefill.node, prefill.iface);
@@ -540,8 +549,11 @@ export function AddTargetSheet({ peer, back, child }) {
   // node too, and a node removed takes them away from everyone there. Neither was said.
   const nets = peer.routes || [];
   const netDev = peer.title || ((peer.user_id && Store.user(peer.user_id)) || {}).name || T("This device");
-  const netsAdded = nets.length > 0 && added.some(needsIp);
-  const netsGone = nets.length ? removed.filter(t => !isSelfContainedKind(targetType(t))) : [];
+  const { opens: netsAdded, gone: netsGone } = nets.length ? netsChange(peer.targets, added.map(c => ({ ...c, type: kindFor(c) })), removed) : { opens: false, gone: [] };
+  const netsMove = nets.length ? netsMoving(peer.targets, added.filter(needsIp)) : [];
+  // an open port closes with the connection it names, or with the device's last connection on its server
+  const portsGone = portsOf(peer).filter(r => removed.some(t => t.node === r.node)
+    && !chosen.some(c => c.node === r.node && (!r.iface || c.iface === r.iface)));
   const limGone = removed.filter(t => limClean(t.limits));   // R7: a deployment's own limit goes with it; added back, it has none
 
   // a refusal as the operator reads it: which deployment, which change, and why
@@ -674,9 +686,12 @@ export function AddTargetSheet({ peer, back, child }) {
         ${limGone.length ? html`<div class="notice warn"><${Ic} i="gauge"/><span>${limGone.length === 1
             ? T("Removing {target} removes its own speed limit. Added again, it starts without one.", { target: limGone[0].iface + " · " + Store.nodeName(limGone[0].node) })
             : T("Removing {targets} removes their own speed limits. Added again, they start without one.", { targets: limGone.map(t => t.iface + " · " + Store.nodeName(t.node)).join(", ") })}</span></div>` : null}
+        ${portsGone.length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Open ports that close with this: {list}.", { list: portsGone.map(r => r.port + " · " + Store.nodeName(r.node)).join(", ") })}</span></div>` : null}
         ${netsAdded ? html`<div class="notice warn"><${Ic} i="network"/><span>${peer.share
             ? T("{device} carries {nets}. On a node you add, they're carried there too — for the same people as now.", { device: netDev, nets: nets.join(", ") })
             : T("{device} carries {nets}. On a node you add, they're carried there too, and every device on that node can reach them. Open Networks to limit who.", { device: netDev, nets: nets.join(", ") })}</span></div>` : null}
+        ${netsMove.length ? html`<div class="notice warn"><${Ic} i="network"/><span>${T("Its networks on {list} go through the WireGuard / AmneziaWG connection as soon as it is added: nobody reaches them until the device has connected with that config.",
+          { list: netsMove.map(n => Store.nodeName(n)).join(", ") })}</span></div>` : null}
         ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
       </>`}
   <//>`;
@@ -723,7 +738,7 @@ export function PeerViewSheet({ pid, node, iface }) {
     <div class="pv-head">
       <div class="pv-id"><div class="pv-sub">${u ? html`<a class="pv-user" href="#/users" onClick=${e => { e.preventDefault(); closeModal(); revealUser(u.id); }}>${u.name}</a>`
           : html`<${UserCombo} onPick=${uid => assignPeer(p, uid)} placeholder=${T("Assign to a user…")}/>`}</div></div>
-      ${(p.routes || []).length && p.targets.some(t => !isSelfContainedKind(targetType(t))) ? html`<${NetworksBadge} peer=${p}/>` : null}
+      ${(p.routes || []).length && p.targets.some(netsCapable) ? html`<${NetworksBadge} peer=${p}/>` : null}
       ${badgeWithReason(p.unassigned ? "unassigned" : p.status, p.reason)}</div>
     <div class="lbl" style="margin:16px 2px 4px">${T("Connections · {n}", { n: p.targets.length })}</div>
     <div class="pv-deps">${depsOrdered.map(t => {
@@ -899,6 +914,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   const [expDate, setExpDate] = useState(expiryInputVal(peer.ownExpiry || 0));   // this peer's OWN expiry (blank = inherit the subscription's)
   const lim = useLimit(peer.limits);                // the device's own speed limit (docs/LIMITS-PLAN.md §3.4)
   const vol = useVolume(peer.volume);               // …and its own volume limit (§3.5)
+  const caps = useCsqttCaps(live);                  // its streams and connections on csqtt servers (csqtt-owner.js)
   const [tlims, setTlims] = useState({});           // "node|iface" -> a deployment's own limit as staged by its gauge (R7); absent = as stored
   const tlimChanged = t => { const k = tkey(t.node, t.iface); return k in tlims && !limSame(tlims[k], t.limits); };
   const [msg, setMsg] = useState(flash || null); const [busy, setBusy] = useState(false);
@@ -948,7 +964,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     || (expDate !== expiryInputVal(peer.ownExpiry || 0))
     || (live.targets || []).some(ipChangedFor)
     || Object.keys(topts).some(optsChanged)
-    || lim.changed || vol.changed || (live.targets || []).some(tlimChanged);
+    || caps.changed || lim.changed || vol.changed || (live.targets || []).some(tlimChanged);
   const ownerExp = userId ? +(((Store.recon.users || []).find(u => u.id === userId) || {}).expiry || 0) : 0;
   const save = async () => {
     if (anyIpBad) return setMsg({ k: "err", t: T("Each address must be a valid IPv4.") });
@@ -959,6 +975,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     const limits = lim.changed ? lim.take() : undefined;   // the field shows why when it does not parse
     const volume = vol.changed ? vol.take() : undefined;
     if (limits === null || volume === null) return;
+    if (!caps.body) return setMsg({ k: "err", t: caps.errS || caps.errD });
     setBusy(true); setMsg({ k: "work", t: T("saving…") });
     let fails = 0, limErr = "";   // a refused limit keeps the sheet open with the panel's reason (everything else is saved)
     try {
@@ -976,6 +993,10 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
       }
       if (limits || volume) {                        // the device's own speed and volume limits; {} clears one
         const r = await api.peerUpdate({ peer_id: peer.id, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) });
+        if (!r.ok) limErr = srvText(r) || T("A limit wasn't saved.");
+      }
+      if (caps.changed) {
+        const r = await api.peerUpdate({ peer_id: peer.id, ...caps.body });
         if (!r.ok) limErr = srvText(r) || T("A limit wasn't saved.");
       }
       for (const t of (live.targets || peer.targets)) {   // a deployment's own limit: update-target is its only door (R7)
@@ -1138,8 +1159,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   // never sees, and an edit undone on a data-tracked field asks nothing (limits-l5 F14)
   return html`<${Sheet} title=${T("Edit device")} width=${900} onClose=${done} onBack=${child ? done : null} subject=${{ kind: "peer", id: peer.id }}
     dirtyRef=${{ current: _dirty }}
-    foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("label|Connections")}</button>${hasKeyed
-        ? html`<button class="btn btn-ghost" onClick=${() => openPeerNetworks(live)}><${Ic} i="network"/> ${(live.routes || []).length ? T("Networks · {n}", { n: live.routes.length }) : T("Networks")}</button>` : isMobile() ? html`<button class="btn btn-danger m-pdel" onClick=${() => confirmDeletePeer(peer, null, true)}>${T("Delete")}</button>` : null}${fixBtn}${peerBlockBtn(peer)}`, onCancel: done, disabled: busy || !_dirty, title: _dirty ? "" : T("No changes to save"), onAction: save, action: T("Save") })}>
+    foot=${footRow({ left: html`${editable && hasKeyed ? html`<button class="btn btn-ghost" onClick=${() => openPeerConfigs(peer, { child: true })}><${Ic} i="qr"/>QR</button>` : null}<button class="btn btn-ghost" onClick=${() => openAddTarget(peer)}><${Ic} i="copy"/> ${T("label|Connections")}</button><button class="btn btn-ghost" onClick=${() => openPeerNetworks(live)}><${Ic} i="network"/> ${(live.routes || []).length ? T("Networks · {n}", { n: live.routes.length }) : T("Networks")}</button>${fixBtn}${peerBlockBtn(peer)}`, onCancel: done, disabled: busy || !_dirty, title: _dirty ? "" : T("No changes to save"), onAction: save, action: T("Save") })}>
     <${PeerStatusLine} peer=${peer} pos="bar"/>
     <div class="field"><label>${T("col|Title")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input autofocus data-tracked value=${title} maxlength="64" onInput=${e => setTitle(e.target.value)} placeholder=${T("e.g. iPhone, Work laptop")}/></div>
     <div class="field" data-tracked><label>${T("col|User")}</label>
@@ -1156,15 +1176,17 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     <${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="device"
       fallback=${fallbackFor("device", { user_id: userId || null })} gaps=${() => limitGaps(live.targets)}/>
     <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="device" kind="peer" id=${peer.id}/>
+    <${CsqttPeerCaps} peer=${live} caps=${caps}/>
     ${/* ⚠️ Reuses `Switch` and the .toggle-row label shape the panel already uses for a boolean with an explanation
           under it, rather than drawing a new control. The hint is the whole promise in one line, because "private"
           on its own would leave an operator guessing whether it hides the device or only its networks. */""}
     <div class="field"><label class="toggle-row" data-tracked><${Switch} on=${priv} onChange=${v => setPriv(v)}/><span>${T("Private")}</span></label>
       <div class="hint">${T("Only this user's own devices reach it and the networks behind it — not the people they share a group with, and not everyone on the node, whatever the interface allows.")}</div>
+      ${priv && portsOf(live).length ? html`<div class="notice warn portsnote"><${Ic} i="warn"/><span>${T("It has open ports, and those let others in all the same: {list}.", { list: namedFew(portsOf(live).map(r => Store.nodeName(r.node) + " " + r.port)) })}</span></div>` : null}
       ${/* ⚠️ The switch promises "not everyone on the node, whatever the interface allows". On a node too old to enforce,
             or one not reporting now, that promise is not kept and NOTHING said so — and this file's own rule is that
             claiming isolation a box does not have is the one answer worse than no answer. */""}
-      ${(priv ? privateUnenforced(live || peer) : []).map(u => html`<div class="notice warn" key=${"nx" + u.node + (u.iface || "")}>
+      ${(us => html`${us.filter(u => !workHides(u)).map(u => html`<div class="notice warn" key=${"nx" + u.node + (u.iface || "")}>
         <${Ic} i="warn"/><span>${u.why === "old"
           ? T("Not enforced on {node} — it runs an older version, or hasn't reported yet. Devices there still reach this one.", { node: Store.nodeName(u.node) })
           : u.why === "no_user"
@@ -1172,7 +1194,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
           : u.why === "raw"
           ? T("Not enforced over RAW for {iface} on {node} — this server build can't prove which device connected over RAW, so while this one connects over RAW every device there still reaches it.", { iface: u.iface, node: Store.nodeName(u.node) })
           : T("Not enforced for {iface} on {node} — this server build can't prove which address the device has, so every device there still reaches it.",
-              { iface: u.iface, node: Store.nodeName(u.node) })}</span></div>`)}
+              { iface: u.iface, node: Store.nodeName(u.node) })}</span></div>`)}<${WorkNote} ids=${us.filter(workHides).map(u => u.node)}/>`)(priv ? privateUnenforced(live || peer) : [])}
       ${/* ⚠️ THE DIRECTION THAT OPENS SOMETHING. Turning Private OFF hands the device back to whatever its stored share
             says — and for a device that never had one that means everyone on the node, which is invisible from here.
             The ON direction got a warning because consent belongs to the person clicking; so does this one. */""}
@@ -1227,6 +1249,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     </div>
     ${(hasKeyed && !loaded) ? html`<div class="loading"><span class="spin"></span>${T("loading config…")}</div>` : null}
     ${(hasKeyed && loaded && !editable) ? html`<${VaultUnlockPanel}/><div class="notice warn"><${Ic} i="warn"/><span>${T("The client's private key isn't available, so DNS / MTU / routing can't be rebuilt")}${Store.storeConfigs ? "" : T(" (enable store_configs, or edit right after creating)")}${T(". Title and address can still change.")}</span></div>` : null}
+    <${PortsField} pid=${peer.id}/>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
 }
@@ -1251,6 +1274,31 @@ const v4Range = s => {                                        // "a.b.c.d[/n]" �
 };
 const homeClash = list => list.filter(p => { const r = v4Range(p);
   return r && HOME_RANGES.some(h => { const q = v4Range(h); return r[0] <= q[1] && q[0] <= r[1]; }); });
+// "Runs an older version, or hasn't reported" about a server being worked on is that work, not a reason to act on: WorkNote says it.
+const workHides = u => u.why === "old" && !!nodeWork(u.node);
+const NET_WORK_WHY = new Set(["node_too_old", "node_keyless_old", "no_snapshot", "panel_unknown", "resolver_unknown"]);
+// Can the server of this deployment carry the networks behind a device at all, now or after an update? (keyless_net_refusal, the panel's)
+const netsCapable = t => {
+  const kind = targetType(t), nr = (Store.nodes || []).find(x => x.id === t.node) || {};
+  return kind === "csqtt" ? ((nr.csqtt_cfg || {})[t.iface] || {}).line !== "mrtt"
+    : kind === "wdtt" ? NET_FORKS.includes(((nr.wdtt_cfg || {})[t.iface] || {}).fork) : true;
+};
+// The connections that carry a device's networks, one a node, as the panel picks them (_net_target): WireGuard / AmneziaWG first.
+export const netCarriers = ts => [...new Set(ts.map(t => t.node))].map(n => { const l = ts.filter(t => t.node === n);
+  return l.find(t => !isSelfContainedKind(targetType(t))) || l.find(t => t.nets_on) || l.find(netsCapable); }).filter(Boolean);
+// The nodes where a WireGuard connection being added takes the networks over from the csqtt / WDTT one that carries them now.
+export const netsMoving = (have, added) => [...new Set(added.map(c => c.node))].filter(n => netCarriers(have.filter(t => t.node === n)).some(t => isSelfContainedKind(targetType(t)) && t.nets_on));
+// What a change of the connections does to the networks: `opens` them to a node where nothing carried them, or takes them from one (`gone`).
+// Another connection there counts only when it carries them as things are: one that waits for an update carries nothing. A removed one
+// counts too when its server only doesn't run at the moment: they would have come back with it.
+export const netsChange = (have, added, removed) => {
+  const row = t => ((Store.stats[t.node] || {})[targetType(t)] || []).find(x => x && x.iface === t.iface) || {};
+  const holds = t => !isSelfContainedKind(targetType(t)) || !!row(t).nets;
+  const sleeps = t => !!row(t).active && row(t).active !== "active" && netsCapable(t);
+  const left = have.filter(t => !removed.includes(t)).concat(added);
+  return { opens: added.some(c => netsCapable(c) && !have.some(t => t.node === c.node && holds(t))),
+           gone: removed.filter(t => (holds(t) || sleeps(t)) && !left.some(c => c.node === t.node && holds(c))) };
+};
 const netPeerName = id => {
   const q = Store.peer(id);
   return q ? ([q.name, q.title].filter(Boolean).join(" / ") || T("an unnamed device")) : T("another device");
@@ -1258,7 +1306,7 @@ const netPeerName = id => {
 // Every reason a network is not carried, in words. The tokens come from the panel (network_subnet_refusal,
 // node_networks) and from the node (network_route_refusal, net_route_install); one missing here falls through
 // to the last line rather than printing a token.
-function netWhy(r, node) {
+export function netWhy(r, node) {
   const v = { p: r.prefix, a: r.addr || "", node: node || "", by: r.by ? netPeerName(r.by) : "" };
   switch (r.why) {
     case "invalid": return T("{p} isn't a network address.", v);
@@ -1271,6 +1319,7 @@ function netWhy(r, node) {
     case "node_lan": return ((Store.nodes || []).find(n => n.name === node) || {}).lan_share === false
       ? T("{node} is already on {p} ({a}), but it keeps its clients off that network. Turn on “Clients can reach it” under Local network on {node} to let them in.", v)
       : T("{node} is already on {p} ({a}), so its clients reach it without a gateway device.", v);
+    case "fleet_subnet":
     case "iface_subnet": return T("{p} overlaps a tunnel subnet on {node} ({a}).", v);
     case "mesh": return T("{p} overlaps a mesh link on {node} ({a}).", v);
     case "node_gateway": return T("{p} contains {a}, the gateway {node} reaches the internet through.", v);
@@ -1280,7 +1329,12 @@ function netWhy(r, node) {
     case "node_too_old": return T("{node} runs a version that can't check a route is safe — update it to carry networks.", v);
     case "no_snapshot": return T("{node} hasn't reported yet; the network waits until it does.", v);
     case "panel_unknown": return T("{node} hasn't finished a sync yet; the network waits.", v);
-    case "self_contained": return T("A turn server connection has no key, so nothing can be routed through it.", v);
+    case "self_contained": return r.addr === "mrtt" ? T("MRTT can't carry home networks yet.")
+      : T("The device's WDTT server ({fork}) can't carry networks. Those of {list} can.", { fork: forkLabel(r.addr || "amurcanov"), list: NET_FORKS.map(forkLabel).join(", ") });
+    case "node_keyless_old": return T("{node} runs a version that can't carry networks through csqtt and WDTT — update it, they won't work without that.", v);
+    case "server_too_old": return /^2\.1\./.test(r.addr || "") ? T("csqtt {a} on {node} can't carry networks, and no update of it will. Switch that server to csqtt 2.6: each of its devices then needs the app for it and a new link.", v)
+      : r.addr ? T("The device's server on {node} (version {a}) can't carry networks. Update it, they won't work without that.", v)
+      : T("The device's server on {node} can't carry networks. Update it, they won't work without that.", v);
     case "taken": return T("{by} already carries {a} on {node} — a network has one device per node.", v);
     case "takes": return T("{by} carries {p} on {node}, and connecting this device there would take it over. Remove that network from this device first, or choose another node.", v);
     case "overlap": return T("{p} overlaps {a}, which this device already lists.", v);
@@ -1583,7 +1637,7 @@ function NetCounts({ t, node }) {
 function NetworksBadge({ peer }) {
   const n = (peer.routes || []).length;
   const blocked = !!(peer.selfDisabled || peer.userDisabled) || peer.status === "expired";
-  const down = blocked || !peer.targets.some(t => !isSelfContainedKind(targetType(t)) && t.online);
+  const down = blocked || !netCarriers(peer.targets).some(t => isSelfContainedKind(targetType(t)) ? t.nets_on : t.online);
   // ⚠️ NO `title`. The caption said what the bubble now says, and better — and a native tooltip on a hover target is the
   // one thing guaranteed to sit on top of the bubble it competes with. Everything it carried (the prefixes, and the
   // blocked / offline caveats) is a line in `ReachedByBody`.
@@ -1625,7 +1679,8 @@ function NetworksSheet({ pid }) {
   const shareDraftKey = shareKey(share);
   const shareStoredKey = stored.length ? shareKey(shareOf(peer.share)) : "";
   const shareDirty = want.length > 0 && shareDraftKey !== shareStoredKey;
-  const nodes = [...new Set((peer.targets || []).filter(t => !isSelfContainedKind(targetType(t))).map(t => Store.nodeName(t.node)))];
+  const nodes = [...new Set((peer.targets || []).filter(netsCapable).map(t => Store.nodeName(t.node)))];
+  const works = (peer.targets || []).map(t => nodeWork(t.node)).join();      // the report is asked again as the work on a server ends
   const reqKey = wantKey + "|" + shareDraftKey;                // the draft a report answers — anything else on screen is stale
   useEffect(() => {
     if (!want.length && !stored.length) { setRep(null); return; }
@@ -1640,7 +1695,7 @@ function NetworksSheet({ pid }) {
       }
     }, 350);
     return () => { ok = false; clearTimeout(h); };
-  }, [wantKey, pid, storedKey, shareDraftKey, rk]);
+  }, [wantKey, pid, storedKey, shareDraftKey, rk, works]);
   const refusals = (rep && rep.refusals) || [];
   // Compared NORMALISED: the operator types `172.30.9.9`, the roster stores `172.30.9.9/32`.
   const normKey = (rep && rep.routes && rep._for === wantKey) ? rep.routes.join(",") : wantKey;
@@ -1656,7 +1711,7 @@ function NetworksSheet({ pid }) {
   // access yet" gate does not apply — and for an unassigned private device it fired on every render, greying out Save
   // with its explanation hidden inside the control the private guard replaces. The guard states that case itself now.
   const nobody = want.length > 0 && !owner && !peer.private && share.mode === "chosen" && !draftReaches(Object.keys(share.users), share.groups);
-  const noShare = ((rep && rep.targets) || []).filter(x => x.can_share === false).map(x => Store.nodeName(x.node));
+  const noShare = ((rep && rep.targets) || []).filter(x => x.can_share === false && !nodeWork(x.node)).map(x => Store.nodeName(x.node));
   const clash = homeClash(want);
   const checking = (want.length > 0 || stored.length > 0) && (!rep || rep._key !== reqKey);
   const name = peer.title || (owner ? owner.name : T("Unassigned device"));
@@ -1727,8 +1782,9 @@ function NetworksSheet({ pid }) {
 // Carried and connected is not the same as working: the device behind may never pass a packet on. So the node sends
 // one probe into the network THROUGH this device and says what came back (swg-noded net_probe_run). The panel and the
 // node send tokens; every sentence is here. → [dot, sentence, a second line or null].
-function netProbeSays(v, node) {
-  const r = v.result || {};
+export function netProbeSays(v, node, srv) {
+  // A csqtt / WDTT server has no handshake for the node to read, so of a device that is off it hears only silence
+  const r = srv && !srv.online && (v.result || {}).verdict === "no_answer" ? { ...v.result, verdict: "gateway_offline" } : v.result || {};
   const o = { addr: v.addr, node, port: v.port || "", ms: r.ms, from: r.from || "", dev: r.dev || "", detail: r.detail || "" };
   switch (r.verdict) {
     // Measured on the rig: this device's OWN address on its network answers with forwarding off, so an answer is
@@ -1740,7 +1796,8 @@ function netProbeSays(v, node) {
       : T("The device passed it on, but nothing is at {addr}. Check the address.", o), null];
     case "no_answer": return ["blocked", T("{node} sent it through the device, which is connected, and nothing came back. The device has to pass traffic on to its network and send the answers back — see “Set up the device's side”.", o),
       v.port ? null : T("Some devices ignore pings. If {addr} might, test a port it listens on.", o)];
-    case "gateway_offline": return ["off", T("The device isn't connected to {node}, so nothing reaches {addr} through it.", o), null];
+    case "gateway_offline": if (srv && srv.online) return ["off", T("The device is connected, but nobody can reach its networks yet."), null];   // csqtt: the link's device is there, and no router of it carries them
+      return ["off", T("The device isn't connected to {node}, so nothing reaches {addr} through it.", o), null];
     case "no_route": return ["off", T("{node} doesn't carry this network, so nothing was sent.", o),
       netWhy({ prefix: v.prefix, why: r.why, addr: r.raddr }, node)];
     case "route_elsewhere": return ["off", r.dev ? T("{node} would send {addr} out through {dev}, not through this device, so nothing was sent — clients on this interface can't reach it either.", o)
@@ -1772,11 +1829,11 @@ function netProbeRefused(b, node, addr) {
   }
 }
 
-function NetProbe({ pid, nid, node, nets, restricted }) {
-  const [addr, setAddr] = useState("");
-  const [port, setPort] = useState("");
+// One node's test for this device: armed, polled until it answers — the Networks window and an open port's both drive it.
+function useProbe(pid, nid) {
   const [test, setTest] = useState(null);       // the panel's view of the latest test on this node
   const [msg, setMsg] = useState(null);          // why a test was not armed, as lines
+  const mineId = useRef("");                     // the test this window started
   const pending = !!test && test.state === "pending";
   useEffect(() => {                              // a test still running, or just answered, when the sheet opens
     let ok = true;
@@ -1800,21 +1857,30 @@ function NetProbe({ pid, nid, node, nets, restricted }) {
     }, 1500);
     return () => { ok = false; clearInterval(h); };
   }, [pending, test && test.id]);
-  const run = async () => {
-    const a = addr.trim();
+  const arm = async (a, port) => {
+    const node = Store.nodeName(nid);
     setMsg(null);
     try {
-      const r = await api.peerNetworkProbe({ peer_id: pid, node: nid, addr: a, ...(port.trim() ? { port: port.trim() } : {}) });
-      if (r && r.ok) { setTest(r.data); return; }
+      const r = await api.peerNetworkProbe({ peer_id: pid, node: nid, addr: a, ...(port ? { port } : {}) });
+      if (r && r.ok) { mineId.current = r.data.id; setTest(r.data); return; }
       // ⚠️ A refused attempt clears the last answer. Left on screen, "nothing is at 192.168.50.99" sat directly above
       // "192.168.1.1 isn't in a network…" and read as the new address's result — seen in the real sheet, not predicted.
       if (!(r && r.why === "busy")) setTest(null);
       setMsg(r && r.why ? netProbeRefused(r, node, a) : [srvText(r) || T("Couldn't start the test.")]);
     } catch (e) { setTest(null); setMsg([T("Couldn't start the test.")]); }
   };
+  return { test, pending, msg, arm, mineId };
+}
+
+function NetProbe({ pid, nid, node, nets, restricted, srv }) {
+  const [addr, setAddr] = useState("");
+  const [port, setPort] = useState("");
+  const { test: last, pending, msg, arm, mineId } = useProbe(pid, nid);
+  const test = last && (last.id === mineId.current || !portOwn(pid, nid).some(a => a.slice(1).includes(last.addr))) ? last : null;     // an open port's test of the device itself is no answer about a network
+  const run = () => arm(addr.trim(), port.trim());
   // The sheet turns Enter into Save unless an input owns the key (data-enter="self"): here Enter runs the test.
   const key = e => { if (e.key === "Enter") { e.preventDefault(); if (!pending && addr.trim()) run(); } };
-  const says = test && !pending ? netProbeSays(test, node) : null;
+  const says = test && !pending ? netProbeSays(test, node, srv) : null;
   return html`<div class="netprobe">
     <div class="netprobe-h">${T("Test that the network answers — {node} sends it through this device:", { node })}</div>
     ${restricted ? html`<div class="hint">${T("It's sent by {node} itself, so it answers the same whoever this is shared with.", { node })}</div>` : null}
@@ -1830,6 +1896,210 @@ function NetProbe({ pid, nid, node, nets, restricted }) {
     ${says && says[2] ? html`<div class="netwhy">${says[2]}</div>` : null}
     ${msg ? msg.map(m => html`<div class="netwhy">${m}</div>`) : null}
   </div>`;
+}
+
+// ── OPEN PORTS (docs/PORT-FORWARD-1814-DESIGN.md): a port of a server that leads to this device, or to an address in a network behind it ──
+// The rows come from /api/peers/forwards while a sheet that shows them is open, never on the 5 s poll. The server that does the
+// work is the one that says how a port stands, so the window stays open after «Open port» and shows its answer.
+function usePorts(pid, on) {
+  const [d, setD] = useState(null);
+  const load = async () => {
+    try { const r = await api.peerForwards({ peer_id: pid }); if (r && r.ok) { setD(r.data); return r.data; } } catch (_) { /* the next tick asks again */ }
+  };
+  useEffect(() => { if (!on) return; load(); const h = setInterval(() => { if (document.visibilityState !== "hidden") load(); }, 3000); return () => clearInterval(h); }, [pid, on]);
+  return [d, load];
+}
+const portKey = r => r.node + "|" + r.port + "|" + r.proto;
+const PORT_PROTO = { tcp: "TCP", udp: "UDP", both: "TCP + UDP" };   // i18n-keys: protocol names
+const portTo = (r, d) => html`${r.to || (r.iface && (((d.nodes.find(n => n.node === r.node) || {}).conns || []).find(c => c[0] === r.iface) || [])[1]) || r.iface || T("this device")}<wbr/>:${r.to_port}`;   // on a phone it breaks before the port, never inside it
+
+// What usually answers on this port of the computer — only the ones that are guessed at once they are open to everyone.
+export const portRisk = p => ({ 22: "SSH", 23: "Telnet", 139: T("shared folders"), 445: T("shared folders"), 1433: T("a database"), 3306: T("a database"),
+  5432: T("a database"), 6379: T("a database"), 27017: T("a database"), 3389: T("remote desktop"), 5900: T("remote desktop"),
+  21118: T("remote desktop") })[p] || "";
+
+// The device's connections on a server, [[interface, address, …]], WireGuard / AmneziaWG first (the panel's _fwd_conns): with two, the
+// window lets you choose which one a port leads to. A csqtt / WDTT one has every address its server gave it, and none before it first connects.
+const portOwn = (pid, node) => (((Store.peer(pid) || {}).targets) || []).filter(t => t.node === node && (t.ip || isSelfContainedKind(targetType(t))))
+  .sort((a, b) => isSelfContainedKind(targetType(a)) - isSelfContainedKind(targetType(b)))
+  .map(t => [t.iface, ...tgtIps(t), ...(t.raw_ip ? [String(t.raw_ip).split("/")[0]] : [])]);
+
+// → [dot, sentence, amber?] for one row. «Open on this server»: a hosting firewall, or a forward someone made by hand there, is
+// out of the panel's sight — the hint in the window says to try it from outside.
+// Programs of ours the node names by their file; the panel names the rest of ours itself (st "own").
+const portOurs = by => ({ "swg-panel-server": T("the panel"), "swg-sub": T("the subscription page"), "swg-relay": T("the relay") })[by] || "";
+
+// What the work on a server causes by itself (an update, a re-install…): said as that, in place of the warning.
+const PORT_WORK = new Set(["offline", "old", "down", "no_route", "no_addr", "not_carried", "failed", "opening"]);
+
+export function portSays(r) {
+  const ours = r.st === "own" || r.st === "taken" ? portOurs(r.by) : "";
+  const o = { node: Store.nodeName(r.node), port: r.port, by: ours || (r.by && r.by.error ? srvText(r.by) : r.by) || "", addr: r.to || "" };
+  const mirs = (l, say) => (l = (l || []).filter(n => !nodeWork(n))).length ? " " + say(namedFew(l.map(n => Store.nodeName(n)))) : "";
+  const mir = mirs(r.mirror, nodes => T("On the failover node {nodes} it is not open.", { nodes })) + mirs(r.mirror_open, nodes => T("On the failover node {nodes} it is open.", { nodes }))
+    + mirs(r.mirror_off, nodes => T("The failover node {nodes} isn't syncing, so how the port stands there isn't known.", { nodes }));
+  const work = PORT_WORK.has(r.st) && workSays((Store.nodes || []).find(n => n.id === r.node));
+  if (work) return ["off", work + mir, !!mir];
+  switch (r.st) {
+    case "open": return r.src === "any" ? ["on", T("Open on the server to anyone on the internet.") + mir, true]
+      : ["on", T("Open on the server for {who}.", { who: namedFew(r.src || []) }) + mir, !!mir];
+    case "own": case "taken": return ["blocked", (r.st === "own" || ours ? T("Closed: port {port} on {node} is used by {by}. Choose another port.", o)
+      : r.by ? T("Closed: port {port} on {node} is used by {by}. Free it, and the port opens within a minute, or choose another.", o)
+      : T("Closed: port {port} on {node} is used by another program. Free it, and the port opens within a minute, or choose another.", o)) + mir, true];
+    case "failed": return ["blocked", T("Closed: {node} couldn't open it. Its log says why.", o) + mir, true];
+    case "down": return ["blocked", T("Closed: the device's interface on {node} is not running.", o) + mir, true];
+    case "no_route": return ["blocked", T("Closed: {node} can't reach {addr} through this device now. See Networks.", o) + mir, true];
+    case "cut": return ["off", T("Closed while the device is blocked, expired or out of traffic.") + mir, !!mir];
+    case "no_conn": return ["blocked", T("Closed: the connection this port led to was removed from {node}. Choose another one.", o) + mir, true];
+    case "bad": return ["blocked", T("Closed: this entry is damaged. Close the port and open it again."), true];
+    case "no_addr": return ["off", T("Closed until the device connects: it gets its address then.") + mir, !!mir];
+    case "two_tunnels": return ["blocked", T("Closed: the device has an address in each of two tunnels on {node}, and this version of WDTT can't say which one it is on. Update WDTT on {node}.", o) + mir, true];
+    case "not_carried": return ["blocked", T("Closed: this device doesn't carry {addr} on {node} now. See Networks.", o), true];
+    case "dup": return ["blocked", T("Closed: port {port} on {node} already leads to {by}.", o), true];
+    case "old": case "bridge": return ["blocked", portNodeWhy(r.st, o.node), true];
+    case "offline": return ["blocked", T("{node} isn't syncing: until it does, the port stays there as it was, unless the server was restarted.", o) + mir, true];
+    default: return ["off", T("{node} picks this up in a few seconds.", o) + mir, false];
+  }
+}
+const portNodeWhy = (why, node) => why === "offline" ? T("{v1} hasn't reported to this panel yet. Try again once it's online.", { v1: node })
+  : why === "bridge" ? T("{v1} runs in Docker without host networking: Docker gives out its ports, so none can be opened from here.", { v1: node })
+  : why === "old" ? T("{v1} runs an older version that can't open ports. Update it.", { v1: node }) : "";
+
+// The section in Edit device, under its connections.
+function PortsField({ pid }) {
+  const [d] = usePorts(pid, true);
+  const rows = (d && d.rows) || [];
+  return html`<div class="field"><label>${T("Open ports")}</label>
+    ${rows.length ? html`<div class="ports">${rows.map(r => { const s = portSays(r); return html`<div class="portrow" key=${portKey(r)}>
+      <span class=${"condot " + s[0]}></span>
+      <div class="portway"><span style=${"color:" + (Store.nodeColor(r.node) || "var(--ink)")}>${Store.nodeName(r.node)}</span><span>${T("port {port}", { port: r.port })}</span><span class="faint">${PORT_PROTO[r.proto]}</span><span class="portto"><${Ic} i="arrow"/><span class="mono">${portTo(r, d)}</span></span></div>
+      <button type="button" class="btn btn-ghost btn-mini" onClick=${() => openPort(pid, r)}>${T("Edit")}</button>
+      <div class=${"portsay" + (s[2] ? " warn" : "")}>${s[1]}</div></div>`; })}</div>` : null}
+    <button type="button" class="btn btn-ghost btn-mini" disabled=${!d} onClick=${() => openPort(pid, null)}><${Ic} i="plus"/> ${T("Open port")}</button>
+    <div class="hint">${T("A connection to a port of the server arrives at this device, or at an address in a network behind it. Whoever connects needs no VPN.")}</div></div>`;
+}
+
+function openPort(pid, row) { pushModal(html`<${PortSheet} pid=${pid} row=${row}/>`); }
+
+function PortSheet({ pid, row }) {
+  useStore();
+  const [d, load] = usePorts(pid, true);
+  const [was, setWas] = useState(row);                        // the stored row this window edits; null = a new one
+  const blank = { node: "", port: "", proto: "tcp", net: false, own: "", to: "", to_port: "", any: false, src: "" };
+  const from = r => r ? { node: r.node, port: String(r.port), proto: r.proto, net: !!r.to, own: r.iface || "", to: r.to || "", to_port: String(r.to_port),
+    any: r.src === "any", src: Array.isArray(r.src) ? r.src.join(", ") : "" } : blank;
+  const [f, setF] = useState(() => from(row));
+  const [err, setErr] = useState(null);                       // {field, text}
+  const [busy, setBusy] = useState(false);
+  const [gone, setGone] = useState(false);                    // closed: this window goes, once the question above it has
+  useEffect(() => { if (!gone) return; dirtyRef.current = false; const h = setTimeout(closeModal, 50); return () => clearTimeout(h); }, [gone]);
+  const dirtyRef = useRef(false), cleanRef = useRef(null), closeRef = useRef(null), first = useRef("");
+  const set = o => { setErr(null); setF(x => ({ ...x, ...o })); };
+  const nodes = (d && d.nodes) || [];
+  if (!first.current) first.current = (nodes.find(n => !n.why) || nodes[0] || {}).node || "";     // once: a later answer must not move the form to another server
+  const nid = f.node || first.current;
+  const here = nodes.find(n => n.node === nid) || { why: "", nets: [], via: "", conns: [], at: "" };
+  const owns = portOwn(pid, nid).map(a => here.conns.find(c => c[0] === a[0]) || a), own = f.own || (owns[0] || [""])[0];      // a connection that is gone stays named: nothing is chosen for the operator
+  const lost = !f.net && !!own && !owns.some(a => a[0] === own), pickOwn = owns.length > 1 || lost;
+  const conn = here.conns.find(c => c[0] === own) || [];
+  const name = Store.nodeName(nid);
+  const dirty = JSON.stringify(f) !== JSON.stringify(from(was));
+  dirtyRef.current = dirty;
+  const live = was && ((d && d.rows) || []).find(r => portKey(r) === portKey(was));
+  const says = live ? portSays(live) : null;
+  const risk = portRisk(+f.to_port);
+  const wasKey = was ? { node: was.node, port: was.port, proto: was.proto, iface: was.iface || "", to: was.to || "", to_port: was.to_port, src: was.src } : null;   // the whole row: the panel refuses when it has changed since
+  const send = async () => {
+    setBusy(true); setErr(null);
+    const next = { node: nid, port: f.port.trim(), proto: f.proto, iface: !f.net && owns.length > 1 ? own : "", to: f.net ? f.to.trim() : "", to_port: f.to_port.trim(),
+      src: f.any ? "any" : f.src.split(/[\s,;]+/).filter(Boolean) };
+    if (f.net && !next.to) { setBusy(false); setErr({ field: "to", text: T("Enter the address of the computer behind this device.") }); return; }
+    if (lost) { setBusy(false); setErr({ field: "to", text: T("Closed: the connection this port led to was removed from {node}. Choose another one.", { node: name }) }); return; }
+    const mine = l => (l || []).find(x => x.node === nid && x.port === +next.port && x.proto === next.proto);
+    const saved = k => { setWas(k); setF(from(k)); if (cleanRef.current) cleanRef.current(); load(); Store.poll(); };
+    try {
+      const r = await api.peerUpdate({ peer_id: pid, forward: { was: wasKey, row: next } });
+      const kept = r && r.ok && mine((r.data || {}).forwards);
+      if (kept) saved(kept);
+      else setErr({ field: (r && r.field) || "", text: srvText(r) || T("The port wasn't saved.") });
+    } catch (_) {                                              // it may have been saved all the same: sent again, the panel takes it as done
+      setErr({ field: "", text: was ? T("The panel didn't answer, so this may not be saved. Press Save again.") : T("The panel didn't answer. Check the connection and try again.") });
+    }
+    finally { setBusy(false); }
+  };
+  const away = !!live && live.st === "offline";
+  const shut = () => pushModal(html`<${ConfirmSheet} title=${T("Close port {port}?", { port: was.port })} confirmLabel=${T("Close port")} danger=${true}
+    body=${away ? T("{node} isn't syncing: the port closes there once it does.", { node: Store.nodeName(was.node) }) : T("Connections open through it now are cut within a few seconds.")}
+    onConfirm=${async () => {
+      let r; try { r = await api.peerUpdate({ peer_id: pid, forward: { was: wasKey, row: null } }); } catch (_) { r = null; }
+      if (r && r.ok) { toast(away ? T("The port closes once {node} syncs.", { node: Store.nodeName(was.node) }) : T("Port closed."), "ok"); setGone(true); Store.poll(); }
+      else toast(srvText(r) || T("The panel didn't answer. The port may still be open."), "err");
+    }}/>`);
+  const pick = (opts, on, fn, label) => html`<div class="dpsw netsw" role="radiogroup" aria-label=${label}>${opts.map(([k, w]) => html`<button type="button" role="radio" disabled=${busy}
+    aria-checked=${on === k} class=${on === k ? "on" : ""} onClick=${() => fn(k)}>${w}</button>`)}</div>`;
+  const bad = k => err && err.field === k ? " bad" : "";
+  const say = (...ks) => err && ks.includes(err.field) ? html`<div class="formmsg err portmsg">${err.text}</div>` : null;
+  return html`<${Sheet} title=${was ? T("Port {port} · {node}", { port: was.port, node: Store.nodeName(was.node) }) : T("Open port")} width=${620} dirtyRef=${dirtyRef} cleanRef=${cleanRef} closeRef=${closeRef}
+    subject=${{ kind: "peer", id: pid }}
+    foot=${html`<${Fragment}>${was ? html`<button class="btn btn-danger" disabled=${busy} onClick=${shut}>${T("Close port")}</button>` : null}<span class="grow"></span>
+      <button class="btn btn-ghost btn-dismiss" onClick=${() => (closeRef.current ? closeRef.current() : closeModal())}>${was && !dirty ? T("Close") : T("Cancel")}</button>
+      ${was && !dirty ? null : html`<button class="btn btn-primary" disabled=${busy || !d || !!here.why || !f.port.trim() || !f.to_port.trim()} onClick=${send}>${busy ? T("saving…") : was ? T("Save") : T("Open port")}</button>`}<//>`}>
+    ${says ? html`<div class=${"portlive" + (says[2] ? " warn" : "")}><span class=${"condot " + says[0]}></span><span>${says[1]}</span></div>` : null}
+    <div class="field portfield" data-tracked><label>${T("Port on the server")}</label>
+      ${nodes.length > 1 ? pick(nodes.map(n => [n.node, Store.nodeName(n.node)]), nid, k => set({ node: k, own: was && was.node === k ? was.iface || "" : "" }), T("Node")) : null}
+      <div class="portline"><span class="portat"><span style=${"color:" + (Store.nodeColor(nid) || "var(--ink)")}>${name}</span><span class="mono faint">${here.at}</span></span>
+        <input disabled=${busy} class=${"mono portnum" + bad("port")} value=${f.port} inputmode="numeric" placeholder="8081" aria-label=${T("Port on the server")} autofocus=${!was} onInput=${e => set({ port: e.target.value })}/>
+        ${pick([["tcp", "TCP"], ["udp", "UDP"], ["both", T("Both")]], f.proto, k => set({ proto: k }), T("Protocol"))}</div>
+      ${say("port", "node", "proto")}
+      ${here.why && here.why !== "bridge" && nodeWork(nid) ? html`<${WorkNote} ids=${[nid]}/>` : here.why ? html`<div class="notice warn"><${Ic} i="warn"/><span>${portNodeWhy(here.why, name)}</span></div>`
+        : (here.miss || []).length ? html`<div class="hint">${T("The port doesn't answer at {addrs}: it is open only on the addresses of the server's main network card.", { addrs: namedFew(here.miss) })}</div>` : null}</div>
+    <div class="field portfield" data-tracked><label>${T("Where it leads")}</label>
+      ${pick([[false, T("To this device")], [true, T("To an address behind it")]], f.net, k => set({ net: k }), T("Where it leads"))}
+      <div class="portline">${f.net ? html`<input disabled=${busy} class=${"mono" + bad("to")} value=${f.to} placeholder=${(here.nets[0] || "192.168.1.0/24").replace(/\.\d+\/\d+$/, ".10")} aria-label=${T("Address")} autocomplete="off" spellcheck="false" onInput=${e => set({ to: e.target.value })}/>`
+        : pickOwn ? pick(owns.map(a => [a[0], a[1] ? a[0] + " · " + a[1] : a[0]]), own, k => set({ own: k }), T("Connection"))
+        : html`<span class="portat mono">${(owns[0] || [])[1] || (owns.length ? T("val|auto IP") : "")}</span>`}
+        <input disabled=${busy} class=${"mono portnum" + bad("to_port")} value=${f.to_port} inputmode="numeric" placeholder="80" aria-label=${T("Port on the computer")} onInput=${e => set({ to_port: e.target.value })}/></div>
+      ${say("to", "to_port")}
+      ${f.net ? html`<div class="hint">${d && !here.nets.length ? T("This device carries no network on {node}. Add one in Networks first.", { node: name })
+        : T("Give the computer this address for good in its router, or one day the port leads to another device.")}</div>`
+        : owns.length > 1 ? html`<div class="hint">${T("This device has several connections to {node}. Choose the one it uses: the port leads to that one only.", { node: name })}</div>` : null}
+      ${!f.net && conn[3] && conn[3].many && conn[1] ? html`<div class="hint">${T("This link is on several devices. The port leads to the one that has {ip} now.", { ip: conn[1] })}</div>` : null}
+      ${conn[3] && conn[3].raw_out ? html`<div class="hint">${netRawOut()}</div>` : null}</div>
+    <div class="field portfield" data-tracked><label>${T("Who may connect")}</label>
+      ${pick([[false, T("Only these addresses")], [true, T("Anyone on the internet")]], f.any, k => set({ any: k }), T("Who may connect"))}
+      ${f.any ? html`<div class="notice warn"><${Ic} i="warn"/><span>${risk ? html`<b>${T("Port {port} is usually {what}.", { port: f.to_port.trim(), what: risk })}</b> ` : null}${
+          T("Programs all over the internet look for open ports and guess passwords. Let in only the addresses you need; another port number on the server doesn't protect.")}</span></div>`
+        : html`<input disabled=${busy} class=${"mono" + bad("src")} value=${f.src} placeholder="198.51.100.7, 203.0.113.0/28" aria-label=${T("Only these addresses")} autocomplete="off" spellcheck="false" onInput=${e => set({ src: e.target.value })}/>
+          <div class="hint">${T("IPv4 addresses or networks, separated by commas: the public address of the place they connect from.")}</div>`}
+      ${say("src", "")}</div>
+    <div class="field"><div class="hint">${T("The computer sees the connection coming from the server, not the visitor's own address. If the hosting has a firewall of its own, open the port there too: the panel can't. IPv4 only.")}</div></div>
+    ${was && !dirty && live && live.st === "open" ? html`<${PortProbe} pid=${pid} row=${was} at=${here.at} conn=${here.conns.find(c => c[0] === (was.to ? here.via : was.iface)) || here.conns[0] || []}/>` : null}
+  <//>`;
+}
+
+// «Test from the node» for one port: the same test as in Networks, to the row's own address and port. The node sends it from the
+// address a visitor's connection arrives from, so it proves the way from the server to the computer.
+function PortProbe({ pid, row, at, conn }) {
+  const node = Store.nodeName(row.node), net = !!row.to, addr = row.to || conn[1], sub = conn[2], port = row.proto === "udp" ? null : row.to_port;
+  const { test, pending, msg, arm } = useProbe(pid, row.node);
+  const [how, setHow] = useState(false);
+  const mine = test && test.addr === addr && (test.port || null) === port ? test : null;
+  const got = mine && mine.state !== "pending" ? (mine.result || {}).verdict : "", srv = conn[3];
+  const v = got === "no_answer" && srv && !srv.online ? "gateway_offline" : got;
+  const o = { node, addr, port: port || "" };
+  const says = !v ? null
+    : v === "answered" ? ["on", port ? T("{addr}:{port} answered through {node}.", o) : T("{addr} answered a ping through {node}. A UDP port itself can't be tested.", o)]
+    : v === "refused_port" ? ["blocked", T("{node} reaches {addr}, but nothing there listens on port {port}. Start the program, or correct the port.", o)]
+    : v === "no_answer" && net ? ["blocked", T("{node} sent it through the device, which is connected, and {addr} didn't answer. Most often the router doesn't let connections from the tunnel into its network: a Keenetic needs a “Permit” rule for this connection.", o)]
+    : v === "no_answer" && srv ? ["blocked", T("{node} reaches the device, but it didn't answer. A firewall on it may be blocking connections from the tunnel.", o)]
+    : v === "no_answer" ? ["blocked", T("{node} reaches the device, but it didn't answer. A firewall on it may be blocking connections from the tunnel, or AllowedIPs in its config leave out the tunnel's network {sub}.", { ...o, sub })]
+    : netProbeSays(mine, node, srv);
+  return html`<div class="field portfield" data-tracked><label>${T("Connection test")}</label><div class="netprobe">
+    <button type="button" class="btn btn-ghost" disabled=${pending} onClick=${() => arm(addr, port ? String(port) : "")}>${pending ? T("testing…") : T("Test from the node")}</button>
+    ${says ? html`<div class=${"netgw t-" + says[0]}><span class=${"condot " + says[0]}></span><span>${says[1]}</span></div>` : null}
+    ${msg ? msg.map(m => html`<div class="netwhy">${m}</div>`) : null}
+    ${net && says && says[0] !== "on" ? html`<${Disclosure} title=${T("Set up the device's side")} open=${how} onToggle=${() => setHow(x => !x)}>${conn[3] ? html`<${NetServerSetup} s=${conn[3]} address=${conn[1]}/>` : html`<${NetSetup} sub=${sub || "<tunnel-subnet>"}/>`}<//>` : null}
+    <div class="hint">${T("This tests the way from the server to the computer. To check the rest, connect to {at} from outside.", { at: (at || node) + ":" + row.port })}</div></div></div>`;
 }
 
 // ── the far side, per kind of device (docs/NETWORKS-PLAN.md §18) ────────────────────────────────────────────────────────
@@ -1917,6 +2187,56 @@ function NetSetup({ sub }) {
   </div>`;
 }
 
+// The device's side of a csqtt / WDTT connection: there is no config of its own to change, only the router's firewall. ⚠️ Nothing to fill in:
+// csq-socks hears the networks from the server, and the OpenWrt command finds the tunnel by the address this server gave the device.
+// ⚠️ A FORWARDING OPENS THE HOME TO THE WHOLE ZONE, so it is made only from a zone the tunnel has to itself: with the internet's card in it
+// the home would be open to the internet. One section a zone: a second tunnel on the same router must not take the first one's.
+export const openLanCmd = addr => [`d=$(ip -o -4 addr | awk '{split($4,a,"/")} a[1]=="${addr}"{print $2; exit}')`,   // i18n-keys: shell commands, not prose
+  'z=$(fw4 -q device "$d" 2>/dev/null)',   // i18n-keys: shell commands, not prose
+  's=swg_$(echo "$z" | tr -c "A-Za-z0-9\\n" _)_lan',   // i18n-keys: shell commands, not prose
+  'if [ -z "$d" ]; then', '  echo "' + T("The tunnel {addr} is not up on this router. Connect it, then copy the command from the panel again.", { addr }) + '"',   // i18n-keys: shell commands, not prose
+  'elif [ -z "$z" ]; then', '  echo "' + T("The tunnel is not in the firewall, nothing was changed.") + '"',   // i18n-keys: shell commands, not prose
+  'elif [ "$z" = lan ]; then', '  echo "' + T("The tunnel is already in the zone lan, nothing to change.") + '"',   // i18n-keys: shell commands, not prose
+  'elif [ "$z" = wan ] || [ "$(fw4 -q zone "$z" | sort -u)" != "$d" ]; then',   // i18n-keys: shell commands, not prose
+  '  echo "' + T("Other connections are in the tunnel's firewall zone too, so nothing was changed. Give the tunnel a zone of its own, then run this again.") + '"',   // i18n-keys: shell commands, not prose
+  "else", "  uci set firewall.$s=forwarding", '  uci set firewall.$s.src="$z"', "  uci set firewall.$s.dest=lan",   // i18n-keys: shell commands, not prose
+  "  uci commit firewall", "  service firewall reload", '  echo "' + T("Done: the home network is open to the tunnel.") + '"', "fi"].join("\n");   // i18n-keys: shell commands, not prose
+
+function NetServerSetup({ s, address }) {
+  const [kind, setKind] = useState("openwrt");
+  const on = "csq-socks set -networks on", off = "csq-socks set -networks off";   // i18n-keys: shell commands
+  const box = c => html`<div class="netsnip"><pre class="mono nixblock">${c}</pre><button type="button" class="btn btn-ghost btn-mini" onClick=${() => copy(c)}><${Ic} i="copy"/> ${T("Copy")}</button></div>`;
+  if (s.kind === "csqtt") return html`<div class="netsetup">
+    <div class="hint">${T("On the router with csq-socks run one command over SSH. The server tells the router the rest by itself, and it needn't be repeated when the networks change.")}</div>
+    ${box(on)}
+    <div class="hint">${T("Only the networks set in this device's Networks window are opened. To close them again: {cmd}.", { cmd: off })}</div></div>`;
+  return html`<div class="netsetup">
+    <div class="hint">${T("The router has to let connections from the tunnel into its home network. Where does the program that connects to this server run?")}</div>
+    <div class="dpsw netsw" role="radiogroup" aria-label=${T("Where the tunnel runs")}>${[["openwrt", T("OpenWrt router")], ["keenetic", "Keenetic"]].map(([k, label]) => html`<button type="button" role="radio"
+      aria-checked=${kind === k} class=${kind === k ? "on" : ""} onClick=${() => setKind(k)}>${label}</button>`)}</div>
+    ${kind === "keenetic" ? html`<div class="hint">${T("Network Rules → Firewall → IPv4 → Add rule: Interface: the tunnel's connection, Action “Permit”, Source and Destination “Any”, Protocol “IPV4”. Save. The tunnel blocks incoming traffic until it has this rule.")}</div>`
+      : !address ? html`<div class="hint">${T("Connect the router to this server first: the command appears here once it has an address.")}</div>`
+      : html`<div class="hint">${T("Paste it on the router (OpenWrt 22.03 or newer) over SSH as it is, nothing needs changing.")}</div>
+        ${box(openLanCmd(address))}
+        <div class="hint">${T("It stays after a reboot.")}</div>`}</div>`;
+}
+
+const netRawOut = () => T("On this server it works only while the device's app connects in WireGuard mode, not in RAW.");
+
+// Is the router there, and does it carry them? csqtt says which device does; WDTT has no word for it, so only the test can tell.
+function NetServerState({ s, node, blocked }) {
+  const line = (on, text, tail) => html`<div class=${"netgw" + (on ? " on" : "")}><span class=${"condot " + (on ? "on" : "off")}></span><span>${text}</span>${tail || null}</div>`;
+  const rate = rateCell(s.rx_speed, s.tx_speed);
+  if (blocked) return null;
+  if (s.off) return line(false, T("The device's server on {node} is stopped, so nothing reaches these networks until it runs again.", { node }));
+  if (!s.online) return line(false, T("The device is offline, so nothing reaches these networks until it reconnects."));
+  if (s.kind === "csqtt" && s.can && s.by) return line(true, T("The router carries these networks, traffic through it:"), rate);
+  if (s.kind === "wdtt" && s.can) return html`${line(true, T("The device is connected — traffic through it:"), rate)}
+    <div class="netwhy">${T("Whether the router is set up can't be seen from here. “Connection test” shows whether traffic reaches the home network.")}${s.raw_out ? " " + netRawOut() : ""}</div>`;
+  return html`${line(true, T("The device is connected, but nobody can reach its networks yet."))}
+    ${s.can ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("Only a router with OpenWrt and csq-socks 1.3.0 or newer can carry networks; a phone or a computer can't. If this is such a router, allow it once, as described below.")}</span></div>` : null}`;
+}
+
 // The device's own routing on this node, as a VALUE on the node's line: the config's AllowedIPs, what it means on hover, and
 // the gear that opens the same per-deployment settings as Edit device's. ⚠️ A full tunnel was a yellow warning box on every
 // gateway, and it is the normal setup for a phone — it read as "something needs your attention". Only a config that leaves
@@ -1951,7 +2271,7 @@ function NetRouting({ t, node, sub, pid, onSaved }) {
   const says = g.no_return
     ? T("This device's config doesn't route {subnet}, so its answers to clients leave through its own internet connection and never arrive. Add {subnet} with the gear, then re-import its config.", { subnet: sub })
     : g.full_tunnel
-      ? T("This device's config sends all its traffic into the tunnel — the usual setup for a phone or laptop. On a router it means every device behind it browses the internet through {node} too; to carry only its networks, set the routing to {subnet}.", { node, subnet: sub })
+      ? T("This device's config sends all its traffic into the tunnel — the usual setup for a phone or laptop.") + " " + T("To carry only this device's networks, set the routing to {subnet}.", { subnet: sub })
       : T("This device's config sends only {allowed} into the tunnel; everything else uses its own internet connection.", { allowed: g.allowed });
   return html`<span class="netroute">
     ${/* left-anchored, not alignRight: only that placement is clamped into the viewport, and on a phone the value sits at the
@@ -1970,12 +2290,15 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
   // who can reach it, whose routing leaves it out, the far-side setup — just not as "carried".
   const active = t.networks.filter(n => n.state === "active" || n.state === "pending");
   const sub = t.subnet || "<tunnel-subnet>";
+  const srv = t.server || null;                          // a csqtt / WDTT device: its server's word stands where the gateway's row does
+  const off = !!(srv && srv.off), waits = off || !!(srv && srv.can && srv.kind === "csqtt" && !srv.by);
   return html`<div class="netnode">
     <div class="netnode-h"><span class="nm" style=${"color:" + (Store.nodeColor(t.node) || "var(--ink)")}>${node}</span><span class="tp">${t.iface}</span>${t.address
         ? html`<span class="tp netaddr" title=${T("This device's address on {node}", { node })}>${t.address}</span>` : null}
       ${t.gateway && t.gateway.allowed != null ? html`<span class="grow"></span><${NetRouting} t=${t} node=${node} sub=${sub} pid=${pid} onSaved=${onSaved}/>` : null}</div>
     ${/* P3 evidence: is the gateway there to carry anything? Its traffic is the device's own and its networks'
           together — wg counts per peer — so it is labelled as traffic THROUGH the device. */""}
+    ${srv ? html`<${NetServerState} s=${srv} node=${node} blocked=${t.networks.some(n => n.why === "blocked")}/>` : null}
     ${t.gateway ? html`<div class=${"netgw" + (t.gateway.online ? " on" : "")}>
       <span class=${"condot " + (t.gateway.online ? "on" : "off")}></span>
       <span>${!t.gateway.reported ? T("{node} doesn't list this device yet.", { node })
@@ -1988,21 +2311,27 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
           above, with its meaning on hover and the gear to change it. */""}
     ${t.gateway && t.gateway.no_return ? html`<div class="notice warn"><${Ic} i="warn"/><span>${
         T("This device's config for {node} doesn't route {subnet}, so its answers to clients leave through its own internet connection and never arrive. Add {subnet} to its routing with the gear above and re-import its config.", { node, subnet: sub })}</span></div>` : null}
+    ${/* What a router with that routing needs for the devices behind it; to a phone it says nothing wrong. WireGuard / AmneziaWG alone
+          have a gateway row. */""}
+    ${t.gateway && t.gateway.full_tunnel ? html`<div class="hint netnat">${
+        T("Turn on NAT (masquerading) for this tunnel on the router, otherwise devices behind it have no internet through {node}, or bypass blocking and routing.", { node })}</div>` : null}
     <div class="netlist">${t.networks.map(n => html`<span class=${"nettag s-" + n.state}><span class="mono">${n.prefix}</span><em>${
-      n.state === "active" ? T("carried")
+      waits && stored.includes(n.prefix) && (n.state === "active" || n.state === "pending") ? (off ? T("waiting for the server") : T("waiting for the router"))
+      : n.state === "active" ? (srv && srv.kind === "wdtt" ? T("server ready") : T("carried"))
       : n.state === "pending" ? (stored.includes(n.prefix) ? T("waiting for {node}", { node }) : T("carried once saved"))
       : n.state === "refused_by_node" ? T("refused by the node") : T("not carried")}</em></span>`)}
-      ${active.length ? html`<span class="grow"></span><${NetCounts} t=${t} node=${node}/>` : null}</div>
+      ${active.length && !waits ? html`<span class="grow"></span><${NetCounts} t=${t} node=${node}/>` : null}</div>
     ${/* A restriction the node could not apply is not a number — nobody reaches the networks there, so it stays a line. */""}
     ${t.share && t.share.node && t.share.node.ok === false ? html`<div class="netref"><div><${Ic} i="warn"/><span>${T("{node} couldn't apply the restriction, so nobody reaches these networks there until it can: {detail}",
         { node, detail: t.share.node.detail || t.share.node.why || "" })}</span></div></div>` : null}
-    ${t.networks.some(n => n.state === "pending" && stored.includes(n.prefix))
+    ${!waits && t.networks.some(n => n.state === "pending" && stored.includes(n.prefix))
       ? html`<div class="netwhy">${T("{node} hasn't routed it yet — it does on its next sync, usually within a minute.", { node })}</div>` : null}
     ${/* One line per REASON, not per network: two networks refused for the same node-wide reason ("can't restrict") printed
           the identical sentence twice, under a warning that had already said it. */""}
     ${/* `share_unsupported` is left to the warning at "Who can reach these networks", which names the node and the way out;
           repeated here it was the same news twice in one window. */""}
-    ${[...new Set(t.networks.filter(n => n.state !== "active" && n.state !== "pending" && n.why !== "share_unsupported")
+    <${WorkNote} ids=${[t.node]}/>
+    ${[...new Set(t.networks.filter(n => n.state !== "active" && n.state !== "pending" && n.why !== "share_unsupported" && !(nodeWork(t.node) && NET_WORK_WHY.has(n.why)))
         .map(n => netWhy(n, node)))].map(s => html`<div class="netwhy">${s}</div>`)}
     ${/* NETWORKS §17 F1: the device is blocked or expired, so its networks go nowhere — and the people who used them are
           not told by anything on their side. Said here, where the block is visible, with the list one click away. */""}
@@ -2026,13 +2355,13 @@ function NetNode({ t, open, toggle, kaOff, pid, testable, stored = [], onSaved }
       <div class="hint">${T("A widened device reaches these networks only after its user re-imports the config or refreshes their subscription.")}</div>
     <//>` : null}
     ${active.length ? html`<${Disclosure} title=${T("Set up the device's side")} open=${!!open[t.node + "|s"]} onToggle=${() => toggle(t.node + "|s")}>
-      <${NetSetup} sub=${sub}/>
+      ${srv ? html`<${NetServerSetup} s=${srv} address=${t.address}/>` : html`<${NetSetup} sub=${sub}/>`}
     <//>` : null}
     ${/* The test is a tool, not a status: it lives last, folded, after the setup it checks. Only for what is SAVED (a draft
-          network is carried nowhere, so the panel would refuse the test) and only through a keyed deployment. */""}
-    ${testable && t.gateway && t.networks.some(n => n.state !== "inert") ? html`<${Disclosure} title=${T("Connection test")}
+          network is carried nowhere, so the panel would refuse the test), and only where something can carry it. */""}
+    ${testable && (t.gateway || (srv && srv.can)) && t.networks.some(n => n.state !== "inert") ? html`<${Disclosure} title=${T("Connection test")}
         open=${!!open[t.node + "|t"]} onToggle=${() => toggle(t.node + "|t")}>
-      <${NetProbe} pid=${pid} nid=${t.node} node=${node} nets=${t.networks.filter(n => n.state !== "inert").map(n => n.prefix)} restricted=${!!t.share}/>
+      <${NetProbe} pid=${pid} nid=${t.node} node=${node} nets=${t.networks.filter(n => n.state !== "inert").map(n => n.prefix)} restricted=${!!t.share} srv=${srv}/>
     <//>` : null}
   </div>`;
 }
@@ -2096,6 +2425,7 @@ export function RebuildOutcome({ d, preview }) {
   const armed = d.armed || [], ne = d.no_escrow || [], un = d.unrestorable || [];
   const turn = d.turn || [], addr = (d.address || []).filter(a => a && a.action);
   const fam = d.turn_family || [];
+  const exits = d.exits || [], signins = d.signins || [];
   const orph = d.orphan_escrow || [], incomp = d.incomplete || [], tdead = d.turn_dead || [];
   const row = (label, value) => html`<div class="ifrow"><span class="l">${label}</span><span class="r">${value}</span></div>`;
 
@@ -2109,6 +2439,7 @@ export function RebuildOutcome({ d, preview }) {
     (armed.length || fam.length)
       ? [T("Interfaces"), [...armed, ...fam.map(x => x.iface)].join(", ")] : null,
     turn.length ? [T("Turn proxies"), turn.join(", ")] : null,
+    exits.some(x => x.fate === "back") ? [T("restore|Exits"), exits.filter(x => x.fate === "back").map(x => exitLabel(x, null)).join(", ")] : null,
     /* Names, not "2 links" — a count is the one row that cannot be matched to anything on the box. */
     (d.mesh_ifaces || []).length ? [T("Mesh links"), (d.mesh_ifaces || []).join(", ")] : null,
   ].filter(Boolean);
@@ -2161,7 +2492,19 @@ export function RebuildOutcome({ d, preview }) {
       <span class="l" style="font-weight:600;white-space:nowrap">${name}</span>
       <span class="r" style="text-align:left;opacity:.85">${e.why.join(" · ")}</span></div>`);
   const lostIf = lostRows(false), lostTp = lostRows(true);
-  const lost = lostIf.length || lostTp.length;
+  // what only the server itself holds: an exit's device or account, a sign-in for calls
+  const EXIT_FATE = {
+    device: T("its device was set up on the server by hand — on a new server, set it up again"),
+    gone: T("the panel knows only its name — on a new server, add it again"),
+    account: T("a new server gets a new Cloudflare account, so another address"),
+    account_kept: T("a new server gets a new Cloudflare account, so another address — the old account can be put back in the exit's settings"),
+  };
+  const own = (name, why) => html`<div class="ifrow" style="display:block">
+      <div style="font-weight:600">${name}</div><div style="opacity:.85">${why}</div></div>`;
+  const lostEx = exits.filter(x => EXIT_FATE[x.fate]).map(x => own(exitLabel(x, null), EXIT_FATE[x.fate]));
+  const lostIn = signins.map(x => own(x.iface || T("Calls from the server"), x.kind === "dion"
+    ? T("signed in to Dion — on a new server, sign in again") : T("signed in to VK — on a new server, sign in again")));
+  const lost = lostIf.length || lostTp.length || lostEx.length || lostIn.length;
 
   /* Two boxes, and the colour is still the summary: DANGER when something comes back re-keyed or a server
      the panel never recorded does not come back at all — the two cases with a guaranteed cost to the people
@@ -2215,7 +2558,7 @@ export function RebuildOutcome({ d, preview }) {
       ? html`${hostOf(a.from) || T("val|auto")} <span class="faint">→</span> ${hostOf(a.to) || T("val|auto")}`
       : a.action}</span></div>`);
   const lostBody = html`<div style="margin-top:2px">
-    ${sect(T("Interfaces"), lostIf)}${sect(T("Turn proxies"), lostTp)}${sect(T("Addresses"), addrRows)}
+    ${sect(T("Interfaces"), lostIf)}${sect(T("Turn proxies"), lostTp)}${sect(T("restore|Exits"), lostEx)}${sect(T("Accounts for calls"), lostIn)}${sect(T("Addresses"), addrRows)}
     ${addr.length ? html`<div style="margin-top:6px">${T("The panel changes these for you when the node comes back. An address of the old box cannot be bound on the new one, and its address is not known yet — so a listener becomes 0.0.0.0, which is every address the new box turns out to have, and a source address becomes auto. Clients are unaffected either way: a wildcard listener is what tells the panel to advertise this node's ingress name, exactly as a wg/awg interface already does. Anything not listed keeps what it has.")}</div>` : null}
   </div>`;
   return html`<${Fragment}>
@@ -2319,7 +2662,7 @@ export function AppCodeSheet() {
               onClick=${e => { e.target.select(); copyCode(); }}>${st.code}</textarea>
             <button class="btn btn-mini" onClick=${copyCode}><${Ic} i="copy"/> ${T("Copy")}</button></div>
           <p class="hint">${T("Scan it in the CSQTT app, or copy it there.")} ${T("Valid until {v1}, once.", { v1: until })}</p>`}
-    <p class="hint">${T("The app will be able to add nodes and create CSQTT servers on them.")}</p>
+    <p class="hint">${T("The app will be able to add nodes, and create, restart and delete CSQTT servers.")}</p>
   <//>`;
 }
 export const BOOTSTRAP_URL = "https://raw.githubusercontent.com/SanityProtocol/swg-panel/main/bootstrap.sh";
@@ -3043,6 +3386,8 @@ export function TransferOutcome({ d, preview }) {
     split.length ? [T("Some of these users' devices also have connections on other nodes here — only this node moves, so those connections stay"),
                     [...new Set(split.map(x => x.user_name || x.user))].join(", "), "stack"] : null,
 
+    (d.exit_groups || []).length ? [T("Exit groups stay on this panel. Over there the traffic sent to them leaves by this node's own address until you choose another way out"),
+                                    d.exit_groups.join(", "), "stack"] : null,
     vkfb.length ? [T("Devices on the panel-wide call link — the other panel resolves its own"), names(vkfb)] : null,
     un.length ? [T("Never set up through this panel — nothing to hand over"), names(un)] : null,
     keysStay ? [keysStay, escVal, "stack"] : null,
@@ -3342,6 +3687,15 @@ export function NodeRemoveSheet({ node }) {
           ? T("This node is managed declaratively. Remove it from the configuration that declares it and rebuild — it won't sign off on its own, so Force-remove it here afterwards. It keeps serving its {v1} until then.", { v1: plural(here.length, "device") })
           : T("Clean removal: flag the node, then run the uninstall command on the server. The node keeps serving its {v1} until it confirms, then drops itself from the panel.", { v1: plural(here.length, "device") })} ${note}</span></div>`}
     ${isA ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${T("{v1} keeps a copy of this node: when it goes, {v1} takes over the devices of every interface and WDTT or csqtt server it holds a copy of, and the rest go with this node. To remove this node and its devices on purpose, remove {v1} first.", { v1: Store.nodeName(fo.failover) })}</span></div>` : null}
+    ${(() => {                                            // …and the exit groups: who is left in each, on every node that uses it
+      const left = (g, at) => groupMembers(g, at).some(id => id !== node.id), mine = exitGroups().filter(g => g.nodes.includes(node.id));
+      const alone = mine.map(g => [g, groupUses(g.id).map(u => u.node).filter(n => n !== node.id && !left(g, n))]).filter(([, at]) => at.length);
+      const on = mine.filter(g => left(g, "") && !alone.some(([x]) => x === g));
+      return html`${on.length ? html`<div class="notice" style="margin-top:14px"><${Ic} i="info"/><span>${T("It leaves the exit groups it is in: {v1}. Their traffic goes through the other nodes of each.", { v1: on.map(g => g.name).join(", ") })}</span></div>` : null}
+        ${alone.length ? html`<div class="notice warn" style="margin-top:14px"><${Ic} i="warn"/><span>${alone.flatMap(([g, at]) => [true, false].map(b => [g, b, at.filter(n => groupBlocks(g, n, node.id) === b)]))
+          .filter(([, , at]) => at.length).map(([g, b, at]) => html`<div>${b ? T("After that the exit group {v1} has no node left for {v2}: its traffic there stops.", { v1: g.name, v2: at.map(n => Store.nodeName(n)).join(", ") })
+            : T("After that the exit group {v1} has no node left for {v2}: its traffic there leaves as if there were no group.", { v1: g.name, v2: at.map(n => Store.nodeName(n)).join(", ") })}</div>`)}</span></div>` : null}`;
+    })()}
     ${uninstall ? html`<div class="field" style="margin-top:14px"><label>${declarative ? T("Set in the node's configuration, then rebuild") : T("Run on the node to uninstall + sign off")}</label>
       <div class="cmdrow"><div class=${"tokenbox" + (declarative ? " block" : "")}>${uninstall}</div><button class="copyaction" onClick=${() => copy(uninstall, T("Copied"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>
       <div class="hint">${declarative ? T("Removing the module stops swg-noded / swg-agent but does not tell the panel — Force remove clears it here.") : T("Removes swg-noded / swg-agent and tells the panel it's gone. Force remove is for when the server is unreachable.")}</div></div>` : null}

@@ -110,7 +110,10 @@ def fn(src, name):
 
 
 def bash(script, **env):
-    r = subprocess.run(["bash", "-c", script], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
+    p = os.path.join(SB, "run.sh")   # a file: lib/common.sh's part has outgrown what one argument may hold (128 KiB)
+    with open(p, "w", encoding="utf-8") as f:
+        f.write(script)
+    r = subprocess.run(["bash", p], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL,
                        env=dict({"PATH": os.environ["PATH"]}, **env), start_new_session=True)   # no terminal at all
     return r.returncode, r.stdout + r.stderr
 
@@ -188,16 +191,16 @@ for label, src, var in (("install-host.sh", H, "TLS_MODE"), ("install-docker.sh"
 
 # ── [4] the acme.sh install ──────────────────────────────────────────────────────────────────────────────────
 print("\n[4] acme.sh's own install")
-m = re.search(r'run sh -c "(curl -fsSL https://get\.acme\.sh \| sh[^"\n]*)"', H)
+m = re.search(r'run sh -c "(curl -fsSL --connect-timeout 20 --max-time 120 https://get\.acme\.sh \| sh[^"\n]*)"', H)
 line = m.group(1) if m else ""
 rc0, out0 = bash('ACME_EMAIL=""; PANEL_DOMAIN=203.0.113.77\necho "%s"\n' % line)
 rc1, out1 = bash('ACME_EMAIL=ops@example.org; PANEL_DOMAIN=203.0.113.77\necho "%s"\n' % line)
 check("[4] no address: acme.sh is installed with none", bool(line) and rc0 == 0
-      and out0.strip() == "curl -fsSL https://get.acme.sh | sh" and "admin@$PANEL_DOMAIN" not in H, (line, out0))
+      and out0.strip() == "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh" and "admin@$PANEL_DOMAIN" not in H, (line, out0))
 check("[4] an address: handed to acme.sh's installer as before", rc1 == 0
-      and out1.strip() == "curl -fsSL https://get.acme.sh | sh -s email=ops@example.org", out1)
+      and out1.strip() == "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh -s email=ops@example.org", out1)
 # update.sh's heal: from the line that reads install.conf's address to the one that installs acme.sh, as shipped
-_g = U.index('sh -c "curl -fsSL https://get.acme.sh')
+_g = U.index('sh -c "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh')
 _a = U.rindex("\n", 0, U.rindex("s/^ACME_EMAIL=//p", 0, _g)) + 1
 HEAL = U[_a:U.index("\n", _g) + 1]
 
@@ -214,13 +217,13 @@ def heal(conf_line):
     return rc, out, ran
 
 
-BARE = "curl -fsSL https://get.acme.sh | sh\n"
+BARE = "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh\n"
 got = [heal("ACME_EMAIL="), heal(None)]
 check("[4] update.sh's heal, no address in install.conf: acme.sh is installed with none",
       all(rc == 0 and ran == BARE and "WARN" not in out for rc, out, ran in got) and "admin@localhost" not in U, got)
 rc, out, ran = heal("ACME_EMAIL=ops@example.org")
 check("[4] update.sh's heal, an address in install.conf: handed to acme.sh's installer",
-      rc == 0 and ran == "curl -fsSL https://get.acme.sh | sh -s email=ops@example.org\n", (rc, out, ran))
+      rc == 0 and ran == "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh -s email=ops@example.org\n", (rc, out, ran))
 check("[4] update.sh's heal reads install.conf's address and leaves the run's own alone",
       "OUTER=[run@example.org]" in out and "run@example.org" not in ran, (out, ran))
 got = [heal("ACME_EMAIL=" + v) for v in ("ops @example.org", "a@b.c;touch PWNED", "a@b.c$(id)", "admin@localhost", "*@example.org")]

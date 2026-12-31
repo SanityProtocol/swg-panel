@@ -28,14 +28,14 @@
 
 | Сервер | Апстрим | Лицензия | Зафиксированный коммит | Наш патч и рецепт | Релиз |
 |---|---|---|---|---|---|
-| WDTT (оригинал) | [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) | **GPL-3.0** | `51057cc` (v1.2.4) | [`forks/wdtt/`](forks/wdtt/) | `wdtt-amurcanov-1.2.4-3` |
-| WDTT — ildarmaga | [ildarmaga/wdtt](https://github.com/ildarmaga/wdtt) | **GPL-3.0** ‡ | `ef697994` (v1.5.0 ‡) | [`forks/wdtt/ildarmaga/`](forks/wdtt/ildarmaga/) | `wdtt-ildarmaga-1.5.0-4` |
-| TARVIS (бывший WDTT-Plus) | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d5b1048b` (v22) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-22-1` |
-| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `81179e54` (v1.5.1) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.5.1-1` |
+| WDTT (оригинал) | [amurcanov/proxy-turn-vk-android](https://github.com/amurcanov/proxy-turn-vk-android) | **GPL-3.0** | `51057cc` (v1.2.4) | [`forks/wdtt/`](forks/wdtt/) | `wdtt-amurcanov-1.2.4-4` |
+| WDTT — ildarmaga | [ildarmaga/wdtt](https://github.com/ildarmaga/wdtt) | **GPL-3.0** ‡ | `ef697994` (v1.5.0 ‡) | [`forks/wdtt/ildarmaga/`](forks/wdtt/ildarmaga/) | `wdtt-ildarmaga-1.5.0-6` |
+| TARVIS (бывший WDTT-Plus) | [Ivan4537/WDTT-Plus](https://github.com/Ivan4537/WDTT-Plus) | **GPL-3.0** | `d5b1048b` (v22) | [`forks/wdtt/wdttplus/`](forks/wdtt/wdttplus/) | `wdtt-wdttplus-22-3` |
+| qWDTT — SpaceNeuroX | [SpaceNeuroX/proxy-turn-vk-android](https://github.com/SpaceNeuroX/proxy-turn-vk-android) | **GPL-3.0** | `81179e54` (v1.5.1) | [`forks/qwdtt/`](forks/qwdtt/) | `wdtt-qwdtt-1.5.1-3` |
 | csqtt | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) | **PolyForm Noncommercial 1.0.0** | `446293aa` (v2.1.9) | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.1.9-4` |
 | csqtt 2.5 | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) (csqtt 2.5 от amurcanov) | **PolyForm Noncommercial 1.0.0** | `001caa4` | [`forks/csqtt/`](forks/csqtt/) | `csqtt-2.5.3` ¶ |
-| csqtt 2.6 (наше продолжение csqtt от amurcanov) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.0 | [`forks/csqtt/2.6/`](forks/csqtt/2.6/) (без патча) | `csqtt-2.6.0` ¶ |
-| Приложение csqtt 2.6 для Android (те же исходники, `app/`) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.0 | в его репозитории (`ci/`) | — (релиз `v2.6.0` его репозитория) ¶ |
+| csqtt 2.6 (наше продолжение csqtt от amurcanov) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.1 | [`forks/csqtt/2.6/`](forks/csqtt/2.6/) (без патча) | `csqtt-2.6.1` ¶ |
+| Приложение csqtt 2.6 для Android (те же исходники, `app/`) | [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt) | **PolyForm Noncommercial 1.0.0** | v2.6.1 | в его репозитории (`ci/`) | — (релиз `v2.6.1` его репозитория) ¶ |
 | Приложение csqtt 2.5 для Android (наша сборка приложения amurcanov) | [Afteroid/csqttr](https://github.com/Afteroid/csqttr) `app/` | **PolyForm Noncommercial 1.0.0** | `001caa4` | в релизе: `csqtt-app-2.5.3.patch`, `Dockerfile.android`, `build-apk.sh` | `csqtt-app-2.5.3` ¶ |
 | Приложение csqtt 2.1.9 для Android (APK amurcanov без изменений) | [amurcanov/csqtt](https://github.com/amurcanov/csqtt) v2.1.9 | **PolyForm Noncommercial 1.0.0** | v2.1.9 | — (зеркало: его подписанные APK, хэши сверены) | `csqtt-app-2.1.9` ¶ |
 | amneziawg-go (датапас AmneziaWG в пользовательском пространстве — запасной вариант bare-metal-нод) | [amnezia-vpn/amneziawg-go](https://github.com/amnezia-vpn/amneziawg-go) | MIT | `b5928efb` (v3.1.20260828) § | [`forks/amneziawg-go/`](forks/amneziawg-go/) | `amneziawg-go-3.1.20260828` § |
@@ -51,6 +51,9 @@ XXcipherX, скрытый в панели с 1.8.9, больше не предл
 **GPL-3.0**) — в таблицу не входит: с 1.8.12 мы его не собираем и не публикуем. Каждая панель скачивает собственный релиз
 апстрима, `mrtt_server-v<версия>.tar.gz`, сверяет его с опубликованным рядом `.sha256` и достаёт из него программу сервера
 для своих нод; когда переходить на новую версию, решает оператор панели. Исходный код этого бинарника — релиз апстрима.
+В том же архиве лежит `mdtt-server`, туннель DNS; нода запускает его, только если оператор настроил звонки MRTT с сервера:
+**MIT**, © 2026 Amin Mahmoudi, на основе [MasterDnsVPN](https://github.com/masterking32/MasterDnsVPN); его исходный код и
+лицензия — в папке `mdtt/` того же репозитория.
 Наши прежние сборки MRTT, которые не называл ни один релиз панели, сняты с публикации с выходом 1.8.12:
 `csqtt-mrtt-1.0-1`, наш порт MRTT 1.0 на Rust (`17259c2`, **PolyForm Noncommercial 1.0.0**; его рецепт и патч — в истории этого репозитория в `forks/csqtt/mrtt/`, последний раз в `7a867611`), и
 `csqtt-mrtt-1.8` / `csqtt-mrtt-1.9` (MRTT `273ae67` / `11ff7cb`, **GPL-3.0**, собраны без патча скриптом
@@ -86,10 +89,10 @@ amneziawg-go как путь данных в пользовательском п
 `forks/csqtt/2.5/csqtt-swgpanel-2.5.3.patch`, сборка `forks/csqtt/2.5/build.sh`; архив исходников лежит в его релизе.
 2.5.1-2 остаётся в списке для отката. Приложение для Android, которое страницы подписки выдают для 2.5, —
 `csqtt-app-2.5.3`, собранное так же на `001caa4`: в его релизе лежат патч к `001caa4`, `Dockerfile.android` и
-`build-apk.sh`. **csqtt 2.6.0** — сервер, который панель запускает с 1.8.13, — собирается из нашего репозитория
+`build-apk.sh`. **csqtt 2.6.1** — сервер, который панель запускает с 1.8.14, — собирается из нашего репозитория
 [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt), продолжающего csqtt от amurcanov под его лицензией и с его
 уведомлениями; `forks/csqtt/2.6/build.sh` собирает его и отказывает, если результат не совпал байт в байт с сервером внутри
-приложения 2.6.0. Лицензии всех его библиотек — в файле `app/src/main/assets/THIRD-PARTY.txt` того репозитория и внутри самого
+приложения 2.6.1. 2.6.0 остаётся в списке для отката. Лицензии всех его библиотек — в файле `app/src/main/assets/THIRD-PARTY.txt` того репозитория и внутри самого
 сервера. Приложение 2.6 страницы подписки выдают из релизов этого репозитория.
 
 ### Исходники к бинарникам под GPL

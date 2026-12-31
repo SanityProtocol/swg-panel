@@ -38,13 +38,11 @@ PLANT = next((a[len("--perturb-"):] for a in sys.argv if a.startswith("--perturb
 PLANTS = {
     # F1's bug itself: the devices learned AFTER the loop again, so a pass that raises leaves them unset (verify F15)
     "early": [('    _EXITS["dialin"] = _dialin_devices(want)\n    _slots = []', '    _slots = []'),
-              ('    _EXITS["list"] = out\n', '    _EXITS["list"] = out\n    _EXITS["dialin"] = _dialin_devices(want)\n')],
+              ('    _EXITS["list"], _EXITS["ran"] = out, True\n', '    _EXITS["list"], _EXITS["ran"] = out, True\n    _EXITS["dialin"] = _dialin_devices(want)\n')],
     "trigger": ('                                         _EXITS.get("dialin"),   # which devices are cut (review F2)', ''),
     "order": ('        for T, p in _cut:\n            run(["ip", "route", "replace", "prohibit", p, "table", T])\n        for e in fwd:',
               '        for e in fwd:'),
     "cover": ('if not any(n.version == h.version and n.subnet_of(h) for h in nets):', 'if not any(n == h for h in nets):'),
-    "exitsub": ('        held += [x["subnet"] for x in exit_ if str(x.get("table")) == T and not x.get("_noroute")]\n', ''),
-    "exitwith": ('if str(x.get("table")) == T and not x.get("_noroute")]', 'if str(x.get("table")) == T]'),
 }
 
 FAILS, SKIPS = [], []
@@ -126,13 +124,11 @@ check("…and a prefix a Network holds EXACTLY is not overwritten by a prohibit"
 _bn = lower("wgx-aabbccdd", dialin=["wgx-aabbccdd"], nets=[("10.0.0.0/7", "office0")])
 check("…nor one a broader Network covers (10.0.0.0/7 holds 10/8: the node's network wins, review F4)",
       "ip route replace prohibit 10.0.0.0/8 table 7000" not in _bn and ROUTES[-1] in _bn, [x for x in _bn if "table 7000" in x])
-_xs = N._dialin_cut([{"via_iface": "wgx-aabbccdd", "table": 7000}], [{"subnet": "100.64.0.0/10", "table": 7000}], (), set())
-check("…nor another node's exit subnet in the same table (replace would overwrite it, review F5)",
-      ("7000", "100.64.0.0/10") not in _xs and ("7000", "10.0.0.0/8") in _xs, _xs)
-_xw = N._dialin_cut([{"via_iface": "wgx-aabbccdd", "table": 7000}], [{"subnet": "100.64.0.0/10", "table": 7000, "_noroute": True}], (), set())
-check("…but one whose route is withheld (its leg down) holds nothing: the prefix is cut (verify F16)", ("7000", "100.64.0.0/10") in _xw, _xw)
+_xs = N._dialin_cut([{"via_iface": "wgx-aabbccdd", "table": 7000}], (), set())
+check("…and nothing else keeps a range out: another node's exit subnet stands in a table read before this one",
+      sorted(p for _t, p in _xs) == sorted(N.EXIT_PRIVATE_CUT) and N.BACK_PRI < N.SWG_RT_BASE, _xs)
 check("the router's public address is NOT cut: whatever NATs its packets — the home IP, a relay — is not the router (round 2)",
-      not any(p.endswith("/32") for _, p in N._dialin_cut([{"via_iface": "wgx-aabbccdd", "table": 7000}], [], (), set())) and not hasattr(N, "_dialin_wan"))
+      not any(p.endswith("/32") for _, p in N._dialin_cut([{"via_iface": "wgx-aabbccdd", "table": 7000}], (), set())) and not hasattr(N, "_dialin_wan"))
 _wn = lower("wgx-aabbccdd", dialin=["wgx-aabbccdd"])
 _fp = next((i for i, x in enumerate(_wn) if x.startswith("ip route replace prohibit 10.0.0.0/8")), 10 ** 6)
 _fr = next((i for i, x in enumerate(_wn) if x.startswith("ip rule add") or x.startswith("ip route replace default")), -1)

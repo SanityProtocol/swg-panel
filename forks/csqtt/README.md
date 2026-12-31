@@ -16,15 +16,19 @@ swg-panel the same way the `wdtt/` forks are, plus a reproducible build.
 - **`build.sh <out> [amd64|arm64]`** — clone→checkout pin→apply patch→`cargo zigbuild` static musl binary.
   Needs rustup 1.97.1 + zig + cargo-zigbuild.
 
-## csqtt 2.6.0 (line 2.5, published 2026-12-16)
+## csqtt 2.6.1 (line 2.5, published 2026-12-31)
 
-`csqtt-2.6.0` is built from our own repository, [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt), with no patch:
+`csqtt-2.6.1` is built from our own repository, [SanityProtocol/csqtt](https://github.com/SanityProtocol/csqtt), with no patch:
 the swg-panel integration is in the source. **`2.6/build.sh`** fetches its pinned commit and runs that source's own recipe
-(`ci/Dockerfile.server`, `ci/build-server.sh`), then refuses a result that is not the server the 2.6.0 app carries, by sha256.
+(`ci/Dockerfile.server`, `ci/build-server.sh`), then refuses a result that is not the server the 2.6.1 app carries, by sha256.
 It speaks the 2.5 wire, so it is a build of line 2.5: the panel sends it to a node whose `swg-noded` writes the two scanner
 protections into `desired.json` (they are ON when absent), and never sends a server on it a 2.5 build again.
-Published bytes: amd64 `753ba7a2…`, arm64 `d1632f22…`. Rig (`.campaign/rigs/csqtt25.sh` A I X S M R, a 2.6.0 client) on the
-published amd64 bytes, with both protections on and with both off: every result as 2.5.3's. arm64: built, not run.
+Published bytes: amd64 `d95786cc…`, arm64 `574e9764…`. Rig (`.campaign/rigs/csqtt25.sh` A I X S M R T, a 2.6.1 client) on the
+published amd64 bytes, with both protections on and with both off: every result as 2.6.0's; and two devices on one key, which
+2.6.1 allows, are kept apart: each has an address of its own, can't send from the other's, and a revoke cuts both. arm64: built,
+not run.
+
+`csqtt-2.6.0` (2026-12-16, `v2.6.0` of the same repository; amd64 `753ba7a2…`, arm64 `d1632f22…`) stays listed for a rollback.
 
 ## csqtt 2.5.3 (line 2.5, published 2026-10-27)
 

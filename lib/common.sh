@@ -416,6 +416,8 @@ summary_host_block(){   # <method> <converted?yes|no>
     login="$(_sum_get "$e" PANEL_USER)"; ver="$(docker exec swg-panel cat /opt/swg-panel/VERSION 2>/dev/null | sed -n 1p || true)"
   else mlabel=Bare-metal
     dom="$(_sum_get /etc/swg-panel/install.conf PANEL_DOMAIN)"; port="$(_sum_get /etc/swg-panel/install.conf PORT)"; base="$(_sum_get /etc/swg-panel/install.conf PANEL_BASE)"; tls="$(_sum_get /etc/swg-panel/install.conf TLS_MODE)"
+    case "$(_sum_get /etc/swg-panel/install.conf SERVE_MODE)" in nginx|caddy|skip)      # PORT is the panel's own, behind the proxy: the saved address has the one people use
+      port="$(python3 -c 'import json,sys,urllib.parse as u; print(u.urlparse(json.load(open(sys.argv[1]))["access"]["panel"]["url"]).port or "")' /var/lib/swg-panel/panel-settings.json 2>/dev/null || true)";; esac
     login="$(sed -n 's/^\([^:]*\):.*/\1/p' /etc/swg-panel/auth 2>/dev/null | sed -n 1p || true)"; ver="$(cat /opt/swg-panel/VERSION 2>/dev/null | sed -n 1p || true)"
   fi
   sch=https; [ "$tls" = none ] && sch=http; ps=":$port"; case "$port" in 443|80|"") ps="";; esac; url="${sch}://${dom}${ps}${base}/"
@@ -612,6 +614,63 @@ PY
   fi
   echo; node_reconfig_block "$([ "$m" = docker ] && echo docker || echo baremetal)" "$_SUM_DDIR"
 }
+restart_facts_text(){   # does this server wait for a restart? The text swg-noded, the panel and the Docker helper run too
+  cat <<'EOF'
+# Does this server wait for a restart? One line: "kernel=<the kernel it starts>" or "system"; nothing = no.
+# The same text, byte for byte, in lib/common.sh, swg-noded, swg-panel-server and docker/swg-netctl-docker.
+R="${SWG_RB_ROOT:-}"; m="$R/run/reboot-required"; cur=; ct=; new=
+{ read -r cur < "$R/proc/sys/kernel/osrelease"; } 2>/dev/null
+[ -e "$R/run/systemd/container" ] && ct=1       # a container of its own kind (LXC, OpenVZ): the kernel is its host's
+newest(){ # $new: the newest kernel with its image in /boot, when newer than the running one; $1: and put there since then
+  new=
+  for d in "$R"/lib/modules/*; do
+    k="${d##*/}"; f="$R/boot/vmlinuz-$k"; [ -e "$f" ] || continue
+    [ -z "$1" ] || [ "$(stat -c %Z "$f" 2>/dev/null || echo 0)" -ge "$1" ] || continue
+    new="$(printf '%s\n' "$new" "$k" | sort -V | tail -n 1)"
+  done
+  [ -n "$cur" ] && [ -n "$new" ] && [ "$new" != "$cur" ] && [ "$(printf '%s\n' "$cur" "$new" | sort -V | tail -n 1)" = "$new" ]
+}
+b="$R/run/booted-system"; c="$R/run/current-system"
+if [ -e "$b" ] && [ -e "$c" ]; then             # NixOS: the system it booted against the one it runs now
+  [ -z "$ct" ] || exit 0
+  for l in kernel kernel-modules; do
+    [ -e "$b/$l" ] && [ -e "$c/$l" ] && [ "$(readlink -f "$b/$l")" != "$(readlink -f "$c/$l")" ] || continue
+    for d in "$c"/kernel-modules/lib/modules/*; do
+      [ -e "$d" ] && [ "${d##*/}" != "$cur" ] && { echo "kernel=${d##*/}"; exit 0; }
+    done
+    echo system; exit 0
+  done
+  exit 0
+fi
+k=; s=; h="$ct"; t=
+if [ -s "$m.pkgs" ]; then                       # the system's own marker (Debian, Ubuntu); it lies in /run, so a restart removes it
+  while read -r p || [ -n "$p" ]; do
+    case "$p" in ""|amneziawg-dkms) :;; linux-*) k=1;; *) s=1;; esac   # that package asks for one after every build; loading its module does as well
+  done < "$m.pkgs"
+elif [ -e "$m" ]; then s=1; fi
+[ -z "$ct" ] || k=
+if [ -n "$k" ]; then if newest ""; then echo "kernel=$new"; else echo system; fi; exit 0; fi
+# No kernel in it. Where a hook puts a kernel there, that is the answer; elsewhere: a newer kernel put there since this start.
+for p in unattended-upgrades update-notifier; do [ ! -e "$R/etc/kernel/postinst.d/$p" ] || h=1; done
+while read -r a v _; do [ "$a" != btime ] || t="$v"; done < "$R/proc/stat"
+if [ -z "$h" ] && [ -n "$t" ] && newest "$t"; then echo "kernel=$new"; elif [ -n "$s" ]; then echo system; fi
+exit 0
+EOF
+}
+_sum_restart(){   # <the node's method, or ""> — the summary's last line, only when the server waits for a restart
+  local f k="" lead=recommended why drop="Connections drop for a minute or two:"
+  f="$(sh -c "$(restart_facts_text)" 2>/dev/null || true)"
+  case "$f" in kernel=*) k="${f#kernel=}";; system) :;; *) return 0;; esac
+  if [ -z "$k" ]; then why="system updates take effect after a restart."
+  else why="a newer system kernel ($k) is installed and takes effect after a restart."; fi
+  if [ "$1" = baremetal ] && [ -n "$k" ] && have awg && ! have amneziawg-go && ! _awg_ko_for "$k"; then return 0; fi   # AmneziaWG would stay off after it
+  if [ "$1" = baremetal ] && [ -n "$k" ] && have awg && awg_reboot_kernel >/dev/null; then
+    if have amneziawg-go; then why="until then AmneziaWG runs slower: its module is ready only for the newer system kernel ($k)."
+    else lead=needed; why="AmneziaWG interfaces can't come up until then: their module is ready only for the newer system kernel ($k)."; fi
+  fi
+  [ -n "$1" ] || drop="The panel and subscriptions are away for a minute or two:"
+  [ -z "${STAYS_DOWN:-}" ] || drop="First see the warning above: ${STAYS_DOWN} would stay down after it. $drop"   # update.sh could not set it to start with the server
+  printf '\n  %s   %s: %s\n            %s\n            %s\n' "$(b Restart)" "$lead" "$why" "$drop" "$(b 'sudo reboot')"; }
 print_summary(){   # <OP> [converted-parts: host|node|both]
   local op="$1" conv="${2:-}" det hm nm title hc=no nc=no printed=""
   det="$(_sum_detect)"; hm="${det%% *}"; nm="${det##* }"
@@ -621,6 +680,7 @@ print_summary(){   # <OP> [converted-parts: host|node|both]
   summary_title "$title"
   [ -n "$hm" ] && { summary_host_block "$hm" "$hc"; printed=1; }
   [ -n "$nm" ] && { [ -n "$printed" ] && echo; summary_node_block "$nm" "$nc"; }
+  _sum_restart "$nm"
   summary_end
 }
 
@@ -677,11 +737,13 @@ _SWG_NL=""
 _pnl(){ echo; _SWG_NL=1; }                     # call at the end of a prompt helper (interactive path only)
 _nlguard(){ _SWG_NL=""; }                      # call from real-output helpers so they don't get swallowed
 LC_OP=""; LC_EMIT=""; LC_LOG=""; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_SUCCESS=""; LC_WITHHELD=""; LC_INSTALLED=""
+LC_REFUSED=""; LC_FILE_ALT=""; LC_BEAT=""; LC_BEAT_S=60; LC_BEAT_MAX=30   # the sign of life (lc_beat_start)
 _lc_inprogress(){ case "$1" in reinstall) echo reinstalling;; convert-bare) echo converting-bare;; convert-docker) echo converting-docker;; update) echo updating;; uninstall) echo uninstalling;; esac; }
 _lc_success(){    case "$1" in reinstall) echo reinstalled;; convert-bare) echo converted-bare;; convert-docker) echo converted-docker;; update) echo updated;; uninstall) echo "";; esac; }
 _lc_prefix(){     case "$1" in convert-*) echo convert;; *) echo "$1";; esac; }   # aborted/failed are op-generic
 lc_emit(){ [ -n "${LC_EMIT:-}" ] && [ -n "${1:-}" ] && "$LC_EMIT" "$1" "${2:-}" || true; }
 lc_handoff(){ LC_HANDOFF=1                                      # another script now owns the terminal (convert→installer)
+  lc_beat_stop                                                  # exec keeps this PID, so the loop would not see us go
   # …and exec'd, it never runs our EXIT trap: the log goes now (the tee writes on into the unlinked file) — every bare →
   # Docker convert left a /tmp copy of the whole install's output behind (1.8.9 qualification LC24 #15b)
   if [ -n "${LC_LOG:-}" ]; then rm -f "$LC_LOG" 2>/dev/null || true; fi; }
@@ -734,7 +796,7 @@ lc_emit_post(){ [ -n "${LC_URL:-}" ] && [ -n "${LC_TOKEN:-}" ] || return 0
     # ⚠️ A REFUSAL IS AN ANSWER, NOT AN OUTAGE. HTTP 401/403: the panel is up and does not accept this node's key. It was
     # asked again about once a second for the whole budget — up to 25 s after "Update complete" — to hear the same thing
     # (1.8.8 qualification, round 10, N13). One answer is enough; the line below says what it was.
-    case "$_rc:$_why" in "3:HTTP 401"|"3:HTTP 403") break;; esac
+    case "$_rc:$_why" in "3:HTTP 401"|"3:HTTP 403") LC_REFUSED=1; break;; esac
     [ "$_i" -eq 0 ] && echo "    telling the panel this $_phase (it may still be restarting) — up to ${_secs}s…"
     _i=$((_i + 1)); [ $((_end - SECONDS)) -gt 0 ] || break; sleep 1
   done
@@ -780,8 +842,41 @@ docker_node_panel(){ local d="$1" k v _lv="" _lf=""
 lc_emit_file(){ local f="${LC_FILE:-}"; [ -n "$f" ] || return 0; mkdir -p "$(dirname "$f")" 2>/dev/null || true
   if [ -n "${2:-}" ]; then printf '%s\n%s\n' "$1" "$2" > "$f" 2>/dev/null || true
   else printf '%s' "$1" > "$f" 2>/dev/null || true; fi; }
+# ── sign of life ─────────────────────────────────────────────────────────────────────────────────────────────────────
+# The panel calls work "failed" when it has heard nothing about it for 5 minutes (PROC_GRACE), and the one report a run
+# made was its first: a kernel module build, a slow mirror or a Docker pull read "update failed" while it was running, and
+# every warning the work causes came back with it. So while a run lasts, a small loop says "still at it" every
+# LC_BEAT_S seconds, LC_BEAT_MAX times at most (30 min: a run that hangs is not quiet for ever).
+#   · POST: a route of its own, /api/node/proc-beat, which only moves the time of the state the panel already has. ⚠️ NEVER
+#     proc-status again: a panel up to 1.8.13 drops the interfaces' blessed server keys on EVERY "reinstalling" and would
+#     accept a changed key without a word. Such a panel does not know the route, answers 401/404 and stores nothing.
+#   · file: host_proc's mtime, and only while it still says the same state. LC_FILE_ALT is the same panel's file under
+#     the other delivery (convert.sh): the panel that comes up reads that copy, whose mtime is the moment it was staged.
+# It ends with the script: _lc_exit and lc_handoff stop it and wait for a call already on its way, and it looks for the
+# script's PID itself (a kill -9 runs no trap). It keeps NO descriptor of the script: update.sh's lock (fd 9) must be free
+# the moment the script is gone, and _lc_exit waits for the tee, which ends only when every writer has closed it.
+_lc_beat_touch(){ local s=""; [ -f "${1:-}" ] || return 0; IFS= read -r s < "$1" || true; [ "$s" != "$2" ] || touch -c "$1"; }
+lc_beat_start(){ local st post=""
+  lc_beat_stop
+  st="$(_lc_inprogress "$LC_OP")"; [ -n "$st" ] || return 0
+  [ "${LC_EMIT:-}" = lc_emit_file ] || [ -z "${LC_URL:-}" ] || [ -z "${LC_TOKEN:-}" ] || [ -n "${LC_WITHHELD:-}${LC_REFUSED:-}" ] || post=1
+  [ -n "$post" ] || [ -n "${LC_FILE:-}" ] || return 0
+  ( set +e; _s=""; trap '[ -z "$_s" ] || kill "$_s"; exit 0' TERM
+    exec </dev/null >/dev/null 2>&1
+    for _f in /proc/"$BASHPID"/fd/*; do _f="${_f##*/}"; case "$_f" in 0|1|2|255|*[!0-9]*) ;; *) eval "exec $_f>&-";; esac; done
+    for (( _n = 0; _n < LC_BEAT_MAX; _n++ )); do
+      sleep "$LC_BEAT_S" & _s=$!; wait "$_s"; _s=""
+      kill -0 "$$" || exit 0
+      _lc_beat_touch "${LC_FILE:-}" "$st"; _lc_beat_touch "${LC_FILE_ALT:-}" "$st"
+      [ -z "$post" ] || SWG_TOK="$LC_TOKEN" SWG_BODY="{\"state\":\"$st\"}" \
+        panel_req POST "${LC_URL%/}/api/node/proc-beat" "${LC_VERIFY:-no}" "${LC_FP:-}" 6
+    done ) &
+  LC_BEAT=$!; return 0; }
+lc_beat_stop(){ [ -n "${LC_BEAT:-}" ] || return 0
+  kill "$LC_BEAT" 2>/dev/null || true; wait "$LC_BEAT" 2>/dev/null || true; LC_BEAT=""; }
 _lc_exit(){ local rc=$?                                        # MUST preserve rc (EXIT trap's last cmd = exit code)
   [ -n "$LC_DONE" ] && return $rc; LC_DONE=1
+  lc_beat_stop                                                 # before the end is sent, never after it
   # detach from the tee (restore real stdout/err, close the pipe) and WAIT for it to flush, so the log tail
   # we read below is complete (tee block-buffers — without this the failed-state err would be empty).
   if [ -n "${LC_OUT:-}" ]; then exec 1>&${LC_OUT} 2>&${LC_OUT}; { exec {LC_TEEFD}>&-; } 2>/dev/null
@@ -816,7 +911,8 @@ lc_init(){ LC_OP="$1"; LC_EMIT="$2"; LC_ABORT=""; LC_HANDOFF=""; LC_DONE=""; LC_
   LC_ATEXIT="$(trap -p EXIT)"; LC_ATEXIT="${LC_ATEXIT#trap -- \'}"; LC_ATEXIT="${LC_ATEXIT%\' EXIT}"
   [ "$LC_ATEXIT" = "_lc_exit" ] && LC_ATEXIT=""
   trap '_lc_exit' EXIT
-  lc_emit "$(_lc_inprogress "$LC_OP")"; }                      # step 1 done → signal in-progress now
+  lc_emit "$(_lc_inprogress "$LC_OP")"                         # step 1 done → signal in-progress now
+  lc_beat_start; }
 
 # Run "$@" with stdout+stderr on the CONTROLLING TERMINAL (/dev/tty) so `docker compose` renders its live
 # progress BAR. lc_init's capture pipe — and any `| tee` / `exec bash` chain that leaves fd 1 a non-tty —
@@ -836,14 +932,17 @@ lc_teardown_baremetal(){
   local u; for u in $(systemctl list-units --all --plain --no-legend "swg-s5x-*.service" "swg-mqx-*.service" 2>/dev/null | awk '{print $1}'); do
     systemctl stop "$u" 2>/dev/null || true; systemctl reset-failed "$u" 2>/dev/null || true; done   # (callers run set -e: verify F47)
   systemctl stop swg-exit.slice 2>/dev/null || true
-  local f n s
+  local f n s i
   for f in /etc/amnezia/amneziawg/*.conf /etc/wireguard/*.conf; do [ -f "$f" ] || continue; n="$(basename "$f" .conf)"
     awg-quick down "$n" 2>/dev/null || wg-quick down "$n" 2>/dev/null || true
     systemctl disable "awg-quick@$n" 2>/dev/null || true; systemctl disable "wg-quick@$n" 2>/dev/null || true
     rm -f "$f"; done
+  nft delete table ip swg_grp 2>/dev/null || true
+  nft delete table ip swg_portfwd 2>/dev/null || true; for i in 1 2 3 4; do ip rule del pref 6879 2>/dev/null || break; done   # the open ports: a container on a bridge can't close them
+  nft delete table ip swg_dns 2>/dev/null || true; for i in 1 2 3 4; do iptables -D INPUT -p udp --dport 5453 -m conntrack --ctstate DNAT -m comment --comment swg-dns -j ACCEPT 2>/dev/null || break; done   # …nor the way of csqtt's DNS questions
   for s in "$@"; do [ -n "$s" ] || continue; systemctl disable --now "$s" 2>/dev/null || true; rm -f "/etc/systemd/system/$s.service"; done   # migrated host turn-proxies only
   rm -rf /etc/systemd/system/swg-noded.service /etc/systemd/system/swg-noded.service.d
-  swg_log_teardown swg-node swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service   # (see there)
+  swg_log_teardown swg-node swg-relay@.service vk-turn-proxy-.service swg-wdtt-.service swg-csqtt-.service swg-mrtt-.service   # (see there)
   systemctl daemon-reload 2>/dev/null || true
   rm -rf /opt/swg-noded /opt/swg-agent /etc/swg-agent /var/lib/swg-noded /etc/sudoers.d/swg-agent /var/log/swg-agent; }
 # ── swg-netctl's IDLE GATE: the helper starts only when it has work ─────────────────────────────────────────────────────
@@ -1284,6 +1383,12 @@ stop_bare_csqtt(){
     ip link delete dev "${name#swg-csqtt-}" >/dev/null 2>&1 || true   # the raw TUN outlives the process
     rm -f "$unit"; n=$((n+1))
   done
+  # MRTT's calls from the server (1.8.14): its helper and DNS tunnel would hold port 53 and the VK account against the container's
+  for unit in $(ls "$sd"/swg-mrtt-calls.service "$sd"/swg-mrtt-dns.service 2>/dev/null || true); do
+    systemctl disable --now "$(basename "$unit" .service)" >/dev/null 2>&1 || true
+    ip link delete dev swgcalls >/dev/null 2>&1 || true
+    rm -f "$unit"; rm -rf /opt/swg-mrtt-dns; systemctl daemon-reload >/dev/null 2>&1 || true
+  done
   [ "$n" -gt 0 ] && { systemctl daemon-reload >/dev/null 2>&1 || true; echo "    stopped $n bare-metal csqtt server(s) — the container owns them now"; }
   return 0; }
 # stop_bare_wdtt — the same for the bare WDTT servers: stopped AND their units deleted. They were only disabled, and a unit
@@ -1632,14 +1737,27 @@ PYENV
 # READ-ONLY — so on a FRESH install (files not yet written by the panel) docker can't create the mountpoint and
 # swg-sub dies with "read-only file system". Pre-create empty placeholders before `compose up`: the panel's load_json
 # treats an empty file as its default, and the entrypoint overwrites auth from PANEL_PASSWORD. Idempotent — an
-# existing install already has these files, so this is a no-op (backwards compatible). $1 = install dir.
+# existing install already has these files, so this is a no-op (backwards compatible). The folders it masks with a tmpfs
+# need the same. $1 = install dir.
 ensure_docker_mask_files(){
   local d="${1:-}" f; [ -n "$d" ] || return 0
-  mkdir -p "$d/data/etc" "$d/data/lib/subs" 2>/dev/null || true
+  mkdir -p "$d/data/etc" "$d/data/lib/subs" "$d/data/lib/configs" 2>/dev/null || true
+  for f in backups restore; do [ -d "$d/data/lib/$f" ] || mkdir -m 700 "$d/data/lib/$f" 2>/dev/null || true; done
   for f in data/etc/auth data/lib/panel-settings.json data/lib/subs/vault.json data/lib/subs/escrow.json; do
     [ -e "$d/$f" ] || : > "$d/$f" 2>/dev/null || true
   done
   return 0
+}
+
+# …and on bare metal, where swg-sub's unit hides them: systemd passes over a folder that is not there when swg-sub starts, and one
+# made later is then not hidden. True when it made one. $1 = the panel's state dir; they are its owner's alone, as the panel makes them.
+ensure_sub_mask_dirs(){
+  local f made=1
+  for f in configs backups restore; do
+    [ -d "$1/$f" ] && continue
+    mkdir -m 700 "$1/$f" 2>/dev/null && chown --reference="$1" "$1/$f" 2>/dev/null && made=0
+  done
+  return $made
 }
 
 ensure_swap(){ # PANEL-HOST: a low-RAM box with NO active swap OOM-kills the panel on a transient list-resolve spike (a
@@ -1889,9 +2007,16 @@ acc  = d.setdefault("access", {})
 pan  = acc.setdefault("panel", {}); tls = acc.setdefault("tls", {})
 if dom:
     host = dom if "://" in dom else "https://" + dom            # the operator may have typed a scheme
-    if port and port not in ("443", "80") and ":" not in host.split("://", 1)[1]:
-        host += ":" + port
-    pan["url"] = host + (base or "")
+    # behind a proxy PORT is the panel's own, which nobody outside reaches: "Add a node" handed out https://<name>:8088 (1.8.14).
+    # The port there is the one typed in the address.
+    pub = ((os.environ.get("URL_PORT") or "").strip() if os.environ.get("PROXIED") == "yes" else port)
+    if pub and pub not in ("443", "80") and ":" not in host.split("://", 1)[1]:
+        host += ":" + pub
+    was = str(pan.get("url") or "")
+    # behind a proxy PORT is the internal one: a saved address of the same name and path is the one the owner set, port and all
+    if os.environ.get("PROXIED") != "yes" or was.split("://")[-1].split("/")[0].split(":")[0] != host.split("://", 1)[1].split(":")[0] \
+            or was.split("://")[-1].partition("/")[2].strip("/") != base.strip("/"):
+        pan["url"] = host + (base or "")
 if port.isdigit(): pan["port"] = int(port)
 pan["base"] = (base or "/")
 # behind a reverse proxy the panel serves plain HTTP, and "" (None — reverse proxy) is its TLS type: the installer's
@@ -1909,6 +2034,18 @@ st = os.stat(os.path.dirname(os.path.abspath(p)))   # …and the state directory
 os.fchown(fd, st.st_uid, st.st_gid)                  # it cannot read, and an unreadable primary is recovered from a backup
 with os.fdopen(fd, "w") as f: json.dump(d, f, indent=2)
 os.replace(tmp, p)
+# These answers ARE the panel's address now: a change it was still trying ends here, and the record of the address it was last
+# confirmed on goes too. Kept, the first start put the OLD address back over the one just given (1.8.14).
+for n in ("panel-access-pending.json",) + (("panel-confirmed.json",) if dom else ()):
+    try: os.unlink(os.path.join(os.path.dirname(os.path.abspath(p)), n))
+    except OSError: pass
+# …nor is the subscription page held on the scheme of an address before these (the panel writes the file anew at its start)
+s = os.path.join(os.path.dirname(os.path.abspath(p)), "subs", "serve.json")
+try:
+    with open(s) as f: v = json.load(f)
+    if v.pop("held", None) is not None:
+        with open(s, "w") as f: json.dump(v, f)
+except (OSError, ValueError, AttributeError): pass
 PYACC
   return 0; }
 
@@ -2153,6 +2290,11 @@ ensure_acme_cron(){
         ok "acme.sh's daily renewal entry was missing from root's crontab — registered; the certificate renews on its own again";;
   esac
   return 0; }
+# ACME_MARK, in acme.sh's own directory = swg put acme.sh on this box: written right after swg installed it into a
+# directory that was not there before (install-host.sh, update.sh, and swg-netctl's _acme_install), and what lets a full
+# uninstall take acme.sh away again (uninstall.sh rm_own_acme). One that was there already is never marked.
+ACME_MARK=.installed-by-swg-panel
+acme_mark_ours(){ if [ -x "$1/acme.sh" ]; then : > "$1/$ACME_MARK" 2>/dev/null || true; fi; return 0; }
 # 0 = a crontab line (root's, /etc/crontab or /etc/cron.d; comments aside) runs `acme.sh --cron` — acme.sh's own test
 acme_cron_entry(){ { crontab -l 2>/dev/null || true; cat /etc/crontab /etc/cron.d/* 2>/dev/null || true; } \
   | grep -v '^[[:space:]]*#' | grep -c 'acme\.sh --cron' >/dev/null; }
@@ -2320,15 +2462,21 @@ awg_dkms_build_all_kernels(){ # the registered module, built for EVERY installed
   # `dkms install amneziawg/<ver>`, never `dkms autoinstall -k`: autoinstall builds EVERY registered module on the box
   # (nvidia, zfs, …), so one that fails for some kernel was recompiled on every update. Already installed → a 0.2 s no-op.
   have dkms || return 0
-  local k s v
+  local k
   for k in /lib/modules/*; do
     k="${k##*/}"
     [ -e "/boot/vmlinuz-$k" ] && [ -e "/lib/modules/$k/build" ] || continue
-    for s in /var/lib/dkms/amneziawg/*/source; do
-      [ -e "$s" ] || continue
-      v="${s%/source}"; v="${v##*/}"
-      run dkms install -m amneziawg -v "$v" -k "$k" >/dev/null 2>&1 || true
-    done
+    awg_dkms_build_for "$k" >/dev/null 2>&1
+  done
+  return 0
+}
+awg_dkms_build_for(){ # <kernel> — the module DKMS has registered, whoever registered it, built for that kernel; a failure prints the compiler's words
+  have dkms || return 0
+  local s v
+  for s in /var/lib/dkms/amneziawg/*/source; do
+    [ -e "$s" ] || continue
+    v="${s%/source}"; v="${v##*/}"
+    run dkms install -m amneziawg -v "$v" -k "$1" || cat "${s%/source}/build/make.log" 2>/dev/null || true
   done
   return 0
 }
@@ -2357,12 +2505,18 @@ awg_dkms_drop_unowned(){ # ONE DKMS owner: drop an amneziawg source tree no pack
 awg_dkms_register_dir(){ # <module src dir> — register upstream's module with DKMS and build it for every kernel with headers
   # The only route that keeps a SOURCE-built module across kernel upgrades. Used by the source build below, and by the
   # update heal for a box an older installer built with `make install` (every Debian node until D4).
-  local src="$1" ver
+  # A running kernel with no headers (an install image's, dropped from the archive) can have no module: the one a restart
+  # brings gets it instead. With neither, it stays registered, and DKMS builds it when a kernel arrives with its headers.
+  local src="$1" ver k
   have dkms || return 1
   ver="$(sed -n 's/^PACKAGE_VERSION="\(.*\)"/\1/p' "$src/dkms.conf" 2>/dev/null)"
   [ -n "$ver" ] || return 1
+  k="$(_awg_build_kernel)"
   run make -C "$src" dkms-install && run dkms add -m amneziawg -v "$ver" \
-    && run dkms build -m amneziawg -v "$ver" -k "$(uname -r)" && run dkms install -m amneziawg -v "$ver" -k "$(uname -r)" || return 1
+    && run dkms build -m amneziawg -v "$ver" -k "$k" && run dkms install -m amneziawg -v "$ver" -k "$k" || {
+      # the compiler's own words, for the caller's log: for the running kernel its plain `make` says them
+      [ "$k" = "$(uname -r)" ] || cat "${SWG_DKMS_TREE:-/var/lib/dkms}/amneziawg/$ver/build/make.log" 2>/dev/null || true
+      return 1; }
   awg_dkms_build_all_kernels
 }
 awg_tools_drive_3x(){ # 0 = the `awg` on PATH can configure an AmneziaWG 3.x kernel module — the only kind we build from source
@@ -2403,12 +2557,12 @@ awg_dkms_register_source(){ # clone upstream and register it — ONLY when no am
 # compile: the package version (pkg) and the upstream commit (src). The next try waits for a new kernel, a newer
 # package, or a newer upstream commit; a kernel the record does not name has no record at all.
 AWG_MOD_FAILED="${SWG_AWG_MOD_FAILED:-/var/lib/swg-noded/awg-module-failed}"
-awg_fail_get(){ # <pkg|src> — what did not compile on THIS kernel; empty (rc 1) when nothing is recorded for it
-  [ "$(sed -n 's/^kernel=//p' "$AWG_MOD_FAILED" 2>/dev/null)" = "$(uname -r)" ] || return 1
+awg_fail_get(){ # <pkg|src> — what did not compile on THIS kernel (the one a build would be for now); empty (rc 1) when nothing is recorded for it
+  [ "$(sed -n 's/^kernel=//p' "$AWG_MOD_FAILED" 2>/dev/null)" = "$(_awg_build_kernel)" ] || return 1
   local v; v="$(sed -n "s/^$1=//p" "$AWG_MOD_FAILED" 2>/dev/null | sed -n 1p)"; [ -n "$v" ] && printf '%s' "$v"; }
 awg_fail_note(){ # <pkg|src> <value> — this kernel's record gains one fact (a record for another kernel is replaced)
   $DRYRUN && return 0
-  local k old=""; k="$(uname -r)"
+  local k old=""; k="$(_awg_build_kernel)"
   [ "$(sed -n 's/^kernel=//p' "$AWG_MOD_FAILED" 2>/dev/null)" = "$k" ] && old="$(grep -v -e '^kernel=' -e "^$1=" "$AWG_MOD_FAILED" 2>/dev/null || true)"
   mkdir -p "$(dirname "$AWG_MOD_FAILED")" 2>/dev/null || return 0
   printf 'kernel=%s\n%s%s=%s\n' "$k" "${old:+$old
@@ -2498,6 +2652,40 @@ awg_reboot_kernel(){ # print the kernel a reboot starts, when it has the Amnezia
   [ "$(printf '%s\n%s\n' "$cur" "$new" | sort -V | tail -n1)" = "$new" ] || return 1
   _awg_ko_for "$new" || return 1
   printf '%s' "$new"; }
+awg_next_kernel(){ # print the kernel a restart brings, newer than the running one, when a module can be built for it (rc 1: none)
+  # The newest installed one (its image in /boot), which GRUB starts, when its headers are here. Else a still newer one whose
+  # headers are here, its image to come with the system updates; never an older one, which would not be started. A container
+  # never starts a kernel of its own.
+  local L="${SWG_LIB_MODULES:-/lib/modules}" cur k img="" hd=""; cur="$(uname -r)"
+  [ ! -e "${SWG_CONTAINER_MARK:-/run/systemd/container}" ] || return 1
+  for k in "$L"/*; do
+    k="${k##*/}"; [ "$k" != "$cur" ] && [ "$(printf '%s\n%s\n' "$cur" "$k" | sort -V | tail -n1)" = "$k" ] || continue
+    if [ -e "${SWG_BOOT:-/boot}/vmlinuz-$k" ]; then img="$(printf '%s\n%s\n' "$img" "$k" | sort -V | tail -n1)"; fi
+    if [ -e "$L/$k/build" ]; then hd="$(printf '%s\n%s\n' "$hd" "$k" | sort -V | tail -n1)"; fi
+  done
+  [ -n "$hd" ] || return 1
+  if [ -n "$img" ] && [ -e "$L/$img/build" ]; then k="$img"; else k="$hd"; fi
+  [ "$(printf '%s\n%s\n' "$img" "$k" | sort -V | tail -n1)" = "$k" ] || return 1
+  printf '%s' "$k"; }
+_awg_build_kernel(){ # print the kernel a module build is for now: the running one, or, its headers missing, the one a restart brings
+  if [ -e "$(_awg_kbuild)" ]; then uname -r; else awg_next_kernel || uname -r; fi; }
+awg_ready_next(){ # print that kernel when it has the AmneziaWG module and the running one has neither the module nor headers to build it (rc 1 otherwise)
+  local k; if [ -e "$(_awg_kbuild)" ] || _awg_ko_for "$(uname -r)"; then return 1; fi
+  k="$(awg_next_kernel)" && _awg_ko_for "$k" && printf '%s' "$k"; }
+awg_next_missing(){ # <kernel> — the module is ready for it, and only the kernel itself is missing (awg_ready_next without awg_reboot_kernel)
+  printf 'AmneziaWG runs slower for now: its kernel module is ready for kernel %s, which is not installed yet. Install the system updates, then restart.' "$1"; }
+awg_userspace_warn(){ # the installers' last word when AmneziaWG has no kernel module now: until a restart, or for good
+  local k
+  if k="$(awg_reboot_kernel)"; then
+    warn "AmneziaWG runs slower until you restart this server: its kernel module is ready for the new kernel $k."
+    return 0
+  elif k="$(awg_ready_next)"; then   # headers without the kernel itself: a restart alone does not bring it
+    warn "$(awg_next_missing "$k")"
+    return 0
+  fi
+  warn "AmneziaWG will run on the SLOWER userspace datapath — no loadable kernel module on $(uname -r).$(
+    have apt-get && awg_tools_drive_3x && ! [ -e "/lib/modules/$(uname -r)/build" ] && printf ' %s' 'Installing matching linux-headers and re-running the installer switches it to the kernel module.')"
+}
 awg_build_failed_here(){ awg_fail_get src >/dev/null || awg_fail_get pkg >/dev/null; }   # the module is recorded as not compiling on THIS kernel
 awg_dkms_compile_failed(){ # after installing amneziawg-dkms: its own build did not COMPILE for this kernel, with its headers here. 0 = that
   # — not a missing prerequisite (no headers), and not a module that built but will not load (Secure Boot: the package is
@@ -2703,12 +2891,21 @@ awg_build_from_source(){ # build awg tools (+ the DKMS kernel module) from upstr
   if awg_mod_key_rejected; then awg_key_refused_note; rm -rf "$w"; return 1; fi   # built, refused for its key: a rebuild changes nothing
   local _head; _head="$(awg_module_head)"
   if ! awg_src_retry_due "$_head"; then
-    info "AmneziaWG: upstream's kernel module is still ${_head:0:7}, which did not compile on $(uname -r) — not building it again"
+    info "AmneziaWG: upstream's kernel module is still ${_head:0:7}, which did not compile on $(_awg_build_kernel) — not building it again"
     rm -rf "$w"; return 1
   fi
   info "building the AmneziaWG kernel module for $(uname -r) from source — this can take several minutes on a slow box…"
   have apt-get && run apt-get install -y --no-install-recommends dkms "linux-headers-$(uname -r)" >/dev/null 2>&1
   ensure_awg_headers_follow >/dev/null 2>&1 || true
+  # The running kernel's headers gone from the archive: apt then installed nothing of the line above, DKMS included. A newer
+  # kernel a restart brings can still have its module now.
+  local _bk; _bk="$(uname -r)"
+  if ! [ -e "$(_awg_kbuild)" ] && _bk="$(awg_next_kernel)"; then
+    info "AmneziaWG: building the kernel module for $_bk, the kernel that starts after a restart"
+    awg_dkms_build_for "$_bk" >"$w/dkms.log" 2>&1   # a tree registered before is never touched, only built for that kernel
+    if awg_ready_next >/dev/null; then rm -rf "$w"; return 1; fi
+    have dkms || ! have apt-get || run apt-get install -y --no-install-recommends dkms >/dev/null 2>&1 || true
+  fi
   if git_clone_depth1 https://github.com/amnezia-vpn/amneziawg-linux-kernel-module "$w/mod" >"$w/mod.log" 2>&1; then
     _cloned=yes
     awg_compat_patch "$w/mod/src" >>"$w/mod.log" 2>&1 || true   # PR #218, until upstream ships it
@@ -2718,22 +2915,28 @@ awg_build_from_source(){ # build awg tools (+ the DKMS kernel module) from upstr
     _reg=no; have dkms && [ -z "$(dkms status amneziawg 2>/dev/null)" ] && _reg=yes   # registered by THIS run, if it fails
     if [ "$_reg" = yes ] && awg_dkms_register_dir "$w/mod/src" >>"$w/mod.log" 2>&1; then
       :
-    else
+    elif [ -e "$(_awg_kbuild)" ]; then
       { run make -C "$w/mod/src" && run make -C "$w/mod/src" install; } >>"$w/mod.log" 2>&1 || true
+    elif [ -z "$_bk" ]; then
+      echo "error: the headers of the running kernel are not available" >>"$w/mod.log"
+    else
+      cat "$w/dkms.log" >>"$w/mod.log" 2>/dev/null || true
+      echo "error: $(have dkms && echo "DKMS could not build it" || echo "DKMS could not be installed")" >>"$w/mod.log"
     fi
   fi
   run depmod -a >/dev/null 2>&1 || true
   if modprobe amneziawg 2>/dev/null; then rm -rf "$w"; return 0; fi
+  if ! $DRYRUN && awg_ready_next >/dev/null; then rm -rf "$w"; return 1; fi   # built for the kernel a restart starts: the caller says so
   # Say why, like the tools build above: the log is deleted with the work dir, and the caller's next line ("the SLOWER
   # userspace datapath") gives no cause. On Ubuntu 26.04's 7.0.0-38 the upstream module does not compile at all.
   if ! $DRYRUN && awg_mod_key_rejected; then awg_key_refused_note; rm -rf "$w"; return 1; fi   # it built — the kernel refuses its key
   local _why; _why="$(grep -m1 -iE 'error|fatal|timed out|could not' "$w/mod.log" 2>/dev/null | cut -c1-200)"
-  $DRYRUN || warn "the AmneziaWG kernel module did not build for $(uname -r): ${_why:-no error line in its build log}"
+  $DRYRUN || warn "the AmneziaWG kernel module did not build for ${_bk:-$(uname -r)}: ${_why:-no error line in its build log}"
   # A module that did not COMPILE — cloned, headers here, the compiler's own `error:` in the log, no module file: remember
   # the commit, so no update compiles it again, and drop the DKMS registration this run made (a tree that cannot build
   # would only fail again on every kernel install). A clone a slow link cut off, or a missing tool, is NOT that, and is
   # tried again next time. modpost's `ERROR: modpost: ` (a symbol this kernel does not export) counts too — R2 INST-4.
-  if ! $DRYRUN && [ "$_cloned" = yes ] && [ -e "$(_awg_kbuild)" ] && ! awg_mod_built && grep -qE ': error: |^ERROR: modpost: ' "$w/mod.log" 2>/dev/null; then
+  if ! $DRYRUN && [ "$_cloned" = yes ] && [ -n "$_bk" ] && ! awg_mod_built && grep -qE ': error: |^ERROR: modpost: ' "$w/mod.log" 2>/dev/null; then
     [ -n "$_head" ] && awg_fail_note src "$_head"
     if [ "${_reg:-no}" = yes ]; then
       local _v; _v="$(sed -n 's/^PACKAGE_VERSION="\(.*\)"/\1/p' "$w/mod/src/dkms.conf" 2>/dev/null)"
@@ -2954,14 +3157,32 @@ noded_reach_sweep_dropin(){ # <noded dir> → the drop-in, on stdout
 ExecStartPre=-/bin/sh -c 'grep -q "^def _reach_drop_table" ${1}/swg-noded 2>/dev/null && exit 0; command -v nft >/dev/null 2>&1 || exit 0; for t in swg_reach swg_share; do nft list table inet \$\$t >/dev/null 2>&1 || continue; nft delete table inet \$\$t && echo "swg-noded: removed nft table inet \$\$t, which this build cannot manage and which would otherwise enforce a frozen policy"; done; exit 0'
 EOF
 }
-ensure_noded_reach_sweep(){ # <noded dir> [<systemd dir>] — HEAL the drop-in beside an existing bare-metal swg-noded unit
-  local sd="${2:-/etc/systemd/system}" f want
-  [ -f "$sd/swg-noded.service" ] || return 0
-  f="$sd/$NODED_REACH_SWEEP_DROPIN"; want="$(noded_reach_sweep_dropin "$1")"
-  [ "$(cat "$f" 2>/dev/null)" = "$want" ] && return 0
-  if ${DRYRUN:-false}; then echo "    [skip] write $f (the downgrade sweep for the device-access tables)"; return 0; fi
-  mkdir -p "$(dirname "$f")" && printf '%s\n' "$want" > "$f" || { warn "couldn't write $f"; return 0; }
+# …and the ports that lead to a device (1.8.14): a swg-noded that predates them can close none, so its start takes the table
+# and its ip rule away. ⚠️ A FILE OF ITS OWN: the update.sh of 1.8.7–1.8.13 heals 10-swg-reach-sweep.conf back to ITS text on
+# the very downgrade this is for, and touches no other drop-in. A connection already open lasts until it ends. Not covered,
+# as above: Docker and NixOS — `nft delete table ip swg_portfwd; ip rule del pref 6879`. The exit groups' look-up (1.8.14 too,
+# swg_grp) goes with it: it would go on sending devices by rules that build has removed. So do an exit's rules for the way back
+# (6996, 6997; one a leg, so as many as are listed): that build puts its own behind them, and theirs would answer for ever. By their
+# words: a rule the owner added without a number stands at the same ones.
+NODED_PORTFWD_SWEEP_DROPIN=swg-noded.service.d/11-swg-portfwd-sweep.conf
+noded_portfwd_sweep_dropin(){ # <noded dir> → the drop-in, on stdout
+  cat <<EOF
+# written by swg-panel (lib/common.sh noded_portfwd_sweep_dropin) — rewritten on every update
+[Service]
+ExecStartPre=-/bin/sh -c 'grep -q "^def reconcile_portfwd" ${1}/swg-noded 2>/dev/null && exit 0; nft delete table ip swg_portfwd 2>/dev/null && echo "swg-noded: removed nft table ip swg_portfwd: this build cannot close the ports it opens"; nft delete table ip swg_grp 2>/dev/null; for i in 1 2 3 4; do ip rule del pref 6879 2>/dev/null || break; done; ip rule show 2>/dev/null | while IFS=: read -r p r; do case "\$\$p\$\$r" in 6996*" iif "*" lookup 7"[4-9][0-9][0-9]*|6997*"from all lookup 7100"*) ip rule del pref "\$\$p" \$\$(echo "\$\$r" | sed "s/ .detached.//");; esac; done; exit 0'
+EOF
+}
+_heal_noded_dropin(){ # <file> <its text> <what it is>
+  [ "$(cat "$1" 2>/dev/null)" = "$2" ] && return 0
+  if ${DRYRUN:-false}; then echo "    [skip] write $1 ($3)"; return 0; fi
+  mkdir -p "$(dirname "$1")" && printf '%s\n' "$2" > "$1" || { warn "couldn't write $1"; return 0; }
   systemctl daemon-reload 2>/dev/null || true
+}
+ensure_noded_reach_sweep(){ # <noded dir> [<systemd dir>] — HEAL both drop-ins beside an existing bare-metal swg-noded unit
+  local sd="${2:-/etc/systemd/system}"
+  [ -f "$sd/swg-noded.service" ] || return 0
+  _heal_noded_dropin "$sd/$NODED_REACH_SWEEP_DROPIN" "$(noded_reach_sweep_dropin "$1")" "the downgrade sweep for the device-access tables"
+  _heal_noded_dropin "$sd/$NODED_PORTFWD_SWEEP_DROPIN" "$(noded_portfwd_sweep_dropin "$1")" "the downgrade sweep for the open ports"
 }
 
 awg_go_needs_install(){ # 0 = no amneziawg-go on PATH, one of our EARLIER pinned builds, or a stale build at OUR path
@@ -3238,10 +3459,27 @@ swg_log_ns_ok(){ local d t="" v
   v=refused; if _swg_log_ns_run_probe; then v=ok; fi
   printf '%s\n' "$v" > "$SWG_LOG_NS_PROBE" 2>/dev/null || true
   [ "$v" = ok ]; }
+# ⚠️ …AND ITS LOG'S SOCKETS STAY OUT OF A BOOT THAT WAITS FOR ITSELF. On Ubuntu with cloud-init and firewalld the boot is a
+# circle (cloud-init → the network → firewalld → dbus → sysinit.target → cloud-init) and systemd breaks it by dropping start jobs,
+# others at each boot. The two sockets of a journal namespace stood in it (before sockets.target, after sysinit.target): dropped,
+# the units that log there were not started, and nothing started them later — no panel, or no node, after some reboots
+# (2026-12-26). This drop-in takes the sockets out of that order. /etc, not /run: it must be there while the box boots.
+SWG_LOG_NS_EARLY=swg-early.conf
+swg_log_ns_early_text(){ printf '[Unit]\nDefaultDependencies=no\nBefore=shutdown.target\nConflicts=shutdown.target\n'; }
+swg_log_ns_early_files(){   # <namespace> → the two drop-ins' paths, a line each
+  local u; for u in systemd-journald systemd-journald-varlink; do echo "/etc/systemd/system/$u@$1.socket.d/$SWG_LOG_NS_EARLY"; done; }
+swg_log_ns_early_clear(){   # <namespace>…
+  local n f
+  for n in "$@"; do for f in $(swg_log_ns_early_files "$n"); do
+    [ -e "$f" ] || continue
+    if ${DRYRUN:-false}; then echo "    [skip] rm $f"; continue; fi
+    rm -f "$f"; rmdir "${f%/*}" 2>/dev/null || true
+  done; done
+  return 0; }
 swg_log_ns_clear(){   # [<unit or unit prefix>…] — refused (above): every swg-ns.conf drop-in on the box goes; named: only those
   # units' (a convert's teardown, swg_log_teardown below). SWG_LOG_NS_CLEARED = how many
   local f u why=" — this box cannot run a unit in a journal namespace"; SWG_LOG_NS_CLEARED=0
-  if [ $# -gt 0 ]; then why=""; else set -- '*'; fi
+  if [ $# -gt 0 ]; then why=""; else set -- '*'; swg_log_ns_early_clear swg-panel swg-node; fi
   for u in "$@"; do
     for f in /etc/systemd/system/$u.d/"$SWG_LOG_NS_DROPIN" /run/systemd/system/$u.d/"$SWG_LOG_NS_DROPIN"; do
       [ -e "$f" ] || continue
@@ -3260,24 +3498,29 @@ swg_log_ns_clear(){   # [<unit or unit prefix>…] — refused (above): every sw
 # convert keeps the history, an uninstall takes it.
 swg_log_teardown(){   # <namespace> <unit or unit prefix>…
   local ns="$1" u; shift
-  swg_log_ns_clear "$@"
+  swg_log_ns_clear "$@"; swg_log_ns_early_clear "$ns"
   for u in "$@"; do rm -f "/run/systemd/system/$u.d/swg-log.conf"; rmdir "/run/systemd/system/$u.d" 2>/dev/null || true; done
   rm -rf "/run/systemd/journald@$ns.conf.d"
   { [ -e /etc/systemd/system/swg-noded.service ] || [ -e /etc/systemd/system/swg-panel-server.service ]; } || rm -f /usr/local/bin/swg-logs
   return 0; }
 swg_log_ns_text(){ printf '[Service]\nLogNamespace=%s\n' "$1"; }   # <namespace> → the drop-in, on stdout
 # update.sh's form: each <unit> that exists gets its drop-in when it is missing or different. SWG_LOG_NS_CHANGED = how
-# many were written; the caller daemon-reloads before it restarts anything. Where no unit can run in a namespace, every
+# many were written, SWG_LOG_NS_EARLY_NEW = how many of the sockets' (above); the caller daemon-reloads before it restarts anything. Where no unit can run in a namespace, every
 # drop-in there goes instead (SWG_LOG_NS_CLEARED).
 swg_log_ns_heal(){   # <namespace> <unit>...
-  local ns="$1" u d want; shift; SWG_LOG_NS_CHANGED=0; SWG_LOG_NS_CLEARED=0
+  local ns="$1" u d f want have=""; shift; SWG_LOG_NS_CHANGED=0; SWG_LOG_NS_CLEARED=0; SWG_LOG_NS_EARLY_NEW=0
   swg_log_ns_ok || { swg_log_ns_clear; return 0; }
   want="$(swg_log_ns_text "$ns")"
   for u in "$@"; do
     [ -f "/etc/systemd/system/$u" ] || continue
-    d="/etc/systemd/system/$u.d"
+    d="/etc/systemd/system/$u.d"; have=1
     [ "$(cat "$d/$SWG_LOG_NS_DROPIN" 2>/dev/null)" = "$want" ] && continue
     mkdir -p "$d" && printf '%s\n' "$want" > "$d/$SWG_LOG_NS_DROPIN" && SWG_LOG_NS_CHANGED=$((SWG_LOG_NS_CHANGED + 1))
+  done
+  want="$(swg_log_ns_early_text)"
+  for f in $([ -z "$have" ] || swg_log_ns_early_files "$ns"); do
+    [ "$(cat "$f" 2>/dev/null)" = "$want" ] && continue
+    mkdir -p "${f%/*}" && printf '%s\n' "$want" > "$f" && SWG_LOG_NS_EARLY_NEW=$((SWG_LOG_NS_EARLY_NEW + 1))
   done
   return 0   # set -e callers (update.sh): a drop-in that could not be written is not worth aborting an update for
 }

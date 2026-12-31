@@ -104,8 +104,8 @@ PLANTS = {   # name: (old text, planted text) — each re-introduces a defect th
     "rule-in-band": ("P2P_RULE_PRI = 6880 ", "P2P_RULE_PRI = 7050 "),
     "porthint":     ('            if "smtp" in cats:     els.append("tcp . 25")\n',
                      '            if "smtp" in cats:     els.append("tcp . 25")\n            if "torrents" in cats: els += ["udp . 6881-6889", "tcp . 6881-6889"]\n'),
-    "gate-memo":    ('if have.returncode == 0 and cur == sig and " drop\\n" in (have.stdout or ""):\n            retire()\n            _P2P.update(on=True, state="ok" if ih else "degraded", detail="")\n            return\n        _P2P["tbl"] = True',
-                     'if have.returncode == 0 and cur == sig:\n            retire()\n            _P2P.update(on=True, state="ok" if ih else "degraded", detail="")\n            return\n        _P2P["tbl"] = True'),   # retire(): 3e882502
+    "gate-memo":    ('if have.returncode == 0 and cur == sig and " drop\\n" in (have.stdout or ""):\n            retire()\n            _block_loaded("torrents")\n            _P2P.update(on=True, state="ok" if ih else "degraded", detail="")\n            return\n        _P2P["tbl"] = True',
+                     'if have.returncode == 0 and cur == sig:\n            retire()\n            _block_loaded("torrents")\n            _P2P.update(on=True, state="ok" if ih else "degraded", detail="")\n            return\n        _P2P["tbl"] = True'),   # retire(): 3e882502
     "drop-word":    ('cur == sig and " drop\\n" in (have.stdout or ""):', 'cur == sig and " drop" in (have.stdout or ""):'),   # NODED-1: the word, which `counter dropped {}` holds too
     "rule-poll":    ('    if not on and _P2P["rule"] is False:\n        return\n', ''),
     "ctid-key":     ('"  set flag { typeof ip saddr; flags timeout; size 65535; }",', '"  set flag { typeof ip saddr; flags timeout; size 65535; }", "  set p2p_ct { typeof ct id; flags timeout; }",'),
@@ -122,7 +122,7 @@ PLANTS = {   # name: (old text, planted text) — each re-introduces a defect th
     "rt-prohibit":  ('            return any(ln.split()[:1] == ["default"] for ln in _rt.splitlines())',
                      '            return "default" in _rt'),
     "withhold-down":('        return dev in _dxnogw or _lst[dev][0] != "up"', '        return dev in _dxnogw'),
-    "rp-gate":      ('    if _drift and (fwd or smart_e or exit_ or arr_exit):', '    if _drift and (fwd or smart_e or exit_):'),   # 9502fe61
+    "rp-gate":      ('    if (_drift or _bwrote) and (fwd or smart_e or exit_ or arr_exit):', '    if (_drift or _bwrote) and (fwd or smart_e or exit_):'),   # 9502fe61
     "status-stale": ('if d in (_P2P.get("route_down") or ())\n                      or (_devexit_state(d) != "up" and d not in _EXIT_VIA["carried"])}) if _r else []',
                      'if d in (_P2P.get("route_down") or ())}) if _r else []'),
     "route-stale":  ('        _P2P.update(route="", route_dev="", route_devs=[], route_down=[], fwd=[])', '        pass'),
@@ -689,17 +689,18 @@ def run_checks(src):
         ok(not any(x[:3] == ["ip", "route", "replace"] and "swg_q" in x for x in c),
            "[20] fwd + exit_ via a %s leg: no route is attempted" % st)
         ok(["ip", "rule", "add", "from", "10.9.0.0/24", "lookup", "7006", "priority", "7006"] in c
-           and ["ip", "rule", "add", "to", "10.40.0.0/24", "lookup", "7007", "priority", "7007"] in c,
-           "[20] …and their rules stay (from S / to S)")
+           and ["ip", "route", "replace", "prohibit", "10.40.0.0/24", "table", "7400"] in c
+           and ["ip", "rule", "add", "iif", "swg_q", "lookup", "7400", "priority", "6996"] in c,
+           "[20] …and their rules stay (from S, and the refusal of what the exit subnet's leg sends back)")
     c = recon(None, link="up", plan=PL)
     ok(["ip", "route", "replace", "default", "dev", "swg_q", "table", "7006"] in c
-       and ["ip", "route", "replace", "10.40.0.0/24", "dev", "swg_q", "table", "7007"] in c, "[20] …and both installed once the leg is up")
+       and ["ip", "route", "replace", "10.40.0.0/24", "dev", "swg_q", "table", "7100"] in c, "[20] …and both installed once the leg is up")
     m0 = load(src)
-    s1 = m0._cascade_want_sig([dict(PL["forward"][0], _noroute=True)], [dict(PL["exit"][0], _noroute=True)])
+    s1 = m0._cascade_want_sig([dict(PL["forward"][0], _noroute=True)], PL["exit"])
     s2 = m0._cascade_want_sig(PL["forward"], PL["exit"])
-    ok(not any(x.startswith("T|7006|default") or x.startswith("T|7007|10.40") for x in s1)
-       and any(x.startswith("T|7006|default") for x in s2) and any(x.startswith("T|7007|10.40") for x in s2),
-       "[20] the drift signature leaves a withheld fwd/exit route out (and signs it once it is not)")
+    ok(not any(x.startswith("T|7006|default") for x in s1) and any(x.startswith("T|7006|default") for x in s2),
+       "[20] the drift signature leaves a withheld fwd route out (and signs it once it is not)")
+    ok(not any("10.40" in x for x in s2), "[20] …and an exit subnet never: its rules and routes are not the band's")
     c = recon(None, link="up", states={"wgx7": "dead"},
               smart_entries=[{"subnet": "10.9.0.0/24", "category": "x", "action": "exit", "via_iface": "wgx7", "table": 7008}])
     ok(not any(x[:3] == ["ip", "route", "replace"] and "wgx7" in x for x in c),

@@ -24,6 +24,7 @@ import { isSelfContainedName, nodeStale, nodeStatusOf, kindOf, awgGen } from "./
 import { meshHealth, deviceLabel } from "./views.js";
 import { UserPicker } from "./peer-actions.js";
 import { Store, api, bus, useStore } from "./store.js";
+import { exitGroup, groupMembers, groupOptions, groupBadge, GroupNote, NEW_GROUP, openNewGroup } from "./exitgroups.js";
 import { pickThemed } from "./theme.js";
 import { Ic, Tag, Panel, Switch, Dropdown, Disclosure, autoGrow, Sheet, footRow, secTitle, SearchBox,
          Popover, Portal, toast, openModal, pushModal, closeModal, closeAllModals, openConfirm, goSettings,
@@ -1098,7 +1099,6 @@ export const blistText = s => (_blist || (_blist = {
   "Scam": T("blist|Scam"),
   "Smart-TV telemetry": T("blist|Smart-TV telemetry"),
   "Social": T("blist|Social"),
-  "Social media": T("blist|Social media"),
   "Social networks": T("blist|Social networks"),
   "Tracking": T("blist|Tracking"),
   "+ adult / pornography": T("blist|+ adult / pornography"),
@@ -1141,7 +1141,6 @@ export const blistText = s => (_blist || (_blist = {
   "Smaller ads list, fewer false positives": T("blist|Smaller ads list, fewer false positives"),
   "Smart-TV tracking & telemetry": T("blist|Smart-TV tracking & telemetry"),
   "Social-media platforms": T("blist|Social-media platforms"),
-  "Stronger — more coverage": T("blist|Stronger — more coverage"),
   "TikTok domains": T("blist|TikTok domains"),
   "Top attacking subnets (SANS)": T("blist|Top attacking subnets (SANS)"),
   "Tor network exit-node IPs": T("blist|Tor network exit-node IPs"),
@@ -2597,20 +2596,24 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
   const setRow = (gid, patch) => emit(dispRows.map(r => r._gid === gid ? { ...r, ...patch } : r));
   const addRow = () => emit([...dispRows, { _gid: newGid(), enabled: true, badges: [], action: others[0] ? "exit" : "direct", node: (others[0] || {}).id || "" }]);
   // A row's destination in words, for the one place it is read rather than chosen (the D11 line below the catch-all).
-  const destLabelOf = r => r.action === "exit" ? T("Forward to {node}", { node: Store.nodeName(r.node) })
+  const destLabelOf = r => r.action === "exit" && r.group ? (exitGroup(r.group) || {}).name || T("An exit group that is no longer here")
+    : r.action === "exit" ? T("Forward to {node}", { node: Store.nodeName(r.node) })
     : r.action === "dev" ? ((exits.find(x => String(x.id) === String(r.exit_id)) || {}).label || (exits.find(x => String(x.id) === String(r.exit_id)) || {}).device || T("an exit"))
     : r.action === "block" ? T("Block") : T("Direct (this node)");
-  const destVal = r => r.action === "exit" ? "exit|" + (r.node || "")
+  const destVal = r => r.action === "exit" ? (r.group ? "grp|" + r.group : "exit|" + (r.node || ""))
     : r.action === "dev" ? "dev|" + (r.exit_id || "") : r.action;
-  const onDest = (gid, v) => setRow(gid, destPatch(v));
+  const onDest = (gid, v) => v === NEW_GROUP ? openNewGroup(id => onDest(gid, "grp|" + id)) : setRow(gid, destPatch(v, dispRows.find(r => r._gid === gid)));
   // ⚠️ ONE FUNCTION, BOTH CONTROLS. The row's destination and the catch-all's used to build their patch
   // separately from the same `split("|")`, and they had already drifted — the catch-all listed its options
   // in a different order and could not name an exit at all. A destination is one grammar; it gets one
   // reader, and a kind added here reaches both places or neither.
-  const destPatch = v => { const [a, x] = v.split("|");
-    return a === "exit" ? { action: "exit", node: x, exit_id: "" }
-      : a === "dev" ? { action: "dev", exit_id: x, node: "" }
-      : { action: a, node: "", exit_id: "" }; };
+  // `was` — the row it is laid over: taken off a group, the group goes.
+  const destPatch = (v, was) => { const [a, x] = v.split("|");
+    const off = was && was.group ? { group: "" } : {};
+    return a === "grp" ? { action: "exit", group: x, node: groupMembers(exitGroup(x), node)[0] || "", exit_id: "" }
+      : a === "exit" ? { action: "exit", node: x, exit_id: "", ...off }
+      : a === "dev" ? { action: "dev", exit_id: x, node: "", ...off }
+      : { action: a, node: "", exit_id: "", ...off }; };
   // THE SAME LIST THE INTERFACE'S OWN EGRESS PICKER USES, from the same builder, minus the smart-cascade
   // entry — a rule IS the smart cascade, so offering it inside one would be a rule that routes to itself.
   // The two are the same decision asked at two scopes ("where does this leave by"), so they read the same
@@ -2639,12 +2642,13 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
                why: T("This rule leaves by an exit that is not on this node any more, so it routes nothing and traffic takes the next matching rule instead. Choose another destination, or delete the rule.") };
     return null;
   };
-  const destOpts = (withDefault, held) => { const _gone = goneDest(held); return [
+  const destOpts = (withDefault, held, more) => { const _gone = goneDest(held); return [
     ...(withDefault && _nlist ? [{ value: "__dflt__", label: T("Node default ({v1})", { v1: plural(_nfall.length, "rule") }) }]
       : withDefault && _dflt ? [{ value: "__dflt__",
       label: T("Node default ({v1})", { v1: _dflt.label || _dflt.device || _dflt.id }) }] : []),
     { value: "direct", label: T("Direct (this node)") },
     ...exitOptionGroups(_nrec, { prefix: "dev|", devices: true }),
+    ...groupOptions(node, held, more),
     ...(others.length ? [{ group: T("Forward to node (cascade)"),
                            items: others.map(n => ({ value: "exit|" + n.id, label: T("Forward to {node}", { node: n.name }) })) }] : []),
     // LAST, and outside every group. Block is not a place traffic goes, it is traffic not going — so it
@@ -2676,7 +2680,7 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
   const openRule = row => row && pushModal(html`<${RuleSettingsSheet} node=${node} iface=${iface} row=${row} exitIps=${ips}
     directIp=${dipOn ? directIp || "" : undefined} dests=${destOpts(false, destVal(row))} dest=${destVal(row)} mode=${_mode} nodeScope=${nodeScope}
     onApply=${(v, who, xs, aud, dip, ports) => emit(dispRows.map(r => r._gid === row._gid
-      ? { ...r, ...destPatch(v), who: who || undefined, aud: nodeScope ? (aud || undefined) : r.aud, ports: nodeScope ? r.ports : (ports || undefined) } : r), undefined, xs, dip)}/>`);
+      ? { ...r, ...destPatch(v, r), who: who || undefined, aud: nodeScope ? (aud || undefined) : r.aud, ports: nodeScope ? r.ports : (ports || undefined) } : r), undefined, xs, dip)}/>`);
   // THE CATCH-ALL'S OWN WINDOW (D10, §7.1). `everyone` fixes "For whom", so the only thing it can change besides the
   // destination is the address — which is the whole reason it opens at all.
   const openCatch = () => pushModal(html`<${RuleSettingsSheet} node=${node} iface=${iface} everyone exitIps=${ips} nodeScope=${nodeScope}
@@ -2703,7 +2707,7 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
   // stored rule. Only offered where there is a default to name: with none, silence and direct really are
   // the same thing and a second entry saying so would be a choice without a difference.
   const catchVal = !catchAll ? (_dflt || _nlist ? "__dflt__" : "direct")
-    : catchAll.action === "exit" ? "exit|" + (catchAll.node || "")
+    : catchAll.action === "exit" ? destVal(catchAll)
     : catchAll.action === "dev" ? "dev|" + (catchAll.exit_id || "") : catchAll.action;
   // `xs` — the interface's address map, when the window that called this changed it (P2).
   const setCatch = (v, xs, dip) => {
@@ -2711,10 +2715,10 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
     const p = destPatch(v);
     // A destination that names nothing (an exit or node id that is gone) falls back to silence too, rather
     // than storing a rule that routes to a blank.
-    emit(dispRows, (p.action === "exit" && p.node) || (p.action === "dev" && p.exit_id)
+    emit(dispRows, (p.action === "exit" && (p.node || p.group)) || (p.action === "dev" && p.exit_id)
       || p.action === "block" || p.action === "direct"
       ? { enabled: true, category: "all", ...p } : null, xs, dip); };
-  const onCatch = v => setCatch(v);
+  const onCatch = v => v === NEW_GROUP ? openNewGroup(id => setCatch("grp|" + id)) : setCatch(v);
   // The SAME badge in a later row can never fire, and that holds under specificity too — it is one operand,
   // so both rules resolve to one key and the chain takes the earlier. (This is the one place row order really
   // is the answer, which is why this check survived the label change unaltered.) Per badge, not per row: one
@@ -2751,7 +2755,7 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
       // a zone plus its exceptions. Different destination only — two rules sending the same hosts to the
       // same place is not something anyone needs told. (Computed in rowLints, which also knows a rule below
       // that is for chosen people takes those hosts for its people alone — `takenFew`.)
-      const self = row.action === "exit" && row.node === node;
+      const self = row.action === "exit" && !row.group && row.node === node;
       const inert = badges.filter(b => !rowGate(row, _mode, node, b).ok);
       const asns = badges.filter(b => b.t === "target" && b.kind === "asn").map(b => b.raw).join(", ");
       const it = rs.item(row._gid);
@@ -2763,14 +2767,14 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
         ${/* NO `rrarrow` HERE. The exit options are themselves written "→ nixos", so the row read
               "→  → nixos" — two arrows for one destination. The catch-all below keeps its arrow: there it
               is the only one, and it is what joins "Everything else" to the control. */""}
-        ${(() => { const _xip = row.action === "exit" ? shownIps[row.node] : "", _dip = row.action === "direct" && dipOn ? directIp : "";
+        ${(() => { const _xip = row.action === "exit" && !row.group ? shownIps[row.node] : "", _dip = row.action === "direct" && dipOn ? directIp : "";
           const dest = html`${row.who ? html`<${WhoChip} who=${row.who} rep=${whoOf(row.who)} node=${node}/>` : null}
               ${row.ports ? html`<${PortChip} row=${row} mode=${_mode} blk=${blk}/>` : null}
               ${row.aud ? html`<span class="whochip" title=${row.aud === "local" ? T("This node's own clients") : T("Traffic cascaded in from other nodes")}><${Ic} i="users"/>${row.aud === "local" ? T("chip|own clients") : T("chip|cascaded in")}</span>` : null}
               ${_xip ? html`<${AsChip} ip=${_xip} node=${row.node}/>` : _dip ? html`<${AsChip} ip=${_dip} node=${node} direct/>` : null}
               ${row.locked ? null : tuneBtn(row.who || row.aud || row.ports || _xip || _dip, () => openRule(row))}<span class="rrdest" title=${row.locked ? T("Stored as written — this rule is kept exactly as it is.") : ""}>
             <${Dropdown} disabled=${!!row.locked} value=${destVal(row)}
-              onChange=${v => onDest(row._gid, v)} options=${destOpts(false, destVal(row))}/>
+              onChange=${v => onDest(row._gid, v)} options=${destOpts(false, destVal(row), true)}/>
           </span>`;
           /* ASKED FIRST — but only when there is something to lose. A row still being built (no targets
              yet) goes with one click, because confirming the removal of an empty thing teaches the operator
@@ -2812,7 +2816,10 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
         ${asns ? html`<${AsnHint} targets=${asns}/>` : null}
         ${/* A node list's "Forward to node Q" rule says what it does to traffic cascaded in, where it is read (§7.3): arrivals
               that came FROM Q skip it (the origin guard, §3.5), and Q lets what it is sent out and never forwards it again. */""}
-        ${nodeScope && row.action === "exit" && row.node && row.aud !== "local" && others.some(n => n.id === row.node)
+        ${row.group && row.action === "exit" ? html`<${GroupNote} node=${node} gid=${row.group}/>` : null}
+        ${nodeScope && row.group && row.action === "exit" && row.aud !== "local"
+          ? html`<div class="hint rrnote">${T("Traffic that came from a node of this group skips this rule — it would go back where it came from.")}</div>`
+          : nodeScope && row.action === "exit" && row.node && row.aud !== "local" && others.some(n => n.id === row.node)
           ? html`<div class="hint rrnote">${T("Traffic that came from {node} skips this rule — it would go back where it came from.", { node: Store.nodeName(row.node) })}</div>` : null}
       </div>`;
     })}</div>
@@ -2823,18 +2830,19 @@ export function RoutingRules({ node, iface, rows, catchAll, exitIps, directIp, o
             the destination moved into the field's foot, matching that by hand meant guessing a width. One
             class, one rule, both places. */""}
       <span class="tf-trail">
-        ${catchAll && catchAll.action === "exit" && ips[catchAll.node] ? html`<${AsChip} ip=${ips[catchAll.node]} node=${catchAll.node}/>`
+        ${catchAll && catchAll.action === "exit" && !catchAll.group && ips[catchAll.node] ? html`<${AsChip} ip=${ips[catchAll.node]} node=${catchAll.node}/>`
           : catchAll && catchAll.action === "direct" && dipOn && directIp ? html`<${AsChip} ip=${directIp} node=${node} direct/>` : null}
-        ${tuneBtn((catchAll && catchAll.action === "exit" && ips[catchAll.node]) || (catchAll && catchAll.action === "direct" && dipOn && directIp), openCatch)}
+        ${tuneBtn((catchAll && catchAll.action === "exit" && !catchAll.group && ips[catchAll.node]) || (catchAll && catchAll.action === "direct" && dipOn && directIp), openCatch)}
         <span class="rrarrow">→</span>
         <span class="rrdest rrcatch"><${Dropdown} value=${catchVal}
-          onChange=${onCatch} options=${destOpts(true, catchVal)}/></span>
+          onChange=${onCatch} options=${destOpts(true, catchVal, true)}/></span>
         ${/* NO GEAR. It linked to Settings ▸ Routing lists, which is where lists are PINNED and inspected —
               but every rule that names one is written right here, so the shortcut mostly offered a detour
               from the screen the operator was already on. The link survives where it is actually needed:
               the empty blocking state still offers it, in a sentence that says what it is for. */""}
       </span>
     </div>
+    ${catchAll && catchAll.action === "exit" && catchAll.group ? html`<${GroupNote} node=${node} gid=${catchAll.group}/>` : null}
     ${/* D11 — WHAT THE SILENCE FALLS THROUGH TO, where the interface is edited: the node's rules this interface's traffic
           meets (All and own clients), in order, bounded — then the node's own "Everything else". */""}
     ${!nodeScope && _nlist && !catchAll ? html`<div class="hint rrnote">${T("Node default (Settings ▸ Network ▸ Default exit):")} ${nodeRows.slice(0, 10).map(r => html`<span>${(r.badges || []).slice(0, 3).map(b => b.t === "list" ? catLabelOf(b.id) : targetLabel(b.kind, b.value)).join(", ")}${(r.badges || []).length > 3 ? "…" : ""} → ${destLabelOf(r)}</span> · `)}${nodeRows.length > 10 ? T("…and {v1} more", { v1: nodeRows.length - 10 }) + " · " : ""}<span>${T("everything else")} → ${_ncatch ? (goneDest(destVal(_ncatch)) || {}).label || destLabelOf(_ncatch) : T("Direct (this node)")}</span></div>` : null}
@@ -3212,7 +3220,7 @@ export function EgressPicker({ node, value, onChange, noRules }) {
   // writes `egress_mode:"direct"` for both, and the only difference is whether a NIC/IP refinement is set.
   // They were two rows for as long as the NIC pin lived in this list; with the pin demoted to its own
   // control below, a second row would be a choice without a difference.
-  const ifSel = value.mode === "smart" ? "smart" : value.mode === "forward" ? "forward|" + (value.node || "")
+  const ifSel = value.mode === "smart" ? "smart" : value.mode === "forward" ? (value.group ? "grp|" + value.group : "forward|" + (value.node || ""))
     : value.mode === "exit" ? "exit|" + (value.exitId || "") : "auto";
   // Is the value this control is holding something the list below can name? Answered from the SAME source
   // the list is built from, so the two cannot disagree. [[two-readers-one-grammar]]
@@ -3220,7 +3228,7 @@ export function EgressPicker({ node, value, onChange, noRules }) {
   // node we would offer". A record forwarding to the node's own id is refused on write today, so it can
   // only arrive by hand — but reading it as "a node that is no longer here" would be actively wrong about a
   // node that is right here, and send the operator looking for something that was never removed.
-  const _unnamed = value.mode === "forward" && !!value.node && !others.some(n => n.id === value.node);
+  const _unnamed = value.mode === "forward" && !!value.node && !value.group && !others.some(n => n.id === value.node);
   const _goneFwd = _unnamed && !(Store.nodes || []).some(n => n.id === value.node);
   // ⚠️ TWO REASONS THE LIST CANNOT NAME THIS VALUE, AND BOTH NEED A ROW. Splitting them fixed the
   // sentence and broke the control: a forward pointing at THIS node is not in `others` either, so with
@@ -3263,20 +3271,24 @@ export function EgressPicker({ node, value, onChange, noRules }) {
   // the value straight over, so the old signature read `undefined` off a string and every row in the list
   // silently did nothing when clicked.
   const onIf = v => {
+    // Leaving Routing drops `_draft`: the half-typed text goes with the rules' fields, and a row still flagged for it would block Save.
+    const held = v === "smart" ? value : { ...value, rows: (value.rows || []).map(({ _draft, ...r }) => r) };
     // ⚠️ AUTO KEEPS THE PIN AND THE SOURCE IP. It used to clear them, which was right while choosing "Auto"
     // was how you cleared a NIC — the NIC was in this list. Now a pinned interface DISPLAYS as Auto, so
     // clicking the row it is already on would silently wipe a setting edited in another control. The pin's
     // own "None" is how it is cleared; the other modes still clear it, because a pin means nothing there.
-    if (v === "auto") return onChange({ ...value, mode: "auto", node: "", exitId: "" });
+    if (v === NEW_GROUP) return openNewGroup(id => onIf("grp|" + id));
+    if (v === "auto") return onChange({ ...held, mode: "auto", node: "", group: "", exitId: "" });
     // SMART KEEPS THIS NODE's SOURCE IP: a smart save carries `egress_ip` (what its Direct rules leave as, Rule settings).
     // From Auto/Direct the draft's address is this node's and stays; from Forward it is the FAR node's (and Exit cleared
     // it), so the stored own address comes back instead — never another box's address as this one's source.
-    if (v === "smart") return onChange({ ...value, mode: v, nic: "", node: "",
+    if (v === "smart") return onChange({ ...value, mode: v, nic: "", node: "", group: "",
       ip: value.mode === "auto" || value.mode === "direct" || value.mode === "smart" ? (value.ip || "") : (value.ownIp || "") });
     const [mode, x] = v.split("|");
-    if (mode === "forward") return onChange({ ...value, mode, node: x, nic: "", ip: "", exitId: "" });
-    if (mode === "exit") return onChange({ ...value, mode, exitId: x, nic: "", node: "", ip: "" });
-    onChange({ ...value, mode, nic: x, node: "", ip: "", exitId: "" });
+    if (mode === "grp") return onChange({ ...held, mode: "forward", group: x, node: groupMembers(exitGroup(x), node)[0] || "", nic: "", ip: "", exitId: "" });
+    if (mode === "forward") return onChange({ ...held, mode, node: x, group: "", nic: "", ip: "", exitId: "" });
+    if (mode === "exit") return onChange({ ...held, mode, exitId: x, nic: "", node: "", group: "", ip: "" });
+    onChange({ ...held, mode, nic: x, node: "", group: "", ip: "", exitId: "" });
   };
   return html`<${Fragment}>
     <div class="field"><label>${T("Outbound (egress) interface")}</label>
@@ -3316,6 +3328,7 @@ export function EgressPicker({ node, value, onChange, noRules }) {
         // node's exit list; the mint now happens server-side on the save that references it
         // (`_mint_device_exit`), so every picker can offer them and a cancelled sheet leaves nothing.
         ...exitOptionGroups(nrec, { prefix: "exit|", devices: true }),
+        ...groupOptions(node, ifSel, true),
         ...(others.length ? [{ group: T("Forward to node (cascade)"), items: others.map(n => ({ value: "forward|" + n.id, label: T("Forward to {node}", { node: n.name }) })) }] : []),
         // ⚠️ A FORWARD WHOSE TARGET NODE IS GONE MUST BE NAMED, NOT BLANK. The options above are built from
         // the nodes that DO exist, so a stored `forward|<removed id>` matched nothing and the control
@@ -3339,6 +3352,7 @@ export function EgressPicker({ node, value, onChange, noRules }) {
         : (exits.length
           ? T("Leave by a device on this node, or route per-destination (smart).")
           : T("Leave normally, or route per-destination (smart)."))}</div>
+      ${value.mode === "forward" && value.group ? html`<${GroupNote} node=${node} gid=${value.group}/>` : null}
       ${exNote ? html`<div class="hint err">${exNote}</div>` : null}
       ${exSrc ? html`<div class="hint">${exSrc}</div>` : null}</div>
     ${/* THE NAT PIN IS NOT HERE ANY MORE — it lives under each sheet's "Advanced settings", as
@@ -3346,7 +3360,7 @@ export function EgressPicker({ node, value, onChange, noRules }) {
           are where the "this is advanced, and it is not routing" framing can actually be built. */""}
     ${value.mode === "smart"
       ? (noRules ? null : html`<${RoutingRules} node=${node} rows=${value.rows || []} catchAll=${value.catchAll} onChange=${(rows, catchAll) => onChange({ ...value, rows, catchAll })}/>`)
-      : (value.mode !== "auto" && value.mode !== "exit") ? html`<div class="field"><label>${T("Outbound (egress) IP")}</label>
+      : (value.mode !== "auto" && value.mode !== "exit" && !value.group) ? html`<div class="field"><label>${T("Outbound (egress) IP")}</label>
       ${/* ⚠️ KEYED, for the reason the rule window's copy is (§7.2): this control holds "am I in Custom mode"
             in its own state, and the list under it is rebuilt when the mode or the target node changes. One
             instance reused across that change kept the PREVIOUS target's Custom mode — pick a node, type an
@@ -3368,6 +3382,15 @@ export function EgressPicker({ node, value, onChange, noRules }) {
  *  `exit_id`, and one on smart routing lost every rule, from a dropdown in a collapsed section. */
 export const natPinApplies = eg => ((eg || {}).mode === "auto" || (eg || {}).mode === "direct");
 
+// The cards of a node its NAT address can be pinned to; none: NatSourcePick shows nothing.
+// Falls back to the old name filter only while the node has not reported it: a node that has not spoken
+// yet must not lose its egress list, and this is the same "found nothing is not asked-and-there-is-
+// nothing" rule the refusal set follows.
+export const natCards = node => {
+  const nrec = (Store.nodes || []).find(n => n.id === node) || {}, own = n => !isSelfContainedName(n) && !n.startsWith("swg_");
+  return nrec.ether_ifaces && nrec.ether_ifaces.length ? nrec.ether_ifaces.filter(own) : [...new Set((nrec.ip_ifaces || []).map(p => p.iface))].filter(own);
+};
+
 /** THE NAT SOURCE CARD — `wan_iface`, and nothing else.
  *
  *  ⚠️ WHY IT IS A COMPONENT OF ITS OWN, AND NOT A ROW IN THE EGRESS LIST. It does not route. It installs
@@ -3385,14 +3408,7 @@ export const natPinApplies = eg => ((eg || {}).mode === "auto" || (eg || {}).mod
  *  Takes the same `value`/`onChange` pair as `EgressPicker` because it edits the SAME draft — `nic` is one
  *  field of one egress record, and giving it a second state to keep in step is how the two would drift. */
 export function NatSourcePick({ node, value, onChange }) {
-  const nrec = (Store.nodes || []).find(n => n.id === node) || {};
-  const ipIfaces = nrec.ip_ifaces || [];
-  // Falls back to the old name filter only while the node has not reported it: a node that has not spoken
-  // yet must not lose its egress list, and this is the same "found nothing is not asked-and-there-is-
-  // nothing" rule the refusal set follows.
-  const nics = (nrec.ether_ifaces && nrec.ether_ifaces.length)
-    ? nrec.ether_ifaces.filter(n => !isSelfContainedName(n) && !n.startsWith("swg_"))
-    : [...new Set(ipIfaces.map(p => p.iface))].filter(n => !isSelfContainedName(n) && !n.startsWith("swg_"));
+  const nrec = (Store.nodes || []).find(n => n.id === node) || {}, nics = natCards(node);
   // ⚠️ A PINNED NIC IS A NAT SELECTOR, NOT A ROUTE — and when it names a card this node's traffic does not
   // leave by, the ONE rule it produces can never match. `_egress_des` (swg-noded:1629) is a ladder that
   // RETURNS on `wan_ov`, so the baseline MASQUERADE out the real WAN is never added either: the clients
@@ -3456,7 +3472,7 @@ export const egressInit = m => {
   for (const r of rows) for (const b of (r.badges || [])) b.stored = true;
   return { mode: m.egress_mode === "smart" ? "smart" : m.egress_mode === "forward" ? "forward"
       : m.egress_mode === "exit" ? "exit" : (m.egress_ip || m.wan_iface) ? "direct" : "auto",
-    nic: m.wan_iface || "", node: m.egress_node || "", ip: m.egress_ip || "",
+    nic: m.wan_iface || "", node: m.egress_node || "", group: m.egress_group || "", ip: m.egress_ip || "",
     // THIS NODE's own stored source address — `egress_ip` is the FAR node's in forward mode, so it is not one there. What
     // switching back to smart restores, so a look at Forward/Exit and back loses nothing (see `onIf`).
     ownIp: m.egress_mode === "forward" ? "" : (m.egress_ip || ""),
@@ -3604,6 +3620,8 @@ const EXIT_SWITCH_RE = /^still on (WireGuard|MASQUE): /;
  *  router behind NAT) dials. Derived from the stored profile, as the panel and the node derive it; nothing else marks it. */
 export const exitIsDialin = x => exitProv(x) === "profile" && !!((x || {}).profile || {}).listen_port
   && !((x || {}).profile || {}).endpoint;
+/** An exit found on its node after a restore, whose config (a SOCKS5 one's address and password) the panel does not have. */
+export const exitBare = x => !!(x || {}).kept && (exitProv(x) === "profile" ? !x.profile : exitProv(x) === "socks5" && !x.socks);
 /** An untitled exit's name, by its kind — the exits grid's and the failover card's one wording. A dial-in exit is named by its
  *  port, so two untitled ones never read alike in a sheet or a note. */
 export const exitDefaultTitle = ex => exitProv(ex) === "profile" ? ((ex || {}).dialin || exitIsDialin(ex)
@@ -4097,7 +4115,8 @@ export function exitLabel(ex, node) {
 export const exitOf = (node, id) => (((Store.nodes || []).find(n => n.id === node) || {}).exits || [])
   .find(x => String(x.id) === String(id)) || null;
 
-export function ifTrafficBadge(mode, egNode, node, exitId) {
+export function ifTrafficBadge(mode, egNode, node, exitId, egGroup) {
+  if (mode === "forward" && egGroup && exitGroup(egGroup)) return groupBadge(node, egGroup);
   if (mode === "forward" && egNode) {
     // ON DEMAND ONLY: a newly chosen target's link is made when it is chosen, and until both ends have handshaken the
     // interface's traffic is held (fail closed — the node creates the link before it routes over it). Say so here,
@@ -4139,13 +4158,14 @@ export function ifTrafficBadge(mode, egNode, node, exitId) {
 
 // serialise an egress selection into the API body shape (shared by the interface and WDTT save paths)
 // `routing_v: 2` tells the panel this tab knows per-person rules: a save WITHOUT it over a stored one is refused (D7), because an
-// older tab's rowsToRules drops `who` and would re-save the rule without its people. 3: …and ports on a rule (B.2), the same way.
+// older tab's rowsToRules drops `who` and would re-save the rule without its people. 3: …and ports on a rule (B.2), 4: …and an exit group, the same way.
 export const egressBody = eg => ({ ...(eg.mode === "smart"
   // `egress_ip` rides along: the node source-NATs by it in every mode, and it is what a Direct rule leaves as (Rule settings).
-  ? { egress_mode: "smart", routing: rowsToRules(eg.rows, eg.catchAll), routing_exit_ips: eg.exitIps || {}, routing_v: 3, egress_ip: eg.ip || "" }
+  ? { egress_mode: "smart", routing: rowsToRules(eg.rows, eg.catchAll), routing_exit_ips: eg.exitIps || {}, routing_v: 4, egress_ip: eg.ip || "" }
   // An exit carries an ID and nothing else — not a NIC and not a node. Sending the others alongside would
   // be harmless today (the server's ladder pops them) and a trap tomorrow, since a stale `wan_iface` riding
   // along is how a mode ends up meaning two things.
   : eg.mode === "exit" ? { egress_mode: "exit", exit_id: eg.exitId || "" }
-  : { egress_mode: eg.mode === "auto" ? "direct" : eg.mode, egress_node: eg.node || "", egress_ip: eg.ip || "", wan_iface: eg.nic || "" }),
+  : { egress_mode: eg.mode === "auto" ? "direct" : eg.mode, egress_node: eg.node || "", egress_ip: eg.ip || "", wan_iface: eg.nic || "",
+      ...(eg.mode === "forward" ? { egress_group: eg.group || "" } : {}) }),   // "" = no group, said: absent reads as an older tab's save
   p2p: eg.p2p || null });   // the torrent choice, in every mode (null: none)

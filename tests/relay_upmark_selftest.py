@@ -9,9 +9,8 @@ so the exit's SNAT matches). A forward interface's relay therefore had exactly o
 interface's own.
 
 ⚠️ THE FIX IS A SECOND MARK, NOT A MOVED ONE. Re-homing the existing `fwmark T` rules below the band would
-have worked for the relay and quietly changed precedence for CLIENT traffic — the exit side's
-`to <client subnet> lookup T` rules also sit at priority T, and a smart-marked packet addressed to another
-node's client subnet takes that `to` rule today. So client marking stays exactly where it is, and legs get a
+have worked for the relay and quietly changed precedence for CLIENT traffic — the `from <subnet> lookup T`
+rules also sit at priority T, and which of the two wins would silently change. So client marking stays exactly where it is, and legs get a
 SECOND name that nothing but this feature ever sets: the band at SWG_RT_UP_BASE, below every source rule.
 
 MEASURED on msk-main before any of this was written (wg8 = forward to table 7001, second leg at 7000):
@@ -328,7 +327,7 @@ _asked = [a[a.index("table") + 1] for a in _seen if a[:3] == ["ip", "route", "sh
 check("it asks about the real table", "7000" in _asked, _asked)
 check("⚠️ …and not about an upstream PRIORITY", str(N._up_mark(7000)) not in _asked, _asked)
 check("…and the caller passes it through _band_tables",
-      "_ltables = {str(p) for p in _band_tables(band)}" in nsrc and "live_sig = _cascade_live_sig(_ltables)" in nsrc,
+      "_ltables = {str(p) for p in _band_tables(band)}" in nsrc and "sig = _cascade_live_sig(_ltables)" in nsrc,
       "otherwise one wasted fork per leg per reconcile — and phantom routes if anything else owns that number")
 
 print("\n[13] ⚠️ an instance no longer wanted is stopped AFTER A RESTART, not just within one process")

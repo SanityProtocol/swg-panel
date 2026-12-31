@@ -18,7 +18,7 @@ stored peer and writes all of it or nothing. The panel's own api(), in process, 
       add stored with other settings → changed; a keyless add sent with an address, sent again → done
   [10] what a body may carry (F4/F7/F45): an add onto another peer's address → refused (exists); a non-string node / iface / ip,
       a psk or pubkey that is not a key → 400, never stored, never a crash; a key another door gave the peer → key_changed
-  [11] a network refusal names the keyed add that takes it, not a keyless one beside it (F10)
+  [11] a network refusal names the keyed add that takes it, not a keyless one beside it (F10); a keyless add alone is refused as well
   [12] removals retire every key in one nodes.json write (F12)
   [13] the verify round and F42: the sheet's key after another tab rotated it → key_changed; an address edit on a keyless
       deployment is never "done", an empty address included (F51, F58); a key with a newline, a non-string peer_id → 400 (F52, F54); an add at another
@@ -38,6 +38,7 @@ Run: python3 tests/peer_targets_move_selftest.py   (0 = pass)
      keytype     pubkey / psk taken as sent                           [10]
      keyguard    a key other than the peer's is taken                 [10]
      netkeyless  a network refusal names a keyless add                 [11]
+     addkeyless  a csqtt / WDTT add is not asked what it would take over [11]
      donekeyless an address edit on a keyless deployment counts as done [13]
      doneempty   an empty-address edit on a keyless deployment is done [13]
      keynl       a key with a trailing newline passes                 [13]
@@ -63,7 +64,8 @@ PLANTS = {
     "doneempty": ('and all(key(x) in have and ipof(x) and ipof(have[key(x)])', 'and all(key(x) in have and ipof(have[key(x)])'),
     "keynl": ("any(k and not _WG_KEY_RE.fullmatch(k) for k in (nk, psk))", "any(k and not _WG_KEY_RE.match(k) for k in (nk, psk))"),
     "addrtext": ('                if a == ip or (":" in a and norm(a) == want):', '                if a == ip:'),
-    "netkeyless": ('next(t["iface"] for t in adds if t["node"] == nid and not is_keyless_kind(t["type"]))', 'next(t["iface"] for t in adds if t["node"] == nid)'),
+    "netkeyless": ('_net_target([t for t in adds if t["node"] == nid], (snaps or {}).get(nid))["iface"]', 'next(t["iface"] for t in adds if t["node"] == nid)'),
+    "addkeyless": ('        for nid in sorted({t["node"] for t in adds}):\n', '        for nid in sorted({t["node"] for t in adds if not is_keyless_kind(t["type"])}):\n'),
     "nofails": ('        if fails:\n            return 409, {"ok": False, "error": "nothing was changed"', '        if False:\n            return 409, {"ok": False, "error": "nothing was changed"'),
     "noretire": ('            retire_pubkey(nodes, deps["nodes_path"], [{"node": x["node"], "iface": x["iface"]} for x in lists["remove"]], old_key)\n', '            pass\n'),
     "notakeover": ('            took = network_takeover(roster, pid, p, final, nid, snaps)\n', '            took = []\n'),
@@ -291,6 +293,16 @@ try:
                                                                                    {"node": "n1", "iface": "awg2", "ip": "10.71.0.40", "type": "awg"}]})
     f = b.get("fails") or [{}]
     check("[11] refused, naming awg2 (not wdtt8, which carries no networks)", c == 409 and [(x.get("iface"), x.get("code")) for x in f] == [("awg2", "network_refused")], (c, b))
+
+    reset()
+    r = roster(); r["peers"]["g1"].update(wdtt_password="g1p", targets=[{"node": "n1", "iface": "wdtt8", "ip": "", "type": "wdtt"}])
+    json.dump(r, open(roster_path, "w")); before = files()
+    deps["node_snaps"]["n1"] = dict(SNAP, net_deps=dict(SNAP.get("net_deps") or {}, resolvers_known=True, share=1, keyless=1))
+    c, b = door({"peer_id": "g2", "base": [{"node": "n2", "iface": "wgs1"}], "add": [{"node": "n1", "iface": "wdtt8", "ip": "", "type": "wdtt"}]})
+    deps["node_snaps"]["n1"] = SNAP
+    f = b.get("fails") or [{}]
+    check("[11] a WDTT add alone that would take the network over: refused, nothing written", c == 409 and files() == before
+          and [(x.get("iface"), x.get("code"), [q.get("by") for q in x.get("refusals") or []]) for x in f] == [("wdtt8", "network_refused", ["g1"])], (c, b))
 
     print("\n[12] removals retire in one write")
     reset()

@@ -72,7 +72,7 @@ PLANTS = {
                      '_hs = _exit_handshake(rec, dev) if _live else None'),                                     # [7]
     "--perturb-cadence": ("if (dev not in _sx or _sx[dev]) and dev not in _reen]", "if dev not in _reen]"),                                                    # [7]
     "--perturb-why": ('                    _hl["why"] = S5X_WHY.get(_c["why"], _c["why"])', '                    pass'),       # [7]
-    "--perturb-t14": ('"flannel", "s5x")', '"flannel")'),                                                              # [8]
+    "--perturb-t14": ('"flannel", "s5x", "swgcalls")', '"flannel", "swgcalls")'),                                                              # [8]
     "--perturb-idle": ('    if whole or _S5X_NFT["dns"] is not False:', '    if True:'),                                       # [5]
     # the max review's fix round (F-numbers of runs/s10-p3-socks)
     "--perturb-udpfirst": ('        out["udp"] = _s5x_udp(host, port, user, pw, timeout, udp_wait, _dns)\n    except Exception:\n        out["udp"] = False\n',

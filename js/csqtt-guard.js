@@ -1,8 +1,8 @@
 /* csqtt-guard.js — a csqtt 2.6 server's two protections and its «Calls» way, as the swg panel shows them
  * (docs/CSQTT-26-PANEL-PLAN.md §2.2, §2.4, §2.6).
  *
- * «DTLS check» (`ice_lock`): the server answers a DTLS hello only from an address a valid ICE check opened — apps without
- * the check are cut on DTLS. «DTLS only» (`dtls_only`): WRAP-SRTP starts are refused. Both live in the panel's record
+ * «Only apps that pass the check», before 1.8.14 «DTLS check» (`ice_lock`): the server answers a DTLS hello only from an address a valid ICE check opened — apps without
+ * the check are cut on DTLS. «No WRAP connections», before «DTLS only» (`dtls_only`): WRAP-SRTP starts are refused. Both live in the panel's record
  * (absent = off: every server that existed before 1.8.13; a csqtt server created on line 2.5 gets both on), the node writes
  * them into desired.json, and the server reports what it runs in its store, which the node reads into the snapshot row:
  *   row.version            the build the line's slot runs — the section exists from 2.6 on
@@ -18,17 +18,17 @@ import { Store, api, bus } from "./store.js";
 import { foRoWhy } from "./model.js";
 import { Ic, Sheet, Switch, Dropdown, ConfirmSheet, pushModal, closeModal, toast } from "./ui.js";
 import { h, Fragment } from "preact";
-import { useState } from "preact/hooks";
+import { useState, useEffect } from "preact/hooks";
 import htm from "htm";
 
 const html = htm.bind(h);
 
-const WEEK = 7 * 86400;
+export const WEEK = 7 * 86400;
 
 // Russian agrees a verb with its count (1, 21 → «не подключается»; 3, 11 → «не подключаются»): the `one|` key is the singular
 // sentence. English has no catalog — both keys strip to one text — so its sentences are worded to read right for 1 too.
 const isOne = n => n % 10 === 1 && n % 100 !== 11;
-const Tn = (key, n, noun = "device") => T((isOne(n) ? "one|" : "") + key, { v1: plural(n, noun) });
+export const Tn = (key, n, noun = "device") => T((isOne(n) ? "one|" : "") + key, { v1: plural(n, noun) });
 
 /** "2.6.0" → true from 2.6 on; "" or an unreadable version → false (a slot of unknown build has no switches). */
 export function csqttAtLeast26(ver) {
@@ -47,6 +47,20 @@ export const csqttRow = (node, iface) => (((Store.stats[node] || {}).csqtt || []
 
 /** Does this server run a build with the protections (the section, the card row, the (i) lists)? */
 export const csqttGuardShown = row => !!row && csqttAtLeast26(row.version);
+
+/** Both protections on: such a server answers only apps with the check (catalog csqtt_guarded). With one of them off every app
+ *  still gets in over the transport left (run on 2.6.0, docs/CSQTT-LEFTOVERS-1814-PLAN.md §0). "word" — a 2.6.1 server that takes
+ *  only new apps or binds: only the apps that say what it asks for (catalog csqtt_word). */
+export const csqttGuarded = row => { const st = (row && row.store) || {};
+  return csqttAtLeast261(row && row.version) && (st.strict_apps === true || st.bind_devices === true) ? "word" : st.ice_lock === true && st.dtls_only === true; };
+/** "2.6.1" → true from 2.6.1 on (the panel's _csqtt_owner_build). */
+export function csqttAtLeast261(ver) {
+  const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(ver || ""));
+  if (!m) return false;
+  const v = [+m[1], +m[2], +(m[3] || 0)], w = [2, 6, 1];
+  const i = v.findIndex((x, k) => x !== w[k]);
+  return i < 0 || v[i] > w[i];
+}
 
 /** What the server reported: the switches it runs, its counts, and its devices by reason, named from the roster. */
 export function csqttGuardView(row) {
@@ -72,7 +86,7 @@ export function csqttGuardView(row) {
   };
 }
 
-const dayOf = sec => { try { return new Date(sec * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long" }); } catch (_) { return ""; } };
+export const dayOf = sec => { try { return new Date(sec * 1000).toLocaleDateString(locale(), { day: "numeric", month: "long" }); } catch (_) { return ""; } };
 
 /** Line 1 (the DTLS check) and line 2 («DTLS only») as the server runs them — the words of plan §3. */
 export function guardLines(v) {
@@ -117,7 +131,7 @@ export function CsqttGuardWho({ node, iface, which }) {
 }
 
 /** One line under a switch, with its (i). */
-const GuardLine = ({ l, onWho }) => html`<div class=${"ro-field ro-act guard-line" + (l.warn ? " warn" : "")}>
+export const GuardLine = ({ l, onWho }) => html`<div class=${"ro-field ro-act guard-line" + (l.warn ? " warn" : "")}>
   <${Ic} i=${l.warn ? "warn" : l.ok ? "check" : "info"}/><span class="ro-note">${l.t}</span>
   <button type="button" class="iconbtn guard-q" title=${T("Who exactly")} aria-label=${T("Who exactly")} onClick=${onWho}><${Ic} i="info"/></button></div>`;
 
@@ -136,10 +150,10 @@ export function CsqttGuardFields({ node, iface, lock, dtls, was, setLock, setDtl
     <label class="toggle-row"><${Switch} on=${on} onChange=${set}/><span>${title}</span></label>
     <div class="hint">${hint}</div>${line ? html`<${GuardLine} l=${line} onWho=${() => who(which)}/>` : null}</div>`;
   return html`<${Fragment}>
-    ${sw(T("DTLS check"), create && lock ? T("Scanner protection will be on: old apps won't connect over DTLS.")
-      : T("Over DTLS the server answers only apps with the check. Scanners and old apps get no answer."), lock, setLock, lines[0], "dtls")}
-    ${sw(T("DTLS only"), create && dtls ? T("WRAP will be off: only DTLS connects.")
-      : T("The server won't take WRAP-SRTP connections. Old apps and profiles where it is chosen connect over WRAP."), dtls, setDtls, lines[1], "wrap")}
+    ${sw(T("Only apps that pass the check"), create && lock ? T("DTLS check: scanner protection will be on, old apps won't connect over DTLS.")
+      : T("DTLS check: over DTLS the server answers only apps with the check. Scanners and old apps get no answer."), lock, setLock, lines[0], "dtls")}
+    ${sw(T("No WRAP connections"), create && dtls ? T("DTLS only: WRAP will be off, only DTLS connects.")
+      : T("DTLS only: the server won't take WRAP-SRTP connections. Old apps and profiles where it is chosen connect over WRAP."), dtls, setDtls, lines[1], "wrap")}
     ${applying ? html`<div class="guard-apply"><${Ic} i="clock"/> ${T("Applying on the node…")}</div>` : null}
   <//>`;
 }
@@ -182,7 +196,7 @@ export function askCsqttGuard(node, iface, was, now, go) {
          : T("The server hasn't counted devices yet, so none are on the list. Devices with an old app won't connect over DTLS until it is updated."))
         + (now.dtls ? "" : " " + T("Over WRAP they connect while it works."));
     pushModal(html`<${ConfirmSheet} warn=${true}
-      title=${which === "wrap" ? T("Turn WRAP off?") : T("Turn on the DTLS check?")}
+      title=${which === "wrap" ? T("Turn WRAP off?") : T("Turn on «Only apps that pass the check»?")}
       confirmLabel=${which === "wrap" ? T("Turn WRAP off and save") : T("Turn on and save")}
       body=${body}
       note=${html`${devs.length ? html`<${DevRows} devs=${devs} which=${which} scroll=${true}/>` : null}
@@ -196,29 +210,80 @@ export function askCsqttGuard(node, iface, was, now, go) {
  *  turn.js useCsqttGuard's state. A held value the record now equals is no change; `draft` = the changed keys only (the
  *  hand-over to the interface sheet), `body` = what a save sends: those keys alone (review F4). */
 export function csqttGuardState(cfg, held) {
-  const was = { lock: !!cfg.ice_lock, dtls: !!cfg.dtls_only, calls: cfg.vk_calls || "own", prov: cfg.prov === "dion" ? "dion" : "vk" };
+  const was = { lock: !!cfg.ice_lock, dtls: !!cfg.dtls_only, calls: cfg.vk_calls || "own", prov: cfg.prov === "dion" ? "dion" : "vk", dns: !cfg.net_dns_off };
   const cur = k => (held && k in held ? held[k] : was[k]);
-  const lock = cur("lock"), dtls = cur("dtls"), calls = cur("calls"), prov = cur("prov");
+  const lock = cur("lock"), dtls = cur("dtls"), calls = cur("calls"), prov = cur("prov"), dns = cur("dns");
   const draft = { ...(lock !== was.lock ? { lock } : {}), ...(dtls !== was.dtls ? { dtls } : {}), ...(calls !== was.calls ? { calls } : {}),
-                  ...(prov !== was.prov ? { prov } : {}) };
-  return { was, lock, dtls, calls, prov, draft, dirty: Object.keys(draft).length > 0,
+                  ...(prov !== was.prov ? { prov } : {}), ...(dns !== was.dns ? { dns } : {}) };
+  return { was, lock, dtls, calls, prov, dns, draft, dirty: Object.keys(draft).length > 0,
            body: { ...("lock" in draft ? { ice_lock: lock } : {}), ...("dtls" in draft ? { dtls_only: dtls } : {}),
                    ...("calls" in draft ? { vk_calls: calls === "own" ? "" : calls } : {}),
-                   ...("prov" in draft ? { prov: prov === "dion" ? "dion" : "" } : {}) } };
+                   ...("prov" in draft ? { prov: prov === "dion" ? "dion" : "" } : {}), ...("dns" in draft ? { net_dns: dns } : {}) } };
 }
 
 // «Calls»: how the server's devices get into a VK call (CALL-PROVIDERS §6.2). absent = «Own call», today's behaviour.
 const CALLS = ["own", "hashes", "server"];
-const callsLabel = w => w === "hashes" ? T("By links") : w === "server" ? T("From the server") : T("Own call");
+export const callsLabel = w => w === "hashes" ? T("By links") : w === "server" ? T("From the server") : T("Own call");
+export const provLabel = x => (x === "dion" ? "Dion" : "VK");   // absent = VK
 const callsHint = w => w === "hashes" ? T("The server keeps two VK Teams links and devices join them. The users' call links go into the connections too.")
   : w === "server" ? T("The server itself hands devices their way into the call. If VK Teams lets no guests in, a device makes its own call.")
   : T("Each device starts its own call, as a VK Teams guest, with no account. This is how it works today.");
 
-export function CsqttCallsField({ value, onChange }) {
+/** `free` (here and in the provider's field): what stands right under the choice — may people choose their own (CsqttFreeBox). */
+export function CsqttCallsField({ value, onChange, free }) {
   const w = CALLS.includes(value) ? value : "own";
   return html`<div class="field"><label>${T("How devices join the call")}</label>
-    <${Dropdown} value=${w} onChange=${onChange} options=${CALLS.map(x => ({ value: x, label: callsLabel(x) }))} ariaLabel=${T("How devices join the call")}/>
+    <${Dropdown} value=${w} onChange=${onChange} options=${CALLS.map(x => ({ value: x, label: callsLabel(x) }))} ariaLabel=${T("How devices join the call")}/>${free || null}
     <div class="hint">${callsHint(w)}</div></div>`;
+}
+
+/** Under «From the server»: the way for a phone whose network lets only DNS through, on unless switched off. Its line is what the
+ *  node's check found; the node is asked to look when the window opens, and never by the clock. `was` = the record as saved: the
+ *  line is about what runs, so an unsaved draft has none. */
+export function CsqttDnsField({ node, iface, on, onChange, calls, was }) {
+  const runs = was.calls === "server" && was.dns, v = (((Store.nodes || []).find(n => n.id === node) || {}).csqtt_dns || {})[iface];
+  useEffect(() => { if (runs) api.csqttDnsCheck({ node, iface }).then(() => Store.poll()).catch(() => {}); }, [runs]);
+  if (calls !== "server") return null;
+  const l = !runs || !on || !v ? null : v.can === false ? { i: "info", t: srvText(v.why) }
+    : v.checking || !(v.ok || v.why) ? { i: "clock", t: T("Being checked…") }
+    : v.ok ? { i: "check", t: T("Works, checked {v1}", { v1: ago(v.at) }) } : { i: "warn", t: srvText(v.why) };
+  return html`<div class="field guard-sw"><label class="toggle-row"><${Switch} on=${on} onChange=${onChange}/><span>${T("Backup way through DNS")}</span></label>
+    <div class="hint">${T("If a network keeps the app from the server, the app asks for the call through that network's DNS. Whoever runs that DNS then sees the server's address.")}</div>
+    ${l ? html`<div class=${"ro-field ro-act guard-line" + (l.i === "warn" ? " warn" : "")}><${Ic} i=${l.i}/><span class="ro-note">${l.t}</span></div>` : null}</div>`;
+}
+
+/** The take-over sheet's rows (AdoptCsqttSheet) for the settings that come across with a csqtt 2.6 server — `store` = the node
+ *  candidate's — and what does not: its sign-ins. Nothing for a node or a server that has none to say. */
+export function CsqttKeptRows({ store }) {
+  if (!store || !("ice_lock" in store)) return null;
+  const on = [store.ice_lock, store.dtls_only].filter(x => x === true).length;
+  const row = (l, v) => html`<div class="ig-item"><span class="ig-l">${l}</span><span class="ig-v">${v}</span></div>`;
+  return html`<${Fragment}>
+    ${row(T("Scanner protection"), on === 2 ? T("guard|on") : on ? T("guard|partly") : T("guard|off"))}
+    ${row(T("How devices join the call"), callsLabel(store.vk_calls))}
+    ${row(T("Provider"), provLabel(store.prov))}
+    ${store.net_dns === false ? row(T("Backup way through DNS"), T("guard|off")) : null}
+    ${store.strict_apps ? row(T("Only new apps"), T("guard|on")) : null}
+    ${store.bind_devices ? row(T("Bind to device"), T("guard|on")) : null}
+    ${store.devices ? row(T("Connections at once"), store.devices) : null}
+    ${store.client_set ? row(T("Fixed in people's apps"), T("client settings|{v1} set", { v1: Object.keys(store.client_set).length })) : null}
+  </>`;
+}
+/** What a server that takes only new apps, or binds, does differently after the take-over. */
+export function CsqttOwnerLeft({ store }) {
+  const s = store || {};
+  if (!s.strict_apps && !s.bind_devices) return null;
+  return html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${[
+    s.bind_devices ? T("The bindings don't come across: each link is bound again to the devices that connect first.") : "",
+    T("The server's main password becomes an ordinary device: an old app can't connect with it any more.")].filter(Boolean).join(" ")}</span></div>`;
+}
+export function CsqttAccountsLeft({ store }) {
+  const a = (store && store.accounts) || [];
+  if (!a.length) return null;
+  return html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${a.length > 1
+    ? T("The server's VK and Dion accounts don't come across. After the take-over, give both again in the server's settings.")
+    : a[0] === "dion" ? T("The server's Dion account doesn't come across. After the take-over, give it again in the server's settings.")
+    : T("The server's VK account doesn't come across. After the take-over, give it again in the server's settings.")}</span></div>`;
 }
 
 // ── «Провайдер» and the server's own accounts (card calls, docs/CALLS-PLAN.md §2.9–§2.10; the operator's layout A) ──────────
@@ -227,14 +292,14 @@ export function CsqttCallsField({ value, onChange }) {
 // own report (its store), and «Передаётся на сервер…» while the server has not taken it.
 const PROVS = ["vk", "dion"];
 const acctOf = (row, k) => (((row || {}).store || {})[k + "_account"]) || null;
-export function CsqttProvField({ value, onChange, calls, row }) {
+export function CsqttProvField({ value, onChange, calls, row, free }) {
   const v = value === "dion" ? "dion" : "vk";
   const dion = acctOf(row, "dion");
   // the server's own Dion account serves «По ссылкам» (its room) and «С сервера» (its logins); under «Свой звонок» each
   // phone's own Dion account decides, so nothing here can be said
   const noDion = v === "dion" && (calls === "hashes" || calls === "server") && !(dion && dion.state === "ok");
   return html`<div class="field"><label>${T("Provider")}</label>
-    <${Dropdown} value=${v} onChange=${onChange} options=${PROVS.map(x => ({ value: x, label: x === "vk" ? "VK" : "Dion" }))} ariaLabel=${T("Provider")}/>
+    <${Dropdown} value=${v} onChange=${onChange} options=${PROVS.map(x => ({ value: x, label: provLabel(x) }))} ariaLabel=${T("Provider")}/>${free || null}
     <div class="hint">${v === "dion" ? T("Dion first. VK is the reserve.") : T("VK first. Dion is the reserve when the server has a Dion room.")}</div>
     ${noDion ? html`<div class="hint vk-warn acct-amber"><${Ic} i="warn"/> ${dion && dion.state === "broken"
       ? T("The server's Dion sign-in has ended — calls go through VK.") : T("The server has no Dion account — calls go through VK.")}</div>` : null}
@@ -296,8 +361,10 @@ const HOW = {
   dion: () => [[T("From a computer's browser."), T("Open dion.vc in a private window and sign in. Open the developer tools (F12) → Application → Cookies, copy vc-authentication-token (older sign-ins: vc-access-token) and vc-refresh-token, and paste them as one line: «vc-authentication-token=…; vc-refresh-token=…». Close the window without «Sign out».")],
                [T("One sign-in, one server."), T("The same sign-in in a browser or on another server ends this one. The server makes its Dion room itself.")]],
 };
+// MRTT calls from the server: the same two ways in; what the account does there is another thing.
+HOW.mrtt = () => [...HOW.vk().slice(0, 2), [T("Which account?"), T("A separate one, not your own: the server makes the calls of all these devices with it, and VK may close it. The address after the sign-in is full access to the account: never pass it on.")]];
 export function CsqttAcctHow({ kind }) {
-  return html`<${Sheet} title=${kind === "vk" ? T("A VK account for the server") : T("A Dion sign-in for the server")} width=${520} onBack=${closeModal}
+  return html`<${Sheet} title=${kind !== "dion" ? T("A VK account for the server") : T("A Dion sign-in for the server")} width=${520} onBack=${closeModal}
     foot=${html`<span class="grow"></span><button class="btn btn-primary" onClick=${closeModal}>${T("Close")}</button>`}>
     <ul class="acct-how">${HOW[kind]().map(([b, t]) => html`<li><b>${b}</b> ${t}</li>`)}</ul>
   <//>`;
@@ -333,7 +400,9 @@ function acctLine(kind, a, pending) {
     (a.guests === "closed" ? T("in use: VK lets no guests in") : T("reserve, not in use")) + vkCaptcha(a.captcha) };
   return { tone: "ok", icon: "check", text: T("Working") + (a.guests === "closed" ? " · " + T("Dion lets no guests in; the server tries again in an hour") : "") };
 }
-export function CsqttAccounts({ node, iface, row }) {
+// MRTT's calls (js/mrtt-calls.js) give their one VK account by this form too: `only` the kind, `post` its door, `acct` / `line` its state,
+// `label`, `hint` and `how` its words. A failover node takes its own there, so the copy's rule below is the csqtt server's only.
+export function CsqttAccounts({ node, iface, row, only, post, acct, line, label, hint, how }) {
   const [open, setOpen] = useState("");          // the kind whose paste box is open
   const [val, setVal] = useState("");
   const [busy, setBusy] = useState(false);
@@ -341,12 +410,13 @@ export function CsqttAccounts({ node, iface, row }) {
   const pend = ((nrec.csqtt_gives || {})[iface]) || [];
   // a failover copy shows its server's state and no action: the door refuses there (failover_read_only), and an account is
   // never copied from its primary (review F12)
-  const ro = !!foRoWhy(node);
+  const ro = !post && !!foRoWhy(node);
   const send = async (kind, body) => {
     setBusy(true);
     let r = null;
-    try { r = await api.csqttAccount({ node, iface, kind, ...body }); } catch (_) { r = null; }
+    try { r = post ? await post({ node, ...body }) : await api.csqttAccount({ node, iface, kind, ...body }); } catch (_) { r = null; }
     setBusy(false);
+    if (r && r.cancelled) return;
     if (!r || !r.ok) { toast(srvText(r) || T("Couldn't send it"), "err"); return; }
     setOpen(""); setVal("");
     toast(body.remove ? T("The server will remove the account with the node's next sync.") : T("The account goes to the server with the node's next sync."), "ok");
@@ -367,16 +437,16 @@ export function CsqttAccounts({ node, iface, row }) {
     body=${T("The server signs out of it with the node's next sync. The panel keeps no copy: to give it again, sign in again and paste it.")}
     onConfirm=${() => { closeModal(); return send(kind, { remove: true }); }}/>`);
   const one = kind => {
-    const a = acctOf(row, kind);
+    const a = acct || acctOf(row, kind);
     const p = pend.includes(kind) ? "give" : pend.includes(kind + "-remove") ? "remove" : "";
-    const l = acctLine(kind, a, p);
+    const l = line ? line(a, p) : acctLine(kind, a, p);
     const has = a && a.state && a.state !== "none";
     const room = kind === "dion" && ((row || {}).store || {}).dion_room;
     return html`<div class="field acct">
-      <label class="acct-label">${kind === "vk" ? T("Server's VK account") : T("Server's Dion account")}<button type="button" class="iconbtn acct-q"
+      <label class="acct-label">${label || (kind === "vk" ? T("Server's VK account") : T("Server's Dion account"))}<button type="button" class="iconbtn acct-q"
         title=${kind === "vk" ? T("How to get a VK account for the server") : T("How to get a Dion sign-in for the server")}
         aria-label=${kind === "vk" ? T("How to get a VK account for the server") : T("How to get a Dion sign-in for the server")}
-        onClick=${() => pushModal(html`<${CsqttAcctHow} kind=${kind}/>`)}><${Ic} i="info"/></button></label>
+        onClick=${() => pushModal(html`<${CsqttAcctHow} kind=${how || kind}/>`)}><${Ic} i="info"/></button></label>
       <div class=${"ro-field ro-act acct-state " + l.tone}><${Ic} i=${l.icon}/><span class="ro-note">${l.text}${room && has && !p ? html` · <span class="mono">${room.replace(/^https:\/\//, "")}</span>` : null}</span>
         <span class="grow"></span>
         ${ro ? null : html`<span class="acct-btns">
@@ -394,9 +464,9 @@ export function CsqttAccounts({ node, iface, row }) {
           : T("The two cookies on one line: vc-authentication-token=…; vc-refresh-token=…. How to get them: the (i) beside the name.")}</div>
         <div class="acct-paste-btns"><span class="grow"></span><button class="btn btn-ghost btn-mini" onClick=${() => { setOpen(""); setVal(""); }}>${T("Cancel")}</button>
           <button class="btn btn-primary btn-mini" disabled=${busy || !val.trim()} onClick=${() => give(kind)}>${T("Hand to the server")}</button></div></div>` : null}
-      ${open !== kind ? html`<div class="hint">${kind === "vk" ? T("The reserve for «From the server»: the server signs in with it when VK closes guest entry. Kept on the server, encrypted; the panel keeps none of it.")
+      ${open !== kind ? html`<div class="hint">${hint ? hint : kind === "vk" ? T("The reserve for «From the server»: the server signs in with it when VK closes guest entry. Kept on the server, encrypted; the panel keeps none of it.")
         : T("So the server can make its own Dion room and hand out Dion calls. Kept on the server, encrypted; the panel keeps none of it. One sign-in, one server.")}</div>` : null}
     </div>`;
   };
-  return html`${one("vk")}${one("dion")}`;
+  return only ? one(only) : html`${one("vk")}${one("dion")}`;
 }

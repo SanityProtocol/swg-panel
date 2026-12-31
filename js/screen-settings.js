@@ -11,6 +11,7 @@
  */
 
 import { T, Trich, Tsplit, plural, srvText, locale, fmtNum } from "./i18n.js";
+import { CallMakeButton, CallMakeLine, vkChecker } from "./call-make.js";   // the pool's «Create link», and who checks VK links
 import { normVkLink, callKind, KindChip, CALL_KIND_LABEL } from "./peer-ui.js";   // validate pool links by the same rule as the per-user field (card calls: VK, VK Teams, Dion)
 import { awgDict3, nodeStale, P2P_PORTOK_DEFAULT, PORTOK_WIDE, portokNone, portokRead, portokSame, portokText, foRoWhy, foSrcOf } from "./model.js";
 import {
@@ -30,7 +31,7 @@ import {
 } from "./turn-catalog.js";
 import {
   ConfirmSheet, Disclosure, Dropdown, ExitDevicePick, ExitEgressPick, Ic, NodeIpPick, Popover, Sheet, Switch, ThemedSwatch, autoGrow, closeModal, closeModals, copy, footRow,
-  goSettings, meshGenLabel, openConfirm, openModal, pushModal, registerSectionSetter, takePendingSection, toast,
+  goSettings, meshGenLabel, openConfirm, openModal, pushModal, registerSectionSetter, takePendingLocal, takePendingSection, toast,
   useHostOnNode,
   exitRefusalText,
   ListPager, LIST_PAGE, pageSlice,
@@ -45,13 +46,16 @@ import {
   AsnHint, BlockListPicker, CAT_PROVIDER_DEFAULTS, DescInfo, FleetAssign, HostHealth, ListInfo,
   MODE_META, ModeTabs, NewBlockCatSheet, ProvTag, blockCatDisabled, blockSrcOk, capBadges, catCap, catDescOf,
   blistText, blockCatLabel, catLabelOf, catListUrl, catRawId, catUsableInMode, loadBlockCatalog, newRid,
-  TargetField, candAddr, cardAddrs, cardGateway, isCardName, candOf, exitHealth, exitIsDialin, exitIsWarp, WARP_RU_COLOS, exitDefaultTitle, exitViaName, exitBackupPick, exitOptionGroups, exitProv, fleetRuleCats, provLabelOf, provName, providerColor, providerUsage, reportDropped,
+  TargetField, candAddr, cardAddrs, cardGateway, isCardName, candOf, exitHealth, exitIsDialin, exitIsWarp, WARP_RU_COLOS, exitDefaultTitle, exitBare, exitViaName, exitBackupPick, exitOptionGroups, exitProv, fleetRuleCats, provLabelOf, provName, providerColor, providerUsage, reportDropped,
   resetRouting, sizeSummary,
   exitHealthMark, RoutingRules, rulesTitle, rulesSummary, egressSaveBlock,
   p2pVal, p2pRec, p2pTarget, p2pLabel, p2pTargetOpts, p2pTargetHints,
 } from "./routing.js";
+import { ExitGroupsCard, exitGroups } from "./exitgroups.js";
 import { awgFieldCheck } from "./mimic.js";   // a template value a dial-in exit can take: one every app reads
 import { AppCodeSheet } from "./sheets-crud.js";   // «Code for the app»: the same sheet «Add node» opens
+import { mcSend } from "./mrtt-calls.js";   // a changed address cuts the devices with calls from the server: asked first
+import { BackupCard } from "./backup.js";   // Settings → Backup
 import { LogViewer } from "./journal.js";   // Settings → Logs, the live viewer (docs/LOGS-PLAN.md §5)
 import { classifyAll } from "./classify.js";   // the one grammar — CustomListSheet accepts what a rule accepts
 import { customCaps, customTargets, rulesToRows, rowsToRules, adoptRows, PORTS_MAX_TOKENS } from "./rulerows.js";   // what a list record holds — preact-free, so it is gated
@@ -78,8 +82,8 @@ const html = htm.bind(h);
 // Turn section's dirty tracking — the save cascades to every holder and that shouldn't ride along with an
 // unrelated settings change.
 //
-// "Dead" is the operator's mark or the alive check's (`dead_by: "check"`): the panel asks VK's API, never the link's
-// page — a bogus call hash and a real one both return HTTP 200 and the same page shell (see the server's note).
+// "Dead" is the operator's mark or the alive check's (`dead_by: "check"`), which asks about VK Teams links and Dion
+// rooms, and about VK's while a csqtt server can with its own account; else those are the operator's to mark (the server's note).
 // ── Shared VK call-link pool ─────────────────────────────────────────────────────────────────────────────
 // One set of operations, two surfaces: five rows inline in Turn settings, twenty per page in the "View all"
 // sheet. Everything below is deliberately OPTIMISTIC — the row changes the instant it is clicked and the
@@ -91,7 +95,7 @@ const FO_NODE_OWN = new Set(["endpoint_host", "endpoint_hosts", "log_mb", "mesh_
                              "default_egress_ip", "panel_ip"]);
 
 // The pool is NOT in the poll — it carries only vk_pool_rev, a live count and the check's state. The editor fetches
-// the list (GET /api/vk-pool) when that rev moves, and the check's answers when vk_check.seq does. One module-level
+// the list (GET /api/vk-pool) when that rev moves, and the check's answers when call_check.seq does. One module-level
 // copy, so the inline editor and the "View all" sheet share a fetch; nothing is fetched while neither is open.
 // `asked` is the poll's rev / seq each fetch was made FOR: a fetch is made once per change the poll shows, never in a
 // loop (an answer that is newer than the poll does not ask again), and a failed one is asked again at the next poll.
@@ -116,7 +120,7 @@ function vkpLoad(what, mark) {
 function usePool() {
   useStore();
   const ps = Store.panelSettings || {};
-  const ck = ps.vk_check || {};
+  const ck = ps.call_check || {};
   const psRev = ps.vk_pool_rev || 0, psSeq = ck.seq || 0;
   useEffect(() => {                                // every render: cheap, and the marks keep it to once per change
     if (VKP.asked.pool !== psRev && !VKP.busy.pool) { VKP.asked.res = psSeq; vkpLoad("pool", psRev); }
@@ -124,10 +128,11 @@ function usePool() {
   });
   const server = VKP.pool;
   const [local, setLocal] = useState(null);        // optimistic overlay; null = showing the server's list
-  const [checking, setChecking] = useState(() => new Set());   // the rows whose Check is waiting on VK
+  const [checking, setChecking] = useState(() => new Set());   // the rows whose Check is waiting for its answer
   const wantRev = useRef(0);
   const revRef = useRef(VKP.rev || 0);
   const chain = useRef(Promise.resolve());
+  const last = useRef(0);                          // the save queued last
   const gen = useRef(0);                           // moves when a save fails: the saves queued behind it are dropped
   const pool = local || server;
   // Drop the overlay only once the server has caught up, so the row never flashes back to its old value in
@@ -144,13 +149,21 @@ function usePool() {
   // ⚠️ A REFUSED SAVE DROPS THE ONES QUEUED BEHIND IT. They were built on the same list it was, and once the conflict
   // has moved revRef to the server's rev they would pass the guard and overwrite what changed meanwhile (a link the
   // check marked dead, handed out again).
-  const send = (next, okMsg) => {
+  // `redo` (links added) builds the list again on the pool that changed meanwhile, once — a link made here arrives by itself —
+  // and only for the last save queued: one behind it was built on the old list.
+  const send = (next, okMsg, redo) => {
     setLocal(next);
+    const n = ++last.current;
     wantRev.current = revRef.current + 1;
     const g = gen.current;
     chain.current = chain.current.then(async () => {
       if (gen.current !== g) return;
-      const r = await api.vkPool(next, revRef.current);
+      let r = await api.vkPool(next, revRef.current);
+      if (redo && n === last.current && (r || {}).code === "conflict" && (r.data || {}).pool) {
+        vkpTake(r.data); revRef.current = r.data.rev || 0; wantRev.current = revRef.current + 1;
+        next = redo(r.data.pool); setLocal(next);
+        r = await api.vkPool(next, revRef.current);
+      }
       if (!r || !r.ok) {
         gen.current++;
         setLocal(null);                            // revert to whatever the server actually holds
@@ -182,7 +195,7 @@ function usePool() {
     if (pool.some(e => e.id !== skipId && e.url === v)) return T("The same link is in the pool twice.");
     return "";
   };
-  // A row's Check: VK's answer in a toast, and on the row's pulse for the hour after (VkCheckBtn).
+  // A row's Check: the provider's answer in a toast, and on the row's pulse for the hour after (VkCheckBtn).
   const checkOne = async e => {
     if (!e.id || checking.has(e.id)) return;      // a row not saved yet has no id ({} would be "Check all")
     setChecking(c => new Set(c).add(e.id));
@@ -190,16 +203,16 @@ function usePool() {
     try { r = await api.vkCheck(e.id); } catch (_) { r = null; }
     setChecking(c => { const n = new Set(c); n.delete(e.id); return n; });
     await vkpLoad("pool");
-    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't ask VK"), "err"); return; }
-    const d = r.data || {};
-    if (d.verdict === "alive") toast(d.revived ? T("VK: the link is alive — it is handed out again.")
-      : d.operator_dead ? T("VK: the link is alive. You marked it dead — mark it alive to hand it out again.")
-      : T("VK: the link is alive."), "ok");
-    else if (d.verdict === "dead") toast(!d.marked ? T("VK: this link no longer exists.")   // already dead, or edited meanwhile
-      : d.moved ? T("VK: this link no longer exists — marked dead, moved {v1} to another link.", { v1: plural(d.moved, "user") })
-      : T("VK: this link no longer exists — marked dead."), "ok");
-    else toast(d.verdict === "limited" ? T("VK limited the check — nothing changed. Try again later.")
-      : d.verdict === "neterr" ? T("VK didn't answer — nothing changed.") : T("VK gave no clear answer — nothing changed."), "err");
+    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't check"), "err"); return; }
+    const d = r.data || {}, who = { v1: CALL_KIND_LABEL[callKind(e.url)] || "" };
+    if (d.verdict === "alive") toast(d.revived ? T("The link works — it is handed out again.")
+      : d.operator_dead ? T("The link works. You marked it dead — mark it alive to hand it out again.")
+      : T("The link works."), "ok");
+    else if (d.verdict === "dead") toast(!d.marked ? T("This link no longer exists.")   // already dead, or edited meanwhile
+      : d.moved ? T("This link no longer exists — marked dead, moved {v1} to another link.", { v1: plural(d.moved, "user") })
+      : T("This link no longer exists — marked dead."), "ok");
+    else toast(d.verdict === "limited" ? T("{v1} limited the check — nothing changed. Try again later.", who)
+      : d.verdict === "neterr" ? T("{v1} didn't answer — nothing changed.", who) : T("{v1} gave no clear answer — nothing changed.", who), "err");
     Store.configEpoch++; bus.emit();
     Store.poll().catch(() => {});
   };
@@ -209,13 +222,13 @@ function usePool() {
       if (why) { toast(why, "err"); return false; }
       if (v !== e.url) send(pool.map(x => x.id === e.id ? { ...x, url: v, dead_by: undefined } : x), T("Link updated."));
       return true; },
-    addMany: (list) => send([...pool, ...list.map(u => ({ url: u, dead: false, added: Math.floor(Date.now() / 1000) }))],
-                            list.length > 1 ? T("Added {v1}.", { v1: plural(list.length, "call link") }) : T("Link added.")),
+    addMany: (list) => { const put = p => [...p, ...list.filter(u => p === pool || !p.some(e => e.url === u)).map(u => ({ url: u, dead: false, added: Math.floor(Date.now() / 1000) }))];
+      return send(put(pool), list.length > 1 ? T("Added {v1}.", { v1: plural(list.length, "call link") }) : T("Link added."), put); },
     // dead_by dropped in the overlay as the server drops it (an un-mark or an edit is the operator's own decision)
     toggleDead: e => send(pool.map(x => x.id === e.id ? { ...x, dead: !x.dead, dead_by: undefined } : x), e.dead ? T("Marked alive.") : T("Marked dead.")),
     remove: e => send(pool.filter(x => x.id !== e.id), T("Link removed.")),
     removeDead: () => { const n = pool.filter(x => x.dead).length;
-      send(pool.filter(x => !x.dead), T("Removed {v1}.", { v1: plural(n, "dead VK link") })); },
+      send(pool.filter(x => !x.dead), T("Removed {v1}.", { v1: plural(n, "dead link") })); },
     removeAll: () => send([], T("Removed {v1}.", { v1: plural(pool.length, "call link") })),
   };
 }
@@ -275,14 +288,16 @@ function VkPoolRows({ P, rows, withDate }) {
                                 if (ev.key === "Escape") clear(e.id); }}/>
           ${edited ? html`<button class="btn btn-mini vkbox-save" onClick=${save}
             title=${T("Save this link (or press Enter)")}><${Ic} i="check"/></button>` : null}
-          ${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone" title=${T("VK's check found this link no longer exists — it is no longer handed out. Check it again to bring it back if VK answers that it is alive.")}>${T("VK: no longer exists")}</span>` : null}
+          ${e.dead_by === "check" && !edited && !notCall ? html`<span class="vkpool-gone" title=${callChecked(kind)
+              ? T("The check found this link no longer exists — it is no longer handed out. Check it again: if it works, it comes back.")
+              : T("The check found this link no longer exists")}>${T("No longer exists")}</span>` : null}
           ${notCall && !edited ? html`<span class="vkpool-gone" title=${T("Saved by an older version, this is not a call link — it is not handed out. Edit it or remove it.")}>${T("Not a call link")}</span>` : null}
           <${KindChip} k=${kind}/>
         </div>
         ${withDate ? html`<span class="vkpool-added" title=${T("When it was added")}>${e.added ? ago(e.added) : "—"}</span>` : null}
         <span class=${"vkpool-held" + (held ? "" : " none")} title=${T("Users holding this link")}>${held || "—"}</span>
-        ${notCall ? null : kind === "vk" ? html`<${VkCheckBtn} P=${P} e=${e}/>`
-          : html`<span class="vkpool-nochk" title=${T("VK Teams and Dion links are not checked — mark a dead one yourself")}>—</span>`}
+        ${notCall ? null : callChecked(kind) ? html`<${VkCheckBtn} P=${P} e=${e} kind=${kind}/>`
+          : html`<span class="vkpool-nochk" title=${T("VK links are checked by a csqtt 2.6.1 server with a VK account, and there is none now. Mark a dead one yourself.")}>—</span>`}
         ${notCall ? null : html`<button class=${"btn btn-ghost btn-mini iconbtn vkpool-dead" + (e.dead ? " on" : "")} onClick=${() => P.toggleDead(e)}
           title=${e.dead ? T("Mark as alive — hand it out again") : T("Mark as dead — stop handing it out and move its users off")}>
           <${Ic} i=${e.dead ? "check" : "off"}/></button>`}
@@ -292,43 +307,50 @@ function VkPoolRows({ P, rows, withDate }) {
   </div>`;
 }
 
-// A row's Check button. The pulse never changes; its COLOUR is VK's last answer for the hour after it came — green
+// A row's Check button. The pulse never changes; its COLOUR is the last answer for the hour after it came — green
 // alive, red dead, orange no clear answer — and blue while the question is out (a row's own, or the run's current
 // link). After the hour it goes back to grey, except on a link the check took out of circulation: the pool's amber.
 const VK_CHECK_FRESH = 3600;   // the server's VK_CHECK_KEEP
+const callChecked = kind => kind === "teams" || kind === "dion" || (kind === "vk" && vkChecker());   // the server's _call_kinds
 function vkCheckTone(P, e) {
-  if (P.checking.has(e.id) || (e.id && ((Store.panelSettings || {}).vk_check || {}).cur === e.id)) return "busy";
+  if (P.checking.has(e.id) || (e.id && ((Store.panelSettings || {}).call_check || {}).cur === e.id)) return "busy";
   const r = P.res[e.id];
   if (r && r.url === e.url && panelNowS() - r.at < VK_CHECK_FRESH) return r.v;   // an answer about the URL the row holds now
   return e.dead_by === "check" ? "gone" : "";
 }
-function VkCheckBtn({ P, e }) {
+function VkCheckBtn({ P, e, kind }) {
   const tone = vkCheckTone(P, e), r = P.res[e.id];
-  const said = tone === "busy" ? T("Asking VK…")
-    : tone === "alive" ? T("VK answered: alive, {v1}", { v1: ago(r.at) })
-    : tone === "dead" ? T("VK answered: this link no longer exists, {v1}", { v1: ago(r.at) })
-    : tone === "unknown" ? T("VK gave no clear answer, {v1}", { v1: ago(r.at) })
-    : tone === "gone" ? T("VK's check found this link no longer exists") : "";
-  // Busy is aria-disabled, not disabled: .iconbtn:disabled takes the pointer away, and with it the "Asking VK…" title.
+  const said = tone === "busy" ? T("Checking…")
+    : tone === "alive" ? T("Works, checked {v1}", { v1: ago(r.at) })
+    : tone === "dead" ? T("No longer exists, checked {v1}", { v1: ago(r.at) })
+    : tone === "unknown" ? T("No clear answer, checked {v1}", { v1: ago(r.at) })
+    : tone === "gone" ? T("The check found this link no longer exists") : "";
+  // Busy is aria-disabled, not disabled: .iconbtn:disabled takes the pointer away, and with it the "Checking…" title.
   return html`<button class=${"btn btn-ghost btn-mini iconbtn vkpool-chk" + (tone ? " t-" + tone : "")} disabled=${!e.id}
     aria-disabled=${tone === "busy" ? "true" : null} onClick=${() => P.checkOne(e)}
-    title=${(said ? said + " — " : "") + T("Ask VK whether this link still exists")}><${Ic} i="activity"/></button>`;
+    title=${(said ? said + " — " : "") + (kind === "teams" ? T("Check this link: a guest enters the call for about a second and leaves")
+      : kind === "vk" ? T("Check this link: a csqtt server asks VK about it with its own account, nobody enters the call") : T("Check whether this room still exists"))}><${Ic} i="activity"/></button>`;
 }
 
-// The alive check's line, above the totals: what the last run found, the every-6-hours switch and "Check all".
+// The alive check's line, above the totals: what the last run found, the every-6-hours switch and "Check all". Only over a
+// pool that holds a link the check asks about.
 function VkCheckLine({ P }) {
   const ps = Store.panelSettings || {};
-  const ck = ps.vk_check || {};
+  const ck = ps.call_check || {};
   const auto = ps.vk_check_auto !== false;
-  if (!P.pool.length) return null;
+  if (!P.pool.some(e => callChecked(callKind(e.url)))) return null;
+  const hasVk = P.pool.some(e => callKind(e.url) === "vk"), vkToo = hasVk && vkChecker();
   const at = ck.at || 0;
   const next = dur(Math.max(60, at + 6 * 3600 - panelNowS()));
-  const line = ck.checking ? html`<span class="vkcheck-st run"><${Ic} i="clock"/>${T("Checking with VK…")}</span>`
+  // one line a provider that ended its part of the run
+  const stops = Object.entries(ck.stop || {}).map(([k, why]) => { const v = { v1: CALL_KIND_LABEL[k] || k, v2: next };
+    return why === "suspect" ? T("{v1} called most links dead — none was marked. Check one on its row to be sure.", v)
+      : why === "limited" ? (auto ? T("{v1} limited the check, next try in {v2}", v) : T("{v1} limited the check", v))
+      : auto ? T("{v1} didn't answer, next try in {v2}", v) : T("{v1} didn't answer", v); });
+  const line = ck.checking ? html`<span class="vkcheck-st run"><${Ic} i="clock"/>${T("Checking…")}</span>`
     : !at ? html`<span class="vkcheck-st"><${Ic} i="activity"/>${T("Not checked yet")}</span>`
-    : ck.state === "limited" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${auto ? T("VK limited the check, next try in {v1}", { v1: next }) : T("VK limited the check")}</span>`
-    : ck.state === "suspect" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${T("VK called most links dead — none was marked. Check one on its row to be sure.")}</span>`
-    : ck.state === "failed" ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${auto ? T("VK didn't answer, next try in {v1}", { v1: next }) : T("VK didn't answer")}</span>`
-    : html`<span class="vkcheck-st"><${Ic} i="check"/>${T("Checked {v1}", { v1: ago(at) })}${P.pool.some(e => { const k = callKind(e.url); return k && k !== "vk"; }) ? " · " + T("VK links only") : ""}</span>`;
+    : stops.length ? html`<span class="vkcheck-st warn"><${Ic} i="warn"/>${stops.join(" · ")}</span>`
+    : html`<span class="vkcheck-st"><${Ic} i="check"/>${T("Checked {v1}", { v1: ago(at) })}${hasVk && !vkToo ? " · " + T("except VK links") : ""}</span>`;
   const setAuto = async on => {
     let r = null;
     try { r = await api.vkCheckAuto(on); } catch (_) { r = null; }
@@ -340,9 +362,9 @@ function VkCheckLine({ P }) {
   const checkAll = async () => {
     let r = null;
     try { r = await api.vkCheck(); } catch (_) { r = null; }
-    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't ask VK"), "err"); return; }
-    const live = P.pool.filter(e => !e.dead && callKind(e.url) === "vk").length;   // VK links only are asked (card calls)
-    toast((r.data || {}).started ? T("Checking {v1} with VK.", { v1: plural(live, "VK link") })
+    if (!r || !r.ok) { toast(srvText(r) || T("Couldn't check"), "err"); return; }
+    const live = P.pool.filter(e => !e.dead && callChecked(callKind(e.url))).length;
+    toast((r.data || {}).started ? T("Checking {v1}.", { v1: plural(live, "call link") })
       : (r.data || {}).checking ? T("A check is already running.") : T("No live links to check."), "ok");
     Store.poll().catch(() => {});
   };
@@ -350,28 +372,49 @@ function VkCheckLine({ P }) {
     ${line}
     <span class="grow"></span>
     ${/* A span, not a label: Switch is a <label> of its own, and a nested one is invalid and drops this title. */ ""}
-    <span class="vkcheck-auto" title=${T("Ask VK about every live link every 6 hours, one link a second, from this panel's address")}>
+    <span class="vkcheck-auto" title=${T("Check every live VK Teams and Dion link every 6 hours, one at a time, from this panel's address. A guest enters a VK Teams call for about a second.") + (vkToo ? " " + T("VK links are checked by a csqtt server with its own account.") : "")}>
       <${Switch} on=${auto} onChange=${setAuto}/><span onClick=${() => setAuto(!auto)}>${T("Every 6 h")}</span></span>
     <button class="btn btn-ghost btn-mini" disabled=${!!ck.checking} onClick=${checkAll}
-      title=${T("Ask VK about every live link now — dead ones are skipped; check a dead one on its own row")}>
+      title=${vkToo ? T("Check every live link now — dead ones are skipped; check a dead one on its own row")
+        : T("Check every live VK Teams and Dion link now — dead ones are skipped; check a dead one on its own row")}>
       <${Ic} i="activity"/> ${T("vk|Check all")}</button>
   </div>`;
 }
 
-// What the pool adds up to. "Used" is links with at least one holder — a pool with eight links and two in
+// The provider filter: a view only, each surface's own, like the sort. Back to all when the chosen provider's last link is
+// gone. A row that is no call link (an older build's) has no provider: it shows under all. The sheet's "Remove …" buttons act
+// on the whole pool, so they stand only under all.
+const VK_KINDS = ["vk", "teams", "dion"];
+function useKindFilter(P, setPage) {
+  const [want, setWant] = useState("");
+  const n = { vk: 0, teams: 0, dion: 0 };
+  P.pool.forEach(e => { const k = callKind(e.url); if (k) n[k]++; });
+  const kind = want && n[want] ? want : "";
+  return { n, kind, pool: kind ? P.pool.filter(e => callKind(e.url) === kind) : P.pool, pick: k => { setWant(k); setPage(0); },
+    add: list => { setWant(""); P.addMany(list); } };   // back to all: a VK link added under Dion would look lost
+}
+function VkKindFilter({ P, F }) {
+  const { n, pick, kind: on } = F, has = VK_KINDS.filter(k => n[k]);
+  if (has.length < 2) return null;                 // one provider: nothing to choose
+  const chip = (k, label, count) => html`<button class=${"seg vkf" + (k ? " k-" + k : "") + (on === k ? " on" : "")} aria-pressed=${on === k}
+    onClick=${() => pick(k)}>${label} <b>${count}</b></button>`;
+  return html`<div class="vkfilter" role="group" aria-label=${T("Show links of")}>
+    ${chip("", T("vk|All"), P.pool.length)}
+    ${has.map(k => chip(k, CALL_KIND_LABEL[k], n[k]))}
+  </div>`;
+}
+
+// What the rows shown add up to. "Used" is links with at least one holder — a pool with eight links and two in
 // use is a different situation from eight links evenly loaded, and the row-by-row counts do not say it.
-function VkPoolTotals({ P, big }) {
-  const total = P.pool.length;
+function VkPoolTotals({ P, pool, big }) {
+  const total = pool.length;
   if (!total) return null;
-  const urls = new Set(P.pool.map(e => e.url));
-  const used = P.pool.filter(e => P.holders(e.url) > 0).length;
+  const urls = new Set(pool.map(e => e.url));
+  const used = pool.filter(e => P.holders(e.url) > 0).length;
   const people = (Store.recon.users || []).filter(u => (u.vk_links || []).some(x => urls.has(x))).length;
-  const dead = P.pool.filter(e => e.dead).length;
-  const byKind = { vk: 0, teams: 0, dion: 0 }; P.pool.forEach(e => { const k = callKind(e.url); if (k) byKind[k]++; });
-  const mixed = byKind.teams || byKind.dion;   // a VK-only pool reads as before
+  const dead = pool.filter(e => e.dead).length;
   return html`<div class=${"vkpool-tot" + (big ? " big" : "")}>
     <span>${plural(total, "call link")}</span>
-    ${mixed ? html`<span class="vkpool-dot">·</span><span>${["vk", "teams", "dion"].filter(k => byKind[k]).map(k => CALL_KIND_LABEL[k] + " " + byKind[k]).join(", ")}</span>` : null}
     <span class="vkpool-dot">·</span>
     <span>${T("{v1} in use", { v1: String(used) })}</span>
     <span class="vkpool-dot">·</span>
@@ -379,12 +422,12 @@ function VkPoolTotals({ P, big }) {
           catalog already carries this kind of case variant for "на N ноде". English strips the prefix and
           still reads "held by 2 users". */""}
     <span>${T("held by {v1}", { v1: plural(people, "gen|user") })}</span>
-    ${dead ? html`<span class="vkpool-dot">·</span><span class="vk-dead-n">${plural(dead, "dead VK link")}</span>` : null}
+    ${dead ? html`<span class="vkpool-dot">·</span><span class="vk-dead-n">${plural(dead, "dead link")}</span>` : null}
   </div>`;
 }
 
 // Sort is a VIEW concern only — the stored order never changes, so a sort can never rewrite the pool.
-// VK's last answer, the news first: asking, dead, no clear answer, gone for good, alive, none — the Check pulse's colours.
+// The check's last answer, the news first: asking, dead, no clear answer, gone for good, alive, none — the Check pulse's colours.
 const VK_TONE_RANK = { busy: 5, dead: 4, unknown: 3, gone: 2, alive: 1, "": 0 };
 const VK_SORTS = { users: (P) => (a, b) => P.holders(b.url) - P.holders(a.url),
                    check: (P) => (a, b) => VK_TONE_RANK[vkCheckTone(P, b)] - VK_TONE_RANK[vkCheckTone(P, a)],
@@ -410,7 +453,7 @@ function VkSortHead({ sort, desc, setSort, setDesc, withDate, left }) {
     <span class="grow"></span>
     ${withDate ? cell("added", "vkpool-added", T("Sort by when it was added")) : null}
     ${cell("users", "vkpool-held", T("Sort by how many users hold it"))}
-    ${cell("check", "btn btn-mini iconbtn", T("Sort by VK's last answer"))}
+    ${cell("check", "btn btn-mini iconbtn", T("Sort by the last check"))}
     ${cell("status", "btn btn-mini iconbtn", T("Sort by alive or dead"))}
     <span class="btn btn-mini iconbtn vkh-pad"></span>
   </div>`;
@@ -429,7 +472,8 @@ function VkPoolSheet() {
   const [sort, setSort] = useState("added");
   const [desc, setDesc] = useState(true);
   const [page, setPage] = useState(0);
-  const rows = vkSorted(P, P.pool, sort, desc);
+  const F = useKindFilter(P, setPage);
+  const rows = vkSorted(P, F.pool, sort, desc);
   const pages = Math.max(1, Math.ceil(rows.length / VK_PAGE_SHEET));
   const pg = Math.min(page, pages - 1);
   const deadN = P.pool.filter(e => e.dead).length;
@@ -441,12 +485,12 @@ function VkPoolSheet() {
   return html`<${Sheet} title=${T("Shared call link pool")} width=${860} noGuard=${true} onClose=${closeModal}
     foot=${html`<${Fragment}>
       <${VkAddBtn} onClick=${() => setAddOpen(o => !o)}/>
-      ${deadN ? html`<button class="btn btn-ghost btn-mini" onClick=${() => openConfirm({
+      ${deadN && !F.kind ? html`<button class="btn btn-ghost btn-mini" onClick=${() => openConfirm({
           title: T("Remove every dead link?"), danger: true, confirmLabel: T("Remove them"),
           body: T("The {v1} in the pool marked dead will be removed, and anyone still holding one moves to a live link.", { v1: plural(deadN, "call link") }),
           onConfirm: () => { P.removeDead(); return true; } })}>
         <${Ic} i="trash"/> ${T("Remove dead ({v1})", { v1: String(deadN) })}</button>` : null}
-      ${P.pool.length ? html`<button class="btn btn-ghost btn-mini danger" onClick=${() => openConfirm({
+      ${P.pool.length && !F.kind ? html`<button class="btn btn-ghost btn-mini danger" onClick=${() => openConfirm({
           title: T("Remove every link in the pool?"), danger: true, requireType: T("REMOVE ALL"),
           confirmLabel: T("Remove them all"),
           // ⚠️ Says what actually happens, which is more than "they are deleted": there is nothing left to
@@ -461,11 +505,12 @@ function VkPoolSheet() {
       <span class="grow"></span>
       <button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button></>`}>
     <${VkCheckLine} P=${P}/>
+    <${VkKindFilter} P=${P} F=${F}/>
     <${VkSortHead} sort=${sort} desc=${desc} setSort=${setSort} setDesc=${setDesc} withDate=${true}
-      left=${html`<${VkPoolTotals} P=${P} big=${true}/>`}/>
+      left=${html`<${VkPoolTotals} P=${P} pool=${F.pool} big=${true}/>`}/>
     ${P.pool.length ? html`<${VkPoolRows} P=${P} rows=${rows.slice(pg * VK_PAGE_SHEET, (pg + 1) * VK_PAGE_SHEET)} withDate=${true}/>`
       : html`<div class="vkpool-empty">${!P.loaded ? T("Loading…") : (vkPerUser() ? T("The pool is empty — add links and new users will get them automatically.") : T("The pool is empty."))}</div>`}
-    ${addOpen ? html`<${VkPasteBox} onAdd=${P.addMany} onClose=${() => setAddOpen(false)}/>` : null}
+    ${addOpen ? html`<${VkPasteBox} onAdd=${F.add} onClose=${() => setAddOpen(false)}/>` : null}
     <div class="vkpool-bar"><span></span><${VkPager} page=${pg} setPage=${setPage} pages=${pages}/><span></span></div>
   <//>`;
 }
@@ -508,7 +553,8 @@ function VkPoolEditor() {
   const [sort, setSort] = useState("");
   const [desc, setDesc] = useState(true);
   const [page, setPage] = useState(0);
-  const rows = vkSorted(P, P.pool, sort, desc);
+  const F = useKindFilter(P, setPage);
+  const rows = vkSorted(P, F.pool, sort, desc);
   const pages = Math.max(1, Math.ceil(rows.length / VK_PAGE_INLINE));
   const pg = Math.min(page, pages - 1);
   const liveLeft = P.pool.filter(e => !e.dead).length;
@@ -519,10 +565,11 @@ function VkPoolEditor() {
       : Trich("Links handed out to users, *least-used first* — from the pool in their *Manage* view. New users get none automatically while the setting below is 0.")}</p>
     <${VkPerUser}/>
     <${VkCheckLine} P=${P}/>
+    <${VkKindFilter} P=${P} F=${F}/>
     ${P.pool.length > 1
       ? html`<${VkSortHead} sort=${sort} desc=${desc} setSort=${setSort} setDesc=${setDesc}
-              left=${html`<${VkPoolTotals} P=${P}/>`}/>`
-      : html`<div class="vkpool-head"><${VkPoolTotals} P=${P}/></div>`}
+              left=${html`<${VkPoolTotals} P=${P} pool=${F.pool}/>`}/>`
+      : html`<div class="vkpool-head"><${VkPoolTotals} P=${P} pool=${F.pool}/></div>`}
     ${P.pool.length ? html`<${VkPoolRows} P=${P} rows=${rows.slice(pg * VK_PAGE_INLINE, (pg + 1) * VK_PAGE_INLINE)}/>`
       : html`<div class="vkpool-empty">${!P.loaded ? T("Loading…") : (vkPerUser() ? T("The pool is empty — add links and new users will get them automatically.") : T("The pool is empty."))}</div>`}
     ${/* _vk_user_sync drops a dead pool link from its holders even when nothing is left to replace it with, and a link
@@ -530,10 +577,13 @@ function VkPoolEditor() {
     ${P.pool.length && !liveLeft ? html`<div class="hint vk-warn">${vkPerUser()
       ? T("No live links left — anyone who held a pool link has lost it. A working link you add goes to new users; give it to the others with Add from pool in their Manage view.")
       : T("No live links left — anyone who held a pool link has lost it. Once you add a working link, give it to them with Add from pool in their Manage view.")}</div>` : null}
-    ${addOpen ? html`<${VkPasteBox} onAdd=${P.addMany} onClose=${() => setAddOpen(false)}/>` : null}
+    ${addOpen ? html`<${VkPasteBox} onAdd=${F.add} onClose=${() => setAddOpen(false)}/>` : null}
+    <${CallMakeLine}/>
     <div class="vkpool-bar">
-      <${VkAddBtn} onClick=${() => setAddOpen(o => !o)}/>
-      <${VkPager} page=${pg} setPage=${setPage} pages=${pages}/>
+      <div class="vkpool-acts"><${VkAddBtn} onClick=${() => setAddOpen(o => !o)}/>
+        ${/* the new link stands last: all kinds, and the last page unless the list is sorted */ ""}
+        <${CallMakeButton} cls=" btn-mini" onMade=${() => { F.pick(""); if (!sort) setPage(Math.floor(P.pool.length / VK_PAGE_INLINE)); }}/></div>
+      <span><${VkPager} page=${pg} setPage=${setPage} pages=${pages}/></span>
       ${P.pool.length > VK_PAGE_INLINE ? html`<button class="btn btn-ghost btn-mini" onClick=${() => openModal(html`<${VkPoolSheet}/>`)}>
         ${T("View all ({v1})", { v1: String(P.pool.length) })}</button>` : html`<span></span>`}
     </div>
@@ -545,7 +595,8 @@ function VkPoolEditor() {
 // (`conn_title`; absent = "{device}", "" = no title). The choice shown is derived from it — the ready one whose template it
 // is, else «Custom…» — and picking «Custom…» keeps the text and opens the field, so a template that happens to equal a ready
 // one stays in the field while the operator edits it. The example runs the one maker (turn-artifacts.js connTitle) over
-// the first device with a csqtt or WDTT deployment, one line per such deployment: a device on two servers shows both.
+// the first device, one line per deployment: a device on two servers shows both. Every type counts — a WireGuard or
+// AmneziaWG link names itself too, in the apps that read a title (AmneziaVPN, DefaultVPN, Rawline, WINGS V).
 // labels as functions: T() runs after the language loads, and a literal T("…") is what the catalog audit reads
 const CONN_TITLE_READY = [["{device}", () => T("Device name")], ["{iface}", () => T("Interface name")], ["{device} · {iface}", () => T("Device · interface")]];
 const CONN_TITLE_TOKENS = [["{device}", () => T("Device")], ["{user}", () => T("User")], ["{iface}", () => T("Interface")], ["{node}", () => T("Server")]];
@@ -557,8 +608,7 @@ function ConnTitleField({ value, onChange }) {
     onChange(value.slice(0, s) + tok + value.slice(e));
     requestAnimationFrame(() => { if (el) { el.focus(); el.setSelectionRange(s + tok.length, s + tok.length); } });
   };
-  const isTurn = d => d && (d.type === "csqtt" || d.type === "wdtt");
-  const ex = ((Store.recon || {}).peers || []).find(p => (p.targets || []).some(isTurn));
+  const ex = ((Store.recon || {}).peers || []).find(p => (p.targets || []).length);
   const make = d => (typeof SWGTurn !== "undefined" && SWGTurn.connTitle)
     ? SWGTurn.connTitle(value, { device: ex.title || "", user: ex.name || "", iface: d.iface || "", node: Store.nodeName(d.node) || "" }) : "";
   const who = ex ? (ex.title && ex.name ? ex.title + " (" + ex.name + ")" : ex.title || ex.name || T("val|Unassigned")) : "";
@@ -566,18 +616,18 @@ function ConnTitleField({ value, onChange }) {
     <div class="field ct-sel"><${Dropdown} value=${custom ? "custom" : value} ariaLabel=${T("Connection title")}
         onChange=${v => { if (v === "custom") return setCustom(true); setCustom(false); onChange(v); }}
         options=${[...CONN_TITLE_READY.map(([v, l]) => ({ value: v, label: l() })), { value: "custom", label: T("Custom…") }]}/>
-      <div class="hint">${T("Apps that can't read a title name the connection themselves.")}</div></div>
+      <div class="hint">${T("Apps that can't read a title, such as AmneziaWG and WireGuard, name the connection themselves.")}</div></div>
     ${custom ? html`<div class="field ct-field"><label>${T("Custom title")}</label>
       <input ref=${inRef} value=${value} maxlength="200" placeholder=${T("Empty — no title")} onInput=${e => onChange(e.target.value)}/>
       <div class="ct-chips">${CONN_TITLE_TOKENS.map(([tok, l]) => html`<button type="button" class="chip ct-chip" key=${tok} onClick=${() => insert(tok)}><${Ic} i="plus"/>${l()}<b>${tok}</b></button>`)}</div>
       <div class="hint">${T("Tap to insert. “Device” is the device's title, or its user's name when it has none. Longer than 40 characters is cut.")}</div></div>` : null}
     <div class="ct-prev">${ex ? html`<${Fragment}>
-      ${(ex.targets || []).filter(isTurn).map(d => { const t = make(d); return html`<div class="ct-row" key=${d.node + "|" + d.iface}>
+      ${ex.targets.map(d => { const t = make(d); return html`<div class="ct-row" key=${d.node + "|" + d.iface}>
         <span class="ct-k">${T("Example:")}</span>
         ${t ? html`<span class="ct-t">${T("“{v1}”", { v1: t })}</span>` : html`<span class="ct-none">${T("no title — the app names the connection as before")}</span>`}
         <span class="ct-where"><span style=${"color:" + Store.nodeColor(d.node)}>${Store.nodeName(d.node)}</span> · ${d.iface}</span></div>`; })}
-      <div class="ct-dev">${T("{v1} — the first device with csqtt or WDTT", { v1: who })}</div><//>`
-      : html`<div class="ct-dev">${T("No device with csqtt or WDTT yet — the example appears with the first one.")}</div>`}</div>`;
+      <div class="ct-dev">${T("{v1} — the first device", { v1: who })}</div><//>`
+      : html`<div class="ct-dev">${T("No devices yet — the example appears with the first one.")}</div>`}</div>`;
 }
 /** The mesh-mode choice as the operator reads it. `max` is the server's auto line (MESH_AUTO_FULL_MAX). */
 function meshModeLabel(v, max) {
@@ -726,7 +776,7 @@ export function IntegrationsSettings() {
       : html`<p class="hint" style="margin:2px 0 0">${T("No tokens yet — create one to let an external system read the fleet.")}</p>`}
 
     <div class="seclabel">${T("Apps")}</div>
-    <p class="hint" style="margin:0 0 10px">${T("Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.")}</p>
+    <p class="hint" style="margin:0 0 10px">${T("Apps that can add nodes, and create, restart and delete CSQTT servers. The External API switch does not affect them.")}</p>
     ${(c.apps || []).length ? html`<div class="toklist">${c.apps.map(a => html`<div class="tokrow" key=${a.id}>
       <div class="tokrow-main"><span class="tokrow-label">${a.label}</span>
         <span class="tokrow-meta">${T("added {v1}", { v1: ago(a.created) })}</span></div>
@@ -807,6 +857,92 @@ export const tlsModeLabel = (mode) =>
 // Module-level, per the SPA's view-object pattern, so it survives this card re-rendering.
 const RENEW_VIEW = { pressedAt: 0, before: 0 };
 
+// ── a change of the panel's address that is not finished (/api/state access_pending): one card, the same in every tab ──
+const ACC_SEEN = { at: 0 };                                         // the failure the operator closed (its time)
+const mmss = s => Math.floor(s / 60) + ":" + String(s % 60).padStart(2, "0");
+
+function AddrChange({ c }) {
+  const [busy, setBusy] = useState(false); const [err, setErr] = useState(""); const [, tick] = useState(0);
+  const calm = c.state === "proxy" || c.state === "review";         // waits for the operator, for as long as it takes
+  useEffect(() => { const t = setInterval(() => tick(n => n + 1), 1000), p = calm ? 0 : setInterval(() => Store.poll().catch(() => {}), 2000);
+    return () => { clearInterval(t); clearInterval(p); }; }, [calm]);
+  const secs = until => until ? Math.max(0, Math.ceil((until - Date.now()) / 1000)) : 0;
+  const left = secs(c.until), arm = secs(c.armed);
+  const post = async (what, ms) => {
+    setBusy(true); setErr("");
+    const r = await api.post("/api/access/" + what, { nonce: c.nonce }, ms).catch(() => null);
+    setBusy(false); await Store.poll().catch(() => {});
+    if (r && r.ok === false && r.code !== "dryrun_failed") setErr(srvText(r));      // a failed dry run is the change's own state
+    if (r && r.ok && what === "cancel") toast(T("Change cancelled — kept the current address."), "ok");
+  };
+  const bind = (h, p) => h + ":" + p;
+  const inner = c.bind && !c.https;                                  // the port only the proxy sees
+  const [was, will] = c.url_moved ? [c.old_url + (inner && !c.flip ? " → " + bind(c.old_host, c.old_port) : ""), c.url + (inner ? " → " + bind(c.host, c.port) : "")] : c.bind ? [bind(c.old_host, c.old_port), bind(c.host, c.port)]
+    : [c.old_url, T("the same address, a new certificate")];
+  const state = { issuing: T("the certificate is being issued"), checking: T("being checked"), trying: T("being checked"), proxy: T("answers"),
+                  restarting: T("restarting"), back: T("being cancelled"), stuck: T("being cancelled") }[c.state] || T("waits for you");
+  const text = {
+    issuing: T("The certificate for the new address is being issued. This can take a few minutes."),
+    checking: T("The panel is checking that the new address answers. This takes up to a minute."),
+    trying: T("The port and the certificate are being checked. This can take a few minutes; nothing has changed yet."),
+    restarting: T("The panel is restarting on the new address. This can take a few minutes."),
+    back: T("The panel is going back to the previous address. This can take a few minutes."),
+    stuck: T("The panel could not go back to the previous address: {v1}", { v1: c.message || "?" }),
+    page: c.page_only ? T("The panel's address does not change. This can take a few minutes.") : T("The panel has moved. The subscription page is moving after it."),
+    review: T("First the panel checks the port and the certificate, then it restarts on the new address. This takes a few minutes. Servers and devices work all this time. If the new address does not open within two and a half minutes, the panel goes back to the previous one by itself."),
+    proxy: c.open
+      ? T("The panel answers on both addresses. Set the new one up in nginx and open it. There is no hurry: the old one works until you finish, also after the server restarts.")
+      : c.url_moved ? T("The panel answers on both addresses. Set the new one up in nginx and press “Check and finish”. There is no hurry: the old one works until you finish, also after the server restarts.")
+      : c.beside ? T("The port stays the same, and a proxy that leads to 127.0.0.1 needs no change.") + (c.tunnel || !c.url ? "" : " " + T("In a tab on the panel's public address this finishes by itself in a few seconds."))
+      : T("The panel answers on both ports. Point nginx at the new one and press “Check and finish”. There is no hurry: the old port works until you finish, also after the server restarts."),
+  }[c.state] || (c.tunnel ? T("You are in the panel through the tunnel, and the tunnel does not change. Press “Check and finish” once the new address opens for your servers. If you don't, everything stays as it is now in {v1}.", { v1: mmss(left) })
+    : T("Open the new address. If it opens, the panel stays on it. If it does not, everything stays as it is now in {v1}.", { v1: mmss(left) }));
+  const nginx = c.form === "docker" && inner && ["review", "restarting"].includes(c.state)
+    ? T("As soon as the panel has restarted, point nginx at the new port: the panel opens again once nginx leads there.") : "";
+  const go = c.state === "review"
+      ? html`<button class="btn btn-primary" disabled=${busy || arm > 0} title=${arm > 0 ? T("The servers are learning the new address first") : ""} onClick=${() => post("docker-confirm", 240000)}>${T("Restart on the new address")}${arm > 0 ? " (" + arm + ")" : ""}</button>`
+    : c.state === "stuck" ? html`<button class="btn btn-primary" disabled=${busy} onClick=${() => post("cancel")}>${T("Try again")}</button>`
+    : !["confirm", "proxy", "ready"].includes(c.state) ? null
+    : c.open ? html`<a class="btn btn-primary" href=${c.open} target="_blank" rel="noopener">${T("Open the new address")}</a>`
+    : html`<button class="btn btn-primary" disabled=${busy} onClick=${() => post("confirm")}>${T("Check and finish")}</button>`;
+  const bad = err || (c.failed && c.state === "review" ? T("The check did not pass: {v1}", { v1: c.message || "?" }) : "");
+  return html`<div class="addrmove" role="status">
+    <h3><span>${c.page_only ? c.page_cert ? T("The subscription page is getting a new certificate") : T("The subscription page is moving") : T("The panel's address is changing")}</span>${left > 0 && ["confirm", "ready"].includes(c.state) ? html`<span class="t">${mmss(left)}</span>` : null}</h3>
+    ${c.state === "page" ? null : html`<div class="route">
+      <span class="k">${T("addr|Now")}</span><span class="a">${was}</span><span class="s">${c.step === "restart" || c.step === "back" ? "" : T("works")}</span>
+      <span class="k new">${T("addr|Will be")}</span><span class="a">${will}</span><span class="s w">${state}</span></div>`}
+    <p>${text}${nginx ? " " + nginx : ""}</p>
+    ${c.state === "confirm" && !c.verified ? html`<p class="warnish">${T("The server itself could not open it. If it does not open for you either, check the DNS record and the firewall.")}</p>` : null}
+    ${bad ? html`<p class="warnish">${bad}</p>` : null}
+    <div class="acts">${go}${["page", "back", "stuck"].includes(c.state) ? null : html`<button class="btn btn-ghost" disabled=${busy} onClick=${() => post("cancel")}>${T("addr|Cancel")}</button>`}</div>
+    ${c.state === "confirm" && c.ufw ? html`<div class="uf"><span>${T("The server has ufw turned on. If the new address does not open, allow the port there:")}</span><code>sudo ufw allow ${c.ufw}/tcp</code></div>` : null}
+  </div>
+  ${c.state === "page" ? null : html`<div class="addrfold"><span>${T("Address settings")}</span><span>${T("open again when the change is over")}</span></div>`}`;
+}
+
+// …and the last one that did not happen, until it is closed, a new one starts or a quarter of an hour passes
+function AddrFailed({ c, retry, wait }) {
+  const [, seen] = useState(0);
+  if (ACC_SEEN.at === c.at) return null;
+  const acc = (Store.panelSettings || {}).access || {}, page = c.what === "page";
+  const close = () => { ACC_SEEN.at = c.at; seen(c.at); }, why = srvText(c) || T(c.message || "?");
+  return html`<div class="addrmove failed" role="alert">
+    <h3><span>${page ? T("The subscription page did not move") : T("The address stayed the same")}</span></h3>
+    <p>${page
+      ? T("The panel is at {v1}. The subscription page stayed at {v2}, and the links already given work.", { v1: Store.panelPublicUrl, v2: (acc.sub || {}).url || (acc.sub || {}).host + ":" + (acc.sub || {}).port }) + " " + T("Reason: {v1}", { v1: why })
+      : why[0].toUpperCase() + why.slice(1) + ". " + T("The panel works at {v1}, nothing has changed.", { v1: Store.panelPublicUrl || location.origin })}</p>
+    <div class="acts">${page ? html`<button class="btn btn-primary" disabled=${wait > 0} onClick=${() => retry(c.want)}>${T("Try again")}${wait > 0 ? " (" + wait + ")" : ""}</button>` : null}
+      <button class="btn btn-ghost" onClick=${close}>${page ? T("Leave it as it is") : T("Close")}</button></div>
+  </div>`;
+}
+
+// the saved access block as this form holds it
+const accForm = a => { const p = (a || {}).panel || {}, s = (a || {}).sub || {}, t = (a || {}).tls || {}, k = (a || {}).console || {};
+  return { pUrl: normPublicUrl(p.url || ""), pHost: p.host || "0.0.0.0", pPort: String(p.port || 443),
+    sUrl: s.url || "", sHost: s.host || "0.0.0.0", sPort: String(s.port || 8444), mode: t.mode || "", email: t.email || "",
+    cert_path: t.cert_path || "", key_path: t.key_path || "", sub_cert_path: t.sub_cert_path || "", sub_key_path: t.sub_key_path || "",
+    cMode: k.mode || "", cHost: k.host || "127.0.0.1", cPort: String(k.port || 9443) }; };
+
 export function AccessTLSCard({ onChange }) {
   const acc = (Store.panelSettings || {}).access || {};
   const p0 = acc.panel || {}, s0 = acc.sub || {}, t0 = acc.tls || {}, k0 = acc.console || {};
@@ -818,7 +954,7 @@ export function AccessTLSCard({ onChange }) {
   const nixAccess = String((Store.env || {}).nix_access || "");
   const subsOn = !!((Store.panelSettings || {}).subscriptions || {}).enabled;
   const localPort = Number(p0.local_port || 0);   // co-located node's loopback port (live, read-only) — 0/absent ⇒ no local node ⇒ hide the field
-  const [pUrl, setPUrl] = useState(normPublicUrl(p0.url || "")); const [pHost, setPHost] = useState(p0.host || "0.0.0.0"); const [pPort, setPPort] = useState(String(p0.port || 443));
+  const [pUrl, setPUrl] = useState(normPublicUrl(p0.url || "")); const [pHost, setPHost] = useState(() => takePendingLocal() ? "127.0.0.1" : p0.host || "0.0.0.0"); const [pPort, setPPort] = useState(String(p0.port || 443));
   const [sUrl, setSUrl] = useState(s0.url || ""); const [sHost, setSHost] = useState(s0.host || "0.0.0.0"); const [sPort, setSPort] = useState(String(s0.port || 8444));
   const [mode, setMode] = useState(t0.mode || ""); const [email, setEmail] = useState(t0.email || "");
   const [cfTok, setCfTok] = useState(""); const [cfOrig, setCfOrig] = useState("");
@@ -828,7 +964,7 @@ export function AccessTLSCard({ onChange }) {
   // the issuing modes have always produced two. Blank = serve it the panel's, which covers the usual
   // case of one hostname on two ports.
   const [subCertPath, setSubCertPath] = useState(t0.sub_cert_path || ""); const [subKeyPath, setSubKeyPath] = useState(t0.sub_key_path || "");
-  const [hasCfTok, setHasCfTok] = useState(!!t0.has_cf_token); const [hasCfOrig, setHasCfOrig] = useState(!!t0.has_cf_origin_token);
+  const hasCfTok = !!t0.has_cf_token, hasCfOrig = !!t0.has_cf_origin_token;
   // PRIVATE PANEL ACCESS. "" = the panel's own address, as it has always been; "own" = a loopback listener
   // reached through an SSH tunnel, with the public address dropping to a node-only door. The saved block is
   // written by the panel only once a browser has PROVED it can reach the new address, so it is safe to seed.
@@ -839,44 +975,16 @@ export function AccessTLSCard({ onChange }) {
   const [consolePend, setConsolePend] = useState(null);   // a console move awaiting its confirm: {nonce,host,port,scheme,base,expires} — the operator opens the new address and the change commits only there
   const [consoleIn, setConsoleIn] = useState(0);          // seconds left on that confirm window, from the server's absolute deadline (so a reload continues the SAME countdown)
   const [ips, setIps] = useState([]); const [msg, setMsg] = useState(null); const [busy, setBusy] = useState(false);
-  const [polling, setPolling] = useState(false);
-  const [confirmUrl, setConfirmUrl] = useState("");   // set while an address change is verifying → the operator confirms it by opening the new address in a new tab (we can't auto-navigate safely: an unreachable new address would strand them, and a cross-origin reachability probe is blocked by our own CSP)
-  const [dockerFlip, setDockerFlip] = useState("");   // Docker restart-safe change, step 3: the container is recreating onto the new address. new dial url — shown with a "reconnect" button HELD for a few seconds (see dockerArm) so the operator doesn't open it before the container is back
-  const [dockerArm, setDockerArm] = useState(0);      // seconds until the Docker reconnect button arms — a short hold covering the container restart (opening the new address before it's up just fails)
-  const [dockerRestart, setDockerRestart] = useState(null);   // Docker restart-safe change, step 1 (Save done): {nonce,url_changed,old_url,new_url,port,port_move,armUntil,error} — nodes now dual-connect to new_url; the operator reviews, then Confirm & restart (dry-run + recreate) or Revert (no-op). Nothing has recreated yet.
-  const [drArmIn, setDrArmIn] = useState(0);          // seconds until the "Confirm & restart" button arms — a hold covering one node-sync so nodes LEARN the new address before the recreate (so it can't strand them)
-  const [dockerFlipPort, setDockerFlipPort] = useState(0);   // >0 = the step-3 reconnect card is for a reverse-proxy INTERNAL-port move: show the new port to re-point the proxy at (the public url is unchanged), not a "reconnect at new address" link
+  const pend = declarative ? null : Store.accessPending;
   const [nixRecipe, setNixRecipe] = useState("");    // declarative host: which worked example is open ("proxy" | "direct")
   const [nixWeb, setNixWeb] = useState("nginx");    // …and which web server that example is written for
-  const [confirmVerified, setConfirmVerified] = useState(true);   // false = the reachability gate FAILED-OPEN (revealed Confirm without proving the new address answers) → surface that so Confirm-appearing isn't mistaken for "reachable"
-  const [rpSwap, setRpSwap] = useState(null);         // unified reverse-proxy swap in progress: {port_changed,url_changed,path_changed,old_url,new_url,old_host,old_port,new_host,new_port,nonce} — panel serves old+new ports/paths and advertises the new url as a node candidate until the operator re-points the proxy and confirms (no timeout). Any combination of port/url/path.
-  const [rpArmIn, setRpArmIn] = useState(0);          // seconds until the rp-swap Confirm button ARMS — a deliberate 60s hold (with a confirm modal) so the operator can't reflexively drop the old address before verifying the proxy actually serves the new one
-  const [staleWarn, setStaleWarn] = useState(false);  // the server's SAVED address settings changed out from under this open form (a rollback / boot reconcile / another tab) WHILE the operator has unsaved edits → warn before they apply a now-stale value
   // The "you're on a previous panel address" ribbon is GLOBAL (OldAddrRibbon) + server-driven — it shows on every
   // screen and survives reload, so there's no per-card migration ribbon/state here.
-  const rollbackRef = useRef(null);            // the panel address that was live BEFORE an apply → restore the SAVED url on revert (the server rolls back the bind/cert, but the saved url is still the new one → it'd advertise a dead address to nodes)
-  const didPanelRef = useRef(false);           // whether THIS save applied a panel change / a sub change — the shared /api/access/status keeps the LAST result of each, so a sub-only save must ignore a stale panel "saved" (and vice-versa)
-  const didSubRef = useRef(false);
-  const cancelledRef = useRef(false);          // the operator CANCELLED this change (vs it timing out unconfirmed) → the revert message/modal should say "cancelled", not "check DNS/firewall". Set on the Cancel click, cleared when a fresh apply starts + once the revert is shown.
-  // Baseline of what's currently live — the form is compared to this to decide what changed (and thus what needs
-  // a live apply). Refreshed after a successful save so the button disables until the next edit.
-  const [orig, setOrig] = useState({ pUrl: normPublicUrl(p0.url || ""), pHost: p0.host || "0.0.0.0", pPort: String(p0.port || 443),
-    sUrl: s0.url || "", sHost: s0.host || "0.0.0.0", sPort: String(s0.port || 8444), mode: t0.mode || "", email: t0.email || "",
-    cert_path: t0.cert_path || "", key_path: t0.key_path || "",
-    sub_cert_path: t0.sub_cert_path || "", sub_key_path: t0.sub_key_path || "",
-    cMode: k0.mode || "", cHost: k0.host || "127.0.0.1", cPort: String(k0.port || 9443) });
+  // What is live: the form is compared to this to decide what changed.
+  const [orig, setOrig] = useState(accForm(acc));
   useEffect(() => { api.get("/api/access/ips").then(r => { if (r && r.ok) setIps(r.ips || []); }); }, []);
-  // Recover an in-progress reverse-proxy swap after a page reload (server keeps the old address serving until confirmed).
-  useEffect(() => { api.get("/api/access/status").then(r => { const p = r && r.ok && r.panel;
-    // Recover a swap after reload — and continue the SAME arming countdown (server sends arm_secs remaining from when
-    // the swap was armed), so a reload can't reset the safety hold back to a fresh 60s.
-    if (p && p.state === "rp-swap") setRpSwap({ port_changed: p.port_changed, url_changed: p.url_changed, path_changed: p.path_changed, old_url: p.old_url, new_url: p.new_url, old_host: p.old_host, old_port: p.old_port, new_host: p.new_host, new_port: p.new_port, nonce: p.nonce, armUntil: Date.now() + (p.arm_secs != null ? p.arm_secs : 60) * 1000 });
-    // Recover an in-progress docker restart-safe change after a reload — step 1 (awaiting Confirm/Revert), continuing
-    // the SAME arming countdown the server reports.
-    else if (p && p.state === "docker-restart") setDockerRestart({ nonce: p.nonce, url_changed: p.url_changed, old_url: p.old_url, new_url: p.new_url, port: p.port, port_move: p.port_move, armUntil: Date.now() + (p.arm_secs != null ? p.arm_secs : 20) * 1000, error: p.dryrun_failed ? (p.message || "") : "" });
-    // The new container came up in "awaiting reachability" — THIS page reaching the panel here IS the proof, so commit
-    // (clears the marker + stands the auto-revert timer down). If it can't reach the panel it never gets here → auto-revert.
-    else if (p && p.state === "docker-awaiting" && p.nonce) api.post("/api/access/docker-commit", { nonce: p.nonce }).catch(() => {});
+  useEffect(() => { bus.emit(); return () => { setTimeout(() => bus.emit(), 0); }; }, []);      // the bar on the other screens looks whether this card is up
+  useEffect(() => { api.get("/api/access/status").then(r => {
     // Recover a console move awaiting its confirm. This tab is still fully alive during one — the panel's own
     // address keeps serving the console until the confirm lands (that is the point) — so the card, its
     // countdown and its Cancel all come back on a reload.
@@ -884,17 +992,6 @@ export function AccessTLSCard({ onChange }) {
     if (k && k.state === "verifying" && k.nonce)
       setConsolePend({ nonce: k.nonce, host: k.host, port: k.port, scheme: k.https ? "https" : "http", base: k.base || "", expires: k.expires });
     }).catch(() => {}); }, []);
-  // The Confirm button is held disabled until rpSwap.armUntil (an absolute clock deadline), so the operator has time
-  // to open the new address + verify their proxy first. Anchoring to a deadline (not a from-60 counter) means a page
-  // reload continues the same countdown — the server tells us the remaining time on recovery.
-  useEffect(() => {
-    if (!rpSwap) { setRpArmIn(0); return; }
-    const until = rpSwap.armUntil || (Date.now() + 60000);
-    const tick = () => setRpArmIn(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [rpSwap]);
   // The URL the operator opens to confirm a console move. Composed HERE, not by the server, for one reason:
   // a console bound to 0.0.0.0 has no hostname of its own, and only the browser knows which name it actually
   // reached this panel on. A concrete bind (127.0.0.1, a public IP) is used verbatim.
@@ -925,112 +1022,7 @@ export function AccessTLSCard({ onChange }) {
     const t = setInterval(tick, 1000);
     return () => clearInterval(t);
   }, [consolePend]);
-  // Docker-flip reconnect hold: tick down to 0, then the reconnect button arms (gives the container time to restart)
-  useEffect(() => {
-    if (dockerArm <= 0) return;
-    const t = setTimeout(() => setDockerArm(dockerArm - 1), 1000);
-    return () => clearTimeout(t);
-  }, [dockerArm]);
-  // The "Confirm & restart" button is held disabled until dockerRestart.armUntil so ONLINE nodes sync at least once
-  // and learn the new address (they now dual-connect) BEFORE the recreate — anchored to a deadline so a reload
-  // continues the same countdown (the server reports the remaining arm_secs on recovery).
-  useEffect(() => {
-    if (!dockerRestart) { setDrArmIn(0); return; }
-    const until = dockerRestart.armUntil || (Date.now() + 20000);
-    const tick = () => setDrArmIn(Math.max(0, Math.ceil((until - Date.now()) / 1000)));
-    tick();
-    const t = setInterval(tick, 1000);
-    return () => clearInterval(t);
-  }, [dockerRestart]);
-  // Pull the CURRENT saved config back into the form (+ baseline) — used after a revert, where the backend rolled
-  // the bind back to the live one, so the form never keeps showing a value the panel rejected.
-  const resync = async () => {
-    const r = await api.get("/api/state").catch(() => null);
-    const ps = ((r || {}).data || {}).panel_settings;
-    if (ps) { Store.panelSettings = ps; bus.emit(); }   // refresh the GLOBAL store too, so a remount/reload can't rehydrate the rejected value the apply rolled back
-    const a = (ps || {}).access || {};
-    const pp = a.panel || {}, ss = a.sub || {}, tt = a.tls || {};
-    setPUrl(normPublicUrl(pp.url || "")); setPHost(pp.host || "0.0.0.0"); setPPort(String(pp.port || 443));
-    setSUrl(ss.url || ""); setSHost(ss.host || "0.0.0.0"); setSPort(String(ss.port || 8444));
-    setMode(tt.mode || ""); setEmail(tt.email || "");
-    setCertPath(tt.cert_path || ""); setKeyPath(tt.key_path || "");
-    setSubCertPath(tt.sub_cert_path || ""); setSubKeyPath(tt.sub_key_path || "");
-    const kk = a.console || {};
-    setCMode(kk.mode || ""); setCHost(kk.host || "127.0.0.1"); setCPort(String(kk.port || 9443));
-    setOrig({ pUrl: normPublicUrl(pp.url || ""), pHost: pp.host || "0.0.0.0", pPort: String(pp.port || 443),
-      sUrl: ss.url || "", sHost: ss.host || "0.0.0.0", sPort: String(ss.port || 8444), mode: tt.mode || "", email: tt.email || "",
-      cert_path: tt.cert_path || "", key_path: tt.key_path || "",
-      sub_cert_path: tt.sub_cert_path || "", sub_key_path: tt.sub_key_path || "",
-      cMode: kk.mode || "", cHost: kk.host || "127.0.0.1", cPort: String(kk.port || 9443) });
-  };
-  // poll the apply state machine while a change is in flight. When it's ready to confirm, we DON'T auto-navigate:
-  // an unreachable new address would strand the operator, and a cross-origin reachability probe is blocked by our
-  // own CSP — so we surface a "Confirm on the new address" link (opened in a new tab, a top-level navigation CSP
-  // doesn't block). The new tab's SPA POSTs the confirm; this tab keeps polling and reports saved / reverted.
-  useEffect(() => {
-    if (!polling) return; let live = true, timer;
-    const tick = async () => {
-      const r = await api.get("/api/access/status"); if (!live) return;
-      if (r && r.ok) {
-        const p = r.panel || {}, s = r.sub || {};
-        const dp = didPanelRef.current, ds = didSubRef.current;   // react ONLY to a service this save actually changed — the shared status keeps each one's LAST result, so it's stale for the other
-        if (dp && p.state === "verifying" && p.redirect) {
-          setConfirmUrl(p.redirect);   // show the confirm affordance (rendered in the card); the operator opens it to prove the new address is reachable
-          setConfirmVerified(p.verified !== false);   // false = the gate FAILED-OPEN (couldn't reach the new address) → Confirm is unverified, warn
-          let h = p.redirect; try { h = new URL(p.redirect).host; } catch (_) {}
-          setMsg(p.verified === false
-            ? { ok: false, t: T("Couldn't verify {v1} answers yet — it may still be warming up. You can open it to confirm, but if it doesn't load, cancel (nothing is committed until it answers).", { v1: h }) }
-            : { ok: true, t: T("Confirming the new address ({v1}) — open it in a new tab so it can reach this panel. It reverts on its own if it can't be reached.", { v1: h }) });
-        } else {
-          setConfirmUrl("");
-          const parts = [];
-          if (dp && p.state === "reverted")   // pending ended without a confirm: a deliberate Cancel vs a timeout (unreachable/not opened) read differently
-            parts.push(cancelledRef.current
-              ? T("Change cancelled — kept the current address.")
-              : T("The new address wasn't confirmed — kept the current one. Check its DNS / Cloudflare / firewall / port, then try again."));
-          else if (dp && (p.state === "checking" || p.state === "issuing"))   // pre-confirm progress: reachability probe / cert issuance — not an error, not done
-            parts.push(p.state === "issuing" ? (p.message || T("Issuing the certificate…")) : T("Waiting for the new address to start responding…"));
-          else if (dp && p.state === "rp-swap")   // reverse-proxy swap still pending — the notice drives it; just wait for the confirm
-            parts.push(T("Waiting to confirm the reverse-proxy change…"));
-          else if (dp && p.state && p.state !== "idle") parts.push(T("Panel: {v1}", { v1: p.message || p.state }));
-          if (ds && subsOn && s.state && s.state !== "idle") parts.push(T("Subscriptions: {v1}", { v1: s.message || s.state }));
-          const fail = (dp && ["failed", "reverted"].includes(p.state)) || (ds && s.state === "failed");
-          if (parts.length) setMsg({ ok: !fail, t: parts.join(" · ") });
-        }
-        const fail = (dp && ["failed", "reverted"].includes(p.state)) || (ds && s.state === "failed");
-        const done = (!dp || ["saved", "failed", "reverted", "idle"].includes(p.state)) && (!ds || ["saved", "failed", "reverted", "idle"].includes(s.state));
-        if (done) { setPolling(false); setBusy(false); setConfirmUrl(""); setRpSwap(null);   // clear busy too — a non-navigating finish (revert) reloads nothing, so the Save button would otherwise stay stuck on "Saving…"
-          if (fail) {
-            // The server reverted the live bind/cert, but the SAVED url is still the new (unreachable) one — it'd be
-            // advertised to nodes as the panel's address. Roll it back to what was live before, THEN resync the form.
-            const rb = rollbackRef.current; rollbackRef.current = null;
-            if (rb) { try { await api.panelSettings({ access: { panel: { url: rb.url, host: rb.host, port: rb.port } } }); } catch (_) {} }
-            resync();    // the form was left showing the rejected value → pull the rolled-back config back in
-            if (dp && (p.state === "reverted" || p.state === "failed")) {
-              const cancelled = p.state === "reverted" && cancelledRef.current;   // deliberate Cancel → neutral "cancelled", not a warning to troubleshoot
-              openModal(html`<${ConfirmSheet} title=${cancelled ? T("Address change cancelled") : T("Address change not confirmed")} warn=${!cancelled} confirmLabel="OK"
-                body=${cancelled ? T("You cancelled the change — the panel kept the current address.") : ((p.message && p.state === "failed") ? p.message : T("The new address wasn’t confirmed, so the panel kept the current one. Check its DNS / Cloudflare / firewall / port, then try again."))}/>`);
-            }
-            cancelledRef.current = false;   // consumed
-          } else {
-            rollbackRef.current = null;
-            const gs = +(p.grace_secs || 0), nu = p.new_url || "";
-            if (dp && p.state === "saved") {
-              if (gs > 0) {   // a REBIND: this tab may now be on the OLD address — the GLOBAL "previous address" ribbon (top of every screen) guides the operator across + counts down
-                openModal(html`<${ConfirmSheet} title=${T("New address confirmed")} confirmLabel=${T("Got it")}
-                  body=${Trich("The panel is now reached at *{v1}*. If this tab is on the previous address, the ribbon at the top takes you across — it keeps working while nodes move over, then stops. Switch when you’re ready.", { v1: nu || T("the new address") })}/>`);
-              } else {        // url-only / cert-only: same bind → this address keeps working, just verified the new URL
-                openModal(html`<${ConfirmSheet} title=${T("Panel address confirmed")} confirmLabel=${T("Done")}
-                  body=${Trich("Verified — the panel is now reached at *{v1}*.", { v1: nu || T("the new address") })}/>`);
-              }
-            }
-          }
-          return; }
-      }
-      timer = setTimeout(tick, 1400);
-    };
-    tick(); return () => { live = false; clearTimeout(timer); };
-  }, [polling]);
+  const resync = async () => { await Store.poll().catch(() => {}); resyncFromStore(); };
 
   const presets = new Set(["0.0.0.0", "127.0.0.1", ...ips.map(x => x.ip)]);
   const ipOpts = (host, withLocal) => [
@@ -1105,10 +1097,23 @@ export function AccessTLSCard({ onChange }) {
   // Crossing proxy → direct TLS: fold the internal port into the url, so the address the operator was already
   // serving carries over into direct mode (where the url owns the port — see _hostPortN). The url and the port
   // are never mirrored otherwise; one writable copy of the number, per mode.
+  // Plain HTTP stays on loopback, a certificate of the panel's own needs an address others reach ("Existing certificate files"
+  // without a file named here is no certificate).
+  const ownTls = (m, cert) => m !== "" && (m !== "skip" || !!(cert || "").trim());
+  const hostFollows = (m, cert) => {
+    const on = ownTls(m, cert);
+    if (on === ownTls(mode, certPath)) return;
+    if (on === ownTls(orig.mode, orig.cert_path)) { if (pHost === "0.0.0.0" && _isLoopback(orig.pHost)) setPHost(orig.pHost); }
+    else if (on && _isLoopback(pHost)) setPHost("0.0.0.0");
+  };
   const setModeLinked = m => {
     const toDirect = !(m === "" || m === "skip"), wasProxy = behindProxy;
-    setMode(m);
+    setMode(m); hostFollows(m, certPath);
     if (toDirect && wasProxy) { setPUrl(withUrlPort(pUrl, pPort)); if (subsOn) setSUrl(withUrlPort(sUrl, sPort)); }
+    else if (!toDirect && !wasProxy) {      // back again, unsaved: the addresses as they were
+      if (pUrl === withUrlPort(orig.pUrl, pPort)) setPUrl(orig.pUrl);
+      if (sUrl === withUrlPort(orig.sUrl, sPort)) setSUrl(orig.sUrl);
+    }
   };
   const wasBehindProxy = (orig.mode === "" || orig.mode === "skip");
   const modeFlip = behindProxy !== wasBehindProxy;                      // the Type change crosses the reverse-proxy ↔ direct-TLS line (the panel's own socket flips HTTP↔HTTPS)
@@ -1118,7 +1123,7 @@ export function AccessTLSCard({ onChange }) {
   // only allowed action is Cancel. Server-enforced too (a stray apply gets a 'cooldown' 409); this just mirrors it.
   const cooldown = Store.accessCooldown || { secs: 0, reason: "" };
   const cooldownActive = (cooldown.secs || 0) > 0;                          // Save is locked on EVERY tab during a change
-  const showCooldownNotice = cooldownActive && !confirmUrl && !rpSwap && !dockerRestart && !consolePend && !polling && !busy;   // only surface the notice where THIS tab isn't already driving the change — the driver shows its own progress ("Waiting…") then the confirm area, so confirm always wins the race over the generic cooldown
+  const showCooldownNotice = cooldownActive && !consolePend && !busy;
 
   const ipField = (host, setHost, withLocal, bad) => {
     const val = presets.has(host) ? host : "__custom";
@@ -1156,32 +1161,33 @@ export function AccessTLSCard({ onChange }) {
   const certChanged      = () => mode !== (orig.mode || "") || email.trim() !== (orig.email || "") || !!cfTok || !!cfOrig
                                  || certPath.trim() !== (orig.cert_path || "") || keyPath.trim() !== (orig.key_path || "")
                                  || subCertPath.trim() !== (orig.sub_cert_path || "") || subKeyPath.trim() !== (orig.sub_key_path || "");
+  const closesPort       = () => behindProxy && !modeFlip && !panelUrlChanged() && orig.pHost === "0.0.0.0" && _isLoopback(pHost) && _pPortN() === _origPPortN();   // the proxy goes on as it is
   const urlChanged       = () => pUrl.trim() !== (orig.pUrl || "") || sUrl.trim() !== (orig.sUrl || "");
   // The console preset. Only the fields that matter for the mode it is IN: with "Same address" the host and
   // port are inert leftovers in the form, and comparing them would report a change that applies to nothing.
   const consoleChanged   = () => (cMode || "") !== (orig.cMode || "") ||
                                  (!cWired && cMode === "own" && (parseInt(cPort) || 0) !== (parseInt(orig.cPort) || 0));
+  const opensPort        = () => behindProxy && !modeFlip && !panelUrlChanged() && pHost === "0.0.0.0" && _isLoopback(orig.pHost) && _pPortN() === _origPPortN();   // …and it opens again: nothing to re-point either
   const dirty            = () => panelBindChanged() || subBindChanged() || certChanged() || urlChanged() || consoleChanged();
-  // Pull the CURRENT saved settings from the store (kept fresh by the /api/state poll) into the form + baseline —
-  // like resync() but with no fetch. Used to silently correct a form whose baseline drifted behind the server.
-  const _storeAccess = () => (((Store.panelSettings || {}).access) || {});
-  const _serverBaseline = () => { const a = _storeAccess(), pp = a.panel || {}, ss = a.sub || {}, tt = a.tls || {}, kk = a.console || {};
-    return { pUrl: normPublicUrl(pp.url || ""), pHost: pp.host || "0.0.0.0", pPort: String(pp.port || 443),
-      sUrl: ss.url || "", sHost: ss.host || "0.0.0.0", sPort: String(ss.port || 8444), mode: tt.mode || "", email: tt.email || "",
-      cMode: kk.mode || "", cHost: kk.host || "127.0.0.1", cPort: String(kk.port || 9443) }; };
-  const resyncFromStore = () => { const b = _serverBaseline();
-    setPUrl(b.pUrl); setPHost(b.pHost); setPPort(b.pPort); setSUrl(b.sUrl); setSHost(b.sHost); setSPort(b.sPort); setMode(b.mode); setEmail(b.email);
-    setCMode(b.cMode); setCHost(b.cHost); setCPort(b.cPort); setOrig(b); };
-  // Detect the SAVED address settings changing out from under this open form — a rollback (an aborted combined
-  // save, or the blessed-startup boot reconcile), or a change confirmed on another tab. A stale port/url left in
-  // the fields would otherwise ride along on the next Save (exactly the phantom-port-change trap). If the form is
-  // CLEAN we adopt the true values; if the operator has UNSAVED edits we warn instead of clobbering them.
+  // The saved settings (kept fresh by the /api/state poll) → the baseline and the form. They change under an open form: a change
+  // was confirmed, here or in another tab, or a start put something back. A field nobody touched follows, a typed one stays.
+  const resyncFromStore = (typed = false) => {
+    const b = accForm((Store.panelSettings || {}).access);
+    for (const [k, v, set] of [["pUrl", pUrl, setPUrl], ["pHost", pHost, setPHost], ["pPort", pPort, setPPort], ["sUrl", sUrl, setSUrl],
+      ["sHost", sHost, setSHost], ["sPort", sPort, setSPort], ["mode", mode, setMode], ["email", email, setEmail], ["cert_path", certPath, setCertPath],
+      ["key_path", keyPath, setKeyPath], ["sub_cert_path", subCertPath, setSubCertPath], ["sub_key_path", subKeyPath, setSubKeyPath],
+      ["cMode", cMode, setCMode], ["cHost", cHost, setCHost], ["cPort", cPort, setCPort]])
+      if (!typed || v === orig[k] || (/Url$/.test(k) && normPublicUrl(v) === normPublicUrl(b[k]))) set(b[k]);
+    setOrig(b);
+    return Object.keys(b).some(k => k !== "email" && b[k] !== orig[k]);      // e-mail is saved at once: no sign of a finished change
+  };
+  const wasPend = useRef("");
   useEffect(() => {
-    if (busy || polling || rpSwap || dockerRestart || confirmUrl) return;   // an in-flight change owns the form
-    if (!((Store.panelSettings || {}).access || {}).panel) return;    // store not populated yet → never resync to blanks
-    if (JSON.stringify(_serverBaseline()) === JSON.stringify(orig)) { if (staleWarn) setStaleWarn(false); return; }
-    if (!dirty()) { resyncFromStore(); if (staleWarn) setStaleWarn(false); }
-    else if (!staleWarn) setStaleWarn(true);
+    if (pend) { wasPend.current = pend.page_only ? "page" : "panel"; return; }
+    if (busy || !((Store.panelSettings || {}).access || {}).panel) return;    // store not populated yet → never resync to blanks
+    const over = wasPend.current; wasPend.current = "";
+    if (JSON.stringify(accForm(Store.panelSettings.access)) !== JSON.stringify(orig) && resyncFromStore(true) && over)
+      setMsg({ ok: true, t: over === "page" ? T("Saved.") : T("Done: the panel is at {v1}", { v1: Store.panelPublicUrl }) });
   });
   // Contention: the two services would trade ports on one host, so applying both at once needs one to bind a
   // port the other still holds — a single host can't do that atomically. Detect it and guide two saves instead
@@ -1193,18 +1199,6 @@ export function AccessTLSCard({ onChange }) {
   const _origSPortN = () => _hostPortN(orig.sUrl, orig.sPort, 8444);
   const subWantsPanelLive = () => subsOn && subBindChanged() && _sPortN() === _origPPortN() && _overlap(sHost, orig.pHost);   // sub's target is the panel's current port
   const panelWantsSubLive = () => subsOn && panelBindChanged() && _pPortN() === _origSPortN() && _overlap(pHost, orig.sHost); // panel's target is the sub's current port
-
-  // Wait for an in-flight subscription apply to reach a terminal state — so the panel apply below never binds
-  // a port while the sub is still vacating it (the race that surfaced as "Address already in use").
-  const _awaitSub = async () => {
-    for (let i = 0; i < 60; i++) {                 // ~90s cap (a cert issuance can be slow); most settle in a few s
-      const r = await api.get("/api/access/status").catch(() => null);
-      const s = (r && r.sub) || {};
-      if (["saved", "failed", "reverted", "idle"].includes(s.state)) return s;
-      await new Promise(res => setTimeout(res, 1500));
-    }
-    return { state: "unknown", message: T("The subscription update didn't finish in time.") };
-  };
 
   const saveAndApply = async () => {
     // Scroll the status/confirm area (top of the card) into view — the Save button lives in the footer, so the
@@ -1235,92 +1229,29 @@ export function AccessTLSCard({ onChange }) {
         ? T("The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the panel and Save, then set the subscription server's port and Save again.")
         : T("The panel and subscription are trading ports. Do it in two saves so one frees the port before the other takes it: first move the subscription server and Save, then set the panel's port and Save again.") });
     }
-    const needSub = subsOn && (subBindChanged() || certChanged() || subUrlChanged());   // sub-URL change → new mount base → swg-sub must re-read it
-    const pBindChg = panelBindChanged(), pUrlChg = panelUrlChanged();   // capture BEFORE setOrig resets them → so the post-save proxy guidance knows what changed
-    const needPanel = pBindChg || certChanged() || pUrlChg;
-    didPanelRef.current = needPanel; didSubRef.current = needSub;   // so the status poll reacts only to what THIS save changes (the shared status is stale for the other)
-    cancelledRef.current = false;   // fresh apply — a later revert is a timeout unless the operator clicks Cancel
-    setBusy(true); setMsg({ ok: true, t: T("Saving your changes…") });
-    // No fold: the url is what the operator typed, and in direct mode it already carries the port (it IS the port).
-    // Folding a separate Port field in was the backstop for the old two-copies design; with one source of truth it
-    // could only ever overwrite the url with a stale number.
-    const npUrl = normPublicUrl(pUrl), nsUrl = normPublicUrl(sUrl);
-    setPUrl(npUrl); setSUrl(nsUrl);                                    // reflect it back in the fields
-    const r = await api.panelSettings({ access: {
-      panel: { url: npUrl, host: pHost.trim() || "0.0.0.0", port: _pPortN() },
-      sub: { url: nsUrl, host: sHost.trim() || "0.0.0.0", port: _sPortN() },
+    // The url is what was typed; with direct TLS it carries the port (see _hostPortN).
+    await apply({ panel: { url: normPublicUrl(pUrl), host: pHost.trim() || "0.0.0.0", port: _pPortN() },
+      sub: { url: normPublicUrl(sUrl), host: sHost.trim() || "0.0.0.0", port: _sPortN() },
       tls: { mode, email: email.trim(), cf_token: cfTok, cf_origin_token: cfOrig,
-             cert_path: certPath.trim(), key_path: keyPath.trim(),
-             sub_cert_path: subCertPath.trim(), sub_key_path: subKeyPath.trim() } } });
-    if (!r || r.ok === false) { setBusy(false); return setMsg({ ok: false, t: (r && (srvText(r) || (r.errors || []).join("; "))) || T("Save failed.") }); }
-    const rtls = ((r.data || {}).access || {}).tls || {};        // redacted echo → refresh the "(set)" markers
-    setHasCfTok(!!rtls.has_cf_token); setHasCfOrig(!!rtls.has_cf_origin_token); setCfTok(""); setCfOrig("");
-    // remember the address that was live before this apply — if the new one doesn't confirm, we re-save this so the
-    // panel's canonical url (advertised to nodes) rolls back with the bind/cert the server already reverts.
-    if (needPanel) rollbackRef.current = { url: orig.pUrl, host: orig.pHost || "0.0.0.0", port: +orig.pPort || 443 };
-    setConfirmUrl(""); setDockerFlip(""); setDockerArm(0); setDockerFlipPort(0);
-    setOrig({ pUrl: npUrl, pHost: pHost.trim() || "0.0.0.0", pPort: String(_pPortN()),
-      sUrl: nsUrl, sHost: sHost.trim() || "0.0.0.0", sPort: String(_sPortN()), mode, email: email.trim(),
-      cert_path: certPath.trim(), key_path: keyPath.trim(),
-      sub_cert_path: subCertPath.trim(), sub_key_path: subKeyPath.trim() });
-    // subscription server first (a background restart — it can never lock you out of the panel). Don't start
-    // polling yet: the panel apply below arms its pending, and we want the very first poll tick to already see
-    // it (so the confirm-redirect fires immediately, not after a wasted interval).
-    // …or when its certificate is missing/wrong, even though the address is unchanged: apply-sub is what issues
-    // it, so without this a broken cert could only be repaired by editing the address to something else and back.
-    // Direct TLS only — Store.subCert is {} behind a reverse proxy, where the cert isn't ours to issue.
-    if (needSub || (Store.subCert || {}).needs_issue) {
-      setMsg({ ok: true, t: T("Updating the subscription server…") });
-      await api.post("/api/access/apply-sub", {});
-      const ss = await _awaitSub();               // let it settle before the panel apply — no bind race
-      if (ss.state === "failed") {
-        setBusy(false);
-        // The sub step failed, so we ABORT before applying the panel — but its NEW address was already saved up-front
-        // and would sit AHEAD of the (unchanged) live panel: a restart would then adopt a url/base/port that never
-        // took, the exact mismatch we guard against. And the sub self-healed its bind but its saved url is still new.
-        // Roll the SAVED panel+sub config back to the pre-change (== live) values — a partial access block merges,
-        // keeping tls — THEN resync, so nothing is left ahead of what's actually running. The panel puts back what the save
-        // replaced first, the TLS type with it (B4: an IP under a domain's type refused this very re-save); the re-save stays
-        // for a change saved before that record existed.
-        try { await api.post("/api/access/abandon", {}); } catch (_) {}
-        try {
-          await api.panelSettings({ access: {
-            panel: { url: orig.pUrl, host: orig.pHost || "0.0.0.0", port: +orig.pPort || 443 },
-            sub: { url: orig.sUrl, host: orig.sHost || "0.0.0.0", port: +orig.sPort || 8444 } } });
-        } catch (_) {}
-        await resync();
-        return setMsg({ ok: false, t: T("{v1} No panel change was applied — settings rolled back.", { v1: ss.message || T("The subscription server couldn't be updated.") }) });
-      }
-    }
-    // then the panel address/cert (dual-listen + confirm — the operator confirms by opening the new address)
-    if (needPanel) {
-      const rp = await api.post("/api/access/apply", {});
-      if (rp && rp.ok === false) { setBusy(false); await resync(); return setMsg({ ok: false, t: srvText(rp) || T("Couldn't apply the panel address.") }); }
-      if (rp && rp.docker_restart) {   // Docker restart-safe change, step 1: nodes now dual-connect to the new address; the operator reviews, then Confirm & restart (dry-run + recreate) or Revert. NOTHING is recreated yet — no dual-listen is possible in a single container, so the recreate waits until Confirm.
-        const d = rp.docker_restart; setBusy(false);
-        setDockerRestart({ nonce: d.nonce, url_changed: d.url_changed, old_url: d.old_url, new_url: d.new_url, port: d.port, port_move: d.port_move, armUntil: Date.now() + (d.arm_secs != null ? d.arm_secs : 20) * 1000, error: "" });
-        return setMsg({ ok: true, t: d.port_move ? T("Saved — review, then Confirm & restart below (you'll re-point your reverse proxy to the new port).") : T("Saved — the nodes are learning the new address. Review, then Confirm & restart below (or Revert).") });
-      }
-      if (rp && rp.rp_swap) {   // unified reverse-proxy swap (port and/or url and/or path) → both old+new serve; operator re-points the proxy then confirms below
-        const s = { ...rp.rp_swap, armUntil: Date.now() + 60000 }; setRpSwap(s); setBusy(false);   // fresh swap → full 60s arming hold
-        const bits = [];
-        if (s.port_changed) bits.push(T("both ports"));
-        if (s.url_changed) bits.push(T("the old and new address"));
-        return setMsg({ ok: true, t: T("Saved — the panel now serves {v1}. Update your reverse proxy, then confirm below.", { v1: bits.join(" + ") || T("the change") }) });
-      }
-      if (rp && !rp.applied) {    // a live bind/cert change is in progress → the status poll surfaces a Confirm link on the first tick
-        setMsg({ ok: true, t: T("Preparing the new panel address…") });
-        setPolling(true); return;
-      }
-    }
-    if (needSub) setPolling(true);   // no panel redirect — just watch the sub restart finish
+             cert_path: certPath.trim(), key_path: keyPath.trim(), sub_cert_path: subCertPath.trim(), sub_key_path: subKeyPath.trim() } });
+  };
+  // The one door: the panel notes what is wanted and tries it. Nothing here is saved until it is confirmed, so what was typed
+  // stays in the form when it does not work out. Blocks left out stay as they are.
+  const apply = async want => {
+    const last = (Store.accessLast || {}).at || 0;
+    setBusy(true); setMsg(null);
+    const r = await api.post("/api/access/apply", want).catch(() => null);
     setBusy(false);
-    setMsg({ ok: true, t: needSub ? T("Saved & applying — the subscription server is restarting.") : (needPanel ? (behindProxy ? T("Saved — the reverse proxy serves this URL; nothing to restart.") : T("Saved & applied.")) : T("Saved.")) });
+    if (!r || r.ok === false) return setMsg({ ok: false, t: srvText(r) || T("Save failed.") });
+    ACC_SEEN.at = last;
+    setCfTok(""); setCfOrig("");
+    await Store.poll().catch(() => {});
+    if (r.applied && !Store.accessPending) { resyncFromStore(); setMsg({ ok: true, t: T("Saved.") }); }
   };
 
   // Report state up to the settings footer (which owns the Save button + status line, like every other section).
   // Runs after each render; the parent only re-renders when a DISPLAYED bit actually changes (see onAccess).
-  useEffect(() => { if (onChange) onChange({ dirty: dirty() && !blocked && !cooldownActive && !declarative, busy: busy || polling, msg, run: saveAndApply }); });
+  useEffect(() => { if (onChange) onChange({ dirty: dirty() && !blocked && !cooldownActive && !declarative, busy, msg, run: saveAndApply }); });
 
   // Move the operator console, or bring it back. Its own endpoint and its own state machine on the panel —
   // the address pipeline's gate, grace and cert paths all answer questions about the address NODES dial, and
@@ -1358,114 +1289,6 @@ export function AccessTLSCard({ onChange }) {
       setMsg({ ok: true, t: T("Cancelled — the panel stays where it is.") });
       toast(T("Cancelled — the panel stays where it is."), "ok");
     } catch (_) { toast(T("Couldn't cancel the change."), "err"); setBusy(false); }
-  };
-  // Abort a change that's still VERIFYING (not yet confirmed) — the server drops the un-confirmed listener /
-  // restores the cert and rolls the saved url back. The only other option during verifying is to confirm it.
-  const cancelChange = async () => {
-    cancelledRef.current = true;   // so the reverted-state message/modal reads "cancelled", not the "check DNS/firewall" troubleshooting copy
-    try {
-      const r = await api.post("/api/access/cancel", {});
-      if (!r || r.ok === false) { cancelledRef.current = false; toast(srvText(r) || T("Couldn't cancel the change."), "err"); }   // cancel didn't take → a later timeout-revert should read as a failure, not "cancelled"
-      else toast(T("Change cancelled — kept the current address."), "ok");
-    } catch (_) { cancelledRef.current = false; toast(T("Couldn't cancel the change."), "err"); }
-    // the polling loop sees the reverted state and clears the confirm affordance + resyncs the form
-  };
-  // Confirm a unified reverse-proxy swap. If the PUBLIC URL changed, we prove the proxy routes the new address here
-  // by opening it in a new tab — its SPA POSTs the confirm THROUGH the proxy on the new host/path (the browser proof;
-  // this also drops the old port for a combined change). If ONLY the internal port changed (browser can't reach it),
-  // the operator vouches via confirm-proxy. Either way, THIS tab polls status and reports the outcome.
-  const confirmRpSwap = () => {
-    if (!rpSwap) return;
-    if (rpSwap.url_changed) {
-      const base = String(rpSwap.new_url || "").replace(/\/+$/, "");
-      if (!base || !rpSwap.nonce) return;
-      window.open(base + "/?__applyurl=" + encodeURIComponent(rpSwap.nonce), "_blank", "noopener");
-      setPolling(true);
-      setMsg({ ok: true, t: T("Opened the new address to confirm your proxy routes it here. If it loads there, the switch completes and nodes move over.") });
-      return;
-    }
-    // pure internal-port change → the confirm proves the proxy is on the new port (it travels through the proxy);
-    // the server drops the old port only if this request arrived on the new listener, else it refuses (no lockout).
-    (async () => {
-      setBusy(true);
-      try {
-        const r = await api.post("/api/access/confirm-proxy", {});
-        if (!r || r.ok === false) {
-          const em = srvText(r) || T("Couldn't confirm.");
-          setBusy(false); toast(em, "err");
-          if (r && r.code === "proxy_not_switched") setMsg({ ok: false, t: em });   // prominent: fix the proxy then retry — the swap stays pending, nothing was dropped
-          return;
-        }
-        setRpSwap(null); await resync(); setBusy(false);
-        setMsg({ ok: true, t: T("Done — the panel is now on the new port only.") });
-        toast(T("Old port dropped — panel is on the new port."), "ok");
-      } catch (_) { toast(T("Couldn't confirm."), "err"); setBusy(false); }
-    })();
-  };
-  // Guarded entry to confirmRpSwap: a modal that spells out exactly what's about to change and the real risk — a
-  // wrong web-server (nginx / Caddy / …) config can LOCK YOU OUT (the old address stops, the new one won't answer).
-  // Only "Proceed" runs the confirm. (The button that opens this is itself held for 60s — see rpArmIn.)
-  const confirmRpSwapGuarded = () => {
-    if (!rpSwap) return;
-    const bits = [];
-    if (rpSwap.port_changed) bits.push(html`<li>${Trich("The old internal port *{old}* *stops serving* — your proxy must already forward to *{new}*.", { old: rpSwap.old_port, new: (rpSwap.new_host || "127.0.0.1") + ":" + rpSwap.new_port })}</li>`);
-    if (rpSwap.url_changed) bits.push(html`<li>${Trich("I open *{url}* in a new tab — it's adopted *only if it loads there* and reaches this panel. Nodes then move to it.", { url: rpSwap.new_url })}</li>`);
-    openModal(html`<${ConfirmSheet} title=${T("Finish the reverse-proxy switch?")} warn=${true}
-      confirmLabel=${rpSwap.url_changed ? T("Proceed — open the new address") : T("Proceed — drop the old port")} cancelLabel=${T("Not yet")}
-      body=${html`<div>${T("On Proceed:")}</div><ul style="margin:6px 0 10px;padding-left:18px">${bits}</ul>
-        <div style="color:var(--dangling)">${Trich("*⚠️ You can lose access to the panel.* If your web server (nginx / Caddy / Traefik / …) isn't already routing the new address to this panel — wrong upstream port, missing `server_name`, or missing `location` — the old address stops and the new one won't answer.")}</div>
-        <div style="margin-top:8px">${Trich("Before proceeding, confirm *{addr}* actually opens the panel. If anything's off, cancel and fix your proxy first — *nothing has changed yet*.", { addr: rpSwap.url_changed ? rpSwap.new_url : ((rpSwap.new_host || "127.0.0.1") + ":" + rpSwap.new_port) })}</div>`}
-      onConfirm=${() => confirmRpSwap()}/>`);
-  };
-  // ...or back out: tear down whatever the swap added (new port / new path / new-url candidate); the old address
-  // never stopped serving, so nodes stay put.
-  const revertRpSwap = async () => {
-    setBusy(true);
-    try {
-      const r = await api.post("/api/access/cancel", {});
-      if (!r || r.ok === false) { toast(srvText(r) || T("Couldn't revert."), "err"); setBusy(false); return; }
-      setRpSwap(null); await resync(); setBusy(false);
-      setMsg({ ok: true, t: T("Reverted — the panel stays on the current address.") });
-      toast(T("Reverted — kept the current address."), "ok");
-    } catch (_) { toast(T("Couldn't revert."), "err"); setBusy(false); }
-  };
-  // Docker restart-safe change, step 2: Confirm & restart. The server first DRY-RUNS the new settings in a throwaway
-  // container (issue+verify the cert, check the port is free); only on success does it recreate the live container.
-  // A dry-run failure changes nothing — we keep the card and show why, so the operator can fix it and retry, or revert.
-  const confirmDockerRestart = async () => {
-    if (!dockerRestart) return;
-    setBusy(true); setMsg({ ok: true, t: T("Checking the new address (dry-run)…") });
-    try {
-      // ⚠️ LONGER THAN THE SERVER'S OWN WAIT. The panel waits up to 220 s for this dry-run — on Cloudflare it issues a real
-      // DNS-01 certificate in a throwaway container — and every other call gives up at REQ_TIMEOUT (90 s): the operator
-      // read "Couldn't run the dry-run" while it carried on, and a second click ran a second one (loose ends D2).
-      const r = await api.post("/api/access/docker-confirm", { nonce: dockerRestart.nonce }, 240000);
-      if (r && r.docker_recreate) {   // dry-run passed → the container is recreating onto the new address; show the reconnect hold
-        setDockerRestart(null); setDockerFlip(r.new_url || dockerRestart.new_url || ""); setDockerFlipPort(r.port_move ? (r.port || dockerRestart.port || 0) : 0); setDockerArm(20); setBusy(false);
-        return setMsg({ ok: true, t: r.message || T("Restarting the panel container. Reconnect at {v1} once it's back.", { v1: r.new_url || dockerRestart.new_url }) });
-      }
-      setBusy(false);
-      // EXPIRED while the dry-run ran: the server already rolled the change back, so there is nothing left to confirm or
-      // revert — the card goes (its buttons would only be refused) and the page says what happened.
-      if (r && r.code === "expired") { setDockerRestart(null); return setMsg({ ok: false, t: srvText(r) }); }
-      // ONE rendering, in the confirm box — that is where Confirm/Revert live, so the failure belongs beside the
-      // actions it applies to. Setting the page banner to the SAME string as well showed the identical sentence
-      // twice on one screen (three times, with the box's own lead-in and trailing hint duplicating the server's).
-      setDockerRestart({ ...dockerRestart, error: srvText(r) || T("The panel couldn't verify the new address.") });
-      return setMsg(null);
-    } catch (_) { setBusy(false); setMsg({ ok: false, t: T("Couldn't run the dry-run.") }); }
-  };
-  // Revert step 1 before any recreate: drop the candidate the nodes were dual-connecting to and roll settings back.
-  // Everything step 1 did was additive, so this is an instant, safe no-op for the live panel.
-  const revertDockerRestart = async () => {
-    setBusy(true);
-    try {
-      const r = await api.post("/api/access/docker-revert", {});
-      if (!r || r.ok === false) { toast(srvText(r) || T("Couldn't revert."), "err"); setBusy(false); return; }
-      setDockerRestart(null); await resync(); setBusy(false);
-      setMsg({ ok: true, t: T("Reverted — the panel stays on the current address.") });
-      toast(T("Reverted — kept the current address."), "ok");
-    } catch (_) { toast(T("Couldn't revert."), "err"); setBusy(false); }
   };
   // ── declaratively managed → a READ-ONLY view, not a form with fifteen disabled inputs ─────────────
   // The values the worked examples below are built from — this panel's own, so they can be pasted rather
@@ -1567,81 +1390,16 @@ export function AccessTLSCard({ onChange }) {
       ${subVhostDom ? html`<div class="hint" style="margin-top:8px">${Trich("The subscription page still needs its own terminator — it is a separate service on `{v1}`, and this option covers the panel only.", { v1: nixUpstream(s0.host) + ":" + (s0.port || 8444) })}</div>` : null}
     <//>` : null}
   </div>`;
-  let _confHost = confirmUrl; try { _confHost = new URL(confirmUrl).host; } catch (_) {}
-  return html`<div class="card acctls">
+  if (pend) return html`<${AddrChange} c=${pend}/>`;
+  return html`${Store.accessLast ? html`<${AddrFailed} c=${Store.accessLast} wait=${busy ? 0 : cooldown.secs || 0} retry=${want => apply({ sub: want })}/>` : null}<div class="card acctls">
     ${(busy || msg) ? html`<div class=${"notice acc-status" + (busy || (msg && msg.ok) ? "" : " warn")} style=${"margin:0 0 14px" + (busy || (msg && msg.ok) ? ";border-color:var(--accent);background:var(--accent-dim, rgba(31,200,214,.08))" : "")}><${Ic} i=${busy ? "clock" : (msg && msg.ok ? "info" : "warn")}/><div style="min-width:0">
       ${msg ? html`<b>${msg.t}</b>` : null}
-      ${busy ? html`<div class="hint" style="margin:4px 0 0">${T("Applying your change — this can take up to a minute or two. It hasn't hung; please wait.")}</div>` : null}
-      ${/* Gate-wait (probing/issuing the new address, before the confirm affordance) — give the operator an escape hatch
-            instead of only waiting out the auto-revert. Uniquely the PANEL apply keeps busy true through polling (a
-            sub-only save clears it); the confirm card owns Cancel once confirmUrl is set. */""}
-      ${(busy && polling && !confirmUrl && !rpSwap && !dockerRestart && !dockerFlip) ? html`<div style="margin-top:10px"><button class="btn btn-ghost btn-mini" onClick=${cancelChange}>${T("Cancel this change")}</button></div>` : null}
-    </div></div>` : null}
-    ${rpSwap ? html`<div class="notice" style="margin:0 0 14px;border-color:var(--accent);background:var(--accent-dim, rgba(31,200,214,.08))"><${Ic} i="info"/><div style="min-width:0">
-      ${Trich("*Finish the reverse-proxy switch.* The panel is serving the old *and* new setup at once — each node keeps its current address and only moves once the old one stops. Update your reverse proxy to match {v1}, then confirm. Nothing goes down in between.", { v1: rpSwap.port_changed && rpSwap.url_changed ? T("(both changes below)") : "" })}
-      <ul style="margin:8px 0 2px;padding-left:18px">
-        ${rpSwap.port_changed ? html`<li>${Trich("Internal port {old} → {new} — point your proxy's upstream at {addr} (co-located loopback nodes follow automatically).", {
-          old: html`<span class="mono" style="font-weight:700;color:var(--dangling)">${rpSwap.old_port}</span>`,
-          new: html`<span class="mono" style="font-weight:700;color:var(--online)">${rpSwap.new_port}</span>`,
-          addr: html`<span class="mono" style="font-weight:700;color:var(--online)">${(rpSwap.new_host || "127.0.0.1")}:${rpSwap.new_port}</span>`,
-        })}</li>` : null}
-        ${rpSwap.url_changed ? html`<li>${Trich("Public address {old} → {new} — {what} (copy the *panel* nginx sample below), keeping the old one live for now.", {
-          old: html`<span class="mono" style="font-weight:700;color:var(--dangling)">${rpSwap.old_url}</span>`,
-          new: html`<span class="mono" style="font-weight:700;color:var(--online)">${rpSwap.new_url}</span>`,
-          what: rpSwap.path_changed
-            ? Trich("add a location for the new path {v1}", { v1: html`<span class="mono" style="font-weight:700;color:var(--online)">${(() => { try { return new URL(rpSwap.new_url).pathname.replace(/\/+$/, "") + "/"; } catch (_) { return T("the new path"); } })()}</span>` })
-            : Trich("route {v1} to this panel", { v1: html`<span class="mono" style="font-weight:700;color:var(--online)">${rpSwap.new_url}</span>` }),
-        })}</li>` : null}
-      </ul>
-      ${rpSwap.url_changed ? html`<div class="hint" style="margin:4px 0 0">${T("On confirm the new address opens in a new tab to prove your proxy routes it here before switching nodes over; if it can't load, just revert — nothing changes.")}</div>
-      <div class="notice warn" style="margin:8px 0 0"><${Ic} i="warn"/><div>${Trich("*Make sure the new address already opens this panel* (proxy upstream / `server_name` / `location`). If it doesn't, the confirm simply won't take — the old address keeps serving, so you can't be locked out.")}</div></div>` : null}
-      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${rpArmIn > 0
-        ? html`<button class="btn btn-primary" disabled title=${T("Take a moment to open the new address and check your proxy first")}>${T("Confirm in {n}s — verify your proxy first", { n: rpArmIn })}</button>`
-        : (rpSwap.url_changed
-            ? html`<a class="btn btn-primary" href=${(String(rpSwap.new_url || "").replace(/\/+$/, "")) + "/?__applyurl=" + encodeURIComponent(rpSwap.nonce || "")} target="_blank" rel="noopener" onClick=${() => { setPolling(true); setMsg({ ok: true, t: T("Opening the new address to confirm your proxy routes it here — if it loads, the switch completes and nodes move over.") }); }}>${T("Confirm — open the new address ↗")}</a>`
-            : html`<button class="btn btn-primary" disabled=${busy} onClick=${confirmRpSwapGuarded}>${T("Confirm — drop the old port")}</button>`)}<button class="btn btn-ghost" disabled=${busy} onClick=${revertRpSwap}>${T("Revert")}</button></div>
-    </div></div>` : null}
-    ${dockerRestart ? html`<div class="notice ${dockerRestart.error ? "warn" : ""}" style=${dockerRestart.error ? "margin:0 0 14px" : "margin:0 0 14px;border-color:var(--accent);background:var(--accent-dim, rgba(31,200,214,.08))"}><${Ic} i=${dockerRestart.error ? "warn" : "info"}/><div style="min-width:0">
-      ${dockerRestart.port_move
-        ? Trich("*Confirm the internal-port change.* The public address doesn't change, so the nodes aren't affected — but the panel will restart onto a new internal port, so your *reverse proxy must be re-pointed* to it. When you Confirm, the panel dry-runs the new port (checks it's free), restarts onto it, then waits for you to re-point the proxy. If it stays unreachable it *rolls back to the current port automatically*.")
-        : Trich("*Confirm the address change.* The nodes are now told to *also* try `{v1}`, so they're already connected there before the restart. When you Confirm, the panel first *dry-runs* the new settings in a throwaway container (issues the certificate, checks the port), and only then restarts onto the new address. If it can't be reached afterwards, it *rolls back automatically*.", { v1: dockerRestart.new_url })}
-      ${dockerRestart.port_move
-        ? html`<ul style="margin:8px 0 2px;padding-left:18px"><li>${Trich("New internal port `{v1}` — after Confirm, point your reverse proxy's upstream at it and reload the proxy.", { v1: dockerRestart.port })}</li></ul>`
-        : dockerRestart.url_changed
-        ? html`<ul style="margin:8px 0 2px;padding-left:18px"><li>${Trich("New address `{v1}` — make sure DNS / your firewall / Cloudflare route it to this panel.", { v1: dockerRestart.new_url })}</li></ul>`
-        : null}
-      ${dockerRestart.error ? html`<div class="notice warn" style="margin:8px 0 0"><${Ic} i="warn"/><div style="min-width:0"><b>${T("Dry-run failed.")}</b> ${srvText(dockerRestart)}</div></div>` : null}
-      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap">${drArmIn > 0
-        ? html`<button class="btn btn-primary" disabled title=${T("The nodes are still learning the new address")}>${T("Confirm & restart in {n}s…", { n: drArmIn })}</button>`
-        : html`<button class="btn btn-primary" disabled=${busy} onClick=${confirmDockerRestart}>${busy ? T("Checking…") : T("Confirm & restart")}</button>`}<button class="btn btn-ghost" disabled=${busy} onClick=${revertDockerRestart}>${T("Revert")}</button></div>
-    </div></div>` : null}
-    ${dockerFlip ? html`<div class="notice" style="margin:0 0 14px;border:1px solid var(--accent);background:var(--accent-dim, rgba(31,200,214,.08))"><${Ic} i="clock"/><div style="min-width:0">
-      ${dockerFlipPort > 0
-        ? html`${Trich("*Restarting onto internal port {v1}.* Point your reverse proxy's upstream at `127.0.0.1:{v1}` and reload the proxy — this page comes back once it routes there. It confirms itself when reachable; if it stays unreachable it rolls back to the current port automatically.", { v1: dockerFlipPort })}
-          <div style="margin-top:10px">${dockerArm > 0
-            ? html`<button class="btn btn-primary" disabled title=${T("Waiting for the container to restart")}>${T("Restarting in {n}s…", { n: dockerArm })}</button>`
-            : html`<a class="btn btn-primary" href=${dockerFlip} target="_blank" rel="noopener">${T("Reload this page ↻")}</a>`}</div>`
-        : html`${Trich("*Restarting the panel container.* Reconnect at the new address once it's back — it confirms itself when you reach it. If the new address can't be reached (or the certificate can't be issued), the panel rolls back automatically to the current address.")}
-          <div style="margin-top:10px">${dockerArm > 0
-            ? html`<button class="btn btn-primary" disabled title=${T("Waiting for the container to restart")}>${T("Reconnect in {n}s…", { n: dockerArm })}</button>`
-            : html`<a class="btn btn-primary" href=${dockerFlip} target="_blank" rel="noopener">${T("Reconnect at the new address ↗")}</a>`}</div>`}
-    </div></div>` : null}
-    ${confirmUrl ? html`<div class="notice ${confirmVerified ? "" : "warn"}" style=${confirmVerified ? "margin:0 0 14px;border-color:var(--accent);background:var(--accent-dim, rgba(31,200,214,.08))" : "margin:0 0 14px"}><${Ic} i=${confirmVerified ? "info" : "warn"}/><div style="min-width:0">
-      ${confirmVerified
-        ? html`${Trich("*Confirm the new address.* Open `{v1}` in a new tab to confirm it — the change is applied *only once* it loads there.", { v1: _confHost })}`
-        : html`${Trich("*Couldn't verify the new address yet.* I probed `{v1}` from here and it didn't answer in time — it may still be warming up (a fresh Cloudflare origin can be slow), *or* it's not reachable at all (e.g. a direct-TLS panel bound to `127.0.0.1` instead of a public IP, or a port your proxy/DNS doesn't route). Open it to confirm anyway — the change applies *only if it loads*.", { v1: _confHost })}`}
-      ${Trich("If that tab *can't* load, just close it: this panel stays on the current address and reverts automatically. Nothing is committed until the new address answers.")}
-      <div style="margin-top:10px;display:flex;gap:8px;flex-wrap:wrap"><a class="btn btn-primary" href=${confirmUrl} target="_blank" rel="noopener">${T("Open the new address to confirm ↗")}</a><button class="btn btn-ghost" onClick=${cancelChange}>${T("Cancel this change")}</button></div>
     </div></div>` : null}
     ${showCooldownNotice ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><div style="min-width:0">
       <b>${T("Operation cooldown.")}</b> ${cooldown.reason === "verifying" ? T("An address change is still waiting to be confirmed.")
         : cooldown.reason === "console" ? T("A private-access change is still waiting to be confirmed — finish or cancel it in the tab that started it.")
         : Trich("The previous change is still settling (*{v1}s* left).", { v1: cooldown.secs })} ${Trich("Address changes run *one at a time* — Save is locked until it finishes. If a change is in flight, you can still cancel it from the tab that started it.")}
     </div></div>` : null}
-    ${staleWarn ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><div style="min-width:0">
-      ${Trich("*These settings changed elsewhere.* The panel's saved address settings were updated by the server (a rollback, a boot reconcile, or a change confirmed in another tab) while you have *unsaved edits* here — so a field below may be based on an *old* value. *Reload the page* before saving, or your change could re-apply a value the panel already reverted.")} <button class="btn btn-mini" style="margin-left:6px" onClick=${() => { resyncFromStore(); setStaleWarn(false); }}>${T("Discard my edits & refresh")}</button>
-    </div></div>` : null}
-
     <div class="seclabel" style="margin-top:0">${T("Certificate")}</div>
     <p class="hint" style="margin:0 0 12px">${T("How TLS is terminated — this decides which ports are valid below. One choice issues both certificates (the panel's and swg-sub's, always separate keys).")}</p>
     ${(() => {
@@ -1723,7 +1481,7 @@ export function AccessTLSCard({ onChange }) {
     ${mode === "cf15" ? html`<div class="field"><label>${T("Cloudflare Origin CA token")}</label><input type="password" placeholder=${hasCfOrig ? T("•••••••• (set — leave blank to keep)") : T("Zone:SSL and Certificates:Edit token")} value=${cfOrig} onInput=${e => setCfOrig(e.target.value)}/>
       <div class="hint">${Trich("Requests a 15-year Cloudflare Origin certificate — valid *only* behind Cloudflare's proxy. Stored on the panel only. Enter \"-\" to clear.")}</div></div>` : null}
     ${mode === "skip" ? html`<div class="field"><label>${T("Full-chain certificate")}</label>
-      <input type="text" placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" value=${certPath} onInput=${e => setCertPath(e.target.value)}/>
+      <input type="text" placeholder="/etc/letsencrypt/live/example.com/fullchain.pem" value=${certPath} onInput=${e => { hostFollows(mode, e.target.value); setCertPath(e.target.value); }}/>
       <div class="hint">${T("An absolute path on the panel host — the certificate with its chain. It must cover the panel's public address.")}</div></div>
     <div class="field"><label>${T("Private key")}</label>
       <input type="text" placeholder="/etc/letsencrypt/live/example.com/privkey.pem" value=${keyPath} onInput=${e => setKeyPath(e.target.value)}/>
@@ -1745,7 +1503,9 @@ export function AccessTLSCard({ onChange }) {
       : null}</div>
     ${pLoopbackDirect ? loopNote("panel") : (pBad ? cfNote : null)}
     ${localPort > 0 ? html`<div class="localnode-note">${Trich("This box's own node reaches the panel on {v1} — a dedicated plain-HTTP loopback port, served at the root. It's set at install and a public address, port, path, or certificate change never moves it, so the co-located node never loses the panel.", { v1: html`<b class="mono">127.0.0.1:${localPort}</b>` })}</div>` : null}
-    ${(behindProxy && (panelBindChanged() || panelUrlChanged())) ? html`<div class="notice" style="margin:8px 0 12px"><${Ic} i="info"/><div style="min-width:0">
+    ${closesPort() ? html`<div class="notice" style="margin:8px 0 12px"><${Ic} i="info"/><span>${T("127.0.0.1 is already filled in: save, and the port answers only your proxy on this server.")}</span></div>`
+    : opensPort() ? null
+    : (behindProxy && (panelBindChanged() || panelUrlChanged())) ? html`<div class="notice" style="margin:8px 0 12px"><${Ic} i="info"/><div style="min-width:0">
       ${Trich("*Behind a reverse proxy.*")}
       ${panelBindChanged() ? Trich(" Saving binds `{v1}` *alongside* the current port (both keep serving) — you then re-point your reverse proxy and confirm to drop the old one, with no downtime. External nodes dial your public URL through the proxy, so they don't change; only a co-located node that dials the panel on `127.0.0.1` needs its `panel.url` port updated too.", { v1: (pHost.trim() || "127.0.0.1") + ":" + _pPortN() }) : null}
       ${panelUrlChanged() ? Trich(" The public URL is served by *your reverse proxy*, not the panel — make sure the proxy serves it (server_name / TLS cert / path) before relying on it. The panel's own mount path stays `SWG_PANEL_BASE`. Nodes are told this URL as their dial address, so external nodes re-point to it on their next sync — make sure they can reach it; one that can't must have its `panel.url` updated by hand.") : null}
@@ -2435,7 +2195,9 @@ export function PanelSettingsScreen() {
       // by the server, so demanding one here would block the Save that creates it.
       const msg = ex.some(x => (x.producer || "adopted") !== "imported" && !String(x.device || "").trim())
         ? T("Choose a device for the new exit, or remove it.")
+        // (one found on its node after a restore, and still off, waits for its settings: that blocks no other save)
         : ex.some(x => x.producer === "imported" && x.provider === "profile"
+                       && !((n.exits || []).some(o => String(o.id) === String(x.id) && o.kept) && (x.enabled === false || n.failover_of))
                        && !String(x.profile_text || "").trim() && !(x.profile && x.profile.address))
         ? T("Paste a WireGuard profile for the new exit, or remove it.") : (exitWhy[n.id] || "");
       // Name the node when it is not the one on screen, or the Save button is disabled for a reason the
@@ -2687,19 +2449,19 @@ export function PanelSettingsScreen() {
       // the ingress address only when this draft changed it (undefined is left out of the request): the draft is taken when
       // Settings opens, and "" on a node the sync has filled since is read as picking Auto (item 21)
       const ehSend = eq(e.endpoint_host, o.endpoint_host) ? undefined : (e.endpoint_host || "").trim();
-      const nr = await api.nodeUpdate({ id: n.id, routing_mode: e.routing_mode, ip_learning: e.ip_learning !== false, endpoint_host: ehSend,
+      const nr = await mcSend(async x => await api.nodeUpdate({ id: n.id, routing_mode: e.routing_mode, ip_learning: e.ip_learning !== false, endpoint_host: ehSend,
         dns_upstream: String(e.dns_upstream || "").split(/[\s,]+/).filter(Boolean),
         mesh_subnet: (e.mesh_subnet || "").trim() === dSub ? "" : (e.mesh_subnet || "").trim(),
         mesh_port: (e.mesh_port || "").trim() === dPort ? "" : (e.mesh_port || "").trim(),
         mesh_prefix: (e.mesh_prefix || "").trim() === dPfx ? "" : (e.mesh_prefix || "").trim(),
         default_egress_ip: e.default_egress_ip || "", panel_ip: e.panel_ip || "", default_exit: e.default_exit || "",
-        default_routing: Array.isArray(e.default_routing) ? e.default_routing : null,
+        default_routing: Array.isArray(e.default_routing) ? e.default_routing : null, routing_v: 4,   // the rule fields this page knows (egressBody)
         default_routing_exit_ips: e.default_routing_exit_ips || {},
         p2p: e.p2p || null,
         p2p_portok: e.p2p_portok ?? null,   // the text as typed, so the panel names what it cannot take; [] = No exceptions; null = the fleet's
         mesh_egress_ip: e.mesh_egress_ip || "",
         endpoint_hosts: (e.endpoint_hosts || []).map(h => (h || "").trim()).filter(Boolean),
-        catalog_cats: e.catalog_cats || [], exits: e.exits || [], log_mb: +e.log_mb || 100 }, own);
+        catalog_cats: e.catalog_cats || [], exits: e.exits || [], log_mb: +e.log_mb || 100, ...x }, own), {});
       if (!nr.ok) nerr = srvText(nr) || (T("Couldn't save {v1}", { v1: n.name }));
       else reportDropped(nr);   // what the default list's save could not keep (§5.4) — never swallowed
     }
@@ -2850,7 +2612,7 @@ export function PanelSettingsScreen() {
   const confirmDeleteList = l => openConfirm({ title: T("Delete custom list"), confirmLabel: T("Delete"), danger: true,
     body: Trich("Delete *{v1}*? It's removed from *every node* it's enabled on, and its interface rules stop matching on the next sync. This can't be undone.", { v1: l.title || T("Untitled list") }),
     onConfirm: () => persistLists(lists.filter(x => x._rid !== l._rid)) });
-    const SECTIONS = [["display", "Display"], ["security", "Authentication"], ["access", "Panel access"], ["configs", "Client configs"], ["subs", "Subscriptions"], ["mesh", "Network"], ["links", "Mesh"], ["exits", "WARP & exits"], ["defaults", "Interfaces"], ["turn", "Turn proxies"], ["routing", "Routing & Blocking"], ["geo", "Geo data providers"], ["integrations", "Integrations"], ["logs", "Logs"]]   // i18n-keys: canonical (deep-link + persisted section); sectionLabel() below carries the display names
+    const SECTIONS = [["display", "Display"], ["security", "Authentication"], ["access", "Panel access"], ["configs", "Client configs"], ["subs", "Subscriptions"], ["backup", "Backup"], ["mesh", "Network"], ["links", "Mesh"], ["exits", "WARP & exits"], ["defaults", "Interfaces"], ["turn", "Turn proxies"], ["routing", "Routing & Blocking"], ["geo", "Geo data providers"], ["integrations", "Integrations"], ["logs", "Logs"]]   // i18n-keys: canonical (deep-link + persisted section); sectionLabel() below carries the display names
 /* The fill-in line the panel writes into a plain-text config when no VK link is set. It has to stay
    byte-identical to turn-artifacts.js's copy: the hint below tells the operator which line to look for in
    the generated file, so a TRANSLATED placeholder would describe something that never appears there. */
@@ -2875,9 +2637,9 @@ const logLeftLabel = s => s >= 3600
    the persisted section), so only the LABEL is translated — literal T() calls, same as evItemLabel. */
 const sectionLabel = k => ({
   display: T("Display"), security: T("Authentication"), access: T("Panel access"), configs: T("Client configs"),
-  subs: T("Subscriptions"), mesh: T("Network"), links: T("Mesh"), exits: T("WARP & exits"), defaults: T("Interfaces"),
+  subs: T("Subscriptions"), backup: T("sec|Backup"), mesh: T("Network"), links: T("Mesh"), exits: T("WARP & exits"), defaults: T("Interfaces"),
   turn: T("Turn proxies"), routing: T("Routing & Blocking"), geo: T("Geo data providers"),
-  integrations: T("Integrations"), logs: T("Logs"),
+  integrations: T("Integrations"), logs: T("Logs"), messages: T("Messages"), exit_groups: T("Exit groups"),   // (the last two are no sections: the list before a restore names them here)
 }[k] || k);   // i18n-keys
   // per-node context: the node whose mode/lists/mesh/egress we're editing — defaults to the first node (no "default")
   const [selNode, setSelNode] = useState(() => ((Store.nodes || [])[0] || {}).id || "");
@@ -3469,6 +3231,7 @@ const sectionLabel = k => ({
                       saved: +(n.log_mb || 100), st: n.log || null, docker: n.kind === "docker", stale: nodeStale(n.id) }))]}/>
         </div>` : null}
         ${section === "logs" ? html`<${LogViewer}/>` : null}
+        ${section === "backup" ? html`<${BackupCard} sections=${sectionLabel}/>` : null}
         ${section === "access" ? html`<${AccessTLSCard} onChange=${onAccess}/>` : null}
         ${section === "defaults" ? html`<div class="card">
           <div class="seclabel turnhead" style="margin-top:0">${T("Interface colours")}<span class="grow"></span>
@@ -3700,6 +3463,7 @@ const sectionLabel = k => ({
           <${MeshAwgParams} title=${T("Default mesh AWG params")} eff=${meshGen} value=${awg} onChange=${setAwg}
             placeholders=${awgBlankHints()} ph3=${mesh3Hints(false)} about=${T("Obfuscation for new AmneziaWG mesh links, unless a link sets its own on its card. Blank = auto (a fresh set per link).")}/>
         </div>
+        ${(Store.nodes || []).length > 1 || exitGroups().length ? html`<${ExitGroupsCard}/>` : null}
         ${(Store.nodes || []).length ? html`<div class="setnodes" style="margin:16px 0 10px">${(Store.nodes || []).map(n => html`<button class=${"snbadge" + (selNode === n.id ? " on" : "") + (badgeDirty(n.id) ? " dirty" : "")} style=${"--c:" + Store.nodeColor(n.id)} onClick=${() => setSelNode(n.id)}><span class="ndot"></span>${n.name}</button>`)}</div>` : null}
         <div class="card">${nodeRec ? html`<${Fragment}>
             <div class="seclabel" style="margin-top:0">${T("{v1} — mesh", { v1: nodeRec.name })}</div>
@@ -5362,6 +5126,7 @@ export function NodeExitsForm({ node, vals, set, onBlock, goSection, escrowOn, s
               : T("UDP: not checked yet")) : ""}>
             ${/* a failover node's copy with no config of its own (§14.3): said where its address would be — the one empty cell */""}
             ${(() => { const ip = unfilled(ex) ? html`<span class="tg tg-warn" title=${T("This server needs its own config for this exit before it can take over")}><${Ic} i="warn"/>${T("fill in for failover")}</span>`
+              : exitBare(stored(ex.id)) ? html`<span class="tg tg-warn" title=${T("This exit was found on the node after a restore. Its settings are not in the backup: open it and enter them again.")}><${Ic} i="warn"/>${T("enter its settings again")}</span>`
               /* down, and a backup carries its traffic (item 18): that is what leaves by here now — said instead of an IP */
               : exitViaName(stored(ex.id), node) ? html`<span class="tg tg-warn" title=${exitHealth(stored(ex.id), node).why}>${T("via {v1}", { v1: exitViaName(stored(ex.id), node) })}</span>`
               : (l.trace || {}).ip ? html`<span>${l.trace.ip}</span>` : html`<span class="faint">—</span>`;

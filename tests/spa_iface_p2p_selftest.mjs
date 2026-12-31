@@ -10,7 +10,7 @@
  *      builder); a WARP / device exit or a SOCKS exit carrying UDP says nothing
  *  [4] the draft: egressInit reads `p2p`, egressBody sends it in every mode (null: none) — a WDTT/csqtt restart re-posts
  *      egressBody(egressInit(cfg)); blockActiveN counts a choice as one filter only under "Each interface decides"
- *  [5] the callers (source): all four sheets hand BlockTraffic `p2p` + `onP2p` and count it; the Torrents chip is gone
+ *  [5] the callers (source): all four sheets hand BlockTraffic `p2p` + `onP2p` and count it (the csqtt window once, for its menu); the Torrents chip is gone
  *      where the row is shown
  *
  * Run: node tests/spa_iface_p2p_selftest.mjs     --perturb-<name> plants one regression and expects RED (see PLANTS)
@@ -43,7 +43,7 @@ const load = async f => {
   if (!MODE || !PLANTS[MODE] || PLANTS[MODE][0] !== f) return import(pathToFileURL(path.join(ROOT, "js", f)).href);
   const src = fs.readFileSync(path.join(ROOT, "js", f), "utf8");
   if (src.split(PLANTS[MODE][1]).length !== 2) { console.log("ANCHOR MISSING: " + PLANTS[MODE][1]); process.exit(1); }
-  const tmp = path.join(ROOT, "js", "__perturb_p2pi_" + f);
+  const tmp = path.join(ROOT, "js", `__perturb_p2pi_${process.pid}_` + f);   // its own: two plants run side by side
   fs.writeFileSync(tmp, src.replace(PLANTS[MODE][1], PLANTS[MODE][2]));
   try { return await import(pathToFileURL(tmp).href); } finally { fs.unlinkSync(tmp); }
 };
@@ -127,6 +127,6 @@ check("…and not under another policy", R.blockActiveN("n2", ["smtp"], { action
 console.log("\n[5] the callers");
 const callers = src("iface.js") + src("turn.js");
 check("all four sheets hand BlockTraffic p2p + onP2p", callers.split("<${BlockTraffic} node=${node} value=${blk} onChange=${setBlk} p2p=${eg.p2p} onP2p=${p => setEg(e => ({ ...e, p2p: p }))}/>").length - 1 === 4);
-check("…and count it", callers.split("blockActiveN(node, blk, eg.p2p)").length - 1 === 8);
+check("…and count it", callers.split("blockActiveN(node, blk, eg.p2p)").length - 1 === 7);
 check("the Torrents chip is gone where the row is shown", src("routing.js").includes('!MECH_UNBUILT.has(c.id) && !(onP2p && c.id === "torrents"));'));
 done(MODE);

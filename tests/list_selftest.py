@@ -11,19 +11,37 @@ union merge must all agree. A drift here silently misroutes or mis-blocks traffi
   4. a 500k-domain list resolves under a hard RSS ceiling (the streaming memory bound that fixed the OOM)
 
 Hermetic: fixtures are fed via file:// URLs, no network. Run:  python3 tests/list_selftest.py   (exit 0 = all pass)
+     --perturb-<name>  one line of the panel undone; the names and what each must turn red are in PLANTS
 """
-import importlib.machinery, importlib.util, os, sys, tempfile, hashlib, resource
+import importlib.machinery, importlib.util, marshal, os, subprocess, sys, tempfile, hashlib, resource
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 # default to the repo copy next to this file; SWG_PANEL_SERVER lets you point it at a DEPLOYED binary (e.g. /opt/swg-panel/swg-panel-server)
 SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(HERE, "..", "swg-panel-server")
 
+PLANTS = {   # each turns one part red: sort [1], union [2], cap [3], whole [4]
+    "sort": ('["sort", "-u", "-S", "64M", "-T", LIST_DIR, "-o", srt_tmp, raw_tmp]', '["sort", "-S", "64M", "-T", LIST_DIR, "-o", srt_tmp, raw_tmp]'),
+    "union": ("if not dom or dom == last:", "if not dom:"),
+    "cap": ("return None                                    # pathological", "pass                                           # pathological"),
+    "whole": ("for rawb in r:                                     # streamed", "for rawb, _all in [(b, {b}) for b in r]:           # streamed"),
+}
+
 def load():
-    loader = importlib.machinery.SourceFileLoader("swgpanel", os.path.abspath(SERVER))
+    # compiled in a process of its own: compiling takes more memory than the bound [4] holds, and it would count as ours
+    path = os.path.abspath(SERVER)
+    src = open(path, encoding="utf-8").read()
+    for a in sys.argv[1:]:
+        old, new = PLANTS[a.replace("--perturb-", "", 1)]
+        assert src.count(old) == 1, "plant %s: its line is not there once" % a
+        src = src.replace(old, new)
+    code = marshal.loads(subprocess.run([sys.executable, "-c", "import marshal, sys; sys.stdout.buffer.write(marshal.dumps(compile(sys.stdin.buffer.read(), sys.argv[1], 'exec')))", path],
+                                        input=src.encode(), stdout=subprocess.PIPE, check=True).stdout)
+    del src
+    loader = importlib.machinery.SourceFileLoader("swgpanel", path)
     spec = importlib.util.spec_from_loader("swgpanel", loader)
     m = importlib.util.module_from_spec(spec)
     try:
-        loader.exec_module(m)
+        exec(code, m.__dict__)
     except SystemExit:
         pass
     return m

@@ -28,13 +28,14 @@ let
   stateDir = cfg.stateDir;
   etcDir = cfg.configDir;
 
-  # The six paths this process must never be able to open, each `-`-prefixed so a host where one
+  # The eight paths this process must never be able to open, each `-`-prefixed so a host where one
   # does not exist yet still starts. Masked at the KERNEL level rather than left to file modes:
   # the point is that a bug in this process cannot reach them even if the permissions were wrong.
   #
   #   the login hash · the PANEL's TLS key (never this process's) · the subscription-key vault
   #   (one key that unwraps every peer's) · the SK-wrapped per-user unlock keys and tokens ·
-  #   webhook signing secrets and API token hashes · any stored client configs
+  #   webhook signing secrets and API token hashes · any stored client configs · the panel's nightly copies and
+  #   what a restore works with (each is the whole panel)
   #
   # swg-sub reads NONE of them; it takes its configuration from subs/serve.json. The unlock key
   # rides in the URL fragment and never reaches the server, so what it can serve is ciphertext and
@@ -46,6 +47,8 @@ let
     "-${stateDir}/subs/escrow.json"
     "-${stateDir}/panel-settings.json"
     "-${stateDir}/configs"
+    "-${stateDir}/backups"
+    "-${stateDir}/restore"
   ];
 
 in

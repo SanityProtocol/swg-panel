@@ -953,6 +953,15 @@ in
       systemd.tmpfiles.rules = [
         "d ${etcDir} 0755 root root -"
         "d ${stateDir} 0755 root root -"
+        # swg-sub has an empty mount over each of these seven, and the folders they are in are read-only there: with
+        # Docker it does not start while one of them is missing.
+        "d ${etcDir}/tls 0700 root root -"
+        "d ${stateDir}/configs 0700 root root -"
+        "d ${stateDir}/backups 0700 root root -"
+        "d ${stateDir}/restore 0700 root root -"
+        "d ${stateDir}/subs 0755 root root -"
+        "f ${stateDir}/subs/vault.json 0600 root root -"
+        "f ${stateDir}/subs/escrow.json 0600 root root -"
         "d ${cfg.statsDir} 0755 root root -"
         "d ${cfg.subTlsDir} 0755 root root -"
       ]
@@ -986,6 +995,7 @@ in
         environment = {
           PANEL_USER = cfg.user;
           PANEL_DOMAIN = cfg.domain;
+          SWG_BACKUPS_HIDDEN = "1";   # swg-sub below has empty mounts over the panel's nightly copies
           SUB_DOMAIN = subDomain;
           # ⚠️ This is the whole of "disable the bundled acme.sh" (D7): nothing in the image reaches
           # for a certificate, and security.acme owns them instead. But that is TWO cases, not one.
@@ -1078,7 +1088,7 @@ in
           "${stateDir}:/var/lib/swg-panel:ro"
           "${cfg.statsDir}:/var/www/wgstats:ro"
           "${cfg.subTlsDir}:/etc/swg-sub/tls:ro"
-          # Defence in depth, and the sub's actual security boundary (D8). A container runs as root,
+          # Defence in depth, and the sub's actual security boundary (D8). swg-sub starts as root,
           # so `:ro` alone would not stop a compromise from opening these — masking them means there
           # is nothing to open. swg-sub reads none of them; it takes its config from subs/serve.json.
           "/dev/null:/etc/swg-panel/auth:ro"                      # the panel login hash
@@ -1090,6 +1100,8 @@ in
           # A directory needs a tmpfs to mask it; /dev/null only masks a file.
           "--tmpfs=/etc/swg-panel/tls"        # the PANEL's private key — never the internet-facing surface's
           "--tmpfs=/var/lib/swg-panel/configs"
+          "--tmpfs=/var/lib/swg-panel/backups"   # the nightly copies: the whole panel in one file
+          "--tmpfs=/var/lib/swg-panel/restore"   # a copy being looked at, and what was here before a restore
         ];
       };
     })
@@ -1142,7 +1154,11 @@ in
         "d ${cfg.subTlsDir} 0750 root swg -"
         "z ${cfg.subTlsDir}/fullchain.pem 0640 root swg -"
         "z ${cfg.subTlsDir}/key.pem 0640 root swg -"
-      ] ++ optional cfg.storeConfigs "d ${stateDir}/configs 0750 swgpanel swg -"
+        # swg-sub has each of these hidden, and systemd passes over one that is not there when it starts.
+        "d ${stateDir}/configs ${if cfg.storeConfigs then "0750" else "0700"} swgpanel swg -"
+        "d ${stateDir}/backups 0700 swgpanel swg -"
+        "d ${stateDir}/restore 0700 swgpanel swg -"
+      ]
         # Owned by the PANEL: it is the panel that touches this to ask for an update, and it runs
         # unprivileged. `f` creates only when absent.
         ++ optional cfg.selfUpdate.enable "f ${updateTrigger} 0660 swgpanel swg -";

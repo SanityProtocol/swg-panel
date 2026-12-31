@@ -36,7 +36,9 @@ The bind is set once at startup; the master `subscriptions.enabled` flag is re-r
 EVERY request, so toggling it in the panel takes effect immediately — off ⇒ 404.
 """
 
+import base64
 import contextlib
+import glob
 import hashlib
 import hmac
 import ipaddress
@@ -46,6 +48,7 @@ import re
 import signal
 import socket
 import ssl
+import subprocess
 import sys
 import threading
 import traceback
@@ -65,6 +68,9 @@ SUB_TLS_DIR  = os.environ.get("SWG_SUB_TLS_DIR", "/etc/swg-sub/tls")
 DEFAULT_SUB_CERT = os.path.join(SUB_TLS_DIR, "fullchain.pem")
 _w = os.environ.get("SWG_SUB_CERT_WATCH_S", "")
 _CERT_WATCH_S = max(1, int(_w)) if _w.isdigit() else 60   # how often the certificate files are looked at (the gate sets 1)
+_MASK_WATCH_S = 5                      # how often it looks whether its folders are still hidden (six stats)
+_ROOT_RETRY_S = 10                     # how often one that could not give up root yet tries again
+_NOBODY = 65534
 DEFAULT_SUB_KEY  = os.path.join(SUB_TLS_DIR, "key.pem")
 
 
@@ -439,13 +445,16 @@ class State:
         d = load_json(self.nodes_path, {})
         return d if isinstance(d, dict) else {}
 
+    def snap_path(self, nid, cfg):
+        return os.path.join(self.stats_dir, (cfg or {}).get("stats_file") or f"stats-{nid}.json")
+
     def describe(self, nodes):
         """Per-node {ifaces, turn} — snapshots are read from the mirror files the panel writes
         (stats-<id>.json), so this needs no running panel. `turn` is the node's raw turn-proxy list
         (non-secret client-config material: service / listen / wrap_key)."""
         out = {}
         for nid, cfg in nodes.items():
-            snap = load_json(os.path.join(self.stats_dir, (cfg or {}).get("stats_file") or f"stats-{nid}.json"), None)
+            snap = load_json(self.snap_path(nid, cfg), None)
             if not isinstance(snap, dict) or not snap:
                 continue
             out[nid] = {"ifaces": apply_iface_meta(cfg, node_describe(snap)),
@@ -459,8 +468,12 @@ class State:
                         "tstore": _running_store(snap),
                         # the networks this node ROUTES right now (swg-noded net_carried) — what the page may promise a user
                         "net_carried": snap.get("net_carried") if isinstance(snap.get("net_carried"), list) else [],
+                        # …and those the devices behind each csqtt / WDTT server hold, {(kind, interface): {password: {network}}}
+                        "net_held": _net_held(snap),
                         # the torrent policy the node RUNS ({state, mode, route}) — a Route it could not lower runs as block
                         "p2p": _snap_p2p(snap),
+                        # the exit groups it runs: whom each may use ({group: {m: {node: …}}})
+                        "exit_groups": snap.get("exit_groups") if isinstance(snap.get("exit_groups"), dict) else {},
                         # the devices' incoming torrent ports it forwards, by interface ({addr, taken}, Part C)
                         "p2p_fwd": snap.get("p2p_fwd") if isinstance(snap.get("p2p_fwd"), dict) else {}}
         return out
@@ -514,14 +527,22 @@ _CSQTT_LINK_STORE = ("vk_calls", "teams_links", "dion_room", "prov")
 
 
 def _running_store(snap):
-    """{iface: {vk_calls, teams_links, dion_room, prov}} of a node's csqtt 2.6 servers: what the server RUNS that our own app's
+    """{iface: {vk_calls, teams_links, dion_room, prov, guard}} of a node's csqtt 2.6 servers: what the server RUNS that our own app's
     link carries (card calls, docs/CALLS-PLAN.md §2.6) — its way, its own VK Teams links and Dion room (guests join them, no
-    secret), its provider. Only the keys the store has; a server without them, none."""
+    secret), its provider. Only the keys the store has; a server without them, none. `guard`: both its protections
+    are on, so the page offers only the apps such a server answers (catalog csqtt_guarded); "word": from csqtt 2.6.1 on it takes
+    only new apps or binds its links, so only the apps that say what it asks for (catalog csqtt_word)."""
     xs = snap.get("csqtt")
     out = {}
     for x in (xs.values() if isinstance(xs, dict) else xs if isinstance(xs, list) else ()):
         if isinstance(x, dict) and isinstance(x.get("iface"), str) and isinstance(x.get("store"), dict):
             st = {k: x["store"][k] for k in _CSQTT_LINK_STORE if k in x["store"]}
+            if x["store"].get("ice_lock") is True and x["store"].get("dtls_only") is True:
+                st["guard"] = True
+            v = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(x.get("version") or ""))
+            if (v and tuple(int(n or 0) for n in v.groups()) >= (2, 6, 1)
+                    and (x["store"].get("strict_apps") is True or x["store"].get("bind_devices") is True)):
+                st["guard"] = "word"
             if st:
                 out[x["iface"]] = st
     return out
@@ -586,13 +607,40 @@ def _allowed_covers(allowed, prefix):
     return False
 
 
+def _net_held(snap):
+    """{(kind, interface): {password: {network}}} — what each csqtt / WDTT server says its devices carry. A value of another shape is skipped."""
+    out = {}
+    for kind in _KEYLESS:
+        for inst in snap.get(kind) if isinstance(snap.get(kind), list) else []:
+            nets = inst.get("nets") if isinstance(inst, dict) else None
+            if isinstance(nets, dict):
+                out[kind, inst.get("iface")] = {pw: {x for x in h.get("held") or [] if isinstance(x, str)} for pw, h in nets.items()
+                                                if isinstance(h, dict) and isinstance(h.get("held") or [], list)}
+    return out
+
+
+def _net_provides(o, nid, nd):
+    """(csqtt / WDTT?, the networks) device `o` can be the provider of on node `nid`: through WireGuard any it lists, else those its
+    csqtt / WDTT server holds for it. None: it has no connection there."""
+    here = [x for x in o.get("targets") or [] if isinstance(x, dict) and x.get("node") == nid and x.get("iface")]
+    if not here:
+        return None
+    pres = [p for p in (_net_prefix(r) for r in o.get("routes") or []) if p]
+    if any((x.get("type") or "wg") not in _KEYLESS for x in here):
+        return False, pres
+    held = set()
+    for x in here:
+        held |= ((nd.get("net_held") or {}).get((x["type"], x["iface"])) or {}).get(o.get(x["type"] + "_password") or "") or set()
+    return True, [p for p in pres if p in held]
+
+
 def sub_networks(roster, uid, describe, nodes, nowv):
     """The networks this user's devices reach beyond the internet: [{prefix, node_name, via, covered}].
 
     ⚠️ ONLY WHAT A NODE REPORTS ROUTING (`net_carried`). The page tells an end user what works, never what should: a network
     the node refused, one waiting for its next sync, or one on a node too old to report is simply not listed.
-    A provider's network attaches to it on a node exactly as the panel's `node_networks` decides — earliest `created_at`, then
-    id, wins an identical prefix — so the provider named here is the one the node routes through.
+    A provider's network attaches to it on a node exactly as the panel's `node_networks` decides — WireGuard before csqtt / WDTT,
+    then earliest `created_at`, then id, wins an identical prefix — so the provider named here is the one the node routes through.
     A RESTRICTED network is listed for its owner and live grantees only, and only through a KEYED deployment: a turn-server
     device reaches one only on a build the panel vouches for (§16), which this read-only page does not re-derive — left out
     rather than promised. `via` (the provider's title) only for a restricted network — someone chose to share it; an open
@@ -625,11 +673,9 @@ def sub_networks(roster, uid, describe, nodes, nowv):
             meta = (nd.get("ifaces") or {}).get(t.get("iface")) or {}
             allowed = effective_client_params(q, t, meta)["allowed"] if keyed else None
             claimed = set()
-            for _c, opid, o in provs:
-                if not any(isinstance(x, dict) and x.get("node") == nid and x.get("iface") and (x.get("type") or "wg") not in _KEYLESS
-                           for x in o.get("targets") or []):
-                    continue
-                pres = [p_ for p_ in (_net_prefix(r) for r in o.get("routes") or []) if p_ in held and p_ not in claimed]
+            here = [(pv[0], opid, o, pv[1]) for _c, opid, o in provs for pv in [_net_provides(o, nid, nd)] if pv]
+            for _k, opid, o, pres in sorted(here, key=lambda x: x[0]):
+                pres = [p_ for p_ in pres if p_ in held and p_ not in claimed]
                 claimed.update(pres)                   # the first provider holding a prefix is the one the node routes
                 if opid == mine:
                     continue                           # a device's own networks are behind it, not reached through it
@@ -740,7 +786,10 @@ def torrents_allowed(nodes, describe, t):
     if _rp.get("action") == "direct":                  # out this node's own address, whatever the interface's egress
         return True
     if pol == "iface" and rec.get("egress_mode") == "forward":   # follows the interface: forwarded whole to that node
-        return _p2p_runs(nodes, describe, rec.get("egress_node"), arrivals=True)
+        # …or to an exit group: any member may carry at any moment, so each of them must let torrents out
+        _g = (describe.get(nid) or {}).get("exit_groups", {}).get(rec.get("egress_group") or "")
+        _m = _g.get("m") if isinstance(_g, dict) and isinstance(_g.get("m"), dict) else {}
+        return all(_p2p_runs(nodes, describe, x, arrivals=True) for x in (_m or [rec.get("egress_node")]))
     return True
 
 
@@ -801,6 +850,62 @@ def _port_of(hostport):
         return int(s[i + 1:])
     except ValueError:
         return None
+
+
+# ── MRTT calls from the server: who has them, and the link's `sa` (docs/STATE.md `mrtt_srv`, `mrtt_calls`) ──────────────────
+# This block is the SAME TEXT in swg-panel-server and swg-sub (gate: tests/mrtt_calls_panel_selftest.py): the grant a node holds and
+# the link a phone gets are worked out by one rule, or the phone is refused with nothing to explain it.
+def mcalls_index(roster, mc):
+    """An MRTT server's `mrtt_calls` → (by device, by user, default), each [calls, where it comes from, group id]. A device's entry
+    beats its user's, a user's beats a group's, the upper group wins: the order of App routing's exceptions."""
+    mc = mc if isinstance(mc, dict) else {}
+    ids = lambda v: [x for x in v if isinstance(x, str)] if isinstance(v, list) else []
+    word = lambda v: "server" if v == "server" else "own"
+    groups = (roster or {}).get("groups")
+    groups = groups if isinstance(groups, dict) else {}
+    es = [(e["who"], word(e.get("calls"))) for e in (mc.get("except") if isinstance(mc.get("except"), list) else ())
+          if isinstance(e, dict) and isinstance(e.get("who"), dict)]
+    by_pid, by_uid = {}, {}
+    for w, c in es:
+        for pid in ids(w.get("peers")):
+            by_pid.setdefault(pid, [c, "device", ""])
+        for uid in ids(w.get("users")):
+            by_uid.setdefault(uid, [c, "user", ""])
+    for w, c in es:
+        for g in ids(w.get("groups")):
+            for m in ids((groups.get(g) or {}).get("users") if isinstance(groups.get(g), dict) else None):
+                by_uid.setdefault(m, [c, "group", g])
+    return by_pid, by_uid, [word(mc.get("def")), "default", ""]
+
+
+def mcalls_of(roster, node, nid, pid, p, idx=None):
+    """One device's MRTT servers on node `nid` → ({iface: [calls, from, group]}, the iface whose link its one grant is for). MRTT keeps
+    one grant for a password, so a device on two MRTT servers of a node has it for the first that gives calls, else the first."""
+    out, idx = {}, {} if idx is None else idx
+    for t in (p.get("targets") or ()) if isinstance(p.get("targets"), list) else ():
+        ifn = t.get("iface") if isinstance(t, dict) and t.get("node") == nid else None
+        inst = ((node or {}).get("csqtt") or {}).get(ifn) if isinstance(ifn, str) else None
+        if not isinstance(inst, dict) or inst.get("line") != "mrtt" or ifn in out:
+            continue
+        if ifn not in idx:
+            idx[ifn] = mcalls_index(roster, inst.get("mrtt_calls"))
+        by_pid, by_uid, dflt = idx[ifn]
+        out[ifn] = by_pid.get(pid) or by_uid.get(p.get("user_id") if isinstance(p.get("user_id"), str) else None) or dflt
+    return out, next((i for i, v in out.items() if v[0] == "server"), next(iter(out), ""))
+
+
+def mcalls_sa(node):
+    """The `sa` of this node's MRTT links — the certificate's pin, the domain, the tunnel's key, in this order for ever (the MRTT app
+    takes a link whose `sa` reads otherwise for another profile) — or "" while no domain has ever passed the checks."""
+    rec = (node or {}).get("mrtt_srv")
+    if not isinstance(rec, dict) or not all(isinstance(rec.get(k), str) and rec.get(k) for k in ("live", "dk", "cert")):
+        return ""
+    try:
+        pin = hashlib.sha256(ssl.PEM_cert_to_DER_cert(rec["cert"])).digest()
+    except ValueError:
+        return ""
+    return json.dumps({"pin": "sha256/" + base64.b64encode(pin).decode(), "dns": rec["live"], "dk": rec["dk"]}, separators=(",", ":"))
+# ── end of the shared block ──
 
 
 def _bind_ip_of(listen):
@@ -1026,6 +1131,11 @@ def read_data(state, token):
                 node_cfg = nodes.get(t.get("node")) or {}
                 inst = ((node_cfg.get("csqtt")) or {}).get(t.get("iface")) or {}
                 port = ((inst.get("listen") or "").rsplit(":", 1)[-1]) or "46000"
+                # MRTT calls from the server: the link's `sa`, for the device's one server that gives them (mcalls_of)
+                _sa = mcalls_sa(node_cfg) if inst.get("line") == "mrtt" else ""
+                if _sa:
+                    _by, _pick = mcalls_of(roster, node_cfg, t.get("node"), pid, p)
+                    _sa = _sa if _pick == t.get("iface") and _by[_pick][0] == "server" else ""
                 tgts.append({
                     "node": t.get("node"), "iface": t.get("iface"),
                     "node_name": node_cfg.get("name") or t.get("node"),
@@ -1038,6 +1148,7 @@ def read_data(state, token):
                               "version": (nd.get("tver") or {}).get(t.get("iface")) or "",
                               "line": (nd.get("tline") or {}).get(t.get("iface")) or "",
                               "store": (nd.get("tstore") or {}).get(t.get("iface")) or {},
+                              **({"sa": _sa} if _sa else {}),
                               "vk_hash": (p.get("vk_hash") or "").strip()},
                     "primary": _role_of(t),
                 })
@@ -1402,6 +1513,68 @@ def log(prio, msg, *args):            # noqa: F811 — the shared helper's log()
     _log_write_lines(prio, msg, *args)
 
 
+def _watch_masks(state_dir):
+    """What hides a folder from swg-sub is a mount made when it starts, and it goes when another folder takes the place: a restore does that to configs. So once a
+    folder that was hidden at the start can be seen, swg-sub ends, and what runs it (systemd, Docker, podman) starts it with the folder hidden again. One that is
+    not hidden at a start is left alone: ending again would change nothing."""
+    def seen(n):
+        with contextlib.suppress(OSError):
+            return os.stat(os.path.join(state_dir, n)).st_dev == os.stat(state_dir).st_dev
+    hid = [n for n in ("configs", "backups", "restore") if seen(n) is False]
+    while hid:
+        time.sleep(_MASK_WATCH_S)
+        if os.geteuid() == _NOBODY:                              # root given up: each of the three is the panel's alone (0700), hidden or not
+            return
+        for n in hid:
+            if seen(n):
+                log(LOG_WARNING, "swg-sub: %s was replaced and is no longer hidden from here — starting anew", n)
+                os._exit(1)
+
+
+_CAN_READ = "import os, sys\nprint(next((p for p in sys.stdin.read().split(chr(0)) if not os.access(p, os.R_OK)), ''), end='')"
+
+
+def _drop_root(state, more=()):
+    """In a container swg-sub starts as root, and then nothing the panel keeps is closed to it. It gives root up: user nobody, in the groups of the files the
+    panel saves for it (0640; what is not for it is 0600) and of their folders. First a process of that user tries to read them all, and `more`: its certificate, its page. True: nothing left to do;
+    a path: that one could not be read; an error: this container may not change its user."""
+    if os.geteuid() != 0:
+        return True
+    subs = [os.path.join(state.sub_dir, n) for n in ("serve.json", "users.json", "usage.json")] + glob.glob(os.path.join(state.sub_dir, "blobs", "*.json"))
+    need = [*more, FLEET_PATH, state.roster_path, state.nodes_path, *subs, *(state.snap_path(nid, cfg) for nid, cfg in state.nodes().items() if isinstance(cfg, dict))]
+    try:
+        need = [p for p in need if os.path.exists(p)]
+        need += sorted({os.path.dirname(os.path.abspath(p)) for p in need})
+        gids = sorted({0, *(os.stat(p).st_gid for p in need)})   # 0: what the panel, root in its container, saves from now on
+    except OSError as e:                                         # gone between two looks
+        return str(e.filename)
+    try:
+        r = subprocess.run([sys.executable, "-I", "-c", _CAN_READ], input="\0".join(need), capture_output=True, text=True, timeout=60, user=_NOBODY, group=_NOBODY, extra_groups=gids)
+        if r.returncode or r.stdout:
+            return r.stdout or "python"
+        os.setgroups(gids)
+        os.setresgid(_NOBODY, _NOBODY, _NOBODY)
+        os.setresuid(_NOBODY, _NOBODY, _NOBODY)                  # every thread of this process
+    except (OSError, subprocess.SubprocessError) as e:
+        return e
+    return True
+
+
+def _give_up_root(state, more=()):
+    """…at its start; and where a file was still closed (the panel sets the modes at its own start, which may come later), as soon as it is not."""
+    got = _drop_root(state, more)
+    if got is not True:
+        log(LOG_WARNING, "swg-sub: runs as root %s", "until its group may read %s" % got if isinstance(got, str) else "— this container may not change its user: %s" % got)
+
+    def again():
+        while True:
+            time.sleep(_ROOT_RETRY_S)
+            if _drop_root(state, more) is True:
+                return log(LOG_INFO, "swg-sub: gave up root")
+    if isinstance(got, str):
+        threading.Thread(target=again, name="root-drop", daemon=True).start()
+
+
 def main():
     # As a docker container's PID 1 swg-sub IGNORED SIGTERM — a PID 1 has no default action, and a signal from outside its
     # namespace (docker stop) reaches only a handler — so every stop waited ~10 s for SIGKILL (1.8.9 qualification, as
@@ -1423,6 +1596,7 @@ def main():
     state = State(fleet)
     Handler.state = state
     _LOG_SERVE["path"] = os.path.join(state.sub_dir, "serve.json")
+    threading.Thread(target=_watch_masks, args=(os.path.dirname(os.path.abspath(state.sub_dir)),), name="mask-watch", daemon=True).start()
     # …and for serve.json, which the panel writes at the END of its start, well after the entrypoint wrote fleet.json. Read
     # before it, the TLS mode is unknown, so the listener was decided plain HTTP without waiting for the certificate the
     # entrypoint issues in the background — and stayed so until a restart (1.8.8 deferred #17: 1 fresh Docker master in 4).
@@ -1499,7 +1673,7 @@ def main():
         for p in (cert, key):
             try:
                 st = os.stat(p)
-                sig.append((st.st_ino, st.st_size, st.st_mtime_ns))
+                sig.append((st.st_ino, st.st_size, st.st_mtime_ns, st.st_mode))   # its mode: a key closed to this user is tried again once it is open
             except OSError:
                 sig.append(None)
         return tuple(sig)
@@ -1533,6 +1707,7 @@ def main():
     if getattr(srv, "ssl_ctx", None) is not None:
         threading.Thread(target=_watch_cert, name="cert-watch", daemon=True).start()
 
+    _give_up_root(state, [p for p in (cert, key) if p] + [os.path.join(WEB_DIR, "sub.html")])
     on = "enabled" if state.enabled() else "disabled (all requests 404 until turned on in the panel)"
     log(LOG_INFO, f"swg-sub {VERSION} on {scheme}://{host}:{port}{SUB_BASE or ''} — subscriptions {on}")
     with contextlib.suppress(KeyboardInterrupt):

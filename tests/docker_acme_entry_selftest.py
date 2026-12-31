@@ -327,7 +327,7 @@ check("[1] …an IPv6 DNS SAN spelled long covers the short form (review F4)", c
 _nsrc = open(PATHS["NCD"], encoding="utf-8").read()
 _ic = _nsrc[_nsrc.index('if verb == "issue-cert":'):][:3000]
 check("[1] swg-netctl-docker copies the panel's pair into sub-tls by rename, key first", 'os.replace(dst + ".new", dst)' in _ic
-      and _ic.index("(panel_key, sk, 0o600)") < _ic.index("(panel_cert, sc, 0o644)"), _ic[:400])
+      and _ic.index("(panel_key, sk, 0o640)") < _ic.index("(panel_cert, sc, 0o644)"), _ic[:400])
 check("[1] swg-netctl-docker: …not another IP, and DNS as before", not NCD._cert_covers_host(IPC, "203.0.113.8")
       and NCD._cert_covers_host(WILD, "sub.example.com") and not NCD._cert_covers_host(DNSC, IP))
 

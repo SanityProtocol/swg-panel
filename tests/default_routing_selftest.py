@@ -63,9 +63,9 @@ PLANTS = {
             return""", """        pass"""),
     "b": ('''        if not subs or not _arr_ok(P):
             continue
-        ents, dx = [], []''', '''        if not subs:
+        ents, dx, dxo = [], [], []''', '''        if not subs:
             continue
-        ents, dx = [], []'''),
+        ents, dx, dxo = [], [], []'''),
     "c": ('''        if _auto and _nlist(nid) is not None and _nlist_selective(nid):''', '''        if False:'''),
     "d": ('''            if not _all_said and _nl is not None:''', '''            if False:'''),
     "e": ('''            arrival_default(P, S, pin, "")                   # D5''', '''            pass                                             # D5'''),
@@ -97,8 +97,8 @@ PLANTS = {
         for r in nl:""", """        return True
         nl = _nlist(nid) or []
         for r in nl:"""),
-    "p": ('''    ca = next((r for r in rec["default_routing"] if isinstance(r, dict) and r.get("category") == "all" and rule_on(r)''',
-          '''    ca = next((r for r in rec["default_routing"] if isinstance(r, dict) and r.get("category") == "all"'''),
+    "p": ('''    return next((r for r in dr if isinstance(r, dict) and r.get("category") == "all" and rule_on(r)''',
+          '''    return next((r for r in dr if isinstance(r, dict) and r.get("category") == "all"'''),
     "k": ('''        subs = sorted(S for S in _via if S not in _pinned and S not in _dup''',
           '''        subs = sorted(S for S in _via if S not in _dup'''),
     "q": ('''                if not whole and (str(_pdev).startswith("s5x-") or _s5x_chain(P, _pd)):''', '''                if False:'''),

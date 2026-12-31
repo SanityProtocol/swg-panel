@@ -156,19 +156,16 @@ html[data-ui="m"] {
   & :is(.sheet-foot, .editfoot):has(> .btn-warn):has(> .btn-danger):has(> .btn-dismiss):not(:has(> .btn-primary, > .m-pvrot)) > .btn-dismiss { order: 4 !important; grid-column: 1 / -1 !important; }
   /* the device editor (operator, 2026-10-29): its other actions (Targets, Networks, a QR) on the first line in equal parts;
      Block or Unblock (`.m-pblock`) and Rotate keys — amber, as the user editor's — on the second in halves; Cancel and Save
-     on the last. A device with no Networks (a WDTT / csqtt one) has Delete instead (`.m-pdel`): Rotate then takes the first
-     line's right half and Delete the second's, beside Block (operator, 2026-10-29, 2026-10-31) */
+     on the last. Delete is in the device's row, as for every device */
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) { grid-auto-flow: row dense; }   /* Block (after Rotate in the source) fills the left half */
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) > :is(.btn, button):not(.btn-dismiss, .btn-primary, .m-rotate, .btn-danger, .btn-ok, .m-pblock) { grid-row: 1; }
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) > :is(.m-rotate, .btn-danger, .btn-ok, .m-pblock):not(.btn-dismiss) { grid-row: 2; }
-  & :is(.sheet-foot, .editfoot):has(> .m-rotate) > .m-pdel { grid-column: 4 / span 3 !important; order: 1 !important; font-size: inherit; }
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) > :is(.btn-dismiss, .btn-primary) { grid-row: 3; }
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) > :is(.btn, button):not(.btn-dismiss, .btn-primary, .m-rotate, .btn-danger, .btn-ok, .m-pblock) { order: 1 !important; grid-column: span 3 !important; font-size: inherit; }
   & :is(.sheet-foot, .editfoot):has(> .m-rotate):has(> :is(.btn, button):not(.btn-dismiss, .btn-primary, .m-rotate, .btn-danger, .btn-ok, .m-pblock) ~ :is(.btn, button):not(.btn-dismiss, .btn-primary, .m-rotate, .btn-danger, .btn-ok, .m-pblock) ~ :is(.btn, button):not(.btn-dismiss, .btn-primary, .m-rotate, .btn-danger, .btn-ok, .m-pblock)) > :is(.btn, button):not(.btn-dismiss, .btn-primary, .m-rotate, .btn-danger, .btn-ok, .m-pblock) { grid-column: span 2 !important; }
-  & :is(.sheet-foot, .editfoot):has(> .m-rotate) > :is(.btn-danger, .btn-ok, .m-pblock):not(.btn-dismiss, .m-pdel) { order: 2 !important; grid-column: 1 / span 3 !important; font-size: inherit; }
+  & :is(.sheet-foot, .editfoot):has(> .m-rotate) > :is(.btn-danger, .btn-ok, .m-pblock):not(.btn-dismiss) { order: 2 !important; grid-column: 1 / span 3 !important; font-size: inherit; }
   & :is(.sheet-foot, .editfoot):has(> .m-rotate) > .m-rotate { order: 2 !important; grid-column: 4 / span 3 !important; font-size: inherit;
     background: color-mix(in srgb, #C0821A 11%, transparent); color: #C0821A; border-color: color-mix(in srgb, #C0821A 34%, transparent); }
-  & :is(.sheet-foot, .editfoot):has(> .m-rotate):has(> .m-pdel) > .m-rotate { grid-row: 1; }
   /* the device view (`.m-pvclose`, operator 2026-12-01, 1.8.12 item 25): its actions two to a row, as the device editor's, Close
      under them at the full width. Three to a row left a label ~91px at 360px, and «Подключения», «Заблокировать» and
      «Разблокировать» need 99–114 with their icon («Разблокировать» alone 95); a half leaves ~145. Six actions take three lines */
@@ -335,6 +332,7 @@ html[data-ui="m"] {
     overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
     scroll-padding-left: 14px;
   }
+  & .attn-row.openport { display: flex; overflow: visible; }   /* a text with two buttons, not a row of cells */
   & .attn-row::-webkit-scrollbar { display: none; }
   & .attn-row > :first-child { grid-column: 1; grid-row: 1; justify-self: start; align-self: center; scroll-snap-align: start; }
   & .attn-row .name { grid-column: 1; grid-row: 2; font-size: 14.5px; line-height: 1.4; }
@@ -726,6 +724,7 @@ html[data-ui="m"] {
   & .ncard .nc-mesh .mh-tag { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; }
   & .ncard .nc-ifaces { grid-column: 1 / -1; grid-row: 3; display: flex; align-items: center; gap: 8px; padding: 12px 14px 0; }
   & .ncard .nc-ifaces .nm-l { display: none; }
+  & .ncard .nc-work { grid-column: 1 / -1; padding: 12px 16px 0; }
   & .ncard .nc-ifaces .tags { display: flex; flex-wrap: wrap; gap: 6px; }
   & .tg.m-sum.awg3::after { content: none; }
   & .tg.m-sum { font-size: 11.5px; padding: 3px 8px; }
@@ -1192,9 +1191,8 @@ html[data-ui="m"] {
   & .vkpool-head .vkh, & .vkpool-head .vkh-pad { display: none; }
   & .vkpool-tot { flex-wrap: wrap; row-gap: 2px; }
   & .vkpool-pager { flex-wrap: wrap; gap: 8px; }
-  /* its foot: Add links on a line of its own, then the pages and View all */
+  /* its foot: Add links and Create link, then the pages and View all */
   & .vkpool-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  & .vkpool-bar > .btn:first-child { flex: 1 0 100%; min-height: 44px; justify-content: center; }
   & .vkpool-bar .vkpool-pager-in { flex: 1 1 auto; display: flex; align-items: center; gap: 8px; }
   & .vkpool-bar .btn { min-height: 40px; }
   /* a webhook (Settings → Integrations; operator, 2026-12-01, «Stacked»): its whole URL, its events under it, its buttons on a

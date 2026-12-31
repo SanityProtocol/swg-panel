@@ -184,7 +184,7 @@ try:
     labs = [x.lower() for x in v["labels"]]
     check("[5] Settings → Integrations → Apps, between the access tokens and the webhooks: nothing yet, and the way to a code",
           "apps" in labs and labs.index("access tokens") < labs.index("apps") < labs.index("webhooks")
-          and v["block"][:2] == ["Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.", "No app has access yet."]
+          and v["block"][:2] == ["Apps that can add nodes, and create, restart and delete CSQTT servers. The External API switch does not affect them.", "No app has access yet."]
           and "Code for the app" in v["block"][-1], v)
     tab.close()
 
@@ -217,7 +217,7 @@ try:
       ta.click(); await new Promise(r => setTimeout(r, 120)); btn.click(); await new Promise(r => setTimeout(r, 120));
       return { n: got.length, click: got[0] === ta.value, button: got[1] === ta.value }; })()""")
     check("[2] a click on the code copies all of it, and so does the Copy button", cp == {"n": 2, "click": True, "button": True}, cp)
-    two = "Scan it in the CSQTT app, or copy it there. Valid until " in tab.ev(TEXT) and "The app will be able to add nodes and create CSQTT servers on them." in tab.ev(TEXT)
+    two = "Scan it in the CSQTT app, or copy it there. Valid until " in tab.ev(TEXT) and "The app will be able to add nodes, and create, restart and delete CSQTT servers." in tab.ev(TEXT)
     check("[2] …and two lines say what to do with it, until when it is good, and what the app will be able to do", two and re.search(r"Valid until \d{1,2}:\d{2}", tab.ev(TEXT)), tab.ev(TEXT)[-260:])
     print("\n[3] it says when it worked")
     st, o = req("/api/app/v1/pair", {"code": code, "install": "install-000000000000sheet", "label": "Pixel 8"})
@@ -292,8 +292,8 @@ try:
     print("\n[7] the words")
     ru = open(os.path.join(WEB, "js", "lang", "ru.js"), encoding="utf-8").read()
     EN = ["Setting up from the CSQTT app?", "Code for the app", "Scan it in the CSQTT app, or copy it there.", "Valid until {v1}, once.",
-          "The app will be able to add nodes and create CSQTT servers on them.",
-          "Apps that can add nodes and create CSQTT servers on them. The External API switch does not affect them.", "No app has access yet.", "Revoke access",
+          "The app will be able to add nodes, and create, restart and delete CSQTT servers.",
+          "Apps that can add nodes, and create, restart and delete CSQTT servers. The External API switch does not affect them.", "No app has access yet.", "Revoke access",
           "Revoke *{label}*? The app loses access to this panel at once. What it created stays.", "App added: {v1}", "added {v1}", "via the app {v1}", "Code copied",
           "Added app", "Revoked app access", "Apps"]
     got = {}

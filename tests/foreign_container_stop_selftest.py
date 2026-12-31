@@ -22,14 +22,22 @@ Podman made it worse: `libpod-<id>` cgroups did not read as a container at all, 
       down is a stop; the install never starts ours on a name a foreign WDTT server holds (and records the refusal, so the
       next sync does not run the take-over — and the stop — again); remove leaves a foreign server's interface alone.
       Seen live on swgt: the restarted server ran with its interface pulled every sync, ours crash-looped on its port
+  [8] WDTT, a take-over refused before anything was copied (1.8.14): nothing of it is recorded, so the panel does not take it for
+      done; the reason is said on every sync and tried again once a minute (at once for a new request); the old server stopped
+      meanwhile, ours comes with ITS key, never a new one. A key file left here by an earlier server does not count as its key.
+      Once its key is copied it is recorded, also when the old server would not go or our install fails: what is installed then has
+      that key
+  [9] a take-over a 1.8.13 node refused, and recorded all the same: after the node's update that server is left to run, its key is
+      copied, and ours starts with it once the operator stopped that one; without its key file no server comes up at all
 
 Hermetic: swg-noded is imported, every process call, signal and /proc read is stubbed. No root, no docker.
 Run: python3 tests/foreign_container_stop_selftest.py      (0 = pass)
      --perturb=<name>  restores one part of the old code and expects RED: path | failsafe | wdtt | podman | cache |
-                       wback | winstall | wrecord | wremove | wkeys | wwording | wfloor
+                       wback | winstall | wrecord | wremove | wkeys | wwording | wfloor | wheld | wevery | wanew | wstale | wcopied |
+                       wlost | wlate | wleft | wleftmark | wleftstop | wleftvault
      --perturb         all of them at once ("PERTURB OK" exit 0 when something went red, exit 1 when nothing did)
 """
-import importlib.machinery, importlib.util, os, sys, tempfile, types
+import importlib.machinery, importlib.util, os, shutil, sys, tempfile, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -62,9 +70,37 @@ PERTURBATIONS = {
                     inst.pop("_restore_wg_keys", None)''',
               '''                    # of a vault restore in it: that key material is not persisted (as at the end of this loop)'''),
     # WDTT: the take-over pass's wording reads the record, which the pass popped adopt_foreign off
-    "wwording": ('''                    elif (req or {}).get("adopt_foreign"):''', '''                    elif inst.get("adopt_foreign"):'''),
+    "wwording": ('''                    elif provisioned:  ''', '''                    elif False:  '''),
     # WDTT: the check after the stop may be answered by the walk from before it (the 5 s floor)
     "wfloor": ('''    _wdtt_hostproc_flush(force=True)''', '''    _wdtt_hostproc_flush()'''),
+    # WDTT: a refused take-over is recorded, as before 1.8.14
+    "wheld": ('''                if aerr and not inst.get("_seeded"):''', '''                if aerr: have[iface] = inst
+                if aerr and not inst.get("_seeded"):'''),
+    # WDTT: …is tried on every sync
+    "wevery": ('''time.monotonic() + CSQTT_ADOPT_RETRY_S, aerr)''', '''0, aerr)'''),
+    # WDTT: …a new request waits for the old one's minute
+    "wanew": ('''                if _at != inst.get("adopt_at") or time.monotonic() >= _until:   # between''', '''                if time.monotonic() >= _until:   # between'''),
+    # WDTT: a key file that is here counts as this server's
+    "wstale": ('''                if aerr and not inst.get("_seeded"):''', '''                if aerr and not os.path.exists(_wdtt_keyfile(iface)):'''),
+    # WDTT: a server that would not go after the copy is not recorded
+    "wcopied": ('''    inst["_seeded"] = True ''', '''    inst["_seeded"] = False '''),
+    # WDTT: a take-over is recorded only when the old server would not go: our failed install forgets it
+    "wlost": ('''                        res["errors"].append(iface + ": " + aerr); continue
+''', '''                        res["errors"].append(iface + ": " + aerr); continue
+                    have.pop(iface, None); _wdtt_save(have)
+'''),
+    # WDTT: …or only at the end of the pass
+    "wlate": ('''                    have[iface] = inst; _wdtt_save(have)
+''', '''                    have[iface] = inst
+'''),
+    # WDTT: what a 1.8.13 node recorded of a refused take-over is a server to install
+    "wleft": ('''            _left = bool(not _ask and''', '''            _left = bool(False and'''),
+    # WDTT: …is known by that node's own mark alone, which is gone after its second sync
+    "wleftmark": (''' and (inst.get("adopt_config_dir") or inst.get("identity_path")))''', ''' and prev.get("adopt_failed"))'''),
+    # WDTT: …is taken over at once, its server stopped
+    "wleftstop": ('''stop=not _left,''', '''stop=True,'''),
+    # WDTT: …goes before a key waiting in the vault
+    "wleftvault": ('''                         and not (isinstance(key_blob, dict) and key_blob.get("ct"))''', '''                         and True'''),
     # a miss is cached for the life of the process again
     "cache": ('''    if not _CTR_CLI["v"]:''', '''    if _CTR_CLI["v"] is None:'''),
 }
@@ -301,11 +337,116 @@ check("[7] WDTT: a vault restore refused by the guard keeps the unsealed identit
       bool(saved7) and "UNSEALED-PRIVATE-KEY" not in repr(saved7[-1]) and not installs7, saved7[-1:])
 # the take-over pass: the seed ran (and popped adopt_foreign off the record) and the server is back before the install
 _real_seed = N._wdtt_adopt_seed
-N._wdtt_adopt_seed = lambda inst: ""
-r7 =N.reconcile_wdtt({"wdtt8": {"listen": "0.0.0.0:56080", "wg_port": 56081, "wg_addr": "10.98.0.1/24", "password": "p",
+N._wdtt_adopt_seed = lambda inst, **k: ""
+os.makedirs(N._wdtt_dir("wdtt8"), exist_ok=True); open(N._wdtt_keyfile("wdtt8"), "w").close()      # as the seed leaves it
+r7 = N.reconcile_wdtt({"wdtt8": {"listen": "0.0.0.0:56080", "wg_port": 56081, "wg_addr": "10.98.0.1/24", "password": "p",
                                  "adopt_foreign": True}})
-check("[7] WDTT: on the take-over pass the refusal speaks of the take-over, never \"remove this one\"",
-      any("being taken over" in e for e in r7["errors"]) and not any("remove this one" in e for e in r7["errors"]), r7)
+check("[7] WDTT: on the take-over pass the refusal says how it ends, never \"remove this one\"",
+      any("starts by itself with the key it has" in e for e in r7["errors"]) and not any("remove this one" in e for e in r7["errors"]), r7)
+# ── [8] a take-over refused before the copy: nothing recorded, never a server with a new key ───────────────────────
+N._wdtt_adopt_seed = _real_seed
+N._wdtt_hostproc_flush = lambda *a, **k: None
+root8 = tempfile.mkdtemp(prefix="ctrstop-wdtt8-"); N.WDTT_ROOT = os.path.join(root8, "ours")
+src8 = os.path.join(root8, "theirs"); os.makedirs(src8); key8 = os.path.join(src8, "wg-keys.dat")
+rec8, inst8, looks8, clock8 = {}, [], [], [1000.0]
+N._wdtt_load = lambda: {k: dict(v) for k, v in rec8.items()}
+N._wdtt_save = lambda h: (rec8.clear(), rec8.update({k: dict(v) for k, v in h.items()}), True)[2]
+def _install8(inst):                                      # as the real server does: the key that is here, else a new one
+    kf = N._wdtt_keyfile(inst["iface"]); os.makedirs(os.path.dirname(kf), exist_ok=True)
+    if not os.path.exists(kf):
+        with open(kf, "w") as f: f.write("NEW")
+    inst8.append(open(kf).read()); return ""
+N._wdtt_install = _install8
+N._wdtt_present = lambda iface: bool(inst8)
+N.time = types.SimpleNamespace(**{k: getattr(N.time, k) for k in dir(N.time) if not k.startswith("__")}); N.time.monotonic = lambda: clock8[0]
+gone8 = lambda: not procs7["rows"]
+fl8 = {"iface": "wdtt7", "password": "ownerpw", "listen": "0.0.0.0:56070", "wg-port": "56071", "_server": True}
+N._wdtt_procs = lambda: list(procs7["rows"])
+N._wdtt_cmdline_flags = lambda pid: {} if gone8() else dict(fl8)
+N.wdtt_foreign_probe = lambda iface: (looks8.append(iface), None if gone8() else {"pid": 5150, "config_dir": src8, "has_identity": os.path.exists(key8)})[1]
+N._wdtt_identity_ok = lambda p: os.path.isfile(p)
+N._unit_active = lambda s: "active"; N._wdtt_unit_drifted = N._wdtt_params_changed = N._wdtt_env_drifted = N._wdtt_desired_changed = lambda *a, **k: False
+def sync8(at, **kw):
+    return N.reconcile_wdtt({"wdtt7": {"listen": "0.0.0.0:56070", "wg_port": 56071, "wg_addr": "10.96.0.1/24", "fork": "amurcanov", "adopt_foreign": True,
+                                       "adopt_at": at, "adopt_config_dir": src8, **kw}})
+RUNS8 = [(5150, {"iface": "wdtt7", "config-dir": src8, "_server": True})]
+procs7["rows"] = list(RUNS8); os.makedirs(N._wdtt_dir("wdtt7"))
+with open(N._wdtt_keyfile("wdtt7"), "w") as f: f.write("LEFT BY AN EARLIER SERVER")
+r8 = [sync8(1) for _ in range(3)]
+check("[8] WDTT: a refused take-over (no key file found) is not recorded, and every sync says why", not rec8 and all("can't be found" in e for r in r8 for e in r["errors"])
+      and all(len(r["errors"]) == 1 for r in r8), (rec8, r8))
+check("[8] WDTT: …and it is looked at once, not on every sync", len(looks8) == 1, looks8)
+clock8[0] += 61; sync8(1)
+check("[8] WDTT: …again after a minute", len(looks8) == 2, looks8)
+sync8(2)
+check("[8] WDTT: …and at once for a new request", len(looks8) == 3, looks8)
+with open(key8, "w") as f: f.write("THEIRS")
+procs7["rows"] = []; clock8[0] += 61; sync8(2)
+check("[8] WDTT: that server stopped by hand meanwhile: ours comes with ITS key", inst8 == ["THEIRS"], (inst8, rec8, r8))
+rec8.clear(); inst8.clear(); procs7["rows"] = list(RUNS8)
+N.os.kill = lambda pid, sig: None                         # it does not go
+r8 = sync8(3)
+check("[8] WDTT: its key copied and it would not go: recorded, so it is not copied and stopped on every sync", "wdtt7" in rec8 and "_seeded" not in rec8.get("wdtt7", {})
+      and any("still running" in e for e in r8["errors"]), (rec8, r8))
+n8 = len(looks8); r8 = sync8(3)
+r9 = sync8(3, adopt_foreign=None)                           # the panel's request ended with the first report
+check("[8] WDTT: …the next syncs say to stop that one, never to remove ours, and it never reads as wiped", "await_restore" not in rec8.get("wdtt7", {})
+      and all(any("starts by itself with the key it has" in e for e in r["errors"]) and not any("remove this one" in e for e in r["errors"]) for r in (r8, r9)), (rec8, r8, r9))
+procs7["rows"] = []; sync8(3)
+check("[8] WDTT: …and when it is gone, ours starts with its key", inst8 == ["THEIRS"] and len(looks8) == n8, (inst8, looks8))
+# copied and stopped, then our install fails: the next sync starts ours on the copied key, it does not ask the server that is gone for it
+rec8.clear(); inst8.clear(); looks8.clear(); procs7["rows"] = list(RUNS8); saw8 = []
+N.os.kill = lambda pid, sig: procs7["rows"].clear()       # it goes
+N._wdtt_install = lambda inst: (saw8.append(sorted(rec8)), "the service did not stay up")[1]
+r8 = sync8(4); kept8 = dict(rec8)
+os.remove(key8)                                           # as a container's own directory is gone with it
+N._wdtt_install = _install8; r9 = sync8(4)
+check("[8] WDTT: copied and stopped, then our install fails: recorded (before the install too), and the next sync starts ours with its key",
+      saw8 == [["wdtt7"]] and "wdtt7" in kept8 and any("stay up" in e for e in r8["errors"]) and inst8 == ["THEIRS"] and len(looks8) == 1 and not r9["errors"], (saw8, kept8, r8, inst8, looks8, r9))
+# ── [9] a take-over a 1.8.13 node refused and still recorded: never a server with a new key ────────────────────────────
+N._wdtt_install = _install8; stops9 = []; N.os.kill = lambda pid, sig: (stops9.append(pid), procs7["rows"].clear())
+def left9(rec, key=True, rows=True):
+    rec8.clear(); inst8.clear(); looks8.clear(); stops9.clear(); N._WDTT_ADOPT_LATER.clear(); shutil.rmtree(N._wdtt_dir("wdtt7"), ignore_errors=True)
+    if key:
+        with open(key8, "w") as f: f.write("THEIRS")
+    elif os.path.exists(key8): os.remove(key8)
+    procs7["rows"] = list(RUNS8) if rows else []; rec8["wdtt7"] = {"iface": "wdtt7", "panel_managed": True, **rec}
+LATER9 = {"password": "minted by 1.8.13", "adopt_config_dir": src8}            # as its second sync leaves it: adopt_failed is gone
+FIRST9 = {"await_restore": True, "adopt_failed": "refused: GitHub was unreachable"}   # as its first one does, or a 1.8.14 panel keeps it
+for nm, rec in (("its later syncs' record", LATER9), ("its first sync's record", FIRST9)):
+    left9(rec); r8 = [sync8(None, adopt_foreign=None) for _ in range(2)]
+    check("[9] WDTT, %s: that server is left to run, its key copied once, and the page says to stop it" % nm, not stops9 and not inst8 and len(looks8) == 1
+          and "await_restore" not in rec8.get("wdtt7", {}) and rec8["wdtt7"].get("password") == "ownerpw"
+          and all(any("starts by itself with the key it has" in e for e in r["errors"]) for r in r8), (stops9, inst8, looks8, rec8, r8))
+    procs7["rows"] = []; r9 = sync8(None, adopt_foreign=None)
+    check("[9] WDTT, %s: …stopped by hand, ours comes with ITS key" % nm, inst8 == ["THEIRS"] and not r9["errors"], (inst8, r9))
+left9(LATER9, rows=False); sync8(None, adopt_foreign=None)
+check("[9] WDTT: stopped before the node was updated: ours comes with ITS key", inst8 == ["THEIRS"], (inst8, rec8))
+left9(LATER9, key=False); r8 = sync8(None, adopt_foreign=None); procs7["rows"] = []; clock8[0] += 61; r9 = sync8(None, adopt_foreign=None)
+check("[9] WDTT: its key file is not found: no server with a new key, before the stop or after it, and it says why",
+      not inst8 and not stops9 and "wdtt7" in rec8 and "can't be found" in str(r8["errors"]) and "no usable server identity" in str(r9["errors"]), (inst8, rec8, r8, r9))
+sync8(None, adopt_foreign=None, adopt_config_dir=None)     # Recreate: the panel leaves the folder out
+check("[9] WDTT: …until the panel no longer sends that server's folder", inst8 == ["NEW"], (inst8, rec8))
+# the disk is full in the middle of the copy, after the key
+with open(os.path.join(src8, "passwords.json"), "w") as f: f.write('{"passwords": {"theirs": {}}}')
+_copy9 = N.shutil.copy2
+def full9(s, d, **k):
+    if os.path.basename(s) == "passwords.json": raise OSError(28, "No space left on device")
+    return _copy9(s, d, **k)
+left9(LATER9); N.shutil.copy2 = full9
+try: r8 = [sync8(None, adopt_foreign=None) for _ in range(2)]
+finally: N.shutil.copy2 = _copy9
+key9 = os.path.exists(N._wdtt_keyfile("wdtt7")); clock8[0] += 61; r9 = sync8(None, adopt_foreign=None)
+have9 = sorted(set(os.listdir(N._wdtt_dir("wdtt7"))) - {"take.json"}) if os.path.isdir(N._wdtt_dir("wdtt7")) else []; procs7["rows"] = []; sync8(None, adopt_foreign=None)
+check("[9] WDTT: the disk is full after its key was copied: the key does not stay without the users, and the copy is tried again", not key9
+      and all("No space left" in str(r["errors"]) for r in r8) and len(looks8) == 2 and have9 == ["passwords.json", "wg-keys.dat"] and inst8 == ["THEIRS"], (key9, r8, looks8, have9, inst8))
+os.remove(os.path.join(src8, "passwords.json"))
+left9({"password": "p"}, rows=True); r8 = sync8(None, adopt_foreign=None, adopt_config_dir=None); procs7["rows"] = []; sync8(None, adopt_foreign=None, adopt_config_dir=None)
+check("[9] WDTT: a new server on a name another one held is still a new server", not looks8 and any("remove this one" in e for e in r8["errors"]) and inst8 == ["NEW"], (looks8, r8, inst8))
+left9(LATER9, rows=False); r8 = sync8(None, adopt_foreign=None, key_blob={"ct": "SEALED"})
+check("[9] WDTT: one with its key in the vault waits for Restore, as before", r8.get("await") == ["wdtt7"] and not inst8 and not looks8, (r8, inst8, looks8))
+procs7["rows"] = [(5150, {"iface": "wdtt7", "config-dir": "/root/fx", "_server": True})]
+N.WDTT_ROOT = os.path.join(root7, "ours"); N.wdtt_foreign_probe = lambda iface: {"pid": 5150, "config_dir": src7, "has_identity": True}
 # docker: the check after the stop reads past the 5 s floor. Modelled as the cache is: the walk the code reads is the
 # CACHED one, refreshed only by a flush that skips the floor (force) — a plain flush inside the floor still answers with
 # the walk from before the stop. The stop itself runs on the HOST (the local read of a host pid finds nothing).

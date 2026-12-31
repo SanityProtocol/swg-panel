@@ -58,7 +58,8 @@ SNAP = {"node_ips": ["203.0.113.5", "192.168.1.50"],
                        "wg1": {"meta": {"subnet": "10.9.0.0/24", "address": "10.9.0.1/24"}},
                        "swg_ab12": {"meta": {"subnet": "10.255.0.6/31", "address": "10.255.0.6/31"}}},
         "ether_gws": {"eth0": "203.0.113.1", "eth1": "100.64.0.1"},
-        "net_deps": {"panel": "198.51.100.10", "resolvers": ["198.51.100.53"], "resolvers_known": True}}
+        "net_deps": {"panel": "198.51.100.10", "resolvers": ["198.51.100.53"], "resolvers_known": True},
+        "wdtt": [{"iface": "wdtt1", "fork": "amurcanov"}]}
 OLD = {k: v for k, v in SNAP.items() if k != "net_deps"}
 T_AWG = {"node": "n1", "iface": "awg0", "ip": "10.8.0.10", "type": "awg"}
 
@@ -68,7 +69,7 @@ table = [
     ("2001:db8::/64", SNAP, T_AWG, ("not_v4", "")),
     ("0.0.0.0/0", SNAP, T_AWG, ("default_route", "")),
     ("169.254.169.254/32", SNAP, T_AWG, ("reserved", "")),
-    ("10.50.0.0/24", SNAP, {"node": "n1", "iface": "wdtt1", "type": "wdtt"}, ("self_contained", "")),
+    ("10.50.0.0/24", SNAP, {"node": "n1", "iface": "wdtt1", "type": "wdtt"}, ("self_contained", "amurcanov")),
     ("10.50.0.0/24", {}, T_AWG, ("no_snapshot", "")),
     ("192.168.1.0/24", SNAP, T_AWG, ("node_lan", "192.168.1.50")),
     ("10.8.0.128/25", SNAP, T_AWG, ("iface_subnet", "10.8.0.1")),

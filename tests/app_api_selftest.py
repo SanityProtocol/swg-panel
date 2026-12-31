@@ -24,6 +24,9 @@ node's record, a csqtt server on it, and a device for the phone. Real panels (wi
       what the app made, unseen — the same phone paired again goes on with it; a spent code leaves the settings at
       the first save after its time
   [6] `swg-app-code` — refuses without the key file; installed, refreshed, removed and listed wherever swg-passwd is
+  [8] restart, delete and title (1.8.14) — a title is the panel's text and moves nothing else; any csqtt server of the node, whoever made it: a restart moves the restart mark and no
+      setting of a 2.1, a 2.5, a 2.6 or an MRTT server; a delete drops that server and its devices only; the node's view
+      counts each server's devices; an unknown server, a stopped one, a failover node and an offline node each say so
   [7] in-process: app_api refuses a call without access by itself (as under the lock); a caller with no access never waits
       on _api_lock, one with access does; a route that fails answers 500 in the app's shape, the why in the log only
 
@@ -42,6 +45,14 @@ SRC = {k: open(p, encoding="utf-8").read() for k, p in PATHS.items()}
 
 # name → (file, anchor, replacement, the check that must go red)
 PLANTS = {
+    "title-door": ("PANEL", '{"node": nid, "iface": iface, "title": title})\n', '{"node": nid, "iface": iface, "title": title, "restart": True})\n',
+     "[8] …nothing else moves, the restart mark included: the server is not restarted for it"),
+    "title-makes": ("PANEL", '    if not isinstance(((nodes_load(deps["nodes_path"]).get(nid) or {}).get("csqtt") or {}).get(iface), dict):\n        return _app_no(deps, 404, "not_found", "unknown node or csqtt server")\n    title',
+     "    title", "[8] …an unknown server or node 404, no text 400 by its field, a failover node 409, no access 401 — and no write"),
+    "title-view": ("PANEL", '"title": str(rec.get("title") or ""), "state": state,', '"state": state,', "[8] …the node's view names every server's title, \"\" when it has none"),
+    "title-long": ("PANEL", "    return strip_ctrl(t).strip()[:60] if isinstance(t, str) else None\n", "    return t if isinstance(t, str) else None\n",
+     "[8] a title is set on any server, a stopped one too, cut to 60 characters and with no control characters, and \"\" takes it away"),
+    "title-create": ("PANEL", '**({"title": title} if title else {})', "**{}", "[8] …a server created with a title has it from the start"),
     "no-token-check": ("PANEL", '    if rec is None:\n        return _app_no(deps, 401, "unauthorized", "this app has no access to this panel")\n',
      '    if rec is None:\n        rec = {"id": "x", "label": "x"}\n', "[7] app_api by itself (as under the lock) refuses no token, a wrong one and a read-only one on each of the six: 401"),
     "ro-opens-six": ("PANEL", "    rec = app_token_lookup(deps, tok)\n    if rec is None:", "    rec = app_token_lookup(deps, tok) or api_token_lookup(deps, tok)\n    if rec is None:",
@@ -109,6 +120,20 @@ PLANTS = {
      "[2] a listen in brackets: its IPv6 address whole, and `[::]` as every address (the node's endpoint)"),
     "fo-user": ("PANEL", "        if fo:\n            return _app_no(deps, fo[0], str(fo[1].get(\"code\") or \"refused\"), str(fo[1].get(\"error\") or \"refused\"))\n", "",
      "[3] a failover node: its view says whose mirror it is, a device there is refused as the door refuses it — and no user is left behind"),
+    "act-makes": ("PANEL", '    if not isinstance(srv, dict):\n        return _app_no(deps, 404, "not_found", "unknown node or csqtt server")\n    if act == "restart"',
+     '    srv = srv or {}\n    if act == "restart"', "[8] an unknown server or node: 404 not_found — a restart makes no server"),
+    "act-stopped": ("PANEL", '    if act == "restart" and srv.get("stopped"):', '    if False:', "[8] a stopped server is not restarted: 409 stopped, its record as it was"),
+    "act-edits": ("PANEL", '{"node": nid, "iface": iface, "restart": True})', '{"node": nid, "iface": iface, "restart": True, "block": srv.get("block") or [], "egress_mode": "direct"})',
+     "[8] a restart moves the restart mark and nothing else: every setting of a 2.1, a 2.5, a 2.6 and an MRTT server byte for byte"),
+    "act-no-mark": ("PANEL", '{"node": nid, "iface": iface, "restart": True})', '{"node": nid, "iface": iface})',
+     "[8] …the answer is {iface, online}, and the node's next sync carries the mark"),
+    "act-no-door": ("PANEL", '        _app_door(deps, "/api/csqtt/delete", {"node": nid, "iface": iface})\n', '        ({}, None)\n',
+     "[8] a delete drops exactly this server: the others as they were, a device with another server keeps that one, users stay"),
+    "act-online": ("PANEL", '"online": _fo_live(deps.get("node_seen"), nid, nowv)})', '"online": True})', "[8] …with the node offline the answer says so"),
+    "act-refusal": ("PANEL", '        _app_door(deps, "/api/csqtt/delete", {"node": nid, "iface": iface})\n    if no:\n        return no\n',
+     '        _app_door(deps, "/api/csqtt/delete", {"node": nid, "iface": iface})\n', "[8] a failover node: both refused as the panel's doors refuse them"),
+    "act-count": ("PANEL", '"devices": turn_users(roster, nid, i)}', '"devices": len(roster["peers"])}',
+     "[8] the node's view counts each server's devices (what a delete takes; an app reads there that this panel has restart and delete)"),
     "by": ("PANEL", '    if _by:\n        rec["by"] = _by\n', "", "[5] the event log names the app on what it did, and on nothing else"),
     "by-leaks": ("PANEL", '            _REQ.app_by = ""                      # a thread serves more than one request: the next is not the app\'s\n', "            pass\n",
      "[5] the event log names the app on what it did, and on nothing else"),
@@ -529,7 +554,7 @@ try:
     ev0 = len(P.events())
     st, o = P.app("POST", "nodes/%s/csqtt" % NID, body, TOK)
     srv = (P.nodes()[NID].get("csqtt") or {}).get("csqtt1") or {}
-    check("[2] POST csqtt: the server, starting", st == 200 and o.get("data") == {"iface": "csqtt1", "port": 56002, "line": "2.5", "build": "", "state": "starting"}, (st, o))
+    check("[2] POST csqtt: the server, starting", st == 200 and o.get("data") == {"iface": "csqtt1", "port": 56002, "line": "2.5", "build": "", "title": "", "state": "starting"}, (st, o))
     check("[2] the server is the create sheet's: line 2.5, the default filters, direct routing, 500 passwords",
           srv.get("line") == "2.5" and srv.get("listen") == "203.0.113.9:56002" and srv.get("tun_addr") == "10.8.0.1/24" and srv.get("fork") == "csqtt"
           and srv.get("max_passwords") == 500 and srv.get("egress_mode") == "direct" and isinstance(srv.get("block"), list) and len(srv["block"]) >= 1, srv)
@@ -537,6 +562,9 @@ try:
     st, o = P.app("POST", "nodes/%s/csqtt" % NID, body, TOK)
     check("[2] POST csqtt again: the same answer, one record, ONE event", st == 200 and (o.get("data") or {}).get("iface") == "csqtt1"
           and json.dumps(P.nodes(), sort_keys=True) == snap_before and len(P.events()) == ev0 + 1, (st, o, len(P.events()) - ev0))
+    st, o = P.app("POST", "nodes/%s/csqtt" % NID, dict(body, title="Another"), TOK)
+    check("[2] …and again with a title: the server keeps its own", st == 200 and (o.get("data") or {}).get("title") == ""
+          and json.dumps(P.nodes(), sort_keys=True) == snap_before, (st, o))
     st, o = P.app("POST", "nodes/%s/csqtt" % NID, dict(body, port=56010), TOK)
     check("[2] POST csqtt with other values: 409 exists, the record as it was", st == 409 and o.get("code") == "exists"
           and json.dumps(P.nodes(), sort_keys=True) == snap_before, (st, o))
@@ -767,7 +795,7 @@ try:
     print("\n[4] scope")
     six = [("GET", "nodes/" + NID, None), ("GET", "nodes?key=" + key, None), ("GET", "nodes/%s/csqtt/defaults" % NID, None),
            ("POST", "nodes", {"name": "x", "vps": "vps-00000000000x"}), ("POST", "nodes/%s/delete" % NID, {}), ("POST", "nodes/%s/csqtt" % NID, body),
-           ("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"})]
+           ("POST", "nodes/%s/csqtt/csqtt1/device" % NID, {"label": "x"}), ("POST", "nodes/%s/csqtt/csqtt1/restart" % NID, {}), ("POST", "nodes/%s/csqtt/csqtt1/delete" % NID, {})]
     n_nodes, n_peers = len(P.nodes()), len(P.roster()["peers"])
     got = [(m, p, tok[:6] if tok else None, P.app(m, p, d, tok)[0]) for m, p, d in six for tok in (None, "swgat_" + "0" * 48, RO, "swgat_", NTOK)]
     with_cookie = [P.req(m, "/api/app/v1/" + p, d if m == "POST" else None)[0] for m, p, d in six]      # a signed-in admin's session is not an app either
@@ -918,6 +946,117 @@ try:
     api_now = ((o.get("data") or {}).get("panel_settings") or {}).get("api") or {}
     check("[5] …and has no `apps` key while no app is paired", "apps" not in api_now and "apps" not in (P.settings().get("api") or {}), (api_now, P.settings().get("api")))
 
+    # ── [8] restart and delete (1.8.14) ──────────────────────────────────────────────────────────────────────
+    print("\n[8] restart and delete a csqtt server")
+    P3 = Panel("acts")
+    try:
+        T3 = (P3.pair(INST, "Pixel 9")[1].get("data") or {}).get("token") or ""
+        nn = P3.admin("/api/nodes/create", {"name": "admins", "endpoint_host": "203.0.113.9"})[1]["data"]      # the ADMIN's node and servers: the app made none of it
+        N8, NT8 = nn["id"], nn["token"]
+        P3.sync(NT8)
+        # every setting /api/csqtt/set can store, on a 2.1, a 2.5, a 2.6 and an MRTT server (and one key it has never heard of)
+        who = {"mode": "direct", "apps": ["com.example.bank"], "domains": ["example.org"], "ips": ["198.51.100.0/24"]}
+        full8 = {"title": "Семья", "params": "--foo 1", "max_passwords": 77, "block": ["ads", "torrents"], "reach": "everyone", "dns": "9.9.9.9", "dns_orig": "1.1.1.1",
+                 "bind_ip": "203.0.113.9", "egress_ip": "203.0.113.9", "wan_iface": "eth0", "egress_mode": "smart", "egress_node": "gone", "exit_id": "x1",
+                 "routing": [{"id": "r1", "cats": ["ru"], "action": "direct", "who": ["u1"], "ports": "443"}], "exit_ips": {"x1": "203.0.113.9"}, "zz_later": {"a": [1, None]}}
+        ar8 = {"app_routing": who, "app_routing_except": [{"who": ["u1"], "app_routing": who}]}
+        mk8 = lambda i, port, **k: {"iface": i, "listen": "203.0.113.9:%d" % port, "tun_addr": "10.%d.0.1/24" % (port - 56000), "fork": "csqtt", **json.loads(json.dumps(full8)), **k}
+        recs8 = {"csqtt1": mk8("csqtt1", 56020), "csqtt2": mk8("csqtt2", 56022, line="2.5", **ar8),
+                 "csqtt3": mk8("csqtt3", 56024, line="2.5", csqtt_devices=7, strict_apps=True, bind_devices=True, client_set={"calls": True, "streams": 0}, net_dns_off=True, dtls_check=True, dtls_only=False, vk_calls="hashes", prov="dion", restart=1700000000, **ar8),
+                 "csqtt4": mk8("csqtt4", 56026, fork="mrtt", line="mrtt", mrtt_calls={"def": "server", "except": [{"who": {"users": ["u1"]}, "calls": "own"}]}, **ar8),
+                 "csqtt5": dict(mk8("csqtt5", 56028, line="2.5"), stopped=True)}
+        nd = P3.nodes(); nd[N8]["csqtt"] = recs8
+        json.dump(nd, open(os.path.join(P3.state, "nodes.json"), "w"))
+        dev8 = lambda i, *ifs: {"id": i, "user_id": "u1", "title": i, "pubkey": "", "psk": "", "overrides": {}, "created_at": now, "modified_at": now,
+                                "csqtt_password": "pw-" + i + "-0123456789", "targets": [{"node": N8, "iface": f, "type": "csqtt", "ip": ""} for f in ifs]}
+        json.dump({"users": {"u1": {"id": "u1", "name": "Ann", "created_at": now, "modified_at": now}}, "groups": {},
+                   "peers": {"only2": dev8("only2", "csqtt2"), "two23": dev8("two23", "csqtt2", "csqtt3"), "only3": dev8("only3", "csqtt3")}},
+                  open(os.path.join(P3.state, "users.json"), "w"))
+        rows8 = lambda *ifs: [{"iface": i, "service": "s", "active": "active", "listen": recs8[i]["listen"], "tun_addr": recs8[i]["tun_addr"], "kind": "csqtt", "fork": recs8[i]["fork"],
+                               "version": "2.6.0", "line": recs8[i].get("line") or "2.1", "stopped": False} for i in ifs]
+        lines8 = ["2.1", "2.5", "mrtt"]
+        P3.sync(NT8, csqtt=rows8("csqtt1", "csqtt2", "csqtt3", "csqtt4"), csqtt_lines=lines8)
+        act = lambda i, a, n=None, tok=None: P3.app("POST", "nodes/%s/csqtt/%s/%s" % (n or N8, i, a), {}, tok or T3)
+        view8 = lambda: {s["iface"]: s.get("devices") for s in (P3.app("GET", "nodes/" + N8, token=T3)[1].get("data") or {}).get("servers") or []}
+        check("[8] the node's view counts each server's devices (what a delete takes; an app reads there that this panel has restart and delete)",
+              view8() == {"csqtt1": 0, "csqtt2": 2, "csqtt3": 2, "csqtt4": 0, "csqtt5": 0}, view8())
+        # the door's own list of what it stores, read from its source: a setting added there and missing here would go unproved
+        door8 = SRC["PANEL"].split('path == "/api/csqtt/set":', 1)[1].split('path == "/api/container/adopt":', 1)[0]
+        stored8 = set(re.findall(r'inst\["(\w+)"\]\s*=', door8)) | set(re.findall(r'rec\["(\w+)"\]\s*=', SRC["PANEL"].split("\ndef _apply_egress_mode(", 1)[1].split("\ndef ", 1)[0])) - {"p2p"}
+        before = P3.nodes()
+        res8 = [act(i, "restart") for i in ("csqtt1", "csqtt2", "csqtt3", "csqtt4")]
+        after = P3.nodes()
+        marks = {i: after[N8]["csqtt"][i].get("restart") for i in ("csqtt1", "csqtt2", "csqtt3", "csqtt4")}
+        bare = lambda d: {n: ({**r, "csqtt": {i: {k: v for k, v in c.items() if k != "restart"} for i, c in (r.get("csqtt") or {}).items()}}) for n, r in d.items()}
+        check("[8] a restart moves the restart mark and nothing else: every setting of a 2.1, a 2.5, a 2.6 and an MRTT server byte for byte (all %d the door stores)" % len(stored8),
+              all(r[0] == 200 for r in res8) and all((m or 0) >= now for m in marks.values()) and json.dumps(bare(before)) == json.dumps(bare(after))
+              and len(stored8) > 10 and stored8 <= set().union(*map(set, recs8.values())),
+              (res8, marks, sorted(stored8 - set().union(*map(set, recs8.values()))), [i for i in recs8 if bare(before)[N8]["csqtt"][i] != bare(after)[N8]["csqtt"].get(i)]))
+        rep = P3.sync(NT8, csqtt=rows8("csqtt1", "csqtt2", "csqtt3", "csqtt4"), csqtt_lines=lines8)
+        rep = rep.get("data") or rep
+        check("[8] …the answer is {iface, online}, and the node's next sync carries the mark", res8[1][1].get("data") == {"iface": "csqtt2", "online": True}
+              and marks["csqtt2"] and (rep.get("csqtt") or {}).get("csqtt2", {}).get("restart") == marks["csqtt2"] and not rep.get("csqtt_remove"), (res8[1], sorted(rep)[:40]))
+        keep8 = open(os.path.join(P3.state, "nodes.json")).read()
+        s5 = act("csqtt5", "restart")
+        check("[8] a stopped server is not restarted: 409 stopped, its record as it was", s5[0] == 409 and s5[1].get("code") == "stopped"
+              and open(os.path.join(P3.state, "nodes.json")).read() == keep8, s5)
+        r404 = [act("csqtt9", "restart"), act("csqtt9", "delete"), act("csqtt1", "restart", n="nope"), act("csqtt1", "delete", n="nope")]
+        check("[8] an unknown server or node: 404 not_found — a restart makes no server", all(s == 404 and o.get("code") == "not_found" for s, o in r404)
+              and open(os.path.join(P3.state, "nodes.json")).read() == keep8, r404)
+        nd = json.loads(keep8)
+        nd["mirror01"] = {"id": "mirror01", "name": "mirror", "links": {}, "ifaces": {}, "failover_of": N8, "kind": "bare", "csqtt": {"csqtt2": dict(recs8["csqtt2"])}}
+        json.dump(nd, open(os.path.join(P3.state, "nodes.json"), "w"))
+        fo8 = [act("csqtt2", a, n="mirror01") for a in ("restart", "delete")]
+        fo_kept = "csqtt2" in P3.nodes()["mirror01"]["csqtt"]
+        open(os.path.join(P3.state, "nodes.json"), "w").write(keep8)
+        # the title (1.8.14): the app's name field — the panel's text, on any server, and nothing else moves
+        json.dump(nd, open(os.path.join(P3.state, "nodes.json"), "w"))
+        ttl = lambda i, t, n=None, tok=None: P3.app("POST", "nodes/%s/csqtt/%s/title" % (n or N8, i), {"title": t}, tok or T3)
+        b9 = P3.nodes()
+        r9 = [ttl("csqtt1", " Да\nча "), ttl("csqtt2", "x" * 80), ttl("csqtt3", ""), ttl("csqtt4", "MRTT"), ttl("csqtt5", "off")]
+        a9, want9 = P3.nodes(), {"csqtt1": "Дача", "csqtt2": "x" * 60, "csqtt3": "", "csqtt4": "MRTT", "csqtt5": "off"}
+        bare9 = lambda d: {n: ({**r, "csqtt": {i: {k: v for k, v in c.items() if k != "title"} for i, c in (r.get("csqtt") or {}).items()}}) for n, r in d.items()}
+        check("[8] a title is set on any server, a stopped one too, cut to 60 characters and with no control characters, and \"\" takes it away",
+              [(s, o.get("data")) for s, o in r9] == [(200, {"iface": i, "title": t}) for i, t in want9.items()]
+              and {i: a9[N8]["csqtt"][i].get("title") for i in want9} == want9, (r9, {i: c.get("title") for i, c in a9[N8]["csqtt"].items()}))
+        check("[8] …nothing else moves, the restart mark included: the server is not restarted for it", json.dumps(bare9(b9)) == json.dumps(bare9(a9)),
+              [i for i in want9 if bare9(b9)[N8]["csqtt"][i] != bare9(a9)[N8]["csqtt"].get(i)])
+        v9 = {s["iface"]: s.get("title") for s in (P3.app("GET", "nodes/" + N8, token=T3)[1].get("data") or {}).get("servers") or []}
+        check("[8] …the node's view names every server's title, \"\" when it has none", v9 == want9, v9)
+        b9 = open(os.path.join(P3.state, "nodes.json")).read()
+        n9 = [ttl("csqtt9", "x"), ttl("csqtt1", "x", n="nope"), ttl("csqtt1", None), ttl("csqtt1", 5), ttl("csqtt2", "x", n="mirror01"), ttl("csqtt1", "x", tok="swgat_" + "0" * 48)]
+        check("[8] …an unknown server or node 404, no text 400 by its field, a failover node 409, no access 401 — and no write",
+              [s for s, _ in n9] == [404, 404, 400, 400, 409, 401] and n9[2][1].get("field") == n9[3][1].get("field") == "title"
+              and n9[4][1].get("code") == "failover_read_only" and open(os.path.join(P3.state, "nodes.json")).read() == b9, n9)
+        c9 = P3.app("POST", "nodes/%s/csqtt" % N8, {"iface": "csqtt6", "host": "203.0.113.9", "port": 56050, "subnet": "10.60.0.0/24", "title": " Family\t"}, T3)
+        check("[8] …a server created with a title has it from the start", c9[0] == 200 and (c9[1].get("data") or {}).get("title") == "Family"
+              and (P3.nodes()[N8]["csqtt"].get("csqtt6") or {}).get("title") == "Family", c9)
+        open(os.path.join(P3.state, "nodes.json"), "w").write(keep8)
+        check("[8] a failover node: both refused as the panel's doors refuse them", all(s == 409 and o.get("code") == "failover_read_only" for s, o in fo8) and fo_kept, fo8)
+        # a delete: this server and its devices, nothing else — on a node the panel does not hear from now
+        P3.stop()
+        for f in os.listdir(P3.stats):               # its mirror of the node's report too: a start reads the node's last sync from it
+            os.remove(os.path.join(P3.stats, f))
+        P3.start()
+        d8 = act("csqtt2", "delete")
+        ros8, n8 = P3.roster(), P3.nodes()[N8]
+        check("[8] a delete drops exactly this server: the others as they were, a device with another server keeps that one, users stay",
+              d8[0] == 200 and {i: c for i, c in n8["csqtt"].items()} == {i: c for i, c in after[N8]["csqtt"].items() if i != "csqtt2"}
+              and sorted(ros8["peers"]) == ["only3", "two23"] and [t["iface"] for t in ros8["peers"]["two23"]["targets"]] == ["csqtt3"]
+              and [t["iface"] for t in ros8["peers"]["only3"]["targets"]] == ["csqtt3"] and sorted(ros8["users"]) == ["u1"], (d8, sorted(n8["csqtt"]), ros8["peers"]))
+        check("[8] …with the node offline the answer says so", d8[1].get("data") == {"iface": "csqtt2", "online": False}, d8)
+        again = act("csqtt2", "delete")
+        rep = P3.sync(NT8, csqtt=rows8("csqtt1", "csqtt2", "csqtt3", "csqtt4"), csqtt_lines=lines8)
+        rep = rep.get("data") or rep
+        check("[8] …the node is told to remove it at its next sync, and the same delete again is 404 not_found", rep.get("csqtt_remove") == ["csqtt2"]
+              and again[0] == 404 and again[1].get("code") == "not_found", (rep.get("csqtt_remove"), again))
+        ev8 = [(e.get("verb"), e.get("name"), e.get("by")) for e in P3.events()]
+        check("[8] …and the event log names the app on both", ("Set csqtt instance", "csqtt3", "Pixel 9") in ev8 and ("Removed csqtt instance", "csqtt2", "Pixel 9") in ev8, ev8[:12])
+        no8 = [P3.app("POST", "nodes/%s/csqtt/csqtt3/%s" % (N8, a), {}, k)[0] for a in ("restart", "delete") for k in (None, "swgat_" + "0" * 48)]
+        check("[8] …with no token or a wrong one: 401, the server still there", no8 == [401] * 4 and "csqtt3" in P3.nodes()[N8]["csqtt"], no8)
+    finally:
+        P3.stop()
+
     # ── [6] the tool and its packaging ───────────────────────────────────────────────────────────────────────
     print("\n[6] swg-app-code")
     empty = os.path.join(TMP, "no-state"); os.makedirs(empty)
@@ -960,7 +1099,8 @@ try:
           "panel_settings": M.load_panel_settings(psp), "panel_settings_path": psp, "node_snaps": {}, "node_seen": {}, "session_secret": b"s" * 32}
     M.Handler.deps = D7
     six7 = [("GET", "nodes/n1", None), ("GET", "nodes", {"key": ["0" * 64]}), ("GET", "nodes/n1/csqtt/defaults", None), ("POST", "nodes", {"name": "x", "vps": "vps-00000000000x"}),
-            ("POST", "nodes/n1/delete", {}), ("POST", "nodes/n1/csqtt", {"iface": "csqtt1"}), ("POST", "nodes/n1/csqtt/csqtt1/device", {"label": "x"})]
+            ("POST", "nodes/n1/delete", {}), ("POST", "nodes/n1/csqtt", {"iface": "csqtt1"}), ("POST", "nodes/n1/csqtt/csqtt1/device", {"label": "x"}),
+            ("POST", "nodes/n1/csqtt/csqtt1/restart", {}), ("POST", "nodes/n1/csqtt/csqtt1/delete", {})]
     by_self = [M.app_api(m, p, (d if m == "GET" and d else {}), (d if m == "POST" else {}), D7, t)[0] for m, p, d in six7 for t in ("", "swgat_" + "0" * 48, R_TOK)]
     check("[7] app_api by itself (as under the lock) refuses no token, a wrong one and a read-only one on each of the six: 401", by_self == [401] * len(by_self) and M.app_api("POST", "nodes/n1/delete", {}, {}, D7, A_TOK)[0] == 403, by_self)
 

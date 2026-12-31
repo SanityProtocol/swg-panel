@@ -18,7 +18,7 @@
 import { tkey, seen, fmtBytes, isMobile } from "./util.js";
 import { lossColor, lossColorMesh } from "./charts.js";
 import { Store, api, bus, isCustomKey, customKeyWindow, useStore } from "./store.js";
-import { ifaceIsAwg, ifaceMatch, ifaceIsAll, nodeStale, tgtXfer, tgtSeenAge,
+import { ifaceIsAwg, ifaceMatch, ifaceIsAll, nodeStale, eitherWork, tgtXfer, tgtSeenAge,
          isWdttName, isCsqttName, isSelfContainedName, foCountsOf, foSrcOf } from "./model.js";
 import { go } from "./router.js";
 import { statusLabel, Popover, Ic, Tag, toast, inProc, setPendingSection, Sheet, closeModal, openChildOrRoot } from "./ui.js";
@@ -154,7 +154,7 @@ export function ifaceFilterOptions(names, allVal) {
 const _ipKey = ip => String(ip || "").split(/[./]/).map(n => String((+n) || 0).padStart(3, "0")).join(".");
 // status order for the clickable "Status" column — online FIRST (STATUS_RANK ranks ready above online, which is
 // right for the Peers-screen default grouping but backwards for an order-by; here online is the top of the sort).
-export const PEER_STATUS_RANK = { online: 10, faulty: 9, ready: 8, expiring: 8, blocked: 7, partial: 6, pending: 5, creating: 5, rotating: 5, restoring: 4, unassigned: 3, unknown: 2, dangling: 1, broken: 1, blocking: 0, disabled: 0, expired: 0 };
+export const PEER_STATUS_RANK = { online: 10, faulty: 9, ready: 8, expiring: 8, blocked: 7, partial: 6, pending: 5, creating: 5, rotating: 5, restoring: 4, unassigned: 3, unknown: 2, working: 2, dangling: 1, broken: 1, blocking: 0, disabled: 0, expired: 0 };
 export const PEER_SORT = {
   status: ({ p, t }) => PEER_STATUS_RANK[t.status || p.status] || 0,
   server: ({ t }) => Store.nodeName(t.node).toLowerCase() + "|" + t.iface,
@@ -276,9 +276,10 @@ export function userStatTag(user, live) {
 export function userStats(uid) {
   let rx = 0, tx = 0, rxb = 0, txb = 0, last = null;
   for (const p of Store.peersByUser(uid)) for (const t of p.targets) {
+    const a = tgtSeenAge(t);   // the freshest of the user's devices, whatever their kind — the device rows' own reader
+    if (a != null) last = (last == null) ? a : Math.min(last, a);
     const o = tgtXfer(t); if (!o) continue;
     rx += o.rx_speed || 0; tx += o.tx_speed || 0; rxb += o.rx_bytes || 0; txb += o.tx_bytes || 0;
-    if (o.handshake_age != null) last = (last == null) ? o.handshake_age : Math.min(last, o.handshake_age);
   }
   return { rx, tx, rxb, txb, last };
 }
@@ -1073,7 +1074,9 @@ export function selfStreams(kind, node, row, conn) {
     if (_isCount(n) && n > 0) by.set(pw, n);
   }
   return joinStreams(conn, total, by, r => { const p = idx.id.get(r.pid); return (p && p[key]) || null; },
-    pw => { const p = idx[kind].get(pw); return p ? { p, ip: (pws[pw] || {}).ip } : null; }, false);
+    // a device cut off (blocked, its date passed, its volume used up) is not named: amurcanov's and ildarmaga's servers hold
+    // its streams, which carry nothing, until its app stops — a row with its name would read as a block that did not work
+    pw => { const p = idx[kind].get(pw); return p && !p.disabled && !p.expired ? { p, ip: (pws[pw] || {}).ip } : null; }, false);
 }
 // A hackdiaz proxy, from its own row: `streams_by` {device address | "other": live sessions}, read by the node from the proxy's
 // log lines. A device is found by its address on the interface the proxy forwards to (`iface`) — the address its link's client
@@ -1141,6 +1144,8 @@ export function meshHealth(nodeId) {
     // can be asserted up: the surviving end's handshake age lags up to 180s behind the peer actually going away —
     // which showed an offline node ↓1/1 AND its still-online peer ↑1/1 to a node that's already gone. Zero both.
     const linkDown = nodeStale(nodeId) || nodeStale(peer);
+    // …and with either end being worked on, what is not up is on its way back
+    const coming = eitherWork(nodeId, peer), say = s => coming && s === "down" ? "connecting" : s;
     // Leg quality as measured FROM THIS NODE (the node probes its own links). A handshake says the link is
     // up; this says whether it carries traffic well — 0.4% loss caps a single cascaded TCP flow at a few
     // Mbit/s while the same link moves hundreds in the other direction.
@@ -1149,9 +1154,9 @@ export function meshHealth(nodeId) {
     // coming IN to this node" is a question only the other end can answer. The inbound bubble asks exactly
     // that, and showing our own outbound figure there would answer a different question with a straight face.
     const plink = (((Store.describe || {})[peer] || {})[pmp.iface] || {}).link || null;
-    return { peer, link, plink,
-      out: linkDown ? "down" : stat(nodeId, iface, reprovisioning),
-      in:  linkDown ? "down" : stat(peer, pmp.iface, pmp.reprovisioning) };
+    return { peer, link, plink, coming,
+      out: say(linkDown ? "down" : stat(nodeId, iface, reprovisioning)),
+      in:  say(linkDown ? "down" : stat(peer, pmp.iface, pmp.reprovisioning)) };
   });
   return { peers, total: peers.length,
     okIn: peers.filter(p => p.in === "up").length, okOut: peers.filter(p => p.out === "up").length };
@@ -1177,7 +1182,9 @@ export function MeshStat({ nodeId, mode, rows }) {
   const h = meshHealth(nodeId);
   if (!h.total) return null;
   // all-up → the arrow's colour (inbound green · outbound blue) · none up → red · partial → orange
-  const num = (ok, dir) => html`<b class=${"mh-num " + (mode === "in" ? "mh-num-hdr " : "") + (ok >= h.total ? dir : ok === 0 ? "mhn-bad" : "mhn-warn")}>${ok}/${h.total}</b>`;
+  // …and no alarm colour while every link that is not up belongs to a server being worked on
+  const waits = way => h.peers.every(p => p[way] === "up" || p.coming);
+  const num = (ok, dir) => html`<b class=${"mh-num " + (mode === "in" ? "mh-num-hdr " : "") + (ok >= h.total ? dir : waits(dir === "mhn-down" ? "in" : "out") ? "" : ok === 0 ? "mhn-bad" : "mhn-warn")}>${ok}/${h.total}</b>`;
   const ordered = (Store.nodes || []).filter(n => h.peers.some(p => p.peer === n.id));
   // The loss COLUMN exists only when some leg actually has loss — otherwise a healthy fleet pays for an
   // empty gutter on every row. Layout stays stable while it is there, so a value appearing does not shift
@@ -1687,8 +1694,8 @@ export function evItem(e) {
 }
 export function evAction(e) {
   const v = (e.verb || "").toLowerCase();
-  if (/\b(deleted|removed|deleting|uninstalled|flagged)\b/.test(v)) return "Removed";
-  if (/\b(created|enrolled|installing|creating|onboarding|added|linked|adopted)\b/.test(v)) return "Added";
+  if (/\b(deleted|removed|deleting|uninstalled|flagged)\b|^closed a port$/.test(v)) return "Removed";
+  if (/\b(created|enrolled|installing|creating|onboarding|added|linked|adopted)\b|^opened a port$/.test(v)) return "Added";
   return "Changed";
 }
 // Where a feed/grid row navigates. Returns {href} for a plain link, {href,on} for a scripted reveal
@@ -1842,6 +1849,9 @@ export function serviceIssues() {
   out.sort((a, b) => (b.sev === "critical") - (a.sev === "critical"));
   return out;
 }
+// One of the panel's own services would not start again after a reboot, or there is no reading now: no advice to restart the
+// server then (ui.js RestartLine). The service's own line says what to repair first.
+export const bootUnsure = () => Store.servicesHeld || serviceIssues().some(i => i.kind === "disabled");
 // Per-incident "Silence" — a localStorage set of "<id>:<kind>" keys the operator has hushed. Only the
 // on-load MODAL respects it; the needs-attention ROW always shows. Auto-pruned to currently-live incidents,
 // so a service that recovers then breaks again re-alerts.

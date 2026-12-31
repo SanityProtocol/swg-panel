@@ -44,6 +44,8 @@ for n in ast.parse(open(sys.argv[1], encoding="utf-8").read()).body:
         out[n.targets[0].id] = {k: v[0] for k, v in ast.literal_eval(n.value).items()}
     if isinstance(n, ast.Assign) and len(n.targets) == 1 and getattr(n.targets[0], "id", "") == "BLOCK_PROVIDER_LISTS":
         out["LISTS"] = [list(v[:2]) for l in ast.literal_eval(n.value).values() for v in l.values()]
+    if isinstance(n, ast.Assign) and len(n.targets) == 1 and getattr(n.targets[0], "id", "") == "BLOCK_PROVIDERS":
+        out["NOTES"] = [v["note"] for v in ast.literal_eval(n.value).values()]
 print(json.dumps(out))`;
 const r = spawnSync("python3", ["-c", py, path.join(ROOT, "swg-panel-server")], { encoding: "utf8" });
 const srv = r.status === 0 ? JSON.parse(r.stdout) : {};
@@ -111,18 +113,20 @@ const KEEP = new Set(["Pro", "Light", "Lite", "Xtra", "Big", "Small", "Unified",
                       "Threat Intelligence Feed", "DShield", "Spamhaus DROP", "TikTok", "Facebook", "YouTube"]);
 const lists = srv.LISTS || [];
 const lnames = [...new Set(lists.map(l => l[0]))], ldescs = [...new Set(lists.map(l => l[1]))];
-check("the server's provider lists are read (51 lists)", lists.length === 51, lists.length);
+check("the server's provider lists are read (49 lists)", lists.length === 49, lists.length);
 const ru = t => /[\u0400-\u04FF]/.test(t);
 const untranslatedD = ldescs.filter(d => !ru(blistText(d)));
 check(`every list description reads in Russian (${ldescs.length})`, !untranslatedD.length, untranslatedD);
 const badN = lnames.filter(n => KEEP.has(n) ? blistText(n) !== n : !ru(blistText(n)));
 check(`every list name that describes content reads in Russian, an edition or brand name as published (${lnames.length})`, !badN.length,
       badN.map(n => n + " → " + blistText(n)));
+const badNotes = (srv.NOTES || []).filter(n => !ru(I.T(n)));
+check("every provider's note reads in Russian (11)", (srv.NOTES || []).length === 11 && !badNotes.length, badNotes);
 check("a list called \"Light\" is not the theme's «Светлая»", blistText("Light") === "Light", blistText("Light"));
 check("every kept name is still one the server has", [...KEEP].every(n => lnames.includes(n)), [...KEEP].filter(n => !lnames.includes(n)));
 const lblock = (rsrc.split("export const blistText = s => (")[1] || "").split("}))[s] || s;")[0] || "";
 const lentries = [...lblock.matchAll(/"((?:[^"\\]|\\.)+)":\s*T\("blist\|((?:[^"\\]|\\.)+)"\),/g)].map(m => [m[1], m[2]]);
-check("the list map is read (69 entries)", lentries.length === 69, lentries.length);
+check("the list map is read (67 entries)", lentries.length === 67, lentries.length);
 check("each list entry looks itself up", lentries.every(([k, t]) => k === t), lentries.filter(([k, t]) => k !== t));
 check("the list map holds nothing the server dropped", lentries.every(([k]) => lnames.includes(k) || ldescs.includes(k)),
       lentries.filter(([k]) => !lnames.includes(k) && !ldescs.includes(k)).map(([k]) => k));

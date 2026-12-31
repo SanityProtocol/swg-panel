@@ -2,12 +2,12 @@
 """Self-test — TARVIS 22 on the panel (1.8.12 item 30, card tarvis-22).
 
 Ivan4537's WDTT-Plus app is shown as «TARVIS» since its v21 (the repository, the package and the fork id `wdttplus` are
-unchanged). Its servers run our build 22-1 of the v22 server; from v22 the app starts in VK Teams mode, where a link's VK
+unchanged). Its servers run our builds of the v22 server (22-1, 22-2); from v22 the app starts in VK Teams mode, where a link's VK
 hashes are ignored, so its links no longer warn about a missing VK call link — but only for the app release handed out:
 a server still on 20-1 hands out the v20 app (its sub page pins the server's own release).
 
   [1] catalog  the client's and the server's shown name is TARVIS; the id, owner and repository are kept; WDTT_BUILDS
-               names 22-1 first and keeps 20-1 as the rollback target; KEYLESS_SHARE_BUILDS lists 22-1; a 22-1
+               names 22-2 first and keeps 22-1 and 20-1 as the rollback targets; KEYLESS_SHARE_BUILDS lists 22-1; a 22-1
                server's app pin is the v22 release
   [2] release  upstream publishes windows-vNN.0.0 beside vNN at the same commit date; the Android lookup, with the
                catalog's tag_re, takes vNN and its universal APK even when the Windows release is listed first
@@ -30,7 +30,7 @@ SERVER = os.environ.get("SWG_PANEL_SERVER") or os.path.join(ROOT, "swg-panel-ser
 
 PLANTS = {   # name: (file, section(s), anchor, replacement)
     "oldname": ("p", "[1]", '"wdttplus":    {"name": "TARVIS",', '"wdttplus":    {"name": "WDTT-Plus",'),
-    "nobuild": ("p", "[1]", '    "wdttplus":  [("22-1",     "wdtt-wdttplus-22-1"),      ', '    "wdttplus":  ['),
+    "nobuild": ("p", "[1]", '("22-3",     "wdtt-wdttplus-22-3"),      ', ''),
     "notagre": ("p", "[2]", '"autostart": True, "tag_re": r"^v\\d+$", "package": "com.wdtt.plus"},', '"autostart": True, "package": "com.wdtt.plus"},'),
     "dotted": ("t", "[3]", 'var tv = /^(?:windows-)?v?(\\d+)/.exec(String(w.version || "").trim());',
                'var tv = /^(?:windows-)?v?(\\d+)\\.(\\d+)/.exec(String(w.version || "").trim());'),   # qWDTT's parse: a TARVIS version has no dot
@@ -93,8 +93,8 @@ try:
           and ((cl.get("platforms") or {}).get("android") or {}).get("github") == "https://github.com/Ivan4537/WDTT-Plus/releases",
           (sv.get("product"), sv.get("label"), sv.get("owner")))
     b = P.WDTT_BUILDS.get("wdttplus") or []
-    check("WDTT_BUILDS: 22-1 first (wdtt-wdttplus-22-1), 20-1 next as its rollback target",
-          b[:2] == [("22-1", "wdtt-wdttplus-22-1"), ("20-1", "wdtt-wdttplus-20-1")], b[:3])
+    check("WDTT_BUILDS: 22-3 first (22-2 + networks.json, card 16), then 22-2, 22-1 and 20-1 as the rollback targets",
+          b[:4] == [("22-3", "wdtt-wdttplus-22-3"), ("22-2", "wdtt-wdttplus-22-2"), ("22-1", "wdtt-wdttplus-22-1"), ("20-1", "wdtt-wdttplus-20-1")], b[:4])
     check("KEYLESS_SHARE_BUILDS lists 22-1 for the WireGuard side", "22-1" in ((P.KEYLESS_SHARE_BUILDS.get("wdttplus") or {}).get("wg") or ()),
           P.KEYLESS_SHARE_BUILDS.get("wdttplus"))
     check("a 22-1 server's app pin names the v22 release", "v22" in P._pin_tags("22-1"), P._pin_tags("22-1"))

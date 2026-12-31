@@ -9,7 +9,7 @@ The fix puts each client subnet `main` routes into every table serving a client 
       csqtt instance — and nothing else: not a mesh link, not a network carried on a client interface, not a subnet
       whose device `main` does not route right now.
   [2] the rebuild installs them into the forward, smart and kill-switch tables, never an exit table, and even when the
-      node carries no networks — but never one spelled like another node's exit subnet (it would take that route over).
+      node carries no networks — and another node's exit subnet stands in a table read before all of these, which none of them touches.
   [3] ⚠️ every route installed into a band table is SIGNED. `_cascade_live_sig` reads every route in those tables; one
       the want-set lacks is drift for ever — the whole band flushed and rebuilt on every sync.
   [4] a node with no forward/smart/kill-switch table does not read them at all.
@@ -141,15 +141,15 @@ for tbl, what in ((T, "forward"), (TS, "smart"), (TK, "kill-switch")):
           and ["ip", "route", "replace", "10.28.0.0/24", "dev", "wg9", "table", str(tbl)] in routes, routes)
 check("the exit table gets no local route",
       not any(c[-1] == str(TX) and c[3] in ("10.8.0.0/24", "10.28.0.0/24") for c in routes), routes)
-check("a local subnet spelled like another node's exit subnet is never installed (the exit route stays alone)",
-      [c for c in routes if c[3] == "10.30.0.0/24"] == [["ip", "route", "replace", "10.30.0.0/24", "dev", "swg_cd34",
-                                                         "table", str(TX)]], [c for c in routes if c[3] == "10.30.0.0/24"])
+check("another node's exit subnet has its one route in the common table, and nothing local goes there",
+      [c for c in routes if c[-1] == str(N.BACK_RT)] == [["ip", "route", "replace", "10.30.0.0/24", "dev", "swg_cd34",
+                                                          "table", str(N.BACK_RT)]], [c for c in routes if c[-1] == str(N.BACK_RT)])
 idx_def = next((i for i, c in enumerate(CALLS) if c[:4] == ["ip", "route", "replace", "default"] and c[-1] == str(T)), None)
 check("the forward table's default is still there beside them", idx_def is not None)
 
 print("\n[3] every route installed into a band table is signed — no rebuild on every sync")
 sig = SIGS[-1] if SIGS else set()
-unsigned = [c for c in routes if c[3] != "default" and c[4:5] == ["dev"]         # `<prefix> dev <d> table T` routes
+unsigned = [c for c in routes if c[3] != "default" and c[4:5] == ["dev"] and c[-1] != str(N.BACK_RT)         # `<prefix> dev <d> table T` routes
             and "T|%s|%s|%s|" % (c[-1], N._net_kernel_dst(c[3]), c[5]) not in sig]
 check("installed ⇒ signed", SIGS and not unsigned, unsigned)
 signed_local = sorted(t for t in sig if t.startswith("T|") and t.split("|")[2] in ("10.8.0.0/24", "10.28.0.0/24"))

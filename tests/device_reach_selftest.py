@@ -383,7 +383,7 @@ print("\n[8] the sync loop, the routing pass, the snapshot")
 SRC = open(NODED, encoding="utf-8").read()
 i_cq = SRC.find("cq = reconcile_csqtt(reply.get(\"csqtt\")")
 i_dr = SRC.find("reconcile_dev_reach(node_cfg, reply.get(\"dev_reach\"), _dar)")
-i_rc = SRC.find("r = reconcile(node_cfg, reconcile_net_share(")
+i_rc = SRC.find("r = reconcile(node_cfg, _nacl")
 check("protected after the WDTT/csqtt records, before the peer write", 0 < i_cq < i_dr < i_rc, (i_cq, i_dr, i_rc))
 check("…inside a guard, so a fault never stops the peer write",
       re.search(r"try:\s+reconcile_dev_reach\(node_cfg, reply\.get\(\"dev_reach\"\), _dar\)\s+except Exception", SRC) is not None)
@@ -577,7 +577,7 @@ _h1 = _psrc.find("_dreach = dev_reach_for_node(", _h0)
 _handler = _psrc[_h0:_h1] if 0 < _h0 < _h1 else ""
 check("the networks are computed once for both passes, only when one needs them",
       _handler.count("node_networks(") == 1
-      and '_carry = node_networks(roster, _rid, snap)["carry"] if (_share_any or (_routes_any and _dr_on)) else {}' in _handler
+      and '_carry = node_networks(roster, _rid, snap)["carry"] if (_share_any or (_routes_any and _dr_on) or _keyless_nets) else {}' in _handler
       and "net_share_for_node(roster, _rid, _carry, snap)" in _handler, (_h0, _h1))
 
 print("\n[12] P2 fixes (§11.2)")

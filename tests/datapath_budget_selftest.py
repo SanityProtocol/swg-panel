@@ -35,8 +35,8 @@ packets a second, lives only in the rule, and multiplies each DELTA a reader tak
       forwarded packet (IPv4 and IPv6, under every mark) decided as by 1.8.11; an older forward under this node's own render
       rebuilt once, a rule lost from outside rebuilt, an interface named `wg-drop` no rebuild a pass, the downgrade clean.
       swg_mech and swg_doh: one head set of every subnet, then an IPv6 return, ahead of rules that each open with a subnet
-      inside the head, the rest the node before's own (swg_doh: the same matches, `fib` behind the port test); the update
-      and the downgrade rebuild each once
+      inside the head, the rest the node before's own but for `ip protocol` in the port sets (swg_doh: the same matches,
+      `fib` behind the port test); the update and the downgrade rebuild each once
   [12] prerouting, IPv6: `meta nfproto ipv6 return` right after the dispatch's head (`ip saddr` never holds for IPv6, so
       the head could not return it and it read every goto): the same rules with 2 subnets and 10, accepted unmarked; DP2a's
       layout without it, or one lost from outside, rebuilt once; one subnet's single chain needs none. [9] and [10] compare
@@ -1093,8 +1093,11 @@ for tname, call, subs in (("swg_mech", mech11, sorted(MECH11)), ("swg_doh", doh1
         _, res_b, txt_b = table11(H, table, call, "geo11tb")
         b = pre_rules(txt_b)
         if tname == "swg_mech":
-            check("swg_mech: …and apart from those two lines, the table is the node before's, byte for byte (%d rules after them)" % len(b),
-                  txt_c.replace("    " + head + "\n", "", 1).replace("    meta nfproto ipv6 return\n", "", 1) == txt_b, (c[2:4], b[:2]))
+            was = "meta l4proto . th dport"                        # 1.8.14: an old nft on a new kernel refused these words, and the table
+            check("swg_mech: …and apart from those two lines and `ip protocol` for `meta l4proto` beside a port, the table is the node before's, "
+                  "byte for byte (%d rules after them)" % len(b), was in txt_b and was not in txt_c
+                  and txt_c.replace("    " + head + "\n", "", 1).replace("    meta nfproto ipv6 return\n", "", 1)
+                  == txt_b.replace(was, "ip protocol . th dport"), (c[2:4], b[:2]))
         else:
             cc, bb = [clauses(t) for t in c[2:]], [clauses(t) for t in b]
             check("swg_doh: …and every rule after those is the node before's, rule for rule: the same matches, the same statements (%d)" % len(b),

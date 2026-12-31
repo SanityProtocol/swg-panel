@@ -11,30 +11,31 @@
  */
 
 import { T, Trich, Tsplit, plural, pluralWord, srvText, fmtNum } from "./i18n.js";
-import { esc, tkey, seen, dur, ago, fmtBytes, ipOf, ipChoices, portOf, listenAddr, ipPickerVal, V, agoAge, isMobile } from "./util.js";
+import { esc, tkey, seen, dur, ago, fmtBytes, ipOf, ipChoices, portOf, listenAddr, ipPickerVal, HOST_AUTO, V, agoAge, isMobile } from "./util.js";
 import { Store, api, bus, useStore } from "./store.js";
 import { go } from "./router.js";
 import { pickThemed, toThemed, IFACE_COLOR_DEFAULTS } from "./theme.js";
 import {
   kindOf, iTypeOf, targetType, nodeStale, ifaceNotUp, wdttOn, ghostIface, ghostPeers, turnProxiesFor,
   suggestIface, suggestSubnet, suggestPort, portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr,
-  cidrNet, nextWdttName, nextCsqttName, ifaceIsAwg, candDialPort, turnIfaceNameError, awgDict3, awgGen, awg3Cls, awg3Tip, tip3, awg31No, foRoWhy, foSrcOf, foCountsOf,
+  cidrNet, nextWdttName, nextCsqttName, ifaceIsAwg, candDialPort, turnIfaceNameError, awgDict3, awgGen, awg3Cls, awg3Tip, tip3, awg31No, foRoWhy, foSrcOf, foCountsOf, tgtIps, eitherWork,
 } from "./model.js";
 import { turnFork, turnColor, turnForkList, forkSupportsAwg, forkOpts, forkLabel, CSQTT_CREATE_LINE } from "./turn-catalog.js";
-import { CsqttGuardFields, csqttCreates26 } from "./csqtt-guard.js";
-import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, useHostOnNode, Popover, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, ConfirmSheet, opTag, procTag, inProc, statusLabel, LogBody, useReorder, GRIP_SVG, orderById, trackIfaceOps, startOrRestartWdtt, startOrRestartCsqtt, ifaceReady, ifaceWasBusy, RowError, goSettings, rowSingle, rowDouble, rowNoSelect, ifopBusy, ifopDone, ifopFail, STATUS_RANK, adoptOrphanPatch, dlul, rateCell, xferCell, typeToConfirm, LIST_PAGE, pageSlice, ListPager, awgSwitchTag, meshGenLabel, meshGenColor } from "./ui.js";
+import { CsqttGuardFields, csqttCreates26, CsqttKeptRows, CsqttAccountsLeft, CsqttOwnerLeft } from "./csqtt-guard.js";
+import { Ic, ICON, Tag, Panel, Badge, StatusTag, CmdErr, Sheet, footRow, secTitle, SearchBox, Switch, Dropdown, Disclosure, autoGrow, IpPicker, NodeIpPick, useHostOnNode, Popover, Portal, toast, copy, mutate, sheetSend, openModal, pushModal, closeModal, closeAllModals, openConfirm, ConfirmSheet, opTag, procTag, inProc, statusLabel, LogBody, useReorder, GRIP_SVG, orderById, trackIfaceOps, startOrRestartWdtt, startOrRestartCsqtt, ifaceReady, ifaceWasBusy, RowError, goSettings, rowSingle, rowDouble, rowNoSelect, ifopBusy, ifopDone, ifopFail, STATUS_RANK, adoptOrphanPatch, dlul, rateCell, xferCell, typeToConfirm, LIST_PAGE, pageSlice, ListPager, awgSwitchTag, meshGenLabel, meshGenColor, workRuns, procLabel, procInClass } from "./ui.js";
 import { RangedHistory, IfaceThroughput, lossColorMesh } from "./charts.js";
 import { AWG_ORDER, SubAutoNote, ensureVaultUnlocked, ivkResealForNode, subSKCached, subFeatureOn } from "./crypto.js";
 import { EgressPicker, NatSourcePick, natPinApplies, egressInit, egressSaveBlock, egressBody, ifTrafficBadge, BlockTraffic, blockActiveN, RoutingRules, rulesTitle,
          SMART_CAT_LABEL, defaultBlockFor, loadBlockCatalog, reportDropped, rulesSummary, targetLabel } from "./routing.js";
+import { exitGroup, exitPeersNow } from "./exitgroups.js";
 import { rulesToRows } from "./rulerows.js";
 import { MIMIC_KEYS, MIMIC_PRESETS, MIMIC_BUILTIN_SIZE, mimicOf, mimicCheck, awgFieldCheck, mimicRender, mimicLines, mimicFill, mimicAfter } from "./mimic.js";
 import { orphCount, OnlinePeersTag, foCountTag, peersView, searchMatch, DropsPop, DropsFigure, LossPop, meshHealth, ReachField } from "./views.js";
 import { confirmRestoreInterface, confirmRestoreAllInterfaces, confirmRebuildInterface, brokenIface, openRecreateRekey, fmtDate } from "./peer-actions.js";
 import { TurnProxiesBlock, turnEnabled, WDTT_COLOR, wdttRestoreIdentity, wdttRecreateFresh,
          WdttDeleteSheet, openEditWdtt, CsqttDeleteSheet, openEditCsqtt, ForkTag, shownTitle,
-         enabledTurnForks, useListenState, ListenHint, ListenNotice, ListenOnField, turnDialFallback, CsqttVersionField, CSQTT_DEFAULT_LINE,
-         ServerForkTag, MRTT_DL_BUSY, csqttForkLine, csqttForkOfLine, csqttLineName } from "./turn.js";
+         enabledTurnForks, useListenState, ListenHint, ListenNotice, ListenOnField, turnDialFallback, turnHostInit, turnHostVal, turnAutoLabel, CsqttVersionField, CSQTT_DEFAULT_LINE,
+         ServerForkTag, MRTT_DL_BUSY, fetchOf, FetchNote, nodeErrText, startErr, csqttForkLine, csqttForkOfLine, csqttLineName } from "./turn.js";
 import { PeerGrid, NodeRail } from "./grids.js";
 import { openCreatePeer } from "./sheets-crud.js";
 import { h, Fragment } from "preact";
@@ -364,9 +365,11 @@ export function AdoptCsqttSheet({ node, c }) {
       <div class="ig-item"><span class="ig-l">${T("Found at")}</span><span class="ig-v">${c.config_dir}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Listen")}</span><span class="ig-v">${c.listen || "—"}</span></div>
       <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${c.tun_addr || "—"}</span></div>
-      ${c.line != null ? html`<div class="ig-item"><span class="ig-l">${T("Version")}</span><span class="ig-v">${c.line || html`<span class="faint">${T("value|unknown")}</span>`}</span></div>` : null}
+      ${c.line != null ? html`<div class="ig-item"><span class="ig-l">${T("Version")}</span><span class="ig-v">${(/^\d/.test(c.line) && (/^\d+\.\d+/.exec(c.version || "") || [])[0]) || c.line || html`<span class="faint">${T("value|unknown")}</span>`}</span></div>` : null}
       <div class="ig-item"><span class="ig-l">${T("Devices")}</span><span class="ig-v">${storeGone ? html`<span class="faint">${T("couldn't be read")}</span>` : (n || html`<span class="faint">${T("none found")}</span>`)}</span></div>
+      ${lineBlocked ? null : html`<${CsqttKeptRows} store=${c.store}/>`}
     </div>
+    ${lineBlocked ? null : html`<${CsqttAccountsLeft} store=${c.store}/><${CsqttOwnerLeft} store=${c.store}/>`}
     ${lineUnoffered ? html`<div class="notice warn" style="margin:0 0 14px"><${Ic} i="warn"/><span>${csqttForkOfLine(c.line) !== "csqtt"   // a fork's own line (MRTT): the panel runs it, but only a server it created
       ? T("This server runs {v1}, which can't be taken over: create one from the panel instead.", { v1: csqttLineName(c.line) })
       : T("This server runs csqtt {v1}, which this panel doesn't run: taking it over would cut off its clients.", { v1: (c.version || c.line).slice(0, 16) })}</span></div>` : null}
@@ -674,8 +677,9 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
   const restarting = (nrec.restarting || []).includes(iface);
   const istate = (((Store.stats[node] || {}).interfaces || {})[iface] || {});
   const istopped = !!istate.stopped;   // operator stopped it → a choice, not a failure (no error notice)
-  const idown = !istopped && istate.down;   // genuinely down (failed to come up)
-  const notup = !!idown || istopped;        // either way: offer Start + Edit
+  const work = nrec.work || "";             // its box is being worked on: the page says that, not "down" or "stale"
+  const idown = !istopped && !work && istate.down;   // genuinely down (failed to come up) — the node's reason, so it stays last
+  const notup = !!istate.down || istopped;  // either way: offer Start + Edit
   const op = Store.ifaceOp[node + "|" + iface];   // start/stop/restart lifecycle (busy/ok/fail flash)
   // AmneziaWG params split into the four header columns: J* under Endpoint, S* under Server
   // address, H* under DNS, and I* (+ anything else) under MTU. The 3.x keys are not "anything else" — HeaderProtectionKey
@@ -694,14 +698,14 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
   const ql = q.trim().toLowerCase();
   const ifaceFiltered = !ql ? ifaceRows : ifaceRows.filter(({ p, t }) => {
     const u = p.user_id ? Store.user(p.user_id) : null;
-    return searchMatch((p.title || "") + " " + (p.name || "") + " " + (t.ip || "") + " " + (u ? u.name : ""), ql);
+    return searchMatch((p.title || "") + " " + (p.name || "") + " " + tgtIps(t).join(" ") + " " + (u ? u.name : ""), ql);
   });
 
   return html`<div class="screen">
     <${NodeRail} active=${node}/>
     <div class="crumb"><a href="#/nodes">${T("col|Nodes")}</a><span class="sep">/</span><a href=${"#/node/" + encodeURIComponent(node)}>${dname}</a><span class="sep">/</span><b>${iface}</b></div>
     <div class="detail-head">
-      <div class="title"><h1>${iface}</h1><span class=${"iftype " + type + (type === "awg" && awgDict3(ap) ? " awg3" : "")} ...${tip3(type === "awg" && awgDict3(ap))}>${type}</span>${meta ? awgSwitchTag(node, iface) : null}${missIf ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|missing")}</span>` : ghostIf ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|ghost")}</span>` : istopped ? html`<span class="nstat stopped" title=${T("Stopped by you — Start it whenever you're ready")}><${Ic} i="stop"/> ${T("tag|stopped")}</span>` : idown ? html`<span class="nstat down" style="cursor:pointer" title=${(nrec.cmd_errors || {})[iface] || (T("down on the node — {v1}", { v1: idown }))} onClick=${() => openConfirm({ title: T("Interface down on the node"), log: (nrec.cmd_errors || {})[iface] || (T("down on the node — {v1}", { v1: idown })), confirmLabel: T("Close") })}><${Ic} i="warn"/> ${T("tag|down")}</span>` : live ? html`<span class="reporting">${T("reporting")}</span>` : html`<span class="nstat stale"><${Ic} i="info"/> ${T("stale")}</span>`}<span class="when">${foCountTag(node, iface, "head", foC) || html`<${OnlinePeersTag} nodeId=${node} iface=${iface} total=${peers.length} orphans=${orphCount(node, iface)}/>`}</span></div>
+      <div class="title"><h1>${iface}</h1><span class=${"iftype " + type + (type === "awg" && awgDict3(ap) ? " awg3" : "")} ...${tip3(type === "awg" && awgDict3(ap))}>${type}</span>${meta ? awgSwitchTag(node, iface) : null}${missIf ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|missing")}</span>` : ghostIf ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|ghost")}</span>` : istopped ? html`<span class="nstat stopped" title=${T("Stopped by you — Start it whenever you're ready")}><${Ic} i="stop"/> ${T("tag|stopped")}</span>` : idown ? html`<span class="nstat down" style="cursor:pointer" title=${(nrec.cmd_errors || {})[iface] || (T("down on the node — {v1}", { v1: idown }))} onClick=${() => openConfirm({ title: T("Interface down on the node"), log: (nrec.cmd_errors || {})[iface] || (T("down on the node — {v1}", { v1: idown })), confirmLabel: T("Close") })}><${Ic} i="warn"/> ${T("tag|down")}</span>` : workRuns(nrec) ? html`<span class=${"nstat " + procInClass(work)}><${Ic} i="clock"/> ${procLabel(work)}</span>` : work && (istate.down || !live) ? html`<span class="nstat stale"><${Ic} i="clock"/> ${T("Connecting…")}</span>` : live ? html`<span class="reporting">${T("reporting")}</span>` : html`<span class="nstat stale"><${Ic} i="info"/> ${T("stale")}</span>`}<span class="when">${foCountTag(node, iface, "head", foC) || html`<${OnlinePeersTag} nodeId=${node} iface=${iface} total=${peers.length} orphans=${orphCount(node, iface)}/>`}</span></div>
       <div class="grow"></div>
     </div>
     ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node's copy: its controls are not there at all (operator, 2026-11-17: hidden reads cleaner than disabled) — this says why */""}
@@ -750,7 +754,7 @@ export function IfaceDetail({ node: rawNode, iface: rawIface }) {
         <div class="iface-grid">
           <div class="ig-item"><span class="ig-l">${T("col|Endpoint")}</span><span class="ig-v">${meta.endpoint || "—"}</span></div>
           <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${meta.address || "—"}</span></div>
-          <div class="ig-item"><span class="ig-l">${T("Traffic")}</span><span class="ig-v">${ifTrafficBadge(meta.egress_mode, meta.egress_node, node, meta.exit_id)}</span></div>
+          <div class="ig-item"><span class="ig-l">${T("Traffic")}</span><span class="ig-v">${ifTrafficBadge(meta.egress_mode, meta.egress_node, node, meta.exit_id, meta.egress_group)}</span></div>
           ${(() => {
             // MTU used to sit here. It is a create-time constant that never moves on its own and is still on
             // Edit interface; this one changes minute to minute and had nowhere on this page to live.
@@ -863,19 +867,23 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   // exists to keep. `adopting` therefore wins over `missing`, and stands down every lifecycle control until
   // the node reports the result.
   const adopting = ((isCsq ? nrec.csqtt_adopting : nrec.wdtt_adopting) || []).includes(iface);   // a csqtt take-over too: same window
-  // A new MRTT server whose node is downloading MRTT itself (swg-noded's MRTT_DL_BUSY, its fixed words — 1.8.13 item 9b): not
-  // «never created» and not «gone from the box» — it comes up by itself once the download is in.
-  const dlWait = isCsq && !adopting && !!missing && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY;
-  const awaiting = !adopting && !dlWait && (!!w.await_restore || !!missing);
+  // A new server whose program its node downloads, or tries again to (1.8.14 card 17; a 1.8.13 node says it of MRTT alone, in
+  // MRTT_DL_BUSY's fixed words): not «never created» and not «gone from the box» — it comes up by itself once the download is in.
+  // …whether its node reports it yet or not (a server whose install waits IS reported, not up)
+  const dl = cfg.stopped ? undefined : isCsq && (nrec.cmd_errors || {})[iface] === MRTT_DL_BUSY ? "" : fetchOf(nrec, iface);
+  const dlWait = !adopting && !active && dl !== undefined;
+  const awaiting = !adopting && !dlWait && !nrec.work && (!!w.await_restore || !!missing);   // while its box is worked on it is not gone, it is not back yet
   const stopped = !!cfg.stopped;
   // The node REFUSED to install this one (no binary for the fork, bad params) — it never existed, so there is
   // no identity to restore, nothing to recreate, and nothing to stop or restart. Its only honest actions are
   // reading the reason and removing it.
-  const failErr = (nrec.cmd_errors || {})[iface] || "";
+  const failErr = nodeErrText((nrec.cmd_errors || {})[iface] || "");
   const never = !adopting && !dlWait && !!missing && !!failErr && !((nrec.wdtt_vault || {})[iface]);   // a take-over's failure is not "never created"
   // csqtt derives every client credential from the panel-owned password — there is no server keypair to escrow,
   // so a missing csqtt server is never "restorable", only recreatable from panel state (which self-heals).
   const restorableK = !isCsq && !!((nrec.wdtt_vault || {})[iface]);
+  // reported, not up, and the node said why — beside a download too, and beside the choice a wiped server waits for: each is a fact of its own
+  const notStarted = !active && !stopped && !adopting && !never && (isCsq ? !awaiting : dlWait || !missing) ? startErr(nrec, iface) : "";
   const notup = !active && !awaiting;   // stopped / starting → offer Start; else Stop + Restart
   const restoring = (nrec.wdtt_restoring || []).includes(iface);
   const restorable = restorableK;
@@ -886,7 +894,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
   const ifaceRows = rows.map(p => ({ p, t: p.targets.find(d => d.node === node && d.iface === iface) || {} }));
   const ifaceShown = {}; for (const { p, t } of ifaceRows) (ifaceShown[p.id] = ifaceShown[p.id] || new Set()).add(tkey(t.node, t.iface));
   const ql = q.trim().toLowerCase();
-  const ifaceFiltered = !ql ? ifaceRows : ifaceRows.filter(({ p, t }) => { const u = p.user_id ? Store.user(p.user_id) : null; return searchMatch((p.title || "") + " " + (p.name || "") + " " + (t.ip || "") + " " + (u ? u.name : ""), ql); });
+  const ifaceFiltered = !ql ? ifaceRows : ifaceRows.filter(({ p, t }) => { const u = p.user_id ? Store.user(p.user_id) : null; return searchMatch((p.title || "") + " " + (p.name || "") + " " + tgtIps(t).join(" ") + " " + (u ? u.name : ""), ql); });
   const opFlash = op && op.phase === "busy" ? html`<span class="tg-busy"><${Ic} i="clock"/>${ifopBusy(op.verb)}…</span>`
     : op && op.phase === "ok" ? html`<span class="tg-ok"><${Ic} i="check"/>${ifopDone(op.verb)}</span>`
     : op && op.phase === "fail" ? html`<${StatusTag} cls="tg-del" icon="warn" label=${ifopFail(op.verb)} msg=${op.err || T("the action failed on the node")} title=${T("Action failed on the node")}/>` : null;
@@ -897,14 +905,17 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
     <${NodeRail} active=${node}/>
     <div class="crumb"><a href="#/nodes">${T("col|Nodes")}</a><span class="sep">/</span><a href=${"#/node/" + encodeURIComponent(node)}>${dname}</a><span class="sep">/</span><b>${iface}</b></div>
     <div class="detail-head">
-      <div class="title"><h1>${iface}</h1><span class=${"iftype " + (isCsq ? "csqtt" : "wdtt")}>${kindLabel}</span><${ServerForkTag} kind=${kind} node=${node} iface=${iface}/>${adopting ? html`<span class="tg-busy"><${Ic} i="clock"/>${T("tag|adopting")}</span>` : awaiting ? html`<span class="nstat down"><${Ic} i="shield"/> ${missing ? T("tag|missing") : T("awaiting restore")}</span>` : (op && op.phase === "busy") ? html`<span class="tg-busy"><${Ic} i="clock"/>${ifopBusy(op.verb)}</span>` : stopped ? html`<span class="nstat stopped" title=${T("Stopped by you — Start it whenever you're ready")}><${Ic} i="stop"/> ${T("tag|stopped")}</span>` : active ? html`<span class="reporting">${T("tag|running")}</span>` : html`<span class="nstat stale"><${Ic} i="clock"/> ${T("tag|starting")}</span>`}<span class="when">${foCountTag(node, iface, "head", foC) || html`<${OnlinePeersTag} nodeId=${node} iface=${iface} total=${peers.length} orphans=${0}/>`}</span></div>
+      <div class="title"><h1>${iface}</h1><span class=${"iftype " + (isCsq ? "csqtt" : "wdtt")}>${kindLabel}</span><${ServerForkTag} kind=${kind} node=${node} iface=${iface}/>${adopting ? html`<span class="tg-busy"><${Ic} i="clock"/>${T("tag|adopting")}</span>` : awaiting ? html`<span class="nstat down"><${Ic} i="shield"/> ${missing ? T("tag|missing") : T("awaiting restore")}</span>` : (op && op.phase === "busy") ? html`<span class="tg-busy"><${Ic} i="clock"/>${ifopBusy(op.verb)}</span>` : stopped ? html`<span class="nstat stopped" title=${T("Stopped by you — Start it whenever you're ready")}><${Ic} i="stop"/> ${T("tag|stopped")}</span>` : active ? html`<span class="reporting">${T("tag|running")}</span>` : notStarted ? html`<span class="nstat down"><${Ic} i="warn"/> ${T("tag|failed")}</span>` : dlWait ? html`<span class="nstat stale"><${Ic} i=${dl ? "warn" : "clock"}/> ${dl ? T("tag|download failed") : T("tag|downloading")}</span>` : html`<span class="nstat stale"><${Ic} i="clock"/> ${T("tag|starting")}</span>`}<span class="when">${foCountTag(node, iface, "head", foC) || html`<${OnlinePeersTag} nodeId=${node} iface=${iface} total=${peers.length} orphans=${0}/>`}</span></div>
       <div class="grow"></div>
     </div>
     ${roWhy ? html`<div class="notice"><${Ic} i="info"/><span>${roWhy}</span></div>` : null}   ${/* a failover node's copy: its controls are not there at all (operator, 2026-11-17: hidden reads cleaner than disabled) — this says why */""}
     ${adopting && failErr   /* the attempt failed and the node retries: say why and how it ends — never "never created" or Remove here */
-      ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.", { err: failErr })}</span></div>`
+      ? html`<div class="notice warn"><${Ic} i="warn"/><span>${!isCsq && missing   /* refused before anything of it was taken: stopping it would help nothing */
+        ? Trich("The node could not take this server over: *{err}*. You do not need to stop it. The node tries again every minute for 5 minutes; after that you can take it over again.", { err: failErr.replace(/[.\s]+$/, "") })
+        : Trich("The node couldn't take this server over yet: *{err}*. It keeps trying — once that server is stopped, the take-over completes; otherwise the panel stops trying 5 minutes after the take-over started.", { err: failErr })}</span></div>`
       : adopting ? html`<div class="notice"><${Ic} i="clock"/><span>${Trich("This server is being *taken over* — the node stops the existing one and brings it back up under the panel with its original identity and devices. Its controls stay disabled until that finishes.")}</span></div>` : null}
-    ${dlWait ? html`<div class="notice"><${Ic} i="clock"/><span>${T("The node is downloading MRTT from GitHub (the panel does not have it). The server starts by itself when the download is done.")}</span></div>`
+    ${notStarted ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node could not start this server: *{err}*", { err: notStarted })}</span></div>` : null}
+    ${dl !== undefined ? html`<${FetchNote} f=${dl} fresh=${!active}/>`
     : never ? html`<div class="notice warn"><${Ic} i="warn"/><span>${Trich("The node refused to install this server, so it was never created: *{err}*. Fix that and create it again, or remove it — there is no identity to restore and nothing to recreate.", { err: failErr })}
       ${roWhy ? null : html`<div style="margin-top:8px;display:flex;gap:8px;flex-wrap:wrap"><button class="btn btn-primary danger" onClick=${() => openModal(isCsq ? html`<${CsqttDeleteSheet} node=${node} iface=${iface}/>` : html`<${WdttDeleteSheet} node=${node} iface=${iface}/>`)}><${Ic} i="trash"/> ${T("Remove this server")}</button></div>`}</span></div>`
     : awaiting ? html`<div class="notice warn"><${Ic} i="shield"/><span>${missing ? T("This node isn't reporting this server — it's gone from the box (a rebuild, or a node running a build without WDTT support).") : T("This server was wiped.")} ${restorable
@@ -933,7 +944,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
       <div class="iface-grid">
         <div class="ig-item"><span class="ig-l">${T("col|Endpoint")}</span><span class="ig-v">${w.listen || cfg.listen || "—"}</span></div>
         <div class="ig-item"><span class="ig-l">${T("Server address")}</span><span class="ig-v">${(isCsq ? (w.tun_addr || cfg.tun_addr) : w.wg_addr) || "—"}</span></div>
-        <div class="ig-item"><span class="ig-l">${T("Traffic")}</span><span class="ig-v">${ifTrafficBadge(cfg.egress_mode, cfg.egress_node, node, cfg.exit_id)}</span></div>
+        <div class="ig-item"><span class="ig-l">${T("Traffic")}</span><span class="ig-v">${ifTrafficBadge(cfg.egress_mode, cfg.egress_node, node, cfg.exit_id, cfg.egress_group)}</span></div>
         <div class="ig-item"><span class="ig-l">${T("Fork")}</span><span class="ig-v"><${ServerForkTag} kind=${kind} node=${node} iface=${iface}/></span></div>
       </div>
     <//>
@@ -948,7 +959,7 @@ export function WdttIfaceDetail({ node, iface, w, nrec, missing, kind }) {
     <${Panel} icon="users" title=${T("Devices on this interface")} count=${peers.length || foHeld || 0} pad=${false}
         lead=${foHeld != null ? null : html`<div class="search hdr"><${Ic} i="search"/><input placeholder=${T("Search title, user, address…")} value=${q} onInput=${e => setQ(e.target.value)}/></div>`}
         actions=${roWhy || Store.ifaceGone[node + "|" + iface] ? null   // a failover node's copy, or teardown in flight → adding a peer to it is a dead end
-          : html`<button class="btn btn-mini" disabled=${blocked} title=${blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add device")}</button>`}>
+          : html`<button class="btn btn-mini" disabled=${blocked || adopting} title=${adopting ? T("The node applies the take-over on its next sync") : blocked ? offWhy : ""} onClick=${() => openCreatePeer({ node, iface, lock: true })}><${Ic} i="plus"/> ${T("Add device")}</button>`}>
       ${foHeld != null ? html`<${FoPeersNote} node=${node} iface=${iface} n=${foHeld}/>`
         : html`<${PeerGrid} rows=${ifaceFiltered} agg=${false} node=${node} iface=${iface} shownByPeer=${ifaceShown} q=${q} blocked=${blocked}/>`}
     <//>
@@ -1090,7 +1101,7 @@ function AwgDevicesSheet({ node, iface }) {
     .sort((a, b) => ((b.p.routes || []).length ? 1 : 0) - ((a.p.routes || []).length ? 1 : 0) || String(a.p.title || "").localeCompare(String(b.p.title || "")));
   const who = x => { const u = x.p.user_id != null ? Store.user(x.p.user_id) : null; return u ? u.name : ""; };
   const ql = q.trim().toLowerCase();
-  const rows = ql ? all.filter(x => ((x.p.title || "") + " " + who(x) + " " + (x.t.ip || "")).toLowerCase().includes(ql)) : all;
+  const rows = ql ? all.filter(x => ((x.p.title || "") + " " + who(x) + " " + tgtIps(x.t).join(" ")).toLowerCase().includes(ql)) : all;
   const pg = Math.min(page, Math.max(1, Math.ceil(rows.length / LIST_PAGE)));
   return html`<${Sheet} title=${T("Devices on {v1}", { v1: iface })} width=${560} noGuard=${true}
     foot=${html`<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Back")}</button>`}>
@@ -1223,6 +1234,11 @@ export function MimicPick({ eff, was, port, peers, restart, bad, onPick }) {
           ? " " + T("The interface restarts; connected devices reconnect in about 15 seconds.") /* measured 15.2–15.4 s, WireGuard's rekey after silence (q189 V-FEAT-A F6) */ : ""}`, "mimic-save") : null}`}
   </div>`;
 }
+// «WDTT is switched off in Settings → Turn proxies» — the place is a link there.
+function offLine(kind) {
+  const [before, after] = Tsplit("{v1} is switched off in {link}. Switch on one of its servers there to create it here.", "link", { v1: kind === "wdtt" ? "WDTT" : "CSQTT" });
+  return html`${before}<button type="button" class="linkbtn" onClick=${() => goSettings("turn")}>${T("Settings") + " → " + T("Turn proxies")}</button>${after}`;
+}
 export function LoadIfaceSheet({ node, pre, ghost, back }) {
   const nrec = (Store.nodes || []).find(n => n.id === node) || {};
   const isBridge = nrec.kind === "docker" && (nrec.net_mode || "host") === "bridge";   // only bridge needs port publishing
@@ -1254,7 +1270,12 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   const [wgPort, setWgPort] = useState(String(sugWdttWg)); const [fork, setFork] = useState(((_wdttForks.find(f => (f.wdtt_versions || []).length) || _wdttForks[0] || {}).id) || "amurcanov");   // WDTT: internal userspace-WG port + which server fork (default = first enabled one that has a build)
   // WDTT is a turn-family fork → needs turn management on this node AND at least one WDTT fork enabled (else there's
   // nothing to create) — if every WDTT fork is disabled in Settings, don't offer the WDTT protocol at all.
-  const wdttOk = turnEnabled() && nrec.turn_manage && nrec.turn_arch_ok !== false && enabledTurnForks().some(f => f.kind === "wdtt");
+  const turnHere = turnEnabled() && nrec.turn_manage && nrec.turn_arch_ok !== false;
+  const wdttOk = turnHere && enabledTurnForks().some(f => f.kind === "wdtt");
+  // A kind missing here only because every fork of it is off in Settings: its chip stays, dimmed, and a tap says where it is
+  // switched on — no word unasked, for an owner who switched it off on purpose (docs/CSQTT-LEFTOVERS-1814-PLAN.md §4).
+  const forksOff = kind => turnHere && turnForkList().some(f => f.kind === kind && !f.hidden) && !enabledTurnForks().some(f => f.kind === kind);
+  const [offKind, setOffKind] = useState("");
   const isWdtt = proto === "wdtt";
   // csqtt — a SELF-CONTAINED raw-IP TUN server, created as its own interface exactly like WDTT (peers target it).
   // Same gate (turn-managed node + csqtt enabled). It takes a subnet like wg/awg (server .1 derived), a UDP DTLS
@@ -1266,7 +1287,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   // csqtt fork picker. One fork ships today (amurcanov), but people are building others and the catalog is
   // already fork-shaped — so the instance carries its fork from the start rather than being retrofitted later.
   const _csqttForks = enabledTurnForks().filter(f => f.kind === "csqtt");
-  const csqttOk = turnEnabled() && nrec.turn_manage && nrec.turn_arch_ok !== false && _csqttForks.length > 0;
+  const csqttOk = turnHere && _csqttForks.length > 0;
   const [cfork, setCfork] = useState((_csqttForks[0] || {}).id || "csqtt");
   const [cguard, setCguard] = useState({ lock: true, dtls: true });   // a new csqtt server: both protections on (csqtt-26); sent only when one is off — the panel's create turns both on for a server that starts on 2.6
   const [cline, setCline] = useState(CSQTT_CREATE_LINE);   // csqtt version — a new server is never 2.1 (the Version list below leaves it out). Untouched, the
@@ -1296,12 +1317,15 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
   // endpoint host: dropdown of the node's known IPs (default the first), last entry = a free-text "Custom IP / Host…"
   const _preEp = pre && pre.endpoint;
   const [hostSel, setHostSel] = useState(_preEp ? (ips.includes(_preEp) ? _preEp : "__custom__") : (ips[0] || "__custom__"));
+  // a WDTT / csqtt server's host: Auto until someone picks one (F45: the preselected address used to be bound for good)
+  const [srvSel, setSrvSel] = useState(() => _preEp ? hostSel : turnHostInit(node, (nrec.endpoint_hosts || [])[0]));
   const [hostCustom, setHostCustom] = useState(_preEp && !ips.includes(_preEp) ? _preEp : "");
+  const srvAuto = srvSel === HOST_AUTO, srvHost = turnHostVal(node, srvSel, hostCustom);
   // A WDTT/csqtt server listens for that host: on it when it lands on the box, else on every address (useListenState) —
   // or on the one address picked under Listen on.
   const [pin, setPin] = useState("");
-  const lst = useListenState(node, (isWdtt || isCsqtt) ? ipPickerVal(hostSel, hostCustom) : "", "", "", pin);
-  const pickProto = p => {   // switching base re-suggests the name only if the field is still an untouched suggestion
+  const lst = useListenState(node, (isWdtt || isCsqtt) ? srvHost : "", "", "", pin);
+  const pickProto = p => { setOffKind("");   // switching base re-suggests the name only if the field is still an untouched suggestion
     const untouched = iface === sugAwg || iface === sugWg || iface === sugWdtt || iface === sugCsqtt || !iface.trim();
     if (p !== "existing" && untouched) setIface(p === "wg" ? sugWg : p === "wdtt" ? sugWdtt : p === "csqtt" ? sugCsqtt : sugAwg);
     if (p === "wdtt") {   // WDTT: seed the subnet + collision-free DTLS listen + internal-WG ports
@@ -1379,8 +1403,8 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       // Endpoint host/IP + Listen port = the turn-proxy (DTLS) side → compose the WDTT server's -listen from them
       // (blank host → 0.0.0.0, all interfaces). The interface side binds 127.0.0.1:<internal wg port>, not shown.
       // The form takes the SUBNET (10.8.0.0/24) like wg/awg; the server lives on the first host (.1) — derive it here.
-      const _dtlsHost = ipPickerVal(hostSel, hostCustom).trim() || "0.0.0.0";
-      r = await api.wdttSet({ node, iface: nm, wg_addr: subnetServerAddr(subnet.trim()), listen: _dtlsHost + ":" + (port.trim() || "56000"),
+      const _dtlsHost = srvHost.trim() || "0.0.0.0";
+      r = await api.wdttSet({ node, iface: nm, wg_addr: subnetServerAddr(subnet.trim()), listen: _dtlsHost + ":" + (port.trim() || "56000"), host_auto: srvAuto,
         wg_port: wgPort.trim() || "56001", fork, block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...egressBody(eg) });   // carry the routing mode + filters chosen at create time (same as edit)
     } else if (isCsqtt) {
       // csqtt interface: ONE record — writes the same /api/csqtt/set the Turn-proxies card edits. Raw-TUN, so no
@@ -1389,8 +1413,8 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       const _ne = turnIfaceNameError(node, nm, "csqtt"); if (_ne) return fail(_ne);
       if (!/\/24$/.test(subnet.trim())) return fail(T("csqtt needs a /24 tunnel subnet, e.g. 10.66.67.0/24."));
       if (maxPw.trim() && !/^\d+$/.test(maxPw.trim())) return fail(T("Max passwords must be a number."));
-      const _lHost = ipPickerVal(hostSel, hostCustom).trim() || "0.0.0.0";
-      r = await api.csqttSet({ node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"),
+      const _lHost = srvHost.trim() || "0.0.0.0";
+      r = await api.csqttSet({ node, iface: nm, tun_addr: subnetServerAddr(subnet.trim()), listen: _lHost + ":" + (port.trim() || "46000"), host_auto: srvAuto,
         fork: cfork, max_passwords: maxPw.trim() || "500", block: blk, reach, ...(pin ? { bind_ip: pin } : {}), ...(csqttForkLine(cfork) ? { line: csqttForkLine(cfork) } : cline !== CSQTT_CREATE_LINE ? { line: cline } : {}),
         ...(!csqttForkLine(cfork) && !(cguard.lock && cguard.dtls) ? { ice_lock: cguard.lock, dtls_only: cguard.dtls } : {}), ...egressBody(eg) });
     } else {
@@ -1412,7 +1436,7 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
     const _newName = existing ? (conf.trim().split("/").pop() || "").replace(/\.conf$/i, "") : iface.trim();
     if (_newName) Store.ifaceNew[node + "|" + _newName] = existing
       ? { type: null, at: Date.now() }
-      : { type: proto, subnet: subnet.trim(), port: port.trim(), endpoint: ipPickerVal(hostSel, hostCustom), at: Date.now(),
+      : { type: proto, subnet: subnet.trim(), port: port.trim(), endpoint: isWdtt || isCsqtt ? srvHost : ipPickerVal(hostSel, hostCustom), at: Date.now(),
           ...(proto === "awg" && gen === "3.1" ? { gen: "3.1" } : {}) };
     if (ghost && !existing) Store.ghostRekey[node + "|" + _newName] = { peers: ghost.peers || [], at: Date.now() };   // phase 2: rekey these once the fresh iface is live
     closeModal(); Store.apply(); await Store.poll();
@@ -1464,10 +1488,13 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
         <button class=${"chip c-awg" + (proto === "awg" ? " on" : "")} onClick=${() => pickProto("awg")}>AmneziaWG</button>
         ${ghost || !wdttOk ? null : html`<button class=${"chip c-wdtt" + (proto === "wdtt" ? " on" : "")} onClick=${() => pickProto("wdtt")}>WDTT</button>`}
         ${ghost || !csqttOk ? null : html`<button class=${"chip c-csqtt" + (proto === "csqtt" ? " on" : "")} onClick=${() => pickProto("csqtt")}>CSQTT</button>`}
+        ${ghost ? null : [["wdtt", "WDTT"], ["csqtt", "CSQTT"]].filter(([k]) => forksOff(k)).map(([k, l]) => html`<button type="button" key=${"off:" + k}
+          class="chip off" aria-expanded=${offKind === k} onClick=${() => setOffKind(o => o === k ? "" : k)}>${l}</button>`)}
         ${ghost ? null : html`<button type="button" class=${"adoptsw" + (adoptMode ? " on" : "")} aria-pressed=${adoptMode}
           title=${adoptMode ? T("Taking over an interface already on the node") : T("Create a new interface — switch on to take over one already on the node")}
           onClick=${() => setAdoptMode(v => !v)}>${T("Adopt existing")}</button>`}
       </div>
+      ${offKind ? html`<div class="hint" style="margin-top:8px">${offLine(offKind)}</div>` : null}
       ${adoptMode ? html`<div class="hint" style="margin-top:8px">${T("Taking over an interface already on the node — its keys and devices are kept.")}</div>` : null}
     </div>
     ${proto === "awg" && !existing ? html`<${AwgGenField} value=${gen} onChange=${setGen} no3=${no31} no2="" node=${node} nrec=${nrec}/>` : null}
@@ -1491,12 +1518,12 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
       </div>` : null}
       ${isCsqtt ? html`<div class="row2">
         <div class="field"><label>${T("Endpoint host / IP")}</label>
-          <${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
-          <${ListenHint} st=${lst} hint=${T("What clients dial (over the VK relay)")} fallback=${turnDialFallback(node)}/></div>
+          <${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${srvSel} setSel=${setSrvSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
+          <${ListenHint} st=${lst} auto=${srvAuto && { host: srvHost }} hint=${T("What clients dial (over the VK relay)")} fallback=${turnDialFallback(node)}/></div>
         <div class="field"><label>${T("Listen port")}</label><input class=${pperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="46000"/>${pperr ? html`<div class="hint err">${pperr}</div>` : html`<div class="hint">${T("UDP DTLS listen (outside)")}</div>`}</div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst}/>
+      <${ListenNotice} st=${lst} auto=${srvAuto && node}/>
       <div class="row2">
         <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${cfork} onChange=${v => setCfork(v)} options=${forkOpts(_csqttForks)} ariaLabel=${T("Server fork")}/><div class="hint">${T("Which csqtt server implements this instance")}</div></div>
         <div class="field"><label>${T("Max devices")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— optional")}</span></label><input value=${maxPw} onInput=${e => setMaxPw(e.target.value)} placeholder="500"/><div class="hint">${T("Cap on simultaneous access passwords · blank = 500")}</div></div>
@@ -1509,11 +1536,11 @@ export function LoadIfaceSheet({ node, pre, ghost, back }) {
         <div class="field"><label>${T("Server fork")}</label><${Dropdown} value=${fork} onChange=${v => setFork(v)} ariaLabel=${T("Server fork")}
           options=${forkOpts(_wdttForks, f => _forkBuildable(f) ? "" : T("no build published yet"))}/><div class="hint">${T("Which WDTT server implements this instance")}</div></div>
         <div class="field"><label>${T("Endpoint host / IP")}</label>
-          <${IpPicker} ips=${ips} sel=${hostSel} setSel=${setHostSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
-          <${ListenHint} st=${lst} fallback=${turnDialFallback(node)}/></div>
+          <${IpPicker} auto=${turnAutoLabel()} ips=${ips} sel=${srvSel} setSel=${setSrvSel} custom=${hostCustom} setCustom=${setHostCustom} placeholder=${T("vpn.xyz.com or 203.0.113.7")}/>
+          <${ListenHint} st=${lst} auto=${srvAuto && { host: srvHost }} fallback=${turnDialFallback(node)}/></div>
       </div>
       <${ListenOnField} node=${node} value=${pin} onChange=${setPin}/>
-      <${ListenNotice} st=${lst}/>
+      <${ListenNotice} st=${lst} auto=${srvAuto && node}/>
       <div class="row2">
         <div class="field"><label>${T("Listen port")}</label><input class=${pperr ? "bad" : ""} value=${port} onInput=${e => setPort(e.target.value)} placeholder="51820"/>${pperr ? html`<div class="hint err">${pperr}</div>` : html`<div class="hint">${T("DTLS listen (outside)")}</div>`}</div>
         <div class="field"><label>${T("Internal WG port")}</label><input class=${wgperr ? "bad" : ""} value=${wgPort} onInput=${e => setWgPort(e.target.value)} placeholder="56001"/>${wgperr ? html`<div class="hint err">${wgperr}</div>` : html`<div class="hint">${T("Loopback userspace-WG port (server-internal)")}</div>`}</div>
@@ -1605,7 +1632,7 @@ export function openEditIface(node, iface) { openModal(html`<${EditIfaceSheet} n
  */
 export function openIfaceEditor(node, iface) {
   const k = iTypeOf(node, iface);
-  if (k === "csqtt") return openEditCsqtt(node, iface);
+  if (k === "csqtt") return openEditCsqtt(node, iface, "traffic");   // both callers come from its routing or its reach
   if (k === "wdtt") return openEditWdtt(node, iface);
   return openEditIface(node, iface);
 }
@@ -1747,7 +1774,7 @@ export function ConnectionEditSheet({ node, iface }) {
   const quota = quotaPick === null ? quota0 : quotaPick;
   const setRelayOn = setRelayPick, setQuota = setQuotaPick;
   const nodeDown = nodeStale(node) || inProc(nrec.proc_status);   // node not reporting / mid re-install → can't apply a dial change
-  const lk = nodeStale(node) ? "down" : (meta.handshake_age == null ? "connecting" : (meta.handshake_age < 180 ? "up" : "down"));
+  const lk = nodeStale(node) || meta.handshake_age >= 180 ? (eitherWork(node, peer) ? "connecting" : "down") : (meta.handshake_age == null ? "connecting" : "up");
   const lkLabel = { up: "connected", connecting: "connecting", down: "down" }[lk];
   const proto = (meta.awg_params && Object.keys(meta.awg_params).length) ? "awg" : "wg";
     const Cell = (l, v) => html`<div class="conn-cell"><span class="cl">${l}</span><span class="cv">${v}</span></div>`;
@@ -1773,12 +1800,12 @@ export function ConnectionEditSheet({ node, iface }) {
   // user interfaces on THIS node whose traffic is forwarded out through this link (egress → peer)
   const allMeta = Store.describe[node] || {};
   const carried = Object.keys(allMeta).filter(k => !allMeta[k].system
-    && allMeta[k].egress_mode === "forward" && allMeta[k].egress_node === peer)
+    && allMeta[k].egress_mode === "forward" && exitPeersNow(node, allMeta[k].egress_node, allMeta[k].egress_group).includes(peer))
     .map(k => ({ iface: k, subnet: allMeta[k].subnet, ip: allMeta[k].egress_ip }));
   // interfaces that SMART-route some destination categories out through this link (not the whole iface)
   const _listTitle = Object.fromEntries((Store.panelSettings?.custom_lists || []).map(l => [l.id, l.title]));
   const smartCarried = Object.keys(allMeta).filter(k => !allMeta[k].system && allMeta[k].egress_mode === "smart")
-    .map(k => ({ iface: k, cats: (allMeta[k].routing || []).filter(r => r.action === "exit" && r.node === peer)
+    .map(k => ({ iface: k, cats: (allMeta[k].routing || []).filter(r => r.action === "exit" && exitPeersNow(node, r.node, r.group).includes(peer))
       // A custom rule is said the way its BADGES say it, not by joining two of the four arrays it can hold:
       // that left out `asns` and `patterns` (a rule carrying only `*.ru` read as the word "custom") and
       // printed punycode where the field shows the name the operator typed. One display path, one answer.
@@ -1849,7 +1876,7 @@ export function ConnectionEditSheet({ node, iface }) {
       // Keyed by relay INSTANCE (`<iface>` for a whole-interface cascade, `<iface>.<peer>` for one leg of
       // a smart one), which is also the key the node reports each leg's health under — so `rst.ifaces[k]`
       // needs no translation. `mark` is what separates the two kinds: 0 is the whole interface.
-      const elig = Object.entries(((nrec.relay || {}).eligibility) || {}).filter(([, e]) => e.via === peer);
+      const elig = Object.entries(((nrec.relay || {}).eligibility) || {}).filter(([, e]) => (e.vias || [e.via]).includes(peer));   // a group's traffic may take any of its links
       const canRelay = elig.filter(([, e]) => !e.why).map(([k]) => k);
       const barred = elig.filter(([, e]) => e.why);
       const smartLegs = elig.filter(([, e]) => !e.why && e.mark);
@@ -1870,7 +1897,7 @@ export function ConnectionEditSheet({ node, iface }) {
         // from, so the two ends cannot disagree about who owns the switch.
         // `prec` is the same lookup, already in scope at the top of the sheet — a second copy is one
         // more thing that can drift from the first.
-        const _fromPeer = Object.entries(((prec.relay || {}).eligibility) || {}).filter(([, e]) => e.via === node);
+        const _fromPeer = Object.entries(((prec.relay || {}).eligibility) || {}).filter(([, e]) => (e.vias || [e.via]).includes(node));
         const _why = _fromPeer.length
           ? Trich("The traffic on this leg comes from *{peer}*, so its datapath is chosen there — open this link from {peer}'s page.",
                   { peer: Store.nodeName(peer) })
@@ -1941,6 +1968,9 @@ export function ConnectionEditSheet({ node, iface }) {
           // rationing throughput.
           ? Trich("*{node}* answers the client itself and opens its own connection to {peer}. Loss on the link stops reaching the client, so a bad leg costs the user far less. In exchange it uses noticeably more CPU, and on a link that is already healthy it buys nothing. The cap is {node}'s whole relay budget, shared by every leg it accelerates.", { node: Store.nodeName(node), peer: Store.nodeName(peer) })
           : Trich("Packets cross this link untouched. The simplest and cheapest option — *{node}* barely spends CPU on them and there is nothing in the path to fail. Right while the link to {peer} is healthy.", { node: Store.nodeName(node), peer: Store.nodeName(peer) })}</div>
+        ${!relayOn ? elig.filter(([, e], i) => !e.why && e.grp && elig.findIndex(([, x]) => !x.why && x.grp === e.grp) === i).map(([, e]) => { // a group is relayed on every link of it once ONE is on Relay
+          const by = (e.vias || []).find(v => v !== peer && Object.values(allMeta).some(m => m.link_node === v && (m.relay || {}).mode === "relay"));
+          return by ? html`<div class="hint" style="margin-top:9px">${Trich("Except the exit group *{v1}*: its traffic is relayed here too, because the link to {v2} is set to Relay.", { v1: (exitGroup(e.grp) || {}).name || e.grp, v2: Store.nodeName(by) })}</div>` : null; }) : null}
         ${relayOn0 ? html`<div class="conncard" style="margin-top:11px"><div class="conn-grid">
             ${Cell(T("col|State"), running.length
               ? html`<span class="lkpill up"><span class="lkdot up"></span>${T("relaying")}</span>`

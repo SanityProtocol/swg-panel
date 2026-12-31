@@ -190,7 +190,13 @@ jobs:
           docker buildx imagetools create $(jq -cr '.tags | map("-t " + .) | join(" ")' <<< "$DOCKER_METADATA_OUTPUT_JSON") \
             $(printf '${{ steps.ref.outputs.image }}@sha256:%s ' *)
       - name: Inspect
-        run: docker buildx imagetools inspect ${{ steps.ref.outputs.image }}:${{ steps.meta.outputs.version }}
+        run: |
+          # the registry can answer "not found" for a moment after the push: a few tries before it is a failure
+          for i in 1 2 3 4 5; do
+            docker buildx imagetools inspect ${{ steps.ref.outputs.image }}:${{ steps.meta.outputs.version }} && exit 0
+            [ "$i" = 5 ] || sleep 10
+          done
+          exit 1
       # Retention: keep only the 3 newest tagged releases of this package (+ their per-arch child
       # blobs) and prune older. Multi-arch-aware — never deletes a child a kept tag still points to,
       # so `latest` can't break. Runs every publish → the package self-maintains. Never fails the push.

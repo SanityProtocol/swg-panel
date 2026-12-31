@@ -29,6 +29,8 @@ Fixture — node q-node (enforces device access: net_deps.reach 2, syncing every
        the fold; a right-aligned bubble near the left edge stays inside it too
   [B6] the node page's Local network text uses the panel's full width
   [B9] the Networks window's connection test: its button is a panel button (not the browser's), as tall as the fields beside it
+  [B9b] a device whose config sends all its traffic into the tunnel: the window says in plain sight that a router needs NAT; one
+        that sends only the tunnel's subnet: it doesn't. Nothing says that the devices behind it browse through the node anyway
   [B10] the peers grid's networks chip opens the device's Networks window — and only that, not the peer view — and its bubble
         carries a View that opens it too
   [B11] "Add to a group" is as wide as its words in English and in Russian, with the same room either side, and grows with a
@@ -115,7 +117,7 @@ Run: python3 tests/spa_render_selftest.py      (0 = pass)
                        | probebtn | gwclick | pillwidth | rowchips | footsize | footwidth | arxguard | arxtyped | csqguard | arpw
                        | barwrap | tagnowrap | barstack | stackout | donutwrap | clwrap | cltail | provwrap | provid | ncards
                        | lbcontainer | lgcontainer | capwrap | headwrap | headleft | nnameclip | ghostbox
-                       | csqnote | vkquiet | vkwarn | mqpill | coloside | integwide | ygrow
+                       | csqnote | vkquiet | vkwarn | mqpill | coloside | integwide | ygrow | natnote | natwords
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"   # the kernel is this test's model, read through run(): nftables via the CLI only
@@ -220,6 +222,10 @@ PERTURBATIONS = {
     # [B23]: a webhook's address and the curl command set the Integrations card's width again in a phone-wide window
     "integwide": ("app.css", '  html:not([data-ui="m"]) :is(.tokrow-main,.apisnip-c){contain:inline-size}\n', ""),
     # [B24] (§Y): the closed app picker is a fixed 210 px again — a long author cuts the autostart icon
+    # [B9b]: the note on the router's NAT is shown whatever the config routes; the hover text promises again what only NAT gives
+    "natnote": ("js/sheets-crud.js", "${t.gateway && t.gateway.full_tunnel ? html`<div class=\"hint netnat\">", "${t.gateway ? html`<div class=\"hint netnat\">"),
+    "natwords": ("js/sheets-crud.js", 'T("To carry only this device\'s networks, set the routing to {subnet}.", { subnet: sub })',
+                 'T("On a router it means every device behind it browses the internet through {node} too.", { node })'),
     "ygrow": ("app.css", ".turncfg-app .appdd .osdd-btn{width:auto;min-width:210px;max-width:100%}", ".turncfg-app .appdd .osdd-btn{width:210px;min-width:0}"),
     # [B21] (review F3): the drag ghost's box is a plain div, no copy of the node grid — the ghost gets the one-line card
     "ghostbox": ("js/ui.js", 'b = c ? c.cloneNode(false) : document.createElement("div");', 'b = document.createElement("div");'),
@@ -230,10 +236,10 @@ PERTURBATIONS = {
     "arxguard": ("js/turn.js", 'width=${680} dirtyRef=${dirtyRef} closeRef=${closeRef} cleanRef=${cleanRef}\n    foot=${footRow({ onCancel: () => (closeRef.current ? closeRef.current() : closeModal()), onAction: apply, action: T("Apply")',
                  'width=${680}\n    foot=${footRow({ onCancel: () => (closeRef.current ? closeRef.current() : closeModal()), onAction: apply, action: T("Apply")'),
     "arxtyped": ("js/turn.js", "cell=${cell} onTyped=${typedOnly} empty=", "cell=${cell} empty="),
-    "csqguard": ("js/turn.js", 'width=${720} dirtyRef=${dirtyRef} closeRef=${closeRef}\n', 'width=${720}\n'),
+    "csqguard": ("js/turn.js", 'ro=${roWhy} dirtyRef=${dirtyRef}/>', 'ro=${roWhy}/>'),
     "arpw": ("js/turn.js", "snap && !snap.csqtt_ar_pw ?", "snap && !snap.csqtt_arpw ?"),
     # [B17] (S13, the S7 backlog): the server sheet's click-only edits judged against the opened state; a no-op Own rule
-    "csqclick": ("js/turn.js", " || clickNow !== clickKey.current || !!lineDirty || (gHere && g.dirty);", " || (gHere && g.dirty);"),   # csqtt-26 added the guard's draft
+    "csqclick": ("js/turn.js", "const anyEdit = keys.length > 0 || Object.values(edited).some(Boolean);", 'const anyEdit = keys.filter(k => k !== "reach").length > 0 || Object.values({ ...edited, traffic: false }).some(Boolean);'),
     "arxnoop": ("js/turn.js", "const key = JSON.stringify(arxEntry(sel, own, ar));", "const key = JSON.stringify([sel, own, own ? arBody(ar) : null]);"),
     # [B18]: the dial-in sheet offers "Connect from" (a source for an exit that dials nothing), as a dial-out one does
     "dialsrc": ("js/screen-settings.js", '      ${isDialin || isSocks || isMasque || fill ? null : html`<div class="field"><label>${T("Connect from")}</label>',
@@ -337,7 +343,7 @@ def call(method, path, body=None, token=None, timeout=120):
 stop = threading.Event()
 br = None
 try:
-    for _ in range(150):
+    for _ in range(600):                        # up to a minute: a loaded box starts it slower than 15 s
         try:
             if call("GET", "/api/state", timeout=2)[0] == 200:
                 break
@@ -714,6 +720,29 @@ try:
     check("[B9] …the button is a panel button, not the browser's default", btn and "btn-ghost" in btn["cls"].split() and btn["bw"] == "1px"
           and btn["bc"] != "rgba(0, 0, 0, 0)", btn)
     check("[B9] …as tall as the fields beside it", btn and ins and all(abs(btn["h"] - x["h"]) <= 1 for x in ins), row)
+    def nat_note(tab):
+        hover(tab, "document.querySelector('.netnode .netroute-v')")
+        got = tab.ev("""(() => { const v = document.querySelector('.netnode .netroute-v'), n = document.querySelector('.netnode .netnat'), b = document.querySelector('.deppop.netroute-bub');
+          return v && b ? {allowed: v.textContent, note: n && n.offsetHeight > 0 ? n.textContent : "", bubble: b.textContent} : null; })()""")
+        unhover(tab)
+        return got
+    got = nat_note(tab)
+    check("[B9b] all its traffic into the tunnel: the note on the router's NAT, in plain sight", got and got["allowed"].startswith("0.0.0.0/0")
+          and got["note"].startswith("Turn on NAT (masquerading)"), got)
+    check("[B9b] …and the text on hover names the narrower routing, and promises nothing", got and "To carry only this device's networks" in got["bubble"]
+          and "browses the internet through" not in got["bubble"], got)
+    close_modals(tab)
+    narrow = lambda ov: must(call("POST", "/api/peers/update-target", {"peer_id": PID["gw"], "node": NID, "iface": "awg0", "overrides": ov}), "gw's routing")
+    narrow({"allowed": IFACES["awg0"][0] + ".0/24"})
+    for _ in range(40):                                    # until the page has polled it
+        ev_mod(tab, "sheets-crud", "const S = (await import(performance.getEntriesByType('resource').map(r => r.name).find(u => /\\/js\\/store\\.js\\?v=/.test(u)))).Store; const p = S.recon.peers.find(x => x.id === %s); M.openPeerNetworks(p); return !!p;" % json.dumps(PID["gw"]))
+        settle(tab, 700)
+        got = nat_note(tab)
+        if got and not got["allowed"].startswith("0.0.0.0/0"):
+            break
+        close_modals(tab)
+    check("[B9b] only the tunnel's subnet: no such note", got and got["allowed"] == IFACES["awg0"][0] + ".0/24" and got["note"] == "", got)
+    narrow({})
     close_modals(tab)
     tab.goto(ORIGIN + "/#/peers")
     for _ in range(40):
@@ -1025,8 +1054,11 @@ try:
     def open_ar(tab):
         ev_mod(tab, "turn", "M.openEditCsqtt(%s, 'csqtt1'); return true;" % json.dumps(NID))
         settle(tab, 900)
-        tab.ev("[...document.querySelectorAll('.overlay.show button.disc')].find(b => /App routing|Маршрутизация приложений/.test(b.textContent)).click()")
-        settle(tab, 500)
+        said = tab.ev("(document.querySelector('.overlay.show .gs-i[data-g=apps] .gs-s') || {}).textContent || ''"); group(tab, "apps")
+        return said
+    def group(tab, g):       # a group of the server's window; on a narrow window its list comes first
+        tab.ev("(() => { const b = document.querySelector('.overlay.show .gs-back'); if (b) b.click(); })()"); settle(tab, 300)
+        tab.ev("document.querySelector('.overlay.show .gs-i[data-g=%s]').click()" % g); settle(tab, 500)
     def click_text(tab, sel, rx):
         return tab.ev("(() => { const b = [...document.querySelectorAll(%s)].filter(e => %s.test(e.textContent) || %s.test(e.getAttribute('aria-label') || '')).pop();"
                       " if (!b) return false; b.click(); return true; })()" % (json.dumps(sel), rx, rx))
@@ -1037,13 +1069,13 @@ try:
             # keep_syncing may post a snapshot it built before the line above: sync again once it has (as [B19] does)
             time.sleep(3.5); must(sync(), "sync from a node that reports csqtt_ar_pw, again")
         tab = open_app(lang, viewport=vp)
-        open_ar(tab)
+        said = open_ar(tab)
         rows = tab.ev(ROWS)
         tag = "%s %dpx" % (lang, vp[0])
         if lang == "en":
             check("[B17] %s: a row per exception, in order — whom it names, what they get" % tag,
                   rows == [["family", "Own rule: Apps"], ["anna", "No App routing"]], rows)
-            check("[B17] %s: the summary counts them" % tag, "+ 2 exceptions" in (tab.ev("[...document.querySelectorAll('.overlay.show .disc-sum')].map(e => e.textContent).join('|')") or ""))
+            check("[B17] %s: the menu counts them" % tag, ", 2 exceptions" in said, said)
             need = "Exceptions need a node update" in (tab.ev("document.querySelector('.arx').textContent") or "")
             if vp[0] == 1280:
                 check("[B17] %s: a node that reports csqtt_ar_pw is not said to need an update" % tag, not need,
@@ -1061,6 +1093,7 @@ try:
         shot(tab, "b17-list-" + tag.replace(" ", "-"))
         if lang == "en" and vp[0] == 390:
             # S13 (the S7 backlog): the server sheet's other click-only edits arm its guard, and a flip back disarms it
+            group(tab, "traffic")
             REACH = "[...document.querySelectorAll('.overlay.show .reachfield [role=radio]')]"
             r0 = tab.ev("%s.findIndex(b => b.getAttribute('aria-checked') === 'true')" % REACH)
             tab.ev("(%s[%d] || {click() {}}).click()" % (REACH, 0 if r0 else 1)); settle(tab, 300)
@@ -1146,8 +1179,13 @@ try:
                   (ent or {}).get("afterRep") == 2 and ent.get("repPrevented") is True, ent)
             check("[B17] …and a button in a picker's layer above the sheet (portalled to <body>) keeps its own Enter",
                   (ent or {}).get("afterLay") == 2 and ent.get("layPrevented") is False, ent)
-            tab.ev("window.__arx = null; const of = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/api/csqtt/set')) window.__arx = o && o.body; return of(u, o); };")
-            click_text(tab, ".overlay.show .sheet-foot button", "/^Save$/"); settle(tab, 1500)
+            tab.ev("window.__arx = null; const of = window.fetch; window.fetch = (u, o) => { if (String(u).includes('/api/csqtt/set')) { window.__arx = o && o.body; const p = of(u, o); p.finally(() => { window.__ard = 1; }); return p; } return of(u, o); };")
+            click_text(tab, ".overlay.show .sheet-foot button", "/^Save$/")
+            for _ in range(130):                                   # until the panel has ANSWERED the save: a fixed 1.5 s read the old list on a loaded box
+                if tab.ev("!!window.__ard"):
+                    break
+                settle(tab, 150)
+            settle(tab, 300)
             sent = json.loads(tab.ev("window.__arx") or "{}")
             check("[B17] Save sends the list as the rows hold it", sent.get("app_routing_except") == [{"who": {"users": [uid["anna"]]}, "app_routing": {
                 "apps_mode": "all", "packages": [], "domains_mode": "direct", "domains": ["vk.com"], "template_domains": False, "ips_mode": "direct", "ips": []}}],
@@ -1174,6 +1212,24 @@ try:
     time.sleep(3.5)                          # the background sync may have built its snapshot before the row existed
     must(sync(), "sync with the dial-in exit's row, again")
     SEC = "[...document.querySelectorAll('.setrail-i')].map(b => b.textContent.trim())"
+    # What each step below waits for: the STATE it is about to use, never a fixed time (on a loaded box Create took longer than
+    # its 3.5 s, and every later step then worked in the wrong window: 1.8.14, red for three cards on a laptop at load 20).
+    def there(tab, js, secs=20):
+        end = time.time() + secs
+        while not tab.ev("!!(" + js + ")") and time.time() < end:
+            settle(tab, 150)
+        settle(tab, 300)
+    NOSHEET = "!document.querySelector('.overlay.show .sheet')"
+    GEN = "(s => s && s.querySelector('.awgsw') && s.querySelectorAll('.dinrow > .field').length === 3)(%s)" % TOP
+    RCONF = "(s => s && (s.querySelector('pre.rconf-text') || {}).textContent && s.querySelector('.qr img'))(%s)" % TOP
+    CELLS = "(s => s && s.querySelector('.awg-f input'))(%s)" % TOP
+    EDBOX = "((%s || document).querySelector('textarea.exprof') || {value: ''}).value" % TOP
+    SAYS = "(s => s && s.textContent.includes('%%s'))(%s)" % TOP
+    SKIP = "[...document.querySelectorAll('.overlay.show button')].some(b => /^Skip$/.test(b.textContent))"
+    FOOT = "(s => s && [...s.querySelectorAll('.sheet-foot button')].some(b => /%%s/.test(b.textContent)))(%s)" % TOP
+    FOOTON = "(s => s && [...s.querySelectorAll('.sheet-foot button')].some(b => /%%s/.test(b.textContent) && !b.disabled))(%s)" % TOP
+    KINDON = "(s => s && (s.querySelector('.rkind .seg.on') || {textContent: ''}).textContent.trim() === '%%s')(%s)" % TOP
+    ROWJ = "[...document.querySelectorAll('.exgrid .exg-r')].some(r => r.textContent.includes(%s))"
     def x25519_pub(priv_b64):        # the public half of a WireGuard private key, by node's crypto (no Python dependency)
         r = subprocess.run(["node", "-e", "const c = require('crypto'); const k = Buffer.from(process.argv[1], 'base64');"
                             " const p = c.createPublicKey(c.createPrivateKey({key: Buffer.concat([Buffer.from('302e020100300506032b656e04220420', 'hex'), k]),"
@@ -1183,7 +1239,7 @@ try:
     def open_exits(tab):
         ev_mod(tab, "ui", "M.setPendingSection('exits'); return true;")
         tab.ev("location.hash = '#/panel/settings'")
-        settle(tab, 1200)
+        there(tab, "document.querySelector('.exgrid .exg-r')")
     for lang, vp in (("ru", (1280, 900)), ("en", (390, 844)), ("en", (1280, 900))):   # the last one pastes and saves
         tag = "%s %dpx" % (lang, vp[0])
         tab = open_app(lang, viewport=vp)
@@ -1199,7 +1255,7 @@ try:
         LATC = "[...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes('wgx-d1a1d1a1')).querySelector('.exg-c.c.mono .exlat')"
         lat = tab.ev("(() => { const c = %s; return c ? {text: c.textContent.trim(), title: c.closest('.exg-c').title || ''} : null; })()" % LATC) or {}
         _hv = hover(tab, LATC)
-        settle(tab, 400)
+        there(tab, "document.querySelector('.deppop.exlat-bub')", 5)
         lat["bubble"] = tab.ev("(document.querySelector('.deppop.exlat-bub') || {}).textContent || ''") or ""
         shot(tab, "b18-latbub-%s-%d" % (lang, vp[0]))
         unhover(tab)
@@ -1208,7 +1264,7 @@ try:
               and ("через роутер" if ru else "through the router") in lat.get("bubble", ""), lat)
         shot(tab, "b18-row-%s-%d" % (lang, vp[0]))
         clicked = click_text(tab, ".exadd button", "/Add a dial-in exit|Добавить обратный выход/")
-        settle(tab, 600)
+        there(tab, GEN)
         SHEET = ("(() => { const s = %s; if (!s) return null; const b = [...s.querySelectorAll('.sheet-foot button')]; const sr = s.getBoundingClientRect();"
                  " return {title: (s.querySelector('.sheet-head') || {}).textContent || '', protos: [...s.querySelectorAll('.awgsw button')].map(x => x.textContent),"
                  " tops: b.map(x => Math.round(x.getBoundingClientRect().top)), inside: b.every(x => x.getBoundingClientRect().right <= sr.right + 1),"
@@ -1228,7 +1284,7 @@ try:
         shot(tab, "b18-gen-%s-%d" % (lang, vp[0]))
         if lang == "en" and vp[0] == 1280:          # Create: the router's config, shown once, from what the panel stored
             click_text(tab, ".overlay.show .sheet-foot button", "/^Create/")
-            settle(tab, 3000)
+            there(tab, RCONF)
             rs = tab.ev(SHEET)
             _gm = re.search(r"\nEndpoint = 203\.0\.113\.7:(\d+)\n", (rs or {}).get("conf", ""))
             gport = int(_gm.group(1)) if _gm else 0
@@ -1273,12 +1329,12 @@ try:
                   and "security-level private" in ks.get("steps", "") and "ip nat WireguardN" in ks.get("steps", "")
                   and ("swg-" + str(gx.get("id"))) in ks.get("steps", ""), ks)
             click_text(tab, ".overlay.show .rkind .seg", "/^OpenWrt$/")
-            settle(tab, 300)
+            there(tab, KINDON % "OpenWrt")
             ko = tab.ev(STEPS) or {}
             check("[B18] (S9d) …OpenWrt shows its own steps instead", ko.get("on") == "OpenWrt" and "Load configuration" in ko.get("steps", "")
                   and "security-level" not in ko.get("steps", ""), ko)
             click_text(tab, ".overlay.show .rkind .seg", "/^Other router$/")
-            settle(tab, 300)
+            there(tab, KINDON % "Other router")
             kl = tab.ev(STEPS) or {}
             _cmd = tab.ev("[...document.querySelectorAll('.overlay.show .rsteps pre')].map(p => p.textContent).join('\\n')") or ""
             _ln = [l.strip() for l in _cmd.splitlines() if l.strip()]
@@ -1303,27 +1359,27 @@ try:
             check("[B18] (S9d) the store off: the notice says why nothing is kept, and where to turn it on",
                   "keeping encrypted client configs is off (Settings → Client configs)" in _off, _off[:300])
             click_text(tab, ".overlay.show .rkind .seg", "/^Keenetic$/")
-            settle(tab, 300)
+            there(tab, KINDON % "Keenetic")
             # not kept (the store is off), it is the only copy: Esc asks before it drops it
             tab.ev("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
-            settle(tab, 400)
+            there(tab, FOOT % "Keep editing")
             _g = tab.ev("(() => { const s = %s; return s ? [...s.querySelectorAll('.sheet-foot button')].map(b => b.textContent.trim()) : null; })()" % TOP) or []
             check("[B18] …not kept, Esc asks first instead of dropping the only copy", "Keep editing" in _g, _g)
             click_text(tab, ".overlay.show .sheet-foot button", "/Keep editing/")
-            settle(tab, 300)
+            there(tab, FOOT % "Regenerate router config")
             # Regenerate's confirm opens over the sheet: Cancel comes back to the same config, not to a lost one
             click_text(tab, ".overlay.show .sheet-foot button", "/Regenerate router config/")
-            settle(tab, 600)
+            there(tab, FOOT % "^Regenerate$")
             click_text(tab, ".overlay.show .sheet-foot button", "/^Cancel$/")
-            settle(tab, 500)
+            there(tab, FOOT % "Regenerate router config")
             rsc = tab.ev(SHEET)
             check("[B18] …Regenerate, then Cancel: the same router config is still open", bool(rsc) and rsc.get("conf") == rs["conf"],
                   (rsc or {}).get("title"))
             # Regenerate from the router config's own sheet: new keys both sides, the port and the address kept, shown again
             click_text(tab, ".overlay.show .sheet-foot button", "/Regenerate router config/")
-            settle(tab, 600)
+            there(tab, FOOT % "^Regenerate$")
             click_text(tab, ".overlay.show .sheet-foot button", "/^Regenerate$/")
-            settle(tab, 3500)
+            there(tab, RCONF + " && %s.querySelector('pre.rconf-text').textContent !== %s" % (TOP, json.dumps(rs["conf"])))
             rs2 = tab.ev(SHEET)
             st2 = [x for n in call("GET", "/api/nodes")[1].get("data", {}).get("nodes", []) if n.get("id") == NID for x in (n.get("exits") or [])]
             gx2 = next((x for x in st2 if x.get("id") == gx.get("id")), {})
@@ -1336,14 +1392,14 @@ try:
             close_modals(tab)
             # …and a save the router has to follow says so, with Regenerate beside it (a view note, not stored)
             tab.ev("[...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes('wgx-d1a1d1a1')).querySelector('.exg-ed').click()")
-            settle(tab, 600)
+            there(tab, EDBOX)
             _eb = tab.ev("(() => { const s = %s; return s ? [...s.querySelectorAll('button')].map(b => b.textContent.trim()) : null; })()" % TOP) or []
             check("[B18] the exit's edit sheet has no Regenerate — it lives with the router config", _eb and not any("Regenerate" in b for b in _eb), _eb)
             tab.ev("(() => { const t = %s.querySelector('textarea.exprof'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;"
                    " set.call(t, t.value.replace('ListenPort = 51830', 'ListenPort = 51832')); t.dispatchEvent(new Event('input', {bubbles: true})); return true; })()" % TOP)
-            settle(tab, 300)
+            there(tab, FOOTON % "^Save")
             click_text(tab, ".overlay.show .sheet-foot button", "/^Save/")
-            settle(tab, 2500)
+            there(tab, NOSHEET + " && document.querySelector('.exgrid .exg-qr.chg')")
             note = tab.ev("(() => { const r = [...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes('wgx-d1a1d1a1'));"
                           " const b = r && r.querySelector('.exg-qr'); return {chg: !!(b && b.classList.contains('chg')), title: b ? b.title : '',"
                           " row: r ? r.textContent : '', banner: [...document.querySelectorAll('.notice')].some(n => /router config changed/.test(n.textContent))}; })()") or {}
@@ -1354,8 +1410,9 @@ try:
             # (S9c) the store off: the row's QR button says nothing is kept, and offers Regenerate
             QRBTN = ("(() => { const r = [...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes(%s));"
                      " const b = r && r.querySelector('.exg-qr'); if (b) b.click(); return !!b; })()")
+            there(tab, ROWJ % json.dumps(gx.get("device") or "wgx-?"))
             _qb = tab.ev(QRBTN % json.dumps(gx.get("device") or "wgx-?"))
-            settle(tab, 800)
+            there(tab, SAYS % "No router config is kept")
             _cf = tab.ev("(() => { const s = %s; return s ? s.textContent : ''; })()" % TOP) or ""
             check("[B18] the store off: the row's QR button says no router config is kept, and offers Regenerate",
                   _qb and "No router config is kept" in _cf and "Keeping encrypted client configs is off" in _cf and "Regenerate" in _cf,
@@ -1367,9 +1424,9 @@ try:
             ev_mod(tab, "store", "await M.Store.poll(); return M.Store.storeMode;")
             settle(tab, 600)
             click_text(tab, ".exadd button", "/Add a dial-in exit/")
-            settle(tab, 600)
+            there(tab, GEN)
             click_text(tab, ".overlay.show .sheet-foot button", "/^Create/")
-            settle(tab, 3500)
+            there(tab, RCONF + " && " + SAYS % "Kept encrypted")
             ks = tab.ev(SHEET) or {}
             _ktxt = tab.ev("(() => { const s = %s; return s ? s.textContent : ''; })()" % TOP) or ""
             kpriv = next((l.split(" = ", 1)[1] for l in ks.get("conf", "").splitlines() if l.startswith("PrivateKey = ")), "")
@@ -1378,13 +1435,14 @@ try:
                   bool(kpriv) and "Kept encrypted with your client configs" in _ktxt and "Shown once" not in _ktxt, _ktxt[:300])
             shot(tab, "b18-kept-%s-%d" % (lang, vp[0]))
             tab.ev("document.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true}))")
-            settle(tab, 600)
+            there(tab, NOSHEET)
             check("[B18] …and it closes on Esc like any sheet (it opens again from the row)", not tab.ev(SHEET), tab.ev(SHEET))
             close_modals(tab)
             st3 = [x for n in call("GET", "/api/nodes")[1].get("data", {}).get("nodes", []) if n.get("id") == NID for x in (n.get("exits") or [])]
             kx = next((x for x in st3 if str((x.get("profile") or {}).get("listen_port")) == kport), {})
+            there(tab, ROWJ % json.dumps(kx.get("device") or "wgx-?"))
             _qb = tab.ev(QRBTN % json.dumps(kx.get("device") or "wgx-?"))
-            settle(tab, 2000)
+            there(tab, RCONF)
             rs3 = tab.ev(SHEET) or {}
             check("[B18] …the row's QR button shows the same router config again: its key, the node's host and port",
                   _qb and "Router config" in (rs3.get("title") or "") and ("PrivateKey = " + kpriv + "\n") in (rs3.get("conf") or "")
@@ -1395,24 +1453,24 @@ try:
             # (S9d) the vault left locked: Create asks to unlock; skipped, the sheet says a later unlock in this tab keeps it
             ev_mod(tab, "crypto", "M.subForget(); return true;")
             click_text(tab, ".exadd button", "/Add a dial-in exit/")
-            settle(tab, 600)
+            there(tab, GEN)
             click_text(tab, ".overlay.show .sheet-foot button", "/^Create/")
-            settle(tab, 1200)
+            there(tab, SKIP)
             click_text(tab, ".overlay.show button", "/^Skip$/")
-            settle(tab, 3500)
+            there(tab, RCONF)
             _ltxt = tab.ev("(() => { const s = %s; return s ? s.textContent : ''; })()" % TOP) or ""
             check("[B18] (S9d) the vault left locked: the sheet says an unlock before a reload keeps it — not \"not kept anywhere\"",
                   "Not kept yet — the encryption key is locked" in _ltxt and "not kept anywhere" not in _ltxt, _ltxt[:300])
             # (s9d F11) unlocked now, in this tab, with the sheet still open: the queued key is kept, and the sheet says so
             ev_mod(tab, "crypto", "await M.subUnlock('b18-vault-pass'); return true;")
-            settle(tab, 2500)
+            there(tab, SAYS % "Kept encrypted")
             _ltxt2 = tab.ev("(() => { const s = %s; return s ? s.textContent : ''; })()" % TOP) or ""
             check("[B18] (s9d F11) …unlocked with the sheet open: it now says the config is kept, not \"Not kept yet\"",
                   "Kept encrypted with your client configs" in _ltxt2 and "Not kept yet" not in _ltxt2, _ltxt2[:300])
             # (s9c F59/F61) a double click on Regenerate asks once
             tab.ev("(() => { const s = %s; const b = s && [...s.querySelectorAll('.sheet-foot button')].find(b => /Regenerate router config/.test(b.textContent));"
                    " if (b) { b.click(); b.click(); } })()" % TOP)
-            settle(tab, 900)
+            there(tab, FOOT % "^Regenerate$"); settle(tab, 500)                 # …and time for a second one
             _nrc = tab.ev("[...document.querySelectorAll('.overlay.show')].filter(o => /Regenerate the router config\\?/.test(o.textContent)).length")
             check("[B18] (s9c F59/F61) a double click on Regenerate opens ONE confirm", _nrc == 1, _nrc)
             close_modals(tab)
@@ -1422,19 +1480,19 @@ try:
                      " set.call(i, %s); i.dispatchEvent(new Event('input', {bubbles: true})); return true; })()")
             CELL = "[...s.querySelectorAll('.awg-f')].map(l => (l.querySelector('span') || {}).textContent === %s ? l.querySelector('input') : null).find(Boolean)"
             click_text(tab, ".exadd button", "/Add a dial-in exit/")
-            settle(tab, 600)
+            there(tab, GEN)
             _t1 = tab.ev(SETIN % (TOP, "s.querySelector('.dinport input')", json.dumps("43860")))
             click_text(tab, ".overlay.show .awgsw button", "/^AmneziaWG 2.0$/")
             click_text(tab, ".overlay.show .dinparams .advtoggle", "/Parameters/")
-            settle(tab, 300)
+            there(tab, CELLS)
             _t2 = [tab.ev(SETIN % (TOP, "s.querySelector('.dinmtu input')", json.dumps("1380"))),
                    tab.ev(SETIN % (TOP, CELL % json.dumps("S1"), json.dumps("33"))), tab.ev(SETIN % (TOP, CELL % json.dumps("I1"), json.dumps("-")))]
             settle(tab, 300)
             shot(tab, "b18-params-%s-%d" % (lang, vp[0]))
             click_text(tab, ".overlay.show .sheet-foot button", "/^Create/")
-            settle(tab, 1200)
+            there(tab, SKIP)
             click_text(tab, ".overlay.show button", "/^Skip$/")
-            settle(tab, 3500)
+            there(tab, RCONF)
             ts = tab.ev(SHEET) or {}
             check("[B18] (S9e) a port and parameters typed on create reach the router config: the port, the MTU, S1, no I1 line",
                   _t1 and all(_t2) and "\nEndpoint = 203.0.113.7:43860\n" in ts.get("conf", "") and "\nMTU = 1380\n" in ts.get("conf", "")
@@ -1443,11 +1501,12 @@ try:
             close_modals(tab)
             st4 = [x for n in call("GET", "/api/nodes")[1].get("data", {}).get("nodes", []) if n.get("id") == NID for x in (n.get("exits") or [])]
             tx = next((x for x in st4 if (x.get("profile") or {}).get("listen_port") == 43860), {})
+            there(tab, ROWJ % json.dumps(tx.get("device") or "wgx-?"))
             tab.ev("(() => { const r = [...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes(%s)); r && r.querySelector('.exg-ed').click(); })()"
                    % json.dumps(tx.get("device") or "wgx-?"))
-            settle(tab, 600)
+            there(tab, EDBOX)
             click_text(tab, ".overlay.show .dinparams .advtoggle", "/Parameters/")
-            settle(tab, 300)
+            there(tab, CELLS)
             EDV = ("(() => { const s = %s; if (!s) return null; const c = k => { const i = %s; return i ? i.value : null; };"
                    " return {port: (s.querySelector('.dinport input') || {}).value, mtu: (s.querySelector('.dinmtu input') || {}).value,"
                    " s1: c('S1'), i1: c('I1'), box: (s.querySelector('textarea.exprof') || {}).value || ''}; })()" % (TOP, CELL.replace("%s", "k")))
@@ -1456,13 +1515,13 @@ try:
                   ev0.get("port") == "43860" and ev0.get("mtu") == "1380" and ev0.get("s1") == "33" and ev0.get("i1") == "-", ev0)
             tab.ev(SETIN % (TOP, "s.querySelector('.dinport input')", json.dumps("43861")))
             tab.ev(SETIN % (TOP, CELL % json.dumps("S1"), json.dumps("44")))
-            settle(tab, 300)
+            there(tab, EDBOX + ".includes('ListenPort = 43861')")
             ev1 = tab.ev(EDV) or {}
             check("[B18] (S9e) …editing a field rewrites its line in \"This node's end\"",
                   "\nListenPort = 43861\n" in ev1.get("box", "") and "\nS1 = 44\n" in ev1.get("box", "") and "\nI1 = " not in ev1.get("box", ""), ev1.get("box"))
             shot(tab, "b18-edit-params-%s-%d" % (lang, vp[0]))
             click_text(tab, ".overlay.show .sheet-foot button", "/^Save/")
-            settle(tab, 2500)
+            there(tab, NOSHEET)
             st5 = [x for n in call("GET", "/api/nodes")[1].get("data", {}).get("nodes", []) if n.get("id") == NID for x in (n.get("exits") or [])]
             tx5 = next((x for x in st5 if x.get("id") == tx.get("id")), {})
             check("[B18] (S9e) …and Save stores them (port 43861, S1 44)",
@@ -1475,17 +1534,21 @@ try:
             _ps0 = ((_sg.get("data", _sg) or {}).get("panel_settings") or {}).get("interface_defaults") or {}
             must(call("POST", "/api/panel/settings", {"interface_defaults": {"dns": ["1.1.1.1"], "mtu": 1280, "keepalive": 25, **_ps0,
                                                                              "awg_params": {"Jc": "7"}}}), "an interface-defaults template")
-            settle(tab, 6000)                    # the next poll carries it to the browser
+            for _ in range(20):                   # until a poll has carried it to the browser
+                if ev_mod(tab, "store", "await M.Store.poll(); return String((((M.Store.panelSettings || {}).interface_defaults || {}).awg_params || {}).Jc);") == "7":
+                    break
+                settle(tab, 500)
+            there(tab, ROWJ % json.dumps(tx.get("device") or "wgx-?"))
             tab.ev("(() => { const r = [...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes(%s)); r && r.querySelector('.exg-ed').click(); })()"
                    % json.dumps(tx.get("device") or "wgx-?"))
-            settle(tab, 600)
+            there(tab, EDBOX)
             click_text(tab, ".overlay.show .dinparams .advtoggle", "/Parameters/")
-            settle(tab, 300)
+            there(tab, CELLS)
             SAVEOFF = "(() => { const s = %s; const b = s && [...s.querySelectorAll('.sheet-foot button')].find(b => /^Save/.test(b.textContent)); return b ? b.disabled : null; })()" % TOP
             CELLV = "(() => { const s = %s; const i = s && (%s); return i ? i.value : null; })()"
             _off0 = tab.ev(SAVEOFF)
             tab.ev(SETIN % (TOP, CELL % json.dumps("I1"), json.dumps("")))
-            settle(tab, 200)
+            there(tab, FOOTON % "^Save")
             _off1 = tab.ev(SAVEOFF)
             check("[B18] (S9e) clearing a cell that reads - (no such line) is a change: Save is enabled", _off0 is True and _off1 is False, (_off0, _off1))
             tab.ev(SETIN % (TOP, CELL % json.dumps("I2"), json.dumps("<r ")))
@@ -1502,7 +1565,7 @@ try:
             # not a constant, or genAwg's `while (s2 === s1)` never ends
             tab.ev("window.__rnd0 = Math.random; (() => { let i = 0; Math.random = () => [0.9, 0.5, 0.3][i++ % 3]; })()")
             click_text(tab, ".overlay.show .sheet-foot button", "/^Save/")
-            settle(tab, 2500)
+            there(tab, NOSHEET)
             tab.ev("Math.random = window.__rnd0")
             st6 = [x for n in call("GET", "/api/nodes")[1].get("data", {}).get("nodes", []) if n.get("id") == NID for x in (n.get("exits") or [])]
             a6 = (next((x for x in st6 if x.get("id") == tx.get("id")), {}).get("profile") or {}).get("awg") or {}
@@ -1514,9 +1577,9 @@ try:
             must(call("POST", "/api/panel/settings", {"interface_defaults": {"dns": ["1.1.1.1"], "mtu": 1280, "keepalive": 25, **_ps0,
                                                                              "awg_params": _ps0.get("awg_params") or {}}}), "the template back")
             click_text(tab, ".exadd button", "/Add a dial-in exit/")
-            settle(tab, 600)
+            there(tab, GEN)
         click_text(tab, ".overlay.show .linkbtn", "/Paste the server config instead|Вставьте серверный конфиг/")
-        settle(tab, 600)
+        there(tab, "((%s || document).querySelector('textarea.exprof'))" % TOP)
         sh = tab.ev("(() => { const s = %s; if (!s) return null; const lab = [...s.querySelectorAll('.field label')].map(l => l.textContent.trim());"
                     " const b = [...s.querySelectorAll('.sheet-foot button')];"
                     " const sr = s.getBoundingClientRect();"
@@ -1532,9 +1595,9 @@ try:
         if lang == "en" and vp[0] == 1280:
             tab.ev("(() => { const t = %s.querySelector('textarea.exprof'); const set = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set;"
                    " set.call(t, %s); t.dispatchEvent(new Event('input', {bubbles: true})); return true; })()" % (TOP, json.dumps(din_conf(51831, "10.254.9.0"))))
-            settle(tab, 300)
+            there(tab, FOOTON % "^Save")
             _sv = click_text(tab, ".overlay.show .sheet-foot button", "/^Save/")
-            settle(tab, 2500)
+            there(tab, NOSHEET)
             _said = tab.ev("[...document.querySelectorAll('.overlay.show .err, .toast')].map(e => e.textContent).join(' | ')")
             st = [x for n in call("GET", "/api/nodes")[1].get("data", {}).get("nodes", []) if n.get("id") == NID for x in (n.get("exits") or [])]
             check("[B18] a server config pasted in the sheet and saved is stored as a dial-in exit",
@@ -1542,7 +1605,7 @@ try:
                   {"clicked": _sv, "said": _said, "stored": st})
         close_modals(tab)
         tab.ev("[...document.querySelectorAll('.exgrid .exg-r')].find(r => r.textContent.includes('wgx-d1a1d1a1')).querySelector('.exg-ed').click()")
-        settle(tab, 600)
+        there(tab, EDBOX)
         box = tab.ev("(%s.querySelector('textarea.exprof') || {}).value || ''" % TOP)
         check("[B18] %s: the stored dial-in exit's box is a server config — ListenPort, no Endpoint" % tag,
               ("ListenPort = %d" % (51832 if (lang, vp[0]) == ("en", 1280) else 51830)) in box and "Endpoint" not in box, box)   # en 1280 moved it

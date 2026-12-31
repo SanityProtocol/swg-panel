@@ -3,8 +3,9 @@
 #
 # WDTT ships no release binaries, so — like the turn-proxy forks — we build from a
 # PINNED upstream commit and apply our patch (wdtt-swgpanel.patch), then host the
-# result in our own binary mirror. The patch is intentionally small and touches
-# only 4 files; see README.md for what it adds and why.
+# result in our own binary mirror. The patch touches 5 upstream files and adds
+# 3 of its own (swgpanel_streams.go and two tests); see README.md for what it adds
+# and why. Build label 1.2.4-4: 1.2.4-3 + streams.json (README «Live streams»).
 #
 # Usage:  ./build.sh [output-path]           (default: ./wdtt-server)
 # Env:    GOARCH=amd64|arm64  (default: host)   — apply the same arch gate as turn.

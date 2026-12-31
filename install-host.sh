@@ -634,8 +634,7 @@ ensure_wg_tools(){ # ensure_wg_tools <awg|wg> — install tools + kernel module 
     # tooling step is gone by then). Counted a success, the memo kept it and an adopted awg0 + the mesh links stayed DOWN
     # after an rc-0 Docker → bare convert, "awg-quick: command not found" (1.8.9 qualification F21; 1.8.8 asked afresh)
     have awg && have awg-quick || return 1   # a datapath, not the tools
-    warn "AmneziaWG will run on the SLOWER userspace datapath — no loadable kernel module on $(uname -r).$(
-      have apt-get && awg_tools_drive_3x && ! [ -e "/lib/modules/$(uname -r)/build" ] && printf ' %s' 'Installing matching linux-headers and re-running the installer switches it to the kernel module.')"
+    awg_userspace_warn
     return 0
   fi
   return 1
@@ -791,6 +790,8 @@ if [ -f "$ETC_DIR/auth" ] || [ -f "$_unit" ]; then
   fi
   # fallback for installs predating install.conf: recover PORT + subpath from the running unit
   [ -z "$PORT_SAVED" ] && [ -f "$_unit" ] && PORT_SAVED="$(sed -n 's/^Environment=SWG_PANEL_PORT=//p' "$_unit" | sed -n 1p)"
+  # …and the port it really runs on, where Settings has moved it (swg-netctl's drop-in): a 1.8.13 panel left the old one in install.conf
+  _pl="$(sed -n 's/^Environment=SWG_PANEL_PORT=//p' "$_unit.d/10-access.conf" 2>/dev/null | sed -n 1p || true)"; [ -n "$_pl" ] && PORT_SAVED="$_pl"
   [ -z "$BASE_SAVED" ] && [ -f "$_unit" ] && BASE_SAVED="$(sed -n 's/^Environment=SWG_PANEL_BASE=//p' "$_unit" | sed -n 1p)"
   # …and swg-sub's port from its own unit, for an install.conf that has none (below: F92)
   [ -z "$SUB_PORT_SAVED" ] && SUB_PORT_SAVED="$(sed -n 's/^Environment=SWG_SUB_PORT=//p' /etc/systemd/system/swg-sub.service 2>/dev/null | sed -n 1p || true)"   # || true: no unit → sed fails, and set -e must not end the run
@@ -916,16 +917,17 @@ echo
 # flag sets it), then the saved re-install URL (host[:port][/subpath]), then the detected public IP, then localhost.
 # Without the first item a convert/re-install wrongly defaulted to the box's IP — or localhost — instead of its
 # real domain, which also broke Let's Encrypt cert reuse (a domain cert doesn't cover localhost).
+_port_ours=""      # the port added to the address below by this installer: the panel's own, not one typed as public
 DEF_URL="${PANEL_DOMAIN:-}"; _URL_GIVEN="${PANEL_DOMAIN:-}"   # (a -domain / PANEL_DOMAIN the caller gave — said below, not asked)
 # A convert passes PANEL_DOMAIN as the BARE host and the port/subpath separately, so using it as-is offered
 # "swgt.example.net" for a panel actually served on :2053 — Enter silently moved the panel to 443 and every node
 # lost it. Rebuild the full host[:port][/subpath] here too, exactly like the saved-URL branch below.
 if [ -n "$DEF_URL" ]; then
-  case "$DEF_URL" in *:*) :;; *) { [ -n "${PORT:-}" ] && [ "$PORT" != 443 ]; } && DEF_URL="$DEF_URL:$PORT";; esac
+  case "$DEF_URL" in *:*) :;; *) { [ -n "${PORT:-}" ] && [ "$PORT" != 443 ]; } && { DEF_URL="$DEF_URL:$PORT"; _port_ours="$PORT"; };; esac
   case "$DEF_URL" in */*) :;; *) [ -n "${PANEL_BASE:-}" ] && [ "${PANEL_BASE:-}" != / ] && DEF_URL="$DEF_URL$PANEL_BASE";; esac
 fi
 if [ -z "$DEF_URL" ] && [ -n "$DOM_SAVED" ]; then DEF_URL="$DOM_SAVED"          # re-install: rebuild the saved host[:port][/subpath]
-  { [ -n "$PORT_SAVED" ] && [ "$PORT_SAVED" != 443 ]; } && DEF_URL="$DEF_URL:$PORT_SAVED"
+  { [ -n "$PORT_SAVED" ] && [ "$PORT_SAVED" != 443 ]; } && { DEF_URL="$DEF_URL:$PORT_SAVED"; _port_ours="$PORT_SAVED"; }
   [ -n "$BASE_SAVED" ] && DEF_URL="$DEF_URL$BASE_SAVED"
 fi
 [ -z "$DEF_URL" ] && { DEF_URL="$(detect_public_ip)"; [ -z "$DEF_URL" ] && DEF_URL=localhost; }
@@ -1107,6 +1109,8 @@ if [ "$SERVE_MODE" = internal ]; then
 else
   [ -z "$PORT" ] && PORT="${URL_PORT:-${PORT_SAVED:-8088}}"
 fi
+# the port people reach the panel on: its own, or the one typed for the owner's proxy (the nginx and caddy sites written here are on 443)
+_pub_port=""; case "$SERVE_MODE" in internal) _pub_port="$PORT";; skip) [ "$URL_PORT" = "$_port_ours" ] || _pub_port="$URL_PORT";; esac
 
 # dedicated stable loopback port for a co-located node: prefer the saved value (keep it stable across re-installs),
 # recover from a pre-install.conf unit, then bump off any clash with PORT/SUB_PORT so all three can bind at once.
@@ -1215,6 +1219,7 @@ run chown -R "$PANEL_USER:swg" "$STATS_DIR"
 # ETC_DIR, so the dir needs group(swg) write; setgid keeps new files in group swg.
 run chown root:swg "$ETC_DIR"; run chmod 2775 "$ETC_DIR"
 [ "$STORE_CONFIGS" = true ] && { mkdir -p "$PREFIX$STATE_DIR/configs"; run chown "$PANEL_USER:swg" "$STATE_DIR/configs"; run chmod 750 "$STATE_DIR/configs"; }
+$DRYRUN || ensure_sub_mask_dirs "$PREFIX$STATE_DIR" || true
 
 # ───────────────────────── panel files ─────────────────────────
 info "Panel application"
@@ -1409,8 +1414,10 @@ WantedBy=multi-user.target
 EOF
   # the device-access tables must not outlive a downgrade — see noded_reach_sweep_dropin (lib/common.sh)
   noded_reach_sweep_dropin "$NODED_DIR" | writef "/etc/systemd/system/$NODED_REACH_SWEEP_DROPIN" 644
+  noded_portfwd_sweep_dropin "$NODED_DIR" | writef "/etc/systemd/system/$NODED_PORTFWD_SWEEP_DROPIN" 644   # …nor the open ports
   # swg's own journal, held to its budget (lib/common.sh), and the command that reads it
   if swg_log_ns_ok; then swg_log_ns_text swg-node | writef "/etc/systemd/system/swg-noded.service.d/$SWG_LOG_NS_DROPIN" 644; else swg_log_ns_clear; fi
+  if swg_log_ns_ok; then for _f in $(swg_log_ns_early_files swg-node); do swg_log_ns_early_text | writef "$_f" 644; done; fi   # (see there)
   if [ -f "$SRC/swg-logs" ]; then writef /usr/local/bin/swg-logs 755 < "$SRC/swg-logs"; fi
   # A master runs a local node, so it needs the same AppArmor accommodation install-node.sh applies:
   # userspace interfaces (wdtt, csqtt, awg on amneziawg-go) are driven over a UAPI socket in
@@ -1551,6 +1558,7 @@ if ! $DRYRUN && have python3; then
   if [ "$SERVE_MODE" = internal ] && { [ "$TLS_MODE" != skip ] || { [ -n "${CERT_FULLCHAIN:-}" ] && [ -n "${CERT_KEY:-}" ]; }; }; then
     _seed_proxied=no; fi
   PANEL_DOMAIN="$PANEL_DOMAIN" PANEL_BASE="$PANEL_BASE" PORT="$PORT" TLS_MODE="$TLS_MODE" PROXIED="$_seed_proxied" \
+  URL_PORT="${_pub_port:-}" \
   ACME_EMAIL="${ACME_EMAIL:-}" CF_TOKEN="${CF_TOKEN:-}" CF_ORIGIN_TOKEN="${CF_ORIGIN_TOKEN:-}" \
   seed_access_settings "$STATE_DIR/panel-settings.json"
   chown "$PANEL_USER:swg" "$STATE_DIR/panel-settings.json" 2>/dev/null || true
@@ -1570,9 +1578,11 @@ Environment=SWG_PANEL_LOCAL_PORT=${LOCAL_PORT}"          # co-located node prese
     [ -n "${CERT_FULLCHAIN:-}" ] && [ -n "${CERT_KEY:-}" ] && extra="$extra
 Environment=SWG_PANEL_TLS_CERT=${CERT_FULLCHAIN}
 Environment=SWG_PANEL_TLS_KEY=${CERT_KEY}"
-    [ "${PORT}" -lt 1024 ] 2>/dev/null && extra="$extra
-AmbientCapabilities=CAP_NET_BIND_SERVICE"
   fi
+  # whatever PORT is: Settings → Panel access may move the panel to 443 later. A port that does not need it: not where the owner
+  # bounded the unit's rights (update.sh, the same)
+  { [ "$PORT" -ge 1024 ] && systemctl cat swg-panel-server.service 2>/dev/null | grep -c '^CapabilityBoundingSet=' >/dev/null; } || extra="$extra
+AmbientCapabilities=CAP_NET_BIND_SERVICE"
   writef /etc/systemd/system/swg-panel-server.service 644 <<EOF
 [Unit]
 Description=swg-panel broker
@@ -1599,7 +1609,15 @@ PrivateTmp=true
 [Install]
 WantedBy=multi-user.target
 EOF
+  # another port just given, or a panel that goes behind a proxy or comes from there, wins over what an address change in Settings had
+  # left in swg-netctl's drop-ins: the port, and with it the certificate, the path and the local port that belong to that address
+  local _acc=/etc/systemd/system/swg-panel-server.service.d _same=yes
+  grep -q "^Environment=SWG_PANEL_PORT=${PORT}$" "$_acc/10-access.conf" 2>/dev/null || _same=no
+  case "$SERVE_MODE/${SERVE_SAVED:-$SERVE_MODE}" in internal/internal) :;; internal/*|*/internal) _same=no;; esac
+  if [ -z "$PREFIX" ] && [ -f "$_acc/10-access.conf" ] && [ "$_same" = no ]; then
+    rm -f "$_acc/10-access.conf" "$_acc/11-cert.conf" "$_acc/12-base.conf" "$_acc/13-local.conf"; fi
   if swg_log_ns_ok; then swg_log_ns_text swg-panel | writef "/etc/systemd/system/swg-panel-server.service.d/$SWG_LOG_NS_DROPIN" 644; else swg_log_ns_clear; fi
+  if swg_log_ns_ok; then for _f in $(swg_log_ns_early_files swg-panel); do swg_log_ns_early_text | writef "$_f" 644; done; fi   # (see there)
   if getent group systemd-journal >/dev/null 2>&1; then   # the live log viewer reads the panel's own journal
     swg_journal_text | writef "/etc/systemd/system/swg-panel-server.service.d/$SWG_JOURNAL_DROPIN" 644; fi
   if [ -f "$SRC/swg-logs" ]; then writef /usr/local/bin/swg-logs 755 < "$SRC/swg-logs"; fi   # reads swg's journals (lib/common.sh)
@@ -1648,7 +1666,7 @@ ProtectKernelTunables=true
 RestrictNamespaces=true
 RestrictSUIDSGID=true
 LockPersonality=true
-InaccessiblePaths=-${ETC_DIR}/auth -${TLS_DIR} -${STATE_DIR}/subs/vault.json -${STATE_DIR}/subs/escrow.json -${STATE_DIR}/panel-settings.json -${STATE_DIR}/configs
+InaccessiblePaths=-${ETC_DIR}/auth -${TLS_DIR} -${STATE_DIR}/subs/vault.json -${STATE_DIR}/subs/escrow.json -${STATE_DIR}/panel-settings.json -${STATE_DIR}/configs -${STATE_DIR}/backups -${STATE_DIR}/restore
 
 [Install]
 WantedBy=multi-user.target
@@ -1794,6 +1812,8 @@ EOF
 _sub_off=no; [ -e "$PREFIX/etc/systemd/system/swg-sub.service" ] && ! $DRYRUN && ! systemctl is-enabled --quiet swg-sub 2>/dev/null \
   && ! systemctl is-active --quiet swg-sub 2>/dev/null \
   && ! { [ -f "$PREFIX/etc/systemd/system/swg-panel-server.service" ] && bare_panel_parked; } && _sub_off=yes
+# (behind a proxy on loopback already here: the panel's first start records where the page listens)
+case "$SERVE_MODE" in nginx|caddy|skip) SUB_BIND=127.0.0.1;; esac
 if [ -f "$PREFIX$SUB_DIR/swg-sub" ] && [ ! -e "$PREFIX/etc/systemd/system/swg-sub.service" ]; then write_sub_unit; run systemctl daemon-reload; fi
 
 # ───────────────────────── login + TLS + serve mode ─────────────────────────
@@ -1843,7 +1863,7 @@ san_for(){ case "$1" in *[a-zA-Z]*) echo "DNS:$1";; *) echo "IP:$1";; esac; }
 # `--cron --home /root/.acme.sh` only, so it expired silently after 90 days. Pin the store here, pass
 # it to every acme call, and hand it to swg-netctl as LE_WORKING_DIR — never inherit it from HOME.
 ACME_HOME="${ACME_HOME:-/root/.acme.sh}"
-find_acme(){ ACME=""; local a; for a in /root/.acme.sh/acme.sh "${HOME:-/root}/.acme.sh/acme.sh" "$(command -v acme.sh 2>/dev/null || true)"; do [ -n "$a" ] && [ -x "$a" ] && { ACME="$a"; return 0; }; done; return 1; }
+find_acme(){ ACME=""; local a; for a in "$ACME_HOME/acme.sh" /root/.acme.sh/acme.sh "${HOME:-/root}/.acme.sh/acme.sh" "$(command -v acme.sh 2>/dev/null || true)"; do [ -n "$a" ] && [ -x "$a" ] && { ACME="$a"; return 0; }; done; return 1; }
 # every acme.sh invocation goes through this, so none of them can pick up an ambient store
 acme(){ run "$ACME" --home "$ACME_HOME" "$@"; }
 # does acme.sh actually hold an ISSUED cert for <domain>?  (`--info` returns 0 even with no cert,
@@ -1907,7 +1927,11 @@ ensure_acme(){
   ensure_acme_cron   # cron FIRST: acme.sh's installer refuses to install without crontab, and registers its renewal only where it is
   # …with the account address only when one was given: a made-up admin@<panel address> (admin@203.0.113.77 on an IP) used
   # to be written into acme.sh's account settings and presented at the first registration (item 26)
-  info "Installing acme.sh"; run sh -c "curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}"
+  # …into the store every other call pins, whatever HOME this run has: with none (cloud-init, a systemd unit) acme.sh's
+  # installer puts itself into /.acme.sh, where find_acme does not look, and the install died "acme.sh not found" (1.8.14)
+  local _fresh=no; [ -e "$ACME_HOME" ] || [ -L "$ACME_HOME" ] || _fresh=yes
+  info "Installing acme.sh"; HOME=/root LE_WORKING_DIR="$ACME_HOME" run sh -c "curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}"
+  $DRYRUN || [ "$_fresh" = no ] || acme_mark_ours "$ACME_HOME"
   find_acme && { ensure_acme_cron "$ACME" "$ACME_HOME"; return 0; }; $DRYRUN && { ACME=/root/.acme.sh/acme.sh; return 0; }
   die "acme.sh not found after install — install it manually or use TLS=selfsigned/skip"; }
 # A REUSED cert still needs its RENEWER. TLS_MODE carries the real mode forward, so the panel renews — and any
@@ -2452,7 +2476,7 @@ echo
 # panel it printed that panel's user with this run's password as its login (1.8.8 qualification, round 5, q6).
 if $DRYRUN; then
   _dsch=https; [ "$TLS_MODE" = skip ] && [ -z "${CERT_FULLCHAIN:-}" ] && _dsch=http
-  _dps=":$PORT"; case "$PORT" in 443|80|"") _dps="";; esac
+  _dps="${_pub_port-$PORT}"; case "$_dps" in 443|80|"") _dps="";; *) _dps=":$_dps";; esac
   ok "Dry run of the bare-metal $ROLE_SEL $([ "$EXISTING_HOST" = yes ] && echo re-install || echo install) finished — nothing was installed or changed."
   echo "    The panel would be served at $(b "$_dsch://$PANEL_DOMAIN$_dps$PANEL_BASE/") (TLS $(b "$TLS_MODE"))."
 else

@@ -239,8 +239,8 @@ em = next(x for x in P.network_report(RM, "gwA", SNAPS)["targets"] if x["node"] 
 check("…and the report's entry for that node is the keyed deployment, with its gateway row",
       em["iface"] == "awg0" and em["networks"][0]["state"] == "active" and "gateway" in em, em)
 RK = dict(R, peers=dict(R["peers"], gwA=dict(R["peers"]["gwA"], targets=[KL])))
-ek = P.network_report(RK, "gwA", SNAPS)["targets"][0]
-check("a node where the only deployment is keyless: still inert, self_contained", ek["networks"][0]["state"] == "inert"
+ek = P.network_report(RK, "gwA", dict(SNAPS, n1=dict(SNAPS["n1"], wdtt=[{"iface": "wdtt1", "fork": "amurcanov"}])))["targets"][0]
+check("a node where the only deployment is on a server that cannot: still inert, self_contained", ek["networks"][0]["state"] == "inert"
       and ek["networks"][0].get("why") == "self_contained", ek)
 check("node order is the order the peer lists its nodes in",
       [x["node"] for x in P.network_report(R, "gwA", SNAPS)["targets"]] == ["n1", "n2"])

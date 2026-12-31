@@ -396,6 +396,7 @@ def run_checks(src, old_src, which="all", rounds=200):
 
         print("[6] the differential: on the view == the pre-K2 walk == this panel's walk")
         O = load(old_src, "swgpanel_prek2")
+        O.WDTT_BUILDS = P.WDTT_BUILDS                        # a WDTT build published since is not K2's difference: one catalog
         time.time = lambda: float(NOW)
         rnd, bad, n = random.Random(1812), [], 0
         try:
@@ -410,6 +411,14 @@ def run_checks(src, old_src, which="all", rounds=200):
                     got = json.dumps(per_node(P, view, rec, nid, snaps[nid]), sort_keys=True)
                     walk = json.dumps(per_node(P, json.loads(json.dumps(roster)), rec, nid, snaps[nid]), sort_keys=True)
                     G, Wk, Wn = json.loads(got), json.loads(walk), json.loads(want)
+                    for pid, e in G["networks"]["carry"].items():   # its name and tunnels on the node (card 16): not known to pre-K2
+                        if pid in Wn["networks"]["carry"]:
+                            Wn["networks"]["carry"][pid].update(devs=[e["iface"]], pk=roster["peers"][pid]["pubkey"])
+                    for pid, e in G["networks"]["inert"].items():   # …nor why a csqtt / WDTT device's is refused: the program, or an old node
+                        for pre, x in e.items():
+                            y = (Wn["networks"]["inert"].get(pid) or {}).get(pre) or {}
+                            if y.get("why") == "self_contained" and x["why"] in ("self_contained", "node_keyless_old", "node_too_old"):
+                                y.update(x)
                     own = ("fwd_direct", "fwd_iface") if i % 2 else ()   # one port twice on a node: K2's one forward a port
                     diff = [k for k in G if G[k] != Wk[k] or (k not in own and G[k] != Wn[k])]
                     if diff:

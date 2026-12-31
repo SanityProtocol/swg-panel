@@ -83,7 +83,7 @@ PANEL_PASSWORD="${PANEL_PASSWORD:-}"
 PANEL_USER="${PANEL_USER:-admin}"
 PANEL_DOMAIN="${PANEL_DOMAIN:-}"        # host/IP only; a full URL (host[:port][/subpath]) is parsed in Step 1
 PANEL_BASE="${PANEL_BASE:-}"            # optional subpath mount, e.g. /swg (also derivable from the URL)
-PANEL_HOST_NOPORT=""; URL_PORT=""       # filled by parse_panel_url
+PANEL_HOST_NOPORT=""; URL_PORT=""; _port_ours=""       # filled by parse_panel_url
 TLS="${TLS:-}"                         # letsencrypt|cloudflare|cf15|selfsigned|none (blank = ask)
 ACME_EMAIL="${ACME_EMAIL:-}"           # account email for letsencrypt/cloudflare
 CF_TOKEN="${CF_TOKEN:-}"               # cloudflare DNS-01: API token with Zone:DNS:Edit + Zone:Read
@@ -667,7 +667,7 @@ ask_panel_login(){   # Panel URL (identical look + parsing to bare-metal); login
   # (only onto a BARE host — a -domain given as a whole URL already says its own port/subpath, and appending the
   # stored ones made `host:8443:2087`)
   if [ -n "${PANEL_DOMAIN:-}" ]; then case "$PANEL_DOMAIN" in *:*|*/*) ;; *)
-    { [ -n "${PANEL_PORT:-}" ] && [ "$PANEL_PORT" != 443 ]; } && def="$def:$PANEL_PORT"
+    { [ -n "${PANEL_PORT:-}" ] && [ "$PANEL_PORT" != 443 ]; } && { def="$def:$PANEL_PORT"; _port_ours="$PANEL_PORT"; }
     [ -n "${PANEL_BASE:-}" ] && def="$def$PANEL_BASE";; esac
   fi
   # a domain the caller GAVE (-domain / PANEL_DOMAIN) is the answer — said, not asked; else (a re-install's .env value
@@ -1213,7 +1213,7 @@ fi
 # ───────────────────────── ensure Docker ─────────────────────────
 info "Docker"
 if ! have docker; then
-  info "installing Docker (get.docker.com)"; run sh -c "curl -fsSL https://get.docker.com | sh"
+  info "installing Docker (get.docker.com)"; run sh -c "curl -fsSL --connect-timeout 20 --max-time 120 https://get.docker.com | sh"
 fi
 # The client binary existing says NOTHING about the daemon being up — `docker compose version` answers from the
 # plugin alone, and `docker pull` failing is treated as "offline, use the local image". So a stopped daemon used
@@ -1246,7 +1246,7 @@ mkdir -p "$PREFIX$INSTALL_DIR"
 cp -a "$SRC/docker-compose.yml" "$PREFIX$INSTALL_DIR/" 2>/dev/null || true
 if $BUILD; then
   for f in Dockerfile Dockerfile.node .dockerignore VERSION \
-           swg-panel-server swg-agent swg-noded swg-sni swg-sub swg-passwd swg-app-code \
+           swg-panel-server swg-agent swg-noded swg-sni swg-relay swg-sub swg-passwd swg-app-code \
            index.html app.css app.js reconcile.js $SUB_WEB; do
     [ -e "$SRC/$f" ] && cp -a "$SRC/$f" "$PREFIX$INSTALL_DIR/" 2>/dev/null || true
   done
@@ -1542,7 +1542,7 @@ fi
 # ./data/lib is the panel's state volume and SURVIVES an uninstall/re-create — see seed_access_settings, lib/common.sh.
 if ! $DRYRUN && [ "$PROFILE" != node ] && have python3; then
   PANEL_DOMAIN="$PANEL_DOMAIN" PANEL_BASE="${PANEL_BASE:-}" PORT="${PANEL_PORT:-}" TLS_MODE="${TLS:-}" \
-  PROXIED="$([ "${TLS:-}" = none ] && echo yes || echo no)" \
+  PROXIED="$([ "${TLS:-}" = none ] && echo yes || echo no)" URL_PORT="$([ "${URL_PORT:-}" = "$_port_ours" ] || echo "${URL_PORT:-}")" \
   ACME_EMAIL="${ACME_EMAIL:-}" CF_TOKEN="${CF_TOKEN:-}" CF_ORIGIN_TOKEN="${CF_ORIGIN_TOKEN:-}" \
   seed_access_settings "$INSTALL_DIR/data/lib/panel-settings.json"
   chmod 600 "$INSTALL_DIR/data/lib/panel-settings.json" 2>/dev/null || true
@@ -1698,7 +1698,7 @@ else:
         # that has one — leaving it here beside a new hash locks the node out for good ("invalid node token" on
         # every sync). Drop it and let the panel re-index on the node's first sync.
         e.pop("token_sha", None)
-fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.fchmod(fd, 0o600)   # 0600 before its first byte
+fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); os.fchmod(fd, 0o640)   # before its first byte; its group reads it: swg-sub is not root
 with os.fdopen(fd, "w") as f: json.dump(nodes, f, indent=2)
 PY
   then ok "auto-enrolled local node $(col "$C_GREEN" "$NODE_NAME") (single-pass master — no key to paste)"
@@ -1840,10 +1840,14 @@ if [ "$PROFILE" != node ] && [ "$TLS" != none ] && ! $DRYRUN && have openssl; th
   # budget to the mode actually chosen.
   _cert_wait=30
   case "$TLS" in cloudflare) _cert_wait=180;; letsencrypt|letsencrypt-ip) _cert_wait=90;; esac
-  iss=""; _cert_t0="$(date +%s)"
+  # ⚠️ …AND EACH LOOK ENDS ON ITS OWN. The budget is read BETWEEN the looks: one s_client whose connection was taken and never
+  # answered waited for ever (most likely what kept a user's install from the CSQTT app at 30 % for an hour, over a panel that
+  # worked: 2026-12-23, not shown on their server). A slow handshake has 10 s, then the next look. --foreground: a Ctrl-C still
+  # reaches it (as git_clone_depth1).
+  iss=""; _cert_t0="$(date +%s)"; _cert_to=""; have timeout && _cert_to="timeout --foreground -k 2 10"
   while [ "$(( $(date +%s) - _cert_t0 ))" -lt "$_cert_wait" ]; do
     # NB: '|| true' — a failed openssl pipeline must NOT abort the script under set -o pipefail
-    iss="$(echo | openssl s_client -connect "127.0.0.1:$PANEL_PORT" -servername "$PANEL_DOMAIN" 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null || true)"
+    iss="$(echo | $_cert_to openssl s_client -connect "127.0.0.1:$PANEL_PORT" -servername "$PANEL_DOMAIN" 2>/dev/null | openssl x509 -noout -issuer 2>/dev/null || true)"
     [ -n "$iss" ] && break
     sleep 3 || true
   done
@@ -1870,7 +1874,10 @@ fi
 if [ "${NEW_LOGIN:-no}" = yes ] && ! $DRYRUN; then
   _pw_was="$(sed -n 's/^PANEL_PASSWORD=//p' "$INSTALL_DIR/.env" 2>/dev/null | sed -n 1p)"
   docker_env_forget_password "$INSTALL_DIR" 90
-  # …and the panel's container lets it go too: created from the .env that held it, `docker inspect` kept it (F94)
+  # …and the panel's container lets it go too: created from the .env that held it, `docker inspect` kept it (F94). One that
+  # came in EXPORTED is not handed on from here: compose takes the environment over .env, so the re-created container got it
+  # back (1.8.14). Not before the first start: compose reads a `$` or a ` #` in .env's line its own way, the environment as it is.
+  export -n PANEL_PASSWORD
   if [ "$(sed -n 's/^PANEL_PASSWORD=//p' "$INSTALL_DIR/.env" 2>/dev/null | sed -n 1p)" != "$_pw_was" ]; then
     if ( cd "$INSTALL_DIR" && $COMPOSE --profile "$PROFILE" up -d swg-panel >/dev/null 2>&1 ); then
       info "…and the panel's container is re-created without it (a container keeps the environment it was created with)"

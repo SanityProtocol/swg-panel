@@ -25,6 +25,7 @@ Run: python3 tests/awg_reboot_pending_selftest.py      (0 = pass)
      --plant repair-pill    "repair node" offered for a reboot again → RED on [5]
      --plant lib-headers    awg_reboot_kernel ignores the running kernel's headers (review F1/F2) → RED on [1]
      --plant upd-aptcand    update.sh skips the heal although apt can fetch the headers (review F1) → RED on [2]
+     --plant upd-headersonly  update.sh asks only for an installed kernel with the module → RED on [2]
      --plant upd-norefresh  the headers candidate read before this run refreshed apt's lists (verify F10) → RED on [2]
      --plant lib-compile    headers alone read as "buildable" though the module is recorded as not compiling (verify F7–F9) → RED
      --plant noded-compile  the same in swg-noded's twin (verify F18) → RED on [3]
@@ -85,7 +86,7 @@ if PLANT == "lib-compile":   # round 1's form: headers alone mean "buildable" (v
 if PLANT == "lib-lexsort":
     LIBSRC = plant(LIBSRC, '''new="$(printf '%s\\n%s\\n' "$new" "$k" | sort -V | tail -n1)"''', '''new="$(printf '%s\\n%s\\n' "$new" "$k" | sort | tail -n1)"''')
     LIBSRC = plant(LIBSRC, '''[ "$(printf '%s\\n%s\\n' "$cur" "$new" | sort -V | tail -n1)" = "$new" ]''', '''[ "$(printf '%s\\n%s\\n' "$cur" "$new" | sort | tail -n1)" = "$new" ]''')
-LIB = grab("lib/common.sh", "_awg_ko_for", "_awg_kbuild", "awg_reboot_kernel", "awg_build_failed_here", "awg_fail_get",
+LIB = grab("lib/common.sh", "_awg_build_kernel", "awg_next_kernel", "awg_ready_next", "awg_next_missing", "_awg_ko_for", "_awg_kbuild", "awg_reboot_kernel", "awg_build_failed_here", "awg_fail_get",
            "awg_mod_built", "awg_mod_key_rejected", src=LIBSRC)
 def lib(root, body, running=OLD):
     stubs = ('uname(){ [ "$1" = -r ] && echo %s || command uname "$@"; }\nDRYRUN=false\nAWG_MOD_FAILED="$T/awg-module-failed"\n') % running
@@ -129,10 +130,12 @@ sec(2, "update.sh's heal, driven")
 USRC = rd("update.sh")
 if PLANT == "upd-aptcand":
     USRC = plant(USRC, '[ -z "$_hc" ] || [ "$_hc" = "(none)" ]; }; }; then', 'true; }; }; then')
+if PLANT == "upd-headersonly":
+    USRC = plant(USRC, '{ _rk="$(awg_reboot_kernel)" || _rk="$(awg_ready_next)"; }', '_rk="$(awg_reboot_kernel)"')
 if PLANT == "upd-norefresh":   # verify F10: the candidate read from lists this run did not refresh
     USRC = plant(USRC, '{ apt_refresh; _hc="$(pkg_candidate', '{ _hc="$(pkg_candidate')
 if PLANT == "upd-noreboot":
-    USRC = plant(USRC, 'if [ "$_tools" = yes ] && have amneziawg-go && _rk="$(awg_reboot_kernel)" \\\n', 'if false && \\\n')
+    USRC = plant(USRC, 'if [ "$_tools" = yes ] && have amneziawg-go && { _rk="$(awg_reboot_kernel)" || _rk="$(awg_ready_next)"; } \\\n', 'if false && \\\n')
 PKGC = next(ln for ln in USRC.splitlines() if ln.startswith("pkg_candidate(){")) + "\n"   # the updater's own parser (review F13)
 FN = grab_text(USRC, "ensure_awg_datapath")
 HEAL = ('set -euo pipefail\nDRYRUN=false; HAVE_BNODE=yes; DID_UPDATE=no; DID_FAIL=no\n'
@@ -177,6 +180,10 @@ r, c = heal(fs({OLD: (True, None, True), NEW: (True, "dkms")}), go=True, cand=Tr
 check("headers here AND to be had, but the module recorded as not compiling → the reboot note, not 'does not compile' (verify F9)",
       "reboot this server" in r.stdout and "healing" not in r.stdout and "HEAL" not in c, r.stdout + c)
 failrec(False)
+r, c = heal(fs({OLD: (True, None), NEW: (False, "dkms", True)}), go=True)
+check("the module ready for a kernel whose headers alone are here: the system updates first, then the restart, and no heal",
+      "ready for kernel %s, which is not installed yet. Install the system updates, then restart." % NEW in r.stdout
+      and "healing" not in r.stdout and "HEAL" not in c and "install matching" not in r.stdout, r.stdout + c)
 r, c = heal(PEND, go=False)
 check("CONTROL: no amneziawg-go → the heal runs as before (the interfaces need a datapath now)",
       "healing the AmneziaWG kernel module" in r.stdout and "HEAL-BUILD" in c, r.stdout + c)
@@ -318,7 +325,7 @@ m = re.search(r'else if \(dp\.why === "reboot" && dp\.kernel\) add\("awg", dp\.f
 check("views.js: why=reboot → its own issue, marked fix:false (no Run update, no Fix count)", bool(m))
 check("…asked before 'compile'", 0 < VS.index('dp.why === "reboot"') < VS.index('dp.why === "compile"'))
 check("the sheet: its own command line and foot for it",
-      'i.fix === false && i.kind === "reboot" ? html`<div class="svc-cmd"><code>uname -r</code> · <code>dkms status</code></div>`' in OV
+      'i.fix === false && i.kind === "reboot" ? html`<div class="svc-cmd"><code>sudo reboot</code></div>`' in OV
       and 'noUpdate && list.every(i => i.id === "subcert" || i.kind === "reboot") ? T("A reboot fixes this — the kernel module is built' in OV)
 keys = re.findall(r'T\(("[^"]*(?:ready for kernel|the reboot starts it)[^"]*")', VS + OV)
 keys += re.findall(r'(?:perr\(|if _dp\.get\("fallback"\) else\s+)("AmneziaWG: the kernel module is ready[^"]*")', PSRC)
@@ -334,7 +341,7 @@ check("panel: the same order as sort -V", sorted(names, key=P._kver_key) == sv, 
 
 shutil.rmtree(T, ignore_errors=True)
 if PLANT:
-    want = {"upd-noreboot": {2}, "upd-aptcand": {2}, "upd-norefresh": {2}, "lib-lexsort": {1, 2}, "lib-headers": {1, 2},
+    want = {"upd-noreboot": {2}, "upd-aptcand": {2}, "upd-headersonly": {2}, "upd-norefresh": {2}, "lib-lexsort": {1, 2}, "lib-headers": {1, 2},
             "lib-compile": {1, 2}, "noded-compile": {3}, "panel-compile": {4}, "noded-strmax": {3},
             "repair-pill": {5}}[PLANT]   # lexsort: [2] drives the same lib
     got = {n for n, _ in FAILS}

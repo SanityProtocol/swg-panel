@@ -34,8 +34,8 @@ def check(name, cond, detail=""):
 
 
 PLANTS = {
-    "s32": ('''                _lka = str(lk).split("/")[0]                   # BARE''',
-            '''                _lka = str(lk).split("/")[0] + "/32"           # BARE'''),
+    "s32": ('''        _lka = str(lk).split("/")[0]                   # BARE''',
+            '''        _lka = str(lk).split("/")[0] + "/32"           # BARE'''),
     "hop2": ('''            if (sp.get("_hop2") or {}).get(e["subnet"]):
                 continue                                   # T29''', '''            if False:
                 continue                                   # T29'''),

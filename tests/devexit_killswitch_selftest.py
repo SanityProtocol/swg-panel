@@ -51,9 +51,9 @@ PERTURB = "--perturb" in sys.argv
 INTENT = "--perturb-intent" in sys.argv
 # B1's plants: the in-place route repair taken out, so a purged route rebuilds the whole band again; a repair never read
 # back, so one that did not take is repeated for ever; rp_filter no longer said on a repair (each expects RED in 2f).
-_B1 = {"--perturb-repair": ("    if _drift and all(_rt(m) or _ct(m) or _um(m) for m in _miss + _xtra):", "    if False:"),
-       "--perturb-verify": ("        _fixed = _cascade_live_sig(_ltables) == want_sig", "        _fixed = True"),
-       "--perturb-rpf": ("    if _drift and (fwd or smart_e or exit_ or arr_exit):", "    if _drift and not all(t.startswith((\"T|\", \"R|upmark|\")) for t in want_sig ^ live_sig) and (fwd or smart_e or exit_ or arr_exit):")}
+_B1 = {"--perturb-repair": ("    if _drift and all(_rt(m) or _ct(m) or _um(m) or _fm(m) or _sm(m) or _gp(m) or _ox(m) for m in _miss + _xtra):", "    if False:"),
+       "--perturb-verify": ("        _fixed = _live() == want_sig", "        _fixed = True"),
+       "--perturb-rpf": ("    if (_drift or _bwrote) and (fwd or smart_e or exit_ or arr_exit):", "    if _drift and not all(t.startswith((\"T|\", \"R|upmark|\")) for t in want_sig ^ live_sig) and (fwd or smart_e or exit_ or arr_exit):")}
 REPAIR = next((a for a in sys.argv[1:] if a in _B1), None)
 
 FAILS = []
@@ -166,8 +166,8 @@ for st in ("down", "absent"):
 c_uk, _, _ = lower("up", True)
 check("device UP, kill-switch ON: the real route AND the armed backstop coexist",
       ROUTE in c_uk and GUARD in c_uk, c_uk)
-check("device UP, kill-switch ON: the from-rule is added exactly once",
-      c_uk.count(RULE) == 1, c_uk.count(RULE))
+check("device UP, kill-switch ON: the from-rule is added once by the repair and once by the rebuild (this kernel shows nothing back), never twice by one",
+      c_uk.count(RULE) == 2, c_uk.count(RULE))
 
 # 2e) the drift signature must KNOW about the backstop, or a kill-switched node flushes and rebuilds its
 #     whole band every single sync — the gap-inducing churn `_cascade_want_sig` exists to avoid.
@@ -263,8 +263,10 @@ class _Kernel:
                     r = _R(""); r.returncode = 2; return r        # ENETDOWN / ENODEV — the route is NOT created
                 # `replace` REPLACES the table's default whatever its device — one command moves it (measured, item 18 rig
                 # .campaign/rigs/xbk): the reconciler no longer deletes the old route first, and appending here read two
-                k.tables[T] = [r for r in k.tables.get(T, []) if not r.startswith("default dev")]
+                k.tables[T] = [r for r in k.tables.get(T, []) if not r.startswith("default dev") and r != "prohibit default"]
                 k.tables[T].append("default dev %s scope link" % dev)
+            elif "metric" not in a:                              # …and so does a refusal without a metric
+                k.tables[T] = [r for r in k.tables.get(T, []) if not r.startswith("default dev") and r != "prohibit default"] + ["prohibit default"]
             else:
                 k.tables.setdefault(T, []).append("prohibit default metric %d" % N.DEVEXIT_GUARD_METRIC)
             return _R("")
@@ -276,11 +278,15 @@ class _Kernel:
                 k.rules.append((a[a.index("from") + 1], pri))
             return _R("")
         if a[:3] == ["ip", "rule", "del"]:
-            pref = int(a[a.index("pref") + 1])
-            hit = [x for x in k.rules if x[1] == pref] or [x for x in k.marks if x[0] == pref]
+            pref = int(a[a.index("pref" if "pref" in a else "priority") + 1])
+            hit = [x for x in k.rules if x[1] == pref and "fwmark" not in a and ("from" not in a or x[0] == a[a.index("from") + 1])] \
+                or [x for x in k.marks if x[0] == pref and "from" not in a]
             if not hit:
                 r = _R(""); r.returncode = 2; return r
             (k.rules if hit[0] in k.rules else k.marks).remove(hit[0]); return _R("")
+        if a[:4] == ["ip", "route", "del", "prohibit"]:
+            k.tables[a[-1]] = [r for r in k.tables.get(a[-1], []) if r != " ".join(a[3:-2])]
+            return _R("")
         if a[:3] == ["ip", "route", "del"] and "table" in a:      # `ip route del <dst> dev D table T` (B1's repair)
             T, dev = a[a.index("table") + 1], a[a.index("dev") + 1]
             k.tables[T] = [r for r in k.tables.get(T, []) if not (r.startswith(a[3] + " ") and " dev %s " % dev in r + " ")]
@@ -319,7 +325,7 @@ def _purged(ks, drop_rule=False, mid=None):
     N.reconcile_cascade({"interfaces": {}}, plan, None, "")
     kern.tables["7000"] = [r for r in kern.tables.get("7000", []) if not r.startswith("default dev")]   # the kernel's purge
     if drop_rule:
-        kern.rules = []                                        # …and a rule gone too: that is not a route repair
+        kern.rules = []                                        # …and a rule gone too
     if mid:
         mid()
     seen = []
@@ -405,8 +411,8 @@ for _ in range(2):
 check("the same device rebuilt twice in a row: repaired in place both times, the band never torn down (review F5)",
       not _cl(_t5) and _t5.count(ROUTE) == 2, (_cl(_t5), _t5.count(ROUTE)))
 _seen, _k = _purged(True, drop_rule=True)
-check("…but a missing RULE still rebuilds the band, as before (the repair is routes only)",
-      any(x.startswith("ip rule del") for x in _seen) and RULE in _seen, _seen[:6])
+check("…and a missing RULE is put back in place too, after its routes (1.8.14)",
+      not _cl(_seen) and RULE in _seen and ("10.17.0.0/24", 7000) in _k.rules and _seen.index(ROUTE) < _seen.index(RULE), _seen[:6])
 
 # ── 3. decision 2 — the node REPORTS it, and the panel says it out loud ──────────────────────────
 # The two decisions are one bargain: kill-switch OFF is only defensible because the fall-back is announced.

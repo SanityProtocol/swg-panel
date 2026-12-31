@@ -20,7 +20,7 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
        footer's Back leaves Settings for where it was opened from
   [7] a node's page: Check / Settings / Logs / More as labelled cells; More holds the four lifecycle doors
   [8] the device editor's role toggle shows its word on a phone (no hover for its title)
-  [4b] the device editor's footer lines: a csqtt / WDTT device has Rotate on the first line and Delete beside Block; a blocked
+  [4b] the device editor's footer lines are the same for a csqtt / WDTT device as for a keyed one, Networks included; a blocked
        device's Unblock takes Block's place, keyless or not, and no button leaves the footer
   [4c] the device view's footer at 360 px in Russian (operator, 2026-12-01, 1.8.12 item 25): its actions two to a row, every
        label whole inside its button («Подключения», «Заблокировать» / «Разблокировать»), Close under them at the full width
@@ -49,7 +49,7 @@ device on awg0 + awg1, one on awg0) and boris (one on awg0).
 Run: python3 tests/mobile_ui_selftest.py    (0 = pass; needs google-chrome / chromium, or $CHROME)
      --perturb-<name>  serves a copy of the SPA with one hook undone and expects RED:
                        nodetect | desktopsite | noswipe | swipeguard | swipefield | swipesecret | footorder | gate |
-                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | rotrow | pblock | phonecount | phonetag | pvhalves
+                       drill | nodemore | roleword | titletap | tagtap | bubdrag | bubtap | backclose | backguard | tfsearch | donetake | rotkeyed | rotpartial | rotnone | rotrekey | rotdot | rotunpub | rotlong | rotwait | rotspin | kwep | kwbadge | kwready | kwverb | kwerr | kwtyped | kwtypedawg | kwip | kwxfer | grpedit | tiptap | tipfetch | tiplive | rowswipe | tabpad | autofocus | nativefocus | settingsback | tapguard | dots | dotstap | pblock | phonecount | phonetag | pvhalves
 """
 import base64, http.client, json, os, shutil, socket, subprocess, sys, tempfile, threading, time
 
@@ -68,8 +68,6 @@ PERTURBS = {
     "swipeguard": ("js/ui.js", "    if (wantsGuard()) { reset(true); close(); return; }", "    if (false) { reset(true); close(); return; }"),
     "swipefield": ("js/ui.js", 'if (t && t.closest && t.closest("input, textarea, select, [contenteditable], .ddpop")) return;', ''),
     "swipesecret": ("js/ui.js", "if (e.touches.length !== 1 || !canSwipe()) return;", "if (e.touches.length !== 1) return;"),
-    # [4b]: Rotate stays on the second line of a keyless device's editor, under Delete (operator, 2026-10-31)
-    "rotrow": ("m/m.css", "  & :is(.sheet-foot, .editfoot):has(> .m-rotate):has(> .m-pdel) > .m-rotate { grid-row: 1; }\n", ""),
     # [4b]: a blocked device's Unblock is an "other action" on the first line, not Block's place (gui-1031 review F1)
     "pblock": ("js/peer-actions.js", '<button class="btn btn-ghost m-pblock" onClick', '<button class="btn btn-ghost" onClick'),
     "footorder": ("m/m.css", "  & :is(.sheet-foot, .editfoot) > .btn-dismiss { order: 3; grid-column: 1 / span 3; }\n", ""),
@@ -429,8 +427,8 @@ try:
             settle(tab, 1200)
             return tab.ev(FOOT)
         for keyless, blocked, want in [(False, True, [["Connections", "Networks"], ["Unblock", "Rotate keys"], ["Cancel", "Save"]]),
-                                       (True, False, [["Connections", "Rotate link"], ["Block", "Delete"], ["Cancel", "Save"]]),
-                                       (True, True, [["Connections", "Rotate link"], ["Unblock", "Delete"], ["Cancel", "Save"]])]:
+                                       (True, False, [["Connections", "Networks"], ["Block", "Rotate link"], ["Cancel", "Save"]]),
+                                       (True, True, [["Connections", "Networks"], ["Unblock", "Rotate link"], ["Cancel", "Save"]])]:
             got = foot_of(keyless, blocked)
             what = ("a csqtt device" if keyless else "a WireGuard device") + (", blocked" if blocked else "")
             check("[4b] %s: %s" % (what, " / ".join(" | ".join(r) for r in want)), got and got["rows"] == want, got)

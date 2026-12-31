@@ -64,8 +64,8 @@ PLANTS = {
             out, first = [], {}'''),
     "d": ('''    if not any("ports" in e for e in smart) or (isinstance(_sr, dict) and _sr.get("ports")):
         return my''', '''    return my'''),
-    "e": ('''            and any(isinstance(r, dict) and ((_rv < 2 and "who" in r) or (_rv < 3 and "ports" in r))''',
-          '''            and any(isinstance(r, dict) and ((_rv != 2 and "who" in r) or (_rv < 3 and "ports" in r))'''),
+    "e": ('''            and any(isinstance(r, dict) and ((_rv < 2 and "who" in r) or (_rv < 3 and "ports" in r) or''',
+          '''            and any(isinstance(r, dict) and ((_rv != 2 and "who" in r) or (_rv < 3 and "ports" in r) or'''),
     "f": ('''            if (S, P, "smart") not in sn["_leg_seen"] and not (isinstance(ports, dict) and ports.get("proto") == "udp"):''',
           '''            if (S, P, "smart") not in sn["_leg_seen"]:'''),
     "g": ('''                    if _pp is None or r.get("category") == "all":

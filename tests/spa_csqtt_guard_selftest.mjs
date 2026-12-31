@@ -51,12 +51,12 @@ const PLANTS = {
   askfresh: ["csqtt-guard.js", "  const fresh = v.young || !v.since;", "  const fresh = v.young;"],
   askclose: ["csqtt-guard.js", "onConfirm=${() => { closeModal(); return step(i + 1); }}", "onConfirm=${() => step(i + 1)}"],
   c26node: ["csqtt-guard.js", ' && !!(Store.stats[node] || {}).csqtt_switches;', ";"],
-  heldonly: ["turn.js", "  const [held, setHeld] = useState(() => ({ ...(from || {}) }));", "  const [held, setHeld] = useState(() => ({ lock: !!cfg.ice_lock, dtls: !!cfg.dtls_only, ...(from || {}) }));"],
+  heldonly: ["turn.js", "  const [held, setHeld] = useState({});   // {lock?, dtls?, calls?}", "  const [held, setHeld] = useState(() => ({ lock: !!cfg.ice_lock, dtls: !!cfg.dtls_only }));"],
   guardbody: ["csqtt-guard.js", '  body: { ...("lock" in draft ? { ice_lock: lock } : {}), ...("dtls" in draft ? { dtls_only: dtls } : {}),',
               '  body: { ...(Object.keys(draft).length ? { ice_lock: lock, dtls_only: dtls } : {}),'],
   applyrec: ["csqtt-guard.js", "(v.lockOn !== !!was.lock || v.dtlsOn !== !!was.dtls)", "(v.lockOn !== !!lock || v.dtlsOn !== !!dtls)"],
   linesrep: ["csqtt-guard.js", "  const lines = v && v.reported ? guardLines(v) : [null, null];", "  const lines = v ? guardLines(v) : [null, null];"],
-  createhint: ["csqtt-guard.js", 'create && lock ? T("Scanner protection will be on', 'create ? T("Scanner protection will be on'],
+  createhint: ["csqtt-guard.js", 'create && lock ? T("DTLS check: scanner protection will be on', 'create ? T("DTLS check: scanner protection will be on'],
   bubble: ["screen-nodes.js", '    if (g.latest !== r.latest) g.latest = g.same = "";', ""],
   sheetrow: ["turn.js", "pair(r.installed, r.latest)", "pair(r.installed, g.latest)"],
   names: ["turn.js", "return (Store.csqttLineNames || {})[line] || line; };", "return line; };"],
@@ -152,8 +152,8 @@ try {
   await STACK[0].props.onConfirm();
   const q2 = STACK.length === 1 && STACK[0].props.title;
   if (STACK.length) await STACK[STACK.length - 1].props.onConfirm();
-  check("[4] both turned on: «Turn on the DTLS check?», then «Turn WRAP off?» alone on top, then the save with none left open",
-        q1 === "Turn on the DTLS check?" && q2 === "Turn WRAP off?" && STACK.length === 0 && went === 1, [q1, q2, STACK.length, went]);
+  check("[4] both turned on: «Turn on «Only apps that pass the check»?», then «Turn WRAP off?» alone on top, then the save with none left open",
+        q1 === "Turn on «Only apps that pass the check»?" && q2 === "Turn WRAP off?" && STACK.length === 0 && went === 1, [q1, q2, STACK.length, went]);
 
   // [5]
   ST.Store.csqttLineNames = { "2.5": "2.6" };
@@ -211,8 +211,8 @@ try {
   const calls9 = G.csqttGuardState(S0, { calls: "own" }), calls9b = G.csqttGuardState({ ...S0, vk_calls: "hashes" }, { calls: "own" });
   check("[9] «Calls» back to «Own call» is sent as \"\"", calls9.dirty === false && JSON.stringify(calls9b.body) === '{"vk_calls":""}', calls9b.body);
   const TSRC9 = fs.readFileSync(made.find(p => p.endsWith("_turn.js")) || path.join(ROOT, "js", "turn.js"), "utf8");
-  check("[9] the sheet's hook holds only what is changed there (seeded from the hand-over alone, never the record)",
-        TSRC9.includes("  const [held, setHeld] = useState(() => ({ ...(from || {}) }));") && TSRC9.includes("const s = csqttGuardState(cfg, held);"));
+  check("[9] the sheet's hook holds only what is changed there (never seeded from the record)",
+        TSRC9.includes("  const [held, setHeld] = useState({});   // {lock?, dtls?, calls?}") && TSRC9.includes("const s = csqttGuardState(cfg, held);"));
   const walk = (vn, out = []) => { if (Array.isArray(vn)) vn.forEach(x => walk(x, out)); else if (vn && vn.props) { out.push(vn); walk(vn.props.children, out); } return out; };
   const fields = (r, lock, dtls, was) => { ST.Store.stats = { n1: { csqtt: [r] } }; return G.CsqttGuardFields({ node: "n1", iface: "csqtt1", lock, dtls, was, setLock() {}, setDtls() {} }); };
   const busy = (r, lock, was) => text(fields(r, lock, false, was)).includes("Applying on the node…");
@@ -226,8 +226,8 @@ try {
         [nLines({ iface: "csqtt1", version: "2.6.0", passwords: {} }), nLines(runsOff)]);
   const cr = lock => text(G.CsqttGuardFields({ create: true, lock, dtls: true, setLock() {}, setDtls() {} }));
   check("[9] create: «Scanner protection will be on» only while the switch is on; off, the switch's own words (review F16)",
-        cr(true).includes("Scanner protection will be on") && !cr(false).includes("Scanner protection will be on")
-        && cr(false).includes("Over DTLS the server answers only apps with the check."), [cr(true), cr(false)]);
+        cr(true).includes("scanner protection will be on") && !cr(false).includes("scanner protection will be on")
+        && cr(false).includes("over DTLS the server answers only apps with the check."), [cr(true), cr(false)]);
 
   // [10] updates: per-node targets
   const SN = await load("screen-nodes.js");

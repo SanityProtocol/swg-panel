@@ -24,6 +24,7 @@ Hermetic. Run: python3 tests/sub_p2p_hint_selftest.py            (0 = pass)
      --perturb-routedown a routed interface is allowed while the node reports a route down (s11-pick F2) → RED on [2]
      --perturb-alldown  a named device down blocks every routed interface (backlog F48) → RED on [2]
      --perturb-nodev-open a route with no device to leave by is allowed while a route is down (review F11) → RED on [2]
+     --perturb-group     an exit group is judged by its first node alone (exit groups) → RED on [2]
 """
 import ast, hashlib, importlib.machinery, importlib.util, json, os, sys, tempfile
 
@@ -38,7 +39,7 @@ P_FAR = "--perturb-farnode" in sys.argv
 P_OWN = "--perturb-own" in sys.argv
 P_RDOWN = "--perturb-routedown" in sys.argv
 P_ALLDOWN = "--perturb-alldown" in sys.argv
-PERTURB = P_POLICY or P_RECORD or P_REPORT or P_FAR or P_OWN or P_RDOWN or P_ALLDOWN or "--perturb-nodev-open" in sys.argv
+PERTURB = P_POLICY or P_RECORD or P_REPORT or P_FAR or P_OWN or P_RDOWN or P_ALLDOWN or "--perturb-nodev-open" in sys.argv or "--perturb-group" in sys.argv
 
 FAILS = []
 def check(name, cond, detail=""):
@@ -77,6 +78,8 @@ if P_OWN:
 if P_RDOWN:
     plant('    if _rp.get("action") in ("exit", "dev") and _rep.get("route") == "down":',
           '    if False:', "a routed interface while a route is down")
+if "--perturb-group" in sys.argv:
+    plant('for x in (_m or [rec.get("egress_node")]))', 'for x in [rec.get("egress_node")])', "a group judged by its first node")
 if "--perturb-nodev-open" in sys.argv:
     plant('        if not isinstance(_rep.get("down"), list) or not _dv or _dv in _rep["down"]:   # is no way out either (review F11)',
           '        if not isinstance(_rep.get("down"), list) or _dv in _rep["down"]:', "a route with no device")
@@ -212,6 +215,14 @@ ROSTER = {"users": {"u1": {"name": "Anna"}},
                              "targets": [{"node": "n1", "iface": "wg1", "type": "wg", "ip": "10.7.0.8/32"}]}}}
 DESC = {"n1": {"ifaces": {"wg0": {"subnet": "10.8.0.0/24"}, "wg1": {"subnet": "10.7.0.0/24"}}, "turn": [], "pub_host": "203.0.113.7",
                "tver": {}, "tline": {}, "net_carried": []}}
+
+_gn = lambda third: {"n1": {"p2p": {"action": "iface"}, "ifaces": {"wg0": {"egress_mode": "forward", "egress_node": "n2", "egress_group": "g1"}}},
+                     "n2": {"p2p": {"action": "direct"}}, "n3": {"p2p": {"action": third}}}
+_gd = {"n1": {"exit_groups": {"g1": {"via": "n2", "m": {"n2": {}, "n3": {}}}}}}
+_gt = {"node": "n1", "iface": "wg0", "type": "wg"}
+check("an exit group lets torrents out only when every node of it does; without a report, its first",
+      S.torrents_allowed(_gn("direct"), _gd, _gt) and not S.torrents_allowed(_gn("block"), _gd, _gt) and S.torrents_allowed(_gn("block"), {}, _gt)
+      and S.torrents_allowed(_gn("block"), {"n1": {"exit_groups": {"g1": 5}}}, _gt))
 
 class State:
     def enabled(self): return True

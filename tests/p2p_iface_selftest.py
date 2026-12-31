@@ -137,7 +137,8 @@ def _recon(src, p2p, link, plan=None):
     m._ensure_smart_nft = lambda *a, **k: {}
     for fn in ("_ensure_fwd_iptables", "_ensure_sni_router", "_ensure_smart_xtstring", "reconcile_catk_chain", "_ensure_smart_dnsmasq",
                "_dnsmasq_refill", "_ensure_doh_block", "_ensure_mech_block", "_smart_geo_refresh", "_smart_load_cidrs",
-               "_panel_list_refresh", "_apply_routing_reset", "_smart_domain_refresh", "_ensure_p2p"):
+               "_panel_list_refresh", "_apply_routing_reset", "_smart_domain_refresh", "_ensure_p2p",
+               "_grp_look"):                           # an exit group's look-up left by the process before: asked for once a process (1.8.14)
         setattr(m, fn, (lambda *a, **k: ({}, {})) if fn == "_smart_domain_refresh" else (lambda *a, **k: None))
     m._cascade_local_routes = lambda cfg, _proc=None: []
     cfg = {"interfaces": {"wg0": {"conf": "/nonexistent"}}}

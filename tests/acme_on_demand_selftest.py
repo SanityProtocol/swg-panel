@@ -49,6 +49,8 @@ PLANTS = [
      "    missing = []\n    if not missing:", "[1] the steps in order: cron + curl from apt, the fetch, the installer, the renewal entry, the floor, the order"),
     ("home", "NETCTL", "    env = dict(os.environ, HOME=pwd.getpwuid(0).pw_dir, LE_WORKING_DIR=ACME_HOME)",
      "    env = dict(os.environ)", "[1] the installer runs with HOME=/root and LE_WORKING_DIR=<the store>"),
+    ("mark", "NETCTL", "    if fresh and not DRYRUN and os.path.isfile", "    if False and os.path.isfile",
+     "[1] …and marked as swg's, so a full uninstall can take it away again (lib/common.sh ACME_MARK)"),
     ("cwd", "NETCTL", 'rc, out = run(["sh", script] + (["email=" + email] if email else []), env=env, cwd=tmp, timeout=_left(deadline, 180))',
      'rc, out = run(["sh", script] + (["email=" + email] if email else []), env=env, timeout=_left(deadline, 180))',
      "[1] …in a fresh temp dir (installOnline unpacks into its cwd), gone afterwards"),
@@ -74,8 +76,8 @@ PLANTS = [
      "[2] letsencrypt-ip: an address alone is still refused"),
     ("ip-netctl", "NETCTL", "    if names and len(names) < len(domains):", "    if False:",
      "[2] an IP literal beside a name is left out of the order"),
-    ("ip-panel", "PANEL", '        if old_domain and _mode in REAL_CA_MODES and _is_ip(old_domain.strip("[]")):',
-     "        if False:", "[3] letsencrypt: an old IPv4 is left out, the change armed new-only"),
+    ("ip-panel", "PANEL", '(same and old and d["mode"] in REAL_CA_MODES and _is_ip(old.strip("[]")))',
+     "False", "[3] letsencrypt: an old IPv4 is left out, the change armed new-only"),
     ("wait", "PANEL", 'def _place_cert(deps, service, domain, reload_flag="reload", timeout=600):',
      'def _place_cert(deps, service, domain, reload_flag="reload", timeout=300):', "[3] the panel waits longer than the install can take: its budget + every cap outside it, and 60 s for the order"),
     # verify F4: dpkg is never killed for the budget
@@ -269,6 +271,8 @@ box, store, tmp = sandbox(cron=False, curl=False)
 err, calls, logged = issue(["new.example.com"])
 check("[1] no acme.sh: installed, then the certificate ordered", not err and os.path.isfile(os.path.join(store, "acme.sh"))
       and idx(calls, r"^acme .*--issue .*-d new\.example\.com") >= 0, (err, calls))
+check("[1] …and marked as swg's, so a full uninstall can take it away again (lib/common.sh ACME_MARK)",
+      os.path.isfile(os.path.join(store, ".installed-by-swg-panel")), calls)
 steps = [idx(calls, p) for p in (r"^apt-get update -qq", r"^apt-get install -y cron curl DEBIAN_FRONTEND=noninteractive",
                                  r"^systemctl enable --now cron", r"^curl -fsSL --max-time 60 -o \S+ https://get\.acme\.sh$",
                                  r"^installer email=ops@example\.com ", r"^acme --home \S+ --install-cronjob$",
@@ -408,29 +412,28 @@ check("[2] the other acme types are ordered as they are", [g[1][0][2] for g in g
 # ── [3] the panel: an old IP never joins a CA's order ────────────────────────────────────────────────────────────────
 print("\n[3] swg-panel-server: a same-port move from the IP orders the domain alone")
 PT = ast.parse(SRC["PANEL"])
-fsrc = {n.name: ast.get_source_segment(SRC["PANEL"], n) for n in PT.body           # only the three it runs: the
-        if isinstance(n, ast.FunctionDef) and n.name in ("_is_ip", "_apply_panel_cert_only", "_place_cert")}  # file is 41k lines
+fsrc = {n.name: ast.get_source_segment(SRC["PANEL"], n) for n in PT.body           # only the ones it runs: the
+        if isinstance(n, ast.FunctionDef) and n.name in ("_is_ip", "_acc_issue", "_place_cert")}  # file is 46k lines
 
 
 def cert_only(mode, old):
+    """_acc_issue as shipped, for a new certificate on the same bind -> (the names ordered, the old name kept for the grace)."""
     seen = {}
 
     class L:
         @staticmethod
         def primary():
-            return 7, None
-    ns = {"_apply_status": lambda *a, **k: seen.setdefault("status", []).append(a),
-          "_netctl_wait": lambda *a, **k: (True, ""), "_netctl_enqueue": lambda deps, verb, args: seen.setdefault("q", []).append(verb) or "r",
-          "_place_cert": lambda deps, svc, doms, *a, **k: seen.setdefault("order", doms) and (True, ""),
-          "_arm_pending": lambda *a, **k: seen.setdefault("armed", k), "LISTENERS": L, "_APPLY": {"lock": contextlib.nullcontext()},
-          "REAL_CA_MODES": ("cloudflare", "letsencrypt", "cf15", "letsencrypt-ip"), "_is_ip": None,
-          # B4's undo record (tests/access_exits_selftest.py holds it): the name ordered is noted; no end runs here
-          "_access_undo_put": lambda deps, **k: seen.setdefault("noted", k), "_access_undo": lambda deps, **k: False}
+            return 7, type("S", (), {"_swg": {"cert": "live.pem"}})
+    pend = {"form": "cert", "step": "try", "names": [], "want": {}, "d": {"name": "new.example.com", "mode": mode, "flip": False}}
+    ns = {"_netctl_wait": lambda *a, **k: (True, ""), "_netctl_enqueue": lambda deps, verb, args: seen.setdefault("q", []).append(verb) or "r",
+          "_order_cert": lambda deps, svc, doms, flag: seen.setdefault("order", doms) and "r", "LISTENERS": L,
+          "_cert_primary_domain": lambda f: old, "_adopt_paths": lambda d: ("", ""), "_acc_view": lambda d, w: d,
+          "_acc_step": lambda d, p, frm, **k: p.update(k) or True, "_acc_open": lambda d, p: None,
+          "_APPLY": {"lock": contextlib.nullcontext(), "pending": pend}, "REAL_CA_MODES": ("cloudflare", "letsencrypt", "cf15", "letsencrypt-ip")}
     exec(fsrc["_is_ip"], {"ipaddress": __import__("ipaddress")}, ns)
-    exec(fsrc["_apply_panel_cert_only"], ns)
-    deps = {"panel_settings": {"access": {"tls": {"mode": mode}}}}
-    ns["_apply_panel_cert_only"](deps, "0.0.0.0", 8443, "https://new.example.com:8443", "new.example.com", old)
-    return seen.get("order"), (seen.get("armed") or {}).get("old_domain", "?"), seen
+    exec(fsrc["_acc_issue"], ns)
+    ns["_acc_issue"]({}, pend)
+    return seen.get("order"), "".join(n for svc, n in pend["names"] if svc == "old"), seen
 
 
 order, armed, seen = cert_only("letsencrypt", "203.0.113.7")
@@ -474,7 +477,8 @@ print("\n[5] the same steps as install-host.sh's ensure_acme")
 H, C, NS = SRC["HOST"], SRC["COMMON"], SRC["NETCTL"]
 ea = H[H.index("\nensure_acme(){"):]
 ea = ea[:ea.index("\n# A REUSED cert")]
-i_cron, i_get = ea.find("\n  ensure_acme_cron   # cron FIRST"), ea.find('curl -fsSL https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}')
+i_cron = ea.find("\n  ensure_acme_cron   # cron FIRST")
+i_get = ea.find('curl -fsSL --connect-timeout 20 --max-time 120 https://get.acme.sh | sh${ACME_EMAIL:+ -s email=$ACME_EMAIL}')
 check("[5] install-host.sh still installs cron before get.acme.sh, with the same URL and an email only when one was given",
       0 <= i_cron < i_get and N.ACME_GET_URL == "https://get.acme.sh", (i_cron, i_get))
 mm = re.search(r"^ACME_MIN=(\d+)\.(\d+)\.(\d+)$", H, re.M)

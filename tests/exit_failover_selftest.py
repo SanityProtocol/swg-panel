@@ -175,7 +175,7 @@ if MODE in PLANTS:
     _src = open(NODED, encoding="utf-8").read()
     _cut, _new = PLANTS[MODE]
     assert _src.count(_cut) == 1, "perturbation anchor for %s is missing or not unique — would FALSE-PASS" % MODE
-    _tmp = os.path.join(HERE, ".perturbed-noded-failover.py")
+    _tmp = os.path.join(HERE, ".perturbed-noded-failover-%d.py" % os.getpid())
     open(_tmp, "w", encoding="utf-8").write(_src.replace(_cut, _new, 1))
     N = _load(_tmp, "swgnoded")
     os.unlink(_tmp)
@@ -185,7 +185,7 @@ if MODE in PANEL_PLANTS:
     _src = open(PANEL, encoding="utf-8").read()
     _cut, _new = PANEL_PLANTS[MODE]
     assert _src.count(_cut) == 1, "perturbation anchor for %s is missing or not unique — would FALSE-PASS" % MODE
-    _tmp = os.path.join(HERE, ".perturbed-panel-failover.py")
+    _tmp = os.path.join(HERE, ".perturbed-panel-failover-%d.py" % os.getpid())
     open(_tmp, "w", encoding="utf-8").write(_src.replace(_cut, _new, 1))
     P = _load(_tmp, "swgpanel")
     os.unlink(_tmp)

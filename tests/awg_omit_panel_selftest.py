@@ -149,6 +149,8 @@ class Panel:
         self.nodes_path = os.path.join(st, "nodes.json")
         json.dump({n: {"id": n, "name": n, "links": {}, "ifaces": {}} for n in NODES_IDS}, open(self.nodes_path, "w"))
         open(os.path.join(st, "users.json"), "w").write("{}\n")
+        with open(os.path.join(st, "panel-settings.json"), "w") as f:      # where it listens, as a start from 1.8.14 on writes it
+            json.dump({"access": {"panel": {"host": "127.0.0.1"}}}, f)
         fl = os.path.join(self.dir, "fleet.json")
         json.dump({"nodes_path": self.nodes_path, "roster_path": os.path.join(st, "users.json"), "stats_dir": sd}, open(fl, "w"))
         # ⚠️ free_port() lets the port go before the panel binds it: in the parallel suite another gate's server can take it
@@ -270,6 +272,7 @@ def script(p, plant=None):
     mawg = {"S3": "-"} if plant == "mesh-omit" else {}
     out.append(p.req("/api/panel/settings", {"interface_defaults": idf, "mesh_awg": mawg, "mesh_mode": "auto",
                                              "mesh_awg_gen": "2.0"}))
+    out[0][1].pop("warnings", None)                                # the address left this save, its warnings with it (1.8.14)
     out.append(p.req("/api/nodes/update", {"id": "na", "mesh_subnet": "", "mesh_port": "",   # what the SPA's node save sends
                                            "mesh_prefix": ""}))
     p.sync("na", {}); p.sync("nb", {})

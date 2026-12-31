@@ -12,7 +12,7 @@
  *
  * SECOND decision: DEMOTE IT. The mode dropdown answers "where does traffic go", and the pin answers
  * nothing of the kind — it routes nothing. So it left that list entirely: it is `NatSourcePick`, which each
- * sheet renders under "Advanced settings", beside that protocol's own settings, with a sentence that leads
+ * sheet renders under "Advanced settings" (a csqtt server's window: its group "Advanced"), beside that protocol's own settings, with a sentence that leads
  * with what it does NOT do. [6] holds the placement at the SOURCE, because where a control lives is a fact
  * about the four sheets and not about the component.
  *
@@ -161,15 +161,15 @@ for (const [file, want] of SHEETS) {
   const src = fs.readFileSync(path.join(ROOT, file), "utf8");
   const uses = (src.match(/<\$\{NatSourcePick\}/g) || []).length;
   check(`${file} renders it ${want}\u00d7`, uses === want, "found " + uses);
-  // each use must sit inside an "Advanced settings" disclosure — checked by looking back from the use to
-  // the nearest Disclosure title before it.
+  // each use must sit inside an "Advanced settings" disclosure, or the "Advanced" group of a window with a menu — checked by
+  // looking back from the use to the nearest of the two before it.
   let ok = true, at = 0;
   for (let i = 0; i < uses; i++) {
     at = src.indexOf("<${NatSourcePick}", at + 1);
     const before = src.slice(0, at);
-    const lastDisc = before.lastIndexOf('<${Disclosure} title=${T("');
-    const title = src.slice(lastDisc, at).match(/title=\$\{T\("([^"]+)"\)\}/);
-    if (!title || title[1] !== "Advanced settings") ok = false;
+    const lastDisc = before.lastIndexOf('<${Disclosure} title=${T("'), lastGrp = before.lastIndexOf('{ id: "');
+    const title = lastGrp > lastDisc ? src.slice(lastGrp, at).match(/^\{ id: "adv", name: T\("([^"]+)"\)/) : src.slice(lastDisc, at).match(/title=\$\{T\("([^"]+)"\)\}/);
+    if (!title || title[1] !== (lastGrp > lastDisc ? "Advanced" : "Advanced settings")) ok = false;
   }
   check(`…each one inside an "Advanced settings" section`, ok);
 }

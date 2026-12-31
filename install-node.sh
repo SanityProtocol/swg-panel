@@ -308,8 +308,7 @@ ensure_wg_tools(){ # ensure_wg_tools <awg|wg> — install tools + kernel module 
     # tooling step is gone by then). Counted a success, the memo kept it and an adopted awg0 + the mesh links stayed DOWN
     # after an rc-0 Docker → bare convert, "awg-quick: command not found" (1.8.9 qualification F21; 1.8.8 asked afresh)
     have awg && have awg-quick || return 1   # a datapath, not the tools
-    warn "AmneziaWG will run on the SLOWER userspace datapath — no loadable kernel module on $(uname -r).$(
-      have apt-get && awg_tools_drive_3x && ! [ -e "/lib/modules/$(uname -r)/build" ] && printf ' %s' 'Installing matching linux-headers and re-running the installer switches it to the kernel module.')"
+    awg_userspace_warn
     return 0
   fi
   return 1
@@ -1107,8 +1106,10 @@ WantedBy=multi-user.target
 EOF
 # the device-access tables must not outlive a downgrade — see noded_reach_sweep_dropin (lib/common.sh)
 noded_reach_sweep_dropin "$NODED_DIR" | writef "/etc/systemd/system/$NODED_REACH_SWEEP_DROPIN" 644
+noded_portfwd_sweep_dropin "$NODED_DIR" | writef "/etc/systemd/system/$NODED_PORTFWD_SWEEP_DROPIN" 644   # …nor the open ports
 # swg's own journal, held to its budget (lib/common.sh), and the command that reads it
 if swg_log_ns_ok; then swg_log_ns_text swg-node | writef "/etc/systemd/system/swg-noded.service.d/$SWG_LOG_NS_DROPIN" 644; else swg_log_ns_clear; fi
+if swg_log_ns_ok; then for _f in $(swg_log_ns_early_files swg-node); do swg_log_ns_early_text | writef "$_f" 644; done; fi   # (see there)
 if [ -f "$SRC/swg-logs" ]; then writef /usr/local/bin/swg-logs 755 < "$SRC/swg-logs"; fi
 
 # ───────────────────────── enable ─────────────────────────

@@ -106,7 +106,7 @@ PERTURB_MODPOST_SRC = "--perturb-modpost-src" in sys.argv[1:]
 T = tempfile.mkdtemp(prefix="awgfail-")
 os.makedirs(T + "/bin"); os.makedirs(T + "/mods/7.0.0-38-generic/build")
 KV = "1.0.0-0~202609140848+4569c4c~ubuntu26.04.1"
-FUNCS = grab_all("awg_fail_get", "awg_fail_note", "awg_module_head", "awg_src_retry_due", "awg_pkg_retry_due", "awg_nothing_new", "awg_mod_built",
+FUNCS = grab_all("_awg_build_kernel", "awg_next_kernel", "awg_fail_get", "awg_fail_note", "awg_module_head", "awg_src_retry_due", "awg_pkg_retry_due", "awg_nothing_new", "awg_mod_built",
                  "_awg_kbuild", "awg_dkms_compile_failed", "awg_dkms_pending", "awg_dkms_give_up", "awg_ppa_module_install")
 _LOGS = '"${SWG_DKMS_TREE:-/var/lib/dkms}"/amneziawg/*/build/make.log'
 _ERR = "grep -qsE ': error: |:[0-9]+: fatal error: |^ERROR: modpost: ' " + _LOGS
@@ -394,7 +394,7 @@ for name, log, recorded in (("(INST-4 src) its build failing at modpost (`ERROR:
 
 print("\n[6] update.sh")
 check("the heal answers in one line when nothing new can be tried",
-      "the kernel module does not compile on $(uname -r) yet; tried again when a new kernel or a newer AmneziaWG build arrives" in UP)
+      "the kernel module does not compile on $(_awg_build_kernel) yet; tried again when a new kernel or a newer AmneziaWG build arrives" in UP)
 check("the heal's one-line answer asks awg_nothing_new", "have amneziawg-go && awg_nothing_new; then" in UP)
 check("the package follow never re-tries a version that did not compile here, and gives a failed upgrade up",
       "awg_pkg_retry_due || return 0   # this very version already did not compile" in UP and "if awg_dkms_compile_failed; then\n      awg_dkms_give_up; DID_UPDATE=yes" in UP)

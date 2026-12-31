@@ -142,7 +142,7 @@ single_type += [d for k, d in decls if k == "type" and " : " in d and " . " not 
 typeofs = sorted({d.split(" : ")[0] for k, d in decls if k == "typeof"})
 check("[1] swg-noded declares every single-key set and map by expression, never by a plain single `type`",
       not plain and not single_type and len([1 for k, _ in decls if k == "typeof"]) >= 14, (plain, single_type, len(decls)))
-check("[1] …each by an expression measured to read on nft 1.0.2 / 1.0.6 / 1.0.9 / 1.1.3", set(typeofs) <= {"ip daddr", "ip saddr", "iifname", "th dport", "ip daddr . th dport"}
+check("[1] …each by an expression measured to read on nft 1.0.2 / 1.0.6 / 1.0.9 / 1.1.3", set(typeofs) <= {"ip daddr", "ip saddr", "iifname", "th dport", "ip daddr . th dport", "meta mark"}
       and {"ip daddr", "ip saddr", "iifname", "th dport"} <= set(typeofs), typeofs)
 concats = [d for k, d in decls if k == "type" and " . " in d]
 check("[1] …while a concatenation keeps its `type` (it read everywhere before)", len(concats) >= 4, concats)
@@ -360,7 +360,7 @@ MECH = """table inet swg_mech {
 
 \tchain pre {
 \t\ttype filter hook prerouting priority mangle - 10; policy accept;
-\t\tip saddr 10.50.0.0/24 fib daddr type != local meta l4proto . th dport @mps_10_50_0_0_24 counter packets 5 bytes 300 drop
+\t\tip saddr 10.50.0.0/24 fib daddr type != local ip protocol . th dport @mps_10_50_0_0_24 counter packets 5 bytes 300 drop
 \t\tip saddr 10.50.0.0/24 fib daddr type != local ct state new add @psc_10_50_0_0_24 { ip saddr limit rate over 200/second burst 5 packets } add @pscf_10_50_0_0_24 { ip saddr timeout 10m } counter packets 594 bytes 35640 drop
 \t}
 }
