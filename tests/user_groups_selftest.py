@@ -185,7 +185,7 @@ P.transfer_merge_groups(B, {"g8": {"name": "FAMILY", "users": ["u1"]}, "g9": {"n
 check("a new group whose name is taken arrives renamed — names stay unique (G2)",
       B["groups"]["g8"]["name"] == "FAMILY (2)" and B["groups"]["g9"]["name"] == "family (3)", {k: B["groups"][k]["name"] for k in ("g1", "g8", "g9")})
 _src = open(PANEL).read()
-_rx = _src[_src.index("roster[\"users\"][uid] = u; nu += 1"):]
+_rx = _src[_src.index("roster[\"users\"][uid] = _v2_arrived(roster, uid, u); nu += 1"):]
 check("the receiver merges groups right after the users they name, before the roster is saved",
       _rx.index("transfer_merge_groups(roster, b.get(\"groups\"))") < _rx.index("roster_save(deps[\"roster_path\"], roster)"))
 

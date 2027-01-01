@@ -376,7 +376,10 @@ html[data-ui="m"] {
   & .prot-mech { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 6px; }
   & .prot-chip { font-size: 12.5px; padding: 4px 10px; }
   & .act-row { min-height: 48px; padding: 0 12px; gap: 8px; font-size: 14px; }
-  & .act-row .act-ic, & .act-row .act-detail { display: none; }
+  & .act-row .act-ic, & .act-row .act-detail:not(.act-api) { display: none; }
+  /* who made the change through the API: a second line of its row, the first has no room for it */
+  & .act-row:has(> .act-api) { position: relative; padding-bottom: 24px; padding-top: 6px; }
+  & .act-row > .act-api { position: absolute; left: 12px; bottom: 5px; max-width: calc(100% - 24px); padding: 0; background: none; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   /* Activity history: an entry's Delete behind its left swipe, as every list's actions are; Clear history under the list */
   & .acthist .act-row {
     position: relative; padding-right: 22px; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory;
@@ -1224,17 +1227,17 @@ html[data-ui="m"] {
   & .msheet-verl { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; }
   & .msheet-verl b { color: var(--ink-2); font-weight: 600; }
   & .msheet-ver p { margin: 6px 0 0; font-family: var(--sans); font-size: 13px; line-height: 1.45; overflow-wrap: anywhere; }
+
+  /* the control API's accesses (Settings → Integrations): one column, buttons a finger can hit */
+  & :is(.ca-area,.ca-two){grid-template-columns:1fr}
+  & .ca-area .segrow{margin-top:8px}
+  & .ca-area .seg{flex:1;min-height:40px;padding:5px 6px}
+  & .ca-nodes label{min-height:32px;align-items:center}
+  & .tokrow.ca{flex-direction:column;align-items:stretch}
+  & .ca-acts .btn{flex:1;min-height:40px;justify-content:center}
+  & .ca-acts .ca-pen{flex:0 0 46px}
+  & .ca-addr{grid-template-columns:1fr;gap:2px}
 }
 
 @keyframes m-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @keyframes m-sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
-
-/* the control API's accesses (Settings → Integrations): one column, buttons a finger can hit */
-html[data-ui="m"] :is(.ca-area,.ca-two){grid-template-columns:1fr}
-html[data-ui="m"] .ca-area .segrow{margin-top:8px}
-html[data-ui="m"] .ca-area .seg{flex:1;min-height:40px;padding:5px 6px}
-html[data-ui="m"] .ca-nodes label{min-height:32px;align-items:center}
-html[data-ui="m"] .tokrow.ca{flex-direction:column;align-items:stretch}
-html[data-ui="m"] .ca-acts .btn{flex:1;min-height:40px;justify-content:center}
-html[data-ui="m"] .ca-acts .ca-pen{flex:0 0 46px}
-html[data-ui="m"] .ca-addr{grid-template-columns:1fr;gap:2px}

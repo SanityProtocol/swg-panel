@@ -30,7 +30,7 @@ import {
 } from "./crypto.js";
 import {
   confirmDeletePeer, confirmUnassign, peerBlockBtn, userBlockBtn, PeerStatusLine, SubStatusLine,
-  fmtDate, expiryInputVal, expiryFromInput, UserCombo, UserPicker, RoleToggle, assignPeer,
+  fmtDate, expiryInputVal, expiryFromInput, expiryWithin, UserCombo, UserPicker, RoleToggle, assignPeer,
   confirmReassign, confirmCorrectDeployment, confirmRestoreDeployment, openRecreateRekey, rotatePeerKeys, rotateOnePeerKeys, rotateOneLabel, rotateParts, PubTag,
   pubState, pubCls,
 } from "./peer-actions.js";
@@ -969,7 +969,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
   const save = async () => {
     if (anyIpBad) return setMsg({ k: "err", t: T("Each address must be a valid IPv4.") });
     if (optsErr) return setMsg({ k: "err", t: optsErr.msg });
-    const expSec = expiryFromInput(expDate);
+    const expSec = expiryWithin(expDate, ownerExp);
     // A peer can't outlive its subscription (the server enforces it too — check here for a clean message).
     if (expSec && ownerExp && expSec > ownerExp) return setMsg({ k: "err", t: T("Expiry can't be later than the subscription's (") + fmtDate(ownerExp) + ")." });
     const limits = lim.changed ? lim.take() : undefined;   // the field shows why when it does not parse

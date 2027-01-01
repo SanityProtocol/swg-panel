@@ -437,7 +437,7 @@ check("a server that goes back to another port: its devices lose access, by name
 two = {"users": {"u1": {"name": "Anna"}, "u2": {"name": "Boris"}}, "version": 1}
 r, v, new, D = look(base(users_json={**two, "peers": {"p1": dev("K1", "10.8.0.2", user="u1")}}), base(users_json={**two, "peers": {"p1": dev("K9", "10.8.0.2", user="u2")}}))
 check("a device given to somebody else since, with a new key: the one who had it gets in again", r["devices"].get("back") == ["Anna / k1"] and r["devices"].get("lost") == ["Boris / k9"], r["devices"])
-use = {"_vol_snap": lambda: ([], [], {}, {}, 0), "_vol_base": lambda *a: None, "_vol_used": lambda *a: (80 * 10 ** 9, 0)}
+use = {"_vol_snap": lambda: ([], [], {}, {}, 0, []), "_vol_base": lambda *a: None, "_vol_used": lambda *a: (80 * 10 ** 9, 0)}
 keep_ = {k: getattr(P, k) for k in use}; [setattr(P, k, f_) for k, f_ in use.items()]; P.LEDGER.on = True
 vol = lambda gb: ROS({"p1": dev("K1", "10.8.0.2", user="u1", id="p1")}, users={"u1": {"id": "u1", "name": "Anna", "volume": {"c": gb * 10 ** 9, "period": "m", "at": "cut"}}})
 r, v, new, D = look(base(users_json=vol(50)), base(users_json=vol(200)))

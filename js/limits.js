@@ -359,7 +359,7 @@ function UsedLine({ kind, id, draft }) {
   if (u.off) return html`<div class="notice warn"><${Ic} i="warn"/><span>${T("The traffic history is off on this panel, so no volume limit is enforced.")}</span></div>`;
   if (!u.used) return null;
   const both = draft.mode === "c", words = [T("download {v1}", { v1: gbText(u.used.d) }), T("upload {v1}", { v1: gbText(u.used.u) })].join(", ");
-  return html`<div class=${"hint volused" + (u.state ? " at" : "")}><${Ic} i="gauge"/> ${T("Used {when}: {used}.", { when: PERIOD[u.period] ? PERIOD[u.period]() : "", used: both ? T("{v1} together", { v1: gbText(u.used.d + u.used.u) }) + " (" + words + ")" : words })}${
+  return html`<div class=${"hint volused" + (u.state ? " at" : "")}><${Ic} i="gauge"/> ${T("Used {when}: {used}.", { when: u.since ? T("vol|since the renewal on {v1}", { v1: new Date(u.since * 1000).toLocaleDateString(locale(), { month: "short", day: "numeric" }) }) : PERIOD[u.period] ? PERIOD[u.period]() : "", used: both ? T("{v1} together", { v1: gbText(u.used.d + u.used.u) }) + " (" + words + ")" : words })}${
     u.state === "cut" ? " " + T("Cut off now.") : u.state === "slow" ? " " + T("Slowed to 1 Mbit/s now.") : ""}${
     u.day ? " " + T("Resets {v1}.", { v1: dayText(u.day) }) : ""}</div>`;
 }

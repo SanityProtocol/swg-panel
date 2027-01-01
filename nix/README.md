@@ -904,7 +904,7 @@ services.swg-panel.consolePort = 8445;      # 0 = off, the default
 services.swg-panel.consoleHost = "127.0.0.1";   # loopback: reached over an SSH tunnel, nothing exposed
 ```
 
-`port` then answers only what a node dials and returns **404** for everything else — the console pages,
+`port` then answers only what a node dials, the CSQTT app and the control API (`/api/v2`), and returns **404** for everything else — the console pages,
 the operator API and `/api/v1/*` and `/metrics` all move to the tunnel port with you. Nothing about the
 fleet changes: nodes keep dialling the same address, which keeps answering the same routes.
 

@@ -151,7 +151,7 @@ PLANTS = {
      "[4] on a node door, a caller with no access is told nothing of the panel: no `panel` in any refusal it gets"),
     "door-same": ("PANEL", "        if _node_door_only():                            # the panel's own login is not asked", "        if False:                            # the panel's own login is not asked",
      "[4] a node door answers every caller the same where nothing is served, whatever login it sends"),
-    "recursion": ("PANEL", "            except (ValueError, RecursionError):", "            except ValueError:",
+    "recursion": ("PANEL", "            except (ValueError, RecursionError):  # RecursionError: a body", "            except ValueError:  # RecursionError: a body",
      "[4] a body nested thousands deep (under the 16 KiB) is answered 400 bad_request, never a dropped connection"),
     "500-says-why": ("PANEL", '_app_no(deps, 500, "internal", "the panel could not answer this request")', '(500, {"ok": False, "error": traceback.format_exc(), "code": "internal"})',
      "[7] a route that fails: 500 internal in the app's shape, `panel` in it, and the why only in the log"),

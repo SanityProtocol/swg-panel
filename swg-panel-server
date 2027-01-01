@@ -4398,7 +4398,7 @@ def valid_addr(s):
 # not carry shell/heredoc-breakout metacharacters. These validators reject ONLY control chars /
 # injection payloads — every legitimate value (IPs, ports, hex keys, repo slugs, NIC names) passes.
 # Cheap: compiled regex / one ipaddress parse. Defence-in-depth pairs with argv writes on the node.
-_CTRL_RE = re.compile(r"[\x00-\x1f\x7f]")
+_CTRL_RE = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")   # every character Python's splitlines ends a line at is among them
 def unignore_iface(node_cfg, iface):
     """Drop `iface` from a node's ignore list, removing the key entirely once empty. True if anything changed.
 
@@ -5769,6 +5769,10 @@ def _user_fields(body, roster, uid):
         if _why:
             return bad("volume", _why)
         fields["volume"] = _vol
+    if "groups" in body:                                 # the control API's: written by _user_groups_set, not a field of the user
+        gs, want = roster_groups(roster), body.get("groups")
+        if not isinstance(want, list) or any(not isinstance(g, str) or g not in gs for g in want):
+            return bad("groups", {"error": "groups must be a list of group ids"})
     return fields, None
 
 
@@ -6163,7 +6167,7 @@ def unassign_peer(p, store_configs, config_dir, now):
             del_config(store_configs, config_dir, p.get("pubkey", ""), t["node"], t["iface"])
 
 
-def retire_pubkey(nodes, nodes_path, targets, old_pubkey):
+def retire_pubkey(nodes, nodes_path, targets, old_pubkey, save=True):
     """Queue a pubkey for EXPLICIT removal on each target's node/iface. The node drops it even on an
     add-only (onboarded) interface — so a key the panel rotated/deleted is removed, while genuine
     external orphans (keys the panel never owned) are still left alone. Cleared once the node stops
@@ -6178,7 +6182,7 @@ def retire_pubkey(nodes, nodes_path, targets, old_pubkey):
         lst = nodes[nid].setdefault("retire", {}).setdefault(iface, [])
         if old_pubkey not in lst:
             lst.append(old_pubkey); changed = True
-    if changed:
+    if changed and save:                             # (several devices at once: the caller saves)
         with contextlib.suppress(Exception):
             nodes_save(nodes_path, nodes)
 
@@ -11446,7 +11450,7 @@ def _range_make(rec):
                 "# servers (%d): %s" % (len(rec["nodes"]), ", ".join(names.get(n, n) for n in rec["nodes"])),
                 "# sources: " + ", ".join(rec["src"]),
                 "# levels: " + ", ".join(rec["lv"]),
-                "# redacted: 32-byte keys (WireGuard private, public, preshared), Bearer tokens, swgp_ API tokens"
+                "# redacted: 32-byte keys (WireGuard private, public, preshared), Bearer tokens, swgp_ and swgc_ API tokens"
                 if rec["redact"] else "# not redacted"]
         gaps = [(n, _range_why(rec, n, ns_all[n])) for n in rec["nodes"]]
         gaps = [(n, w) for n, w in gaps if w]
@@ -11719,7 +11723,7 @@ def desired_for_node(roster, node_id, snap=None):
             continue
         uname = u.get("name", "")
         # node-side label (a .conf comment): "user · title" so the operator can tell devices apart
-        name = " · ".join(x for x in (uname, p.get("title", "")) if x)
+        name = strip_ctrl(" · ".join(x for x in (uname, p.get("title", "")) if x))   # one line, whatever was stored
         for t in p.get("targets", []):
             if t.get("node") != node_id:
                 continue
@@ -16302,6 +16306,7 @@ def failover_carry_settings(deps, aid, bid):
     recs = [(ov, "enabled_nodes") for ov in (((ps.get("block_catalog") or {}).get("categories") or {}).values())
             if isinstance(ov, dict)]
     recs += [(cl, "disabled_nodes") for cl in (ps.get("custom_lists") or []) if isinstance(cl, dict)]
+    recs += [(r, "nodes") for r in (((ps.get("api") or {}).get("control") or {}).get("list") or []) if isinstance(r, dict)]   # accesses kept to chosen nodes
     ch = False
     for rec, k in recs:
         v = rec.get(k)
@@ -32134,7 +32139,7 @@ class TrafficLedger:
         #                                                     one peer's fine points cost a read of each day's whole file
         sw = lambda arr: sum(arr[s] for s in want if s < len(arr))
         cums = {}                                              # the want slots' C at each closed day, and the day's end —
-        base_row = self._row_at_or_before(_ld_prev(f)) if f <= t else None   # month files indexed once, and of each row only
+        base_row = self._row_at_or_before(_ld_prev(f), strict=True) if f <= t else None   # month files indexed once, and of each row only
         prev_c = (sw(base_row[1]), sw(base_row[2])) if base_row else (0, 0)  # the wanted slots read (16 B each): the cost is
         prev_end = self._row_end(base_row[0]) if base_row else 0             # days × peers asked about, not days × fleet
         m = f // 100
@@ -32234,6 +32239,9 @@ class TrafficLedger:
             return 200, {"ok": True, "data": self.dump()}
         except _LedgerBusy:
             return 503, {"ok": False, "code": "busy", **perr("The traffic history is being written; try again in a moment")}
+        except OSError as e:
+            log(LOG_WARNING, "the traffic history could not be read: %s" % e)
+            return 503, {"ok": False, "code": "unreadable", "error": "the traffic history could not be read"}
         except ValueError as e:                                # a perr() sentence, so the browser can translate it
             return 400, {"ok": False, "code": "bad_request", **(e.args[0] if e.args and isinstance(e.args[0], dict) else {"error": str(e)})}
 
@@ -32396,6 +32404,11 @@ def _vol_used(snap, kind, rid, members, base, frm=None):
     return dn, up
 
 
+def _vol_over(v, dn, up):
+    """Whether a volume limit is used up: together, or either direction."""
+    return ("c" in v and dn + up >= v["c"]) or ("d" in v and dn >= v["d"]) or ("u" in v and up >= v["u"])
+
+
 def _vol_tick(deps, nowv=None):
     """One pass: recompute _VOL_STATE / _VOL_USE from the ledger. Cheap when nothing carries a volume (one roster walk).
     A roster that cannot be read raises: the last verdicts stand (an unreadable file must not lift every cut). A roster not
@@ -32424,10 +32437,9 @@ def _vol_tick(deps, nowv=None):
         for kind, rid, v, name, members, frm in recs:
             first, nxt = _vol_period(v["period"], nowv)
             dn, up = _vol_used(snap, kind, rid, members, _vol_base(first, snap[4], nowv), frm)
-            over = (("c" in v and dn + up >= v["c"]) or ("d" in v and dn >= v["d"]) or ("u" in v and up >= v["u"]))
-            st = v["at"] if over else ""
+            st = v["at"] if _vol_over(v, dn, up) else ""
             use[(kind, rid)] = {"used": {"d": dn, "u": up}, "vol": v, "until": _ld_midnight(nxt) if nxt else 0, "day": nxt or 0,
-                                "state": st}
+                                "state": st, **({"from": stored_int(frm, "at")} if isinstance(frm, dict) else {})}
             if st:
                 hit[(kind, rid)] = st
                 for i in ([rid] if kind == "peer" else members):
@@ -32485,7 +32497,8 @@ def _vol_usage_write(deps, roster, nowv):
     cut = sorted(i for i, v in _VOL_STATE.items() if v == "cut")
     back = {i: _VOL_BACK.get(i, 0) for i in cut}
     text = json.dumps({"users": body, "cut": cut, "back": back}, sort_keys=True, separators=(",", ":")) if body or cut else ""
-    key = json.dumps([back, {m: [r["limit"], r["dir"], r["period"], r["day"], r["state"]] for m, r in body.items()}],
+    key = json.dumps([back, [[i, u["from"]] for (_k, i), u in sorted(_VOL_USE.items()) if u.get("from")],   # a renewal shows at once
+                      {m: [r["limit"], r["dir"], r["period"], r["day"], r["state"]] for m, r in body.items()}],
                      sort_keys=True, separators=(",", ":")) if text else ""
     old = _VOL_USAGE["body"]
     if old is not None and (text == old or (key == _VOL_USAGE["key"] and nowv - _VOL_USAGE["at"] < VOL_USAGE_EVERY_S)):
@@ -34028,7 +34041,7 @@ def api(method, path, qs, body, deps):
                               # ⚠️ …AND `api` AS /api/state CARRIES IT, never as stored. This echo handed the browser every
                               # read-only token's hash and every webhook's signing secret on each save — a secret the card
                               # says is shown once — and would hand out an app record's hash, install id, what it made and the spent codes.
-                              **({"api": _api_public_view({"panel_settings": cur, "api_seen": deps.get("api_seen")})}
+                              **({"api": _api_public_view({**deps, "panel_settings": cur})}
                                  if isinstance(cur.get("api"), dict) else {}),
                               "access": _access_public_view(deps),
                               **({"dropped": _dropped_report(_cl_dropped)} if _cl_dropped else {})}}
@@ -35641,13 +35654,15 @@ def api(method, path, qs, body, deps):
         first, nxt = _vol_period(per, nowv)
         try:
             snap = _vol_snap()
-            dn, up = _vol_used(snap, kind, rid, members, _vol_base(first, snap[4], nowv),
-                               users[rid].get("vol_from") if kind == "user" else None)
+            _frm = users[rid].get("vol_from") if kind == "user" and isinstance(users[rid].get("vol_from"), dict) else None
+            _at = stored_int(_frm, "at") if _frm else 0
+            dn, up = _vol_used(snap, kind, rid, members, _vol_base(first, snap[4], nowv), _frm)
         except Exception as e:                       # the ledger busy, or its directory unreadable: no figure, never a guess
             log(LOG_WARNING, "volume: /api/volume could not read the traffic history: %s" % e)
             return 503, {"ok": False, "code": "busy", "error": "the traffic history could not be read"}
         return 200, {"ok": True, "data": {"used": {"d": dn, "u": up}, "period": per, "until": _ld_midnight(nxt) if nxt else 0,
                                           "day": nxt or 0, "state": cur["state"] if cur and cur["vol"]["period"] == per else "",
+                                          **({"since": _at} if _at > (_ld_midnight(first) if first else 0) else {}),   # counted from a renewal
                                           **({"vol": dict(cur["vol"])} if cur else {})}}
     if method == "GET" and path == "/api/stats-usage":
         # Settings → Display → Data: what the traffic history uses on disk — measured (one walk, cached a minute) — what
@@ -35666,15 +35681,16 @@ def api(method, path, qs, body, deps):
         r = panel_next_ip(snaps, roster_load(roster_path), sel, iface, nodes)
         return (200 if r.get("ok") else 400), r
 
-    def _peer_drop(roster, pid):
-        """Take one device out of `roster`; the caller saves it, then calls what comes back: the event and the webhook."""
+    def _peer_drop(roster, pid, save=True):
+        """Take one device out of `roster`; the caller saves it (and nodes.json unless `save`), then calls what comes back: the
+        event and the webhook."""
         p = roster["peers"][pid]
         label = peer_label(roster, p)
         ntargets = len(p.get("targets") or [])
         if p.get("pubkey"):                          # WG only; a keyless WDTT peer has no stored .conf and its
             for t in p["targets"]:                   # password just drops from the derived desired set on next sync
                 del_config(store_configs, config_dir, p["pubkey"], t["node"], t["iface"])
-        retire_pubkey(nodes, deps["nodes_path"], p.get("targets", []), p["pubkey"])   # drop it even on add-only ifaces (no-op for empty pubkey)
+        retire_pubkey(nodes, deps["nodes_path"], p.get("targets", []), p["pubkey"], save)   # drop it even on add-only ifaces (no-op for empty pubkey)
         _tgts = [{"node": t.get("node"), "iface": t.get("iface"), "address": t.get("ip")} for t in (p.get("targets") or [])]
         del roster["peers"][pid]
 
@@ -35696,23 +35712,22 @@ def api(method, path, qs, body, deps):
         while uid in roster["users"]:
             uid = gen_id()
         # the control API sends the whole user at once; the panel's own form sends a name, a tag and a note
-        more, bad = _user_fields({k: body[k] for k in ("expiry", "limits", "volume", "vk_links") if k in body}, roster, "")
+        more, bad = _user_fields({k: body[k] for k in ("expiry", "limits", "volume", "vk_links", "groups") if k in body}, roster, "")
         if bad:
             return bad
-        own_links = more.pop("vk_links", [])
         u = user_set(roster, uid, {"name": name, "tag": (body.get("tag") or "").strip(), "note": body.get("note", ""), **more,
                                    **({"ext": _REQ.v2_ext} if getattr(_REQ, "v2_ext", None) else {})}, now())
         # A new user starts with `vk_pool_per_user` links from the pool (default 3) when there are any, so an
         # operator who has filled the pool never has to remember this step. Personal links are added on top, in Manage.
         ps = deps.get("panel_settings") or {}
         _npick = _vk_pool_per_user(ps)       # no pool, or 0 a user: no count at all (2.4 ms at 10,000 users, under _api_lock)
+        if "vk_links" in more:               # the caller's own set (the control API): exactly these
+            _npick = 0
         picks = _vk_pool_pick_many(ps, _npick, _vk_pool_counts(roster, deps.get("node_snaps"))) if _npick and _vk_pool_live(ps) else []
         if picks:
             u["vk_links"] = [e["url"] for e in picks]
             u["vk_link"] = _vk_primary(u["vk_links"])          # the first VK link (card calls: picks are VK, then Teams, then Dion)
             u["vk_pool"] = {e["id"]: e["url"] for e in picks}
-        if own_links:                        # personal links go on top of the pool's, as in Manage
-            u = user_set(roster, uid, {"vk_links": list(u.get("vk_links") or []) + own_links}, now())
         joined = _user_groups_set(roster, uid, set(body.get("groups") or ())) if body.get("groups") else []
         roster_save(roster_path, roster)
         if more.get("volume") or any(g.get("volume") for _gid, g, _in in joined):
@@ -35734,23 +35749,30 @@ def api(method, path, qs, body, deps):
             fields["ext"] = _REQ.v2_ext
         if body.get("renew") is True:                        # the control API's renewal: the volume count begins anew, now
             fields["vol_from"] = _vol_renewed(uid, now(), fields.get("expiry", 0))
-        renamed = "name" in fields
+            if not LEDGER.on and (fields["volume"] if "volume" in fields else roster["users"][uid].get("volume")):
+                return 503, {"ok": False, "code": "ledger_off", "error": "the traffic history is not running, so the volume cannot be counted anew: nothing was changed"}
+        was = roster["users"][uid] or {}
         u = user_set(roster, uid, fields, now())
+        changed = {k for k in set(was) | set(u) if k not in ("id", "created_at", "modified_at") and (was.get(k) or None) != (u.get(k) or None)}
         moved = []
         if isinstance(body.get("groups"), list):             # the control API: the user's whole set of groups
             _mcb = _mcalls_linked(roster, nodes) if body.get("confirm_calls") is not True else None
             moved = _user_groups_set(roster, uid, set(body["groups"]))
             if _mcb is not None and (_mvd := _mcalls_moved(roster, _mcb, _mcalls_linked(roster, nodes))):
                 return 409, _mvd
+        if not changed and not moved:                        # a program sends whole records, the same ones all day: no save, no event
+            return 200, {"ok": True, "data": {**u, "modified_at": was.get("modified_at") or u["modified_at"]}}
         roster_save(roster_path, roster)
-        if "volume" in fields or "vol_from" in fields or any(g.get("volume") for _gid, g, _in in moved):
+        if "volume" in changed or "vol_from" in changed or any(g.get("volume") for _gid, g, _in in moved):
             _VOL_WAKE.set()                                  # its verdict now, not on the next 30 s tick
-        fields = {k: v for k, v in fields.items() if k not in ("ext", "vol_from")}
+        said = sorted(k for k in fields if k in changed and k not in ("name", "ext", "vol_from"))
         if body.get("renew") is True:
             ev_append(roster_path, "user", uid, "Renewed user", u.get("name", ""), fmt_day(u["expiry"]) if u.get("expiry") else "")
-        elif fields or not moved:
-            ev_append(roster_path, "user", uid, "Renamed user" if renamed else "Updated user",
-                      u.get("name", ""), "" if renamed else ", ".join(sorted(fields)) or "")
+        else:
+            if "name" in changed:
+                ev_append(roster_path, "user", uid, "Renamed user", u.get("name", ""))
+            if said or changed - {"name"}:
+                ev_append(roster_path, "user", uid, "Updated user", u.get("name", ""), ", ".join(said))
         for _gid, _g, _in in moved:
             ev_append(roster_path, "group", _gid, "Changed group members", _g["name"], "+1 −0" if _in else "+0 −1")
         return 200, {"ok": True, "data": u}
@@ -35768,9 +35790,12 @@ def api(method, path, qs, body, deps):
         for pid, p in list(roster["peers"].items()):
             if p.get("user_id") == uid:
                 if body.get("devices") == "delete":
-                    gone.append(_peer_drop(roster, pid))
+                    gone.append(_peer_drop(roster, pid, save=False))
                 else:
                     unassign_peer(p, store_configs, config_dir, now()); freed += 1
+        if gone:                                     # once for all of them: the file is written under the lock
+            with contextlib.suppress(Exception):
+                nodes_save(deps["nodes_path"], nodes)
         del roster["users"][uid]
         # docs/GROUPS-PLAN.md G8: the id leaves every group and every network grant in THIS write. Filtering it at plan time
         # alone left it stored, so the same id arriving later — the node transferred back — walked straight into the
@@ -35889,6 +35914,8 @@ def api(method, path, qs, body, deps):
             ev_append(roster_path, "group", gid, "Changed group speed limit", g["name"])
         if "volume" in fields:
             ev_append(roster_path, "group", gid, "Changed group volume limit", g["name"])
+        if set(fields) == {"ext"}:                           # an access took it over, or changed its number for it
+            ev_append(roster_path, "group", gid, "Updated group", g["name"])
         if "volume" in fields or ("users" in fields and g.get("volume")):
             _VOL_WAKE.set()                                  # its budget or who shares it moved: the verdicts now
         return 200, {"ok": True, "data": dict(g, id=gid)}
@@ -40964,7 +40991,7 @@ def _b64u(b):
 
 
 def _api_settings_save(deps, cur):
-    """The one save of a settings copy the integrations doors and the app's routes made (copy-on-write: reads run
+    """True when it is on disk. The one save of a settings copy the integrations doors and the app's routes made (copy-on-write: reads run
     outside _api_lock and must never see a half-edited dict). The spent app codes past their 15 minutes leave HERE, at
     the first such save after them — a pairing and a revoke inside one code's life otherwise left one for good."""
     a = cur.get("api")
@@ -40976,8 +41003,12 @@ def _api_settings_save(deps, cur):
             a["app_spent"] = keep
         cur = dict(cur, api=a)
     deps["panel_settings"] = cur
-    with contextlib.suppress(Exception):
+    try:
         save_critical(deps.get("panel_settings_path") or "", json.dumps(cur, indent=2) + "\n")
+        return True
+    except Exception as e:                               # in force until the panel restarts; the accesses' doors take it back (F5)
+        log(LOG_ERR, "panel-settings.json was not written: %s" % e)
+        return False
 
 
 def _app_token_hash(tok):
@@ -41706,8 +41737,8 @@ def app_api(method, sub, qs, body, deps, tok):
 # panel_settings.api.control.list, beside tokens[] (read only) and apps[]; no reader of one list reads another.
 #   · ONE TABLE, V2_ROUTES: method, path, area, level, handler, fields, query. The permission check, openapi.json and the gates
 #     are made from it, so a new route cannot be left out of any of them (_v2_table refuses to start the panel over a bad row)
-#   · every {name} in a path has a resolver in V2_OBJECTS, which applies what the access may see: a handler is never given a
-#     record its caller may not touch, and a record outside «only what it created» reads as not there
+#   · every {name} in a path, and every id in a body or a query, has a resolver in V2_OBJECTS, which applies «only what it
+#     created»: a record outside it reads as not there. «Only chosen nodes» is the handler's own to ask (_v2_user_del)
 #   · EVERY WRITE GOES THROUGH THE DOOR THE PANEL'S OWN SCREENS USE, api() itself (V2Call.door), so every rule holds once
 #   · a caller with no valid token is not answered here at all: the request goes on as on a panel without this API
 #     (Handler._v2), so nothing tells the two apart
@@ -41722,6 +41753,7 @@ V2_AREAS = ("people", "servers", "rules", "panel")
 V2_LEVELS = ("no", "read", "change")
 V2_PAGE, V2_PAGE_MAX = 100, 1000
 V2_USAGE_DAYS = 366
+V2_TIME_MAX = 32503680000             # the year 3000: a time given in milliseconds is refused
 V2_USED_EVERY = 3600                   # s: an access's last use is written at most this often
 V2_CODES = {"no_access": 403, "not_found": 404, "invalid": 400, "conflict": 409, "confirm": 409, "busy": 429, "too_large": 413,
             "unavailable": 503, "internal": 500}
@@ -41732,16 +41764,16 @@ _V2_DOOR_FIELD = {"expiry": "expires_at", "limits": "speed_limit", "volume": "vo
 
 
 class V2Stop(Exception):
-    """A refusal, raised anywhere below v2_call: a code of V2_CODES, an English sentence, the field it is about, and the code
-    of the panel's own door when it was the door that refused."""
+    """A refusal, raised anywhere below Handler._v2: a code of V2_CODES, an English sentence, the field it is about, the reason
+    (the right that is missing, or the code of the panel's own door), and what else the answer carries."""
 
-    def __init__(self, code, error, field="", reason=""):
+    def __init__(self, code, error, field="", reason="", more=None):
         super().__init__(error)
-        self.code, self.error, self.field, self.reason = code, error, field, reason
+        self.code, self.error, self.field, self.reason, self.more = code, error, field, reason, more or {}
 
     def answer(self):
         return V2_CODES[self.code], {"ok": False, "code": self.code, "error": self.error, **({"field": self.field} if self.field else {}),
-                                     **({"reason": self.reason} if self.reason else {})}
+                                     **({"reason": self.reason} if self.reason else {}), **self.more}
 
 
 def _v2_hash(tok):
@@ -41782,7 +41814,10 @@ def _v2_used(deps, rid=None, nowv=0):
     use is not worth one. A panel that cannot write it still knows the uses since its start."""
     with _V2_USED_LOCK:
         if _V2_USED["at"] is None:
-            got = load_json(_v2_used_path(deps), {})
+            try:
+                got = load_json(_v2_used_path(deps), {})
+            except ValueError:                           # bytes that are no text: the uses begin anew, the page stays up
+                got = {}
             _V2_USED["at"] = {k: v for k, v in got.items() if isinstance(v, int)} if isinstance(got, dict) else {}
             _V2_USED["saved"] = dict(_V2_USED["at"])
         if rid is not None:
@@ -41794,6 +41829,20 @@ def _v2_used(deps, rid=None, nowv=0):
                 with contextlib.suppress(OSError):
                     atomic_write(_v2_used_path(deps), json.dumps(_V2_USED["at"]))
         return dict(_V2_USED["at"])
+
+
+def _v2_arrived(roster, uid, u):
+    """A user who comes from another panel, as this one keeps it: a renewal's count holds sums of THAT panel's ledger, so it begins
+    anew here; a number the same access has given to somebody else since is left out."""
+    if uid in roster["users"] or not isinstance(u, dict):
+        return u
+    frm, ext = u.get("vol_from"), u.get("ext")
+    if isinstance(frm, dict):
+        frm = _vol_renewed(uid, time.time(), stored_int(frm, "x"))
+        u = {**{k: v for k, v in u.items() if k != "vol_from"}, **({"vol_from": frm} if frm else {})}
+    if isinstance(ext, dict) and ext.get("x") and any(isinstance(r, dict) and r.get("ext") == ext for r in roster["users"].values()):
+        u = {**u, "ext": {"i": ext.get("i")}}
+    return u
 
 
 def _v2_public_view(deps):
@@ -41829,28 +41878,30 @@ def v2_access_door(deps, act, body, nodes, nowv):
         c["list"] = lst
         a["control"] = c
         cur["api"] = a
-        _api_settings_save(deps, cur)
+        was = deps.get("panel_settings")
+        if not _api_settings_save(deps, cur):            # what memory alone holds is gone at the next start
+            deps["panel_settings"] = was
+            return 500, {"ok": False, **perr("The panel could not write its settings, so nothing was changed. Check the free space on its server."), "code": "unwritten"}
         ev_append(deps["roster_path"], "panel", "integrations", said, name)
+        return None
 
     if act == "switch":
         c["on"] = body.get("on") is True
-        save("Turned on the control API" if c["on"] else "Turned off the control API", "")
-        return 200, {"ok": True, "data": _v2_public_view(deps)}
+        return save("Turned on the control API" if c["on"] else "Turned off the control API", "") or (200, {"ok": True, "data": _v2_public_view(deps)})
     if rid and i is None:
         return 404, {"ok": False, **perr("This access is gone — it was revoked"), "code": "not_found"}
     if act == "revoke":
         if i is None:
             return bad("id is required")
         gone = lst.pop(i)
-        save("Revoked access to the control API", gone.get("name") or "")
-        return 200, {"ok": True, "data": _v2_public_view(deps)}
+        return save("Revoked access to the control API", gone.get("name") or "") or (200, {"ok": True, "data": _v2_public_view(deps)})
     token = ""
     if act == "renew":
         if i is None:
             return bad("id is required")
         token = V2_TOKEN_PREFIX + secrets.token_hex(32)
         lst[i] = {**{k: v for k, v in lst[i].items() if k not in ("pub", "wrap")}, "hash": _v2_hash(token)}
-        save("New token for the control API", lst[i].get("name") or "")
+        bad_ = save("New token for the control API", lst[i].get("name") or "")
     elif act == "save":
         name = strip_ctrl(str(body.get("name") or "")).strip()[:60]
         if not name:
@@ -41877,15 +41928,15 @@ def v2_access_door(deps, act, body, nodes, nowv):
             token = V2_TOKEN_PREFIX + secrets.token_hex(32)
             lst.append({**rec, "hash": _v2_hash(token), "created": nowv})
             c.setdefault("on", True)                     # the first access ever turns the API on; after that only the switch does
-            save("Created access to the control API", name)
+            bad_ = save("Created access to the control API", name)
         else:
             was = lst[i]
             lst[i] = {**rec, **{k: was[k] for k in ("hash", "created", *(("pub", "wrap") if rec["configs"] else ("pub",))) if k in was}}
-            save("Changed access to the control API", name)
+            bad_ = save("Changed access to the control API", name)
         rid = rec["id"]
     else:
         return 404, {"ok": False, "error": "not found", "code": "not_found"}
-    return 200, {"ok": True, "data": {**_v2_public_view(deps), "id": rid, **({"token": token} if token else {})}}
+    return bad_ or (200, {"ok": True, "data": {**_v2_public_view(deps), "id": rid, **({"token": token} if token else {})}})
 
 
 # ── fields: what a body or a query may hold. {"t": type, …}; the same dict is the field's text in openapi.json.
@@ -41895,8 +41946,8 @@ def _v2_speed_in(v):
         out, why = limits_clean({{"download": "d", "upload": "u", "total": "c"}[k]: x for k, x in v.items() if x is not None})
     else:
         out, why = {}, perr("A speed limit is download and/or upload, or one combined figure")
-    if why:
-        raise ValueError(why["error"])
+    if why or not out:
+        raise ValueError(why["error"] if why else "A speed limit is download and/or upload, or total; null removes it")
     return out
 
 
@@ -41906,16 +41957,15 @@ def _v2_speed_out(v):
 
 
 def _v2_volume_in(v):
-    if v == {}:
-        return {}
-    if not isinstance(v, dict) or set(v) - {"download", "upload", "total", "period", "at_limit"}:
-        raise ValueError("A volume limit is download and/or upload, or total, with a period")
+    """Given whole, `at_limit` too: one left out would turn «slow» into a cut, or be a guess."""
+    if not isinstance(v, dict) or not v or set(v) - {"download", "upload", "total", "period", "at_limit"}:
+        raise ValueError("A volume limit is download and/or upload, or total, with period and at_limit; null removes it")
     if not isinstance(v.get("period"), str) or v["period"] not in _V2_PERIODS:
         raise ValueError("period must be one of: day, week, month, total")
-    if not isinstance(v.get("at_limit", "block"), str) or v.get("at_limit", "block") not in _V2_AT:
+    if not isinstance(v.get("at_limit"), str) or v["at_limit"] not in _V2_AT:
         raise ValueError("at_limit must be one of: block, slow")
     out, why = volume_clean({**{x: v[k] for k, x in (("download", "d"), ("upload", "u"), ("total", "c")) if v.get(k) is not None},
-                             "period": _V2_PERIODS[v["period"]], "at": _V2_AT[v.get("at_limit", "block")]})
+                             "period": _V2_PERIODS[v["period"]], "at": _V2_AT[v["at_limit"]]})
     if why:
         raise ValueError(why["error"])
     return out
@@ -41927,6 +41977,11 @@ def _v2_volume_out(v):
             "period": _V2_BACK[v["period"]], "at_limit": _V2_BACK[v["at"]]} if v else None
 
 
+def _v2_plain(v):
+    """A line of text: nothing in it ends a line, and nothing that cannot be written as UTF-8."""
+    return strip_ctrl(v) == v and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in v)
+
+
 def _v2_field(call, name, f, v):
     """One value, checked and as the handler takes it. A null clears: it is only taken where the field says so."""
     t = f["t"]
@@ -41935,9 +41990,10 @@ def _v2_field(call, name, f, v):
             return f.get("clear")
         raise V2Stop("invalid", "%s cannot be null" % name, name)
     if t == "str":
-        plain = re.sub(r"[\r\n\t]", "", v) if isinstance(v, str) and f.get("raw") else v      # a note has lines
-        if not isinstance(v, str) or strip_ctrl(plain) != plain or any(0xD800 <= ord(ch) <= 0xDFFF for ch in v):
+        if not isinstance(v, str):
             raise V2Stop("invalid", "%s must be text" % name, name)
+        if not _v2_plain(re.sub(r"[\r\n\t\u2028\u2029]", "", v) if f.get("raw") else v.strip()):      # a note has lines
+            raise V2Stop("invalid", "%s must not contain %scontrol characters" % (name, "" if f.get("raw") else "line breaks, tabs or other "), name)
         v = v if f.get("raw") else v.strip()
         if not f.get("min", 0) <= len(v) <= f["max"]:
             raise V2Stop("invalid", "%s must be %d to %d characters" % (name, f.get("min", 0), f["max"]), name)
@@ -41957,10 +42013,14 @@ def _v2_field(call, name, f, v):
     if t == "texts":
         if not isinstance(v, list) or len(v) > f["max"] or any(not isinstance(x, str) or len(x) > 512 for x in v):
             raise V2Stop("invalid", "%s must be a list of at most %d texts" % (name, f["max"]), name)
+        if not all(_v2_plain(x) for x in v):
+            raise V2Stop("invalid", "%s must not contain line breaks, tabs or other control characters" % name, name)
         return v
     if t == "ids":                                       # ids of things: each goes through what the access may see
         if not isinstance(v, list) or any(not isinstance(x, str) for x in v):
             raise V2Stop("invalid", "%s must be a list of ids" % name, name)
+        if f.get("gone"):                                # to take out: one that is not there any more is out already
+            v = [x for x in v if V2_OBJECTS[f["of"]](call, x) is not None]
         for x in v:
             if V2_OBJECTS[f["of"]](call, x) is None:
                 raise V2Stop("invalid", "%s: there is no %s %s" % (name, f["of"], x[:64]), name)
@@ -41987,7 +42047,9 @@ def _v2_query(call, spec, qs):
     """The query as fields: one value a name; a number and a true/false are read from their text."""
     got = {}
     for k, vs in qs.items():
-        v, t = vs[-1], (spec.get(k) or {}).get("t")
+        if len(vs) > 1:
+            raise V2Stop("invalid", "%s is given more than once" % k[:64], k[:64])
+        v, t = vs[0], (spec.get(k) or {}).get("t")
         got[k] = int(v) if t == "int" and re.fullmatch(r"\d{1,15}", v) else {"true": True, "false": False}.get(v, v) if t == "bool" else v
     return _v2_fields(call, spec, got)
 
@@ -42005,7 +42067,11 @@ class V2Call:
 
     def fresh(self):
         """Read the roster (again, after a write). The shared view: never written."""
-        self.roster = roster_view(self.deps["roster_path"])[0]
+        try:
+            self.roster = roster_view(self.deps["roster_path"])[0]
+        except Exception as e:
+            log(LOG_ERR, "control API: users.json could not be read: %s" % e)
+            self.roster = None
         if self.roster is None:
             raise V2Stop("unavailable", "the panel cannot read its users right now, try again in a moment")
         self._memo = {}
@@ -42054,37 +42120,50 @@ class V2Call:
             why = str(obj.get("code") or "")
             code = "confirm" if why.endswith("_move") else {400: "invalid", 404: "not_found", 503: "unavailable"}.get(st, "conflict")
             raise V2Stop(code, str(obj.get("error") or "refused"), _V2_DOOR_FIELD.get(obj.get("field"), obj.get("field") or ""),
-                         "" if why in ("", "bad_request", "not_found") else why)
+                         "" if why in ("", "bad_request", "not_found") else why, more={"devices": {
+                             "moved": obj["data"].get("to", 0) + obj["data"].get("off", 0), "cut": obj["data"].get("cut", 0)}}
+                         if code == "confirm" and isinstance(obj.get("data"), dict) else None)
         self.fresh()
         return obj.get("data") if isinstance(obj.get("data"), dict) else {}
 
     # volume limits, read from the ledger now and not from the last tick: an answer to a renewal shows the renewal
     def volume(self, kind, rid, r, members):
-        """{download, upload, counted_from, resets_at, reached} of a record with a volume limit, else None."""
+        """{download, upload, counted_from, resets_at, reached} of a record with a volume limit, else None. When the history cannot
+        be read now the figures are null and `reached` is what the panel last enforced: a change already saved is never
+        answered as a failure, and no figure is made up. `members`: a call, asked only when there is a limit."""
         v = volume_clean(r.get("volume"))[0]
         if not v:
             return None
+
+        def read(first):                                 # once a call for each period, a failure too: it may have waited 2 s
+            try:
+                snap = self.memo("ledger", _vol_snap)
+                return snap, _vol_base(first, snap[4], self.now)
+            except Exception as e:
+                log(LOG_WARNING, "control API: the traffic history could not be read: %s" % e)
+                return None
 
         def make():
             first, nxt = _vol_period(v["period"], self.now)
             frm = r.get("vol_from") if kind == "user" and isinstance(r.get("vol_from"), dict) else None
             at = (_ld_midnight(first) if first else 0), stored_int(frm, "at") if frm else 0
-            out = {"download": 0, "upload": 0, "counted_from": max(at) or None, "resets_at": _ld_midnight(nxt) if nxt else None, "reached": None}
-            if LEDGER.on:
-                try:
-                    snap = self.memo("ledger", _vol_snap)
-                    dn, up = _vol_used(snap, kind, rid, members, _vol_base(first, snap[4], self.now), frm)
-                except Exception as e:                   # the history cannot be read now: no figure is made up
-                    log(LOG_WARNING, "control API: the traffic history could not be read: %s" % e)
-                    raise V2Stop("unavailable", "the traffic history could not be read, try again in a moment")
-                over = ("c" in v and dn + up >= v["c"]) or ("d" in v and dn >= v["d"]) or ("u" in v and up >= v["u"])
-                out.update(download=dn, upload=up, reached={"cut": "blocked", "slow": "slowed"}[v["at"]] if over else None)
-            return out
+            out = {"download": None, "upload": None, "counted_from": max(at) or None, "resets_at": _ld_midnight(nxt) if nxt else None}
+            got = self.memo(("base", first), lambda: read(first)) if LEDGER.on else None
+            if got:
+                dn, up = _vol_used(got[0], kind, rid, members(), got[1], frm)
+                hit = v["at"] if _vol_over(v, dn, up) else ""
+                out.update(download=dn, upload=up)
+            else:
+                hit = (_VOL_USE.get((kind, rid)) or {}).get("state")
+            return {**out, "reached": {"cut": "blocked", "slow": "slowed"}.get(hit)}
         return self.memo((kind, rid), make)
+
+    def user_volume(self, uid, u):
+        return self.volume("user", uid, u, lambda: [uid])
 
     def group_volume(self, gid, g):
         users = self.roster["users"]
-        return self.volume("group", gid, g, [u for u in (g.get("users") or ()) if isinstance(u, str) and u in users])
+        return self.volume("group", gid, g, lambda: [u for u in (g.get("users") or ()) if isinstance(u, str) and u in users])
 
     def groups_of(self, uid):
         def make():
@@ -42107,7 +42186,7 @@ class V2Call:
 
     def user_state(self, uid, u):
         """(state, slowed) — the first that holds: blocked, expired, over_limit (its own volume or a group's), active."""
-        hit = {(self.volume("user", uid, u, [uid]) or {}).get("reached")}
+        hit = {(self.user_volume(uid, u) or {}).get("reached")}
         hit |= {(self.group_volume(g, roster_groups(self.roster)[g]) or {}).get("reached") for g in self.groups_of(uid)}
         exp = stored_int(u, "expiry")
         st = "blocked" if u.get("disabled") else "expired" if exp and self.now >= exp else "over_limit" if "blocked" in hit else "active"
@@ -42119,7 +42198,7 @@ class V2Call:
         return {"id": uid, "external_id": self.xid(u), "own": self.own(u), "name": u.get("name") or "", "note": u.get("note") or "",
                 "tag": u.get("tag") or "", "state": st, "slowed": slowed, "expires_at": stored_int(u, "expiry") or None,
                 "created_at": stored_int(u, "created_at") or None, "speed_limit": _v2_speed_out(u.get("limits")),
-                "volume_limit": _v2_volume_out(u.get("volume")), "volume": self.volume("user", uid, u, [uid]),
+                "volume_limit": _v2_volume_out(u.get("volume")), "volume": self.user_volume(uid, u),
                 "groups": [g for g in self.groups_of(uid) if self.sees(gs[g])], "call_links": _user_links(u), "devices_count": len(self.devices_of(uid))}
 
     def group(self, gid, g):
@@ -42136,8 +42215,9 @@ def _v2_seen(records):
     return find
 
 
+V2_RECORDS = {"user": lambda r: r["users"], "group": roster_groups}
 # {name} in a path, and an `ids` field: the record by its id when this access may see it, else None
-V2_OBJECTS = {"user": _v2_seen(lambda r: r["users"]), "group": _v2_seen(roster_groups)}
+V2_OBJECTS = {k: _v2_seen(f) for k, f in V2_RECORDS.items()}
 
 
 def _v2_page(call, rows, show):
@@ -42148,7 +42228,7 @@ def _v2_page(call, rows, show):
         try:
             k, i = json.loads(base64.urlsafe_b64decode(_B64PAD(call.q["cursor"])))
             after = (int(k), str(i))
-        except (ValueError, TypeError):
+        except (ValueError, TypeError, OverflowError):
             raise V2Stop("invalid", "this cursor is not one of ours", "cursor")
     rows = sorted((x for x in rows if after is None or (x[0], x[1]) > after), key=lambda x: (x[0], x[1]))
     n = call.q.get("limit", V2_PAGE)
@@ -42179,6 +42259,8 @@ def _v2_users(c):
             continue
         if "expires_before" in q and not 0 < stored_int(u, "expiry") < q["expires_before"]:
             continue
+        if "expires_after" in q and stored_int(u, "expiry") < q["expires_after"]:
+            continue
         if "state" in q and c.user_state(uid, u)[0] != q["state"]:
             continue
         rows.append((stored_int(u, "created_at"), uid, u))
@@ -42190,6 +42272,9 @@ def _v2_user_body(c, uid=None):
     b = c.b
     out = {k: b[k] for k in ("name", "note", "tag") if k in b}
     out.update({d: b[k] for d, k in _V2_DOOR_FIELD.items() if k in b})
+    kinds = [_call_kind(_vk_link_norm(x)) for x in set(b.get("call_links") or ())]
+    if any(kinds.count(k) > VK_POOL_PER_USER_MAX for k in set(kinds) if k):       # user_set would leave the last ones out without a word
+        raise V2Stop("invalid", "call_links: at most %d links of one kind" % VK_POOL_PER_USER_MAX, "call_links")
     if "groups" in b:                                    # the groups this caller cannot see stay as they are
         gs = roster_groups(c.roster)
         out["groups"] = sorted(set(b["groups"]) | {g for g in (c.groups_of(uid) if uid else ()) if not c.sees(gs[g])})
@@ -42199,10 +42284,6 @@ def _v2_user_body(c, uid=None):
 
 
 def _v2_user_add(c):
-    if c.b.get("external_id"):
-        uid, u = c.find(c.roster["users"], c.b["external_id"])
-        if uid:                                          # the same call again: what the first one made, and nothing written
-            return 200, c.user(uid, u)
     d = c.door("/api/users/create", _v2_user_body(c), c.ext(c.roster["users"]))
     return 201, c.user(d["id"], c.roster["users"][d["id"]])
 
@@ -42265,14 +42346,16 @@ def _v2_user_usage(c):
     if st != 200:
         raise V2Stop("invalid" if st == 400 else "unavailable", str(obj.get("error") or "the traffic history could not be read"))
     days, by = {}, c.q.get("by", "day")
-    for at, _step, rx, tx in obj["data"]["points"]:      # rx: what the node received, the user's upload
-        d = iso(_ld_day(at)[0])[:7 if by == "month" else 10]
+    for at, step, rx, tx in obj["data"]["points"]:       # rx: what the node received, the user's upload
+        # a day's point begins where the last recorded day ended, so after days without reports it is long: it is dated by the
+        # middle of its last day, which also holds when the panel's time zone was changed since
+        d = iso(_ld_day(at + step - min(step, 86400) // 2)[0])[:7 if by == "month" else 10]
         r = days.setdefault(d, [0, 0])
         r[0] += tx
         r[1] += rx
     return 200, {"from": a, "to": b, "by": by, "download": sum(r[0] for r in days.values()), "upload": sum(r[1] for r in days.values()),
                  "rows": [{"date": d, "download": r[0], "upload": r[1]} for d, r in sorted(days.items())],
-                 "volume": c.volume("user", uid, c.obj["user"], [uid])}
+                 "volume": c.user_volume(uid, c.obj["user"])}
 
 
 def _v2_groups(c):
@@ -42285,10 +42368,6 @@ def _v2_group_body(c):
 
 def _v2_group_add(c):
     gs = roster_groups(c.roster)
-    if c.b.get("external_id"):
-        gid, g = c.find(gs, c.b["external_id"])
-        if gid:
-            return 200, c.group(gid, g)
     d = c.door("/api/groups/create", {**_v2_group_body(c), "users": c.b.get("members") or []}, c.ext(gs))
     return 201, c.group(d["id"], roster_groups(c.roster)[d["id"]])
 
@@ -42315,12 +42394,12 @@ def _v2_group_del(c):
 _V2_XID = {"t": "str", "max": 128, "null": True, "clear": "", "doc": "your own number for it, unique within this access"}
 _V2_NAME = {"t": "str", "min": 1, "max": 200}
 _V2_LIM = {"speed_limit": {"t": "speed", "null": True, "clear": {}, "doc": "Mbit/s: {download, upload} or {total}; null = none"},
-           "volume_limit": {"t": "volume", "null": True, "clear": {}, "doc": "bytes: {download, upload} or {total}, with period and at_limit; null = none"}}
-_V2_EXP = {"t": "int", "min": 1, "max": 32503680000, "null": True, "clear": 0, "doc": "the end date in epoch seconds; null = none"}
+           "volume_limit": {"t": "volume", "null": True, "clear": {}, "doc": "bytes: {download, upload} or {total}, with period and at_limit, given whole; null = none"}}
+_V2_EXP = {"t": "int", "min": 1, "max": V2_TIME_MAX, "null": True, "clear": 0, "doc": "the end date in epoch seconds; null = none"}
 _V2_YES = {"t": "bool", "doc": "true: do it although it changes how devices get their calls (a 409 `confirm` asked)"}
-_V2_USER = {"name": _V2_NAME, "note": {"t": "str", "max": 4000, "raw": True}, "tag": {"t": "str", "max": 200}, "external_id": _V2_XID,
-            "expires_at": _V2_EXP, **_V2_LIM, "groups": {"t": "ids", "of": "group", "doc": "every group the user is in"},
-            "call_links": {"t": "texts", "max": 48, "doc": "links of calls (VK, VK Teams, Dion)"}}
+_V2_USER = {"name": _V2_NAME, "note": {"t": "str", "max": 4000, "raw": True, "null": True, "clear": ""}, "tag": {"t": "str", "max": 200, "null": True, "clear": ""}, "external_id": _V2_XID,
+            "expires_at": _V2_EXP, **_V2_LIM, "groups": {"t": "ids", "of": "group", "null": True, "clear": [], "doc": "every group the user is in"},
+            "call_links": {"t": "texts", "max": 48, "null": True, "clear": [], "doc": "links of calls (VK, VK Teams, Dion), at most 16 of a kind; left out at a create: the panel's own"}}
 _V2_GROUP = {"name": {"t": "str", "min": 1, "max": GROUP_NAME_MAX}, "external_id": _V2_XID, **_V2_LIM}
 _V2_LIST = {"limit": {"t": "int", "min": 1, "max": V2_PAGE_MAX, "doc": "rows on a page, %d when left out" % V2_PAGE},
             "cursor": {"t": "str", "max": 300, "doc": "`next` of the page before"}}
@@ -42338,8 +42417,9 @@ V2_ROUTES = (
     ("GET", "users", "people", "read", _v2_users, {"gives": "[User]", "query": {
         "q": {"t": "str", "max": 200, "doc": "in the name, tag, note or external_id"}, "external_id": _V2_FIND,
         "group": {"t": "str", "min": 1, "max": 64, "doc": "a group's id"}, "state": {"t": "enum", "of": ("active", "blocked", "expired", "over_limit")},
-        "expires_before": {"t": "int", "min": 1, "doc": "epoch seconds"}, **_V2_LIST}}, "Users, a page at a time"),
-    ("POST", "users", "people", "change", _v2_user_add, {"gives": "User", "made": True, "body": _v2_need(_V2_USER, "name")},
+        "expires_before": {"t": "int", "min": 1, "max": V2_TIME_MAX, "doc": "an end date before this moment, epoch seconds"},
+        "expires_after": {"t": "int", "min": 1, "max": V2_TIME_MAX, "doc": "an end date at this moment or later, epoch seconds"}, **_V2_LIST}}, "Users, a page at a time"),
+    ("POST", "users", "people", "change", _v2_user_add, {"gives": "User", "made": "user", "body": _v2_need(_V2_USER, "name")},
      "A new user; a known external_id answers the user it already has"),
     ("GET", "users/{user}", "people", "read", _v2_user_get, {"gives": "User"}, "One user"),
     ("PATCH", "users/{user}", "people", "change", _v2_user_set, {"gives": "User", "body": {**_V2_USER, "confirm": _V2_YES}}, "Changes only what is sent"),
@@ -42353,11 +42433,11 @@ V2_ROUTES = (
         "from": {"t": "str", "max": 10, "doc": "YYYY-MM-DD, the 1st of this month when left out"}, "to": {"t": "str", "max": 10, "doc": "YYYY-MM-DD, today when left out"},
         "by": {"t": "enum", "of": ("day", "month")}}}, "Traffic by day or month, and against the limit"),
     ("GET", "groups", "people", "read", _v2_groups, {"gives": "[Group]", "query": {"external_id": _V2_FIND, **_V2_LIST}}, "Groups, a page at a time"),
-    ("POST", "groups", "people", "change", _v2_group_add, {"gives": "Group", "made": True, "body": {
+    ("POST", "groups", "people", "change", _v2_group_add, {"gives": "Group", "made": "group", "body": {
         **_v2_need(_V2_GROUP, "name"), "members": {"t": "ids", "of": "user"}}}, "A new group; a known external_id answers the group it already has"),
     ("GET", "groups/{group}", "people", "read", _v2_group_get, {"gives": "Group"}, "One group"),
     ("PATCH", "groups/{group}", "people", "change", _v2_group_set, {"gives": "Group", "body": {
-        **_V2_GROUP, "add": {"t": "ids", "of": "user", "doc": "users to put in"}, "remove": {"t": "ids", "of": "user", "doc": "users to take out"}, "confirm": _V2_YES}},
+        **_V2_GROUP, "add": {"t": "ids", "of": "user", "doc": "users to put in"}, "remove": {"t": "ids", "of": "user", "gone": True, "doc": "users to take out"}, "confirm": _V2_YES}},
      "Changes only what is sent"),
     ("DELETE", "groups/{group}", "people", "change", _v2_group_del, {"gives": "Deleted", "query": {"confirm": _V2_YES}}, "Deletes a group; its users stay"),
 )
@@ -42371,7 +42451,8 @@ def _v2_table(rows):
         names = re.findall(r"\{(\w+)\}", path)
         if m not in ("GET", "POST", "PUT", "PATCH", "DELETE") or area not in ("",) + V2_AREAS or level not in ("read", "change") or not callable(fn) or not line \
                 or (m == "GET") != (level == "read") or (not area and level != "read") or any(n not in V2_OBJECTS for n in names) \
-                or any(f["t"] == "ids" and f["of"] not in V2_OBJECTS for f in (more.get("body") or {}).values()):
+                or any(f["t"] == "ids" and f["of"] not in V2_OBJECTS for k in ("body", "query") for f in (more.get(k) or {}).values()) \
+                or not more.get("gives") or more.get("made", "user") not in V2_RECORDS:
             raise SystemExit("control API: a bad row in V2_ROUTES: %s %s" % (m, path))
         out.setdefault(m, []).append((re.compile("/".join("([^/]+)" if x[:1] == "{" else re.escape(x) for x in path.split("/"))), names, row))
     return out
@@ -42404,6 +42485,11 @@ def _v2_run(deps, rec, row, ids, qs, body):
         if r is None:
             raise V2Stop("not_found", "there is no %s %s" % (name, rid[:64]))
         call.obj[name], call.obj[name + "_id"] = r, rid
+    made, xid = row[5].get("made"), body.get("external_id")
+    if made and isinstance(xid, str) and xid.strip():
+        i, r = call.find(V2_RECORDS[made](call.roster), xid.strip())
+        if i:                                            # the same create again: what the first one made, and nothing written — asked
+            return 200, {"ok": True, "data": getattr(call, made)(i, r)}   # before the rest is checked: a group it names may be gone by now
     call.q = _v2_query(call, row[5].get("query") or {}, qs)
     call.b = _v2_fields(call, row[5].get("body") or {}, body)
     st, data, *more = row[4](call)
@@ -42454,23 +42540,32 @@ def v2_call(deps, tok, row, ids, qs, body):
 # ── openapi.json, made from the table
 
 _V2_SCHEMAS = {
-    "Me": {"access": "object", "panel": "object"},
+    "Me": {"access": {"type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}, "areas": {"type": "object", "properties": {
+        a: {"type": "string", "enum": list(V2_LEVELS)} for a in V2_AREAS}}, "only_own": {"type": "boolean"}, "only_nodes": {"type": ["array", "null"], "items": {
+            "type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}}, "configs": {"type": "boolean"}}},
+           "panel": {"type": "object", "properties": {"version": {"type": "string"}, "utc_offset": {"type": "integer"}}}},
     "User": {"id": "string", "external_id": "string?", "own": "boolean", "name": "string", "note": "string", "tag": "string",
              "state": ("active", "blocked", "expired", "over_limit"), "slowed": "boolean", "expires_at": "integer?", "created_at": "integer?",
              "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?", "volume": "Volume?", "groups": "[string]", "call_links": "[string]",
              "devices_count": "integer"},
     "Group": {"id": "string", "external_id": "string?", "own": "boolean", "name": "string", "members": "[string]",
               "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?", "volume": "Volume?"},
-    "SpeedLimit": {"download": "number", "upload": "number", "total": "number"},
-    "VolumeLimit": {"download": "integer", "upload": "integer", "total": "integer", "period": tuple(_V2_PERIODS), "at_limit": tuple(_V2_AT)},
-    "Volume": {"download": "integer", "upload": "integer", "counted_from": "integer?", "resets_at": "integer?", "reached": "string?"},
+    "SpeedLimit": {k: {"type": "number", "minimum": 1, "maximum": LIMITS_MAX_MBIT} for k in ("download", "upload", "total")},
+    "VolumeLimit": {**{k: {"type": "integer", "minimum": VOL_MIN_B, "maximum": VOL_MAX_B} for k in ("download", "upload", "total")}, "period": tuple(_V2_PERIODS), "at_limit": tuple(_V2_AT)},
+    "Volume": {"download": "integer?", "upload": "integer?", "counted_from": "integer?", "resets_at": "integer?",
+               "reached": {"type": ["string", "null"], "enum": ["blocked", "slowed", None]}},
     "Usage": {"from": "string", "to": "string", "by": ("day", "month"), "download": "integer", "upload": "integer", "rows": "[UsageRow]", "volume": "Volume?"},
     "UsageRow": {"date": "string", "download": "integer", "upload": "integer"},
     "Deleted": {"id": "string", "deleted": "boolean"},
 }
 
 
+_V2_NEED = {"VolumeLimit": ["period", "at_limit"]}
+
+
 def _v2_schema(t):
+    if isinstance(t, dict):
+        return t
     if isinstance(t, tuple):
         return {"type": "string", "enum": list(t)}
     if t[-1:] == "?":
@@ -42513,13 +42608,14 @@ def _v2_openapi():
                           "default": {"description": "Refused", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Refusal"}}}}}}
         if not area:
             paths["/" + path][m.lower()].pop("x-access")
-    return {"openapi": "3.1.0", "info": {"title": "swgPanel control API", "version": VERSIONS.get("panel") or ""}, "servers": [{"url": "."}],
+    return {"openapi": "3.1.0", "info": {"title": "swgPanel control API", "version": VERSIONS.get("panel") or ""}, "servers": [{"url": "../v2"}],
             "security": [{"token": []}], "paths": paths, "components": {
                 "securitySchemes": {"token": {"type": "http", "scheme": "bearer"}},
-                "schemas": {**{n: {"type": "object", "properties": {k: _v2_schema(t) for k, t in f.items()}} for n, f in _V2_SCHEMAS.items()},
+                "schemas": {**{n: {"type": "object", "properties": {k: _v2_schema(t) for k, t in f.items()}, **({"required": _V2_NEED[n]} if n in _V2_NEED else {})} for n, f in _V2_SCHEMAS.items()},
                             "Refusal": {"type": "object", "required": ["ok", "code", "error"], "properties": {
                                 "ok": {"const": False}, "code": {"type": "string", "enum": list(V2_CODES)}, "error": {"type": "string"},
-                                "field": {"type": "string"}, "reason": {"type": "string"}}}}}}
+                                "field": {"type": "string"}, "reason": {"type": "string"}, "devices": {"type": "object", "properties": {
+                                    "moved": {"type": "integer"}, "cut": {"type": "integer"}}}}}}}}
 
 
 def _ipof(cidr):
@@ -46115,7 +46211,7 @@ class Handler(BaseHTTPRequestHandler):
                                                v1=", ".join(sorted(clash)[:8]))})
             nu = np = 0
             for uid, u in sorted((b.get("users") or {}).items()):
-                roster["users"][uid] = u; nu += 1
+                roster["users"][uid] = _v2_arrived(roster, uid, u); nu += 1
             transfer_merge_groups(roster, b.get("groups"))      # after the users it names (GROUPS-PLAN G9)
             _had = set(roster["peers"])
             for pid, pr in sorted((b.get("peers") or {}).items()):
@@ -46360,10 +46456,38 @@ class Handler(BaseHTTPRequestHandler):
         path = strip_base(u.path)
         if path and path.startswith(V2_PREFIX) and self._v2(self.command, path, u):
             return
-        if not path or not _door_ok("POST", path):
-            return self.send_error(404)
-        if self._require_auth():
+        self._v2_stranger(path)
+
+    def _v2_stranger(self, path):
+        """What a path nobody knows answers. The nodes' address asks for no login."""
+        if not path or _node_door_only() or self._require_auth():
             self.send_error(404)
+
+    def _v2_body(self, cap):
+        """The body's bytes, or None after a 413. Sent in pieces (Transfer-Encoding: chunked: .NET, Node streams) it is put together
+        up to `cap`; ValueError when the pieces are not well formed."""
+        if (self.headers.get("Transfer-Encoding") or "").strip().lower() != "chunked":
+            n = self._body_len(cap=cap, send=self._v2_send)
+            return None if n is None else self.rfile.read(n) if n else b""
+        out = b""
+        while True:
+            size = self.rfile.readline(1024).split(b";")[0].strip()
+            if not re.fullmatch(rb"[0-9A-Fa-f]{1,8}", size):
+                raise ValueError("chunk")
+            n = int(size, 16)
+            if not n:
+                for _ in range(64):                      # trailers, to the empty line: the next request begins after it
+                    if self.rfile.readline(4096) in (b"\r\n", b""):
+                        break
+                del self.headers["Transfer-Encoding"]    # read whole: _drain_request_body keeps the connection
+                return out
+            if len(out) + n > cap:
+                self._v2_send(413, {"ok": False, "error": "request body too large", "code": "too_large"})
+                return None
+            part = self.rfile.read(n)
+            if len(part) != n or self.rfile.readline(3) != b"\r\n":
+                raise ValueError("chunk")
+            out += part
 
     do_PUT = do_PATCH = do_DELETE = _do_v2_only
 
@@ -46383,18 +46507,21 @@ class Handler(BaseHTTPRequestHandler):
             _v2_allow(rec, row)
             body = {}
             if method != "GET":
-                length = self._body_len(cap=row[5].get("cap") or V2_BODY_MAX, send=self._v2_send)
-                if length is None:
-                    return True
                 try:
-                    body = json.loads(self.rfile.read(length) or b"{}") if length else {}
+                    raw = self._v2_body(row[5].get("cap") or V2_BODY_MAX)
+                    if raw is None:
+                        return True
+                    body = json.loads(raw or b"{}")
                     if not isinstance(body, dict):
                         raise ValueError
                 except (ValueError, RecursionError):
                     raise V2Stop("invalid", "the body must be a JSON object")
             code, obj = v2_call(self.deps, tok, row, ids, parse_qs(u.query, keep_blank_values=True), body)
-            if not code:
-                return False                             # revoked while this call waited: as any other stranger
+            if not code:                                 # revoked while this call waited: as any other stranger
+                if method == "GET":
+                    return False
+                self._v2_stranger(path)                  # its body is read: the dispatcher must not wait for it again
+                return True
         except V2Stop as e:
             code, obj = e.answer()
         self._v2_send(code, obj)
@@ -46469,6 +46596,7 @@ class Handler(BaseHTTPRequestHandler):
 # The files go in as they are. What must not come back (a sign-in's surroundings, presses already carried out) is left out
 # when a copy is RESTORED, so the copy a restore takes first can bring back everything.
 # Not in it, said on the page: the panel's sign-in and 2FA, the nodes' own keys, fine traffic history past LEDGER_KEEP_DAYS.
+# Nor api-used.json, when each access of the control API was last used: on a new box each shows «not used yet» until its next call.
 BACKUP_PRODUCT = "swgPanel"
 BACKUP_FORMAT = 1
 BACKUP_EXT = ".swgbackup"
@@ -47507,7 +47635,7 @@ def _vol_cuts(roster):
     snap = _vol_snap() if recs else None
     for kind, rid, v, _name, members, frm in recs:
         dn, up = _vol_used(snap, kind, rid, members, _vol_base(_vol_period(v["period"], nowv)[0], snap[4], nowv), frm)
-        if v["at"] == "cut" and (("c" in v and dn + up >= v["c"]) or ("d" in v and dn >= v["d"]) or ("u" in v and up >= v["u"])):
+        if v["at"] == "cut" and _vol_over(v, dn, up):
             out |= {rid} if kind == "peer" else set(members)
     return out
 

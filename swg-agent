@@ -214,7 +214,7 @@ def gen_psk(ic):
 def append_peer_to_conf(path, pub, psk, allowed, name, endpoint=None, keepalive=None):
     block = "\n"
     if name:
-        block += f"# name: {name}\n"
+        block += f"# name: {' '.join(name.splitlines())}\n"     # one line by the same rule the file is read with
     block += "[Peer]\n"
     block += f"PublicKey = {pub}\n"
     if psk:

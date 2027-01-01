@@ -396,6 +396,7 @@ check("every one-time field of a node's record is dropped by a restore or kept o
 STAY = {**dict.fromkeys(("usage.json", "serve.json", "release-cache.json", "turn-sums.json", "provider-status.json", "presence-index.json", "catalog-index.json"), "made again by the panel"),
         **dict.fromkeys(("panel-access-pending.json", "panel-flip-pending.json", "panel-flip-revert.json", "panel-confirmed.json", "panel-access-undo.json"), "an address change of this box"),
         **dict.fromkeys(("node.json", "peers.json"), "the archive of a node that was removed"), **dict.fromkeys(("last.json", "open.json", "open.prev.json", "old.json", "ready.json"), "of a restore itself"),
+        "api-used.json": "when each access of the control API was last used: until its next call", "openapi.json": "a path of the control API, no file",
         "2fa.json": "the sign-in is this box's", "offenders.json": "what this box counted", "diag.json": "a check of this box", "_log.json": "of the root helper", "manifest.json": "a part of the copy's own format"}
 used = set(re.findall(r'"([A-Za-z0-9_.-]+\.jsonl?)"', src))
 new = sorted(n for n in used - set(STAY) if not any(P._RESTORE_NAME_RE.match(d + n) for d in ("", "subs/", "history/")))

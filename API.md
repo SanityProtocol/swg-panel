@@ -193,6 +193,9 @@ The address is your panel's, with its path if it has one (`https://example.com/s
 `Authorization: Bearer` only, never in a URL. Without a valid token the API does not answer at all: you get what the
 panel answers on any unknown path (`401` or `404`), so a wrong token and a wrong address look the same.
 
+It answers on every address of the panel, the one your nodes dial included, also when you moved the panel's pages to a
+private one (**Settings → Panel access**). Keep a token as you would keep the panel's password, and revoke one you no longer use.
+
 Any change to an access holds from its next call. **New token** ends the old one at once and keeps everything else.
 **Revoke** ends the access; what it created stays. The switch on the card stops every access and keeps them.
 
@@ -208,8 +211,11 @@ Four areas, each **no access**, **read** or **change**. This version of the API 
 | `panel` | events, statistics, settings |
 
 - **Only what it created** (`only_own`): users and groups it did not create do not exist for it. Asking for one answers
-  `not_found`, lists leave them out, and it cannot put them into a group.
-- **Only chosen nodes** (`only_nodes`): it cannot delete a user who has a device on another node.
+  `not_found`, lists leave them out, and it cannot put them into a group. What it can still notice: a group name somebody else
+  uses is refused, and when you put a user of yours into its group, that group's `volume` counts them.
+- **Only chosen nodes** (`only_nodes`): it cannot delete a user who has a device on another node. Users and groups themselves
+  belong to the whole panel: it can change, block and renew any it sees, wherever their devices are. Add «Only what it
+  created» to keep it to its own.
 
 No access can change the panel's password, its address, or any access, and none can clear the event log.
 
@@ -220,16 +226,17 @@ No access can change the panel's password, its address, or any access, and none 
 { "ok": false, "code": "invalid", "field": "expires_at", "error": "expires_at must be a whole number from 1 to 32503680000" }
 ```
 
-Decide by `code`; `error` is for people and may change. `field` names the field it is about. `reason`, when present, is
-the panel's own finer code.
+Decide by `code`; `error` is for people and may change. `field` names the field it is about. `reason`, when present, says
+more: with `no_access` the right that is missing (`people:read`, `people:change`), with `confirm` what would change
+(`mrtt_calls_move`).
 
 | code | status | what to do |
 |---|---|---|
 | `invalid` | 400 | fix the field named in `field` |
 | `no_access` | 403 | the access may not do this: change it in the panel |
 | `not_found` | 404 | no such user, group or route, or not one this access may see |
-| `conflict` | 409 | the `external_id` belongs to another record, or the panel's rules refuse the change |
-| `confirm` | 409 | the change alters how some devices get their calls; send it again with `confirm: true` to do it |
+| `conflict` | 409 | the `external_id` belongs to another record, or another access made this one and keeps its number |
+| `confirm` | 409 | the change alters how some devices get their calls: `devices` says how many move and how many stop working until they take a new link (`cut`). To do it, send it again with `confirm: true`, a `DELETE` with `?confirm=true` |
 | `too_large` | 413 | a body over 256 KiB |
 | `busy` | 429 | your previous change is still under way; wait `Retry-After` seconds and send it again |
 | `unavailable` | 503 | the panel is about to restart, or cannot read its history right now; try again in a minute |
@@ -238,18 +245,20 @@ the panel's own finer code.
 **Send changes one at a time.** An access has one change under way at once; a second gets `busy`. Reads are not limited.
 
 Times are seconds since 1970 (UTC). Traffic is in bytes, speed in Mbit/s. `download` is what the user receives. In a
-`PATCH`, a field you leave out stays as it is, and `null` clears it. An unknown field is refused, so a typo is never
-silently ignored.
+`PATCH`, a field you leave out stays as it is, and `null` clears it (a name cannot be cleared). A limit is replaced whole. An
+unknown field, or a filter given twice, is refused, so a typo is never silently ignored.
 
 ### Your own numbers: `external_id`
 
 Give each user and group the number it has in your program (up to 128 characters). Then:
 
 - **A create can be repeated.** If an answer got lost, send the same create again: a number this access has used before answers
-  `200` with the record it already has, and changes nothing. A new one answers `201`.
+  `200` with the record it already has, and changes nothing, whatever else the call says. A new one answers `201`.
 - **You can find it:** `GET /api/v2/users?external_id=1042`.
 - **You can take over users you already had:** `PATCH` a user created in the panel with an `external_id`, and from then on
-  it counts as created by this access. Users another access created cannot be taken over while that access exists.
+  it counts as created by this access. An access limited to «Only what it created» does not see them yet: switch that off for
+  it, send the `PATCH` with its own token, and switch it on again. Users another access created cannot be taken over while that
+  access exists.
 
 Each access has numbers of its own. They belong to the access, not to the token, so a new token keeps them; an access
 that was revoked and added again starts without them.
@@ -266,9 +275,9 @@ whole time comes exactly once.
 
 | route | needs | what it does |
 |---|---|---|
-| `GET /api/v2/me` | any access | what this access may do, the panel's version and its time zone |
+| `GET /api/v2/me` | any access | what this access may do, the panel's version, and `utc_offset`: how many seconds the panel's clock is ahead of UTC right now |
 | `GET /api/v2/openapi.json` | any access | this list, OpenAPI 3.1 |
-| `GET /api/v2/users` | people: read | users. Filters: `q`, `external_id`, `group`, `state`, `expires_before` |
+| `GET /api/v2/users` | people: read | users. Filters: `q`, `external_id`, `group`, `state`, `expires_before`, `expires_after` |
 | `POST /api/v2/users` | people: change | a new user |
 | `GET /api/v2/users/{user}` | people: read | one user |
 | `PATCH /api/v2/users/{user}` | people: change | changes what is sent |
@@ -276,11 +285,11 @@ whole time comes exactly once.
 | `POST /api/v2/users/{user}/block` | people: change | cuts the user off and changes nothing else |
 | `POST /api/v2/users/{user}/unblock` | people: change | lets them back |
 | `POST /api/v2/users/{user}/renew` | people: change | a later end date, and the volume counted anew |
-| `GET /api/v2/users/{user}/usage` | people: read | traffic by `day` or `month` (`by`), `from` and `to` as `YYYY-MM-DD`, at most 366 days |
+| `GET /api/v2/users/{user}/usage` | people: read | traffic by `day` or `month` (`by`), `from` and `to` as `YYYY-MM-DD`, at most 366 days. A day begins at midnight of the panel's time zone |
 | `GET /api/v2/groups` | people: read | groups. Filter: `external_id` |
 | `POST /api/v2/groups` | people: change | a new group, with `members` |
 | `GET /api/v2/groups/{group}` | people: read | one group |
-| `PATCH /api/v2/groups/{group}` | people: change | changes what is sent; `add` and `remove` are lists of user ids |
+| `PATCH /api/v2/groups/{group}` | people: change | changes what is sent; `add` and `remove` are lists of user ids; one in `remove` that is gone already is left out |
 | `DELETE /api/v2/groups/{group}` | people: change | deletes the group; its users stay |
 
 ### A user
@@ -291,7 +300,7 @@ whole time comes exactly once.
   "expires_at": 1801526400, "created_at": 1798848000,
   "speed_limit": { "download": 50, "upload": 20 },
   "volume_limit": { "total": 100000000000, "period": "month", "at_limit": "block" },
-  "volume": { "download": 7340032, "upload": 1048576, "counted_from": 1798848000, "resets_at": 1801526400, "reached": null },
+  "volume": { "download": 7340032, "upload": 1048576, "counted_from": 1798761600, "resets_at": 1801440000, "reached": null },
   "groups": [], "call_links": [], "devices_count": 2 }
 ```
 
@@ -299,11 +308,17 @@ whole time comes exactly once.
   that slows down instead of blocking has been reached.
 - `speed_limit`: `{download, upload}`, either or both, or one `{total}` for both directions together.
 - `volume_limit`: `{download, upload}` or `{total}`, at least 100 MB; `period` is `day`, `week`, `month` or `total` (never resets);
-  `at_limit` is `block` or `slow`. `volume` is what has been counted against it.
+  `at_limit` is `block` or `slow`; both are always given. `volume` is what has been counted against it; its `download` and
+  `upload` are `null` while the panel cannot read its history.
+- Periods follow the calendar of the panel's time zone: a `month` begins on the 1st, a `week` on Monday, whatever day the user
+  was created. For a paid month with an amount of its own, use `total` and `renew`, as below.
+- `call_links`: at most 16 of each kind (VK, VK Teams, Dion). Left out when a user is created, the panel gives links from its
+  own list, if it has any; sent, they are exactly the ones you send.
 - `own` says whether this access created the user. Another access's `external_id` is shown as `null`.
 
 A group has `id`, `external_id`, `own`, `name`, `members`, `speed_limit`, `volume_limit` and `volume`. Its volume is one amount shared by all
-members; its speed limit is each member's.
+members, and so is its speed limit: all members together get that speed on each node. A member with a speed limit of their
+own has that one instead. To give every customer the same speed, set it on each user.
 
 ### A month sold by a bot
 
@@ -313,29 +328,35 @@ H="Authorization: Bearer $TOKEN"
 
 # paid: a user for 30 days with 100 GB for the whole term
 curl -H "$H" $API/users -d '{"name": "Anna", "external_id": "1042", "expires_at": 1801526400,
-  "volume_limit": {"total": 100000000000, "period": "total"}}'
+  "volume_limit": {"total": 100000000000, "period": "total", "at_limit": "block"}}'
 
 # paid again: a later end date, and another 100 GB from this moment
 curl -H "$H" $API/users/4f1c0a9be2d7/renew -d '{"expires_at": 1804204800}'
 
 # who ends within three days
-curl -H "$H" "$API/users?expires_before=1801785600"
+curl -H "$H" "$API/users?expires_after=1801526400&expires_before=1801785600"
 ```
 
 `renew` takes an absolute date, not «30 more days», so sending it twice does not give two months: the same `expires_at`
 again changes nothing. The date must be later than now and not before the one the user has. To move a date back, use
-`PATCH`. `null` removes the end date and counts the volume anew each time it is sent. A blocked user stays blocked, and a
-device with an end date of its own keeps it.
+`PATCH`. `null` removes the end date and counts the volume anew each time it is sent. A blocked user stays blocked.
+
+A device with an end date of its own keeps it, and a user cannot end before their device: such a date is refused. `renew`
+starts only the user's own volume anew. When a group's volume or a device's own limit is used up, that one still holds, and
+after a renewal a user in such a group stays `over_limit`.
 
 ### If you go back to an older panel
 
-1.8.14 has no control API: every call gets `401`. The accesses are kept and work again after an update. A user or group
-changed in the older panel meanwhile loses its `external_id` and no longer counts as created by your access: set the
-`external_id` again with `PATCH`, from an access that is not limited to «Only what it created».
+1.8.14 has no control API: every call is refused (`401`, `404` or `501`). The accesses are kept and work again after an update.
+
+- **Renewals are not known there.** It counts a renewed user from the start of the period, or from the very beginning with
+  `total`, so users who renewed may be cut off. Raise or remove their volume limits before you go back.
+- A user or group changed there loses its `external_id`, and a user their renewal too, and no longer counts as created by your
+  access. Set the `external_id` again with `PATCH` and the same access, with «Only what it created» switched off for it meanwhile.
 
 ## The CSQTT app's API
 
-A second, separate surface: ten routes under `/api/app/v1` for the **CSQTT phone app**. The app installs a node (or a
+A separate surface: ten routes under `/api/app/v1` for the **CSQTT phone app**. The app installs a node (or a
 master) on a server over SSH and then asks its panel for five things: which node a box is, a node's record, a csqtt
 server on that node, a device for the phone itself, and that server's own VK or Dion sign-in handed over from the phone.
 Since 1.8.14 it also restarts and deletes a csqtt server there. Unlike the read-only API above, it **can change the
@@ -474,4 +495,4 @@ scrape_configs:
 Uptime Kuma: add an **HTTP(s) - Keyword** monitor on `/api/v1/health`, keyword `"ok"`.
 
 Terraform/Ansible: read `/api/v1/servers` and `/api/v1/peers` to discover fleet state for inventory or
-drift checks (the API is read-only — provision through the panel UI/roster).
+drift checks. `/api/v1` is read-only: to create and change users, use the [control API](#control-api).

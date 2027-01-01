@@ -45,7 +45,7 @@ PLANTS = {
     "no-block": ("js/screen-settings.js", '    <div class="seclabel">${T("Apps")}</div>', '    <div class="seclabel" hidden>${T("Apps!")}</div>', "[5] Settings → Integrations → Apps, between the access tokens and the webhooks: nothing yet, and the way to a code"),
     "revoke-unasked": ("js/screen-settings.js", '  const revokeApp = a => openConfirm({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,', '  const revokeApp = a => ({ title: T("Revoke access"), confirmLabel: T("Revoke"), danger: true,',
      "[5] «Revoke» asks first, then the app is gone from the list and its token is refused"),
-    "no-by": ("js/screen-roster.js", '          ${e.by ? html`<span class="act-detail">${T("via the app {v1}", { v1: e.by })}</span>` : null}\n', "", "[6] an activity row of something the app did names the app"),
+    "no-by": ("js/screen-roster.js", '          ${e.by ? html`<span class=${"act-detail" + (e.via === "api" ? " act-api" : "")}>${e.via === "api" ? T("via the API: {v1}", { v1: e.by }) : T("via the app {v1}", { v1: e.by })}</span>` : null}\n', "", "[6] an activity row of something the app did names the app"),
     "ru-missing": ("js/lang/ru.js", '  "App added: {v1}": "Приложение добавлено: {v1}",\n', "", "[7] every string has its Russian"),
     "ru-word": ("js/lang/ru.js", '"Код для приложения"', '"Код подключения"', "[7] …none says «подключ…», none calls the access a token"),
 }

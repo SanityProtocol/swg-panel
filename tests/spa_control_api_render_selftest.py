@@ -18,10 +18,13 @@ ROOT = os.path.abspath(os.path.join(HERE, ".."))
 sys.path.insert(0, HERE)
 from cdp_pipe import Browser, Tab   # noqa: E402
 
-PLANTS = {   # name: (section, anchor, replacement) in js/screen-settings.js
+PLANTS = {   # name: (section, anchor, replacement[, file: else js/screen-settings.js])
     "preset": ("[1]", 'aria-pressed=${same(v) === same(f)} onClick=${() => put(v)}', 'aria-pressed=${same(v) === same(f)} onClick=${() => put({})}'),
-    "nodes": ("[1]", "      ...(f.nodes ? { nodes: f.nodes } : {}) });", "      });"),
+    "nodes": ("[1]", "      ...(f.nodes && caNodes(f) ? { nodes: f.nodes } : {}) });", "      });"),
     "token": ("[1]", "    if (r.data.token) openModal(", "    if (false) openModal("),
+    "unasked": ("[1]", "f.nodes && caNodes(f) ?", "f.nodes ?"),
+    "silent": ("[2]", "  try { r = await api.controlAccess(act, body); } catch (e) { r = {", "  r = await api.controlAccess(act, body); try { } catch (e) { r = {"),
+    "phone-who": ("[4] on a phone", "& .act-row .act-detail:not(.act-api) { display: none; }", "& .act-row .act-detail { display: none; }", "m/m.css"),
     "said": ("[2]", '(k === "people" && a.own ? ", " + T("only what it created") : "")', '""'),
     "renew": ("[2]", 'const r = await caAct("renew", { id: a.id });', 'const r = { ok: true, data: { token: "x" } };'),
     "switch": ("[2]", 'failed(await caAct("switch", { on: v }));', ""),
@@ -41,8 +44,8 @@ def check(name, cond, detail=""):
 D = tempfile.mkdtemp(prefix="spactl-")
 WEB = ROOT
 if MODE:
-    _sec, _old, _new = PLANTS[MODE]
-    _src = open(os.path.join(ROOT, "js/screen-settings.js"), encoding="utf-8").read()
+    _sec, _old, _new, _file = (PLANTS[MODE] + ("js/screen-settings.js",))[:4]
+    _src = open(os.path.join(ROOT, _file), encoding="utf-8").read()
     if _src.count(_old) != 1:
         print("PERTURB FAILED — anchor for %s matched %d times" % (MODE, _src.count(_old))); sys.exit(1)
     WEB = os.path.join(D, "web"); os.makedirs(WEB)
@@ -52,7 +55,7 @@ if MODE:
             shutil.copytree(p, os.path.join(WEB, it))
         elif os.path.isfile(p) and (it.endswith((".html", ".js", ".css", ".svg", ".png", ".ico", ".json", ".woff2")) or it == "VERSION"):
             shutil.copy(p, os.path.join(WEB, it))
-    open(os.path.join(WEB, "js/screen-settings.js"), "w", encoding="utf-8").write(_src.replace(_old, _new))
+    open(os.path.join(WEB, _file), "w", encoding="utf-8").write(_src.replace(_old, _new))
 
 
 class Srv:
@@ -93,7 +96,8 @@ class Srv:
 
 A = H = br = None
 try:
-    A, H = Srv("on", True), Srv("off", False)
+    A = Srv("on", True)
+    H = Srv("off", False)
     br = Browser()
     RU = {}
     for m in re.finditer(r'^\s+"((?:[^"\\]|\\.)*)":\s*"((?:[^"\\]|\\.)*)"', open(os.path.join(ROOT, "js/lang/ru.js"), encoding="utf-8").read(), re.M):
@@ -158,8 +162,9 @@ try:
 
     print("[1] making an access")
     tab = page(A, "en")
+    until(lambda: "No accesses yet." in tab.ev(CARD), 60)
     check("[1] nothing yet: the card says so, and has no switch", "No accesses yet." in tab.ev(CARD) and not tab.ev("!!document.querySelector('#control-api .swt, #control-api input[type=checkbox]')"), tab.ev(CARD))
-    go(tab, CLICK, "Add access"); l1 = tab.ev(LOOK); shot(tab, "new-en")
+    go(tab, CLICK, "Add access"); until(lambda: tab.ev(LOOK)["seg"]); l1 = tab.ev(LOOK); shot(tab, "new-en")
     go(tab, CLICK, "The whole panel"); l2 = tab.ev(LOOK)
     go(tab, CLICK, "Only its own users"); go(tab, SEG, [2, 1]); l3 = tab.ev(LOOK)
     check("[1] it opens on the first ready choice; the second fills every right; a right chosen by hand lets both go",
@@ -175,6 +180,11 @@ try:
     go(tab, CLICK, "Done", 600)
     check("[1] …and nowhere after that", tok not in tab.ev("document.documentElement.innerHTML"))
 
+    go(tab, CLICK, "Add access"); go(tab, TICK, "Only chosen nodes"); go(tab, SEG, [0, 0]); go(tab, SEG, [1, 0]); go(tab, SEG, [2, 2]); go(tab, NAME, "Rules"); l5 = tab.ev(LOOK)
+    go(tab, CLICK, "Create access"); tokr, _t = token(tab); extra = next((r for r in A.list()["list"] if r["name"] == "Rules"), {})
+    check("[1] chosen nodes are neither asked nor sent for an access that has no nodes to choose", "Only chosen nodes" not in l5["text"] and bool(tokr) and "nodes" not in extra, (l5["text"][-300:], extra))
+    go(tab, CLICK, "Done", 600); A.call("POST", "/api/integrations/access/revoke", {"id": extra.get("id")}); until(lambda: "Rules" not in tab.ev(CARD))
+
     print("[2] the list")                                 # (a panel without a login: an unknown path answers 404)
     c = tab.ev(CARD); shot(tab, "list-en")
     check("[2] what it may do, in one line", "Users and devices: change, only what it created. Nodes and interfaces: read. Routing and blocking: read. Only on nl-1" in c and "used " in c, c)
@@ -185,6 +195,11 @@ try:
     go(tab, CLICK, "New token"); q = tab.ev(LOOK)["text"]; shot(tab, "renew-en"); go(tab, CLICK, "Make a new token"); tok2, t2 = token(tab)
     check("[2] a new token: asked, shown once, the old one dead", "stops working at once" in q and bool(tok2) and A.call("GET", "/api/v2/me", token=tok2)[0] == 200 and A.call("GET", "/api/v2/me", token=tok)[0] == 404, (q, t2))
     go(tab, CLICK, "Done", 600)
+    tab.ev("(() => { window.__f = window.fetch; window.fetch = (u, o) => String(u).includes('/integrations/access/') ? Promise.reject(new TypeError('gone')) : window.__f(u, o); return true; })()")
+    go(tab, CLICK, "Edit"); go(tab, CLICK, "Save"); until(lambda: "did not answer" in tab.ev(LOOK)["text"], 8); q = tab.ev(LOOK)["text"]
+    able = tab.ev("[...document.querySelectorAll('.overlay.show button')].some(b => b.textContent.trim() === 'Save' && !b.disabled)")
+    go(tab, CLICK, "Cancel", 600); tab.ev("(() => { window.fetch = window.__f; return true; })()")
+    check("[2] the panel does not answer: said in the window, and Save works again", "did not answer" in q and able, q[-300:])
     tab.ev("(() => { const s = document.querySelector('#control-api .turnhead input, #control-api .turnhead button, #control-api .turnhead [role=switch]'); s.click(); return true; })()"); until(lambda: "The control API is off" in tab.ev(CARD))
     check("[2] the switch stops every access, keeps them, and the card says so", A.list().get("on") is False and A.call("GET", "/api/v2/me", token=tok2)[0] == 404 and "The control API is off" in tab.ev(CARD), (A.list(), tab.ev(CARD)))
     shot(tab, "off-en")
@@ -209,6 +224,15 @@ try:
         go(tab, CLICK, t("Add access")); go(tab, TICK, t("Only chosen nodes")); w2 = tab.ev(WIDE); txt = tab.ev(LOOK)["text"]; shot(tab, "new-" + tag)
         check("[4] %s: the card and the window fit, and the window is in its language" % tag, not w1 and not w2 and t("What it may do").lower() in txt.lower() and t("Changes everything") in tab.ev(CARD), (w1, w2, txt[:200]))
         done(tab)
+    who = A.call("POST", "/api/integrations/access/save", {"name": "Telegram bot with a long name", "areas": {"people": "change"}})[1]["data"]["token"]
+    A.call("POST", "/api/integrations/access/switch", {"on": True})
+    made = A.call("POST", "/api/v2/users", {"name": "Anna Petrova"}, token=who)[0]
+    tab = page(A, "en", "m"); tab.ev("(() => { location.hash = '#/activity'; return true; })()")
+    SEEN = "(() => { const r = [...document.querySelectorAll('.acthist .act-row')].find(x => x.textContent.includes('Anna Petrova')); if (!r) return null; const b = r.querySelector('.act-api'), n = r.querySelector('.act-name'); return { by: !!b && b.offsetWidth > 40 && b.innerText, name: n.offsetWidth, wide: document.documentElement.scrollWidth > innerWidth + 1 }; })()"
+    until(lambda: tab.ev(SEEN)); e4 = tab.ev(SEEN); until(lambda: tab.ev("document.querySelector('.acthist .act-row').scrollLeft === 0")); shot(tab, "history-phone")   # the first row shows its swipe, then comes back
+    check("[4] on a phone the history says a change came through the API, and by whom", made == 201 and bool(e4) and "via the API" in (e4["by"] or "") and e4["name"] > 40 and not e4["wide"], (made, e4))
+    tab.ev("(() => { location.hash = '#/'; return true; })()"); until(lambda: tab.ev("!!document.querySelector('.actlist .act-api')")); tab.ev("(() => { document.querySelector('.actlist .act-api').scrollIntoView({ block: 'center' }); return true; })()"); settle(tab); shot(tab, "overview-phone")
+    done(tab)
     check("[4] the console is clean", not BAD, BAD[:3])
 finally:
     for x in (A, H):

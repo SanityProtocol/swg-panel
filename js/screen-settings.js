@@ -725,8 +725,6 @@ export function WebhookSheet({ hook, onSaved, onClose }) {
   <//>`;
 }
 
-// Settings → Integrations: the read-only external API (tokens + Prometheus) and outbound webhooks. All actions
-// persist immediately via dedicated endpoints (outside the batched Save), mirrored optimistically into Store.
 /* ── the control API (docs/CONTROL-API-A1-DESIGN.md): another program — a bot, a site, a script — manages the panel. Each has an
    access of its own: what it may do, over which of the panel's four areas, and a token shown once. ── */
 const API_DOC = () => "https://github.com/SanityProtocol/swg-panel/blob/main/" + (/^ru/.test(locale()) ? "API.ru.md#api-управления" : "API.md#control-api");
@@ -739,7 +737,9 @@ const CA_AREAS = [
 const CA_LEVELS = [["no", () => T("No access")], ["read", () => T("Read")], ["change", () => T("Change")]];
 const caCfg = () => (((Store.panelSettings || {}).api) || {}).control;
 const caTake = control => { Store.panelSettings = { ...(Store.panelSettings || {}), api: { ...((Store.panelSettings || {}).api || {}), control } }; bus.emit(); };
-const caAct = async (act, body) => { const r = await api.controlAccess(act, body);
+const caAct = async (act, body) => {
+  let r;
+  try { r = await api.controlAccess(act, body); } catch (e) { r = { ok: false, error: T("The panel did not answer. Look at the list: the change may have been made.") }; }
   if (r && r.ok) caTake({ on: r.data.on, configs_ready: r.data.configs_ready, list: r.data.list });
   return r; };
 
@@ -753,6 +753,8 @@ function caSaid(a) {
   if (a.configs) parts.push(T("Reads configs"));
   return parts.join(". ");
 }
+
+const caNodes = f => f.areas.servers !== "no" || f.areas.people !== "no";   // «Only chosen nodes» is asked, and sent, only then
 
 function CaAccessSheet({ a }) {
   const ready = (caCfg() || {}).configs_ready === true;
@@ -772,7 +774,7 @@ function CaAccessSheet({ a }) {
   const save = async () => {
     setBusy(true);
     const r = await caAct("save", { ...(a ? { id: a.id } : {}), name: name.trim(), areas: f.areas, own: f.own && f.areas.people !== "no", configs: f.configs,
-      ...(f.nodes ? { nodes: f.nodes } : {}) });
+      ...(f.nodes && caNodes(f) ? { nodes: f.nodes } : {}) });
     setBusy(false);
     if (!r || !r.ok) return setErr(srvText(r) || T("Failed"));
     closeModal();
@@ -790,7 +792,7 @@ function CaAccessSheet({ a }) {
       <div class="segrow" role="group" aria-label=${title()}>${CA_LEVELS.map(([v, t]) => html`<button type="button" class=${"seg" + (f.areas[k] === v ? " on" : "")} aria-pressed=${f.areas[k] === v}
         onClick=${() => put({ areas: { ...f.areas, [k]: v } })}>${t()}</button>`)}</div>
       ${k === "people" && f.areas.people !== "no" ? tick(f.own, v => put({ own: v }), T("Only what it created"), T("It neither sees nor changes your other users, devices and groups.")) : null}
-      ${k === "servers" && (f.areas.servers !== "no" || f.areas.people !== "no") ? html`<${Fragment}>
+      ${k === "servers" && caNodes(f) ? html`<${Fragment}>
         ${tick(!!f.nodes, v => put({ nodes: v ? [] : null }), T("Only chosen nodes"), T("It sees only these nodes and adds devices only on them."))}
         ${f.nodes ? html`<div class="ca-nodes">${nodes.map(n => html`<label key=${n.id}><input type="checkbox" checked=${f.nodes.includes(n.id)}
           onChange=${e => put({ nodes: e.target.checked ? [...f.nodes, n.id] : f.nodes.filter(x => x !== n.id) })}/> ${n.name || n.id}</label>`)}</div>` : null}<//>` : null}</div>`)}
@@ -801,10 +803,12 @@ function CaAccessSheet({ a }) {
 }
 
 function CaTokenSheet({ name, token }) {
-  const base = `${location.origin}${BASE}/api/v2`, line = `curl -H "Authorization: Bearer ${token}" ${base}/me`;
-  return html`<${Sheet} title=${T("Token for “{v1}”", { v1: name })} onClose=${closeModal} noGuard=${true}
+  // the panel's confirmed public address, as NodeTokenSheet: this tab's own may be a tunnel's end, which no other server reaches
+  const base = `${String(Store.panelPublicUrl || "").trim().replace(/\/+$/, "") || location.origin + BASE}/api/v2`, line = `curl -H "Authorization: Bearer ${token}" ${base}/me`;
+  return html`<${Sheet} title=${T("Token for “{v1}”", { v1: name })} onClose=${closeModal} noGuard=${true} noSwipe=${true}
       foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-primary" onClick=${closeModal}>${T("Done")}</button><//>`}>
     <div class="notice ok"><${Ic} i="check"/><span>${T("Copy the token now. It is not shown again.")}</span></div>
+    ${(caCfg() || {}).on === false ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("The control API is off: accesses are kept, but their tokens do not work.")}</span></div>` : null}
     <div class="tokreveal"><code class="tokval">${token}</code><button class="btn btn-mini" onClick=${() => copy(token, T("Token"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>
     <div class="ca-addr"><span>${T("Address")}</span><code>${base}</code><span>${T("Test it")}</span><code>${line}</code></div>
   <//>`;
@@ -813,7 +817,7 @@ function CaTokenSheet({ name, token }) {
 function ControlApiCard() {
   const c = caCfg();
   if (!c) return null;
-  const failed = r => { if (!r || !r.ok) { toast(srvText(r) || T("Failed"), "err"); return true; } return false; };
+  const failed = r => { if (r && r.ok) return false; toast(srvText(r) || T("Failed"), "err"); bus.emit(); return true; };   // drawn again: the switch shows what is stored
   const renew = a => openConfirm({ title: T("New token for “{v1}”?", { v1: a.name }), confirmLabel: T("Make a new token"),
     body: T("The current token stops working at once: put the new one into the program that uses it. What this access may do stays the same."),
     onConfirm: async () => { const r = await caAct("renew", { id: a.id }); if (!failed(r)) openModal(html`<${CaTokenSheet} name=${a.name} token=${r.data.token}/>`); } });
@@ -837,6 +841,8 @@ function ControlApiCard() {
   </div>`;
 }
 
+// Settings → Integrations: the read-only external API (tokens + Prometheus) and outbound webhooks. All actions
+// persist immediately via dedicated endpoints (outside the batched Save), mirrored optimistically into Store.
 export function IntegrationsSettings() {
   const cfg = () => ((Store.panelSettings || {}).api) || { enabled: false, tokens: [], webhooks: [] };
   const [label, setLabel] = useState("");

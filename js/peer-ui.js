@@ -38,7 +38,7 @@ import {
 import {
   confirmDeletePeer, confirmUnassign, confirmBlockPeer, confirmUnblockPeer, confirmBlockUser,
   confirmUnblockUser, peerBlockBtn, userBlockBtn, rotateAllUserKeys, PeerStatusLine, SubStatusLine,
-  fmtDate, expiryInputVal, expiryFromInput, expiryWarnDays, RoleToggle, UserCombo, UserPicker,
+  fmtDate, expiryInputVal, expiryFromInput, expiryWithin, expiryWarnDays, RoleToggle, UserCombo, UserPicker,
   confirmReassign, assignPeerToUser, openRecreateRekey, confirmRestoreDeployment, confirmCorrectDeployment,
   now_s,
 } from "./peer-actions.js";
@@ -589,7 +589,7 @@ export function LimitsSheet({ kind, id, dirtyRef }) {
   const expChanged = d !== seed;
   dirtyRef.current = expChanged || lim.changed || vol.changed;
   const save = async () => {
-    const sec = expiryFromInput(d);
+    const sec = expiryWithin(d, ownerExp);
     if (expChanged && sec && ownerExp && sec > ownerExp) { setErr(T("Expiry can't be later than the subscription's (") + fmtDate(ownerExp) + ")."); return; }
     if (expChanged && sec && maxPeer && sec < maxPeer) { setErr(T("Subscription expiry can't be earlier than a device's expiry ({date}).", { date: fmtDate(maxPeer) })); return; }
     const limits = lim.changed ? lim.take() : undefined;   // each sent only when it changed; {} clears it
@@ -1321,7 +1321,7 @@ function GroupSheet({ gid, seed }) {
   const [name, setName] = useState(base.current.name);
   const [members, setMembers] = useState(() => (gid ? base.current.users : (seed || [])).slice());
   const [q, setQ] = useState(""), [page, setPage] = useState(1), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
-  const lim = useLimit(g ? g.limits : null);   // an existing group's speed limit (a new group gets one once it exists: create takes none)
+  const lim = useLimit(g ? g.limits : null);   // an existing group's speed limit (this sheet sends none with a new group)
   const vol = useVolume(g ? g.volume : null);  // …and its volume limit, the same way
   const dirtyRef = useRef(false), closeRef = useRef(null), cleanRef = useRef(null);
   const nameOf = new Map(Store.recon.users.map(u => [u.id, u.name]));      // one pass, not a search per member per comparison
@@ -1400,6 +1400,7 @@ function GroupSheet({ gid, seed }) {
 
 export function UserEditCard({ user, done, dirtyRef }) {
   useStore();          // re-render on poll, so the Block/Unblock button flips after the action without reopening
+  const seed = useRef({ name: user.name || "", tag: user.tag || "", note: user.note || "", exp: expiryInputVal(user.expiry || 0) }).current;
   const [name, setName] = useState(user.name || "");
   const [tag, setTag] = useState(user.tag || "");
   const [note, setNote] = useState(user.note || "");
@@ -1408,7 +1409,7 @@ export function UserEditCard({ user, done, dirtyRef }) {
   const lim = useLimit(user.limits);                                         // the user's own speed limit (docs/LIMITS-PLAN.md §3.4)
   const vol = useVolume(user.volume);                                        // …and volume limit (§3.5)
   const showVk = Store.peersOfUser(user.id).some(p => targetsWantVk(p.targets));   // a peer behind a turn-proxy, or on a WDTT server
-  const dirty = name !== (user.name || "") || tag !== (user.tag || "") || note !== (user.note || "") || expDate !== expiryInputVal(user.expiry || 0) || lim.changed || vol.changed;   // VK links save on their own (VkLinkField) → not part of this
+  const dirty = name !== seed.name || tag !== seed.tag || note !== seed.note || expDate !== seed.exp || lim.changed || vol.changed;   // VK links save on their own (VkLinkField) → not part of this
   if (dirtyRef) dirtyRef.current = dirty;   // the Sheet's guard: exactly this, on the fields marked data-tracked (an edit undone asks nothing)
   const save = async () => {
     if (!name.trim()) { toast(T("Name can't be empty."), "err"); return; }
@@ -1416,13 +1417,14 @@ export function UserEditCard({ user, done, dirtyRef }) {
     // A subscription can't expire before its longest-lived peer (the server enforces this too — check here for a
     // clean message instead of a rejected save).
     const maxPeer = Store.peersOfUser(user.id).reduce((m, p) => Math.max(m, +(p.ownExpiry || 0)), 0);
-    if (expSec && maxPeer && expSec < maxPeer) { toast(T("Subscription expiry can't be earlier than a device's expiry ({date}).", { date: fmtDate(maxPeer) }), "err"); return; }
+    if (expDate !== seed.exp && expSec && maxPeer && expSec < maxPeer) { toast(T("Subscription expiry can't be earlier than a device's expiry ({date}).", { date: fmtDate(maxPeer) }), "err"); return; }
     // Sent before the editor closes (q189 SPA-3): a refusal stays here, in the panel's words, with every edit kept — it used to
     // close first and lose them. (VK links are owned by VkLinkField — saved on their own.)
     const limits = lim.changed ? lim.take() : undefined;                      // sent only when it changed; {} clears it
     const volume = vol.changed ? vol.take() : undefined;
     if (limits === null || volume === null) return;
-    const r = await sheetSend(() => api.userUpdate({ id: user.id, name: name.trim(), tag: tag.trim(), note, expiry: expSec, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);
+    const r = await sheetSend(() => api.userUpdate({ id: user.id,   // only what was changed here: a program may have renewed the user meanwhile
+      ...(name !== seed.name ? { name: name.trim() } : {}), ...(tag !== seed.tag ? { tag: tag.trim() } : {}), ...(note !== seed.note ? { note } : {}), ...(expDate !== seed.exp ? { expiry: expSec } : {}), ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);
     if (!r.ok) return;
     done(); Store.poll().catch(() => {});
   };
