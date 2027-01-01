@@ -16,6 +16,9 @@ own scripts. It exposes state the panel already collects from node syncs; it nev
 
 Enable it in **Settings → Integrations**: mint a token (shown once), optionally add webhooks.
 
+To let another program **change** things, such as a bot that creates users, use the [Control API](#control-api) (since 1.8.15): it has its
+own accesses and tokens, and no token of the read-only API opens it.
+
 The **CSQTT app** has a separate API with an access of its own, which can add a node and create a csqtt server on it:
 [The CSQTT app's API](#the-csqtt-apps-api). Nothing above or below that section applies to it, and no token of this one opens it.
 
@@ -24,6 +27,7 @@ The **CSQTT app** has a separate API with an access of its own, which can add a 
 - [Authentication](#authentication)
 - [Endpoints](#endpoints)
 - [Webhooks](#webhooks)
+- [Control API](#control-api)
 - [The CSQTT app's API](#the-csqtt-apps-api)
 - [Examples](#examples)
 
@@ -167,6 +171,167 @@ as running. The panel's own restart sends no events for servers that report back
 announced as offline before. `/api/v1` and `/metrics`
 hold nothing back: `swg_node_up` is 0 whenever the node is not reporting. The online/offline watcher does **no work at all** when you have
 no webhooks configured.
+
+## Control API
+
+Since 1.8.15. Another program manages the panel: a Telegram bot, a site, a script. It creates users, sets their end date
+and limits, puts them into groups, blocks and renews them. Nothing above this section applies to it: it has accesses of
+its own, and it **can change things**.
+
+### Start
+
+1. **Settings → Integrations → Control API → Add access.** Give it a name and choose what it may do. «Only its own users»
+   suits a bot or a site that sells access; «The whole panel» suits your own scripts.
+2. Copy the token (`swgc_…`). It is shown once; the panel keeps only its hash.
+3. Ask what it may do:
+
+```bash
+curl -H "Authorization: Bearer $TOKEN" https://panel.example.com/api/v2/me
+```
+
+The address is your panel's, with its path if it has one (`https://example.com/swg/api/v2/…`). The token goes in
+`Authorization: Bearer` only, never in a URL. Without a valid token the API does not answer at all: you get what the
+panel answers on any unknown path (`401` or `404`), so a wrong token and a wrong address look the same.
+
+Any change to an access holds from its next call. **New token** ends the old one at once and keeps everything else.
+**Revoke** ends the access; what it created stays. The switch on the card stops every access and keeps them.
+
+### What an access may do
+
+Four areas, each **no access**, **read** or **change**. This version of the API has routes in the first one.
+
+| area in `/me` | what it covers |
+|---|---|
+| `people` | users, groups, their limits |
+| `servers` | nodes, interfaces, turn proxies |
+| `rules` | routing, blocking |
+| `panel` | events, statistics, settings |
+
+- **Only what it created** (`only_own`): users and groups it did not create do not exist for it. Asking for one answers
+  `not_found`, lists leave them out, and it cannot put them into a group.
+- **Only chosen nodes** (`only_nodes`): it cannot delete a user who has a device on another node.
+
+No access can change the panel's password, its address, or any access, and none can clear the event log.
+
+### Answers
+
+```json
+{ "ok": true, "data": { "id": "4f1c…", "name": "Anna" } }
+{ "ok": false, "code": "invalid", "field": "expires_at", "error": "expires_at must be a whole number from 1 to 32503680000" }
+```
+
+Decide by `code`; `error` is for people and may change. `field` names the field it is about. `reason`, when present, is
+the panel's own finer code.
+
+| code | status | what to do |
+|---|---|---|
+| `invalid` | 400 | fix the field named in `field` |
+| `no_access` | 403 | the access may not do this: change it in the panel |
+| `not_found` | 404 | no such user, group or route, or not one this access may see |
+| `conflict` | 409 | the `external_id` belongs to another record, or the panel's rules refuse the change |
+| `confirm` | 409 | the change alters how some devices get their calls; send it again with `confirm: true` to do it |
+| `too_large` | 413 | a body over 256 KiB |
+| `busy` | 429 | your previous change is still under way; wait `Retry-After` seconds and send it again |
+| `unavailable` | 503 | the panel is about to restart, or cannot read its history right now; try again in a minute |
+| `internal` | 500 | an error in the panel; its log says more |
+
+**Send changes one at a time.** An access has one change under way at once; a second gets `busy`. Reads are not limited.
+
+Times are seconds since 1970 (UTC). Traffic is in bytes, speed in Mbit/s. `download` is what the user receives. In a
+`PATCH`, a field you leave out stays as it is, and `null` clears it. An unknown field is refused, so a typo is never
+silently ignored.
+
+### Your own numbers: `external_id`
+
+Give each user and group the number it has in your program (up to 128 characters). Then:
+
+- **A create can be repeated.** If an answer got lost, send the same create again: a number this access has used before answers
+  `200` with the record it already has, and changes nothing. A new one answers `201`.
+- **You can find it:** `GET /api/v2/users?external_id=1042`.
+- **You can take over users you already had:** `PATCH` a user created in the panel with an `external_id`, and from then on
+  it counts as created by this access. Users another access created cannot be taken over while that access exists.
+
+Each access has numbers of its own. They belong to the access, not to the token, so a new token keeps them; an access
+that was revoked and added again starts without them.
+
+### Lists
+
+A list answers up to `limit` rows (100, at most 1000) and `next`. While `next` is not `null`, ask again with
+`cursor=<next>` and the same filters. Records created or deleted meanwhile do not disturb it: every record that was there the
+whole time comes exactly once.
+
+### Routes
+
+`openapi.json` holds all of this for programs: every route, field and limit.
+
+| route | needs | what it does |
+|---|---|---|
+| `GET /api/v2/me` | any access | what this access may do, the panel's version and its time zone |
+| `GET /api/v2/openapi.json` | any access | this list, OpenAPI 3.1 |
+| `GET /api/v2/users` | people: read | users. Filters: `q`, `external_id`, `group`, `state`, `expires_before` |
+| `POST /api/v2/users` | people: change | a new user |
+| `GET /api/v2/users/{user}` | people: read | one user |
+| `PATCH /api/v2/users/{user}` | people: change | changes what is sent |
+| `DELETE /api/v2/users/{user}` | people: change | deletes the user. `?devices=delete` deletes their devices too; otherwise they stay without an owner, and their configs stop working |
+| `POST /api/v2/users/{user}/block` | people: change | cuts the user off and changes nothing else |
+| `POST /api/v2/users/{user}/unblock` | people: change | lets them back |
+| `POST /api/v2/users/{user}/renew` | people: change | a later end date, and the volume counted anew |
+| `GET /api/v2/users/{user}/usage` | people: read | traffic by `day` or `month` (`by`), `from` and `to` as `YYYY-MM-DD`, at most 366 days |
+| `GET /api/v2/groups` | people: read | groups. Filter: `external_id` |
+| `POST /api/v2/groups` | people: change | a new group, with `members` |
+| `GET /api/v2/groups/{group}` | people: read | one group |
+| `PATCH /api/v2/groups/{group}` | people: change | changes what is sent; `add` and `remove` are lists of user ids |
+| `DELETE /api/v2/groups/{group}` | people: change | deletes the group; its users stay |
+
+### A user
+
+```json
+{ "id": "4f1c0a9be2d7", "external_id": "1042", "own": true,
+  "name": "Anna", "note": "", "tag": "", "state": "active", "slowed": false,
+  "expires_at": 1801526400, "created_at": 1798848000,
+  "speed_limit": { "download": 50, "upload": 20 },
+  "volume_limit": { "total": 100000000000, "period": "month", "at_limit": "block" },
+  "volume": { "download": 7340032, "upload": 1048576, "counted_from": 1798848000, "resets_at": 1801526400, "reached": null },
+  "groups": [], "call_links": [], "devices_count": 2 }
+```
+
+- `state`: `active`, `blocked`, `expired` or `over_limit` (their own volume or a group's is used up). `slowed`: a volume limit
+  that slows down instead of blocking has been reached.
+- `speed_limit`: `{download, upload}`, either or both, or one `{total}` for both directions together.
+- `volume_limit`: `{download, upload}` or `{total}`, at least 100 MB; `period` is `day`, `week`, `month` or `total` (never resets);
+  `at_limit` is `block` or `slow`. `volume` is what has been counted against it.
+- `own` says whether this access created the user. Another access's `external_id` is shown as `null`.
+
+A group has `id`, `external_id`, `own`, `name`, `members`, `speed_limit`, `volume_limit` and `volume`. Its volume is one amount shared by all
+members; its speed limit is each member's.
+
+### A month sold by a bot
+
+```bash
+API=https://panel.example.com/api/v2
+H="Authorization: Bearer $TOKEN"
+
+# paid: a user for 30 days with 100 GB for the whole term
+curl -H "$H" $API/users -d '{"name": "Anna", "external_id": "1042", "expires_at": 1801526400,
+  "volume_limit": {"total": 100000000000, "period": "total"}}'
+
+# paid again: a later end date, and another 100 GB from this moment
+curl -H "$H" $API/users/4f1c0a9be2d7/renew -d '{"expires_at": 1804204800}'
+
+# who ends within three days
+curl -H "$H" "$API/users?expires_before=1801785600"
+```
+
+`renew` takes an absolute date, not «30 more days», so sending it twice does not give two months: the same `expires_at`
+again changes nothing. The date must be later than now and not before the one the user has. To move a date back, use
+`PATCH`. `null` removes the end date and counts the volume anew each time it is sent. A blocked user stays blocked, and a
+device with an end date of its own keeps it.
+
+### If you go back to an older panel
+
+1.8.14 has no control API: every call gets `401`. The accesses are kept and work again after an update. A user or group
+changed in the older panel meanwhile loses its `external_id` and no longer counts as created by your access: set the
+`external_id` again with `PATCH`, from an access that is not limited to «Only what it created».
 
 ## The CSQTT app's API
 

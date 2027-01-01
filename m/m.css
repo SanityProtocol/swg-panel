@@ -1228,3 +1228,13 @@ html[data-ui="m"] {
 
 @keyframes m-pulse { 0%, 100% { opacity: 1; } 50% { opacity: .55; } }
 @keyframes m-sheet-up { from { transform: translateY(40px); opacity: 0; } to { transform: none; opacity: 1; } }
+
+/* the control API's accesses (Settings → Integrations): one column, buttons a finger can hit */
+html[data-ui="m"] :is(.ca-area,.ca-two){grid-template-columns:1fr}
+html[data-ui="m"] .ca-area .segrow{margin-top:8px}
+html[data-ui="m"] .ca-area .seg{flex:1;min-height:40px;padding:5px 6px}
+html[data-ui="m"] .ca-nodes label{min-height:32px;align-items:center}
+html[data-ui="m"] .tokrow.ca{flex-direction:column;align-items:stretch}
+html[data-ui="m"] .ca-acts .btn{flex:1;min-height:40px;justify-content:center}
+html[data-ui="m"] .ca-acts .ca-pen{flex:0 0 46px}
+html[data-ui="m"] .ca-addr{grid-template-columns:1fr;gap:2px}

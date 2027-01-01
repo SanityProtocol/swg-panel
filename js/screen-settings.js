@@ -727,6 +727,116 @@ export function WebhookSheet({ hook, onSaved, onClose }) {
 
 // Settings → Integrations: the read-only external API (tokens + Prometheus) and outbound webhooks. All actions
 // persist immediately via dedicated endpoints (outside the batched Save), mirrored optimistically into Store.
+/* ── the control API (docs/CONTROL-API-A1-DESIGN.md): another program — a bot, a site, a script — manages the panel. Each has an
+   access of its own: what it may do, over which of the panel's four areas, and a token shown once. ── */
+const API_DOC = () => "https://github.com/SanityProtocol/swg-panel/blob/main/" + (/^ru/.test(locale()) ? "API.ru.md#api-управления" : "API.md#control-api");
+const CA_AREAS = [
+  ["people", () => T("Users and devices"), () => T("Users, devices, groups, subscriptions, limits, messages")],
+  ["servers", () => T("Nodes and interfaces"), () => T("Nodes, VPN servers, turn proxies, updates")],
+  ["rules", () => T("Routing and blocking"), () => T("Exits, rules, filters, lists, open ports, call links")],
+  ["panel", () => T("Panel"), () => T("Events, statistics, settings, webhooks, backup")],
+];
+const CA_LEVELS = [["no", () => T("No access")], ["read", () => T("Read")], ["change", () => T("Change")]];
+const caCfg = () => (((Store.panelSettings || {}).api) || {}).control;
+const caTake = control => { Store.panelSettings = { ...(Store.panelSettings || {}), api: { ...((Store.panelSettings || {}).api || {}), control } }; bus.emit(); };
+const caAct = async (act, body) => { const r = await api.controlAccess(act, body);
+  if (r && r.ok) caTake({ on: r.data.on, configs_ready: r.data.configs_ready, list: r.data.list });
+  return r; };
+
+// what an access may do, in a line of its row
+function caSaid(a) {
+  const all = CA_AREAS.every(([k]) => a.areas[k] === "change") && !a.own && !a.nodes;
+  const names = (a.nodes || []).map(id => ((Store.nodes || []).find(n => n.id === id) || {}).name).filter(Boolean).join(", ");
+  const parts = all ? [T("Changes everything")] : CA_AREAS.filter(([k]) => a.areas[k] !== "no").map(([k, title]) =>
+    (a.areas[k] === "change" ? T("{v1}: change", { v1: title() }) : T("{v1}: read", { v1: title() })) + (k === "people" && a.own ? ", " + T("only what it created") : ""));
+  if (a.nodes) parts.push(names ? T("Only on {v1}", { v1: names }) : T("None of its nodes is left"));
+  if (a.configs) parts.push(T("Reads configs"));
+  return parts.join(". ");
+}
+
+function CaAccessSheet({ a }) {
+  const ready = (caCfg() || {}).configs_ready === true;
+  const PRE = [
+    [T("Only its own users"), T("Creates users and devices, manages only those and hands out their configs."),
+      { areas: { people: "change", servers: "read", rules: "no", panel: "no" }, own: true, nodes: null, configs: ready }],
+    [T("The whole panel"), T("Manages everything, except the panel’s password, its address and these accesses."),
+      { areas: { people: "change", servers: "change", rules: "change", panel: "change" }, own: false, nodes: null, configs: false }],
+  ];
+  const nodes = (Store.nodes || []).filter(n => !n.failover_of);
+  const [name, setName] = useState(a ? a.name : "");
+  const [f, setF] = useState(a ? { areas: a.areas, own: a.own, nodes: a.nodes && a.nodes.filter(id => nodes.some(n => n.id === id)), configs: a.configs } : PRE[0][2]);
+  const [busy, setBusy] = useState(false), [err, setErr] = useState("");
+  const dirty = useRef(false);
+  const put = p => { dirty.current = true; setErr(""); setF({ ...f, ...p }); };
+  const same = p => JSON.stringify([p.areas.people, p.areas.servers, p.areas.rules, p.areas.panel, p.own, p.nodes, p.configs]);
+  const save = async () => {
+    setBusy(true);
+    const r = await caAct("save", { ...(a ? { id: a.id } : {}), name: name.trim(), areas: f.areas, own: f.own && f.areas.people !== "no", configs: f.configs,
+      ...(f.nodes ? { nodes: f.nodes } : {}) });
+    setBusy(false);
+    if (!r || !r.ok) return setErr(srvText(r) || T("Failed"));
+    closeModal();
+    if (r.data.token) openModal(html`<${CaTokenSheet} name=${name.trim()} token=${r.data.token}/>`);
+  };
+  const tick = (on, set, title, hint, off) => html`<label class="ca-sub"><input type="checkbox" checked=${on} disabled=${off} onChange=${e => set(e.target.checked)}/><span>${title}<small>${hint}</small></span></label>`;
+  return html`<${Sheet} title=${a ? T("Access “{v1}”", { v1: a.name }) : T("New access")} onClose=${closeModal} dirtyRef=${dirty} err=${err}
+      foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Cancel")}</button>
+        <button class="btn btn-primary" disabled=${busy || !name.trim()} onClick=${save}>${a ? T("Save") : T("Create access")}</button><//>`}>
+    <div class="field"><label>${T("access|Name")}</label><input value=${name} maxlength="60" spellcheck="false" placeholder=${T("For example, Telegram bot")} onInput=${e => { setErr(""); setName(e.target.value); }}/></div>
+    ${a ? null : html`<div class="ca-h">${T("Start from")}</div>
+      <div class="ca-two">${PRE.map(([t, h, v]) => html`<button type="button" class=${"ca-pick" + (same(v) === same(f) ? " on" : "")} aria-pressed=${same(v) === same(f)} onClick=${() => put(v)}><b>${t}</b><small>${h}</small></button>`)}</div>`}
+    <div class="ca-h">${T("What it may do")}</div>
+    ${CA_AREAS.map(([k, title, hint]) => html`<div class="ca-area" key=${k}><div><b>${title()}</b><small>${hint()}</small></div>
+      <div class="segrow" role="group" aria-label=${title()}>${CA_LEVELS.map(([v, t]) => html`<button type="button" class=${"seg" + (f.areas[k] === v ? " on" : "")} aria-pressed=${f.areas[k] === v}
+        onClick=${() => put({ areas: { ...f.areas, [k]: v } })}>${t()}</button>`)}</div>
+      ${k === "people" && f.areas.people !== "no" ? tick(f.own, v => put({ own: v }), T("Only what it created"), T("It neither sees nor changes your other users, devices and groups.")) : null}
+      ${k === "servers" && (f.areas.servers !== "no" || f.areas.people !== "no") ? html`<${Fragment}>
+        ${tick(!!f.nodes, v => put({ nodes: v ? [] : null }), T("Only chosen nodes"), T("It sees only these nodes and adds devices only on them."))}
+        ${f.nodes ? html`<div class="ca-nodes">${nodes.map(n => html`<label key=${n.id}><input type="checkbox" checked=${f.nodes.includes(n.id)}
+          onChange=${e => put({ nodes: e.target.checked ? [...f.nodes, n.id] : f.nodes.filter(x => x !== n.id) })}/> ${n.name || n.id}</label>`)}</div>` : null}<//>` : null}</div>`)}
+    <label class=${"ca-box" + (ready ? "" : " off")}><input type="checkbox" checked=${f.configs} disabled=${!ready} onChange=${e => put({ configs: e.target.checked })}/>
+      <span><b>${T("Can read configs and make subscription links")}</b><span class="price">${T("Whoever has this token can read every config this access can see.")}</span>
+        <small>${T("Without this, a WireGuard or AmneziaWG config is given once, when the device is created.")}</small></span></label>
+  <//>`;
+}
+
+function CaTokenSheet({ name, token }) {
+  const base = `${location.origin}${BASE}/api/v2`, line = `curl -H "Authorization: Bearer ${token}" ${base}/me`;
+  return html`<${Sheet} title=${T("Token for “{v1}”", { v1: name })} onClose=${closeModal} noGuard=${true}
+      foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-primary" onClick=${closeModal}>${T("Done")}</button><//>`}>
+    <div class="notice ok"><${Ic} i="check"/><span>${T("Copy the token now. It is not shown again.")}</span></div>
+    <div class="tokreveal"><code class="tokval">${token}</code><button class="btn btn-mini" onClick=${() => copy(token, T("Token"))}><${Ic} i="copy"/> ${T("Copy")}</button></div>
+    <div class="ca-addr"><span>${T("Address")}</span><code>${base}</code><span>${T("Test it")}</span><code>${line}</code></div>
+  <//>`;
+}
+
+function ControlApiCard() {
+  const c = caCfg();
+  if (!c) return null;
+  const failed = r => { if (!r || !r.ok) { toast(srvText(r) || T("Failed"), "err"); return true; } return false; };
+  const renew = a => openConfirm({ title: T("New token for “{v1}”?", { v1: a.name }), confirmLabel: T("Make a new token"),
+    body: T("The current token stops working at once: put the new one into the program that uses it. What this access may do stays the same."),
+    onConfirm: async () => { const r = await caAct("renew", { id: a.id }); if (!failed(r)) openModal(html`<${CaTokenSheet} name=${a.name} token=${r.data.token}/>`); } });
+  const revoke = a => openConfirm({ title: T("Revoke “{v1}”?", { v1: a.name }), confirmLabel: T("Revoke"), danger: true,
+    body: T("Its token stops working at once. Users, devices and everything else it created stay."),
+    onConfirm: async () => { failed(await caAct("revoke", { id: a.id })); } });
+  const edit = a => openModal(html`<${CaAccessSheet} a=${a}/>`);
+  return html`<div class="card" id="control-api" style="margin-bottom:16px">
+    <div class="seclabel turnhead" style="margin-top:0">${T("Control API")}<span class="grow"></span>
+      ${c.list.length || c.on ? html`<${Switch} on=${c.on} title=${c.on ? T("API on — tokens are accepted") : T("API off — all tokens are rejected")} onChange=${async v => { failed(await caAct("switch", { on: v })); }}/>` : null}</div>
+    <p class="hint" style="margin:0 0 12px">${T("Lets another program manage the panel: a bot, a site, a script. Each one gets its own access and its own token.")} <a class="ca-link" href=${API_DOC()} target="_blank" rel="noopener">${T("How to use it")}</a></p>
+    ${!c.on && c.list.length ? html`<div class="notice warn"><${Ic} i="warn"/><span>${T("The control API is off: accesses are kept, but their tokens do not work.")}</span></div>` : null}
+    ${c.list.length ? html`<div class="toklist">${c.list.map(a => html`<div class="tokrow ca" key=${a.id}>
+      <div class="tokrow-main"><span class="tokrow-label">${a.name}</span><span class="tokrow-meta">${caSaid(a)}</span>
+        <span class="tokrow-meta ca-when">${a.used ? T("Created {v1}, used {v2}", { v1: ago(a.created), v2: ago(a.used) }) : T("Created {v1}, not used yet", { v1: ago(a.created) })}</span></div>
+      <div class="ca-acts"><button class="btn btn-mini ca-pen" title=${T("Edit")} aria-label=${T("Edit")} onClick=${() => edit(a)}><${Ic} i="pencil"/></button>
+        <button class="btn btn-mini" onClick=${() => renew(a)}><${Ic} i="refresh"/> ${T("New token")}</button>
+        <button class="btn btn-mini btn-danger" onClick=${() => revoke(a)}><${Ic} i="trash"/> ${T("Revoke")}</button></div></div>`)}</div>`
+      : html`<p class="hint" style="margin:2px 0 0">${T("No accesses yet.")}</p>`}
+    <div style="margin-top:12px"><button class="btn btn-primary" onClick=${() => edit(null)}><${Ic} i="plus"/> ${T("Add access")}</button></div>
+  </div>`;
+}
+
 export function IntegrationsSettings() {
   const cfg = () => ((Store.panelSettings || {}).api) || { enabled: false, tokens: [], webhooks: [] };
   const [label, setLabel] = useState("");
@@ -758,7 +868,7 @@ export function IntegrationsSettings() {
     body: Trich("Stop sending events to *{v1}*?", { v1: h.url }),
     onConfirm: async () => { await api.apiWebhookDelete(h.id); optimistic({ ...cfg(), webhooks: (cfg().webhooks || []).filter(x => x.id !== h.id) }); } });
   const testHook = async h => { const r = await api.apiWebhookTest(h.id); toast(r.ok ? T("Delivered — HTTP {v1}", { v1: (r.data || {}).status || "200" }) : T("Delivery failed: {v1}", { v1: srvText(r) || T("val|unreachable") }), r.ok ? "ok" : "err", 4200); };
-  return html`<div class="card">
+  return html`<${Fragment}><${ControlApiCard}/><div class="card">
     <div class="seclabel turnhead" style="margin-top:0">${T("External API")}<span class="grow"></span>
       <${Switch} on=${c.enabled === true} title=${c.enabled ? T("API on — tokens are accepted") : T("API off — all tokens are rejected")} onChange=${setEnabled}/></div>
     <p class="hint" style="margin:0 0 12px">${Trich("A *read-only* REST + Prometheus surface for external monitoring and automation — Grafana, Uptime Kuma, Prometheus, Terraform/Ansible. No token can ever change the fleet. Authenticate with a bearer token below; `/healthz` and `/api/v1/health` stay open as liveness probes.")}</p>
@@ -807,7 +917,7 @@ export function IntegrationsSettings() {
       <code class="apisnip-c">${`curl -H 'Authorization: Bearer <token>' ${baseUrl}/api/v1/servers`}</code></div>
     <div class="apisnip"><div class="apisnip-h">${T("Prometheus scrape config")}<button class="btn btn-mini" onClick=${() => copy(`scrape_configs:\n  - job_name: swg-panel\n    metrics_path: /metrics\n    scheme: ${location.protocol.replace(":", "")}\n    authorization:\n      credentials: <token>\n    static_configs:\n      - targets: ['${location.host}${BASE}']`, T("Scrape config"))}><${Ic} i="copy"/>${T("Copy")}</button></div>
       <code class="apisnip-c">${`scrape_configs:\n  - job_name: swg-panel\n    metrics_path: /metrics\n    authorization:\n      credentials: <token>\n    static_configs:\n      - targets: ['${location.host}${BASE}']`}</code></div>
-  </div>`;
+  </div><//>`;
 }
 
 // Cloudflare's proxy only connects back to origin HTTPS on this fixed port set (everything else is

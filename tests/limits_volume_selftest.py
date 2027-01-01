@@ -418,7 +418,7 @@ try:
     sp = src_of("swg-panel-server")
     check("a transferred group keeps its volume limit", '                groups[gid]["volume"] = _gv\n' in sp
           and '"volume": volume_clean(g.get("volume"))[0]})' in sp)
-    check("the doors wake the tick when a verdict's input changed", sp.count("_VOL_WAKE.set()") == 3 and "_VOL_WAKE.wait(VOL_TICK_S)" in sp)
+    check("the doors wake the tick when a verdict's input changed", sp.count("_VOL_WAKE.set()") == 5 and "_VOL_WAKE.wait(VOL_TICK_S)" in sp)
 finally:
     shutil.rmtree(TMP, True)
 
