@@ -44,6 +44,7 @@ PLANTS = {   # name: (section that must go red, file, anchor, replacement)
     "create": ("[4]", "panel", '"overrides": body.get("overrides") or {}, **own}', '"overrides": body.get("overrides") or {}}'),
     "all": ("[5]", "panel", "set()).update(there if every else {what})", "set()).update({what})"),
     "none": ("[5]", "panel", "    if not there if every else what not in there:", "    if not every and what not in there:"),
+    "sent": ("[6]", "panel", "            groups[gid].update(csqtt_caps_of(g))  ", "            pass  "),
     "carry": ("[6]", "panel", "                                    **csqtt_caps_of(g)})", "                                    })"),
     "storegroup": ("[6]", "noded", "COALESCE(p.bind_devices, g.bind_devices)", "p.bind_devices"),
     "imported": ("[6]", "panel", '                        _f["csqtt_bind"] = "on" if _meta["bind"] else "off"', "                        pass"),
@@ -232,6 +233,16 @@ try:
     P.transfer_merge_groups(ro, {"g9": {"name": "T", "users": ["u1"], **full}, "g8": {"name": "J", "users": ["u1"], "csqtt_bind": "maybe", "csqtt_devices": 900}, "held": {"name": "H", "users": ["u1"], **full}})
     check("a group taken to another panel: a new one with its values, one already there keeps its own", own(ro["groups"]["g9"]) == full and own(ro["groups"]["g8"]) == {}
           and own(ro["groups"]["held"]) == {"csqtt_devices": 8}, ro["groups"])
+    was = {k: getattr(P, k) for k in ("load_sub_escrow", "load_sub_users", "load_sub_blobs", "_panel_public_url")}
+    P.load_sub_escrow = P.load_sub_users = lambda deps: {}; P.load_sub_blobs = lambda deps, uid: {}; P._panel_public_url = lambda deps: "https://a.example"
+    src = {"users": {"u1": {"name": "x"}}, "groups": {"g9": {"name": "T", "users": ["u1"], **full}, "g8": {"name": "J", "users": ["u1"]}},
+           "peers": {"p1": {"user_id": "u1", "csqtt_password": "pw", "csqtt_bind": "off", "targets": [{"node": "n1", "iface": "c", "type": "csqtt"}]}}}
+    ns = {"n1": {"id": "n1", "name": "n1", "csqtt": {"c": {"line": "2.5"}}}}; plan = P.transfer_plan({"now": lambda: 0}, ns, "n1", {}, {}, src); b = P.transfer_bundle({}, ns, "n1", plan)
+    for k, v in was.items():
+        setattr(P, k, v)
+    ro = {"users": {"u1": {"name": "x"}}, "peers": {}, "groups": {}}; P.transfer_merge_groups(ro, b.get("groups"))
+    check("…and the panel that sends it puts them in: the real plan, bundle and merge", own(ro["groups"].get("g9", {})) == full and own(ro["groups"].get("g8", {"csqtt_bind": "?"})) == {}
+          and own((plan["peers"].get("p1") or {})) == {"csqtt_bind": "off"}, (plan.get("groups"), ro["groups"], plan.get("peers")))
     d = os.path.join(TMP, "store"); os.makedirs(d); c = sqlite3.connect(d + "/csqtt.db")
     c.execute("CREATE TABLE passwords (password TEXT PRIMARY KEY, ip TEXT, expires_at INT, up_bytes INT, down_bytes INT, is_deactivated INT, name TEXT, vk_hash TEXT, old_app_at INT, clock_off_at INT, wrap_at INT,"
               " extra_ips TEXT NOT NULL DEFAULT '', no_word_at INT, no_id_at INT, workers INT, device_limit INT, group_id TEXT NOT NULL DEFAULT '', bind_devices INT)")

@@ -18139,6 +18139,7 @@ def transfer_plan(deps, nodes, nid, snaps, seen, roster):
             _gv = volume_clean(g.get("volume"))[0]
             if _gv:                                   # and its volume limit (§3.5; review limits-l4 F5)
                 groups[gid]["volume"] = _gv
+            groups[gid].update(csqtt_caps_of(g))      # and its streams, connections and binding on csqtt servers
 
     return {"record": clean, "strip": stripped,
             "users": users, "groups": groups, "peers": peers, "escrow": escrow, "sub_users": sub_users, "blobs": blobs,

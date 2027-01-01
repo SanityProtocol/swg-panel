@@ -15,7 +15,7 @@ import { nodeWork } from "./model.js";               // what a node is busy with
 import { WorkNote, workSays } from "./ui.js";
 import { NODE_COLOR_DEFAULT, NODE_CREATE_DEFAULT, toThemed } from "./theme.js";
 import { go } from "./router.js";
-import { useCsqttCaps, CsqttPeerCaps, askBindShift, peerShift } from "./csqtt-owner.js";
+import { useCsqttCaps, CsqttPeerCaps, askBindShift, peerShift, askAssign, takesCaps } from "./csqtt-owner.js";
 import { targetType, routerCapable, iTypeOf, kindOf, turnSeats, nodeStale, wdttOn, suggestIface, suggestSubnet, suggestPort,
          portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr, cidrNet, ghostIface,
          turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy, portsOf, tgtIps } from "./model.js";
@@ -126,10 +126,10 @@ export function AddPeersSheet({ userId, userName }) {
   const mine = orderPeers(userId ? Store.peersOfUser(userId) : []);
   const free = orderPeers(Store.unassignedPeers());
 
-  const doAssign = p => { Store.recentlyCreated[p.id] = Date.now(); return mutate({ key: "peer:" + p.id,   // keep the key, just link — publish the blob (prompts to unlock if locked)
+  const doAssign = p => askAssign(p, userId, () => { Store.recentlyCreated[p.id] = Date.now(); return mutate({ key: "peer:" + p.id,   // keep the key, just link — publish the blob (prompts to unlock if locked)
     patch: s => { const pp = s.roster.peers[p.id]; if (pp) pp.user_id = userId; },
     call: () => api.peerUpdate({ peer_id: p.id, user_id: userId }),
-    onOk: () => subReconcileUser(userId) }); };
+    onOk: () => subReconcileUser(userId) }); });
   const doUnassign = p => pushModal(html`<${ConfirmSheet} title=${T("Unassign device") + (userName ? " · " + userName : "")} confirmLabel=${T("Unassign")} danger=${true}
     body=${userName
       ? Trich("Revoke *{v1}* from {v2}? Access is cut immediately and the key changes — re-adding later needs a fresh QR / config.", { v1: (p.title || "").trim() || T("this device"), v2: userName })
@@ -429,10 +429,11 @@ export function CreatePeerSheet({ prefill }) {
   const kindFor = t => (t.wdtt ? "wdtt" : t.csqtt ? "csqtt" : iTypeOf(t.node, t.iface));
   const keyed = chosen.filter(t => !isSelfContainedKind(kindFor(t)));
   const caps = useCsqttCaps({}), capped = { targets: chosen.map(t => ({ node: t.node, iface: t.iface, type: kindFor(t) })) };
+  const capsOn = takesCaps(capped.targets);      // typed, and its connection unpicked again: neither checked nor sent
 
   const validate = () => {
     if (!chosen.length) return T("Pick at least one connection.");
-    if (!caps.body) return caps.errS || caps.errD;
+    if (capsOn && !caps.body) return caps.errS || caps.errD;
     const badIp = keyed.find(t => !V.ipv4(String(t.ip || "").trim()));
     if (badIp) return T("Invalid address for {v1}.", { v1: Store.nodeName(badIp.node) + "/" + badIp.iface });
     for (const t of keyed) {                      // each deployment's own settings, validated on its own
@@ -468,7 +469,7 @@ export function CreatePeerSheet({ prefill }) {
         tgts.push(tg);
         configs[tkey(t.node, t.iface)] = buildConf({ privkey: keys.priv, address: ipClean + "/32", dns: o.dns.split(",").map(x => x.trim()).filter(Boolean), mtu: String(o.mtu).trim() || 1280, awg_params: m.awg_params, server_pubkey: m.public_key, psk: pskV, endpoint: m.endpoint, allowed: String(o.allowed).trim() || "0.0.0.0/0, ::/0", keepalive: String(o.keepalive).trim() });
       }
-      body = { user_id: userId || null, title: title.trim(), pubkey: keys ? keys.pub : "", psk: pskV, targets: tgts, ...(tgts.some(t => t.type === "csqtt") ? caps.body : {}) };
+      body = { user_id: userId || null, title: title.trim(), pubkey: keys ? keys.pub : "", psk: pskV, targets: tgts, ...(capsOn ? caps.body : {}) };
       // No plaintext to the server: the key stays in the browser (session config for the immediate QR) and is
       // encrypted into the blob by subMaybePublish (below, after the create POST succeeds).
     } catch (e) { setBusy(false); return setMsg({ k: "err", t: T("Error: {v1}", { v1: e.message })}); }
@@ -979,9 +980,9 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     const volume = vol.changed ? vol.take() : undefined;
     if (limits === null || volume === null) return;
     if (!caps.body) return setMsg({ k: "err", t: caps.errS || caps.errD });
-    // a new owner means a new key, bound afresh; given to somebody for the first time it keeps its key, and its bindings with it
-    if (peer.user_id && (userId || "") !== peer.user_id) return write(expSec, limits, volume);
-    return askBindShift(peerShift(live, caps, userId || null), () => write(expSec, limits, volume));
+    // Given to somebody for the first time it keeps its key, and its bindings with it. Taken from somebody it gets a new key, but only after
+    // the question that follows: until then what is set here holds for the one who has it.
+    return askBindShift(peerShift(live, caps, peer.user_id || userId || null), () => write(expSec, limits, volume));
   };
   const write = async (expSec, limits, volume) => {
     setBusy(true); setMsg({ k: "work", t: T("saving…") });

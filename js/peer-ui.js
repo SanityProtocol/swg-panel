@@ -80,7 +80,7 @@ export function openPeerConfigs(peer, opts) {
     subject=${{ kind: "peer", id: peer.id }} foot=${html`<${QRPeerFoot} pid=${peer.id}/>`}>
     ${vkUser ? html`<${PeerStatusLine} peer=${peer} pos="bar"/>` : null}
     <${VaultUnlockPanel} need=${(peer.targets || []).some(t => !isSelfContainedKind(targetType(t)))}/>
-    ${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser} warn=${targetsWarnVk(peer.targets)}/>` : null}
+    ${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser} warn=${peerWarnsVk(peer)}/>` : null}
     <${QRRow} cards=${orderedTargets(peer.targets).map(t => html`<${TargetCard} key=${tkey(t.node, t.iface)} peer=${peer} t=${t} bare=${true} primary=${peer.targets.length > 1 ? targetRole(t) : ""}/>`)}/>
   <//>`);
 }
@@ -336,9 +336,11 @@ export function targetsWarnVk(targets) {
   if (turnEnabled() && (targets || []).some(t => turnProxiesFor(t.node, t.iface).length > 0)) return true;
   return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));
 }
+/** …asked of a device: each connection with the device's own word on binding, which decides its card app. */
+export const peerWarnsVk = p => targetsWarnVk((p.targets || []).map(t => ({ ...t, bind: bindWord(p, t.node, t.iface) })));
 function csqttCardNeedsVk(t) {
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
-  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));
+  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb, t.bind));
   const cid = (ca && ca.entry.cid) || "";
   const cl = ((Store.turnCatalog && Store.turnCatalog.clients) || {})[cid] || {};
   if (!cid || typeof SWGTurn === "undefined") return false;
@@ -737,7 +739,7 @@ export function openUserConfigs(user, back) {
     subject=${{ kind: "user", id: user.id }} foot=${html`<${QRUserFoot} uid=${user.id}/>`}>
     <${VaultUnlockPanel}/>
     <${SubLinkActions} user=${user}/>
-    ${anyTurn ? html`<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>` : null}
+    ${anyTurn ? html`<${VkLinkField} user=${user} warn=${peers.some(peerWarnsVk)}/>` : null}
     ${peers.length ? html`<${QRRow} cards=${peers.map(p => html`<${UserPeerCard} key=${p.id} peer=${p} onOpen=${(p.targets || []).length > 1 ? () => openPeerConfigs(p, { child: true, hideVk: true }) : null}/>`)}/>`
       : html`<div class="empty" style="padding:24px">${T("This user has no devices yet.")}</div>`}
   <//>`);
@@ -1466,7 +1468,7 @@ export function UserEditCard({ user, done, dirtyRef }) {
     <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="user" kind="user" id=${user.id}/>
     <${VaultUnlockPanel}/>
     <${SubLinkActions} user=${user}/>
-    ${showVk ? html`<${VkLinkField} user=${user} warn=${Store.peersOfUser(user.id).some(p => targetsWarnVk(p.targets))}/>` : null}
+    ${showVk ? html`<${VkLinkField} user=${user} warn=${Store.peersOfUser(user.id).some(peerWarnsVk)}/>` : null}
     <${UserNetworksPanel} user=${user}/>
     ${saveErr ? html`<div class="formmsg err" role="alert">${saveErr}</div>` : null}
     <div class="editfoot"><button class="btn btn-danger" onClick=${del}><${Ic} i="trash"/> ${T("Delete user")}</button><button class="btn btn-warn" onClick=${() => rotateAllUserKeys(user, done)} title=${T("Rotate the keys of every device this user holds — all configs/links must be re-imported")}><${Ic} i="key"/> ${T("Rotate all keys")}</button>${userBlockBtn(user, done)}<span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${done}>${T("Cancel")}</button><button class="btn btn-primary" disabled=${!dirty || busy} onClick=${save}>${T("Save")}</button></div>

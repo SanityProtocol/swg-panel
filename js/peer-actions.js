@@ -17,6 +17,7 @@ import { tkey, seen, targetRole } from "./util.js";
 import { Store, api, useStore } from "./store.js";
 import { targetType, iTypeOf, ghostIface, ghostPeers, peerSubSources, subHidden, subHides, isSelfContainedTgt, awgDict3, portsOf } from "./model.js";
 import { searchMatch, revealAssignedPeer, namedFew } from "./views.js";
+import { askAssign } from "./csqtt-owner.js";
 import { Ic, toast, mutate, openModal, pushModal, openConfirm, closeModal, closeAllModals, closeModals, Tag,
          Portal, useAnchoredList } from "./ui.js";
 import {
@@ -702,10 +703,10 @@ export function UserPicker({ value, onChange, allowUnassigned, placeholder, excl
 // config are kept, so a config already handed out keeps working — no fresh credential, no warning.
 export function assignPeer(peer, userId) {
   if (!userId) return;
-  return mutate({ key: "peer:" + peer.id,
+  return askAssign(peer, userId, () => mutate({ key: "peer:" + peer.id,
     patch: s => { const p = s.roster.peers[peer.id]; if (p) p.user_id = userId; },
     call: () => api.peerUpdate({ peer_id: peer.id, user_id: userId }),
-    onOk: () => { revealAssignedPeer(userId, peer.id); subReconcileUser(userId); } });   // keeps its key, so publish via backfill (prompts to unlock if locked)
+    onOk: () => { revealAssignedPeer(userId, peer.id); subReconcileUser(userId); } }));   // keeps its key, so publish via backfill (prompts to unlock if locked)
 }
 
 // Reassign an ALREADY-assigned peer to a different user — this DOES rotate keys (the previous

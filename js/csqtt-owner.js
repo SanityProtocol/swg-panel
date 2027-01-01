@@ -322,6 +322,8 @@ function BindField({ caps, hint, on }) {
     ${v && off.length ? html`<div class="hint warnish">${T("Not in force on {v1}: csqtt newer than 2.6.1 and an updated node are needed there.", { v1: namedFew(off.map(at)) })}</div>` : null}</div>`;
 }
 
+/** Does one of these connections take the three: are their fields on the screen? */
+export const takesCaps = targets => csqttTargets({ targets }).some(t => !csqttOwnerWhy(t.node, t.iface));
 /** `uid`: whose the device is, or will be after this save. `peer.targets`: its connections. `fresh`: it is being made. */
 export function CsqttPeerCaps({ peer, caps, uid, fresh }) {
   const on = csqttTargets(peer);
@@ -393,4 +395,6 @@ async function sendUnbind(body, done) {
   Store.poll().catch(() => {}); bus.emit();
 }
 /** What a device's save asks first: its own word, and its groups' when it is given to another person with its key. */
-export const peerShift = (peer, caps, uid) => [{ peer, was: wordOf(peer), now: wordOf(caps.next, capsOf(uid)) }];
+export const peerShift = (peer, caps, uid) => [{ peer, was: wordOf(peer), now: wordOf(caps ? caps.next : peer, capsOf(uid)) }];
+/** An unassigned device given to somebody keeps its key and its bindings, and gets their groups' word: asked about before `go`. */
+export const askAssign = (peer, uid, go) => askBindShift(peerShift(peer, null, uid), go, T("Continue"));

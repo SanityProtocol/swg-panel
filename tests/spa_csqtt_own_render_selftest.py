@@ -28,9 +28,13 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "all": ("[3]", "js/csqtt-owner.js", "node, iface, all: true }", "node, iface }"),
     "group": ("[4]", "js/peer-ui.js", "...(volume ? { volume } : {}), ...caps.body })", "...(volume ? { volume } : {}) })"),
     "only": ("[4]", "js/csqtt-owner.js", "...(cd ? { csqtt_devices: d || null } : {})", "csqtt_devices: d || null"),
-    "new": ("[4]", "js/sheets-crud.js", '...(tgts.some(t => t.type === "csqtt") ? caps.body : {})', ""),
+    "new": ("[4]", "js/sheets-crud.js", "...(capsOn ? caps.body : {})", ""),
     "old": ("[5]", "js/csqtt-owner.js", "const ownBuild = ver => csqttAtLeast261(ver) && !/^2\\.6\\.1(?!\\d)/.test(String(ver));", "const ownBuild = ver => csqttAtLeast261(ver);"),
     "server": ("[1]", "js/csqtt-owner.js", "${i && own ? html`", "${false ? html`"),
+    "assign": ("[2]", "js/peer-actions.js", "return askAssign(peer, userId, () => mutate({", "return ((a, b, c) => c())(peer, userId, () => mutate({"),
+    "assignadd": ("[2]", "js/sheets-crud.js", "askAssign(p, userId, () => {", "((a, b, c) => c())(p, userId, () => {"),
+    "moved": ("[2]", "js/sheets-crud.js", "return askBindShift(peerShift(live, caps, peer.user_id || userId || null), () => write(", "if (peer.user_id && (userId || \"\") !== peer.user_id) return write(expSec, limits, volume);\n    return askBindShift(peerShift(live, caps, userId || null), () => write("),
+    "unpicked": ("[4]", "js/sheets-crud.js", "if (capsOn && !caps.body)", "if (!caps.body)"),
     "delete": ("[2]", "js/peer-ui.js", "askBindShift(groupShift(g.id, null, g.users), () => openConfirm({", "askBindShift([], () => openConfirm({"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
@@ -100,7 +104,7 @@ try:
     S = {"ver": "2.6.1", "owner": True, "store": {"ice_lock": True, "dtls_only": True, "since": NOW - 30 * 86400, "words_since": NOW - 3 * 86400}, "pw": {}}
 
     def sync():
-        s = {"hostname": "q-node", "generated_at": int(time.time()), "noded_version": "1.8.14-beta", "kind": "baremetal", "turn_manage": True, "interfaces": {},
+        s = {"hostname": "q-node", "generated_at": int(time.time()), "noded_version": "1.8.14-beta", "kind": "baremetal", "turn_manage": True, "interfaces": S.get("ifs") or {},
              "turn_proxies": [], "node_ips": ["203.0.113.7"], "node_ifaces": ["eth0"], "csqtt_lines": ["2.1", "2.5"], "csqtt_switches": 1,
              "csqtt": [{"iface": "csqtt1", "kind": "csqtt", "fork": "csqtt", "active": "active", "line": "2.5", "version": S["ver"], "listen": "0.0.0.0:46000",
                         "tun_addr": "10.66.80.1/24", "store": S["store"], "passwords": S["pw"]}]}
@@ -265,6 +269,24 @@ try:
     s = sheet(tab); ev(tab, INP, ["Connections at once", "1"]); ev(tab, PILL, "Off"); settle(tab, 200); ev(tab, CLICK, "Create device")
     new = lambda: [p for t, p in peers().items() if t not in PW]
     check("[4] a new device: says what its person's group gives, and comes with its own", "set in the group «Friends»" in s and until(lambda: new() and (new()[0].get("csqtt_devices"), new()[0].get("csqtt_bind")) == (1, "off")) and "csqtt_streams" not in new()[0], (s[-500:], new())); done(tab)
+    boris = up("/api/users/create", name="Boris")["id"]; PICK = """(async n => { const o = [...document.querySelectorAll('.overlay.show')].pop(), i = o.querySelector('.usercombo input'); i.click(); await new Promise(r => setTimeout(r, 300));
+      const b = [...document.querySelectorAll('.uc-opt')].find(x => x.textContent.includes(n)); if (!b) return false; b.click(); await new Promise(r => setTimeout(r, 300)); return true; })(%s)"""
+    tab = app("en", (1280, 1750)); device(tab, "phone"); got = ev(tab, PICK, "Boris"); ev(tab, PILL, "Off"); settle(tab, 200); ev(tab, CLICK, "Save"); settle(tab, 900); q = sheet(tab)
+    check("[2] given to another person with its binding off in one save: asks about the binding before anything is saved", got and "Turn off binding?" in q and "csqtt_bind" not in peers()["phone"] and peers()["phone"]["user_id"] == uid, (got, q[-600:])); done(tab)
+    for name in ("spare", "spare2"):      # nobody's, seen with an app that can't be bound
+        up("/api/csqtt-peer/create", node=NID, iface="csqtt1", title=name); S["pw"][peers()[name]["csqtt_password"]] = {"ip": "10.66.80.%d" % (20 + len(name)), "old": [None, NOW - 7200]}
+    sync(); tab = app("en", (1280, 1750)); tab.ev("(async () => { const A = await %s('peer-actions'), S = await %s('store'); A.assignPeer(S.Store.recon.peers.find(p => p.title === 'spare'), %s); return true; })()" % (MOD, MOD, json.dumps(uid)), timeout=30)
+    settle(tab, 700); q = sheet(tab); was = peers()["spare"].get("user_id"); ev(tab, CLICK, "Continue"); ok = until(lambda: peers()["spare"].get("user_id") == uid)
+    check("[2] an unassigned device given to a person whose group binds: asks, naming it, then gives it", "Turn on binding?" in q and "spare" in q and not was and ok, (q, was, ok)); done(tab)
+    tab = app("en", (1280, 1750)); openm(tab, "sheets-crud", "AddPeersSheet", "{ userId: %s, userName: 'Anna' }" % json.dumps(uid)); got = tab.ev("(() => { const b = document.querySelector('.overlay.show .pg2-act.free'); if (!b) return false; b.click(); return true; })()")
+    settle(tab, 700); q = sheet(tab); was = peers()["spare2"].get("user_id"); ev(tab, CLICK, "Continue"); ok = until(lambda: peers()["spare2"].get("user_id") == uid)
+    check("[2] …and the same from «Add devices»", got and "Turn on binding?" in q and "spare2" in q and not was and ok, (got, q, was, ok)); done(tab)
+    S["ifs"] = {"wg0": {"meta": {"public_key": base64.b64encode(os.urandom(32)).decode(), "listen_port": 51830, "endpoint": "203.0.113.7:51830", "address": "10.17.0.1/24", "subnet": "10.17.0.0/24"}, "peers": []}}; sync()
+    TGT = "(n => { const r = [...document.querySelectorAll('.overlay.show .targetopt')].find(x => x.querySelector('.tp').textContent === n); if (!r) return false; r.querySelector('.topt-main').click(); return true; })(%s)"
+    tab = app("en", (1280, 1750)); tab.ev(SENT); tab.ev("(async () => { const P = await %s('sheets-crud'); P.openCreatePeer({ user_id: %s }); return true; })()" % (MOD, json.dumps(uid))); settle(tab, 900)
+    got = [ev(tab, TGT, "csqtt1")]; settle(tab, 300); ev(tab, INP, ["Streams, at most", "2"]); settle(tab, 200); ev(tab, CLICK, "Create device"); settle(tab, 400); s = sheet(tab)
+    got += [ev(tab, TGT, "csqtt1"), ev(tab, TGT, "wg0")]; settle(tab, 1200); s2 = sheet(tab); ev(tab, CLICK, "Create device"); ok = until(lambda: any("/create" in x for x in tab.ev("window.__sent"))); sent = [x for x in tab.ev("window.__sent") if "/create" in x]
+    check("[4] a number typed for a connection that is unpicked again: not checked, and not sent", got == [True] * 3 and "a whole number from 3 to 100" in s and "Streams, at most" not in s2 and ok and "csqtt_" not in sent[0], (got, s[-400:], s2[-400:], sent)); done(tab)
     S["ver"] = "2.6.1"; sync(); tab = app("en", (1280, 1750)); device(tab, "phone"); until(lambda: "newer than 2.6.1" in sheet(tab)); s = sheet(tab); n = tab.ev(PILLS); group(tab); s2 = sheet(tab); server(tab, "who"); s3 = sheet(tab)
     check("[5] 2.6.1 on the server: no pills on a device, what is needed is said; a group's own is shown as not in force", n == [] and "newer than 2.6.1" in s and "Not in force on q-node csqtt1" in s2 and "This is the default." not in s3, (n, s[-600:], s2[-600:])); done(tab)
     S["ver"] = "2.6.2"; sync(); tab = app("en"); note = lambda: tab.ev("(async () => { const O = await %s('csqtt-owner'); return ['2.6.1', '2.6.2', '2.6.10'].map(v => O.csqttOwnerRollbackNote(%s, ['csqtt1'], v)); })()" % (MOD, json.dumps(NID)), timeout=30); until(lambda: note()[0]); q = note()

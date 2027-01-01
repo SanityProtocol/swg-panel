@@ -55,7 +55,7 @@ const PLANTS = {   // name: [file, anchor, replacement]
   kcarry: ["reconcile.js", "                 limits: t.limits || null,   // its own speed limit (R7)", "                 limits: null,   // its own speed limit (R7)"],   // [2]
   sep: ["js/limits.js", "SEP_RE.test(s) ? \"sep\" :", "false ? \"sep\" :"],                                                                             // [1]
   seed: ["js/limits.js", "!limSame(out.lim, limFromDraft(seed).lim)", "!limSame(out.lim, stored)"],                                                        // [6]
-  gcarry: ["js/store.js", "limits: g[id].limits || null, volume: g[id].volume || null }))", "limits: null, volume: g[id].volume || null }))"],                         // [2]
+  gcarry: ["js/store.js", "limits: g[id].limits || null, volume: g[id].volume || null,", "limits: null, volume: g[id].volume || null,"],                         // [2]
   usersend: ["js/peer-ui.js", "{ expiry: expSec } : {}), ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);", "{ expiry: expSec } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);"],    // [6]
   tgtdoor: ["js/sheets-crud.js", "iface: t.iface, limits: tlims[tkey(t.node, t.iface)] });", "iface: t.iface });"],                                       // [6]
   dirty: ["js/sheets-crud.js", "    dirtyRef=${{ current: _dirty }}", "    dirtyRef=${{ current: false }}"],   // [6]
@@ -266,8 +266,8 @@ print(json.dumps([m._node_issues({}, {"limit_err": {"awg0": "tc: no", "caps": "r
   has("…sends it only when it changed", pu, "const limits = lim.changed ? lim.take() : undefined;");
   has("…in the users/update body", pu, "{ expiry: expSec } : {}), ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);");
   has("…and a change enables Save", pu, "|| lim.changed || vol.changed;");
-  has("the group editor: an existing group's limit, sent when it changed", pu, "remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })");
-  has("…a change marks it dirty", pu, "|| (!!gid && (lim.changed || vol.changed));");
+  has("the group editor: an existing group's limit, sent when it changed", pu, "remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}), ...caps.body })");
+  has("…a change marks it dirty", pu, "|| (!!gid && (lim.changed || vol.changed || caps.changed));");
   has("Edit peer: the device's limit through peers/update", sc, "const r = await api.peerUpdate({ peer_id: peer.id, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) });");
   has("…a deployment's through update-target only, when staged and changed", sc, "if (!tlimChanged(t)) continue;\n        const r = await api.peerUpdateTarget({ peer_id: peer.id, node: t.node, iface: t.iface, limits: tlims[tkey(t.node, t.iface)] });");
   has("…either change enables Save", sc, "|| lim.changed || vol.changed || (live.targets || []).some(tlimChanged);");

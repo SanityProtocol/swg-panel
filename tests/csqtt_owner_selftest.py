@@ -504,10 +504,12 @@ try:
     a7 = {"passwords": {}, "adopt_users": users, "csqtt_devices": 7}; N._csqtt_serve_adopted(a7)
     check("…a key without a number gets the server's, else 3, never none", [x["passwords"]["pwB"].get("device_limit") for x in (a7, adopted)] == [7, 3], (a7, adopted))
     s = snap("new"); s["csqtt_candidates"] = [{"iface": "csqtt7", "version": "2.6.1", "line": "2.5", "listen": "0.0.0.0:46107", "tun_addr": "10.66.77.1/24", "store_found": True, "store": {"strict_apps": True}, "users": []}]
+    held = os.path.join(os.path.dirname(USERS), "turn-holds.json")      # csqtt is held at 2.6.0 there: what this panel publishes itself is newer
+    json.dump({"new|" + P._csqtt_hold_svc("2.5"): {"tag": "2.6.0", "at": 1}}, open(held, "w"))
     req("/api/node/sync", {"snapshot": s}, TOK["new"]); code, r = req("/api/csqtt/adopt", {"node": "new", "iface": "csqtt7"})
     s["csqtt_candidates"][0]["version"] = "2.6.0"; req("/api/node/sync", {"snapshot": s}, TOK["new"]); code2, r2 = req("/api/csqtt/adopt", {"node": "new", "iface": "csqtt7"})
-    can = P._csqtt_owner_build(P._csqtt_current_version("2.5"))   # once this panel publishes 2.6.1 itself, nothing older would start
-    check("a 2.6.1 server is not taken over where an older build would start; a 2.6.0 one is", (code == 200 if can else code == 400 and "older version" in json.dumps(r)) and code2 in (200, 400 if can else 200), (code, r, code2, r2))
+    os.remove(held)
+    check("a 2.6.1 server is not taken over where an older build would start; a 2.6.0 one is", code == 400 and "older version" in json.dumps(r) and code2 == 200, (code, r, code2, r2))
     s = snap("new"); s["csqtt"].append({"iface": "csqtt9", "kind": "csqtt", "fork": "csqtt", "active": "active", "line": "2.5", "version": "2.6.1", "max_passwords": 500, "params": "", "listen": "0.0.0.0:46109",
                                         "tun_addr": "10.66.79.1/24", "csqtt_devices": 1, "store": {"strict_apps": True},
                                         "passwords": {"pwMirrored000001": {"ip": "10.66.79.2", "own": {"devices": 2, "streams": 10}}, "pwMirrored000002": {"ip": "10.66.79.3"}}})

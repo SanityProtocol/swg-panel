@@ -58,7 +58,8 @@ const PLANTS = {
   createlist: ["iface.js", " lines=${(Store.csqttLines || []).filter(l => l !== CSQTT_DEFAULT_LINE)}/>", "/>"],
   warnwdtt: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));\n', "  return false;\n"],
   warncsq: ["peer-ui.js", '  return (targets || []).some(t => targetType(t) === "wdtt" || (targetType(t) === "csqtt" && csqttCardNeedsVk(t)));\n', "  return (targets || []).some(isSelfContainedTgt);\n"],
-  warnsite: ["peer-ui.js", "<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>", "<${VkLinkField} user=${user} warn=${true}/>"],
+  warnword: ["peer-ui.js", 'rb.line || "", csqttGuarded(rb, t.bind));\n  const cid', 'rb.line || "", csqttGuarded(rb));\n  const cid'],
+  warnsite: ["peer-ui.js", "<${VkLinkField} user=${user} warn=${peers.some(peerWarnsVk)}/>", "<${VkLinkField} user=${user} warn=${true}/>"],
   stopped: ["turn.js", "  const stopped = !!(cfg && cfg.stopped);\n  const own = ", "  const stopped = false;\n  const own = "],
   stoptomrtt: ["turn.js", '<p class="hint">${to === "mrtt" ? T("Passwords stay the same for its {v1}', '<p class="hint">${false ? T("Passwords stay the same for its {v1}'],
   stopfrommrtt: ["turn.js", '      : from === "mrtt" ? T("Passwords stay the same for its {v1}', '      : false ? T("Passwords stay the same for its {v1}'],
@@ -487,11 +488,25 @@ check("[14] …a csqtt device beside a turn-proxied one: it warns", PU.targetsWa
 Store.panelSettings = { turn_enabled: false };
 check("[14] …turn proxies off panel-wide: a fronted interface no longer warns", PU.targetsWarnVk(T14.turn) === false && PU.targetsWarnVk(T14.wdtt) === true);
 Store.panelSettings = {};
+// the card's app follows the device's own word on binding: MCRF, the default here, can't be bound and won't import a link without a VK one
+{ const real = {}; new Function("window", fs.readFileSync(path.join(ROOT, "turn-artifacts.js"), "utf8"))(real);   // what each app needs: the shipped file
+  const W0 = globalThis.SWGTurn; globalThis.SWGTurn = real.SWGTurn;
+  const C0 = Store.turnCatalog, G0 = Store.groupsByUser, srv = on => { Store.nodes = [{ id: "nw", csqtt_cfg: { c: { line: "2.5" } } }];
+    Store.stats.nw = { csqtt_owner: 2, csqtt: [{ iface: "c", line: "2.5", version: "2.6.2", store: { bind_devices: on } }] }; };
+  Store.groupsByUser = () => [];
+  Store.turnCatalog = { ...C0, clients: { mcrf: { name: "MCRF", encoder: "wdttplus", csqtt_lines: ["2.5"], platforms: { android: { release: true } } },
+    csqttapp: { name: "CSQTT", encoder: "csqtt", csqtt_lines: ["2.5"], csqtt_guarded: true, csqtt_word: true, platforms: { android: { release: true } } } },
+    servers: [{ id: "csqtt", label: "amurcanov", kind: "csqtt", compat: { mcrf: "friendly", csqttapp: "native" } }] };
+  Store.panelSettings = { turn_client_default: { "csqtt@2.5": { android: "mcrf" } } };
+  const dev = w => ({ targets: [{ node: "nw", iface: "c", type: "csqtt" }], ...(w ? { csqtt_bind: w } : {}) }), at = on => { srv(on); return ["", "on", "off"].map(w => PU.peerWarnsVk(dev(w))); };
+  const open14 = at(false), binds14 = at(true);
+  check("[14] …and goes by the device's own word on binding where it has one, else by the server's", JSON.stringify([open14, binds14]) === "[[true,false,true],[false,false,true]]", [open14, binds14, TU.appEntries("csqtt", "2.5", "android", "")]);
+  Store.turnCatalog = C0; Store.groupsByUser = G0; globalThis.SWGTurn = W0; Store.panelSettings = {}; }
 // the three places that show the field pass the warning (components with hooks: read from the source the run loaded)
-check("[14] every place that shows the VK field passes targetsWarnVk for the same devices it shows the field for",
-      PSRC.includes("${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser} warn=${targetsWarnVk(peer.targets)}/>` : null}")
-      && PSRC.includes("${anyTurn ? html`<${VkLinkField} user=${user} warn=${peers.some(p => targetsWarnVk(p.targets))}/>` : null}")
-      && PSRC.includes("${showVk ? html`<${VkLinkField} user=${user} warn=${Store.peersOfUser(user.id).some(p => targetsWarnVk(p.targets))}/>` : null}")
+check("[14] every place that shows the VK field passes that warning (peerWarnsVk) for the same devices it shows the field for",
+      PSRC.includes("${!hideVk && vkUser && targetsWantVk(peer.targets) ? html`<${VkLinkField} user=${vkUser} warn=${peerWarnsVk(peer)}/>` : null}")
+      && PSRC.includes("${anyTurn ? html`<${VkLinkField} user=${user} warn=${peers.some(peerWarnsVk)}/>` : null}")
+      && PSRC.includes("${showVk ? html`<${VkLinkField} user=${user} warn=${Store.peersOfUser(user.id).some(peerWarnsVk)}/>` : null}")
       && (PSRC.match(/<\$\{VkLinkField\} /g) || []).length === 3);
 
 done(!!MODE, MODE || "");
