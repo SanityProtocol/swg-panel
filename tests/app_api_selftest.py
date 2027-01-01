@@ -149,6 +149,8 @@ PLANTS = {
      "[7] a caller with no access never waits on _api_lock (no token, a wrong code, a bad install id); one with access does"),
     "says-panel": ("PANEL", '        if not authed and not obj.get("ok") and _node_door_only():', "        if False:",
      "[4] on a node door, a caller with no access is told nothing of the panel: no `panel` in any refusal it gets"),
+    "door-same": ("PANEL", "        if _node_door_only():                            # the panel's own login is not asked", "        if False:                            # the panel's own login is not asked",
+     "[4] a node door answers every caller the same where nothing is served, whatever login it sends"),
     "recursion": ("PANEL", "            except (ValueError, RecursionError):", "            except ValueError:",
      "[4] a body nested thousands deep (under the 16 KiB) is answered 400 bad_request, never a dropped connection"),
     "500-says-why": ("PANEL", '_app_no(deps, 500, "internal", "the panel could not answer this request")', '(500, {"ok": False, "error": traceback.format_exc(), "code": "internal"})',
@@ -855,6 +857,13 @@ try:
         check("[4] a node door serves the app's routes, and still closes the console and the two admin routes",
               d1[0] == 200 and d2[0] == 404 and d2[1].get("code") == "not_found" and closed == [404, 404, 404, 404]
               and P2.req("GET", "/api/node/whoami", port=P2.nport, cookie=False)[0] in (401, 403), (d1, d2, closed))
+        same = []
+        for pw in (PW, "wrong", None):
+            for path in ("/api/node/c", "/api/login", "/api/state", "/x"):
+                c = http.client.HTTPConnection("127.0.0.1", P2.nport, timeout=30)
+                c.request("POST", path, body=b"{}", headers={"Authorization": "Basic " + base64.b64encode(("%s:%s" % (USER, pw)).encode()).decode()} if pw else {})
+                r = c.getresponse(); same.append((r.status, r.read())); c.close()
+        check("[4] a node door answers every caller the same where nothing is served, whatever login it sends", len(set(same)) == 1 and same[0][0] == 404, [x[0] for x in same])
         quiet = [P2.app("GET", "nodes/x", port=P2.nport), P2.app("GET", "nodes/x", token="swgat_" + "0" * 48, port=P2.nport), P2.app("POST", "pair", {}, port=P2.nport),
                  P2.app("POST", "pair", {"code": "swga1_x", "install": INST}, port=P2.nport), P2.app("POST", "nodes", {"name": "x", "vps": "vps-00000000000x"}, port=P2.nport),
                  raw(P2.nport, "/api/app/v1/pair", b"{" * 20000), raw(P2.nport, "/api/app/v1/pair", b"[" * 16000)]

@@ -46312,6 +46312,8 @@ class Handler(BaseHTTPRequestHandler):
                 tok = make_session(creds[0], self.deps.get("session_secret"))
                 return self._send_with_cookie(code, obj, self._session_cookie(tok, SESSION_TTL))
             return self._send(code, obj)
+        if _node_door_only():                            # the panel's own login is not asked at the nodes' address: what is left
+            return self.send_error(404)                  # here (/api/node/c, reserved) is not there, whoever asks
         if not self._require_auth():
             return
         if path is None or not path.startswith("/api/"):
