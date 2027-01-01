@@ -89,7 +89,7 @@ PLANTS = {   # name: (file, anchor, replacement)
     "slowpool": ("swg-panel-server", "lim, pool, src = VOL_SLOW, spool, \"s\"", "lim, pool, src = VOL_SLOW, \"\", \"s\""),
     "staleusage": ("swg-panel-server", "    if old is not None and (text == old or", "    if (text == (old or \"\") or"),
     "updir": ("swg-panel-server", "            dirn = max((k for k in (\"d\", \"u\") if k in v), key=lambda k: u[\"used\"][k] / v[k])", "            dirn = \"d\" if \"d\" in v else \"u\""),
-    "slowlate": ("swg-panel-server", "    key = json.dumps([back, {m: [r[\"limit\"], r[\"dir\"], r[\"period\"], r[\"day\"], r[\"state\"]] for m, r in body.items()}],", "    key = json.dumps([back, {}],"),
+    "slowlate": ("swg-panel-server", "                      {m: [r[\"limit\"], r[\"dir\"], r[\"period\"], r[\"day\"], r[\"state\"]] for m, r in body.items()}],", "                      {}],"),
     "datepassed": ("swg-sub", "        if vol and _date_passed(user, nowv):", "        if False:"),
     "devback": ("swg-sub", "**(_vol_back(pid) if _exp and not _date_passed(p, nowv) else {})})", "})"),
     "apiperiod": ("swg-panel-server", "        per = per or (cur[\"vol\"][\"period\"] if cur else \"m\")", "        per = cur[\"vol\"][\"period\"] if cur else \"m\""),

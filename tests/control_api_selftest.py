@@ -53,6 +53,8 @@ PLANTS = {
     "save-each": ("gone.append(_peer_drop(roster, pid, save=False))", "gone.append(_peer_drop(roster, pid))", "[6] a user deleted with three"),
     "take-over": ('    recs += [(r, "nodes") for r in (((ps.get("api")', '    recs += [(r, "none") for r in (((ps.get("api")', "[6] a node that takes over"),
     "usage-day": ("iso(_ld_day(at + step - min(step, 86400) // 2)[0])", "iso(_ld_day(at)[0])", "[6] a day's traffic"),
+    "second-node": ("_fp_canon(_v2_portable(cur_u)) != _fp_canon(_v2_portable(v))", "_fp_canon(cur_u) != _fp_canon(v)", "[6] two nodes of a renewed user"),
+    "own-count": ("        return {**_v2_portable(u), **{k: v for k, v in roster[\"users\"][uid].items() if k in V2_USER_LOCAL}}\n", "        return u\n", "[6] two nodes of a renewed user"),
     "arrived": ("        frm = _vol_renewed(uid, time.time(), stored_int(frm, \"x\"))\n", "", "[6] a user from another panel"),
     "confirm": ('code = "confirm" if why.endswith("_move") else', 'code =', "[8] a change that moves calls"),
     "xid-taken": ("        if x and self.find(records, x)[0] not in (None, rid):\n", "        if False:\n", "[4] an external_id of another"),
@@ -232,7 +234,7 @@ def module():
 
 dev = lambda i, uid, node, key: {"id": i, "user_id": uid, "title": i, "pubkey": key, "psk": "", "created_at": 1, "targets": [{"node": node, "iface": "awg0", "ip": "10.8.0.%d/32" % (10 + len(i))}]}
 NOW = int(time.time())
-P = H = None
+P = H = R = None
 try:
     M = module()
     K1, K2 = base64.b64encode(b"1" * 32).decode(), base64.b64encode(b"2" * 32).decode()
@@ -574,6 +576,18 @@ try:
     check("[6] a user from another panel: counted anew by this one's ledger; a number given to another since is left out",
           (a1["vol_from"]["d"], a1["vol_from"]["u"], a1["vol_from"]["x"], a1["ext"]) == (60, 30, 77, {"i": "a"}), a1)
     M._VOL_USE = {}
+    R = Panel("receiver")
+    usr = {"name": "Moved", "created_at": 5, "modified_at": 6, "volume": {"c": 50 * GB, "period": "n", "at": "cut"}, "ext": {"i": "theirs", "x": "7"}, "vol_from": {"at": 7, "d": 9 * GB, "u": 9 * GB, "x": 77}}
+    def move(src, tok, **more):
+        return R.req("POST", "/api/node/transfer", {"v": 1, "from": {"node": src, "url": "https://other"}, "node": {"id": src, "name": src, "ifaces": {}}, "users": {"m": {**usr, **more}},
+                                                    "peers": {"p" + src: dev("p" + src, "m", src, base64.b64encode(src.encode() * 16).decode()[:43] + "=")}, "at": int(time.time())}, token=tok)
+    first, kept = move("a1", "tok-n1"), R.roster()["users"]["m"]
+    again, second = move("a1", "tok-n1"), move("a2", "tok-n2")
+    after, other = R.roster(), move("a2", "tok-n2", name="Somebody else")
+    check("[6] two nodes of a renewed user are moved one after the other, the first twice: this panel's own count stays; another person with that id is refused",
+          [x[0] for x in (first, again, second, other)] == [200, 200, 200, 409] and other[1].get("code") == "collision" and after["users"]["m"] == kept
+          and kept["vol_from"]["at"] != 7 and kept["vol_from"]["d"] == 0 and sorted(after["peers"]) == ["pa1", "pa2"], (first, again, second, other, kept, after["users"].get("m")))
+    R.stop()
 
     # ── [7] ──
     print("\n[7] paging")
@@ -694,7 +708,7 @@ try:
     check("[11] the answers hold exactly the fields it promises", not off, off)
     check("no call left a traceback in the panel's log", "Traceback" not in open(os.path.join(P.d, "panel.log")).read(), open(os.path.join(P.d, "panel.log")).read()[-1500:])
 finally:
-    for x in (P, H):
+    for x in (P, H, R):
         if x:
             x.stop()
     shutil.rmtree(TMP, ignore_errors=True)

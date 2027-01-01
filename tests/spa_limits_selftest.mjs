@@ -56,7 +56,7 @@ const PLANTS = {   // name: [file, anchor, replacement]
   sep: ["js/limits.js", "SEP_RE.test(s) ? \"sep\" :", "false ? \"sep\" :"],                                                                             // [1]
   seed: ["js/limits.js", "!limSame(out.lim, limFromDraft(seed).lim)", "!limSame(out.lim, stored)"],                                                        // [6]
   gcarry: ["js/store.js", "limits: g[id].limits || null, volume: g[id].volume || null }))", "limits: null, volume: g[id].volume || null }))"],                         // [2]
-  usersend: ["js/peer-ui.js", "expiry: expSec, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);", "expiry: expSec, ...(volume ? { volume } : {}) }), setSaveErr, setBusy);"],    // [6]
+  usersend: ["js/peer-ui.js", "{ expiry: expSec } : {}), ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);", "{ expiry: expSec } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);"],    // [6]
   tgtdoor: ["js/sheets-crud.js", "iface: t.iface, limits: tlims[tkey(t.node, t.iface)] });", "iface: t.iface });"],                                       // [6]
   dirty: ["js/sheets-crud.js", "    dirtyRef=${{ current: _dirty }}", "    dirtyRef=${{ current: false }}"],   // [6]
   r7: ["js/sheets-crud.js", "  const limGone = removed.filter(t => limClean(t.limits));", "  const limGone = [];"],                                         // [6]
@@ -264,7 +264,7 @@ print(json.dumps([m._node_issues({}, {"limit_err": {"awg0": "tc: no", "caps": "r
   const has = (what, s, needle) => check(what, s.includes(needle), needle);
   has("the user editor opens on the stored limit", pu, "const lim = useLimit(user.limits);");
   has("…sends it only when it changed", pu, "const limits = lim.changed ? lim.take() : undefined;");
-  has("…in the users/update body", pu, "expiry: expSec, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);");
+  has("…in the users/update body", pu, "{ expiry: expSec } : {}), ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) }), setSaveErr, setBusy);");
   has("…and a change enables Save", pu, "|| lim.changed || vol.changed;");
   has("the group editor: an existing group's limit, sent when it changed", pu, "remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })");
   has("…a change marks it dirty", pu, "|| (!!gid && (lim.changed || vol.changed));");

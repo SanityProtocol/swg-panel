@@ -41831,11 +41831,21 @@ def _v2_used(deps, rid=None, nowv=0):
         return dict(_V2_USED["at"])
 
 
+V2_USER_LOCAL = ("vol_from", "ext")     # what of a user belongs to the panel that holds it: never a reason to call two of them different
+
+
+def _v2_portable(u):
+    return {k: v for k, v in u.items() if k not in V2_USER_LOCAL} if isinstance(u, dict) else u
+
+
 def _v2_arrived(roster, uid, u):
     """A user who comes from another panel, as this one keeps it: a renewal's count holds sums of THAT panel's ledger, so it begins
-    anew here; a number the same access has given to somebody else since is left out."""
-    if uid in roster["users"] or not isinstance(u, dict):
+    anew here; a number the same access has given to somebody else since is left out. One already here (another node of theirs
+    came first, or the same push again) keeps what this panel has of both."""
+    if not isinstance(u, dict):
         return u
+    if uid in roster["users"]:
+        return {**_v2_portable(u), **{k: v for k, v in roster["users"][uid].items() if k in V2_USER_LOCAL}}
     frm, ext = u.get("vol_from"), u.get("ext")
     if isinstance(frm, dict):
         frm = _vol_renewed(uid, time.time(), stored_int(frm, "x"))
@@ -46199,7 +46209,7 @@ class Handler(BaseHTTPRequestHandler):
             clash = []
             for k, v in ((b.get("users") or {}) if isinstance(b.get("users"), dict) else {}).items():
                 cur_u = roster["users"].get(k)
-                if cur_u is not None and _fp_canon(cur_u) != _fp_canon(v):
+                if cur_u is not None and _fp_canon(_v2_portable(cur_u)) != _fp_canon(_v2_portable(v)):
                     clash.append("users/%s" % k)
             for k, v in ((b.get("peers") or {}) if isinstance(b.get("peers"), dict) else {}).items():
                 cur_p = roster["peers"].get(k)
