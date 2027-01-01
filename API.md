@@ -175,7 +175,7 @@ no webhooks configured.
 ## Control API
 
 Since 1.8.15. Another program manages the panel: a Telegram bot, a site, a script. It creates users, sets their end date
-and limits, puts them into groups, blocks and renews them. Nothing above this section applies to it: it has accesses of
+and limits, puts them into groups, blocks and renews them, and gives them devices on your servers. Nothing above this section applies to it: it has accesses of
 its own, and it **can change things**.
 
 ### Start
@@ -201,19 +201,22 @@ Any change to an access holds from its next call. **New token** ends the old one
 
 ### What an access may do
 
-Four areas, each **no access**, **read** or **change**. This version of the API has routes in the first one.
+Four areas, each **no access**, **read** or **change**. This version of the API has routes in the first, and in the second for reading.
 
 | area in `/me` | what it covers |
 |---|---|
-| `people` | users, groups, their limits |
+| `people` | users, groups, devices, their limits |
 | `servers` | nodes, interfaces, turn proxies |
 | `rules` | routing, blocking |
 | `panel` | events, statistics, settings |
 
-- **Only what it created** (`only_own`): users and groups it did not create do not exist for it. Asking for one answers
+- **Only what it created** (`only_own`): users, groups and devices it did not create do not exist for it; of a
+  user it created it sees every device. Asking for one answers
   `not_found`, lists leave them out, and it cannot put them into a group. What it can still notice: a group name somebody else
   uses is refused, and when you put a user of yours into its group, that group's `volume` counts them.
-- **Only chosen nodes** (`only_nodes`): it cannot delete a user who has a device on another node. Users and groups themselves
+- **Only chosen nodes** (`only_nodes`): other nodes and their interfaces do not exist for it. A device's connections there are not
+  shown, `other_connections` says how many there are, and a device that has one cannot be deleted, reissued or taken from its
+  user, only blocked or changed. A user who has a device on another node cannot be deleted either. Users and groups themselves
   belong to the whole panel: it can change, block and renew any it sees, wherever their devices are. Add «Only what it
   created» to keep it to its own.
 
@@ -234,13 +237,18 @@ more: with `no_access` the right that is missing (`people:read`, `people:change`
 |---|---|---|
 | `invalid` | 400 | fix the field named in `field` |
 | `no_access` | 403 | the access may not do this: change it in the panel |
-| `not_found` | 404 | no such user, group or route, or not one this access may see |
-| `conflict` | 409 | the `external_id` belongs to another record, or another access made this one and keeps its number |
+| `not_found` | 404 | no such user, group, device, server, interface or route, or not one this access may see |
+| `conflict` | 409 | it clashes with what is there; `reason` says with what, see below. Without one: the `external_id` belongs to another record, or another access made this one and keeps its number |
 | `confirm` | 409 | the change alters how some devices get their calls: `devices` says how many move and how many stop working until they take a new link (`cut`). To do it, send it again with `confirm: true`, a `DELETE` with `?confirm=true` |
 | `too_large` | 413 | a body over 256 KiB |
 | `busy` | 429 | your previous change is still under way; wait `Retry-After` seconds and send it again |
 | `unavailable` | 503 | the panel is about to restart, or cannot read its history right now; try again in a minute |
 | `internal` | 500 | an error in the panel; its log says more |
+
+With `conflict`, `reason` may be: `exists` (the address, the key or the connection is taken), `subnet_full` and `turn_full` (no
+room on that interface), `no_report` (the server has not said yet which addresses it has), `assigned` (the device is another
+user's), `last_target` (a device keeps at least one connection), `failover_read_only` (a failover node takes no devices of its
+own), `not_bound` (that phone is not bound any more), `node_update` (the node is too old for it).
 
 **Send changes one at a time.** An access has one change under way at once; a second gets `busy`. Reads are not limited.
 
@@ -250,7 +258,7 @@ unknown field, or a filter given twice, is refused, so a typo is never silently 
 
 ### Your own numbers: `external_id`
 
-Give each user and group the number it has in your program (up to 128 characters). Then:
+Give each user, group and device the number it has in your program (up to 128 characters). Then:
 
 - **A create can be repeated.** If an answer got lost, send the same create again: a number this access has used before answers
   `200` with the record it already has, and changes nothing, whatever else the call says. A new one answers `201`.
@@ -277,7 +285,7 @@ whole time comes exactly once.
 |---|---|---|
 | `GET /api/v2/me` | any access | what this access may do, the panel's version, and `utc_offset`: how many seconds the panel's clock is ahead of UTC right now |
 | `GET /api/v2/openapi.json` | any access | this list, OpenAPI 3.1 |
-| `GET /api/v2/users` | people: read | users. Filters: `q`, `external_id`, `group`, `state`, `expires_before`, `expires_after` |
+| `GET /api/v2/users` | people: read | users. Filters: `q`, `external_id`, `group`, `state`, `online`, `expires_before`, `expires_after` |
 | `POST /api/v2/users` | people: change | a new user |
 | `GET /api/v2/users/{user}` | people: read | one user |
 | `PATCH /api/v2/users/{user}` | people: change | changes what is sent |
@@ -291,6 +299,25 @@ whole time comes exactly once.
 | `GET /api/v2/groups/{group}` | people: read | one group |
 | `PATCH /api/v2/groups/{group}` | people: change | changes what is sent; `add` and `remove` are lists of user ids; one in `remove` that is gone already is left out |
 | `DELETE /api/v2/groups/{group}` | people: change | deletes the group; its users stay |
+| `GET /api/v2/devices` | people: read | devices. Filters: `user`, `server`, `kind`, `state`, `online`, `external_id`, `q` |
+| `GET /api/v2/users/{user}/devices` | people: read | a user's devices, with the same filters |
+| `POST /api/v2/users/{user}/devices` | people: change | a new device of this user, with `connections` |
+| `GET /api/v2/devices/{device}` | people: read | one device |
+| `PATCH /api/v2/devices/{device}` | people: change | changes what is sent. `user: null` takes the device from its user, and its configs stop working |
+| `DELETE /api/v2/devices/{device}` | people: change | deletes the device |
+| `POST /api/v2/devices/{device}/block` | people: change | cuts the device off and changes nothing else |
+| `POST /api/v2/devices/{device}/unblock` | people: change | lets it back |
+| `POST /api/v2/devices/{device}/reissue` | people: change | new keys and passwords: every config and link given out before stops working |
+| `POST /api/v2/devices/{device}/forget-phones` | people: change | csqtt: frees the places of bound phones, one or all |
+| `GET /api/v2/devices/{device}/usage` | people: read | traffic, as of a user |
+| `POST /api/v2/devices/{device}/connections` | people: change | one more connection |
+| `PATCH /api/v2/devices/{device}/connections/{server}/{interface}` | people: change | changes a connection, or moves it to another server or interface |
+| `DELETE /api/v2/devices/{device}/connections/{server}/{interface}` | people: change | removes a connection |
+| `GET /api/v2/servers` | servers: read | servers |
+| `GET /api/v2/servers/{server}` | servers: read | one server |
+| `GET /api/v2/servers/{server}/interfaces` | servers: read | its interfaces |
+| `GET /api/v2/servers/{server}/interfaces/{interface}` | servers: read | one interface |
+| `GET /api/v2/interfaces` | servers: read | the interfaces of every server. Filters: `kind`, `accepts` |
 
 ### A user
 
@@ -301,7 +328,7 @@ whole time comes exactly once.
   "speed_limit": { "download": 50, "upload": 20 },
   "volume_limit": { "total": 100000000000, "period": "month", "at_limit": "block" },
   "volume": { "download": 7340032, "upload": 1048576, "counted_from": 1798761600, "resets_at": 1801440000, "reached": null },
-  "groups": [], "call_links": [], "devices_count": 2 }
+  "groups": [], "call_links": [], "online": true, "devices_count": 1, "devices": ["9b20c4d1e7aa"] }
 ```
 
 - `state`: `active`, `blocked`, `expired` or `over_limit` (their own volume or a group's is used up). `slowed`: a volume limit
@@ -325,6 +352,65 @@ own has that one instead. To give every customer the same speed, set it on each 
 whether a link works only on the devices that connected first. `null` means the group says nothing and the server decides. In a PATCH a
 key left out stays, `null` clears it, and `"csqtt": null` clears all three. What is set for a device itself comes first; of several groups
 the lowest number holds, and `true` before `false`. `bind_phones` takes effect on csqtt newer than 2.6.1.
+
+### A device
+
+```json
+{ "id": "9b20c4d1e7aa", "external_id": "1042-phone", "own": true, "user": "4f1c0a9be2d7", "title": "Phone",
+  "state": "active", "blocked": false, "slowed": false, "expires_at": null, "created_at": 1798848000,
+  "speed_limit": null, "volume_limit": null, "volume": null,
+  "csqtt": { "streams": null, "connections": null, "bind_phones": null },
+  "online": true, "last_seen": 1798850000, "public_key": "3p7b…=",
+  "connections": [
+    { "server": "a1b2c3", "interface": "awg0", "kind": "amneziawg", "address": "10.8.0.5", "role": "primary",
+      "settings": null, "speed_limit": null, "online": true, "last_seen": 1798850000, "endpoint": "198.51.100.7:51000", "applied": "yes" } ],
+  "other_connections": 0, "phones": [] }
+```
+
+- `state` counts its user's too: a device of a blocked user is `blocked`. `blocked` is the device's own block.
+- `online`: a server that carries it is heard from and reports it online. `last_seen` is when it was last seen, `endpoint` the address
+  it came from, when the server can tell.
+- `kind`: `wireguard`, `amneziawg`, `csqtt`, `wdtt` or `mrtt`. A device may have connections of several kinds, on several servers.
+- `role`: `primary` or `backup`, the mark the user sees; `null` for none.
+- `settings`: `{dns, mtu, allowed_ips, keepalive}`, what this connection's config says instead of its interface (WireGuard and
+  AmneziaWG). Replaced whole; `null` removes them.
+- `csqtt` is the device's own values for links on csqtt servers, as a group has them: `streams`, `connections`, `bind_phones`. `null` means
+  it follows its user's groups, and after them the server.
+- **`applied`: whether the server does already what you asked.** `yes`; `waiting`, a server asks the panel every few seconds; `server_offline`, it
+  will when it is back. For a device that is blocked, expired or over its volume, `yes` means it has been cut off. It speaks of
+  access and address, not of speed limits.
+
+```bash
+# where there is room
+curl -H "$H" "$API/interfaces?kind=amneziawg&accepts=true"
+
+# a phone for Anna
+curl -H "$H" $API/users/4f1c0a9be2d7/devices -d '{"title": "Phone", "external_id": "1042-phone",
+  "keys": {"public": "3p7b…="}, "connections": [{"server": "a1b2c3", "interface": "awg0"}]}'
+```
+
+`keys.public` is needed with WireGuard and AmneziaWG: your program makes the pair and keeps the private half, the panel never asks
+for it. `keys.preshared` is optional; left out, the panel makes one. csqtt, WDTT and MRTT take no key and no address. Without
+`address` the panel gives a free one. No answer here holds a pre-shared key or a password.
+
+- **Move a connection:** `PATCH …/connections/a1b2c3/awg0` with another `server`, `interface` or both. It moves whole or not at all, and its role,
+  settings and speed limit go along; the address is a new one unless you send it. The user needs the new config. A device that had
+  csqtt, WDTT or MRTT only needs `keys.public` for its first WireGuard or AmneziaWG connection.
+- **Reissue** needs a new `keys.public` when the device has a WireGuard or AmneziaWG connection.
+- **Give a device to another user** in two steps, `user: null` and then `user: "<id>"`; then reissue it.
+- **Free phones:** `POST …/forget-phones` with `{"all": true}` or `{"phone": "<id from phones>"}`, always one of the two. Each phone freed is refused for
+  10 minutes, so that another can take its place. The answer says how many were asked (`asked`) and which servers refused; until a
+  server has done it, the phone is listed with `freeing: true`.
+
+### Servers and interfaces
+
+A server has `id`, `name`, `state` (`online`, `offline`, `never_seen`), `working` (what is being done on it right now), `last_seen`, `version`,
+`update_available`, `restart_recommended`, `load` in percent, `kinds` (what an interface there could be), `address`, `created_at`, `failover_of`, and
+how many `interfaces` and `devices`.
+
+An interface has `server`, `server_name`, `name`, `title`, `kind`, `state` (`creating`, `running`, `stopped`, `failed`, `unknown`) with `reason`, `port`, `subnet`,
+`free_addresses` (`null` when it has no fixed number), `devices`, `load`, and `accepts`: whether a device made there now would work. If not, `why_not`
+says `read_only` (a failover node), `server_offline`, `not_running` or `full`. Links between your nodes are not listed.
 
 ### A month sold by a bot
 
@@ -357,7 +443,7 @@ after a renewal a user in such a group stays `over_limit`.
 
 - **Renewals are not known there.** It counts a renewed user from the start of the period, or from the very beginning with
   `total`, so users who renewed may be cut off. Raise or remove their volume limits before you go back.
-- A user or group changed there loses its `external_id`, and a user their renewal too, and no longer counts as created by your
+- A user, group or device changed there loses its `external_id`, and a user their renewal too, and no longer counts as created by your
   access. Set the `external_id` again with `PATCH` and the same access, with «Only what it created» switched off for it meanwhile.
 
 ## The CSQTT app's API

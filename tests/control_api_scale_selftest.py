@@ -5,6 +5,7 @@
       refuses one that waited 10 s for its turn) or kept past 7 s, and no change is lost. On a box so busy that one change
       alone takes over 200 ms (60 when it is idle) the 7 s are not asked: they would measure the box
   [2] every user read a page at a time, each once; a page of 1,000 and a filter that looks at every user are answered in time
+  [3] the same of the devices, where each row also says what its server last reported, and of the servers and interfaces
   The times are printed; the limits below are wide, for a busy box.
 
 Run: python3 tests/control_api_scale_selftest.py      (0 = pass)
@@ -21,6 +22,8 @@ PLANTS = {
     "members": ("[2] the one user", "        return self.volume(\"group\", gid, g, lambda: [u for u in (g.get(\"users\") or ()) if isinstance(u, str) and u in users])",
                 "        m = [u for u in (g.get(\"users\") or ()) if isinstance(u, str) and u in users]\n        return self.volume(\"group\", gid, g, lambda: m)"),
     "perrow": ("[2]", "        return self.memo(\"groups\", make).get(uid, [])", "        return make().get(uid, [])"),
+    "reports": ("[3]", "        if k not in self._idx:\n            snap", "        if True:\n            snap"),
+    "seats": ("[3] the servers", "        return self.memo(\"seats\", make)", "        return make()"),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
 TMP = tempfile.mkdtemp(prefix="v2scale-")
@@ -56,7 +59,7 @@ try:
     st = os.path.join(TMP, "state"); os.makedirs(st); os.makedirs(os.path.join(TMP, "stats"))
     json.dump({"n%d" % n: {"id": "n%d" % n, "name": "node %d" % n, "created": 1, "ifaces": {}, "token_sha": hashlib.sha256(b"tok-n%d" % n).hexdigest()} for n in range(NODES)}, open(st + "/nodes.json", "w"))
     toks = ["swgc_" + str(i) * 64 for i in range(3)]
-    json.dump({"api": {"control": {"on": True, "list": [{"id": "a%d" % i, "name": "a%d" % i, "hash": hashlib.sha256(("swg-control\x00" + t).encode()).hexdigest(), "areas": {"people": "change"}} for i, t in enumerate(toks)]}}},
+    json.dump({"api": {"control": {"on": True, "list": [{"id": "a%d" % i, "name": "a%d" % i, "hash": hashlib.sha256(("swg-control\x00" + t).encode()).hexdigest(), "areas": {"people": "change", "servers": "read"}} for i, t in enumerate(toks)]}}},
               open(st + "/panel-settings.json", "w"))
     json.dump({"users": {"u%05d" % i: {"name": "User %d" % i, "created_at": 1700000000 + i // 50, **({"volume": {"c": 10 ** 8 if i == 7 else 10 ** 11, "period": "m", "at": "cut"}} if i % 2 else {})} for i in range(USERS)},
                "groups": {"g%d" % g: {"name": "Group %d" % g, "users": ["u%05d" % i for i in range(g, USERS, 20)]} for g in range(20)} | {"all": {"name": "Everyone", "users": ["u%05d" % i for i in range(USERS)]}},
@@ -131,6 +134,21 @@ try:
     s, o, t = min((req("GET", "/api/v2/users?state=over_limit", token=toks[0]) for _ in range(3)), key=lambda x: x[2])
     check("[2] the one user over a limit among all of them, without walking each group's members for each user", s == 200 and [u["id"] for u in o["data"]] == ["u00007"]
           and t < max(0.3, 12 * walk), ("%.0f ms, a plain walk %.0f ms" % (t * 1e3, walk * 1e3), str(o)[:120]))
+    print("[3] reading %d devices" % DEVS)
+    seen, cur, times = [], "", []
+    while True:
+        s, o, t = req("GET", "/api/v2/devices?limit=1000" + ("&cursor=" + cur if cur else ""), token=toks[0])
+        seen += [u["id"] for u in o["data"]]; times.append(t); cur = o["next"]
+        if not cur:
+            break
+    applied = {x["applied"] for u in o["data"] for x in u["connections"]}
+    check("[3] every device once, a page of 1,000 within 2 s", len(seen) == len(set(seen)) == DEVS and max(times) < 2 and applied <= {"yes", "waiting", "server_offline"}, "%d pages, worst %.0f ms, %s" % (len(times), max(times) * 1e3, applied))
+    for q in ("devices?online=true", "devices?state=over_limit", "devices?server=n3&kind=wireguard&limit=10", "users?online=true"):
+        s, o, t = min((req("GET", "/api/v2/" + q, token=toks[0]) for _ in range(3)), key=lambda x: x[2])
+        check("[3] %s, asked of every row, the reports read once" % q, s == 200 and t < max(0.15, 30 * walk) and (len(o["data"]) == 10) == ("limit=10" in q), "%.0f ms, %d rows" % (t * 1e3, len(o["data"])))
+    s, o, t = min((req("GET", "/api/v2/servers", token=toks[0]) for _ in range(3)), key=lambda x: x[2])
+    s2, o2, t2 = min((req("GET", "/api/v2/interfaces?accepts=true", token=toks[0]) for _ in range(3)), key=lambda x: x[2])
+    check("[3] the servers and their interfaces, each device counted in one pass", s == s2 == 200 and len(o["data"]) == NODES and sum(x["devices"] for x in o["data"]) == DEVS and max(t, t2) < max(0.04, 8 * walk), "%.0f and %.0f ms, a plain walk %.0f ms" % (t * 1e3, t2 * 1e3, walk * 1e3))
     check("the panel's log holds no traceback", "Traceback" not in open(TMP + "/log").read(), "")
 finally:
     if P:

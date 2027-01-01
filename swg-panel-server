@@ -5798,21 +5798,21 @@ def peer_own_fields(roster, body, uid):
     if "expiry" in body:                         # per-peer expiry date (epoch secs; 0/"" clears it)
         exp = coerce_expiry(body.get("expiry"))
         if exp is None:
-            return None, {"error": "expiry must be an epoch timestamp or 0", "code": "bad_request"}
+            return None, {"error": "expiry must be an epoch timestamp or 0", "code": "bad_request", "field": "expiry"}
         if exp:
             # A peer can't outlive its subscription — its expiry may not be later than the owning user's.
             uexp = int((roster["users"].get(uid) or {}).get("expiry") or 0) if uid else 0
             if uexp and exp > uexp:
-                return None, {**perr("Device expiry can't be later than the subscription's expiry ({v1})", v1=fmt_day(uexp)), "code": "bad_request"}
+                return None, {**perr("Device expiry can't be later than the subscription's expiry ({v1})", v1=fmt_day(uexp)), "code": "bad_request", "field": "expiry"}
         out["expiry"] = exp
     if "limits" in body:                         # a speed limit (docs/LIMITS-PLAN.md §3.4); {} / null clears it
         out["limits"], why = limits_clean(body.get("limits"))
         if why:
-            return None, {**why, "code": "bad_request"}
+            return None, {**why, "code": "bad_request", "field": "limits"}
     if "volume" in body:                         # a volume limit (docs/LIMITS-PLAN.md §3.5); {} / null clears it
         out["volume"], why = volume_clean(body.get("volume"))
         if why:
-            return None, {**why, "code": "bad_request"}
+            return None, {**why, "code": "bad_request", "field": "volume"}
     caps, why = _csqtt_caps_in(body)             # its own on csqtt servers
     return (None, why) if why else ({**out, **caps}, None)
 
@@ -6080,12 +6080,13 @@ def peer_set(roster, pid, fields, now, book=None):
     # router: several devices behind this one address; the torrent guard never flags it (S11b). Not `share` (above).
     # p2p_port: the device's incoming torrent port (P2P-OWN-ADDRESS Part C), given here to a record that has none.
     # csqtt_streams, csqtt_devices, csqtt_bind: its own on csqtt servers (csqtt_caps) — dropped, a cap would lift by itself.
+    # ext: the control API's access that made it, and that program's own number for it.
     # ⚠️ PRESERVED HERE OR IT IS LOST. This rebuild is a whitelist, so a field it does not name is dropped by the next
     # unrelated save — an update-target or a rekey would silently un-private a device, which is the direction that opens
     # something. `if v` also means an explicit False clears the key, which is how it is unset.
     for k in ("disabled", "disabled_at", "unblock_at", "expiry", "wdtt_password", "csqtt_password", "vk_hash", "sub_hide",
               "csqtt_streams", "csqtt_devices",
-              "csqtt_bind", "routes", "share", "private", "router", "p2p_port", "limits", "volume"):
+              "csqtt_bind", "routes", "share", "private", "router", "p2p_port", "limits", "volume", "ext"):
         v = fields.get(k, p.get(k))
         if v:
             rec[k] = v
@@ -12915,6 +12916,12 @@ def _csqtt_unbinds_for(node_id, iface, row, pws):
     return out
 
 
+def _csqtt_unbinds_asked(node_id, iface, pw):
+    """{"<device id>@<bound_at>"} asked of this server for one password and not yet done."""
+    with _CSQTT_UNBINDS_LOCK:
+        return set(_CSQTT_UNBINDS.get((node_id, iface, pw)) or ())
+
+
 def _csqtt_unbinds_view(node_id):
     """{iface: ["<device id>@<bound_at>"…]} asked of this node's servers and not yet done."""
     out = {}
@@ -18996,17 +19003,28 @@ def node_held_addrs(snap, node_rec=None):
     return out
 
 
-def panel_next_ip(snaps, roster, nodes, iface, node_store=None):
-    """Lowest address free on every selected node's iface, unclaimed in the roster, and not one the node holds itself
-    (`node_held_addrs`)."""
+def roster_addrs(roster):
+    """{interface name: addresses the roster gives on it} — on any node: one device keeps one address across its nodes."""
+    out = {}
+    for p in (roster.get("peers") or {}).values():
+        if not isinstance(p, dict):
+            continue
+        for t in p.get("targets", []):
+            if t.get("iface") and t.get("ip"):
+                out.setdefault(t["iface"], set()).add(t["ip"].split("/")[0])
+    return out
+
+
+def addrs_used(snaps, nodes, iface, node_store=None):
+    """(addresses of `iface` in use on these nodes as they report it, its subnet), or (None, refusal)."""
     used, subnet = set(), None
     for node in nodes:
         snap = snaps.get(node)
         if not snap:
-            return err("next-ip", f"{node}: no snapshot yet (is the node online?)", "offline")
+            return None, err("next-ip", f"{node}: no snapshot yet (is the node online?)", "offline")
         blk = (snap.get("interfaces") or {}).get(iface)
         if not blk:
-            return err("next-ip", f"{node} has no interface {iface!r}", "bad_request")
+            return None, err("next-ip", f"{node} has no interface {iface!r}", "bad_request")
         used |= node_held_addrs(snap, (node_store or {}).get(node))
         meta = blk.get("meta") or {}
         for p in (blk.get("peers") or []):
@@ -19016,12 +19034,16 @@ def panel_next_ip(snaps, roster, nodes, iface, node_store=None):
         used.add((meta.get("address") or "").split("/")[0])
         if subnet is None:
             subnet = meta.get("subnet")
-    for p in (roster.get("peers") or {}).values():
-        if not isinstance(p, dict):
-            continue
-        for t in p.get("targets", []):
-            if t.get("iface") == iface and t.get("ip"):   # IPs only collide within one iface's subnet
-                used.add(t["ip"].split("/")[0])
+    return used, subnet
+
+
+def panel_next_ip(snaps, roster, nodes, iface, node_store=None):
+    """Lowest address free on every selected node's iface, unclaimed in the roster, and not one the node holds itself
+    (`node_held_addrs`)."""
+    used, subnet = addrs_used(snaps, nodes, iface, node_store)
+    if used is None:
+        return subnet
+    used |= roster_addrs(roster).get(iface, set())
     if not subnet:
         return err("next-ip", "no subnet info in snapshot")
     net = ipaddress.ip_network(subnet, strict=False)
@@ -36169,6 +36191,8 @@ def api(method, path, qs, body, deps):
         fields = {"user_id": uid or None, "title": strip_ctrl(body.get("title", "")),
                   "pubkey": pubkey, "psk": psk, "targets": targets,
                   "overrides": body.get("overrides") or {}, **own}
+        if getattr(_REQ, "v2_ext", None):
+            fields["ext"] = _REQ.v2_ext
         fields.update(mint_keyless_secrets(targets, {}))   # one access password per keyless KIND the set touches
         pid = gen_id()
         while pid in roster["peers"]:
@@ -36304,7 +36328,7 @@ def api(method, path, qs, body, deps):
                           **{k: v for k, v in st_body[1].items() if k in ("code", "error", "error_key", "error_vars", "refusals")}})
         adds = []
         for x in lists["add"]:
-            t = {k: x[k] for k in ("node", "iface", "ip", "type", "overrides") if k in x}
+            t = {k: x[k] for k in ("node", "iface", "ip", "type", "overrides", "primary") if k in x}
             why = target_add_refusal(deps, nodes, snaps, roster, pid, p, t, nk)
             if why:
                 fail(x, "add", why)
@@ -36439,6 +36463,8 @@ def api(method, path, qs, body, deps):
             if _why:
                 return 400, _why
             changed["forwards"] = _fw
+        if getattr(_REQ, "v2_ext", None):
+            changed["ext"] = _REQ.v2_ext
         if not changed:
             return 400, {"ok": False, "error": "nothing to update", "code": "bad_request"}
         p2 = peer_set(roster, pid, changed, now())
@@ -36674,7 +36700,7 @@ def api(method, path, qs, body, deps):
         p = roster["peers"].get(pid)
         if not p:
             return 404, {"ok": False, "error": "unknown device", "code": "not_found"}
-        if p.get("user_id"):
+        if p.get("user_id") and body.get("assigned") is not True:      # `assigned`: the control API's, which names one device by its id
             # Deletion is for unassigned peers only — unassign first (which also revokes the
             # holder by rotating the PSK). Keeps an assigned peer from vanishing in one click.
             return 409, {"ok": False, "error": "the device is assigned to a user — unassign it first",
@@ -41846,6 +41872,8 @@ V2_CODES = {"no_access": 403, "not_found": 404, "invalid": 400, "conflict": 409,
 _V2_PERIODS = {"day": "d", "week": "w", "month": "m", "total": "n"}
 _V2_AT = {"block": "cut", "slow": "slow"}
 _V2_BACK = {v: k for k, v in {**_V2_PERIODS, **_V2_AT}.items()}
+V2_KINDS = {"wg": "wireguard", "awg": "amneziawg", "csqtt": "csqtt", "wdtt": "wdtt", "mrtt": "mrtt"}    # MRTT: a csqtt server of that line
+V2_STATES = ("active", "blocked", "expired", "over_limit")
 _V2_DOOR_FIELD = {"expiry": "expires_at", "limits": "speed_limit", "volume": "volume_limit", "vk_links": "call_links"}
 _V2_CSQTT = {"streams": "csqtt_streams", "connections": "csqtt_devices", "bind_phones": "csqtt_bind"}   # a group's `csqtt` → the record's fields
 
@@ -41940,6 +41968,17 @@ def _v2_arrived(roster, uid, u):
     if isinstance(ext, dict) and ext.get("x") and any(isinstance(r, dict) and r.get("ext") == ext for r in roster["users"].values()):
         u = {**u, "ext": {"i": ext.get("i")}}
     return u
+
+
+def _v2_arrived_device(roster, pid, p):
+    """…and a device: its `ext` is this panel's own when it is here already, and never a number another device of the access has."""
+    if not isinstance(p, dict):
+        return p
+    cur = roster["peers"].get(pid)
+    ext = cur.get("ext") if isinstance(cur, dict) else p.get("ext")
+    if not cur and isinstance(ext, dict) and ext.get("x") and any(isinstance(r, dict) and r.get("ext") == ext for r in roster["peers"].values()):
+        ext = {"i": ext.get("i")}
+    return {**{k: v for k, v in p.items() if k != "ext"}, **({"ext": ext} if ext else {})}
 
 
 def _v2_public_view(deps):
@@ -42092,6 +42131,35 @@ def _v2_csqtt_out(rec):
     return {k: {"on": True, "off": False}[own[f]] if own.get(f) in ("on", "off") else own.get(f) for k, f in _V2_CSQTT.items()}
 
 
+def _v2_settings_in(v):
+    """What the config of one connection says instead of its interface. Given whole; refused where clean_overrides would change it
+    or leave it out without a word."""
+    if not isinstance(v, dict) or not v or set(v) - {"dns", "mtu", "allowed_ips", "keepalive"}:
+        raise ValueError("settings are dns, mtu, allowed_ips and keepalive, one or more; null removes them")
+    for k in ("dns", "allowed_ips"):
+        if k in v and (not isinstance(v[k], list) or any(not isinstance(x, str) or not _v2_plain(x) or not x.strip() or "," in x for x in v[k])):
+            raise ValueError("settings: %s must be a list of texts" % k)
+    for k, lo, hi in (("mtu", 576, 9200), ("keepalive", 0, 65535)):
+        if k in v and (type(v[k]) is not int or not lo <= v[k] <= hi):
+            raise ValueError("settings: %s must be a whole number from %d to %d" % (k, lo, hi))
+    if len(v.get("dns") or ()) > 8:
+        raise ValueError("settings: dns has at most 8 servers")
+    if "allowed_ips" in v:
+        try:
+            [ipaddress.ip_network(x.strip(), strict=False) for x in v["allowed_ips"]]
+        except ValueError:
+            raise ValueError("settings: allowed_ips must be networks, such as 0.0.0.0/0")
+        if not v["allowed_ips"] or len(", ".join(v["allowed_ips"])) > 512:
+            raise ValueError("settings: allowed_ips must hold 1 to about 25 networks")
+    return clean_overrides({**{k: v[k] for k in ("dns", "mtu", "keepalive") if k in v}, **({"allowed": ", ".join(x.strip() for x in v["allowed_ips"])} if "allowed_ips" in v else {})})
+
+
+def _v2_settings_out(ov):
+    ov = clean_overrides(ov)
+    return {**{k: ov[k] for k in ("dns", "mtu", "keepalive") if k in ov},
+            **({"allowed_ips": [x for x in re.split(r"[,\s]+", ov["allowed"]) if x]} if "allowed" in ov else {})} or None
+
+
 def _v2_plain(v):
     """A line of text: nothing in it ends a line, and nothing that cannot be written as UTF-8."""
     return strip_ctrl(v) == v and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in v)
@@ -42125,6 +42193,26 @@ def _v2_field(call, name, f, v):
         if not isinstance(v, str) or v not in f["of"]:
             raise V2Stop("invalid", "%s must be one of: %s" % (name, ", ".join(f["of"])), name)
         return v
+    if t == "key":
+        if not isinstance(v, str) or not _WG_KEY_RE.fullmatch(v):
+            raise V2Stop("invalid", "%s must be a WireGuard key: 44 characters of base64" % name, name)
+        return v
+    if t == "id":
+        if not isinstance(v, str) or V2_OBJECTS[f["of"]](call, v) is None:
+            raise V2Stop("invalid", "%s: there is no %s %s" % (name, f["of"], str(v)[:64]), name)
+        return v
+    if t in ("object", "list"):
+        rows = [v] if t == "object" else v
+        if not isinstance(rows, list) or any(not isinstance(x, dict) for x in rows) or not f.get("min", 0) <= len(rows) <= f.get("max", 1):
+            raise V2Stop("invalid", "%s must be an object" % name if t == "object" else "%s must be a list of %d to %d objects" % (name, f.get("min", 0), f["max"]), name)
+        out = []
+        for n, x in enumerate(rows):
+            at = name if t == "object" else "%s[%d]" % (name, n)
+            try:
+                out.append(_v2_fields(call, f["fields"], x))
+            except V2Stop as e:                          # named from the top: connections[0].server
+                raise V2Stop(e.code, "%s: %s" % (at, e.error), at + "." + e.field, e.reason)
+        return out[0] if t == "object" else out
     if t == "texts":
         if not isinstance(v, list) or len(v) > f["max"] or any(not isinstance(x, str) or len(x) > 512 for x in v):
             raise V2Stop("invalid", "%s must be a list of at most %d texts" % (name, f["max"]), name)
@@ -42141,7 +42229,7 @@ def _v2_field(call, name, f, v):
                 raise V2Stop("invalid", "%s: there is no %s %s" % (name, f["of"], x[:64]), name)
         return sorted(set(v))
     try:
-        return {"speed": _v2_speed_in, "volume": _v2_volume_in, "csqtt": _v2_csqtt_in}[t](v)
+        return {"speed": _v2_speed_in, "volume": _v2_volume_in, "csqtt": _v2_csqtt_in, "settings": _v2_settings_in}[t](v)
     except ValueError as e:
         raise V2Stop("invalid", str(e), name)
 
@@ -42169,6 +42257,114 @@ def _v2_query(call, spec, qs):
     return _v2_fields(call, spec, got)
 
 
+# ── what the nodes last reported
+
+def _in_net(a, net):
+    try:
+        return ipaddress.ip_address(a) in net
+    except ValueError:
+        return False
+
+
+def _v2_outside(host, snap):
+    """Whether an endpoint's address says where a device is: an address, and none of the node's own."""
+    try:
+        return not ipaddress.ip_address(host).is_loopback and host not in ((snap or {}).get("node_ips") or ())
+    except ValueError:
+        return False
+
+
+def _v2_kinds(deps, snap):
+    """What a new interface on this node could be: the create sheet's own question (js/iface.js, `turnHere`), by the API's names."""
+    if not snap:
+        return []
+    ps, dp = deps.get("panel_settings") or {}, _awg_datapath(snap)
+    on = ps.get("enabled_turn_forks")
+    on = set(on if isinstance(on, list) else PANEL_SETTINGS_DEFAULTS.get("enabled_turn_forks") or ())
+    out = ["wireguard"] + (["amneziawg"] if not dp.get("needed") or dp.get("ok") or dp.get("fallback") else [])
+    if ps.get("turn_enabled") is False or not snap.get("turn_manage") or snap.get("turn_capable") is False:
+        return out
+    lines = snap["csqtt_lines"] if isinstance(snap.get("csqtt_lines"), list) else [CSQTT_DEFAULT_LINE]
+    return (out + (["csqtt"] if _app_csqtt_fork(ps) and set(lines) & set(_csqtt_version_lines()) else [])
+            + (["wdtt"] if any((TURN_SERVERS.get(x) or {}).get("kind") == "wdtt" and x not in TURN_HIDDEN_FORKS for x in on) else [])
+            + (["mrtt"] if "mrtt" in on and "mrtt" not in TURN_HIDDEN_FORKS and "mrtt" in lines else []))
+
+
+class V2Reports:
+    """The nodes' last reports, as one call reads them: who is online, what has been applied. An interface's devices are indexed
+    the first time one of them is asked about, so a list costs one pass over the reports, never one a row.
+    ⚠️ THE TWIN OF reconcile.js: which server of a failover pair carries a device, what is online, when it was last seen. Held equal
+    by tests/control_api_selftest.py [13]. One difference, on purpose: a server not heard from says nothing of who is online."""
+
+    def __init__(self, deps, nodes, now):
+        self.nodes, self.now = nodes, now
+        self.snaps, self.seen = dict(deps.get("node_snaps") or {}), dict(deps.get("node_seen") or {})
+        self.stale = int(((deps.get("panel_settings") or {}).get("advanced") or {}).get("node_stale_ms") or 30000) / 1000
+        self.pairs, self._idx = failover_pairs(nodes), {}
+
+    def live(self, nid):
+        at = self.seen.get(nid)
+        return at is not None and nid in self.snaps and self.now - at <= self.stale
+
+    def iface(self, nid, ifn, kind):
+        """(that interface as node `nid` reports it, or None; its devices by key or password)."""
+        k = (nid, ifn, kind)
+        if k not in self._idx:
+            snap = self.snaps.get(nid) if isinstance(self.snaps.get(nid), dict) else {}
+            if is_keyless_kind(kind):
+                row = next((r for r in snap.get(kind) or () if isinstance(r, dict) and r.get("iface") == ifn), None)
+                by = (row or {}).get("passwords")
+                by = by if isinstance(by, dict) else {}
+            else:
+                row = (snap.get("interfaces") or {}).get(ifn)
+                by = {q.get("public_key"): q for q in (row or {}).get("peers") or () if isinstance(q, dict)}
+            self._idx[k] = (row if isinstance(row, dict) else None, by)
+        return self._idx[k]
+
+    def members(self, t):
+        b = self.pairs.get(t.get("node"))
+        return (t.get("node"), b) if b else (t.get("node"),)
+
+    def link(self, p, t, away):
+        """(online, last seen or None, what the serving node reports of it or None, applied) of one connection. `away`: the device
+        is blocked, past its end or over its volume, so «applied» means gone."""
+        kind = t.get("type") or "wg"
+        key = p.get(kind + "_password") if is_keyless_kind(kind) else p.get("pubkey")
+        ms = self.members(t)
+        got = {n: self.iface(n, t.get("iface"), kind) for n in ms}
+        rows = {n: got[n][1].get(key) if key else None for n in ms}
+        rows = {n: r if isinstance(r, dict) else None for n, r in rows.items()}
+        on = {n: bool(rows[n] and rows[n].get("online")) and self.live(n) for n in ms}
+        up = lambda n: self.live(n) and got[n][0] is not None and (got[n][0].get("active") in (None, "active") if is_keyless_kind(kind) else not got[n][0].get("down"))
+        by = ms[0] if len(ms) == 1 else next((n for n in ms if on[n]), None) or next((n for n in ms if up(n)), ms[0])
+        at = []
+        for n in ms:                                     # an age is the node's own measure; it counts from when its report came in
+            r, came = rows[n] or {}, self.seen.get(n)
+            a = next((x for x in (r.get("handshake_age"), r.get("seen_age")) if isinstance(x, (int, float)) and not isinstance(x, bool) and x >= 0), None)
+            if a is None and on[n]:
+                a = 0
+            if a is not None and came is not None:
+                at.append(int(came - a))
+
+        def has(n):                                      # does node `n` let this device in? None: it does not say
+            inst, r = got[n][0], rows[n]
+            if inst is None:
+                return None
+            if not is_keyless_kind(kind):
+                return bool(r) and str(r.get("allowed_ips") or "").split(",")[0].split("/")[0].strip() == (t.get("ip") or "")
+            if r is None:                                # an empty list is a store that was not read
+                return False if got[n][1] or inst.get("active") not in (None, "active") else None
+            exp = stored_int(r, "expires_at")
+            return not r.get("is_deactivated") and not (exp and exp <= self.now)
+        if not away:
+            applied = "server_offline" if not self.live(by) else "yes" if has(by) else "waiting"
+        elif any(self.live(n) and (has(n) is not False or (rows[n] is not None and not is_keyless_kind(kind))) for n in ms):
+            applied = "waiting"
+        else:
+            applied = "yes" if all(self.live(n) for n in ms) else "server_offline"
+        return on[by], max(at) if at else None, rows[by], applied
+
+
 # ── one call
 
 class V2Call:
@@ -42191,6 +42387,19 @@ class V2Call:
             raise V2Stop("unavailable", "the panel cannot read its users right now, try again in a moment")
         self._memo = {}
 
+    @property
+    def nodes(self):
+        return self.memo("nodes", lambda: nodes_load(self.deps["nodes_path"]))
+
+    @property
+    def reports(self):
+        return self.memo("reports", lambda: V2Reports(self.deps, self.nodes, self.now))
+
+    def here(self, nid):
+        """Whether this access may see node `nid`."""
+        only = _v2_nodes(self.rec)
+        return only is None or (nid in self.nodes and nid in only)
+
     def memo(self, key, make):
         if key not in self._memo:
             self._memo[key] = make()
@@ -42201,6 +42410,10 @@ class V2Call:
 
     def sees(self, r):
         return isinstance(r, dict) and (not self.rec.get("own") or self.own(r))
+
+    def sees_device(self, p):
+        """Its own device, or any device of its own user."""
+        return self.sees(p) or (isinstance(p, dict) and self.sees(self.roster["users"].get(p.get("user_id"))))
 
     def xid(self, r):
         return r["ext"].get("x") if self.own(r) else None    # another access's number is not this caller's to read
@@ -42231,6 +42444,8 @@ class V2Call:
         finally:
             _REQ.v2_ext = None
         obj = obj if isinstance(obj, dict) else {}
+        if obj.get("code") == "refused" and obj.get("fails"):    # peer targets' Deploy: why the first of its changes cannot be made
+            obj = {**obj["fails"][0], "error": "%s. Nothing was changed" % obj["fails"][0].get("error")}
         if not 200 <= st < 300:
             why = str(obj.get("code") or "")
             code = "confirm" if why.endswith("_move") else {400: "invalid", 404: "not_found", 503: "unavailable"}.get(st, "conflict")
@@ -42314,7 +42529,166 @@ class V2Call:
                 "tag": u.get("tag") or "", "state": st, "slowed": slowed, "expires_at": stored_int(u, "expiry") or None,
                 "created_at": stored_int(u, "created_at") or None, "speed_limit": _v2_speed_out(u.get("limits")),
                 "volume_limit": _v2_volume_out(u.get("volume")), "volume": self.user_volume(uid, u),
-                "groups": [g for g in self.groups_of(uid) if self.sees(gs[g])], "call_links": _user_links(u), "devices_count": len(self.devices_of(uid))}
+                "groups": [g for g in self.groups_of(uid) if self.sees(gs[g])], "call_links": _user_links(u), "devices_count": len(self.devices_of(uid)),
+                "devices": self.devices_of(uid), "online": self.user_online(uid)}
+
+    def user_online(self, uid):
+        ps = self.roster["peers"]
+        return any(self.online(ps[d]) for d in self.devices_of(uid))
+
+    def online(self, p):
+        return any(self.reports.link(p, t, False)[0] for t in p.get("targets") or () if isinstance(t, dict))
+
+    def device_state(self, pid, p):
+        """(state, slowed) — the device's own or its user's, the first that holds: blocked, expired, over_limit, active."""
+        uid = p.get("user_id")
+        u = self.roster["users"].get(uid)
+        st, slowed = self.user_state(uid, u) if isinstance(u, dict) else ("active", False)
+        hit = (self.device_volume(pid, p) or {}).get("reached")
+        exp = stored_int(p, "expiry")
+        own = "blocked" if p.get("disabled") else "expired" if exp and self.now >= exp else "over_limit" if hit == "blocked" else "active"
+        order = ("blocked", "expired", "over_limit", "active")
+        st = min(st, own, key=order.index)
+        return st, (slowed or hit == "slowed") and st != "over_limit"
+
+    def device_volume(self, pid, p):
+        return self.volume("peer", pid, p, lambda: [])
+
+    def kind(self, t):
+        """The API's name of a connection's kind: an MRTT server is a csqtt one of its own line."""
+        k = t.get("type") or self.ifaces(t.get("node")).get(t.get("iface")) or "wg"      # a record from before kinds were stored has none
+        rec = ((self.nodes.get(t.get("node")) or {}).get("csqtt") or {}).get(t.get("iface")) if k == "csqtt" else None
+        return "mrtt" if rec and _csqtt_line_of(rec) == "mrtt" else V2_KINDS.get(k, "wireguard")
+
+    def connection(self, p, t, away):
+        on, at, row, applied = self.reports.link(p, t, away)
+        row = row or {}
+        keyless = is_keyless_kind(t.get("type") or "wg")
+        frm = row.get("endpoint") if isinstance(row.get("endpoint"), str) else ""
+        host = frm.rsplit(":", 1)[0].strip("[]")         # a turn proxy brings its devices from the server itself: no word of where they are
+        if not _v2_outside(host, self.reports.snaps.get(t.get("node"))):
+            frm = ""
+        role = t.get("primary")
+        return {"server": t.get("node"), "interface": t.get("iface"), "kind": self.kind(t), "address": (row.get("ip") if keyless else t.get("ip")) or None,
+                "role": role if role in ("primary", "backup") else "primary" if role else None, "settings": None if keyless else _v2_settings_out(t.get("overrides")),
+                "speed_limit": _v2_speed_out(t.get("limits")), "online": on, "last_seen": at, "endpoint": frm or None, "applied": applied}
+
+    def phones(self, p):
+        """The phones bound to a csqtt device, each on the server that holds its place (a failover node holds its own)."""
+        out, pw = [], p.get("csqtt_password")
+        for t in p.get("targets") or ():
+            if not pw or not isinstance(t, dict) or t.get("type") != "csqtt":
+                continue
+            for n in self.reports.members(t):
+                row = self.reports.iface(n, t.get("iface"), "csqtt")[1].get(pw)
+                asked = _csqtt_unbinds_asked(n, t.get("iface"), pw)
+                for b in (row.get("bound") if isinstance(row, dict) else None) or ():
+                    if isinstance(b, list) and len(b) >= 2 and self.here(n):
+                        i = "%s@%s" % (b[0], b[1])
+                        out.append({"id": i, "server": n, "interface": t.get("iface"), "bound_at": stored_int({"x": b[1]}, "x") or None,
+                                    "last_seen": (stored_int({"x": b[2]}, "x") if len(b) > 2 else 0) or None, "freeing": i in asked})
+        return out
+
+    def device(self, pid, p):
+        st, slowed = self.device_state(pid, p)
+        ts = [t for t in p.get("targets") or () if isinstance(t, dict)]
+        u = self.roster["users"].get(p.get("user_id"))
+        links = [self.connection(p, t, st != "active") for t in ts]
+        seen = [x["last_seen"] for x in links if x["last_seen"]]
+        return {"id": pid, "external_id": self.xid(p), "own": self.own(p), "user": p["user_id"] if self.sees(u) else None, "title": p.get("title") or "",
+                "state": st, "slowed": slowed, "blocked": bool(p.get("disabled")), "expires_at": stored_int(p, "expiry") or None,
+                "created_at": stored_int(p, "created_at") or None, "speed_limit": _v2_speed_out(p.get("limits")), "volume_limit": _v2_volume_out(p.get("volume")),
+                "volume": self.device_volume(pid, p), "csqtt": _v2_csqtt_out(p), "online": any(x["online"] for x in links), "last_seen": max(seen) if seen else None,
+                "public_key": p.get("pubkey") or None, "connections": [x for x in links if self.here(x["server"])],
+                "other_connections": sum(1 for x in links if not self.here(x["server"])), "phones": self.phones(p)}
+
+    # servers and their interfaces
+    def ifaces(self, nid):
+        """{name: "wg" | "awg" | "wdtt" | "csqtt"} — every interface of a node that devices can be on: what it reports and what the
+        panel keeps for it, without the links between nodes and what is being deleted."""
+        def make():
+            c, snap = self.nodes.get(nid) or {}, self.reports.snaps.get(nid) or {}
+            keyless = {**{i: "wdtt" for i in c.get("wdtt") or {}}, **{i: "csqtt" for i in c.get("csqtt") or {}}}
+            rest = (set(c.get("ifaces") or {}) | set(c.get("create") or {}) | set(snap.get("interfaces") or {})) - set(keyless) - set(c.get("delete") or {})
+            pend = c.get("create") or {}
+            typ = lambda i: iface_type(self.reports.snaps, nid, i) if i in (snap.get("interfaces") or {}) else "wg" if ((pend.get(i) or {}).get("cmd") or ["awg"])[0] == "wg" else "awg"
+            return {**{i: typ(i) for i in sorted(rest) if not is_system_iface(self.deps, self.nodes, nid, i)}, **keyless}
+        return self.memo(("ifaces", nid), make)
+
+    def seats(self):
+        """{(node, interface): how many devices}"""
+        def make():
+            out = {}
+            for p in self.roster["peers"].values():
+                for k in {(t.get("node"), t.get("iface")) for t in (p.get("targets") or () if isinstance(p, dict) else ()) if isinstance(t, dict)}:
+                    out[k] = out.get(k, 0) + 1
+            return out
+        return self.memo("seats", make)
+
+    def iface_state(self, nid, ifn, kind):
+        """(creating | running | stopped | failed | unknown, the node's own sentence when it failed)"""
+        c, snap = self.nodes.get(nid) or {}, self.reports.snaps.get(nid) or {}
+        if not self.reports.live(nid):
+            return "unknown", None
+        row = self.reports.iface(nid, ifn, kind)[0]
+        errs = snap.get("cmd_errors")
+        err = str((errs.get(ifn) if isinstance(errs, dict) else "") or "")[:300]
+        if kind == "csqtt":
+            v = _app_server_view((c.get("csqtt") or {})[ifn], snap, ifn)
+            return {"starting": "creating"}.get(v["state"], v["state"]), v.get("reason")
+        if kind == "wdtt":
+            if ((c.get("wdtt") or {}).get(ifn) or {}).get("stopped"):
+                return "stopped", None
+            why = err or str((snap.get("fetch") or {}).get(ifn) or "")[:300]
+            return ("failed", why) if why else ("running" if (row or {}).get("active") == "active" else "creating", None)
+        if row is None:
+            return ("failed", err or "the server does not report it") if ifn not in (c.get("create") or {}) else ("failed", err) if err else ("creating", None)
+        return ("stopped", None) if row.get("stopped") else ("failed", str(row["down"])) if row.get("down") else ("running", None)
+
+    def load(self, nid):
+        h = (self.reports.snaps.get(nid) or {}).get("health")
+        h = _ext_health_pcts(h) if h and self.reports.live(nid) else {}
+        return {"cpu": h.get("cpu_percent"), "memory": h.get("mem_percent"), "disk": h.get("disk_percent")}
+
+    def interface(self, nid, ifn):
+        c, kind = self.nodes.get(nid) or {}, self.ifaces(nid)[ifn]
+        snap = self.reports.snaps.get(nid) or {}
+        row = self.reports.iface(nid, ifn, kind)[0] or {}
+        rec = (c.get(kind if is_keyless_kind(kind) else "ifaces") or {}).get(ifn) or {}
+        st, why = self.iface_state(nid, ifn, kind)
+        home = failover_rid(self.nodes, nid)             # a failover node serves its primary's devices
+        n = self.seats().get((home, ifn), 0)
+        if is_keyless_kind(kind):
+            net, port = rec.get("tun_addr" if kind == "csqtt" else "wg_addr"), _port_of(str(row.get("listen") or rec.get("listen") or ""))
+            cap = turn_run_cap(kind, rec, snap, ifn)
+            free = None if cap is None else max(0, cap - n)
+        else:
+            meta = row.get("meta") if isinstance(row.get("meta"), dict) else {}
+            net, port, free = meta.get("subnet"), meta.get("listen_port"), None
+        try:
+            net = ipaddress.ip_network(str(net), strict=False) if net else None
+        except ValueError:
+            net = None
+        if net is not None and not is_keyless_kind(kind) and net.version == 4:
+            used = addrs_used(self.reports.snaps, [nid], ifn, self.nodes)[0] or set()
+            free = max(0, max(1, net.num_addresses - 2) - sum(1 for a in used | self.memo("addrs", lambda: roster_addrs(self.roster)).get(ifn, set()) if _in_net(a, net)))
+        no = ("read_only" if home != nid else "server_offline" if st == "unknown" else "not_running" if st != "running" else
+              "full" if free is not None and not free else None)
+        return {"server": nid, "server_name": c.get("name") or nid, "name": ifn, "title": str(rec.get("title") or ""),
+                "kind": self.kind({"type": kind, "node": nid, "iface": ifn}), "state": st, "reason": why or None,
+                "port": _app_num(port) or None, "subnet": str(net) if net is not None else None, "free_addresses": free, "devices": n,
+                "accepts": no is None, "why_not": no, "load": self.load(nid)}
+
+    def server(self, nid, c):
+        snap, at = self.reports.snaps.get(nid) or {}, self.reports.seen.get(nid)
+        new, have = _update_target(), snap.get("noded_version")
+        return {"id": nid, "name": c.get("name") or nid, "state": "online" if self.reports.live(nid) else "never_seen" if at is None and not c.get("kind") else "offline",
+                "working": box_work(c, snap, at, self.memo("host", lambda: host_work(self.deps, self.now)), self.now) or None,
+                "last_seen": int(at) if at is not None else None, "version": have or None, "update_available": new if _ver_behind(have, new) else None,
+                "restart_recommended": reboot_of(snap) is not None, "load": self.load(nid), "kinds": _v2_kinds(self.deps, snap),
+                "address": c.get("endpoint_host") or None, "created_at": stored_int(c, "created") or None,
+                "failover_of": c.get("failover_of") or None if self.here(c.get("failover_of")) else None, "interfaces": len(self.ifaces(nid)),
+                "devices": sum(n for (x, _i), n in self.seats().items() if x == nid)}
 
     def group(self, gid, g):
         users = self.roster["users"]
@@ -42330,9 +42704,23 @@ def _v2_seen(records):
     return find
 
 
-V2_RECORDS = {"user": lambda r: r["users"], "group": roster_groups}
+def _v2_see_device(call, rid):
+    p = call.roster["peers"].get(rid)
+    return p if call.sees_device(p) else None
+
+
+def _v2_see_iface(call, rid):
+    """{interface} after {server}: of the device the path names, its connection there; else the interface itself."""
+    nid, p = call.obj.get("server_id"), call.obj.get("device")
+    if p is not None:
+        return next((t for t in p.get("targets") or () if isinstance(t, dict) and t.get("node") == nid and t.get("iface") == rid), None)
+    return {"name": rid} if nid and rid in call.ifaces(nid) else None
+
+
+V2_RECORDS = {"user": lambda r: r["users"], "group": roster_groups, "device": lambda r: r["peers"]}
 # {name} in a path, and an `ids` field: the record by its id when this access may see it, else None
-V2_OBJECTS = {k: _v2_seen(f) for k, f in V2_RECORDS.items()}
+V2_OBJECTS = {**{k: _v2_seen(f) for k, f in V2_RECORDS.items()}, "device": _v2_see_device,
+              "server": lambda call, rid: call.nodes.get(rid) if call.here(rid) else None, "interface": _v2_see_iface}
 
 
 def _v2_page(call, rows, show):
@@ -42377,6 +42765,8 @@ def _v2_users(c):
         if "expires_after" in q and stored_int(u, "expiry") < q["expires_after"]:
             continue
         if "state" in q and c.user_state(uid, u)[0] != q["state"]:
+            continue
+        if "online" in q and c.user_online(uid) != q["online"]:
             continue
         rows.append((stored_int(u, "created_at"), uid, u))
     return _v2_page(c, rows, c.user)
@@ -42444,8 +42834,8 @@ def _v2_user_renew(c):
     return 200, c.user(uid, c.roster["users"][uid])
 
 
-def _v2_user_usage(c):
-    uid, today = c.obj["user_id"], _ld_day(c.now)[0]
+def _v2_usage(c, kind, rid, volume):
+    today = _ld_day(c.now)[0]
     iso = lambda d: "%04d-%02d-%02d" % (d // 10000, d // 100 % 100, d % 100)
     a, b = c.q.get("from", iso(today // 100 * 100 + 1)), c.q.get("to", iso(today))
     for k, v in (("from", a), ("to", b)):
@@ -42457,7 +42847,7 @@ def _v2_user_usage(c):
             raise V2Stop("invalid", "%s must be a day, YYYY-MM-DD" % k, k)
     if not 0 <= (_ldt.date.fromisoformat(b) - _ldt.date.fromisoformat(a)).days < V2_USAGE_DAYS:
         raise V2Stop("invalid", "from must not be after to, and at most %d days are given at once" % V2_USAGE_DAYS, "from")
-    st, obj = LEDGER.api("/api/traffic-series", {"by": ["user"], "id": [uid], "range": ["custom"], "from": [a], "to": [b]})
+    st, obj = LEDGER.api("/api/traffic-series", {"by": [kind], "id": [rid], "range": ["custom"], "from": [a], "to": [b]})
     if st != 200:
         raise V2Stop("invalid" if st == 400 else "unavailable", str(obj.get("error") or "the traffic history could not be read"))
     days, by = {}, c.q.get("by", "day")
@@ -42470,7 +42860,11 @@ def _v2_user_usage(c):
         r[1] += rx
     return 200, {"from": a, "to": b, "by": by, "download": sum(r[0] for r in days.values()), "upload": sum(r[1] for r in days.values()),
                  "rows": [{"date": d, "download": r[0], "upload": r[1]} for d, r in sorted(days.items())],
-                 "volume": c.user_volume(uid, c.obj["user"])}
+                 "volume": volume}
+
+
+def _v2_user_usage(c):
+    return _v2_usage(c, "user", c.obj["user_id"], c.user_volume(c.obj["user_id"], c.obj["user"]))
 
 
 def _v2_groups(c):
@@ -42505,6 +42899,262 @@ def _v2_group_del(c):
     return 200, {"id": c.obj["group_id"], "deleted": True}
 
 
+# ── devices
+
+def _v2_devices(c):
+    """Every device, or a user's."""
+    q, of, ps = c.q, c.obj.get("user_id") or c.q.get("user"), c.roster["peers"]
+    text, rows = q.get("q", "").casefold(), []
+    for pid in c.devices_of(of) if of else ps:
+        p = ps[pid]
+        if not c.sees_device(p) or ("external_id" in q and c.xid(p) != q["external_id"]):
+            continue
+        ts = [t for t in p.get("targets") or () if isinstance(t, dict) and c.here(t.get("node"))]
+        if ("server" in q and not any(t.get("node") == q["server"] for t in ts)) or ("kind" in q and not any(c.kind(t) == q["kind"] for t in ts)):
+            continue
+        if text and not any(text in str(x or "").casefold() for x in (p.get("title"), c.xid(p))):
+            continue
+        if ("state" in q and c.device_state(pid, p)[0] != q["state"]) or ("online" in q and c.online(p) != q["online"]):
+            continue
+        rows.append((stored_int(p, "created_at"), pid, p))
+    return _v2_page(c, rows, c.device)
+
+
+def _v2_device(c, pid=None):
+    pid = pid or c.obj["device_id"]
+    return 200, c.device(pid, c.roster["peers"][pid])
+
+
+def _v2_address(c, nid, ifn, want):
+    """The address of a new or moved WireGuard connection: the one asked for, when it is free there, or the lowest free one."""
+    snaps, field = c.reports.snaps, "address"
+    if not want:
+        got = panel_next_ip(snaps, c.roster, [nid], ifn, c.nodes)
+        if not got.get("ok"):
+            raise V2Stop("conflict", "no address can be given on %s: %s" % (ifn, got.get("error")), field, {"offline": "no_report", "bad_request": "no_report"}.get(got.get("code"), got.get("code") or "no_report"))
+        return got["data"]["next_ip"].split("/")[0]
+    used, net = addrs_used(snaps, [nid], ifn, c.nodes)
+    if used is None or not net:
+        raise V2Stop("conflict", "the server has not reported %s yet, so its addresses are not known" % ifn, field, "no_report")
+    try:
+        ip, net = ipaddress.ip_address(want), ipaddress.ip_network(net, strict=False)
+    except ValueError:
+        raise V2Stop("invalid", "address must be one IP address, such as 10.8.0.5", field)
+    if ip not in net or (net.num_addresses > 2 and ip in (net.network_address, net.broadcast_address)):
+        raise V2Stop("invalid", "address must be inside %s" % net, field)
+    if str(ip) in used or any(t.get("node") == nid and t.get("iface") == ifn and (t.get("ip") or "").split("/")[0] == str(ip)
+                              for p in c.roster["peers"].values() for t in p.get("targets") or () if isinstance(t, dict)):
+        raise V2Stop("conflict", "%s is already used on %s" % (ip, ifn), field, "exists")
+    return str(ip)
+
+
+def _v2_target(c, x):
+    """A connection as the panel's doors take it, out of {server, interface, address?, role?, settings?}."""
+    nid, ifn = x["server"], x["interface"]
+    kind = c.ifaces(nid).get(ifn)
+    if kind is None:
+        raise V2Stop("invalid", "interface: there is no interface %s on this server" % ifn[:64], "interface")
+    keyless = is_keyless_kind(kind)
+    for k in ("address", "settings") if keyless else ():
+        if x.get(k):
+            raise V2Stop("invalid", "%s: %s gives the address and the settings itself" % (k, ifn), k)
+    return {"node": nid, "iface": ifn, "type": kind, "ip": "" if keyless else _v2_address(c, nid, ifn, x.get("address")),
+            **({"primary": x["role"]} if x.get("role") else {}), **({"overrides": x["settings"]} if x.get("settings") else {})}
+
+
+def _v2_keys(c, needed):
+    """The caller's own public key, as the doors take it. ⚠️ Keys made by the panel, and a config's text, are card B's."""
+    k = c.b.get("keys")
+    if needed and not k:
+        raise V2Stop("invalid", "keys is required for a WireGuard or AmneziaWG connection: the public key your program made", "keys")
+    if k and not needed:
+        raise V2Stop("invalid", "keys: nothing here takes a WireGuard key", "keys")
+    return {"pubkey": k["public"], **({"psk": k["preshared"]} if k.get("preshared") else {})} if k else {}
+
+
+def _v2_all_here(c, p):
+    """What ends a connection must not reach a node this access may not touch."""
+    if any(not c.here(t.get("node")) for t in p.get("targets") or () if isinstance(t, dict)):
+        raise V2Stop("no_access", "this device has connections on nodes this access may not touch")
+
+
+def _v2_device_add(c):
+    b = c.b
+    ts = []
+    for n, x in enumerate(b["connections"]):
+        try:
+            ts.append(_v2_target(c, x))
+        except V2Stop as e:
+            raise V2Stop(e.code, e.error, "connections[%d].%s" % (n, e.field), e.reason)
+    d = c.door("/api/peers/create", {"user_id": c.obj["user_id"], "title": b.get("title") or "", "targets": ts,
+                                     **_v2_keys(c, any(not is_keyless_kind(t["type"]) for t in ts)), **{k: b[f] for k, f in _V2_DOOR_FIELD.items() if f in b}, **b.get("csqtt", {})},
+               c.ext(c.roster["peers"]))
+    return 201, c.device(d["id"], c.roster["peers"][d["id"]])
+
+
+def _v2_device_set(c):
+    """Only what differs is sent to the door, so the same PATCH again writes nothing."""
+    pid, p, b = c.obj["device_id"], c.obj["device"], c.b
+    have = {"title": p.get("title") or "", "expiry": stored_int(p, "expiry"), "limits": limits_clean(p.get("limits"))[0], "volume": volume_clean(p.get("volume"))[0],
+            **dict.fromkeys(_V2_CSQTT.values()), **csqtt_caps_of(p)}
+    want = {**{k: b[f] for k, f in (("title", "title"), *_V2_DOOR_FIELD.items()) if f in b}, **b.get("csqtt", {})}
+    body = {k: v for k, v in want.items() if v != have[k]}
+    was, to = p.get("user_id") or "", b.get("user", p.get("user_id") or "")
+    if to != was:
+        if was and to:
+            raise V2Stop("conflict", "this device is a user's: take it from them first (user: null, its config stops), then give it to another", "user", "assigned")
+        if was:
+            _v2_all_here(c, p)
+        else:
+            body["user_id"] = to
+    ext = c.ext(c.roster["peers"], pid)
+    if body or (ext and ext != p.get("ext")):
+        c.door("/api/peers/update", {**body, "peer_id": pid}, ext)
+    if was and not to:                                   # last: it cannot be refused any more, and it ends the config
+        c.door("/api/peers/unassign", {"peer_id": pid})
+    return _v2_device(c)
+
+
+def _v2_device_del(c):
+    _v2_all_here(c, c.obj["device"])
+    c.door("/api/peers/delete", {"peer_id": c.obj["device_id"], "assigned": True})
+    return 200, {"id": c.obj["device_id"], "deleted": True}
+
+
+def _v2_device_block(c):
+    c.door("/api/peers/block", {"peer_id": c.obj["device_id"]})
+    return _v2_device(c)
+
+
+def _v2_device_unblock(c):
+    c.door("/api/peers/unblock", {"peer_id": c.obj["device_id"]})
+    return _v2_device(c)
+
+
+def _v2_device_reissue(c):
+    """New keys and passwords: everything given out before stops. The key first: only that one can be refused."""
+    pid, p = c.obj["device_id"], c.obj["device"]
+    _v2_all_here(c, p)
+    keyed = any(not is_keyless_kind(t.get("type") or "wg") for t in p.get("targets") or () if isinstance(t, dict))
+    keys = _v2_keys(c, keyed)
+    if keys.get("pubkey") == p.get("pubkey") and keyed:
+        raise V2Stop("invalid", "keys.public is the key this device has: make a new one", "keys.public")
+    if keyed:
+        c.door("/api/peers/rekey", {"peer_id": pid, "user_id": p.get("user_id") or "", **keys})
+    for kind in ("csqtt", "wdtt"):
+        if p.get(kind + "_password"):
+            c.door("/api/%s-peer/rotate" % kind, {"peer_id": pid})
+    return _v2_device(c)
+
+
+def _v2_device_forget(c):
+    """Free the places of phones bound to a csqtt device: one, or all. ⚠️ Never «all» because something was left out."""
+    b = c.b
+    if ("all" in b) == ("phone" in b) or b.get("all") is False:
+        raise V2Stop("invalid", 'send {"all": true} or {"phone": "<id>"}, one of the two', "phone" if "phone" in b else "all")
+    ph = [x for x in c.phones(c.obj["device"]) if b.get("all") or x["id"] == b["phone"]]
+    if not ph and "phone" in b:
+        raise V2Stop("conflict", "this phone is not bound to the device any more", "phone", "not_bound")
+    asked, no, ask = 0, {}, {}
+    for x in ph:                                         # all: one door call a server, which takes every place it reports
+        dev, at = x["id"].rsplit("@", 1)
+        ask.setdefault((x["server"], x["interface"]), []).append({"all": True} if b.get("all") else {"device": dev, "bound_at": at})
+    for (nid, ifn), xs in ask.items():
+        try:
+            c.door("/api/csqtt-peer/unbind", {"peer_id": c.obj["device_id"], "node": nid, "iface": ifn, **xs[0]})
+            asked += len(xs)
+        except V2Stop as e:
+            no[(nid, ifn)] = e
+    if no and not asked:
+        raise next(iter(no.values()))
+    return 200, {"asked": asked, "refused": [{"server": s, "interface": i, "reason": e.reason, "error": e.error} for (s, i), e in no.items()]}
+
+
+def _v2_device_usage(c):
+    return _v2_usage(c, "peer", c.obj["device_id"], c.device_volume(c.obj["device_id"], c.obj["device"]))
+
+
+def _v2_link_add(c):
+    pid, p, b = c.obj["device_id"], c.obj["device"], c.b
+    t = next((t for t in p.get("targets") or () if isinstance(t, dict) and (t.get("node"), t.get("iface")) == (b["server"], b["interface"])), None)
+    if t is not None:
+        same = {"address": (t.get("ip") or ""), "role": c.connection(p, t, False)["role"] or "", "settings": clean_overrides(t.get("overrides"))}
+        if all(b[k] == v for k, v in same.items() if k in b):
+            return _v2_device(c)                         # the same again: an answer that was lost
+        raise V2Stop("conflict", "the device already has a connection there: change it with PATCH", "interface", "exists")
+    t = _v2_target(c, b)
+    keyed = not is_keyless_kind(t["type"])
+    c.door("/api/peers/add-target", {"peer_id": pid, "target": t, **_v2_keys(c, keyed and not p.get("pubkey"))})
+    return _v2_device(c)
+
+
+def _v2_link_set(c):
+    """Change a connection, or move it: another `server` or `interface` takes the place of this one, whole or not at all."""
+    pid, p, t, b = c.obj["device_id"], c.obj["device"], c.obj["interface"], c.b
+    nid, ifn = c.obj["server_id"], c.obj["interface_id"]
+    to = {"server": b.get("server", nid), "interface": b.get("interface", ifn)}
+    keyless = is_keyless_kind(t.get("type") or "wg")
+    moves = (to["server"], to["interface"]) != (nid, ifn)
+    keys = _v2_keys(c, moves and not p.get("pubkey") and not is_keyless_kind(c.ifaces(to["server"]).get(to["interface"]) or "csqtt"))     # its first WireGuard one
+    role = (t["primary"] if t.get("primary") in ("primary", "backup") else "primary") if t.get("primary") else ""
+    if moves:
+        kept = {"role": role, **({} if is_keyless_kind(c.ifaces(to["server"]).get(to["interface"]) or "") else {"settings": clean_overrides(t.get("overrides"))})}
+        new = _v2_target(c, {**kept, **{k: b[k] for k in ("address", "role", "settings") if k in b}, **to})
+        c.door("/api/peers/targets", {"peer_id": pid, "base": [{"node": x["node"], "iface": x["iface"]} for x in p["targets"]], "add": [new],
+                                      "remove": [{"node": nid, "iface": ifn}], **keys})
+        lim = b.get("speed_limit", limits_clean(t.get("limits"))[0])
+        if lim:                                          # a limit is that door's alone; it is checked already
+            c.door("/api/peers/update-target", {"peer_id": pid, "node": to["server"], "iface": to["interface"], "limits": lim})
+        return _v2_device(c)
+    for k in ("address", "settings") if keyless else ():
+        if b.get(k):
+            raise V2Stop("invalid", "%s: %s gives the address and the settings itself" % (k, ifn), k)
+    body = {}
+    if b.get("address") and b["address"] != (t.get("ip") or ""):
+        body["ip"] = _v2_address(c, nid, ifn, b["address"])
+    if "settings" in b and not keyless and b["settings"] != clean_overrides(t.get("overrides")):
+        body["overrides"] = b["settings"]
+    if "speed_limit" in b and b["speed_limit"] != limits_clean(t.get("limits"))[0]:
+        body["limits"] = b["speed_limit"]
+    if body:
+        c.door("/api/peers/update-target", {"peer_id": pid, "node": nid, "iface": ifn, **body})
+    if b.get("role", role) != role:
+        c.door("/api/peers/set-role", {"peer_id": pid, "node": nid, "iface": ifn, "role": b["role"]})
+    return _v2_device(c)
+
+
+def _v2_link_del(c):
+    c.door("/api/peers/remove-target", {"peer_id": c.obj["device_id"], "node": c.obj["server_id"], "iface": c.obj["interface_id"]})
+    return _v2_device(c)
+
+
+# ── servers and interfaces: read only until card C
+
+def _v2_servers(c):
+    return _v2_page(c, [(stored_int(n, "created"), i, n) for i, n in c.nodes.items() if c.here(i)], c.server)
+
+
+def _v2_server(c):
+    return 200, c.server(c.obj["server_id"], c.obj["server"])
+
+
+def _v2_interfaces(c):
+    """One server's, or everybody's."""
+    q, rows = c.q, []
+    for nid in [c.obj["server_id"]] if "server_id" in c.obj else [n for n in c.nodes if c.here(n)]:
+        for i, k in c.ifaces(nid).items():
+            if "kind" in q and c.kind({"type": k, "node": nid, "iface": i}) != q["kind"]:
+                continue
+            if "accepts" in q and c.interface(nid, i)["accepts"] != q["accepts"]:
+                continue
+            rows.append((0, nid + "/" + i, None))
+    return _v2_page(c, rows, lambda i, _r: c.interface(*i.split("/", 1)))
+
+
+def _v2_interface(c):
+    return 200, c.interface(c.obj["server_id"], c.obj["interface_id"])
+
+
 # ── THE TABLE ──
 _V2_XID = {"t": "str", "max": 128, "null": True, "clear": "", "doc": "your own number for it, unique within this access"}
 _V2_NAME = {"t": "str", "min": 1, "max": 200}
@@ -42521,6 +43171,19 @@ _V2_GROUP = {"name": {"t": "str", "min": 1, "max": GROUP_NAME_MAX}, "external_id
 _V2_LIST = {"limit": {"t": "int", "min": 1, "max": V2_PAGE_MAX, "doc": "rows on a page, %d when left out" % V2_PAGE},
             "cursor": {"t": "str", "max": 300, "doc": "`next` of the page before"}}
 _V2_FIND = {"t": "str", "min": 1, "max": 128, "doc": "your own number, whole"}
+_V2_DAYS = {"from": {"t": "str", "max": 10, "doc": "YYYY-MM-DD, the 1st of this month when left out"}, "to": {"t": "str", "max": 10, "doc": "YYYY-MM-DD, today when left out"},
+            "by": {"t": "enum", "of": ("day", "month")}}
+_V2_ON = {"t": "bool", "doc": "true: online now; false: not"}
+_V2_KEYS = {"t": "object", "doc": "WireGuard and AmneziaWG only: the public key of a pair your program made, and a pre-shared key if it has one", "fields": {
+    "public": {"t": "key", "need": True}, "preshared": {"t": "key"}}}
+_V2_ROLE = {"t": "enum", "of": ("primary", "backup"), "null": True, "clear": "", "doc": "the mark the user sees, and the order of their connections"}
+_V2_LINK = {"server": {"t": "id", "of": "server"}, "interface": {"t": "str", "min": 1, "max": 64, "doc": "its name on that server"},
+            "address": {"t": "str", "min": 1, "max": 64, "doc": "WireGuard and AmneziaWG: a free address of the interface; left out, the panel gives one"},
+            "role": _V2_ROLE, "settings": {"t": "settings", "null": True, "clear": {}, "doc": "WireGuard and AmneziaWG: what the config says instead of the interface, given whole; null = nothing"}}
+_V2_DEVICE = {"title": {"t": "str", "max": 64, "null": True, "clear": ""}, "external_id": _V2_XID, "expires_at": _V2_EXP, **_V2_LIM, "csqtt": _V2_CSQ}
+_V2_KIND = {"t": "enum", "of": tuple(V2_KINDS.values())}
+_V2_DEVS = {"server": {"t": "id", "of": "server"}, "kind": _V2_KIND, "state": {"t": "enum", "of": V2_STATES}, "online": _V2_ON, "external_id": _V2_FIND,
+            "q": {"t": "str", "max": 200, "doc": "in the title or external_id"}, **_V2_LIST}
 
 
 def _v2_need(f, *names):
@@ -42533,7 +43196,7 @@ V2_ROUTES = (
     ("GET", "openapi.json", "", "read", lambda c: (200, _v2_openapi()), {"gives": "raw"}, "This list for programs, OpenAPI 3.1"),
     ("GET", "users", "people", "read", _v2_users, {"gives": "[User]", "query": {
         "q": {"t": "str", "max": 200, "doc": "in the name, tag, note or external_id"}, "external_id": _V2_FIND,
-        "group": {"t": "str", "min": 1, "max": 64, "doc": "a group's id"}, "state": {"t": "enum", "of": ("active", "blocked", "expired", "over_limit")},
+        "group": {"t": "str", "min": 1, "max": 64, "doc": "a group's id"}, "state": {"t": "enum", "of": V2_STATES}, "online": _V2_ON,
         "expires_before": {"t": "int", "min": 1, "max": V2_TIME_MAX, "doc": "an end date before this moment, epoch seconds"},
         "expires_after": {"t": "int", "min": 1, "max": V2_TIME_MAX, "doc": "an end date at this moment or later, epoch seconds"}, **_V2_LIST}}, "Users, a page at a time"),
     ("POST", "users", "people", "change", _v2_user_add, {"gives": "User", "made": "user", "body": _v2_need(_V2_USER, "name")},
@@ -42546,9 +43209,7 @@ V2_ROUTES = (
     ("POST", "users/{user}/unblock", "people", "change", _v2_user_unblock, {"gives": "User"}, "Lets a blocked user back"),
     ("POST", "users/{user}/renew", "people", "change", _v2_user_renew, {"gives": "User", "body": _v2_need({"expires_at": _V2_EXP}, "expires_at")},
      "A later end date, and the volume counted anew from now"),
-    ("GET", "users/{user}/usage", "people", "read", _v2_user_usage, {"gives": "Usage", "query": {
-        "from": {"t": "str", "max": 10, "doc": "YYYY-MM-DD, the 1st of this month when left out"}, "to": {"t": "str", "max": 10, "doc": "YYYY-MM-DD, today when left out"},
-        "by": {"t": "enum", "of": ("day", "month")}}}, "Traffic by day or month, and against the limit"),
+    ("GET", "users/{user}/usage", "people", "read", _v2_user_usage, {"gives": "Usage", "query": _V2_DAYS}, "Traffic by day or month, and against the limit"),
     ("GET", "groups", "people", "read", _v2_groups, {"gives": "[Group]", "query": {"external_id": _V2_FIND, **_V2_LIST}}, "Groups, a page at a time"),
     ("POST", "groups", "people", "change", _v2_group_add, {"gives": "Group", "made": "group", "body": {
         **_v2_need(_V2_GROUP, "name"), "members": {"t": "ids", "of": "user"}}}, "A new group; a known external_id answers the group it already has"),
@@ -42557,18 +43218,45 @@ V2_ROUTES = (
         **_V2_GROUP, "add": {"t": "ids", "of": "user", "doc": "users to put in"}, "remove": {"t": "ids", "of": "user", "gone": True, "doc": "users to take out"}, "confirm": _V2_YES}},
      "Changes only what is sent"),
     ("DELETE", "groups/{group}", "people", "change", _v2_group_del, {"gives": "Deleted", "query": {"confirm": _V2_YES}}, "Deletes a group; its users stay"),
+    ("GET", "devices", "people", "read", _v2_devices, {"gives": "[Device]", "query": {"user": {"t": "id", "of": "user"}, **_V2_DEVS}}, "Devices, a page at a time"),
+    ("GET", "users/{user}/devices", "people", "read", _v2_devices, {"gives": "[Device]", "query": _V2_DEVS}, "A user's devices"),
+    ("POST", "users/{user}/devices", "people", "change", _v2_device_add, {"gives": "Device", "made": "device", "body": {**_V2_DEVICE, "keys": _V2_KEYS,
+        "connections": {"t": "list", "min": 1, "max": 64, "need": True, "fields": _v2_need(_V2_LINK, "server", "interface")}}},
+     "A new device of a user; a known external_id answers the device it already has"),
+    ("GET", "devices/{device}", "people", "read", _v2_device, {"gives": "Device"}, "One device"),
+    ("PATCH", "devices/{device}", "people", "change", _v2_device_set, {"gives": "Device", "body": {**_V2_DEVICE, "user": {
+        "t": "id", "of": "user", "null": True, "clear": "", "doc": "null takes the device from its user and ends its config; a device nobody has is given to this user"}}}, "Changes only what is sent"),
+    ("DELETE", "devices/{device}", "people", "change", _v2_device_del, {"gives": "Deleted"}, "Deletes a device"),
+    ("POST", "devices/{device}/block", "people", "change", _v2_device_block, {"gives": "Device"}, "Cuts the device off; nothing of it changes"),
+    ("POST", "devices/{device}/unblock", "people", "change", _v2_device_unblock, {"gives": "Device"}, "Lets a blocked device back"),
+    ("POST", "devices/{device}/reissue", "people", "change", _v2_device_reissue, {"gives": "Device", "body": {"keys": _V2_KEYS}}, "New keys and passwords; everything given out before stops"),
+    ("POST", "devices/{device}/forget-phones", "people", "change", _v2_device_forget, {"gives": "Forgotten", "body": {
+        "all": {"t": "bool", "doc": "true: every phone"}, "phone": {"t": "str", "min": 1, "max": 200, "doc": "one phone, its id"}}}, "csqtt: frees the places of bound phones, one or all"),
+    ("GET", "devices/{device}/usage", "people", "read", _v2_device_usage, {"gives": "Usage", "query": _V2_DAYS}, "Traffic by day or month, and against the limit"),
+    ("POST", "devices/{device}/connections", "people", "change", _v2_link_add, {"gives": "Device", "body": {**_v2_need(_V2_LINK, "server", "interface"), "keys": _V2_KEYS}}, "One more connection"),
+    ("PATCH", "devices/{device}/connections/{server}/{interface}", "people", "change", _v2_link_set, {"gives": "Device", "body": {
+        **_V2_LINK, "speed_limit": _V2_LIM["speed_limit"], "keys": _V2_KEYS}}, "Changes a connection; another server or interface moves it there"),
+    ("DELETE", "devices/{device}/connections/{server}/{interface}", "people", "change", _v2_link_del, {"gives": "Device"}, "Removes a connection; the last one goes only with the device"),
+    ("GET", "servers", "servers", "read", _v2_servers, {"gives": "[Server]", "query": _V2_LIST}, "Servers, a page at a time"),
+    ("GET", "servers/{server}", "servers", "read", _v2_server, {"gives": "Server"}, "One server"),
+    ("GET", "servers/{server}/interfaces", "servers", "read", _v2_interfaces, {"gives": "[Interface]", "query": _V2_LIST}, "A server's interfaces"),
+    ("GET", "servers/{server}/interfaces/{interface}", "servers", "read", _v2_interface, {"gives": "Interface"}, "One interface"),
+    ("GET", "interfaces", "servers", "read", _v2_interfaces, {"gives": "[Interface]", "query": {"kind": _V2_KIND, "accepts": {
+        "t": "bool", "doc": "true: a device made there now would work"}, **_V2_LIST}}, "The interfaces of every server: where there is room"),
 )
 
 
 def _v2_table(rows):
     """{method: [(compiled path, row)]}; a row that leaves a check out stops the panel's start."""
     out = {}
+    flat = lambda spec: [g for f in spec.values() for g in (f, *flat(f.get("fields") or {}))]
     for row in rows:
         m, path, area, level, fn, more, line = row
         names = re.findall(r"\{(\w+)\}", path)
         if m not in ("GET", "POST", "PUT", "PATCH", "DELETE") or area not in ("",) + V2_AREAS or level not in ("read", "change") or not callable(fn) or not line \
                 or (m == "GET") != (level == "read") or (not area and level != "read") or any(n not in V2_OBJECTS for n in names) \
-                or any(f["t"] == "ids" and f["of"] not in V2_OBJECTS for k in ("body", "query") for f in (more.get(k) or {}).values()) \
+                or ("interface" in names and "server" not in names[:names.index("interface")]) \
+                or any(f["t"] in ("id", "ids") and f["of"] not in V2_OBJECTS for k in ("body", "query") for f in flat(more.get(k) or {})) \
                 or not more.get("gives") or more.get("made", "user") not in V2_RECORDS:
             raise SystemExit("control API: a bad row in V2_ROUTES: %s %s" % (m, path))
         out.setdefault(m, []).append((re.compile("/".join("([^/]+)" if x[:1] == "{" else re.escape(x) for x in path.split("/"))), names, row))
@@ -42662,9 +43350,28 @@ _V2_SCHEMAS = {
             "type": "object", "properties": {"id": {"type": "string"}, "name": {"type": "string"}}}}, "configs": {"type": "boolean"}}},
            "panel": {"type": "object", "properties": {"version": {"type": "string"}, "utc_offset": {"type": "integer"}}}},
     "User": {"id": "string", "external_id": "string?", "own": "boolean", "name": "string", "note": "string", "tag": "string",
-             "state": ("active", "blocked", "expired", "over_limit"), "slowed": "boolean", "expires_at": "integer?", "created_at": "integer?",
+             "state": V2_STATES, "slowed": "boolean", "expires_at": "integer?", "created_at": "integer?",
              "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?", "volume": "Volume?", "groups": "[string]", "call_links": "[string]",
-             "devices_count": "integer"},
+             "devices_count": "integer", "devices": "[string]", "online": "boolean"},
+    "Device": {"id": "string", "external_id": "string?", "own": "boolean", "user": "string?", "title": "string", "state": V2_STATES, "slowed": "boolean",
+               "blocked": "boolean", "expires_at": "integer?", "created_at": "integer?", "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?",
+               "volume": "Volume?", "csqtt": "Csqtt", "online": "boolean", "last_seen": "integer?", "public_key": "string?", "connections": "[Connection]",
+               "other_connections": "integer", "phones": "[Phone]"},
+    "Connection": {"server": "string", "interface": "string", "kind": tuple(V2_KINDS.values()), "address": "string?",
+                   "role": {"type": ["string", "null"], "enum": ["primary", "backup", None]}, "settings": "Settings?", "speed_limit": "SpeedLimit?",
+                   "online": "boolean", "last_seen": "integer?", "endpoint": "string?", "applied": ("yes", "waiting", "server_offline")},
+    "Settings": {"dns": "[string]", "mtu": {"type": "integer", "minimum": 576, "maximum": 9200}, "allowed_ips": "[string]",
+                 "keepalive": {"type": "integer", "minimum": 0, "maximum": 65535}},
+    "Phone": {"id": "string", "server": "string", "interface": "string", "bound_at": "integer?", "last_seen": "integer?", "freeing": "boolean"},
+    "Forgotten": {"asked": "integer", "refused": {"type": "array", "items": {"type": "object", "properties": {k: {"type": "string"} for k in ("server", "interface", "reason", "error")}}}},
+    "Load": {"cpu": "number?", "memory": "number?", "disk": "number?"},
+    "Server": {"id": "string", "name": "string", "state": ("online", "offline", "never_seen"), "working": "string?", "last_seen": "integer?", "version": "string?",
+               "update_available": "string?", "restart_recommended": "boolean", "load": "Load", "kinds": "[string]", "address": "string?", "created_at": "integer?",
+               "failover_of": "string?", "interfaces": "integer", "devices": "integer"},
+    "Interface": {"server": "string", "server_name": "string", "name": "string", "title": "string", "kind": tuple(V2_KINDS.values()),
+                  "state": ("creating", "running", "stopped", "failed", "unknown"), "reason": "string?", "port": "integer?", "subnet": "string?",
+                  "free_addresses": "integer?", "devices": "integer", "accepts": "boolean",
+                  "why_not": {"type": ["string", "null"], "enum": ["read_only", "server_offline", "not_running", "full", None]}, "load": "Load"},
     "Group": {"id": "string", "external_id": "string?", "own": "boolean", "name": "string", "members": "[string]",
               "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?", "volume": "Volume?", "csqtt": "Csqtt"},
     "Csqtt": {"streams": {"type": ["integer", "null"], "minimum": 3, "maximum": 100}, "connections": {"type": ["integer", "null"], "minimum": 1, "maximum": 100},
@@ -42695,13 +43402,21 @@ def _v2_schema(t):
     return {"$ref": "#/components/schemas/" + t} if t in _V2_SCHEMAS else {"type": t}
 
 
+def _v2_object_schema(fields):
+    return {"type": "object", "additionalProperties": False, "required": [k for k, f in fields.items() if f.get("need")],
+            "properties": {k: _v2_field_schema(f) for k, f in fields.items()}}
+
+
 def _v2_field_schema(f):
     t = f["t"]
     one = {"str": lambda: {"type": "string", "minLength": f.get("min", 0), "maxLength": f["max"]},
            "int": lambda: {"type": "integer", "minimum": f.get("min", 0), **({"maximum": f["max"]} if "max" in f else {})},
            "bool": lambda: {"type": "boolean"}, "enum": lambda: {"type": "string", "enum": list(f.get("of") or ())},
            "ids": lambda: {"type": "array", "items": {"type": "string"}}, "texts": lambda: {"type": "array", "items": {"type": "string"}, "maxItems": f["max"]},
-           "speed": lambda: _v2_schema("SpeedLimit"), "volume": lambda: _v2_schema("VolumeLimit"), "csqtt": lambda: _v2_schema("Csqtt")}[t]()
+           "id": lambda: {"type": "string"}, "key": lambda: {"type": "string", "pattern": _WG_KEY_RE.pattern},
+           "object": lambda: _v2_object_schema(f["fields"]),
+           "list": lambda: {"type": "array", "minItems": f.get("min", 0), "maxItems": f["max"], "items": _v2_object_schema(f["fields"])},
+           "speed": lambda: _v2_schema("SpeedLimit"), "volume": lambda: _v2_schema("VolumeLimit"), "settings": lambda: _v2_schema("Settings"), "csqtt": lambda: _v2_schema("Csqtt")}[t]()
     if f.get("null"):
         one = {**one, "type": [one["type"], "null"]} if "type" in one else {"anyOf": [one, {"type": "null"}]}
     return {**one, **({"description": f["doc"]} if f.get("doc") else {})}
@@ -42720,9 +43435,7 @@ def _v2_openapi():
             "x-access": {"area": area, "level": level} if area else None,
             "parameters": [{"name": n, "in": "path", "required": True, "schema": {"type": "string"}} for n in re.findall(r"\{(\w+)\}", path)]
             + [{"name": k, "in": "query", "schema": _v2_field_schema(f)} for k, f in (more.get("query") or {}).items()],
-            **({"requestBody": {"required": any(f.get("need") for f in body.values()), "content": {"application/json": {"schema": {
-                "type": "object", "additionalProperties": False, "required": [k for k, f in body.items() if f.get("need")],
-                "properties": {k: _v2_field_schema(f) for k, f in body.items()}}}}}} if body else {}),
+            **({"requestBody": {"required": any(f.get("need") for f in body.values()), "content": {"application/json": {"schema": _v2_object_schema(body)}}}} if body else {}),
             "responses": {"200": ok, **({"201": {**ok, "description": "Created"}} if more.get("made") else {}),
                           "default": {"description": "Refused", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Refusal"}}}}}}
         if not area:
@@ -46316,7 +47029,7 @@ class Handler(BaseHTTPRequestHandler):
             # asks the question that actually matters — is this the same peer, or a different one wearing
             # the same id?
             def _no_targets(rec):   # (the torrent port and its yields too: each panel gives its own — ours are kept below)
-                return {k: v for k, v in (rec or {}).items() if k not in ("targets", "p2p_port", "p2p_yield", "forwards")}
+                return {k: v for k, v in (rec or {}).items() if k not in ("targets", "p2p_port", "p2p_yield", "forwards", "ext")}
             clash = []
             for k, v in ((b.get("users") or {}) if isinstance(b.get("users"), dict) else {}).items():
                 cur_u = roster["users"].get(k)
@@ -46337,6 +47050,7 @@ class Handler(BaseHTTPRequestHandler):
             _had = set(roster["peers"])
             for pid, pr in sorted((b.get("peers") or {}).items()):
                 cur_p = roster["peers"].get(pid)
+                pr = _v2_arrived_device(roster, pid, pr)
                 if cur_p is None:
                     roster["peers"][pid] = pr
                 else:
