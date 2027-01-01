@@ -88,7 +88,7 @@ def call(method, path, body=None, token=None):
 
 stop, br, BAD = threading.Event(), None, []
 try:
-    for _ in range(150):
+    for _ in range(600):
         try:
             if call("GET", "/api/state")[0] == 200:
                 break

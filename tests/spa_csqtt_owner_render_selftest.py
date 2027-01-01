@@ -24,6 +24,7 @@ Run: python3 tests/spa_csqtt_owner_render_selftest.py    (0 = pass; SPA_SHOTS=<d
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"
+os.environ["SWG_PANEL_STATE_TTL"] = "0"      # a page opened right after a node's report or a save reads that, not a state up to 2 s old
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -118,7 +119,7 @@ def call(method, path, body=None, token=None):
 
 stop, br, BAD = threading.Event(), None, []
 try:
-    for _ in range(150):
+    for _ in range(600):
         try:
             if call("GET", "/api/state")[0] == 200:
                 break
