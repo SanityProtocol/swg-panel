@@ -14,6 +14,7 @@ Run: python3 tests/spa_csqtt_own_render_selftest.py    (0 = pass; SPA_SHOTS=<dir
 """
 import base64, http.client, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
 os.environ["SWG_NFT_CLI_ONLY"] = "1"
+os.environ["SWG_PANEL_STATE_TTL"] = "0"      # a page opened right after a node's report or a save reads that, not a state up to 2 s old
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -284,6 +285,7 @@ try:
     S["ifs"] = {"wg0": {"meta": {"public_key": base64.b64encode(os.urandom(32)).decode(), "listen_port": 51830, "endpoint": "203.0.113.7:51830", "address": "10.17.0.1/24", "subnet": "10.17.0.0/24"}, "peers": []}}; sync()
     TGT = "(n => { const r = [...document.querySelectorAll('.overlay.show .targetopt')].find(x => x.querySelector('.tp').textContent === n); if (!r) return false; r.querySelector('.topt-main').click(); return true; })(%s)"
     tab = app("en", (1280, 1750)); tab.ev(SENT); tab.ev("(async () => { const P = await %s('sheets-crud'); P.openCreatePeer({ user_id: %s }); return true; })()" % (MOD, json.dumps(uid))); settle(tab, 900)
+    until(lambda: "wg0" in tab.ev("[...document.querySelectorAll('.overlay.show .targetopt .tp')].map(x => x.textContent)"))
     got = [ev(tab, TGT, "csqtt1")]; settle(tab, 300); ev(tab, INP, ["Streams, at most", "2"]); settle(tab, 200); ev(tab, CLICK, "Create device"); settle(tab, 400); s = sheet(tab)
     got += [ev(tab, TGT, "csqtt1"), ev(tab, TGT, "wg0")]; settle(tab, 1200); s2 = sheet(tab); ev(tab, CLICK, "Create device"); ok = until(lambda: any("/create" in x for x in tab.ev("window.__sent"))); sent = [x for x in tab.ev("window.__sent") if "/create" in x]
     check("[4] a number typed for a connection that is unpicked again: not checked, and not sent", got == [True] * 3 and "a whole number from 3 to 100" in s and "Streams, at most" not in s2 and ok and "csqtt_" not in sent[0], (got, s[-400:], s2[-400:], sent)); done(tab)
