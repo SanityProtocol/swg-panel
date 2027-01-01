@@ -621,7 +621,7 @@ console.log(JSON.stringify(out));
           run == {"csqtt1": {"vk_calls": "server", "teams_links": [TE[0]], "dion_room": DJ + "r1", "prov": "dion"}}, run)
     src_sub = open(FILES["sub"], encoding="utf-8").read() if not MODE else open(os.path.join(TMP, "swg-sub"), encoding="utf-8").read()
     check("…through describe() into the csqtt target (`store`)", '"tstore": _running_store(snap),' in src_sub
-          and '"store": (nd.get("tstore") or {}).get(t.get("iface")) or {},' in src_sub)
+          and '"store": _store_for((nd.get("tstore") or {}).get(t.get("iface")) or {},' in src_sub)
 
     section("[11] make")
     ask = lambda **k: req("/api/calls/make", dict({"kind": "dion", "node": "n26", "iface": "csqtt1"}, **k))

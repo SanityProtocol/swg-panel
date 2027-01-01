@@ -316,9 +316,15 @@ whole time comes exactly once.
   own list, if it has any; sent, they are exactly the ones you send.
 - `own` says whether this access created the user. Another access's `external_id` is shown as `null`.
 
-A group has `id`, `external_id`, `own`, `name`, `members`, `speed_limit`, `volume_limit` and `volume`. Its volume is one amount shared by all
+A group has `id`, `external_id`, `own`, `name`, `members`, `speed_limit`, `volume_limit`, `volume` and `csqtt`. Its volume is one amount shared by all
 members, and so is its speed limit: all members together get that speed on each node. A member with a speed limit of their
 own has that one instead. To give every customer the same speed, set it on each user.
+
+`csqtt` is what the group gives its members' links on csqtt servers: `{"streams": 20, "connections": 2, "bind_phones": true}`. `streams`
+(3–100) is the most for each connection, `connections` (1–100) how many phones and computers may use one link at once, `bind_phones`
+whether a link works only on the devices that connected first. `null` means the group says nothing and the server decides. In a PATCH a
+key left out stays, `null` clears it, and `"csqtt": null` clears all three. What is set for a device itself comes first; of several groups
+the lowest number holds, and `true` before `false`. `bind_phones` takes effect on csqtt newer than 2.6.1.
 
 ### A month sold by a bot
 

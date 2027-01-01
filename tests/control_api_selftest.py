@@ -57,6 +57,8 @@ PLANTS = {
     "own-count": ("        return {**_v2_portable(u), **{k: v for k, v in roster[\"users\"][uid].items() if k in V2_USER_LOCAL}}\n", "        return u\n", "[6] two nodes of a renewed user"),
     "arrived": ("        frm = _vol_renewed(uid, time.time(), stored_int(frm, \"x\"))\n", "", "[6] a user from another panel"),
     "confirm": ('code = "confirm" if why.endswith("_move") else', 'code =', "[8] a change that moves calls"),
+    "csqtt-door": ('**c.b.get("csqtt", {})}', "}", "[5] csqtt: none at first"),
+    "csqtt-none": ('_V2_CSQ = {"t": "csqtt", "null": True, "clear": dict.fromkeys(_V2_CSQTT.values()),', '_V2_CSQ = {"t": "csqtt", "null": True, "clear": {},', "[5] …a wrong one is refused"),
     "xid-taken": ("        if x and self.find(records, x)[0] not in (None, rid):\n", "        if False:\n", "[4] an external_id of another"),
     "xid-foreign": ("any(r[\"id\"] == old.get(\"i\") for r in _v2_list(self.deps)):", "False:", "[4] a user another access made"),
     "ext-dropped": ('    for k in ("limits", "volume", "ext", "vol_from"):', '    for k in ("limits", "volume", "vol_from") + (("ext",) if "ext" in fields else ()):', "[4] a user changed in the panel"),
@@ -479,6 +481,14 @@ try:
     check("[5] a PATCH adds, removes and clears", st == 200 and o["data"]["members"] == ["hand"] and o["data"]["volume_limit"] is None and o["data"]["name"] == "Family" and o["data"]["external_id"] == "g1", (st, o))
     got = [A("POST", "groups", {"name": "Hand group"}), A("PATCH", "groups/" + g["id"], {"name": "Hand group"}), A("PATCH", "groups/" + g["id"], {"speed_limit": {"total": "x"}})]
     check("[5] a name that is taken, a bad limit: by its field", [(s, r.get("field")) for s, r in got] == [(400, "name"), (400, "name"), (400, "speed_limit")], got)
+    path = "groups/" + g["id"]; csq = lambda v: A("PATCH", path, {"csqtt": v}); none = dict.fromkeys(("streams", "connections", "bind_phones"))
+    got = [g["csqtt"]] + [csq(v)[1]["data"]["csqtt"] for v in ({"streams": 20, "connections": 2, "bind_phones": False}, {"connections": None}, {"bind_phones": True})]; kept = P.roster()["groups"][g["id"]]
+    check("[5] csqtt: none at first; each key for itself, null clears one", got == [none, {"streams": 20, "connections": 2, "bind_phones": False}, {"streams": 20, "connections": None, "bind_phones": False},
+          {"streams": 20, "connections": None, "bind_phones": True}] and (kept.get("csqtt_streams"), kept.get("csqtt_devices"), kept.get("csqtt_bind")) == (20, None, "on"), (got, kept))
+    bad = [csq(v) for v in ({"streams": 2}, {"bind_phones": "on"}, {"bind": True}, {}, [])]; named = A("PATCH", path, {"name": "Family"})[1]["data"]["csqtt"]
+    check("[5] …a wrong one is refused by its field, another save leaves them, null for all clears all", [(s, r.get("field")) for s, r in bad] == [(400, "csqtt")] * 5 and named["streams"] == 20 and csq(None)[1]["data"]["csqtt"] == none, (bad, named))
+    st, o = A("POST", "groups", {"name": "With csqtt", "csqtt": {"connections": 1, "bind_phones": True}})
+    check("[5] …and in a create", st == 201 and o["data"]["csqtt"] == {"streams": None, "connections": 1, "bind_phones": True} and A("DELETE", "groups/" + o["data"]["id"])[0] == 200, (st, o))
     P.admin("/api/groups/update", {"id": "gh", "add": [mine]})
     st, o = O("PATCH", "users/" + mine, {"groups": []})
     check("[5] a user's groups this access cannot see are not listed, and stay", st == 200 and o["data"]["groups"] == [] and mine in P.roster()["groups"]["gh"]["users"] and mine not in P.roster()["groups"][mg]["users"], (st, o))

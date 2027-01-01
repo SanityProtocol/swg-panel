@@ -31,7 +31,7 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "nag": ("[2]", "js/iface.js", 'useState("");\n  const isWdtt', 'useState("wdtt");\n  const isWdtt'),
     "unmanaged": ("[2]", "js/iface.js", "const forksOff = kind => turnHere && ", "const forksOff = kind => "),
     "entries": ("[3]", "js/turn.js", "    && (!guard || (cmap[en.cid] || {}).csqtt_guarded)", ""),
-    "card": ("[3]", "js/peer-ui.js", 'const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));   //', 'const ca = cardApp(csqttRunFork(rb), rb.line || "");   //'),
+    "card": ("[3]", "js/peer-ui.js", 'const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb, bindWord(peer, t.node, t.iface)));   //', 'const ca = cardApp(csqttRunFork(rb), rb.line || "");   //'),
     "either": ("[3]", "js/csqtt-guard.js", '"word" : st.ice_lock === true && st.dtls_only === true; };', '"word" : st.ice_lock === true || st.dtls_only === true; };'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""

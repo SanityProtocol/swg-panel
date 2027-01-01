@@ -540,12 +540,21 @@ def _running_store(snap):
             if x["store"].get("ice_lock") is True and x["store"].get("dtls_only") is True:
                 st["guard"] = True
             v = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(x.get("version") or ""))
-            if (v and tuple(int(n or 0) for n in v.groups()) >= (2, 6, 1)
-                    and (x["store"].get("strict_apps") is True or x["store"].get("bind_devices") is True)):
+            strict, bind = (bool(v) and tuple(int(n or 0) for n in v.groups()) >= (2, 6, 1) and x["store"].get(k) is True for k in ("strict_apps", "bind_devices"))
+            if csqtt_own_bind_build(x.get("version")) and type(snap.get("csqtt_owner")) is int and snap["csqtt_owner"] >= 2:
+                st["own"] = {o: "word" if strict or o == "on" else st.get("guard", False) for o in ("on", "off")}   # a device with its own word on binding (_store_for)
+            if strict or bind:
                 st["guard"] = "word"
             if st:
                 out[x["iface"]] = st
     return out
+
+
+def _store_for(store, bind):
+    """A server's `store` as one device's link carries it: with its own word on binding, or its group's, the apps offered are those."""
+    own = (store.get("own") or {}).get(bind)
+    store = {k: v for k, v in store.items() if k != "own" and (own is None or k != "guard")}
+    return {**store, "guard": own} if own else store
 
 
 # ── networks this user can reach (docs/NETWORKS-PLAN.md §18) ──
@@ -852,6 +861,44 @@ def _port_of(hostport):
         return None
 
 
+# ── a csqtt device's three values: its own, else its person's groups', else its server's (docs/STATE.md `csqtt_bind`) ─────
+# This block is the SAME TEXT in swg-panel-server and swg-sub (gate: tests/csqtt_group_caps_selftest.py): what a server is told of a
+# link and the apps its page offers are worked out by one rule. Its twin in the browser: js/csqtt-owner.js groupCaps.
+def csqtt_caps_of(rec):
+    """What a device or a group sets itself, each only when it is a value a door takes: streams, connections at once, binding."""
+    rec = rec if isinstance(rec, dict) else {}
+    out = {k: rec[k] for k, lo in (("csqtt_streams", 3), ("csqtt_devices", 1)) if type(rec.get(k)) is int and lo <= rec[k] <= 100}
+    if isinstance(rec.get("csqtt_bind"), str) and rec["csqtt_bind"] in ("on", "off"):
+        out["csqtt_bind"] = rec["csqtt_bind"]
+    return out
+
+
+def csqtt_group_caps(roster):
+    """{user id: what the person's groups set}, {} while no group sets any. Of several groups the strictest holds, as of their speed
+    limits: the lowest number, and binding on. (App routing's upper group is the order of one server's list; groups have none.)"""
+    groups, out = (roster or {}).get("groups"), {}
+    for g in groups.values() if isinstance(groups, dict) else ():
+        own = csqtt_caps_of(g)
+        for uid in (g.get("users") or ()) if own else ():
+            if isinstance(uid, str):
+                to = out.setdefault(uid, {})
+                for k, v in own.items():
+                    to[k] = v if k not in to else ("on" if "on" in (v, to[k]) else "off") if k == "csqtt_bind" else min(v, to[k])
+    return out
+
+
+def csqtt_caps(p, by_user):
+    """One device's: its own, else its person's groups'. What neither sets is the server's to say, and not here."""
+    uid = p.get("user_id")
+    return {**(by_user.get(uid) or {} if isinstance(uid, str) else {}), **csqtt_caps_of(p)}
+
+
+def csqtt_own_bind_build(ver):
+    """A csqtt build that binds a link by the link's own word: above 2.6.1. 2.6.1 has one switch for the whole server."""
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(ver or ""))
+    return bool(m) and tuple(int(x or 0) for x in m.groups()) > (2, 6, 1)
+
+
 # ── MRTT calls from the server: who has them, and the link's `sa` (docs/STATE.md `mrtt_srv`, `mrtt_calls`) ──────────────────
 # This block is the SAME TEXT in swg-panel-server and swg-sub (gate: tests/mrtt_calls_panel_selftest.py): the grant a node holds and
 # the link a phone gets are worked out by one rule, or the phone is refused with nothing to explain it.
@@ -1072,7 +1119,7 @@ def read_data(state, token):
     live = {pid: p for pid, p in (roster.get("peers") or {}).items()
             if isinstance(p, dict) and p.get("user_id") == uid}
     blobs = state.sub_blobs(uid)                        # per-user file — small, read fresh so a new peer shows at once
-    peers_out = []
+    peers_out, gcaps = [], csqtt_group_caps(roster)
     for pid, p in live.items():
         sec = (blobs.get(pid) or {}).get("sec")        # None until the admin browser provisions it
         tgts_in = p.get("targets") or []
@@ -1147,7 +1194,7 @@ def read_data(state, token):
                               "port": port,
                               "version": (nd.get("tver") or {}).get(t.get("iface")) or "",
                               "line": (nd.get("tline") or {}).get(t.get("iface")) or "",
-                              "store": (nd.get("tstore") or {}).get(t.get("iface")) or {},
+                              "store": _store_for((nd.get("tstore") or {}).get(t.get("iface")) or {}, csqtt_caps(p, gcaps).get("csqtt_bind")),
                               **({"sa": _sa} if _sa else {}),
                               "vk_hash": (p.get("vk_hash") or "").strip()},
                     "primary": _role_of(t),

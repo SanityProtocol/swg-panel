@@ -51,8 +51,8 @@ export const csqttGuardShown = row => !!row && csqttAtLeast26(row.version);
 /** Both protections on: such a server answers only apps with the check (catalog csqtt_guarded). With one of them off every app
  *  still gets in over the transport left (run on 2.6.0, docs/CSQTT-LEFTOVERS-1814-PLAN.md §0). "word" — a 2.6.1 server that takes
  *  only new apps or binds: only the apps that say what it asks for (catalog csqtt_word). */
-export const csqttGuarded = row => { const st = (row && row.store) || {};
-  return csqttAtLeast261(row && row.version) && (st.strict_apps === true || st.bind_devices === true) ? "word" : st.ice_lock === true && st.dtls_only === true; };
+export const csqttGuarded = (row, bind) => { const st = (row && row.store) || {};      // `bind`: the device's own word on binding (csqtt-owner.js bindWord)
+  return csqttAtLeast261(row && row.version) && (st.strict_apps === true || (bind ? bind === "on" : st.bind_devices === true)) ? "word" : st.ice_lock === true && st.dtls_only === true; };
 /** "2.6.1" → true from 2.6.1 on (the panel's _csqtt_owner_build). */
 export function csqttAtLeast261(ver) {
   const m = /^(\d+)\.(\d+)(?:\.(\d+))?/.exec(String(ver || ""));

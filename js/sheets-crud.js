@@ -15,7 +15,7 @@ import { nodeWork } from "./model.js";               // what a node is busy with
 import { WorkNote, workSays } from "./ui.js";
 import { NODE_COLOR_DEFAULT, NODE_CREATE_DEFAULT, toThemed } from "./theme.js";
 import { go } from "./router.js";
-import { useCsqttCaps, CsqttPeerCaps } from "./csqtt-owner.js";
+import { useCsqttCaps, CsqttPeerCaps, askBindShift, peerShift } from "./csqtt-owner.js";
 import { targetType, routerCapable, iTypeOf, kindOf, turnSeats, nodeStale, wdttOn, suggestIface, suggestSubnet, suggestPort,
          portHolder, portErrMsg, subnetFleetConflict, subnetServerAddr, cidrNet, ghostIface,
          turnProxiesFor, tgtXfer, tgtSeenAge, kindLabel, platformLabel, peerUncategorised, ifFieldLabel, foRoWhy, portsOf, tgtIps } from "./model.js";
@@ -428,9 +428,11 @@ export function CreatePeerSheet({ prefill }) {
   // TargetSettingsSheet for why a peer that may not be wholly WireGuard can't have one shared block.
   const kindFor = t => (t.wdtt ? "wdtt" : t.csqtt ? "csqtt" : iTypeOf(t.node, t.iface));
   const keyed = chosen.filter(t => !isSelfContainedKind(kindFor(t)));
+  const caps = useCsqttCaps({}), capped = { targets: chosen.map(t => ({ node: t.node, iface: t.iface, type: kindFor(t) })) };
 
   const validate = () => {
     if (!chosen.length) return T("Pick at least one connection.");
+    if (!caps.body) return caps.errS || caps.errD;
     const badIp = keyed.find(t => !V.ipv4(String(t.ip || "").trim()));
     if (badIp) return T("Invalid address for {v1}.", { v1: Store.nodeName(badIp.node) + "/" + badIp.iface });
     for (const t of keyed) {                      // each deployment's own settings, validated on its own
@@ -466,7 +468,7 @@ export function CreatePeerSheet({ prefill }) {
         tgts.push(tg);
         configs[tkey(t.node, t.iface)] = buildConf({ privkey: keys.priv, address: ipClean + "/32", dns: o.dns.split(",").map(x => x.trim()).filter(Boolean), mtu: String(o.mtu).trim() || 1280, awg_params: m.awg_params, server_pubkey: m.public_key, psk: pskV, endpoint: m.endpoint, allowed: String(o.allowed).trim() || "0.0.0.0/0, ::/0", keepalive: String(o.keepalive).trim() });
       }
-      body = { user_id: userId || null, title: title.trim(), pubkey: keys ? keys.pub : "", psk: pskV, targets: tgts };
+      body = { user_id: userId || null, title: title.trim(), pubkey: keys ? keys.pub : "", psk: pskV, targets: tgts, ...(tgts.some(t => t.type === "csqtt") ? caps.body : {}) };
       // No plaintext to the server: the key stays in the browser (session config for the immediate QR) and is
       // encrypted into the blob by subMaybePublish (below, after the create POST succeeds).
     } catch (e) { setBusy(false); return setMsg({ k: "err", t: T("Error: {v1}", { v1: e.message })}); }
@@ -499,6 +501,7 @@ export function CreatePeerSheet({ prefill }) {
     <div class="field"><label>${T("label|Connections")} <span class="faint" style="text-transform:none;letter-spacing:0">${T("— one, or several for redundancy (same credential)")}</span></label>
       <${TargetPicker} prefill=${prefill} onChange=${setChosen}/>
       ${keyed.length ? html`<div class="hint">${T("Use the gear on a row for that connection's DNS, MTU and routing.")}</div>` : null}</div>
+    <${CsqttPeerCaps} peer=${capped} caps=${caps} uid=${userId || null} fresh=${true}/>
     ${msg ? html`<div class=${"formmsg " + msg.k}>${msg.t}</div>` : null}
   <//>`;
 }
@@ -976,6 +979,11 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     const volume = vol.changed ? vol.take() : undefined;
     if (limits === null || volume === null) return;
     if (!caps.body) return setMsg({ k: "err", t: caps.errS || caps.errD });
+    // a new owner means a new key, bound afresh; given to somebody for the first time it keeps its key, and its bindings with it
+    if (peer.user_id && (userId || "") !== peer.user_id) return write(expSec, limits, volume);
+    return askBindShift(peerShift(live, caps, userId || null), () => write(expSec, limits, volume));
+  };
+  const write = async (expSec, limits, volume) => {
     setBusy(true); setMsg({ k: "work", t: T("saving…") });
     let fails = 0, limErr = "";   // a refused limit keeps the sheet open with the panel's reason (everything else is saved)
     try {
@@ -1176,7 +1184,7 @@ export function EditPeerSheet({ peer, focus, done, flash, child }) {
     <${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="device"
       fallback=${fallbackFor("device", { user_id: userId || null })} gaps=${() => limitGaps(live.targets)}/>
     <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="device" kind="peer" id=${peer.id}/>
-    <${CsqttPeerCaps} peer=${live} caps=${caps}/>
+    <${CsqttPeerCaps} peer=${live} caps=${caps} uid=${userId || null}/>
     ${/* ⚠️ Reuses `Switch` and the .toggle-row label shape the panel already uses for a boolean with an explanation
           under it, rather than drawing a new control. The hint is the whole promise in one line, because "private"
           on its own would leave an operator guessing whether it hides the device or only its networks. */""}

@@ -1,11 +1,12 @@
 /* csqtt-owner.js — what the owner of a csqtt server decides for its devices, from csqtt 2.6.1 (docs/OWNER-CONTROLS-PLAN.md §2, §4–§6):
  * how many connections and streams a device may hold, whether only apps that keep to that are taken, whether a key stays on
  * the devices where it was turned on, and which settings of the app the owner fixes. Two places show it: the server's window
- * (CsqttOwnerFields; CsqttFreeBox, CsqttStreamsField, CsqttLanField beside what each is about) and the device's (CsqttPeerCaps). «Required rule» is App routing's own field (turn.js).
+ * (CsqttOwnerFields; CsqttFreeBox, CsqttStreamsField, CsqttLanField beside what each is about), the device's (CsqttPeerCaps) and a group's (CsqttGroupCaps). «Required rule» is App routing's own field (turn.js).
  *
  *   cfg.csqtt_devices / strict_apps / bind_devices   the server's record (absent = 3 / off / off)
  *   cfg.client_set {calls, prov, streams, dns, lan}  the settings the owner fixed; a key only when set (absent = the user chooses)
- *   peer.csqtt_streams / csqtt_devices               a device's own (absent = no cap / its server's)
+ *   peer|group.csqtt_streams / csqtt_devices / csqtt_bind   a device's own, else its person's groups' (groupCaps), else the server's;
+ *                                                    csqtt_bind "on" | "off", kept by a csqtt above 2.6.1 (canBind)
  *   row.store {strict_apps, bind_devices, words_since}   what the server runs, and since when it notes old apps
  *   row.passwords[pw].old    [no_word_at, no_id_at] this week: an app that doesn't keep to the limits / can't be bound
  *   row.passwords[pw].bound  [[device id, bound_at, last_at]] while binding is on
@@ -16,6 +17,7 @@ import { T, plural, srvText } from "./i18n.js";
 import { ago, panelNowS } from "./util.js";
 import { Store, api, bus } from "./store.js";
 import { targetType } from "./model.js";
+import { namedFew } from "./views.js";
 import { Ic, Sheet, Switch, Dropdown, ConfirmSheet, pushModal, closeModal, toast } from "./ui.js";
 import { csqttRow, csqttAtLeast261, GuardLine, Tn, dayOf, WEEK } from "./csqtt-guard.js";
 import { h, Fragment } from "preact";
@@ -38,6 +40,30 @@ const cfgOf = (node, iface) => ((((Store.nodes || []).find(n => n.id === node) |
 const serverDevices = cfg => +cfg.csqtt_devices || DEVICES_DEFAULT;
 // A typed count: "" = none, a whole number from `lo` to 100, or null when it is neither.
 const count = (s, lo) => { const t = String(s == null ? "" : s).trim(); if (!t) return ""; const n = /^\d+$/.test(t) ? +t : NaN; return n >= lo && n <= 100 ? n : null; };
+
+// ── a device's own, its groups', the server's ───────────────────────────────────────────────────────
+
+const OWN = ["csqtt_streams", "csqtt_devices", "csqtt_bind"];
+/** What a person's groups give their devices: {field: {v, name}}. Of several the strictest — the lowest number, binding on; equal → the
+ *  group whose id sorts first. ⚠️ TWIN: swg-panel-server csqtt_group_caps (tests/csqtt_group_caps_selftest.py compares them). */
+export function groupCaps(groups) {
+  const out = {};
+  for (const g of (groups || []).slice().sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0))) for (const k of OWN) {
+    const v = g[k], w = out[k];
+    if (v && (!w || (k === "csqtt_bind" ? v === "on" && w.v === "off" : v < w.v))) out[k] = { v, name: g.name };
+  }
+  return out;
+}
+const capsOf = uid => groupCaps(uid ? Store.groupsByUser(uid) : []);
+/** A device's word on binding, its own or its groups': "on", "off", "" = the server's switch decides. */
+const wordOf = (peer, caps) => peer.csqtt_bind || ((caps || capsOf(peer.user_id)).csqtt_bind || {}).v || "";
+/** Does this server keep each link's own word on binding? 2.6.1 has its one switch; the node must hand the word on too. */
+const ownBuild = ver => csqttAtLeast261(ver) && !/^2\.6\.1(?!\d)/.test(String(ver));
+const canBind = (node, iface) => { const row = csqttRow(node, iface);
+  return !!row && (row.line || "2.1") === "2.5" && ownBuild(row.version) && (Store.stats[node] || {}).csqtt_owner >= 2; };
+/** The word this server goes by for this device, "" for its own switch. */
+export const bindWord = (peer, node, iface) => (canBind(node, iface) ? wordOf(peer) : "");
+const bindsHere = (node, iface, word) => (word && canBind(node, iface) ? word === "on" : ((csqttRow(node, iface) || {}).store || {}).bind_devices === true);
 
 // ── the server's window ─────────────────────────────────────────────────────────────────────────────
 
@@ -65,21 +91,24 @@ const rowsOf = (node, iface) => [node, copyOf(node)].filter(Boolean).map(n => cs
 /** Since when all of them count: the latest, 0 while one doesn't. */
 const sinceOf = rows => (s => (s.every(Boolean) ? Math.max(...s) : 0))(rows.map(r => +(((r || {}).store || {}).words_since) || 0));
 
-/** Who a switch cuts: this server's devices seen this week with an app that lacks what it asks for (`i`: 0 the word, 1 the id). */
-function oldApps(rows, i) {
+/** Who a switch cuts: this server's devices seen this week with an app that lacks what it asks for (`i`: 0 the word, 1 the id). Not
+ *  those whose own word on binding, or their group's, holds instead of the switch. */
+function oldApps(rows, i, skip) {
   const byPw = new Map((Store.recon.peers || []).filter(p => p.csqtt_password).map(p => [p.csqtt_password, p])), at = new Map();
   for (const row of rows) for (const [pw, e] of Object.entries((row && row.passwords) || {}))
-    if (e && Array.isArray(e.old) && e.old[i]) at.set(pw, Math.max(at.get(pw) || 0, e.old[i]));
+    if (!(skip && skip(byPw.get(pw))) && e && Array.isArray(e.old) && e.old[i]) at.set(pw, Math.max(at.get(pw) || 0, e.old[i]));
   return [...at].map(([pw, t]) => {
     const p = byPw.get(pw);
     return { title: p ? (p.title || p.name || T("(device)")) : T("(device)"), user: p ? (p.name || "") : "", at: t };
   }).sort((a, b) => b.at - a.at || String(a.title).localeCompare(String(b.title)));
 }
+const ownWord = (node, iface) => { const can = canBind(node, iface), on = bindsHere(node, iface, "");
+  return p => !!p && can && (on ? wordOf(p) === "off" : !!wordOf(p)); };
 const Rows = ({ devs, scroll }) => html`<div class=${"guard-list" + (scroll ? " scroll" : "")}>${devs.map(d => html`
   <div class="guard-row"><${Ic} i="device"/><span class="guard-row-t"><b>${d.title}</b>${d.user && d.user !== d.title ? html`<span class="faint"> ${d.user}</span>` : null}</span><span class="guard-when">${ago(d.at)}</span></div>`)}</div>`;
 
 function OldAppsSheet({ node, iface, i }) {
-  const devs = oldApps(rowsOf(node, iface), i);
+  const devs = oldApps(rowsOf(node, iface), i, i ? ownWord(node, iface) : null);
   return html`<${Sheet} title=${i ? T("Apps that can't be bound") : T("Old apps")} width=${520} onBack=${closeModal}
     foot=${html`<span class="grow"></span><button class="btn btn-primary" onClick=${closeModal}>${T("Close")}</button>`}>
     <div class="guard-sub">${T("Devices in the last 7 days")}</div>
@@ -87,19 +116,26 @@ function OldAppsSheet({ node, iface, i }) {
   <//>`;
 }
 
+/** Who here has a word of their own on binding: «This is the default. With their own setting here: 1 group, 2 devices.», "" for nobody. */
+function ownBinds(node, iface) {
+  if (!canBind(node, iface)) return "";
+  const here = (Store.recon.peers || []).filter(p => (p.targets || []).some(t => t && t.node === node && t.iface === iface)), users = new Set(here.map(p => p.user_id).filter(Boolean));
+  const d = here.filter(p => p.csqtt_bind).length, g = Store.groups().filter(x => x.csqtt_bind && x.users.some(u => users.has(u))).length;
+  return !d && !g ? "" : T("This is the default. With their own setting here: {v1}.", { v1: [g ? plural(g, "group") : "", d ? plural(d, "device") : ""].filter(Boolean).join(", ") });
+}
 export function CsqttOwnerFields({ node, iface, o }) {
   const why = csqttOwnerWhy(node, iface), row = csqttRow(node, iface), rows = rowsOf(node, iface);
   if (why) return html`<div class="field" style="margin:0"><div class="hint" style="margin:0">${why}</div></div>
     ${[["strict", T("Only new apps")], ["bind", T("Bind to device")]].filter(([k]) => o.was[k]).map(([k, title]) => html`<div class="field guard-sw" key=${k} style="margin-top:12px">
       <label class="toggle-row"><${Switch} on=${o.now[k]} onChange=${o.set(k)}/><span>${title}</span></label>
       <div class="hint">${T("Set, but not in force on this server now.")}</div></div>`)}`;
-  const since = sinceOf(rows);
+  const since = sinceOf(rows), own = ownBinds(node, iface);
   const sw = (title, hint, k, i, off, on) => {
-    const n = oldApps(rows, i).length, runs = ((row.store || {})[k === "strict" ? "strict_apps" : "bind_devices"]) === true;
+    const n = oldApps(rows, i, i ? ownWord(node, iface) : null).length, runs = ((row.store || {})[k === "strict" ? "strict_apps" : "bind_devices"]) === true;
     const l = n ? { t: runs ? on(n) : off(n), warn: true } : since ? { t: T("No old apps"), ok: true } : null;   // not counted yet: no line
     return html`<div class="field guard-sw">
       <label class="toggle-row"><${Switch} on=${o.now[k]} onChange=${o.set(k)}/><span>${title}</span></label>
-      <div class="hint">${hint}</div>
+      <div class="hint">${hint}</div>${i && own ? html`<div class="hint">${own}</div>` : null}
       ${l ? html`<${GuardLine} l=${l} onWho=${() => pushModal(html`<${OldAppsSheet} node=${node} iface=${iface} i=${i}/>`)}/>` : null}</div>`;
   };
   return html`<${Fragment}>
@@ -109,7 +145,7 @@ export function CsqttOwnerFields({ node, iface, o }) {
       n => Tn("{v1} connected this week with an app that can't be bound", n), n => Tn("{v1} tried to connect this week with an app that can't be bound", n))}
     <div class="field"><label>${T("Connections at once")}</label>
       <input class=${o.err ? "bad" : ""} inputmode="numeric" maxlength="3" value=${o.now.devices} placeholder=${DEVICES_DEFAULT} onInput=${e => o.set("devices")(e.target.value)}/>
-      <div class=${"hint" + (o.err ? " err" : "")}>${o.err || T("For every device without a number of its own: how many phones or computers may use its link at the same time. From 1 to 100; before csqtt 2.6.1 it was always 1.")}</div></div>
+      <div class=${"hint" + (o.err ? " err" : "")}>${o.err || T("For every device without a number of its own or its group's: how many phones or computers may use its link at the same time. From 1 to 100; before csqtt 2.6.1 it was always 1.")}</div></div>
     ${since && panelNowS() - since < WEEK ? html`<div class="hint guard-since">${T("Counting since {v1} — under 7 days.", { v1: dayOf(since) })}</div>` : null}
   <//>`;
 }
@@ -162,15 +198,17 @@ export const CsqttFixedNote = ({ s, keys, why, strict }) => (why || !keys.some(k
 /** What the owner has set on a server that only csqtt 2.6.1 or newer keeps to, by its names on screen: «A», «B»; "" for nothing. */
 export function csqttOwnerNames(node, iface, cfg) {
   const own = (Store.recon.peers || []).filter(p => (p.targets || []).some(t => t && t.node === node && t.iface === iface)), forced = r => !!(r && r.forced);
-  return [cfg.strict_apps && T("Only new apps"), cfg.bind_devices && T("Bind to device"),
-    (cfg.csqtt_devices || own.some(p => p.csqtt_devices)) && T("Connections at once"), own.some(p => p.csqtt_streams) && T("Streams, at most"),
+  const has = k => own.some(p => p[k] || capsOf(p.user_id)[k]);
+  return [cfg.strict_apps && T("Only new apps"), (cfg.bind_devices || (canBind(node, iface) && own.some(p => wordOf(p) === "on"))) && T("Bind to device"),
+    (cfg.csqtt_devices || has("csqtt_devices")) && T("Connections at once"), has("csqtt_streams") && T("Streams, at most"),
     (forced(cfg.app_routing) || (cfg.app_routing_except || []).some(e => forced(e.app_routing))) && T("Required rule"),
     Object.keys(setOf(cfg)).length && T("Fixed in people's apps")].filter(Boolean).map(x => "«" + x + "»").join(", ");
 }
 const stopsNote = (name, what, where) => T("{v1} has no {v2}: on {v3} this stops applying until csqtt 2.6.1 or newer runs there.", { v1: name, v2: what, v3: where });
 /** What a pick of an older build in «Version & rollback» puts out of force on these servers, "" for nothing. */
 export function csqttOwnerRollbackNote(node, ifaces, ver) {
-  if (!ver || csqttAtLeast261(ver)) return "";
+  if (!ver || ownBuild(ver)) return "";
+  if (csqttAtLeast261(ver)) return (ifaces || []).filter(i => ownBinds(node, i)).map(i => T("csqtt {v1} binds by the server's switch alone: on {v2} what devices and groups have set for themselves stops applying until a newer one runs there.", { v1: ver, v2: i })).join(" ");
   return (ifaces || []).map(i => [i, csqttOwnerNames(node, i, cfgOf(node, i))]).filter(([, w]) => w).map(([i, w]) => stopsNote("csqtt " + ver, w, i)).join(" ");
 }
 /** The same for a switch between csqtt 2.6 and MRTT or 2.1 — and on the way back, that it applies again. `cfg`: the record as the save
@@ -187,14 +225,15 @@ export function csqttOwnerSwitchNote(node, iface, cfg, from, to, name) {
 export function askCsqttOwner(node, iface, o, go) {
   const rows = rowsOf(node, iface), since = sinceOf(rows);
   const fresh = !since || panelNowS() - since < WEEK;
-  const asks = [["strict", 0], ["bind", 1]].filter(([k, i]) => o.now[k] && !o.was[k] && (fresh || oldApps(rows, i).length));
+  const asks = [["strict", 0], ["bind", 1]].filter(([k, i]) => o.now[k] && !o.was[k] && (fresh || oldApps(rows, i, i ? ownWord(node, iface) : null).length));
   if (o.was.bind && !o.now.bind) asks.push(["unbind"]);        // off forgets every binding: the last question
   const step = at => {
     if (at >= asks.length) return go();
     const [k, i] = asks[at], next = () => { closeModal(); return step(at + 1); };
     if (k === "unbind") return pushModal(html`<${ConfirmSheet} warn=${true} title=${T("Turn off binding?")} confirmLabel=${T("Turn off and save")}
-      body=${T("The server forgets every binding: the links work on any device. Turned on again, the places go to those who connect first.")} onConfirm=${next}/>`);
-    const devs = oldApps(rows, i);
+      body=${ownBinds(node, iface) ? T("The server forgets every binding of the devices that follow this setting: their links work on any device. Turned on again, the places go to those who connect first.")
+        : T("The server forgets every binding: the links work on any device. Turned on again, the places go to those who connect first.")} onConfirm=${next}/>`);
+    const devs = oldApps(rows, i, i ? ownWord(node, iface) : null);
     const partial = since ? T("Counting started only on {v1}: devices that haven't connected since are not on the list.", { v1: dayOf(since) })
       : T("The server hasn't counted devices yet, so none are on the list.");
     const who = !devs.length ? "" : k === "bind" ? Tn("{v1} connected in the last 7 days with an app that can't be bound: they won't connect until it is updated.", devs.length)
@@ -211,56 +250,126 @@ export function askCsqttOwner(node, iface, o, go) {
   step(0);
 }
 
-// ── the device's window ─────────────────────────────────────────────────────────────────────────────
+// ── a change of binding asks first ─────────────────────────────────────────────────────────────────
 
-/** The device's own two caps as its sheet edits them: only a typed field is held, the other follows the record. `body`: what a save sends, null while a field can't be read. */
-export function useCsqttCaps(peer) {
-  const was = { streams: String(peer.csqtt_streams || ""), devices: String(peer.csqtt_devices || "") };
+/** What saving a group (`next`: {users, csqtt_…}, null = deleted) does to its people's devices, as askBindShift takes it. `uids`: whose. */
+export function groupShift(gid, next, uids) {
+  return uids.flatMap(uid => { const gs = Store.groupsByUser(uid), after = gs.filter(g => g.id !== gid);
+    if (next && next.users.includes(uid)) after.push({ ...next, id: gid });
+    const was = groupCaps(gs), now = groupCaps(after);
+    return wordOf({}, was) === wordOf({}, now) ? [] : Store.peersByUser(uid).map(p => ({ peer: p, was: wordOf(p, was), now: wordOf(p, now) })); });
+}
+/** Where a change of word turns binding on for a device seen this week with an app that can't be bound, or ends it where devices are
+ *  bound: one question each, then `go`. `moves`: [{peer, was, now}] (words); `label`: the button, where the save is not a save. */
+export function askBindShift(moves, go, label) {
+  const cut = new Map(), ends = new Set(), old = new Map();
+  for (const { peer, was, now } of moves) for (const t of was === now ? [] : peer.targets || []) for (const n of [t.node, copyOf(t.node)]) {
+    const e = n && (((csqttRow(n, t.iface) || {}).passwords || {})[peer.csqtt_password]), b = bindsHere(n, t.iface, was), a = bindsHere(n, t.iface, now);
+    if (!e || a === b) continue;
+    if (b && (e.bound || []).length) ends.add(peer.id);
+    if (a && Array.isArray(e.old) && e.old[1]) cut.set(peer.id, Math.max(cut.get(peer.id) || 0, e.old[1])), old.set(peer.id, peer);
+  }
+  const asks = [];
+  if (cut.size) asks.push({ title: T("Turn on binding?"), confirmLabel: label || T("Turn on and save"),
+    body: Tn("{v1} connected in the last 7 days with an app that can't be bound: they won't connect until it is updated.", cut.size),
+    note: html`<${Rows} scroll=${true} devs=${[...cut].map(([id, at]) => { const p = old.get(id); return { title: p.title || p.name || T("(device)"), user: p.name || "", at }; }).sort((a, b) => b.at - a.at)}/>
+      <div class="hint guard-after">${T("Each link is bound to the devices that connect first, as many as it may have at once.")}</div>` });
+  if (ends.size) asks.push({ title: T("Turn off binding?"), confirmLabel: label || T("Turn off and save"),
+    body: Tn("{v1} will no longer be bound: the links work on any phone or computer. Turned on again, the places go to those who connect first.", ends.size) });
+  const step = () => { const a = asks.shift(); if (!a) return go();
+    pushModal(html`<${ConfirmSheet} warn=${true} ...${a} onConfirm=${() => { closeModal(); return step(); }}/>`); };
+  return step();
+}
+
+// ── the device's window and its group's ─────────────────────────────────────────────────────────────
+
+/** A device's or a group's own three values as its sheet edits them: only what was changed is held, the rest follows the record.
+ *  `body`: what a save sends, null while a field can't be read. */
+export function useCsqttCaps(rec) {
+  const was = { streams: String(rec.csqtt_streams || ""), devices: String(rec.csqtt_devices || ""), bind: rec.csqtt_bind || "" };
   const [held, setHeld] = useState({}), v = { ...was, ...held };
   const s = count(v.streams, 3), d = count(v.devices, 1);
-  const cs = s === null || String(s) !== was.streams, cd = d === null || String(d) !== was.devices;
-  return { v, set: k => e => { const x = e.target.value; setHeld(o => ({ ...o, [k]: x })); }, changed: cs || cd,
+  const cs = s === null || String(s) !== was.streams, cd = d === null || String(d) !== was.devices, cb = v.bind !== was.bind;
+  return { v, set: k => e => { const x = e.target.value; setHeld(o => ({ ...o, [k]: x })); }, setBind: x => setHeld(o => ({ ...o, bind: x })), changed: cs || cd || cb,
            errS: s === null ? T("Streams: a whole number from 3 to 100, or empty") : "",
            errD: d === null ? T("Connections at once: a whole number from 1 to 100, or empty") : "",
-           body: s === null || d === null ? null : { ...(cs ? { csqtt_streams: s || null } : {}), ...(cd ? { csqtt_devices: d || null } : {}) } };
+           body: s === null || d === null ? null : { ...(cs ? { csqtt_streams: s || null } : {}), ...(cd ? { csqtt_devices: d || null } : {}), ...(cb ? { csqtt_bind: v.bind || null } : {}) },
+           next: { csqtt_streams: s || 0, csqtt_devices: d || 0, csqtt_bind: v.bind } };
 }
 
 const csqttTargets = peer => (peer.targets || []).filter(t => targetType(t) === "csqtt" && [cfgOf(t.node, t.iface).line, (csqttRow(t.node, t.iface) || {}).line].includes("2.5"));   // asked for, or still running
+const at = t => Store.nodeName(t.node) + " " + t.iface;
+const one = xs => { const u = [...new Set(xs)]; return u.length === 1 ? u[0] : null; };   // what all of them say, else null
 
-export function CsqttPeerCaps({ peer, caps }) {
+function CapFields({ caps, streamsPh, streamsHint, devicesPh, devicesHint }) {
+  return html`<div class="row2 capsrow">
+    <div class="field"><label>${T("Streams, at most")}</label>
+      <input data-tracked class=${caps.errS ? "bad" : ""} inputmode="numeric" maxlength="3" value=${caps.v.streams} placeholder=${streamsPh || T("streams|no limit")} onInput=${caps.set("streams")}/>
+      <div class=${"hint" + (caps.errS ? " err" : "")}>${caps.errS || streamsHint}</div></div>
+    <div class="field"><label>${T("Connections at once")}</label>
+      <input data-tracked class=${caps.errD ? "bad" : ""} inputmode="numeric" maxlength="3" value=${caps.v.devices} placeholder=${devicesPh || ""} onInput=${caps.set("devices")}/>
+      <div class=${"hint" + (caps.errD ? " err" : "")}>${caps.errD || devicesHint}</div></div>
+  </div>`;
+}
+/** The three pills. `hint`: what the choice means now; `on`: the servers it is about — none of them can keep an own word: the line says so
+ *  instead, and what is set stays shown, to be taken back. */
+function BindField({ caps, hint, on }) {
+  const off = on.filter(t => !canBind(t.node, t.iface)), none = on.length > 0 && off.length === on.length, v = caps.v.bind;
+  const pill = (x, l) => html`<button type="button" role="radio" aria-checked=${v === x} class=${"seg" + (v === x ? " on" : "")} onClick=${() => caps.setBind(x)}>${l}</button>`;
+  return html`<div class="field bindfield" data-tracked><label>${T("Bind to device")}</label>
+    ${none && !v ? null : html`<div class="segrow" role="radiogroup" aria-label=${T("Bind to device")}>${pill("", T("bind|By default"))}${pill("on", T("bind|On"))}${pill("off", T("bind|Off"))}</div>`}
+    <div class="hint">${none && !v ? T("As on the server. To set it here, the server needs csqtt newer than 2.6.1 and an updated node.") : hint}</div>
+    ${v && off.length ? html`<div class="hint warnish">${T("Not in force on {v1}: csqtt newer than 2.6.1 and an updated node are needed there.", { v1: namedFew(off.map(at)) })}</div>` : null}</div>`;
+}
+
+/** `uid`: whose the device is, or will be after this save. `peer.targets`: its connections. `fresh`: it is being made. */
+export function CsqttPeerCaps({ peer, caps, uid, fresh }) {
   const on = csqttTargets(peer);
   if (!on.length) return null;
   const can = on.filter(t => !csqttOwnerWhy(t.node, t.iface));
-  if (!can.length) return html`<div class="field"><label>${T("Streams and connections")}</label><div class="hint" style="margin:0">${csqttOwnerWhy(on[0].node, on[0].iface)}</div></div>`;
-  const nums = [...new Set(can.map(t => serverDevices(cfgOf(t.node, t.iface))))];
+  if (!can.length) return fresh ? null : html`<div class="field"><label>${T("Streams and connections")}</label><div class="hint" style="margin:0">${csqttOwnerWhy(on[0].node, on[0].iface)}</div></div>`;
+  const g = capsOf(uid === undefined ? peer.user_id : uid), gs = g.csqtt_streams, gd = g.csqtt_devices, gb = g.csqtt_bind;
+  const num = one(can.map(t => serverDevices(cfgOf(t.node, t.iface)))), sb = one(can.map(t => !!cfgOf(t.node, t.iface).bind_devices));
+  const asGroup = x => T("Empty: as in the group «{v2}», {v1}.", { v1: x.v, v2: x.name });
+  const bind = caps.v.bind ? T("For this device only: the default doesn't apply.")
+    : gb ? (gb.v === "on" ? T("By default it is on now: set in the group «{v1}».", { v1: gb.name }) : T("By default it is off now: set in the group «{v1}».", { v1: gb.name }))
+    : sb === null ? T("By default: as on each of its servers.") : sb ? T("By default it is on now: set on the server.") : T("By default it is off now: set on the server.");
   return html`<${Fragment}>
-    <div class="row2 capsrow">
-      <div class="field"><label>${T("Streams, at most")}</label>
-        <input data-tracked class=${caps.errS ? "bad" : ""} inputmode="numeric" maxlength="3" value=${caps.v.streams} placeholder=${T("streams|no limit")} onInput=${caps.set("streams")}/>
-        <div class=${"hint" + (caps.errS ? " err" : "")}>${caps.errS || T("For each connection, from 3 to 100. The phone may take fewer.")}</div></div>
-      <div class="field"><label>${T("Connections at once")}</label>
-        <input data-tracked class=${caps.errD ? "bad" : ""} inputmode="numeric" maxlength="3" value=${caps.v.devices} placeholder=${nums.length === 1 ? nums[0] : ""} onInput=${caps.set("devices")}/>
-        <div class=${"hint" + (caps.errD ? " err" : "")}>${caps.errD || (nums.length === 1 ? T("Empty: as on the server, {v1}.", { v1: nums[0] }) : T("Empty: as on each of its servers."))}</div></div>
-    </div>
-    ${can.map(t => html`<${BoundDevices} key=${t.node + "|" + t.iface} peer=${peer} t=${t} many=${can.length > 1}/>`)}
+    <${CapFields} caps=${caps} streamsPh=${gs && gs.v} streamsHint=${[T("For each connection, from 3 to 100. The phone may take fewer."), gs ? asGroup(gs) : ""].filter(Boolean).join(" ")}
+      devicesPh=${gd ? gd.v : num} devicesHint=${gd ? asGroup(gd) : num ? T("Empty: as on the server, {v1}.", { v1: num }) : T("Empty: as on each of its servers.")}/>
+    <${BindField} caps=${caps} hint=${bind} on=${can}/>
+    ${fresh ? null : can.map(t => html`<${BoundDevices} key=${t.node + "|" + t.iface} peer=${peer} t=${t} many=${can.length > 1}/>`)}
   <//>`;
 }
 
-// The devices one server keeps for this link, with «Unbind». Only while that server binds. A failover copy keeps its own.
+/** A group's own three, for its people's links on csqtt servers. `targets`: () => their connections, asked for only with a word on binding set. */
+export function CsqttGroupCaps({ caps, targets }) {
+  const fleet = (Store.nodes || []).filter(n => !n.failover_of).flatMap(n => Object.keys(n.csqtt_cfg || {}).map(iface => ({ node: n.id, iface }))).filter(t => !csqttOwnerWhy(t.node, t.iface));
+  if (!fleet.length && !caps.v.streams && !caps.v.devices && !caps.v.bind) return null;
+  const here = caps.v.bind ? [...new Map(targets().filter(t => targetType(t) === "csqtt").map(t => [t.node + "|" + t.iface, t])).values()] : [];
+  return html`<div class="capsgroup"><h5 class="gs-h2">${T("Links on csqtt servers")}</h5>
+    <${CapFields} caps=${caps} streamsHint=${T("For each connection, from 3 to 100.")} devicesPh=${T("caps|as on the server")} devicesHint=${T("Phones and computers on one link, from 1 to 100.")}/>
+    <${BindField} caps=${caps} on=${caps.v.bind && here.length ? here : fleet} hint=${caps.v.bind ? T("For this group's devices: the server's setting doesn't apply.") : T("By default: as on the server.")}/>
+    <div class="field"><div class="hint">${T("What is set for a device itself counts first. A person in several groups gets the strictest: the lowest number, and binding.")}</div></div></div>`;
+}
+
+// The devices one server keeps for this link, with «Unbind». Only while that server binds it. A failover copy keeps its own.
 function BoundDevices({ peer, t, many }) {
   const copy = copyOf(t.node);
   return [t.node, copy].filter(Boolean).map(node => {
     const row = csqttRow(node, t.iface);
-    if (!row || !(row.store || {}).bind_devices) return null;
+    if (!row || !bindsHere(node, t.iface, wordOf(peer))) return null;
     const bound = (((row.passwords || {})[peer.csqtt_password] || {}).bound) || [];
     if (node !== t.node && !bound.length) return null;
-    const places = +peer.csqtt_devices || serverDevices(cfgOf(t.node, t.iface));
+    const places = +peer.csqtt_devices || (capsOf(peer.user_id).csqtt_devices || {}).v || serverDevices(cfgOf(t.node, t.iface));
     const asked = (((Store.nodes || []).find(n => n.id === node) || {}).csqtt_unbinds || {})[t.iface] || [];
-    return html`<div class="field" key=${node}><label>${T("Bound devices: {v1} of {v2}", { v1: bound.length, v2: places })}${many || copy ? html` <span class="faint" style="text-transform:none;letter-spacing:0">${Store.nodeName(node)} ${t.iface}</span>` : null}</label>
+    const going = ([id, at]) => asked.includes(id + "@" + at), free = bound.filter(b => !going(b)).length;
+    return html`<div class="field" key=${node}><div class="bound-h field"><label>${T("Bound devices: {v1} of {v2}", { v1: bound.length, v2: places })}${many || copy ? html` <span class="faint" style="text-transform:none;letter-spacing:0">${Store.nodeName(node)} ${t.iface}</span>` : null}</label>${bound.length > 1 && free ? html`
+        <button type="button" class="btn btn-ghost btn-mini" onClick=${() => askUnbindAll(peer, node, t.iface, bound.length)}>${T("Unbind all")}</button>` : null}</div>
       <div class="guard-list">${bound.length ? bound.map(([id, at, last]) => html`<div class="guard-row bound-row" key=${id}><${Ic} i="device"/>
           <span class="guard-row-t"><b>${T("Device {v1}", { v1: id.slice(0, 8) })}</b>
             <span class="guard-row-s">${T("bound {v1}, last turned on {v2}", { v1: dayOf(at), v2: ago(last) })}</span></span>
-          ${asked.includes(id + "@" + at) ? html`<span class="guard-when">${T("Unbinding…")}</span>`
+          ${going([id, at]) ? html`<span class="guard-when">${T("Unbinding…")}</span>`
             : html`<button type="button" class="btn btn-ghost btn-mini" onClick=${() => askUnbind(peer, node, t.iface, id, at)}>${T("Unbind")}</button>`}</div>`)
         : html`<div class="guard-row faint">${T("None yet: the first device to connect takes a place.")}</div>`}</div>
       ${bound.length ? html`<div class="hint">${T("When every place is taken, a new device connects only after you unbind one of these, or more if the number was lowered. The time is when a device last turned the VPN on: it may still be on. An app installed again counts as a new device.")}</div>` : null}</div>`;
@@ -270,11 +379,18 @@ function BoundDevices({ peer, t, many }) {
 function askUnbind(peer, node, iface, id, at) {
   pushModal(html`<${ConfirmSheet} warn=${true} title=${T("Unbind device {v1}?", { v1: id.slice(0, 8) })} confirmLabel=${T("Unbind")}
     body=${T("It loses access at once, though its app may show «connected» for a few more minutes, and it can't connect for 10 minutes. Connect the new phone within that time, or switch the VPN off on the old one: otherwise the old one can take the place back.")}
-    onConfirm=${async () => {
-      let r = null;
-      try { r = await api.csqttPeerUnbind({ peer_id: peer.id, node, iface, device: id, bound_at: at }); } catch (_) { r = null; }
-      if (!r || !r.ok) toast(srvText(r) || T("Couldn't send it"), "err");
-      else toast(T("The server unbinds it with the node's next sync."), "ok");
-      Store.poll().catch(() => {}); bus.emit();
-    }}/>`);
+    onConfirm=${() => sendUnbind({ peer_id: peer.id, node, iface, device: id, bound_at: at }, T("The server unbinds it with the node's next sync."))}/>`);
 }
+function askUnbindAll(peer, node, iface, n) {
+  pushModal(html`<${ConfirmSheet} warn=${true} title=${T("Unbind all {v1}?", { v1: plural(n, "device") })} confirmLabel=${T("Unbind all")}
+    body=${T("They lose access at once, though their apps may show «connected» for a few more minutes, and can't connect for 10 minutes. Connect the phones you need within that time: after it the old ones can take the places back.")}
+    onConfirm=${() => sendUnbind({ peer_id: peer.id, node, iface, all: true }, T("The server unbinds them with the node's next sync."))}/>`);
+}
+async function sendUnbind(body, done) {
+  let r = null;
+  try { r = await api.csqttPeerUnbind(body); } catch (_) { r = null; }
+  if (!r || !r.ok) toast(srvText(r) || T("Couldn't send it"), "err"); else toast(done, "ok");
+  Store.poll().catch(() => {}); bus.emit();
+}
+/** What a device's save asks first: its own word, and its groups' when it is given to another person with its key. */
+export const peerShift = (peer, caps, uid) => [{ peer, was: wordOf(peer), now: wordOf(caps.next, capsOf(uid)) }];

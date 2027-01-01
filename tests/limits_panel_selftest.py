@@ -67,8 +67,8 @@ PLANTS = {
     "user": ('''    for k in ("limits", "volume", "ext", "vol_from"):
         v = fields.get(k, u.get(k))''', '''    for k in ("volume", "ext", "vol_from"):
         v = fields.get(k, u.get(k))'''),
-    "group": ('''    for k in ("limits", "volume", "ext"):             # docs/LIMITS-PLAN.md §3.4: carried''',
-              '''    for k in ("volume", "ext"):             # docs/LIMITS-PLAN.md §3.4: carried'''),
+    "group": ('''    for k in ("limits", "volume", "ext", *CSQTT_OWN_KEYS):   # docs/LIMITS-PLAN.md §3.4: carried''',
+              '''    for k in ("volume", "ext", *CSQTT_OWN_KEYS):   # docs/LIMITS-PLAN.md §3.4: carried'''),
     "peer": ('''"p2p_port", "limits", "volume"):''', '''"p2p_port", "volume"):'''),
     "highest": ('''_lim_key(lim) < _lim_key(eff[uid][0])''', '''_lim_key(lim) > _lim_key(eff[uid][0])'''),
     "owntarget": ('''            tl = limits_clean(t.get("limits"))[0]''', '''            tl = {}'''),

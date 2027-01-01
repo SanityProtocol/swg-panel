@@ -20,6 +20,7 @@ import { targetType, iTypeOf, kindOf, nodeStale, ghostIface, turnProxiesFor, tgt
 import { go } from "./router.js";
 import { turnFork, turnColor, turnClientColor, turnClientAuthor, turnForkList, forkLabel } from "./turn-catalog.js";
 import { csqttGuarded } from "./csqtt-guard.js";
+import { bindWord, useCsqttCaps, CsqttGroupCaps, askBindShift, groupShift } from "./csqtt-owner.js";   // a group's values for csqtt links; a device's word on binding
 import { CallMakeButton, CallMakeLine, rowsBeforeSave, rowsJoined } from "./call-make.js";   // a user's «Create link»
 import { McDeviceField, mcSend } from "./mrtt-calls.js";   // MRTT calls from the server: a device's switch, and the question before a move
 import {
@@ -1003,13 +1004,14 @@ function UserGroupsField({ user }) {
   const add = v => {
     if (v === "__new") { openCreateGroup([user.id]); return; }
     const g = Store.group(v);
-    if (g) write(() => mcSend(b => api.groupUpdate(b), { id: v, add: [user.id] }), T("{name} is now in {group}.", { name: user.name, group: g.name }), v, "in");
+    if (g) askBindShift(groupShift(v, { ...g, users: [...g.users, user.id] }, [user.id]),
+      () => write(() => mcSend(b => api.groupUpdate(b), { id: v, add: [user.id] }), T("{name} is now in {group}.", { name: user.name, group: g.name }), v, "in"));
   };
   // ⚠️ Taking someone OUT takes away what the group grants, so a group that grants networks asks first — the same sentence the
   // group's own delete uses, because it is the same loss. A group that grants nothing just goes.
   const drop = g => {
-    const go = () => write(() => mcSend(b => api.groupUpdate(b), { id: g.id, remove: [user.id] }),
-      T("{name} is no longer in {group}.", { name: user.name, group: g.name }), g.id, "out");
+    const go = () => askBindShift(groupShift(g.id, null, [user.id]), () => write(() => mcSend(b => api.groupUpdate(b), { id: g.id, remove: [user.id] }),
+      T("{name} is no longer in {group}.", { name: user.name, group: g.name }), g.id, "out"));
     const shares = groupShares(g.id);
     if (!shares.length) return go();
     openConfirm({ title: T("Remove {name} from the group", { name: user.name }), confirmLabel: T("Remove"), danger: true,
@@ -1276,7 +1278,7 @@ export function openCreateGroup(seed) {
 }
 export function confirmDeleteGroup(g, inSheet) {
   const shares = groupShares(g.id);
-  openConfirm({ title: T("Delete group · {name}", { name: g.name }), confirmLabel: T("Delete group"), danger: true,
+  askBindShift(groupShift(g.id, null, g.users), () => openConfirm({ title: T("Delete group · {name}", { name: g.name }), confirmLabel: T("Delete group"), danger: true,
     body: T("Its members stay as users; only the group is deleted.") + (shares.length ? " " + T("Networks shared with it stop being reachable for its members, unless they're shared with them another way: {devices}.",
       { devices: namedFew(shares.map(shareDeviceName)) }) : ""),
     onConfirm: async () => {
@@ -1285,7 +1287,7 @@ export function confirmDeleteGroup(g, inSheet) {
       // only a delete that happened closes the group window — a failed one keeps it, and whatever was being edited in it
       if (r && r.ok) { closeModals(inSheet ? 2 : 1); toast(T("Group deleted."), "ok"); Store.poll(); }
       else { closeModal(); if (!(r && r.cancelled)) toast(srvText(r) || T("The group wasn't deleted."), "err"); Store.poll(); }
-    } });
+    } }), T("Continue"));
 }
 // A member's devices the rest of the group can reach: the number, and the devices on hover (the users grid's reach bubble idiom).
 // ⚠️ The bubble body is a component: the member list pages 15 rows and each row would otherwise build its list on every poll.
@@ -1323,13 +1325,14 @@ function GroupSheet({ gid, seed }) {
   const [q, setQ] = useState(""), [page, setPage] = useState(1), [err, setErr] = useState(""), [busy, setBusy] = useState(false);
   const lim = useLimit(g ? g.limits : null);   // an existing group's speed limit (this sheet sends none with a new group)
   const vol = useVolume(g ? g.volume : null);  // …and its volume limit, the same way
+  const caps = useCsqttCaps(g || {});          // …and its values for csqtt links (csqtt-owner.js)
   const dirtyRef = useRef(false), closeRef = useRef(null), cleanRef = useRef(null);
   const nameOf = new Map(Store.recon.users.map(u => [u.id, u.name]));      // one pass, not a search per member per comparison
   const uname = id => nameOf.get(id) || "";
   const byName = (a, b) => uname(a).localeCompare(uname(b));
   const list = members.filter(id => nameOf.has(id)).sort(byName);
   const add = list.filter(u => !base.current.users.includes(u)), remove = base.current.users.filter(u => !members.includes(u));
-  dirtyRef.current = name.trim() !== base.current.name || add.length > 0 || remove.length > 0 || (!!gid && (lim.changed || vol.changed));
+  dirtyRef.current = name.trim() !== base.current.name || add.length > 0 || remove.length > 0 || (!!gid && (lim.changed || vol.changed || caps.changed));
   if (gid && !g) return html`<${Sheet} title=${T("Group · {name}", { name: base.current.name })}
     foot=${html`<${Fragment}><span class="grow"></span><button class="btn btn-ghost btn-dismiss" onClick=${closeModal}>${T("Close")}</button><//>`}>
     <div class="empty"><b>${T("This group no longer exists.")}</b></div><//>`;
@@ -1349,10 +1352,15 @@ function GroupSheet({ gid, seed }) {
     const limits = gid && lim.changed ? lim.take() : undefined;   // sent only when it changed; {} clears it
     const volume = gid && vol.changed ? vol.take() : undefined;
     if (limits === null || volume === null) return;
+    if (gid && !caps.body) return setErr(caps.errS || caps.errD);
+    if (gid) return askBindShift(groupShift(gid, { ...g, ...caps.next, users: list }, [...new Set([...g.users, ...list])]), () => write(nm, limits, volume));
+    return write(nm, limits, volume);
+  };
+  const write = async (nm, limits, volume) => {
     setBusy(true); setErr("");
     let r = null;
     try {
-      r = gid ? await mcSend(b => api.groupUpdate(b), { id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}) })
+      r = gid ? await mcSend(b => api.groupUpdate(b), { id: gid, ...(nm !== base.current.name ? { name: nm } : {}), add, remove, ...(limits ? { limits } : {}), ...(volume ? { volume } : {}), ...caps.body })
               : await api.groupCreate({ name: nm, users: list });
     } catch (e) { r = null; }
     setBusy(false);
@@ -1391,7 +1399,8 @@ function GroupSheet({ gid, seed }) {
       : html`<div class="sharegrid-empty gempty">${T("No members yet — add people with the search above.")}</div>`}
     </div>
     ${gid ? html`<${LimitField} draft=${lim.draft} onChange=${lim.set} err=${lim.err} level="group" gaps=${() => limitGaps(targetsOfUsers(list))}/>
-      <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="group" kind="group" id=${gid}/>` : null}
+      <${VolumeField} draft=${vol.draft} onChange=${vol.set} err=${vol.err} level="group" kind="group" id=${gid}/>
+      <${CsqttGroupCaps} caps=${caps} targets=${() => targetsOfUsers(list)}/>` : null}
     ${shares.length ? html`<div class="hint">${T("Networks shared with this group: {devices}. Everyone you add reaches them; anyone you remove loses them, unless they're shared with them another way.",
       { devices: namedFew(shares.map(shareDeviceName)) })}</div>` : null}
     ${err ? html`<div class="formmsg err">${err}</div>` : null}
@@ -1611,8 +1620,8 @@ export function TargetCardCsqtt({ peer: peerProp, t, bare, primary, head }) {
   const col = Store.nodeColor(t.node); const dnode = Store.nodeName(t.node);
   const inp = csqttArtInput(peer, t);
   const rb = ((Store.stats[t.node] || {}).csqtt || []).find(x => x && x.iface === t.iface) || {};
-  const clientIds = csqttClientIds(rb);   // the apps of the server's fork and line (Alternatives shows them when there are several)
-  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb));   // the app the user's page hands out on Android (item 5)
+  const clientIds = csqttClientIds(rb, bindWord(peer, t.node, t.iface));   // the apps of the server's fork and line (Alternatives shows them when there are several)
+  const ca = cardApp(csqttRunFork(rb), rb.line || "", csqttGuarded(rb, bindWord(peer, t.node, t.iface)));   // the app the user's page hands out on Android (item 5)
   const dc = useCsqttCfg(inp, (ca && ca.entry.cid) || clientIds[0] || "csqttapp", ca && ca.os);
   // A csqtt:// link carries the user's VK hashes again (card calls); the app that cannot take a link without one (MCRF) says so.
   const vkNote = dc.art && dc.art.vkMissing ? html`<div class="hint vk-note">${peer.user_id == null
@@ -1659,10 +1668,10 @@ export function wdttClientIds(fork) {
 // report yet — is a 2.1 one, as the link builder (csqttArtInput) and the sub page read it, so an app without 2.1 (Rawline)
 // is not offered there: listing it would hand out a 2.1 link it cannot use. One with both protections on: the apps it is
 // offered with (csqtt_guarded).
-export function csqttClientIds(rb) {
+export function csqttClientIds(rb, bind) {
   const cmap = (Store.turnCatalog && Store.turnCatalog.clients) || {};
   return wdttClientIds(csqttRunFork(rb)).filter(cid => (cmap[cid].csqtt_lines || ["2.1"]).includes(rb.line || "2.1")
-    && (!csqttGuarded(rb) || cmap[cid].csqtt_guarded) && (csqttGuarded(rb) !== "word" || cmap[cid].csqtt_word));
+    && (!csqttGuarded(rb, bind) || cmap[cid].csqtt_guarded) && (csqttGuarded(rb, bind) !== "word" || cmap[cid].csqtt_word));
 }
 // The csqtt fork whose apps a server's devices use: the one of the line it RUNS, as the user's page reads it (sub.js
 // csqttRunFork, line for line). During a switch, or after one the node undid, the snapshot row names the fork the record
@@ -1776,7 +1785,7 @@ export function WdttConfigSheet({ peer, t, kind }) {
   // OS and app (cardApp takes the first OS with an app, as this list does).
   const line = cs ? (rb.line || "") : "";
   const ordered = o => {
-    const es = appEntries(fork, line, o, cs && csqttGuarded(rb)), k = defaultAppKey(fork, line, o, es), d = es.find(en => en.key === k);
+    const es = appEntries(fork, line, o, cs && csqttGuarded(rb, bindWord(peer, t.node, t.iface))), k = defaultAppKey(fork, line, o, es), d = es.find(en => en.key === k);
     return [...new Set((d ? [d] : []).concat(es).map(en => en.cid))].filter(id => cmap[id]).map(id => ({ id, ...cmap[id] }));
   };
   const osList = _OS_TABS.map(([o]) => o).filter(o => ordered(o).length);

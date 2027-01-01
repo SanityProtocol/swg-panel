@@ -1866,8 +1866,9 @@ def _csqtt_bound(ver):
     m = re.match(r"(\d+)\.(\d+)", str(ver or ""))
     return bool(m) and (int(m.group(1)), int(m.group(2))) >= (2, 6)
 # csqtt 2.6.1's owner controls (docs/OWNER-CONTROLS-PLAN.md): the two switches, absent = off, and «Подключений одновременно» —
-# `csqtt_devices` on a server (absent = 3) and on a device (absent = its server's), `csqtt_streams` on a device (absent = no cap).
+# `csqtt_devices` on a server (absent = 3); on a device and on a group `csqtt_devices`, `csqtt_streams` and `csqtt_bind` (csqtt_group_caps).
 CSQTT_OWNER_SWITCHES = ("strict_apps", "bind_devices")
+CSQTT_OWN_KEYS = ("csqtt_streams", "csqtt_devices", "csqtt_bind")
 CSQTT_CLIENT_KEYS = ("calls", "prov", "streams", "dns", "lan")   # `client_set`: what the owner sets for every client of a server (§4)
 CSQTT_DEVICES_DEFAULT = 3
 CSQTT_DNS_PORT = 5453                   # ⚠️ MIRRORS swg-noded's NETDNS_PORT: where a node leads the DNS questions for its csqtt servers
@@ -1883,6 +1884,20 @@ def _csqtt_count(v, lo):
     if v is None or v == "" or (v == 0 and not isinstance(v, bool)):
         return None, True
     return (v, True) if type(v) is int and lo <= v <= 100 else (None, False)
+def _csqtt_caps_in(body):
+    """The three values a device's or a group's door was sent → ({field: value or None to clear}, None), or (None, the refusal)."""
+    out = {}
+    for k, lo in (("csqtt_streams", 3), ("csqtt_devices", 1)):
+        if k in body:
+            out[k], ok = _csqtt_count(body[k], lo)
+            if not ok:
+                return None, {**(perr("Streams: a whole number from 3 to 100, or empty") if k == "csqtt_streams"
+                                 else perr("Connections at once: a whole number from 1 to 100, or empty")), "code": "bad_request", "field": k}
+    if "csqtt_bind" in body:
+        if body["csqtt_bind"] not in (None, "", "on", "off"):
+            return None, {"error": "csqtt_bind must be on, off or null", "code": "bad_request", "field": "csqtt_bind"}
+        out["csqtt_bind"] = body["csqtt_bind"] or None
+    return out, None
 def _csqtt_client_set(v):
     """`client_set` with only what a csqtt 2.6.1 server takes (twin: swg-noded _csqtt_client_set), {} for nothing. A key is there
     only when the owner set it; what is not, the user chooses."""
@@ -5776,6 +5791,32 @@ def _user_fields(body, roster, uid):
     return fields, None
 
 
+def peer_own_fields(roster, body, uid):
+    """What a body gives ONE device of its own, for the doors that make and change one (`uid` = whose it is, or will be) → (fields for
+    peer_set, None), or (None, the refusal): its end date, its speed and volume limit, its values on csqtt servers. null clears."""
+    out = {}
+    if "expiry" in body:                         # per-peer expiry date (epoch secs; 0/"" clears it)
+        exp = coerce_expiry(body.get("expiry"))
+        if exp is None:
+            return None, {"error": "expiry must be an epoch timestamp or 0", "code": "bad_request"}
+        if exp:
+            # A peer can't outlive its subscription — its expiry may not be later than the owning user's.
+            uexp = int((roster["users"].get(uid) or {}).get("expiry") or 0) if uid else 0
+            if uexp and exp > uexp:
+                return None, {**perr("Device expiry can't be later than the subscription's expiry ({v1})", v1=fmt_day(uexp)), "code": "bad_request"}
+        out["expiry"] = exp
+    if "limits" in body:                         # a speed limit (docs/LIMITS-PLAN.md §3.4); {} / null clears it
+        out["limits"], why = limits_clean(body.get("limits"))
+        if why:
+            return None, {**why, "code": "bad_request"}
+    if "volume" in body:                         # a volume limit (docs/LIMITS-PLAN.md §3.5); {} / null clears it
+        out["volume"], why = volume_clean(body.get("volume"))
+        if why:
+            return None, {**why, "code": "bad_request"}
+    caps, why = _csqtt_caps_in(body)             # its own on csqtt servers
+    return (None, why) if why else ({**out, **caps}, None)
+
+
 def _user_groups_set(roster, uid, want):
     """Put a user into exactly the groups `want` (ids that exist). → [(group id, its record, joined?)] of those that changed."""
     out = []
@@ -5825,7 +5866,7 @@ def group_set(roster, gid, fields):
     g = roster["groups"].get(gid) if isinstance(roster["groups"].get(gid), dict) else {}
     rec = {"name": fields.get("name", g.get("name") or ""),
            "users": sorted({u for u in fields.get("users", g.get("users") or []) if isinstance(u, str)})}
-    for k in ("limits", "volume", "ext"):             # docs/LIMITS-PLAN.md §3.4: carried, as user_set carries them
+    for k in ("limits", "volume", "ext", *CSQTT_OWN_KEYS):   # docs/LIMITS-PLAN.md §3.4: carried, as user_set carries them
         v = fields.get(k, g.get(k))
         if v:
             rec[k] = v
@@ -6038,13 +6079,13 @@ def peer_set(roster, pid, fields, now, book=None):
     # private: the owner keeps this device (and the networks behind it) to themselves, whatever the interface says.
     # router: several devices behind this one address; the torrent guard never flags it (S11b). Not `share` (above).
     # p2p_port: the device's incoming torrent port (P2P-OWN-ADDRESS Part C), given here to a record that has none.
-    # csqtt_streams, csqtt_devices: its own caps on a csqtt server (OWNER-CONTROLS) — dropped, a cap would lift by itself.
+    # csqtt_streams, csqtt_devices, csqtt_bind: its own on csqtt servers (csqtt_caps) — dropped, a cap would lift by itself.
     # ⚠️ PRESERVED HERE OR IT IS LOST. This rebuild is a whitelist, so a field it does not name is dropped by the next
     # unrelated save — an update-target or a rekey would silently un-private a device, which is the direction that opens
     # something. `if v` also means an explicit False clears the key, which is how it is unset.
     for k in ("disabled", "disabled_at", "unblock_at", "expiry", "wdtt_password", "csqtt_password", "vk_hash", "sub_hide",
               "csqtt_streams", "csqtt_devices",
-              "routes", "share", "private", "router", "p2p_port", "limits", "volume"):
+              "csqtt_bind", "routes", "share", "private", "router", "p2p_port", "limits", "volume"):
         v = fields.get(k, p.get(k))
         if v:
             rec[k] = v
@@ -12461,13 +12502,14 @@ def _wdtt_reply(roster, nodes, node_id, fallback_vk="", rid=None, snap=None):
     return out
 
 
-def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None, owner=False):
+def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None, owner=False, own_bind=False):
     """The csqtt PASSWORD set the roster assigns to each csqtt* instance on one node (analogue of
     desired_wdtt_for_node). A BLOCKED/EXPIRED peer is KEPT (is_deactivated/expires_at set) so the server can deny
     cleanly and unblock is instant. Returns { iface: { password: {expires_at, vk_hash, name, is_deactivated} } }.
     `owner`: this node's noded hands csqtt 2.6.1 its limits (`csqtt_owner`) — then every password carries its own
     (`device_limit` always: the server reads an absent one as 1). A build before 2.6.1 ignores them, so they are sent whatever
-    build runs, and are in the file when 2.6.1 starts on it."""
+    build runs, and are in the file when 2.6.1 starts on it. `own_bind`: …and hands on a password's own word on binding
+    (`csqtt_owner` 2), sent only where the device or a group of its person has one: without it the server's switch decides."""
     insts = ((nodes.get(node_id) or {}).get("csqtt")) or {}
     if not insts:
         return {}
@@ -12477,7 +12519,7 @@ def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None, own
     # password's own `app_routing` — none without a list, so a fleet without exceptions builds exactly what it did.
     exc = {i: _ar_except_index(roster, r["app_routing_except"]) for i, r in insts.items()
            if isinstance(r, dict) and r.get("app_routing_except") and str(r.get("line") or CSQTT_DEFAULT_LINE) != CSQTT_DEFAULT_LINE}
-    out = {}
+    out, gcaps = {}, csqtt_group_caps(roster) if owner else {}
     for pid, p in _peers_on(roster, rid):
         if not isinstance(p, dict) or not p.get("csqtt_password"):
             continue
@@ -12486,15 +12528,18 @@ def desired_csqtt_for_node(roster, nodes, node_id, fallback_vk="", rid=None, own
         exp = stored_int(p, "expiry") or stored_int(u, "expiry")
         vkh = _csqtt_vk_hashes(p, u, fallback_vk)   # csqtt stores a SET here — see _csqtt_vk_hashes
         name = (p.get("title") or u.get("name") or "").strip()
+        caps = csqtt_caps(p, gcaps) if owner else {}
         for t in p.get("targets", []):
             if t.get("node") != rid or t.get("iface") not in insts:
                 continue
             rec = out.setdefault(t["iface"], {})[p["csqtt_password"]] = {
                 "expires_at": exp, "vk_hash": vkh, "name": name, "is_deactivated": deact}
             if owner:                      # whatever line the record asks for: the node writes them for the one that runs
-                rec["device_limit"] = p.get("csqtt_devices") or insts[t["iface"]].get("csqtt_devices") or CSQTT_DEVICES_DEFAULT
-                if p.get("csqtt_streams"):
-                    rec["workers"] = p["csqtt_streams"]
+                rec["device_limit"] = caps.get("csqtt_devices") or insts[t["iface"]].get("csqtt_devices") or CSQTT_DEVICES_DEFAULT
+                if caps.get("csqtt_streams"):
+                    rec["workers"] = caps["csqtt_streams"]
+                if own_bind and caps.get("csqtt_bind"):
+                    rec["bind_devices"] = caps["csqtt_bind"] == "on"
             by = exc.get(t["iface"])
             if by:
                 own = by[0].get(pid) or by[1].get(p.get("user_id"))
@@ -12817,7 +12862,8 @@ def _csqtt_bindings(row, pw):
 
 
 def _csqtt_unbind(deps, body):
-    """{peer_id, node, iface, device, bound_at}: free the place this device holds on that server. → (status, answer)."""
+    """{peer_id, node, iface, device, bound_at}: free the place this device holds on that server; `all` true in place of the last
+    two: every place the server reports now. → (status, answer)."""
     nid, iface = str(body.get("node") or ""), str(body.get("iface") or "")
     roster = roster_load(deps["roster_path"])
     p = (roster.get("peers") or {}).get(str(body.get("peer_id") or ""))
@@ -12827,15 +12873,19 @@ def _csqtt_unbind(deps, body):
             or not any(t.get("node") == home and t.get("iface") == iface and _is_csqtt_target(t) for t in p.get("targets") or [])):
         return 404, {"ok": False, "error": "unknown csqtt device", "code": "not_found"}
     snap = (deps.get("node_snaps") or {}).get(nid) or {}
-    what = "%s@%s" % (body.get("device"), body.get("bound_at"))
-    if what not in _csqtt_bindings(_csqtt_row(snap, iface), p["csqtt_password"]):
+    every, what = body.get("all") is True, "%s@%s" % (body.get("device"), body.get("bound_at"))
+    there = _csqtt_bindings(_csqtt_row(snap, iface), p["csqtt_password"])
+    if not there if every else what not in there:
         return 409, {"ok": False, **perr("This device is not bound there any more."), "code": "not_bound"}
     if not snap.get("csqtt_owner"):
         return 409, {"ok": False, **perr("Update this node first: its swg-noded cannot hand a server these settings yet."), "code": "node_update"}
     with _CSQTT_UNBINDS_LOCK:
-        _CSQTT_UNBINDS.setdefault((nid, iface, p["csqtt_password"]), set()).add(what)
-    ev_append(deps["roster_path"], "peer", str(body.get("peer_id")), "Unbound a device from its csqtt key", peer_label(roster, p), str(body.get("device"))[:8])
+        _CSQTT_UNBINDS.setdefault((nid, iface, p["csqtt_password"]), set()).update(there if every else {what})
+    ev_append(deps["roster_path"], "peer", str(body.get("peer_id")), "Unbound every device from its csqtt key" if every else "Unbound a device from its csqtt key",
+              peer_label(roster, p), str(len(there)) if every else str(body.get("device"))[:8])
     _invalidate_state_cache()
+    if every:
+        return 200, {"ok": True, "data": {"unbound": len(there)}}
     return 200, {"ok": True, "data": {"pending": what}}
 
 
@@ -12873,6 +12923,44 @@ def _csqtt_unbinds_view(node_id):
             if n == node_id:
                 out.setdefault(i, []).extend(sorted(v))
     return out
+
+
+# ── a csqtt device's three values: its own, else its person's groups', else its server's (docs/STATE.md `csqtt_bind`) ─────
+# This block is the SAME TEXT in swg-panel-server and swg-sub (gate: tests/csqtt_group_caps_selftest.py): what a server is told of a
+# link and the apps its page offers are worked out by one rule. Its twin in the browser: js/csqtt-owner.js groupCaps.
+def csqtt_caps_of(rec):
+    """What a device or a group sets itself, each only when it is a value a door takes: streams, connections at once, binding."""
+    rec = rec if isinstance(rec, dict) else {}
+    out = {k: rec[k] for k, lo in (("csqtt_streams", 3), ("csqtt_devices", 1)) if type(rec.get(k)) is int and lo <= rec[k] <= 100}
+    if isinstance(rec.get("csqtt_bind"), str) and rec["csqtt_bind"] in ("on", "off"):
+        out["csqtt_bind"] = rec["csqtt_bind"]
+    return out
+
+
+def csqtt_group_caps(roster):
+    """{user id: what the person's groups set}, {} while no group sets any. Of several groups the strictest holds, as of their speed
+    limits: the lowest number, and binding on. (App routing's upper group is the order of one server's list; groups have none.)"""
+    groups, out = (roster or {}).get("groups"), {}
+    for g in groups.values() if isinstance(groups, dict) else ():
+        own = csqtt_caps_of(g)
+        for uid in (g.get("users") or ()) if own else ():
+            if isinstance(uid, str):
+                to = out.setdefault(uid, {})
+                for k, v in own.items():
+                    to[k] = v if k not in to else ("on" if "on" in (v, to[k]) else "off") if k == "csqtt_bind" else min(v, to[k])
+    return out
+
+
+def csqtt_caps(p, by_user):
+    """One device's: its own, else its person's groups'. What neither sets is the server's to say, and not here."""
+    uid = p.get("user_id")
+    return {**(by_user.get(uid) or {} if isinstance(uid, str) else {}), **csqtt_caps_of(p)}
+
+
+def csqtt_own_bind_build(ver):
+    """A csqtt build that binds a link by the link's own word: above 2.6.1. 2.6.1 has one switch for the whole server."""
+    m = re.match(r"(\d+)\.(\d+)(?:\.(\d+))?", str(ver or ""))
+    return bool(m) and tuple(int(x or 0) for x in m.groups()) > (2, 6, 1)
 
 
 # ── MRTT calls from the server: who has them, and the link's `sa` (docs/STATE.md `mrtt_srv`, `mrtt_calls`) ──────────────────
@@ -13279,6 +13367,12 @@ def _mcalls_set_device(mc, pid, calls):
     return {"def": mc.get("def") or "own", "except": es} if es or mc.get("def") == "server" else None
 
 
+def _csqtt_hands_bind(snap):
+    """Does this node's swg-noded hand a server each link's own word on binding? (1 = the rest of the owner's settings only.)"""
+    v = (snap or {}).get("csqtt_owner")
+    return type(v) is int and v >= 2
+
+
 def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, snaps=None):
     """reply["csqtt"] for one node: each instance's config FROM THE NODE STORE + its password set DERIVED FROM
     THE ROSTER (passwords are roster-owned). The owner --password/--web-pass are node-owned → never shipped.
@@ -13292,7 +13386,7 @@ def _csqtt_reply(roster, nodes, node_id, fallback_vk="", snap=None, rid=None, sn
     if not insts:
         return {}
     _owner = bool((snap or {}).get("csqtt_owner"))   # csqtt 2.6.1's limits, switches and unbinds: only to a noded that hands them on
-    derived = desired_csqtt_for_node(roster, nodes, node_id, fallback_vk, rid, _owner)
+    derived = desired_csqtt_for_node(roster, nodes, node_id, fallback_vk, rid, _owner, _csqtt_hands_bind(snap))
     _hid = rid or node_id                # builds held as the primary's: B runs what A is held on
     _rsnap = _csqtt_rule_snap(nodes, snaps, node_id, snap if snap is not None else {})   # …and judged with its partner (§2.3, review F2); `snaps` = the cache
     _lines_ok = isinstance((snap or {}).get("csqtt_lines"), list)
@@ -18244,7 +18338,8 @@ def transfer_merge_groups(roster, arriving):
                 name, i = base[:GROUP_NAME_MAX - len(sfx)] + sfx, i + 1
             group_set(roster, gid, {"name": name, "users": sorted(mem),   # a new group comes with its speed and volume limits,
                                     "limits": limits_clean(g.get("limits"))[0],    # as users and devices do (one held
-                                    "volume": volume_clean(g.get("volume"))[0]})   # here keeps its own)
+                                    "volume": volume_clean(g.get("volume"))[0],    # here keeps its own)
+                                    **csqtt_caps_of(g)})
         n += 1
     return n
 
@@ -35848,10 +35943,13 @@ def api(method, path, qs, body, deps):
         vol, why = volume_clean(body.get("volume"))
         if why:
             return 400, {"ok": False, **why, "code": "bad_request", "field": "volume"}
+        caps, why = _csqtt_caps_in(body)
+        if why:
+            return 400, {"ok": False, **why}
         gid = gen_id()
         while gid in roster_groups(roster):
             gid = gen_id()
-        g = group_set(roster, gid, {"name": name, "users": add, "limits": lim, "volume": vol, "ext": getattr(_REQ, "v2_ext", None)})
+        g = group_set(roster, gid, {"name": name, "users": add, "limits": lim, "volume": vol, "ext": getattr(_REQ, "v2_ext", None), **caps})
         roster_save(roster_path, roster)
         if vol:
             _VOL_WAKE.set()
@@ -35896,6 +35994,11 @@ def api(method, path, qs, body, deps):
                 return 400, {"ok": False, **_why, "code": "bad_request", "field": "volume"}
             if _vol != (cur.get("volume") or {}):
                 fields["volume"] = _vol
+        _caps, _why = _csqtt_caps_in(body)                   # for its people's devices on csqtt servers; null clears one
+        if _why:
+            return 400, {"ok": False, **_why}
+        _caps = {k: v for k, v in _caps.items() if v != cur.get(k)}
+        fields.update(_caps)
         if getattr(_REQ, "v2_ext", None) and _REQ.v2_ext != cur.get("ext"):
             fields["ext"] = _REQ.v2_ext
         if not fields:
@@ -35914,6 +36017,8 @@ def api(method, path, qs, body, deps):
             ev_append(roster_path, "group", gid, "Changed group speed limit", g["name"])
         if "volume" in fields:
             ev_append(roster_path, "group", gid, "Changed group volume limit", g["name"])
+        if _caps:
+            ev_append(roster_path, "group", gid, "Changed group csqtt settings", g["name"])
         if set(fields) == {"ext"}:                           # an access took it over, or changed its number for it
             ev_append(roster_path, "group", gid, "Updated group", g["name"])
         if "volume" in fields or ("users" in fields and g.get("volume")):
@@ -36056,16 +36161,21 @@ def api(method, path, qs, body, deps):
             full = turn_full(nodes, snaps, roster, t)
             if full:
                 return 409, {"ok": False, **full, "code": "turn_full"}
+        own, why = peer_own_fields(roster, body, uid)
+        if why:
+            return 400, {"ok": False, **why}
         psk = (body.get("psk") or gen_psk()) if keyed else ""   # PSK is panel-owned; auto-mint when the client omits one
         fields = {"user_id": uid or None, "title": strip_ctrl(body.get("title", "")),
                   "pubkey": pubkey, "psk": psk, "targets": targets,
-                  "overrides": body.get("overrides") or {}}
+                  "overrides": body.get("overrides") or {}, **own}
         fields.update(mint_keyless_secrets(targets, {}))   # one access password per keyless KIND the set touches
         pid = gen_id()
         while pid in roster["peers"]:
             pid = gen_id()
         p = peer_set(roster, pid, fields, now())
         roster_save(roster_path, roster)
+        if own.get("volume"):
+            _VOL_WAKE.set()
         ev_append(roster_path, "peer", pid, "Created peer", peer_label(roster, p),
                   f"{len(targets)} target{'' if len(targets) == 1 else 's'} · {targets[0]['node']}/{targets[0]['iface']}",
                   detail_key="{count} · {where}",
@@ -36304,35 +36414,10 @@ def api(method, path, qs, body, deps):
             if _clean is None:
                 return 400, {"ok": False, **perr("A device has to publish at least one kind of config — keep one selected."), "code": "bad_request"}
             changed["sub_hide"] = _clean
-        if "expiry" in body:                     # per-peer expiry date (epoch secs; 0/"" clears it)
-            exp = coerce_expiry(body.get("expiry"))
-            if exp is None:
-                return 400, {"ok": False, "error": "expiry must be an epoch timestamp or 0", "code": "bad_request"}
-            if exp:
-                # A peer can't outlive its subscription — its expiry may not be later than the owning user's.
-                owner_uid = changed.get("user_id", p.get("user_id"))
-                uexp = int((roster["users"].get(owner_uid) or {}).get("expiry") or 0) if owner_uid else 0
-                if uexp and exp > uexp:
-                    return 400, {"ok": False, **perr("Device expiry can't be later than the subscription's expiry ({v1})", v1=fmt_day(uexp)), "code": "bad_request"}
-            changed["expiry"] = exp
-        if "limits" in body:                                 # a speed limit (docs/LIMITS-PLAN.md §3.4); {} / null clears it
-            _lim, _why = limits_clean(body.get("limits"))
-            if _why:
-                return 400, {"ok": False, **_why, "code": "bad_request"}
-            changed["limits"] = _lim
-        if "volume" in body:                                 # a volume limit (docs/LIMITS-PLAN.md §3.5); {} / null clears it
-            _vol, _why = volume_clean(body.get("volume"))
-            if _why:
-                return 400, {"ok": False, **_why, "code": "bad_request"}
-            changed["volume"] = _vol
-        for _k, _lo in (("csqtt_streams", 3), ("csqtt_devices", 1)):   # its own caps on a csqtt 2.6.1 server; null clears one
-            if _k in body:
-                _n, _ok = _csqtt_count(body.get(_k), _lo)
-                if not _ok:
-                    return 400, {"ok": False, **(perr("Streams: a whole number from 3 to 100, or empty") if _k == "csqtt_streams"
-                                                 else perr("Connections at once: a whole number from 1 to 100, or empty")),
-                                 "code": "bad_request", "field": _k}
-                changed[_k] = _n
+        _own, _why = peer_own_fields(roster, body, changed.get("user_id", p.get("user_id")))
+        if _why:
+            return 400, {"ok": False, **_why}
+        changed.update(_own)
         if "routes" in body:                    # the networks behind this device — refused at the door, tolerated once stored
             _rt = body.get("routes")
             if not isinstance(_rt, list) or any(not isinstance(x, str) for x in _rt):
@@ -36363,7 +36448,7 @@ def api(method, path, qs, body, deps):
             ev_append(roster_path, "peer", pid,
                       "Assigned peer" if changed["user_id"] else "Unassigned peer", peer_label(roster, p2))
         elif ("overrides" in changed or "expiry" in changed or "routes" in changed or "share" in changed
-              or "csqtt_streams" in changed or "csqtt_devices" in changed) and "title" not in changed:
+              or any(k in changed for k in CSQTT_OWN_KEYS)) and "title" not in changed:
             ev_append(roster_path, "peer", pid, "Edited peer config", peer_label(roster, p2))
         if "forwards" in changed and _fw != forward_rows(p):       # (a save sent again changed nothing)
             _r = _fb.get("was") if _fb.get("row") is None else _fb["row"]
@@ -41761,6 +41846,7 @@ _V2_PERIODS = {"day": "d", "week": "w", "month": "m", "total": "n"}
 _V2_AT = {"block": "cut", "slow": "slow"}
 _V2_BACK = {v: k for k, v in {**_V2_PERIODS, **_V2_AT}.items()}
 _V2_DOOR_FIELD = {"expiry": "expires_at", "limits": "speed_limit", "volume": "volume_limit", "vk_links": "call_links"}
+_V2_CSQTT = {"streams": "csqtt_streams", "connections": "csqtt_devices", "bind_phones": "csqtt_bind"}   # a group's `csqtt` → the record's fields
 
 
 class V2Stop(Exception):
@@ -41987,6 +42073,24 @@ def _v2_volume_out(v):
             "period": _V2_BACK[v["period"]], "at_limit": _V2_BACK[v["at"]]} if v else None
 
 
+def _v2_csqtt_in(v):
+    """What a group or a device gives its links on csqtt servers → the door's fields. Each key stands for itself: one left out stays,
+    null clears it, and null in place of the whole clears all three."""
+    if not isinstance(v, dict) or not v or set(v) - set(_V2_CSQTT):
+        raise ValueError("csqtt is streams, connections and/or bind_phones; null clears one, or all of them in place of the object")
+    for k, lo in (("streams", 3), ("connections", 1)):
+        if v.get(k) is not None and not (type(v[k]) is int and lo <= v[k] <= 100):
+            raise ValueError("%s must be a whole number from %d to 100, or null" % (k, lo))
+    if v.get("bind_phones") is not None and type(v["bind_phones"]) is not bool:
+        raise ValueError("bind_phones must be true, false or null")
+    return {_V2_CSQTT[k]: {True: "on", False: "off"}[x] if type(x) is bool else x for k, x in v.items()}
+
+
+def _v2_csqtt_out(rec):
+    own = csqtt_caps_of(rec)
+    return {k: {"on": True, "off": False}[own[f]] if own.get(f) in ("on", "off") else own.get(f) for k, f in _V2_CSQTT.items()}
+
+
 def _v2_plain(v):
     """A line of text: nothing in it ends a line, and nothing that cannot be written as UTF-8."""
     return strip_ctrl(v) == v and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in v)
@@ -42036,7 +42140,7 @@ def _v2_field(call, name, f, v):
                 raise V2Stop("invalid", "%s: there is no %s %s" % (name, f["of"], x[:64]), name)
         return sorted(set(v))
     try:
-        return {"speed": _v2_speed_in, "volume": _v2_volume_in}[t](v)
+        return {"speed": _v2_speed_in, "volume": _v2_volume_in, "csqtt": _v2_csqtt_in}[t](v)
     except ValueError as e:
         raise V2Stop("invalid", str(e), name)
 
@@ -42215,7 +42319,7 @@ class V2Call:
         users = self.roster["users"]
         return {"id": gid, "external_id": self.xid(g), "own": self.own(g), "name": g.get("name") or "",
                 "members": [u for u in (g.get("users") or ()) if isinstance(u, str) and self.sees(users.get(u))],
-                "speed_limit": _v2_speed_out(g.get("limits")), "volume_limit": _v2_volume_out(g.get("volume")), "volume": self.group_volume(gid, g)}
+                "speed_limit": _v2_speed_out(g.get("limits")), "volume_limit": _v2_volume_out(g.get("volume")), "volume": self.group_volume(gid, g), "csqtt": _v2_csqtt_out(g)}
 
 
 def _v2_seen(records):
@@ -42373,7 +42477,7 @@ def _v2_groups(c):
 
 
 def _v2_group_body(c):
-    return {**({"name": c.b["name"]} if "name" in c.b else {}), **{d: c.b[k] for d, k in _V2_DOOR_FIELD.items() if k in c.b}}
+    return {**({"name": c.b["name"]} if "name" in c.b else {}), **{d: c.b[k] for d, k in _V2_DOOR_FIELD.items() if k in c.b}, **c.b.get("csqtt", {})}
 
 
 def _v2_group_add(c):
@@ -42410,7 +42514,9 @@ _V2_YES = {"t": "bool", "doc": "true: do it although it changes how devices get 
 _V2_USER = {"name": _V2_NAME, "note": {"t": "str", "max": 4000, "raw": True, "null": True, "clear": ""}, "tag": {"t": "str", "max": 200, "null": True, "clear": ""}, "external_id": _V2_XID,
             "expires_at": _V2_EXP, **_V2_LIM, "groups": {"t": "ids", "of": "group", "null": True, "clear": [], "doc": "every group the user is in"},
             "call_links": {"t": "texts", "max": 48, "null": True, "clear": [], "doc": "links of calls (VK, VK Teams, Dion), at most 16 of a kind; left out at a create: the panel's own"}}
-_V2_GROUP = {"name": {"t": "str", "min": 1, "max": GROUP_NAME_MAX}, "external_id": _V2_XID, **_V2_LIM}
+_V2_CSQ = {"t": "csqtt", "null": True, "clear": dict.fromkeys(_V2_CSQTT.values()), "doc": "for links on csqtt servers: streams and connections at once "
+           "(at most), bind_phones; null in one = the next level decides, one left out stays, null for all of it clears the three"}
+_V2_GROUP = {"name": {"t": "str", "min": 1, "max": GROUP_NAME_MAX}, "external_id": _V2_XID, **_V2_LIM, "csqtt": _V2_CSQ}
 _V2_LIST = {"limit": {"t": "int", "min": 1, "max": V2_PAGE_MAX, "doc": "rows on a page, %d when left out" % V2_PAGE},
             "cursor": {"t": "str", "max": 300, "doc": "`next` of the page before"}}
 _V2_FIND = {"t": "str", "min": 1, "max": 128, "doc": "your own number, whole"}
@@ -42559,7 +42665,9 @@ _V2_SCHEMAS = {
              "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?", "volume": "Volume?", "groups": "[string]", "call_links": "[string]",
              "devices_count": "integer"},
     "Group": {"id": "string", "external_id": "string?", "own": "boolean", "name": "string", "members": "[string]",
-              "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?", "volume": "Volume?"},
+              "speed_limit": "SpeedLimit?", "volume_limit": "VolumeLimit?", "volume": "Volume?", "csqtt": "Csqtt"},
+    "Csqtt": {"streams": {"type": ["integer", "null"], "minimum": 3, "maximum": 100}, "connections": {"type": ["integer", "null"], "minimum": 1, "maximum": 100},
+              "bind_phones": "boolean?"},
     "SpeedLimit": {k: {"type": "number", "minimum": 1, "maximum": LIMITS_MAX_MBIT} for k in ("download", "upload", "total")},
     "VolumeLimit": {**{k: {"type": "integer", "minimum": VOL_MIN_B, "maximum": VOL_MAX_B} for k in ("download", "upload", "total")}, "period": tuple(_V2_PERIODS), "at_limit": tuple(_V2_AT)},
     "Volume": {"download": "integer?", "upload": "integer?", "counted_from": "integer?", "resets_at": "integer?",
@@ -42592,7 +42700,7 @@ def _v2_field_schema(f):
            "int": lambda: {"type": "integer", "minimum": f.get("min", 0), **({"maximum": f["max"]} if "max" in f else {})},
            "bool": lambda: {"type": "boolean"}, "enum": lambda: {"type": "string", "enum": list(f.get("of") or ())},
            "ids": lambda: {"type": "array", "items": {"type": "string"}}, "texts": lambda: {"type": "array", "items": {"type": "string"}, "maxItems": f["max"]},
-           "speed": lambda: _v2_schema("SpeedLimit"), "volume": lambda: _v2_schema("VolumeLimit")}[t]()
+           "speed": lambda: _v2_schema("SpeedLimit"), "volume": lambda: _v2_schema("VolumeLimit"), "csqtt": lambda: _v2_schema("Csqtt")}[t]()
     if f.get("null"):
         one = {**one, "type": [one["type"], "null"]} if "type" in one else {"anyOf": [one, {"type": "null"}]}
     return {**one, **({"description": f["doc"]} if f.get("doc") else {})}
@@ -44890,6 +44998,8 @@ class Handler(BaseHTTPRequestHandler):
                         _n, _ok = _csqtt_count(_meta.get(_mk), _lo)
                         if _ok and _n:
                             _f[_k] = _n
+                    if type(_meta.get("bind")) is bool:                # …and its own word on binding (above 2.6.1)
+                        _f["csqtt_bind"] = "on" if _meta["bind"] else "off"
                     _vk = str(_meta.get("vk_hash") or "").strip()
                     if _vk and no_ctrl(_vk):
                         _f["vk_hash"] = _vk
@@ -48149,6 +48259,8 @@ def turn_user_fields(fam, nid, ifn, pw, meta):
         n, ok = _csqtt_count(own.get(mk), lo)
         if ok and n:
             f[k] = n
+    if type(own.get("bind")) is bool:
+        f["csqtt_bind"] = "on" if own["bind"] else "off"
     with contextlib.suppress(Exception):
         f["expiry"] = int(meta.get("expires_at") or 0)
     return f

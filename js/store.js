@@ -625,7 +625,8 @@ export const Store = {
       const g = (this.roster && this.roster.groups) || {}, us = (this.roster && this.roster.users) || {};
       this._groupsList = Object.keys(g).filter(id => g[id] && typeof g[id] === "object")
         .map(id => ({ id, name: String(g[id].name || ""), users: (Array.isArray(g[id].users) ? g[id].users : []).filter(u => us[u]),
-                      limits: g[id].limits || null, volume: g[id].volume || null }))   // the group's speed limit (docs/LIMITS-PLAN.md §3.4)
+                      limits: g[id].limits || null, volume: g[id].volume || null,
+                      csqtt_streams: g[id].csqtt_streams || 0, csqtt_devices: g[id].csqtt_devices || 0, csqtt_bind: g[id].csqtt_bind || "" }))   // the group's speed limit (docs/LIMITS-PLAN.md §3.4)
         .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
       this._groupsById = new Map(this._groupsList.map(x => [x.id, x]));
       this._groupsOf = this.roster;

@@ -5359,6 +5359,9 @@ input, textarea, select, .mono, pre, code, kbd, samp { font-variant-ligatures: n
 .guard-apply{display:flex;align-items:center;gap:6px;margin:-6px 0 14px;font-size:12px;color:var(--pending)}
 .guard-sub{font-size:11.5px;font-weight:600;color:var(--dim);margin:0 0 8px}
 .guard-list{border:1px solid var(--line-solid);border-radius:var(--r-sm);background:var(--surface-2);margin-bottom:12px}
+.bound-h.field{display:flex;align-items:center;gap:10px;margin-bottom:7px}.bound-h.field>label{flex:1;min-width:0;margin:0}   /* «Bound devices» with «Unbind all» at its end */
+.bindfield .segrow{flex-wrap:wrap;margin-bottom:8px}
+.capsgroup .gs-h2{margin-top:4px}
 .guard-list.scroll{max-height:268px;overflow-y:auto}
 .guard-row{display:flex;gap:10px;align-items:flex-start;padding:9px 12px;border-bottom:1px solid var(--line);font-size:13px}
 .guard-row:last-child{border-bottom:0}

@@ -34,19 +34,19 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "section": ("[1]", "js/csqtt-owner.js", '  if (why) return html\x60<div class="field" style="margin:0">', '  return null;\n  if (why) return html\x60<div class="field" style="margin:0">'),
     "only": ("[1]", "js/csqtt-owner.js", "...(changed.strict ? { strict_apps: now.strict } : {}),", "strict_apps: now.strict,"),
     "since": ("[1]", "js/csqtt-owner.js", "${since && panelNowS() - since < WEEK ?", "${since ?"),
-    "ask": ("[2]", "js/csqtt-owner.js", "&& (fresh || oldApps(rows, i).length));", "&& false);"),
+    "ask": ("[2]", "js/csqtt-owner.js", "&& (fresh || oldApps(rows, i, i ? ownWord(node, iface) : null).length));", "&& false);"),
     "off": ("[2]", "js/csqtt-owner.js", '  if (o.was.bind && !o.now.bind) asks.push(["unbind"]);', ""),
     "patch": ("[3]", "js/csqtt-guard.js", "w = [2, 6, 1];", "w = [2, 6, 0];"),
     "notinforce": ("[3]", "js/csqtt-owner.js", ".filter(([k]) => o.was[k]).map(([k, title])", ".filter(() => false).map(([k, title])"),
     "offsave": ("[3]", "js/turn.js", "ownHere && own.dirty && (own.offOnly || !why);", "ownHere && own.dirty && !why;"),
     "lost": ("[3]", "js/turn.js", 'own.dirty ? (own.offOnly ? "" : why) || own.err : ""]', 'own.dirty ? own.err : ""]'),
-    "rollback": ("[3]", "js/csqtt-owner.js", '  if (!ver || csqttAtLeast261(ver)) return "";', '  return "";'),
+    "rollback": ("[3]", "js/csqtt-owner.js", '  if (!ver || ownBuild(ver)) return "";', '  return "";'),
     "takeover": ("[3]", "js/csqtt-guard.js", "  if (!s.strict_apps && !s.bind_devices) return null;", "  return null;"),
     "cardword": ("[3]", "js/turn.js", 'guard !== "word" || (cmap[en.cid] || {}).csqtt_word', "true"),
-    "altword": ("[3]", "js/peer-ui.js", ' && (csqttGuarded(rb) !== "word" || cmap[cid].csqtt_word)', ""),
+    "altword": ("[3]", "js/peer-ui.js", ' && (csqttGuarded(rb, bind) !== "word" || cmap[cid].csqtt_word)', ""),
     "copydown": ("[5]", "app.css", ".ro-act:has(>.mono:not(.ro-note)){", ".ro-act:has(>.mono){"),
     "noded": ("[3]", "js/csqtt-owner.js", '(Store.stats[node] || {}).csqtt_owner ? "" :', 'true ? "" :'),
-    "bound": ("[4]", "js/csqtt-owner.js", "if (!row || !(row.store || {}).bind_devices) return null;", "if (!row) return null;"),
+    "bound": ("[4]", "js/csqtt-owner.js", "if (!row || !bindsHere(node, t.iface, wordOf(peer))) return null;", "if (!row) return null;"),
     "copy": ("[2]", "js/csqtt-owner.js", "[node, copyOf(node)].filter(Boolean).map(n => csqttRow(n, iface));", "[csqttRow(node, iface)];"),
     "ips": ("[4]", "js/model.js", "...((t && t.extra_ips) || [])", ""),
     "clonly": ("[6]", "js/csqtt-owner.js", "Object.fromEntries(changed.map(k => [k, val[k]]))", "Object.fromEntries(Object.keys(val).map(k => [k, val[k]]))"),
@@ -59,7 +59,7 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "reqsend": ("[6]", "js/turn.js", "  ...(a.forced && arOn(a).length ? { forced: true } : {}) });", "  });"),
     "swnote": ("[7]", "js/turn.js", '${own ? html`<p class="hint">${own}</p>` : null}${netsGone}', '${netsGone}'),
     "swback": ("[7]", "js/csqtt-owner.js", 'to === "2.5" ? T("From csqtt 2.6.1 on', 'false ? T("From csqtt 2.6.1 on'),
-    "swbind": ("[7]", "js/csqtt-owner.js", 'cfg.bind_devices && T("Bind to device"),', ''),
+    "swbind": ("[7]", "js/csqtt-owner.js", '(cfg.bind_devices || (canBind(node, iface) && own.some(p => wordOf(p) === "on"))) && T("Bind to device"),', ''),
     "swnames": ("[7]", "js/csqtt-owner.js", 'T("Fixed in people\'s apps")].filter(Boolean)', '""].filter(Boolean)'),
     "dnsother": ("[8]", "js/csqtt-guard.js", '  if (calls !== "server") return null;\n  const l', '  const l'),
     "dnslook": ("[8]", "js/csqtt-guard.js", "if (runs) api.csqttDnsCheck", "if (false) api.csqttDnsCheck"),
@@ -140,7 +140,7 @@ try:
              "csqtt": [{"iface": "csqtt1", "kind": "csqtt", "fork": "csqtt", "active": "active", "line": "2.5", "version": S["ver"], "listen": "0.0.0.0:46000",
                         "tun_addr": "10.66.80.1/24", "store": S["store"], "passwords": S["pw"]}]}
         if S["owner"]:
-            s["csqtt_owner"] = 1
+            s["csqtt_owner"] = S.get("hands", 1)
         if S.get("dns") is not None:
             s["csqtt_dns"] = S["dns"]
         r = call("POST", "/api/node/sync", {"snapshot": s}, token=TOK)

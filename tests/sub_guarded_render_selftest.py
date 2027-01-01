@@ -37,7 +37,7 @@ PLANTS = {   # name: (section, file, anchor, replacement)
     "wordios": ("[7]", "sub.js", '(guard !== "word" || cs[id].csqtt_word) && ', ""),
     "wordsocks": ("[7]", "swg-panel-server", '"csqtt_guarded": True, "csqtt_word": True, "scheme": "csqtt://", "qr": False, "platforms": {\n                       "linux"', '"csqtt_guarded": True, "scheme": "csqtt://", "qr": False, "platforms": {\n                       "linux"'),
     "wordver": ("[7]", "swg-sub", ">= (2, 6, 1)", ">= (2, 6, 0)"),
-    "wordbind": ("[7]", "swg-sub", ' or x["store"].get("bind_devices") is True)', ")"),
+    "wordbind": ("[7]", "swg-sub", ' for k in ("strict_apps", "bind_devices"))', ' for k in ("strict_apps", "strict_apps"))'),
     "either": ("[4]", "swg-sub", 'x["store"].get("ice_lock") is True and x["store"].get("dtls_only") is True', 'x["store"].get("ice_lock") is True or x["store"].get("dtls_only") is True'),
 }
 MODE = sys.argv[sys.argv.index("--perturb") + 1] if "--perturb" in sys.argv else ""
