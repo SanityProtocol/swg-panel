@@ -82,8 +82,9 @@ PLANTS = {
     "dev-csqtt": ('*_V2_DOOR_FIELD.items()) if f in b}, **b.get("csqtt", {})}', '*_V2_DOOR_FIELD.items()) if f in b}}', "[12] a device's own csqtt"),
     "key-left": ('    if keyed or p.get("pubkey"): ', '    if keyed: ', "[12] the key of a connection it had before"),
     "no-key": ('find_peer_by_pubkey(roster, pubkey) if pubkey else None', 'find_peer_by_pubkey(roster, pubkey)', "[12] the key of a connection it had before"),
-    "blob-kept": ('        sub_forget_peer(c.deps, p.get("user_id"), pid)\n', '', "[12] a config the panel kept"),
+    "blob-kept": ('    sub_forget_peer(c.deps, p.get("user_id"), pid)\n', '', "[12] a config the panel kept"),
     "blob-taken": ('        sub_forget_peer(c.deps, was, pid)\n', '', "[12] a config the panel kept"),
+    "blob-stops": ('    except OSError as e:\n        log(LOG_WARNING, "subscriptions: the old', '    except ZeroDivisionError as e:\n        log(LOG_WARNING, "subscriptions: the old', "[12] …when it cannot be removed"),
     "take-lost": ('    if was and not to and not c.sees({"ext": ext or p.get("ext")}):', '    if False:', "[12] …a device it did not make"),
     "coming": ('.get(ifn) or {}).get("adopt_foreign"):     # as', '.get(ifn) or {}).get("zz"):     # as', "[12] a server being taken over"),
     "null-enum": ('{"enum": one["enum"] + [None]} if "enum" in one else {}', '{}', "[12] what may be null"),
@@ -977,6 +978,14 @@ try:
     st3, o3 = A12("PATCH", "devices/" + did, {"user": "hand", "title": "Given"})
     check("[12] from one user to another only in two steps: taken (its config ends), then given", (st, o.get("reason")) == (409, "assigned") and st2 == 200 and o2["data"]["user"] is None and free["psk"] != new["psk"]
           and free["csqtt_password"] != new["csqtt_password"] and st3 == 200 and (o3["data"]["user"], o3["data"]["title"]) == ("hand", "Given"), (st, o, st2, o2, st3, o3))
+    keep_("hand"); was = V.roster()["peers"][did]; os.chmod(os.path.dirname(bl("hand")), 0o555)
+    try:
+        got = [A12("POST", "devices/%s/reissue" % did, {"keys": {"public": key("c2")}}), A12("PATCH", "devices/" + did, {"user": None})]
+    finally:
+        os.chmod(os.path.dirname(bl("hand")), 0o755)
+    new = V.roster()["peers"][did]; A12("PATCH", "devices/" + did, {"user": "hand"})
+    check("[12] …when it cannot be removed, the keys and passwords are replaced all the same, the answer is the change, and the log says it", [s for s, _r in got] == [200, 200] and new["pubkey"] == key("c2") and new["csqtt_password"] != was["csqtt_password"]
+          and got[1][1]["data"]["user"] is None and "the old config of device " + did in open(os.path.join(V.d, "panel.log")).read(), (got, was, new))
     page = V.admin("/api/peers/delete", {"peer_id": did})
     use = A12("GET", "devices/%s/usage" % did)
     st, o = A12("DELETE", "devices/" + did)
