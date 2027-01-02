@@ -23,7 +23,7 @@
 Run: python3 tests/control_api_selftest.py      (0 = pass)
      --perturb [<name>]   each guard taken out of a copy of the panel must turn ITS check red
 """
-import base64, gzip, hashlib, http.client, importlib.machinery, importlib.util, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time
+import base64, gzip, hashlib, http.client, importlib.machinery, importlib.util, json, os, re, shutil, socket, subprocess, sys, tempfile, threading, time, types
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, ".."))
@@ -80,6 +80,16 @@ PLANTS = {
     "always-on": ('            c.setdefault("on", True) ', '            c["on"] = True ', "[2] switched off"),
     "devices-kept": ('                if body.get("devices") == "delete":\n', "                if False:\n", "[4] a user deleted"),
     "dev-csqtt": ('*_V2_DOOR_FIELD.items()) if f in b}, **b.get("csqtt", {})}', '*_V2_DOOR_FIELD.items()) if f in b}}', "[12] a device's own csqtt"),
+    "key-left": ('    if keyed or p.get("pubkey"): ', '    if keyed: ', "[12] the key of a connection it had before"),
+    "no-key": ('find_peer_by_pubkey(roster, pubkey) if pubkey else None', 'find_peer_by_pubkey(roster, pubkey)', "[12] the key of a connection it had before"),
+    "blob-kept": ('        sub_forget_peer(c.deps, p.get("user_id"), pid)\n', '', "[12] a config the panel kept"),
+    "blob-taken": ('        sub_forget_peer(c.deps, was, pid)\n', '', "[12] a config the panel kept"),
+    "take-lost": ('    if was and not to and not c.sees({"ext": ext or p.get("ext")}):', '    if False:', "[12] …a device it did not make"),
+    "coming": ('.get(ifn) or {}).get("adopt_foreign"):     # as', '.get(ifn) or {}).get("zz"):     # as', "[12] a server being taken over"),
+    "null-enum": ('{"enum": one["enum"] + [None]} if "enum" in one else {}', '{}', "[12] what may be null"),
+    "twice": ('"devices": self.seats().get(failover_rid(self.nodes, nid), 0)}', '"devices": sum(n for k, n in self.seats().items() if isinstance(k, tuple) and k[0] == nid)}', "[14] …a device with two connections"),
+    "wide-shown": ('    return clean_overrides({**of(p), **of(t)})', '    return clean_overrides(of(t))', "[12] settings an older device"),
+    "wide-each": ('    if asked and clean_overrides(p.get("overrides")):', '    if False:', "[12] settings an older device"),
     "dev-gone": ("        return only is None or (nid in self.nodes and nid in only)\n", "        return nid in self.nodes and (only is None or nid in only)\n", "[12] a connection on a node"),
     "why-first": ('        if obj.get("code") == "refused" and obj.get("fails"):', '        if False:', "[12] …refused: an address in use"),
     "move-keys": ("_v2_keys(c, moves and not p.get(\"pubkey\")", "_v2_keys(c, False and not p.get(\"pubkey\")", "[12] …and so does a move"),
@@ -91,7 +101,7 @@ PLANTS = {
     "dev-ext": ("\"limits\", \"volume\", \"ext\"):\n        v = fields.get(k, p.get(k))", "\"limits\", \"volume\") + ((\"ext\",) if \"ext\" in fields else ()):\n        v = fields.get(k, p.get(k))", "[12] a device changed in the panel"),
     "dev-nodes": ("        raise V2Stop(\"no_access\", \"this device has connections on nodes", "        pass; (\"no_access\", \"this device has connections on nodes", "[12] only chosen nodes"),
     "dev-hidden": ("\"connections\": [x for x in links if self.here(x[\"server\"])],", "\"connections\": links,", "[12] only chosen nodes"),
-    "srv-nodes": ("\"server\": lambda call, rid: call.nodes[rid] if call.here(rid) else None", "\"server\": lambda call, rid: call.nodes.get(rid)", "[12] only chosen nodes"),
+    "srv-nodes": ("\"server\": lambda call, rid: call.nodes.get(rid) if call.here(rid) else None", "\"server\": lambda call, rid: call.nodes.get(rid)", "[12] only chosen nodes"),
     "addr-node": ("    if str(ip) in used or any(", "    if any(", "[12] an address the roster gives"),
     "addr-net": ("    if ip not in net or (net.num_addresses > 2", "    if False and (net.num_addresses > 2", "[12] each refusal names its field"),
     "dev-assigned": (" and body.get(\"assigned\") is not True:      #", " and True:      #", "[12] a device deleted in one call"),
@@ -113,7 +123,7 @@ PLANTS = {
     "iface-mesh": ("for i in sorted(rest) if not is_system_iface(self.deps, self.nodes, nid, i)}", "for i in sorted(rest)}", "[14] every interface"),
     "iface-full": ("              \"full\" if free is not None and not free else None)\n", "              None)\n", "[14] every interface"),
     "iface-free": ("sum(1 for a in used | self.memo(\"addrs\", lambda: roster_addrs(self.roster)).get(ifn, set()) if _in_net(a, net))", "sum(1 for a in used if _in_net(a, net))", "[14] …its kind"),
-    "failover-id": ("c[\"failover_of\"] if self.here(c.get(\"failover_of\")) else None", "c.get(\"failover_of\")", "[14] …said only"),
+    "failover-id": ("c.get(\"failover_of\") or None if self.here(c.get(\"failover_of\")) else None", "c.get(\"failover_of\")", "[14] …said only"),
     "bad-row-deep": (" for f in flat(more.get(k) or {})) \\\n", " for f in (more.get(k) or {}).values()) \\\n", "[3] a row that"),
     "nodes-del": ('        raise V2Stop("no_access", "this user has devices on nodes', '        pass; ("no_access", "this user has devices on nodes', "[3] only chosen nodes"),
 }
@@ -843,6 +853,14 @@ try:
     y = L(o2, "n1", "awg0") or {}
     check("[12] a connection changed in one call; null takes its settings, role and speed limit away", st == st2 == 200 and [x.get(k) for k in ("address", "role", "speed_limit", "settings")] == ["10.8.0.4", "backup", {"download": 5, "upload": 5}, {"mtu": 1400}]
           and [y.get(k) for k in ("address", "role", "speed_limit", "settings")] == ["10.8.0.4", None, None, None], (o, o2))
+    wide = lambda ov: V.admin("/api/peers/update", {"peer_id": did, "overrides": ov})
+    shown = lambda r: {"%s/%s" % (x["server"], x["interface"]): x["settings"] for x in r[1]["data"]["connections"] if x["interface"] == "awg0"}
+    wide({"dns": ["9.9.9.9"], "allowed": "10.0.0.0/8"}); W_ = {"dns": ["9.9.9.9"], "allowed_ips": ["10.0.0.0/8"]}
+    w0 = shown(A12("GET", "devices/" + did)); was = V.roster(); same = A12("PATCH", at + "/n1/awg0", {"settings": W_, "role": None}); still = V.roster() == was
+    w1 = shown(A12("PATCH", at + "/n1/awg0", {"settings": None})); left = V.roster()["peers"][did].get("overrides")
+    w2 = shown(A12("PATCH", at + "/n2/awg0", {"settings": None})); A12("PATCH", at + "/n3/awg0", {"settings": None})
+    check("[12] settings an older device has for all its connections: shown on each, and set on one they change on that one only", w0 == dict.fromkeys(("n1/awg0", "n2/awg0", "n3/awg0"), W_) and same[0] == 200 and still
+          and w1 == {"n1/awg0": None, "n2/awg0": W_, "n3/awg0": W_} and not left and w2 == {"n1/awg0": None, "n2/awg0": None, "n3/awg0": W_}, (w0, same, still, w1, left, w2))
     was = V.roster()
     got = [A12("PATCH", at + "/n1/awg0", {"address": "10.8.0.6"}), A12("PATCH", at + "/n1/csq0", {"settings": {"mtu": 1400}}), A12("PATCH", at + "/n1/zz", {"role": "backup"}), A12("PATCH", at + "/n1/awg0", {"server": "n2"})]
     check("[12] …refused: an address in use, settings on csqtt, no such connection, a move onto one it has", [(s, r.get("code")) for s, r in got] == [(409, "conflict"), (400, "invalid"), (404, "not_found"), (409, "conflict")] and got[3][1]["reason"] == "exists" and V.roster() == was, got)
@@ -864,6 +882,20 @@ try:
     got = [A12("PATCH", "devices/%s/connections/n2/csq0" % cs, {"interface": "awg0", **k}) for k in ({}, {"keys": {"public": key("cs")}})]
     back = A12("PATCH", "devices/%s/connections/n2/awg0" % cs, {"interface": "csq0"})
     check("[12] …and so does a move from csqtt onto one", (got[0][0], got[0][1].get("field")) == (400, "keys") and got[1][0] == 200 and got[1][1]["data"]["public_key"] == key("cs") and [x["interface"] for x in back[1]["data"]["connections"]] == ["csq0"], (got, back))
+    was = V.roster()["peers"][cs]; mate = A12("POST", "users/hand/devices", {"connections": [{"server": "n2", "interface": "csq0"}]})[1]["data"]["id"]      # …another without a key
+    st, o = A12("POST", "devices/%s/reissue" % cs); A12("DELETE", "devices/" + mate)
+    new = V.roster()["peers"][cs]; got = A12("POST", "devices/%s/connections" % cs, {"server": "n2", "interface": "awg0"})
+    check("[12] the key of a connection it had before is gone with a reissue too: that connection asks for a new one", was["pubkey"] == key("cs") and st == 200 and o["data"]["public_key"] is None and new["pubkey"] == "" and new["psk"] != was["psk"]
+          and new["csqtt_password"] != was["csqtt_password"] and (got[0], got[1].get("field")) == (400, "keys") and A12("POST", "devices/%s/reissue" % cs)[0] == 200, (was, st, o, new, got))
+    got = []
+    for rec in ({"adopt_foreign": True}, {}):
+        try:
+            got.append(M._v2_target(types.SimpleNamespace(ifaces=lambda n: {"csq1": "csqtt"}, nodes={"n1": {"csqtt": {"csq1": rec}}}), {"server": "n1", "interface": "csq1"})["iface"])
+        except M.V2Stop as e:
+            got.append((e.code, e.field, e.reason))
+    check("[12] a server being taken over takes no device yet, as on the page", got == [("conflict", "interface", "not_running"), "csq1"], got)
+    sch = M._v2_openapi()["paths"]["/devices/{device}/connections/{server}/{interface}"]["patch"]["requestBody"]["content"]["application/json"]["schema"]["properties"]["role"]
+    check("[12] what may be null says so in openapi.json, a fixed list too", sch["type"] == ["string", "null"] and sch["enum"] == ["primary", "backup", None], sch)
     r_ = V.roster(); r_["peers"]["lost"] = {**dev("lost", "hand", "gone", key("lost"))}; V.stop(); json.dump(r_, open(os.path.join(V.state, "users.json"), "w")); V.start()
     for n in ("n1", "n2", "n3", "n4"):
         V.report(n, {"awg0": {}}, csq() if n in ("n1", "n2") else ())
@@ -929,13 +961,19 @@ try:
     old = V.roster()["peers"][did]
     got = [A12("POST", "devices/%s/reissue" % did), A12("POST", "devices/%s/reissue" % did, {"keys": {"public": key("a")}}), A12("POST", "devices/%s/reissue" % did, {"keys": {"public": K1}})]
     kept = V.roster()["peers"][did]
+    bl = lambda u: os.path.join(V.state, "subs", "blobs", u + ".json")
+    def keep_(u):
+        os.makedirs(os.path.dirname(bl(u)), exist_ok=True); json.dump({did: {"sec": "x", "at": 1}, "other": {"sec": "y", "at": 1}}, open(bl(u), "w"))
+    keep_(ann); keep_("_orphan")
     st, o = A12("POST", "devices/%s/reissue" % did, {"keys": {"public": key("c")}})
+    blobs = [sorted(json.load(open(bl(u)))) for u in (ann, "_orphan")]; keep_(ann)
     new = V.roster()["peers"][did]
     check("[12] reissue: asks for a new key, refuses the one it has and another device's; then the key, the pre-shared key and the password are all new", [(s, r.get("code")) for s, r in got] == [(400, "invalid"), (400, "invalid"), (409, "conflict")]
           and kept == old and st == 200 and o["data"]["public_key"] == key("c") and new["user_id"] == ann and not {old[k] for k in ("pubkey", "psk", "csqtt_password")} & {new[k] for k in ("pubkey", "psk", "csqtt_password")}, (got, st, o))
     st, o = A12("PATCH", "devices/" + did, {"user": "hand"})
     st2, o2 = A12("PATCH", "devices/" + did, {"user": None})
-    free = V.roster()["peers"][did]
+    free = V.roster()["peers"][did]; blobs.append(sorted(json.load(open(bl(ann)))))
+    check("[12] a config the panel kept for the subscription page goes with the key it holds; another device's stays", blobs == [["other"]] * 3, blobs)
     st3, o3 = A12("PATCH", "devices/" + did, {"user": "hand", "title": "Given"})
     check("[12] from one user to another only in two steps: taken (its config ends), then given", (st, o.get("reason")) == (409, "assigned") and st2 == 200 and o2["data"]["user"] is None and free["psk"] != new["psk"]
           and free["csqtt_password"] != new["csqtt_password"] and st3 == 200 and (o3["data"]["user"], o3["data"]["title"]) == ("hand", "Given"), (st, o, st2, o2, st3, o3))
@@ -965,6 +1003,10 @@ try:
     _s, o = V.admin("/api/csqtt-peer/create", {"targets": [{"node": "n2", "iface": "csq0"}], "title": "by hand", "user_id": ou})
     V.admin("/api/peers/update", {"peer_id": cs, "title": "x"})
     seen = [x["title"] for x in OW("GET", "devices")[1]["data"]]
+    hd = next(x["id"] for x in OW("GET", "devices")[1]["data"] if x["title"] == "by hand"); was = V.roster()
+    got = OW("PATCH", "devices/" + hd, {"user": None}); kept = V.roster() == was; got2 = OW("PATCH", "devices/" + hd, {"user": None, "external_id": "77"})
+    check("[12] …a device it did not make is not taken from its user, out of its own sight; with a number of its own it is", (got[0], got[1].get("code"), got[1].get("field")) == (403, "no_access", "user") and kept and got2[0] == 200
+          and OW("GET", "devices/" + hd)[0] == 200 and OW("PATCH", "devices/" + hd, {"user": ou})[0] == 200, (got, kept, got2))
     V.admin("/api/peers/unassign", {"peer_id": od}); gave = V.admin("/api/peers/update", {"peer_id": od, "user_id": "hand"})
     got = OW("GET", "devices/" + od)
     check("[12] only what it created: its users' devices and its own, no other; whose its device is now is not said when it is another's user", sorted(seen) == ["T", "by hand"] and OW("GET", "devices/d1")[0] == 404 and OW("GET", "devices?user=hand")[0] == 400
@@ -1052,6 +1094,9 @@ console.log(JSON.stringify(IN.cases.map(c => { const m = {}; for (const [b, r] o
     srv = {x["id"]: x for x in S("GET", "servers")[1]["data"]}
     check("[14] a server: its state, version, what it can carry, how many devices, whose failover it is", srv["n1"]["state"] == "online" and srv["n1"]["version"] == "t" and srv["n1"]["interfaces"] == 2 and {"wireguard", "csqtt"} <= set(srv["n1"]["kinds"])
           and srv["n4"]["failover_of"] == "n3" and S("GET", "servers/n4")[1]["data"] == srv["n4"] and [S("GET", "servers/zz")[0], S("GET", "servers/n1/interfaces/zz")[0], S("GET", "servers/n3/interfaces/swg_x")[0]] == [404] * 3, srv)
+    f0 = next(x["id"] for x in A12("GET", "devices?server=n1&kind=amneziawg&user=hand")[1]["data"]); A12("DELETE", "devices/" + next(i for i, p_ in V.roster()["peers"].items() if p_["pubkey"] == key("fill1"))); two = [A12("POST", "devices/%s/connections" % f0, b)[0] for b in ({"server": "n1", "interface": "csq0"}, {"server": "n3", "interface": "awg0"})]
+    got = {x["id"]: x["devices"] for x in S("GET", "servers")[1]["data"]}; on = lambda n: sum(any(t["node"] == n for t in p_["targets"]) for p_ in V.roster()["peers"].values())
+    check("[14] …a device with two connections on it counts once; a failover node says its primary's", two == [200, 200] and got == {"n1": on("n1"), "n2": on("n2"), "n3": 1, "n4": 1}, (two, got))
     chosen = V.make("n4 only", servers="read", nodes=["n4"])("GET", "servers/n4")[1]["data"]
     check("[14] …said only to an access that may see that server", chosen["failover_of"] is None, chosen)
     check("[14] no secret of a server or a user in any of it", not [w for w in ("tok-", "token", "password", "psk", "private") if w in json.dumps([srv, list(I.values())])], srv)

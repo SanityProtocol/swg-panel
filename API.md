@@ -247,7 +247,7 @@ more: with `no_access` the right that is missing (`people:read`, `people:change`
 
 With `conflict`, `reason` may be: `exists` (the address, the key or the connection is taken), `subnet_full` and `turn_full` (no
 room on that interface), `no_report` (the server has not said yet which addresses it has), `assigned` (the device is another
-user's), `last_target` (a device keeps at least one connection), `failover_read_only` (a failover node takes no devices of its
+user's), `last_target` (a device keeps at least one connection), `not_running` (the panel is still taking that server over), `failover_read_only` (a failover node takes no devices of its
 own), `not_bound` (that phone is not bound any more), `node_update` (the node is too old for it).
 
 **Send changes one at a time.** An access has one change under way at once; a second gets `busy`. Reads are not limited.
@@ -396,8 +396,10 @@ for it. `keys.preshared` is optional; left out, the panel makes one. csqtt, WDTT
 - **Move a connection:** `PATCH …/connections/a1b2c3/awg0` with another `server`, `interface` or both. It moves whole or not at all, and its role,
   settings and speed limit go along; the address is a new one unless you send it. The user needs the new config. A device that had
   csqtt, WDTT or MRTT only needs `keys.public` for its first WireGuard or AmneziaWG connection.
-- **Reissue** needs a new `keys.public` when the device has a WireGuard or AmneziaWG connection.
-- **Give a device to another user** in two steps, `user: null` and then `user: "<id>"`; then reissue it.
+- **Reissue** needs a new `keys.public` when the device has a WireGuard or AmneziaWG connection. If the panel kept its config for the
+  user's subscription page, that config is removed: only your program has the new key.
+- **Give a device to another user** in two steps, `user: null` and then `user: "<id>"`; then reissue it. An access with «Only what it created»
+  cannot take a device that it did not make: give it an `external_id` first.
 - **Free phones:** `POST …/forget-phones` with `{"all": true}` or `{"phone": "<id from phones>"}`, always one of the two. Each phone freed is refused for
   10 minutes, so that another can take its place. The answer says how many were asked (`asked`) and which servers refused; until a
   server has done it, the phone is listed with `freeing: true`.

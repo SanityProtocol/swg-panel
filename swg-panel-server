@@ -7515,6 +7515,14 @@ def sub_gc_user(deps, uid, roster):
             drop_sub_blobs(deps, uid)
     return pruned
 
+def sub_forget_peer(deps, uid, pid):
+    """Drop one device's kept config: its key or pre-shared key was replaced where no browser writes the new one in its place."""
+    for bucket in {uid or SUB_ORPHAN, SUB_ORPHAN}:
+        blobs = load_sub_blobs(deps, bucket)
+        if blobs.pop(pid, None) is not None:
+            save_sub_blobs(deps, bucket, blobs) if blobs else drop_sub_blobs(deps, bucket)
+
+
 def sub_gc_orphan(deps, roster):
     """Prune the orphan bucket GENTLY: a blob stays while its peer EXISTS and is either still unassigned OR not
     yet re-keyed into its user's bucket. Dropping only once migration is confirmed (or the peer is gone) avoids
@@ -36748,7 +36756,7 @@ def api(method, path, qs, body, deps):
                          "code": "bad_request"}
         if uid and uid not in roster["users"]:   # empty uid is allowed — rotate keeps it unassigned
             return 400, {"ok": False, "error": "unknown user", "code": "bad_request"}
-        clash = find_peer_by_pubkey(roster, pubkey)
+        clash = find_peer_by_pubkey(roster, pubkey) if pubkey else None      # devices without a key all have the same «none»
         if clash and clash["id"] != pid:
             return 409, {"ok": False, "error": "another device already uses this key", "code": "exists"}
         old_pubkey = p.get("pubkey", "")
@@ -42160,6 +42168,12 @@ def _v2_settings_out(ov):
             **({"allowed_ips": [x for x in re.split(r"[,\s]+", ov["allowed"]) if x]} if "allowed" in ov else {})} or None
 
 
+def _v2_overrides(p, t):
+    """What a connection's config says instead of its interface: its own, over the device's from before connections had any."""
+    of = lambda r: r["overrides"] if isinstance(r.get("overrides"), dict) else {}
+    return clean_overrides({**of(p), **of(t)})
+
+
 def _v2_plain(v):
     """A line of text: nothing in it ends a line, and nothing that cannot be written as UTF-8."""
     return strip_ctrl(v) == v and not any(0xD800 <= ord(ch) <= 0xDFFF for ch in v)
@@ -42445,7 +42459,7 @@ class V2Call:
             _REQ.v2_ext = None
         obj = obj if isinstance(obj, dict) else {}
         if obj.get("code") == "refused" and obj.get("fails"):    # peer targets' Deploy: why the first of its changes cannot be made
-            obj = {**obj["fails"][0], "error": "%s. Nothing was changed" % obj["fails"][0].get("error")}
+            obj = obj["fails"][0]
         if not 200 <= st < 300:
             why = str(obj.get("code") or "")
             code = "confirm" if why.endswith("_move") else {400: "invalid", 404: "not_found", 503: "unavailable"}.get(st, "conflict")
@@ -42570,7 +42584,7 @@ class V2Call:
             frm = ""
         role = t.get("primary")
         return {"server": t.get("node"), "interface": t.get("iface"), "kind": self.kind(t), "address": (row.get("ip") if keyless else t.get("ip")) or None,
-                "role": role if role in ("primary", "backup") else "primary" if role else None, "settings": None if keyless else _v2_settings_out(t.get("overrides")),
+                "role": role if role in ("primary", "backup") else "primary" if role else None, "settings": None if keyless else _v2_settings_out(_v2_overrides(p, t)),
                 "speed_limit": _v2_speed_out(t.get("limits")), "online": on, "last_seen": at, "endpoint": frm or None, "applied": applied}
 
     def phones(self, p):
@@ -42616,11 +42630,11 @@ class V2Call:
         return self.memo(("ifaces", nid), make)
 
     def seats(self):
-        """{(node, interface): how many devices}"""
+        """{(node, interface): how many devices, node: how many}"""
         def make():
             out = {}
             for p in self.roster["peers"].values():
-                for k in {(t.get("node"), t.get("iface")) for t in (p.get("targets") or () if isinstance(p, dict) else ()) if isinstance(t, dict)}:
+                for k in {k for t in (p.get("targets") or () if isinstance(p, dict) else ()) if isinstance(t, dict) for k in ((t.get("node"), t.get("iface")), t.get("node"))}:
                     out[k] = out.get(k, 0) + 1
             return out
         return self.memo("seats", make)
@@ -42688,7 +42702,7 @@ class V2Call:
                 "restart_recommended": reboot_of(snap) is not None, "load": self.load(nid), "kinds": _v2_kinds(self.deps, snap),
                 "address": c.get("endpoint_host") or None, "created_at": stored_int(c, "created") or None,
                 "failover_of": c.get("failover_of") or None if self.here(c.get("failover_of")) else None, "interfaces": len(self.ifaces(nid)),
-                "devices": sum(n for (x, _i), n in self.seats().items() if x == nid)}
+                "devices": self.seats().get(failover_rid(self.nodes, nid), 0)}
 
     def group(self, gid, g):
         users = self.roster["users"]
@@ -42955,6 +42969,8 @@ def _v2_target(c, x):
     if kind is None:
         raise V2Stop("invalid", "interface: there is no interface %s on this server" % ifn[:64], "interface")
     keyless = is_keyless_kind(kind)
+    if keyless and ((c.nodes[nid].get(kind) or {}).get(ifn) or {}).get("adopt_foreign"):     # as the page's picker (offeredTargets)
+        raise V2Stop("conflict", "%s is still being taken over by the panel" % ifn, "interface", "not_running")
     for k in ("address", "settings") if keyless else ():
         if x.get(k):
             raise V2Stop("invalid", "%s: %s gives the address and the settings itself" % (k, ifn), k)
@@ -43008,10 +43024,13 @@ def _v2_device_set(c):
         else:
             body["user_id"] = to
     ext = c.ext(c.roster["peers"], pid)
+    if was and not to and not c.sees({"ext": ext or p.get("ext")}):
+        raise V2Stop("no_access", "this access did not make this device and would not see it without its user: give it an external_id first, or delete it", "user")
     if body or (ext and ext != p.get("ext")):
         c.door("/api/peers/update", {**body, "peer_id": pid}, ext)
     if was and not to:                                   # last: it cannot be refused any more, and it ends the config
         c.door("/api/peers/unassign", {"peer_id": pid})
+        sub_forget_peer(c.deps, was, pid)
     return _v2_device(c)
 
 
@@ -43039,8 +43058,9 @@ def _v2_device_reissue(c):
     keys = _v2_keys(c, keyed)
     if keys.get("pubkey") == p.get("pubkey") and keyed:
         raise V2Stop("invalid", "keys.public is the key this device has: make a new one", "keys.public")
-    if keyed:
+    if keyed or p.get("pubkey"):                         # …the key of a connection it had before: a new one there asks for a new key
         c.door("/api/peers/rekey", {"peer_id": pid, "user_id": p.get("user_id") or "", **keys})
+        sub_forget_peer(c.deps, p.get("user_id"), pid)
     for kind in ("csqtt", "wdtt"):
         if p.get(kind + "_password"):
             c.door("/api/%s-peer/rotate" % kind, {"peer_id": pid})
@@ -43074,17 +43094,28 @@ def _v2_device_usage(c):
     return _v2_usage(c, "peer", c.obj["device_id"], c.device_volume(c.obj["device_id"], c.obj["device"]))
 
 
+def _v2_settings_each(c, pid, p, asked):
+    """Before one connection's settings are set: an older device's one set for all becomes each connection's own, so no other changes."""
+    if asked and clean_overrides(p.get("overrides")):
+        for t in p.get("targets") or ():
+            if isinstance(t, dict) and not is_keyless_kind(t.get("type") or "wg"):
+                c.door("/api/peers/update-target", {"peer_id": pid, "node": t.get("node"), "iface": t.get("iface"), "overrides": _v2_overrides(p, t)})
+        c.door("/api/peers/update", {"peer_id": pid, "overrides": {}})
+
+
 def _v2_link_add(c):
     pid, p, b = c.obj["device_id"], c.obj["device"], c.b
     t = next((t for t in p.get("targets") or () if isinstance(t, dict) and (t.get("node"), t.get("iface")) == (b["server"], b["interface"])), None)
     if t is not None:
-        same = {"address": (t.get("ip") or ""), "role": c.connection(p, t, False)["role"] or "", "settings": clean_overrides(t.get("overrides"))}
+        same = {"address": (t.get("ip") or ""), "role": c.connection(p, t, False)["role"] or "", "settings": _v2_overrides(p, t)}
         if all(b[k] == v for k, v in same.items() if k in b):
             return _v2_device(c)                         # the same again: an answer that was lost
         raise V2Stop("conflict", "the device already has a connection there: change it with PATCH", "interface", "exists")
     t = _v2_target(c, b)
     keyed = not is_keyless_kind(t["type"])
-    c.door("/api/peers/add-target", {"peer_id": pid, "target": t, **_v2_keys(c, keyed and not p.get("pubkey"))})
+    keys = _v2_keys(c, keyed and not p.get("pubkey"))
+    _v2_settings_each(c, pid, p, "settings" in b)
+    c.door("/api/peers/add-target", {"peer_id": pid, "target": t, **keys})
     return _v2_device(c)
 
 
@@ -43098,8 +43129,9 @@ def _v2_link_set(c):
     keys = _v2_keys(c, moves and not p.get("pubkey") and not is_keyless_kind(c.ifaces(to["server"]).get(to["interface"]) or "csqtt"))     # its first WireGuard one
     role = (t["primary"] if t.get("primary") in ("primary", "backup") else "primary") if t.get("primary") else ""
     if moves:
-        kept = {"role": role, **({} if is_keyless_kind(c.ifaces(to["server"]).get(to["interface"]) or "") else {"settings": clean_overrides(t.get("overrides"))})}
+        kept = {"role": role, **({} if is_keyless_kind(c.ifaces(to["server"]).get(to["interface"]) or "") else {"settings": _v2_overrides(p, t)})}
         new = _v2_target(c, {**kept, **{k: b[k] for k in ("address", "role", "settings") if k in b}, **to})
+        _v2_settings_each(c, pid, p, "settings" in b)
         c.door("/api/peers/targets", {"peer_id": pid, "base": [{"node": x["node"], "iface": x["iface"]} for x in p["targets"]], "add": [new],
                                       "remove": [{"node": nid, "iface": ifn}], **keys})
         lim = b.get("speed_limit", limits_clean(t.get("limits"))[0])
@@ -43112,11 +43144,12 @@ def _v2_link_set(c):
     body = {}
     if b.get("address") and b["address"] != (t.get("ip") or ""):
         body["ip"] = _v2_address(c, nid, ifn, b["address"])
-    if "settings" in b and not keyless and b["settings"] != clean_overrides(t.get("overrides")):
+    if "settings" in b and not keyless and b["settings"] != _v2_overrides(p, t):
         body["overrides"] = b["settings"]
     if "speed_limit" in b and b["speed_limit"] != limits_clean(t.get("limits"))[0]:
         body["limits"] = b["speed_limit"]
     if body:
+        _v2_settings_each(c, pid, p, "overrides" in body)
         c.door("/api/peers/update-target", {"peer_id": pid, "node": nid, "iface": ifn, **body})
     if b.get("role", role) != role:
         c.door("/api/peers/set-role", {"peer_id": pid, "node": nid, "iface": ifn, "role": b["role"]})
@@ -43418,7 +43451,7 @@ def _v2_field_schema(f):
            "list": lambda: {"type": "array", "minItems": f.get("min", 0), "maxItems": f["max"], "items": _v2_object_schema(f["fields"])},
            "speed": lambda: _v2_schema("SpeedLimit"), "volume": lambda: _v2_schema("VolumeLimit"), "settings": lambda: _v2_schema("Settings"), "csqtt": lambda: _v2_schema("Csqtt")}[t]()
     if f.get("null"):
-        one = {**one, "type": [one["type"], "null"]} if "type" in one else {"anyOf": [one, {"type": "null"}]}
+        one = {**one, "type": [one["type"], "null"], **({"enum": one["enum"] + [None]} if "enum" in one else {})} if "type" in one else {"anyOf": [one, {"type": "null"}]}
     return {**one, **({"description": f["doc"]} if f.get("doc") else {})}
 
 
