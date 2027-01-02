@@ -7517,12 +7517,12 @@ def sub_gc_user(deps, uid, roster):
 
 def sub_forget_peer(deps, uid, pid):
     """Drop one device's kept config: its key or pre-shared key was replaced where no browser writes the new one in its place.
-    Called last: the keys are replaced by then, and a folder that cannot be written must not answer that as a failure."""
+    Called when that is done, so it never fails the call: a folder that cannot be written is said in the log."""
     try:
         for bucket in {uid or SUB_ORPHAN, SUB_ORPHAN}:
             blobs = load_sub_blobs(deps, bucket)
             if blobs.pop(pid, None) is not None:
-                save_sub_blobs(deps, bucket, blobs) if blobs else drop_sub_blobs(deps, bucket)
+                save_sub_blobs(deps, bucket, blobs)      # the last one too: drop_sub_blobs says nothing when it cannot
     except OSError as e:
         log(LOG_WARNING, "subscriptions: the old config of device %s could not be removed, so its user still sees it: %s", pid, e)
 
@@ -43064,10 +43064,10 @@ def _v2_device_reissue(c):
         raise V2Stop("invalid", "keys.public is the key this device has: make a new one", "keys.public")
     if keyed or p.get("pubkey"):                         # …the key of a connection it had before: a new one there asks for a new key
         c.door("/api/peers/rekey", {"peer_id": pid, "user_id": p.get("user_id") or "", **keys})
+        sub_forget_peer(c.deps, p.get("user_id"), pid)
     for kind in ("csqtt", "wdtt"):
         if p.get(kind + "_password"):
             c.door("/api/%s-peer/rotate" % kind, {"peer_id": pid})
-    sub_forget_peer(c.deps, p.get("user_id"), pid)
     return _v2_device(c)
 
 

@@ -82,8 +82,11 @@ PLANTS = {
     "dev-csqtt": ('*_V2_DOOR_FIELD.items()) if f in b}, **b.get("csqtt", {})}', '*_V2_DOOR_FIELD.items()) if f in b}}', "[12] a device's own csqtt"),
     "key-left": ('    if keyed or p.get("pubkey"): ', '    if keyed: ', "[12] the key of a connection it had before"),
     "no-key": ('find_peer_by_pubkey(roster, pubkey) if pubkey else None', 'find_peer_by_pubkey(roster, pubkey)', "[12] the key of a connection it had before"),
-    "blob-kept": ('    sub_forget_peer(c.deps, p.get("user_id"), pid)\n', '', "[12] a config the panel kept"),
+    "blob-kept": ('        sub_forget_peer(c.deps, p.get("user_id"), pid)\n', '', "[12] a config the panel kept"),
     "blob-taken": ('        sub_forget_peer(c.deps, was, pid)\n', '', "[12] a config the panel kept"),
+    "blob-quiet": ('                save_sub_blobs(deps, bucket, blobs)      # the last', '                save_sub_blobs(deps, bucket, blobs) if blobs else drop_sub_blobs(deps, bucket)      # the last', "[12] …when it cannot be removed"),
+    "blob-late": ('        sub_forget_peer(c.deps, p.get("user_id"), pid)\n    for kind in ("csqtt", "wdtt"):\n        if p.get(kind + "_password"):\n            c.door("/api/%s-peer/rotate" % kind, {"peer_id": pid})\n',
+                  '    for kind in ("csqtt", "wdtt"):\n        if p.get(kind + "_password"):\n            c.door("/api/%s-peer/rotate" % kind, {"peer_id": pid})\n    sub_forget_peer(c.deps, p.get("user_id"), pid)\n', "[12] …and it goes with the key"),
     "blob-stops": ('    except OSError as e:\n        log(LOG_WARNING, "subscriptions: the old', '    except ZeroDivisionError as e:\n        log(LOG_WARNING, "subscriptions: the old', "[12] …when it cannot be removed"),
     "take-lost": ('    if was and not to and not c.sees({"ext": ext or p.get("ext")}):', '    if False:', "[12] …a device it did not make"),
     "coming": ('.get(ifn) or {}).get("adopt_foreign"):     # as', '.get(ifn) or {}).get("zz"):     # as', "[12] a server being taken over"),
@@ -978,7 +981,20 @@ try:
     st3, o3 = A12("PATCH", "devices/" + did, {"user": "hand", "title": "Given"})
     check("[12] from one user to another only in two steps: taken (its config ends), then given", (st, o.get("reason")) == (409, "assigned") and st2 == 200 and o2["data"]["user"] is None and free["psk"] != new["psk"]
           and free["csqtt_password"] != new["csqtt_password"] and st3 == 200 and (o3["data"]["user"], o3["data"]["title"]) == ("hand", "Given"), (st, o, st2, o2, st3, o3))
-    keep_("hand"); was = V.roster()["peers"][did]; os.chmod(os.path.dirname(bl("hand")), 0o555)
+    did_, seen_ = {"pubkey": key("o"), "csqtt_password": "P", "user_id": "u", "targets": [{"node": "n1", "iface": "awg0", "type": "awg"}]}, []
+    def door_(path, body):
+        seen_.append(path)
+        if path.endswith("/rotate"):
+            raise OSError("no space")
+    real_, M.sub_forget_peer = M.sub_forget_peer, lambda d, u, i: seen_.append((u, i))
+    try:
+        M._v2_device_reissue(types.SimpleNamespace(obj={"device_id": "d", "device": did_}, b={"keys": {"public": key("n")}}, deps={}, here=lambda n: True, door=door_))
+    except OSError:
+        seen_.append("stopped")
+    finally:
+        M.sub_forget_peer = real_
+    check("[12] …and it goes with the key, before anything after it can fail", seen_ == ["/api/peers/rekey", ("u", "d"), "/api/csqtt-peer/rotate", "stopped"], seen_)
+    keep_("hand"); json.dump({did: {"sec": "x", "at": 1}}, open(bl("hand"), "w")); was = V.roster()["peers"][did]; os.chmod(os.path.dirname(bl("hand")), 0o555)
     try:
         got = [A12("POST", "devices/%s/reissue" % did, {"keys": {"public": key("c2")}}), A12("PATCH", "devices/" + did, {"user": None})]
     finally:
